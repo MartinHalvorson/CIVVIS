@@ -62,6 +62,30 @@
 //! competition ends. Losing the lane does not stop it: a lost Science race is
 //! when the seat most needs the points. Grep the journal for
 //! `racer-seat-claims-the-competition:`.
+//!
+//! **`handed-lane-keeps-the-competition`: the racer keeps its claim when it
+//! is handed the Diplomatic lane.** `diplomatic-lead-takes-the-lane` retargets
+//! a Science, Culture or Religious seat that leads the Congress to Diplomacy
+//! for good, and from that turn the claim reads the Diplomatic seat's gene
+//! above, which is off. Live 2026-12-11..13, 18 games had the handover: 11
+//! made competition claims before it and none made one after it, over the 9
+//! to 74 turns each game ran on. Four of the 18 were lost to a rival's
+//! Science victory still short of twenty: `civvis-t12-20261213T072004Z`
+//! (Immortal, handed over t119) on 19, `civvis-t12-20261212T200228Z`
+//! (Emperor, t139; it claimed Send Aid at t89) on 16,
+//! `civvis-t12-20261212T172554Z` (Deity, t153) on 16 and
+//! `civvis-t11-20261211T210627Z` (Immortal, t159) on 18. Arming the
+//! Diplomatic seat's gene instead was screened on the live genome (24 games,
+//! seed 99392900): win +11.0 pp (z +1.17), but techs at the Standard-turn-150
+//! mark -1.38 (z -2.12), because an assigned Diplomatic seat claims every
+//! competition from the first one (PR #7322, closed).
+//!
+//! With the gene, and with `racer-seat-claims-the-competition` on, a seat
+//! that `diplomatic-lead-takes-the-lane` handed the Diplomatic lane
+//! ([`AdvancedAi::took_the_diplomatic_lane`]) makes the racer's claim under
+//! the racer's rule: a competition it trails and can still win. An assigned
+//! Diplomatic seat is untouched. Off, nothing changes. Grep the journal for
+//! `handed-lane-keeps-the-competition:`.
 
 use super::*;
 
@@ -83,16 +107,29 @@ impl AdvancedAi {
     /// Whether the gene acts for this seat this turn: an assigned Diplomatic
     /// seat that has not lost its lane, or (`racer-seat-claims-the-competition`)
     /// a Science, Culture or Religious seat in a game whose Diplomatic victory
-    /// is on.
+    /// is on, or (`handed-lane-keeps-the-competition`) such a seat handed the
+    /// Diplomatic lane.
     fn diplo_competition_claim_on(&self, g: &Game) -> bool {
+        self.competition_claim_races(g).is_some()
+    }
+
+    /// How the claim acts for this seat this turn: `Some(false)` takes every
+    /// competition (`diplo-seat-claims-the-competition`), `Some(true)` only
+    /// one the seat trails and can still win (the racer's rule), `None` not
+    /// at all.
+    fn competition_claim_races(&self, g: &Game) -> Option<bool> {
         match self.active_victory_target(g) {
             Some(VictoryTarget::Diplomacy) => {
-                self.diplo_seat_claims_the_competition && !self.lane_lost
+                if self.diplo_seat_claims_the_competition && !self.lane_lost {
+                    Some(false)
+                } else {
+                    self.handed_lane_competition_on(g).then_some(true)
+                }
             }
             Some(VictoryTarget::Science | VictoryTarget::Culture | VictoryTarget::Religion) => {
-                self.racer_competition_claim_on(g)
+                self.racer_competition_claim_on(g).then_some(true)
             }
-            _ => false,
+            _ => None,
         }
     }
 
@@ -100,6 +137,15 @@ impl AdvancedAi {
     /// Diplomatic victory can be won.
     fn racer_competition_claim_on(&self, g: &Game) -> bool {
         self.racer_seat_claims_the_competition && g.victory_conditions.diplomatic
+    }
+
+    /// `handed-lane-keeps-the-competition`: the gene is on, the racer's claim
+    /// is on, and `diplomatic-lead-takes-the-lane` handed this seat the
+    /// Diplomatic lane.
+    fn handed_lane_competition_on(&self, g: &Game) -> bool {
+        self.handed_lane_keeps_the_competition
+            && self.took_the_diplomatic_lane
+            && self.racer_competition_claim_on(g)
     }
 
     /// `racer-seat-claims-the-competition`: whether a racer seat takes this
@@ -146,7 +192,7 @@ impl AdvancedAi {
             return None;
         }
         let production = g.city_yields(cid).production.max(0.5);
-        let racer = self.active_victory_target(g) != Some(VictoryTarget::Diplomacy);
+        let racer = self.competition_claim_races(g) == Some(true);
         g.producible_items(pid, cid)
             .into_iter()
             .filter(competition_project)
@@ -287,10 +333,12 @@ impl AdvancedAi {
                    "{name} claims {} for the competition", Self::plain_item(&item);
                    "{}: first place pays {points:.0} of the twenty points, \
                     {production:.0} Production, {turns:.1} turns, ahead of {}",
-                   if self.active_victory_target(g) == Some(VictoryTarget::Diplomacy) {
-                       "diplo-seat-claims-the-competition"
-                   } else {
-                       "racer-seat-claims-the-competition"
+                   match (self.active_victory_target(g), self.competition_claim_races(g)) {
+                       (Some(VictoryTarget::Diplomacy), Some(false)) => {
+                           "diplo-seat-claims-the-competition"
+                       }
+                       (Some(VictoryTarget::Diplomacy), _) => "handed-lane-keeps-the-competition",
+                       _ => "racer-seat-claims-the-competition",
                    },
                    head.map_or_else(|| "an idle queue".to_string(), |item| format!(
                        "{} (it keeps its progress)", Self::plain_item(&item))));

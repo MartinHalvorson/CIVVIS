@@ -234,7 +234,7 @@ fn carriers_train_as_formations_but_never_merge_in_the_field() {
 }
 
 #[test]
-fn direct_formations_commit_double_or_triple_strategic_resources() {
+fn direct_formations_commit_the_academy_resource_quote_once() {
     let (mut game, city, position) = one_city(774_405);
     game.players[0].civ = "Egypt".to_string();
     install_district(&mut game, city, position, "encampment");
@@ -253,11 +253,11 @@ fn direct_formations_commit_double_or_triple_strategic_resources() {
     };
     game.players[0]
         .strategic_resources
-        .insert(crate::name!("iron"), 39.0);
+        .insert(crate::name!("iron"), 29.0);
     assert!(!game.can_produce(0, city, &corps));
     game.players[0]
         .strategic_resources
-        .insert(crate::name!("iron"), 40.0);
+        .insert(crate::name!("iron"), 30.0);
     game.do_produce(0, city, &corps).unwrap();
     assert_eq!(game.strategic_stockpile(0, crate::name!("iron")), 0.0);
     assert!(game.unit_resource_is_committed(city, &corps));
@@ -278,11 +278,11 @@ fn direct_formations_commit_double_or_triple_strategic_resources() {
     };
     game.players[0]
         .strategic_resources
-        .insert(crate::name!("iron"), 59.0);
+        .insert(crate::name!("iron"), 44.0);
     assert!(!game.can_produce(0, city, &army));
     game.players[0]
         .strategic_resources
-        .insert(crate::name!("iron"), 60.0);
+        .insert(crate::name!("iron"), 45.0);
     game.do_produce(0, city, &army).unwrap();
     assert_eq!(game.strategic_stockpile(0, crate::name!("iron")), 0.0);
     assert!(game.unit_resource_is_committed(city, &army));

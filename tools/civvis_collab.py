@@ -3112,7 +3112,7 @@ Draft claim; implementation is in progress.
 - [ ] Ownership/overlap is coordinated above
 - [ ] Latest `origin/main` merged, or left to `ship` (which merges it or keeps a fresh gate run)
 - [ ] `git diff --check origin/main...`
-- [ ] `cargo test --profile ci --locked`
+- [ ] `CARGO_PROFILE_CI_LTO=off cargo test --profile ci --locked`
 - [ ] Relevant focused tests
 - [ ] Soak run for engine changes, or reason it is not applicable
 - [ ] No unrelated formatting, generated output, or runtime artifacts
@@ -3423,7 +3423,12 @@ def start_task(args: argparse.Namespace) -> int:
     # Repairs are quiet — this runs on every task, and a launcher that reports
     # three green services on every start is a launcher nobody reads.
     install_managed_services(root)
-    git(root, "worktree", "add", "-b", branch, str(worktree), "origin/main")
+    shared = None
+    if args.plain:
+        git(root, "worktree", "add", "-b", branch, str(worktree), "origin/main")
+    else:
+        git(root, "worktree", "add", "--no-checkout", "-b", branch, str(worktree), "origin/main")
+        shared = populate_worktree(root, worktree)
     git(worktree, "commit", "--allow-empty", "-m", f"claim: {args.task.replace('-', ' ')}")
     git(worktree, "push", "-u", "origin", branch)
 
@@ -3457,9 +3462,140 @@ def start_task(args: argparse.Namespace) -> int:
     print(f"worktree: {worktree}")
     print(f"branch:   {branch}")
     print(f"draft PR: {result.stdout.strip()}")
+    if shared:
+        print(shared)
     for line in red_on_main():
         print(line)
     return 0
+
+
+#: A tracked file at least this big is shared with the clone's own copy
+#: instead of being written again. The 2,346 files of 16 KB or more are 98%
+#: of the checkout's bytes; the 4,000 smaller ones are left to git.
+SHARE_AT_LEAST_BYTES = 16 * 1024
+
+#: Linux's "make this file a clone of that one" request (`FICLONE`).
+LINUX_CLONE_REQUEST = 0x40049409
+
+
+def clone_file(source: str, destination: str) -> bool:
+    """Make `destination`, which must not exist, a copy-on-write clone of
+    `source`: the same bytes, no disk until one of the two is changed. False
+    where the system or the filesystem has no such thing, with nothing left
+    behind."""
+    if sys.platform == "darwin":
+        import ctypes
+
+        libc = ctypes.CDLL(None, use_errno=True)
+        return libc.clonefile(os.fsencode(source), os.fsencode(destination), 0) == 0
+    if sys.platform.startswith("linux"):
+        import fcntl
+
+        try:
+            with open(source, "rb") as original, open(destination, "xb") as clone:
+                try:
+                    fcntl.ioctl(clone.fileno(), LINUX_CLONE_REQUEST, original.fileno())
+                    os.chmod(destination, stat.S_IMODE(os.fstat(original.fileno()).st_mode))
+                    return True
+                except OSError:
+                    os.unlink(destination)
+        except OSError:
+            pass
+    return False
+
+
+def share_unchanged_files(root: Path, worktree: Path) -> Tuple[int, int]:
+    """Clone into an empty worktree each big file that this clone's own
+    checkout has unchanged. Returns how many files and how many bytes.
+
+    A file is taken only when the new worktree's commit and this clone's
+    index hold the same blob in the same mode for it, git sees no change to
+    it here, and it is a regular file of `SHARE_AT_LEAST_BYTES` or more.
+    Each is given the present time, as a file git had just written would
+    have: a clone otherwise keeps this checkout's time, and a build tool
+    that compares times would take a new worktree's sources for old ones.
+
+    Nothing here reads a blob, and the sizes are the files' own: in a clone
+    that fetches blobs when they are asked for, asking git for 6,000 sizes
+    would fetch them one at a time. What is taken is checked afterwards by
+    git itself (`populate_worktree`), so this only has to be right nearly
+    always.
+    """
+    def listing(repo: Path, *args: str) -> List[str]:
+        return [row for row in run(("git", "-C", str(repo), *args)).stdout.split("\0") if row]
+
+    wanted: Dict[str, Tuple[str, str]] = {}
+    for row in listing(worktree, "ls-tree", "-r", "-z", "HEAD"):
+        meta, path = row.split("\t", 1)
+        mode, kind, blob = meta.split()
+        if kind == "blob":
+            wanted[path] = (mode, blob)
+    here: Dict[str, Tuple[str, str]] = {}
+    for row in listing(root, "ls-files", "-s", "-z"):
+        meta, path = row.split("\t", 1)
+        mode, blob, stage = meta.split()
+        if stage == "0":
+            here[path] = (mode, blob)
+    changed = set(listing(root, "diff-files", "--name-only", "-z"))
+
+    files = size = refused = 0
+    for path, entry in wanted.items():
+        source = root / path
+        if here.get(path) != entry or path in changed or source.is_symlink() or not source.is_file():
+            continue
+        if source.stat().st_size < SHARE_AT_LEAST_BYTES:
+            continue
+        destination = worktree / path
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        if not clone_file(str(source), str(destination)):
+            refused += 1
+            if refused == 3 and not files:
+                break  # this filesystem makes no clones; git writes them all
+            continue
+        os.utime(destination, None)
+        files += 1
+        size += destination.stat().st_size
+    return files, size
+
+
+def populate_worktree(root: Path, worktree: Path) -> Optional[str]:
+    """Check out a worktree made with `--no-checkout`, sharing with this
+    clone every big file the two have in common. Returns the line to print,
+    or None when nothing could be shared.
+
+    ★ EVERY TASK WROTE THE SAME GIGABYTE AGAIN. A checkout is 1.2 GB, of
+    which 1.04 GB is the evidence under `docs/eval` and `docs/gene_screens`
+    that almost no task changes. Each task worktree got its own copy: on the
+    fleet's 228 GB laptop, 33 worktrees held 32 GB of those two folders
+    alone, with 17 GB free (2026-12-13). On a filesystem that can clone a
+    file, the new worktree's copy can be the clone's own bytes until one of
+    them changes. Measured there on one commit: 1,209 MB and 4.6 s for git's
+    checkout, 36 MB and 6.3 s this way (5.4 s of it git reading the shared
+    files back to check them), with the two trees identical.
+
+    The clones go in first; then git is given the commit's index, told to
+    look at what is there (`update-index --refresh`, which hashes each
+    shared file against the blob it should be), and asked to make the
+    worktree the commit (`reset --hard`), which writes what is missing or
+    differs and leaves alone what it has just found right. So the result is
+    git's own checkout whatever was shared, and when nothing can be shared
+    (another filesystem, another system) those three commands are simply the
+    checkout.
+    """
+    files = size = 0
+    try:
+        files, size = share_unchanged_files(root, worktree)
+    except (OSError, ValueError, CommandError):
+        pass  # whatever got as far as the worktree, git puts right below
+    git(worktree, "read-tree", "HEAD")
+    run(("git", "-C", str(worktree), "update-index", "-q", "--refresh"), check=False)
+    git(worktree, "reset", "--hard", "-q")
+    if not files:
+        return None
+    return (
+        f"disk:     {size / 2 ** 20:,.0f} MB in {files:,} unchanged files shared with this clone "
+        "(copy-on-write: no disk until one changes)"
+    )
 
 
 #: The workflows whose runs on a push to `main` say whether `main` itself is
@@ -5210,6 +5346,10 @@ def build_parser() -> argparse.ArgumentParser:
     start.add_argument("--coordinate", type=int, action="append", default=[], help="coordinated PR number")
     start.add_argument("--title", help="draft PR title")
     start.add_argument("--parent", help="directory in which to create the worktree")
+    start.add_argument(
+        "--plain", action="store_true",
+        help="check the worktree out as git does, sharing no files with this clone",
+    )
     start.add_argument("--dry-run", action="store_true")
     start.set_defaults(func=start_task)
 

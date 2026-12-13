@@ -3545,8 +3545,18 @@ LEDGER_FIRST_FETCH_FILTER = "--filter=blob:none"
 #: in every worktree of the clone blobless. So the first fetch, and every
 #: ledger fetch after it, goes through this remote: the same URL, no fetch
 #: refspec of its own, and `skipFetchAll`, so nothing but `ledger_tip` fetches
-#: from it. The tracking ref stays `refs/remotes/<remote>/ledger`, and a clone
-#: whose ledger came whole (no such remote) fetches from `<remote>` as before.
+#: from it. The tracking ref stays `refs/remotes/<remote>/ledger`.
+#:
+#: ★★ ...IN EVERY CLONE, WHOLE ONES TOO. Until 2026-12-13 a clone whose ledger
+#: had come whole kept fetching it whole from `<remote>`. That only works
+#: while the branch grows by a run at a time. The logs written before
+#: 2026-12-12 each carried one line naming a home directory; the copy that
+#: names nobody is the same branch with about 6,500 of its logs rewritten, and
+#: a whole fetch of that is the 34 GB again, inside `LEDGER_FETCH_TIMEOUT_S`:
+#: such a clone could never read the tip again, so never publish. So a whole
+#: clone gets the ledger's own remote on its next fetch, and every fetch
+#: through that remote asks for no blobs. What the clone already holds stays;
+#: a log it lacks is read on demand, as in a clone that started without them.
 LEDGER_PROMISOR_SUFFIX = "-ledger"
 
 #: ★★ ...SO THE TREE IS WRITTEN WITHOUT ASKING FOR EVERY BLOB. `git
@@ -3636,7 +3646,7 @@ def ledger_tip(repo: Path, remote: str = "origin",
         source = _ledger_fetch_remote(repo, remote, first, env)
         try:
             _git(repo, *LEDGER_FETCH_LOW_SPEED, "fetch", "-q",
-                 *((LEDGER_FIRST_FETCH_FILTER,) if source != remote and first else ()),
+                 *((LEDGER_FIRST_FETCH_FILTER,) if source != remote else ()),
                  source, f"+refs/heads/{branch}:{tracking}", env=env, timeout=timeout)
         except RuntimeError:
             _remove_abandoned_tmp_packs(pack_dir, before)
@@ -3647,13 +3657,12 @@ def ledger_tip(repo: Path, remote: str = "origin",
 def _ledger_fetch_remote(repo: Path, remote: str, first: bool,
                          env: dict | None = None) -> str:
     """The remote the ledger is fetched through (`LEDGER_PROMISOR_SUFFIX`):
-    the clone's own ledger remote if it has one, a new one for a first fetch
-    when `remote` is a named remote, else `remote` itself."""
+    the clone's own ledger remote, made here if it has none and `remote` is a
+    named remote (on a first fetch or a later one: a clone whose ledger came
+    whole gets it too), else `remote` itself."""
     name = f"{remote}{LEDGER_PROMISOR_SUFFIX}"
     if _git(repo, "config", "--get", f"remote.{name}.url", env=env, check=False):
         return name
-    if not first:
-        return remote
     url = _git(repo, "config", "--get", f"remote.{remote}.url", env=env, check=False)
     if not url:
         return remote

@@ -468,18 +468,11 @@ impl Game {
             state.struck = false;
             state.extra_strikes_used = 0;
         }
-        // Yield assignment asks for housing and amenities as part of its
-        // citizen strategy, then turn processing asks for both again to apply
-        // growth. Keep those immutable answers in one memo scope before any
-        // city state changes make them stale.
-        let (ys, housing, am) = {
-            let _memo = self.query_memo();
-            (
-                self.city_yields(cid),
-                self.city_housing(&self.cities[&cid]),
-                self.city_amenity_surplus(&self.cities[&cid]),
-            )
-        };
+        let pop = city.pop;
+        let pay_settler_first = pop >= 2
+            && matches!(city.queue.first(), Some(Item::Unit { unit }) if unit == "settler")
+            && self.settler_consumes_population(pid, cid);
+        let (ys, surplus) = self.city_turn_yields(pid, cid);
         let repair_project = matches!(
             self.cities[&cid].queue.first(),
             Some(Item::Project { project }) if project == "repair_outer_defenses"
@@ -501,22 +494,10 @@ impl Game {
                     &self.rules.projects[project]
                 )
         );
-        let surplus = self.city_growth_surplus(pid, cid, ys.food, housing, am);
-        let mut grew = false;
-        let mut grew_to: Option<i64> = None;
+        if !pay_settler_first {
+            self.bank_city_food(cid, surplus);
+        }
         {
-            let city = self.cities.get_mut(&cid).unwrap();
-            city.food += surplus;
-            let need = self.game_speed.scale(growth_threshold(city.pop));
-            if city.food >= need {
-                city.pop += 1;
-                city.food -= need;
-                grew = true;
-                grew_to = Some(city.pop as i64);
-            } else if city.food < 0.0 {
-                city.pop = (city.pop - 1).max(1);
-                city.food = 0.0;
-            }
             let produced = base_produced * production_multiplier;
             if repair_project {
                 let can_repair = {
@@ -540,12 +521,6 @@ impl Game {
             } else if !district_project_stalled && !self.cities[&cid].queue.is_empty() {
                 self.cities.get_mut(&cid).unwrap().production += produced;
             }
-        }
-        if grew {
-            self.apply_growth_pressure(cid);
-        }
-        if let Some(pop) = grew_to {
-            self.note_city_size_moment(pid, pop);
         }
         let queue_head = self.cities[&cid].queue.first().cloned();
         if let Some(item) = queue_head {
@@ -584,6 +559,17 @@ impl Game {
                     }
                 }
             }
+        }
+        if pay_settler_first {
+            // A placed Settler has already taken its citizen. Civ VI now
+            // works the smaller city for Food, even when it grows straight
+            // back. An unfinished or blocked job keeps the original reading.
+            let surplus = if self.cities[&cid].pop < pop {
+                self.city_turn_yields(pid, cid).1
+            } else {
+                surplus
+            };
+            self.bank_city_food(cid, surplus);
         }
         if self.annexes_tiles_with_own_yields(pid)
             && !self.congress_effect_active("border_control_treaty", "B", &pid.to_string())

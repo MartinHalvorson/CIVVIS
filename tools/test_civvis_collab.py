@@ -9,6 +9,7 @@ import re
 import json
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -3757,6 +3758,253 @@ class GeneratedDocumentMergeTests(unittest.TestCase):
             self.assertIn("src/game.rs", str(raised.exception))
 
 
+class SharedCheckoutTests(unittest.TestCase):
+    """A new worktree's big unchanged files are this clone's own bytes."""
+
+    BIG = collab.SHARE_AT_LEAST_BYTES
+
+    def git(self, repo, *args):
+        return subprocess.run(("git", "-C", str(repo), *args), check=True, capture_output=True,
+                              text=True).stdout.strip()
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.base = Path(folder.name).resolve()
+        self.root = self.base / "clone"
+        self.git(self.base, "init", "--quiet", "--initial-branch=main", str(self.root))
+        self.git(self.root, "config", "user.email", "share@example.invalid")
+        self.git(self.root, "config", "user.name", "Share Test")
+        self.write("docs/eval/big.json", "a" * self.BIG)
+        self.write("docs/eval/bigger.json", "b" * (3 * self.BIG))
+        self.write("docs/eval/just-under.json", "c" * (self.BIG - 1))
+        self.write("src/small.rs", "fn main() {}\n")
+        self.write("tools/run.sh", "#!/bin/sh\n" + "# padding\n" * self.BIG)
+        (self.root / "tools" / "run.sh").chmod(0o755)
+        (self.root / "docs" / "link.json").symlink_to("eval/bigger.json")
+        self.git(self.root, "add", "-A")
+        self.git(self.root, "commit", "--quiet", "-m", "one")
+        self.new = self.base / "civvis-new-task-0001"
+        self.cloned = []
+        self.inodes = {}
+
+    def write(self, path, text):
+        target = self.root / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text, encoding="utf-8")
+
+    def add_worktree(self, commit="HEAD"):
+        self.git(self.root, "worktree", "add", "--quiet", "--no-checkout", "-b", "task", str(self.new), commit)
+
+    def copying(self, source, destination):
+        """A stand-in for the clone that every filesystem has: a real copy,
+        made the way a clone is (the destination must not exist)."""
+        if os.path.exists(destination):
+            return False
+        shutil.copy2(source, destination)
+        self.cloned.append(str(Path(destination).relative_to(self.new)))
+        self.inodes[self.cloned[-1]] = os.stat(destination).st_ino
+        return True
+
+    def populate(self, clone=None):
+        with patch.object(collab, "clone_file", side_effect=clone or self.copying):
+            return collab.populate_worktree(self.root, self.new)
+
+    def files(self, home):
+        """Every file of a worktree with its bytes and whether it may be run."""
+        found = {}
+        for path in sorted(home.rglob("*")):
+            if ".git" in path.relative_to(home).parts or path.is_dir():
+                continue
+            name = str(path.relative_to(home))
+            found[name] = (os.readlink(path) if path.is_symlink()
+                           else (path.read_bytes(), os.access(path, os.X_OK)))
+        return found
+
+    def test_the_worktree_is_the_commit_and_its_big_files_are_the_clones(self):
+        self.add_worktree()
+        line = self.populate()
+        self.assertEqual(sorted(self.cloned), ["docs/eval/big.json", "docs/eval/bigger.json", "tools/run.sh"])
+        self.assertRegex(line, r"^disk:     \d[\d,]* MB in 3 unchanged files shared with this clone "
+                               r"\(copy-on-write: no disk until one changes\)$")
+        self.assertEqual(self.files(self.new), self.files(self.root))
+        self.assertTrue(os.access(self.new / "tools" / "run.sh", os.X_OK))
+        self.assertEqual(self.git(self.new, "status", "--porcelain"), "")
+        # Git found the shared files right and left them be: had it written
+        # them again, each would be a new file and nothing would be shared.
+        self.assertEqual({path: (self.new / path).stat().st_ino for path in self.cloned}, self.inodes)
+        self.assertEqual(self.git(self.new, "rev-parse", "HEAD"), self.git(self.root, "rev-parse", "HEAD"))
+        self.assertEqual(self.git(self.new, "symbolic-ref", "--short", "HEAD"), "task")
+        # The claim commit `start` makes next is made from this index: it
+        # must hold the whole commit, or that commit would delete the rest.
+        self.git(self.new, "commit", "--quiet", "--allow-empty", "-m", "claim")
+        self.assertEqual(self.git(self.new, "rev-parse", "HEAD^{tree}"), self.git(self.root, "rev-parse", "HEAD^{tree}"))
+
+    def test_sharing_asks_git_for_listings_and_never_for_a_blob(self):
+        """A clone that fetches blobs on demand would fetch one for every
+        size it was asked: the sizes come from the files."""
+        real_run, asked = collab.run, []
+
+        def recording(argv, **kwargs):
+            asked.append(tuple(argv))
+            return real_run(argv, **kwargs)
+
+        self.add_worktree()
+        with patch.object(collab, "run", side_effect=recording), \
+                patch.object(collab, "clone_file", side_effect=self.copying):
+            self.assertEqual(collab.share_unchanged_files(self.root, self.new)[0], 3)
+        self.assertEqual([argv[3:] for argv in asked], [
+            ("ls-tree", "-r", "-z", "HEAD"), ("ls-files", "-s", "-z"), ("diff-files", "--name-only", "-z")])
+        self.assertEqual([argv[2] for argv in asked], [str(self.new), str(self.root), str(self.root)])
+
+    def test_a_file_changed_here_and_not_committed_is_not_shared(self):
+        self.write("docs/eval/big.json", "X" * self.BIG)   # this clone's own unfinished edit
+        self.add_worktree()
+        self.populate()
+        self.assertNotIn("docs/eval/big.json", self.cloned)
+        self.assertEqual((self.new / "docs/eval/big.json").read_text(encoding="utf-8"), "a" * self.BIG)
+        self.assertEqual(self.git(self.new, "status", "--porcelain"), "")
+
+    def test_a_file_the_new_commit_has_differently_comes_from_git(self):
+        self.git(self.root, "checkout", "--quiet", "-b", "ahead")
+        self.write("docs/eval/big.json", "n" * self.BIG)
+        self.write("docs/eval/new.json", "m" * self.BIG)
+        self.git(self.root, "add", "-A")
+        self.git(self.root, "commit", "--quiet", "-m", "two")
+        self.git(self.root, "checkout", "--quiet", "main")     # this clone stays a commit behind
+        self.add_worktree("ahead")
+        self.populate()
+        self.assertEqual(sorted(self.cloned), ["docs/eval/bigger.json", "tools/run.sh"])
+        self.assertEqual((self.new / "docs/eval/big.json").read_text(encoding="utf-8"), "n" * self.BIG)
+        self.assertEqual((self.new / "docs/eval/new.json").read_text(encoding="utf-8"), "m" * self.BIG)
+        self.assertEqual(self.git(self.new, "status", "--porcelain"), "")
+
+    def test_a_file_missing_here_comes_from_git(self):
+        (self.root / "docs/eval/bigger.json").unlink()
+        self.git(self.root, "update-index", "--skip-worktree", "docs/eval/bigger.json")   # a slimmed clone
+        self.add_worktree()
+        self.populate()
+        self.assertEqual(sorted(self.cloned), ["docs/eval/big.json", "tools/run.sh"])
+        self.assertEqual((self.new / "docs/eval/bigger.json").read_text(encoding="utf-8"), "b" * (3 * self.BIG))
+
+    def test_a_clone_that_came_out_wrong_is_put_right_by_git(self):
+        """The safety net: whatever sharing does, git checks every shared
+        file against the commit and rewrites one that differs."""
+        def wrong(source, destination):
+            self.copying(source, destination)
+            if destination.endswith("big.json"):
+                Path(destination).write_text("Z" * self.BIG, encoding="utf-8")
+            return True
+
+        self.add_worktree()
+        self.populate(wrong)
+        self.assertEqual(self.files(self.new), self.files(self.root))
+        self.assertEqual(self.git(self.new, "status", "--porcelain"), "")
+
+    def test_where_nothing_can_be_cloned_git_checks_everything_out(self):
+        asked = []
+
+        def refuses(source, destination):
+            asked.append(destination)
+            return False
+
+        self.more_big_files()
+        self.add_worktree()
+        self.assertIsNone(self.populate(refuses))
+        self.assertEqual(len(asked), 3, "it stops asking a filesystem that makes no clones")
+        self.assertEqual(self.files(self.new), self.files(self.root))
+        self.assertEqual(self.git(self.new, "status", "--porcelain"), "")
+
+    def more_big_files(self):
+        for name in "defgh":
+            self.write(f"docs/eval/more-{name}.json", name * self.BIG)
+        self.git(self.root, "add", "-A")
+        self.git(self.root, "commit", "--quiet", "-m", "more")
+
+    def test_refusals_among_clones_are_only_those_files(self):
+        """Once one file has been cloned the filesystem can do it, so three
+        that could not be are three files and not a verdict."""
+        def refuses_three(source, destination):
+            if destination.endswith(("more-d.json", "more-e.json", "more-f.json")):
+                return False
+            return self.copying(source, destination)
+
+        self.more_big_files()
+        self.add_worktree()
+        self.assertIn(" in 5 unchanged files ", self.populate(refuses_three))
+        self.assertEqual(sorted(self.cloned), ["docs/eval/big.json", "docs/eval/bigger.json",
+                                               "docs/eval/more-g.json", "docs/eval/more-h.json", "tools/run.sh"])
+        self.assertEqual(self.files(self.new), self.files(self.root))
+
+    def test_an_error_while_sharing_still_ends_in_a_full_checkout(self):
+        for error in (OSError("disk"), ValueError("a listing it could not read"), collab.CommandError("git")):
+            with self.subTest(error=error):
+                def breaks(source, destination, error=error):
+                    raise error
+
+                self.new = self.base / f"civvis-{type(error).__name__}"
+                self.git(self.root, "worktree", "add", "--quiet", "--no-checkout", "--detach", str(self.new))
+                self.assertIsNone(self.populate(breaks))
+                self.assertEqual(self.files(self.new), self.files(self.root))
+
+    def test_every_file_is_as_new_as_one_git_had_just_written(self):
+        """A shared file must not carry this clone's old time into the new
+        worktree: a build tool that compares times would take the new
+        worktree's sources for old ones."""
+        old = time.time() - 86_400
+        for path in ("docs/eval/big.json", "docs/eval/bigger.json", "tools/run.sh", "src/small.rs"):
+            os.utime(self.root / path, (old, old))
+        self.git(self.root, "update-index", "--refresh")
+        before = time.time() - 2
+        self.add_worktree()
+        self.populate()
+        self.assertEqual(len(self.cloned), 3)
+        for path in self.files(self.new):
+            if not (self.new / path).is_symlink():
+                self.assertGreaterEqual((self.new / path).stat().st_mtime, before, path)
+
+    def test_the_real_clone_on_this_system_is_a_whole_copy_or_nothing(self):
+        source, clone = self.root / "docs/eval/bigger.json", self.base / "clone-of-bigger.json"
+        made = collab.clone_file(str(source), str(clone))
+        if sys.platform == "darwin":
+            self.assertTrue(made, "the fleet's laptops clone on APFS")
+        if made:
+            self.assertEqual(clone.read_bytes(), source.read_bytes())
+            self.assertEqual(clone.stat().st_mode, source.stat().st_mode)
+            clone.write_text("changed", encoding="utf-8")       # the two are separate files
+            self.assertEqual(source.read_text(encoding="utf-8"), "b" * (3 * self.BIG))
+        else:
+            self.assertFalse(clone.exists())
+        # Never over something that is there.
+        clone.write_text("mine", encoding="utf-8")
+        self.assertFalse(collab.clone_file(str(source), str(clone)))
+        self.assertEqual(clone.read_text(encoding="utf-8"), "mine")
+        self.assertFalse(collab.clone_file(str(self.base / "nowhere"), str(self.base / "nothing")))
+        self.assertFalse((self.base / "nothing").exists())
+
+    def test_the_linux_clone_is_a_whole_copy_or_nothing_too(self):
+        """Run here whatever this system is, with the kernel's answer stood
+        in: Linux has no clone on the filesystem its runners use."""
+        source, clone = self.root / "tools/run.sh", self.base / "clone-of-run.sh"
+        with patch.object(collab.sys, "platform", "linux"):
+            with patch("fcntl.ioctl", side_effect=OSError("not supported")) as asked:
+                self.assertFalse(collab.clone_file(str(source), str(clone)))
+                self.assertFalse(clone.exists(), "a refused clone leaves no empty file behind")
+                self.assertEqual(asked.call_args.args[1], collab.LINUX_CLONE_REQUEST)
+            with patch("fcntl.ioctl", return_value=0):
+                self.assertTrue(collab.clone_file(str(source), str(clone)))
+                self.assertEqual(stat.S_IMODE(clone.stat().st_mode), stat.S_IMODE(source.stat().st_mode))
+                clone.write_text("mine", encoding="utf-8")
+                self.assertFalse(collab.clone_file(str(source), str(clone)))
+                self.assertEqual(clone.read_text(encoding="utf-8"), "mine")
+        self.assertEqual(collab.LINUX_CLONE_REQUEST, 0x40049409)
+
+    def test_other_systems_make_no_clones(self):
+        with patch.object(collab.sys, "platform", "win32"):
+            self.assertFalse(collab.clone_file(str(self.root / "src/small.rs"), str(self.base / "x")))
+        self.assertFalse((self.base / "x").exists())
+
+
 class WhyTests(unittest.TestCase):
     """A red check is answered with what its log said."""
 
@@ -3968,6 +4216,76 @@ class WhyTests(unittest.TestCase):
                 self.command("--run", said)
 
 
+class StartSharesTheCheckoutTests(unittest.TestCase):
+    """`start` makes the worktree empty and has it filled, unless told `--plain`."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.base = Path(folder.name).resolve()
+        self.root = self.base / "clone"
+        self.root.mkdir()
+
+    def start(self, *argv):
+        """`start` with everything that leaves this process stubbed out;
+        returns the calls in order and what was printed."""
+        order = []
+
+        def git(repo, *args, **kwargs):
+            order.append(args[0] if args[0] != "worktree" else " ".join(args[:3]))
+            return "machine"
+
+        def populate(root, worktree):
+            order.append("populate")
+            self.assertEqual((root, worktree.parent), (self.root, self.base))
+            return self.shared
+
+        created = subprocess.CompletedProcess((), 0, stdout="https://github.test/pull/9\n", stderr="")
+        out = io.StringIO()
+        with mock.patch.object(collab, "repo_root", return_value=self.root), \
+                mock.patch.object(collab.shutil, "which", return_value="gh"), \
+                mock.patch.object(collab, "run", return_value=created), \
+                mock.patch.object(collab, "git", side_effect=git), \
+                mock.patch.object(collab, "existing_pr_claims", return_value=[]), \
+                mock.patch.object(collab, "configure_clone"), \
+                mock.patch.object(collab, "impersonal_identity", return_value=False), \
+                mock.patch.object(collab, "install_push_guard"), \
+                mock.patch.object(collab, "install_managed_services"), \
+                mock.patch.object(collab, "refresh_repository", return_value={}), \
+                mock.patch.object(collab, "red_on_main", return_value=["note: main is red"]), \
+                mock.patch.object(collab, "populate_worktree", side_effect=populate), \
+                contextlib.redirect_stdout(out):
+            code = collab.main(["start", "share-it", "--machine", "machine", "--agent", "tester",
+                                "--parent", str(self.base), *argv])
+        self.assertEqual(code, 0, out.getvalue())
+        return order, out.getvalue().splitlines()
+
+    shared = "disk:     shared"
+
+    def test_start_fills_an_empty_worktree_and_says_so_with_the_rest(self):
+        for paths in (("--path", "src/game.rs"), ("--path", "docs/a.md", "--path", "tools/x.py")):
+            with self.subTest(paths=paths):
+                order, lines = self.start(*paths)
+                made = order.index("worktree add --no-checkout")
+                self.assertEqual(order[made:made + 3], ["worktree add --no-checkout", "populate", "commit"])
+                self.assertEqual([line.split(":")[0] for line in lines],
+                                 ["worktree", "branch", "draft PR", "disk", "note"])
+                self.assertEqual(lines[3], "disk:     shared")
+
+    def test_nothing_shared_is_nothing_said(self):
+        self.shared = None
+        order, lines = self.start("--path", "src/game.rs")
+        self.assertIn("populate", order)
+        self.assertEqual([line.split(":")[0] for line in lines], ["worktree", "branch", "draft PR", "note"])
+
+    def test_plain_is_gits_own_checkout(self):
+        order, lines = self.start("--path", "src/game.rs", "--plain")
+        made = order.index("worktree add -b")
+        self.assertEqual(order[made:made + 2], ["worktree add -b", "commit"])
+        self.assertNotIn("populate", order)
+        self.assertEqual([line.split(":")[0] for line in lines], ["worktree", "branch", "draft PR", "note"])
+
+
 class RedOnMainTests(unittest.TestCase):
     """`start` says when `main`'s own run is red."""
 
@@ -4050,10 +4368,11 @@ class RedOnMainTests(unittest.TestCase):
         request, which a unit test should not."""
         source = Path(collab.__file__).read_text(encoding="utf-8")
         start = source[source.index("def start_task("):source.index("\n\n\n", source.index("def start_task("))]
-        self.assertIn('    print(f"draft PR: {result.stdout.strip()}")\n'
-                      "    for line in red_on_main():\n"
+        self.assertIn("    for line in red_on_main():\n"
                       "        print(line)\n"
                       "    return 0", start)
+        self.assertLess(start.index('    print(f"draft PR: {result.stdout.strip()}")\n'),
+                        start.index("    for line in red_on_main():\n"))
 
 
 class NameSetMergeTests(unittest.TestCase):
@@ -4445,6 +4764,40 @@ class ValidationSectionTests(QuotationFixture):
     def test_an_unticked_box_still_refuses_a_ready_pr(self):
         self.assertTrue(any("must complete every validation checkbox" in e
                             for e in self.ready(body(checked=False))))
+
+    def test_the_two_templates_ask_for_the_same_validation(self):
+        """`start` writes one and GitHub's form offers the other; a task
+        reads whichever it meets. Nothing held them together."""
+        def checklist(text):
+            return [line for line in text.splitlines() if line.startswith("- [ ] ")]
+
+        written = collab.format_claim_body(
+            machine="m", agent="a", task="t", paths=["p"], coordinated=())
+        offered = (Path(collab.__file__).resolve().parents[1] / ".github" / "pull_request_template.md").read_text(encoding="utf-8")
+        self.assertEqual(checklist(offered), checklist(written))
+        self.assertGreater(len(checklist(written)), 1)
+
+    def test_the_test_command_it_asks_for_builds_as_the_gate_builds(self):
+        """The checklist's test command carries every `CARGO_PROFILE_CI_*`
+        setting the gate's unit-test job builds with, and no other.
+
+        ⚠ It carried none while the gate set `CARGO_PROFILE_CI_LTO=off`
+        (#7332), so every local run of the suite built with the profile's
+        thin-local LTO: the same tests, on nearly twice the build.
+        """
+        workflow = (Path(collab.__file__).resolve().parents[1] / ".github" / "workflows" / "tests.yml").read_text(encoding="utf-8")
+        job = workflow[workflow.index("\n  cargo-test:\n"):]
+        job = job[:re.search(r"\n  [a-z][a-z-]*:\n", job[1:]).start() + 1]
+        gate = dict(re.findall(r"^      (CARGO_PROFILE_CI_[A-Z_]+): \"?([^\"\n]+)\"?$", job, re.MULTILINE))
+        self.assertEqual(gate, {"CARGO_PROFILE_CI_LTO": "off"},
+                         "the gate's settings changed: change the checklist's command with them")
+        written = collab.format_claim_body(
+            machine="m", agent="a", task="t", paths=["p"], coordinated=())
+        commands = [line for line in written.splitlines() if "cargo test" in line]
+        self.assertEqual(len(commands), 1, commands)
+        asked = dict(re.findall(r"(CARGO_PROFILE_CI_[A-Z_]+)=(\S+)", commands[0]))
+        self.assertEqual(asked, gate)
+        self.assertIn(" cargo test --profile ci --locked`", commands[0])
 
     def test_the_required_count_follows_the_template(self):
         template = collab.format_claim_body(
