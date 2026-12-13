@@ -15,6 +15,7 @@ import tempfile
 import textwrap
 import unittest
 from pathlib import Path
+from unittest import mock
 
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "tools"))
@@ -295,6 +296,40 @@ class ChoosingFiles(unittest.TestCase):
     def test_a_name_that_matches_nothing_is_an_error_not_an_empty_pass(self):
         with self.assertRaises(SystemExit):
             runner.select(self.NAMES, ["test_gene.py"])
+
+
+class HowManyAtATime(unittest.TestCase):
+    def test_three_files_to_every_two_cores(self):
+        self.assertEqual([runner.files_at_a_time(cores) for cores in (1, 2, 3, 4, 8, 10, 16)],
+                         [1, 3, 4, 6, 12, 15, 24])
+
+    def test_the_hosted_runner_gets_the_six_that_was_measured(self):
+        """Four cores. Six was faster than four on all three runners tried,
+        and sixteen broke a file that passes by itself."""
+        self.assertEqual(runner.files_at_a_time(4), 6)
+
+    def test_a_machine_that_cannot_count_its_cores_runs_one(self):
+        self.assertEqual(runner.files_at_a_time(None), 1)
+        self.assertEqual(runner.files_at_a_time(0), 1)
+
+    def asked(self, *arguments, cores=4):
+        """How many at a time a run with these arguments runs and reports."""
+        with mock.patch.object(runner.os, "cpu_count", return_value=cores), \
+                mock.patch.object(runner, "test_files", return_value=["test_a.py"]), \
+                mock.patch.object(runner, "run_all", return_value=([], [])) as ran, \
+                mock.patch.object(runner, "report", return_value=True) as reported:
+            self.assertEqual(runner.main(list(arguments)), 0)
+        self.assertEqual(ran.call_args.kwargs["jobs"], reported.call_args.kwargs["jobs"])
+        return ran.call_args.kwargs["jobs"]
+
+    def test_a_run_given_no_number_uses_it(self):
+        self.assertEqual(self.asked(), 6)
+        self.assertEqual(self.asked(cores=10), 15)
+        self.assertEqual(self.asked(cores=None), 1)
+
+    def test_a_number_given_is_the_number_used(self):
+        self.assertEqual(self.asked("--jobs", "2"), 2)
+        self.assertEqual(self.asked("--jobs", "9", cores=2), 9)
 
 
 class TheWorkflowRunsAllOfIt(unittest.TestCase):

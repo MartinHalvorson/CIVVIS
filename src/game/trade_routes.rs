@@ -13,20 +13,40 @@
 use super::*;
 
 impl Game {
-    /// Trading capacity: 1 with Foreign Trade, plus capacity granted by
-    /// capacity-bearing buildings and explicit modifiers. Commercial Hubs and
-    /// Harbors unlock their respective trade building, but do not themselves
-    /// add a route slot in the shipped Civ VI rules.
+    /// Foreign Trade, leader abilities and trade buildings grant route slots.
+    /// Commercial Hubs and Harbors unlock their respective trade building.
     pub fn trade_capacity(&self, pid: usize) -> i64 {
         if let Some(capacity) = self.observed_trade_capacity.get(&pid) {
             return *capacity;
         }
         let p = &self.players[pid];
+        // TRAIT_JOAO_TRADE_ROUTE_ON_MEET grants one slot on first contact
+        // with each major. The permanent contact set remembers even an
+        // eliminated rival. In civvis-t11-20261208T225622Z Portugal has a
+        // slot on t15, six turns before Foreign Trade unlocks the Trader.
+        let contacts = if self.owns_civ_unique(pid, "Portugal")
+            && self
+                .observed_leader_types
+                .get(&pid)
+                .is_none_or(|leader| leader == "LEADER_JOAO_III")
+        {
+            p.met
+                .iter()
+                .filter(|&&other| {
+                    other != pid
+                        && self.players.get(other).is_some_and(|player| {
+                            !player.is_minor && !player.is_barbarian && !player.is_free_city
+                        })
+                })
+                .count() as i64
+        } else {
+            0
+        };
         let tree_capacity = self.tree_effect(pid, "trade_route_capacity") as i64;
         if tree_capacity <= 0 {
-            return 0;
+            return contacts;
         }
-        let mut cap = tree_capacity;
+        let mut cap = tree_capacity + contacts;
         for city in self.cities.values().filter(|city| city.owner == pid) {
             // Market and Lighthouse are the same either/or capacity tier.
             // This follows the installed rules database: both attach
@@ -80,20 +100,56 @@ impl Game {
         self.routes.iter().filter(|r| r.owner == pid).count() as i64
     }
 
-    /// Standard-speed Gathering Storm route duration. A Trader must complete
-    /// whole round trips and may finish only after the era-scaled minimum end
-    /// turn: 20 turns through Classical, then +10 in Medieval/Renaissance,
-    /// +20 in Industrial through Atomic, and +30 in Information/Future.
-    pub(crate) fn trade_route_duration(one_way_distance: u32, world_era: usize) -> u32 {
-        let minimum_end_turn = 20
-            + match world_era {
-                0 | 1 => 0,
-                2 | 3 => 10,
-                4..=6 => 20,
-                _ => 30,
-            };
+    /// TRADE_ROUTE_TURN_DURATION_BASE and Eras_XP2.TradeRouteMinimumEndTurnChange.
+    /// Online halves the minimum, while the Trader still moves one tile per turn.
+    fn trade_route_minimum(speed: GameSpeed, world_era: usize) -> u32 {
+        let extra = match world_era {
+            0 | 1 => 0,
+            2 | 3 => 10,
+            4..=6 => 20,
+            _ => 30,
+        };
+        (20 + extra) * speed.cost_percent() / 100
+    }
+
+    /// The first complete round trip strictly beyond the current minimum.
+    pub(crate) fn trade_route_duration(&self, one_way_distance: u32, world_era: usize) -> u32 {
+        let minimum = Self::trade_route_minimum(self.game_speed, world_era);
+        Self::round_trip_duration(one_way_distance, minimum)
+    }
+
+    fn round_trip_duration(one_way_distance: u32, minimum: u32) -> u32 {
         let round_trip = one_way_distance.max(1).saturating_mul(2);
-        round_trip.saturating_mul(minimum_end_turn / round_trip + 1)
+        round_trip.saturating_mul(minimum / round_trip + 1)
+    }
+
+    /// A route due home this turn completed its last step in the old era.
+    /// A later return must clear the new minimum. For an unchanged path,
+    /// the difference between the two durations is exactly the extra laps.
+    /// This preserves the original departure even across multiple era changes.
+    pub(super) fn extend_trade_routes_for_era(&mut self, previous: usize) {
+        let old = Self::trade_route_minimum(self.game_speed, previous);
+        let new = Self::trade_route_minimum(self.game_speed, self.world_era);
+        if new <= old {
+            return;
+        }
+        for route in &mut self.routes {
+            if route.ends <= self.turn {
+                continue;
+            }
+            let (Some(a), Some(b)) = (self.cities.get(&route.origin), self.cities.get(&route.dest))
+            else {
+                continue;
+            };
+            let steps = self.map.distance(a.pos, b.pos).max(1) as u32;
+            let before = Self::round_trip_duration(steps, old);
+            // A mirrored route has a placeholder deadline beyond the game.
+            if route.ends - self.turn > before {
+                continue;
+            }
+            let after = Self::round_trip_duration(steps, new);
+            route.ends = route.ends.saturating_add(after - before);
+        }
     }
 
     /// Origin-city yields of a route by destination districts (Civ 6 vanilla
@@ -308,8 +364,9 @@ impl Game {
         let distance = self
             .wdist(self.cities[&origin].pos, self.cities[&dest].pos)
             .max(1) as u32;
-        let ends = self.turn
-            + self.standard_duration(Self::trade_route_duration(distance, self.world_era));
+        let ends = self
+            .turn
+            .saturating_add(self.trade_route_duration(distance, self.world_era));
         self.routes.push(TradeRoute {
             origin,
             dest,

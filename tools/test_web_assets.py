@@ -2035,17 +2035,20 @@ eq(built(deep).filter(i => i > 2)[0], 22, "the list's rows shift every later sea
 const live = plan(100, 0, 320);
 eq(live.w.stale({scrollTop:0, clientHeight:320}), false, "top of a fresh window");
 eq(live.w.stale({scrollTop:15 * 32, clientHeight:320}), true, "two rows from the unbuilt part");
-// The masthead opens on four rows (operator 2026-12-06), in whole rows and
-// never more than its share of the map. Before a table is drawn its chrome
-// is the 50px guess.
-eq(playerHudSeatHeight(100, 900), 178, "four rows and the guessed chrome");
-eq(playerHudSeatHeight(8, 900), 178, "a longer table scrolls past the fourth row");
-// Once the drawn table is read, the fourth row ends at the masthead's edge.
+// The masthead opens on six rows (operator 2026-12-13: all of a six-player
+// world, the top six of a larger one), in whole rows and never more than its
+// share of the map. Before a table is drawn its chrome is the 50px guess.
+eq(playerHudSeatHeight(100, 900), 242, "six rows and the guessed chrome");
+eq(playerHudSeatHeight(8, 900), 242, "a longer table scrolls past the sixth row");
+// Once the drawn table is read, the last row ends at the masthead's edge.
 playerHudChrome = 32;
-eq(playerHudSeatHeight(4, 900), 160, "four seats, no room past the fourth row");
-eq(playerHudSeatHeight(12, 900), 160, "twelve seats open on four rows");
+eq(playerHudSeatHeight(6, 900), 224, "six seats, every one showing, no room past the sixth row");
+eq(playerHudSeatHeight(7, 900), 224, "seven seats open on the top six");
+eq(playerHudSeatHeight(12, 900), 224, "twelve seats open on six rows");
+eq(playerHudSeatHeight(4, 900), 160, "four seats end under the fourth row");
 eq(playerHudSeatHeight(3, 900), 128, "three seats take three rows");
-eq(playerHudSeatHeight(100, 300), 106, "a short map keeps its share, down to the two-seat floor");
+eq(playerHudSeatHeight(6, 500), 192, "a short map keeps its share: five whole rows of the six");
+eq(playerHudSeatHeight(100, 300), 106, "down to the two-seat floor");
 console.log("hud window checks passed");
 """
 
