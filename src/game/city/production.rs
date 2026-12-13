@@ -19,6 +19,9 @@
 use super::*;
 use crate::shared_sort::SharedSort;
 
+#[cfg(test)]
+mod progress_cost_tests;
+
 impl Game {
     pub fn item_cost(&self, item: &Item) -> f64 {
         self.game_speed.scale(self.base_item_cost(item))
@@ -62,6 +65,14 @@ impl Game {
     pub fn item_cost_for(&self, pid: usize, item: &Item) -> f64 {
         let standard = self.base_item_cost(item);
         match item {
+            // Units.CostProgressionModel = COST_PROGRESSION_GAME_PROGRESS,
+            // Param1 = 400 for UNIT_TRADER and UNIT_LAHORE_NIHANG. Their
+            // price runs from 1x to 4x as the leading tree advances.
+            Item::Unit { unit } if matches!(unit.as_str(), "trader" | "nihang") => {
+                let percent = (100.0 * self.game_progress_ratio(pid)).round();
+                let progressed = (standard * (100.0 + 3.0 * percent) / 100.0).floor();
+                self.game_speed.scale(progressed).floor()
+            }
             Item::Unit { unit } if unit == "settler" => self.game_speed.scale(
                 standard
                     + 30.0
