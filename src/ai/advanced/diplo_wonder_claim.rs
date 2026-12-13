@@ -331,7 +331,11 @@ impl AdvancedAi {
                         - g.item_invested_production(cid, &item);
                     remaining.max(0.0) / production
                 });
-                let early = finisher_on && points >= DIPLO_FINISHER_POINTS && turns <= clock;
+                // `statue-claim-counts-to-twenty`: the same start past the
+                // bar for every seat the claim serves, when the wonder's
+                // points make twenty as it lands. False with the gene off.
+                let early = (finisher_on && points >= DIPLO_FINISHER_POINTS && turns <= clock)
+                    || self.statue_counts_to_twenty(g, pid, points, turns, clock);
                 (early || turns <= DIPLO_WONDER_MAX_TURNS).then_some((item, points, turns))
             })
             .max_by(|a, b| {
@@ -717,6 +721,10 @@ impl AdvancedAi {
             && matches!(&item, Item::Wonder { wonder, .. } if *wonder == MAHABODHI_TEMPLE)
         {
             ("its two Apostles", "religion-seat-claims-the-mahabodhi")
+        } else if turns > DIPLO_WONDER_MAX_TURNS && !self.diplo_finisher_on(g) {
+            // `statue-claim-counts-to-twenty`: only it starts a wonder past
+            // the bar for a seat the finisher does not serve.
+            ("the Diplomatic victory", "statue-claim-counts-to-twenty")
         } else {
             ("the Diplomatic victory", "diplo-seat-wonder-claim")
         };

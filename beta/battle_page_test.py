@@ -27,10 +27,24 @@ import ast
 import html
 import pathlib
 import re
+import sys
 import unittest
 
 BETA = pathlib.Path(__file__).resolve().parent
 ROOT = BETA.parent
+sys.path.insert(0, str(BETA))
+
+from changed_paths import untouched  # noqa: E402
+
+#: What a pull request has to change for the README's setup section to be
+#: its doing. The README is edited on `main` directly, with no pull request
+#: and so no check (28 times between 2026-11-05 and 12-13), and an edit that
+#: drops the section's anchors is a fault on `main`: this job's tests failed
+#: on `main` for 25 pushes in three spells on 2026-12-13, and on the pull
+#: requests merged with it meanwhile. A pull request that changes neither
+#: file is not held to the section; `main` is, on every push.
+README_INPUTS = ("README.md", "beta/battle_page_test.py")
+README_IS_MAINS = "this pull request does not change the README; main answers for it on every push"
 PAGE = (BETA / "battle.html").read_text(encoding="utf-8")
 README = (ROOT / "README.md").read_text(encoding="utf-8")
 VIEWER = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
@@ -222,6 +236,8 @@ class SetupPage(unittest.TestCase):
         self.assertRegex(VIEWER, rf'<a class="home-link" id="civ6betalink" href="/{ADDRESS}" target="_top" ')
 
     def test_the_readme_points_here_for_setup(self):
+        if untouched(*README_INPUTS):
+            raise unittest.SkipTest(README_IS_MAINS)
         # The next heading can change when the simulator is renamed.
         start = README.index('<a id="play-against-civvis-in-your-own-civ-6">')
         title = README.index("\n## ", start) + 1
@@ -235,6 +251,66 @@ class SetupPage(unittest.TestCase):
         # Old links to the section still land on it.
         self.assertIn('<a id="play-against-civvis-in-your-own-civ-6"></a>', section)
         self.assertIn('<a id="play-against-civvisai-agents-in-civ-6"></a>', section)
+
+
+class TheReadmeSectionHoldsWhoeverChangedTheReadme(unittest.TestCase):
+    """A README edited on `main` is `main`'s to answer for, and the pull
+    request that edits it is that pull request's."""
+
+    # Not the real README: these must hold on a day when it is the one at
+    # fault, which is the day they are for.
+    GOOD = (
+        "# CIVVIS\n\nWatch it play.\n\n"
+        '<a id="play-against-civvis-in-your-own-civ-6"></a>\n'
+        '<a id="play-against-civvisai-agents-in-civ-6"></a>\n'
+        f"## Battle CIVVIS AI in Civ 6\n\n[Set it up]({URL}).\n\n## Licence and trademarks\n\nMIT.\n"
+    )
+    CUT = "# CIVVIS\n\nWatch it play.\n"
+
+    def outcome(self, readme, changed):
+        """How the section's test ends with `readme` as the README, on a
+        pull request that changes `changed` (None: no list, as on `main`)."""
+        import os
+        import tempfile
+        from unittest import mock
+
+        import changed_paths
+
+        environ = {name: value for name, value in os.environ.items() if name != changed_paths.ENV}
+        with tempfile.TemporaryDirectory() as folder:
+            if changed is not None:
+                listing = pathlib.Path(folder) / "changed-paths"
+                listing.write_text("".join(path + "\n" for path in changed), encoding="utf-8")
+                environ[changed_paths.ENV] = str(listing)
+            result = unittest.TestResult()
+            with mock.patch.object(sys.modules[__name__], "README", readme), \
+                    mock.patch.dict(os.environ, environ, clear=True):
+                SetupPage("test_the_readme_points_here_for_setup").run(result)
+        if result.failures or result.errors:
+            return "failed"
+        return "skipped" if result.skipped else "passed"
+
+    def test_main_and_the_pull_request_that_changes_it_are_held_to_it(self):
+        for changed in (None, ["README.md"], ["src/game.rs", "README.md"], ["beta/battle_page_test.py"]):
+            with self.subTest(changed=changed):
+                self.assertEqual(self.outcome(self.GOOD, changed), "passed")
+                self.assertEqual(self.outcome(self.CUT, changed), "failed")
+
+    def test_a_pull_request_that_changes_neither_is_not(self):
+        for changed in (["src/game.rs"], ["docs/README.md", "beta/battle.html"], []):
+            with self.subTest(changed=changed):
+                self.assertEqual(self.outcome(self.CUT, changed), "skipped")
+                self.assertEqual(self.outcome(self.GOOD, changed), "skipped")
+
+    def test_only_this_one_test_stands_down(self):
+        """Everything else here reads the page and the site, which a pull
+        request is always held to."""
+        source = pathlib.Path(__file__).read_text(encoding="utf-8")
+        self.assertEqual(source.count("\n        if untouched(*README_INPUTS):\n"), 1)
+        self.assertEqual(README_INPUTS, ("README.md", "beta/battle_page_test.py"))
+        body = source.split("    def test_the_readme_points_here_for_setup(self):\n", 1)[1]
+        self.assertTrue(body.startswith(
+            "        if untouched(*README_INPUTS):\n            raise unittest.SkipTest(README_IS_MAINS)\n"))
 
 
 if __name__ == "__main__":

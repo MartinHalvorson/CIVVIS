@@ -111,6 +111,32 @@ class WhatCountsAsFiring(unittest.TestCase):
         fired, _ = gene_fires.firing_evidence()
         self.assertIn("escort-unstick", fired)
 
+    def test_a_screen_is_read_once_and_again_only_when_it_changes(self):
+        """The committed screens are hundreds of megabytes and several tests
+        here ask for them; one reading has to serve them all, and a file that
+        is rewritten must still be read again."""
+        with TemporaryDirectory() as tmp:
+            screens = Path(tmp)
+            probe = screens / "probe.json"
+            probe.write_text(json.dumps(_screen([_row("flat")])), encoding="utf-8")
+            with mock.patch.object(gene_fires, "SCREENS", screens):
+                first = gene_fires.firing_evidence()
+                with mock.patch.object(gene_fires.json, "loads",
+                                       side_effect=AssertionError("read twice")):
+                    self.assertEqual(gene_fires.firing_evidence(), first)
+                self.assertEqual(first, ({}, [("probe.json", "flat")]))
+                # Same path, different content of a different length.
+                probe.write_text(
+                    json.dumps(_screen([_row("moved", win_se_pp=0.7), _row("flat")])),
+                    encoding="utf-8")
+                fired, flat = gene_fires.firing_evidence()
+                self.assertEqual(fired, {"moved": ["probe.json"]})
+                self.assertEqual(flat, [("probe.json", "flat")])
+                # The caller's copy is its own: changing it changes no later answer.
+                fired["moved"].append("not a screen")
+                self.assertEqual(gene_fires.firing_evidence()[0],
+                                 {"moved": ["probe.json"]})
+
 
 class ProbesAreNotLedgerSources(unittest.TestCase):
     """Three map pairs must never price a gene, and only a name stops them.

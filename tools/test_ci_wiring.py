@@ -29,6 +29,7 @@ nobody can tell apart from an oversight.
 from __future__ import annotations
 
 import re
+import sys
 import unittest
 from fnmatch import fnmatch
 from pathlib import Path
@@ -71,15 +72,25 @@ CANNOT_RUN_IN_CI = {
 }
 
 
-# `collaboration-policy.yml` runs `unittest discover -s tools -p 'test_*.py'`,
-# so a suite matching that pattern is wired by discovery and needs no name in a
-# workflow. Detected rather than assumed: if that step is ever narrowed or
+# `collaboration-policy.yml` runs `tools/run_tool_tests.py`, which collects
+# every suite matching its `PATTERN` the way `unittest discover -s tools` does
+# and runs them side by side. A suite matching that pattern is therefore wired
+# by discovery and needs no name in a workflow. Detected rather than assumed:
+# if that step is ever narrowed (an argument is a file name or a glob) or
 # removed, these files stop counting as wired and this gate says so.
+RUNNER = re.compile(r"run: python3 tools/run_tool_tests\.py[ \t]*$", re.MULTILINE)
+# The command the runner replaced, still honoured if a workflow goes back to it.
 DISCOVERY = re.compile(r"unittest discover -s tools -p '(?P<pattern>[^']+)'")
 
 
 def discovery_pattern() -> str | None:
-    found = DISCOVERY.search(workflow_text())
+    workflows = workflow_text()
+    if RUNNER.search(workflows):
+        sys.path.insert(0, str(TOOLS))
+        import run_tool_tests  # noqa: PLC0415
+
+        return run_tool_tests.PATTERN
+    found = DISCOVERY.search(workflows)
     return found.group("pattern") if found else None
 
 
@@ -132,7 +143,7 @@ class AToolThatSaysItRunsInCiRunsInCi(unittest.TestCase):
 
     def test_a_suite_collected_by_discovery_counts_as_wired(self):
         """This file is the case in point: no workflow names it, and
-        `unittest discover -s tools` runs it on every pull request."""
+        `tools/run_tool_tests.py` runs it on every pull request."""
         pattern = discovery_pattern()
         self.assertIsNotNone(
             pattern, "no workflow discovers tools/ suites any more; that is the "
