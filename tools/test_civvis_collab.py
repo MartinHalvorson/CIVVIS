@@ -2768,7 +2768,7 @@ class DoomedChecksTests(unittest.TestCase):
     def test_the_gate_and_the_cost_check_are_told_apart(self):
         rows = [self.running("cargo-test"), self.running("paired-cost", run=6),
                 self.row("paired-cost-baseline", "FAILURE", run=6, job=2),
-                self.row("rust-tool-tests", "SUCCESS", job=3)]
+                self.row("rust-target-tests", "SUCCESS", job=3)]
         (said,) = collab.doomed_checks(rows)
         self.assertTrue(said.startswith("paired-cost (the paired-cost-baseline job"))
 
@@ -4613,7 +4613,7 @@ class WhyTests(unittest.TestCase):
         rows = [
             self.row("cargo-test", job=1),
             self.row("rust-warnings", "CANCELLED", job=2),
-            self.row("rust-tool-tests", "TIMED_OUT", job=3),
+            self.row("control-mod", "TIMED_OUT", job=3),
             self.row("rust-target-tests", "", job=4, status="IN_PROGRESS"),
             self.row("paired-cost", "SUCCESS", job=5),
             # An older failure a newer run has replaced, and an older pass a
