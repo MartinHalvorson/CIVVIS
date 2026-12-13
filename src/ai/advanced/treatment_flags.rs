@@ -601,6 +601,10 @@ impl AdvancedAi {
         /// for a unit that moved this turn; see
         /// `advanced/fortify_waits_a_turn.rs`.
         fortify_waits_a_turn => enable_fortify_waits_a_turn, disable_fortify_waits_a_turn;
+        /// Opt-in gene `frame-steps-past-a-refusal`: the turn's last frame
+        /// skips a refused order and runs the rest; see
+        /// `advanced/frame_steps_past_a_refusal.rs`.
+        frame_steps_past_a_refusal => enable_frame_steps_past_a_refusal, disable_frame_steps_past_a_refusal;
         /// Opt-in gene `founding-voyage-3`: version two's voyage holds one
         /// heading, follows the coast and sails for land once it was seen;
         /// see `advanced/maori_founds_from_the_sea.rs`.

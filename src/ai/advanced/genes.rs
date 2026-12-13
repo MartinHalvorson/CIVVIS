@@ -6475,6 +6475,16 @@ pub const GENES: &[Gene] = &[
     // fortifies standing still on a later turn. Opt-in, live bridge only;
     // see `advanced/fortify_waits_a_turn.rs`.
     Gene { tag: "fortify-waits-a-turn", field: "fortify_waits_a_turn", kind: Kind::OptIn, enable: AdvancedAi::enable_fortify_waits_a_turn, disable: AdvancedAi::disable_fortify_waits_a_turn },
+    // `frame-steps-past-a-refusal` (2026-12-13): Deity-proxy replays (seeds
+    // 2026121290007, …017, …262) froze most of our army for runs of 5-10
+    // war turns: …007 t121-128 left 19-22 of 27-28 soldiers where they
+    // stood, every turn. Each frame stopped at its first refused ordinary
+    // order (a TradeRoute for a trader the board refused, or a MoveTo or
+    // UpgradeUnit); the replans re-issued the same order first, so all three
+    // frames stopped there and every move behind it was dropped. On the last
+    // frame there is no replan to wait for: skip the refused order and run
+    // the rest. See `advanced/frame_steps_past_a_refusal.rs`.
+    Gene { tag: "frame-steps-past-a-refusal", field: "frame_steps_past_a_refusal", kind: Kind::OptIn, enable: AdvancedAi::enable_frame_steps_past_a_refusal, disable: AdvancedAi::disable_frame_steps_past_a_refusal },
     // Hotseat check game fast1-A-0802Z seat p1 (Kupe, 2026-11-28): with
     // version two armed the Settler sailed fifteen turns, saw 243 water plots
     // and no land, and held no city: its goal, the known sea's edge nearest
