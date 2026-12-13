@@ -159,6 +159,8 @@ mod stranded_scientist_passes_the_claim;
 mod unit_identity;
 #[path = "civvis_orders/verification.rs"]
 mod verification;
+#[path = "civvis_orders/worked_improvement.rs"]
+mod worked_improvement;
 
 #[cfg(test)]
 #[path = "civvis_orders/great_person_reservation_tests.rs"]
@@ -6752,6 +6754,16 @@ fn decide(
     let high_districts = native_district_high_ground::retarget(ai, mirror_state, &mut orders);
     if high_districts > 0 {
         note_bits.push(format!("native_district_high_ground={high_districts}"));
+    }
+    let saved = worked_improvement::retarget(
+        ai,
+        mirror_state,
+        host_order_refusals,
+        state.turn,
+        &mut orders,
+    );
+    if saved > 0 {
+        note_bits.push(format!("worked_improvements_saved={saved}"));
     }
     if let Some((allowed, previous_ours)) = &observed_first_pad {
         let held = keep_observed_first_pad_floor(&mut orders, allowed, previous_ours, ours);

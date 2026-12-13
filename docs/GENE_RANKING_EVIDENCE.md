@@ -207,6 +207,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | `napoleon-sustains-the-offensive` | off (unmeasured) | Napoleon's maxim VI: with 1.3x the hostile strength in the field, or the power of the plan's target, the offensive does not pause to muster. | 1 \| 1 |
 | `napoleon-turns-to-the-attack-with-care` | off (unmeasured) | Napoleon's maxim XIX: for 16 Standard turns after a city was threatened, the wounded heal and the army gathers before it attacks, and no major is declared on. | 1 \| 1 |
 | `outgunned-peace-learns-the-upgrade-3` | off (unmeasured) | Opt-in gene `outgunned-peace-learns-the-upgrade-3`: version 1's peace arm, also read for a neighbour five technologies ahead off a Science race; see `advanced/outgunned_peace_learns_the_upgrade_3.rs`. | 2 \| 3 |
+| `religion-seat-enhances-before-the-inquisition` | off (unmeasured) | Opt-in gene `religion-seat-enhances-before-the-inquisition`: a Religion seat's Apostle evangelizes the missing beliefs before the defensive Inquisition; see `advanced/religion_seat_enhances_before_the_inquisition.rs`. | 1 \| 1 |
 | `statue-claim-counts-to-twenty` | off (unmeasured) | Opt-in gene `statue-claim-counts-to-twenty`; see `advanced/statue_claim_counts_to_twenty.rs`. | 1 \| 1 |
 | `unique-improvement-closes-the-dark-age` | off (unmeasured) | Opt-in gene `unique-improvement-closes-the-dark-age`: the first unique improvement closes a near-miss Dark Age; see `advanced/unique_improvement_closes_the_age.rs`. | 1 \| 1 |
 
