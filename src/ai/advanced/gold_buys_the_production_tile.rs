@@ -32,7 +32,8 @@
 //! 2 Production purchases that offered no gain in combined Food and Production
 //! over a lower-production job, 148 went unworked for the next ten turns
 //! (Deity Science, Dec 6–12). Check this marginal purchase against the actual
-//! assignments. Keep richer tiles and visible resources eligible.
+//! assignments where the city has room to grow. Keep richer tiles and
+//! visible resources eligible.
 
 use super::*;
 
@@ -67,6 +68,11 @@ fn plain_tile_lacks_upgrade(g: &Game, pid: usize, cid: u32, pos: Pos) -> bool {
             .as_deref()
             .is_some_and(|res| g.resource_visible_to(pid, res))
     {
+        return false;
+    }
+    // With less than one Housing left, growth runs at a quarter rate
+    // or slower. Trading Food for Production can be worth it there.
+    if g.city_housing_headroom(&g.cities[&cid]) < 1.0 {
         return false;
     }
     !worked.iter().any(|&old| {
