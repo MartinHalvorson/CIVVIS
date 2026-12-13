@@ -39,6 +39,68 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # ⚠ ONE GATE, FOUR COMPILES, SIDE BY SIDE. `cargo-test` was one job that
+  # compiled this crate one build after another: a `cargo check` for the
+  # warnings ratchet, the library's test harness together with the library
+  # itself for nextest, and then the whole library a second time for the
+  # developer tools, because their feature changes its fingerprint. Measured
+  # 2026-12-13 over the 46 most recent runs that compiled Rust: 24.6 minutes
+  # median, of which 1.6 was the check, 12.5 compiling for nextest, 3.0
+  # running those tests, 4.7 recompiling for the tools and 1.4 running theirs.
+  # Nineteen of twenty-five minutes were compilation, on a job no other
+  # required check comes within fifteen minutes of, and nothing was waiting
+  # on a runner (median queue 0.1 minutes).
+  #
+  # The builds do not depend on one another, so each has its own job:
+  #
+  #   cargo-test          the library's unit tests (`--lib`), then the
+  #                       repository ratchets, then the verdict below
+  #   rust-target-tests   every other test target, and the doc-tests
+  #   rust-tool-tests     the developer tools' own tests
+  #   rust-warnings       the crate compiles without warnings
+  #
+  # Every command that ran before still runs, with the flags it had; only
+  # nextest's targets are divided between two jobs, and
+  # `tools/test_ci_gate.py` fails if the crate gains a target neither takes.
+  # The first run of the split: `cargo-test` 14.2 minutes (9.6 compiling the
+  # library's test harness, 2.9 running its 10,786 tests), `rust-target-tests`
+  # 8.6, `rust-tool-tests` 7.1, `rust-warnings` 2.5. The two nextest jobs ran
+  # 10,786 and 640 tests, the 11,426 the single job ran on the same day. The
+  # library's test harness is now the whole of the gate's length, so that is
+  # the build to make cheaper next.
+  #
+  # `cargo-test` is still the one name `main` requires. Its last step reads
+  # the other jobs of the run and fails unless each passed
+  # (`tools/ci_gate.py`), so nothing in branch protection or in `ship` has to
+  # know there are four. It is deliberately NOT an empty job that `needs:` the
+  # rest: such a job has no check run until they finish, so during a re-run
+  # the required name would still be showing the previous attempt's verdict.
+  scope:
+    # Starts the three Rust jobs, or none of them when the change cannot
+    # affect the Rust artifact. Same zero-diff guard as cargo-test.
+    if: github.event_name != 'pull_request' || github.event.pull_request.changed_files > 0
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      rust_gate: ${{ github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true' }}
+    steps:
+      # The decision reads two trees and one tool, so check out only the tool
+      # and the action. A push to `main` always runs the suite and needs
+      # neither.
+      - uses: actions/checkout@v4
+        if: github.event_name == 'pull_request'
+        with:
+          sparse-checkout: |
+            .github/actions
+            tools/ci_scope.py
+          sparse-checkout-cone-mode: false
+      - name: Decide whether this pull request needs Rust validation
+        id: scope
+        if: github.event_name == 'pull_request'
+        uses: ./.github/actions/rust-gate-scope
+        with:
+          base-sha: ${{ github.event.pull_request.base.sha }}
+
   cargo-test:
     # Hosted runners are free and unmetered on a public repository, which this
     # now is. They were briefly self-hosted because metered minutes on the
@@ -61,6 +123,10 @@ jobs:
     if: github.event_name != 'pull_request' || github.event.pull_request.changed_files > 0
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    permissions:
+      contents: read
+      # The last step lists this run's jobs to read the other verdicts.
+      actions: read
     env:
       CARGO_INCREMENTAL: 0
       # lld instead of GNU ld for the test binaries. Six test executables each
@@ -71,14 +137,24 @@ jobs:
       # If the gate's compile phase does not measurably improve, revert this —
       # the flag is not worth carrying for free.
       RUSTFLAGS: -C link-arg=-fuse-ld=lld
+      # No ThinLTO across the crate's own codegen units. `lto = false` in the
+      # `ci` profile does not mean none: Cargo still runs "thin local" LTO
+      # over the sixteen units, and `"off"` is the setting that stops it.
+      # Measured 2026-12-13 on these runners, one commit, opt-level 3 both
+      # ways (the table is on #7327): the library's test harness built in 7.8
+      # minutes against 9.1 and its tests ran in the same 3.2; the binaries
+      # and integration tests built in 3.6 against 7.8. Opt-level 1, ARM
+      # runners and 64 codegen units were measured beside it and not taken.
+      #
+      # Set here and not in Cargo.toml on purpose: `paired-cost` and the
+      # tournament tools build with this profile too, and what the setting
+      # does to simulation throughput has not been measured. Quoted so that
+      # no YAML reader takes it for `false`, which is the setting it replaces.
+      CARGO_PROFILE_CI_LTO: "off"
     steps:
       - uses: actions/checkout@v4
-      # The full Rust suite is the merge path's longest step, but recent CIVVIS
-      # work includes documentation, Python tooling, and the Civ VI Lua bridge.
-      # None can change the Rust artifact, while the checks below and
-      # collaboration-policy.yml still validate their own contracts.  Keep the
-      # allowlist in a tested tool and send every unknown path through the full
-      # suite rather than growing a fragile list of paths to exclude.
+      # Which changes need the Rust suite is decided in
+      # `.github/actions/rust-gate-scope`, shared with the `scope` job.
       #
       # This is a *step* decision, not a job-level `if`: `ship` needs the
       # required `cargo-test` status to conclude SUCCESS. A skipped job is not
@@ -86,21 +162,9 @@ jobs:
       - name: Decide whether this pull request needs Rust validation
         id: scope
         if: github.event_name == 'pull_request'
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: |
-          set -euo pipefail
-          # actions/checkout is intentionally shallow. Fetch just the event's
-          # base commit so the comparison is exact even while main advances.
-          # HEAD is GitHub's synthetic pull-request merge result, so compare
-          # its tree directly with the base tree; `...` would need a merge-base
-          # traversal that a depth-one checkout intentionally does not have.
-          git fetch --no-tags --depth=1 origin "$BASE_SHA"
-          # Do not allow Git's optional rename detection to hide a Rust-file
-          # deletion behind an allowlisted destination path.
-          git diff --no-renames --name-only -z "$BASE_SHA..HEAD" \
-            | python3 tools/ci_scope.py --paths0 \
-            | tee -a "$GITHUB_OUTPUT"
+        uses: ./.github/actions/rust-gate-scope
+        with:
+          base-sha: ${{ github.event.pull_request.base.sha }}
       - name: Fetch clean source revisions for ledger checks
         # `tools/genes.py check` reads the exact commit a stamped screen ran.
         # Keep this large test job shallow, but make its provenance decision
@@ -136,34 +200,8 @@ jobs:
                   check=True,
               )
           PY
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/rust-gate-toolchain
         if: github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true'
-      - name: Install lld with a resilient Ubuntu mirror
-        if: github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true'
-        run: bash .github/scripts/install-apt-packages.sh lld
-      # Only the dependency registry is cached. `target` was cached here too,
-      # but against this crate's shape it could not help: the workspace is a
-      # single ~220k-line crate with CARGO_INCREMENTAL pinned to 0, so any
-      # source change re-derives every `civvis` artifact from scratch and the
-      # only reusable bytes are the dozen small dependency crates. Worse, the
-      # lockfile-only key meant the entry hit exactly and was therefore never
-      # re-saved (actions/cache entries are immutable) — a frozen multi-GB
-      # `target/` from whichever commit first populated it, downloaded and
-      # unpacked on every run to contribute nothing. The key stays the
-      # lockfile, NOT the commit SHA: a SHA in the key means every push
-      # writes a new entry, nothing ever hits, and the 10 GB quota evicts
-      # itself. `-deps` is a fresh lineage so the old keys' dead payloads
-      # cannot be restored while they age out.
-      - uses: actions/cache@v4
-        if: github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true'
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-          key: cargo-ci-deps-${{ runner.os }}-${{ hashFiles('**/Cargo.lock') }}
-          restore-keys: |
-            cargo-ci-deps-${{ runner.os }}-
       # The `ci` profile inherits `release`, so tests run at the same
       # optimisation level; it only drops the single-codegen-unit and LTO
       # settings that exist to buy the production spectator about four percent
@@ -179,49 +217,21 @@ jobs:
       # And it prints per-test times, so the next 19-second sleeper shows up
       # in this log instead of hiding inside a two-minute total. Compilation
       # is identical (`--cargo-profile ci`); doc-tests do not run under
-      # nextest, so run them separately below. Research tables need `text`
-      # fences: an indented table otherwise becomes a failing Rust example.
-      # ⚠⚠ THE COMPILER HAD BEEN REPORTING REAL DEFECTS TO NOBODY. `cargo test`
-      # does not fail on warnings, so they accumulated on `main` unread — and
-      # two of them were not style. `settle_site_is_loyalty_doomed` and
-      # `barbarian_presence_at_home` were wrappers no production path called,
-      # kept compiling only because tests called them: seven and three test
-      # assertions exercising a function the shipped binary does not contain,
-      # while the code that ships took a different path. Three others were a
-      # second `#[test]` above a doc comment, which reads as two attributes and
-      # is a typo away from a test that does not run.
+      # nextest, so `rust-target-tests` runs them separately. Research tables
+      # need `text` fences: an indented table otherwise becomes a failing Rust
+      # example.
       #
-      # `rust-quality.yml` gates clippy and rustfmt on CHANGED FILES because
-      # those backlogs are large. Plain rustc warnings are a different case:
-      # the crate is at zero, so the whole crate can be held there. Restricted
-      # to `src/` on purpose — a future dependency's warning is not this
-      # repository's build to break.
-      - name: The crate compiles without warnings
-        if: github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true'
-        run: |
-          set -o pipefail
-          cargo check --profile ci --locked --all-targets --message-format short \
-            2>&1 | tee /tmp/check.txt || true
-          if grep -E '^src/[^:]*:[0-9]+:[0-9]+: warning:' /tmp/check.txt; then
-            echo
-            echo "The compiler reported the warnings above and nothing was failing on"
-            echo "them. Fix them, or if one is genuinely wanted, say so with a scoped"
-            echo "#[allow(..)] carrying the reason."
-            exit 1
-          fi
-          echo "no rustc warnings in src/"
+      # `--lib` here: the library's unit tests are by far the largest build
+      # of the gate and nothing else has to be compiled to run them (a test
+      # harness does not link the library it is built from). The binaries'
+      # own tests and the integration tests link the plain library instead,
+      # so they are built in `rust-target-tests`, where that library is
+      # compiled once and alone rather than beside this one on four cores.
       - uses: taiki-e/install-action@nextest
         if: github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true'
-      - name: Run Rust tests
+      - name: Run the library's unit tests
         if: github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true'
-        run: cargo nextest run --cargo-profile ci --locked
-      - name: Validate Rust documentation examples
-        if: github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true'
-        run: cargo test --doc --profile ci --locked
-
-      - name: Tournament settings, provenance, and isolated live-action regressions
-        if: github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true'
-        run: cargo test --profile ci --locked --features developer-tools --bin gene_screen --bin live_divergence --bin victory_eval --bin science_race
+        run: cargo nextest run --cargo-profile ci --locked --lib
 
       # ⚠ The worktree audit is the only guard against a whole class of loss
       # that is invisible to every other gate here: finished work left unstaged
@@ -293,6 +303,99 @@ jobs:
       # one by hand, or re-enters a source without regenerating, fails here.
       - name: The gene ledger, the verdict block and the ranking are current
         run: python3 tools/genes.py check
+      # The other compile jobs' verdicts become this job's. Listed here are
+      # only the jobs that are allowed to be absent or skipped; every other
+      # job of the run is discovered and has to have passed.
+      - name: Every other job of this gate passed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 tools/ci_gate.py \
+            --rust-gate "${{ github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true' }}" \
+            --rust-lane rust-target-tests \
+            --rust-lane rust-tool-tests \
+            --rust-lane rust-warnings \
+            --advisory published-build \
+            --advisory control-mod
+
+  # The three jobs below are the rest of the Rust gate: see the note above
+  # `scope`. Each compiles with the environment `cargo-test` compiles with.
+  rust-target-tests:
+    needs: scope
+    if: needs.scope.outputs.rust_gate == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      CARGO_INCREMENTAL: 0
+      RUSTFLAGS: -C link-arg=-fuse-ld=lld
+      CARGO_PROFILE_CI_LTO: "off"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/rust-gate-toolchain
+      - uses: taiki-e/install-action@nextest
+      # Everything `cargo nextest run` selects by default except the library's
+      # unit tests: the test harness of each binary and every integration
+      # test under `tests/`.
+      - name: Run the binaries' own tests and the integration tests
+        run: cargo nextest run --cargo-profile ci --locked --bins --test '*'
+      - name: Validate Rust documentation examples
+        run: cargo test --doc --profile ci --locked
+
+  rust-tool-tests:
+    needs: scope
+    if: needs.scope.outputs.rust_gate == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      CARGO_INCREMENTAL: 0
+      RUSTFLAGS: -C link-arg=-fuse-ld=lld
+      CARGO_PROFILE_CI_LTO: "off"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/rust-gate-toolchain
+      - name: Tournament settings, provenance, and isolated live-action regressions
+        run: cargo test --profile ci --locked --features developer-tools --bin gene_screen --bin live_divergence --bin victory_eval --bin science_race
+
+  rust-warnings:
+    needs: scope
+    if: needs.scope.outputs.rust_gate == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CARGO_INCREMENTAL: 0
+      RUSTFLAGS: -C link-arg=-fuse-ld=lld
+      CARGO_PROFILE_CI_LTO: "off"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/rust-gate-toolchain
+      # ⚠⚠ THE COMPILER HAD BEEN REPORTING REAL DEFECTS TO NOBODY. `cargo test`
+      # does not fail on warnings, so they accumulated on `main` unread — and
+      # two of them were not style. `settle_site_is_loyalty_doomed` and
+      # `barbarian_presence_at_home` were wrappers no production path called,
+      # kept compiling only because tests called them: seven and three test
+      # assertions exercising a function the shipped binary does not contain,
+      # while the code that ships took a different path. Three others were a
+      # second `#[test]` above a doc comment, which reads as two attributes and
+      # is a typo away from a test that does not run.
+      #
+      # `rust-quality.yml` gates clippy and rustfmt on CHANGED FILES because
+      # those backlogs are large. Plain rustc warnings are a different case:
+      # the crate is at zero, so the whole crate can be held there. Restricted
+      # to `src/` on purpose — a future dependency's warning is not this
+      # repository's build to break.
+      - name: The crate compiles without warnings
+        run: |
+          set -o pipefail
+          cargo check --profile ci --locked --all-targets --message-format short \
+            2>&1 | tee /tmp/check.txt || true
+          if grep -E '^src/[^:]*:[0-9]+:[0-9]+: warning:' /tmp/check.txt; then
+            echo
+            echo "The compiler reported the warnings above and nothing was failing on"
+            echo "them. Fix them, or if one is genuinely wanted, say so with a scoped"
+            echo "#[allow(..)] carrying the reason."
+            exit 1
+          fi
+          echo "no rustc warnings in src/"
 
   # The published build at civvis.ai/beta compiles this same crate for the
   # browser (`src/wasm.rs`, gated to wasm32). `cargo test` never builds that
