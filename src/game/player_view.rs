@@ -3,6 +3,29 @@
 use super::visibility::{GridSight, SightSet};
 use super::*;
 
+/// A grid visits positions in the same order as the map of sightings.
+/// Walk past each earlier coordinate once. The border pass can ask about an
+/// earlier position again, so a backwards query uses the original lookup
+/// and leaves the forward walk in place.
+fn tile_memory_reader<'a, T>(memory: &'a BTreeMap<Pos, T>) -> impl FnMut(&Pos) -> Option<&'a T> {
+    let mut entries = memory.iter();
+    let mut next = entries.next();
+    let mut last = None;
+    move |pos| {
+        if last.is_some_and(|previous| *pos < previous) {
+            return memory.get(pos);
+        }
+        last = Some(*pos);
+        while let Some((key, value)) = next {
+            if key >= pos {
+                return (key == pos).then_some(value);
+            }
+            next = entries.next();
+        }
+        None
+    }
+}
+
 impl Game {
     /// `rules` plus the synthetic unknown terrain the decision view needs.
     /// Every seat builds a view every turn, and adding that one terrain to a
@@ -79,10 +102,12 @@ impl Game {
                 }
                 tiles
             });
-        let known = |pos: &Pos| -> Option<&RememberedTile> {
-            match &merged {
-                Some(tiles) => tiles.get(pos).map(|(_, tile)| *tile),
-                None => self.players[pid].remembered_tiles.get(pos),
+        let mut personal = tile_memory_reader(&self.players[pid].remembered_tiles);
+        let mut shared = merged.as_ref().map(tile_memory_reader);
+        let mut known = |pos: &Pos| -> Option<&RememberedTile> {
+            match &mut shared {
+                Some(read) => read(pos).map(|(_, tile)| *tile),
+                None => personal(pos),
             }
         };
         let mut remembered = BTreeMap::new();
