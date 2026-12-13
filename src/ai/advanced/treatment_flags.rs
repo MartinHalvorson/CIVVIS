@@ -861,8 +861,8 @@ impl AdvancedAi {
         /// rests-on-nature`; see `advanced/napoleon_campaign.rs`.
         napoleon_frontier_rests_on_nature => enable_napoleon_frontier_rests_on_nature, disable_napoleon_frontier_rests_on_nature;
         /// Napoleon's maxim X: against 1.25x our strength, in the field or in
-        /// a major's army, blows pay more for the reply and for local odds.
-        /// Opt-in gene `napoleon-inferior-avoids-the-battle`; see
+        /// a major's army, soldiers keep out of reach and price the reply
+        /// higher. Opt-in gene `napoleon-inferior-avoids-the-battle`; see
         /// `advanced/napoleon_campaign.rs`.
         napoleon_inferior_avoids_the_battle => enable_napoleon_inferior_avoids_the_battle, disable_napoleon_inferior_avoids_the_battle;
         /// Napoleon's maxim XII: a peaceful strategy holds for 24 Standard
@@ -886,8 +886,8 @@ impl AdvancedAi {
         /// Opt-in gene `napoleon-rallies-in-the-rear`; see
         /// `advanced/napoleon_campaign.rs`.
         napoleon_rallies_in_the_rear => enable_napoleon_rallies_in_the_rear, disable_napoleon_rallies_in_the_rear;
-        /// Napoleon's maxim XXXI: an even fight in the field is mustered to
-        /// nine tenths and focused, and a declaration on a major waits for
+        /// Napoleon's maxim XXXI: in an even fight in the field a soldier
+        /// keeps a friend beside it, and a declaration on a major waits for
         /// 1.5x its power. Opt-in gene `napoleon-reserves-every-chance`; see
         /// `advanced/napoleon_campaign.rs`.
         napoleon_reserves_every_chance => enable_napoleon_reserves_every_chance, disable_napoleon_reserves_every_chance;
