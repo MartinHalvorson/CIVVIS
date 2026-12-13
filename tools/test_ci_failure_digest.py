@@ -235,6 +235,318 @@ COMPILE = [
 ]
 
 
+def libtest_step(*extra_failures: str, died: bool = False) -> list:
+    """The gate's unit-test step as `cargo test` prints it: every test's
+    verdict as it finishes, then each failed test's output, then the count."""
+    printed = [
+        "    Finished `ci` profile [optimized] target(s) in 8m 17s",
+        "     Running unittests src/lib.rs (target/ci/deps/civvis-8ddb11e92cf84d16)",
+        "",
+        "running 10968 tests",
+        "test ai::advanced::tests::a_guard_shadows_the_settler ... ok",
+        f"test {A_TEST} ... {RED}FAILED{PLAIN}",
+        "test ai::advanced::tests::a_stalled_escort_is_released ... ok",
+        "test rules::tests::a_table_nobody_reads ... ignored",
+        f"test {B_TEST} ... FAILED",
+        "test server::tests::a_viewer_slower_than_the_pace_still_sees_every_turn has been running for over 60 seconds",
+        *(f"test {name} ... FAILED" for name in extra_failures),
+        "test ai::advanced::tests::a_settler_never_takes_a_poor_site ... ok",
+    ]
+    if died:
+        printed += [
+            "",
+            "thread 'orders::a_deep_recursion' has overflowed its stack",
+            "fatal runtime error: stack overflow, aborting",
+            "error: test failed, to rerun pass `--lib`",
+            "",
+            "Caused by:",
+            "  process didn't exit successfully: `/home/runner/work/civvis/civvis/target/ci/deps/"
+            "civvis-8ddb11e92cf84d16` (signal: 6, SIGABRT: process abort signal)",
+        ]
+        return step("cargo test --profile ci --locked --lib --no-fail-fast", *printed, failed=101)
+    printed += [
+        "",
+        "failures:",
+        "",
+        f"---- {A_TEST} stdout ----",
+        "",
+        f"thread '{A_TEST}' (17017) panicked at src/ai/advanced/tests/settling_tests.rs:1042:10:",
+        "the live seat dooms a site five tiles from an unresolved major border",
+        "note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace",
+        "",
+        f"---- {B_TEST} stdout ----",
+        "what the test printed before it failed",
+        "",
+        f"thread '{B_TEST}' (17020) panicked at src/game/victory_conditions.rs:2710:9:",
+        "assertion `left == right` failed: the agenda follows the switch",
+        "  left: 3",
+        " right: 2",
+        "",
+        "",
+        "failures:",
+        f"    {A_TEST}",
+        f"    {B_TEST}",
+        *(f"    {name}" for name in extra_failures),
+        "",
+        f"test result: {RED}FAILED{PLAIN}. {10966 - len(extra_failures)} passed; {2 + len(extra_failures)} failed; "
+        "64 ignored; 0 measured; 0 filtered out; finished in 121.79s",
+        "",
+        "error: test failed, to rerun pass `--lib`",
+    ]
+    return step("cargo test --profile ci --locked --lib --no-fail-fast", *printed, failed=101)
+
+
+class RustTestsInOneProcess(unittest.TestCase):
+    """The gate's unit tests since they stopped being a process each: what
+    `cargo test` prints is the harness's own account, not nextest's."""
+
+    EXPECTED = [
+        f"FAIL {A_TEST}",
+        "    at src/ai/advanced/tests/settling_tests.rs:1042:10",
+        "    the live seat dooms a site five tiles from an unresolved major border",
+        f"FAIL {B_TEST}",
+        "    at src/game/victory_conditions.rs:2710:9",
+        "    assertion `left == right` failed: the agenda follows the switch",
+        "    left: 3",
+        "    right: 2",
+    ]
+
+    def test_each_failed_test_is_said_once_with_its_place_and_its_words(self):
+        self.assertEqual(digest(job(SETUP, libtest_step())), self.EXPECTED + [
+            "Summary: 10966 passed; 2 failed; 64 ignored; 0 measured; 0 filtered out; finished in 121.79s",
+        ])
+
+    def test_a_failed_test_that_printed_nothing_is_still_named(self):
+        quiet = "game::tests::a_test_that_returned_an_error_and_said_nothing"
+        self.assertEqual(digest(job(SETUP, libtest_step(quiet))), self.EXPECTED + [
+            f"FAIL {quiet}",
+            "Summary: 10965 passed; 3 failed; 64 ignored; 0 measured; 0 filtered out; finished in 121.79s",
+        ])
+
+    def test_what_a_test_printed_before_it_panicked_is_not_its_message(self):
+        said = digest(job(SETUP, libtest_step()))
+        self.assertNotIn("    what the test printed before it failed", said)
+
+    def test_a_test_that_did_not_panic_gives_its_last_words(self):
+        printed = [
+            "running 2 tests",
+            "test a::it_returns_an_error ... FAILED",
+            "test a::another ... ok",
+            "",
+            "failures:",
+            "",
+            "---- a::it_returns_an_error stdout ----",
+            "setting up",
+            "Error: \"the ledger has no such batch\"",
+            "",
+            "",
+            "failures:",
+            "    a::it_returns_an_error",
+            "",
+            "test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s",
+            "",
+            "error: test failed, to rerun pass `--lib`",
+        ]
+        self.assertEqual(digest(job(SETUP, step("cargo test --lib", *printed, failed=101))), [
+            "FAIL a::it_returns_an_error",
+            "    setting up",
+            "    Error: \"the ledger has no such batch\"",
+            "Summary: 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s",
+        ])
+
+    def test_one_tests_output_stops_where_the_next_ones_starts(self):
+        printed = [
+            "failures:",
+            "",
+            "---- a::first stdout ----",
+            "the first has no panic in it",
+            "---- a::second stdout ----",
+            "thread 'a::second' (2) panicked at src/a.rs:2:2:",
+            "the second's words",
+            "",
+            "failures:",
+            "    a::first",
+            "    a::second",
+            "",
+            "test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s",
+        ]
+        self.assertEqual(digest(job(SETUP, step("cargo test --lib", *printed, failed=101))), [
+            "FAIL a::first",
+            "    the first has no panic in it",
+            "FAIL a::second",
+            "    at src/a.rs:2:2",
+            "    the second's words",
+            "Summary: 0 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s",
+        ])
+
+    def test_a_test_meant_to_panic_that_did_not_is_named(self):
+        printed = [
+            "test a::it_must_panic - should panic ... FAILED",
+            "",
+            "failures:",
+            "",
+            "---- a::it_must_panic stdout ----",
+            "note: test did not panic as expected at src/a.rs:9:4",
+            "",
+            "failures:",
+            "    a::it_must_panic",
+            "",
+            "test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
+        ]
+        self.assertEqual(digest(job(SETUP, step("cargo test --lib", *printed, failed=101))), [
+            "FAIL a::it_must_panic",
+            "    note: test did not panic as expected at src/a.rs:9:4",
+            "Summary: 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
+        ])
+
+    def test_a_step_that_ran_two_binaries_gives_both_counts(self):
+        printed = [
+            "---- a::one stdout ----",
+            "thread 'a::one' (2) panicked at src/a.rs:1:1:",
+            "one",
+            "",
+            "test result: FAILED. 4 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s",
+            "",
+            "     Running tests/later.rs (target/ci/deps/later-0123456789abcdef)",
+            "test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.20s",
+            "---- b::two stdout ----",
+            "thread 'b::two' (2) panicked at src/b.rs:2:2:",
+            "two",
+            "",
+            "test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.30s",
+        ]
+        self.assertEqual(digest(job(SETUP, step("cargo test --no-fail-fast", *printed, failed=101)))[-1],
+                         "Summary: 4 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s; "
+                         "then 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.30s")
+
+    def test_a_run_that_died_gives_its_last_words(self):
+        """A stack overflow ends the one process and every test still to
+        run with it. The harness prints no count; the thread that died names
+        the test."""
+        self.assertEqual(digest(job(SETUP, libtest_step(died=True))), [
+            f"FAIL {A_TEST}",
+            f"FAIL {B_TEST}",
+            "SIGABRT ended the test process before it finished; the last it said:",
+            "    thread 'orders::a_deep_recursion' has overflowed its stack",
+            "    fatal runtime error: stack overflow, aborting",
+        ])
+
+    def test_a_run_that_died_with_no_test_failed_before_it_says_so_too(self):
+        printed = [
+            "running 3 tests",
+            "test a::one ... ok",
+            "test a::slow has been running for over 60 seconds",
+            "",
+            "thread 'a::two' has overflowed its stack",
+            "fatal runtime error: stack overflow, aborting",
+            "error: test failed, to rerun pass `--lib`",
+            "",
+            "Caused by:",
+            "  process didn't exit successfully: `/w/target/ci/deps/civvis-0123` (signal: 6, SIGABRT: process abort signal)",
+        ]
+        self.assertEqual(digest(job(SETUP, step("cargo test --lib", *printed, failed=101))), [
+            "SIGABRT ended the test process before it finished; the last it said:",
+            "    thread 'a::two' has overflowed its stack",
+            "    fatal runtime error: stack overflow, aborting",
+        ])
+
+    def test_a_test_process_that_was_killed_is_not_a_build_out_of_memory(self):
+        """The same words from cargo, after "test failed": the build had
+        finished and tests were running, so "no test ran" would be wrong."""
+        printed = [
+            "running 3 tests",
+            "test a::one ... ok",
+            "error: test failed, to rerun pass `--lib`",
+            "",
+            "Caused by:",
+            "  process didn't exit successfully: `/w/target/ci/deps/civvis-0123` (signal: 9, SIGKILL: kill)",
+        ]
+        self.assertEqual(digest(job(SETUP, step("cargo test --lib", *printed, failed=101))), [
+            "SIGKILL ended the test process before it finished, and it said nothing first",
+        ])
+
+    def test_a_nextest_run_with_a_count_and_no_verdict_line_is_still_nextests(self):
+        """A log cut before the verdict lines, or a failure nextest counts
+        and this cannot read: the harness's lines inside it are one test's
+        own run and are not read as a second account."""
+        printed = [
+            "running 1 test",
+            f"test {A_TEST} ... FAILED",
+            f"---- {A_TEST} stdout ----",
+            f"thread '{A_TEST}' (17017) panicked at src/a.rs:1:1:",
+            "it broke",
+            "",
+            "test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 11390 filtered out; finished in 0.05s",
+            "────────────",
+            "     Summary [  76.397s] 11391 tests run: 11390 passed, 1 failed, 64 skipped",
+            "error: test run failed",
+        ]
+        self.assertEqual(digest(job(SETUP, step("cargo nextest run --lib", *printed, failed=100))),
+                         ["Summary: 11391 tests run: 11390 passed, 1 failed, 64 skipped"])
+
+    def test_a_dying_run_is_quoted_for_three_lines_and_no_more(self):
+        printed = [
+            "test a::one ... ok",
+            "a line a test wrote long before",
+            "and another",
+            "thread 'a::two' (9) panicked at src/a.rs:2:2:",
+            "a panic while panicking",
+            "thread caused non-unwinding panic. aborting.",
+            "error: test failed, to rerun pass `--lib`",
+            "",
+            "Caused by:",
+            "  process didn't exit successfully: `/w/target/ci/deps/civvis-0123` (signal: 6, SIGABRT: process abort signal)",
+        ]
+        self.assertEqual(digest(job(SETUP, step("cargo test --lib", *printed, failed=101))), [
+            "SIGABRT ended the test process before it finished; the last it said:",
+            "    thread 'a::two' (9) panicked at src/a.rs:2:2:",
+            "    a panic while panicking",
+            "    thread caused non-unwinding panic. aborting.",
+        ])
+
+    def test_under_nextest_each_failure_is_still_said_once(self):
+        """nextest shows a failed test's own harness run, with the harness's
+        lines in it. Reading those as well would name every failure twice."""
+        inner = [
+            f"        {RED}FAIL{PLAIN} [   0.052s] ( 6504/11391) civvis {A_TEST}",
+            "  stdout ───",
+            "",
+            "running 1 test",
+            f"test {A_TEST} ... FAILED",
+            "",
+            "failures:",
+            "",
+            f"---- {A_TEST} stdout ----",
+            f"thread '{A_TEST}' (17017) panicked at src/a.rs:1:1:",
+            "it broke",
+            "note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace",
+            "",
+            "failures:",
+            f"    {A_TEST}",
+            "",
+            "test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 11390 filtered out; finished in 0.05s",
+            "",
+            "────────────",
+            "     Summary [  76.397s] 11391 tests run: 11390 passed, 1 failed, 64 skipped",
+            "error: test run failed",
+        ]
+        self.assertEqual(digest(job(SETUP, step("cargo nextest run --lib", *inner, failed=100))), [
+            f"FAIL {A_TEST}",
+            "    at src/a.rs:1:1",
+            "    it broke",
+            "Summary: 11391 tests run: 11390 passed, 1 failed, 64 skipped",
+        ])
+
+    def test_a_python_suite_that_prints_the_harnesss_words_is_not_a_rust_failure(self):
+        """The tooling tests carry logs like these as fixtures and print
+        nothing of them when they pass; a step that fails for another reason
+        is not explained by a line that merely looks like a count."""
+        printed = ["test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.20s",
+                   "the ratchet moved: 3 genes have no evidence"]
+        self.assertEqual(digest(job(SETUP, step("python3 tools/gene_fires.py --max 0", *printed, failed=1))),
+                         printed)
+
+
 class CompilerErrors(unittest.TestCase):
     def test_each_error_is_said_once_with_where_it_points(self):
         self.assertEqual(digest(job(SETUP, step("cargo nextest run", *COMPILE, failed=101))), [

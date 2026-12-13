@@ -38,6 +38,14 @@ Every table is a full game: four majors on the Tiny map, Online speed, 250
 turns, the gene screen's length of game. The winner is whoever the engine
 declares, including its own score victory at the turn limit.
 
+The Barbarians play Deity at every table, the gene screen's tournament rung
+(`TABLE_BARBARIANS`), whatever rung the majors play, so an agent is rated
+against the Barbarians its genes were priced against
+([DEITY_FIELD.md](DEITY_FIELD.md)). Until 2026-12-13 a table met the engine's
+default for a normal game, Emperor's. Each logged table says which it met
+(`"barbarians"`; a line without the field met Emperor's), and the fit reads
+both: the older tables leave with their runs as the window moves.
+
 - **Pool tables** seat roster agents against each other at Prince, where the
   rules hand nobody anything. Each round shuffles the whole roster and deals it
   into tables, so every agent sits equally often.
@@ -530,6 +538,11 @@ elo table in tournaments to be a copy of the elo table on home/"). That copy
 is the same block of rules, markup and script on both pages, byte for byte
 (`fair-elo: begin` to `fair-elo: end`; `beta/elo_table_test.py` holds the two
 to one another), so a change to Home's table is a change to Tournaments'.
+Tournaments gives the table a narrower column than Home's page does (690px
+on a 1280px laptop), so in a card narrower than the table's one line a
+column's name takes more lines and the cells a little less padding: the four
+kinds of game stand side by side with nothing to scroll in any card of 600px
+or more, on either page, and on a phone they scroll under the players' names.
 
 On every Elo table, a margin of error over 200 is white, as its figure is,
 and one of 200 or under stays grey: the white ones mark the figures that are

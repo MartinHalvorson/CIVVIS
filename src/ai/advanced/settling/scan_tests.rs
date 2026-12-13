@@ -64,7 +64,7 @@ fn existence_stops_on_the_first_eligible_plot_and_an_empty_shortlist_recovers_al
     let mut scores = plots
         .iter()
         .map(|&p| (p, 100.0))
-        .collect::<BTreeMap<_, _>>();
+        .collect::<SettlementScores>();
     scores.insert(plots[3], 0.0);
     let mut scan = |limit, stop| {
         ai.settle_sites_scanning(&game, 0, origin, 5, limit, Some(&mut scores), stop, false)
@@ -75,4 +75,47 @@ fn existence_stops_on_the_first_eligible_plot_and_an_empty_shortlist_recovers_al
     let all = scan(None, false);
     assert_eq!(all.len(), plots.len() - 4);
     assert_eq!(scan(Some(0), false), all);
+}
+
+#[test]
+fn plot_scores_preserve_disk_order_and_distance_ties_across_origins() {
+    let mut game = Game::new_full(1, 24, 18, 9143272, 120, 0, false);
+    game.clear_mirror_cities();
+    for tile in game.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.owner_city = None;
+        tile.resource = None;
+    }
+    let mut ai = AdvancedAi::legacy();
+    ai.settlement_safety = false;
+    ai.campus_adjacency_threshold_2 = false;
+    let mut scores = SettlementScores::default();
+    for &plot in game.map.tiles.keys().rev() {
+        scores.insert(plot, 100.0);
+    }
+    for origin in [(1, 5), (7, 10), (15, 13)] {
+        let plots = game.wdisk(origin, 6);
+        let mut expected: Vec<_> = plots
+            .iter()
+            .map(|&p| {
+                (
+                    p,
+                    100.0 - game.wdist(origin, p) as f64 * SETTLE_DISTANCE_PENALTY,
+                )
+            })
+            .collect();
+        expected.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+        for stop in [true, false] {
+            let actual =
+                ai.settle_sites_scanning(&game, 0, origin, 6, None, Some(&mut scores), stop, false);
+            if stop {
+                assert_eq!(actual.len(), 1);
+                assert_eq!(actual[0].0, plots[0]);
+            } else {
+                assert_eq!(actual, expected);
+            }
+        }
+        scores.reserve(1024);
+    }
 }

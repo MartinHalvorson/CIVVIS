@@ -774,6 +774,16 @@ fn the_ledger_counts_what_the_barbarians_take() {
         g.players[1].counters.get("civilians_lost_to_barbarians"),
         Some(&1)
     );
+    // ...and on the kind's own count, which a screen row carries beside the
+    // live ladder's `settlers_captured`.
+    assert_eq!(
+        g.players[1].counters.get("lost_to_barbarians:builder"),
+        Some(&1)
+    );
+    assert_eq!(
+        g.players[1].counters.get("lost_to_barbarians:settler"),
+        None
+    );
 
     // The Free Cities seat also carries `is_barbarian`; a revolt's garrison
     // is not a raider, so its takings stay off the barbarian ledger.

@@ -2390,6 +2390,51 @@ class AHundredSeatMastheadStaysOnItsShare(unittest.TestCase):
 
 
 @unittest.skipUnless(NODE, "no node on this host; CI runners have one")
+class DefeatedCivilizationsStandLast(unittest.TestCase):
+    """Operator, 2026-12-13: with seven or more players the player HUD shows
+    "the active top 6". The masthead opens on its table's first six rows, and
+    a defeated civilization keeps a score, so the table lists every
+    civilization still playing above every defeated one."""
+
+    def test_the_order_under_any_sort(self):
+        source = (ASSETS / "app.js").read_text(encoding="utf-8")
+        block = source[source.index("function comparePlayerHudSortValues("):
+                       source.index("// ── The cities behind a count")]
+        scenarios = r"""
+let playerHudSort = {key:"score", direction:"desc"};
+const playerHudSortValue = (player, key) => player[key] ?? null;
+__BLOCK__
+const eq = (actual, wanted, note) => {
+  if (JSON.stringify(actual) !== JSON.stringify(wanted))
+    throw new Error(`${note}: got ${JSON.stringify(actual)}, wanted ${JSON.stringify(wanted)}`);
+};
+const order = players => sortedPlayerHudPlayers(players, new Map(), new Map()).map(p => p.id);
+// Eight seats; seat 2 fell holding the third-highest score, seat 6 the lowest.
+const table = [
+  {id:0, alive:true, score:300, civ:"Rome"}, {id:1, alive:true, score:250, civ:"Egypt"},
+  {id:2, alive:false, score:240, civ:"Aztec"}, {id:3, alive:true, score:200, civ:"Kongo"},
+  {id:4, alive:true, score:150, civ:"India"}, {id:5, alive:true, score:120, civ:"Maya"},
+  {id:6, alive:false, score:20, civ:"Zulu"}, {id:7, alive:true, score:90, civ:"Brazil"}];
+eq(order(table), [0, 1, 3, 4, 5, 7, 2, 6], "by score: the six rows showing are the six still playing");
+eq(order(table).slice(0, 6).every(id => table[id].alive), true, "no defeated seat in the first six");
+playerHudSort = {key:"score", direction:"asc"};
+eq(order(table), [7, 5, 4, 3, 1, 0, 6, 2], "reversed: the defeated are still last, in the sort's order");
+playerHudSort = {key:"civ", direction:"asc"};
+eq(order(table), [7, 1, 4, 3, 5, 0, 2, 6], "by name: the living in order, then the defeated in order");
+// A frame that does not say is a civilization still playing.
+playerHudSort = {key:"score", direction:"desc"};
+eq(order([{id:0, score:10}, {id:1, alive:false, score:90}, {id:2, score:50}]), [2, 0, 1], "no alive field");
+// With nobody defeated the order is the sort's own, as it always was.
+eq(order(table.map(p => ({...p, alive:true}))), [0, 1, 2, 3, 4, 5, 7, 6], "nobody defeated");
+console.log("defeated order checks passed");
+""".replace("__BLOCK__", block)
+        done = subprocess.run(
+            [NODE, "-e", scenarios], capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr.strip())
+        self.assertIn("defeated order checks passed", done.stdout)
+
+
+@unittest.skipUnless(NODE, "no node on this host; CI runners have one")
 class PublishedViewingDefaults(unittest.TestCase):
     def test_fresh_visitors_spin_with_two_turn_trails_and_saved_choices_win(self):
         source = (REPO / "beta/shim.js").read_text(encoding="utf-8")

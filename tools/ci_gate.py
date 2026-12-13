@@ -22,6 +22,9 @@ The jobs are discovered from the run, not listed: any job that is not this
 one and not named `--advisory` has to conclude `success`. A `--rust-lane` job
 has to be there, and may also conclude `skipped` when `--rust-gate` is
 `false` (a change that cannot affect the Rust artifact starts none of them).
+A `--pull-request-only` job may conclude `skipped` on a push, and on nothing
+else: it is the job that decides for a pull request what a push never has
+to ask, and the jobs it decides about are held to a pass there regardless.
 `tools/test_ci_gate.py` holds the workflow to the names passed here.
 
 `speed.yml` uses the same step for the same reason: `paired-cost` builds the
@@ -53,6 +56,8 @@ def verdict(
     advisory: Sequence[str] = (),
     rust_gate: bool = True,
     needs: Sequence[str] = (),
+    pull_request_only: Sequence[str] = (),
+    push: bool = False,
 ) -> tuple[str, list[str]]:
     """Judge one reading of the run's jobs.
 
@@ -88,6 +93,8 @@ def verdict(
         elif conclusion == "success":
             continue
         elif conclusion == "skipped" and name in rust_lane and not rust_gate:
+            continue
+        elif conclusion == "skipped" and name in pull_request_only and push:
             continue
         else:
             failed.append(f"{name}: {conclusion or 'no conclusion'}")
@@ -176,6 +183,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--needs", action="append", default=[], metavar="JOB",
                         help="a job that must be listed and pass, whatever "
                              "the change is")
+    parser.add_argument("--pull-request-only", action="append", default=[], metavar="JOB",
+                        help="a job that a push does not start: skipped there "
+                             "is not a failure, and anywhere else it is")
     parser.add_argument("--timeout-minutes", type=float, default=40.0)
     parser.add_argument("--poll-seconds", type=float, default=20.0)
     args = parser.parse_args(argv)
@@ -199,6 +209,10 @@ def main(argv: list[str] | None = None) -> int:
             advisory=args.advisory,
             rust_gate=args.rust_gate == "true",
             needs=args.needs,
+            pull_request_only=args.pull_request_only,
+            # Only the one event by its own name: anything else, or a run
+            # that does not say, is held to the stricter reading.
+            push=env.get("GITHUB_EVENT_NAME") == "push",
         ),
         timeout_seconds=args.timeout_minutes * 60,
         poll_seconds=args.poll_seconds,

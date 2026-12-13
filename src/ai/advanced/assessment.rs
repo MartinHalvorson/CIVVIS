@@ -1872,7 +1872,7 @@ impl AdvancedAi {
         radius: i32,
         prefilter_limit: Option<usize>,
         include_emergency: bool,
-        score_cache: &mut BTreeMap<Pos, f64>,
+        score_cache: &mut SettlementScores,
         shared: &mut SettlementScanShared,
     ) -> Vec<(Pos, f64)> {
         self.settle_sites_scanning_shared(
@@ -1917,7 +1917,7 @@ impl AdvancedAi {
         // Every origin scans the same board for the same seat: the exclusion
         // disks, the prefilter scores and the site values are shared across
         // the origins, and only the disk and the distance term differ.
-        let mut score_cache = BTreeMap::new();
+        let mut score_cache = SettlementScores::default();
         let mut shared = SettlementScanShared::default();
         for origin in origins {
             sites.extend(self.settle_sites_for_room(
