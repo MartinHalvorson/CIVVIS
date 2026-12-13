@@ -11,7 +11,7 @@ against the workflow as it is written:
   ratchets among them (`repository-ratchets`, which compiles nothing);
 * `cargo-test` itself waits on nothing, so its check run exists from the
   first second of a run;
-* the two nextest jobs between them select every test target the crate has.
+* the two test jobs between them select every test target the crate has.
 """
 
 from pathlib import Path
@@ -69,10 +69,11 @@ class TheVerdict(unittest.TestCase):
     LANE = ("rust-target-tests", "rust-tool-tests", "rust-warnings")
     ADVISORY = ("published-build", "control-mod")
 
-    def judge(self, jobs, rust_gate=True):
+    def judge(self, jobs, rust_gate=True, push=False):
         return ci_gate.verdict(
             jobs, own="cargo-test", rust_lane=self.LANE,
-            advisory=self.ADVISORY, rust_gate=rust_gate)
+            advisory=self.ADVISORY, rust_gate=rust_gate,
+            pull_request_only=("scope",), push=push)
 
     def run_of(self, **overrides):
         jobs = {name: job(name) for name in ("scope", "cargo-test", *self.LANE)}
@@ -147,7 +148,7 @@ class TheVerdict(unittest.TestCase):
         self.assertEqual(state, ci_gate.FAILED)
         self.assertEqual(len(lines), 3)
 
-    def test_a_skipped_scope_job_is_never_a_pass(self):
+    def test_a_skipped_scope_job_is_never_a_pass_on_a_pull_request(self):
         """`scope` failing or being skipped is how the Rust jobs would all be
         skipped on a change that needs them."""
         for rust_gate in (True, False):
@@ -157,6 +158,38 @@ class TheVerdict(unittest.TestCase):
                     rust_gate=rust_gate)
                 self.assertEqual(state, ci_gate.FAILED)
                 self.assertEqual(lines, ["scope: skipped"])
+
+    def test_a_push_does_not_start_scope_and_is_held_to_the_rust_jobs_all_the_same(self):
+        """★ On a push `scope` has nothing to decide and is not started
+        (tests.yml says what its place in the queue cost). That excuses the
+        one job's being skipped and nothing else: the jobs it would have
+        started are still waited for and still have to pass."""
+        unstarted = job("scope", conclusion="skipped")
+        self.assertEqual(self.judge(self.run_of(scope=unstarted), push=True), (ci_gate.PASSED, []))
+        # Skipped, and only skipped.
+        for conclusion in ("failure", "cancelled", "timed_out", ""):
+            with self.subTest(scope=conclusion):
+                state, lines = self.judge(self.run_of(scope=job("scope", conclusion=conclusion)), push=True)
+                self.assertEqual((state, lines), (ci_gate.FAILED, [f"scope: {conclusion or 'no conclusion'}"]))
+        # The Rust jobs skipped with it are a failure: a push always needs them.
+        skipped = {name.replace("-", "_"): job(name, conclusion="skipped") for name in self.LANE}
+        state, lines = self.judge(self.run_of(scope=unstarted, **skipped), push=True)
+        self.assertEqual(state, ci_gate.FAILED)
+        self.assertEqual(lines, [f"{name}: skipped" for name in sorted(self.LANE)])
+        # They are waited for, listed or not yet.
+        waiting = self.run_of(scope=unstarted, rust_tool_tests=job("rust-tool-tests", "queued", None))
+        self.assertEqual(self.judge(waiting, push=True), (ci_gate.PENDING, ["rust-tool-tests: queued"]))
+        unlisted = self.run_of(scope=unstarted, rust_warnings=None)
+        self.assertEqual(self.judge(unlisted, push=True), (ci_gate.PENDING, ["rust-warnings: not started"]))
+        # No other job's skip is excused by the event.
+        state, lines = self.judge(
+            self.run_of(scope=unstarted) + [job("repository-ratchets", conclusion="skipped")], push=True)
+        self.assertEqual((state, lines), (ci_gate.FAILED, ["repository-ratchets: skipped"]))
+        # And the job has to be named: the event alone excuses nothing.
+        state, lines = ci_gate.verdict(
+            self.run_of(scope=unstarted), own="cargo-test", rust_lane=self.LANE,
+            advisory=self.ADVISORY, push=True)
+        self.assertEqual((state, lines), (ci_gate.FAILED, ["scope: skipped"]))
 
     def test_a_job_nobody_named_is_held_to_a_pass(self):
         """Discovered, not listed: a job added to the workflow tomorrow gates
@@ -240,6 +273,32 @@ class TheWait(unittest.TestCase):
             self.assertEqual(ci_gate.main(["--rust-gate", "true"]), 2)
 
 
+    def test_only_a_push_by_its_own_name_excuses_the_job_a_push_does_not_start(self):
+        """The event is read from the run, and anything but `push` exactly
+        (another event, none at all) is held to the stricter reading."""
+        import contextlib
+        import io
+        import os
+        from unittest import mock
+        lane = TheVerdict.LANE
+        jobs = [job("scope", conclusion="skipped"), job("cargo-test", "in_progress", None),
+                *(job(name) for name in lane)]
+        run = {"GITHUB_REPOSITORY": "an/example", "GITHUB_RUN_ID": "1", "GITHUB_JOB": "cargo-test", "GH_TOKEN": "t"}
+        named = ["--pull-request-only", "scope"]
+        for name in lane:
+            named += ["--rust-lane", name]
+        cases = [("push", named, 0), ("pull_request", named, 1), ("merge_group", named, 1),
+                 ("workflow_dispatch", named, 1), ("", named, 1), (None, named, 1), ("PUSH", named, 1),
+                 ("push", named[2:], 1)]
+        for event, arguments, expected in cases:
+            with self.subTest(event=event, named=arguments is named):
+                environment = dict(run) if event is None else {**run, "GITHUB_EVENT_NAME": event}
+                with mock.patch.dict(os.environ, environment, clear=True), \
+                        mock.patch.object(ci_gate, "run_jobs", return_value=jobs), \
+                        contextlib.redirect_stdout(io.StringIO()):
+                    self.assertEqual(ci_gate.main(arguments), expected)
+
+
 class TheWorkflowKeepsTheBargain(unittest.TestCase):
     def test_cargo_test_ends_by_reading_the_other_jobs(self):
         body = workflow_jobs()["cargo-test"]
@@ -274,9 +333,8 @@ class TheWorkflowKeepsTheBargain(unittest.TestCase):
         self.assertEqual(started_by_scope, sorted(lane))
         for name in lane:
             with self.subTest(job=name):
-                self.assertRegex(
-                    jobs[name],
-                    r"(?m)^    if: needs\.scope\.outputs\.rust_gate == 'true'$")
+                self.assertIn(self.STARTED + "\n", jobs[name] + "\n")
+                self.assertEqual(len(re.findall(r"(?m)^    if:", jobs[name])), 1)
         # Whatever is left is discovered at run time and has to pass.
         self.assertEqual(
             sorted(set(jobs) - set(lane) - set(advisory)),
@@ -288,6 +346,38 @@ class TheWorkflowKeepsTheBargain(unittest.TestCase):
         for name in (*lane, "repository-ratchets", "scope"):
             with self.subTest(folded=name):
                 self.assertEqual(collab.FOLDED_CHECKS.get(name), "cargo-test")
+
+    # What starts a Rust job: on a pull request `scope`'s answer, on a push
+    # nothing but the push. `!cancelled()` is there because a job whose
+    # needed job was skipped is skipped too unless its own condition calls a
+    # status function, and on a push `scope` is skipped.
+    STARTED = ("    if: ${{ !cancelled() && (github.event_name != 'pull_request' "
+               "|| needs.scope.outputs.rust_gate == 'true') }}")
+
+    def test_a_push_queues_the_rust_jobs_with_the_run(self):
+        """★ `scope` did nothing on a push and still waited for a runner,
+        with the three Rust jobs waiting behind it; `cargo-test` then
+        finished first and held its runner until they were done (5.7
+        runner-hours in five on 2026-12-13, tests.yml has the account). So a
+        push does not start it."""
+        jobs = workflow_jobs()
+        self.assertIn("    if: github.event_name == 'pull_request' && github.event.pull_request.changed_files > 0\n",
+                      jobs["scope"])
+        self.assertEqual(len(re.findall(r"(?m)^    if:", jobs["scope"])), 1)
+        # The verdict is told which job that is, and no other.
+        self.assertEqual(gate_arguments("--pull-request-only"), ["scope"])
+        # On a push the verdict holds the Rust jobs to a pass, skipped or not.
+        self.assertIn("--rust-gate \"${{ github.event_name != 'pull_request' "
+                      "|| steps.scope.outputs.rust_gate == 'true' }}\"", jobs["cargo-test"])
+        # Every other job is one a push starts, so `scope` is the only job
+        # whose being skipped there the verdict has to be told about.
+        for name, body in jobs.items():
+            if name == "scope":
+                continue
+            with self.subTest(job=name):
+                conditions = re.findall(r"(?m)^    if: (.*)$", body)
+                self.assertEqual(len(conditions), 1)
+                self.assertIn("github.event_name != 'pull_request' || ", conditions[0])
 
     RATCHETS = (
         "python3 tools/civvis_worktree_audit.py --selftest",
@@ -361,19 +451,87 @@ class TheWorkflowKeepsTheBargain(unittest.TestCase):
         """
         workflow = WORKFLOW.read_text(encoding="utf-8")
         commands = re.findall(r"(?m)^\s+run: (cargo (?:nextest run|test)\b.*)$", workflow)
-        # The unit tests, the other targets, the doc-tests and the tools.
-        self.assertEqual(len(commands), 4, commands)
+        # The unit tests, the same again a process each on `main`, the other
+        # targets, the doc-tests and the tools.
+        self.assertEqual(len(commands), 5, commands)
         for command in commands:
             with self.subTest(command=command):
                 self.assertIn(" --no-fail-fast", command)
         # And none is hidden in a script block where the pattern cannot see it.
-        self.assertEqual(len(re.findall(r"\bcargo (?:nextest run|test) ", re.sub(r"(?m)^\s*#.*$", "", workflow))), 4)
+        self.assertEqual(len(re.findall(r"\bcargo (?:nextest run|test) ", re.sub(r"(?m)^\s*#.*$", "", workflow))), 5)
 
-    def test_the_two_nextest_jobs_take_every_test_target(self):
+    def steps_of(self, job: str) -> dict:
+        """Each named step of a job: its `if` (or None) and its `run`."""
+        found = {}
+        for text in re.split(r"\n      - ", workflow_jobs()[job]):
+            name = re.match(r"(?:name|uses): (.+)", text)
+            if name:
+                condition = re.search(r"\n        if: (.+)", text)
+                command = re.search(r"\n        run: (.+)", text)
+                found[name.group(1)] = (condition.group(1) if condition else None,
+                                        command.group(1) if command else None)
+        return found
+
+    def test_the_unit_tests_run_in_one_process(self):
+        """★ A process to each test cost a third more: 184 and 186 s under
+        nextest against 122 and 123 s as `cargo test` runs the same binary,
+        measured twice on one runner (`tests.yml` has the account). This is
+        the step every pull request with a Rust change waits for."""
+        steps = self.steps_of("cargo-test")
+        condition, command = steps["Run the library's unit tests"]
+        self.assertEqual(command, "cargo test --profile ci --locked --lib --no-fail-fast")
+        self.assertEqual(condition, "github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true'")
+
+    # One `main` commit in sixteen: a commit's id is as good as a die, and
+    # unlike a die it gives the same answer when the run is run again.
+    SAMPLED = "github.event_name != 'pull_request' && endsWith(github.sha, '0')"
+
+    def test_a_process_to_each_test_is_run_on_main_only_and_after_the_verdict(self):
+        """It is what prints each test's time and what a test that leans on
+        another's leavings fails under. No pull request waits for it: the
+        step that installs nextest and the step that uses it both run only
+        for a push."""
+        steps = self.steps_of("cargo-test")
+        again = "Run them again a process to each, for each test's time"
+        self.assertEqual(steps[again], (self.SAMPLED,
+                                        "cargo nextest run --cargo-profile ci --locked --lib --no-fail-fast"))
+        self.assertEqual(steps["taiki-e/install-action@nextest"][0], self.SAMPLED)
+        order = list(steps)
+        self.assertLess(order.index("taiki-e/install-action@nextest"), order.index(again))
+        self.assertLess(order.index("Run the library's unit tests"), order.index(again))
+        # Whatever it selects, the verdict's command selects: same profile,
+        # same target, the two spellings of one build.
+        verdict = steps["Run the library's unit tests"][1]
+        self.assertEqual(steps[again][1].replace("nextest run --cargo-profile", "test --profile"), verdict)
+        # And nothing else in the job needs nextest, so nothing can run
+        # where it was not installed.
+        uses = [name for name, (_, command) in steps.items() if command and "nextest" in command]
+        self.assertEqual(uses, [again])
+
+    def test_the_second_run_is_of_a_sample_of_mains_commits(self):
+        """★ It holds a runner for minutes and the account has forty: on
+        every push it was seven runner-hours a day for the same list of
+        times. The sample must still be of `main` only, must be the same
+        sample for the step that installs nextest and the step that runs it
+        (or the run fails for want of the tool), and must be a real one: an
+        id always ends in one of sixteen characters."""
+        steps = self.steps_of("cargo-test")
+        again = "Run them again a process to each, for each test's time"
+        self.assertEqual(steps[again][0], steps["taiki-e/install-action@nextest"][0])
+        on_main, _, sampled = steps[again][0].partition(" && ")
+        self.assertEqual(on_main, "github.event_name != 'pull_request'")
+        ending = re.fullmatch(r"endsWith\(github\.sha, '([0-9a-f])'\)", sampled)
+        self.assertIsNotNone(ending, sampled)
+        # The verdict is never sampled: every commit's tests run once.
+        self.assertNotIn("endsWith", steps["Run the library's unit tests"][0])
+        uncommented = "\n".join(workflow_jobs().values())
+        self.assertEqual(uncommented.count("endsWith(github.sha"), 2)
+
+    def test_the_two_test_jobs_take_every_test_target(self):
         """`--lib` and `--bins --test '*'` are everything nextest selects by
         default only while the crate has no example or bench target."""
         jobs = workflow_jobs()
-        self.assertIn("cargo nextest run --cargo-profile ci --locked --lib --no-fail-fast\n",
+        self.assertIn("cargo test --profile ci --locked --lib --no-fail-fast\n",
                       jobs["cargo-test"] + "\n")
         self.assertIn("cargo nextest run --cargo-profile ci --locked --bins --test '*' --no-fail-fast\n",
                       jobs["rust-target-tests"] + "\n")
@@ -391,7 +549,7 @@ class TheWorkflowKeepsTheBargain(unittest.TestCase):
                 self.assertFalse(
                     (ROOT / directory).exists(),
                     f"{directory}/ holds targets Cargo discovers by itself and "
-                    "neither nextest job of tests.yml selects")
+                    "neither test job of tests.yml selects")
         # A `[[test]]` table can turn the harness or the target off; `--test
         # '*'` covers whatever it declares, but say so when one appears.
         self.assertNotIn("[[test]]", manifest)

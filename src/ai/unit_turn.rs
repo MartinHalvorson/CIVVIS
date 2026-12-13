@@ -3134,8 +3134,10 @@ impl BasicAi {
     /// adjacent-only. The barbarian hunt (`barbarian_heretic_hunt`) also
     /// walks onto a religious unit, which it condemns rather than captures.
     ///
-    /// Two callers, two horizons. The barbarian hunter chases within this
-    /// turn's movement and its raid ring, exactly as before. A major under
+    /// Two callers, two horizons. The barbarian hunter chases a Settler or
+    /// Builder its whole side can see out to `BARBARIAN_SETTLER_PURSUIT_RADIUS`
+    /// inside its raid ring, and anything else within this turn's movement
+    /// (see the shared-sight note in the body). A major under
     /// `barbarian_settler_capture` chases a BARBARIAN-HELD settler out to
     /// `BARBARIAN_SETTLER_PURSUIT_RADIUS` — a settler walks two tiles a turn
     /// and a camp is where it is going, so the turn after next is the last
@@ -3219,6 +3221,24 @@ impl BasicAi {
         } else {
             reach
         };
+        // ★ THE BARBARIAN SIDE SHARES ITS EYES (2026-12-13). The hunt above
+        // counted only what the raider itself could reach this turn, so a
+        // warrior chased a Settler exactly two tiles off and walked past one at
+        // three that a camp guard or a sister raider was looking at. Civilization
+        // VI's barbarians are one player with one map: what any of them sees,
+        // all of them see. MEASURED on the Deity proxy (30 seeds from
+        // 2026121393000, the live genome, every host-only gene on): the measured
+        // seat lost 0.07 Settlers a game to barbarians, 2 games in 30, against
+        // the live Deity seat's 0.61 a game, 99 of 251 runs since 2026-12-01
+        // (`settlers_captured`, `tools/civ6_settler_captures.py`). Half of the
+        // live captures are read as `site-in-barbarian-nest`: a raider already
+        // near the site the Settler was walking to. A Settler or Builder on a
+        // tile the barbarian seat sees is now hunted out to
+        // `BARBARIAN_SETTLER_PURSUIT_RADIUS`, two turns of a warrior's walk,
+        // still inside the raid ring. Unconditional: a simulator gap, not a
+        // strategy (operator 2026-12-13, "we very much want the simulator to
+        // reflect live games").
+        let side_sight = barbarian_hunter.then(|| g.player_vision_frame(pid));
         let barb_rescue: Option<usize> = g.barb_pid;
         let minor_gate = (self.minor && (!self.barb || !self.barbarian_tactics))
             .then(|| Self::minor_home(g, pid));
@@ -3247,8 +3267,19 @@ impl BasicAi {
                     }
                 }
                 let distance = g.wdist(origin, other.pos);
-                // Only a barbarian-held settler is worth the longer walk.
-                let horizon = if value == 4 { far_horizon } else { reach };
+                // Only a barbarian-held settler is worth a major's longer
+                // walk; a barbarian walks as far for any Settler or Builder
+                // its side can see.
+                let side_sees = side_sight
+                    .as_ref()
+                    .is_some_and(|sight| matches!(value, 2 | 3) && g.sees(sight, other.pos));
+                let horizon = if value == 4 {
+                    far_horizon
+                } else if side_sees {
+                    reach.max(BARBARIAN_SETTLER_PURSUIT_RADIUS)
+                } else {
+                    reach
+                };
                 if distance < 2 || distance > horizon {
                     return None;
                 }

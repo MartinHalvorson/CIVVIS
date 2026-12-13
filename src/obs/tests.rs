@@ -3269,3 +3269,22 @@ fn a_seats_standing_carries_what_the_standings_show() {
         assert!(read.get(key).is_some(), "{key} is still there");
     }
 }
+
+#[test]
+fn the_spectator_tile_memo_preserves_documents_and_delta_marks() {
+    let game = Game::new_full(2, 24, 16, 62_375, 40, 0, false);
+    let plain = observation_spectator(&game, 0);
+    let (baseline, tiles) = with_tile_marks(None, || observation_spectator(&game, 0));
+    let marks = tiles.unwrap().marks;
+    assert_eq!(marks.len(), game.map.tiles.len());
+
+    let _scope = game.query_memo();
+    let (delta, tiles) = with_tile_marks(Some(marks.clone()), || observation_spectator(&game, 0));
+    assert_eq!(baseline, delta);
+    let mut tiles = tiles.unwrap();
+    assert_eq!(marks, tiles.marks);
+    for i in 0..marks.len() {
+        assert_eq!(tiles.take(i), Value::Null, "unchanged tile {i}");
+    }
+    assert_eq!(observation_spectator(&game, 0), plain);
+}

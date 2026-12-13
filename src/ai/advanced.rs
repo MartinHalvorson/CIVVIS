@@ -2056,6 +2056,10 @@ struct SettlementPrefilterMemo {
     scores: crate::fast_map::FastMap<Pos, f64>,
 }
 
+/// Look up a value by plot. Candidate lists, never the buckets here,
+/// determine the visit order and break ties.
+type SettlementScores = crate::fast_map::FastMap<Pos, f64>;
+
 /// The part of a settlement score that does not depend on the settler's
 /// origin or on live unit positions. It is safe to reuse for every city and
 /// settler while the map and city layout remain unchanged. Threat, support,
@@ -2073,7 +2077,7 @@ struct SettlementAtlas {
     /// Changes each time the atlas accepts a new view. A scan borrowing
     /// one immutable board can reuse its validation until the next restart.
     revision: u64,
-    values: BTreeMap<Pos, f64>,
+    values: SettlementScores,
     /// The ground the values were derived on, and every city as
     /// `(id, position, owner)`, as they stood at the last restart.
     ground: Option<SettlementGround>,
@@ -12464,6 +12468,11 @@ pub struct AdvancedAi {
     /// by no more than half its cities plus one keeps its holdouts as campaign
     /// targets. See `advanced/religion_majorities.rs`. Opt-in.
     thin_majority_keeps_the_corps: bool,
+    /// `upkeep-spares-the-amenity-repair`: an Amenity building or district
+    /// goes through `upkeep-waits-for-the-income` while a widespread Amenity
+    /// crisis holds. See `advanced/upkeep_spares_the_amenity_repair.rs`.
+    /// Opt-in.
+    upkeep_spares_the_amenity_repair: bool,
 }
 
 /// Science weight floor at the start of a game, and at its very end.
@@ -13093,6 +13102,8 @@ mod disrupt_waits_for_the_sources;
 /// `unchosen-war-takes-the-first-peace`: see `advanced/unchosen_war_peace.rs`.
 mod unchosen_war_peace;
 
+/// `upkeep-spares-the-amenity-repair`: see `advanced/upkeep_spares_the_amenity_repair.rs`.
+mod upkeep_spares_the_amenity_repair;
 /// `upkeep-waits-for-the-income`: see `advanced/upkeep_waits_for_the_income.rs`.
 mod upkeep_waits_for_the_income;
 
@@ -17913,14 +17924,7 @@ impl AdvancedAi {
 
     fn expansion_pays_back_for(&self, g: &Game, pid: usize, cid: u32) -> bool {
         let remaining = g.max_turns.saturating_sub(g.turn) as f64;
-        let production = g.city_yields(cid).production.max(1.0);
-        let build = g.item_remaining_cost_for_city(
-            pid,
-            cid,
-            &Item::Unit {
-                unit: "settler".into(),
-            },
-        ) / production;
+        let build = self.settler_factory_turns(g, pid, cid);
         remaining > build + g.standard_duration(SETTLE_LAG + SETTLE_PAYBACK) as f64
     }
 
@@ -25395,7 +25399,8 @@ impl AdvancedAi {
         let settler = Item::Unit {
             unit: crate::name!("settler"),
         };
-        g.item_remaining_cost_for_city(pid, cid, &settler) / g.city_yields(cid).production.max(1.0)
+        g.item_remaining_cost_for_city(pid, cid, &settler)
+            / g.city_production_for_item(cid, &settler).max(1.0)
     }
 
     /// Whether `cid` should consume one of the still-open Settler slots.
@@ -25640,7 +25645,7 @@ impl AdvancedAi {
         {
             return turns;
         }
-        let production = g.city_yields(cid).production.max(1.0);
+        let production = g.city_production_for_item(cid, item).max(1.0);
         let rate = if self.victory_planning {
             (production * g.item_prod_mult(pid, cid, Some(item))).max(1.0)
         } else {
@@ -27146,7 +27151,7 @@ impl AdvancedAi {
         // rate behind `loyalty-rate-alarm`. Honor it on the ordinary live path
         // even when no rival city is visible, including move-and-found batches.
         if g.native_settlement_pressure(pid, site).is_some() {
-            if let Some((per_turn, turns)) = Self::site_forecast_revolt(g, pid, site, forecast) {
+            if let Some((per_turn, turns)) = self.unheld_site_revolt(g, pid, site, forecast) {
                 return Some(format!(
                     "the native nearby-city pressure would leave the city losing {:.1} Loyalty a turn and revolting in about {:.0} turns",
                     -per_turn, turns.ceil()
@@ -27192,7 +27197,7 @@ impl AdvancedAi {
         // radius used for an unresolved major border.
         if self.frontier_loyalty && Self::visible_major_city_near(g, pid, site) {
             if let Some((loyalty_per_turn, turns_to_flip)) =
-                Self::site_forecast_revolt(g, pid, site, forecast)
+                self.unheld_site_revolt(g, pid, site, forecast)
             {
                 return Some(format!(
                     "it is within five tiles of a visible rival city and would lose \
@@ -27230,6 +27235,27 @@ impl AdvancedAi {
         forecast: &SiteForecast,
     ) -> Option<(f64, f64)> {
         *forecast.get_or_init(|| Self::settle_site_forecast_revolt(g, pid, site))
+    }
+
+    /// [`Self::site_forecast_revolt`], less a revolt the Governor the empire
+    /// can send would stop (`pressed-site-sends-the-governor`, see
+    /// `ai/pressed_site_sends_the_governor.rs`). Exactly the forecast with the
+    /// gene off.
+    pub(super) fn unheld_site_revolt(
+        &self,
+        g: &Game,
+        pid: usize,
+        site: Pos,
+        forecast: &SiteForecast,
+    ) -> Option<(f64, f64)> {
+        Self::site_forecast_revolt(g, pid, site, forecast)
+            .filter(|(rate, _)| !self.base.pressed_site_held_by_a_governor(g, pid, *rate))
+    }
+
+    /// Whether `pressed-site-sends-the-governor` is on for this seat.
+    #[cfg(test)]
+    pub(crate) fn pressed_site_sends_the_governor_on(&self) -> bool {
+        self.base.pressed_site_sends_the_governor
     }
 
     /// The live mirror's prospective Loyalty result for a city founded at

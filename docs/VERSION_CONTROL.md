@@ -140,8 +140,16 @@ line in the PR ownership block so it survives the squash:
 ```
 
 `Machine ID` in that block stays as it is — `check-pr` compares it to the branch
-name literally and fails on anything else. `Computer` is an extra line the
-checker ignores.
+name literally and fails on anything else. `Computer` is an extra line, and its
+value is the machine ID again, never the device's own name.
+
+`check-pr` refuses a title or a description that names somebody: a person, a
+computer called after one, a personal mailbox, an address that carries the
+owner's name, a home directory (the things `tools/test_no_personal_information.py`
+refuses in a tracked file). A description is as public as a file, and what it
+said stays readable in its edit history. The answer says which line, by its
+number and its label, never the words. It asks branches stamped 2026-12-13 or
+later; edit the description and the check runs again by itself.
 
 ## Start a task
 
@@ -381,7 +389,7 @@ Before marking the PR ready:
 
 ```bash
 git diff --check origin/main...
-CARGO_PROFILE_CI_LTO=off cargo test --profile ci --locked
+CARGO_PROFILE_CI_LTO=off CARGO_PROFILE_CI_CODEGEN_UNITS=256 cargo test --profile ci --locked
 ```
 
 `CARGO_PROFILE_CI_LTO=off` is how the gate's test jobs build. Without it the
@@ -390,6 +398,20 @@ speed needs and the tests do not: on a gate runner the test binaries took
 16.9 minutes to build with it and 11.4 without, and the whole run is about a
 quarter shorter although the unit tests then run an eighth slower (#7327,
 #7409). Leave it out when building a simulator to measure.
+
+`CARGO_PROFILE_CI_CODEGEN_UNITS=256` is for the build after the first, and the
+gate does not set it. A local build keeps the compiler's incremental cache,
+which reuses a codegen unit whole or not at all, and the profile's 16 units
+are each a sixteenth of the crate. Measured on one gate runner with the cache
+on, the two settings one after the other (#7410): after each of four edits,
+two of a gene's module and two of its tests, building and running that gene's
+tests took 118 to 201 s with 256 units and 212 to 518 s with 16. The first
+build was the same (705 and 710 s), and the whole suite runs in the same
+time. The gate builds from nothing, where more units do not help (#7327),
+and the profile also builds the simulators that are measured and played, so
+the setting is on this command and nowhere else. Use the one command for the
+whole of a task, with a test filter after it while iterating: a build with a
+different setting is a second build from nothing.
 
 Also run the soak validation required by `CONTRIBUTING.md` for engine changes.
 Record exact commands and results in the PR. CI is a required independent gate,
@@ -537,7 +559,10 @@ jobs of the same run and fails unless each passed, so a red sibling is a red
 failure to read is the sibling job it names. A red run of the Rust tests
 names every failing test, not the first one (`--no-fail-fast`): read the
 whole list and fix all of it before pushing again, and pass the same flag to
-`cargo nextest run` locally for the same reason.
+`cargo test` locally for the same reason. The unit tests run there as they do
+locally, every test in one process (a process to each took half as long
+again); one `main` commit in sixteen also runs them a process each, which is
+where each test's time is printed.
 
 That list is not something to go and find in the log, which for a failed
 `cargo-test` is about a megabyte with colour codes that defeat a plain

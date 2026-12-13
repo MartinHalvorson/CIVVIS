@@ -1771,15 +1771,16 @@ fn conjure(g: &Game, kind: &str, pos: crate::Pos) -> (Game, u32) {
 
 #[test]
 fn trade_routes_and_envoys() {
-    assert_eq!(Game::trade_route_duration(4, 0), 24);
-    assert_eq!(Game::trade_route_duration(5, 1), 30);
-    assert_eq!(Game::trade_route_duration(10, 0), 40);
-    assert_eq!(Game::trade_route_duration(11, 1), 22);
-    assert_eq!(Game::trade_route_duration(8, 2), 32);
-    assert_eq!(Game::trade_route_duration(21, 6), 42);
-    assert_eq!(Game::trade_route_duration(26, 8), 52);
-
     let mut g = Game::new_full(2, 26, 16, 3, 200, 2, false);
+    assert_eq!(g.game_speed, crate::setup::GameSpeed::Standard);
+    assert_eq!(g.trade_route_duration(4, 0), 24);
+    assert_eq!(g.trade_route_duration(5, 1), 30);
+    assert_eq!(g.trade_route_duration(10, 0), 40);
+    assert_eq!(g.trade_route_duration(11, 1), 22);
+    assert_eq!(g.trade_route_duration(8, 2), 32);
+    assert_eq!(g.trade_route_duration(21, 6), 42);
+    assert_eq!(g.trade_route_duration(26, 8), 52);
+
     let s = g
         .player_unit_ids(0)
         .into_iter()
@@ -1823,7 +1824,7 @@ fn trade_routes_and_envoys() {
     let one_way = g.wdist(g.cities[&cap].pos, g.cities[&second].pos) as u32;
     assert_eq!(
         g.routes[0].ends - g.turn,
-        Game::trade_route_duration(one_way, g.world_era)
+        g.trade_route_duration(one_way, g.world_era)
     );
     assert_eq!(g.active_routes(0), 1);
     assert!(!g.units.contains_key(&trader)); // trader is on the road
