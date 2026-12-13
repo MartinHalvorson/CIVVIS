@@ -496,7 +496,24 @@ jobs of the same run and fails unless each passed, so a red sibling is a red
 failure to read is the sibling job it names. A red run of the Rust tests
 names every failing test, not the first one (`--no-fail-fast`): read the
 whole list and fix all of it before pushing again, and pass the same flag to
-`cargo nextest run` locally for the same reason. The repository's ratchets (the
+`cargo nextest run` locally for the same reason.
+
+That list is not something to go and find in the log. A failed `cargo-test`
+log is a median 1.1 MB and 5,560 lines (the 18 that failed on pull requests
+merged on 2026-12-13), nearly all `PASS` lines, with colour codes that keep a
+plain search for `FAIL [` from matching; the failure in it is a handful of
+lines. `python3 tools/civvis_collab.py why` fetches the log of each failed
+job of this task's pull request and prints that handful: each failing test
+with the place it panicked and its message, each failing Python test with
+its frame and exception, each compiler error with its place, the policy
+check's refusals, or the last lines of a script that exited badly
+(`tools/ci_failure_digest.py` does the reading, and reads a log on disk
+too). `ship` prints the same for the required checks and the jobs they read
+when it stops on "required checks failed", above that line. `why --pr N`
+answers for another pull request and `why --run ID` for a run that is no
+pull request's, which is what the `note: main is red` line of `start` names.
+
+The repository's ratchets (the
 gene ledger, the fires gate, the rules and trajectory fidelity checks and the
 rest) are one of those jobs, `repository-ratchets`: it compiles nothing, runs
 on every change and answers in about a minute. A new job added to `tests.yml`
