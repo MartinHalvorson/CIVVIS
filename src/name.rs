@@ -26,11 +26,9 @@
 //! **Ordering is the text's, not the id's.** `BTreeMap`, `BTreeSet` and every
 //! `sort` in the engine decide iteration order, and iteration order decides
 //! outcomes; ids are handed out in the order names are first seen, which is not
-//! alphabetical. So `Ord` compares text. It is still cheap: the table stores
-//! each name's first eight bytes as a big-endian word, and identifiers rarely
-//! agree that far, so the usual comparison is one integer compare with no
-//! memory touched beyond the entry itself. Padding with zero bytes is exact
-//! because a ruleset name never contains one.
+//! alphabetical. A table holds the first machine word of each name in
+//! big-endian order with zero padding. An unequal word decides the order
+//! immediately. On a tie the full strings decide, even for embedded zeros.
 
 use std::cmp::Ordering;
 use std::collections::HashMap;
@@ -38,6 +36,7 @@ use std::fmt;
 use std::hash::{BuildHasherDefault, Hash, Hasher};
 use std::num::NonZeroU16;
 use std::ops::Deref;
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::sync::{OnceLock, RwLock};
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -51,16 +50,12 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 const CAPACITY: usize = 1 << 15;
 const _: () = assert!(CAPACITY <= u16::MAX as usize);
 
-#[derive(Clone, Copy)]
-struct Entry {
-    text: &'static str,
-    /// First eight bytes, big-endian, zero padded — an exact lexicographic
-    /// prefix for NUL-free text.
-    head: u64,
-}
-
 // Leave slot zero empty so reads can use the stored value directly.
-static SLOTS: [OnceLock<Entry>; CAPACITY + 1] = [const { OnceLock::new() }; CAPACITY + 1];
+static SLOTS: [OnceLock<&'static str>; CAPACITY + 1] = [const { OnceLock::new() }; CAPACITY + 1];
+// Ordered lookups in a player's techs and civics compare many names per
+// query. Keep their prefixes adjacent so a comparison usually reads just
+// two words without touching the string pointers or their OnceLocks.
+static HEADS: [AtomicUsize; CAPACITY + 1] = [const { AtomicUsize::new(0) }; CAPACITY + 1];
 
 /// The same multiply-shift hash `SpecMap` uses. The registry is read far more
 /// often than it is written — every `Name::new` on a borrowed string is a read
@@ -89,12 +84,12 @@ fn registry() -> &'static RwLock<Registry> {
     REGISTRY.get_or_init(|| RwLock::new(Registry::default()))
 }
 
-fn head_of(text: &str) -> u64 {
+fn head_of(text: &str) -> usize {
     let bytes = text.as_bytes();
-    let mut head = [0u8; 8];
-    let take = bytes.len().min(8);
+    let mut head = [0u8; std::mem::size_of::<usize>()];
+    let take = bytes.len().min(head.len());
     head[..take].copy_from_slice(&bytes[..take]);
-    u64::from_be_bytes(head)
+    usize::from_be_bytes(head)
 }
 
 /// An interned ruleset identifier: a name by value, comparable in one
@@ -139,30 +134,24 @@ impl Name {
              raise name::CAPACITY if a ruleset really is this large"
         );
         let leaked: &'static str = Box::leak(text.to_string().into_boxed_str());
-        let entry = Entry {
-            text: leaked,
-            head: head_of(leaked),
-        };
-        // Published before the id escapes the lock, so every later reader of
-        // this slot sees a complete entry.
+        // This is the only constructor. Both slots are written exactly once
+        // before the Name leaves the registry's write lock. Readers already
+        // have the Name, so the prefix needs no separate publication fence.
         let name = Name(NonZeroU16::new((id + 1) as u16).expect("slot fits the name table"));
+        HEADS[name.slot()].store(head_of(leaked), Relaxed);
         SLOTS[name.slot()]
-            .set(entry)
+            .set(leaked)
             .unwrap_or_else(|_| unreachable!("a name id is handed out once"));
         registry.insert(leaked, name);
         name
     }
 
     #[inline]
-    fn entry(self) -> &'static Entry {
+    pub fn as_str(self) -> &'static str {
         SLOTS[self.slot()]
             .get()
+            .copied()
             .expect("a Name always names an interned slot")
-    }
-
-    #[inline]
-    pub fn as_str(self) -> &'static str {
-        self.entry().text
     }
 
     /// One-based index for tables that leave index zero unused.
@@ -193,14 +182,14 @@ impl Deref for Name {
     type Target = str;
     #[inline]
     fn deref(&self) -> &str {
-        self.entry().text
+        self.as_str()
     }
 }
 
 impl AsRef<str> for Name {
     #[inline]
     fn as_ref(&self) -> &str {
-        self.entry().text
+        self.as_str()
     }
 }
 
@@ -217,9 +206,10 @@ impl Ord for Name {
         if self.0 == other.0 {
             return Ordering::Equal;
         }
-        let (a, b) = (self.entry(), other.entry());
-        match a.head.cmp(&b.head) {
-            Ordering::Equal => a.text.cmp(b.text),
+        let a = HEADS[self.slot()].load(Relaxed);
+        let b = HEADS[other.slot()].load(Relaxed);
+        match a.cmp(&b) {
+            Ordering::Equal => self.as_str().cmp(other.as_str()),
             ordered => ordered,
         }
     }
@@ -227,13 +217,13 @@ impl Ord for Name {
 
 impl fmt::Display for Name {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.entry().text)
+        f.write_str(self.as_str())
     }
 }
 
 impl fmt::Debug for Name {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Debug::fmt(self.entry().text, f)
+        fmt::Debug::fmt(self.as_str(), f)
     }
 }
 
@@ -275,48 +265,48 @@ impl From<Name> for String {
 impl PartialEq<str> for Name {
     #[inline]
     fn eq(&self, other: &str) -> bool {
-        self.entry().text == other
+        self.as_str() == other
     }
 }
 
 impl PartialEq<&str> for Name {
     #[inline]
     fn eq(&self, other: &&str) -> bool {
-        self.entry().text == *other
+        self.as_str() == *other
     }
 }
 
 impl PartialEq<String> for Name {
     #[inline]
     fn eq(&self, other: &String) -> bool {
-        self.entry().text == other.as_str()
+        self.as_str() == other.as_str()
     }
 }
 
 impl PartialEq<Name> for str {
     #[inline]
     fn eq(&self, other: &Name) -> bool {
-        self == other.entry().text
+        self == other.as_str()
     }
 }
 
 impl PartialEq<Name> for &str {
     #[inline]
     fn eq(&self, other: &Name) -> bool {
-        *self == other.entry().text
+        *self == other.as_str()
     }
 }
 
 impl PartialEq<Name> for String {
     #[inline]
     fn eq(&self, other: &Name) -> bool {
-        self.as_str() == other.entry().text
+        self.as_str() == other.as_str()
     }
 }
 
 impl Serialize for Name {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.serialize_str(self.entry().text)
+        serializer.serialize_str(self.as_str())
     }
 }
 
@@ -389,7 +379,8 @@ mod tests {
             let name = Name::new(text);
             let id = name.id();
             assert_eq!(name.slot(), id as usize + 1);
-            assert_eq!(SLOTS[name.slot()].get().unwrap().text, text);
+            assert_eq!(SLOTS[name.slot()].get().copied(), Some(text));
+            assert_eq!(HEADS[name.slot()].load(Relaxed), head_of(text));
             assert_eq!(hash(name), hash(id));
             assert_eq!(hash(Some(name)), hash(Some(id)));
         }
@@ -439,11 +430,37 @@ mod tests {
 
     #[test]
     fn long_names_that_share_a_prefix_still_order_by_text() {
-        // The eight-byte head is equal for both, so the comparison has to fall
+        // The prefix is equal for both, so the comparison has to fall
         // through to the full text.
         let a = Name::new("district_holy_site");
         let b = Name::new("district_campus");
         assert_eq!(a.cmp(&b), "district_holy_site".cmp("district_campus"));
+    }
+
+    #[test]
+    fn prefix_order_handles_short_text_zero_padding_and_split_utf8() {
+        let texts = [
+            "campus_é",
+            "campus_ê",
+            "campus_中",
+            "campus_文",
+            "campus_",
+            "campus",
+            "abcé",
+            "abcê",
+            "a\0",
+            "a\0b",
+            "a",
+            "",
+            "\0",
+            "\0\0",
+            "\u{10ffff}",
+        ];
+        for a in texts {
+            for b in texts {
+                assert_eq!(Name::new(a).cmp(&Name::new(b)), a.cmp(b));
+            }
+        }
     }
 
     #[test]
