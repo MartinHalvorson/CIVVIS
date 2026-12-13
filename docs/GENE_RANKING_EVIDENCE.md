@@ -207,6 +207,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | `napoleon-turns-to-the-attack-with-care` | off (unmeasured) | Napoleon's maxim XIX: for 16 Standard turns after a city was threatened, the wounded heal and the army gathers before it attacks, and no major is declared on. | 1 \| 1 |
 | `religion-seat-builds-the-worship-house` | off (unmeasured) | Opt-in gene `religion-seat-builds-the-worship-house`; see `advanced/religion_seat_builds_the_worship_house.rs`. | 1 \| 1 |
 | `trade-district-spares-the-claimed-zone` | off (unmeasured) | Opt-in gene `trade-district-spares-the-claimed-zone`: the trade district claims leave a held Industrial Zone or Workshop in its queue; see `advanced/trade_district_spares_the_claimed_zone.rs`. | 1 \| 1 |
+| `unique-improvement-closes-the-dark-age` | off (unmeasured) | Opt-in gene `unique-improvement-closes-the-dark-age`: the first unique improvement closes a near-miss Dark Age; see `advanced/unique_improvement_closes_the_age.rs`. | 1 \| 1 |
 
 ## Removed from the code
 
