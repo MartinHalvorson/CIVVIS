@@ -186,6 +186,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 |---|---|---|---:|
 | `delegated-settler-asks-the-walker` | off (unmeasured) | Opt-in gene `delegated-settler-asks-the-walker`: the delegated city governor starts a Settler only from a city the site gate admits one from; see `advanced/delegated_settler_asks_the_walker.rs`. | 1 \| 1 |
 | `frame-steps-past-a-refusal` | off (unmeasured) | Opt-in gene `frame-steps-past-a-refusal`: the turn's last frame skips a refused order and runs the rest; see `advanced/frame_steps_past_a_refusal.rs`. | 1 \| 1 |
+| `handed-lane-keeps-the-competition` | off (unmeasured) | Opt-in gene `handed-lane-keeps-the-competition`: a seat handed the Diplomatic lane keeps the racer's competition claim; see `advanced/diplo_competition_claim.rs`. | 1 \| 1 |
 | `napoleon-a-well-organised-system` | off (unmeasured) | Napoleon's maxim LVI: a policy card's production counts 1.5x in the choice of cards. | 1 \| 1 |
 | `napoleon-arms-support-each-other` | off (unmeasured) | Napoleon's maxim XLVII: with hostiles in the field, guns keep closer behind their screen and each arm holds its depth. | 1 \| 1 |
 | `napoleon-camps-away-from-the-enemy` | off (unmeasured) | Napoleon's maxim XXIV: a city site within seven tiles of an unfriendly major's city, or four of a hostile soldier, is debited. | 1 \| 1 |
