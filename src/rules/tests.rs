@@ -373,9 +373,11 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // Tata and Ibuka extend the Information Era merchant queue. They grant
     // Tourism per Campus and Industrial Zone respectively. Earlier ledgers
     // converted any points after Lauder to Faith.
+    // Gathering Storm converts America's diplomatic slots to Wildcards
+    // and gives Merchant Republic no unconditional Trade Route capacity.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:4a9f5f2334479ee4"
+        "fnv1a64:2cd0d9ed694018e7"
     );
 }
 

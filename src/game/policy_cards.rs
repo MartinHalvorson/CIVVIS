@@ -90,6 +90,13 @@ impl Game {
             self.empire_wonder_effect(pid, crate::name!("diplomatic_policy_slots")) as i64;
         slots.wildcard +=
             self.empire_wonder_effect(pid, crate::name!("wildcard_policy_slots")) as i64;
+        // Gathering Storm, TRAIT_ALL_DIPLO_POLICY_ARE_WILDCARDS:
+        // ReplacedGovernmentSlotType=SLOT_DIPLOMATIC, AddedGovernmentSlotType
+        // =SLOT_WILDCARD, ReplacesAll=1. Include the Potala Palace slot.
+        if slots.diplomatic > 0 && self.has_ability(pid, "founding_fathers") {
+            slots.wildcard += slots.diplomatic;
+            slots.diplomatic = 0;
+        }
         if let Some(government) = self.players[pid].government.as_deref() {
             if self.congress_effect_active("world_ideology", "A", government) {
                 slots.wildcard += 1;

@@ -486,6 +486,8 @@ mod scout_scout;
 /// See `ai/settlers.rs`.
 mod settlers;
 mod siege_support;
+#[cfg(test)]
+mod spreader_march_tests;
 
 /// The baseline controller's unit turn: `military_step`, tactics, retreat and
 /// healing, barbarians, exploration and villages. See `ai/unit_turn.rs`.
@@ -7583,19 +7585,7 @@ impl BasicAi {
         // `allow_livelock_retread` still overrides both: a proven livelock
         // escape has to be allowed back through the pocket it came from.
         let whole_turn = self.whole_turn_backtrack_guard && !allow_livelock_retread;
-        let revisits_this_turn =
-            self.last_path_step_from
-                .borrow()
-                .get(&uid)
-                .is_some_and(|(turn, trail)| {
-                    *turn == g.turn
-                        && if whole_turn {
-                            trail.contains(&to)
-                        } else {
-                            trail.last() == Some(&to)
-                        }
-                });
-        if revisits_this_turn {
+        if self.revisits_this_turn(g.turn, uid, to, whole_turn) {
             return false;
         }
         // The same refusal over the unit's last several turns rather than its
@@ -7614,6 +7604,20 @@ impl BasicAi {
         true
     }
 
+    fn revisits_this_turn(&self, turn: u32, uid: u32, to: Pos, whole_turn: bool) -> bool {
+        self.last_path_step_from
+            .borrow()
+            .get(&uid)
+            .is_some_and(|(when, trail)| {
+                *when == turn
+                    && if whole_turn {
+                        trail.contains(&to)
+                    } else {
+                        trail.last() == Some(&to)
+                    }
+            })
+    }
+
     /// Remember the tile a pathed move left, which is what the same-turn
     /// reversal guard reads.
     fn record_path_step(&self, g: &Game, uid: u32, from: Pos) {
@@ -7623,6 +7627,28 @@ impl BasicAi {
             *entry = (g.turn, Vec::new());
         }
         entry.1.push(from);
+    }
+
+    /// A healthy spreader on the native Religious seat is walking to a
+    /// foreign city. Scouting, healing and defending home use other routes.
+    fn spreading_abroad(&self, g: &Game, pid: usize, uid: u32, target: Pos, range: i32) -> bool {
+        if !self.charts_rival_majorities
+            || range != 1
+            || pid != crate::game::MIRRORED_SEAT
+            || g.host_observed.is_empty()
+        {
+            return false;
+        }
+        let unit = &g.units[&uid];
+        unit.charges > 1
+            && unit.hp == 100
+            && matches!(unit.kind.as_str(), "missionary" | "apostle")
+            && unit.religion.is_some()
+            && unit.religion == g.players[pid].religion
+            && g.city_at(target).is_some_and(|cid| {
+                let owner = g.cities[&cid].owner;
+                owner != pid && !g.is_at_war(pid, owner)
+            })
     }
 
     /// Move toward a target without insisting on entering its tile. Religious
@@ -7644,6 +7670,15 @@ impl BasicAi {
         if g.wdist(cur, target) <= stop_range {
             return false;
         }
+        // Replaying t152 of civvis-t11-20261206T010515Z plans two steps
+        // from (69,19). The next frame finds the Missionary only one step
+        // away at (69,18). Replanning sent it straight back to (69,19)
+        // because the previous plan had recorded (69,18) as its last stop.
+        // Keep the whole trail on a quiet march, after escapes and risk
+        // decisions. A declined step must still try the other routes.
+        let march = self.spreading_abroad(g, pid, uid, target, stop_range);
+        let turn = g.turn;
+        let fresh = |to| !march || !self.revisits_this_turn(turn, uid, to, true);
         let mut local: Vec<Pos> = g
             .nbrs(cur)
             .into_iter()
@@ -7679,7 +7714,7 @@ impl BasicAi {
             }
             // A neighbor can still be refused (stacking, ZOC); try the next
             // improving tile before paying for A*.
-            if self.path_move(g, pid, uid, next) {
+            if fresh(next) && self.path_move(g, pid, uid, next) {
                 return true;
             }
         }
@@ -7690,13 +7725,14 @@ impl BasicAi {
             .route_step(uid, target, stop_range)
             .filter(|p| g.can_move(uid, *p))
         {
-            if self.path_move(g, pid, uid, next) {
+            if fresh(next) && self.path_move(g, pid, uid, next) {
                 return true;
             }
             // A peer can take the A* tile first; sidestep at equal distance so
             // a marching column keeps flowing around the blockage.
             for p in g.nbrs(cur) {
                 if g.wdist(p, target) == g.wdist(cur, target)
+                    && fresh(p)
                     && g.can_move(uid, p)
                     && self.path_move(g, pid, uid, p)
                 {
@@ -7713,7 +7749,7 @@ impl BasicAi {
         // the unit is otherwise standing still this turn, so this replaces a
         // hold and never a march anybody already chose.
         if let Some(dest) = g.pass_through_destination(uid, target, stop_range) {
-            if self.path_walk_to(g, pid, uid, dest) {
+            if fresh(dest) && self.path_walk_to(g, pid, uid, dest) {
                 return true;
             }
         }

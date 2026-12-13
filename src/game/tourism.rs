@@ -678,10 +678,16 @@ impl Game {
             .get("great_person:industrial_zone_tourism")
             .copied()
             .unwrap_or(0);
+        let mut owner_era = None;
         for city in self.cities.values().filter(|city| city.owner == pid) {
             let city_tourism_start = tourism;
-            for position in city.wonders.values() {
-                Self::add_tourism_source(&mut tourism, &mut by_tile, *position, 2.0);
+            for (wonder, position) in &city.wonders {
+                // TOURISM_BASE_FROM_WONDER plus TOURISM_ADVANCED_ERA_WONDER
+                // for each personal era past the Wonder's unlock. A capture
+                // can give a player a Wonder ahead of their own progress.
+                let era = *owner_era.get_or_insert_with(|| self.player_era(pid));
+                let age = era.saturating_sub(self.wonder_era(wonder.as_str()));
+                Self::add_tourism_source(&mut tourism, &mut by_tile, *position, 2.0 + age as f64);
             }
             Self::add_tourism_source(
                 &mut tourism,

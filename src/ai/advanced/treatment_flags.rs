@@ -209,6 +209,9 @@ impl AdvancedAi {
         /// Opt-in gene `barbarian-front-keeps-the-settlers`; see
         /// `advanced/barbarian_front_keeps_the_settlers.rs`.
         barbarian_front_keeps_the_settlers => enable_barbarian_front_keeps_the_settlers, disable_barbarian_front_keeps_the_settlers;
+        /// Opt-in gene `air-surge-needs-the-edge`; see
+        /// `advanced/air_surge_needs_the_edge.rs`.
+        air_surge_needs_the_edge => enable_air_surge_needs_the_edge, disable_air_surge_needs_the_edge;
         // ---- append: c-d --------------------------------------------
         /// Opt-in gene `city-rings-hold-the-one-blow`; see
         /// `advanced/city_rings_hold_the_one_blow.rs`.
@@ -989,6 +992,9 @@ impl AdvancedAi {
         /// Opt-in gene `retainers-leads-an-amenity-crisis`; see
         /// `advanced/retainers_leads_an_amenity_crisis.rs`.
         retainers_leads_an_amenity_crisis => enable_retainers_leads_an_amenity_crisis, disable_retainers_leads_an_amenity_crisis;
+        /// Opt-in gene `rear-cities-industrialize-through-the-war`; see
+        /// `advanced/rear_cities_industrialize_through_the_war.rs`.
+        rear_cities_industrialize_through_the_war => enable_rear_cities_industrialize_through_the_war, disable_rear_cities_industrialize_through_the_war;
         // ---- append: s-s --------------------------------------------
         /// Opt-in gene `space-person-is-worth-the-wait`; see
         /// `advanced/space_person_is_worth_the_wait.rs`.
@@ -1074,6 +1080,9 @@ impl AdvancedAi {
         /// Opt-in gene `spared-soldiers-come-to-every-city`; see
         /// `advanced/spared_soldiers_come_to_the_capital.rs`.
         spared_soldiers_come_to_every_city => enable_spared_soldiers_come_to_every_city, disable_spared_soldiers_come_to_every_city;
+        /// Opt-in gene `spared-soldiers-come-to-every-city-2`; see
+        /// `advanced/spared_soldiers_come_to_the_capital.rs`.
+        spared_soldiers_come_to_every_city_2 => enable_spared_soldiers_come_to_every_city_2, disable_spared_soldiers_come_to_every_city_2;
         /// Opt-in gene `score-seat-sprints-to-the-tally`; see
         /// `advanced/score_sprints_to_the_tally.rs`.
         score_seat_sprints_to_the_tally => enable_score_seat_sprints_to_the_tally, disable_score_seat_sprints_to_the_tally;

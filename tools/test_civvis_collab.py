@@ -499,6 +499,47 @@ class FreshnessTests(unittest.TestCase):
         self.git(root, "add", "tracked.txt")
         self.git(root, "commit", "-m", "one")
 
+    @mock.patch.dict(os.environ, GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_COUNT="0")
+    def test_fetch_options_require_blobless_origin_and_respect_configured_thresholds(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            repo = Path(temporary)
+            self.git(repo, "init", "--quiet")
+            options = collab.partial_clone_fetch_options
+            self.assertEqual(options(repo), ())
+            self.git(repo, "config", "remote.origin.partialclonefilter", "blob:none")
+            self.assertEqual(options(repo), ())
+            self.git(repo, "config", "remote.origin.promisor", "false")
+            self.assertEqual(options(repo), ())
+            self.git(repo, "config", "remote.origin.promisor", "yes")
+            self.git(repo, "config", "remote.origin.partialclonefilter", "blob:limit=64k")
+            self.assertEqual(options(repo), ())
+            self.git(repo, "config", "remote.origin.partialclonefilter", "blob:none")
+            self.assertEqual(options(repo), ("-c", "core.bigFileThreshold=1m"))
+            with mock.patch.dict(os.environ, GIT_CONFIG_COUNT="1",
+                                 GIT_CONFIG_KEY_0="core.bigFileThreshold", GIT_CONFIG_VALUE_0="4m"):
+                self.assertEqual(options(repo), ())
+            self.git(repo, "config", "core.bigFileThreshold", "2m")
+            self.assertEqual(options(repo), ())
+
+    @mock.patch.dict(os.environ, GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_COUNT="0")
+    def test_blobless_refresh_limits_only_its_fetch_and_advances_main(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary).resolve()
+            remote, clone = base / "remote.git", base / "blobless"
+            seed, _ = self.guarded_clone(base, "v1")
+            self.git(remote, "config", "uploadpack.allowFilter", "true")
+            self.git(base, "clone", "--filter=blob:none", remote.as_uri(), str(clone))
+            self.publish_guard(seed, "v2")
+            new_head = self.git(seed, "rev-parse", "HEAD")
+            with mock.patch.object(collab, "git", wraps=collab.git) as spy:
+                report = collab.refresh_repository(clone)
+            self.assertEqual(report["origin_main"], new_head)
+            self.assertEqual(self.git(clone, "rev-parse", "HEAD"), new_head)
+            self.assertEqual([call.args[1:] for call in spy.call_args_list
+                              if "core.bigFileThreshold=1m" in call.args],
+                             [("-c", "core.bigFileThreshold=1m", "fetch", "--prune", "origin")])
+            self.assertEqual(collab.partial_clone_fetch_options(clone), ("-c", "core.bigFileThreshold=1m"))
+
     def test_refresh_updates_main_without_changing_a_development_worktree(self):
         with tempfile.TemporaryDirectory() as temporary:
             base = Path(temporary)
