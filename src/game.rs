@@ -12,7 +12,7 @@ pub use host_policy_windows::HostPolicyWindow;
 pub use native_settlement_loyalty::NativeSettlementPressure;
 use serde::{Deserialize, Serialize};
 use std::cmp::Reverse;
-use std::collections::{BTreeMap, BTreeSet, BinaryHeap, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
 use crate::idmap::IdMap;
@@ -508,6 +508,7 @@ mod growth;
 mod policy_ledger;
 mod research_quotes;
 mod route_avoidance;
+mod route_frontier;
 pub(crate) use route_avoidance::RouteReach;
 
 /// Amenities: luxuries, required and local amenities, war weariness. See
@@ -3159,15 +3160,9 @@ struct ZocTest {
     peer: Option<u32>,
 }
 
-/// One `route_step` frontier entry: `(estimate, Reverse(traveled), pos,
-/// index)` packed into one integer that orders the same way, so the heap
-/// compares one number rather than a four-field tuple (the pops and pushes
-/// were 2.6% of a gene-screen game). See [`Game::astar_key`].
-type AStarEntry = Reverse<u128>;
-
 #[derive(Default)]
 struct RouteScratch {
-    astar_frontier: BinaryHeap<AStarEntry>,
+    astar_frontier: route_frontier::RouteFrontier,
     bfs_frontier: VecDeque<(Pos, usize)>,
     path: Vec<Pos>,
     parent: Vec<u32>,
@@ -5470,23 +5465,9 @@ enum NativeCompetitionTrigger {
 struct NativeCompetitionSpec {
     kind: &'static str,
     diplomatic_victory_points: i64,
-    /// The Diplomatic Favor first place takes beside the point.
-    ///
-    /// ⚠ This is the emergency's **top tier** award, not a separate first-place
-    /// one, and first place is read as being in that tier: the shipped strings
-    /// name the bands "Gold Tier Rewards (for highest score)", "Silver Tier
-    /// Rewards (for the top 25% of scores)" and "Bronze Tier Rewards (for the
-    /// next 25% of scores)", and `LOC_SCORED_COMPETITION_SILVER_TIER_CHILD`
-    /// exists to say "All Silver Tier Rewards". The highest score is in the top
-    /// 25% of scores, so the winner takes both.
-    ///
-    /// ⚠ That is a **reading**: the three band predicates
-    /// (`REQUIREMENT_PLAYER_GOT_FIRST_PLACE_IN_EMERGENCY`, `..._HIGH_TIER_...`,
-    /// `..._LOW_TIER_...`) are compiled into the engine, and the child string is
-    /// referenced by no shipped Lua. The two lower bands are not paid at all,
-    /// because where a 25% cut falls among five or six scoring empires is a
-    /// rounding rule the data does not state.
-    first_place_favor: f64,
+    /// EmergencyRewards.TopTier pays Gold and Silver. BottomTier pays Bronze.
+    top_tier_favor: f64,
+    bottom_tier_favor: f64,
     scoring: &'static [CompetitionScoreSource],
     trigger: NativeCompetitionTrigger,
     duration: u32,
@@ -14806,26 +14787,48 @@ impl Game {
         14 + if era == 0 { -3 } else { 0 } + cities - 5 * past_dark + 5 * past_golden
     }
 
+    /// Date a new warning can announce. The Online host halves both
+    /// Eras_XP1 bounds and still counts 9 through 0 for the full ten turns.
+    /// The first playable turn is 1 even though a fresh world stores 0 in
+    /// world_era_since. Keep the existing scaling for the other speeds.
+    fn era_warning_end(&self) -> Option<u32> {
+        let speed = self.game_speed;
+        let online = speed == GameSpeed::Online;
+        let (start, minimum, maximum, warning) = if online {
+            (
+                self.world_era_since.max(1),
+                ERA_MINIMUM_TURNS * speed.cost_percent() / 100,
+                ERA_MAXIMUM_TURNS * speed.cost_percent() / 100,
+                NEXT_ERA_COUNTDOWN_TURNS,
+            )
+        } else {
+            (
+                self.world_era_since,
+                speed.scale_turns(ERA_MINIMUM_TURNS),
+                speed.scale_turns(ERA_MAXIMUM_TURNS),
+                speed.scale_turns(NEXT_ERA_COUNTDOWN_TURNS),
+            )
+        };
+        let earliest = start.saturating_add(minimum);
+        let latest = start.saturating_add(maximum);
+        let end = self.turn.saturating_add(warning);
+        if end >= latest {
+            return Some(latest);
+        }
+        if online && end < earliest {
+            return None;
+        }
+        (self.era_from_progress() > self.world_era).then_some(end.max(earliest))
+    }
+
     fn process_eras(&mut self) {
         if self.world_era + 1 >= ERA_NAMES.len() {
             return;
         }
-        let progress_era = self.era_from_progress();
-        let minimum = self.game_speed.scale_turns(ERA_MINIMUM_TURNS);
-        let maximum = self.game_speed.scale_turns(ERA_MAXIMUM_TURNS);
-        let countdown = self.game_speed.scale_turns(NEXT_ERA_COUNTDOWN_TURNS);
+        // Preserve a running warning, including a countdown supplied by
+        // the host. Only a world still waiting for a warning needs a poll.
         if self.world_era_countdown_end.is_none() {
-            let minimum_end = self.world_era_since.saturating_add(minimum);
-            let maximum_end = self.world_era_since.saturating_add(maximum);
-            if progress_era > self.world_era {
-                self.world_era_countdown_end = Some(
-                    self.turn
-                        .saturating_add(countdown)
-                        .clamp(minimum_end, maximum_end),
-                );
-            } else if self.turn.saturating_add(countdown) >= maximum_end {
-                self.world_era_countdown_end = Some(maximum_end);
-            }
+            self.world_era_countdown_end = self.era_warning_end();
         }
         let Some(end) = self.world_era_countdown_end else {
             return;

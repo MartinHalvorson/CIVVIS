@@ -222,3 +222,111 @@ fn a_finished_project_frees_the_city_at_once() {
     ai.claim_queues_for_the_space_people(&mut g, 0, &plan());
     assert_eq!(g.cities[&city].queue.first(), Some(&logistics()));
 }
+
+fn before_pad(kind: &str, person: &str, missing: f64) -> (Game, crate::mirror::StateSnapshot) {
+    let (mut g, _) = seat(monument(), 300.0);
+    offer(&mut g, kind, person, missing);
+    g.players[0].techs.insert(crate::name!("flight"));
+    g.players[0].techs.remove(&crate::name!("rocketry"));
+    g.players[0]
+        .live_great_person_offer_blockers
+        .insert(kind.into(), "requires an active DISTRICT_SPACEPORT".into());
+    let class = format!("GREAT_PERSON_CLASS_{}", kind.to_ascii_uppercase());
+    let entry = crate::mirror::StateGreatPersonOffer {
+        individual: Some(format!(
+            "GREAT_PERSON_INDIVIDUAL_{}",
+            person.to_ascii_uppercase()
+        )),
+        required_district: Some("DISTRICT_SPACEPORT".into()),
+        ..Default::default()
+    };
+    let state = crate::mirror::StateSnapshot {
+        turn: g.turn,
+        great_person_costs: Some([(class.clone(), g.gp_cost(0, kind))].into()),
+        great_person_offers: Some([(class, entry)].into()),
+        ..Default::default()
+    };
+    (g, state)
+}
+
+#[test]
+fn earned_space_people_can_wait_for_the_pad_from_flight() {
+    for &(kind, individual, _) in &SPACE_PEOPLE {
+        let (observed, state) = before_pad(kind, individual, 0.0);
+        let mut g = observed.clone();
+        scientist().native_plan_for_space_people(&mut g, &state);
+        let claim = Action::RecruitGreatPerson { kind: kind.into() };
+        assert!(g.legal_great_person_recruit_actions(0).contains(&claim));
+        g.apply(0, &claim).unwrap();
+        assert!(!g.great_person_class_offered_now(0, kind));
+        assert!(!observed
+            .legal_great_person_recruit_actions(0)
+            .contains(&claim));
+    }
+}
+
+#[test]
+fn paid_bid_waits_for_rocketry_and_still_needs_the_money() {
+    let (mut g, state) = before_pad("scientist", "carl_sagan", 1.0);
+    let ai = scientist();
+    ai.native_plan_for_space_people(&mut g, &state);
+    assert!(g.live_great_person_offer_blocker(0, "scientist").is_some());
+    g.players[0].techs.insert(crate::name!("rocketry"));
+    g.players[0].faith = 0.0;
+    ai.native_plan_for_space_people(&mut g, &state);
+    assert!(g.live_great_person_offer_blocker(0, "scientist").is_none());
+    assert!(g.legal_great_person_recruit_actions(0).is_empty());
+    let bid = Action::PatronizeGreatPerson {
+        kind: "scientist".into(),
+        currency: "faith".into(),
+    };
+    assert!(g.apply(0, &bid).is_err());
+    let price = g
+        .great_person_patronage_price(0, "scientist", "faith")
+        .unwrap();
+    g.players[0].faith = price;
+    g.apply(0, &bid).unwrap();
+    assert_eq!(g.players[0].faith, 0.0);
+}
+
+#[test]
+fn banking_needs_an_armed_science_race_and_flight() {
+    let (mut g, state) = before_pad("scientist", "stephanie_kwolek", 0.0);
+    let held = |g: &Game| g.live_great_person_offer_blocker(0, "scientist").is_some();
+    seat_ai(false, VictoryTarget::Science).native_plan_for_space_people(&mut g, &state);
+    assert!(held(&g));
+    seat_ai(true, VictoryTarget::Culture).native_plan_for_space_people(&mut g, &state);
+    assert!(held(&g));
+    g.victory_conditions.science = false;
+    scientist().native_plan_for_space_people(&mut g, &state);
+    assert!(held(&g));
+    g.victory_conditions.science = true;
+    g.players[0].techs.remove(&crate::name!("flight"));
+    scientist().native_plan_for_space_people(&mut g, &state);
+    assert!(held(&g));
+}
+
+#[test]
+fn leave_another_person_a_second_requirement_and_an_unnamed_offer_alone() {
+    let (mut g, mut state) = before_pad("scientist", "isaac_newton", 0.0);
+    let ai = scientist();
+    ai.native_plan_for_space_people(&mut g, &state);
+    assert!(g.live_great_person_offer_blocker(0, "scientist").is_some());
+    offer(&mut g, "scientist", "carl_sagan", 0.0);
+    ai.native_plan_for_space_people(&mut g, &state);
+    assert!(g.live_great_person_offer_blocker(0, "scientist").is_some());
+    let entry = state
+        .great_person_offers
+        .as_mut()
+        .unwrap()
+        .values_mut()
+        .next()
+        .unwrap();
+    entry.individual = Some("GREAT_PERSON_INDIVIDUAL_CARL_SAGAN".into());
+    entry.required_missing_building = Some("BUILDING_LIBRARY".into());
+    ai.native_plan_for_space_people(&mut g, &state);
+    assert!(g.live_great_person_offer_blocker(0, "scientist").is_some());
+    state.great_person_offers = None;
+    ai.native_plan_for_space_people(&mut g, &state);
+    assert!(g.live_great_person_offer_blocker(0, "scientist").is_some());
+}
