@@ -84,8 +84,8 @@ jobs:
     outputs:
       rust_gate: ${{ github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true' }}
     steps:
-      # The decision reads two trees and one tool, so check out only the tool
-      # and the action. A push to `main` always runs the suite and needs
+      # The decision reads two trees and two tools, so check out only the
+      # tools and the action. A push to `main` always runs the suite and needs
       # neither.
       - uses: actions/checkout@v4
         if: github.event_name == 'pull_request'
@@ -93,6 +93,7 @@ jobs:
           sparse-checkout: |
             .github/actions
             tools/ci_scope.py
+            tools/ci_merged_base.py
           sparse-checkout-cone-mode: false
       - name: Decide whether this pull request needs Rust validation
         id: scope
@@ -100,6 +101,7 @@ jobs:
         uses: ./.github/actions/rust-gate-scope
         with:
           base-sha: ${{ github.event.pull_request.base.sha }}
+          head-sha: ${{ github.event.pull_request.head.sha }}
 
   cargo-test:
     # Hosted runners are free and unmetered on a public repository, which this
@@ -168,6 +170,7 @@ jobs:
         uses: ./.github/actions/rust-gate-scope
         with:
           base-sha: ${{ github.event.pull_request.base.sha }}
+          head-sha: ${{ github.event.pull_request.head.sha }}
       - uses: ./.github/actions/rust-gate-toolchain
         if: github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true'
       # The `ci` profile inherits `release`, so tests run at the same
