@@ -1014,6 +1014,16 @@ live game on 2026-11-28 (`~/civvis-civ6-runs/hotseat/see-through-20261128T2226Z/
   :309, did nothing from this context). The hand-over, queued above the cover
   for most of a wait, passes its input on while the cover is see-through
   (PlayerChange.lua:33 consumes everything).
+- *Yield icons on discovery.* When the person's resource layer shows a
+  newly researched deposit, the map can still carry its old yield icons.
+  `WorldViewIconsManager.lua` lines 292–305 and 362–411 update the resource
+  on research. `WorldView/PlotInfo.lua` lines 525–568 wait for a separate
+  plot update. In a see-through game, `CivvisHotseatView.lua` uses the
+  visible icon to request one refresh of that plot after publication. It
+  waits for the person's own turn, checks visibility and research again,
+  then reads the same `GetYield` amounts as `PlotToolTip.lua` line 802.
+  It leaves the player's show-yields preference alone. Covered by
+  `hotseat_yield_icons_test.lua`.
 - *What is the person's is drawn* (since 2026-12-08; owner 2026-12-07: "ensure
   we can see our own map during hotseat playtesting"). Until then the wait
   showed the land, the fog and the units, and none of the layers over them.
