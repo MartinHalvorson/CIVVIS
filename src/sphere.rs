@@ -941,14 +941,24 @@ impl Sphere {
             return vec![center];
         }
         if radius <= RING_RADIUS {
-            // The ring is already in map order, so the disk comes out sorted
-            // without a pass over it.
-            return self
-                .ring_within(from, radius)
-                .iter()
-                .filter(|(_, distance)| *distance as i32 <= radius)
-                .map(|(pos, _)| *pos)
-                .collect();
+            let ring = self.ring_within(from, radius);
+            // At either table's outer edge every entry belongs. Keep the
+            // exact iterator length so collect can allocate the result once.
+            if radius == NEAR_RADIUS || radius == RING_RADIUS {
+                return ring.iter().map(|&(pos, _)| pos).collect();
+            }
+            // A filter hides the length. Reserve the centre and the 6k
+            // tiles of each flat hex ring k, capped at the table we read.
+            // Corners can leave room unused. Membership and map order still
+            // come entirely from the stored distances and positions.
+            let r = radius as usize;
+            let mut out = Vec::with_capacity(ring.len().min(1 + 3 * r * (r + 1)));
+            for &(pos, distance) in ring {
+                if distance as i32 <= radius {
+                    out.push(pos);
+                }
+            }
+            return out;
         }
         self.wide_disk(from, radius)
     }
@@ -2173,6 +2183,26 @@ mod tests {
                 let expected = walked.values().filter(|steps| **steps <= radius).count();
                 assert_eq!(disk.len(), expected, "radius {radius}");
                 assert!(disk.windows(2).all(|pair| pair[0] < pair[1]));
+            }
+        }
+    }
+
+    #[test]
+    fn local_disks_match_the_sorted_walk_at_every_table_radius() {
+        for solid in [Solid::Icosahedron, Solid::Tetrahedron] {
+            for frequency in [1, 4, 8] {
+                let world = lattice(solid, frequency);
+                for (source, &from) in world.pos.iter().enumerate() {
+                    for radius in 0..=RING_RADIUS {
+                        let mut walked = world.search_disk(source as u32, radius);
+                        walked.sort_unstable();
+                        assert_eq!(
+                            world.disk(from, radius),
+                            walked,
+                            "{solid:?}, frequency {frequency}, source {source}, radius {radius}"
+                        );
+                    }
+                }
             }
         }
     }
