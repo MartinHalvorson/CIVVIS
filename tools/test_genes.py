@@ -8,7 +8,9 @@ import io
 import itertools
 import json
 import math
+import os
 import re
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -1532,6 +1534,25 @@ def preregistered(data: dict, target: int) -> dict:
     return data
 
 
+@contextlib.contextmanager
+def empty_gene_history():
+    """Ask real Git for the synthetic revisions in a repository with no remote.
+
+    The publisher can run in a partial clone. Asking it for the all-zero or
+    all-c revision can spend minutes trying to find fictional objects. Keep
+    the real P10 derivation on the publishing checkout.
+    """
+    with tempfile.TemporaryDirectory() as tmp, unittest.mock.patch.dict(os.environ):
+        # Ignore even an inherited GIT_DIR or alternate object directory.
+        for name in subprocess.check_output(["git", "rev-parse", "--local-env-vars"],
+                                            text=True).splitlines():
+            os.environ.pop(name, None)
+        subprocess.run(["git", "-C", tmp, "init", "--quiet", "--bare", "--template="],
+                       check=True)
+        with unittest.mock.patch.object(gene_ledger, "ROOT", Path(tmp)):
+            yield
+
+
 class TheGeneSetDerivation(unittest.TestCase):
     """⭐ The ledger re-derives a binary's gene set from the source tables at
     the commit a screen claims. If that derivation were wrong the guard would
@@ -1558,7 +1579,8 @@ class TheGeneSetDerivation(unittest.TestCase):
         self.assertEqual(len(derived), 75)
 
     def test_a_commit_this_clone_cannot_read_derives_nothing(self):
-        self.assertIsNone(gene_ledger.gene_tags_at("0" * 40))
+        with empty_gene_history():
+            self.assertIsNone(gene_ledger.gene_tags_at("0" * 40))
 
     def test_comments_and_nested_brackets_do_not_invent_genes(self):
         """The tables are heavily commented and the comments quote tag names."""
@@ -1765,10 +1787,10 @@ class TheBuildGuard(unittest.TestCase):
 
     def test_a_reporting_build_exception_is_explicit_and_recorded(self):
         """Report-only data gets no silent provenance bypass."""
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory() as tmp, empty_gene_history():
             path = Path(tmp) / "screen.json"
             path.write_text(json.dumps(self.screen()))
-            with self.assertRaises(SystemExit):
+            with self.assertRaisesRegex(SystemExit, "claims commit c{12}, which this clone cannot read"):
                 gene_ledger.reporting_batch_records([path])
             records = gene_ledger.reporting_batch_records(
                 [path], {path.name: "the remote build claim is unavailable"})

@@ -13482,6 +13482,7 @@ mod government_ladder;
 mod government_reach;
 mod governor_dividends;
 mod higher_level_strategy;
+mod host_government_deck;
 /// `land-grab-outlasts-the-opening`: see `advanced/land_grab_outlasts.rs`.
 mod land_grab_outlasts;
 /// The Settler lens beside an unread site, inside
@@ -29167,6 +29168,7 @@ impl AdvancedAi {
         // any living-majors reading of this turn.
         self.retire_defeated_majors(g, pid);
         self.turn_start_policies = g.players[pid].policies.clone();
+        let upkeep_review = self.host_upkeep_review(g, pid);
         // See `founder_faith` (`founder-spreads-only-its-faith`).
         self.record_turn_start_faith(g, pid);
         self.air_city_assault = None;
@@ -30413,6 +30415,9 @@ impl AdvancedAi {
         // objective. The final queue and the projected post-movement screen
         // still have to qualify, so the claim cannot displace a defender.
         self.claim_screened_first_campus(g, pid, &plan, screened_first_campus);
+        if let Some(review) = upkeep_review {
+            self.finish_host_upkeep_review(g, pid, review);
+        }
         // `fresh-war-holds-the-home`: the majors at peace with us once our
         // own declarations are made. Exact no-op with the gene off.
         self.note_fresh_war_peace(g, pid);
