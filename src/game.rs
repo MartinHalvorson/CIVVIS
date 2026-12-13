@@ -11249,6 +11249,16 @@ impl Game {
         )
     }
 
+    /// Projects.SpaceRace includes the four launches and both laser stations.
+    /// Train Astronauts uses the same district but has SpaceRace = 0.
+    pub(crate) fn is_space_race_project(project: &str) -> bool {
+        Self::is_space_project(project)
+            || matches!(
+                project,
+                "lagrange_laser_station" | "terrestrial_laser_station"
+            )
+    }
+
     /// A handicapped AI major: the seats the calibration knobs reach.
     fn calibrated_rival_seat(&self, pid: usize) -> bool {
         self.players
@@ -13104,17 +13114,19 @@ impl Game {
                 }
             }
             Some(Item::Project { project }) => {
-                // Model the late-game factory, power and specialist stack that
-                // the compact city layer does not represent explicitly.
-                if self
-                    .rules
-                    .projects
-                    .get(project)
-                    .and_then(|spec| spec.district)
-                    == Some(crate::name!("spaceport"))
-                {
-                    bonus += 1.0;
-                }
+                // Online already prices the project at its speed-scaled cost.
+                // A Spaceport alone grants no production multiplier. Retain
+                // the older late-game production estimate at other speeds.
+                let space_race = if self.game_speed == GameSpeed::Online {
+                    Self::is_space_race_project(project.as_str())
+                } else {
+                    let spaceport =
+                        self.rules.projects[project].district == Some(crate::name!("spaceport"));
+                    if spaceport {
+                        bonus += 1.0;
+                    }
+                    spaceport
+                };
                 bonus += self.gov_effects(pid).project_production_pct / 100.0;
                 if self.grants_city_state_unique_bonus(pid, "Hong Kong") {
                     bonus += 0.20;
@@ -13148,22 +13160,22 @@ impl Game {
                 } else if self.congress_effect_active("public_works_program", "B", project) {
                     bonus -= 0.5;
                 }
-                if self.rules.projects[project].district == Some(crate::name!("spaceport")) {
+                if space_race {
                     bonus += self.governor_effect(
                         pid,
                         cid,
                         crate::name!("space_project_production_pct"),
                     ) / 100.0;
-                }
-                if self.rules.projects[project].district == Some(crate::name!("spaceport"))
-                    && (self.city_has_building_family(
+                    if self.city_has_building_family(
                         &self.cities[&cid],
                         crate::name!("military_academy"),
                     ) || self
-                        .city_has_building_family(&self.cities[&cid], crate::name!("seaport")))
-                {
-                    bonus += self.policy_effect(pid, crate::name!("space_project_production_pct"))
-                        / 100.0;
+                        .city_has_building_family(&self.cities[&cid], crate::name!("seaport"))
+                    {
+                        bonus += self
+                            .policy_effect(pid, crate::name!("space_project_production_pct"))
+                            / 100.0;
+                    }
                 }
                 let completions = self.players[pid]
                     .counters

@@ -2496,6 +2496,10 @@ impl Game {
             "harbor" if effect("rock_surf_venue") > 0.0 => {
                 (500.0 + building_tourism, effect("rock_surf_levels"))
             }
+            // Building_TourismBombs_XP2 gives Universities (and replacements)
+            // and Shipyards a concert of their own. Only the district bonus
+            // and extra performance level above require Space or Surf Rock.
+            "campus" | "harbor" if building_tourism > 0.0 => (building_tourism, 0.0),
             _ => return None,
         };
         Some((base, level_bonus as i32, city.id))
@@ -7344,6 +7348,9 @@ mod found_city_movement_tests;
 
 #[cfg(test)]
 mod native_formation_actor_tests;
+
+#[cfg(test)]
+mod ordinary_concert_tests;
 
 /// The fold kept in `cell` when it was taken at `stamp`, else `fold()`, kept
 /// at `stamp` for the next ask (see [`Game::ordinary_move_watch`]).
