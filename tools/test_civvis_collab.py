@@ -2897,9 +2897,25 @@ class KeepableGateTests(unittest.TestCase):
         self.assertIn("main 3 commits ago", self.ask(self.back(3)))
 
     def test_the_limit_is_the_last_distance_kept(self):
-        self.assertEqual(collab.GATE_KEEP_LIMIT, 6)
-        self.assertIn("main 6 commits ago", self.ask(self.back(6)))
-        self.assertIsNone(self.ask(self.back(7)))
+        with mock.patch.object(collab, "GATE_KEEP_LIMIT", 6):
+            self.assertIn("main 6 commits ago", self.ask(self.back(6)))
+            self.assertIsNone(self.ask(self.back(7)))
+        with mock.patch.object(collab, "GATE_KEEP_LIMIT", 0):
+            self.assertIsNotNone(self.ask(self.back(0)))
+            self.assertIsNone(self.ask(self.back(1)))
+
+    def test_the_limit_is_as_far_as_the_record_of_re_tested_merges_goes(self):
+        """Fifty, where `keepable_gate` says what was counted. Within the
+        distance at which the policy check refuses a branch for being stale,
+        so a kept run is never of a head that check would turn away."""
+        self.assertEqual(collab.GATE_KEEP_LIMIT, 50)
+        self.assertLess(collab.GATE_KEEP_LIMIT, collab.STALE_BASE_LIMIT)
+        self.assertIn("main 8 commits ago", self.ask(self.back(8)))
+
+    def test_the_guide_gives_the_limit_the_tool_keeps_to(self):
+        guide = (Path(__file__).resolve().parent.parent / "docs" / "VERSION_CONTROL.md").read_text()
+        said = re.findall(r"tested a `main` at most (\d+) commits behind", guide)
+        self.assertEqual(said, [str(collab.GATE_KEEP_LIMIT)])
 
     def test_main_touching_a_file_of_the_task_is_not_kept(self):
         self.git("checkout", "--quiet", "main")

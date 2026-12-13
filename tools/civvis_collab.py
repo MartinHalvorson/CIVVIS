@@ -2359,8 +2359,8 @@ TESTED_MAIN_JOB = "scope"
 
 #: How many commits `main` may have taken since a head's gate run began for
 #: `ship` to keep that run rather than merge `main` and start another. See
-#: `keepable_gate` for where six comes from.
-GATE_KEEP_LIMIT = 6
+#: `keepable_gate` for where fifty comes from.
+GATE_KEEP_LIMIT = 50
 
 
 def gate_tested_main(
@@ -2454,16 +2454,41 @@ def keepable_gate(repo: Path, pr: Dict[str, Any], local_head: str) -> Optional[s
       required check has failed on this head or is missing from it;
     - the run says which `main` it tested (`gate_tested_main`), that commit
       is on `main`, and `main` has taken at most `GATE_KEEP_LIMIT` commits
-      since. Six, with what `main` takes while the policy check runs again,
-      is the ninth decile of the distance above;
+      since;
     - none of those commits touches a file this task changes. The gate has
       no such rule; it is here because two changes to one file are where a
       combination nobody tested is likeliest to matter.
 
-    Replayed over the 60 ships with the run's start taken five minutes early,
-    13 qualify (10 green, 3 running). A kept green run turns the wait for
-    the gate, about twelve minutes on the Rust lane, into the wait for the
-    policy check, about two.
+    Replayed over the 60 ships with the run's start taken five minutes early
+    and a limit of six commits, 13 qualify (10 green, 3 running). A kept green
+    run turns the wait for the gate, about twelve minutes on the Rust lane,
+    into the wait for the policy check, about two.
+
+    ★ THE LIMIT WAS SIX, AND SIX WAS A GUESS: the ninth decile of the
+    distance above, as far as this repository was already known to merge at
+    and no further. What a longer distance costs did not have to be guessed,
+    because until this rule every `ship` re-tested. From 2026-12-05 to 12-13
+    the gate ran 200 times on nothing but a merge of `main` into a head it
+    had already passed, and by the second rule above they divide like this:
+
+        `main` had changed          runs   commits of `main`   failed for what
+                                           they added          the merge joined
+        none of the task's files      95        1,676                0
+        one of the task's files      105        3,230                3
+
+    (Seventeen more ended red on the advisory page tests alone, which hold
+    nothing back and were failing on `main` itself; two were cancelled.) The
+    three were a web asset that a Rust test pins, the gene ranking's
+    generated documents, and the anchor's pinned play after another rules
+    change. Each was a combination nobody had tested, and each was in a file
+    both sides had changed, so the file rule is the one doing the work.
+
+    With no file in common nothing failed at any distance: 46 runs within six
+    commits, 38 from seven to fifty, 11 from 51 to 150. The limit is fifty
+    because past it there are eleven runs, too few to say; within it there
+    are 84, over 856 commits of `main`. In the last 36 hours of that period,
+    36 runs were of a head seven to fifty commits behind with no file in
+    common: the ones a limit of six still sends back through the gate.
 
     A kept run costs nothing in what is checked afterwards: the squash still
     runs the whole gate on `main`, and `collaboration-policy` and
