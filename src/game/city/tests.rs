@@ -410,15 +410,26 @@ fn citizen_job_keys_order_exactly_as_their_text_did() {
     let mut keys: Vec<(String, CitizenJobKey)> = Vec::new();
     for x in values {
         for y in values {
-            keys.push((format!("tile:{x:+06}:{y:+06}"), CitizenJobKey::tile((x, y))));
+            keys.push((format!("tile:{x:+06}:{y:+06}"), CitizenJobKey::Tile((x, y))));
         }
     }
-    for (index, district) in ["campus", "commercial_hub", "holy_site", "theater_square"]
-        .into_iter()
-        .enumerate()
-    {
-        let text = format!("specialist:{district}:{index:03}");
-        keys.push((text.clone(), CitizenJobKey::Specialist(text)));
+    for district in [
+        "campus",
+        "commercial_hub",
+        "holy_site",
+        "theater_square",
+        "campus0",
+        "campus:1",
+        "campus_east",
+        "café",
+        "ca",
+    ] {
+        for index in [0, 1, 9, 10, 99, 100, 999, 1000, usize::MAX] {
+            keys.push((
+                format!("specialist:{district}:{index:03}"),
+                CitizenJobKey::Specialist(Name::new(district), index),
+            ));
+        }
     }
     for (left_text, left_key) in &keys {
         for (right_text, right_key) in &keys {

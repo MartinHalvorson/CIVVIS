@@ -3948,23 +3948,48 @@ impl Game {
     }
 }
 
-/// The tie-break between two equally valued citizen jobs. It was the text
-/// `tile:{x:+06}:{y:+06}` or `specialist:{district}:{index:03}`, formatted for
-/// every workable plot of every plan and cloned for every pair each swap pass
-/// compared. The derived order is that text's order: `specialist` sorts before
-/// `tile`, and past a coordinate's sign (`+` before `-`) the zero-padded digits
-/// rise with the magnitude, so a coordinate compares as `(negative, |value|)`.
-/// Specialists are few and keep their text.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+/// The job itself also supplies the tie-break. Keep the plot for locks and
+/// the district for the final assignment, with the same order as the old
+/// `tile:{x:+06}:{y:+06}` and `specialist:{district}:{index:03}` labels.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum CitizenJobKey {
-    Specialist(String),
-    Tile((bool, u32), (bool, u32)),
+    Specialist(Name, usize),
+    Tile(Pos),
 }
 
-impl CitizenJobKey {
-    fn tile(pos: Pos) -> Self {
-        let part = |value: i32| (value < 0, value.unsigned_abs());
-        CitizenJobKey::Tile(part(pos.0), part(pos.1))
+impl Ord for CitizenJobKey {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        use std::cmp::Ordering;
+        match (*self, *other) {
+            (Self::Tile(a), Self::Tile(b)) => {
+                // '+' sorts before '-', then compare magnitudes.
+                let part = |v: i32| (v < 0, v.unsigned_abs());
+                part(a.0)
+                    .cmp(&part(b.0))
+                    .then_with(|| part(a.1).cmp(&part(b.1)))
+            }
+            (Self::Specialist(a, i), Self::Specialist(b, j)) => {
+                if a == b && i < 1000 && j < 1000 {
+                    return i.cmp(&j);
+                }
+                let (a, b) = (a.as_str(), b.as_str());
+                // A difference inside both names settles the order. For a
+                // prefix, the ':' separator matters. Wide slot numbers can
+                // also sort differently as text (1000 precedes 999).
+                let n = a.len().min(b.len());
+                a.as_bytes()[..n]
+                    .cmp(&b.as_bytes()[..n])
+                    .then_with(|| format!("{a}:{i:03}").cmp(&format!("{b}:{j:03}")))
+            }
+            (Self::Specialist(..), Self::Tile(_)) => Ordering::Less,
+            (Self::Tile(_), Self::Specialist(..)) => Ordering::Greater,
+        }
+    }
+}
+
+impl PartialOrd for CitizenJobKey {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
     }
 }
 
