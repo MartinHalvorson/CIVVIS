@@ -6227,6 +6227,16 @@ pub const GENES: &[Gene] = &[
     // and below a development of 50. Razes on the host's own reading under
     // any plan. See `advanced/doomed_capture_reads_the_host.rs`.
     Gene { tag: "doomed-capture-reads-the-host", field: "doomed_capture_reads_the_host", kind: Kind::OptIn, enable: AdvancedAi::enable_doomed_capture_reads_the_host, disable: AdvancedAi::disable_doomed_capture_reads_the_host },
+    // `duel-war-learns-the-castle-2` (2026-12-13): of the live duels of 12-11..13
+    // lost to the rival's Conquest, three original capitals fell behind Ancient
+    // Walls with Castles never learned (135429Z t117, 135913Z t152, 000445Z
+    // t144). In 000445Z Georgia's engines or a war party stood within eight
+    // tiles of Canberra at peace on 35 turns from t107 while it fielded 1.0-1.7
+    // times our power; it declared at t142 and took the capital at t144, so
+    // version 1 (at war only) never fired. Version 2 also reads that peace
+    // watch, for Castles and Siege Tactics, and claims the capital's walls.
+    // Live-duel profile only. See `advanced/duel_war_learns_the_castle_2.rs`.
+    Gene { tag: "duel-war-learns-the-castle-2", field: "duel_war_learns_the_castle_2", kind: Kind::OptIn, enable: AdvancedAi::enable_duel_war_learns_the_castle_2, disable: AdvancedAi::disable_duel_war_learns_the_castle_2 },
     // ---- append: e-f ------------------------------------------------
     // Live Deity Online Indonesia 11-05: Gitarja may buy naval units with
     // Faith and the host quotes them (Quadrireme 120 Faith from ~t56), but the
