@@ -170,22 +170,21 @@ fn only_a_points_wonder_with_turns_left_takes_the_card() {
 }
 
 /// The Statue keeps Urban Planning's production in both cases. With no
-/// Campus building, Rationalism and Serfdom tie at zero and the name breaks
-/// the tie. Once the Library earns Science, only Serfdom is idle.
+/// Campus building, Rationalism and Town Charters tie at zero and the name breaks
+/// the tie. Once the Library earns Science, only Town Charters is idle.
 #[test]
 fn a_full_deck_gives_up_the_card_it_misses_least() {
     let (mut g, mut ai, cid) = statue_board();
     // Off, the research multipliers would take Urban Planning's seat on their
     // own; this deck is the one the plain Science portfolio keeps.
     ai.research_economy = false;
-    g.players[0].civics.insert(crate::name!("feudalism"));
     g.players[0].policies = [
         "discipline",
         "conscription",
         "merchant_confederation",
         "rationalism",
         "urban_planning",
-        "serfdom",
+        "town_charters",
     ]
     .into_iter()
     .map(Name::new)
@@ -206,7 +205,7 @@ fn a_full_deck_gives_up_the_card_it_misses_least() {
     );
 
     ai.enable_diplo_wonder_takes_skyscrapers();
-    for (library, donor) in [(false, "rationalism"), (true, "serfdom")] {
+    for (library, donor) in [(false, "rationalism"), (true, "town_charters")] {
         let mut on = g.clone();
         if library {
             let city = on.cities.get_mut(&cid).unwrap();
@@ -228,9 +227,8 @@ fn a_full_deck_gives_up_the_card_it_misses_least() {
 #[test]
 fn an_unwanted_card_goes_first_then_the_portfolios_tail() {
     let (mut g, ai, _) = statue_board();
-    g.players[0].civics.insert(crate::name!("feudalism"));
     let desired = ["skyscrapers", "rationalism", "natural_philosophy"];
-    let mut replaceable: Vec<Name> = ["rationalism", "natural_philosophy", "serfdom"]
+    let mut replaceable: Vec<Name> = ["rationalism", "natural_philosophy", "town_charters"]
         .into_iter()
         .map(Name::new)
         .collect();
@@ -241,7 +239,7 @@ fn an_unwanted_card_goes_first_then_the_portfolios_tail() {
     ai.diplo_wonder_card_cheapest_first(&mut g, 0, &desired, &mut replaceable);
     assert_eq!(
         replaceable,
-        ["serfdom", "natural_philosophy", "rationalism"]
+        ["town_charters", "natural_philosophy", "rationalism"]
             .into_iter()
             .map(Name::new)
             .collect::<Vec<_>>()

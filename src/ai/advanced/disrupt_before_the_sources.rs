@@ -315,6 +315,8 @@ mod tests {
             (
                 "gain_sources".to_string(),
                 crate::game::HostSpyTarget {
+                    observed_turn: None,
+                    turns: None,
                     pos,
                     success: Some(1.0),
                     fail: Some(0.0),
@@ -323,6 +325,8 @@ mod tests {
             (
                 "disrupt_rocketry".to_string(),
                 crate::game::HostSpyTarget {
+                    observed_turn: None,
+                    turns: None,
                     pos: pad,
                     success: Some(chance),
                     fail: None,
