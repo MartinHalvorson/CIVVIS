@@ -192,6 +192,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | `religion-seat-enhances-before-the-inquisition` | off (unmeasured) | Opt-in gene `religion-seat-enhances-before-the-inquisition`: a Religion seat's Apostle evangelizes the missing beliefs before the defensive Inquisition; see `advanced/religion_seat_enhances_before_the_inquisition.rs`. | 1 \| 1 |
 | `sim-seat-reads-the-settler-lens` | off (unmeasured) | Opt-in gene `sim-seat-reads-the-settler-lens`: the observed seat's view reads the board's settler lens while it holds a Settler; see `advanced/sim_seat_reads_the_settler_lens.rs`. | 1 \| 1 |
 | `statue-claim-counts-to-twenty` | off (unmeasured) | Opt-in gene `statue-claim-counts-to-twenty`; see `advanced/statue_claim_counts_to_twenty.rs`. | 1 \| 1 |
+| `wanted-deposit-outruns-the-near-job` | off (unmeasured) | Opt-in gene `wanted-deposit-outruns-the-near-job`: the work that opens a strategic deposit the army lacks keeps the untreated travel price; see `advanced/wanted_deposit_outruns_the_near_job.rs`. | 1 \| 1 |
 | `winning-capital-calls-every-taker` | off (unmeasured) | Opt-in gene `winning-capital-calls-every-taker`: the city whose capture wins calls takers from any distance once its walls are down; see `advanced/falling_city_takers.rs`. | 1 \| 1 |
 
 ## Removed from the code

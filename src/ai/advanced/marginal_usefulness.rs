@@ -94,6 +94,9 @@ impl AdvancedAi {
         // `builder-prices-travel-in-turns`: the same price `builder_jobs_ranked`
         // just ranked with, so the comparison below reads one scale.
         let travel = self.builder_travel(g, uid);
+        // `wanted-deposit-outruns-the-near-job`: the same exemption
+        // `builder_jobs_ranked` ranked with. Empty with the gene off.
+        let wanted = self.builder_wanted_deposits(g, pid);
         let city_shortfall = g.map.tiles[&current].owner_city.map_or(0.0, |city| {
             self.city_production_foundation_shortfall(g, pid, city)
         });
@@ -118,24 +121,28 @@ impl AdvancedAi {
             let shortfall = g.map.tiles[&pos].owner_city.map_or(0.0, |city| {
                 self.city_production_foundation_shortfall(g, pid, city)
             });
-            let values: Vec<f64> = self
+            let jobs: Vec<(Name, f64)> = self
                 .worthwhile_improvements(g, pid, pos, strategy)
                 .into_iter()
                 .map(|improvement| {
-                    self.production_foundation_improvement_value(
+                    let value = self.production_foundation_improvement_value(
                         g,
                         pid,
                         pos,
                         &improvement,
                         strategy,
                         shortfall,
-                    )
+                    );
+                    (improvement, value)
                 })
                 .collect();
+            let values: Vec<f64> = jobs.iter().map(|(_, value)| *value).collect();
             let distance = g.wdist(current, pos);
-            let best = values
+            let best = jobs
                 .iter()
-                .map(|value| travel.score(*value, distance))
+                .map(|(improvement, value)| {
+                    Self::builder_job_score(g, pos, improvement, travel, &wanted, *value, distance)
+                })
                 .max_by(f64::total_cmp)?;
             if best <= here + 1e-9 {
                 // Say when it is the gene that kept the Builder here: the
