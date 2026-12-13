@@ -165,6 +165,72 @@ jobs:
         uses: ./.github/actions/rust-gate-scope
         with:
           base-sha: ${{ github.event.pull_request.base.sha }}
+      - uses: ./.github/actions/rust-gate-toolchain
+        if: github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true'
+      # The `ci` profile inherits `release`, so tests run at the same
+      # optimisation level; it only drops the single-codegen-unit and LTO
+      # settings that exist to buy the production spectator about four percent
+      # simulation throughput. The gate does not run rated games, and
+      # serialising the backend over a 100k-line crate is what made this the
+      # slowest step in the merge path.
+      #
+      # nextest instead of `cargo test` for the run phase, for two measured
+      # reasons. `cargo test` runs the nine test binaries one after another,
+      # so the lib binary's wall-clock tail — the spectator tests that sleep
+      # on real sockets — sets the phase's floor on this 4-core runner;
+      # nextest schedules every test from every binary in one worker pool.
+      # And it prints per-test times, so the next 19-second sleeper shows up
+      # in this log instead of hiding inside a two-minute total. Compilation
+      # is identical (`--cargo-profile ci`); doc-tests do not run under
+      # nextest, so `rust-target-tests` runs them separately. Research tables
+      # need `text` fences: an indented table otherwise becomes a failing Rust
+      # example.
+      #
+      # `--lib` here: the library's unit tests are by far the largest build
+      # of the gate and nothing else has to be compiled to run them (a test
+      # harness does not link the library it is built from). The binaries'
+      # own tests and the integration tests link the plain library instead,
+      # so they are built in `rust-target-tests`, where that library is
+      # compiled once and alone rather than beside this one on four cores.
+      - uses: taiki-e/install-action@nextest
+        if: github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true'
+      - name: Run the library's unit tests
+        if: github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true'
+        run: cargo nextest run --cargo-profile ci --locked --lib
+
+      # The other jobs' verdicts become this job's. Named here are the jobs
+      # that are allowed to be skipped or ignored, and the one that must be
+      # there (`--needs`); every other job of the run is discovered and has
+      # to have passed.
+      - name: Every other job of this gate passed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 tools/ci_gate.py \
+            --rust-gate "${{ github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true' }}" \
+            --needs repository-ratchets \
+            --rust-lane rust-target-tests \
+            --rust-lane rust-tool-tests \
+            --rust-lane rust-warnings \
+            --advisory published-build \
+            --advisory control-mod
+
+  # The repository's ratchets: seven checks that read the tree and compile
+  # nothing. They were the last steps of `cargo-test`, after the unit tests,
+  # which put them 0.7 minutes onto the end of the longest job of the gate and
+  # meant a stale ledger or an unproven gene was reported a quarter of an hour
+  # into a run (25 minutes in, before the gate was split). Here they start
+  # with the run and answer in about a minute. `cargo-test` waits for this job
+  # by name and fails unless it passed, as it does for the compile jobs; the
+  # condition is `cargo-test`'s own, so the two run or are skipped together.
+  # Unlike those jobs this one does not depend on `scope`: the ratchets run
+  # on every change, whether or not it needs Rust.
+  repository-ratchets:
+    if: github.event_name != 'pull_request' || github.event.pull_request.changed_files > 0
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
       - name: Fetch clean source revisions for ledger checks
         # `tools/genes.py check` reads the exact commit a stamped screen ran.
         # Keep this large test job shallow, but make its provenance decision
@@ -200,39 +266,6 @@ jobs:
                   check=True,
               )
           PY
-      - uses: ./.github/actions/rust-gate-toolchain
-        if: github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true'
-      # The `ci` profile inherits `release`, so tests run at the same
-      # optimisation level; it only drops the single-codegen-unit and LTO
-      # settings that exist to buy the production spectator about four percent
-      # simulation throughput. The gate does not run rated games, and
-      # serialising the backend over a 100k-line crate is what made this the
-      # slowest step in the merge path.
-      #
-      # nextest instead of `cargo test` for the run phase, for two measured
-      # reasons. `cargo test` runs the nine test binaries one after another,
-      # so the lib binary's wall-clock tail — the spectator tests that sleep
-      # on real sockets — sets the phase's floor on this 4-core runner;
-      # nextest schedules every test from every binary in one worker pool.
-      # And it prints per-test times, so the next 19-second sleeper shows up
-      # in this log instead of hiding inside a two-minute total. Compilation
-      # is identical (`--cargo-profile ci`); doc-tests do not run under
-      # nextest, so `rust-target-tests` runs them separately. Research tables
-      # need `text` fences: an indented table otherwise becomes a failing Rust
-      # example.
-      #
-      # `--lib` here: the library's unit tests are by far the largest build
-      # of the gate and nothing else has to be compiled to run them (a test
-      # harness does not link the library it is built from). The binaries'
-      # own tests and the integration tests link the plain library instead,
-      # so they are built in `rust-target-tests`, where that library is
-      # compiled once and alone rather than beside this one on four cores.
-      - uses: taiki-e/install-action@nextest
-        if: github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true'
-      - name: Run the library's unit tests
-        if: github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true'
-        run: cargo nextest run --cargo-profile ci --locked --lib
-
       # ⚠ The worktree audit is the only guard against a whole class of loss
       # that is invisible to every other gate here: finished work left unstaged
       # in an agent worktree, which lives on exactly one disk and has already
@@ -303,20 +336,6 @@ jobs:
       # one by hand, or re-enters a source without regenerating, fails here.
       - name: The gene ledger, the verdict block and the ranking are current
         run: python3 tools/genes.py check
-      # The other compile jobs' verdicts become this job's. Listed here are
-      # only the jobs that are allowed to be absent or skipped; every other
-      # job of the run is discovered and has to have passed.
-      - name: Every other job of this gate passed
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          python3 tools/ci_gate.py \
-            --rust-gate "${{ github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true' }}" \
-            --rust-lane rust-target-tests \
-            --rust-lane rust-tool-tests \
-            --rust-lane rust-warnings \
-            --advisory published-build \
-            --advisory control-mod
 
   # The three jobs below are the rest of the Rust gate: see the note above
   # `scope`. Each compiles with the environment `cargo-test` compiles with.
