@@ -1,0 +1,77 @@
+name: ci-profile-lto-experiment
+
+# EXPERIMENT, NOT FOR MERGE. `[profile.ci]` says `lto = false`, and its comment
+# says the gate does not need the throughput LTO buys. But `false` still runs
+# ThinLTO across the crate's own codegen units; only `"off"` stops it. #7332
+# turned it off for the gate's test builds through the environment and left
+# the profile alone, because the simulator `paired-cost` measures is built
+# with this profile too and nobody had measured what the setting is worth to
+# it. This measures that: one commit, built both ways, raced by the gate's own
+# harness at the gate's own shape on three runners.
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/ci-profile-lto-experiment.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-profile-lto-experiment-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: build ${{ matrix.arm }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        arm: [as-is, lto-off]
+    env:
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build the simulator
+        run: |
+          if [ "${{ matrix.arm }}" = "lto-off" ]; then
+            export CARGO_PROFILE_CI_LTO=off
+          fi
+          start=$SECONDS
+          cargo build --profile ci --bin civvis --locked
+          echo "::notice::${{ matrix.arm }}: built in $((SECONDS - start)) s, $(stat -c %s target/ci/civvis) bytes"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: civvis-${{ matrix.arm }}
+          path: target/ci/civvis
+          if-no-files-found: error
+          retention-days: 1
+
+  measure:
+    name: measure, seeds ${{ matrix.seeds }}
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        seeds: [900001, 900101, 900201]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: /tmp/arms
+      - name: The same games, both builds
+        run: |
+          install -m 755 /tmp/arms/civvis-as-is/civvis /tmp/civvis-as-is
+          install -m 755 /tmp/arms/civvis-lto-off/civvis /tmp/civvis-lto-off
+          python3 tools/speed_ab.py \
+            --baseline /tmp/civvis-as-is \
+            --candidate /tmp/civvis-lto-off \
+            --seeds ${{ matrix.seeds }} --games 5 --interleaves 1 \
+            --players 6 --width 74 --height 46 --city-states 9 \
+            --turns 120 --speed online --map continents --shape flat \
+            --noise-floor 1.0 || echo "speed_ab exited $?"
