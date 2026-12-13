@@ -345,6 +345,85 @@ fn is_campus(game: &Game, item: &Option<Item>) -> bool {
         if game.district_family(*district) == "campus")
 }
 
+fn quote_campus(game: &mut Game, cid: u32, campus: &Item, turns: f64) {
+    Arc::make_mut(&mut game.host_buildable)
+        .entry(cid)
+        .or_default()
+        .insert(
+            Game::production_block_key(campus),
+            crate::game::HostMenuEntry {
+                cost: Some(78.0),
+                turns: Some(turns),
+            },
+        );
+}
+
+#[test]
+fn only_the_combined_science_claim_releases_a_slow_new_campus() {
+    let (mut game, cities) = campus_less_empire(95_108, 1);
+    let cid = cities[0];
+    game.players[0].civ = "Rome".into();
+    let campus = BasicAi::first_campus_item(&game, 0, cid).unwrap();
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.enable_campus_claims_the_free_slot_2();
+    let plan = ai.assess(&game, 0);
+    let claims = |ai: &AdvancedAi, g: &Game| ai.free_slot_campus_item(g, 0, cid, &plan).is_some();
+    quote_campus(&mut game, cid, &campus, 9.0);
+    assert!(claims(&ai, &game));
+    ai.enable_science_campus_and_library_pass_the_claims();
+    assert!(!claims(&ai, &game));
+    // It remains a legal bid for the ordinary production scorer.
+    assert_eq!(
+        BasicAi::first_campus_item(&game, 0, cid),
+        Some(campus.clone())
+    );
+    quote_campus(&mut game, cid, &campus, 8.0);
+    assert!(claims(&ai, &game));
+    quote_campus(&mut game, cid, &campus, 13.0);
+    assert!(!claims(&ai, &game));
+    game.game_speed = GameSpeed::Standard;
+    assert!(claims(&ai, &game));
+    game.game_speed = GameSpeed::Online;
+    ai.victory_target = Some(VictoryTarget::Domination);
+    assert!(claims(&ai, &game));
+}
+
+#[test]
+fn slow_placed_campuses_and_unique_replacements_keep_their_claim() {
+    let (mut game, cities) = campus_less_empire(95_108, 1);
+    let cid = cities[0];
+    game.players[0].civ = "Rome".into();
+    let campus = BasicAi::first_campus_item(&game, 0, cid).unwrap();
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.enable_campus_claims_the_free_slot_2();
+    ai.enable_science_campus_and_library_pass_the_claims();
+    let plan = ai.assess(&game, 0);
+    quote_campus(&mut game, cid, &campus, 12.0);
+    game.apply(
+        0,
+        &Action::Produce {
+            city: cid,
+            item: campus.clone(),
+        },
+    )
+    .unwrap();
+    assert!(ai.free_slot_campus_holds(&game, 0, cid, &plan, &campus));
+    game.cities.get_mut(&cid).unwrap().queue.clear();
+    game.board_written();
+    assert_eq!(
+        ai.free_slot_campus_item(&game, 0, cid, &plan),
+        Some((campus, 12.0))
+    );
+
+    let (mut game, mut ai, cid, plan, seowon) = one_citizen_native_korean_city();
+    ai.enable_science_campus_and_library_pass_the_claims();
+    quote_campus(&mut game, cid, &seowon, 12.0);
+    assert_eq!(
+        ai.free_slot_campus_item(&game, 0, cid, &plan),
+        Some((seowon, 12.0))
+    );
+}
+
 /// Six Emperor cities of four citizens with Writing in hand, production 40
 /// down to 10, and no district but the centre: every city has a free slot
 /// and can build its first Campus. Ranked quickest first.
