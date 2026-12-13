@@ -57,7 +57,8 @@ mod defender_gold_outlasts_the_full_garrison_tests;
 mod defensive_apostle;
 /// `fortify-waits-a-turn`: see `advanced/fortify_waits_a_turn.rs`.
 mod fortify_waits_a_turn;
-/// `frame-steps-past-a-refusal`: see `advanced/frame_steps_past_a_refusal.rs`.
+/// The simulated seat's last frame steps past a refused order: see
+/// `advanced/frame_steps_past_a_refusal.rs`.
 mod frame_steps_past_a_refusal;
 mod native_capital_air_cover;
 mod native_capital_workshop_commitment;
@@ -7521,11 +7522,6 @@ pub struct AdvancedAi {
     /// Opt-in gene; see `advanced/delegated_settler_asks_the_walker.rs`.
     delegated_settler_asks_the_walker: bool,
     // ---- append: e-f ------------------------------------------------
-    /// `frame-steps-past-a-refusal`: on the turn's last frame a refused
-    /// ordinary order is skipped and the rest of the frame runs, instead of
-    /// the refusal dropping every order behind it. See
-    /// `advanced/frame_steps_past_a_refusal.rs`. Off by default.
-    frame_steps_past_a_refusal: bool,
     /// `faith-strike-wipes-the-spreaders`: declare on a rival faith on the
     /// turn several of its spreaders can be condemned at once. See
     /// `advanced/faith_strike.rs`. Opt-in.
@@ -7559,6 +7555,10 @@ pub struct AdvancedAi {
     /// yields once a Settler has walked fifteen turns. See
     /// `advanced/fog_yields_stranded.rs`. Off by default.
     fog_yields_to_a_stranded_settler: bool,
+    /// `fog-yields-to-a-stranded-settler-2`: version one's yield, for the
+    /// sites around the stranded Settler only. See
+    /// `advanced/fog_yields_stranded.rs`. Off by default.
+    fog_yields_to_a_stranded_settler_2: bool,
     /// `early-route-feeds-production`: within about 100 Online turns a
     /// route's Production outbids the foreign-Gold premium. See
     /// `advanced/early_route_production.rs`. Off by default.
@@ -12448,10 +12448,18 @@ pub struct AdvancedAi {
     /// queue. See `advanced/trade_district_spares_the_claimed_zone.rs`.
     /// Opt-in.
     trade_district_spares_the_claimed_zone: bool,
+    /// `winning-capital-calls-every-taker`: the city whose capture wins by
+    /// Domination calls takers from any distance once its walls are down. See
+    /// `advanced/falling_city_takers.rs`. Opt-in.
+    winning_capital_calls_every_taker: bool,
     /// `diplomatic-lead-takes-the-lane` has handed this seat the Diplomatic
     /// lane. Set on the retarget and never cleared, like the retarget;
     /// read only by `handed-lane-keeps-the-competition`.
     took_the_diplomatic_lane: bool,
+    /// `thin-majority-keeps-the-corps`: a rival major that follows our faith
+    /// by no more than half its cities plus one keeps its holdouts as campaign
+    /// targets. See `advanced/religion_majorities.rs`. Opt-in.
+    thin_majority_keeps_the_corps: bool,
 }
 
 /// Science weight floor at the start of a game, and at its very end.
@@ -15090,7 +15098,6 @@ impl AdvancedAi {
             disrupt_from_the_first_landing: false,
             defender_gold_outlasts_the_full_garrison: false,
             // ---- append: e-f ----------------------------------------
-            frame_steps_past_a_refusal: false,
             early_cities_keep_their_distance: false,
             field_reads_the_tile_it_leaves: false,
             exalted_goddess_buys_the_coastal_guard: false,
@@ -27144,7 +27151,7 @@ impl AdvancedAi {
         // turns lifts this clause. See `advanced/fog_yields_stranded.rs`.
         if self.frontier_loyalty
             && Self::beyond_loyalty_reach(g, pid, site)
-            && !self.fog_veto_yields(g, pid)
+            && !self.fog_veto_yields(g, pid, site)
         {
             return Some(
                 "it lies beyond the empire's Loyalty reach on ground the seat has not \

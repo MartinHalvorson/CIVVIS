@@ -176,7 +176,7 @@ impl AdvancedAi {
         // 58 of 59.
         if cities.iter().any(|cid| {
             g.cities[cid].queue.first() == Some(&item)
-                && Self::unique_unit_turns(g, pid, *cid, &item).ceil() < left as f64
+                && self.production_build_turns(g, pid, *cid, &item).ceil() < left as f64
         }) {
             return false;
         }
@@ -184,7 +184,7 @@ impl AdvancedAi {
             .iter()
             .filter(|cid| g.can_produce(pid, **cid, &item))
             .filter(|cid| !Self::age_closer_spares_the_head(g, **cid))
-            .map(|cid| (*cid, Self::unique_unit_turns(g, pid, *cid, &item)))
+            .map(|cid| (*cid, self.production_build_turns(g, pid, *cid, &item)))
             .filter(|(_, turns)| turns.is_finite() && turns.ceil() < left as f64)
             .min_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)));
         // Too early: the build still has turns in hand, so the seat gets the
@@ -247,11 +247,6 @@ impl AdvancedAi {
             "unique-unit-closes-the-dark-age: {short} Era Score short of a Normal Age with \
              {left} turns left; {price:.0} Gold, {floor:.0} kept");
         true
-    }
-
-    fn unique_unit_turns(g: &Game, pid: usize, cid: u32, item: &Item) -> f64 {
-        (g.item_cost_for_city(pid, cid, item) - g.item_invested_production(cid, item)).max(0.0)
-            / g.city_yields(cid).production.max(0.5)
     }
 }
 

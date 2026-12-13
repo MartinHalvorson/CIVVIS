@@ -19,6 +19,7 @@ use crate::shared_sort::SharedSort;
 
 #[cfg(test)]
 mod host_maintenance_tests;
+mod information_age;
 
 pub(super) const POLICY_PRIORITY: [&str; 20] = [
     "urban_planning",
@@ -291,10 +292,8 @@ pub(super) fn empire_terms(
 /// in Unity is the explicit exception and keeps the literal ranking in every
 /// age.
 ///
-/// Ties — including the all-zero tie of a civilization whose first age arrives
-/// before it has done anything the table counts — fall back to the alphabetical
-/// order this code has always used, so the choice only moves where there is
-/// evidence to move it.
+/// Ties fall back to alphabetical order. Banking can break a live Information
+/// Age tie with a Spy on the board when the host history has no usable tally.
 pub(crate) fn choose_dedications(g: &mut Game, pid: usize, choice: DedicationChoice) {
     loop {
         let mut offered = g.available_dedications(pid);
@@ -319,6 +318,9 @@ pub(crate) fn choose_dedications(g: &mut Game, pid: usize, choice: DedicationCho
                     .cmp(&g.projected_dedication_score(pid, left))
                     .then(left.cmp(right))
             });
+            if choice == DedicationChoice::Banking {
+                information_age::prefer_spy_on_tie(g, pid, &mut offered);
+            }
         }
         let mut progressed = false;
         for dedication in offered {

@@ -1339,12 +1339,12 @@ impl Game {
     }
     pub fn tech_cost(&self, technology: &str) -> f64 {
         let spec = &self.rules.techs[technology];
-        self.game_speed.scale(spec.cost) * self.era_cost_factor(spec.era)
+        self.tree_cost(spec.cost, spec.era)
     }
 
     pub fn civic_cost(&self, civic: &str) -> f64 {
         let spec = &self.rules.civics[civic];
-        self.game_speed.scale(spec.cost) * self.era_cost_factor(spec.era)
+        self.tree_cost(spec.cost, spec.era)
     }
 
     /// Gathering Storm prices a technology or civic from an era before the
@@ -1353,25 +1353,27 @@ impl Game {
     /// `TECH_COST_PERCENT_CHANGE_BEFORE_GAME_ERA` -20 and `..._AFTER_GAME_ERA`
     /// +20 (lines 244/246), and the same `CIVIC_` pair (48/50).
     ///
-    /// Live quotes agree to the unit. In 1,035,949 `research_quotes` rows of 53
-    /// ladder games (2026-11-22..28), every technology outside the Future era
-    /// cost exactly 0.800, 1.000 or 1.200 of its speed-scaled base as its era was
-    /// before, at or after the frame's `world_era`, from one era away to seven.
+    /// Round down once, after both multipliers. In 83 stock Deity games
+    /// (T11, Online, Diplomatic victory off), that matches all 1,621,223
+    /// non-Future research quotes. Rounding before the era adjustment misses
+    /// 97,333 of them, and leaving a fractional price misses 17,090.
     /// Future technologies were quoted at 1320 and 1380 before the Future world
     /// era and at 1100 and 1150 in it. Civics, which the frames quote only
     /// through progress: of 1,461 unboosted completions from an era behind the
     /// world, 86% fall inside the live bound at 80% against 10% at the base cost.
-    fn era_cost_factor(&self, era: usize) -> f64 {
+    fn tree_cost(&self, cost: f64, era: usize) -> f64 {
         let percent = match era.cmp(&self.world_era) {
             std::cmp::Ordering::Less => ERA_COST_PERCENT_BEFORE_WORLD_ERA,
             std::cmp::Ordering::Equal => 0.0,
             std::cmp::Ordering::Greater => ERA_COST_PERCENT_AFTER_WORLD_ERA,
         };
-        1.0 + percent / 100.0
+        (cost * f64::from(self.game_speed.cost_percent()) * (100.0 + percent) / 10_000.0).floor()
     }
 
     pub fn growth_cost(&self, population: i32) -> f64 {
-        self.game_speed.scale(growth_threshold(population))
+        // GetGrowthThreshold returns a whole Food cost. The Food bank
+        // itself is fractional, including the overflow after growth.
+        self.game_speed.scale(growth_threshold(population)).floor()
     }
 
     /// Faith needed to found a pantheon, scaled by game speed like every other cost.
@@ -13028,18 +13030,8 @@ impl Game {
                         .pantheon_effect(pid, crate::name!("early_military_production_pct"))
                         / 100.0;
                 }
-                if matches!(item, Some(Item::Formation { .. })) {
-                    let effect = if spec.domain.as_deref() == Some("sea") {
-                        "fleet_armada_production_pct"
-                    } else {
-                        "corps_army_production_pct"
-                    };
-                    bonus += self.city_building_effect(&self.cities[&cid], effect) / 100.0;
-                    let discount = self
-                        .city_district_effect(&self.cities[&cid], "corps_army_discount_pct")
-                        .clamp(0.0, 99.0);
-                    bonus += discount / (100.0 - discount);
-                }
+                // Training a formation discounts the queue price itself
+                // (item_cost_for_city), including in a live menu quote.
             }
             Some(Item::Building { building }) => {
                 let spec = &self.rules.buildings[building];

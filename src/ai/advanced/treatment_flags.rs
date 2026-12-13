@@ -518,6 +518,9 @@ impl AdvancedAi {
         /// one from; see `advanced/delegated_settler_asks_the_walker.rs`.
         delegated_settler_asks_the_walker => enable_delegated_settler_asks_the_walker, disable_delegated_settler_asks_the_walker;
         // ---- append: e-f --------------------------------------------
+        /// Opt-in gene `fog-yields-to-a-stranded-settler-2`; see
+        /// [`Self::fog_yields_to_a_stranded_settler_2`].
+        fog_yields_to_a_stranded_settler_2 => enable_fog_yields_to_a_stranded_settler_2, disable_fog_yields_to_a_stranded_settler_2;
         /// Opt-in `faith-strike-wipes-the-spreaders`; see
         /// `AdvancedAi::faith_strike_wipes_the_spreaders`.
         faith_strike_wipes_the_spreaders => enable_faith_strike_wipes_the_spreaders, disable_faith_strike_wipes_the_spreaders;
@@ -605,10 +608,6 @@ impl AdvancedAi {
         /// for a unit that moved this turn; see
         /// `advanced/fortify_waits_a_turn.rs`.
         fortify_waits_a_turn => enable_fortify_waits_a_turn, disable_fortify_waits_a_turn;
-        /// Opt-in gene `frame-steps-past-a-refusal`: the turn's last frame
-        /// skips a refused order and runs the rest; see
-        /// `advanced/frame_steps_past_a_refusal.rs`.
-        frame_steps_past_a_refusal => enable_frame_steps_past_a_refusal, disable_frame_steps_past_a_refusal;
         /// Opt-in gene `founding-voyage-3`: version two's voyage holds one
         /// heading, follows the coast and sails for land once it was seen;
         /// see `advanced/maori_founds_from_the_sea.rs`.
@@ -1450,6 +1449,14 @@ impl AdvancedAi {
         /// unique improvement closes a near-miss Dark Age; see
         /// `advanced/unique_improvement_closes_the_age.rs`.
         unique_improvement_closes_the_dark_age => enable_unique_improvement_closes_the_dark_age, disable_unique_improvement_closes_the_dark_age;
+        /// Opt-in gene `thin-majority-keeps-the-corps`: a converted major at
+        /// half plus one keeps the corps; see
+        /// `advanced/religion_majorities.rs`.
+        thin_majority_keeps_the_corps => enable_thin_majority_keeps_the_corps, disable_thin_majority_keeps_the_corps;
+        /// Opt-in gene `winning-capital-calls-every-taker`: the city whose
+        /// capture wins calls takers from any distance once its walls are
+        /// down; see `advanced/falling_city_takers.rs`.
+        winning_capital_calls_every_taker => enable_winning_capital_calls_every_taker, disable_winning_capital_calls_every_taker;
     }
 
     toggles! {

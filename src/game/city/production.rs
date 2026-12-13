@@ -21,6 +21,8 @@ use crate::shared_sort::SharedSort;
 
 #[cfg(test)]
 mod progress_cost_tests;
+#[cfg(test)]
+mod urban_defense_tests;
 
 impl Game {
     pub fn item_cost(&self, item: &Item) -> f64 {
@@ -31,9 +33,8 @@ impl Game {
         match item {
             Item::Formation { unit, formation } => {
                 // UNIT_CORPS_COST_MODIFIER 1.5 and UNIT_ARMY_COST_MODIFIER 2.0.
-                // Both are read against the base unit's cost, so an Army is 2x
-                // rather than the 1.5 x 1.5 an extrapolated Corps rate gives.
-                // See unit_resource_cost for the city's material discount.
+                // These are nominal values without a city. The actual queue
+                // charges by member and training site in item_cost_for_city.
                 self.rules.units[unit].cost * if *formation >= 2 { 2.0 } else { 1.5 }
             }
             Item::Unit { unit } => self.rules.units[unit].cost,
@@ -212,7 +213,20 @@ impl Game {
                     .scale(per_lowland * count as f64 * (1.0 + flood_level));
             }
         }
-        let mut cost = self.item_cost_for(pid, item);
+        let mut cost = match item {
+            Item::Formation { unit, formation } => {
+                // GetUnitCorpsCost and GetUnitArmyCost in
+                // civvis-t11-20261207T003440Z turn 169 put an Online
+                // Skirmisher at 75, a Corps at 113 and an Army at 169.
+                // Take the site discount once across the full formation.
+                let naval = self.rules.units[unit].domain.as_deref() == Some("sea");
+                let discount = self.formation_discount_pct(&self.cities[&cid], naval);
+                let single = self.item_cost_for(pid, &Item::Unit { unit: *unit }).floor();
+                let members = if *formation >= 2 { 3.0 } else { 2.0 };
+                (single * members * (100.0 - discount) / 100.0).ceil()
+            }
+            _ => self.item_cost_for(pid, item),
+        };
         let military = match item {
             Item::Unit { unit } | Item::Formation { unit, .. } => {
                 self.rules.units[unit].class == "military"
@@ -862,8 +876,19 @@ impl Game {
                     }
                 }
                 // All required building families were checked above.
-                if spec.outer_defense > 0 && city.wall_hp < self.city_max_wall_hp(city) {
-                    return false;
+                if spec.outer_defense > 0 {
+                    if city.wall_hp < self.city_max_wall_hp(city) {
+                        return false;
+                    }
+                    // STEEL_UNLOCK_URBAN_DEFENSES closes new starts. The
+                    // native menu keeps work already paid for, even paused
+                    // walls whose exported progress rounds down to zero.
+                    if !self.host_buildable.contains_key(&cid)
+                        && self.tree_effect(pid, crate::name!("urban_defenses")) > 0.0
+                        && self.item_invested_production(cid, item) <= 0.0
+                    {
+                        return false;
+                    }
                 }
                 if spec
                     .effects
