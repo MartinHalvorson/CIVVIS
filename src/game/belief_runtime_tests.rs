@@ -1406,13 +1406,12 @@ fn every_district_pays_the_route_yields_its_shipped_row_names() {
         assert_eq!(probe.route_yields(dest, false).science, 1.0);
     }
 
-    // Encampment, Industrial Zone and Entertainment Complex are the three
-    // that pay the SAME yield to both kinds of route rather than splitting
-    // a domestic yield from an international one.
+    // These districts pay the same yield on both kinds of route.
     for (district, food, production) in [
         ("encampment", 0.0, 1.0),
         ("industrial_zone", 0.0, 1.0),
         ("entertainment_complex", 1.0, 0.0),
+        ("water_park", 1.0, 0.0),
     ] {
         let mut probe = game.clone();
         place_district(&mut probe, dest, district);
@@ -1446,6 +1445,12 @@ fn every_district_pays_the_route_yields_its_shipped_row_names() {
         ("hansa", "industrial_zone"),
         ("ikanda", "encampment"),
         ("hippodrome", "entertainment_complex"),
+        ("copacabana", "water_park"),
+        ("street_carnival", "entertainment_complex"),
+        ("seowon", "campus"),
+        ("royal_navy_dockyard", "harbor"),
+        ("oppidum", "industrial_zone"),
+        ("thanh", "encampment"),
     ] {
         let (mut a, mut b) = (game.clone(), game.clone());
         place_district(&mut a, dest, unique);

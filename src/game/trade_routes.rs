@@ -152,14 +152,18 @@ impl Game {
         }
     }
 
-    /// Origin-city yields of a route by destination districts (Civ 6 vanilla
-    /// table): domestic food/production, international gold/science/etc.
+    /// Origin yields from the destination's districts and governor.
     pub fn route_yields(&self, dest: u32, domestic: bool) -> Yields {
         let city = &self.cities[&dest];
         let mut ys = Yields::default();
         if domestic {
+            // City center
             ys.food += 1.0;
-            ys.production += 1.0; // city center
+            ys.production += 1.0;
+
+            // SURPLUS_LOGISTICS_TRADE_ROUTE_FOOD is Domestic=1. Count it
+            // here so a preview and the origin's food budget see it too.
+            ys.food += self.governor_effect(city.owner, dest, crate::name!("incoming_trade_food"));
         } else {
             ys.gold += 3.0;
         }
@@ -173,7 +177,8 @@ impl Game {
                 ("campus", true)
                 | ("holy_site", true)
                 | ("theater_square", true)
-                | ("entertainment_complex", true) => ys.food += 1.0,
+                | ("entertainment_complex", _)
+                | ("water_park", _) => ys.food += 1.0,
                 ("encampment", _)
                 | ("industrial_zone", _)
                 | ("commercial_hub", true)
@@ -182,7 +187,6 @@ impl Game {
                 ("campus", false) => ys.science += 1.0,
                 ("holy_site", false) => ys.faith += 1.0,
                 ("theater_square", false) => ys.culture += 1.0,
-                ("entertainment_complex", false) => ys.food += 1.0,
                 ("government_plaza", true) | ("diplomatic_quarter", true) => {
                     ys.food += 1.0;
                     ys.production += 1.0;
