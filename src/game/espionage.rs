@@ -577,13 +577,31 @@ impl Game {
             .fold(0.0, f64::max)
     }
 
+    /// EspionageSupport.lua adds the two success outcomes for this exact
+    /// operation. The menu sees sources and defenses the mirror may lack.
+    /// Never reuse an idle agent's quote to resolve a mission in flight.
+    fn offered_spy_success(&self, id: u32, mission: &SpyMission) -> Option<f64> {
+        let offer = self.current_spy_offer(id, &mission.kind)?;
+        let spy = self.spies.get(&id)?;
+        if offer.pos != mission.target
+            || spy.city != Some(mission.city)
+            || spy.captured_by.is_some()
+            || spy.mission.is_some()
+            || spy.ready_turn > self.turn
+            || mission.started != self.turn
+        {
+            return None;
+        }
+        offer.success.filter(|p| (0.0..=1.0).contains(p))
+    }
+
     pub(crate) fn spy_success_chance(&self, spy_id: u32, mission: &SpyMission) -> f64 {
         match Self::spy_mission_spec(&mission.kind) {
             None => 0.0,
             Some((_, 0)) => 1.0,
-            Some((_, base)) => {
+            Some((_, base)) => self.offered_spy_success(spy_id, mission).unwrap_or_else(|| {
                 operation_odds::success(base, self.spy_effective_level(spy_id, mission))
-            }
+            }),
         }
     }
 

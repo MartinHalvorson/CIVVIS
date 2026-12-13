@@ -1,7 +1,8 @@
 //! Host mission offers and the roll thresholds behind them.
 
 use super::{success, AT_LEAST};
-use crate::game::{Game, Item, SpyMission};
+use crate::game::{Game, HostSpyTarget, HostUnitFacts, Item, SpyMission};
+use std::sync::Arc;
 
 #[test]
 fn the_roll_table_counts_all_three_dice_and_recovers_the_observed_offers() {
@@ -24,8 +25,7 @@ fn the_roll_table_counts_all_three_dice_and_recovers_the_observed_offers() {
     assert_eq!(success(13, 9), 231.0 / 256.0);
 }
 
-#[test]
-fn the_offered_mission_selects_its_own_difficulty_and_sources_advance_two_steps() {
+fn posting() -> (Game, u32, SpyMission) {
     let mut g = Game::new_full(2, 24, 16, 774_260, 250, 0, false);
     for owner in 0..2 {
         let settler = g
@@ -48,7 +48,9 @@ fn the_offered_mission_selects_its_own_difficulty_and_sources_advance_two_steps(
         }
     ));
     let spy = *g.spies.keys().next().unwrap();
-    g.spies.get_mut(&spy).unwrap().city = Some(city);
+    let agent = g.spies.get_mut(&spy).unwrap();
+    agent.city = Some(city);
+    agent.ready_turn = g.turn;
     let mission = SpyMission {
         kind: "gain_sources".to_string(),
         city,
@@ -56,6 +58,12 @@ fn the_offered_mission_selects_its_own_difficulty_and_sources_advance_two_steps(
         started: g.turn,
         ends: g.turn,
     };
+    (g, spy, mission)
+}
+
+#[test]
+fn the_offered_mission_selects_its_own_difficulty_and_sources_advance_two_steps() {
+    let (mut g, spy, mission) = posting();
     let chance = |game: &Game, kind: &str| {
         game.spy_success_chance(
             spy,
@@ -88,4 +96,55 @@ fn the_offered_mission_selects_its_own_difficulty_and_sources_advance_two_steps(
     assert_eq!(chance(&g, "steal_tech_boost"), 160.0 / 256.0);
     g.turn = g.spies[&spy].sources_until;
     assert_eq!(chance(&g, "disrupt_rocketry"), 65.0 / 256.0);
+}
+
+#[test]
+fn only_the_current_ready_spy_may_use_the_hosts_quote_for_this_target() {
+    let (mut g, id, mut mission) = posting();
+    mission.kind = "steal_tech_boost".into();
+    let estimate = g.spy_success_chance(id, &mission);
+    let quote = |game: &mut Game, success, on_menu| {
+        let mut menu = std::collections::BTreeSet::new();
+        if on_menu {
+            menu.insert(mission.kind.clone());
+        }
+        let offer = HostSpyTarget {
+            pos: mission.target,
+            observed_turn: Some(game.turn),
+            turns: Some(4),
+            success,
+            fail: None,
+        };
+        Arc::make_mut(&mut game.host_unit_facts).insert(
+            id,
+            HostUnitFacts {
+                spy_missions: Some(menu),
+                spy_targets: Some([(mission.kind.clone(), offer)].into()),
+                ..Default::default()
+            },
+        );
+    };
+    for p in [None, Some(f64::NAN), Some(-0.5), Some(1.01)] {
+        quote(&mut g, p, true);
+        assert_eq!(g.spy_success_chance(id, &mission), estimate);
+    }
+    quote(&mut g, Some(0.625), false);
+    assert_eq!(g.spy_success_chance(id, &mission), estimate);
+    for chance in [0.0, 1.0, 0.625] {
+        quote(&mut g, Some(chance), true);
+        assert_eq!(g.spy_success_chance(id, &mission), chance);
+    }
+
+    let mut other = mission.clone();
+    other.target.0 += 1;
+    assert_eq!(g.spy_success_chance(id, &other), estimate);
+    let mut busy = g.clone();
+    busy.spies.get_mut(&id).unwrap().mission = Some(mission.clone());
+    assert_eq!(busy.spy_success_chance(id, &mission), estimate);
+    let mut arriving = g.clone();
+    arriving.spies.get_mut(&id).unwrap().ready_turn = g.turn + 1;
+    assert_eq!(arriving.spy_success_chance(id, &mission), estimate);
+    g.turn += 1;
+    mission.started = g.turn;
+    assert_eq!(g.spy_success_chance(id, &mission), estimate);
 }
