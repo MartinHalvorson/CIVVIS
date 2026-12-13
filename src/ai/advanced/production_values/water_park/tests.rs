@@ -125,6 +125,10 @@ fn the_first_park_can_finish_its_aquarium_for_other_cities() {
     needs[0].1 = 0;
     for building in [crate::name!("ferris_wheel"), crate::name!("aquarium")] {
         let item = Item::Building { building };
+        // Each completed stage arrives on a new host board. Direct fixture
+        // edits bypass the normal action that clears the cached build menu.
+        g = g.clone();
+        Arc::make_mut(&mut g.host_buildable).insert(id, Default::default());
         offer(&mut g, id, &item, Some(5.0));
         assert_eq!(
             ai.coastal_amenity_stage(&g, 0, &plan, &needs),
