@@ -138,6 +138,49 @@ fn the_wait_ends_when_both_space_people_are_gone() {
 }
 
 #[test]
+fn a_scientist_can_advance_the_launch_before_the_specialists_are_offered() {
+    use crate::game::HostResearchQuote;
+    let mut g = board();
+    let mut ai = seat(VictoryTarget::Science, true);
+    offer(&mut g, "scientist", "erwin_schrodinger", true);
+    // Without the prices the normal pass stands.
+    assert_eq!(
+        ai.space_person_waits(&g, 0),
+        vec![pass(SCIENTIST, "ERWIN_SCHRODINGER", true)]
+    );
+    let quote = HostResearchQuote {
+        cost: Some(900.0),
+        progress: Some(0.0),
+    };
+    let quotes = g.rules.techs.keys().map(|&tech| (tech, quote)).collect();
+    std::sync::Arc::make_mut(&mut g.host_research_quotes).insert(0, quotes);
+    assert!(ai.space_person_waits(&g, 0).is_empty());
+    // One target in the whole pool is too unlikely on a draw of three.
+    let last = crate::name!("satellites");
+    std::sync::Arc::make_mut(&mut g.host_research_quotes)
+        .get_mut(&0)
+        .unwrap()
+        .retain(|&tech, _| tech == last);
+    assert!(ai.waited_space_offer(&g, 0, "scientist").is_some());
+    // Salam reaches it for certain, even when the claim would cost Faith.
+    offer(&mut g, "scientist", "abdus_salam", false);
+    assert!(ai.space_person_waits(&g, 0).is_empty());
+    g.players[0].boosted_techs.insert(last);
+    assert_eq!(
+        ai.space_person_waits(&g, 0),
+        vec![pass(SCIENTIST, "ABDUS_SALAM", false)]
+    );
+    g.players[0].boosted_techs.remove(&last);
+    std::sync::Arc::make_mut(&mut g.host_research_quotes)
+        .get_mut(&0)
+        .unwrap()
+        .get_mut(&last)
+        .unwrap()
+        .progress = Some(899.0);
+    assert!(ai.waited_space_offer(&g, 0, "scientist").is_some());
+}
+
+#[test]
 fn planning_preserves_the_treasury_until_the_specialist_or_the_end_of_the_wait() {
     for use_faith in [false, true] {
         let mut g = board();
