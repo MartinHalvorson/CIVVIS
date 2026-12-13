@@ -3761,6 +3761,28 @@ fn apply_host_research(
         .map(|name| crate::name::Name::new(&name))
         .filter(|name| !player.civics.contains(name))
         .collect();
+    // GetCulturalProgress includes the Inspiration. Keep only outstanding
+    // amounts for this seat and snapshot, even when refreshing an old save.
+    player.banked_inspirations.clear();
+    if let Some(progress) = &state.inspiration_progress {
+        let active = state
+            .civic
+            .as_deref()
+            .and_then(|id| civvis_node_name(&game.rules.civics, id, "CIVIC_"));
+        for (id, &amount) in progress {
+            let Some(key) = civvis_node_name(&game.rules.civics, id, "CIVIC_") else {
+                continue;
+            };
+            let name = crate::name::Name::new(&key);
+            if active.as_deref() != Some(name.as_str())
+                && player.boosted_civics.contains(&name)
+                && amount.is_finite()
+                && amount >= 0.0
+            {
+                player.banked_inspirations.insert(name, amount);
+            }
+        }
+    }
     apply_research_quotes(game, state, unmapped);
     research_tree::apply(game, state, unmapped);
 }

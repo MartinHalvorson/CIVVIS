@@ -6871,6 +6871,10 @@ pub struct Player {
     pub banked_eurekas: BTreeMap<Name, f64>,
     #[serde(default)]
     pub boosted_civics: BTreeSet<Name>,
+    /// Culture already credited on inspired civics awaiting selection.
+    /// Older saves carry only the boost flag.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub banked_inspirations: BTreeMap<Name, f64>,
     /// What this seat has seen, what it has done and what a host reported
     /// about it: none of it is read by the rules (`docs/CORE_STATE.md`), so
     /// none of it is the world. One shared pointer that a fork copies only if
@@ -6986,6 +6990,7 @@ impl Player {
             boosted_techs: BTreeSet::new(),
             banked_eurekas: BTreeMap::new(),
             boosted_civics: BTreeSet::new(),
+            banked_inspirations: BTreeMap::new(),
         }
     }
 }
