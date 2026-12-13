@@ -37,6 +37,7 @@ religion-seat-second-city-first  # a one-city seat's capital builds its first Se
 founder-defends-its-cities  # once a rival faith holds a city of ours, the corps counts its own faith and the Missionary cap rises
 founder-holds-the-holy-city  # while a rival faith closes on the Holy City, the nearest spreader spends a charge there first
 founder-keeps-two-sources  # the sanctuary keeps two cities that follow our faith and hold a Shrine
+religion-seat-builds-the-worship-house  # the worship building is bought before the corps spends, first in the city the corps buys from (12-game religion-mix probe seed 99391700: win +0.9pp z+0.10, share +0.43 z+0.58, techs@150 +1.1 z+1.72, nothing harmful)
 religion-seat-defends-its-faith  # the founder defences the Domination lane has: the Inquisition, the Holy City guard, spreaders kept home
 religion-seat-reaches-reformed-church  # a founder beelines Reformed Church after Theology
 

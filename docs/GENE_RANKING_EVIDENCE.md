@@ -191,6 +191,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | `holdable-land-outwaits-the-queue` | off (unmeasured) | A holdable-land Settler claim refused by queue holds for five Online turns at peace takes the next safe queue; see `advanced/holdable_land_outwaits_the_queue.rs`. | 1 \| 1 |
 | `outgunned-peace-learns-the-upgrade-2` | off (unmeasured) | Opt-in gene `outgunned-peace-learns-the-upgrade-2`: version 1's peace arm, yielding on a Science seat once a rival has landed a space project; see `advanced/outgunned_peace_learns_the_upgrade_2.rs`. | 1 \| 2 |
 | `rear-cities-industrialize-through-the-war` | off (unmeasured) | Opt-in gene `rear-cities-industrialize-through-the-war`; see `advanced/rear_cities_industrialize_through_the_war.rs`. | 1 \| 1 |
+| `religion-seat-builds-the-worship-house` | off (unmeasured) | Opt-in gene `religion-seat-builds-the-worship-house`; see `advanced/religion_seat_builds_the_worship_house.rs`. | 1 \| 1 |
 | `spared-soldiers-come-to-every-city-2` | off (unmeasured) | Opt-in gene `spared-soldiers-come-to-every-city-2`; see `advanced/spared_soldiers_come_to_the_capital.rs`. | 1 \| 2 |
 | `trade-district-spares-the-claimed-zone` | off (unmeasured) | Opt-in gene `trade-district-spares-the-claimed-zone`: the trade district claims leave a held Industrial Zone or Workshop in its queue; see `advanced/trade_district_spares_the_claimed_zone.rs`. | 1 \| 1 |
 
