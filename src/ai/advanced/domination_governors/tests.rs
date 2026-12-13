@@ -337,21 +337,23 @@ fn the_science_opening_respects_the_target_switch_and_urgent_plans() {
     }
 }
 
-/// `conquest_or_score_seat`: a Score seat (an Expansion plan) seats Pingala
-/// first as a Domination seat does, and takes the economic Governor after a
-/// founded Moksha; a Culture, Science or Religion seat does with the gene
-/// what it does without it.
+/// Science shares the Researcher opening. The choice of an economic
+/// Governor after a founded Moksha stays with Domination and Score.
 #[test]
-fn a_score_seat_appoints_pingala_first_and_other_targets_are_unchanged() {
+fn science_shares_the_opening_but_keeps_its_priorities_after_moksha() {
     let opening = opening_plan(&opening_board(9_206), GrandStrategy::Expansion);
-    for target in [VictoryTarget::Domination, VictoryTarget::Score] {
+    for target in [
+        VictoryTarget::Domination,
+        VictoryTarget::Score,
+        VictoryTarget::Science,
+    ] {
         let mut game = opening_board(9_206);
         pingala_first_seat(target, true).strategic_governors(&mut game, 0, &opening);
         assert_eq!(opening_roster(&game), ["pingala"], "{target:?}");
     }
     for target in [
         VictoryTarget::Culture,
-        VictoryTarget::Science,
+        VictoryTarget::Diplomacy,
         VictoryTarget::Religion,
     ] {
         let mut on = opening_board(9_206);
