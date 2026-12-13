@@ -146,6 +146,18 @@ impl AdvancedAi {
         from: Pos,
         settlers: usize,
     ) -> Result<(Pos, f64), SettlerSiteGateHold> {
+        let (sites, claimed, floor) = self.settler_site_gate_inputs(g, pid, from);
+        Self::settler_site_gate_verdict(g, &sites, &claimed, settlers, floor)
+    }
+
+    /// The verdict's inputs for one city: its acceptable sites best-first,
+    /// the targets live Settlers hold, and the floor.
+    pub(super) fn settler_site_gate_inputs(
+        &self,
+        g: &Game,
+        pid: usize,
+        from: Pos,
+    ) -> (Vec<(Pos, f64)>, Vec<Pos>, f64) {
         let mut sites = self.settle_sites(g, pid, from, 11);
         if sites.is_empty() && g.players[pid].techs.contains(&crate::name!("shipbuilding")) {
             sites = self.settle_sites(g, pid, from, g.map.width + g.map.height);
@@ -165,6 +177,6 @@ impl AdvancedAi {
             .map(|(_, target)| *target)
             .collect();
         let floor = Self::settler_site_gate_floor(g.player_city_ids(pid).len());
-        Self::settler_site_gate_verdict(g, &sites, &claimed, settlers, floor)
+        (sites, claimed, floor)
     }
 }

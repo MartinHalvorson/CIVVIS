@@ -2516,6 +2516,43 @@ decisions / `0x60d7_e1cf_30b1_23fc`** to **17,084 decisions /
 five anchor profiles are unchanged. This re-pin records a rules boundary
 and does not establish stronger play.
 
+## v66 (2026-12-13) — An Inspiration keeps its earned Culture
+
+Gathering Storm reprices a civic as the world advances
+(`Expansion2_GlobalParameters.xml`). Its existing progress survives.
+In `civvis-t11-20261207T003440Z`, Digital Democracy was boosted on turn
+144 in world era 6. When selected on turn 184 in era 8, the host showed
+717 Culture. Pricing the boost at selection would give 480. Pricing it
+when earned gives 720. The live mirror now uses the reported progress
+when available and the simulator keeps the grant until selection.
+
+On four profiles Craftsmanship cost 40 when inspired and 32 by the time
+it was chosen. Rome and Sumeria keep 16 Culture and China keeps 20.
+Repricing the grants would have reduced them to 12.8 and 16. The first
+changed action in each game is choosing State Workforce one turn sooner.
+Rome does so at action 2,033 on 31337 and 1,901 on 95000000, Sumeria
+at 3,006 on 424242 and China at 2,300 on 8675309. All 796 actions on
+seed 73 are unchanged.
+
+The same five profiles and planner move from **17,356 decisions /
+`0x0d56_0ed8_b26b_549d`** to **17,362 decisions / `0x6c75_e65b_e5dc_65c2`**.
+
+## v65 (2026-12-13) — Revelation retires when Greece earns its Prophet
+
+The Gathering Storm `ObsoletePolicies` row for Revelation names the Great
+Prophet class. A player who has earned a Prophet cannot earn another.
+The engine now removes that player's Revelation when the Prophet arrives.
+Other classes retire their cards when the last person is taken. Civic
+successors also retire old cards as soon as the civic is completed.
+
+The first changed decision on three profiles is Greece filling the newly
+vacant wildcard with Colonization just before founding a religion. It
+happens at action 2,010 on 31337, 3,187 on 424242 and 1,935 on 8675309.
+Seeds 73 and 95000000 play the same actions throughout.
+
+The same five profiles and frozen planner move from **17,084 decisions /
+`0x1917_804f_e6f1_d8d1`** to **17,356 decisions / `0x0d56_0ed8_b26b_549d`**.
+
 ## v53 (2026-11-10) — volcanoes, fissures, seams, lakes and Woods follow the shipped map scripts
 
 A rules correction in map generation (`src/mapgen.rs`, `src/mapgen/lakes.rs`),

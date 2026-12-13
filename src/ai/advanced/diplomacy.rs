@@ -1298,6 +1298,11 @@ impl AdvancedAi {
         if declares && self.napoleon_holds_the_declaration(g, pid, target) {
             return None;
         }
+        // Maxims XXXI and XIX. `false` with the genes off. See
+        // `advanced/napoleon_campaign.rs`.
+        if declares && self.napoleon_waits_to_declare(g, pid, target) {
+            return None;
+        }
         Some(opening)
     }
 

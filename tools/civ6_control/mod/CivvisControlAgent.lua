@@ -11079,6 +11079,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 			end
 		end
 	end
+	local inspiration_progress;
 	local pculture = try(function() return player:GetCulture(); end);
 	if pculture ~= nil then
 		for row in GameInfo.Civics() do
@@ -11088,6 +11089,16 @@ local function exportState(player, pid, turn, frame, eventKind)
 				return pculture:HasBoostBeenTriggered(row.Index);
 			end, false) then
 				boosted_civics[#boosted_civics + 1] = row.CivicType;
+				-- CivicsTree.lua:1288-1289 reads both fields on each node.
+				-- The progress already includes the Inspiration, even if
+				-- the world era has changed its price in the meantime.
+				local progress = try(function()
+					return pculture:GetCulturalProgress(row.Index);
+				end);
+				if type(progress) == "number" and progress >= 0 and progress < math.huge then
+					inspiration_progress = inspiration_progress or {};
+					inspiration_progress[row.CivicType] = progress;
+				end
 			end
 		end
 	end
@@ -11609,6 +11620,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 		-- as `[]` and take the whole StateSnapshot down with it.
 		boosted_techs = boosted_techs,
 		boosted_civics = boosted_civics,
+		inspiration_progress = inspiration_progress,
 		civics = civics,
 		research = research,
 		research_progress = research_progress,
@@ -20509,6 +20521,12 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 				and (unit:GetX() ~= x or unit:GetY() ~= y) then
 			return false, "builder_work_position_changed";
 		end
+		-- These operations act where the unit stands. Coordinates bind the
+		-- queued order to its site, even if a walk ends at another legal one.
+		if (verb == "EXCAVATE" or verb == "DESIGNATE_PARK" or verb == "TOURISM_BOMB")
+				and (x ~= nil or y ~= nil) and (unit:GetX() ~= x or unit:GetY() ~= y) then
+			return false, "culture_work_position_changed";
+		end
 		-- `generals-lead-the-army`: CIVVIS keeps this General where it stands.
 		-- No command; the Great Person pass reads the row and does not retire it.
 		if verb == "KEEP_GREAT_PERSON" then return true, verb; end
@@ -27143,6 +27161,7 @@ CivvisBoard = { stats = { capped = 0, no_reach = 0, escort_cap_synced = 0,
 	                         settler_barbarian_combat_capture_held = 0,
 	                         settler_barbarian_combat_guard_held = 0,
 	                         settler_barbarian_combat_guard_rescued = 0,
+	                         settler_capture_lesser_exposure = 0,
 	                         builder_barbarian_capture_held = 0,
 	                         builder_capture_escaped = 0,
 	                         active_fire_civilian_held = 0,
@@ -27160,6 +27179,7 @@ CivvisBoard.reset = function()
 	                     settler_barbarian_combat_capture_held = 0,
 	                     settler_barbarian_combat_guard_held = 0,
 	                     settler_barbarian_combat_guard_rescued = 0,
+	                     settler_capture_lesser_exposure = 0,
 	                     builder_barbarian_capture_held = 0,
 	                     builder_capture_escaped = 0,
 	                     active_fire_civilian_held = 0,
@@ -27670,25 +27690,72 @@ end;
 -- the fallback radius. The caller owns the threat predicate
 -- because scouts use their measured geometric floor, while combat units prefer
 -- their path query and then a BaseMoves fallback.
+--
+-- `lesser` (the combat Settler hold only): when no reachable tile is out of
+-- every threat, the escape may still be the reachable tile LESS exposed than
+-- the one the Settler stands on -- fewer threats reach it, or as many reach it
+-- from farther away. Holding is then the worst answer on offer. Live run
+-- 20261213T005314Z t41: a Warrior stood adjacent at (23,13); the brain sent
+-- the Settler two tiles away, both legs were refused because the Warrior's
+-- BaseMoves reached them, and the Settler held at distance 1 and was captured.
+-- Of 51 Settler captures in 117 runs of 12-11..13, 22 came on the turn of a
+-- capture hold or the turn after, 11 of them with the refused leg farther
+-- from the hostile than the held tile. A tile no better than the origin is
+-- never chosen, so the hold still stands when standing is as good as moving.
+-- Threats reaching (x, y), and the plot distance to the nearest of them.
+CivvisBoard.civilianExposure = function(x, y, threats, threatReaches)
+	local reaching, nearest = 0, 9999;
+	for _, threat in ipairs(threats) do
+		if threatReaches(threat, x, y) then
+			reaching = reaching + 1;
+			local d = tonumber(threat.x ~= nil and threat.y ~= nil and try(function()
+				return Map.GetPlotDistance(x, y, threat.x, threat.y);
+			end, 0)) or 0;
+			if d < nearest then nearest = d; end
+		end
+	end
+	return reaching, nearest;
+end;
+
+-- Whether (ax, ay) is strictly less exposed than (bx, by): fewer threats
+-- reach it, or as many reach it from farther away.
+CivvisBoard.lessExposed = function(ax, ay, bx, by, threats, threatReaches)
+	local ar, an = CivvisBoard.civilianExposure(ax, ay, threats, threatReaches);
+	local br, bn = CivvisBoard.civilianExposure(bx, by, threats, threatReaches);
+	return ar < br or (ar == br and an > bn);
+end;
+
 CivvisBoard.findSettlerCaptureEscape = function(settler, fromX, fromY, wantX, wantY,
-		threats, threatReaches, shelterOwner)
-	local candidates = {};
+		threats, threatReaches, shelterOwner, lesser)
+	local candidates, exposed = {}, {};
 	local checked = { [fromX .. ":" .. fromY] = true };
+	local function exposure(x, y)
+		return CivvisBoard.civilianExposure(x, y, threats, threatReaches);
+	end
 	local function consider(x, y)
 		local key = x .. ":" .. y;
 		if checked[key] then return; end
 		checked[key] = true;
 		if not CivvisBoard.reachesThisTurn(settler, x, y) then return; end
-		-- Only a Settler caller names `shelterOwner`; the Builder hold keeps its
-		-- own naval-raider reading of a city doorway.
-		if not CivvisBoard.ownCityShelters(shelterOwner, x, y) then
-			for _, threat in ipairs(threats) do
-				if threatReaches(threat, x, y) then return; end
-			end
-		end
 		local distance = tonumber(try(function()
 			return Map.GetPlotDistance(x, y, wantX, wantY);
 		end, 9999)) or 9999;
+		-- Only a Settler caller names `shelterOwner`; the Builder hold keeps its
+		-- own naval-raider reading of a city doorway.
+		if not CivvisBoard.ownCityShelters(shelterOwner, x, y) then
+			if lesser then
+				local reaching, nearest = exposure(x, y);
+				if reaching > 0 then
+					exposed[#exposed + 1] = { x = x, y = y, distance = distance,
+						reaching = reaching, nearest = nearest };
+					return;
+				end
+			else
+				for _, threat in ipairs(threats) do
+					if threatReaches(threat, x, y) then return; end
+				end
+			end
+		end
 		candidates[#candidates + 1] = { x = x, y = y, distance = distance };
 	end
 	local frontier = { { x = fromX, y = fromY } };
@@ -27727,7 +27794,28 @@ CivvisBoard.findSettlerCaptureEscape = function(settler, fromX, fromY, wantX, wa
 		if a.x ~= b.x then return a.x < b.x; end
 		return a.y < b.y;
 	end);
-	return candidates[1];
+	if candidates[1] ~= nil or not lesser then return candidates[1]; end
+	local hereReaching, hereNearest = exposure(fromX, fromY);
+	local better = {};
+	for _, c in ipairs(exposed) do
+		if c.reaching < hereReaching
+				or (c.reaching == hereReaching and c.nearest > hereNearest) then
+			better[#better + 1] = c;
+		end
+	end
+	table.sort(better, function(a, b)
+		if a.reaching ~= b.reaching then return a.reaching < b.reaching; end
+		if a.nearest ~= b.nearest then return a.nearest > b.nearest; end
+		if a.distance ~= b.distance then return a.distance < b.distance; end
+		if a.x ~= b.x then return a.x < b.x; end
+		return a.y < b.y;
+	end);
+	local best = better[1];
+	if best ~= nil then
+		best.lesser = true;
+		best.fromReaching, best.fromNearest = hereReaching, hereNearest;
+	end
+	return best;
 end;
 
 CivvisBoard.isCombatEscort = function(unit)
@@ -28352,11 +28440,36 @@ CivvisBoard.holdVisibleBarbarianCombatCaptureLegs = function(pid, turn, rows)
 			end
 		end
 		if currentThreat then
+			-- With no tile out of every threat, take the reachable tile less
+			-- exposed than this one rather than hold where the threat already
+			-- reaches (see `findSettlerCaptureEscape`). A combat unit sharing
+			-- the tile may be what keeps the Settler: then only a planner leg
+			-- that is itself a retreat -- the brain has priced that guard and
+			-- found it wanting -- releases the Settler from its side.
+			local lesser = CivvisBoard.lessExposed(heldLeg.sentX, heldLeg.sentY,
+				heldLeg.fromX, heldLeg.fromY, threats, threatReaches);
+			if not lesser then
+				lesser = true;
+				eachUnit(player, function(candidate)
+					if not lesser then return; end
+					local guardId = tonumber(try(function() return candidate:GetID(); end, nil));
+					local guardX = tonumber(try(function() return candidate:GetX(); end, nil));
+					local guardY = tonumber(try(function() return candidate:GetY(); end, nil));
+					if guardId ~= nil and guardId ~= settlerId and guardX == heldLeg.fromX
+							and guardY == heldLeg.fromY and CivvisBoard.isCombatEscort(candidate) then
+						lesser = false;
+					end
+				end);
+			end
 			local escape = CivvisBoard.findSettlerCaptureEscape(
 				liveUnit(pid, settlerId), heldLeg.fromX, heldLeg.fromY,
-				heldLeg.wantX, heldLeg.wantY, threats, threatReaches, pid);
+				heldLeg.wantX, heldLeg.wantY, threats, threatReaches, pid, lesser);
 			if escape ~= nil then
 				heldLeg.row.x, heldLeg.row.y = escape.x, escape.y;
+				if escape.lesser then
+					CivvisBoard.stats.settler_capture_lesser_exposure =
+						CivvisBoard.stats.settler_capture_lesser_exposure + 1;
+				end
 				emit("settler_capture_escape", {
 					turn = turn, settler = settlerId,
 					from = { heldLeg.fromX, heldLeg.fromY },
@@ -28365,6 +28478,9 @@ CivvisBoard.holdVisibleBarbarianCombatCaptureLegs = function(pid, turn, rows)
 					reach = heldLeg.reachKind,
 					threat_kind = heldLeg.threat.name, threat = heldLeg.threat.id,
 					threat_pos = { heldLeg.threat.x, heldLeg.threat.y },
+					lesser = escape.lesser == true,
+					reaching = escape.reaching, from_reaching = escape.fromReaching,
+					nearest = escape.nearest, from_nearest = escape.fromNearest,
 				});
 				held[settlerId] = nil;
 			end
@@ -30223,6 +30339,10 @@ local function applyOrders(player, pid, turn, rows)
 		-- current tile when the host could prove the rescue leg this turn.
 		settler_barbarian_combat_guard_rescued =
 			CivvisBoard.stats.settler_barbarian_combat_guard_rescued,
+		-- An exposed Settler with no tile out of every threat was sent to the
+		-- reachable tile less exposed than its own instead of being held there.
+		settler_capture_lesser_exposure =
+			CivvisBoard.stats.settler_capture_lesser_exposure,
 		-- Builders are civilians as well.  These are visible barbarian capture
 		-- legs held by the host bridge, plus proven escapes for Builders that were
 		-- already exposed before the current order frame.
