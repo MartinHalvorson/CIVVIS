@@ -444,6 +444,11 @@ is held to a pass by that step unless the step names it advisory, and
 `tools/test_ci_gate.py` fails until `FOLDED_CHECKS` or `ADVISORY_CHECKS` in
 `tools/civvis_collab.py` says which it is.
 
+`paired-cost` is built the same way. `paired-cost-baseline` compiles the pull
+request's base commit while `paired-cost` compiles the candidate, and
+`paired-cost` reads that job, downloads its binary and measures both on its
+own runner. A red `paired-cost-baseline` is a red `paired-cost`.
+
 For about an hour on 2026-07-25 this ran on two self-hosted runners instead.
 That was a workaround for the repository being *private* with unpaid metered
 minutes, when every hosted job died in three seconds on *"recent account

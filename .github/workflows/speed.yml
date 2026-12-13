@@ -51,9 +51,30 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # ⚠ TWO BUILDS, SIDE BY SIDE. This was one job that built the candidate and
+  # then the baseline, one after the other, before it measured anything. Over
+  # 70 runs that measured on 2026-12-13 the builds took a median 5.0 and 4.6
+  # minutes and the measurement 1.7; the job took a median 12.1 minutes and
+  # 16.7 at worst, as long as `cargo-test` now takes.
+  #
+  # The two builds share nothing but the dependency crates (well under a
+  # minute of either), so `paired-cost-baseline` now builds the base commit on
+  # a runner of its own and hands the binary over as an artifact. Both arms
+  # are still MEASURED on one machine, this one, interleaved as before: only
+  # the compiling moved. Both jobs install the same toolchain and build with
+  # the same command, so the binaries are the ones the single job built.
+  #
+  # `paired-cost` stays the required name and never waits on `needs:`, for
+  # the reason `tests.yml` gives for `cargo-test`. After its own build it
+  # reads the other job (`tools/ci_gate.py`) and fails unless that passed,
+  # then downloads the baseline.
   paired-cost:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    permissions:
+      contents: read
+      # `tools/ci_gate.py` lists this run's jobs to read the baseline build's.
+      actions: read
     env:
       CARGO_INCREMENTAL: 0
       CIVVIS_BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -66,37 +87,21 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 1
 
-      - name: Fetch pinned paired-cost baseline
-        run: |
-          candidate="$(git rev-parse HEAD)"
-          git fetch --no-tags --depth=1 origin "$CIVVIS_BASE_SHA"
-          test "$(git rev-parse --verify 'FETCH_HEAD^{commit}')" = "$CIVVIS_BASE_SHA"
-          test "$(git rev-parse HEAD)" = "$candidate"
-
-      # Nothing that can change simulator cost? Then say so and finish green.
-      # The empty claim commit that opens every task PR lands here too: its
-      # diff is zero bytes, so the file list is empty and nothing matches.
+      # Whether there is anything to measure is decided in
+      # `.github/actions/paired-cost-scope`, shared with the baseline job. It
+      # is a step and never a job-level `if:` (see the note on the trigger).
       - name: Is there anything to measure?
         id: scope
-        run: |
-          # Compare the actual build inputs, not an ancestry query across a
-          # deliberately shallow boundary. The paired builds use these trees.
-          changed="$(git diff --name-only "$CIVVIS_BASE_SHA" HEAD)"
-          if printf '%s\n' "$changed" | grep -qE '^(src/|data/|Cargo\.toml$|Cargo\.lock$|tools/speed_ab\.py$|\.github/workflows/speed\.yml$)'; then
-            echo "measure=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "measure=false" >> "$GITHUB_OUTPUT"
-            echo "No src/, data/, Cargo or harness change: simulator cost cannot have moved."
-          fi
+        uses: ./.github/actions/paired-cost-scope
+        with:
+          base-sha: ${{ github.event.pull_request.base.sha }}
 
       - uses: dtolnay/rust-toolchain@stable
         if: steps.scope.outputs.measure == 'true'
       # Same lineage and the same reasoning as `tests.yml`: dependency
       # registry only. `target/` is not cached because a single 320k-line
       # crate at CARGO_INCREMENTAL=0 re-derives every `civvis` artifact from
-      # any source change, so the only reusable bytes are the dependencies —
-      # and here they are reused twice within one job anyway, because both
-      # builds share one target directory.
+      # any source change, so the only reusable bytes are the dependencies.
       - uses: actions/cache@v4
         if: steps.scope.outputs.measure == 'true'
         with:
@@ -116,17 +121,30 @@ jobs:
           cargo build --profile ci --bin civvis --locked
           cp target/ci/civvis /tmp/civvis-candidate
 
-      # ⚠ The baseline is built SECOND and from the same target directory, so
-      # the dependency crates are already compiled and only `civvis` itself is
-      # redone. Building it in a second checkout would double the dependency
-      # work for nothing.
-      - name: Build the baseline (the pull request's base commit)
+      # The baseline was built beside this. Its job has usually finished by
+      # now; when it has not, this waits for it, and a baseline that failed to
+      # build fails this check rather than leaving it to measure nothing.
+      - name: The baseline build passed
+        if: steps.scope.outputs.measure == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/ci_gate.py --needs paired-cost-baseline
+      - uses: actions/download-artifact@v4
+        if: steps.scope.outputs.measure == 'true'
+        with:
+          name: paired-cost-baseline
+          path: /tmp/paired-cost-baseline
+      # One compiler built both arms. The two jobs install `stable` within
+      # seconds of each other, but one of them re-run alone after a release
+      # would not, and then this check would be measuring the compiler.
+      - name: Put the baseline beside the candidate
         if: steps.scope.outputs.measure == 'true'
         run: |
-          git checkout --detach "$CIVVIS_BASE_SHA"
-          cargo build --profile ci --bin civvis --locked
-          cp target/ci/civvis /tmp/civvis-baseline
-          git checkout --force -
+          if ! diff <(rustc -Vv) /tmp/paired-cost-baseline/civvis.rustc; then
+            echo "::error::the baseline was built by a different rustc: re-run every job of this run"
+            exit 1
+          fi
+          install -m 755 /tmp/paired-cost-baseline/civvis /tmp/civvis-baseline
 
       # ⚠⚠ THE ARMS ARE EXPECTED TO DISAGREE, AND THAT IS THE POINT. A PR that
       # changes how the agent plays produces a different game, so the reports
@@ -185,3 +203,57 @@ jobs:
             --ledger-machine github-ubuntu-latest \
             --acknowledge-env PR_BODY \
             --budget 8
+
+  # The base commit's binary, built while `paired-cost` builds the
+  # candidate. Not a check anybody waits on by name: `paired-cost` fails
+  # unless this passed (`FOLDED_CHECKS` in `tools/civvis_collab.py`).
+  paired-cost-baseline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      CARGO_INCREMENTAL: 0
+      CIVVIS_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+    steps:
+      # The candidate's checkout, then the base commit fetched into it, as
+      # `paired-cost` does: the scope action is read from the candidate.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 1
+
+      - name: Is there anything to measure?
+        id: scope
+        uses: ./.github/actions/paired-cost-scope
+        with:
+          base-sha: ${{ github.event.pull_request.base.sha }}
+
+      - uses: dtolnay/rust-toolchain@stable
+        if: steps.scope.outputs.measure == 'true'
+      - uses: actions/cache@v4
+        if: steps.scope.outputs.measure == 'true'
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: cargo-ci-deps-${{ runner.os }}-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: |
+            cargo-ci-deps-${{ runner.os }}-
+
+      - name: Build the baseline (the pull request's base commit)
+        if: steps.scope.outputs.measure == 'true'
+        run: |
+          git checkout --detach "$CIVVIS_BASE_SHA"
+          cargo build --profile ci --bin civvis --locked
+          rustc -Vv > target/ci/civvis.rustc
+      # `overwrite`: a re-run of this job uploads under the same name again.
+      - uses: actions/upload-artifact@v4
+        if: steps.scope.outputs.measure == 'true'
+        with:
+          name: paired-cost-baseline
+          path: |
+            target/ci/civvis
+            target/ci/civvis.rustc
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
