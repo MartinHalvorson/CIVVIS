@@ -146,10 +146,13 @@ jobs:
       # and integration tests built in 3.6 against 7.8. Opt-level 1, ARM
       # runners and 64 codegen units were measured beside it and not taken.
       #
-      # Set here and not in Cargo.toml on purpose: `paired-cost` and the
-      # tournament tools build with this profile too, and what the setting
-      # does to simulation throughput has not been measured. Quoted so that
-      # no YAML reader takes it for `false`, which is the setting it replaces.
+      # Set here and NOT in Cargo.toml, and that is measured too: `paired-cost`
+      # and the tournament tools build the simulator with this profile, and
+      # there the pass is worth a fifth to a quarter of its speed. Built with
+      # `"off"`, the same games cost 21 to 25 percent more per completed turn
+      # on three runners (#7343), for two minutes off a five-minute build.
+      # Quoted so that no YAML reader takes it for `false`, which is the
+      # setting it replaces.
       CARGO_PROFILE_CI_LTO: "off"
     steps:
       - uses: actions/checkout@v4
