@@ -57,6 +57,11 @@
 //! a free slot and a buildable Campus were held back by the three-citizen
 //! floor alone, and the one-a-turn pace left others on a routine unit.
 //!
+//! A Science seat with Diplomatic and Religious victories disabled uses
+//! version 2 to secure the empire's first Campus. After that, ordinary city
+//! scoring prices new Campuses against growth. Placed districts, queued
+//! builds and the native Seowon exceptions keep their protection.
+//!
 //! Native Korea pursuing Science may also take at most three host-quoted
 //! turns for its first Seowon before a longer repeated Settler, during the
 //! early floor, with at least two cities and another Settler walking. War,
@@ -331,7 +336,27 @@ impl AdvancedAi {
             cid,
             self.free_slot_campus_turn_budget(g),
         )?;
-        let turns = g.host_production_turns(cid, &item).unwrap_or_else(|| {
+        let quote = g.host_production_turns(cid, &item);
+        // Version 2 revisits every city after each successful claim. A
+        // reservation this turn already covers the first Campus, even
+        // before the host has placed its foundation. Keep local investments
+        // and the short native Seowons that can precede parity recruitment.
+        if self.campus_claims_the_free_slot_2
+            && g.victory_conditions.science
+            && !g.victory_conditions.diplomatic
+            && !g.victory_conditions.religious
+            && !self.lane_lost
+            && self.active_victory_target(g) == Some(VictoryTarget::Science)
+            && !one_citizen_seowon
+            && !(g.players[pid].civ == "Korea"
+                && quote.is_some_and(|turns| turns > 0.0 && turns <= 5.0))
+            && !g.city_has_district_or_foundation_family(city, crate::name!("campus"))
+            && g.item_invested_production(cid, &item) <= 0.0
+            && Self::empire_has_a_campus(g, pid)
+        {
+            return None;
+        }
+        let turns = quote.unwrap_or_else(|| {
             g.item_cost_for(pid, &item) / g.city_yields(cid).production.max(0.5)
         });
         Some((item, turns))
@@ -616,5 +641,7 @@ impl AdvancedAi {
     }
 }
 
+#[cfg(test)]
+mod expansion_tests;
 #[cfg(test)]
 mod tests;
