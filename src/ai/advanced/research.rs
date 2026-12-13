@@ -20,6 +20,7 @@ mod duel_ranged_defense;
 mod host_offer;
 mod native_three_seat_defender;
 mod walls_interrupt;
+mod worked_mines;
 
 /// `spies-steal-the-lead`: the civic value Diplomatic Service (Spy capacity)
 /// gains on a Science aim under the gene, Guilds (its prerequisite) half: the
@@ -2206,13 +2207,14 @@ impl AdvancedAi {
 
     /// `beeline-orders-by-value`: the step a forced goal takes next among
     /// `steps`, its remaining prerequisites the era window offers. Every one
-    /// of them is researched before the goal whatever the order, so the goal
-    /// lands on the same turn either way; the order only decides which unlock
-    /// arrives first. The stock picker takes the cheapest printed price with
-    /// ties broken by name, which put Sailing ahead of Writing (both 50) and
-    /// Military Tactics ahead of Education on a Science seat; this takes the
-    /// best `tech_value` / `civic_value` — the same score the unforced argmax
-    /// ranks by, boost in hand included — with ties to the earlier name.
+    /// of them is required before the goal. The order decides which unlock
+    /// arrives first and how long it can pay. The stock picker takes the
+    /// cheapest printed price with ties broken by name. That put Sailing
+    /// ahead of Writing (both 50) and Military Tactics ahead of Education
+    /// on a Science seat. This takes the best technology or civic value
+    /// including any boost in hand, with ties to the earlier name.
+    /// A Science seat also prices the mines already in use when comparing
+    /// two routes to the same technology.
     pub(super) fn beeline_step(
         &self,
         g: &Game,
@@ -2223,7 +2225,7 @@ impl AdvancedAi {
     ) -> Option<Name> {
         let value = |node: &Name| {
             if techs {
-                self.tech_value(g, pid, node.as_str(), strategy)
+                self.score_technology(g, pid, node.as_str(), strategy, steps.len() > 1)
             } else {
                 self.civic_value(g, pid, node.as_str(), strategy)
             }
@@ -2241,6 +2243,17 @@ impl AdvancedAi {
         pid: usize,
         tech: &str,
         strategy: GrandStrategy,
+    ) -> f64 {
+        self.score_technology(g, pid, tech, strategy, false)
+    }
+
+    fn score_technology(
+        &self,
+        g: &Game,
+        pid: usize,
+        tech: &str,
+        strategy: GrandStrategy,
+        comparing_prerequisites: bool,
     ) -> f64 {
         let spec = &g.rules.techs[tech];
         // The whole opinion about boosts: the credit for one in hand, the wait
@@ -2353,6 +2366,9 @@ impl AdvancedAi {
             .filter(|i| i.tech.as_deref() == Some(tech))
         {
             value += self.yield_value(improvement.yields, strategy) * 10.0 + 18.0;
+        }
+        if comparing_prerequisites {
+            value += self.worked_mine_value(g, pid, tech, strategy);
         }
         if strategy == GrandStrategy::Religion && tech == "astrology" {
             value += 95.0;
