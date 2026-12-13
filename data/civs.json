@@ -1302,13 +1302,9 @@
   },
   "America": {
     "leader": "Abraham Lincoln",
-    "ability": "frontier_spirit",
+    "ability": "founding_fathers",
     "agenda": "manifest_destiny",
-    "effects": {
-      "city_production": 1,
-      "settler_production_pct": 15
-    },
-    "note": "Frontier Spirit: +1 production and +15% production toward settlers",
+    "note": "Founding Fathers converts all Diplomatic policy slots to Wildcards and grants +1 Diplomatic Favor per Wildcard slot each turn.",
     "traits": [
       "expansionist"
     ]
