@@ -2454,6 +2454,19 @@ build restored every action of the earlier v60 run
 | 424242 | 8,156 | 7,890 | 3,052 | Grassland floodplains at Sparta |
 | 8675309 | 3,113 | 3,113 | — | — |
 
+## v61 (2026-12-12) — Serfdom retires Ilkum
+
+Gathering Storm's `ObsoletePolicies` table retires Ilkum at Serfdom and
+both Serfdom and Bastions at Public Works. Both later economic cards give
+new Builders two additional charges. The shared rules now reflect those
+three retirements and the grant from Public Works.
+
+On seed 424242, seat 4 slots Feudal Contract at action 6,753 where
+it used to slot the obsolete Ilkum. The other four streams are identical.
+The same five profiles and frozen planner go from **17,773 decisions /
+`0x97c4_ddd5_53b2_7ed1`** to **17,773 decisions /
+`0x4425_764e_5417_62f1`**.
+
 ## v53 (2026-11-10) — volcanoes, fissures, seams, lakes and Woods follow the shipped map scripts
 
 A rules correction in map generation (`src/mapgen.rs`, `src/mapgen/lakes.rs`),

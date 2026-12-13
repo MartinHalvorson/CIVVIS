@@ -375,9 +375,11 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // converted any points after Lauder to Faith.
     // Gathering Storm converts America's diplomatic slots to Wildcards
     // and gives Merchant Republic no unconditional Trade Route capacity.
+    // Gathering Storm's ObsoletePolicies retires Ilkum at Serfdom and
+    // both Serfdom and Bastions at Public Works.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:2cd0d9ed694018e7"
+        "fnv1a64:ba2da7248622a8e5"
     );
 }
 
