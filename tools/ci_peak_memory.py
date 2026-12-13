@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
 """How much of its runner's memory a job of the gate used.
 
-★ THE UNIT-TEST BUILD IS THREE QUARTERS OF THE WAY TO THE RUNNER'S MEMORY,
+★ THE UNIT-TEST BUILD IS SEVEN TENTHS OF THE WAY TO THE RUNNER'S MEMORY,
 AND NOTHING SAID SO. The library's unit tests are one test harness, compiled
-by one compiler process. Measured on a gate runner on 2026-12-13 (#7405), that
-process held 11.8 GB at its peak, on a machine with 15.6 GB; the same compiler
-building the library without its tests held 5.8 GB. Its memory follows the
-size of the crate, and the crate had grown by 137,000 lines in the fourteen
-days before (about one percent a day, to 1,018,726 lines, 63% of them tests).
+by one compiler process. On a gate runner on 2026-12-13 that process held
+10.3 GB at its peak and the machine had 11.1 GB of its 15.6 GB in use, with
+3 GB of swap untouched (this tool's first run in the gate); the library
+without its tests takes about half of that (#7405). The compiler's memory
+follows the size of the crate, and the crate had grown by 137,000 lines in
+the fourteen days before (about one percent a day, to 1,018,726 lines, 63% of
+them tests). At that rate the build reaches the runner's memory in about
+five weeks.
 
 When the build no longer fits, the kernel kills the compiler and cargo prints
 `(signal: 9, SIGKILL: kill)` at the end of a three-thousand-character command
@@ -43,7 +46,8 @@ from typing import Any, Dict, Optional, Sequence, Tuple
 EVERY_SECONDS = 2.0
 
 #: The share of the runner's memory from which the notice becomes a warning.
-#: A build at nine tenths has about ten days left at one percent a day.
+#: A build at nine tenths has about ten days left at one percent a day, and
+#: then the runner's swap.
 WARN_AT = 0.90
 
 #: Swap in use, in bytes, from which it is a warning whatever the share: a

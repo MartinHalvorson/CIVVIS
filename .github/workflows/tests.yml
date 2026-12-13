@@ -225,9 +225,9 @@ jobs:
       # as a passing one, a minute or two more than it did.
       - uses: taiki-e/install-action@nextest
         if: github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true'
-      # The build below is one compiler process that held 11.8 GB of this
-      # runner's 15.6 GB when it was measured (#7405), and it grows with the
-      # crate. The watch reads `/proc` every two seconds from here to the end
+      # The build below is one compiler process that held 10.3 GB of this
+      # runner's 15.6 GB when it was first measured (2026-12-13), and it grows
+      # with the crate. The watch reads `/proc` every two seconds to the end
       # of the job; the step after the build says the most it saw, and warns
       # when that comes close to what the runner has. Neither can fail the
       # job: `tools/ci_peak_memory.py` has the story.
