@@ -380,9 +380,11 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // The nine worship buildings drop purchase_only: no shipped
     // Buildings.xml row sets MustPurchase on one, so a city may build them
     // with Production as well as buy them with Faith.
+    // The remaining civic successors and Great Person class limits now
+    // match the Gathering Storm menu, including the New Deal succession.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:2166dbf6d5089b81"
+        "fnv1a64:5e21a49fbcb4ee38"
     );
 }
 
