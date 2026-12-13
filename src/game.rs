@@ -765,7 +765,7 @@ pub const DIPLOMATIC_VICTORY_POINTS: i64 = 20;
 
 /// The New Frontier game modes CIVVIS models. Each is a lobby checkbox that
 /// is off in a stock Gathering Storm game and in every tournament lobby.
-pub const GAME_MODES: [&str; 2] = ["apocalypse", "secret_societies"];
+pub const GAME_MODES: [&str; 3] = ["apocalypse", "secret_societies", "monopolies"];
 
 /// The Exoplanet Expedition's trip on Standard speed, in light-years:
 /// `SCIENCE_VICTORY_POINTS_REQUIRED` in Expansion2_GlobalParameters.xml.
@@ -1669,6 +1669,10 @@ impl HeightField {
 /// Mix a few numbers into one, for cache keys that must change whenever any
 /// of their parts does.
 fn vision_key(parts: &[u64]) -> u64 {
+    vision_key_iter(parts.iter().copied())
+}
+
+fn vision_key_iter(parts: impl IntoIterator<Item = u64>) -> u64 {
     const SEED: u64 = 0x9E37_79B9_7F4A_7C15;
     let mut key = SEED;
     for part in parts {
@@ -2181,7 +2185,8 @@ pub struct QueryCache {
     /// read only the board, so the answer is kept for the memo scope like
     /// `tile_yields`.
     district_yields: std::cell::RefCell<Option<crate::fast_map::FastMap<(Name, Pos), Yields>>>,
-    traversal: std::cell::RefCell<Option<crate::fast_map::FastMap<u32, TraversalClass>>>,
+    /// Includes the domain check, so a repeated terrain query need only read the memo.
+    traversal: std::cell::RefCell<Option<crate::fast_map::FastMap<u32, Option<TraversalClass>>>>,
     /// Every unit currently flying a patrol, as `(owner, tile)`.
     ///
     /// ★★★★ A WHOLE-BOARD FACT ASKED ONCE PER NEIGHBOUR. `can_enter_past`
@@ -2218,6 +2223,9 @@ pub struct QueryCache {
     /// reads has changed. See [`ThreatReaches`].
     threat_reaches: std::cell::RefCell<ThreatReaches>,
     amenities: std::cell::RefCell<Option<crate::fast_map::FastMap<u32, i64>>>,
+    /// The city's modeled housing in this immutable query. Keep the
+    /// observed host adjustment separate, as in `Game::city_housing`.
+    housing: std::cell::RefCell<Option<crate::fast_map::FastMap<u32, HousingSources>>>,
     // `legal_purchase_actions_for_city` asks `unit_purchase_cost_for_formation`
     // for every unit kind in the ruleset, at all three formations and both
     // currencies, and `legal_actions_within`'s purchase family repeats the
@@ -2262,6 +2270,9 @@ pub struct QueryCache {
     // count. Deciding whether a step crosses a hostile border asks it, so a
     // route search asks it of the same city-state at every tile it considers.
     suzerain: std::cell::RefCell<Option<crate::fast_map::FastMap<usize, Option<usize>>>>,
+    /// Names that might be living city-states. Used only to rule out a
+    /// unique bonus while the query guard holds the roster immutable.
+    city_state_names: std::cell::Cell<Option<u64>>,
     // Every Great Work slot the empire owns, and whether one more work of a
     // kind would find a home. Deciding what a Builder or an Archaeologist may
     // do on a tile asks the second of these, and the answer is the same at
@@ -2303,6 +2314,13 @@ pub struct QueryCache {
     /// Every route search is its own memo scope, and on a 250-seat world each
     /// one walked every unit in the game to learn that nobody is patrolling.
     air_patrols_stable: std::cell::RefCell<Option<(u64, AirPatrols)>>,
+    /// [`Game::ordinary_move_watch`]'s folds of the unit roster and the city
+    /// roster, each with the unit epoch or city generation it was taken at.
+    /// An ordinary move reads both folds before and after it; the next move's
+    /// "before" is almost always taken on the rosters the last move's "after"
+    /// read.
+    move_watch_units: std::cell::Cell<Option<(u64, u64)>>,
+    move_watch_cities: std::cell::Cell<Option<(u64, u64)>>,
     /// `suzerain_of` per city-state from the last moment nothing it reads
     /// changed. Most scopes follow an action that touched neither envoys nor
     /// cities, and the answer walks every major.
@@ -2669,6 +2687,7 @@ impl Drop for QueryMemo<'_> {
             *self.game.query_memo.passage_improvements.borrow_mut() = None;
             *self.game.query_memo.movement.borrow_mut() = None;
             *self.game.query_memo.amenities.borrow_mut() = None;
+            *self.game.query_memo.housing.borrow_mut() = None;
             *self.game.query_memo.purchase_price.borrow_mut() = None;
             *self.game.query_memo.unit_ids.borrow_mut() = None;
             *self.game.query_memo.worked_backlog.borrow_mut() = None;
@@ -2680,6 +2699,7 @@ impl Drop for QueryMemo<'_> {
             *self.game.query_memo.housed_works.borrow_mut() = None;
             *self.game.query_memo.housed_pieces.borrow_mut() = None;
             *self.game.query_memo.suzerain.borrow_mut() = None;
+            self.game.query_memo.city_state_names.set(None);
             *self.game.query_memo.gw_slots.borrow_mut() = None;
             *self.game.query_memo.gw_housing.borrow_mut() = None;
             *self.game.query_memo.regional.borrow_mut() = None;
@@ -2981,8 +3001,10 @@ impl Clone for RoutingCache {
 struct ReverseFlowField {
     class: TraversalClass,
     access_key: u64,
-    goals: Arc<Vec<Pos>>,
+    goals: Vec<Pos>,
     distance: Arc<Vec<i32>>,
+    /// The last complete distance layer. Empty once the field is exhausted.
+    frontier: VecDeque<usize>,
 }
 
 const MAX_REVERSE_FLOW_FIELDS: usize = 8;
@@ -3001,16 +3023,14 @@ const MAX_REVERSE_FLOW_FIELDS: usize = 8;
 /// unit stopped by a zone of control keeps its unused movement for the blow
 /// (`do_attack`, `do_ranged`, `can_pay_melee_entry`).
 trait FloodArrival: Copy {
+    /// A movement path folds a zone of control into zero movement. An
+    /// approach keeps both answers, even when the step spent the last point.
+    const ZOC_EXHAUSTS_MOVEMENT: bool;
     /// The unit's own tile, before it has spent anything.
     fn start(moves: f64) -> Self;
     /// A neighbour reached with `rem` movement left, `zoc` telling whether
     /// arriving there entered an enemy zone of control.
     fn arrival(rem: f64, zoc: bool) -> Self;
-    /// Rebuild the answer from the score and stop bit kept by the dense flood
-    /// scratch. This is separate from [`Self::arrival`] because the `f64`
-    /// representation folds ZOC into a zero score while the approach flood
-    /// retains the score and stores ZOC as its stop bit.
-    fn recorded(remaining: f64, stopped: bool) -> Self;
     /// Movement kept here — the value the relaxation compares.
     fn remaining(self) -> f64;
     /// Whether the flood must not expand past this tile.
@@ -3066,6 +3086,8 @@ impl<V> MovementFloodOutput<V> for Vec<(Pos, V)> {
 }
 
 impl FloodArrival for f64 {
+    const ZOC_EXHAUSTS_MOVEMENT: bool = true;
+
     fn start(moves: f64) -> Self {
         moves
     }
@@ -3078,10 +3100,6 @@ impl FloodArrival for f64 {
         }
     }
 
-    fn recorded(remaining: f64, _stopped: bool) -> Self {
-        remaining
-    }
-
     fn remaining(self) -> f64 {
         self
     }
@@ -3092,16 +3110,14 @@ impl FloodArrival for f64 {
 }
 
 impl FloodArrival for (f64, bool) {
+    const ZOC_EXHAUSTS_MOVEMENT: bool = false;
+
     fn start(moves: f64) -> Self {
         (moves, false)
     }
 
     fn arrival(rem: f64, zoc: bool) -> Self {
         (rem, zoc)
-    }
-
-    fn recorded(remaining: f64, stopped: bool) -> Self {
-        (remaining, stopped)
     }
 
     fn remaining(self) -> f64 {
@@ -3165,9 +3181,9 @@ struct RouteScratch {
     /// reads. `movement_touched` is the only part reset between floods.
     movement_frontier: Vec<usize>,
     movement_touched: Vec<usize>,
-    movement_seen: Vec<bool>,
+    /// Negative infinity until reached. A spent arrival has a real score
+    /// of zero, and may still get a better route later in the same flood.
     movement_score: Vec<f64>,
-    movement_stopped: Vec<bool>,
     /// The formation and board stay fixed throughout one movement flood.
     /// An arrival can improve a tile repeatedly; its ZOC answer cannot.
     /// Reset with `movement_touched` before the next flood, even for another
@@ -4168,9 +4184,9 @@ mod city_roster {
         /// of the roster for the reason `vision` is one: it travels with the
         /// cities it describes through any assignment or swap.
         memory: std::cell::Cell<Option<u64>>,
-        /// City identity, owner and location for the AI's reach queries.
+        /// City identity, owner and location for fog memory and AI reach.
         /// Lives with the roster so even a whole-roster swap is safe.
-        envelope: std::cell::Cell<Option<u64>>,
+        locations: std::cell::Cell<Option<u64>>,
         /// Bumped alongside every `invalidate()`, so a caller outside this
         /// module can tell "some city was exposed mutably since I last
         /// looked" without paying for a content fold. `Game::suzerain_of`
@@ -4187,7 +4203,7 @@ mod city_roster {
         fn invalidate(&mut self) {
             *self.vision.get_mut() = None;
             *self.memory.get_mut() = None;
-            *self.envelope.get_mut() = None;
+            *self.locations.get_mut() = None;
             self.generation = self.generation.wrapping_add(1);
         }
 
@@ -4227,13 +4243,25 @@ mod city_roster {
         /// One fold until any city can change, including through a mutable
         /// iterator. A speculative branch starts with its parent's answer.
         #[inline]
-        pub(crate) fn envelope_stamp(&self, fold: impl FnOnce() -> u64) -> u64 {
-            if let Some(stamp) = self.envelope.get() {
+        pub(crate) fn location_stamp(&self) -> u64 {
+            if let Some(stamp) = self.locations.get() {
                 return stamp;
             }
-            let stamp = fold();
-            self.envelope.set(Some(stamp));
+            let stamp = super::vision_key_iter(self.map.values().flat_map(|city| {
+                [
+                    u64::from(city.id),
+                    city.owner as u64,
+                    city.pos.0 as u64,
+                    city.pos.1 as u64,
+                ]
+            }));
+            self.locations.set(Some(stamp));
             stamp
+        }
+
+        #[cfg(test)]
+        pub(crate) fn cached_location_stamp(&self) -> Option<u64> {
+            self.locations.get()
         }
 
         /// Whether the folded sight inputs are currently installed. Only the
@@ -4268,7 +4296,14 @@ mod city_roster {
 
         pub fn clear(&mut self) {
             self.invalidate();
-            Arc::make_mut(&mut self.map).clear();
+            // A decision view starts with the world's roster and replaces it
+            // with the cities the seat knows. Detaching with make_mut would
+            // clone every city just to drop it. Keep a unique map's buffers.
+            if let Some(map) = Arc::get_mut(&mut self.map) {
+                map.clear();
+            } else {
+                self.map = Arc::default();
+            }
         }
 
         pub fn into_values(self) -> crate::idmap::IntoValues<City> {
@@ -4289,7 +4324,7 @@ mod city_roster {
                 map: Arc::clone(&self.map),
                 vision: std::cell::RefCell::new(self.vision.borrow().clone()),
                 memory: std::cell::Cell::new(self.memory.get()),
-                envelope: std::cell::Cell::new(self.envelope.get()),
+                locations: std::cell::Cell::new(self.locations.get()),
                 generation: self.generation,
             }
         }
@@ -4318,7 +4353,7 @@ mod city_roster {
                 map: Arc::new(items.into_iter().collect()),
                 vision: std::cell::RefCell::new(None),
                 memory: std::cell::Cell::new(None),
-                envelope: std::cell::Cell::new(None),
+                locations: std::cell::Cell::new(None),
                 generation: 0,
             }
         }
@@ -6311,6 +6346,7 @@ pub fn is_agent_note(key: &str) -> bool {
                 | "every_pad_disrupts"
                 | "every_pad_posts"
                 | "kristina_plaza_claims"
+                | "land_eye_claims"
                 | "native_active_laser_disrupts"
                 | "plaza_district_claims"
                 | "plaza_tier_claims"
@@ -6631,6 +6667,12 @@ pub struct Player {
     /// back to one of them costs Anarchy.
     #[serde(default)]
     pub past_governments: BTreeSet<String>,
+    /// The most recent Tier 1 government, fixed once the first tier of the
+    /// Government Plaza is built. The building can finish under a later tier.
+    #[serde(default)]
+    pub tier_one_government: Option<Name>,
+    #[serde(default)]
+    pub tier_one_legacy_unlocked: bool,
     /// The government that takes power when Anarchy ends.
     #[serde(default)]
     pub pending_government: Option<String>,
@@ -6883,6 +6925,8 @@ impl Player {
             is_free_city: false,
             government: None,
             past_governments: BTreeSet::new(),
+            tier_one_government: None,
+            tier_one_legacy_unlocked: false,
             pending_government: None,
             anarchy_turns: 0,
             policies: BTreeSet::new(),
@@ -13359,27 +13403,28 @@ impl Game {
     }
 
     fn city_building_effect(&self, city: &City, effect: impl crate::effect_map::EffectKey) -> f64 {
-        // The index both rules the effect out and names it: every building's
-        // effect map is then asked by interned name, an integer comparison per
-        // entry, where it was asked by text once per building in the city.
-        let Some((effect, ())) = self.rules.effect_index.buildings.get_key_value(effect) else {
+        let index = &self.rules.effect_index;
+        let Some((&effect, ())) = index.buildings.get_key_value(effect) else {
             return 0.0;
         };
-        let effect = *effect;
-        city.buildings
-            .iter()
-            .filter_map(|building| {
-                // Ask what a building grants before asking whether it is
-                // working. Most buildings grant nothing towards a given
-                // effect, and deciding whether one's district is standing
-                // means walking the city's districts — far dearer than the
-                // table lookup that rules it out.
-                let value = self.rules.buildings[building].effects.get_name(effect)?;
-                (!city.pillaged_buildings.contains(building)
-                    && self.building_district_is_active(city, building))
-                .then_some(value)
-            })
-            .sum()
+        let grant = |building: &Name| {
+            let value = self.rules.buildings[building].effects.get_name(effect)?;
+            (!city.pillaged_buildings.contains(building)
+                && self.building_district_is_active(city, building))
+            .then_some(value)
+        };
+        // Every workable plot asks about Palgum food. When only the Palgum
+        // grants it, compare names before looking up any building specs.
+        // Keep the city's order and multiplicity even for a projected roster.
+        match index.sole_building.get_interned(effect) {
+            Some(only) => city
+                .buildings
+                .iter()
+                .filter(|b| *b == only)
+                .filter_map(grant)
+                .sum(),
+            None => city.buildings.iter().filter_map(grant).sum(),
+        }
     }
 
     fn empire_wonder_effect(&self, pid: usize, effect: impl crate::effect_map::EffectKey) -> f64 {
@@ -14761,26 +14806,48 @@ impl Game {
         14 + if era == 0 { -3 } else { 0 } + cities - 5 * past_dark + 5 * past_golden
     }
 
+    /// Date a new warning can announce. The Online host halves both
+    /// Eras_XP1 bounds and still counts 9 through 0 for the full ten turns.
+    /// The first playable turn is 1 even though a fresh world stores 0 in
+    /// world_era_since. Keep the existing scaling for the other speeds.
+    fn era_warning_end(&self) -> Option<u32> {
+        let speed = self.game_speed;
+        let online = speed == GameSpeed::Online;
+        let (start, minimum, maximum, warning) = if online {
+            (
+                self.world_era_since.max(1),
+                ERA_MINIMUM_TURNS * speed.cost_percent() / 100,
+                ERA_MAXIMUM_TURNS * speed.cost_percent() / 100,
+                NEXT_ERA_COUNTDOWN_TURNS,
+            )
+        } else {
+            (
+                self.world_era_since,
+                speed.scale_turns(ERA_MINIMUM_TURNS),
+                speed.scale_turns(ERA_MAXIMUM_TURNS),
+                speed.scale_turns(NEXT_ERA_COUNTDOWN_TURNS),
+            )
+        };
+        let earliest = start.saturating_add(minimum);
+        let latest = start.saturating_add(maximum);
+        let end = self.turn.saturating_add(warning);
+        if end >= latest {
+            return Some(latest);
+        }
+        if online && end < earliest {
+            return None;
+        }
+        (self.era_from_progress() > self.world_era).then_some(end.max(earliest))
+    }
+
     fn process_eras(&mut self) {
         if self.world_era + 1 >= ERA_NAMES.len() {
             return;
         }
-        let progress_era = self.era_from_progress();
-        let minimum = self.game_speed.scale_turns(ERA_MINIMUM_TURNS);
-        let maximum = self.game_speed.scale_turns(ERA_MAXIMUM_TURNS);
-        let countdown = self.game_speed.scale_turns(NEXT_ERA_COUNTDOWN_TURNS);
+        // Preserve a running warning, including a countdown supplied by
+        // the host. Only a world still waiting for a warning needs a poll.
         if self.world_era_countdown_end.is_none() {
-            let minimum_end = self.world_era_since.saturating_add(minimum);
-            let maximum_end = self.world_era_since.saturating_add(maximum);
-            if progress_era > self.world_era {
-                self.world_era_countdown_end = Some(
-                    self.turn
-                        .saturating_add(countdown)
-                        .clamp(minimum_end, maximum_end),
-                );
-            } else if self.turn.saturating_add(countdown) >= maximum_end {
-                self.world_era_countdown_end = Some(maximum_end);
-            }
+            self.world_era_countdown_end = self.era_warning_end();
         }
         let Some(end) = self.world_era_countdown_end else {
             return;

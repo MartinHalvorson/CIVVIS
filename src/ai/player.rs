@@ -107,10 +107,14 @@ pub fn plan_frame(
     mapped: &std::collections::BTreeMap<u32, i64>,
 ) -> (super::finishing::WarFinishingVolley, usize) {
     let finishing = begin_player_turn(ai, view, pid, mapped);
+    (finishing, plan_ordinary(ai, view, pid))
+}
+
+fn plan_ordinary(ai: &mut AdvancedAi, view: &mut Game, pid: usize) -> usize {
     let ordinary_begin = view.log.len();
     aid::plan_native(view, pid);
     ai.plan_observed_turn(view, pid);
-    (finishing, ordinary_begin)
+    ordinary_begin
 }
 
 pub fn parse_targets(text: &str) -> Result<Vec<Option<super::VictoryTarget>>, String> {
@@ -203,10 +207,7 @@ pub fn take_turn(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
     // Re-observe after discovery, combat, or a rejected hypothesis. Never
     // execute the tail of a plan whose actor IDs or tactical facts went stale.
     game.exploration_replans_need_a_sighting = ai.exploration_replans_need_a_sighting_on();
-    for _frame in 0..=replan_frames(ai) {
-        if game.current != pid || game.winner.is_some() {
-            return;
-        }
+    let open_view = |ai: &AdvancedAi, game: &Game, refused: &[(u32, Item)]| {
         let mut view = game.player_decision_view(pid);
         // The view is this seat's private planning world: it is dropped at
         // the end of the frame, and what outlives it is read below — the
@@ -222,15 +223,53 @@ pub fn take_turn(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
         // Measured on `civvis site-bench` at 150-200 turns, seeds 7, 11, 13
         // and 17: 1.6-2.0% of all instructions, every checkpoint identical.
         view.set_planning_role(crate::game::PlanningRole::Seat);
-        block_refused_production(&mut view, &refused);
+        block_refused_production(&mut view, refused);
         block_refused_city_sites(&mut view, &ai.refused_city_sites);
-        let mapped = view.units.keys().map(|id| (*id, i64::from(*id))).collect();
-        let movement_memory = ai.observed_movement_memory();
         // From here to the end of the frame only the plan writes the view,
         // and it writes it through the routes that drop a kept yield. See
         // `ViewYields`.
         ai.view_yields.begin(&mut view);
-        let (finishing, ordinary_begin) = plan_frame(ai, &mut view, pid, &mapped);
+        view
+    };
+    for _frame in 0..=replan_frames(ai) {
+        if game.current != pid || game.winner.is_some() {
+            return;
+        }
+        let mut view = open_view(ai, game, &refused);
+        let mapped = view.units.keys().map(|id| (*id, i64::from(*id))).collect();
+        let mut movement_memory = ai.observed_movement_memory();
+        let mut finishing = begin_player_turn(ai, &mut view, pid, &mapped);
+        // The executor stops after the opening volley to observe its real
+        // result. A refusal-only seat used to throw away its entire ordinary
+        // plan there and end the turn. For that seat, settle the volley
+        // before planning ordinary orders once, on a fresh observed board.
+        if ai.refusals_alone_reopen_the_turn_on() && !finishing.execution.is_empty() {
+            ai.view_yields.count(&view);
+            drop(view);
+            let before = refusal_count(game, pid);
+            let mut steps = Vec::new();
+            execute_frame_recorded(
+                game,
+                pid,
+                &finishing,
+                std::iter::empty(),
+                &mut steps,
+                &mut refused,
+                &mut ai.refused_city_sites,
+            );
+            ai.reconcile_observed_movement(game, movement_memory, &steps);
+            if game.current != pid || game.winner.is_some() {
+                return;
+            }
+            if refusal_count(game, pid) != before {
+                record_replan(game, pid);
+                continue;
+            }
+            finishing = Default::default();
+            view = open_view(ai, game, &refused);
+            movement_memory = ai.observed_movement_memory();
+        }
+        let ordinary_begin = plan_ordinary(ai, &mut view, pid);
         // The seat's notes (the raids, campaigns and commitments it opened)
         // were written on the view, which is dropped at the end of the frame.
         // Without this every one was lost: over the 41,556 seats of self-play
@@ -297,10 +336,7 @@ pub fn take_turn(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
         if !changed {
             break;
         }
-        *game.players[pid]
-            .counters
-            .entry("player:replans".into())
-            .or_default() += 1;
+        record_replan(game, pid);
     }
     // A random combat outcome can introduce a mandatory city disposition
     // absent from the projection. Resolve only that explicit blocking choice.
@@ -324,8 +360,13 @@ pub fn take_turn(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
     }
 }
 
-/// Every order the authoritative board has refused this seat, as
-/// `execute_observed_action_recorded` counts them.
+fn record_replan(game: &mut Game, pid: usize) {
+    *game.players[pid]
+        .counters
+        .entry("player:replans".into())
+        .or_default() += 1;
+}
+
 /// The foreign units and cities in `pid`'s sight: what
 /// `exploration-replans-need-a-sighting` compares before and after an order.
 fn foreign_in_sight(game: &Game, pid: usize) -> usize {
@@ -357,6 +398,8 @@ fn replan_frames(ai: &AdvancedAi) -> usize {
     }
 }
 
+/// Every order the authoritative board has refused this seat, as
+/// `execute_observed_action_recorded` counts them.
 fn refusal_count(game: &Game, pid: usize) -> i64 {
     game.players[pid]
         .counters
