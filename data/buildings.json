@@ -359,8 +359,7 @@
     "great_work_slots": {
       "religious_art": 1
     },
-    "worship_belief": "cathedral",
-    "purchase_only": true
+    "worship_belief": "cathedral"
   },
   "dar_e_mehr": {
     "cost": 190,
@@ -373,7 +372,6 @@
     },
     "citizen_slots": 1,
     "worship_belief": "dar_e_mehr",
-    "purchase_only": true,
     "effects": {
       "faith_per_era_since_built": 1,
       "immune_to_disasters": 1
@@ -391,8 +389,7 @@
     },
     "housing": 1,
     "citizen_slots": 1,
-    "worship_belief": "gurdwara",
-    "purchase_only": true
+    "worship_belief": "gurdwara"
   },
   "meeting_house": {
     "cost": 190,
@@ -405,8 +402,7 @@
       "production": 2
     },
     "citizen_slots": 1,
-    "worship_belief": "meeting_house",
-    "purchase_only": true
+    "worship_belief": "meeting_house"
   },
   "mosque": {
     "cost": 190,
@@ -419,7 +415,6 @@
     },
     "citizen_slots": 1,
     "worship_belief": "mosque",
-    "purchase_only": true,
     "effects": {
       "religious_unit_spread_charges": 1
     }
@@ -435,7 +430,6 @@
     },
     "citizen_slots": 1,
     "worship_belief": "pagoda",
-    "purchase_only": true,
     "effects": {
       "diplomatic_favor": 1
     }
@@ -451,8 +445,7 @@
     },
     "amenity": 1,
     "citizen_slots": 1,
-    "worship_belief": "stupa",
-    "purchase_only": true
+    "worship_belief": "stupa"
   },
   "synagogue": {
     "cost": 190,
@@ -464,8 +457,7 @@
       "faith": 5
     },
     "citizen_slots": 1,
-    "worship_belief": "synagogue",
-    "purchase_only": true
+    "worship_belief": "synagogue"
   },
   "wat": {
     "cost": 190,
@@ -478,8 +470,7 @@
       "science": 2
     },
     "citizen_slots": 1,
-    "worship_belief": "wat",
-    "purchase_only": true
+    "worship_belief": "wat"
   },
   "market": {
     "cost": 120,

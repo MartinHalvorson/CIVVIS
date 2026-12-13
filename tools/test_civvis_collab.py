@@ -2784,6 +2784,7 @@ class EveryCheckIsRequiredOrSaysWhyNot(unittest.TestCase):
         unaccounted = sorted(
             self.pull_request_checks()
             - set(collab.REQUIRED_CHECKS)
+            - set(collab.FOLDED_CHECKS)
             - set(collab.ADVISORY_CHECKS))
         self.assertEqual(unaccounted, [], (
             "these checks run on every pull request and nothing says whether "
@@ -2794,6 +2795,19 @@ class EveryCheckIsRequiredOrSaysWhyNot(unittest.TestCase):
     def test_no_check_is_both(self):
         self.assertEqual(
             set(collab.REQUIRED_CHECKS) & set(collab.ADVISORY_CHECKS), set())
+        self.assertEqual(
+            set(collab.FOLDED_CHECKS)
+            & (set(collab.REQUIRED_CHECKS) | set(collab.ADVISORY_CHECKS)), set())
+
+    def test_a_folded_check_binds_through_a_required_one(self):
+        """A job is left out of `REQUIRED_CHECKS` this way only while a
+        required check fails for it; `test_ci_gate.py` holds the workflow to
+        that."""
+        found = self.pull_request_checks()
+        for name, through in collab.FOLDED_CHECKS.items():
+            with self.subTest(check=name):
+                self.assertIn(name, found)
+                self.assertIn(through, collab.REQUIRED_CHECKS)
 
     def test_an_advisory_reason_is_a_reason(self):
         for name, reason in collab.ADVISORY_CHECKS.items():
