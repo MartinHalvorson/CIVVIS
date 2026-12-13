@@ -1,5 +1,63 @@
 use super::*;
 
+/// Enumerate every blow independently, including duplicate targets and stands
+/// that have a blocked shot where a later stand can see. No tile indices.
+fn ordered_targets(game: &Game, uid: u32) -> Vec<Pos> {
+    let unit = &game.units[&uid];
+    let spec = &game.rules.units[unit.kind];
+    let moves = game.unit_max_moves(uid);
+    let mut targets = BTreeSet::new();
+    for (from, left) in game.flow_past(uid, unit.pos, moves, true) {
+        if left <= 0.0 {
+            continue;
+        }
+        if spec.has_ranged_attack()
+            && !game.unit_is_embarked_at(unit, from)
+            && (!spec.siege || from == unit.pos || game.siege_may_attack_after_moving(unit))
+        {
+            for to in game.wdisk(from, game.unit_attack_range(uid)) {
+                if from != to && game.unit_has_line_of_sight_from(uid, from, to) {
+                    targets.insert(to);
+                }
+            }
+        }
+        if spec.is_melee_capable() {
+            for to in game.nbrs(from) {
+                if game.unit_can_melee_target_domain(uid, to)
+                    && game.unit_can_cross_cliff(uid, from, to)
+                    && ((from == unit.pos && left >= moves)
+                        || left >= game.unit_step_cost(uid, from, to))
+                {
+                    targets.insert(to);
+                }
+            }
+        }
+    }
+    targets.into_iter().collect()
+}
+
+#[test]
+fn attack_targets_follow_position_order_across_map_shapes() {
+    for topology in [
+        MapTopology::Flat,
+        MapTopology::Planet,
+        MapTopology::Mobius,
+        MapTopology::Tetrahedron,
+    ] {
+        let mut options = GameOptions::new(2, 40, 26, 8181, 100, 0);
+        options.map_topology = topology;
+        let mut game = Game::new_with(options);
+        let start = game.units[&game.player_unit_ids(0)[0]].pos;
+        for kind in ["horseman", "archer", "catapult"] {
+            let uid = game.spawn_test_unit(kind, 0, start);
+            let expected = ordered_targets(&game, uid);
+            assert!(!expected.is_empty(), "{topology:?} {kind}");
+            assert_eq!(game.attack_reach(uid), expected, "{topology:?} {kind}");
+            game.remove_unit(uid);
+        }
+    }
+}
+
 #[test]
 fn unordered_attack_flood_matches_the_ordered_movement_contract() {
     let mut game = Game::new_full(2, 32, 22, 8_181, 300, 0, false);

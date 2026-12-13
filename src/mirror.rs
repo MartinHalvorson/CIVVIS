@@ -2512,6 +2512,10 @@ pub struct Seat {
     pub map: String,
     #[serde(default)]
     pub size: String,
+    /// Optional game modes the running host reports as enabled. Older
+    /// exporters omit the field, which leaves Monopolies off.
+    #[serde(default)]
+    pub modes: Vec<String>,
     /// The six victory checkboxes as the host reports them
     /// (`Game.IsVictoryEnabled`, the shipped WorldRankings check). The mod has
     /// exported these all along and the mirror dropped them, so a live board's
@@ -7189,9 +7193,9 @@ type HostStep = (&'static str, u8, fn(&mut HostStepCtx<'_>));
 ///
 /// Reading it: `ON_BOTH` is the normal case. `ON_REBUILD` / `ON_SYNC` mark the
 /// places the two passes genuinely differ, and each one has a reason on it.
-/// The single `apply_*` helper only one pass calls is `apply_seat_victories`
-/// (rebuild only: the host's enabled victory conditions cannot change mid-game,
-/// so the sync never re-reads them).
+/// The single `apply_*` helper only one pass calls is `apply_seat_rules`.
+/// The host fixes its modes and victory conditions at launch, so only the
+/// rebuild reads them.
 ///
 /// NOT steps, deliberately: the refusal/menu wiring — `blocked_districts`,
 /// `host_*_sites`, `blocked_wonders`, `replace_blocked_production`,
@@ -7374,7 +7378,7 @@ fn step_game_speed(ctx: &mut HostStepCtx<'_>) {
 }
 
 fn step_seat_victories(ctx: &mut HostStepCtx<'_>) {
-    apply_seat_victories(ctx.game, &ctx.state.seat);
+    apply_seat_rules(ctx.game, &ctx.state.seat);
 }
 
 fn step_difficulty(ctx: &mut HostStepCtx<'_>) {

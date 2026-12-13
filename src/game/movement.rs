@@ -20,6 +20,33 @@
 
 use super::*;
 
+#[cfg(test)]
+mod flood_tests;
+
+/// The same square can have a different embarkation state for two units,
+/// or for the host's observation and the terrain model.
+#[derive(Clone, Copy)]
+pub(super) struct StepPosition {
+    pos: Pos,
+    embarked: bool,
+}
+
+#[derive(Clone, Copy)]
+enum AllowanceTerrain {
+    Ordinary,
+    Embarked,
+    ClearChariot,
+}
+
+/// All destination-dependent inputs to a single unit's movement allowance.
+/// The starting tile of the turn, promotions, bonuses and support are fixed
+/// throughout a flood.
+#[derive(Clone, Copy)]
+struct AllowanceConditions {
+    terrain: AllowanceTerrain,
+    emergency: bool,
+}
+
 impl Game {
     /// Static terrain/domain portion of unit movement. Occupancy and
     /// diplomacy are checked separately by `can_enter`.
@@ -38,11 +65,13 @@ impl Game {
     /// same class hundreds of times. Such a flood reads this once and asks
     /// [`Game::class_can_enter`] per tile.
     pub(crate) fn unit_traversal(&self, uid: u32) -> Option<TraversalClass> {
-        let unit = self.units.get(&uid)?;
-        if self.rules.units[unit.kind].domain.as_deref() == Some("air") {
-            return None;
-        }
-        Some(self.traversal_class(uid))
+        crate::game::remembered(&self.query_memo.traversal, uid, || {
+            let unit = self.units.get(&uid)?;
+            match self.rules.units[unit.kind].domain.as_deref() {
+                Some("air") => None,
+                domain => Some(self.traversal_class_for(unit, domain == Some("sea"))),
+            }
+        })
     }
 
     /// The tile half of [`Game::unit_can_traverse`]: whether a unit moving
@@ -58,9 +87,10 @@ impl Game {
     /// The [`TraversalClass`] a unit moves as, folding its kind and its
     /// owner's unlocks into the flags the tile predicate reads.
     pub(crate) fn traversal_class(&self, uid: u32) -> TraversalClass {
-        crate::game::remembered(&self.query_memo.traversal, uid, || {
-            self.traversal_class_uncached(uid)
-        })
+        // Region queries take an existing unit and have always classified
+        // aircraft as non-naval. That does not give them a surface step.
+        self.unit_traversal(uid)
+            .unwrap_or_else(|| self.traversal_class_for(&self.units[&uid], false))
     }
 
     /// Every unit flying a patrol right now, as `(owner, tile)`.
@@ -249,10 +279,7 @@ impl Game {
     /// A unit's traversal class costs a ruleset effect sum over every tech
     /// and civic it owns plus two improvement unlocks, and a route search
     /// asks for it once per tile it examines — hence the memo above.
-    fn traversal_class_uncached(&self, uid: u32) -> TraversalClass {
-        let unit = &self.units[&uid];
-        let spec = &self.rules.units[unit.kind];
-        let sea = spec.domain.as_deref() == Some("sea");
+    fn traversal_class_for(&self, unit: &Unit, sea: bool) -> TraversalClass {
         let wading_giant = unit.kind == "giant_death_robot";
         // Cartography is the stock gate for every naval and embarked unit.
         // Knarr substitutes Shipbuilding for Norway; Mana lets Māori cross
@@ -375,10 +402,30 @@ impl Game {
 
     pub(super) fn unit_step_cost(&self, uid: u32, from: Pos, to: Pos) -> f64 {
         let unit = &self.units[&uid];
+        self.price_step(
+            unit,
+            &self.step_terms(unit),
+            self.step_position(unit, from),
+            self.step_position(unit, to),
+        )
+    }
+
+    pub(super) fn step_position(&self, unit: &Unit, pos: Pos) -> StepPosition {
+        StepPosition {
+            pos,
+            embarked: self.unit_is_embarked_at(unit, pos),
+        }
+    }
+
+    pub(super) fn price_step(
+        &self,
+        unit: &Unit,
+        terms: &StepTerms,
+        source: StepPosition,
+        destination: StepPosition,
+    ) -> f64 {
+        let (from, to) = (source.pos, destination.pos);
         let tile = &self.map.tiles[&to];
-        // Three of the tests below name the unit, not the tile, and a flood
-        // asks all three once per neighbour of every tile it expands.
-        let terms = self.step_terms(unit);
         // Medieval and later routes bridge rivers (SupportsBridges); Ancient
         // roads leave the crossing penalty in place. Bridging has to withhold
         // the surcharge rather than refund it afterwards: the route ladder
@@ -433,8 +480,7 @@ impl Game {
         if terms.hills_move_cost > 0.0 && tile.hills {
             cost = 1.0;
         }
-        let changes_embarkation =
-            self.unit_is_embarked_at(unit, from) != self.unit_is_embarked_at(unit, to);
+        let changes_embarkation = source.embarked != destination.embarked;
         if changes_embarkation
             && terms.amphibious <= 0.0
             && !self.has_ability(unit.owner, "knarr")
@@ -497,22 +543,43 @@ impl Game {
 
     pub(super) fn unit_base_max_moves_at(&self, uid: u32, pos: Pos) -> f64 {
         let u = &self.units[&uid];
-        let spec = &self.rules.units[u.kind];
-        let tile = &self.map.tiles[&pos];
-        // Only the terrain terms and the emergency below read `pos`; the rest
-        // is a property of the unit, and `flow_past` re-derives the allowance
-        // at every neighbour it relaxes.
-        let terms = self.move_terms(u);
-        let embarked = self.unit_is_embarked_at(u, pos);
-        let mut moves = if embarked {
-            2.0
+        self.unit_allowance(u, self.allowance_conditions(u, self.step_position(u, pos)))
+    }
+
+    fn allowance_conditions(&self, u: &Unit, at: StepPosition) -> AllowanceConditions {
+        let tile = &self.map.tiles[&at.pos];
+        let terrain = if at.embarked {
+            AllowanceTerrain::Embarked
         } else if matches!(u.kind.as_str(), "war_cart" | "maryannu_chariot_archer")
             && !tile.hills
             && !matches!(tile.feature.as_deref(), Some("forest" | "jungle"))
         {
-            4.0
+            AllowanceTerrain::ClearChariot
         } else {
-            spec.moves
+            AllowanceTerrain::Ordinary
+        };
+        let emergency = !self.active_emergencies.is_empty() && {
+            let territory_owner = tile
+                .owner_city
+                .and_then(|city| self.cities.get(&city))
+                .map(|city| city.owner);
+            self.active_emergencies.iter().any(|emergency| {
+                emergency.ends > self.turn
+                    && emergency.members.contains(&u.owner)
+                    && territory_owner == Some(emergency.target)
+            })
+        };
+        AllowanceConditions { terrain, emergency }
+    }
+
+    fn unit_allowance(&self, u: &Unit, conditions: AllowanceConditions) -> f64 {
+        let spec = &self.rules.units[u.kind];
+        let terms = self.move_terms(u);
+        let embarked = matches!(conditions.terrain, AllowanceTerrain::Embarked);
+        let mut moves = match conditions.terrain {
+            AllowanceTerrain::Embarked => 2.0,
+            AllowanceTerrain::ClearChariot => 4.0,
+            AllowanceTerrain::Ordinary => spec.moves,
         };
         moves += terms.promotion_movement + u.bonus_moves;
         moves += terms.civilization_movement;
@@ -554,15 +621,7 @@ impl Game {
         if terms.exodus_religious {
             moves += 2.0;
         }
-        let territory_owner = tile
-            .owner_city
-            .and_then(|city| self.cities.get(&city))
-            .map(|city| city.owner);
-        if self.active_emergencies.iter().any(|emergency| {
-            emergency.ends > self.turn
-                && emergency.members.contains(&u.owner)
-                && territory_owner == Some(emergency.target)
-        }) {
+        if conditions.emergency {
             moves += 1.0;
         }
         moves += terms.adjacent_movement;
@@ -602,6 +661,23 @@ impl Game {
             MovesCap::Min(peer) => self
                 .unit_base_max_moves_at(uid, pos)
                 .min(self.unit_base_max_moves_at(peer, pos)),
+        }
+    }
+
+    /// Reuse the allowance only while the formation and board are fixed.
+    /// A peer can have different embarkation or terrain bonuses at this very
+    /// destination, so linked caps that read it still use the full rule.
+    pub(super) fn flood_allowance(&self, uid: u32) -> impl FnMut(StepPosition) -> f64 + '_ {
+        let unit = &self.units[&uid];
+        let cap = self.unit_moves_cap(uid);
+        let mut allowances = [[None; 3]; 2];
+        move |at| {
+            if !matches!(cap, MovesCap::Own) {
+                return self.capped_moves_at(uid, &cap, at.pos);
+            }
+            let conditions = self.allowance_conditions(unit, at);
+            let slot = &mut allowances[conditions.emergency as usize][conditions.terrain as usize];
+            *slot.get_or_insert_with(|| self.unit_allowance(unit, conditions))
         }
     }
 

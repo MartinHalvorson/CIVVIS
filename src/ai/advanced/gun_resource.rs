@@ -431,9 +431,9 @@ impl AdvancedAi {
 
     /// The siege guns' wants for the walled campaign target.
     fn siege_gun_wants_for_target(&self, g: &Game, pid: usize) -> Vec<GunResourceWant> {
-        if !self.siege_buys_the_gun_resource
-            || self.active_victory_target(g) != Some(VictoryTarget::Domination)
-        {
+        // `war-in-hand-buys-the-gun-resource`: a war in hand opens the want
+        // under any victory target. Domination only with the gene off.
+        if !self.siege_buys_the_gun_resource || !self.gun_resource_campaign_open(g, pid) {
             return Vec::new();
         }
         let Some(plan) = self.plan.as_ref() else {

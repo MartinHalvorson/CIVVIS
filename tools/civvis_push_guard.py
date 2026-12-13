@@ -162,10 +162,12 @@ PERSONAL_MAILBOX_RE = re.compile(
     re.IGNORECASE,
 )
 PERSONAL_MAILBOX_FIX = (
-    "note: a commit's addresses are public for good once pushed, and this clone "
-    "commits as a personal mailbox. Commit as your GitHub account's noreply address instead: "
-    "`git config user.email \"$(gh api user --jq '\"\\(.id)+\\(.login)@users.noreply.github.com\"')\"` "
-    "(`civvis_collab.py start` does this for a clone that needs it), then "
+    "note: a commit's name and addresses are public for good once pushed, and this "
+    "clone commits under one that names somebody (a personal mailbox, or an account "
+    "named after a person, whose noreply address spells the name too). Commit as the "
+    "fleet account instead: `python3 tools/civvis_collab.py start` does this for a "
+    "clone that needs it, and by hand it is `git config user.name` and `git config "
+    "user.email` set to FLEET_IDENTITY in tools/commit_identity.py; then "
     "re-author what is not pushed yet: `git commit --amend --no-edit "
     "--reset-author` for the last commit, `git rebase -r --exec 'git commit "
     "--amend --no-edit --reset-author' <base>` for several."
@@ -298,13 +300,15 @@ def identity_errors(commits: Iterable[Commit], allowed: Iterable[str]) -> List[s
 
 def personal_mailbox_notes(commits: Iterable[Commit], mine: Iterable[str]) -> List[str]:
     """Commits this clone made under its own configured address, where that
-    address is a personal mailbox.
+    address is a personal mailbox or spells a name the check refuses (an
+    account named after a person has a noreply address that does).
 
     A note, not a refusal. Only this clone's own address is looked for, because
     a shallow clone can list main's older commits as unpushed, thousands of
     which carry a mailbox, and refusing those would stop every push from it.
     """
-    mailboxes = {address.lower() for address in mine if PERSONAL_MAILBOX_RE.search(address)}
+    mailboxes = {address.lower() for address in mine
+                 if PERSONAL_MAILBOX_RE.search(address) or names_somebody(address)}
     if not mailboxes:
         return []
     return [

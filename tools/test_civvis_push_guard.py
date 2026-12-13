@@ -154,6 +154,15 @@ class IdentityTests(unittest.TestCase):
         self.assertEqual(guard.personal_mailbox_notes([mine], {FLEET}), [])
         self.assertEqual(guard.personal_mailbox_notes([commit()], {FLEET, MINE}), [])
 
+    def test_a_noreply_address_that_spells_a_name_is_told_as_a_mailbox_is(self):
+        import test_no_personal_information as rules
+
+        named = f"12+{rules.GIVEN}{rules.FAMILY}@users.noreply.github.com"
+        mine = commit(author=named, committer=named)
+        self.assertEqual(len(guard.personal_mailbox_notes([mine, commit()], {named, FLEET})), 1)
+        self.assertEqual(guard.personal_mailbox_notes([commit()], {FLEET}), [])
+        self.assertFalse(list(rules.findings(guard.PERSONAL_MAILBOX_FIX.encode())))
+
     def test_fleet_and_configured_identities_pass(self):
         message = ("subject\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>\n"
                    f"Co-Authored-By: me <{MINE.upper()}>\n")

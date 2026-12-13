@@ -9,13 +9,25 @@ control mod already exports.
 
 ## The reading
 
-For each lane (`religious`, `diplomatic`, `science`), at the run's last board:
+The clock reads each enabled lane from the run's last board.
 
-| field | Religious | Diplomatic | Science |
-|---|---|---|---|
-| shortfall | `majors_short` (ourselves included) and `cities_short`: cities that must turn for our religion to hold a strict majority in each | `points_short` of 20 | `launches_short` of four, and `distance_short` of the Exoplanet Expedition once it flies |
-| `progress` (0..1) | majors whole, plus each holdout's share of its majority | points / 20 | (launches + flight share) / 5 |
-| `turns_short` | cities short at our pace over the last 20 turns | points short at that pace | flight left at its speed, or launches left at our launch pace plus a flight at base speed |
+| field | Religious | Diplomatic | Science | Culture |
+|---|---|---|---|---|
+| shortfall | `majors_short` (ourselves included) and `cities_short` for a strict majority in each | `points_short` of 20 | `launches_short` of four, and `distance_short` of the Exoplanet Expedition once it flies | `visitors_short` of the current target |
+| `progress` (0..1) | majors whole, plus each holdout's share of its majority | points / 20 | (launches + flight share) / 5 | visiting tourists / target |
+| `turns_short` | cities short at our pace over the last 20 turns | points short at that pace | flight left at its speed, or launches left at our launch pace plus a flight at base speed | visitor gap at the rate it closed over the same 20 turns |
+
+Culture needs both `foreign_tourists` and a positive
+`culture_tourists_required` from the game. The latter includes rivals we
+have yet to meet. An older board missing either figure has no Culture
+reading. A stalled race still has a progress reading. The clock projects
+a finish only when our visitor count grows and the gap shrinks. For example,
+if we go from 20 of 100 to 60 of 120 over 20 turns, the gap closes by one
+tourist per turn and the clock projects another 60 turns.
+
+For a Culture run with an older clock, `python3 tools/clock_margin.py RUN_DIR`
+can recover the reading from retained events. It leaves the summary unchanged.
+`live_status.py` counts only readings already in the summaries.
 
 `rival_clock` is the fewest turns any rival still needed by the lanes a board
 can time (its expedition, its `culture_turns_to_victory`); 0 and the winner
@@ -26,8 +38,8 @@ there is no honest estimate, and `progress` still grades the game.
 
 Where it lives:
 
-- every new `summary.json` carries `clock_margin` (all three lanes;
-  `civ6_ladder.SUMMARY_MARKS`), so it reaches the `ledger` branch with the run;
+- `civ6_ladder.SUMMARY_MARKS` writes `clock_margin` to each new `summary.json`,
+  so it reaches the `ledger` branch with the run;
 - `python3 tools/live_ledger.py kpis` shows `lane%`, `short` and `margin` per
   game, and `screen <gene>` grades both arms on lane progress, margin and the
   rival's finish turn with Welch intervals;

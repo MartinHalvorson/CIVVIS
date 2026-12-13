@@ -319,6 +319,8 @@
 "players[*].targeted_tourism": "presumed core",
 "players[*].team": "setup",
 "players[*].techs": "core",
+"players[*].tier_one_government": "core",
+"players[*].tier_one_legacy_unlocked": "core",
 "players[*].tourism_lifetime": "core",
 "players[*].tourism_pressure": "presumed core",
 "players[*].turn_units": "last-seen memory",

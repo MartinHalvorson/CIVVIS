@@ -2098,6 +2098,12 @@ const PLAYER_HUD_CHROME_HEIGHT = 50;
 const PLAYER_HUD_ROW_HEIGHT = 26;
 const PLAYER_HUD_ROW_GAP = 2;
 const PLAYER_HUD_ROW_PITCH = PLAYER_HUD_ROW_HEIGHT + PLAYER_HUD_ROW_GAP;
+// Everything the masthead spends besides its rows' pitch: its padding and
+// border, the column heading, the horizontal scrollbar while the table is
+// wider than the panel, less the gap no row leaves under the last one. Read
+// off the drawn table (`measurePlayerHudChrome`); the constant, which keeps
+// room for that scrollbar, is the guess before there is a table to read.
+let playerHudChrome = PLAYER_HUD_CHROME_HEIGHT;
 const PLAYER_HUD_MIN_ROWS = 2;
 // Two civilization rows leave the turn plate room through its counter and
 // everything above it; its lower settings may use any height the roster adds.
@@ -2109,6 +2115,11 @@ const PLAYER_HUD_MIN_HEIGHT = PLAYER_HUD_CHROME_HEIGHT + PLAYER_HUD_MIN_ROWS * P
 // This bounds the height the table picks for itself; a dragged edge still
 // answers to the map alone, because that one is the viewer's own call.
 const PLAYER_HUD_DEFAULT_MAP_SHARE = .42;
+// The masthead opens on four civilizations' rows and ends under the fourth
+// (operator 2026-12-06: "default the player hud height to show 4 rows of civs
+// and no more space if there are just 4 civs in the game"). A larger world
+// scrolls the rest of its table, and a dragged edge still shows every row.
+const PLAYER_HUD_DEFAULT_ROWS = 4;
 // A table longer than the largest stock world builds only the rows near what
 // is showing. Up to here every row is real, exactly as it always has been.
 const PLAYER_HUD_WINDOW_MIN_SEATS = 30;
@@ -2117,46 +2128,10 @@ let playerHudWindow = null;
 let playerHudWindowFrame = 0;
 let playerHudRefillOnly = false;
 
-function playerHudRowPitch() {
-  const hud = document.getElementById("playerhud");
-  const style = hud ? getComputedStyle(hud) : null;
-  const height = Number.parseFloat(style?.getPropertyValue("--hud-row-height"));
-  const gap = Number.parseFloat(style?.getPropertyValue("--hud-row-gap"));
-  return (Number.isFinite(height) ? height : PLAYER_HUD_ROW_HEIGHT) +
-    (Number.isFinite(gap) ? gap : PLAYER_HUD_ROW_GAP);
-}
-
-// The height the seats take by default: every row while they fit the map's
-// share, and whole rows up to that share once they do not.
-function playerHudSeatHeight(seats, mapHeight) {
-  const room = Math.floor((mapHeight * PLAYER_HUD_DEFAULT_MAP_SHARE - PLAYER_HUD_CHROME_HEIGHT) /
-    playerHudRowPitch());
-  return playerHudContentHeight(Math.min(seats, Math.max(0, room)));
-}
-
-function playerHudContentHeight(rows) {
-  // A watched world's turn plate opens with its live stopwatch, a section of
-  // its own above the age, so its floor keeps one more row's room: early on,
-  // with two civilizations met, the stopwatch otherwise pushed the plate's
-  // whole list — the Map row first — out of the masthead.
-  const floor = PLAYER_HUD_MIN_HEIGHT + (SPEC ? playerHudRowPitch() : 0);
-  return Math.max(floor, PLAYER_HUD_CHROME_HEIGHT + rows * playerHudRowPitch());
-}
-
-// The turn box's list is masthead content too: a short roster's table ends
-// above the box's last row (Mode and POV, operator 2026-11-15, are two rows a
-// four-seat table has no room for), so the box's own content, read after each
-// draw, is the height's floor. A folded box asks for nothing.
+// The masthead's height helpers (`playerHudRowPitch`, `playerHudSeatHeight`,
+// `playerHudContentHeight`, `measureTurnPlateNeed`, `measurePlayerHudChrome`)
+// live in app_standings.js. The turn box's measured floor is kept here.
 let turnPlateNeed = 0;
-function measureTurnPlateNeed(hud) {
-  const plate = hud.querySelector(".victory-turn");
-  const last = plate?.querySelector(".turn-settings")?.lastElementChild;
-  const box = plate?.getBoundingClientRect();
-  if (!last || !box.height) return 0;
-  // 8px: the plate's own bottom padding and border, under its last row.
-  return Math.ceil(last.getBoundingClientRect().bottom - box.top + 8 +
-    hud.getBoundingClientRect().height - box.height);
-}
 
 const HUD_WIDGETS = {
   // A player row is one line: the turn plate, an identity and twelve fixed metric
@@ -5185,9 +5160,9 @@ function restoreWorldSpin() {
   updateSpinButton();
 }
 // One tick of the turn. `dt` is milliseconds and a whole turn is the period,
-// so the pace holds however the frames fall — within the fifty-millisecond
-// clamp the caller puts on `dt`, which every motion out here already shares
-// and which keeps a backgrounded tab from returning half a world away.
+// so the pace holds however the frames fall — within the step the caller
+// allows (`worldSpinStep`, below), which keeps a backgrounded tab from
+// returning half a world away.
 function advanceWorldSpin(dt) {
   if (!spinRunning()) return false;
   if (planetMap()) {
@@ -5206,6 +5181,14 @@ function advanceWorldSpin(dt) {
   // every wrapped reading is taken about.
   cam.x -= WW() * dt / worldSpinPeriodMs;
   return true;
+}
+// The turn is a clock and not an ease, so a late frame owes it all the time
+// it took. Stepped by the camera's fifty milliseconds, a computer drawing
+// fifteen frames a second turned its world at 60% of the pace and stopped it
+// with every turn's paint (2026-12-11, docs/VIEWER_SMOOTHNESS.md).
+const WORLD_SPIN_MAX_STEP_MS = 250;
+function worldSpinStep(elapsed) {
+  return Math.max(1, Math.min(WORLD_SPIN_MAX_STEP_MS, elapsed));
 }
 // The button means every world, at the one pace, in the same direction a drag
 // to the right sends the ground. Only those showing their ground on the canvas
@@ -7884,23 +7867,25 @@ function stateFrameSequence(st) {
 function adoptTiles(st) {
   const map = st && st.map;
   if (!map) return st;
-  if (Array.isArray(map.tiles)) {
-    tileStore = {seed: st.seed, turn: st.turn,
-                 finished:gameFinished(st),
-                 sequence:stateFrameSequence(st),
-                 tiles: map.tiles};
-    return st;
+  if (!Array.isArray(map.tiles)) {
+    const patch = map.tiles_changed;
+    if (!Array.isArray(patch)) return st;
+    if (!tileStore || tileStore.seed !== st.seed)
+      throw new Error("tile patch for a world this page is not holding");
+    const tiles = tileStore.tiles.slice();
+    for (const [at, tile] of patch) tiles[at] = tile;
+    map.tiles = tiles;
   }
-  const patch = map.tiles_changed;
-  if (!Array.isArray(patch)) return st;
-  if (!tileStore || tileStore.seed !== st.seed)
-    throw new Error("tile patch for a world this page is not holding");
-  const tiles = tileStore.tiles.slice();
-  for (const [at, tile] of patch) tiles[at] = tile;
+  if (map.sight_from_tiles === true) {
+    // Only a full-map spectator gets this marker. Use this frame's tile
+    // order, including any replacements, and keep both lists independent.
+    st.visible = map.tiles.map(tile => [tile.pos[0], tile.pos[1]]);
+    st.turn_visible = map.tiles.map(tile => [tile.pos[0], tile.pos[1]]);
+    delete map.sight_from_tiles;
+  }
   tileStore = {seed: st.seed, turn: st.turn,
                finished:gameFinished(st),
-               sequence:stateFrameSequence(st), tiles};
-  map.tiles = tiles;
+               sequence:stateFrameSequence(st), tiles: map.tiles};
   return st;
 }
 // Operator-requested simulation requirement: every published boundary is owed
@@ -7956,7 +7941,7 @@ function paintedQuery() {
   // server to hold the answer back until there is a next turn, and the human
   // game's one-off boot read wants the state that exists now.
   const held = SPEC && tileStore
-    ? `&have=${tileStore.seed}:${tileStore.turn}:${tileStore.finished ? 1 : 0}:${tileStore.sequence}` : "";
+    ? `&have=${tileStore.seed}:${tileStore.turn}:${tileStore.finished ? 1 : 0}:${tileStore.sequence}&sight=tiles` : "";
   const who = `&viewer=${VIEWER_ID}`;
   // The last thought this page holds. Naming it is what asks for the AI
   // reasoning delta and what keeps it to the handful of lines recorded since,
@@ -28867,9 +28852,9 @@ function drawPlayerHud() {
   const cityRows = openCityPlayer
     ? openCities.length + (!openCities.length || hiddenCities > 0 ? 1 : 0) : 0;
   const mapArea = document.getElementById("maparea");
-  // The seats take their row each, up to their share of the map; the open
-  // list adds its rows to the masthead's height only as far as its own share
-  // of the map area allows, and the rest of the list scrolls in the ribbon.
+  // The seats take their row each, up to four; the open list adds its rows to
+  // the masthead's height only as far as its own share of the map area
+  // allows, and the rest of the list scrolls in the ribbon.
   // Its height is read once: the panels in it are absolutely positioned and
   // nothing here can resize it, but `playerHudRowPitch` restyles the page, so
   // a second read laid the page out again before the patch (~200 ms a turn
@@ -28887,13 +28872,14 @@ function drawPlayerHud() {
   const liveSeatKey = liveSeatLockKey(seats);
   // One line per row across the masthead — who this is and their twelve values
   // side by side — so a row is only as tall as its medallion: 26px, plus the
-  // 2px gap under it. The fixed chrome and two-seat floor protect the turn
-  // counter; every additional civilization gets exactly one more row, until
-  // the masthead reaches its share of the map and the rest of the table scrolls.
-  const requestedHeight = playerHudContentHeight(rows);
+  // 2px gap under it. The two-seat floor and the turn count protect the turn
+  // counter; each civilization gets exactly one row up to the fourth, and the
+  // rest of the table scrolls. Both heights are asked again whenever one is
+  // picked, because the chrome they stand on is read off the drawn table.
   const pickPlayerHudHeight = (height = mapArea.clientHeight) => mapArea.style.setProperty("--player-hud-height",
     `${Math.max(Math.min(turnPlateNeed, Math.floor(height * PLAYER_HUD_DEFAULT_MAP_SHARE)),
-      Math.min(requestedHeight, seatHeight + cityRowsShown * playerHudRowPitch()))}px`);
+      Math.min(playerHudContentHeight(rows),
+        playerHudSeatHeight(majors.length, height) + cityRowsShown * playerHudRowPitch()))}px`);
   if (!HUD_LAYOUT.players) {
     pickPlayerHudHeight(mapHeight);
   } else if (hudLayoutGesture?.name !== "players") {
@@ -29218,8 +29204,10 @@ function drawPlayerHud() {
   // table has room for, and which columns give way first.
   if (!standingsExisted || rosterChanged) refreshPlayerHudShedColumns();
   const plateNeed = measureTurnPlateNeed(hud);
-  if (plateNeed !== turnPlateNeed) {
+  const chrome = measurePlayerHudChrome(hud);
+  if (plateNeed !== turnPlateNeed || chrome !== playerHudChrome) {
     turnPlateNeed = plateNeed;
+    playerHudChrome = chrome;
     if (!HUD_LAYOUT.players) pickPlayerHudHeight();
   }
   // The masthead is as tall as the table it holds, so a civilization met or
@@ -36817,6 +36805,7 @@ function zoomAt(f, sx, sy, skyAnchor = null) {
 }
 function advanceUserCameraMotion(now = performance.now()) {
   const dt = Math.max(1, Math.min(50, now - (cameraMotionLast || now - 16)));
+  const spinDt = worldSpinStep(now - (cameraMotionLast || now - 16));
   cameraMotionLast = now;
   let active = false;
   if (cameraZoom) {
@@ -36917,7 +36906,7 @@ function advanceUserCameraMotion(now = performance.now()) {
     // The world's own turn, under everything else here: it is what the camera
     // does when nobody is doing anything with it, and a throw still landing
     // rides on top of it rather than being replaced by it.
-    if (advanceWorldSpin(dt)) active = true;
+    if (advanceWorldSpin(spinDt)) active = true;
     // A globe glides as a turn about a fixed axis rather than as a drift in
     // columns and rows, so it coasts over a pole the same way the drag did.
     const spin = cameraInertia.spin, skyPan = cameraInertia.skyPan;

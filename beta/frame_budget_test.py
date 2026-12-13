@@ -969,5 +969,29 @@ class StandingsMapHeight(unittest.TestCase):
         self.assertIn("if (!HUD_LAYOUT.players) pickPlayerHudHeight();", after)
 
 
+class WorldSpinPace(unittest.TestCase):
+    """The world's turn is owed the time a late frame took (2026-12-11).
+
+    The camera's motions are eases and keep their fifty-millisecond step. The
+    turn is a clock: stepped the same way, a page drawing fifteen frames a
+    second turned its world at 60% of the pace, and stopped it with every
+    turn's paint."""
+
+    def test_a_late_frame_turns_the_world_by_the_time_it_took(self):
+        out = node("const WORLD_SPIN_MAX_STEP_MS = 250;\n" + function("app.js", "worldSpinStep") + "\n}\n"
+                   "console.log(JSON.stringify([0, 16.7, 50, 66, 120, 250, 400, 30000].map(worldSpinStep)));")
+        self.assertEqual(out, [1, 16.7, 50, 66, 120, 250, 250, 250])
+
+    def test_only_the_turn_takes_the_long_step(self):
+        text = (ASSETS / "app.js").read_text(encoding="utf-8")
+        self.assertIn("const WORLD_SPIN_MAX_STEP_MS = 250;\n", text)
+        motion = function("app.js", "advanceUserCameraMotion")
+        elapsed = "now - (cameraMotionLast || now - 16)"
+        self.assertIn(f"const dt = Math.max(1, Math.min(50, {elapsed}));\n"
+                      f"  const spinDt = worldSpinStep({elapsed});\n  cameraMotionLast = now;", motion)
+        self.assertIn("if (advanceWorldSpin(spinDt)) active = true;", motion)
+        self.assertEqual(motion.count("spinDt"), 2)
+
+
 if __name__ == "__main__":
     unittest.main()
