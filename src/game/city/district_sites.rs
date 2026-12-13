@@ -327,10 +327,25 @@ impl Game {
         tile.feature.as_deref() == Some("reef")
     }
 
-    pub fn wonder_sites(&self, cid: u32, wname: &str) -> Vec<Pos> {
+    /// Production walks the Wonder catalogue by interned name. A caller with
+    /// text can use the same lookup and take the name from the matched entry.
+    pub fn wonder_sites(&self, cid: u32, key: impl crate::specmap::SpecKey) -> Vec<Pos> {
+        let (name, spec) = self
+            .rules
+            .wonders
+            .get_key_value(key)
+            .expect("unknown wonder");
+        self.wonder_sites_for_entry(cid, name, spec)
+    }
+
+    fn wonder_sites_for_entry(
+        &self,
+        cid: u32,
+        wname: &Name,
+        spec: &crate::rules::WonderSpec,
+    ) -> Vec<Pos> {
         let city = &self.cities[&cid];
-        let spec = &self.rules.wonders[wname];
-        if self.host_unavailable_wonders.contains(&Name::new(wname)) {
+        if self.host_unavailable_wonders.contains(wname) {
             return Vec::new();
         }
         // A positive host answer is stronger than our reconstructed placement
@@ -339,7 +354,7 @@ impl Game {
         if let Some(sites) = self
             .host_wonder_sites
             .get(&cid)
-            .and_then(|by_wonder| by_wonder.get(&Name::new(wname)))
+            .and_then(|by_wonder| by_wonder.get(wname))
         {
             let sites: Vec<Pos> = sites
                 .iter()
@@ -356,7 +371,7 @@ impl Game {
         if self
             .blocked_wonders
             .get(&cid)
-            .is_some_and(|blocked| blocked.contains(&Name::new(wname)))
+            .is_some_and(|blocked| blocked.contains(wname))
         {
             return Vec::new();
         }
@@ -418,7 +433,7 @@ impl Game {
                         && !city
                             .production_progress
                             .contains_key(&Self::item_progress_key(&Item::Wonder {
-                                wonder: Name::new(wname),
+                                wonder: *wname,
                                 pos: *pos,
                             }))
                 })
@@ -702,3 +717,7 @@ impl Game {
 #[cfg(test)]
 #[path = "district_name_tests.rs"]
 mod district_name_tests;
+
+#[cfg(test)]
+#[path = "wonder_name_tests.rs"]
+mod wonder_name_tests;
