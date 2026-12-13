@@ -573,3 +573,28 @@ fn a_pending_alliance_proposal_does_not_block_the_renewal() {
         "nor does a pending deal without an alliance (a passage sale)"
     );
 }
+
+#[test]
+fn domination_seat_spares_campaign_target_and_fightable_rivals() {
+    use crate::ai::advanced::{GrandStrategy, StrategicPlan, VictoryTarget};
+    let mut game = three_majors();
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
+    ai.enable_befriend_the_strongest();
+    // Major 2 is stronger than us, but is our explicit campaign target;
+    // Major 1 is weaker/fightable. Neither should be befriended.
+    ai.plan = Some(StrategicPlan {
+        strategy: GrandStrategy::Conquest,
+        target_player: Some(2),
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 4,
+        assessed_turn: game.turn,
+        rush: false,
+    });
+    ai.propose_protective_friendship(&mut game, 0);
+    assert!(
+        game.pending_deals.is_empty(),
+        "domination seat must not befriend its target or a fightable rival: {:?}",
+        game.pending_deals
+    );
+}

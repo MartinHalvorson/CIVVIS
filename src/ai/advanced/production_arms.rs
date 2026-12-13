@@ -517,7 +517,40 @@ impl AdvancedAi {
         } else {
             0.0
         };
-        let development_penalty = if spec.specialty
+        let development_penalty = if self.victory_planning && self.research_economy {
+            if spec.specialty {
+                let specialty_districts = city
+                    .districts
+                    .keys()
+                    .filter(|built| {
+                        g.rules
+                            .districts
+                            .get(*built)
+                            .is_some_and(|district_spec| district_spec.specialty)
+                    })
+                    .count();
+                let district_buildings = city
+                    .buildings
+                    .iter()
+                    .filter(|built| {
+                        g.rules.buildings.get(*built).is_some_and(|building_spec| {
+                            building_spec.district.is_some_and(|district| {
+                                g.district_family(district) != "city_center"
+                            })
+                        })
+                    })
+                    .count();
+                if specialty_districts >= 2 && district_buildings < specialty_districts {
+                    -160.0
+                } else if specialty_districts >= 1 && district_buildings < specialty_districts {
+                    -120.0
+                } else {
+                    0.0
+                }
+            } else {
+                0.0
+            }
+        } else if spec.specialty
             && !city.districts.is_empty()
             && city.buildings.len() <= city.districts.len()
         {
@@ -1039,5 +1072,109 @@ impl AdvancedAi {
                 _ => 180.0,
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::{Action, Game, Item};
+
+    #[test]
+    fn delegated_cities_builds_university_ahead_of_empty_district_and_restores_flags() {
+        let mut game = Game::new_full(
+            2,
+            24,
+            16,
+            crate::rng::fixture_seed("DELCONV", 91_821),
+            250,
+            0,
+            false,
+        );
+        let settler = game
+            .player_unit_ids(0)
+            .into_iter()
+            .find(|uid| game.units[uid].kind == "settler")
+            .unwrap();
+        game.apply(0, &Action::FoundCity { unit: settler }).unwrap();
+        let cid = game.player_city_ids(0)[0];
+        for uid in game.player_unit_ids(1) {
+            game.remove_unit(uid);
+        }
+        std::sync::Arc::make_mut(&mut game.observed_city_yield_adjustments).insert(
+            cid,
+            crate::rules::Yields {
+                production: 20.0,
+                ..Default::default()
+            },
+        );
+        for tech in ["writing", "education", "currency"] {
+            game.players[0].techs.insert(Name::new(tech));
+        }
+        game.players[0].gold = 500.0;
+        game.players[0].gold_per_turn = 10.0;
+        let home = game.cities[&cid].pos;
+        let campus_pos = game.nbrs(home)[0];
+        for pos in game.nbrs(home) {
+            let tile = game.map.tiles.get_mut(&pos).unwrap();
+            tile.terrain = crate::name!("plains");
+            tile.feature = None;
+        }
+        {
+            let city = game.cities.get_mut(&cid).unwrap();
+            city.pop = 7;
+            city.districts.insert(crate::name!("campus"), campus_pos);
+            city.buildings.push(crate::name!("monument"));
+            city.buildings.push(crate::name!("library"));
+            city.queue.clear();
+        }
+        // Provide enough military, recon, and builders so we reach district vs building choice.
+        for _ in 0..3 {
+            game.spawn_test_unit("warrior", 0, home);
+        }
+        game.spawn_test_unit("scout", 0, home);
+        game.spawn_test_unit("builder", 0, home);
+
+        let mut modern = AdvancedAi::new();
+        modern.base.w.city_target = 1.0;
+        modern.plan_city_target = false;
+        let plan = StrategicPlan {
+            strategy: GrandStrategy::Science,
+            target_player: None,
+            target_city: None,
+            threatened_city: None,
+            desired_cities: 1,
+            assessed_turn: game.turn,
+            rush: false,
+        };
+        let mut modern_game = game.clone();
+        modern.delegated_cities(&mut modern_game, 0, &plan);
+        assert_eq!(
+            modern_game.cities[&cid].queue.first(),
+            Some(&Item::Building {
+                building: crate::name!("university")
+            }),
+            "modern delegated_cities finishes the Campus University before opening another specialty district"
+        );
+        assert!(
+            !modern.base.campus_buildings_first
+                && !modern.base.science_building_first
+                && !modern.base.industrial_hub
+                && !modern.base.campus_before_the_army_3,
+            "lent conversion flags are restored after delegated_cities returns"
+        );
+
+        let mut legacy = AdvancedAi::legacy();
+        legacy.base.w.city_target = 1.0;
+        let mut legacy_game = game;
+        legacy.delegated_cities(&mut legacy_game, 0, &plan);
+        assert!(
+            matches!(
+                legacy_game.cities[&cid].queue.first(),
+                Some(Item::District { .. })
+            ),
+            "legacy anchor retains its historical district pick: {:?}",
+            legacy_game.cities[&cid].queue.first()
+        );
     }
 }

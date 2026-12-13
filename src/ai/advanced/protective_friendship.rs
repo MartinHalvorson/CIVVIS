@@ -272,6 +272,21 @@ impl AdvancedAi {
                 "their attitude toward us is colder than FRIENDLY, and the host befriends only from FRIENDLY"
             });
         }
+        // A Domination seat must not lock itself out of declaring war on its
+        // own campaign target, on rivals it matches or outguns, or on rivals
+        // racing to win. Distant stronger powers may still be befriended to
+        // guard a flank.
+        if self.active_victory_target(g) == Some(VictoryTarget::Domination) {
+            if self.plan.as_ref().and_then(|plan| plan.target_player) == Some(other) {
+                return Some("domination lane spares its campaign target");
+            }
+            if g.military_power(other) <= g.military_power(pid) * 1.15 {
+                return Some("domination lane spares a rival it can fight");
+            }
+            if self.friend_is_racing(g, other) {
+                return Some("domination lane spares a rival racing to win");
+            }
+        }
         // `friendship-ends-at-the-race`: a rival racing to win is left to the
         // counter once the friendship lapses. `friendship-outlasts-the-gated-race`:
         // not while `denial-war-needs-the-lane-edge` would refuse that war.

@@ -16575,8 +16575,44 @@ impl AdvancedAi {
             self.base.w.mil_per_city = restore_military.max(per_city);
             self.base.lent_military_floor_base = Some(restore_military);
         }
+        // Core economy & building conversion for modern controllers (`legacy()`
+        // has `victory_planning == false` and stays byte-identical): finish
+        // standing Campus buildings (Library -> University -> Research Lab)
+        // ahead of spamming empty specialty districts, rank Science buildings
+        // ahead of cheap filler, grow the central Industrial Hub, and raise
+        // early Campuses in half the empire when not defending a war/threat.
+        let restore_campus_buildings_first = self.base.campus_buildings_first;
+        let restore_science_building_first = self.base.science_building_first;
+        let restore_industrial_hub = self.base.industrial_hub;
+        let restore_campus_before_the_army_3 = self.base.campus_before_the_army_3;
+        if self.victory_planning && self.research_economy {
+            let at_major_war = g.players.iter().any(|other| {
+                other.id != pid
+                    && other.alive
+                    && !other.is_minor
+                    && !other.is_barbarian
+                    && g.is_at_war(pid, other.id)
+            });
+            self.base.campus_buildings_first = true;
+            self.base.science_building_first = true;
+            if plan.strategy != GrandStrategy::Recovery && plan.threatened_city.is_none() {
+                self.base.industrial_hub = true;
+                let religion_unfounded = self.active_victory_target(g)
+                    == Some(VictoryTarget::Religion)
+                    && g.players[pid].religion.is_none();
+                if !religion_unfounded
+                    && !(plan.strategy == GrandStrategy::Conquest && at_major_war)
+                {
+                    self.base.campus_before_the_army_3 = true;
+                }
+            }
+        }
         if !self.plan_city_target && !self.rapid_city_expansion_2 {
             self.culture_budgeted_base_cities(g, pid);
+            self.base.campus_buildings_first = restore_campus_buildings_first;
+            self.base.science_building_first = restore_science_building_first;
+            self.base.industrial_hub = restore_industrial_hub;
+            self.base.campus_before_the_army_3 = restore_campus_before_the_army_3;
             self.base.reserve_floor = restore_reserve_floor;
             self.base.prefers_priced_melee = restore_priced_melee;
             self.base.exclude_space_race = restore_space_race;
@@ -16618,6 +16654,10 @@ impl AdvancedAi {
             self.base.w.builder_per_city = restore_builders.max(PRODUCTION_BUILDERS_PER_CITY);
         }
         self.culture_budgeted_base_cities(g, pid);
+        self.base.campus_buildings_first = restore_campus_buildings_first;
+        self.base.science_building_first = restore_science_building_first;
+        self.base.industrial_hub = restore_industrial_hub;
+        self.base.campus_before_the_army_3 = restore_campus_before_the_army_3;
         self.base.reserve_floor = restore_reserve_floor;
         self.base.prefers_priced_melee = restore_priced_melee;
         self.base.exclude_space_race = restore_space_race;

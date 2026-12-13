@@ -919,6 +919,123 @@ impl AdvancedAi {
         best.map(|((_, _, city), bill)| (city, bill))
     }
 
+    /// War-in-hand pick for `city-campaign` (v1) during an already open major
+    /// war: names the cheapest holdable border city of `rival` whose actual
+    /// local defense (garrison, nearby defenders, walls — without double-
+    /// counting the tech deficit that `city_strength` and `unit_strength`
+    /// already reflect) our standing field army can carry today.
+    pub(crate) fn war_in_hand_pick_v1(
+        &self,
+        g: &Game,
+        pid: usize,
+        rival: usize,
+    ) -> Option<(u32, CityRequirement)> {
+        if rival == pid
+            || !g
+                .players
+                .get(rival)
+                .is_some_and(|player| player.alive && !player.is_minor && !player.is_barbarian)
+            || !g.is_at_war(pid, rival)
+            || !self.campaign_target_legal(g, pid, rival)
+            || self.launcher_keeps_the_war(g, pid, rival)
+            || self.launcher_war_opens(g, pid, rival)
+        {
+            return None;
+        }
+        let army = self.campaign_field_army(g, pid);
+        if !army
+            .iter()
+            .any(|uid| g.rules.units[g.units[uid].kind].is_melee_capable())
+        {
+            return None;
+        }
+        let army_strength = Self::campaign_strength_of(g, &army);
+        let average_body = if army.is_empty() {
+            DEFAULT_BODY_STRENGTH
+        } else {
+            army_strength / army.len() as f64
+        };
+        let mut best: Option<((f64, i32, u32), CityRequirement)> = None;
+        for city in g.cities.values().filter(|city| city.owner == rival) {
+            let core_distance = Self::campaign_core_distance(g, pid, city.pos);
+            if core_distance > CAMPAIGN_V2_REACH {
+                continue;
+            }
+            let holdable = !Self::should_defer_city_capture(g, pid, city.id)
+                && Self::population_loyalty_delta_with_capture(g, pid, city.id, true)
+                    >= CAMPAIGN_HOLD_LOYALTY_FLOOR;
+            if !holdable {
+                continue;
+            }
+            let defenders: f64 = g
+                .units
+                .values()
+                .filter(|unit| {
+                    unit.owner == rival && g.wdist(unit.pos, city.pos) <= CAMPAIGN_DEFENDER_RADIUS
+                })
+                .filter(|unit| {
+                    let spec = &g.rules.units[unit.kind];
+                    spec.class == "military" && spec.domain.as_deref() != Some("air")
+                })
+                .map(|unit| effective_strength(g.unit_strength(unit, true), unit.hp))
+                .sum();
+            let walls = city.wall_hp.max(0) as f64 / 100.0 * WALL_STRENGTH_PER_100_HP;
+            let superiority = if city.wall_hp > 0 {
+                CAMPAIGN_SUPERIORITY
+            } else {
+                1.25
+            };
+            let strength = (defenders + g.city_strength(city.id) + walls) * superiority;
+            let bodies = ((strength / average_body.max(1.0)).ceil() as usize)
+                .max(CAMPAIGN_MIN_BODIES)
+                + CAMPAIGN_SPARE_BODIES;
+            if army_strength + 1e-9 < strength || army.len() < bodies {
+                continue;
+            }
+            let bill = CityRequirement {
+                strength,
+                bodies,
+                holdable: true,
+            };
+            let key = (strength / army_strength.max(1.0), core_distance, city.id);
+            if best.as_ref().is_none_or(|(held, _)| key < *held) {
+                best = Some((key, bill));
+            }
+        }
+        best.map(|((_, _, city), bill)| (city, bill))
+    }
+
+    /// Plan a war-in-hand capture target for `city-campaign` (v1) across all
+    /// open major wars when no home city is currently threatened.
+    pub(crate) fn plan_war_in_hand_v1(&self, g: &Game, pid: usize) -> Option<CampaignPlan> {
+        if g.turn < g.standard_duration(CAMPAIGN_MIN_TURN)
+            || g.player_city_ids(pid).len() < 2
+            || self.threatened_city(g, pid).is_some()
+        {
+            return None;
+        }
+        let army_strength = Self::campaign_strength_of(g, &self.campaign_field_army(g, pid));
+        let mut best: Option<((f64, usize), usize, u32, CityRequirement)> = None;
+        for rival in 0..g.players.len() {
+            if let Some((city, bill)) = self.war_in_hand_pick_v1(g, pid, rival) {
+                let key = (bill.strength / army_strength.max(1.0), rival);
+                if best.as_ref().is_none_or(|(held, ..)| key < *held) {
+                    best = Some((key, rival, city, bill));
+                }
+            }
+        }
+        let (_, target, city, bill) = best?;
+        Some(CampaignPlan {
+            target,
+            cities: vec![city],
+            requirement: bill.strength,
+            bodies: bill.bodies,
+            planned: g.turn,
+            declared: Some(g.turn),
+            taken: 0,
+        })
+    }
+
     /// `city-campaign-3`: the war in hand. Version one and two refuse to plan
     /// while any major war is open, so a war that is already paid for — the
     /// faith strike's, the launcher's, the one a rival opened on us — never
@@ -1052,11 +1169,12 @@ impl AdvancedAi {
         let cooldown = g
             .turn
             .saturating_add(g.standard_duration(CAMPAIGN_REPEAT_COOLDOWN));
-        // `city-campaign-3`: a plan whose city fell on an earlier turn has
-        // had its peace offer (`city_campaign_diplomacy` runs the turn the
-        // capture is counted). A war that goes on after it is a war in hand
-        // again, and the next city is planned below.
-        if self.city_campaign_3
+        // `city-campaign-3` and `city-campaign` (v1 war-in-hand): a plan whose
+        // city fell on an earlier turn has had its peace offer
+        // (`city_campaign_diplomacy` runs the turn the capture is counted). A
+        // war that goes on after it is a war in hand again, and the next city
+        // is planned below.
+        if (self.city_campaign_3 || self.city_campaign)
             && taken_this_turn == 0
             && previous
                 .as_ref()
@@ -1065,27 +1183,31 @@ impl AdvancedAi {
             previous = None;
         }
         if let Some(plan) = previous.as_ref().filter(|plan| at_war_with(plan)) {
-            // `city-campaign-3`: the war's clock. A plan that has taken
-            // nothing twenty turns into its war is a no-go: the army stops
-            // feeding that siege, and the rival is not planned again for the
-            // cooldown.
-            let clock_out = self.city_campaign_3
+            // `city-campaign-3` and `city-campaign` (v1 war-in-hand): the
+            // war's clock. A plan that has taken nothing twenty turns into its
+            // war expires and enters cooldown so the army stops feeding a
+            // stalled siege.
+            let clock_out = (self.city_campaign_3 || self.city_campaign)
                 && plan.taken == 0
                 && plan.declared.is_some_and(|declared| {
                     g.turn.saturating_sub(declared) >= g.standard_duration(CAMPAIGN_V3_CLOCK)
                 });
             if clock_out {
                 let target = plan.target;
-                let until = self.campaign_war_no_go.entry(target).or_insert(cooldown);
-                *until = (*until).max(cooldown);
+                if self.city_campaign_3 {
+                    let until = self.campaign_war_no_go.entry(target).or_insert(cooldown);
+                    *until = (*until).max(cooldown);
+                }
                 self.campaign_retry_after = self.campaign_retry_after.max(cooldown);
                 Self::campaign_count(g, pid, "campaign:clock_expired", 1);
                 think!(self.journal(), Military, Strategy,
                        "The campaign against {} is a no-go", g.players[target].civ;
-                       "city-campaign-3: {} turns into the war and no planned city taken; the army stops feeding the siege until turn {}",
+                       "{} turns into the war and no planned city taken; pausing the siege until turn {}",
                        g.turn.saturating_sub(plan.declared.unwrap_or(g.turn)), cooldown);
                 self.campaign = None;
-                self.record_war_no_go(g, pid);
+                if self.city_campaign_3 {
+                    self.record_war_no_go(g, pid);
+                }
                 return;
             }
             // A war under way is a commitment: the plan holds until every
@@ -1113,6 +1235,32 @@ impl AdvancedAi {
                 && !player.is_barbarian
                 && g.is_at_war(pid, player.id)
         });
+        if self.city_campaign && !self.city_campaign_2 && !self.city_campaign_3 && major_war {
+            // Core war-in-hand planning for `city-campaign` (v1): when already
+            // fighting a major war and home is not under threat, name the
+            // softest holdable border city the field army can take today.
+            self.campaign = if g.turn >= self.campaign_retry_after {
+                self.plan_war_in_hand_v1(g, pid)
+            } else {
+                None
+            };
+            if let Some(plan) = self.campaign.clone() {
+                Self::campaign_count(g, pid, "campaign:planned", 1);
+                Self::campaign_count(g, pid, "campaign:war_planned", 1);
+                if self.journal().wants(crate::reasoning::Level::Strategy) {
+                    let name = plan
+                        .cities
+                        .first()
+                        .and_then(|cid| g.cities.get(cid))
+                        .map_or_else(String::new, |city| city.name.clone());
+                    think!(self.journal(), Military, Strategy,
+                           "Planning the war in hand against {}", g.players[plan.target].civ;
+                           "war-in-hand: {name} asks {:.0} strength in {} bodies and the field army carries it; taken within {} turns or paused",
+                           plan.requirement, plan.bodies, g.standard_duration(CAMPAIGN_V3_CLOCK));
+                }
+            }
+            return;
+        }
         if self.city_campaign_3 && major_war {
             // `city-campaign-3`: the war in hand. Versions one and two stop
             // here; this one plans inside the war it is already paying for.
@@ -2341,6 +2489,41 @@ mod tests {
         assert_eq!(fresh.taken, 0);
         assert_eq!(fresh.cities, vec![next]);
         assert!(!ai.campaign_withholds_the_siege(&game, 0, next));
+    }
+
+    #[test]
+    fn v1_war_in_hand_plans_holdable_border_city_even_behind_in_techs() {
+        let mut game = war_in_hand_board(80_339);
+        let theirs = game.player_city_ids(1)[0];
+        give_techs(&mut game, 1, 10);
+
+        let mut legacy = AdvancedAi::legacy();
+        legacy.maintain_city_campaign(&mut game, 0);
+        assert_eq!(legacy.campaign, None, "legacy anchor never plans campaigns");
+
+        let mut ai = AdvancedAi::new();
+        ai.enable_city_campaign();
+        ai.maintain_city_campaign(&mut game, 0);
+        let plan = ai
+            .campaign
+            .clone()
+            .expect("v1 war-in-hand names the holdable border city");
+        assert_eq!(plan.target, 1);
+        assert_eq!(plan.cities, vec![theirs]);
+        assert_eq!(plan.declared, Some(60));
+        assert_eq!(
+            game.players[0].counters.get("campaign:war_planned"),
+            Some(&1)
+        );
+
+        // Clock expires after 20 standard turns with no capture.
+        game.turn = 60 + game.standard_duration(CAMPAIGN_V3_CLOCK);
+        ai.maintain_city_campaign(&mut game, 0);
+        assert_eq!(
+            ai.campaign, None,
+            "v1 war-in-hand respects the 20-turn clock"
+        );
+        assert!(ai.campaign_retry_after > game.turn);
     }
 }
 

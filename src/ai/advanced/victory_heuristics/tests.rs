@@ -783,3 +783,28 @@ fn the_science_and_religion_suppression_arms_are_unchanged() {
         Some(rival_city)
     );
 }
+
+#[test]
+fn domination_seat_already_at_major_war_leaves_expansion_for_conquest() {
+    let mut game = Game::new_full(3, 48, 28, 91_011, 300, 0, false);
+    found_capitals(&mut game);
+    game.turn = 80;
+    for rival in 1..3 {
+        game.record_contact(0, rival);
+    }
+    let capital = game.player_city_ids(0)[0];
+    let center = game.cities[&capital].pos;
+    for _ in 0..4 {
+        let site = open_land_near(&game, center, 2);
+        game.spawn_test_unit("swordsman", 0, site);
+    }
+    game.at_war.insert((0, 1));
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
+    ai.enable_rapid_city_expansion_2();
+    let plan = ai.assess(&game, 0);
+    assert_eq!(
+        plan.strategy,
+        GrandStrategy::Conquest,
+        "a Domination seat already fighting a major war prosecutes it instead of Expansion: {plan:?}"
+    );
+}

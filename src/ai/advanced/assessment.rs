@@ -722,19 +722,19 @@ impl AdvancedAi {
                     g.players[pid].religion.is_some(),
                     cities.len(),
                 )
+                // An assigned Domination seat already fighting a major war
+                // prosecutes that war instead of staying in peacetime Expansion.
+                && !(target == VictoryTarget::Domination && !wartime_majors.is_empty())
                 // `domination-lane-hands-over`: a conquest lane with the opening
                 // band's cities in hand goes to war; it does not wait for a city
                 // target the map cannot meet.
                 && !(self.domination_lane_hands_over
                     && target == VictoryTarget::Domination
                     && cities.len() >= DOMINATION_HANDOVER_CITIES
-                    // ⚠ And only with an army that can win the war it opens. Game 6
-                    // (2026-09-10) handed over at t100 with power 198 against the
-                    // strongest rival's 384: Recovery by t116, one city by t170 —
-                    // a t270 victory-clock loss turned into a t170 suicide. The bar
-                    // is the same one the elective-war branch below has always
-                    // used against the weakest living rival.
-                    && my_power > weakest_rival * 1.80 + 20.0)
+                    // Parity+ against a reachable rival is enough to open the
+                    // Domination front (`committed_domination` declares at 0.85x),
+                    // while still holding Expansion when genuinely outgunned.
+                    && my_power > weakest_rival * 1.05 + 20.0)
             {
                 (
                     GrandStrategy::Expansion,
