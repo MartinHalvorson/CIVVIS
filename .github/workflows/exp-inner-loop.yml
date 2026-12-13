@@ -1,0 +1,127 @@
+# Experiment, not for merge. One question: while a task is being written,
+# what is the fastest way to rebuild after an edit and run one module's tests?
+#
+# The loop today is `cargo test --profile ci --locked`: the gate's profile at
+# opt-level 3, and (on the machines looked at) with the compiler's
+# incremental cache turned off, so every edit recompiles the whole crate. The
+# gate needs that build. The loop before the gate may not: a module's own
+# tests are a few seconds of running, so the build is nearly all of the wait.
+#
+# Measured here, per optimization level, with the incremental cache on and
+# thin-local LTO off:
+#   - the unit-test build from nothing, and how big it is on disk;
+#   - the rebuild after a one-line edit of a gene module, of that module's
+#     tests, and of `src/game.rs` (which nearly everything depends on);
+#   - running two modules' tests, one of them the heaviest in the suite;
+#   - running everything (not at opt-level 0, where it would take too long).
+name: exp-inner-loop
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/exp-inner-loop.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: exp-inner-loop-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  loop:
+    runs-on: ubuntu-latest
+    timeout-minutes: 85
+    strategy:
+      fail-fast: false
+      matrix:
+        opt: ["3", "1", "0"]
+    env:
+      CARGO_INCREMENTAL: 1
+      CARGO_PROFILE_CI_LTO: "off"
+      CARGO_PROFILE_CI_OPT_LEVEL: ${{ matrix.opt }}
+      CARGO_TERM_COLOR: never
+      RUSTFLAGS: -C link-arg=-fuse-ld=lld
+      GENE: defend_force_holds_the_city
+      LIGHT: acropolis_before_the_deterrent
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/rust-gate-toolchain
+      - uses: taiki-e/install-action@nextest
+      - name: Fetch the dependencies, so no build below waits on the network
+        run: cargo fetch --locked
+      - name: Measure
+        run: |
+          set -uo pipefail
+          # The toolchain action turns the incremental cache off when nothing
+          # has set it; here it is the thing being measured.
+          export CARGO_INCREMENTAL=1
+          : > "$RUNNER_TEMP/results.txt"
+          say() { echo "RESULT opt-level ${{ matrix.opt }}: $*" | tee -a "$RUNNER_TEMP/results.txt"; }
+
+          build() {
+            local label="$1" start status
+            start=$(date +%s)
+            cargo nextest run --cargo-profile ci --locked --lib --no-run > "$RUNNER_TEMP/build.txt" 2>&1
+            status=$?
+            say "$label: $(( $(date +%s) - start )) s (exit $status)"
+            if [ "$status" -ne 0 ]; then tail -30 "$RUNNER_TEMP/build.txt"; fi
+          }
+          tests() {
+            local label="$1" limit="$2" start status; shift 2
+            start=$(date +%s)
+            timeout "$limit" cargo nextest run --cargo-profile ci --locked --lib --no-fail-fast "$@" > "$RUNNER_TEMP/run.txt" 2>&1
+            status=$?
+            say "$label: $(( $(date +%s) - start )) s (exit $status); $(grep -E 'Summary \[' "$RUNNER_TEMP/run.txt" | tail -1 | sed 's/^ *//')"
+          }
+          # A line that does nothing, put at the top of the first function
+          # body the pattern finds: a small edit, as a task makes.
+          edit() {
+            python3 - "$1" "$2" <<'PY'
+          import pathlib, re, sys
+          path = pathlib.Path(sys.argv[1])
+          text = path.read_text(encoding="utf-8")
+          match = re.search(sys.argv[2], text)
+          assert match, f"no function to edit in {path}"
+          path.write_text(text[: match.end()] + "        std::hint::black_box(0u8);\n" + text[match.end():],
+                          encoding="utf-8")
+          print("edited", path, "after:", match.group(0).strip().splitlines()[-1][:100])
+          PY
+          }
+
+          echo "== from nothing"
+          build "build from nothing"
+          say "build directory $(du -sm target | cut -f1) MB, of which the incremental cache $(du -sm target/ci/incremental 2>/dev/null | cut -f1) MB"
+          build "build again, nothing changed"
+
+          echo "== two modules' tests"
+          tests "run $LIGHT (a light module)" 1200 "$LIGHT"
+          tests "run $GENE (holds the suite's slowest test)" 2400 "$GENE"
+
+          if [ "${{ matrix.opt }}" != "0" ]; then
+            echo "== everything"
+            tests "run every unit test" 3000
+          fi
+
+          echo "== one line in a gene module's own code"
+          edit "src/ai/advanced/$GENE.rs" '\n(pub(\([a-z]+\))? )?fn \w+\([^)]*\)[^{;]*\{\n'
+          build "rebuild after a one-line edit of the gene module"
+
+          echo "== one line in that module's tests"
+          edit "src/ai/advanced/$GENE/tests.rs" '#\[test\]\n\s*fn \w+\(\) \{\n'
+          build "rebuild after a one-line edit of its tests"
+
+          echo "== one line in src/game.rs"
+          edit "src/game.rs" '\n    pub fn \w+\(&self[^)\n]*\) -> \w+ \{\n'
+          build "rebuild after a one-line edit of src/game.rs"
+          say "build directory now $(du -sm target | cut -f1) MB, of which the incremental cache $(du -sm target/ci/incremental 2>/dev/null | cut -f1) MB"
+
+          echo
+          echo "======== results"
+          cat "$RUNNER_TEMP/results.txt"
+          {
+            echo '### Inner loop at opt-level ${{ matrix.opt }}'
+            echo '```'
+            cat "$RUNNER_TEMP/results.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
