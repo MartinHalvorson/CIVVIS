@@ -194,17 +194,30 @@ jobs:
       # serialising the backend over a 100k-line crate is what made this the
       # slowest step in the merge path.
       #
-      # nextest instead of `cargo test` for the run phase, for two measured
-      # reasons. `cargo test` runs the nine test binaries one after another,
-      # so the lib binary's wall-clock tail — the spectator tests that sleep
-      # on real sockets — sets the phase's floor on this 4-core runner;
-      # nextest schedules every test from every binary in one worker pool.
-      # And it prints per-test times, so the next 19-second sleeper shows up
-      # in this log instead of hiding inside a two-minute total. Compilation
-      # is identical (`--cargo-profile ci`); doc-tests do not run under
-      # nextest, so `rust-target-tests` runs them separately. Research tables
-      # need `text` fences: an indented table otherwise becomes a failing Rust
-      # example.
+      # ★ ONE PROCESS FOR ALL THE UNIT TESTS, NOT ONE EACH. This step ran
+      # them under nextest, which starts the test binary once for every test.
+      # Measured on one runner on 2026-12-13, the same binary both ways, twice
+      # (#7457): 184 and 186 s under nextest, 122 and 123 s as `cargo test`
+      # runs them, with all 10,968 passing each time. Two things are paid per
+      # process. The kernel starts an executable of well over 100 MB eleven
+      # thousand times (113 s of kernel time against 3). And the first game a
+      # process builds parses the whole ruleset, which a process shares among
+      # every test in it: of the 152 million instructions of a typical gene
+      # test, 85 million are that, 53 million draw its map and about two
+      # million are the test.
+      #
+      # nextest was chosen here for two reasons, and neither holds for this
+      # step now. `cargo test` runs the test binaries one after another, and
+      # this step has run one binary since the others moved to
+      # `rust-target-tests` (which still uses nextest, for that reason). And
+      # nextest prints each test's time, so the next 19-second sleeper shows
+      # up in the log: the step after the memory report still runs them that
+      # way on one `main` commit in sixteen, where nothing waits for it. That
+      # run is also the one that would notice a test that passes only beside
+      # the others. Compilation is identical either way. Doc-tests do not run
+      # under nextest, so `rust-target-tests` runs them separately. Research
+      # tables need `text` fences: an indented table otherwise becomes a
+      # failing Rust example.
       #
       # `--lib` here: the library's unit tests are by far the largest build
       # of the gate and nothing else has to be compiled to run them (a test
@@ -214,7 +227,9 @@ jobs:
       # compiled once and alone rather than beside this one on four cores.
       #
       # `--no-fail-fast`, here and on every other test command of this gate: a
-      # red run names every failing test, not the first. Left to itself
+      # red run names every failing test, not the first. (The harness always
+      # runs every test of the one binary it is given; the flag is what keeps
+      # that true if this step is ever given a second.) Left to itself
       # nextest stops handing out tests at the first failure, and of the 118
       # runs this step failed on a test between 2026-12-03 and 12-13 every one
       # stopped that way, with 64% of the tests run at the median and 108
@@ -224,7 +239,7 @@ jobs:
       # to learn what one run could have said. A failing run now takes as long
       # as a passing one, a minute or two more than it did.
       - uses: taiki-e/install-action@nextest
-        if: github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true'
+        if: github.event_name != 'pull_request' && endsWith(github.sha, '0')
       # The build below is one compiler process that held 10.3 GB of this
       # runner's 15.6 GB when it was first measured (2026-12-13), and it grows
       # with the crate. The watch reads `/proc` every two seconds to the end
@@ -236,10 +251,26 @@ jobs:
         run: nohup python3 tools/ci_peak_memory.py watch "$RUNNER_TEMP/peak-memory.json" > /dev/null 2>&1 &
       - name: Run the library's unit tests
         if: github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true'
-        run: cargo nextest run --cargo-profile ci --locked --lib --no-fail-fast
+        run: cargo test --profile ci --locked --lib --no-fail-fast
       - name: Say how much memory the build used
         if: always() && (github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true')
         run: python3 tools/ci_peak_memory.py report "$RUNNER_TEMP/peak-memory.json"
+      # On `main` only, where no pull request waits for it: the same binary
+      # again, a process to each test. It is what prints each test's time,
+      # and what fails when a test has come to depend on another's leavings.
+      #
+      # ★ ON ONE COMMIT IN SIXTEEN (those whose id ends in 0), NOT EVERY ONE.
+      # Nothing waits for this step, but it holds a runner for three to five
+      # minutes, and the account runs forty jobs at a time. Measured
+      # 2026-12-13 at 22:06 UTC: forty running, thirty-eight waiting, and
+      # `main`'s own jobs had waited twenty to thirty minutes for a runner. A
+      # hundred merges a day would spend about seven runner-hours here to
+      # print the same times a hundred times over. Both of its uses are met by
+      # a sample: half a dozen sets of times a day, and a test that has come
+      # to need its neighbours found within a few hours and not in one push.
+      - name: Run them again a process to each, for each test's time
+        if: github.event_name != 'pull_request' && endsWith(github.sha, '0')
+        run: cargo nextest run --cargo-profile ci --locked --lib --no-fail-fast
 
       # The other jobs' verdicts become this job's. Named here are the jobs
       # that are allowed to be skipped or ignored, and the one that must be

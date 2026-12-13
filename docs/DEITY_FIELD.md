@@ -94,13 +94,19 @@ last two rows, are from the 30 newest, where the same count reads 28.8 blows
 and 5.1 units lost (0.18 a blow).
 
 Before, the tournament's Barbarians struck as often as a Deity table's and
-killed a third as much: fewer than one blow in five came from a stronger unit.
-Now each blow is as deadly as a live one and a seat's losses follow the live
-curve to turn 150. Two things still differ. The tournament's Barbarians strike
-more often than live ones, 49 blows against 32, and a seat fights about twice
-as many of them: six Prince seats claim land more slowly than five Deity AIs,
-so more camps stand for longer. And the game is longer, 204 turns at the median
-against 180, so a seat ends on 8.6 units lost.
+killed a third as much: fewer than one blow in five came from a unit ten or
+more points stronger. Now each blow is as deadly as a live one and a seat's
+losses follow the live curve to turn 150. Two things still differ. The
+tournament's Barbarians strike more often than live ones, 49 blows against 32,
+and a seat fights about twice as many of them. The likely reason, not measured
+directly, is that six Prince seats claim land more slowly than five Deity AIs,
+and a camp only appears on land nobody is looking at: on the probes below,
+where every seat has a rung's bonuses, a seat takes 20 to 24 blows a game.
+And the game is longer, 204 turns at the median against 180, so a seat ends
+on 8.6 units lost.
+
+The Elo tournament's tables play the same Barbarians (`TABLE_BARBARIANS` in
+`strategy_elo.rs`, [ELO.md](ELO.md)).
 
 What the stronger Barbarians cost on the same seeds: a seat has 6.7 cities at
 turn 100 where it had 7.2, 58 Science where it had 63, and 131 at turn 150

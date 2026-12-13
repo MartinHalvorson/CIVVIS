@@ -23,6 +23,7 @@ mod district_sites;
 /// Districts: families, yields, housing and amenity, and adjacency. See
 /// `game/city/districts.rs`.
 mod districts;
+mod mining_civilizations;
 /// Appeal and national parks. See `game/city/parks.rs`.
 mod parks;
 /// The production catalogue: what a city may produce, its costs, and what
@@ -434,7 +435,7 @@ impl Game {
             }
         });
         match tile.improvement.as_deref() {
-            Some("mine") => yields.production += self.tree_effect(pid, "mine_production"),
+            Some("mine") => yields.add(self.mine_yield_changes(pid)),
             Some("pasture") => self.add_pasture_research(pid, &mut yields),
             Some("quarry") => {
                 yields.production += self.tree_effect(pid, crate::name!("quarry_production"))
@@ -1751,6 +1752,16 @@ impl Game {
             .unwrap_or_else(|| self.ground_tile_yields(pos, &unworked))
     }
 
+    /// An omniscient observation reads yields and appeal across the entire
+    /// map. Reserve the active yield memo once and batch the appeal queries
+    /// that do not need city or player modifiers.
+    pub(crate) fn prepare_map_tile_queries(&self) {
+        if let Some(yields) = self.query_memo.tile_yields.borrow_mut().as_mut() {
+            yields.reserve(self.map.tiles.len().saturating_sub(yields.len()));
+        }
+        self.prepare_unowned_appeal();
+    }
+
     /// Open a memo scope for the expensive read-only queries.
     ///
     /// A candidate loop that scores dozens of purchases asks the same handful
@@ -2255,6 +2266,7 @@ impl Game {
         center.food = center.food.max(2.0);
         center.production = center.production.max(1.0);
         ys.add(center);
+        ys.add(self.desert_center_yields(city.owner, city.pos));
         // A public rival city has just its free center in owned_tiles and
         // no buildings to offer specialist slots. No choice of weights can
         // employ anyone there. A recorded assignment still takes precedence.
@@ -2395,8 +2407,18 @@ impl Game {
     pub(crate) fn city_yields_from_palace(
         &self,
         cid: u32,
+        ys: Yields,
+        apply_observation: bool,
+    ) -> Yields {
+        self.city_yields_for_training(cid, ys, apply_observation, None)
+    }
+
+    fn city_yields_for_training(
+        &self,
+        cid: u32,
         mut ys: Yields,
         apply_observation: bool,
+        training: Option<bool>,
     ) -> Yields {
         let city = &self.cities[&cid];
         if self.city_has_palace(city) {
@@ -3018,6 +3040,21 @@ impl Game {
         // "+7 from Worked Tiles", total 7, while the model paid it **0**.
         let band = band + (Self::loyalty_yield_mult(city.loyalty) - 1.0) * 100.0;
         pct.production += band;
+        // TRAIT_LESS_UNIT_PRODUCTION is on the city's Production ledger.
+        // At t44 of civvis-t11-20261208T215049Z a Settler earned 11 base
+        // with -10% Amenities and -30% here, giving 6.6. Colonization
+        // then applied to that rate, for 10 progress. The building penalty
+        // instead belongs to item_prod_mult and leaves the ledger alone.
+        if self.owns_civ_unique(city.owner, "Mali")
+            && training.unwrap_or_else(|| {
+                matches!(
+                    city.queue.first(),
+                    Some(Item::Unit { .. } | Item::Formation { .. })
+                )
+            })
+        {
+            pct.production -= 30.0;
+        }
         pct.gold += band;
         pct.science += band;
         pct.culture += band;

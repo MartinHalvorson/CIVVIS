@@ -290,6 +290,13 @@ impl Game {
     pub(super) fn add_trade_route_yields(&self, cid: u32, city: &City, ys: &mut Yields) {
         for r in self.routes.iter().filter(|r| r.origin == cid) {
             if let Some(dc) = self.cities.get(&r.dest) {
+                // Trade Overview's CalculateOriginYields… already includes
+                // every bonus, even from hidden districts (Ostia's +1 Science
+                // from Stockholm, civvis-20260816T233226Z t177+).
+                if let Some(observed) = self.observed_route_yields.get(&(cid, r.dest)) {
+                    ys.add(*observed);
+                    continue;
+                }
                 let domestic = dc.owner == city.owner;
                 let mut rys = self.trade_route_yields(city.owner, r.dest);
                 rys.gold += self.trading_post_route_gold(city.owner, cid, r.dest);
@@ -414,8 +421,6 @@ impl Game {
                     }
                 }
                 rys.faith += self.policy_effect(city.owner, crate::name!("trade_faith"));
-                rys.food +=
-                    self.governor_effect(dc.owner, dc.id, crate::name!("incoming_trade_food"));
                 if !domestic
                     && self.city_has_active_district_family(city, crate::name!("holy_site"))
                 {
@@ -555,16 +560,6 @@ impl Game {
                         city.owner,
                         crate::name!("allied_suzerain_trade_production"),
                     );
-                }
-                // Where the host has said what THIS route pays its origin
-                // (`observed_route_yields`, from `CalculateOriginYields…` the
-                // way the shipped Trade Overview sums them), that figure stands
-                // in for the model's — the destination's districts may sit on
-                // ground the seat has never seen (Ostia's route to Stockholm
-                // read "+1 Science" from a Campus on an unrevealed plot, run
-                // civvis-20260816T233226Z t177+).
-                if let Some(observed) = self.observed_route_yields.get(&(cid, r.dest)) {
-                    rys = *observed;
                 }
                 ys.add(rys);
             }

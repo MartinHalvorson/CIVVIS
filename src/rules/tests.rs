@@ -389,9 +389,13 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // The Deity rung gains `barb_field_techs`, the turn by which half of a
     // live Deity table's rivals know each technology: the clock the
     // tournament's Barbarians know technology by.
+    // Mali and Gaul earn their Mine yields on worked plots. Mali's Food
+    // and Faith follow the desert beside the City Center. Remove the flat
+    // city payments from civs.json. TRAIT_LESS_BUILDING_PRODUCTION
+    // applies -30% to non-Wonder buildings.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:b8dc0006b876faef"
+        "fnv1a64:a96ed0e0281179da"
     );
 }
 

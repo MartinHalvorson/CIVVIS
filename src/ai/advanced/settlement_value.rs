@@ -152,6 +152,7 @@ impl AdvancedAi {
         let tile = &g.map.tiles[&pos];
         let mut center = Self::founding_yields(*tile, |t| self.site_work_yields(g, pos, t));
         center.add(self.mother_russia_tile_yields(g, pid, tile));
+        center.add(g.desert_center_yields(pid, pos));
 
         let mut candidates = Vec::new();
         for work in positions.iter().copied() {
@@ -421,7 +422,8 @@ impl AdvancedAi {
             Self::settlement_yield_value(yields) + resource
         };
         let tile = &g.map.tiles[&pos];
-        let center = Self::founding_yields(*tile, |t| g.rules.tile_yields(t));
+        let mut center = Self::founding_yields(*tile, |t| g.rules.tile_yields(t));
+        center.add(g.desert_center_yields(pid, pos));
         let mut value = Self::PREFILTER_CENTER_WEIGHT * value_of(tile, center);
         let (fresh, coastal) = g.city_site_water(pid, pos);
         for neighbor in g.nbrs(pos) {

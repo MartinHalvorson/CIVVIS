@@ -38,6 +38,14 @@ Every table is a full game: four majors on the Tiny map, Online speed, 250
 turns, the gene screen's length of game. The winner is whoever the engine
 declares, including its own score victory at the turn limit.
 
+The Barbarians play Deity at every table, the gene screen's tournament rung
+(`TABLE_BARBARIANS`), whatever rung the majors play, so an agent is rated
+against the Barbarians its genes were priced against
+([DEITY_FIELD.md](DEITY_FIELD.md)). Until 2026-12-13 a table met the engine's
+default for a normal game, Emperor's. Each logged table says which it met
+(`"barbarians"`; a line without the field met Emperor's), and the fit reads
+both: the older tables leave with their runs as the window moves.
+
 - **Pool tables** seat roster agents against each other at Prince, where the
   rules hand nobody anything. Each round shuffles the whole roster and deals it
   into tables, so every agent sits equally often.
