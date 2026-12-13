@@ -3741,6 +3741,93 @@ class GeneratedDocumentMergeTests(unittest.TestCase):
             self.assertIn("src/game.rs", str(raised.exception))
 
 
+class RedOnMainTests(unittest.TestCase):
+    """`start` says when `main`'s own run is red."""
+
+    RUN = {"id": 77, "conclusion": "failure", "head_sha": "0123456789abcdef",
+           "html_url": "https://github.test/o/r/actions/runs/77"}
+    JOBS = {"jobs": [
+        {"name": "scope", "conclusion": "success", "steps": []},
+        {"name": "collaboration-policy", "conclusion": "failure", "steps": [
+            {"name": "Run actions/checkout@v4", "conclusion": "success"},
+            {"name": "Test the repository tooling", "conclusion": "failure"},
+            {"name": "Validate branch, ownership, overlap, and commits", "conclusion": "skipped"},
+            {"name": "Post Run actions/checkout@v4", "conclusion": "failure"}]},
+    ]}
+
+    def ask(self, answers):
+        """`red_on_main` against a GitHub that answers each path from `answers`
+        (a prefix of the path -> (status, body))."""
+        asked = []
+
+        def api(path):
+            asked.append(path)
+            for prefix, answer in answers.items():
+                if prefix in path:
+                    return answer
+            return 1, None
+
+        with patch.object(collab, "gh_api_optional", side_effect=api):
+            return collab.red_on_main(), asked
+
+    def test_a_green_main_says_nothing_and_asks_once_a_workflow(self):
+        green = (0, {"workflow_runs": [{**self.RUN, "conclusion": "success"}]})
+        lines, asked = self.ask({"/workflows/": green})
+        self.assertEqual(lines, [])
+        self.assertEqual(len(asked), len(collab.MAIN_WORKFLOWS))
+        for path, workflow in zip(asked, collab.MAIN_WORKFLOWS):
+            self.assertIn(f"/actions/workflows/{workflow}/runs?", path)
+            # The newest finished run of a push to main: one still running is
+            # no verdict, and a pull request's run is not main's.
+            for said in ("branch=main", "event=push", "status=completed", "per_page=1"):
+                self.assertIn(said, path)
+
+    def test_a_red_run_is_named_with_the_job_and_step_that_failed(self):
+        lines, asked = self.ask({
+            "/workflows/collaboration-policy.yml/": (0, {"workflow_runs": [self.RUN]}),
+            "/workflows/tests.yml/": (0, {"workflow_runs": [{**self.RUN, "conclusion": "success"}]}),
+            "/runs/77/jobs": (0, self.JOBS)})
+        (line,) = lines
+        self.assertTrue(line.startswith(
+            'note: main is red: collaboration-policy at "Test the repository tooling" '
+            "failed on 012345678 (https://github.test/o/r/actions/runs/77). "), line)
+        self.assertIn("that repair is worth a task of its own", line)
+        self.assertNotIn("scope", line)
+        self.assertEqual(len(asked), 3)
+
+    def test_both_workflows_red_are_both_said(self):
+        red = (0, {"workflow_runs": [self.RUN]})
+        lines, _ = self.ask({"/workflows/": red, "/runs/77/jobs": (0, self.JOBS)})
+        self.assertEqual(len(lines), 2)
+
+    def test_a_run_whose_jobs_cannot_be_read_is_still_said(self):
+        lines, _ = self.ask({"/workflows/collaboration-policy.yml/": (0, {"workflow_runs": [self.RUN]}),
+                             "/workflows/tests.yml/": (0, {"workflow_runs": []})})
+        (line,) = lines
+        self.assertIn("main is red: collaboration-policy.yml failed on 012345678", line)
+
+    def test_only_a_failure_counts_and_an_unanswered_question_is_silence(self):
+        for conclusion in ("success", "cancelled", "skipped", "timed_out", None):
+            with self.subTest(conclusion=conclusion):
+                lines, _ = self.ask({"/workflows/": (0, {"workflow_runs": [{**self.RUN, "conclusion": conclusion}]})})
+                self.assertEqual(lines, [])
+        for answer in ((1, None), (0, None), (0, {}), (0, {"workflow_runs": []}),
+                       (1, {"workflow_runs": [self.RUN]})):
+            with self.subTest(answer=answer):
+                lines, _ = self.ask({"/workflows/": answer})
+                self.assertEqual(lines, [])
+
+    def test_start_says_it_after_the_claim_is_made(self):
+        """Read from the source: `start` creates a worktree and a pull
+        request, which a unit test should not."""
+        source = Path(collab.__file__).read_text(encoding="utf-8")
+        start = source[source.index("def start_task("):source.index("\n\n\n", source.index("def start_task("))]
+        self.assertIn('    print(f"draft PR: {result.stdout.strip()}")\n'
+                      "    for line in red_on_main():\n"
+                      "        print(line)\n"
+                      "    return 0", start)
+
+
 class NameSetMergeTests(unittest.TestCase):
     """`ship` merges a one-line set of names as a set."""
 
