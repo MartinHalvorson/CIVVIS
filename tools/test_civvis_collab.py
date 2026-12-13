@@ -5705,9 +5705,14 @@ class ValidationSectionTests(QuotationFixture):
         self.assertEqual(checklist(offered), checklist(written))
         self.assertGreater(len(checklist(written)), 1)
 
+    #: What the checklist's command sets and the gate does not. One setting,
+    #: and the test below it says what it rests on.
+    LOCAL_ONLY = {"CARGO_PROFILE_CI_CODEGEN_UNITS": "256"}
+
     def test_the_test_command_it_asks_for_builds_as_the_gate_builds(self):
         """The checklist's test command carries every `CARGO_PROFILE_CI_*`
-        setting the gate's unit-test job builds with, and no other.
+        setting the gate's unit-test job builds with, and beyond them only
+        `LOCAL_ONLY`.
 
         ⚠ It carried none while the gate set `CARGO_PROFILE_CI_LTO=off`
         (#7332), so every local run of the suite built with the profile's
@@ -5724,8 +5729,44 @@ class ValidationSectionTests(QuotationFixture):
         commands = [line for line in written.splitlines() if "cargo test" in line]
         self.assertEqual(len(commands), 1, commands)
         asked = dict(re.findall(r"(CARGO_PROFILE_CI_[A-Z_]+)=(\S+)", commands[0]))
-        self.assertEqual(asked, gate)
+        self.assertEqual(asked, {**gate, **self.LOCAL_ONLY})
         self.assertIn(" cargo test --profile ci --locked`", commands[0])
+
+    def test_the_setting_the_gate_does_not_share_is_for_a_cache_the_gate_does_not_keep(self):
+        """256 codegen units pay where the compiler's incremental cache is,
+        and cost where it is not (the guide has both tables). The cache is on
+        for a local build because the profile says so, and off in the gate
+        because every job that builds says so. If either stops being true the
+        setting is on the wrong command; and it is on the command, not in the
+        profile, because the profile also builds the simulators that are
+        measured and played.
+        """
+        root = Path(collab.__file__).resolve().parents[1]
+        manifest = (root / "Cargo.toml").read_text(encoding="utf-8")
+        self.assertEqual(manifest.count("\n[profile.ci]\n"), 1)
+        profile = re.split(r"(?m)^\[", manifest.split("\n[profile.ci]\n")[1])[0]
+        settings = dict(re.findall(r"(?m)^([a-z-]+) = (\S+)$", profile))
+        self.assertEqual(settings.get("incremental"), "true")
+        self.assertEqual(settings.get("codegen-units"), "16")
+        workflow = (root / ".github" / "workflows" / "tests.yml").read_text(encoding="utf-8")
+        self.assertNotIn("CODEGEN_UNITS", workflow)
+        jobs = re.split(r"(?m)^  (?=[a-z][a-z0-9-]*:$)", workflow[workflow.index("\njobs:\n"):])[1:]
+        builders = [job for job in jobs if re.search(r"(?m)^\s+(?:run: |)cargo (?:nextest|test|build|check)\b", job)]
+        self.assertGreater(len(builders), 3)
+        for job in builders:
+            with self.subTest(job=job.split(":", 1)[0]):
+                self.assertRegex(job, r"(?m)^      CARGO_INCREMENTAL: 0$")
+
+    def test_the_guide_gives_the_command_the_checklist_asks_for(self):
+        written = collab.format_claim_body(
+            machine="m", agent="a", task="t", paths=["p"], coordinated=())
+        command = next(line for line in written.splitlines() if "cargo test" in line)
+        command = command.removeprefix("- [ ] `").removesuffix("`")
+        self.assertTrue(command.startswith("CARGO_PROFILE_CI_"), command)
+        guide = (Path(collab.__file__).resolve().parents[1] / "docs" / "VERSION_CONTROL.md").read_text(encoding="utf-8")
+        self.assertIn(f"\n{command}\n```\n", guide)
+        for name, value in self.LOCAL_ONLY.items():
+            self.assertIn(f"`{name}={value}` is for the build after the first", guide)
 
     def test_the_required_count_follows_the_template(self):
         template = collab.format_claim_body(
