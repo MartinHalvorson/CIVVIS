@@ -568,6 +568,19 @@ impl TileGrid {
         std::sync::Arc::make_mut(&mut self.tiles).iter_mut()
     }
 
+    /// The same whole-grid write as `values_mut`, building the replacement
+    /// tiles directly in grid order. Callers must preserve positions.
+    pub(crate) fn rewrite_tiles(&mut self, mut replacement: impl FnMut(usize, &Tile) -> Tile) {
+        self.note_write(None);
+        self.tiles = std::sync::Arc::new(
+            self.tiles
+                .iter()
+                .enumerate()
+                .map(|(index, tile)| replacement(index, tile))
+                .collect(),
+        );
+    }
+
     pub fn iter(&self) -> impl Iterator<Item = (&Pos, &Tile)> + '_ {
         self.tiles.iter().map(|tile| (&tile.pos, tile))
     }
