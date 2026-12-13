@@ -7500,6 +7500,12 @@ pub struct AdvancedAi {
     /// razed under any plan and at any size. See
     /// `advanced/doomed_capture_reads_the_host.rs`. Opt-in.
     doomed_capture_reads_the_host: bool,
+    /// `duel-war-learns-the-castle-2`: in the live duel, the capital's next
+    /// wall tier asks for its technology and its walls at peace too, once the
+    /// rival fields at least our power and its engines or a war party stand
+    /// near the capital. See `advanced/duel_war_learns_the_castle_2.rs`.
+    /// Opt-in.
+    duel_war_learns_the_castle_2: bool,
     // ---- append: e-f ------------------------------------------------
     /// `faith-strike-wipes-the-spreaders`: declare on a rival faith on the
     /// turn several of its spreaders can be condemned at once. See
@@ -12288,6 +12294,11 @@ pub struct AdvancedAi {
     /// any victory target, not only Domination. See
     /// `advanced/war_in_hand_buys_the_gun_resource.rs`. Opt-in.
     war_in_hand_buys_the_gun_resource: bool,
+    /// `trade-district-spares-the-claimed-zone`: the trade district claims
+    /// leave an Industrial Zone or Workshop the producer claim holds in its
+    /// queue. See `advanced/trade_district_spares_the_claimed_zone.rs`.
+    /// Opt-in.
+    trade_district_spares_the_claimed_zone: bool,
 }
 
 /// Science weight floor at the start of a game, and at its very end.
@@ -13075,6 +13086,8 @@ mod duel_lead_keeps_the_offensive;
 mod duel_scout_charts_the_rival;
 /// `duel-war-learns-the-castle`: see `advanced/duel_war_learns_the_castle.rs`.
 mod duel_war_learns_the_castle;
+/// `duel-war-learns-the-castle-2`: see `advanced/duel_war_learns_the_castle_2.rs`.
+mod duel_war_learns_the_castle_2;
 /// `recon-replacement`'s reach: the land eye it rebuilds keeps its queue, and
 /// an empire with none takes one from a working queue. No gene of its own; see
 /// `advanced/land_eye_keeps_its_queue.rs`.
@@ -13910,6 +13923,9 @@ mod sweden_builds_open_air_museums;
 /// `trade-district-follows-the-campus`: see
 /// `advanced/trade_district_follows_the_campus.rs`.
 mod trade_district_follows_the_campus;
+/// `trade-district-spares-the-claimed-zone`: see
+/// `advanced/trade_district_spares_the_claimed_zone.rs`.
+mod trade_district_spares_the_claimed_zone;
 /// `trader-braves-the-far-raid`: see the module.
 mod trader_braves_the_far_raid;
 #[cfg(test)]
