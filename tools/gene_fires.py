@@ -350,7 +350,10 @@ def main() -> int:
         failed = 1
     if found["stale_waivers"]:
         print(f"FAIL: {len(found['stale_waivers'])} waivers have outlived their "
-              "reason and must be deleted.", file=sys.stderr)
+              "reason and must be deleted. `python3 tools/gene_fires.py "
+              "--prune-proven` deletes the ones a committed screen now proves; "
+              "one for a gene that left the tables is deleted by hand from "
+              "tools/gene_fire_waivers.json.", file=sys.stderr)
         failed = 1
     if found["reasonless_waivers"]:
         print(f"FAIL: {len(found['reasonless_waivers'])} waivers give no reason "
