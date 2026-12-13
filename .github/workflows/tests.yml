@@ -328,6 +328,15 @@ jobs:
       # in the data doing nothing.
       - name: Rules data has no effect key the engine ignores
         run: python3 tools/civvis_inert.py --max 0
+      # `src/rules/tests.rs` pins the fingerprint of the shipped rules data,
+      # and a change to `data/` has to move it. The assertion itself runs at
+      # the end of the unit-test build, ten minutes in; this computes the same
+      # value from the files in a tenth of a second and says what to run
+      # (`python3 tools/rules_fingerprint.py --write`), so nobody builds the
+      # engine to learn a hash. Both run on every change: if this is red while
+      # the assertion passes, it is the tool that has drifted.
+      - name: The rules fingerprint pinned in the tests is the data's
+        run: python3 tools/rules_fingerprint.py
       # The same ratchet, one layer up: a gene the screen cannot make fire.
       # `docs/GENE_SCREEN.md` records the signature — a Δ of exactly zero with a
       # zero-width interval is not a null, it is two arms that played
