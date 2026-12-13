@@ -8939,9 +8939,6 @@ fn ledger_evidence_and_states(
     // are the same ones the old `contains` test kept, in file order; a record
     // that spells only other integer turns cannot pass the `as_u64` check below.
     let mut lines = civvis::mirror::line_ranges_containing(&raw, "\"state\"");
-    // State events omit identity; retain the preceding seat even though its
-    // metadata event has no requested turn. Do not parse unrelated state rows.
-    lines.extend(civvis::mirror::line_ranges_containing(&raw, "\"seat\""));
     for kind in EVIDENCE_KINDS
         .iter()
         .chain(host_move_postconditions::ARRIVAL_KINDS)
@@ -8958,13 +8955,14 @@ fn ledger_evidence_and_states(
             &format!("\"{kind}\""),
         ));
     }
+    civvis::mirror::retain_possible_turns(&raw, &mut lines, turns);
+    // State events omit identity. Add every seat line after filtering so
+    // even a seat stamped with an older turn still supplies that identity.
+    lines.extend(civvis::mirror::line_ranges_containing(&raw, "\"seat\""));
     lines.sort_unstable();
     lines.dedup();
     for (start, end) in lines {
         let line = &raw[start..end];
-        if !civvis::mirror::turn_may_be_any(line, turns) && !line.contains("\"seat\"") {
-            continue;
-        }
         let Ok(event) = serde_json::from_str::<serde_json::Value>(line) else {
             continue;
         };
@@ -11106,6 +11104,9 @@ mod army_upgrade_materials_tests;
 #[cfg(test)]
 #[path = "civvis_orders/repair_postconditions_tests.rs"]
 mod repair_postconditions_tests;
+#[cfg(test)]
+#[path = "civvis_orders/verification_turns_tests.rs"]
+mod verification_turns_tests;
 
 #[cfg(test)]
 #[path = "civvis_orders/culture_war_materials_tests.rs"]

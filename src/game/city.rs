@@ -400,6 +400,23 @@ impl Game {
         if self.tile_pays_nothing(tile) {
             return Yields::default();
         }
+        // A citizen in Xi’an worked the same Plains for 1/1 on turns 7–8
+        // and 2/2 on turn 9 when Animal Husbandry revealed Horses. Project
+        // the owner's knowledge before applying resource-dependent bonuses
+        // or drought. The deposit and any existing improvement stay put.
+        let ground;
+        let tile = if tile
+            .resource
+            .is_some_and(|resource| !self.resource_visible_to(pid, resource.as_str()))
+        {
+            ground = crate::world::Tile {
+                resource: None,
+                ..*tile
+            };
+            &ground
+        } else {
+            tile
+        };
         // Count the player's active Nazca Lines while reading the ground.
         // Apply each bonus after the improvement in the original yield order.
         let nazca_line = crate::name!("nazca_line");
@@ -3945,6 +3962,9 @@ mod tests;
 
 #[cfg(test)]
 mod hidden_resource_improvement_tests;
+
+#[cfg(test)]
+mod hidden_resource_yield_tests;
 
 #[cfg(test)]
 mod hidden_resource_district_tests;
