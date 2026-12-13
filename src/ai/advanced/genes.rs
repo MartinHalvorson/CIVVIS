@@ -8110,6 +8110,13 @@ pub const GENES: &[Gene] = &[
     // Builder prices that tile 120 above its yields. Opt-in; see
     // `advanced/unique_improvement_closes_the_age.rs`.
     Gene { tag: "unique-improvement-closes-the-dark-age", field: "unique_improvement_closes_the_dark_age", kind: Kind::OptIn, enable: AdvancedAi::enable_unique_improvement_closes_the_dark_age, disable: AdvancedAi::disable_unique_improvement_closes_the_dark_age },
+    // Live Religious-target games 2026-12-11..13: our faith took a rival
+    // major's majority 192 times and lost it 106 times, every loss from at
+    // most half the civilization's cities plus one; version one released the
+    // corps at that margin. A converted major at half plus one keeps its
+    // holdouts as campaign targets. Opt-in; see
+    // `advanced/religion_majorities.rs`.
+    Gene { tag: "thin-majority-keeps-the-corps", field: "thin_majority_keeps_the_corps", kind: Kind::OptIn, enable: AdvancedAi::enable_thin_majority_keeps_the_corps, disable: AdvancedAi::disable_thin_majority_keeps_the_corps },
     // Live Emperor duel 2026-12-13 (081847Z): strikes held Mali's original
     // capital Niani at 20 to 60 health behind fallen walls for the last 26
     // turns, a capture that would have won by Conquest, while our takers
