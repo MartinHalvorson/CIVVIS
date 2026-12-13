@@ -1847,8 +1847,8 @@ fn trade_routes_and_envoys() {
             }
         )
         .is_err());
-    // Increasing capacity must not permit a second route to the same
-    // destination, even when it starts in a different owned city.
+    // A new slot permits a second origin to reach the same destination.
+    // The first origin cannot use it to repeat the active route.
     let third_spot = g3
         .map
         .tiles
@@ -1889,17 +1889,27 @@ fn trade_routes_and_envoys() {
         .insert("great_person_trade_capacity".to_string(), 1);
     assert_eq!(g4.trade_capacity(0), before_government + 1);
     assert!(g4.trade_capacity(0) > g4.active_routes(0));
-    let third_pos = g4.cities[&third].pos;
-    let (mut g4, third_trader) = conjure(&g4, "trader", third_pos);
     assert!(g4
         .apply(
             0,
             &Action::TradeRoute {
-                unit: third_trader,
+                unit: t2,
                 city: second,
             },
         )
         .is_err());
+    let third_pos = g4.cities[&third].pos;
+    let (mut g4, third_trader) = conjure(&g4, "trader", third_pos);
+    g4.apply(
+        0,
+        &Action::TradeRoute {
+            unit: third_trader,
+            city: second,
+        },
+    )
+    .unwrap();
+    assert_eq!(g4.active_routes(0), 2);
+    assert!(!g4.units.contains_key(&third_trader));
     // a road was laid toward the destination
     assert!(g.map.tiles.values().any(|t| t.road > 0));
     // Final-patch envoys: +1 of a non-trade type yield in the Capital at
