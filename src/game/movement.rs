@@ -410,6 +410,18 @@ impl Game {
         )
     }
 
+    /// A sufficient check that every stop in `reachable` lies inside a
+    /// disk we already inspected. In `price_step` even rail costs 1/4 MP.
+    /// A fresh unit may take one unaffordable first step, which exhausts
+    /// it. Later arrivals can only cap the movement left after payment.
+    /// Fall back to the flood for custom rules with cheaper terrain.
+    pub(crate) fn movement_fits_disk(&self, unit: &Unit, radius: i32) -> bool {
+        radius >= 1
+            && unit.moves_left <= f64::from(radius) * 0.25
+            && self.rules.terrains.values().all(|t| t.move_cost >= 0.25)
+            && self.rules.features.values().all(|f| f.move_cost >= 0.0)
+    }
+
     pub(super) fn step_position(&self, unit: &Unit, pos: Pos) -> StepPosition<'_> {
         self.step_on_tile(unit)(&self.map.tiles[&pos])
     }
