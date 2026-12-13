@@ -765,7 +765,7 @@ pub const DIPLOMATIC_VICTORY_POINTS: i64 = 20;
 
 /// The New Frontier game modes CIVVIS models. Each is a lobby checkbox that
 /// is off in a stock Gathering Storm game and in every tournament lobby.
-pub const GAME_MODES: [&str; 2] = ["apocalypse", "secret_societies"];
+pub const GAME_MODES: [&str; 3] = ["apocalypse", "secret_societies", "monopolies"];
 
 /// The Exoplanet Expedition's trip on Standard speed, in light-years:
 /// `SCIENCE_VICTORY_POINTS_REQUIRED` in Expansion2_GlobalParameters.xml.
@@ -1669,6 +1669,10 @@ impl HeightField {
 /// Mix a few numbers into one, for cache keys that must change whenever any
 /// of their parts does.
 fn vision_key(parts: &[u64]) -> u64 {
+    vision_key_iter(parts.iter().copied())
+}
+
+fn vision_key_iter(parts: impl IntoIterator<Item = u64>) -> u64 {
     const SEED: u64 = 0x9E37_79B9_7F4A_7C15;
     let mut key = SEED;
     for part in parts {
@@ -2310,6 +2314,13 @@ pub struct QueryCache {
     /// Every route search is its own memo scope, and on a 250-seat world each
     /// one walked every unit in the game to learn that nobody is patrolling.
     air_patrols_stable: std::cell::RefCell<Option<(u64, AirPatrols)>>,
+    /// [`Game::ordinary_move_watch`]'s folds of the unit roster and the city
+    /// roster, each with the unit epoch or city generation it was taken at.
+    /// An ordinary move reads both folds before and after it; the next move's
+    /// "before" is almost always taken on the rosters the last move's "after"
+    /// read.
+    move_watch_units: std::cell::Cell<Option<(u64, u64)>>,
+    move_watch_cities: std::cell::Cell<Option<(u64, u64)>>,
     /// `suzerain_of` per city-state from the last moment nothing it reads
     /// changed. Most scopes follow an action that touched neither envoys nor
     /// cities, and the answer walks every major.
@@ -4173,9 +4184,9 @@ mod city_roster {
         /// of the roster for the reason `vision` is one: it travels with the
         /// cities it describes through any assignment or swap.
         memory: std::cell::Cell<Option<u64>>,
-        /// City identity, owner and location for the AI's reach queries.
+        /// City identity, owner and location for fog memory and AI reach.
         /// Lives with the roster so even a whole-roster swap is safe.
-        envelope: std::cell::Cell<Option<u64>>,
+        locations: std::cell::Cell<Option<u64>>,
         /// Bumped alongside every `invalidate()`, so a caller outside this
         /// module can tell "some city was exposed mutably since I last
         /// looked" without paying for a content fold. `Game::suzerain_of`
@@ -4192,7 +4203,7 @@ mod city_roster {
         fn invalidate(&mut self) {
             *self.vision.get_mut() = None;
             *self.memory.get_mut() = None;
-            *self.envelope.get_mut() = None;
+            *self.locations.get_mut() = None;
             self.generation = self.generation.wrapping_add(1);
         }
 
@@ -4232,13 +4243,25 @@ mod city_roster {
         /// One fold until any city can change, including through a mutable
         /// iterator. A speculative branch starts with its parent's answer.
         #[inline]
-        pub(crate) fn envelope_stamp(&self, fold: impl FnOnce() -> u64) -> u64 {
-            if let Some(stamp) = self.envelope.get() {
+        pub(crate) fn location_stamp(&self) -> u64 {
+            if let Some(stamp) = self.locations.get() {
                 return stamp;
             }
-            let stamp = fold();
-            self.envelope.set(Some(stamp));
+            let stamp = super::vision_key_iter(self.map.values().flat_map(|city| {
+                [
+                    u64::from(city.id),
+                    city.owner as u64,
+                    city.pos.0 as u64,
+                    city.pos.1 as u64,
+                ]
+            }));
+            self.locations.set(Some(stamp));
             stamp
+        }
+
+        #[cfg(test)]
+        pub(crate) fn cached_location_stamp(&self) -> Option<u64> {
+            self.locations.get()
         }
 
         /// Whether the folded sight inputs are currently installed. Only the
@@ -4301,7 +4324,7 @@ mod city_roster {
                 map: Arc::clone(&self.map),
                 vision: std::cell::RefCell::new(self.vision.borrow().clone()),
                 memory: std::cell::Cell::new(self.memory.get()),
-                envelope: std::cell::Cell::new(self.envelope.get()),
+                locations: std::cell::Cell::new(self.locations.get()),
                 generation: self.generation,
             }
         }
@@ -4330,7 +4353,7 @@ mod city_roster {
                 map: Arc::new(items.into_iter().collect()),
                 vision: std::cell::RefCell::new(None),
                 memory: std::cell::Cell::new(None),
-                envelope: std::cell::Cell::new(None),
+                locations: std::cell::Cell::new(None),
                 generation: 0,
             }
         }
@@ -6644,6 +6667,12 @@ pub struct Player {
     /// back to one of them costs Anarchy.
     #[serde(default)]
     pub past_governments: BTreeSet<String>,
+    /// The most recent Tier 1 government, fixed once the first tier of the
+    /// Government Plaza is built. The building can finish under a later tier.
+    #[serde(default)]
+    pub tier_one_government: Option<Name>,
+    #[serde(default)]
+    pub tier_one_legacy_unlocked: bool,
     /// The government that takes power when Anarchy ends.
     #[serde(default)]
     pub pending_government: Option<String>,
@@ -6896,6 +6925,8 @@ impl Player {
             is_free_city: false,
             government: None,
             past_governments: BTreeSet::new(),
+            tier_one_government: None,
+            tier_one_legacy_unlocked: false,
             pending_government: None,
             anarchy_turns: 0,
             policies: BTreeSet::new(),

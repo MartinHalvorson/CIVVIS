@@ -3029,10 +3029,7 @@ impl Game {
                     .collect();
             pct.science += 5.0 * kinds.len() as f64;
         }
-        pct.science += self.kilwa_type_bonus_pct(city.owner, city, "scientific");
-        pct.culture += self.kilwa_type_bonus_pct(city.owner, city, "cultural");
-        pct.gold += self.kilwa_type_bonus_pct(city.owner, city, "trade");
-        pct.faith += self.kilwa_type_bonus_pct(city.owner, city, "religious");
+        self.add_kilwa_yield_pct(city, &mut pct);
         // The difficulty handicap is one more term of the same sum.
         let handicap = self.handicap_yield_pct(city.owner);
         pct.production += handicap.production;
@@ -3123,6 +3120,9 @@ impl Game {
     }
 
     pub(super) fn can_establish_industry(&self, pid: usize, pos: Pos) -> bool {
+        if !self.game_mode("monopolies") {
+            return false;
+        }
         let Some(tile) = self.map.get(pos) else {
             return false;
         };

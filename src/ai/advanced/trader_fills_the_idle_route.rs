@@ -327,6 +327,9 @@ impl AdvancedAi {
                     if self.deterrence_unit_holds(g, pid, item)
                         || self.bound_granary_holds(g, pid, cid, plan, item)
                         || self.culture_monument_finishes_first(g, pid, cid, plan, item)
+                        // `monument-first`: the Monument the city opened on
+                        // keeps its queue.
+                        || self.opening_monument_holds(g, pid, cid, plan, item)
                         || !Self::idle_route_trader_may_defer(g, pid, cid, item, at_major_war)
                     {
                         continue;
