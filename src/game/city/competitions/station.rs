@@ -85,6 +85,18 @@ mod tests {
     }
 
     #[test]
+    fn each_positive_co_leader_receives_the_flight_reward() {
+        let mut game = contest("EMERGENCY_SPACE_STATION", [45.0, 44.0, 45.0]);
+        for pid in 0..3 {
+            launch(&mut game, pid);
+        }
+        game.close_native_competition();
+        assert_eq!(game.exoplanet_speed(0), 4.0);
+        assert_eq!(game.exoplanet_speed(1), 1.0);
+        assert_eq!(game.exoplanet_speed(2), 4.0);
+    }
+
+    #[test]
     fn the_saved_reward_waits_for_the_expedition() {
         let mut game = contest("EMERGENCY_SPACE_STATION", [40.0, 10.0, 0.0]);
         game.close_native_competition();
