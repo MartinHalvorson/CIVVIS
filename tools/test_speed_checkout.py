@@ -8,14 +8,17 @@ import unittest
 
 
 WORKFLOW = Path(__file__).resolve().parents[1] / ".github/workflows/speed.yml"
+# Both jobs of the workflow fetch the base commit and decide what to measure
+# through this one action, so the commands exercised here are read from it.
+SCOPE = Path(__file__).resolve().parents[1] / ".github/actions/paired-cost-scope/action.yml"
 
 
 def baseline_step():
-    text = WORKFLOW.read_text()
-    step = text.split("      - name: Fetch pinned paired-cost baseline\n", 1)[1]
-    step = step.split("\n      - ", 1)[0]
-    script = step.split("        run: |\n", 1)[1]
-    return "\n".join(line[10:] for line in script.splitlines() if line.startswith("          "))
+    text = SCOPE.read_text()
+    step = text.split("    - name: Fetch pinned paired-cost baseline\n", 1)[1]
+    step = step.split("\n    - ", 1)[0]
+    script = step.split("      run: |\n", 1)[1]
+    return "\n".join(line[8:] for line in script.splitlines() if line.startswith("        "))
 
 
 class SpeedCheckoutTests(unittest.TestCase):
@@ -69,11 +72,15 @@ class SpeedCheckoutTests(unittest.TestCase):
 
     def test_workflow_pins_both_trees_and_scopes_the_same_build_inputs(self):
         text = WORKFLOW.read_text()
-        checkout = text.split("      - uses: actions/checkout@v4", 1)[1].split("\n      - ", 1)[0]
-        self.assertIn("ref: ${{ github.sha }}", checkout)
-        self.assertIn("fetch-depth: 1", checkout)
-        self.assertNotIn("fetch-depth: 0", checkout)
-        self.assertIn('git diff --name-only "$CIVVIS_BASE_SHA" HEAD', text)
+        checkouts = text.split("      - uses: actions/checkout@v4")[1:]
+        # The candidate job and the baseline job each start from the candidate.
+        self.assertEqual(len(checkouts), 2)
+        for checkout in checkouts:
+            checkout = checkout.split("\n      - ", 1)[0]
+            self.assertIn("ref: ${{ github.sha }}", checkout)
+            self.assertIn("fetch-depth: 1", checkout)
+            self.assertNotIn("fetch-depth: 0", checkout)
+        self.assertIn('git diff --name-only "$CIVVIS_BASE_SHA" HEAD', SCOPE.read_text())
         self.assertIn('git checkout --detach "$CIVVIS_BASE_SHA"', text)
 
     def test_shallow_fetch_preserves_candidate_baseline_and_return_checkout(self):
