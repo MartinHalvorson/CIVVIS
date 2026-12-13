@@ -1,8 +1,36 @@
-//! Songs of the Jeli and Hallstatt Culture pay on particular plots.
+//! Songs of the Jeli and Hallstatt Culture, from the plot to the build queue.
 
 use super::*;
 
 impl Game {
+    /// The city's Production if this item replaces the current head, before
+    /// applying item-specific bonuses. Keep the ordinary yield memo intact.
+    pub(crate) fn city_production_for_item(&self, cid: u32, item: &Item) -> f64 {
+        let city = &self.cities[&cid];
+        let training = matches!(item, Item::Unit { .. } | Item::Formation { .. });
+        let current = matches!(
+            city.queue.first(),
+            Some(Item::Unit { .. } | Item::Formation { .. })
+        );
+        if current == training || !self.owns_civ_unique(city.owner, "Mali") || self.is_arena() {
+            return self.city_yields(cid).production;
+        }
+        // The other class is unique for the life of this read-only scope.
+        let memo = &self.query_memo.alternate_production;
+        if let Some((id, rate)) = memo.get() {
+            if id == cid {
+                return rate;
+            }
+        }
+        let _scope = self.query_memo();
+        let base = self.city_yields_before_palace(cid, None);
+        let rate = self
+            .city_yields_for_training(cid, base, true, Some(training))
+            .production;
+        memo.set(Some((cid, rate)));
+        rate
+    }
+
     /// Add to the Mine's printed yields both when pricing a Builder charge
     /// and when working the improvement. A pillaged Mine is already removed
     /// by the tile reader. The Production penalty offsets its base point.
@@ -61,6 +89,86 @@ mod tests {
             *g.map.tiles.get_mut(&pos).unwrap() = tile;
         }
         (g, cid, center)
+    }
+
+    #[test]
+    fn mali_trains_at_the_reduced_city_rate_before_applying_colonization() {
+        let (mut g, cid, _) = city_board();
+        g.players[0].civ = "Mali".to_string();
+        g.players[0].policies.insert(crate::name!("colonization"));
+        let settler = Item::Unit {
+            unit: crate::name!("settler"),
+        };
+        let corps = Item::Formation {
+            unit: crate::name!("warrior"),
+            formation: 1,
+        };
+        let monument = Item::Building {
+            building: crate::name!("monument"),
+        };
+        g.cities.get_mut(&cid).unwrap().queue = vec![monument.clone()];
+        g.cities.get_mut(&cid).unwrap().loyalty = 100.0;
+        let loyal = g.city_yields(cid).production;
+        // Wavering Loyalty subtracts 25 percentage points from the same
+        // base. This also detects an incorrect factor of 0.7 on net yields.
+        g.cities.get_mut(&cid).unwrap().loyalty = 70.0;
+        let ordinary = g.city_yields(cid).production;
+        let base = (loyal - ordinary) / 0.25;
+        let training = ordinary - 0.30 * base;
+        assert!(training > 0.0 && training < ordinary);
+        {
+            let _memo = g.query_memo();
+            for item in [&settler, &corps] {
+                assert!((g.city_production_for_item(cid, item) - training).abs() < 1e-9);
+            }
+            assert_eq!(g.city_production_for_item(cid, &monument), ordinary);
+            assert_eq!(g.city_yields(cid).production, ordinary);
+        }
+        g.cities.get_mut(&cid).unwrap().queue = vec![settler.clone()];
+        assert!((g.city_yields(cid).production - training).abs() < 1e-9);
+        assert_eq!(g.item_prod_mult(0, cid, Some(&settler)), 1.5);
+        assert_eq!(g.city_production_for_item(cid, &monument), ordinary);
+        g.cities.get_mut(&cid).unwrap().queue = vec![corps];
+        assert!((g.city_yields(cid).production - training).abs() < 1e-9);
+        g.cities.get_mut(&cid).unwrap().loyalty = 20.0;
+        assert_eq!(g.city_yields(cid).production, 0.0);
+    }
+
+    #[test]
+    fn mali_pays_the_building_penalty_only_on_ordinary_buildings() {
+        let (mut g, cid, pos) = city_board();
+        g.players[0].civ = "Mali".to_string();
+        let building = Item::Building {
+            building: crate::name!("monument"),
+        };
+        assert_eq!(g.item_prod_mult(0, cid, Some(&building)), 0.7);
+        for item in [
+            Item::Wonder {
+                wonder: crate::name!("pyramids"),
+                pos,
+            },
+            Item::District {
+                district: crate::name!("campus"),
+                pos,
+            },
+            Item::Project {
+                project: crate::name!("campus_research_grants"),
+            },
+            Item::Unit {
+                unit: crate::name!("builder"),
+            },
+        ] {
+            assert_eq!(g.item_prod_mult(0, cid, Some(&item)), 1.0, "{item:?}");
+        }
+        g.players[0].civ = "Gaul".to_string();
+        assert_eq!(g.item_prod_mult(0, cid, Some(&building)), 1.0);
+        let builder = Item::Unit {
+            unit: crate::name!("builder"),
+        };
+        let normal = g.city_yields(cid).production;
+        assert_eq!(g.city_production_for_item(cid, &builder), normal);
+        g.cities.get_mut(&cid).unwrap().queue = vec![builder];
+        assert_eq!(g.city_yields(cid).production, normal);
     }
 
     #[test]

@@ -2397,8 +2397,18 @@ impl Game {
     pub(crate) fn city_yields_from_palace(
         &self,
         cid: u32,
+        ys: Yields,
+        apply_observation: bool,
+    ) -> Yields {
+        self.city_yields_for_training(cid, ys, apply_observation, None)
+    }
+
+    fn city_yields_for_training(
+        &self,
+        cid: u32,
         mut ys: Yields,
         apply_observation: bool,
+        training: Option<bool>,
     ) -> Yields {
         let city = &self.cities[&cid];
         if self.city_has_palace(city) {
@@ -3020,6 +3030,21 @@ impl Game {
         // "+7 from Worked Tiles", total 7, while the model paid it **0**.
         let band = band + (Self::loyalty_yield_mult(city.loyalty) - 1.0) * 100.0;
         pct.production += band;
+        // TRAIT_LESS_UNIT_PRODUCTION is on the city's Production ledger.
+        // At t44 of civvis-t11-20261208T215049Z a Settler earned 11 base
+        // with -10% Amenities and -30% here, giving 6.6. Colonization
+        // then applied to that rate, for 10 progress. The building penalty
+        // instead belongs to item_prod_mult and leaves the ledger alone.
+        if self.owns_civ_unique(city.owner, "Mali")
+            && training.unwrap_or_else(|| {
+                matches!(
+                    city.queue.first(),
+                    Some(Item::Unit { .. } | Item::Formation { .. })
+                )
+            })
+        {
+            pct.production -= 30.0;
+        }
         pct.gold += band;
         pct.science += band;
         pct.culture += band;

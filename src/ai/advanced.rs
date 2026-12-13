@@ -17907,14 +17907,7 @@ impl AdvancedAi {
 
     fn expansion_pays_back_for(&self, g: &Game, pid: usize, cid: u32) -> bool {
         let remaining = g.max_turns.saturating_sub(g.turn) as f64;
-        let production = g.city_yields(cid).production.max(1.0);
-        let build = g.item_remaining_cost_for_city(
-            pid,
-            cid,
-            &Item::Unit {
-                unit: "settler".into(),
-            },
-        ) / production;
+        let build = self.settler_factory_turns(g, pid, cid);
         remaining > build + g.standard_duration(SETTLE_LAG + SETTLE_PAYBACK) as f64
     }
 
@@ -25389,7 +25382,8 @@ impl AdvancedAi {
         let settler = Item::Unit {
             unit: crate::name!("settler"),
         };
-        g.item_remaining_cost_for_city(pid, cid, &settler) / g.city_yields(cid).production.max(1.0)
+        g.item_remaining_cost_for_city(pid, cid, &settler)
+            / g.city_production_for_item(cid, &settler).max(1.0)
     }
 
     /// Whether `cid` should consume one of the still-open Settler slots.
@@ -25634,7 +25628,7 @@ impl AdvancedAi {
         {
             return turns;
         }
-        let production = g.city_yields(cid).production.max(1.0);
+        let production = g.city_production_for_item(cid, item).max(1.0);
         let rate = if self.victory_planning {
             (production * g.item_prod_mult(pid, cid, Some(item))).max(1.0)
         } else {

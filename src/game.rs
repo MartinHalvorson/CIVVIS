@@ -2166,6 +2166,9 @@ impl ThreatReachStamp {
 #[derive(Default)]
 pub struct QueryCache {
     yields: std::cell::RefCell<Option<crate::fast_map::FastMap<u32, Yields>>>,
+    // Mali alone can change its city Production by switching between units
+    // and other items. A menu sweep prices many items in the same city.
+    alternate_production: std::cell::Cell<Option<(u32, f64)>>,
     // Appeal is read far more often than anything else in this cache: the
     // settle and district planners sweep whole regions of the map, and every
     // sweep asks the same tiles again. Measured over a 150-turn six-player
@@ -2684,6 +2687,7 @@ impl Drop for QueryMemo<'_> {
     fn drop(&mut self) {
         if self.outermost {
             *self.game.query_memo.yields.borrow_mut() = None;
+            self.game.query_memo.alternate_production.set(None);
             *self.game.query_memo.appeal.borrow_mut() = None;
             *self.game.query_memo.tile_yields.borrow_mut() = None;
             *self.game.query_memo.district_yields.borrow_mut() = None;

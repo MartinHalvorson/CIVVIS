@@ -254,11 +254,14 @@
   "Mali": {
     "leader": "Mansa Musa",
     "ability": "songs_of_the_jeli",
-    "note": "Songs of the Jeli gives City Centers +1 Food and +1 Faith per adjacent Desert or Desert Hills tile. Mines give +4 Gold and -1 Production.",
+    "note": "Songs of the Jeli gives City Centers +1 Food and +1 Faith per adjacent Desert or Desert Hills tile. Mines give +4 Gold and -1 Production. Production is reduced by 30% toward units and non-Wonder buildings.",
     "agenda": "trade_caravans",
     "traits": [
       "pursue_diplomatic_victory"
     ],
+    "effects": {
+      "building_production_pct": -30
+    },
     "start_bias": {
       "terrain": [
         "desert"

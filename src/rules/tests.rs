@@ -388,10 +388,11 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // match the Gathering Storm menu, including the New Deal succession.
     // Mali and Gaul earn their Mine yields on worked plots. Mali's Food
     // and Faith follow the desert beside the City Center. Remove the flat
-    // city payments from civs.json.
+    // city payments from civs.json. TRAIT_LESS_BUILDING_PRODUCTION
+    // applies -30% to non-Wonder buildings.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:6f3129c887c2bc80"
+        "fnv1a64:de5d314eb9175d83"
     );
 }
 
