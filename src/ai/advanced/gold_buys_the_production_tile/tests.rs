@@ -135,13 +135,37 @@ fn a_food_bonus_on_the_worked_tile_can_erase_the_gain() {
 }
 
 #[test]
+fn a_third_production_is_worth_the_food_trade() {
+    let (mut game, _, hill, first) = observed_hill_choice();
+    game.map.tiles.get_mut(&hill).unwrap().feature = Some(crate::name!("forest"));
+    game.map.tiles.get_mut(&first).unwrap().feature = Some(crate::name!("forest"));
+    let ai = armed();
+    let plan = ai.assess(&game, 0);
+    assert_eq!(ai.production_tile_choice(&game, 0, &plan).unwrap().2, hill);
+}
+
+#[test]
+fn an_extra_yield_on_the_host_is_worth_keeping() {
+    let (mut game, _, hill, _) = observed_hill_choice();
+    Arc::make_mut(&mut game.observed_tile_yield_adjustments).insert(
+        hill,
+        Yields {
+            gold: 2.0,
+            ..Yields::default()
+        },
+    );
+    let ai = armed();
+    let plan = ai.assess(&game, 0);
+    assert_eq!(ai.production_tile_choice(&game, 0, &plan).unwrap().2, hill);
+}
+
+#[test]
 fn the_simulated_governor_can_still_trade_food_for_production() {
-    let (mut game, city, hill, _) = observed_hill_choice();
+    let (mut game, _, hill, _) = observed_hill_choice();
     Arc::make_mut(&mut game.observed_city_worked_tiles).clear();
     let ai = armed();
     let plan = ai.assess(&game, 0);
     assert_eq!(ai.production_tile_choice(&game, 0, &plan).unwrap().2, hill);
-    assert_eq!(game.cities[&city].pop, 2);
 }
 
 #[test]

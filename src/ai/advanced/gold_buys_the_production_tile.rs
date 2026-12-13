@@ -31,7 +31,8 @@
 //! In an observed city the host assigns the workers. Of 191 plain 1 Food,
 //! 2 Production purchases that offered no gain in combined Food and Production
 //! over a lower-production job, 148 went unworked for the next ten turns
-//! (Deity Science, Dec 6–12). Check the exchange against one actual worker.
+//! (Deity Science, Dec 6–12). Check this marginal purchase against the actual
+//! assignments. Keep richer tiles and visible resources eligible.
 
 use super::*;
 
@@ -46,6 +47,34 @@ const PRODUCTION_TILE_ATTACK_MEMORY: u32 = 4;
 
 /// One candidate: (production, food, cheaper-first price, city, tile).
 type Candidate = (i64, i64, i64, u32, Pos);
+
+/// An observed city may keep the citizen on the better Food tile. Only
+/// screen the bare minimum purchase. A richer tile or a resource can pay
+/// for the land even if the governor waits to assign a worker.
+fn plain_tile_lacks_upgrade(g: &Game, pid: usize, cid: u32, pos: Pos) -> bool {
+    let Some(worked) = g.observed_city_worked_tiles.get(&cid) else {
+        return false;
+    };
+    let tile = g.workable_tile_yields(pos);
+    if tile.food >= 2.0
+        || tile.production > PRODUCTION_TILE_MIN_PRODUCTION
+        || tile.gold > 0.0
+        || tile.science > 0.0
+        || tile.culture > 0.0
+        || tile.faith > 0.0
+        || g.map.tiles[&pos]
+            .resource
+            .as_deref()
+            .is_some_and(|res| g.resource_visible_to(pid, res))
+    {
+        return false;
+    }
+    !worked.iter().any(|&old| {
+        let prior = g.workable_tile_yields(old);
+        tile.production >= prior.production + 1.0
+            && tile.food + tile.production > prior.food + prior.production
+    })
+}
 
 impl AdvancedAi {
     /// See the module. True when a tile was bought. Exact no-op with the gene
@@ -125,7 +154,7 @@ impl AdvancedAi {
                 .city_citizen_plan(cid)
                 .worked_tiles
                 .iter()
-                .map(|pos| g.workable_tile_yields(*pos).production)
+                .map(|pos| g.modeled_tile_yields(*pos).production)
                 .min_by(f64::total_cmp)
             else {
                 continue;
@@ -137,30 +166,13 @@ impl AdvancedAi {
                 if cost > budget + 1e-9 {
                     continue;
                 }
-                let yields = g.workable_tile_yields(pos);
+                let yields = g.modeled_tile_yields(pos);
                 if yields.production < PRODUCTION_TILE_MIN_PRODUCTION
                     || yields.food < 1.0
                     || yields.production < poorest + 1.0
+                    || plain_tile_lacks_upgrade(g, pid, cid, pos)
                 {
                     continue;
-                }
-                // Below the two Food a citizen consumes, a Production gain
-                // can cost as much Food. The host rarely works that swap.
-                // A visible resource can pay even without a worker.
-                if let Some(worked) = g.observed_city_worked_tiles.get(&cid) {
-                    if yields.food < 2.0
-                        && !g.map.tiles[&pos]
-                            .resource
-                            .as_deref()
-                            .is_some_and(|res| g.resource_visible_to(pid, res))
-                        && !worked.iter().any(|&old| {
-                            let prior = g.workable_tile_yields(old);
-                            yields.production >= prior.production + 1.0
-                                && yields.food + yields.production > prior.food + prior.production
-                        })
-                    {
-                        continue;
-                    }
                 }
                 let key: Candidate = (
                     (yields.production * 100.0).round() as i64,
