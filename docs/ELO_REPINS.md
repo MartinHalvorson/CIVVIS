@@ -2500,6 +2500,22 @@ half of the base 200. Masonry opens at action 865. Seed 73 is unchanged.
 The same five profiles and frozen planner move from **17,031 decisions /
 `0x4249_0366_10f8_2d8c`** to **17,085 decisions / `0x60d7_e1cf_30b1_23fc`**.
 
+## v64 (2026-12-13) — Revelation retires when Greece earns its Prophet
+
+The Gathering Storm `ObsoletePolicies` row for Revelation names the Great
+Prophet class. A player who has earned a Prophet cannot earn another.
+The engine now removes that player's Revelation when the Prophet arrives.
+Other classes retire their cards when the last person is taken. Civic
+successors also retire old cards as soon as the civic is completed.
+
+The first changed decision on three profiles is Greece filling the newly
+vacant wildcard with Colonization just before founding a religion. It
+happens at action 2,010 on 31337, 3,187 on 424242 and 1,935 on 8675309.
+Seeds 73 and 95000000 play the same actions throughout.
+
+The same five profiles and frozen planner move from **17,085 decisions /
+`0x60d7_e1cf_30b1_23fc`** to **17,363 decisions / `0x7e6f_7a11_fee8_30ec`**.
+
 ## v53 (2026-11-10) — volcanoes, fissures, seams, lakes and Woods follow the shipped map scripts
 
 A rules correction in map generation (`src/mapgen.rs`, `src/mapgen/lakes.rs`),
