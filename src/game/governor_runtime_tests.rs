@@ -2016,9 +2016,9 @@ fn lumber_mills_reach_rainforest_only_at_mercantilism() {
 }
 
 #[test]
-fn governor_promotions_speed_their_district_buildings() {
-    // Connoisseur, Divine Architect and Provision each pair a headline
-    // effect with a Production bonus for one district's buildings.
+fn the_three_governor_promotions_keep_their_listed_effects_only() {
+    // Gathering Storm GovernorPromotionModifiers has one attachment on
+    // each of these promotions. None accelerates district buildings.
     let mut game = Game::new_full(1, 24, 16, 91_951, 200, 0, false);
     let city = found_capital(&mut game, 0);
     let sites: Vec<Pos> = game.cities[&city]
@@ -2050,9 +2050,37 @@ fn governor_promotions_speed_their_district_buildings() {
     appoint_established(&mut game, 0, "pingala", city, &["connoisseur"]);
     appoint_established(&mut game, 0, "moksha", city, &["divine_architect"]);
     appoint_established(&mut game, 0, "magnus", city, &["provision"]);
-    assert_eq!(speed(&game, "amphitheater"), before[0] + 0.2);
-    assert_eq!(speed(&game, "shrine"), before[1] + 0.2);
-    assert_eq!(speed(&game, "workshop"), before[2] + 0.2);
+    for effect in [
+        "culture_per_pop",
+        "faith_purchase_districts",
+        "settler_no_population",
+    ] {
+        assert_eq!(game.governor_effect(0, city, effect), 1.0, "{effect}");
+    }
+    let prices = |g: &Game| {
+        [
+            speed(g, "amphitheater"),
+            speed(g, "shrine"),
+            speed(g, "workshop"),
+        ]
+    };
+    assert_eq!(prices(&game), before);
+
+    // A rules overlay can still grant these effects explicitly, from an
+    // appointment or a promotion, at its own percentage.
+    let mut files = Rules::shipped_values();
+    let governors = files.get_mut("governors").unwrap();
+    governors["pingala"]["promotions"]["connoisseur"]["effects"]
+        ["theater_square_building_production_pct"] = serde_json::json!(15);
+    governors["magnus"]["effects"]["industrial_zone_building_production_pct"] =
+        serde_json::json!(25);
+    governors["moksha"]["promotions"]["divine_architect"]["effects"]
+        ["holy_site_building_production_pct"] = serde_json::json!(30);
+    game.rules = std::sync::Arc::new(Rules::from_values(files).unwrap());
+    assert_eq!(
+        prices(&game),
+        [before[0] + 0.15, before[1] + 0.30, before[2] + 0.25]
+    );
 }
 
 #[test]

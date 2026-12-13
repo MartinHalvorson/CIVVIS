@@ -386,9 +386,11 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // with Production as well as buy them with Faith.
     // The remaining civic successors and Great Person class limits now
     // match the Gathering Storm menu, including the New Deal succession.
+    // Provision, Divine Architect and Connoisseur grant no Production
+    // toward the buildings of their respective districts.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:5e21a49fbcb4ee38"
+        "fnv1a64:ff3759a43f7c1ea0"
     );
 }
 
