@@ -43,15 +43,14 @@ jobs:
   local:
     runs-on: ubuntu-latest
     timeout-minutes: 120
-    strategy:
-      fail-fast: false
-      matrix:
-        setting: ["old a", "new a", "old b", "new b"]
+    # Eighth run: ONE runner, both settings one after the other on it. The
+    # seventh used four runners for forty-five minutes each while the
+    # account's forty were all taken, and was stopped. A pair on one machine
+    # is also the better comparison: runners differ by more than the setting.
     env:
       CARGO_PROFILE_CI_LTO: "off"
       CARGO_TERM_COLOR: never
       RUSTFLAGS: -C link-arg=-fuse-ld=lld
-      SETTING: ${{ matrix.setting }}
       GENE: defend_force_holds_the_city
     steps:
       - uses: actions/checkout@v4
@@ -62,8 +61,7 @@ jobs:
         run: |
           set -uo pipefail
           unset CARGO_INCREMENTAL CI GITHUB_ACTIONS
-          case "$SETTING" in new*) export CARGO_PROFILE_CI_CODEGEN_UNITS=256 ;; esac
-          echo "CARGO_INCREMENTAL=${CARGO_INCREMENTAL:-unset} CARGO_PROFILE_CI_CODEGEN_UNITS=${CARGO_PROFILE_CI_CODEGEN_UNITS:-unset} CARGO_PROFILE_CI_LTO=$CARGO_PROFILE_CI_LTO"
+          SETTING=start
           : > "$RUNNER_TEMP/results.txt"
           say() { echo "RESULT $SETTING: $*" | tee -a "$RUNNER_TEMP/results.txt"; }
 
@@ -96,34 +94,31 @@ jobs:
           PY
           }
           all="cargo test --profile ci --locked"
+          for SETTING in "16 units" "256 units"; do
+            unset CARGO_PROFILE_CI_CODEGEN_UNITS
+            case "$SETTING" in 256*) export CARGO_PROFILE_CI_CODEGEN_UNITS=256 ;; esac
+            export CARGO_TARGET_DIR="$PWD/target-${SETTING%% *}"
+            echo "== $SETTING: CARGO_INCREMENTAL=${CARGO_INCREMENTAL:-unset} CI=${CI:-unset} units=${CARGO_PROFILE_CI_CODEGEN_UNITS:-profile}"
 
-          echo "== from nothing"
-          timed "every test target built from nothing" $all --no-run
-          say "build directory $(du -sm target | cut -f1) MB, of which the incremental cache $(du -sm target/ci/incremental 2>/dev/null | cut -f1) MB"
-          timed "built again, nothing changed" $all --no-run
+            timed "every test target built from nothing" $all --no-run
+            say "build directory $(du -sm "$CARGO_TARGET_DIR" | cut -f1) MB, of which the incremental cache $(du -sm "$CARGO_TARGET_DIR/ci/incremental" 2>/dev/null | cut -f1) MB"
+            timed "the command with the gene's name after it, nothing to build" $all "$GENE"
+            timed "the same with --lib, nothing to build" $all --lib "$GENE"
 
-          echo "== one gene's tests, with the filter after the command"
-          timed "the command with the gene's name after it, nothing to build" $all "$GENE"
+            edit "src/ai/advanced/$GENE.rs" '\n(pub(\([a-z]+\))? )?fn \w+\([^)]*\)[^{;]*\{\n'
+            timed "after an edit of the gene's module: the command with the gene's name after it" $all "$GENE"
 
-          echo "== one line in the gene module's own code"
-          edit "src/ai/advanced/$GENE.rs" '\n(pub(\([a-z]+\))? )?fn \w+\([^)]*\)[^{;]*\{\n'
-          timed "after an edit of the gene's module: the command with the gene's name after it" $all "$GENE"
+            edit "src/ai/advanced/$GENE/tests.rs" '#\[test\]\n\s*fn \w+\(\) \{\n'
+            timed "after an edit of its tests: the command with the gene's name after it" $all "$GENE"
 
-          echo "== one line in that module's tests"
-          edit "src/ai/advanced/$GENE/tests.rs" '#\[test\]\n\s*fn \w+\(\) \{\n'
-          timed "after an edit of its tests: the command with the gene's name after it" $all "$GENE"
+            edit "src/ai/advanced/$GENE/tests.rs" '#\[test\]\n\s*fn \w+\(\) \{\n'
+            timed "after a second edit of its tests: the same with --lib" $all --lib "$GENE"
 
-          echo "== a second line in that module's tests, unit tests only"
-          edit "src/ai/advanced/$GENE/tests.rs" '#\[test\]\n\s*fn \w+\(\) \{\n'
-          timed "after a second edit of its tests: the same with --lib" $all --lib "$GENE"
+            edit "src/ai/advanced/$GENE.rs" '\n(pub(\([a-z]+\))? )?fn \w+\([^)]*\)[^{;]*\{\n'
+            timed "after a second edit of the gene's module: the same with --lib" $all --lib "$GENE"
 
-          echo "== a third line, every target again"
-          edit "src/ai/advanced/$GENE/tests.rs" '#\[test\]\n\s*fn \w+\(\) \{\n'
-          timed "after a third edit of its tests: every test target rebuilt, none run" $all --no-run
-          say "build directory now $(du -sm target | cut -f1) MB, of which the incremental cache $(du -sm target/ci/incremental 2>/dev/null | cut -f1) MB"
-
-          echo "== everything, as the checklist asks"
-          timed "the whole command, nothing to build" timeout 3000 $all
+            rm -rf "$CARGO_TARGET_DIR"
+          done
 
           echo
           echo "======== results"
