@@ -319,7 +319,11 @@ impl AdvancedAi {
                         self.settle_site_frontier_loyalty_verdict_with(g, pid, *pos, &forecast)
                             .is_none()
                     }
-                    && Self::site_forecast_revolt(g, pid, *pos, &forecast)
+                    // `pressed-site-sends-the-governor`: less a revolt the
+                    // Governor we can send would stop; the forecast itself
+                    // with the gene off.
+                    && self
+                        .unheld_site_revolt(g, pid, *pos, &forecast)
                         .filter(|(_, turns)| {
                             science_targeted || *turns < STRANDED_SITE_MIN_HOLD_TURNS
                         })

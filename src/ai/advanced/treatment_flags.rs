@@ -1128,6 +1128,11 @@ impl AdvancedAi {
         /// defensive Inquisition; see
         /// `advanced/religion_seat_enhances_before_the_inquisition.rs`.
         religion_seat_enhances_before_the_inquisition => enable_religion_seat_enhances_before_the_inquisition, disable_religion_seat_enhances_before_the_inquisition;
+        /// Opt-in gene `pressed-site-sends-the-governor`: a settle site whose
+        /// Loyalty forecast fails only by a Governor's 8 is held by the
+        /// Governor we can send, and it goes at once; see
+        /// `ai/pressed_site_sends_the_governor.rs`.
+        base.pressed_site_sends_the_governor => enable_pressed_site_sends_the_governor, disable_pressed_site_sends_the_governor;
         // ---- append: s-s --------------------------------------------
         /// Opt-in gene `space-person-is-worth-the-wait`; see
         /// `advanced/space_person_is_worth_the_wait.rs`.

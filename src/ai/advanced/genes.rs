@@ -7437,6 +7437,16 @@ pub const GENES: &[Gene] = &[
     // no rival faith holds a city of ours, the Apostle evangelizes first.
     // Opt-in; see `advanced/religion_seat_enhances_before_the_inquisition.rs`.
     Gene { tag: "religion-seat-enhances-before-the-inquisition", field: "religion_seat_enhances_before_the_inquisition", kind: Kind::OptIn, enable: AdvancedAi::enable_religion_seat_enhances_before_the_inquisition, disable: AdvancedAi::disable_religion_seat_enhances_before_the_inquisition },
+    // Live Standard 2026-12-10..13: 97 distinct sites refused before t100
+    // for a forecast Loyalty loss of 8 or less a turn (31 at 4 or less), in
+    // 38 of 63 games, while the forecast never counts the Governor every seat
+    // has by about t30 and loyalty-rate-alarm (live) sends to the city that
+    // flips soonest. Immortal 171044Z refused -3.0 sites ("revolting in about
+    // 34 turns") with a Settler beside its capital t18-57 and two cities at
+    // t60 against the rivals' seven; lost to Science. With the gene a loss of
+    // 6 or less is held while a Governor is free to go, and a pressed colony
+    // takes it at once. Opt-in; see `ai/pressed_site_sends_the_governor.rs`.
+    Gene { tag: "pressed-site-sends-the-governor", field: "pressed_site_sends_the_governor", kind: Kind::OptIn, enable: AdvancedAi::enable_pressed_site_sends_the_governor, disable: AdvancedAi::disable_pressed_site_sends_the_governor },
     // ---- append: s-s ------------------------------------------------
     // `space-person-is-worth-the-wait`: the four space-race people were offered
     // 104 times in T11/T12 2026-12-05..08 and we took 31; holding their cost
