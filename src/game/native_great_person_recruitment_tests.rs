@@ -18,8 +18,8 @@ fn recruit(game: &mut Game, kind: &str) -> Result<(), String> {
 
 #[test]
 fn native_gp_unknown_merchant_does_not_pay_crassus_gold() {
-    let mut game = native_offer("merchant", "masaru_ibuka");
-    assert!(!game.rules.great_people.contains_key("masaru_ibuka"));
+    let mut game = native_offer("merchant", "sarah_breedlove");
+    assert!(!game.rules.great_people.contains_key("sarah_breedlove"));
     assert_eq!(
         game.current_great_person("merchant").unwrap().0,
         "marcus_licinius_crassus"
@@ -41,7 +41,7 @@ fn native_gp_unknown_merchant_does_not_pay_crassus_gold() {
     assert!(game.retired_great_people.is_empty());
     assert_eq!(
         game.live_great_person_offer_individual(0, "merchant"),
-        Some("masaru_ibuka")
+        Some("sarah_breedlove")
     );
     assert!(!game.great_person_class_offered_now(0, "merchant"));
 }
@@ -257,6 +257,9 @@ fn native_gp_mirror_uses_host_price_without_the_unrelated_gold_reward() {
     assert_eq!(game.gp_cost(0, "merchant"), 660.0);
     assert_eq!(game.live_great_person_offer_blocker(0, "merchant"), None);
     recruit(&mut game, "merchant").unwrap();
+    assert!(!game.players[0]
+        .counters
+        .contains_key("great_person:industrial_zone_tourism"));
     assert_eq!(game.players[0].gold, 200.0);
     assert_eq!(game.players[0].gpp["merchant"], 0.0);
     assert!(!game.great_person_class_offered_now(0, "merchant"));

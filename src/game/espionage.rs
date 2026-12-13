@@ -707,12 +707,33 @@ impl Game {
         visitors > 0 && visitors > self.domestic_tourists(city.owner)
     }
 
+    /// Read only an offer from this Spy's current operation menu. A future
+    /// turn of a rollout can retain facts from an older board.
+    fn current_spy_offer(&self, id: u32, kind: &str) -> Option<&HostSpyTarget> {
+        let facts = self.host_unit_facts.get(&id)?;
+        if !facts.spy_missions.as_ref()?.contains(kind) {
+            return None;
+        }
+        let offer = facts.spy_targets.as_ref()?.get(kind)?;
+        (offer.observed_turn == Some(self.turn)).then_some(offer)
+    }
+
     /// Quote the operation once at dispatch, using the same clock for the
     /// victory planners and the simulator. UnitOperations.Turns scales with
     /// GameSpeeds.CostMultiplier. On Online the host's GetSpyOperationEndTurn
     /// gives 4 turns for an 8-turn mission and 8 for a 16-turn Counterspy.
     pub(crate) fn spy_mission_duration(&self, spy: &Spy, kind: &str) -> Option<u32> {
         let (base_duration, _) = Self::spy_mission_spec(kind)?;
+        // EspionagePopup.lua:72 shows the complete, already discounted
+        // duration. Only trust this Spy's current offer. After a turn in a
+        // rollout, or with an older export, fall through to the rules.
+        if let Some(turns) = self
+            .current_spy_offer(spy.id, kind)
+            .and_then(|offer| offer.turns)
+            .filter(|t| (1..=u32::from(u16::MAX)).contains(t))
+        {
+            return Some(turns);
+        }
         let base = self.game_speed.scale(f64::from(base_duration));
         if kind == "counterspy" {
             return Some(base as u32);
