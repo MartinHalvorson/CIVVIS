@@ -8930,6 +8930,31 @@ fn luxury_payment_uses_our_column_for_each_partner() {
             Some("LUXURY_ANY;RESOURCE_MARBLE=1")
         );
     }
+    // At four spares the existing swap offers two copies. Another
+    // resource being unavailable must not shrink a legal two-copy lot.
+    state.rivals[0] = seller(2, serde_json::json!({"RESOURCE_MARBLE":2}));
+    let mut orders = vec![];
+    assert_eq!(
+        append_luxury_swap_order(&state, &mut orders, Some(&lacks)),
+        None
+    );
+    assert_eq!(
+        orders[0].verb.as_deref(),
+        Some("LUXURY_ANY;RESOURCE_MARBLE=2")
+    );
+
+    // Week 15 starts at seller 2 (15 % 3). An unavailable third seller
+    // should not redirect an already payable offer to seller 5.
+    state.rivals[1] = seller(5, serde_json::json!({"RESOURCE_MARBLE":1}));
+    state.rivals.push(seller(6, serde_json::json!([])));
+    let mut orders = vec![];
+    assert_eq!(
+        append_luxury_swap_order(&state, &mut orders, Some(&lacks)),
+        None
+    );
+    assert_eq!(orders[0].subject, Some(2));
+    state.rivals.truncate(1);
+
     // Our single Pearl still stays home. Only the strategic arm can pay.
     state.rivals[0] = seller(
         2,

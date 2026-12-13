@@ -2784,7 +2784,7 @@ fn luxury_swap_order(
         .flat_map(|verb| verb.split([',', ';']))
         .filter_map(|part| part.split_once('=').map(|(name, _)| name))
         .collect();
-    let spares: Vec<(&str, f64)> = counts
+    let mut spares: Vec<(&str, f64)> = counts
         .iter()
         .filter(|(name, _)| !selling.contains(name.as_str()) && !stale(name.as_str()))
         .map(|(name, count)| (name.as_str(), (count.floor() - 1.0).max(0.0)))
@@ -2793,6 +2793,27 @@ fn luxury_swap_order(
     if spares.is_empty() {
         return Some("luxury_swap_hold:no_spare");
     }
+    spares.sort_by(|left, right| {
+        right
+            .1
+            .partial_cmp(&left.1)
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then_with(|| left.0.cmp(right.0))
+    });
+    let held: f64 = spares.iter().map(|(_, spare)| spare).sum();
+    // One copy of the first spare offered; two copies once four or more are
+    // held: one each of the first two, or two of a lone type that has them.
+    let give = |offered: &[(&str, f64)]| {
+        if held < LUXURY_SWAP_SECOND_COPY_SPARES {
+            format!("{}=1", offered[0].0)
+        } else if offered.len() > 1 {
+            format!("{}=1,{}=1", offered[0].0, offered[1].0)
+        } else if offered[0].1 >= 2.0 {
+            format!("{}=2", offered[0].0)
+        } else {
+            format!("{}=1", offered[0].0)
+        }
+    };
     let recent = |turn: Option<i64>| {
         turn.is_some_and(|at| at >= 0 && i64::from(state.turn) - at < LUXURY_SWAP_DENOUNCE_TURNS)
     };
@@ -2819,45 +2840,39 @@ fn luxury_swap_order(
     }
     partners.sort_by_key(|rival| rival.player);
     let week = (state.turn / LUXURY_BUY_CADENCE) as usize;
-    // Count only copies we can offer this particular partner. The board
-    // still decides which of those types it needs. Unknown needs rank last.
+    // Keep the board's fit order and the existing seller rotation. A
+    // different seller's limits must not displace an already payable ask.
     let mut fitted = Vec::new();
     for rival in partners {
-        let mut held = 0.0;
         let mut fit = Vec::new();
         for &(name, spare) in &spares {
-            let count = spare.min(f64::from(luxury_payment_limit(rival, name)));
-            if count < 1.0 {
-                continue;
-            }
-            held += count;
             let needed = lacks.and_then(|check| check(rival.player as i64, name));
             if needed != Some(false) {
-                fit.push((name, count, needed.is_some()));
+                fit.push((name, spare, needed.is_some()));
             }
         }
         if !fit.is_empty() {
-            fitted.push((rival, held, fit));
+            fit.sort_by_key(|(_, _, known)| !*known);
+            fitted.push((rival, fit));
         }
     }
     if fitted.is_empty() {
         return Some("luxury_swap_hold:no_fit");
     }
-    let index = week % fitted.len();
-    let (partner, held, mut fit) = fitted.swap_remove(index);
-    fit.sort_by(|a, b| {
-        b.2.cmp(&a.2)
-            .then_with(|| b.1.total_cmp(&a.1))
-            .then_with(|| a.0.cmp(b.0))
-    });
-    let given = if held < LUXURY_SWAP_SECOND_COPY_SPARES {
-        format!("{}=1", fit[0].0)
-    } else if fit.len() > 1 {
-        format!("{}=1,{}=1", fit[0].0, fit[1].0)
-    } else if fit[0].1 >= 2.0 {
-        format!("{}=2", fit[0].0)
-    } else {
-        format!("{}=1", fit[0].0)
+    let start = week % fitted.len();
+    fitted.rotate_left(start);
+    let Some((partner, given)) = fitted.into_iter().find_map(|(rival, fit)| {
+        let offered: Vec<_> = fit
+            .into_iter()
+            .filter_map(|(name, spare, _)| {
+                let cap = luxury_payment_limit(rival, name);
+                (cap > 0).then_some((name, spare.min(f64::from(cap))))
+            })
+            .take(2)
+            .collect();
+        (!offered.is_empty()).then(|| (rival, give(&offered)))
+    }) else {
+        return Some("luxury_swap_hold:no_fit");
     };
     let income = state
         .gold_per_turn
@@ -3019,13 +3034,19 @@ fn luxury_strategic_ask(
     {
         payable.retain(|spare| spare.resource != "RESOURCE_HORSES");
     }
-    partners.retain(|rival| payable.iter().any(|spare| accepts(rival, spare)));
     if partners.is_empty() {
         return Some("luxury_strategic_hold:no_partner");
     }
     partners.sort_by_key(|rival| rival.player);
     let week = (state.turn / LUXURY_BUY_CADENCE) as usize;
-    let partner = partners[week % partners.len()];
+    let start = week % partners.len();
+    partners.rotate_left(start);
+    let Some(partner) = partners
+        .into_iter()
+        .find(|rival| payable.iter().any(|spare| accepts(rival, spare)))
+    else {
+        return Some("luxury_strategic_hold:no_partner");
+    };
     let seller = partner.player as i64;
     let worth = f64::from(
         (LUXURY_BUY_CEILING_BASE
