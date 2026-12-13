@@ -8,8 +8,11 @@ use crate::Pos;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
+mod strike_projection;
+use strike_projection::{MovementReachCache, Projections};
+
 pub(super) struct MovementRiskFrame {
-    envelopes: Arc<AttackEnvelopes>,
+    envelopes: Projections,
     target_city: Option<u32>,
     target: Pos,
     assault_positions: BTreeSet<Pos>,
@@ -17,15 +20,6 @@ pub(super) struct MovementRiskFrame {
     ready: usize,
 }
 
-// The existing per-enemy cache invalidates a reach when anything in its
-// movement footprint (including adjacent ZOC sources) changes. Reuse that
-// identity for the corrected strike reach too: moving a distant Builder must
-// not flood every visible enemy's movement again. Arcs prevent address reuse.
-#[derive(Default)]
-struct MovementReachCache {
-    table: Option<(Arc<AttackEnvelopes>, Arc<AttackEnvelopes>)>,
-    enemies: BTreeMap<(usize, u32), (Arc<EnvelopeReach>, Arc<EnvelopeReach>)>,
-}
 thread_local! {
     static MOVEMENT_REACH: std::cell::RefCell<MovementReachCache> = std::cell::RefCell::new(MovementReachCache::default());
 }
@@ -105,71 +99,7 @@ impl BasicAi {
         target: Pos,
         members: Option<&[u32]>,
     ) -> MovementRiskFrame {
-        let source = self.enemy_attack_envelopes(g, pid);
-        let envelopes = MOVEMENT_REACH.with(|slot| {
-            let mut cache = slot.borrow_mut();
-            if let Some((old, reach)) = cache.table.as_ref() {
-                if Arc::ptr_eq(old, &source) {
-                    return Arc::clone(reach);
-                }
-            }
-            // Keep other seats' entries through the round; camping enemies
-            // often have unchanged reach next turn too. Bound retained worlds
-            // when a worker is reused for successive simulations.
-            if cache.enemies.len() > 1024 {
-                cache.enemies.clear();
-            }
-            // ★★★ ONE QUERY SCOPE FOR THE TABLE, AND NO COPY OF THE GAME. A
-            // strike reach used to need a board it could write to, so the
-            // first enemy this table had to recompute cost a copy of the
-            // whole game, and each enemy's flood then opened a query scope of
-            // its own on that copy because the board was written between
-            // them. `strike_reach_of` reads the board now: the floods run on
-            // `g`, under one scope, and share what a scope keeps (the air
-            // patrols, passage and traversal tables a flood asks for once per
-            // neighbour of every tile it expands).
-            let _memo = g.query_memo();
-            let mut envelopes = Vec::new();
-            let mut war = crate::ai::WarMemo::new(g, pid);
-            for unit in g.units.values() {
-                let spec = &g.rules.units[unit.kind];
-                if unit.owner == pid
-                    || !war.at_war_with(unit.owner)
-                    || spec.class != "military"
-                    || !(spec.is_melee_capable() || spec.has_ranged_attack())
-                    || !g.unit_visible_to(unit.id, pid)
-                {
-                    continue;
-                }
-                let raw = source
-                    .iter()
-                    .find(|(id, _)| *id == unit.id)
-                    .map(|(_, reach)| reach);
-                let hit = raw.and_then(|raw| {
-                    cache
-                        .enemies
-                        .get(&(pid, unit.id))
-                        .filter(|(old, _)| Arc::ptr_eq(raw, old))
-                });
-                let reach = if let Some((_, reach)) = hit {
-                    Arc::clone(reach)
-                } else {
-                    EnvelopeReach::including_strikes(
-                        raw,
-                        super::advanced::movement_strike_reach(g, pid, unit.id),
-                    )
-                };
-                if let Some(raw) = raw {
-                    cache
-                        .enemies
-                        .insert((pid, unit.id), (Arc::clone(raw), Arc::clone(&reach)));
-                }
-                envelopes.push((unit.id, reach));
-            }
-            let reach = Arc::new(envelopes);
-            cache.table = Some((source, Arc::clone(&reach)));
-            reach
-        });
+        let envelopes = MOVEMENT_REACH.with(|slot| slot.borrow_mut().project(self, g, pid));
         let target_city = g.city_at(target).filter(|cid| {
             let city = &g.cities[cid];
             city.owner != pid
@@ -218,8 +148,7 @@ impl BasicAi {
                                 g.rules.is_water(t) && spec.domain.as_deref() != Some("sea")
                             })
                             && Self::movement_hazard_damage(g, pid, *pos) == 0.0
-                            && Self::incoming_damage(g, pid, friend.id, *pos, &envelopes).total
-                                * COMBAT_ROLL_MAX
+                            && envelopes.damage(g, pid, friend.id, *pos).total * COMBAT_ROLL_MAX
                                 < f64::from(friend.hp - 15)
                     })
                     .collect();
@@ -297,10 +226,9 @@ impl BasicAi {
             .filter(|pos| g.can_move(uid, *pos))
             .collect();
         let route_escape = self.live_livelock_route_escape(uid);
-        if !std::iter::once(&here)
-            .chain(candidates.iter())
-            .any(|pos| Self::anything_can_reach(g, pid, *pos, &risk.envelopes))
-            && !route_escape
+        if !std::iter::once(&here).chain(candidates.iter()).any(|pos| {
+            Self::anything_can_reach_from(g, pid, *pos, risk.envelopes.attackers(g, pid, *pos))
+        }) && !route_escape
         {
             return None;
         }
@@ -417,13 +345,7 @@ impl BasicAi {
 
 impl MovementRiskFrame {
     pub(super) fn retain_enemies(&mut self, visible: impl Fn(u32) -> bool) {
-        self.envelopes = Arc::new(
-            self.envelopes
-                .iter()
-                .filter(|(id, _)| visible(*id))
-                .cloned()
-                .collect(),
-        );
+        self.envelopes.retain(visible);
     }
 
     fn attack_reward(&self, g: &Game, pid: usize, uid: u32, position: Pos) -> f64 {
@@ -455,7 +377,7 @@ impl MovementRiskFrame {
             .find(|enemy| {
                 g.is_at_war(pid, enemy.owner)
                     && g.unit_visible_to(enemy.id, pid)
-                    && self.envelopes.iter().any(|(id, _)| *id == enemy.id)
+                    && self.envelopes.includes(enemy.id)
             })
         else {
             return 0.0;
@@ -488,7 +410,7 @@ impl MovementRiskFrame {
     pub(super) fn score(&self, g: &Game, pid: usize, uid: u32, position: Pos, weight: f64) -> f64 {
         let unit = &g.units[&uid];
         let hazard = BasicAi::movement_hazard_damage(g, pid, position);
-        let mut incoming = BasicAi::incoming_damage(g, pid, uid, position, &self.envelopes);
+        let mut incoming = self.envelopes.damage(g, pid, uid, position);
         if g.rules.units[unit.kind].class != "military" {
             // A stacked escort that can accompany this step takes the blows
             // first. Do not mistake the protected civilian for a lone unit;
@@ -503,7 +425,7 @@ impl MovementRiskFrame {
                         && (guard.pos == position || g.reachable(guard.id).contains(&position))
                 })
             {
-                let cover = BasicAi::incoming_damage(g, pid, guard.id, position, &self.envelopes);
+                let cover = self.envelopes.damage(g, pid, guard.id, position);
                 if cover.total * COMBAT_ROLL_MAX < f64::from(guard.hp - 15) {
                     incoming.total = cover.total * 0.1 + hazard * 0.9;
                     incoming.worst = (cover.worst * 0.1).max(hazard);
