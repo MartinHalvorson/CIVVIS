@@ -1,5 +1,7 @@
 # Terminal Faith opportunities
 
+⚠ `terminal_faith_census` was removed in #7455 (2026-12-13) with the other closed experiment executables, which no workflow ran or tested. Every `terminal_faith_census` command in this document is kept as the record of how a result was measured — it does not run against this tree. The source is in the history at `4d4eb48c81` (`docs/closed/README.md`).
+
 Status: **descriptive contract frozen before implementation**. This task reads
 completed production saves. It starts no simulator, changes no controller, and
 cannot promote gameplay.

@@ -31,9 +31,8 @@ DOCS = REPO / "docs"
 BIN_FLAG = re.compile(r"--bin\s+([A-Za-z_][A-Za-z0-9_]*)")
 FEATURE_FLAG = re.compile(r"--features(?:\s+|=)([A-Za-z0-9_,-]+)")
 
-# A binary a doc may name without shipping a source file for it: the ones
-# `Cargo.toml` declares with an explicit path, and the feature-gated closed
-# experiments, which are deliberately outside `src/bin`.
+# A binary a doc may name without shipping a source file under `src/bin` for
+# it: the ones `Cargo.toml` declares with an explicit path.
 BIN_TABLE = re.compile(r'^\s*name\s*=\s*"([^"]+)"\s*$', re.MULTILINE)
 REQUIRED_FEATURES = re.compile(r"^\s*required-features\s*=\s*\[([^]]*)\]", re.MULTILINE)
 
@@ -44,7 +43,6 @@ PRODUCTION_BINARIES = {"civvis_orders"}
 def shipped_binaries() -> set[str]:
     """Every binary name `cargo build` could resolve."""
     names = {path.stem for path in (REPO / "src" / "bin").glob("*.rs")}
-    names |= {path.stem for path in (REPO / "experiments" / "closed").glob("*.rs")}
     # `[[bin]]` entries carry names that need not match any path under src/bin —
     # `civvis` is `src/main.rs`.
     manifest = (REPO / "Cargo.toml").read_text(encoding="utf-8")
@@ -107,7 +105,13 @@ REMOVED_TOOLING = {
     "age_census": "#1278",
     "ai_eval": "#2351",
     "evolve_probe": "#1278",
+    # The closed experiment executables (`experiments/closed/`), which no
+    # workflow ran or tested: these three are the ones a document gives a
+    # `--bin` command for (`docs/closed/README.md` lists all fourteen).
+    "fog_census": "#7455",
+    "gene_objective_probe": "#7455",
     "policy_eval": "#1278",
+    "science_parallelism_eval": "#7455",
 }
 
 
