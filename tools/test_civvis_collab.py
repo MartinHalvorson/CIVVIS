@@ -5751,10 +5751,16 @@ class ValidationSectionTests(QuotationFixture):
         workflow = (root / ".github" / "workflows" / "tests.yml").read_text(encoding="utf-8")
         self.assertNotIn("CODEGEN_UNITS", workflow)
         jobs = re.split(r"(?m)^  (?=[a-z][a-z0-9-]*:$)", workflow[workflow.index("\njobs:\n"):])[1:]
-        builders = [job for job in jobs if re.search(r"(?m)^\s+(?:run: |)cargo (?:nextest|test|build|check)\b", job)]
-        self.assertGreater(len(builders), 3)
-        for job in builders:
-            with self.subTest(job=job.split(":", 1)[0]):
+        # A step's `run:` or a line of its script, the step named or not.
+        builders = {job.split(":", 1)[0]: job for job in jobs
+                    if re.search(r"(?m)^\s+(?:- )?(?:run: )?cargo (?:nextest|test|build|check)\b", job)}
+        # By name, not by count: the count fell from four to three the day
+        # two of the test jobs became one, and a count has no way to say
+        # whether the scan lost a job or the gate did.
+        self.assertLessEqual({"cargo-test", "rust-target-tests", "rust-warnings", "published-build"},
+                             set(builders))
+        for name, job in builders.items():
+            with self.subTest(job=name):
                 self.assertRegex(job, r"(?m)^      CARGO_INCREMENTAL: 0$")
 
     def test_the_guide_gives_the_command_the_checklist_asks_for(self):
