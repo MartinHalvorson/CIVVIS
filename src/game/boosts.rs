@@ -11,6 +11,8 @@ use super::*;
 
 #[cfg(test)]
 mod eureka_tests;
+#[cfg(test)]
+mod inspiration_tests;
 
 impl Game {
     /// Pay a Eureka at the price in force when the trigger fires.
@@ -59,9 +61,14 @@ impl Game {
         if self.has_ability(pid, "dynastic_cycle") {
             percent += 10.0;
         }
-        // COMMEMORATION_SCIENTIFIC_GA_BOOSTS adds ten points when the
-        // Eureka fires. Selecting it in a later age keeps the earned grant.
-        if techs && self.dedication_active(pid, "free_inquiry") {
+        // COMMEMORATION_SCIENTIFIC_GA_BOOSTS and its CULTURAL counterpart
+        // add ten percentage points in the age when the boost is earned.
+        let dedication = if techs {
+            "free_inquiry"
+        } else {
+            "pen_brush_and_voice"
+        };
+        if self.dedication_active(pid, dedication) {
             percent += 10.0;
         }
         percent / 100.0
@@ -99,30 +106,33 @@ impl Game {
             if techs {
                 self.grant_eureka(pid, name);
             } else {
-                let cost = self.game_speed.scale(self.rules.civics[name.as_str()].cost);
-                let f = self.node_boost_frac(pid, &name, false);
-                self.grant_civic_inspiration(pid, name, f * cost);
+                self.grant_civic_inspiration(pid, name);
             }
         }
     }
 
     /// An Inspiration adds to the civilization's lifetime Culture when it is
-    /// awarded, even before that civic is selected. Bank ordinary tree
-    /// progress only on the active civic; a stored Inspiration still reduces
-    /// its eventual price through `do_civic`, without adding Culture again.
-    pub(super) fn grant_civic_inspiration(&mut self, pid: usize, node: Name, credit: f64) {
+    /// awarded, even before that civic is selected. Store the same credit
+    /// for selection so a change of era cannot reprice past Culture.
+    pub(super) fn grant_civic_inspiration(&mut self, pid: usize, node: Name) {
+        if self.players[pid].civics.contains(&node)
+            || !self.players[pid].boosted_civics.insert(node)
+        {
+            return;
+        }
+        let credit =
+            self.civic_cost(node.as_str()) * self.node_boost_frac(pid, node.as_str(), false);
         // Battlefield uses a fixed tactical economy with no lifetime Culture.
         // Incidental boost bookkeeping must not create a Culture economy there.
         let earns_lifetime_culture = !self.is_arena();
         let player = &mut self.players[pid];
-        if player.civics.contains(&node) || !player.boosted_civics.insert(node) {
-            return;
-        }
         if earns_lifetime_culture {
             player.culture_lifetime += credit;
         }
         if player.civic.as_deref() == Some(node.as_str()) {
             player.civic_progress += credit;
+        } else {
+            player.banked_inspirations.insert(node, credit);
         }
     }
 
@@ -172,6 +182,9 @@ impl Game {
             self.players[pid].banked_eurekas.remove(&Name::new(node));
             self.rules.techs[node].effects.clone()
         } else {
+            self.players[pid]
+                .banked_inspirations
+                .remove(&Name::new(node));
             self.rules.civics[node].effects.clone()
         };
         *self.players[pid]
@@ -255,9 +268,7 @@ impl Game {
                 continue;
             }
             if self.boost_met(pid, boost) {
-                let credit = self.node_boost_frac(pid, name.as_str(), false)
-                    * self.game_speed.scale(spec.cost);
-                self.grant_civic_inspiration(pid, name, credit);
+                self.grant_civic_inspiration(pid, name);
                 self.dedication_trigger(pid, "inspiration", 1);
             }
         }

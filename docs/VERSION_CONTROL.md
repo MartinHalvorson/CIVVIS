@@ -439,15 +439,50 @@ developer tools' tests; `rust-warnings` holds the crate at zero compiler
 warnings. The last step of `cargo-test` (`tools/ci_gate.py`) reads the other
 jobs of the same run and fails unless each passed, so a red sibling is a red
 `cargo-test`. When a pull request's `cargo-test` fails on its last step, the
-failure to read is the sibling job it names. A new job added to `tests.yml`
+failure to read is the sibling job it names. A red run of the Rust tests
+names every failing test, not the first one (`--no-fail-fast`): read the
+whole list and fix all of it before pushing again, and pass the same flag to
+`cargo nextest run` locally for the same reason. The repository's ratchets (the
+gene ledger, the fires gate, the rules and trajectory fidelity checks and the
+rest) are one of those jobs, `repository-ratchets`: it compiles nothing, runs
+on every change and answers in about a minute. A new job added to `tests.yml`
 is held to a pass by that step unless the step names it advisory, and
 `tools/test_ci_gate.py` fails until `FOLDED_CHECKS` or `ADVISORY_CHECKS` in
 `tools/civvis_collab.py` says which it is.
 
-`paired-cost` is built the same way. `paired-cost-baseline` compiles the pull
-request's base commit while `paired-cost` compiles the candidate, and
-`paired-cost` reads that job, downloads its binary and measures both on its
-own runner. A red `paired-cost-baseline` is a red `paired-cost`.
+One rule of the crate is answered before the build: shipping code may not
+call std's comparator sorts (`.sort_by(` and its three siblings; use the
+`_shared` methods of `crate::shared_sort::SharedSort`). The rule is a unit
+test and that test is the authority, but it was also the test the gate failed
+on most, 11 branches in ten days, each learning of it at the end of the
+build. `python3 tools/shared_sort_lint.py` reads the same source by the same
+steps in a second, and `tools/test_shared_sort_lint.py` holds the tree to it,
+so `collaboration-policy` and `python3 tools/run_tool_tests.py` say so first.
+
+`paired-cost` is built the same way. `paired-cost-baseline` compiles the
+baseline while `paired-cost` compiles the candidate, and `paired-cost` reads
+that job, downloads its binary and measures both on its own runner. A red
+`paired-cost-baseline` is a red `paired-cost`.
+
+Both gates compare a pull request with the `main` it is merged with: the
+first parent of the merge commit GitHub checks out, which
+`tools/ci_merged_base.py` reads. That is the baseline `paired-cost` races
+against and the commit the Rust-scope decision takes its changed paths from.
+It is not always the base commit the event names. That one lags when `main`
+has just moved (28 of 150 runs on 2026-12-13), and comparing with it counted
+what other pull requests had merged as this one's: a cost or a saving that
+was somebody else's, and the whole Rust suite for a change to documentation.
+
+`published-build` hands the tests in `beta/` the list of paths a pull request
+changes (`CIVVIS_CHANGED_PATHS`). A test that plays one self-contained page
+through in a browser may ask `beta/changed_paths.py` whether the pull request
+touches anything the page is made of, and skip when it is known not to. A
+push to `main` has no such list and runs everything. Today that is the played
+half of `beta/wizard_chess_test.py`, which was six of the job's ten minutes
+on every push for a page that is set aside. Give a test this only where a
+static test holds the page to the inputs it names, as
+`beta/changed_paths_test.py` does for that one: a skip is sound only while
+nothing outside the list can change the answer.
 
 For about an hour on 2026-07-25 this ran on two self-hosted runners instead.
 That was a workaround for the repository being *private* with unpaid metered

@@ -154,6 +154,7 @@ REGENERATED_ON_MERGE: Dict[str, Tuple[str, ...]] = {
 #: `speed.yml`, held by `tools/test_speed_ab.py`.
 FOLDED_CHECKS = {
     "paired-cost-baseline": "paired-cost",
+    "repository-ratchets": "cargo-test",
     "rust-target-tests": "cargo-test",
     "rust-tool-tests": "cargo-test",
     "rust-warnings": "cargo-test",
