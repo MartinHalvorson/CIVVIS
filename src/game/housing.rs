@@ -150,6 +150,25 @@ impl Game {
     ///   inside a category the host also fills, because a category that mixes
     ///   comparable and incomparable terms cannot be compared at all.
     pub fn city_housing_sources(&self, city: &City) -> HousingSources {
+        // The citizen plan and the growth and production forecasts often
+        // price the same city. Only the stored city can use its id as a key.
+        // A projected city may carry that id with a different set of plots
+        // or buildings. A policy trace also needs every original lookup.
+        if self.query_memo.housing.borrow().is_none()
+            || self.query_memo.policy_reads_on.get()
+            || !self
+                .cities
+                .get(&city.id)
+                .is_some_and(|stored| std::ptr::eq(stored, city))
+        {
+            return self.city_housing_sources_uncached(city);
+        }
+        crate::game::remembered(&self.query_memo.housing, city.id, || {
+            self.city_housing_sources_uncached(city)
+        })
+    }
+
+    fn city_housing_sources_uncached(&self, city: &City) -> HousingSources {
         let mut s = HousingSources::default();
         let (fresh, coastal) = self.city_water(city);
         let has_aqueduct = self.city_has_active_district_family(city, crate::name!("aqueduct"));
@@ -227,8 +246,10 @@ impl Game {
         // Whether a governor sits in this city, asked once: the building loop
         // asked it for every building.
         let governor_active = self.city_governor_active(city.owner, city.id);
+        let sources = &self.rules.effect_index.housing_buildings;
         for b in city.buildings.iter().filter(|building| {
-            !city.pillaged_buildings.contains(*building)
+            sources.contains_name(**building)
+                && !city.pillaged_buildings.contains(*building)
                 && self.building_district_is_active(city, building)
         }) {
             let building = &self.rules.buildings[b];
@@ -288,6 +309,10 @@ impl Game {
         }
         if specialty_districts >= 3 {
             s.civics += self.policy_effect(city.owner, crate::name!("housing_at_3_districts"));
+        }
+        let legacy = self.policy_effect(city.owner, crate::name!("housing_at_1_district"));
+        if legacy != 0.0 && self.city_earns_republican_legacy(city) {
+            s.civics += legacy;
         }
         if governor_active {
             s.civics += self.policy_effect(city.owner, crate::name!("governor_housing"));

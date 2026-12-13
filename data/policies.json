@@ -21,6 +21,7 @@
   "insulae": {"slot":"economic","civic":"games_recreation","note":"+1 Housing in cities with at least 2 specialty districts.","effects":{"housing_at_2_districts":1}},
   "charismatic_leader": {"slot":"diplomatic","civic":"political_philosophy","note":"+2 Influence points per turn.","effects":{"influence_per_turn":2}},
   "diplomatic_league": {"slot":"diplomatic","civic":"political_philosophy","note":"The first Envoy sent to each city-state counts as two.","effects":{"first_envoy_bonus":1}},
+  "gov_classical_republic": {"slot":"wildcard","note":"Republican Legacy gives +1 Amenity and +1 Housing in cities with a specialty district after leaving Classical Republic.","effects":{"amenity_at_1_district":1,"housing_at_1_district":1}},
   "equestrian_orders": {"slot":"military","civic":"military_training","note":"Improved Horses and Iron accumulate one additional resource.","effects":{"early_strategic_resource_rate":1}},
   "raid": {"slot":"military","civic":"military_training","note":"Pillaging and coastal raids yield 50% more.","effects":{"pillage_yield_pct":50}},
   "veterancy": {"slot":"military","civic":"military_training","note":"+30% Production toward Encampments, Harbors, and their buildings.","effects":{"military_port_production_pct":30}},

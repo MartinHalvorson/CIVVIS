@@ -17,6 +17,126 @@ fn plain() -> Game {
     game
 }
 
+#[test]
+fn flood_positions_use_the_observation_only_on_its_own_tile() {
+    let mut game = plain();
+    let ground = (8, 7);
+    let coast = (9, 7);
+    let bridge = (10, 7);
+    for pos in [coast, bridge] {
+        game.map.tiles.get_mut(&pos).unwrap().terrain = crate::name!("coast");
+    }
+    game.map.tiles.get_mut(&bridge).unwrap().wonder = Some(crate::name!("golden_gate_bridge"));
+    for (kind, embarks) in [
+        ("warrior", true),
+        ("builder", true),
+        ("giant_death_robot", false),
+        ("galley", false),
+        ("biplane", false),
+    ] {
+        let uid = game.spawn_test_unit(kind, 0, ground);
+        for observation in [
+            None,
+            Some((ground, true)),
+            Some((coast, false)),
+            Some((bridge, true)),
+        ] {
+            game.units.get_mut(&uid).unwrap().host_embarked = observation;
+            let unit = &game.units[&uid];
+            let position = game.step_on_tile(unit);
+            for pos in [ground, coast, bridge, coast, ground] {
+                let tile = &game.map.tiles[&pos];
+                let at = position(tile);
+                let expected = observation
+                    .filter(|&(p, _)| p == pos)
+                    .map_or(embarks && pos == coast, |(_, flag)| flag);
+                assert!(std::ptr::eq(at.tile, tile));
+                assert_eq!(at.embarked, expected, "{kind} at {pos:?}");
+                assert_eq!(game.unit_is_embarked_at(unit, pos), expected);
+            }
+        }
+        game.remove_unit(uid);
+    }
+}
+
+#[test]
+fn borrowed_tiles_keep_directional_road_prices_and_the_river_penalty() {
+    let mut game = plain();
+    let (a, b) = ((8, 7), (9, 7));
+    let uid = game.spawn_test_unit("warrior", 0, a);
+    assert!(game.map.set_river_edge(a, b, true));
+    for (from_road, to_road, outward, back) in [
+        (0, 0, 3.0, 3.0),
+        (0, 4, 3.0, 3.0),
+        (1, 4, 0.5, 1.0),
+        (3, 5, 0.25, 0.75),
+    ] {
+        game.map.tiles.get_mut(&a).unwrap().road = from_road;
+        game.map.tiles.get_mut(&b).unwrap().road = to_road;
+        let unit = &game.units[&uid];
+        let position = game.step_on_tile(unit);
+        let terms = game.step_terms(unit);
+        let at = |pos| position(&game.map.tiles[&pos]);
+        assert_eq!(game.price_step(unit, &terms, at(a), at(b)), outward);
+        assert_eq!(game.price_step(unit, &terms, at(b), at(a)), back);
+    }
+}
+
+#[test]
+fn terrain_queries_keep_the_domain_gate_in_both_call_orders() {
+    let mut game = plain();
+    let coast = (9, 7);
+    game.map.tiles.get_mut(&coast).unwrap().terrain = crate::name!("coast");
+    let ship = game.spawn_test_unit("galley", 0, coast);
+    let land = game.spawn_test_unit("builder", 0, (10, 7));
+    let air = game.spawn_test_unit("biplane", 0, (11, 7));
+    for raw_first in [false, true] {
+        let _memo = game.query_memo();
+        for uid in [ship, land, air] {
+            let raw = game.traversal_class_for(&game.units[&uid], uid == ship);
+            if raw_first {
+                assert_eq!(game.traversal_class(uid), raw);
+            }
+            let surface = (uid != air).then_some(raw);
+            assert_eq!(game.unit_traversal(uid), surface);
+            assert_eq!(game.traversal_class(uid), raw);
+            let _inner = game.query_memo();
+            for &pos in &[(10, 7), coast] {
+                assert_eq!(
+                    game.unit_can_traverse(uid, pos),
+                    surface.is_some_and(|class| game.class_can_enter(class, pos))
+                );
+            }
+        }
+        assert_eq!(game.unit_traversal(u32::MAX), None);
+        assert!(!game.unit_can_traverse(u32::MAX, coast));
+    }
+}
+
+#[test]
+fn terrain_queries_see_later_unlocks_host_restrictions_and_removal() {
+    let mut game = plain();
+    let builder = game.spawn_test_unit("builder", 0, (10, 7));
+    let mountain = (11, 7);
+    game.map.tiles.get_mut(&mountain).unwrap().terrain = crate::name!("mountain");
+    {
+        let _memo = game.query_memo();
+        assert!(!game.unit_can_traverse(builder, mountain));
+    }
+    game.players[0]
+        .civics
+        .insert(crate::name!("professional_sports"));
+    {
+        let _memo = game.query_memo();
+        assert!(game.unit_can_traverse(builder, mountain));
+    }
+    game.observed_builders_avoid_mountains = true;
+    assert!(!game.unit_can_traverse(builder, mountain));
+    game.remove_unit(builder);
+    let _memo = game.query_memo();
+    assert_eq!(game.unit_traversal(builder), None);
+}
+
 /// Price the same destinations in both directions within one flood. Each
 /// entry must match a standalone read, including the unit's observed state.
 fn check_allowances(game: &Game, uid: u32, positions: &[Pos]) {

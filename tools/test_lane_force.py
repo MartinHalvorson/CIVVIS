@@ -181,6 +181,31 @@ class ArmedTest(unittest.TestCase):
         self.assertIn("could not be asked", notes[0])
         self.assertEqual(lane_force.armed(Path("/bin/x"), [], [], [], gone), ([], []))
 
+    def test_a_shipped_gene_is_named_by_the_deployment_refusal(self):
+        asked = []
+
+        def run(command, **kwargs):
+            asked.append(command[3:])
+            self.assertEqual(kwargs.get("stdin"), subprocess.DEVNULL)
+            tag = command[-1]
+            if tag == "shipped":
+                return done(2, 'civvis-orders: --with treatment(s) "shipped" already ship in the '
+                               'deployment genome; name at least one ...')
+            if tag == "unknown":
+                return done(2, 'civvis-orders: unknown --with treatment "unknown"; ...')
+            return done()
+        found, notes = lane_force.shipped(Path("/bin/x"), ["held", "shipped", "unknown"], run)
+        self.assertEqual((found, notes), (["shipped"], []))
+        self.assertEqual(asked, [["--with", "held"], ["--with", "shipped"], ["--with", "unknown"]],
+                         "each tag is asked alone")
+
+        def gone(*_, **__):
+            raise FileNotFoundError("no such file")
+        found, notes = lane_force.shipped(Path("/bin/x"), ["shipped"], gone)
+        self.assertEqual(found, [])
+        self.assertIn("could not be asked", notes[0])
+        self.assertEqual(lane_force.shipped(Path("/bin/x"), [], gone), ([], []))
+
     @unittest.skipIf(os.name == "nt", "the fake decider is a POSIX script")
     def test_a_real_process_is_asked(self):
         with tempfile.TemporaryDirectory() as temporary:
