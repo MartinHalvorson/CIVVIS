@@ -69,10 +69,11 @@ class TheVerdict(unittest.TestCase):
     LANE = ("rust-target-tests", "rust-tool-tests", "rust-warnings")
     ADVISORY = ("published-build", "control-mod")
 
-    def judge(self, jobs, rust_gate=True):
+    def judge(self, jobs, rust_gate=True, push=False):
         return ci_gate.verdict(
             jobs, own="cargo-test", rust_lane=self.LANE,
-            advisory=self.ADVISORY, rust_gate=rust_gate)
+            advisory=self.ADVISORY, rust_gate=rust_gate,
+            pull_request_only=("scope",), push=push)
 
     def run_of(self, **overrides):
         jobs = {name: job(name) for name in ("scope", "cargo-test", *self.LANE)}
@@ -147,7 +148,7 @@ class TheVerdict(unittest.TestCase):
         self.assertEqual(state, ci_gate.FAILED)
         self.assertEqual(len(lines), 3)
 
-    def test_a_skipped_scope_job_is_never_a_pass(self):
+    def test_a_skipped_scope_job_is_never_a_pass_on_a_pull_request(self):
         """`scope` failing or being skipped is how the Rust jobs would all be
         skipped on a change that needs them."""
         for rust_gate in (True, False):
@@ -157,6 +158,38 @@ class TheVerdict(unittest.TestCase):
                     rust_gate=rust_gate)
                 self.assertEqual(state, ci_gate.FAILED)
                 self.assertEqual(lines, ["scope: skipped"])
+
+    def test_a_push_does_not_start_scope_and_is_held_to_the_rust_jobs_all_the_same(self):
+        """★ On a push `scope` has nothing to decide and is not started
+        (tests.yml says what its place in the queue cost). That excuses the
+        one job's being skipped and nothing else: the jobs it would have
+        started are still waited for and still have to pass."""
+        unstarted = job("scope", conclusion="skipped")
+        self.assertEqual(self.judge(self.run_of(scope=unstarted), push=True), (ci_gate.PASSED, []))
+        # Skipped, and only skipped.
+        for conclusion in ("failure", "cancelled", "timed_out", ""):
+            with self.subTest(scope=conclusion):
+                state, lines = self.judge(self.run_of(scope=job("scope", conclusion=conclusion)), push=True)
+                self.assertEqual((state, lines), (ci_gate.FAILED, [f"scope: {conclusion or 'no conclusion'}"]))
+        # The Rust jobs skipped with it are a failure: a push always needs them.
+        skipped = {name.replace("-", "_"): job(name, conclusion="skipped") for name in self.LANE}
+        state, lines = self.judge(self.run_of(scope=unstarted, **skipped), push=True)
+        self.assertEqual(state, ci_gate.FAILED)
+        self.assertEqual(lines, [f"{name}: skipped" for name in sorted(self.LANE)])
+        # They are waited for, listed or not yet.
+        waiting = self.run_of(scope=unstarted, rust_tool_tests=job("rust-tool-tests", "queued", None))
+        self.assertEqual(self.judge(waiting, push=True), (ci_gate.PENDING, ["rust-tool-tests: queued"]))
+        unlisted = self.run_of(scope=unstarted, rust_warnings=None)
+        self.assertEqual(self.judge(unlisted, push=True), (ci_gate.PENDING, ["rust-warnings: not started"]))
+        # No other job's skip is excused by the event.
+        state, lines = self.judge(
+            self.run_of(scope=unstarted) + [job("repository-ratchets", conclusion="skipped")], push=True)
+        self.assertEqual((state, lines), (ci_gate.FAILED, ["repository-ratchets: skipped"]))
+        # And the job has to be named: the event alone excuses nothing.
+        state, lines = ci_gate.verdict(
+            self.run_of(scope=unstarted), own="cargo-test", rust_lane=self.LANE,
+            advisory=self.ADVISORY, push=True)
+        self.assertEqual((state, lines), (ci_gate.FAILED, ["scope: skipped"]))
 
     def test_a_job_nobody_named_is_held_to_a_pass(self):
         """Discovered, not listed: a job added to the workflow tomorrow gates
@@ -240,6 +273,32 @@ class TheWait(unittest.TestCase):
             self.assertEqual(ci_gate.main(["--rust-gate", "true"]), 2)
 
 
+    def test_only_a_push_by_its_own_name_excuses_the_job_a_push_does_not_start(self):
+        """The event is read from the run, and anything but `push` exactly
+        (another event, none at all) is held to the stricter reading."""
+        import contextlib
+        import io
+        import os
+        from unittest import mock
+        lane = TheVerdict.LANE
+        jobs = [job("scope", conclusion="skipped"), job("cargo-test", "in_progress", None),
+                *(job(name) for name in lane)]
+        run = {"GITHUB_REPOSITORY": "an/example", "GITHUB_RUN_ID": "1", "GITHUB_JOB": "cargo-test", "GH_TOKEN": "t"}
+        named = ["--pull-request-only", "scope"]
+        for name in lane:
+            named += ["--rust-lane", name]
+        cases = [("push", named, 0), ("pull_request", named, 1), ("merge_group", named, 1),
+                 ("workflow_dispatch", named, 1), ("", named, 1), (None, named, 1), ("PUSH", named, 1),
+                 ("push", named[2:], 1)]
+        for event, arguments, expected in cases:
+            with self.subTest(event=event, named=arguments is named):
+                environment = dict(run) if event is None else {**run, "GITHUB_EVENT_NAME": event}
+                with mock.patch.dict(os.environ, environment, clear=True), \
+                        mock.patch.object(ci_gate, "run_jobs", return_value=jobs), \
+                        contextlib.redirect_stdout(io.StringIO()):
+                    self.assertEqual(ci_gate.main(arguments), expected)
+
+
 class TheWorkflowKeepsTheBargain(unittest.TestCase):
     def test_cargo_test_ends_by_reading_the_other_jobs(self):
         body = workflow_jobs()["cargo-test"]
@@ -274,9 +333,8 @@ class TheWorkflowKeepsTheBargain(unittest.TestCase):
         self.assertEqual(started_by_scope, sorted(lane))
         for name in lane:
             with self.subTest(job=name):
-                self.assertRegex(
-                    jobs[name],
-                    r"(?m)^    if: needs\.scope\.outputs\.rust_gate == 'true'$")
+                self.assertIn(self.STARTED + "\n", jobs[name] + "\n")
+                self.assertEqual(len(re.findall(r"(?m)^    if:", jobs[name])), 1)
         # Whatever is left is discovered at run time and has to pass.
         self.assertEqual(
             sorted(set(jobs) - set(lane) - set(advisory)),
@@ -288,6 +346,38 @@ class TheWorkflowKeepsTheBargain(unittest.TestCase):
         for name in (*lane, "repository-ratchets", "scope"):
             with self.subTest(folded=name):
                 self.assertEqual(collab.FOLDED_CHECKS.get(name), "cargo-test")
+
+    # What starts a Rust job: on a pull request `scope`'s answer, on a push
+    # nothing but the push. `!cancelled()` is there because a job whose
+    # needed job was skipped is skipped too unless its own condition calls a
+    # status function, and on a push `scope` is skipped.
+    STARTED = ("    if: ${{ !cancelled() && (github.event_name != 'pull_request' "
+               "|| needs.scope.outputs.rust_gate == 'true') }}")
+
+    def test_a_push_queues_the_rust_jobs_with_the_run(self):
+        """★ `scope` did nothing on a push and still waited for a runner,
+        with the three Rust jobs waiting behind it; `cargo-test` then
+        finished first and held its runner until they were done (5.7
+        runner-hours in five on 2026-12-13, tests.yml has the account). So a
+        push does not start it."""
+        jobs = workflow_jobs()
+        self.assertIn("    if: github.event_name == 'pull_request' && github.event.pull_request.changed_files > 0\n",
+                      jobs["scope"])
+        self.assertEqual(len(re.findall(r"(?m)^    if:", jobs["scope"])), 1)
+        # The verdict is told which job that is, and no other.
+        self.assertEqual(gate_arguments("--pull-request-only"), ["scope"])
+        # On a push the verdict holds the Rust jobs to a pass, skipped or not.
+        self.assertIn("--rust-gate \"${{ github.event_name != 'pull_request' "
+                      "|| steps.scope.outputs.rust_gate == 'true' }}\"", jobs["cargo-test"])
+        # Every other job is one a push starts, so `scope` is the only job
+        # whose being skipped there the verdict has to be told about.
+        for name, body in jobs.items():
+            if name == "scope":
+                continue
+            with self.subTest(job=name):
+                conditions = re.findall(r"(?m)^    if: (.*)$", body)
+                self.assertEqual(len(conditions), 1)
+                self.assertIn("github.event_name != 'pull_request' || ", conditions[0])
 
     RATCHETS = (
         "python3 tools/civvis_worktree_audit.py --selftest",
