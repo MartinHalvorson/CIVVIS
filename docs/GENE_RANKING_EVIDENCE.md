@@ -210,6 +210,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | `rear-cities-industrialize-through-the-war` | off (unmeasured) | Opt-in gene `rear-cities-industrialize-through-the-war`; see `advanced/rear_cities_industrialize_through_the_war.rs`. | 1 \| 1 |
 | `religion-seat-builds-the-worship-house` | off (unmeasured) | Opt-in gene `religion-seat-builds-the-worship-house`; see `advanced/religion_seat_builds_the_worship_house.rs`. | 1 \| 1 |
 | `trade-district-spares-the-claimed-zone` | off (unmeasured) | Opt-in gene `trade-district-spares-the-claimed-zone`: the trade district claims leave a held Industrial Zone or Workshop in its queue; see `advanced/trade_district_spares_the_claimed_zone.rs`. | 1 \| 1 |
+| `unique-improvement-closes-the-dark-age` | off (unmeasured) | Opt-in gene `unique-improvement-closes-the-dark-age`: the first unique improvement closes a near-miss Dark Age; see `advanced/unique_improvement_closes_the_age.rs`. | 1 \| 1 |
 
 ## Removed from the code
 
