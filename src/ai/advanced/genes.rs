@@ -7394,6 +7394,15 @@ pub const GENES: &[Gene] = &[
     // spent the bank, and our rules let no queue build one. Bought before
     // the corps here. See `advanced/religion_seat_builds_the_worship_house.rs`.
     Gene { tag: "religion-seat-builds-the-worship-house", field: "religion_seat_builds_the_worship_house", kind: Kind::OptIn, enable: AdvancedAi::enable_religion_seat_builds_the_worship_house, disable: AdvancedAi::disable_religion_seat_builds_the_worship_house },
+    // Live 2026-12-11..13, Small Religious seats at Emperor and above: the
+    // wins enhanced the religion (Holy Order, then the Mosque) 7-12 turns
+    // after their first Apostle, six of seven losses 17-36 turns after it
+    // (060135Z t69 to t101), because the first Apostle launches the
+    // defensive Inquisition and the Faith then buys its Inquisitor. Every
+    // city already followed our faith in 12 of 13 games. With the gene, while
+    // no rival faith holds a city of ours, the Apostle evangelizes first.
+    // Opt-in; see `advanced/religion_seat_enhances_before_the_inquisition.rs`.
+    Gene { tag: "religion-seat-enhances-before-the-inquisition", field: "religion_seat_enhances_before_the_inquisition", kind: Kind::OptIn, enable: AdvancedAi::enable_religion_seat_enhances_before_the_inquisition, disable: AdvancedAi::disable_religion_seat_enhances_before_the_inquisition },
     // ---- append: s-s ------------------------------------------------
     // `space-person-is-worth-the-wait`: the four space-race people were offered
     // 104 times in T11/T12 2026-12-05..08 and we took 31; holding their cost

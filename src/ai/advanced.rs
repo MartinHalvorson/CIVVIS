@@ -10443,6 +10443,11 @@ pub struct AdvancedAi {
     /// spreaders kept home, and (faithless) the homeland pass. See
     /// `AdvancedAi::religion_seat_or_domination`. Off by default.
     religion_seat_defends_its_faith: bool,
+    /// `religion-seat-enhances-before-the-inquisition`: a Religion seat's
+    /// Apostle evangelizes the missing beliefs before the defensive
+    /// Inquisition while no rival faith holds a city of ours. See
+    /// `advanced/religion_seat_enhances_before_the_inquisition.rs`. Opt-in.
+    religion_seat_enhances_before_the_inquisition: bool,
     /// `retainers-garrison-the-short-cities`: with Retainers slotted, an idle
     /// soldier garrisons each Amenity-short city. The behaviour lives on
     /// `BasicAi::retainers_garrison_the_short_cities`. Off by default.
@@ -30822,6 +30827,9 @@ mod religion_seat_charts_the_rivals;
 mod religion_seat_counts_the_pressure;
 /// A drained founder uses upkeep relief before losing its standing army.
 mod religion_seat_cuts_the_upkeep;
+/// `religion-seat-enhances-before-the-inquisition`: see
+/// `advanced/religion_seat_enhances_before_the_inquisition.rs`.
+mod religion_seat_enhances_before_the_inquisition;
 /// `religion-seat-fields-apostles` and `religion-seat-takes-the-faith-beliefs`:
 /// see `advanced/religion_seat_fields_apostles.rs`.
 mod religion_seat_fields_apostles;
