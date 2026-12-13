@@ -178,6 +178,9 @@ impl Game {
             }
         }
         if first {
+            if !technology {
+                self.retire_civic_policies(pid, node);
+            }
             self.players[pid].envoys_free +=
                 effects.get("free_envoys").copied().unwrap_or(0.0) as i64;
             *self.players[pid]

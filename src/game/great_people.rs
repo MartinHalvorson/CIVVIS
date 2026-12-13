@@ -60,6 +60,34 @@ impl Game {
             .map(|(id, spec)| (id.as_str(), spec))
     }
 
+    /// A class can run out through recruitment or the Great Merchant
+    /// spent on a Corporation. That retires its cards for every
+    /// civilization, including players with no points in the class.
+    pub(super) fn retire_great_person(&mut self, id: String, kind: &str) {
+        self.retired_great_people.insert(id);
+        if self.current_great_person(kind).is_some() {
+            return;
+        }
+        for player in &mut self.players {
+            // A native seat knows its own remaining roster. A shorter
+            // simulated queue cannot retire a card on its behalf.
+            if player
+                .live_great_person_exhausted
+                .as_ref()
+                .is_some_and(|done| !done.contains(kind))
+            {
+                continue;
+            }
+            player.policies.retain(|card| {
+                self.rules
+                    .policies
+                    .get(card)
+                    .and_then(|policy| policy.requires_great_person)
+                    .is_none_or(|required| required != kind)
+            });
+        }
+    }
+
     /// Standard-speed base price plus the stock ahead-of-era surcharge. Art
     /// people and Prophets use their listed price without that surcharge.
     fn great_person_market_cost(&self, person: &crate::rules::GreatPersonSpec) -> f64 {
@@ -826,7 +854,7 @@ impl Game {
             );
             return Ok(());
         }
-        self.retired_great_people.insert(id.clone());
+        self.retire_great_person(id.clone(), kind);
         self.note(pid, "People", format!("recruited {}", spec.name), None);
         self.players[pid].great_people.push(id);
         *self.players[pid]
