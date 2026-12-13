@@ -1325,6 +1325,10 @@ impl AdvancedAi {
         /// district claims leave a held Industrial Zone or Workshop in its
         /// queue; see `advanced/trade_district_spares_the_claimed_zone.rs`.
         trade_district_spares_the_claimed_zone => enable_trade_district_spares_the_claimed_zone, disable_trade_district_spares_the_claimed_zone;
+        /// Opt-in gene `unique-improvement-closes-the-dark-age`: the first
+        /// unique improvement closes a near-miss Dark Age; see
+        /// `advanced/unique_improvement_closes_the_age.rs`.
+        unique_improvement_closes_the_dark_age => enable_unique_improvement_closes_the_dark_age, disable_unique_improvement_closes_the_dark_age;
     }
 
     toggles! {
