@@ -184,6 +184,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 
 | Gene | Default | Description | Best version \| Total versions |
 |---|---|---|---:|
+| `air-surge-needs-the-edge` | off (unmeasured) | Opt-in gene `air-surge-needs-the-edge`; see `advanced/air_surge_needs_the_edge.rs`. | 1 \| 1 |
 | `barbarian-front-keeps-the-settlers` | off (unmeasured) | Opt-in gene `barbarian-front-keeps-the-settlers`; see `advanced/barbarian_front_keeps_the_settlers.rs`. | 1 \| 1 |
 | `doomed-capture-reads-the-host` | off (unmeasured) | Opt-in gene `doomed-capture-reads-the-host`; see `advanced/doomed_capture_reads_the_host.rs`. | 1 \| 1 |
 | `edge-raid-spares-a-richer-neighbour` | off (unmeasured) | Opt-in gene `edge-raid-spares-a-richer-neighbour`; see `advanced/edge_raid_spares_a_richer_neighbour.rs`. | 1 \| 1 |
@@ -191,6 +192,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | `outgunned-peace-learns-the-upgrade` | off (unmeasured) | `outgunned-peace-learns-the-upgrade`: research takes the standing army's upgrade at peace beside a neighbour of twice our power. | 1 \| 1 |
 | `rear-cities-industrialize-through-the-war` | off (unmeasured) | Opt-in gene `rear-cities-industrialize-through-the-war`; see `advanced/rear_cities_industrialize_through_the_war.rs`. | 1 \| 1 |
 | `retainers-leads-an-amenity-crisis` | off (unmeasured) | Opt-in gene `retainers-leads-an-amenity-crisis`; see `advanced/retainers_leads_an_amenity_crisis.rs`. | 1 \| 1 |
+| `spared-soldiers-come-to-every-city-2` | off (unmeasured) | Opt-in gene `spared-soldiers-come-to-every-city-2`; see `advanced/spared_soldiers_come_to_the_capital.rs`. | 1 \| 2 |
 | `surge-arm-yields-to-the-capture` | off (unmeasured) | `surge-arm-yields-to-the-capture`: an arming air surge yields the war to a ground capture that reads Go. | 1 \| 1 |
 
 ## Removed from the code

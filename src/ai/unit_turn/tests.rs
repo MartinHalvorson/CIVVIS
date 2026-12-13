@@ -42,6 +42,69 @@ fn check_healing_targets(g: &Game, pid: usize, envelopes: Arc<AttackEnvelopes>) 
     }
     let targets = BasicAi::new().safe_healing_targets(g, pid, &envelopes);
     assert_eq!(*targets, expected);
+    assert_eq!(BasicAi::healing_cities(g, pid), expected.cities);
+    assert!(g.indexed_city_positions().eq(g
+        .map
+        .tiles
+        .keys()
+        .copied()
+        .filter(|&pos| g.city_at(pos).is_some())
+        .map(Some)));
+}
+
+#[test]
+fn city_routes_skip_the_other_healing_sites_only_when_the_first_search_succeeds() {
+    for seed in 91_485..=91_487 {
+        let mut g = Game::new_full(3, 24, 16, seed, 120, 1, false);
+        let centre = g
+            .units
+            .values()
+            .find(|u| u.owner == 0 && u.kind == "settler")
+            .unwrap()
+            .pos;
+        g.place_city(0, centre, None);
+        for uid in g.player_unit_ids(0) {
+            g.remove_unit(uid);
+        }
+        let uid = g.spawn_unit("warrior", 0, centre);
+        let nearby = g
+            .nbrs(centre)
+            .into_iter()
+            .find(|pos| g.can_move(uid, *pos))
+            .expect("a legal first step from the capital");
+        // Hostile coverage reaches the city, which still shelters a unit.
+        let reach = EnvelopeReach::from_tiles(vec![centre]);
+        let envelopes = Arc::new(vec![(1, Arc::new(reach))]);
+        for inside in [true, false] {
+            if !inside {
+                g.relocate(uid, nearby);
+            }
+            for board in [&g, &g.player_decision_view(0)] {
+                let targets = BasicAi::new().safe_healing_targets(board, 0, &envelopes);
+                assert!(targets.cities.contains(&centre));
+                let first = board.route_step_to_any(uid, &targets.cities);
+                assert_eq!(first, (!inside).then_some(centre));
+                let expected = first
+                    .or_else(|| board.route_step_to_any(uid, &targets.friendly_tiles))
+                    .or_else(|| board.route_step_to_any(uid, &targets.neutral_tiles))
+                    .filter(|next| board.can_move(uid, *next));
+                let ai = BasicAi::new();
+                assert_eq!(ai.safe_healing_step(board, 0, uid, &envelopes), expected);
+                assert_eq!(
+                    ai.safe_healing_targets_cache.lock().is_none(),
+                    first.is_some()
+                );
+            }
+        }
+        // Swapping tile coordinates preserves the set of map keys but
+        // leaves the city in a different slot from its position.
+        g.map.tiles.get_mut(&centre).unwrap().pos = nearby;
+        g.map.tiles.get_mut(&nearby).unwrap().pos = centre;
+        assert!(g.indexed_city_positions().any(|p| p.is_none()));
+        let targets = BasicAi::new().safe_healing_targets(&g, 0, &envelopes);
+        assert!(targets.cities.contains(&centre));
+        assert_eq!(BasicAi::healing_cities(&g, 0), targets.cities);
+    }
 }
 
 #[test]
