@@ -4765,6 +4765,40 @@ class ValidationSectionTests(QuotationFixture):
         self.assertTrue(any("must complete every validation checkbox" in e
                             for e in self.ready(body(checked=False))))
 
+    def test_the_two_templates_ask_for_the_same_validation(self):
+        """`start` writes one and GitHub's form offers the other; a task
+        reads whichever it meets. Nothing held them together."""
+        def checklist(text):
+            return [line for line in text.splitlines() if line.startswith("- [ ] ")]
+
+        written = collab.format_claim_body(
+            machine="m", agent="a", task="t", paths=["p"], coordinated=())
+        offered = (Path(collab.__file__).resolve().parents[1] / ".github" / "pull_request_template.md").read_text(encoding="utf-8")
+        self.assertEqual(checklist(offered), checklist(written))
+        self.assertGreater(len(checklist(written)), 1)
+
+    def test_the_test_command_it_asks_for_builds_as_the_gate_builds(self):
+        """The checklist's test command carries every `CARGO_PROFILE_CI_*`
+        setting the gate's unit-test job builds with, and no other.
+
+        ⚠ It carried none while the gate set `CARGO_PROFILE_CI_LTO=off`
+        (#7332), so every local run of the suite built with the profile's
+        thin-local LTO: the same tests, on nearly twice the build.
+        """
+        workflow = (Path(collab.__file__).resolve().parents[1] / ".github" / "workflows" / "tests.yml").read_text(encoding="utf-8")
+        job = workflow[workflow.index("\n  cargo-test:\n"):]
+        job = job[:re.search(r"\n  [a-z][a-z-]*:\n", job[1:]).start() + 1]
+        gate = dict(re.findall(r"^      (CARGO_PROFILE_CI_[A-Z_]+): \"?([^\"\n]+)\"?$", job, re.MULTILINE))
+        self.assertEqual(gate, {"CARGO_PROFILE_CI_LTO": "off"},
+                         "the gate's settings changed: change the checklist's command with them")
+        written = collab.format_claim_body(
+            machine="m", agent="a", task="t", paths=["p"], coordinated=())
+        commands = [line for line in written.splitlines() if "cargo test" in line]
+        self.assertEqual(len(commands), 1, commands)
+        asked = dict(re.findall(r"(CARGO_PROFILE_CI_[A-Z_]+)=(\S+)", commands[0]))
+        self.assertEqual(asked, gate)
+        self.assertIn(" cargo test --profile ci --locked`", commands[0])
+
     def test_the_required_count_follows_the_template(self):
         template = collab.format_claim_body(
             machine="m", agent="a", task="t", paths=["p"], coordinated=())
