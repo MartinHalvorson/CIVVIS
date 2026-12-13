@@ -5881,6 +5881,11 @@ pub struct AdvancedAi {
     /// `no-city-limit` front rule keeps only the threatened city's queue. See
     /// `advanced/barbarian_front_keeps_the_settlers.rs`. Opt-in.
     barbarian_front_keeps_the_settlers: bool,
+    /// `air-surge-needs-the-edge`: the air surge declares its war only at the
+    /// version-2 edge a staged war needs (twice the target's 30-turn peak
+    /// power, or 1.5 times its steady power against a rival we out-produce).
+    /// See `advanced/air_surge_needs_the_edge.rs`. Opt-in.
+    air_surge_needs_the_edge: bool,
     // ---- append: c-d ------------------------------------------------
     /// `city-rings-hold-the-one-blow`: at war with a major, the heal rotation
     /// leaves a healthy land soldier within two of any city of ours on its
@@ -8680,7 +8685,7 @@ pub struct AdvancedAi {
     /// tier-2 government also carries 5 influence per turn against 3, two
     /// envoys per threshold against one, two Diplomatic Favor per turn against
     /// one, and Merchant Republic's `district_production_pct 15` and
-    /// `trade_route_capacity 2` on top.
+    /// `governor_gold_pct 10` on top.
     ///
     /// The gene supplies the goal the chooser is missing and nothing else:
     /// `goal_pick` already walks the prerequisite chain to the cheapest
@@ -12709,6 +12714,8 @@ mod air_resource_settlement;
 mod air_surge;
 /// `air-surge-holds-its-queue`: see `advanced/air_surge_holds_its_queue.rs`.
 mod air_surge_holds_its_queue;
+/// `air-surge-needs-the-edge`: see `advanced/air_surge_needs_the_edge.rs`.
+mod air_surge_needs_the_edge;
 mod native_air_assault;
 mod native_capital_elite_raiders;
 mod native_production_contract;
@@ -13475,6 +13482,7 @@ mod government_ladder;
 mod government_reach;
 mod governor_dividends;
 mod higher_level_strategy;
+mod host_government_deck;
 /// `land-grab-outlasts-the-opening`: see `advanced/land_grab_outlasts.rs`.
 mod land_grab_outlasts;
 /// The Settler lens beside an unread site, inside
@@ -13482,6 +13490,7 @@ mod land_grab_outlasts;
 /// `advanced/lens_reads_beside_the_site.rs`.
 mod lens_reads_beside_the_site;
 mod native_breach_garrison_upgrade;
+mod native_route_offers;
 /// `naval-crossing-keeps-going`: see `advanced/naval_crossing.rs`.
 mod naval_crossing;
 /// `near-done-work-finishes`: see `advanced/near_done_work_finishes.rs`.
@@ -27132,9 +27141,7 @@ impl AdvancedAi {
         // Every destination reads the same board; see `culture_route_bonus`,
         // which asks for the whole empire's Tourism per candidate.
         let _memo = g.query_memo();
-        g.cities
-            .values()
-            .filter(|city| g.can_establish_trade_route(pid, origin, city.id))
+        native_route_offers::destinations(g, pid, origin)
             .map(|city| {
                 (
                     self.trade_route_destination_value_from(g, pid, Some(origin), city, strategy),
@@ -29161,6 +29168,7 @@ impl AdvancedAi {
         // any living-majors reading of this turn.
         self.retire_defeated_majors(g, pid);
         self.turn_start_policies = g.players[pid].policies.clone();
+        let upkeep_review = self.host_upkeep_review(g, pid);
         // See `founder_faith` (`founder-spreads-only-its-faith`).
         self.record_turn_start_faith(g, pid);
         self.air_city_assault = None;
@@ -30407,6 +30415,9 @@ impl AdvancedAi {
         // objective. The final queue and the projected post-movement screen
         // still have to qualify, so the claim cannot displace a defender.
         self.claim_screened_first_campus(g, pid, &plan, screened_first_campus);
+        if let Some(review) = upkeep_review {
+            self.finish_host_upkeep_review(g, pid, review);
+        }
         // `fresh-war-holds-the-home`: the majors at peace with us once our
         // own declarations are made. Exact no-op with the gene off.
         self.note_fresh_war_peace(g, pid);
