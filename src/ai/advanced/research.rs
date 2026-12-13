@@ -19,6 +19,7 @@ mod duel_land_tech;
 mod duel_ranged_defense;
 mod host_offer;
 mod native_three_seat_defender;
+mod recorded_history;
 mod walls_interrupt;
 
 /// `spies-steal-the-lead`: the civic value Diplomatic Service (Spy capacity)
@@ -1653,6 +1654,7 @@ impl AdvancedAi {
                 }
                 _ => None,
             };
+            let mut campus_pick = None;
             let goal_pick = forced_goal.and_then(|goal| {
                 if self.beeline_orders_by_value {
                     let steps: Vec<Name> = available
@@ -1660,7 +1662,16 @@ impl AdvancedAi {
                         .filter(|civic| self.civic_leads_to(g, civic, goal))
                         .cloned()
                         .collect();
-                    return self.beeline_step(g, pid, civic_objective, &steps, false);
+                    let ordinary = self.beeline_step(g, pid, civic_objective, &steps, false)?;
+                    if goal == "divine_right"
+                        && !basil_kit
+                        && decisive_civic_goal.is_none()
+                        && great_person_goal.is_none()
+                    {
+                        campus_pick =
+                            self.natural_philosophy_step(g, pid, objective, ordinary, &steps);
+                    }
+                    return Some(campus_pick.unwrap_or(ordinary));
                 }
                 available
                     .iter()
@@ -1737,6 +1748,9 @@ impl AdvancedAi {
                         "cheapest"
                     };
                     let why = match (forced_goal, &goal_pick) {
+                        (Some(_), _) if campus_pick == Some(civic) => {
+                            "open Natural Philosophy for working Campuses on the way to Divine Right".to_string()
+                        }
                         (Some(goal), Some(_)) => {
                             format!(
                                 "the {step} step toward {}, which {} needs",
