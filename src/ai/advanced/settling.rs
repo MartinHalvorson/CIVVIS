@@ -2172,7 +2172,9 @@ impl AdvancedAi {
                     .to_string(),
             );
         }
-        Self::site_forecast_revolt(g, pid, site, forecast).map(|(loyalty_per_turn, turns_to_flip)| {
+        // `pressed-site-sends-the-governor`: less a revolt the Governor we
+        // can send would stop. The forecast itself with the gene off.
+        self.unheld_site_revolt(g, pid, site, forecast).map(|(loyalty_per_turn, turns_to_flip)| {
             format!(
                 "the city would lose {:.1} Loyalty a turn beside its neighbours and revolt in about {:.0} turns",
                 -loyalty_per_turn,
