@@ -20521,6 +20521,12 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 				and (unit:GetX() ~= x or unit:GetY() ~= y) then
 			return false, "builder_work_position_changed";
 		end
+		-- These operations act where the unit stands. Coordinates bind the
+		-- queued order to its site, even if a walk ends at another legal one.
+		if (verb == "EXCAVATE" or verb == "DESIGNATE_PARK" or verb == "TOURISM_BOMB")
+				and (x ~= nil or y ~= nil) and (unit:GetX() ~= x or unit:GetY() ~= y) then
+			return false, "culture_work_position_changed";
+		end
 		-- `generals-lead-the-army`: CIVVIS keeps this General where it stands.
 		-- No command; the Great Person pass reads the row and does not retire it.
 		if verb == "KEEP_GREAT_PERSON" then return true, verb; end
