@@ -1326,7 +1326,7 @@ fn online_space_race_bonuses_cover_the_launches_and_lasers() {
         .get_mut(&cid)
         .unwrap()
         .buildings
-        .insert(crate::name!("seaport"));
+        .push(crate::name!("seaport"));
     for project in [
         crate::name!("launch_earth_satellite"),
         crate::name!("launch_moon_landing"),
