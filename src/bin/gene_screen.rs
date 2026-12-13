@@ -3329,6 +3329,11 @@ fn play_game_with_target(
             }
         })
         .collect();
+    // A target guides this player's strategy. Every major still takes
+    // part in the regular World Congress, including field and rival seats.
+    for &pid in &majors {
+        ais[pid].enable_tournament_ballots();
+    }
     // ⭐ `--no-kept-yields` / `--audit-kept-yields`: see `VIEW_YIELDS`.
     if let Some(&mode) = VIEW_YIELDS.get() {
         for ai in &mut ais {
@@ -8354,7 +8359,10 @@ fn usage() -> ! {
          [--replay-flip SEAT:TAG] toggles one gene outside a version family on one measured seat \
          after the original draw. Requires --replay-game. Seats start at zero.\n       \
          [--replay-target SEAT:LANE] replaces one measured seat's request with an enabled victory \
-         or civvis after the draw. Requires --replay-game and excludes --replay-flip.\n       \
+         or civvis after the draw. Requires --replay-game.\n       \
+         [--replay-family SEAT:TAG=on|off] selects exactly this version (on) or clears its whole \
+         family (off) on one measured seat after the draw. Requires --replay-game. Choose at most \
+         one of --replay-flip, --replay-target and --replay-family.\n       \
          the same games the slow way: [--no-kept-yields] derives every city yield a planning view is asked \
          for instead of keeping it between the plan's passes; [--audit-kept-yields] keeps them, derives every \
          reused one again and panics on a difference; neither changes a row\n       \
@@ -8391,7 +8399,13 @@ fn main() {
         std::process::exit(2);
     }
     let games_to_play = number(&args, "--games", 200).max(1) as usize;
-    let replay_game = ["--replay-game", "--replay-flip", "--replay-target"]
+    let replay_flags = [
+        "--replay-game",
+        "--replay-flip",
+        "--replay-target",
+        "--replay-family",
+    ];
+    let replay_game = replay_flags
         .iter()
         .any(|flag| present(&args, flag))
         .then(|| {
@@ -9063,7 +9077,8 @@ fn main() {
 
     // Validate before opening the output. Both the field and the rivals
     // rotate with the original worker index.
-    let (replay_flip, replay_target) = replay_game.map_or((None, None), |game| {
+    let no_changes = (None, None, None);
+    let (replay_flip, replay_target, replay_family) = replay_game.map_or(no_changes, |game| {
         let pinned = pinned_seats(players, game, &field);
         let measured = |seat: usize| {
             seat < players
@@ -9088,7 +9103,13 @@ fn main() {
                 },
             )
         });
-        (flip, target)
+        let family = text(&args, "--replay-family").map(|value| {
+            replay::Family::parse(&value, &tags, &families, measured).unwrap_or_else(|error| {
+                eprintln!("gene_screen: {error}");
+                std::process::exit(2);
+            })
+        });
+        (flip, target, family)
     });
     let out_path = text(&args, "--out").unwrap_or_else(|| match replay_game {
         Some(game) if replay_flip.is_some() => {
@@ -9096,6 +9117,9 @@ fn main() {
         }
         Some(game) if replay_target.is_some() => {
             format!("gene_screen-replay-{start_seed}-{game}-target.json")
+        }
+        Some(game) if replay_family.is_some() => {
+            format!("gene_screen-replay-{start_seed}-{game}-family.json")
         }
         Some(game) => format!("gene_screen-replay-{start_seed}-{game}.json"),
         None => format!("gene_screen-{start_seed}.jsonl"),
@@ -9359,7 +9383,9 @@ fn main() {
         let seed = start_seed + game as u64;
         println!("replaying game {game} of {games_to_play}, seed {seed}");
         let mut genomes = draw(game);
-        let change = replay_flip.map(|flip| flip.apply(&mut genomes));
+        let change = replay_flip
+            .map(|flip| flip.apply(&mut genomes))
+            .or_else(|| replay_family.map(|family| family.apply(&mut genomes)));
         let rows = play_game_with_target(
             &profile,
             &genes,
@@ -9959,6 +9985,40 @@ mod tests {
             assert!(serde_json::from_slice::<Header>(&bytes).is_err());
         }
         assert_eq!(genomes, original);
+    }
+
+    #[test]
+    fn a_replay_family_records_one_choice_outside_screen_rows() {
+        let header = test_header(&["grain", "fruit", "fruit-2"]);
+        let groups = families_of(&header.genes);
+        let mut genomes = [vec![true, true, false]];
+        for (setting, bits, before, after) in [
+            ("on", "101", Some("fruit"), Some("fruit-2")),
+            ("off", "100", Some("fruit-2"), None),
+            ("off", "100", None, None),
+        ] {
+            let value = format!("0:fruit-2={setting}");
+            let family = replay::Family::parse(&value, &header.genes, &groups, |s| s == 0).unwrap();
+            let change = family.apply(&mut genomes);
+            assert_eq!(genome_string(&genomes[0]), bits);
+            let mut row = test_row(17, 0, bits, true);
+            row.seed = header.start_seed + 17;
+            let mut bytes = Vec::new();
+            replay::write(&mut bytes, &header, 625, 17, &[row], Some(change), None).unwrap();
+            let doc: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(doc["kind"], "gene_screen_replay_family");
+            assert!(doc.get("flip").is_none() && doc.get("target").is_none());
+            assert_eq!(
+                doc["family"],
+                serde_json::json!({
+                    "seat": 0, "tag": "fruit-2", "enabled": setting == "on",
+                    "members": ["fruit", "fruit-2"], "before": before, "after": after
+                })
+            );
+            assert_eq!(doc["rows"][0]["genome"], bits);
+            assert!(serde_json::from_slice::<Row>(&bytes).is_err());
+            assert!(serde_json::from_slice::<Header>(&bytes).is_err());
+        }
     }
 
     #[test]

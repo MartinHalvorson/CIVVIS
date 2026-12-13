@@ -2467,6 +2467,39 @@ The same five profiles and frozen planner go from **17,773 decisions /
 `0x97c4_ddd5_53b2_7ed1`** to **17,773 decisions /
 `0x4425_764e_5417_62f1`**.
 
+## v62 (2026-12-12) — a resource starts paying on discovery
+
+A citizen in Xi’an worked the same Plains tile for 1 Food and 1 Production
+on turns 7 and 8, then 2 of each when Animal Husbandry revealed Horses on
+turn 9. The city now prices the ground using its owner's discoveries. An
+observer who already sees the deposit cannot make the city earn it sooner.
+
+The five profiles with the same legacy planner move from **17,773
+decisions / `0x4425_764e_5417_62f1`** to **17,031 decisions /
+`0x4249_0366_10f8_2d8c`**. The first different actions on seeds 73,
+31337, 95000000, 424242 and 8675309 are respectively 196, 178, 163,
+324 and 131. The same build with the earlier Builder policy rules produced
+the same 17,031 actions. This change comes from city income and citizen
+assignments.
+
+## v63 (2026-12-12) — a Eureka keeps the Science earned at the time
+
+In `civvis-t11-20261212T012206Z`, Nanotechnology had 515 Science banked
+on turn 150 at a cost of 1,293 and still had 515 on turn 174 at a cost
+of 862. The engine now prices the grant in the world era when it fires
+and keeps that amount through later changes of price.
+
+On seed 31337 Egypt earns 32 Science toward Bronze Working by turn 41
+at a cost of 80. On turn 67 that technology costs 64. Keeping the 32
+instead of recomputing 25.6 brings Archery forward at action 2,002.
+On 95000000 and 424242 the same repricing affected Iron Working and
+Masonry. Their first different actions are 2,373 and 2,743. On 8675309
+China's mid-research Shipbuilding Eureka pays half of 240 instead of
+half of the base 200. Masonry opens at action 865. Seed 73 is unchanged.
+
+The same five profiles and frozen planner move from **17,031 decisions /
+`0x4249_0366_10f8_2d8c`** to **17,085 decisions / `0x60d7_e1cf_30b1_23fc`**.
+
 ## v53 (2026-11-10) — volcanoes, fissures, seams, lakes and Woods follow the shipped map scripts
 
 A rules correction in map generation (`src/mapgen.rs`, `src/mapgen/lakes.rs`),
