@@ -245,17 +245,22 @@ class TheRunSaysWhichMainItTested(Fixture):
                                      "--event-head", "HEAD"])
         self.assertNotEqual(stopped.exception.code, 0)
 
-    def test_the_gate_says_it_first_and_only_on_a_pull_request(self):
-        job = TESTS.read_text(encoding="utf-8").split("\n  cargo-test:\n", 1)[1]
-        job = job.split("\n  repository-ratchets:\n", 1)[0]
-        steps = re.split(r"\n      - ", job.split("\n    steps:\n", 1)[1])
+    def scope_steps(self):
+        job = TESTS.read_text(encoding="utf-8").split("\n  scope:\n", 1)[1]
+        job = job.split("\n  cargo-test:\n", 1)[0]
+        steps = re.split(r"(?m)^      - ", job.split("\n    steps:\n", 1)[1])
         code = ["\n".join(line for line in step.splitlines()
                           if not line.lstrip().startswith("#")) for step in steps]
-        self.assertIn("uses: actions/checkout@v4", code[0])
-        said = code[1]
+        # What stands before the first step is the job's own comment.
+        return [step for step in code if step.strip()]
+
+    def test_the_scope_job_says_it_and_only_on_a_pull_request(self):
+        """`scope`, because it is over in seconds: GitHub attaches a job's
+        notices when the job ends, and `ship` has to be able to read one
+        while the gate is still running."""
+        checkout, said = self.scope_steps()[:2]
+        self.assertIn("uses: actions/checkout@v4", checkout)
         self.assertIn("name: Say which main this run tests", said)
-        # First after the checkout: a run still in progress has said it, and
-        # no later step's failure can leave it unsaid.
         self.assertIn("if: github.event_name == 'pull_request'", said)
         self.assertIn("HEAD_SHA: ${{ github.event.pull_request.head.sha }}", said)
         self.assertIn(
@@ -263,16 +268,17 @@ class TheRunSaysWhichMainItTested(Fixture):
             said)
         self.assertEqual(TESTS.read_text(encoding="utf-8").count("--notice"), 1,
                          "one job speaks for the run: the one `ship` reads")
+        self.assertEqual(SPEED.read_text(encoding="utf-8").count("--notice"), 0)
 
-    def test_the_gates_checkout_is_the_merge_and_whole(self):
+    def test_the_scope_job_checks_out_the_merge_with_the_tool_in_it(self):
         """The notice is read from the commit the job checked out, so the job
-        must check out GitHub's merge (no `ref:`), with the tool in it."""
-        job = TESTS.read_text(encoding="utf-8").split("\n  cargo-test:\n", 1)[1]
-        first = job.split("\n    steps:\n", 1)[1].split("\n      - ", 2)[0:2]
-        checkout = "\n".join(
-            line for line in first[0].splitlines()
-            if not line.lstrip().startswith("#"))
-        self.assertEqual(checkout.strip(), "- uses: actions/checkout@v4")
+        must check out GitHub's merge of the pull request: no `ref:`."""
+        checkout = self.scope_steps()[0]
+        self.assertNotIn("ref:", checkout)
+        self.assertIn("tools/ci_merged_base.py", checkout)
+        self.assertNotIn("fetch-depth", checkout,
+                         "one commit deep is enough: the parents are read "
+                         "from the commit object")
 
 
 class TheRustGateAsksAboutThisPullRequestOnly(Fixture):

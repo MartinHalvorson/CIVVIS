@@ -1768,8 +1768,10 @@ def settle_merge_conflict(repo: Path, detail: str) -> None:
 GATE_RUN_CHECK = "cargo-test"
 
 #: The title of the notice in which that run names the `main` it was merged
-#: with (`tools/ci_merged_base.py --notice`, the first step of the job).
+#: with (`tools/ci_merged_base.py --notice`), and the job of the run that
+#: pins it.
 TESTED_MAIN_NOTICE = "tested-main"
+TESTED_MAIN_JOB = "scope"
 
 #: How many commits `main` may have taken since a head's gate run began for
 #: `ship` to keep that run rather than merge `main` and start another. See
@@ -1777,30 +1779,48 @@ TESTED_MAIN_NOTICE = "tested-main"
 GATE_KEEP_LIMIT = 6
 
 
-def gate_tested_main(row: Dict[str, Any]) -> Optional[str]:
+def gate_tested_main(
+    rollup: Sequence[Dict[str, Any]], gate: Dict[str, Any]
+) -> Optional[str]:
     """The `main` a gate run says it was merged with, or ``None``.
 
     Read from the run and not worked out from the clock. A pull request is
     tested as GitHub's merge of its head into `main`, and which `main` that
     was is recorded nowhere in the pull request or the run that an API
-    returns; the job is the one place that knows, so its first step pins a
-    notice to itself and this reads the notice back. The rollup row carries
-    the job's address (`.../actions/runs/<run>/job/<job>`), and a job's
-    number is its check run's.
+    returns; a job is the one place that knows, so one pins a notice to
+    itself and this reads the notice back.
 
-    Anything short of exactly one well-formed answer is ``None``: no job
-    address, a request that failed, a run from before the notice existed, a
-    run that has not reached the step yet, two notices. ``None`` sends `ship`
-    down the path it always took.
+    The job that pins it is `scope`, not the gate's own. GitHub attaches a
+    job's notices to its check run when the job ends, and `scope` ends within
+    seconds of the run starting, so a gate that is still running can be read
+    too. Every job of a workflow run checks out the same commit, so ``gate``
+    is matched to its `scope` by the run in both addresses
+    (`.../actions/runs/<run>/job/<job>`); a job's number is its check run's.
+
+    Anything short of exactly one well-formed answer is ``None``: no
+    address, no `scope` job in that run, a request that failed, a run from
+    before the notice existed, two notices. ``None`` sends `ship` down the
+    path it always took.
     """
-    match = re.search(
-        r"/job/(\d+)", str(row.get("detailsUrl") or row.get("details_url") or "")
-    )
-    if not match:
+    def address(row: Dict[str, Any]) -> str:
+        return str(row.get("detailsUrl") or row.get("details_url") or "")
+
+    run_id = check_run_id(gate)
+    if not run_id:
         return None
+    jobs = {
+        match.group(1)
+        for row in rollup
+        if str(row.get("name") or "") == TESTED_MAIN_JOB
+        and check_run_id(row) == run_id
+        and (match := re.search(r"/job/(\d+)", address(row)))
+    }
+    if len(jobs) != 1:
+        return None
+    (job,) = jobs
     result = run(
         ("gh", "api",
-         f"repos/{REPOSITORY}/check-runs/{match.group(1)}/annotations?per_page=100"),
+         f"repos/{REPOSITORY}/check-runs/{job}/annotations?per_page=100"),
         check=False,
     )
     if result.returncode:
@@ -1889,7 +1909,7 @@ def keepable_gate(repo: Path, pr: Dict[str, Any], local_head: str) -> Optional[s
     runs = [row for row in rollup if str(row.get("name") or "") == GATE_RUN_CHECK]
     if not runs:
         return None
-    tested = gate_tested_main(max(runs, key=started))
+    tested = gate_tested_main(rollup, max(runs, key=started))
     if not tested or not ref_contains(repo, tested, "origin/main"):
         return None
     try:

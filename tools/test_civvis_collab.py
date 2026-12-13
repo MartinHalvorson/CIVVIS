@@ -2467,7 +2467,7 @@ class KeepableGateTests(unittest.TestCase):
         new = self.row("cargo-test", "SUCCESS", started="2026-12-13T12:30:00Z", job=2)
         rows = self.rollup(cargo_test=None) + [new, old]
         self.assertIsNotNone(self.ask(self.back(0), rollup=rows))
-        self.asked.assert_called_once_with(new)
+        self.asked.assert_called_once_with(rows, new)
         rows = self.rollup(cargo_test=None) + [
             dict(old, conclusion="SUCCESS"), dict(new, conclusion="FAILURE")]
         self.assertIsNone(self.ask(self.back(0), rollup=rows))
@@ -2538,37 +2538,75 @@ class GateTestedMainTests(unittest.TestCase):
     """Reading back the notice in which a gate run names the `main` it tested."""
 
     SHA = "0123456789abcdef0123456789abcdef01234567"
-    ROW = {"name": "cargo-test",
-           "detailsUrl": "https://github.test/o/r/actions/runs/49100000001/job/145700000002"}
+    RUN = "https://github.test/o/r/actions/runs/49100000001/job/{}"
+    GATE = {"name": "cargo-test", "detailsUrl": RUN.format(145700000002)}
+    SCOPE = {"name": "scope", "detailsUrl": RUN.format(145700000009)}
 
-    def read(self, annotations, *, row=None, returncode=0, stdout=None):
+    def read(self, annotations, *, gate=None, rollup=None, returncode=0, stdout=None):
         answer = subprocess.CompletedProcess(
             (), returncode,
             stdout=json.dumps(annotations) if stdout is None else stdout, stderr="")
+        gate = self.GATE if gate is None else gate
+        rollup = [gate, self.SCOPE] if rollup is None else rollup
         with mock.patch.object(collab, "run", return_value=answer) as self.run:
-            return collab.gate_tested_main(self.ROW if row is None else row)
+            return collab.gate_tested_main(rollup, gate)
 
     def notice(self, message=None, title=None):
         return {"annotation_level": "notice", "path": ".github",
                 "title": collab.TESTED_MAIN_NOTICE if title is None else title,
                 "message": self.SHA if message is None else message}
 
-    def test_the_notice_is_read_from_the_jobs_own_check_run(self):
+    def test_the_notice_is_read_from_the_scope_job_of_the_gates_own_run(self):
         self.assertEqual(self.read([self.notice()]), self.SHA)
         (call,) = self.run.call_args_list
         self.assertEqual(
             call.args[0],
-            ("gh", "api", f"repos/{collab.REPOSITORY}/check-runs/145700000002"
+            ("gh", "api", f"repos/{collab.REPOSITORY}/check-runs/145700000009"
                           "/annotations?per_page=100"))
         # A request that fails is an answer of "unknown", not an error.
         self.assertIs(call.kwargs["check"], False)
 
-    def test_the_job_writes_the_title_this_reads(self):
+    def test_the_job_writes_the_title_this_reads_and_is_the_job_this_reads(self):
         import ci_merged_base
         self.assertEqual(ci_merged_base.NOTICE, collab.TESTED_MAIN_NOTICE)
         self.assertEqual(
             ci_merged_base.notice(["a" * 40, "b" * 40], "b" * 40),
             f"::notice title={collab.TESTED_MAIN_NOTICE}::{'a' * 40}")
+        workflow = (Path(collab.__file__).resolve().parents[1]
+                    / ".github/workflows/tests.yml").read_text(encoding="utf-8")
+        job = workflow.split(f"\n  {collab.TESTED_MAIN_JOB}:\n", 1)[1]
+        job = job.split(f"\n  {collab.GATE_RUN_CHECK}:\n", 1)[0]
+        self.assertIn("tools/ci_merged_base.py --notice", job)
+
+    def test_a_scope_job_of_another_run_says_nothing_about_this_one(self):
+        """An older push's run, a re-opened pull request's: each run names
+        the `main` its own checkouts were merged with."""
+        other = {"name": "scope",
+                 "detailsUrl": "https://github.test/o/r/actions/runs/49100000777/job/5"}
+        self.assertIsNone(self.read([self.notice()], rollup=[self.GATE, other]))
+        self.run.assert_not_called()
+        self.assertEqual(self.read([self.notice()],
+                                   rollup=[other, self.GATE, self.SCOPE]), self.SHA)
+        self.assertIn("145700000009", self.run.call_args.args[0][2])
+
+    def test_no_scope_job_or_two_of_them_is_unknown(self):
+        for name, rollup in (
+            ("none", [self.GATE]),
+            ("only the gate's own job, under another name",
+             [self.GATE, dict(self.SCOPE, name="rust-warnings")]),
+            ("two in one run", [self.GATE, self.SCOPE,
+                                dict(self.SCOPE, detailsUrl=self.RUN.format(7))]),
+            ("one with no job in its address",
+             [self.GATE, dict(self.SCOPE, detailsUrl=self.RUN.format("")[:-5])]),
+        ):
+            with self.subTest(name):
+                self.assertIsNone(self.read([self.notice()], rollup=rollup))
+                self.run.assert_not_called()
+
+    def test_the_same_scope_job_listed_twice_is_one_job(self):
+        self.assertEqual(
+            self.read([self.notice()], rollup=[self.GATE, self.SCOPE, dict(self.SCOPE)]),
+            self.SHA)
 
     def test_other_annotations_of_the_job_are_passed_over(self):
         noise = [{"annotation_level": "warning", "title": "", "message": self.SHA},
@@ -2598,16 +2636,19 @@ class GateTestedMainTests(unittest.TestCase):
         self.assertIsNone(self.read(None, stdout=""))
         self.assertIsNone(self.read(None, stdout="<html>502</html>"))
 
-    def test_a_row_with_no_job_behind_it_is_not_asked_about(self):
-        for row in ({}, {"detailsUrl": ""}, {"detailsUrl": "https://ci.example/build/9"},
-                    {"detailsUrl": "https://github.test/o/r/actions/runs/49100000001"}):
-            with self.subTest(row=row):
-                self.assertIsNone(self.read([self.notice()], row=row))
+    def test_a_gate_row_with_no_run_behind_it_is_not_asked_about(self):
+        for gate in ({"name": "cargo-test"}, {"name": "cargo-test", "detailsUrl": ""},
+                     {"name": "cargo-test", "detailsUrl": "https://ci.example/build/9"}):
+            with self.subTest(gate=gate):
+                self.assertIsNone(self.read([self.notice()], gate=gate,
+                                            rollup=[gate, self.SCOPE]))
                 self.run.assert_not_called()
 
     def test_rest_field_names_are_read_too(self):
-        row = {"details_url": self.ROW["detailsUrl"]}
-        self.assertEqual(self.read([self.notice()], row=row), self.SHA)
+        gate = {"name": "cargo-test", "details_url": self.GATE["detailsUrl"]}
+        scope = {"name": "scope", "details_url": self.SCOPE["detailsUrl"]}
+        self.assertEqual(self.read([self.notice()], gate=gate, rollup=[gate, scope]),
+                         self.SHA)
 
 
 class BaseStalenessTests(unittest.TestCase):

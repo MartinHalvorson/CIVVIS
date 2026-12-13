@@ -301,8 +301,8 @@ hold:
 - the head's newest `cargo-test` run is green or still running, and no other
   required check has failed on that head or is missing from it;
 - that run tested a `main` at most six commits behind the current one. The
-  run says which: its first step pins a notice titled `tested-main` to the
-  job, naming the commit its checkout was merged with;
+  run says which: its `scope` job pins a notice titled `tested-main` to
+  itself, naming the commit the run's checkouts are merged with;
 - none of those commits touches a file the task changes.
 
 `ship` then marks the pull request ready as it stands, and waits for the two

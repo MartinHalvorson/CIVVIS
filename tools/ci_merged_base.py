@@ -31,7 +31,9 @@ prints the commit to compare `HEAD` against. It is the first parent of
 says the same thing where it can be read back afterwards. It prints the
 workflow command that pins a notice titled `tested-main` to the job, with
 that first parent as its text, and `civvis_collab.py ship` reads the notice
-to learn how far `main` has moved since a run began. It prints the notice
+to learn how far `main` has moved since a run began. The gate's `scope` job
+runs it: every job of a run checks out the same commit, and that one is over
+in seconds, which is when GitHub attaches a job's notices. It prints the notice
 only when `HEAD` is that merge commit: a run that cannot say exactly which
 `main` it tested says nothing, and `ship` treats nothing as "merge `main`
 and test again".
