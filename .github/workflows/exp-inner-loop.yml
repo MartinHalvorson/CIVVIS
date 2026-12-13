@@ -75,7 +75,7 @@ jobs:
           PY
             say "$(cat "$RUNNER_TEMP/build-line.txt")"
             grep -E "Finished|error" "$RUNNER_TEMP/build.txt" | tail -3
-            say "the test program is $(( $(stat -c %s "$CARGO_TARGET_DIR"/ci/deps/civvis-* 2>/dev/null | sort -n | tail -1) / 1048576 )) MB; the build directory $(du -sm "$CARGO_TARGET_DIR" | cut -f1) MB"
+            say "the build directory is $(du -sm "$CARGO_TARGET_DIR" | cut -f1) MB; its largest file $(find "$CARGO_TARGET_DIR" -type f -printf '%s %f\n' | sort -n | tail -1 | awk '{printf "%d MB (%s)", $1 / 1048576, $2}')"
             for round in first second; do
               start=$(date +%s)
               cargo nextest run --cargo-profile ci --locked --lib --no-fail-fast > "$RUNNER_TEMP/run.txt" 2>&1
