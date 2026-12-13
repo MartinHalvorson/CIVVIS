@@ -4909,10 +4909,26 @@ impl BasicAi {
         position: Pos,
         envelopes: &[(u32, std::sync::Arc<EnvelopeReach>)],
     ) -> bool {
+        Self::anything_can_reach_from(g, pid, position, Self::attackers_at(position, envelopes))
+    }
+
+    fn attackers_at(
+        position: Pos,
+        envelopes: &[(u32, std::sync::Arc<EnvelopeReach>)],
+    ) -> impl Iterator<Item = u32> + '_ {
+        envelopes
+            .iter()
+            .filter_map(move |(id, reach)| reach.contains(&position).then_some(*id))
+    }
+
+    fn anything_can_reach_from(
+        g: &Game,
+        pid: usize,
+        position: Pos,
+        mut attackers: impl Iterator<Item = u32>,
+    ) -> bool {
         if Self::movement_hazard_damage(g, pid, position) > 0.0
-            || envelopes.iter().any(|(enemy_id, reach)| {
-                reach.contains(&position) && g.units.contains_key(enemy_id)
-            })
+            || attackers.any(|id| g.units.contains_key(&id))
         {
             return true;
         }
@@ -4942,6 +4958,22 @@ impl BasicAi {
         position: Pos,
         envelopes: &[(u32, std::sync::Arc<EnvelopeReach>)],
     ) -> IncomingDamage {
+        Self::incoming_damage_from(
+            g,
+            pid,
+            uid,
+            position,
+            Self::attackers_at(position, envelopes),
+        )
+    }
+
+    fn incoming_damage_from(
+        g: &Game,
+        pid: usize,
+        uid: u32,
+        position: Pos,
+        attackers: impl Iterator<Item = u32>,
+    ) -> IncomingDamage {
         let Some(unit) = g.units.get(&uid) else {
             return IncomingDamage::LETHAL;
         };
@@ -4968,10 +5000,8 @@ impl BasicAi {
             )
         });
         let unit_damage: IncomingDamage = {
-            envelopes
-                .iter()
-                .filter(|(_, reach)| reach.contains(&position))
-                .filter_map(|(enemy_id, _)| g.units.get(enemy_id).map(|enemy| (*enemy_id, enemy)))
+            attackers
+                .filter_map(|id| g.units.get(&id).map(|enemy| (id, enemy)))
                 .map(|(enemy_id, enemy)| {
                     let spec = &g.rules.units[enemy.kind];
                     let attack = if spec.has_ranged_attack() {
