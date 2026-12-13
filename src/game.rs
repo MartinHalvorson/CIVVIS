@@ -3156,12 +3156,20 @@ enum MovesCap {
 /// is a ruleset lookup and a handful of string comparisons, and the flood was
 /// paying for it once per neighbour.
 #[derive(Clone, Copy)]
-struct ZocTest {
+struct ZocTest<'a> {
     /// The moving unit, unless it ignores zone of control.
-    mover: Option<u32>,
+    mover: Option<ZocMover<'a>>,
     /// Its linked peer, when this unit leads the pair and the peer does not
     /// ignore zone of control.
-    peer: Option<u32>,
+    peer: Option<ZocMover<'a>>,
+}
+
+/// Once exemptions are settled, only the owner and the faith of a
+/// religious unit affect which neighbours can stop it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct ZocMover<'a> {
+    owner: usize,
+    religion: Option<&'a str>,
 }
 
 #[derive(Default)]
