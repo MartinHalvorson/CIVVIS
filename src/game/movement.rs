@@ -444,10 +444,7 @@ impl Game {
         // below caps the step at the route's own cost, which already discards
         // the surcharge, so a refund taken after that cancels nothing and
         // drives the step negative instead.
-        // The crossing is read once; `step_cost` read it a second time for
-        // the unbridged step that pays it.
-        let river = self.river_between_tiles(origin, tile);
-        let bridged = river && origin.road >= 2 && tile.road >= 2;
+        let bridged = origin.road >= 2 && tile.road >= 2;
         // Waive the river penalty before pricing the route. Applying
         // Amphibious afterwards would overwrite a valid road discount.
         let waived = bridged || terms.amphibious > 0.0 || terms.ignores_river_movement_cost;
@@ -461,7 +458,7 @@ impl Game {
         } else {
             self.rules.move_cost(tile)
         };
-        if river && !waived {
+        if !waived && self.river_between_tiles(origin, tile) {
             cost += 2.0;
         }
         if origin.road > 0 && tile.road > 0 {
@@ -527,7 +524,9 @@ impl Game {
     }
 
     fn river_between_tiles(&self, a: &Tile, b: &Tile) -> bool {
-        !self.rules.is_water(a) && !self.rules.is_water(b) && self.map.has_river_edge(a.pos, b.pos)
+        // Most steps have no river edge. Only an actual crossing needs
+        // either terrain lookup, including on maps with stale coastal edges.
+        self.map.has_river_edge_from(a, b.pos) && !self.rules.is_water(a) && !self.rules.is_water(b)
     }
 
     fn crosses_cliff(&self, from: &Tile, to: &Tile) -> bool {
