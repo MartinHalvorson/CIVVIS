@@ -201,21 +201,14 @@ impl Game {
     /// host sent one — that figure comes before the discount
     /// (`unit_gold_maintenance_cost`), so the card moves it.
     fn modeled_upkeep(&self, pid: usize) -> f64 {
-        let units: f64 = self
-            .player_unit_ids(pid)
-            .into_iter()
-            .filter_map(|uid| self.units.get(&uid))
-            .map(|unit| self.unit_gold_maintenance_cost(pid, unit))
-            .sum();
-        let spies = self.spies.values().filter(|spy| spy.owner == pid).count() as f64
-            * self.rules.units["spy"].maintenance;
+        let units = self.modeled_unit_maintenance(pid);
         let infrastructure: f64 = self
             .cities
             .values()
             .filter(|city| city.owner == pid)
             .map(|city| self.city_infrastructure_gold_maintenance(city))
             .sum();
-        units + spies + infrastructure
+        units + infrastructure
     }
 
     /// What each of `pid`'s slotted cards is worth, and the deck as a whole.

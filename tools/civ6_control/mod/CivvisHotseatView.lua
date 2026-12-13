@@ -30,9 +30,9 @@
 --  * The visibility events (`JUDGED`): the engine tells the screen what comes
 --    into view, and once in a while that is what the PLAYING seat came to see,
 --    whoever the observer is (CivvisHotseatObserver.lua, "AND WHICH UNITS").
---    While the view is held another seat's turn, a state an event gives is
---    never more than the view seat's own on that plot: an event can hide a
---    banner or a flag, never show what the person does not see.
+--    During the wait the view seat's sight bounds every event. A temporary
+--    observer's hide can leave a visible flag alone only while the person
+--    still sees that particular live unit.
 --
 -- Clicks: none reach these layers while the cover is up (it consumes every
 -- input), and in the person's own turn the view seat is the local player.
@@ -93,31 +93,47 @@ local function stateAt(seat, x, y)
 end
 -- Whether a seat sees a unit (a stealthy one on a plot in sight is not seen).
 local function seesUnit(seat, unit)
-	local seen = false;
-	pcall(function()
+	local ok, seen = pcall(function()
 		local vis = PlayersVisibility[seat];
-		if not vis:IsVisible(unit:GetX(), unit:GetY()) then return; end
-		seen = true;
-		if type(vis.IsUnitVisible) == "function" then seen = vis:IsUnitVisible(unit) == true; end
+		return vis:IsVisible(unit:GetX(), unit:GetY()) == true and vis:IsUnitVisible(unit) == true
+			and not unit:IsDead() and not unit:IsDelayedDeath();
 	end);
-	return seen;
+	return ok and seen == true;
+end
+-- UnitFlagManager.lua:560–580, 697–728, 1117–1127. Hiding and immediately
+-- showing starts two fades even within one publish. Keep the position and
+-- icon stack updates by passing the flag's existing state to the handler.
+-- A hide can never introduce a flag. Combat's separate force-hide stays put.
+local function flagShowing(owner, unitID)
+	if NAME ~= "UnitFlagManager" or type(GetUnitFlag) ~= "function" then return false; end
+	local ok, showing = pcall(function()
+		local flag = GetUnitFlag(owner, unitID);
+		return flag ~= nil and flag.m_eVisibility == VISIBLE and flag.m_IsCurrentlyVisible == true;
+	end);
+	return ok and showing == true;
 end
 local function lower(state, own)
 	if type(state) ~= "number" then return state; end
 	if own < state then return own; end
 	return state;
 end
-local judged = { lowered = 0, dropped = 0 };
+local judged = { lowered = 0, dropped = 0, steady = 0 };
 -- Each takes the event's arguments and gives them back, the state never
 -- above the view seat's own; `false` drops the event.
 local JUDGED = {
 	UnitVisibilityChanged = function(seat, owner, unitID, state, ...)
-		if state == HIDDEN or owner == seat then return true, owner, unitID, state, ...; end
+		if owner == seat then return true, owner, unitID, state, ...; end
+		local hold = (state == HIDDEN or state == REVEALED) and flagShowing(owner, unitID);
+		if state == HIDDEN and not hold then return true, owner, unitID, state, ...; end
 		local unit = nil;
 		pcall(function() unit = UnitManager.GetUnit(owner, unitID); end);
-		if unit ~= nil and not seesUnit(seat, unit) then
-			judged.lowered = judged.lowered + 1;
+		if unit == nil or not seesUnit(seat, unit) then
+			if state ~= HIDDEN then judged.lowered = judged.lowered + 1; end
 			return true, owner, unitID, HIDDEN, ...;
+		end
+		if hold then
+			judged.steady = judged.steady + 1;
+			return true, owner, unitID, VISIBLE, ...;
 		end
 		return true, owner, unitID, state, ...;
 	end,
@@ -277,6 +293,22 @@ local function loaded()
 end
 if not loaded() then pcall(function() include(NAME); end); end
 
+-- CIVVIS occupies human slots. UnitFlagManager.lua:377–382, 530–554,
+-- 1680–1710 and 1877–1888 therefore dim those rivals to 65% when they
+-- spend their moves and brighten them again on restoration. Only the
+-- person needs a readiness indicator. Leave actual visibility alone.
+if NAME == "UnitFlagManager" and type(UnitFlag) == "table" and type(UnitFlag.UpdateReadyState) == "function" then
+	local ready = UnitFlag.UpdateReadyState;
+	UnitFlag.UpdateReadyState = function(flag, ...)
+		local seat = viewSeat();
+		if seat ~= nil and flag.m_Player and type(flag.m_Player.GetID) == "function"
+				and flag.m_Player:GetID() ~= seat and type(flag.SetDim) == "function" then
+			return flag:SetDim(false);
+		end
+		return ready(flag, ...);
+	end;
+end
+
 -- What each layer is told again when the seat it draws changes, from that
 -- seat's own visibility (the shipped hotload paths, and what they leave out).
 local function eachUnit(visit)
@@ -416,7 +448,7 @@ pcall(function()
 	ExposedMembers.CivvisView.armed[NAME] = armed;
 	ExposedMembers.CivvisView.counts = ExposedMembers.CivvisView.counts or {};
 	ExposedMembers.CivvisView.counts[NAME] = function()
-		return rebuilt.count, rebuilt.skipped, judged.lowered, judged.dropped;
+		return rebuilt.count, rebuilt.skipped, judged.lowered, judged.dropped, judged.steady;
 	end;
 end);
 print("CivvisHotseatView: " .. NAME .. (armed and " armed" or " NOT armed (shipped script missing)"));
