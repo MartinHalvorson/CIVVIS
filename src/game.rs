@@ -2178,7 +2178,7 @@ pub struct QueryCache {
     /// techs, civics and policies and its neighbours — nothing a `&self`
     /// query can change — so the answer is kept for the memo scope, exactly
     /// like `appeal`.
-    tile_yields: std::cell::RefCell<Option<crate::fast_map::FastMap<Pos, Yields>>>,
+    tile_yields: std::cell::RefCell<city::tile_cache::TileYields>,
     /// `district_yields` per standing district. One city-yield derivation
     /// asks each of its districts three times — the citizen strategy, the
     /// citizen plan's fixed food, then the sum — and a district's yields
@@ -2680,7 +2680,7 @@ impl Drop for QueryMemo<'_> {
         if self.outermost {
             *self.game.query_memo.yields.borrow_mut() = None;
             *self.game.query_memo.appeal.borrow_mut() = None;
-            *self.game.query_memo.tile_yields.borrow_mut() = None;
+            self.game.query_memo.tile_yields.borrow_mut().finish();
             *self.game.query_memo.district_yields.borrow_mut() = None;
             *self.game.query_memo.traversal.borrow_mut() = None;
             *self.game.query_memo.air_patrols.borrow_mut() = None;
