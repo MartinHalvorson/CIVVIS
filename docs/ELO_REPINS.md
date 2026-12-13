@@ -2482,7 +2482,25 @@ decisions / `0x4425_764e_5417_62f1`** to **17,031 decisions /
 the same 17,031 actions. This change comes from city income and citizen
 assignments.
 
-## v63 (2026-12-13) — worship buildings are built with Production
+## v63 (2026-12-12) — a Eureka keeps the Science earned at the time
+
+In `civvis-t11-20261212T012206Z`, Nanotechnology had 515 Science banked
+on turn 150 at a cost of 1,293 and still had 515 on turn 174 at a cost
+of 862. The engine now prices the grant in the world era when it fires
+and keeps that amount through later changes of price.
+
+On seed 31337 Egypt earns 32 Science toward Bronze Working by turn 41
+at a cost of 80. On turn 67 that technology costs 64. Keeping the 32
+instead of recomputing 25.6 brings Archery forward at action 2,002.
+On 95000000 and 424242 the same repricing affected Iron Working and
+Masonry. Their first different actions are 2,373 and 2,743. On 8675309
+China's mid-research Shipbuilding Eureka pays half of 240 instead of
+half of the base 200. Masonry opens at action 865. Seed 73 is unchanged.
+
+The same five profiles and frozen planner move from **17,031 decisions /
+`0x4249_0366_10f8_2d8c`** to **17,085 decisions / `0x60d7_e1cf_30b1_23fc`**.
+
+## v64 (2026-12-13) — worship buildings are built with Production
 
 Our rules marked all nine worship buildings `purchase_only`, the
 Civilization V rule. Civilization VI sets `MustPurchase` on none of them,
@@ -2492,9 +2510,9 @@ buy it with Faith. Every controller's generic production choice reaches
 it, `AdvancedAi::legacy()` included, once a founder's religion holds a
 Worship belief.
 
-The five profiles with the same legacy planner move from **17,031
-decisions / `0x4249_0366_10f8_2d8c`** to **17,041 decisions /
-`0x4a02_4b72_ebe4_fb95`**. The legacy planning configuration and the
+The five profiles with the same legacy planner move from **17,085
+decisions / `0x60d7_e1cf_30b1_23fc`** to **PLACEHOLDER_DECISIONS decisions /
+`PLACEHOLDER_FNV`**. The legacy planning configuration and the
 five anchor profiles are unchanged. This re-pin records a rules boundary
 and does not establish stronger play.
 
