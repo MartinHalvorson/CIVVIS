@@ -4481,6 +4481,34 @@ fn the_deadline_pick_is_the_best_legal_site_within_reach() {
 }
 
 #[test]
+fn a_deadline_finishes_the_last_step_only_while_the_city_remains_legal() {
+    let (mut game, settler) = walk_deadline_board(93_204);
+    let mut ai = AdvancedAi::new();
+    ai.enable_settler_walk_deadline();
+    let here = game.units[&settler].pos;
+    let choose = |ai: &AdvancedAi, game: &Game| {
+        ai.settler_walk_deadline_site(game, 0, settler)
+            .map(|(site, _)| site)
+    };
+    let best = choose(&ai, &game).unwrap();
+    let (near, _) = ai
+        .settler_walk_deadline_candidates(&game, 0, settler)
+        .into_iter()
+        .find(|(site, worth)| {
+            *site != best
+                && game.wdist(*site, here) == 1
+                && *worth > SETTLER_WALK_DEADLINE_STEP_MARGIN
+        })
+        .expect("a second legal site on the last step");
+    ai.settler_targets.insert(settler, near);
+    assert_eq!(choose(&ai, &game), Some(best), "ordinary plan");
+    ai.settler_relaxed_targets.insert(settler, near);
+    assert_eq!(choose(&ai, &game), Some(near), "finish the approach");
+    std::sync::Arc::make_mut(&mut game.blocked_city_sites).insert(near);
+    assert_eq!(choose(&ai, &game), Some(best), "host refused the site");
+}
+
+#[test]
 fn a_settler_past_its_deadline_founds_within_reach_and_says_so() {
     let (mut game, settler) = walk_deadline_board(93_204);
     let mut ai = AdvancedAi::new();
