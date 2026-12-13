@@ -1,10 +1,12 @@
-//! Competitive economic timing, independently screenable and off by default.
+//! Competitive economic timing and the Culture seat's Builder completions.
 //! See docs/eval/2026-09-10-competitive-economy.md for sources and boundaries.
 
 use super::AdvancedAi;
 use crate::game::{Game, Item};
 use crate::name::Name;
 use crate::rules::Yields;
+
+mod builder_timing;
 
 impl AdvancedAi {
     /// Food has a concrete extra payoff when the next citizen releases a
@@ -65,9 +67,11 @@ impl AdvancedAi {
     /// protect a previously slotted economic card forever; a ready Builder
     /// needs Serfdom now. No speculative Builder queues or paid research delay.
     pub(super) fn builder_charge_window_card(&self, g: &Game, pid: usize) -> Option<&'static str> {
-        if !self.builder_charge_window
-            || (!g.has_policy(pid, "serfdom")
-                && !g.available_policies(pid).contains(&crate::name!("serfdom")))
+        if !self.builder_charge_window && !self.culture_times_serfdom(g, pid) {
+            return None;
+        }
+        if !g.has_policy(pid, "serfdom")
+            && !g.available_policies(pid).contains(&crate::name!("serfdom"))
         {
             return None;
         }
@@ -80,6 +84,9 @@ impl AdvancedAi {
                 if unit != "builder" {
                     return false;
                 }
+                if !self.builder_charge_window {
+                    return Self::culture_builder_due(g, cid, item);
+                }
                 let rate = g.city_yields(cid).production * g.item_prod_mult(pid, cid, Some(item));
                 rate > 0.0
                     && g.item_remaining_cost_for_city(pid, cid, item) / rate
@@ -89,6 +96,13 @@ impl AdvancedAi {
     }
 
     pub(super) fn builder_window_can_replace(&self, g: &Game, pid: usize, current: &Name) -> bool {
+        // The Culture review only borrows a production slot. Its Theater,
+        // science, amenities and Great Person cards keep their priority.
+        if !self.builder_charge_window
+            && !matches!(current.as_str(), "colonization" | "urban_planning")
+        {
+            return false;
+        }
         if g.rules.policies[current].slot != "economic"
             || matches!(
                 current.as_str(),
