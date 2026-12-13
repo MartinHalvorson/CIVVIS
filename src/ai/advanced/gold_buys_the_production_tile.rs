@@ -27,6 +27,11 @@
 //! that gene on the Builder it has still to buy keeps its price in the bank
 //! (`opening_builder_reserve`): first refusal alone let a tile of 35-40 Gold
 //! spend every bank short of the Builder's 100. Off, nothing runs.
+//!
+//! In an observed city the host assigns the workers. Of 191 plain 1 Food,
+//! 2 Production purchases that offered no gain in combined Food and Production
+//! over a lower-production job, 148 went unworked for the next ten turns
+//! (Deity Science, Dec 6–12). Check the exchange against one actual worker.
 
 use super::*;
 
@@ -59,7 +64,7 @@ impl AdvancedAi {
             return false;
         }
         if self.journal().wants(crate::reasoning::Level::Decision) {
-            let yields = g.modeled_tile_yields(pos);
+            let yields = g.workable_tile_yields(pos);
             think!(self.journal(), Economy, Decision,
                 "{} buys the tile at {:?}", g.cities[&city].name, pos;
                 "gold-buys-the-production-tile: {:.0} Gold for a tile of {:.0} Production and {:.0} Food beside a citizen working less; {:.0} Gold left",
@@ -120,7 +125,7 @@ impl AdvancedAi {
                 .city_citizen_plan(cid)
                 .worked_tiles
                 .iter()
-                .map(|pos| g.modeled_tile_yields(*pos).production)
+                .map(|pos| g.workable_tile_yields(*pos).production)
                 .min_by(f64::total_cmp)
             else {
                 continue;
@@ -132,12 +137,30 @@ impl AdvancedAi {
                 if cost > budget + 1e-9 {
                     continue;
                 }
-                let yields = g.modeled_tile_yields(pos);
+                let yields = g.workable_tile_yields(pos);
                 if yields.production < PRODUCTION_TILE_MIN_PRODUCTION
                     || yields.food < 1.0
                     || yields.production < poorest + 1.0
                 {
                     continue;
+                }
+                // Below the two Food a citizen consumes, a Production gain
+                // can cost as much Food. The host rarely works that swap.
+                // A visible resource can pay even without a worker.
+                if let Some(worked) = g.observed_city_worked_tiles.get(&cid) {
+                    if yields.food < 2.0
+                        && !g.map.tiles[&pos]
+                            .resource
+                            .as_deref()
+                            .is_some_and(|res| g.resource_visible_to(pid, res))
+                        && !worked.iter().any(|&old| {
+                            let prior = g.workable_tile_yields(old);
+                            yields.production >= prior.production + 1.0
+                                && yields.food + yields.production > prior.food + prior.production
+                        })
+                    {
+                        continue;
+                    }
                 }
                 let key: Candidate = (
                     (yields.production * 100.0).round() as i64,
