@@ -29,6 +29,11 @@ please remove from civvis.ai"): the game is kept in the tree and is not
 published. Everything here reads and serves it from `beta/` itself, so it
 stays checked while it is off the site.
 
+The played game is run where it can have changed: on a pull request that
+touches what the game is made of (`INPUTS` below), on every push to `main`,
+and whenever this file is run by hand. On any other pull request it is
+skipped with a word saying so (`changed_paths.py`). The rest runs always.
+
     python3 beta/wizard_chess_test.py
 """
 
@@ -52,6 +57,7 @@ import urllib.request
 BETA = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(BETA))
 
+from changed_paths import untouched  # noqa: E402
 from verify import Devtools, find_chrome, free_port, fresh_profile, tether  # noqa: E402
 
 PAGE = (BETA / "chess.html").read_text(encoding="utf-8")
@@ -65,6 +71,25 @@ VENDORED = {
     "stockfish-18-lite-single.js": "5243fd9b276cab7dfe3ad1d43ab9ead73568fac76468c614242977a210c4a391",
     "stockfish-18-lite-single.wasm": "a8fbc05ec6920b56d7485826dcb02c5ffd2826bcbf751cf973046f237a9096f1",
 }
+
+
+#: Everything the played game runs on. The page loads its own folder and
+#: nothing else (`Page` below holds it to that, and `changed_paths_test.py`
+#: reads every address it loads), so a pull request that changes none of
+#: these cannot change what `Played` finds, and on such a pull request it
+#: stands down. It is all but a second of this file's six minutes on a
+#: hosted runner, where a browser draws the hall in software. `Rules` and
+#: `Page` take no time and run on every change; `Page` also reads the site
+#: list and `publish.sh`. `main` runs all of it on every push.
+INPUTS = (
+    "beta/chess.html",
+    "beta/chess/",
+    "beta/wizard_chess_test.py",
+    "beta/verify.py",
+    "beta/changed_paths.py",
+    ".github/workflows/tests.yml",
+)
+UNCHANGED = "this pull request changes nothing Wizard Chess is made of; main plays it on every push"
 
 
 class Rules(unittest.TestCase):
@@ -173,6 +198,8 @@ class Played(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
+        if untouched(*INPUTS):
+            raise unittest.SkipTest(UNCHANGED)
         cls.server = socketserver.TCPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=str(BETA)))
         cls.server.daemon_threads = True
         threading.Thread(target=cls.server.serve_forever, daemon=True).start()
