@@ -1243,6 +1243,9 @@ impl AdvancedAi {
         /// war to a ground capture that reads Go. Opt-in; see
         /// `advanced/surge_arm_yields_to_the_capture.rs`.
         surge_arm_yields_to_the_capture => enable_surge_arm_yields_to_the_capture, disable_surge_arm_yields_to_the_capture;
+        /// Opt-in gene `statue-claim-counts-to-twenty`; see
+        /// `advanced/statue_claim_counts_to_twenty.rs`.
+        statue_claim_counts_to_twenty => enable_statue_claim_counts_to_twenty, disable_statue_claim_counts_to_twenty;
         // ---- append: t-z --------------------------------------------
         /// Opt-in gene `trader-braves-the-far-raid`; see
         /// `advanced/trader_braves_the_far_raid.rs`.

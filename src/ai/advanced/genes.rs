@@ -7760,6 +7760,15 @@ pub const GENES: &[Gene] = &[
     // the war to a ground capture that reads Go. Opt-in; see
     // `advanced/surge_arm_yields_to_the_capture.rs`.
     Gene { tag: "surge-arm-yields-to-the-capture", field: "surge_arm_yields_to_the_capture", kind: Kind::OptIn, enable: AdvancedAi::enable_surge_arm_yields_to_the_capture, disable: AdvancedAi::disable_surge_arm_yields_to_the_capture },
+    // Live 2026-12-11..13, 6-player Small with Diplomatic Victory on: the
+    // Emperor-and-above Science seats won 15 of 19, and all four losses (to a
+    // rival's Science) ended on 16 to 19 points without the Statue of Liberty. Norway (Immortal, 072004Z)
+    // had it on offer from t142 in its one Harbor city at 57 turns; the
+    // 30-turn bar left it unstarted and the seat lost on 19 at t193. The claim
+    // starts it past the bar when its four points, with two a Congress
+    // session before it lands, make twenty. See
+    // `advanced/statue_claim_counts_to_twenty.rs`.
+    Gene { tag: "statue-claim-counts-to-twenty", field: "statue_claim_counts_to_twenty", kind: Kind::OptIn, enable: AdvancedAi::enable_statue_claim_counts_to_twenty, disable: AdvancedAi::disable_statue_claim_counts_to_twenty },
     // ---- append: t-z ------------------------------------------------
     // `trader-braves-the-far-raid`: live T11 Deity 2026-12-05/06 held a route
     // slot empty with no Trader a median 26 turns before the first route; on
