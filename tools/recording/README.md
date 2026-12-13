@@ -27,7 +27,9 @@ Two things here are for it:
   and together fill the width. Without `--panels` the renderer is unchanged.
 - `clip_tool.swift`: `info` (a film's length, size, frame rate and codec as
   JSON), `join` (the recordings of a reloaded game end to end, nothing
-  re-encoded) and `frame` (one picture, to look at).
+  re-encoded), `frame` (one picture, to look at) and `change` (when a
+  rectangle of the film first shows another picture: where the CIVVIS page
+  turns from the game before to this one, which is where a master opens).
 
 `repair_victory_endings.py VIDEO... --renderer PATH --joiner PATH` preserves
 original videos and sidecars under `~/civvis-civ6-runs/clips/repairs/`, remuxes
