@@ -1255,8 +1255,9 @@ fn the_expedition_goes_where_the_survey_reached() {
 }
 
 #[test]
-fn spaceport_projects_model_the_missing_late_game_production_stack() {
-    let g = game_with_capitals(2, 410, 300);
+fn standard_speed_keeps_the_legacy_spaceport_production_estimate() {
+    let mut g = game_with_capitals(2, 410, 300);
+    g.game_speed = GameSpeed::Standard;
     let cid = g.player_city_ids(0)[0];
     let launch = Item::Project {
         project: crate::name!("launch_earth_satellite"),
@@ -1271,6 +1272,77 @@ fn spaceport_projects_model_the_missing_late_game_production_stack() {
         1.0,
         "the production stack applies only to Spaceport projects"
     );
+}
+
+#[test]
+fn online_spaceport_projects_pay_the_speed_scaled_cost_once() {
+    let mut g = game_with_capitals(2, 410, 250);
+    g.game_speed = GameSpeed::Online;
+    let cid = g.player_city_ids(0)[0];
+    for (project, cost) in [
+        (crate::name!("launch_earth_satellite"), 450.0),
+        (crate::name!("launch_moon_landing"), 750.0),
+        (crate::name!("launch_mars_colony"), 900.0),
+        (crate::name!("exoplanet_expedition"), 1050.0),
+        (crate::name!("lagrange_laser_station"), 300.0),
+        (crate::name!("terrestrial_laser_station"), 300.0),
+        (crate::name!("train_astronauts"), 100.0),
+    ] {
+        let item = Item::Project { project };
+        assert_eq!(g.item_cost_for_city(0, cid, &item), cost, "{project}");
+        assert_eq!(g.item_prod_mult(0, cid, Some(&item)), 1.0, "{project}");
+    }
+}
+
+#[test]
+fn online_space_race_bonuses_cover_the_launches_and_lasers() {
+    let mut g = game_with_capitals(2, 410, 250);
+    g.game_speed = GameSpeed::Online;
+    let cid = g.player_city_ids(0)[0];
+    g.turn = 10;
+    g.players[0].governor_roster.insert(
+        "pingala".into(),
+        GovernorState {
+            city: Some(cid),
+            assigned_turn: 0,
+            disabled_until: 0,
+            promotions: ["librarian", "grants", "space_initiative"]
+                .into_iter()
+                .map(String::from)
+                .collect(),
+        },
+    );
+    g.sync_governor_cities(0);
+    assert!(g.governor_established(0, "pingala"));
+    g.players[0].policies.extend([
+        crate::name!("automated_workforce"),
+        crate::name!("integrated_space_cell"),
+    ]);
+    let rate = |game: &Game, project| game.item_prod_mult(0, cid, Some(&Item::Project { project }));
+    // The general project bonus and Pingala apply. Integrated Space Cell
+    // needs a Seaport or Military Academy in this same city.
+    assert!((rate(&g, crate::name!("launch_earth_satellite")) - 1.50).abs() < 1e-9);
+    g.cities
+        .get_mut(&cid)
+        .unwrap()
+        .buildings
+        .push(crate::name!("seaport"));
+    for project in [
+        crate::name!("launch_earth_satellite"),
+        crate::name!("launch_moon_landing"),
+        crate::name!("launch_mars_colony"),
+        crate::name!("exoplanet_expedition"),
+        crate::name!("lagrange_laser_station"),
+        crate::name!("terrestrial_laser_station"),
+    ] {
+        assert!((rate(&g, project) - 1.65).abs() < 1e-9, "{project}");
+    }
+    for project in [
+        crate::name!("train_astronauts"),
+        crate::name!("repair_outer_defenses"),
+    ] {
+        assert!((rate(&g, project) - 1.20).abs() < 1e-9, "{project}");
+    }
 }
 
 #[test]
