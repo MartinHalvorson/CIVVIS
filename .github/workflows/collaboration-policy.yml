@@ -91,7 +91,9 @@ jobs:
       # That was then. By 2026-12-13 it was 6,466 tests and 3.8 of this job's
       # 4.5 minutes, one file after another on a runner with four cores.
       # `tools/run_tool_tests.py` collects the same files the same way and
-      # runs them side by side, each still through `unittest discover`. A file
+      # runs them side by side, each still through `unittest discover`: about
+      # 50 seconds, measured five times on one commit beside the serial
+      # command, with the same 6,486 tests and 383 skips every time. A file
       # that fails is run again by itself and that verdict is the one that
       # counts, so two files that collide over a path or a port show up as a
       # warning here and not as a red check on somebody else's pull request.
@@ -115,18 +117,6 @@ jobs:
           fi
       - name: Test the repository tooling
         run: python3 tools/run_tool_tests.py
-      - name: TEMPORARY four more parallel runs
-        if: ${{ !cancelled() }}
-        run: |
-          for i in 1 2 3 4; do
-            python3 tools/run_tool_tests.py > /tmp/run-$i.log 2>&1 || echo "run $i exited $?"
-            grep -E '^(FAIL|running|::warning|Ran |OK|FAILED|slowest)' /tmp/run-$i.log || true
-          done
-      - name: TEMPORARY the serial command, for the count and the time
-        if: ${{ !cancelled() }}
-        run: |
-          python3 -m unittest discover -s tools -p 'test_*.py' > /tmp/serial.log 2>&1 || echo "serial exited $?"
-          grep -E '^(Ran|OK|FAILED)' /tmp/serial.log
       - name: Check generated evaluation status
         run: python3 tools/eval_manifest.py --check
       - name: Validate branch, ownership, overlap, and commits
