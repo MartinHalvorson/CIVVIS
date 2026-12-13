@@ -115,15 +115,18 @@ jobs:
           fi
       - name: Test the repository tooling
         run: python3 tools/run_tool_tests.py
-      - name: TEMPORARY second parallel run
+      - name: TEMPORARY four more parallel runs
         if: ${{ !cancelled() }}
-        run: python3 tools/run_tool_tests.py > /tmp/second.log 2>&1; tail -5 /tmp/second.log; grep -E '^(FAIL|running|::warning)' /tmp/second.log || true
-      - name: TEMPORARY third parallel run
-        if: ${{ !cancelled() }}
-        run: python3 tools/run_tool_tests.py > /tmp/third.log 2>&1; tail -5 /tmp/third.log; grep -E '^(FAIL|running|::warning)' /tmp/third.log || true
+        run: |
+          for i in 1 2 3 4; do
+            python3 tools/run_tool_tests.py > /tmp/run-$i.log 2>&1 || echo "run $i exited $?"
+            grep -E '^(FAIL|running|::warning|Ran |OK|FAILED|slowest)' /tmp/run-$i.log || true
+          done
       - name: TEMPORARY the serial command, for the count and the time
         if: ${{ !cancelled() }}
-        run: python3 -m unittest discover -s tools -p 'test_*.py' 2>&1 | tail -4
+        run: |
+          python3 -m unittest discover -s tools -p 'test_*.py' > /tmp/serial.log 2>&1 || echo "serial exited $?"
+          grep -E '^(Ran|OK|FAILED)' /tmp/serial.log
       - name: Check generated evaluation status
         run: python3 tools/eval_manifest.py --check
       - name: Validate branch, ownership, overlap, and commits
