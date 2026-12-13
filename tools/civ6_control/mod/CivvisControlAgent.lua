@@ -852,10 +852,10 @@ CivvisOpinionModifiers = function(other, pid)
 	return out;
 end;
 
--- Quantities displayed in the met rival's strategic-resource trade column.
+-- Quantities in one column of the deal screen for this pair of players.
 -- Read their existing deal only: never clear, add to, price or submit it.
 -- DiplomacyDealView.lua:1715,1722-1724 reads and displays this same MaxAmount.
-CivvisTradeableStrategics = function(player, pid, otherId)
+CivvisK.offerAmounts = function(player, pid, otherId, ours)
 	local diplomacy = player:GetDiplomacy();
 	if diplomacy == nil or not diplomacy:HasMet(otherId)
 			or diplomacy:IsAtWarWith(otherId) or not Players[otherId]:IsMajor() then
@@ -864,7 +864,7 @@ CivvisTradeableStrategics = function(player, pid, otherId)
 	local deal = DealManager.GetWorkingDeal(DealDirection.OUTGOING, pid, otherId);
 	if deal == nil then return nil; end
 	local possible = DealManager.GetPossibleDealItems(
-		otherId, pid, DealItemTypes.RESOURCES, deal);
+		ours and pid or otherId, ours and otherId or pid, DealItemTypes.RESOURCES, deal);
 	if type(possible) ~= "table" then return nil; end
 	local out = {};
 	for _, entry in ipairs(possible) do
@@ -872,12 +872,17 @@ CivvisTradeableStrategics = function(player, pid, otherId)
 		if entry.IsValid ~= false and type(amount) == "number" and amount > 0
 				and amount < math.huge and amount == math.floor(amount) then
 			local row = try(function() return GameInfo.Resources[entry.ForType]; end, nil);
-			if row ~= nil and row.ResourceClassType == "RESOURCECLASS_STRATEGIC" then
+			if row ~= nil and (row.ResourceClassType == "RESOURCECLASS_STRATEGIC"
+					or (ours and row.ResourceClassType == "RESOURCECLASS_LUXURY")) then
 				out[row.ResourceType] = amount;
 			end
 		end
 	end
 	return out;
+end;
+
+CivvisTradeableStrategics = function(player, pid, otherId)
+	return CivvisK.offerAmounts(player, pid, otherId, false);
 end;
 
 -- `siege-buys-the-gun-resource`: put `ask` of the strategic `name` from
@@ -10364,6 +10369,9 @@ local function exportState(player, pid, turn, frame, eventKind)
 				other, "GetTechs", GameInfo.Technologies, "HasTech", "TechnologyType");
 			local theirCivics = CivvisK.readRivalTree(
 				other, "GetCulture", GameInfo.Civics, "HasCivic", "CivicType");
+			local theirLuxuries = try(function()
+				return CivvisTradeableLuxuries(player, pid, otherId);
+			end, nil);
 			rivals[#rivals + 1] = {
 				player = otherId,
 				-- Who they actually are. The reconstruction seats rivals from
@@ -10693,8 +10701,13 @@ local function exportState(player, pid, turn, frame, eventKind)
 				-- items contain no useful luxury.
 				-- `Some([])` is a real no-stock answer; the outer `try` leaves the
 				-- field nil when this build cannot query a working deal.
-				tradeable_luxuries = try(function()
-					return CivvisTradeableLuxuries(player, pid, otherId);
+				tradeable_luxuries = theirLuxuries,
+				-- Imports can appear in our stock without being transferable.
+				-- Only read our column in the bridge's luxury purchase window
+				-- (LUXURY_BUY_CADENCE and LUXURY_BUY_PHASE in civvis_orders).
+				our_tradeable_resources = try(function()
+					if turn % 6 ~= 4 or theirLuxuries == nil or #theirLuxuries == 0 then return nil; end
+					return CivvisK.offerAmounts(player, pid, otherId, true);
 				end, nil),
 				tradeable_strategics = try(function()
 					return CivvisTradeableStrategics(player, pid, otherId);
