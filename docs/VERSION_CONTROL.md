@@ -339,12 +339,38 @@ including the generator itself — `ship` stops exactly as before and the whole
 merge is yours, because regenerating on top of a conflicted source would
 publish one side's arms and call it a merge.
 
+The gene ledger's two documents, `GENE_HEURISTIC_RANKING.md` and
+`docs/GENE_RANKING_EVIDENCE.md`, are settled the same way since 2026-12-13,
+by `python3 tools/genes.py write` and then `check`. Every gene and every
+published batch rewrites both, and of the 42 merges of `main` that recorded a
+conflict in the 300 pull requests merged before that day, 31 named the
+evidence and 5 the ranking. `write` also rebuilds the ledger, the verdict
+block in the registry and the compute bill, which merge cleanly and are stale
+afterwards, so `ship` commits all five. The ledger (`docs/gene_ledger.json`)
+and the registry are what `write` reads: a conflict in either is a source
+conflict and the merge is yours. If `write` or `check` fails on the merged
+tree (a gene the batch rule now removes, a screen file that is missing),
+`ship` stops with the generator's last line and leaves the merge open.
+
+One file is merged as a set instead. `deploy/live-force-on.txt` is a single
+line of sorted, comma-separated gene names, so two pull requests that each arm
+a gene conflict on the whole file (10 of the same 42 merges). `ship` takes the
+three versions as sets: a name either side added is kept, a name either side
+removed is gone, and the line is written back sorted. If any of the three is
+not one sorted line of unique names, or one side deleted the file, the merge
+is yours. Replayed on the 36 recorded merges that conflicted only in these
+three files, this gave on 35 the tree that was committed by hand (for the
+batch publisher, which settles a conflict by publishing again, the commit
+after its merge), and on the other a ledger note one sentence shorter than
+the publisher's, written after `main` reworded the rule that writes it.
+
 ⚠ `docs/closed/TACTICS_BASELINE.md` looks like it belongs here and does not.
 `tools/tactics_bench.py --write-baseline` runs a benchmark, so its content
 depends on the machine that measured it; it must never be regenerated to settle
 somebody else's merge. The rule for adding a path to `REGENERATED_ON_MERGE` is
 all three of: deterministic in tracked source, cheap to rebuild, and nothing
-about it measured.
+about it measured. The rule for `MERGED_AS_NAME_SETS` is that every reader
+treats the file as a set and its whole content is one sorted line of names.
 
 Before marking the PR ready:
 
@@ -741,6 +767,35 @@ On the fleet those refusals are not theoretical: the first dry run declined the
 repository root, the `main` worktree, three worktrees belonging to in-flight
 pull requests, another agent's live tree and a clippy scratch directory —
 each by a different guard.
+
+## A fault that only `main` has
+
+`README.md` is edited on `main` directly, with no pull request and so no
+check (28 times between 2026-11-05 and 12-13). Two tests read it: the licence
+and trademark notice it must end with (`tools/test_third_party_notices.py`,
+in the required `collaboration-policy` check) and the setup section with its
+anchors (`beta/battle_page_test.py`, in `published-build`). When such an edit
+drops either, the fault is on `main`, and every pull request merged with
+`main` used to fail for it: on 2026-12-13 the required check failed 48 times
+on about 30 branches, most of an hour twice, until somebody restored the
+text.
+
+A pull request is now held to those two tests only when it changes
+`README.md` or the test's own file. Every other pull request passes, and the
+policy run says in a warning titled `main is broken` what the README lost.
+`main` is held to both on every push, so its own run is red until a pull
+request that changes the README restores it, and
+`python3 tools/civvis_collab.py start` ends with a `note: main is red` line
+while it is. If you see that line and no open pull request repairs it, the
+repair is a task of its own: run the test it names, restore what it asks
+for and nothing else, and leave the wording of the README as its owner wrote
+it.
+
+The same rule already held for `tools/test_no_personal_information.py`,
+which answers for the files a pull request changes. A test may be scoped
+this way only when the file it reads is one that is changed on `main`
+outside a pull request; everything a pull request alone can change is held
+on every pull request.
 
 ## Hotspots and conflict reduction
 

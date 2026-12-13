@@ -736,14 +736,20 @@ impl Game {
         if blocked_unit {
             return Err("non-combat unit cannot act after entering zone of control".into());
         }
-        // Take the position before executing: spending the last charge can
-        // remove the Builder, and the live queue may not follow the plan's walk.
-        let builder_work_site = if self.log.tracks_builder_work_sites() {
+        // Take the position before spending a last charge or playing a
+        // concert that breaks up the band. Only successful actions keep it.
+        let work_site = if self.log.tracks_work_sites() {
             match action {
+                Action::PerformConcert { unit } => self.units.get(unit).map(|unit| unit.pos),
                 Action::Improve { unit, .. } | Action::RepairImprovement { unit } => self
                     .units
                     .get(unit)
-                    .filter(|unit| unit.kind == "builder")
+                    .filter(|unit| {
+                        matches!(
+                            unit.kind.as_str(),
+                            "builder" | "archaeologist" | "naturalist"
+                        )
+                    })
                     .map(|unit| unit.pos),
                 _ => None,
             }
@@ -1009,8 +1015,8 @@ impl Game {
             if !discarded_close {
                 self.defer_or_refresh_visibility(pid, matches!(action, Action::EndTurn));
             }
-            if let Some(position) = builder_work_site {
-                self.log.record_builder_work_site(position);
+            if let Some(position) = work_site {
+                self.log.record_work_site(position);
             }
             self.log.push(pid, action.clone());
         }
@@ -3499,19 +3505,17 @@ impl Game {
         }) {
             return true;
         }
-        if !self.district_sites(cid, Name::new(district)).contains(&pos) {
+        let district = Name::new(district);
+        if !self.district_sites(cid, district).contains(&pos) {
             return false;
         }
-        let cost = self
-            .game_speed
-            .scale(self.district_cost_for_placement(pid, district, false));
+        // Freeze the same quote the city used to choose this site. In a
+        // mirror the host may already be offering a different discount.
+        let cost = self.item_cost_for_city(pid, cid, &Item::District { district, pos });
         let spec = &self.rules.districts[district];
         let preserve_feature = self.players[pid].civ == "Vietnam" && spec.specialty;
         let tile = self.map.tiles.get_mut(&pos).unwrap();
-        tile.district_foundation = Some(DistrictFoundation {
-            district: Name::new(district),
-            cost,
-        });
+        tile.district_foundation = Some(DistrictFoundation { district, cost });
         tile.improvement = None;
         tile.pillaged = false;
         if !preserve_feature {
@@ -3680,6 +3684,14 @@ impl Game {
             && matches!(spec.domain.as_deref(), Some("sea"))
     }
 
+    // COMMEMORATION_INFRASTRUCTURE_GA_PURCHASE_CIVILIAN covers the
+    // trainable CLASS_LANDCIVILIAN units. Only the Settler and Builder
+    // receive the additional 30% discount.
+    fn monumentality_purchase(&self, pid: usize, unit: &str) -> bool {
+        matches!(unit, "builder" | "settler" | "trader" | "archaeologist")
+            && self.dedication_active(pid, "monumentality")
+    }
+
     pub(super) fn unit_purchase_cost_for_formation_uncached(
         &self,
         pid: usize,
@@ -3767,8 +3779,7 @@ impl Game {
                 return None;
             }
             if currency == "faith" && !nihang {
-                let monumentality = matches!(unit, "builder" | "settler")
-                    && self.dedication_active(pid, "monumentality");
+                let monumentality = self.monumentality_purchase(pid, unit);
                 let faith_land_combat = spec.class == "military"
                     && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
                     && spec.faith_purchasable
@@ -3881,6 +3892,13 @@ impl Game {
             } else if self.congress_effect_active("mercenary_companies", "B", currency) {
                 cost *= 0.5;
             }
+        }
+        // The purchase menu rounds the converted and discounted price
+        // down to five. A Trader costing 47 Production was offered for
+        // 185 Gold in civvis-t11-20261212T012206Z on turn 128. A native
+        // purchase quote has already returned above.
+        if matches!(unit, "trader" | "nihang") {
+            cost = (cost / 5.0 + 1e-9).floor() * 5.0;
         }
         Some(cost)
     }
@@ -4077,8 +4095,7 @@ impl Game {
                 return Err("cannot buy that".into());
             }
             if currency == "faith" && !nihang {
-                let monumentality = matches!(unit, "builder" | "settler")
-                    && self.dedication_active(pid, "monumentality");
+                let monumentality = self.monumentality_purchase(pid, unit);
                 let faith_land_combat = spec.class == "military"
                     && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
                     && spec.faith_purchasable
@@ -6046,6 +6063,18 @@ impl Game {
         if family == crate::name!("city_center") {
             return true;
         }
+        // The district listed on a building is usually present by that
+        // exact name. Its family necessarily matches, even for a replacement.
+        // Only short-circuit a hit. A disabled instance can coexist with
+        // another member of the same family on a captured or mirrored board.
+        if city
+            .districts
+            .positions(family)
+            .iter()
+            .any(|&pos| self.district_is_active(city, family, pos))
+        {
+            return true;
+        }
         let wanted = self.district_family(family);
         city.districts.iter().any(|(district, position)| {
             self.district_family(*district) == wanted
@@ -7355,6 +7384,9 @@ mod found_city_movement_tests;
 
 #[cfg(test)]
 mod native_formation_actor_tests;
+
+#[cfg(test)]
+mod building_district_tests;
 
 #[cfg(test)]
 mod ordinary_concert_tests;

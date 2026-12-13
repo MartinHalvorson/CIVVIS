@@ -2,6 +2,8 @@ from pathlib import Path
 from unittest import mock
 import concurrent.futures
 import ast
+import contextlib
+import io
 import plistlib
 import re
 import json
@@ -3475,7 +3477,7 @@ class GeneratedDocumentMergeTests(unittest.TestCase):
             )
             self.assertNotEqual(merged.returncode, 0, "the fixture must actually conflict")
             with patch.dict(collab.REGENERATED_ON_MERGE, self.registry(), clear=True):
-                conflicted = collab.regenerable_conflicts(root)
+                conflicted = collab.settleable_conflicts(root)
                 self.assertEqual(conflicted, ["docs/generated.txt"])
                 collab.resolve_by_regenerating(root, conflicted)
             self.git(root, "commit", "--no-edit")
@@ -3515,7 +3517,7 @@ class GeneratedDocumentMergeTests(unittest.TestCase):
             self.assertIn("tools/gen.py", unmerged)
             with patch.dict(collab.REGENERATED_ON_MERGE, self.registry(), clear=True):
                 self.assertEqual(
-                    collab.regenerable_conflicts(root),
+                    collab.settleable_conflicts(root),
                     [],
                     "a source conflict must disable the automatic resolution entirely",
                 )
@@ -3525,7 +3527,7 @@ class GeneratedDocumentMergeTests(unittest.TestCase):
             root = Path(temporary) / "repo"
             self.repo_with_generator(root)
             with patch.dict(collab.REGENERATED_ON_MERGE, self.registry(), clear=True):
-                self.assertEqual(collab.regenerable_conflicts(root), [])
+                self.assertEqual(collab.settleable_conflicts(root), [])
 
     def test_the_registry_covers_every_artifact_the_generator_owns(self):
         """Discovered, not listed: a third artifact cannot be added to
@@ -3534,10 +3536,179 @@ class GeneratedDocumentMergeTests(unittest.TestCase):
         import eval_manifest
 
         self.assertEqual(
-            sorted(collab.REGENERATED_ON_MERGE),
+            sorted(name for name, command in collab.REGENERATED_ON_MERGE.items()
+                   if command[0] == "tools/eval_manifest.py"),
             sorted(eval_manifest.GENERATED_OUTPUTS),
         )
         self.assertTrue(eval_manifest.GENERATED_OUTPUTS)
+
+    def test_the_gene_ledger_entry_names_what_its_writer_writes(self):
+        """The five paths are the writers' own constants, read here, so a
+        sixth output added to `genes.py write` fails this test instead of
+        stopping every settled merge on a path nobody listed."""
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import genes
+        import genome_cost
+
+        root = Path(__file__).resolve().parent.parent
+        written = {
+            str(path.relative_to(root))
+            for path in (genes.LEDGER_JSON, genes.REGISTRY_PATH, genes.RANKING_MD,
+                         genes.EVIDENCE_MD, genome_cost.RECORD_JSON)
+        }
+        self.assertEqual(set(collab.REGENERATION_ALSO_WRITES[collab.GENE_LEDGER_WRITE]), written)
+        settled = {name for name, command in collab.REGENERATED_ON_MERGE.items()
+                   if command == collab.GENE_LEDGER_WRITE}
+        self.assertEqual(settled, {"GENE_HEURISTIC_RANKING.md", "docs/GENE_RANKING_EVIDENCE.md"})
+        self.assertLess(settled, written)
+        # What `write` reads is a source: a conflict in it is never settled
+        # by running `write`.
+        for source in (genes.LEDGER_JSON, genes.REGISTRY_PATH):
+            self.assertNotIn(str(source.relative_to(root)), collab.REGENERATED_ON_MERGE)
+        # The two commands exist under the names this tool runs them by.
+        tool = (root / "tools" / "genes.py").read_text(encoding="utf-8")
+        self.assertEqual(collab.GENE_LEDGER_WRITE, ("tools/genes.py", "write"))
+        self.assertEqual(collab.REGENERATION_CHECKS[collab.GENE_LEDGER_WRITE],
+                         ("tools/genes.py", "check"))
+        for command in ("write", "check"):
+            self.assertIn(f'sub.add_parser("{command}"', tool)
+
+    def test_every_generator_with_a_check_of_its_own_is_one_that_settles(self):
+        commands = set(collab.REGENERATED_ON_MERGE.values())
+        self.assertLessEqual(set(collab.REGENERATION_CHECKS), commands)
+        self.assertLessEqual(set(collab.REGENERATION_ALSO_WRITES), commands)
+        self.assertFalse(set(collab.REGENERATED_ON_MERGE) & set(collab.MERGED_AS_NAME_SETS))
+
+    def repo_with_a_ledger(self, root):
+        """A generator shaped like the gene ledger's: `write` and `check`
+        subcommands, and a second file (`docs/count.txt`, the number of arms)
+        that both branches change to the same bytes. It merges cleanly and is
+        wrong afterwards, which is what the ledger beside a conflicted
+        ranking is."""
+        self.repo_with_generator(root)
+        (root / "tools" / "ledger.py").write_text(
+            "import sys\n"
+            "from pathlib import Path\n"
+            "root = Path(__file__).resolve().parent.parent\n"
+            "arms = sorted(p.name for p in (root / 'arms').iterdir())\n"
+            "if 'broken' in arms:\n"
+            "    print('table of everything')\n"
+            "    print('ledger: reading the sources', file=sys.stderr)\n"
+            "    sys.exit('ledger: the arm named broken cannot be priced')\n"
+            "want = {'docs/generated.txt': ''.join(a + '\\n' for a in arms),\n"
+            "        'docs/count.txt': str(len(arms)) + '\\n'}\n"
+            "if 'stray' in arms:\n"
+            "    want['docs/stray.txt'] = 'x\\n'\n"
+            "if sys.argv[1] == 'check':\n"
+            "    if 'unpriced' in arms:\n"
+            "        sys.exit('ledger: the rule removes unpriced; cut it first')\n"
+            "    sys.exit(0 if all((root / n).read_text() == t for n, t in want.items()) else 1)\n"
+            "assert sys.argv[1] == 'write'\n"
+            "for n, t in want.items():\n"
+            "    (root / n).write_text(t)\n",
+            encoding="utf-8",
+        )
+        (root / "docs" / "count.txt").write_text("1\n", encoding="utf-8")
+        (root / "docs" / "stray.txt").write_text("\n", encoding="utf-8")
+        self.git(root, "add", "-A")
+        self.git(root, "commit", "-m", "ledger")
+
+    WRITE = ("tools/ledger.py", "write")
+
+    def ledger(self, *, also=("docs/count.txt",)):
+        """The three registries patched to the fixture's generator."""
+        stack = contextlib.ExitStack()
+        stack.enter_context(patch.dict(
+            collab.REGENERATED_ON_MERGE, {"docs/generated.txt": self.WRITE}, clear=True))
+        stack.enter_context(patch.dict(
+            collab.REGENERATION_CHECKS, {self.WRITE: ("tools/ledger.py", "check")}, clear=True))
+        stack.enter_context(patch.dict(
+            collab.REGENERATION_ALSO_WRITES, {self.WRITE: tuple(also)}, clear=True))
+        return stack
+
+    def diverge_with_a_ledger(self, root, mine="mine", theirs="theirs"):
+        for branch, arm in (("task", mine), ("main", theirs)):
+            self.git(root, "checkout", "-b" if branch == "task" else "-q", branch)
+            (root / "arms" / arm).write_text("", encoding="utf-8")
+            (root / "docs" / "generated.txt").write_text(f"base\n{arm}\n", encoding="utf-8")
+            (root / "docs" / "count.txt").write_text("2\n", encoding="utf-8")
+            self.git(root, "add", "-A")
+            self.git(root, "commit", "-m", arm)
+        self.git(root, "checkout", "task")
+        merged = subprocess.run(("git", "-C", str(root), "merge", "--no-edit", "main"),
+                                capture_output=True, text=True)
+        self.assertNotEqual(merged.returncode, 0, "the fixture must actually conflict")
+        self.assertEqual(self.git(root, "diff", "--name-only", "--diff-filter=U"),
+                         "docs/generated.txt", "and only in the generated document")
+
+    def test_what_the_generator_rewrites_beside_the_conflict_is_committed_too(self):
+        """The file that merged cleanly said 2 on both sides; three arms make
+        it 3. Staging only the conflicted document would commit a count its
+        own generator calls stale."""
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "repo"
+            self.repo_with_a_ledger(root)
+            self.diverge_with_a_ledger(root)
+            self.assertEqual((root / "docs" / "count.txt").read_text(), "2\n")
+            with self.ledger(), contextlib.redirect_stdout(io.StringIO()) as said:
+                collab.settle_merge_conflict(root, "CONFLICT in docs/generated.txt")
+            self.assertIn("regenerating docs/generated.txt", said.getvalue())
+            self.assertEqual((root / "docs" / "generated.txt").read_text(),
+                             "base\nmine\ntheirs\n")
+            self.assertEqual((root / "docs" / "count.txt").read_text(), "3\n")
+            self.assertEqual(self.git(root, "status", "--porcelain"), "")
+            self.assertEqual(self.git(root, "show", "HEAD:docs/count.txt"), "3")
+            self.assertEqual(self.git(root, "log", "-1", "--format=%B").splitlines()[-1],
+                             "Settled by ship: regenerated docs/generated.txt")
+            self.assertEqual(len(self.git(root, "rev-list", "--parents", "-1", "HEAD").split()), 3)
+            # Its own check, by its own name: `ledger.py --check` would have
+            # died on the assert.
+            done = subprocess.run((sys.executable, str(root / "tools" / "ledger.py"), "check"))
+            self.assertEqual(done.returncode, 0)
+
+    def test_a_path_the_generator_is_not_known_to_write_stops_the_merge(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "repo"
+            self.repo_with_a_ledger(root)
+            self.diverge_with_a_ledger(root)
+            with self.ledger(also=()):
+                with self.assertRaises(collab.CommandError) as raised:
+                    with contextlib.redirect_stdout(io.StringIO()):
+                        collab.settle_merge_conflict(root, "CONFLICT in docs/generated.txt")
+            self.assertIn("also changed docs/count.txt", str(raised.exception))
+            self.assertIn("the merge is open", str(raised.exception))
+            # Nothing was committed: the merge is still the author's to finish.
+            self.assertTrue((root / ".git" / "MERGE_HEAD").exists())
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "repo"
+            self.repo_with_a_ledger(root)
+            self.diverge_with_a_ledger(root, mine="stray")
+            with self.ledger():
+                with self.assertRaises(collab.CommandError) as raised:
+                    with contextlib.redirect_stdout(io.StringIO()):
+                        collab.settle_merge_conflict(root, "CONFLICT in docs/generated.txt")
+            self.assertIn("also changed docs/stray.txt", str(raised.exception))
+            self.assertNotIn("count.txt", str(raised.exception))
+
+    def test_a_generator_that_cannot_write_or_does_not_pass_its_check_stops_the_merge(self):
+        for arm, command, reason in (
+                ("broken", "write", "the arm named broken cannot be priced"),
+                ("unpriced", "check", "the rule removes unpriced; cut it first")):
+            with self.subTest(arm=arm), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary) / "repo"
+                self.repo_with_a_ledger(root)
+                self.diverge_with_a_ledger(root, mine=arm)
+                with self.ledger():
+                    with self.assertRaises(collab.CommandError) as raised:
+                        with contextlib.redirect_stdout(io.StringIO()):
+                            collab.settle_merge_conflict(root, "CONFLICT")
+                said = str(raised.exception)
+                self.assertIn(f"`python3 tools/ledger.py {command}` could not settle", said)
+                self.assertIn(reason, said)
+                self.assertNotIn("table of everything", said)
+                self.assertNotIn("reading the sources", said, "its last line is the reason")
+                self.assertIn("finish it by hand", said)
+                self.assertTrue((root / ".git" / "MERGE_HEAD").exists())
 
     def test_settle_finishes_a_generated_only_conflict(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -3568,6 +3739,271 @@ class GeneratedDocumentMergeTests(unittest.TestCase):
                     collab.settle_merge_conflict(root, "CONFLICT in src/game.rs")
             self.assertIn("resolve this task worktree", str(raised.exception))
             self.assertIn("src/game.rs", str(raised.exception))
+
+
+class RedOnMainTests(unittest.TestCase):
+    """`start` says when `main`'s own run is red."""
+
+    RUN = {"id": 77, "conclusion": "failure", "head_sha": "0123456789abcdef",
+           "html_url": "https://github.test/o/r/actions/runs/77"}
+    JOBS = {"jobs": [
+        {"name": "scope", "conclusion": "success", "steps": []},
+        {"name": "collaboration-policy", "conclusion": "failure", "steps": [
+            {"name": "Run actions/checkout@v4", "conclusion": "success"},
+            {"name": "Test the repository tooling", "conclusion": "failure"},
+            {"name": "Validate branch, ownership, overlap, and commits", "conclusion": "skipped"},
+            {"name": "Post Run actions/checkout@v4", "conclusion": "failure"}]},
+    ]}
+
+    def ask(self, answers):
+        """`red_on_main` against a GitHub that answers each path from `answers`
+        (a prefix of the path -> (status, body))."""
+        asked = []
+
+        def api(path):
+            asked.append(path)
+            for prefix, answer in answers.items():
+                if prefix in path:
+                    return answer
+            return 1, None
+
+        with patch.object(collab, "gh_api_optional", side_effect=api):
+            return collab.red_on_main(), asked
+
+    def test_a_green_main_says_nothing_and_asks_once_a_workflow(self):
+        green = (0, {"workflow_runs": [{**self.RUN, "conclusion": "success"}]})
+        lines, asked = self.ask({"/workflows/": green})
+        self.assertEqual(lines, [])
+        self.assertEqual(len(asked), len(collab.MAIN_WORKFLOWS))
+        for path, workflow in zip(asked, collab.MAIN_WORKFLOWS):
+            self.assertIn(f"/actions/workflows/{workflow}/runs?", path)
+            # The newest finished run of a push to main: one still running is
+            # no verdict, and a pull request's run is not main's.
+            for said in ("branch=main", "event=push", "status=completed", "per_page=1"):
+                self.assertIn(said, path)
+
+    def test_a_red_run_is_named_with_the_job_and_step_that_failed(self):
+        lines, asked = self.ask({
+            "/workflows/collaboration-policy.yml/": (0, {"workflow_runs": [self.RUN]}),
+            "/workflows/tests.yml/": (0, {"workflow_runs": [{**self.RUN, "conclusion": "success"}]}),
+            "/runs/77/jobs": (0, self.JOBS)})
+        (line,) = lines
+        self.assertTrue(line.startswith(
+            'note: main is red: collaboration-policy at "Test the repository tooling" '
+            "failed on 012345678 (https://github.test/o/r/actions/runs/77). "), line)
+        self.assertIn("that repair is worth a task of its own", line)
+        self.assertNotIn("scope", line)
+        self.assertEqual(len(asked), 3)
+
+    def test_both_workflows_red_are_both_said(self):
+        red = (0, {"workflow_runs": [self.RUN]})
+        lines, _ = self.ask({"/workflows/": red, "/runs/77/jobs": (0, self.JOBS)})
+        self.assertEqual(len(lines), 2)
+
+    def test_a_run_whose_jobs_cannot_be_read_is_still_said(self):
+        lines, _ = self.ask({"/workflows/collaboration-policy.yml/": (0, {"workflow_runs": [self.RUN]}),
+                             "/workflows/tests.yml/": (0, {"workflow_runs": []})})
+        (line,) = lines
+        self.assertIn("main is red: collaboration-policy.yml failed on 012345678", line)
+
+    def test_only_a_failure_counts_and_an_unanswered_question_is_silence(self):
+        for conclusion in ("success", "cancelled", "skipped", "timed_out", None):
+            with self.subTest(conclusion=conclusion):
+                lines, _ = self.ask({"/workflows/": (0, {"workflow_runs": [{**self.RUN, "conclusion": conclusion}]})})
+                self.assertEqual(lines, [])
+        for answer in ((1, None), (0, None), (0, {}), (0, {"workflow_runs": []}),
+                       (1, {"workflow_runs": [self.RUN]})):
+            with self.subTest(answer=answer):
+                lines, _ = self.ask({"/workflows/": answer})
+                self.assertEqual(lines, [])
+
+    def test_start_says_it_after_the_claim_is_made(self):
+        """Read from the source: `start` creates a worktree and a pull
+        request, which a unit test should not."""
+        source = Path(collab.__file__).read_text(encoding="utf-8")
+        start = source[source.index("def start_task("):source.index("\n\n\n", source.index("def start_task("))]
+        self.assertIn('    print(f"draft PR: {result.stdout.strip()}")\n'
+                      "    for line in red_on_main():\n"
+                      "        print(line)\n"
+                      "    return 0", start)
+
+
+class NameSetMergeTests(unittest.TestCase):
+    """`ship` merges a one-line set of names as a set."""
+
+    LIST = "deploy/live-force-on.txt"
+
+    def test_a_name_either_side_added_is_kept_and_one_either_side_removed_is_gone(self):
+        merge = collab.merged_name_set
+        self.assertEqual(merge("a,b\n", "a,b,c\n", "a,b,d\n"), "a,b,c,d\n")
+        self.assertEqual(merge("a,b\n", "a,b,c\n", "a,b,c\n"), "a,b,c\n", "the same name twice")
+        self.assertEqual(merge("a,b,c\n", "a,c\n", "a,b,c,d\n"), "a,c,d\n", "removed on one side")
+        self.assertEqual(merge("a,b,c\n", "a,c\n", "a,c\n"), "a,c\n", "removed on both")
+        self.assertEqual(merge("a,b,c\n", "a,b\n", "b,c\n"), "b\n", "one removal a side")
+        self.assertEqual(merge("a,b\n", "a,b-2\n", "a,b,c\n"), "a,b-2,c\n", "a version replaced")
+        self.assertEqual(merge("a\n", "a\n", "a,b\n"), "a,b\n", "one side unchanged")
+        self.assertEqual(merge("b\n", "a,b\n", "b,z\n"), "a,b,z\n", "sorted where they land")
+        # Neither side's order of events matters.
+        self.assertEqual(merge("a,b\n", "a,b,d\n", "a,b,c\n"), merge("a,b\n", "a,b,c\n", "a,b,d\n"))
+
+    def test_any_other_form_is_refused(self):
+        merge = collab.merged_name_set
+        good = "a,b\n"
+        self.assertEqual(merge(good, good, good), good)
+        for name, bad in (("two lines", "a\nb\n"), ("no newline at the end", "a,b"),
+                          ("a blank line after", "a,b\n\n"), ("unsorted", "b,a\n"),
+                          ("a name twice", "a,a,b\n"), ("a space", "a, b\n"),
+                          ("a comment", "# armed\n"), ("an upper-case name", "A,b\n"),
+                          ("an empty name", "a,,b\n"), ("a trailing comma", "a,b,\n"),
+                          ("a carriage return", "a,b\r\n"), ("an empty file", ""),
+                          ("an empty line", "\n"), ("conflict markers", "<<<<<<< HEAD\n")):
+            for at in range(3):
+                sides = [good, good, good]
+                sides[at] = bad
+                with self.subTest(form=name, side=at):
+                    self.assertIsNone(merge(*sides))
+        # A merge that would leave nothing is not one this tool writes.
+        self.assertIsNone(merge("a,b\n", "a\n", "b\n"))
+
+    def test_the_live_list_is_in_the_form_the_merge_writes(self):
+        """If this fails the file has changed shape: either restore one sorted
+        line of unique names, or take it out of `MERGED_AS_NAME_SETS` and
+        teach its readers and this merge the new form together."""
+        root = Path(__file__).resolve().parent.parent
+        self.assertEqual(collab.MERGED_AS_NAME_SETS, (self.LIST,))
+        for name in collab.MERGED_AS_NAME_SETS:
+            text = (root / name).read_text(encoding="utf-8")
+            self.assertEqual(collab.merged_name_set(text, text, text), text, name)
+            self.assertGreater(text.count(","), 100, "the list every live seat is armed from")
+
+    def git(self, repo, *args):
+        return subprocess.run(("git", "-C", str(repo), *args), check=True,
+                              capture_output=True, text=True).stdout.strip()
+
+    def repo(self, root, mine, theirs, *, base="alpha,gamma\n", source=None):
+        """A task branch and a main that each rewrite the list (None deletes
+        it); `source` is a second file both rewrite differently."""
+        self.git(root.parent, "init", "--initial-branch=main", str(root))
+        self.git(root, "config", "user.email", "merge@example.invalid")
+        self.git(root, "config", "user.name", "Merge Test")
+        (root / "deploy").mkdir()
+        (root / "src").mkdir()
+        (root / self.LIST).write_text(base, encoding="utf-8")
+        (root / "src" / "game.rs").write_text("base\n", encoding="utf-8")
+        self.git(root, "add", "-A")
+        self.git(root, "commit", "-m", "seed")
+        for branch, text in (("task", mine), ("main", theirs)):
+            self.git(root, "checkout", "-b" if branch == "task" else "-q", branch)
+            if text is None:
+                (root / self.LIST).unlink()
+            else:
+                (root / self.LIST).write_text(text, encoding="utf-8")
+            if source:
+                (root / "src" / "game.rs").write_text(f"{branch}\n", encoding="utf-8")
+            self.git(root, "add", "-A")
+            self.git(root, "commit", "-m", branch)
+        self.git(root, "checkout", "task")
+        merged = subprocess.run(("git", "-C", str(root), "merge", "--no-edit", "main"),
+                                capture_output=True, text=True)
+        self.assertNotEqual(merged.returncode, 0, "the fixture must actually conflict")
+
+    def settle(self, root):
+        with contextlib.redirect_stdout(io.StringIO()) as said:
+            collab.settle_merge_conflict(root, "CONFLICT in the fixture")
+        return said.getvalue()
+
+    def test_two_branches_that_each_arm_a_gene_merge_without_the_author(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "repo"
+            self.repo(root, "alpha,beta,gamma\n", "alpha,delta\n")
+            self.assertEqual(collab.settleable_conflicts(root), [self.LIST])
+            said = self.settle(root)
+            self.assertIn(f"merging {self.LIST} as a set", said)
+            # beta and delta were added; gamma was removed on main.
+            self.assertEqual((root / self.LIST).read_text(), "alpha,beta,delta\n")
+            self.assertEqual(self.git(root, "status", "--porcelain"), "")
+            self.assertEqual(len(self.git(root, "rev-list", "--parents", "-1", "HEAD").split()), 3)
+
+    def test_a_list_that_cannot_be_merged_as_a_set_is_handed_back_as_git_left_it(self):
+        for name, mine, theirs in (("a second line", "alpha,beta,gamma\n# why\n", "alpha,delta\n"),
+                                   ("unsorted", "alpha,gamma,beta\n", "alpha,delta,gamma\n"),
+                                   ("deleted on one side", None, "alpha,delta,gamma\n")):
+            with self.subTest(case=name), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary) / "repo"
+                self.repo(root, mine, theirs)
+                before = self.git(root, "status", "--porcelain")
+                left = (root / self.LIST).read_bytes() if (root / self.LIST).exists() else None
+                with self.assertRaises(collab.CommandError) as raised:
+                    self.settle(root)
+                self.assertIn("resolve this task worktree", str(raised.exception))
+                self.assertEqual(self.git(root, "status", "--porcelain"), before)
+                self.assertEqual(
+                    (root / self.LIST).read_bytes() if (root / self.LIST).exists() else None, left)
+                self.assertTrue((root / ".git" / "MERGE_HEAD").exists())
+
+    def test_a_source_conflict_beside_the_list_leaves_the_list_alone_too(self):
+        """All or nothing: a half-settled tree looks resolved."""
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "repo"
+            self.repo(root, "alpha,beta,gamma\n", "alpha,delta,gamma\n", source=True)
+            self.assertEqual(collab.settleable_conflicts(root), [])
+            left = (root / self.LIST).read_text()
+            self.assertIn("<<<<<<<", left)
+            with self.assertRaises(collab.CommandError):
+                self.settle(root)
+            self.assertEqual((root / self.LIST).read_text(), left)
+            self.assertIn(self.LIST, self.git(root, "diff", "--name-only", "--diff-filter=U"))
+
+    def test_a_list_and_a_generated_document_are_settled_in_one_merge(self):
+        """Six of the ten recorded conflicts in the live list came with one
+        in the gene ranking's evidence beside it."""
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "repo"
+            self.git(root.parent, "init", "--initial-branch=main", str(root))
+            self.git(root, "config", "user.email", "merge@example.invalid")
+            self.git(root, "config", "user.name", "Merge Test")
+            for folder in ("deploy", "docs", "tools", "arms"):
+                (root / folder).mkdir()
+            (root / "tools" / "gen.py").write_text(
+                "import sys\n"
+                "from pathlib import Path\n"
+                "root = Path(__file__).resolve().parent.parent\n"
+                "want = ''.join(sorted(p.name + '\\n' for p in (root / 'arms').iterdir()))\n"
+                "out = root / 'docs' / 'generated.txt'\n"
+                "if '--check' in sys.argv:\n"
+                "    sys.exit(0 if out.read_text() == want else 1)\n"
+                "out.write_text(want)\n", encoding="utf-8")
+            (root / "arms" / "base").write_text("", encoding="utf-8")
+            (root / "docs" / "generated.txt").write_text("base\n", encoding="utf-8")
+            (root / self.LIST).write_text("alpha\n", encoding="utf-8")
+            self.git(root, "add", "-A")
+            self.git(root, "commit", "-m", "seed")
+            for branch, arm in (("task", "mine"), ("main", "theirs")):
+                self.git(root, "checkout", "-b" if branch == "task" else "-q", branch)
+                (root / "arms" / arm).write_text("", encoding="utf-8")
+                (root / "docs" / "generated.txt").write_text(f"base\n{arm}\n", encoding="utf-8")
+                (root / self.LIST).write_text(",".join(sorted(["alpha", arm])) + "\n",
+                                              encoding="utf-8")
+                self.git(root, "add", "-A")
+                self.git(root, "commit", "-m", arm)
+            self.git(root, "checkout", "task")
+            subprocess.run(("git", "-C", str(root), "merge", "--no-edit", "main"),
+                           capture_output=True, text=True)
+            with patch.dict(collab.REGENERATED_ON_MERGE,
+                            {"docs/generated.txt": ("tools/gen.py", "--write")}, clear=True):
+                self.assertEqual(collab.settleable_conflicts(root),
+                                 [self.LIST, "docs/generated.txt"])
+                said = self.settle(root)
+            self.assertLess(said.index("as a set"), said.index("regenerating"),
+                            "the set is merged before anything is generated from the tree")
+            # The merge commit keeps git's own message and says who settled it.
+            message = self.git(root, "log", "-1", "--format=%B")
+            self.assertTrue(message.startswith("Merge branch 'main' into task"), message)
+            self.assertIn(f"Settled by ship: merged {self.LIST} as a set; "
+                          "regenerated docs/generated.txt", message.splitlines())
+            self.assertEqual((root / self.LIST).read_text(), "alpha,mine,theirs\n")
+            self.assertEqual((root / "docs" / "generated.txt").read_text(), "base\nmine\ntheirs\n")
+            self.assertEqual(self.git(root, "status", "--porcelain"), "")
 
 
 # --- Writing about the ownership gate must not switch it off ----------------
