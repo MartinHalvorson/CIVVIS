@@ -23,9 +23,9 @@
 //! never earned the Moment (the award counters, which the mirror now fills
 //! from the host's `historic_moments`, and no ship of ours on the map), and the
 //! era's end is in sight (`unique_unit_era_end`): the coastal city that can
-//! finish the cheapest ship it can build before the era ends starts it (the
-//! displaced head keeps its progress); if none can, the ship is bought with
-//! Gold above the upkeep floor. Nothing is researched for it: a seat without a
+//! launch a ship soonest before the era ends starts it. The displaced head
+//! keeps its progress. If none can, the ship is bought with
+//! Gold above the upkeep floor. Nothing is researched for it. A seat without a
 //! ship it can build is left alone.
 //!
 //! `first-ship-sails-from-open-water` (opt-in) puts the cities with open
@@ -78,8 +78,8 @@ impl AdvancedAi {
         (left > 0).then_some((short, left))
     }
 
-    /// The cheapest ship `city` can build now, with the turns it takes there.
-    pub(super) fn first_ship_for(g: &Game, pid: usize, city: u32) -> Option<(Item, f64)> {
+    /// The ship `city` can finish soonest, with the turns it takes there.
+    pub(super) fn first_ship_for(&self, g: &Game, pid: usize, city: u32) -> Option<(Item, f64)> {
         g.rules
             .units
             .iter()
@@ -87,10 +87,7 @@ impl AdvancedAi {
             .map(|(name, _)| Item::Unit { unit: *name })
             .filter(|item| g.can_produce(pid, city, item))
             .map(|item| {
-                let left = (g.item_cost_for_city(pid, city, &item)
-                    - g.item_invested_production(city, &item))
-                .max(0.0);
-                let turns = left / g.city_yields(city).production.max(0.5);
+                let turns = self.production_build_turns(g, pid, city, &item);
                 (item, turns)
             })
             .filter(|(_, turns)| turns.is_finite())
@@ -107,11 +104,12 @@ impl AdvancedAi {
             return false;
         };
         let cities = g.player_city_ids(pid);
-        // Already under way somewhere and in time: nothing to do.
+        // Time the actual ship under way. A faster one on the same menu
+        // only counts if we switch to it.
         let in_time = cities.iter().any(|cid| {
-            matches!(g.cities[cid].queue.first(), Some(Item::Unit { unit })
-                if g.rules.units.get(unit).is_some_and(|spec| spec.domain.as_deref() == Some("sea")))
-                && Self::first_ship_for(g, pid, *cid).is_some_and(|(_, turns)| turns.ceil() < left as f64)
+            matches!(g.cities[cid].queue.first(), Some(head @ Item::Unit { unit })
+                if g.rules.units.get(unit).is_some_and(|spec| spec.domain.as_deref() == Some("sea"))
+                && self.production_build_turns(g, pid, *cid, head).ceil() < left as f64)
         });
         if in_time {
             return false;
@@ -124,7 +122,8 @@ impl AdvancedAi {
             .filter(|cid| unique.is_none() || g.cities[*cid].queue.first() != unique.as_ref())
             .filter(|cid| !Self::age_closer_spares_the_head(g, **cid))
             .filter_map(|cid| {
-                Self::first_ship_for(g, pid, *cid).map(|(item, turns)| (*cid, item, turns))
+                self.first_ship_for(g, pid, *cid)
+                    .map(|(item, turns)| (*cid, item, turns))
             })
             .filter(|(_, _, turns)| turns.ceil() < left as f64)
             .collect();
@@ -187,7 +186,7 @@ impl AdvancedAi {
         let buyable: Vec<(u32, Name, f64)> = cities
             .iter()
             .filter_map(|cid| {
-                let (item, _) = Self::first_ship_for(g, pid, *cid)?;
+                let (item, _) = self.first_ship_for(g, pid, *cid)?;
                 let Item::Unit { unit } = item else {
                     return None;
                 };

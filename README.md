@@ -15,7 +15,7 @@ SOTA Civ 6 AI is [playable now(!)](https://civvis.ai/battle-civvis-ai-in-civ-6/)
 
 It's not a polished process yet but roughly:
 1. Buy or make sure you already own Civ 6 (good to support the original team)
-2. Ask opus 5.5 xhigh or a better model to clone https://civvis.ai/github and setup the game of your choice as a hotseat game. You can play as Player 1 and request your preferred Civ/Leader and request your desired combination of CIVVIS AIs and the original Firaxis AIs. Fill in the details as you want and the LLM should be able to set up the game. Probably takes 5-10 minutes the first run through.
+2. Ask opus 5.5 xhigh or a better model to clone https://civvis.ai/github and setup the game of your choice as a hotseat game. You can play as Player 1 and request your preferred Civ/Leader and request your desired combination of CIVVIS AIs and the original Firaxis AIs. Detail any specific game setup settings that you want and the LLM should be able to set up the game. Probably takes 5-10 minutes the first run through.
 
 An example that worked for me: (fill out later)
 

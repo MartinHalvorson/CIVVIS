@@ -31,8 +31,9 @@ fn board(short: i64) -> (Game, u32) {
         },
     );
     // One turn more than the build needs: inside the closers' window.
-    let (_, turns) =
-        AdvancedAi::strategic_unit_for(&g, 0, city).expect("fixture: a strategic unit to train");
+    let (_, turns) = seat(true)
+        .strategic_unit_for(&g, 0, city)
+        .expect("fixture: a strategic unit to train");
     g.world_era_countdown_end = Some(g.turn + turns as u32 + 1);
     (g, city)
 }
@@ -121,8 +122,9 @@ fn a_resource_already_used_pays_nothing() {
 fn a_unit_finished_on_the_eras_last_turn_is_too_late() {
     for (spare, expected) in [(0, false), (1, true)] {
         let (mut g, city) = board(1);
-        let (_, turns) =
-            AdvancedAi::strategic_unit_for(&g, 0, city).expect("a strategic unit it can train");
+        let (_, turns) = seat(true)
+            .strategic_unit_for(&g, 0, city)
+            .expect("a strategic unit it can train");
         g.world_era_countdown_end = Some(g.turn + turns as u32 + spare);
         g.players[0].gold = 0.0;
         assert_eq!(
@@ -132,6 +134,28 @@ fn a_unit_finished_on_the_eras_last_turn_is_too_late() {
         );
         assert_eq!(heads_a_strategic_unit(&g, city), expected);
     }
+}
+
+#[test]
+fn a_late_horseman_does_not_take_the_queue() {
+    let (mut g, city) = board(1);
+    let horseman = Item::Unit {
+        unit: crate::name!("horseman"),
+    };
+    let left = g.world_era_countdown_end.unwrap() - g.turn;
+    g.players[0].gold = 0.0;
+    Arc::make_mut(&mut g.host_buildable)
+        .entry(city)
+        .or_default()
+        .entry(Game::production_block_key(&horseman))
+        .or_default()
+        .turns = Some(left as f64);
+    assert_eq!(
+        seat(true).strategic_unit_for(&g, 0, city).unwrap().1,
+        left as f64
+    );
+    assert!(!seat(true).claim_strategic_unit_for_the_age(&mut g, 0));
+    assert!(!heads_a_strategic_unit(&g, city));
 }
 
 #[test]
