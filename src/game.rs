@@ -2928,6 +2928,8 @@ pub struct TraversalClass {
 pub struct RoutingCache {
     stamp: u64,
     zones: Vec<(TraversalClass, std::sync::Arc<Vec<u32>>)>,
+    /// Geographical land areas for city spacing, independent of unit movement.
+    founding_areas: Option<(u64, Arc<city::founding_range::LandAreas>)>,
     paths: Vec<PlannedRoute>,
     /// Reverse distance fields shared by units with the same traversal and
     /// border access. A large goal set (unexplored tiles, landing sites, or a
@@ -2982,6 +2984,7 @@ impl Clone for RoutingCache {
         Self {
             stamp: self.stamp,
             zones: self.zones.clone(),
+            founding_areas: self.founding_areas.clone(),
             paths: Vec::new(),
             reverse_fields: Vec::new(),
             city_owner_key: None,

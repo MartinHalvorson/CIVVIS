@@ -535,6 +535,12 @@ impl TileGrid {
         std::sync::Arc::ptr_eq(&self.tiles, &other.tiles)
     }
 
+    /// Identity of this grid's coordinate layout. Survives writes without
+    /// retaining the tile allocation or forcing a copy of it on the next write.
+    pub(crate) fn slot_layout(&self) -> &std::sync::Arc<Vec<u32>> {
+        &self.slot
+    }
+
     /// Every position whose tile differs between this grid and `other`, in
     /// map order; empty when the two share one allocation, and `None` when
     /// they are not grids of the same map. A cache that drew conclusions on

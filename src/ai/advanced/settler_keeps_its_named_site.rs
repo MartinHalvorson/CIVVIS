@@ -70,8 +70,8 @@ use super::{hostile_memory_key, AdvancedAi, Game};
 use crate::think;
 use crate::Pos;
 
-/// Two city centres must stand at least this many tiles apart; a site
-/// closer than this to another named site cannot be founded beside it.
+/// The named-site fixtures place both Settlers on the same landmass.
+#[cfg(test)]
 const FOUNDING_SPACING: i32 = 4;
 
 impl AdvancedAi {
@@ -98,7 +98,7 @@ impl AdvancedAi {
             .iter()
             .find(|(other, site)| {
                 **other != uid
-                    && g.wdist(**site, pos) < FOUNDING_SPACING
+                    && g.founding_conflict(**site, pos)
                     && g.units
                         .get(other)
                         .is_some_and(|unit| unit.owner == pid && unit.kind == "settler")
@@ -184,7 +184,7 @@ impl AdvancedAi {
         if let Some(city) = g
             .cities
             .values()
-            .filter(|city| g.wdist(city.pos, old) < FOUNDING_SPACING)
+            .filter(|city| g.founding_conflict(city.pos, old))
             .min_by_key(|city| (g.wdist(city.pos, old), city.pos))
         {
             let whose = if city.owner == pid {

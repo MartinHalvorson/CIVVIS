@@ -1885,7 +1885,7 @@ impl Game {
     /// Connected regions over `traversable`: a breadth-first flood in map
     /// order keeps labels deterministic, though only label *equality* ever
     /// matters.
-    fn label_routing_zones(&self, traversable: &[u8]) -> Vec<u32> {
+    pub(super) fn label_routing_zones(&self, traversable: &[u8]) -> Vec<u32> {
         let mut zones = vec![0u32; self.map.tiles.len()];
         let mut label = 0u32;
         let mut queue = VecDeque::new();

@@ -3,22 +3,67 @@ use crate::world::WorldMap;
 
 #[test]
 fn founding_exclusions_match_owned_disks_at_seams_and_borders() {
+    let mut game = Game::new_full(2, 24, 18, 9143271, 120, 0, false);
     for map in [
         WorldMap::new(5, 7),
         WorldMap::arena(9, 7),
         WorldMap::mobius(7, 9),
         WorldMap::globe(3),
     ] {
+        game.map = map;
+        for tile in game.map.tiles.values_mut() {
+            tile.terrain = crate::name!("grassland");
+        }
+        let map = &game.map;
         for &center in map.tiles.keys() {
             let cities = [center, *map.tiles.keys().next().unwrap(), center];
-            let bits = founding_exclusions(&map, cities.into_iter());
+            let bits = founding_exclusions(&game, cities.into_iter());
             let expected: BTreeSet<_> = cities.into_iter().flat_map(|p| map.disk(p, 3)).collect();
             assert_eq!(
                 map.tiles.positions(&bits).collect::<BTreeSet<_>>(),
                 expected
             );
         }
+        for (i, tile) in game.map.tiles.values_mut().enumerate() {
+            if i % 3 != 0 {
+                tile.terrain = crate::name!("coast");
+            }
+        }
+        for &center in game.map.tiles.keys().step_by(3) {
+            let cities = [center, *game.map.tiles.keys().next().unwrap(), center];
+            let bits = founding_exclusions(&game, cities.into_iter());
+            for (i, &p) in game.map.tiles.keys().enumerate() {
+                let expected = cities.iter().any(|&city| game.founding_conflict(city, p));
+                assert_eq!(bits.contains(i), expected, "{center:?} -> {p:?}");
+            }
+        }
     }
+}
+
+#[test]
+fn the_site_scan_and_individual_check_allow_the_same_third_ring_island() {
+    let mut game = Game::new_full(2, 24, 18, 9143271, 120, 0, false);
+    game.clear_mirror_cities();
+    for tile in game.map.tiles.values_mut() {
+        tile.terrain = crate::name!("coast");
+        tile.feature = None;
+        tile.resource = None;
+        tile.owner_city = None;
+    }
+    let home = (2, 6);
+    let island = (5, 6);
+    let close = (4, 6);
+    for pos in [home, island, close] {
+        game.map.tiles.get_mut(&pos).unwrap().terrain = crate::name!("grassland");
+    }
+    game.place_city(0, home, None);
+    let ai = AdvancedAi::legacy();
+    assert!(ai.base.valid_settle_site(&game, 0, island));
+    assert!(!ai.base.valid_settle_site(&game, 0, close));
+    let mut scores = BTreeMap::from([(island, 100.0), (close, 110.0)]);
+    let sites = ai.settle_sites_scanning(&game, 0, home, 5, None, Some(&mut scores), false, false);
+    assert!(sites.iter().any(|(p, _)| *p == island), "{sites:?}");
+    assert!(!sites.iter().any(|(p, _)| *p == close));
 }
 
 #[test]
