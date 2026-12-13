@@ -1206,6 +1206,14 @@ impl Game {
             .and_then(|government| self.rules.governments.get(government))
             .map(|government| government.diplomatic_favor_per_turn)
             .unwrap_or(0.0);
+        // TRAIT_CIVILIZATION_FOUNDING_FATHERS grants TRAIT_WILD_CARD_FAVOR
+        // (GovernmentSlotType=SLOT_WILDCARD, Amount=1). Count slots even
+        // when the deck has not yet been seated.
+        let wildcard_favor = if self.has_ability(pid, "founding_fathers") {
+            self.gov_slots(pid).wildcard.max(0) as f64
+        } else {
+            0.0
+        };
         let suzerains = self
             .players
             .iter()
@@ -1256,6 +1264,7 @@ impl Game {
                 .count() as f64
         };
         let favor = government_favor
+            + wildcard_favor
             + walled_favor * walled_cities
             + suzerains * suzerain_multiplier
             + alliance_favor

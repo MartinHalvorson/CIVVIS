@@ -16,6 +16,21 @@ swiftc -swift-version 5 -O youtube_master.swift -o civvis-youtube-master
 swiftc -swift-version 5 -O join_victory_tail.swift -o join-victory-tail
 ```
 
+A verification host has no installed recorder. Its keeper
+(`tools/ops/win_clips.py`) films the screen, and `tools/ops/win_clip_master.py`
+makes the master with the same `youtube_master.swift`, which it builds itself.
+Two things here are for it:
+
+- `youtube_master.swift --panels "x,y,w,h;x,y,w,h"`: the input is a recording
+  of the screen, and only these two rectangles of it (fractions of the frame,
+  the Civ VI picture then the CIVVIS picture) are shown. They get one height
+  and together fill the width. Without `--panels` the renderer is unchanged.
+- `clip_tool.swift`: `info` (a film's length, size, frame rate and codec as
+  JSON), `join` (the recordings of a reloaded game end to end, nothing
+  re-encoded), `frame` (one picture, to look at) and `change` (when a
+  rectangle of the film first shows another picture: where the CIVVIS page
+  turns from the game before to this one, which is where a master opens).
+
 `repair_victory_endings.py VIDEO... --renderer PATH --joiner PATH` preserves
 original videos and sidecars under `~/civvis-civ6-runs/clips/repairs/`, remuxes
 the existing gameplay prefix, and renders the ending (starting before victory) plus a

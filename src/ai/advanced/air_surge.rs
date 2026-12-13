@@ -3096,6 +3096,12 @@ impl AdvancedAi {
         {
             return false;
         }
+        // `surge-arm-yields-to-the-capture`: an arming wing does not hold a
+        // ground war whose corps forecasts a capture. `false` with the gene
+        // off. See `advanced/surge_arm_yields_to_the_capture.rs`.
+        if self.surge_arm_yields_to_the_capture(g, pid, target, plan.phase) {
+            return false;
+        }
         if plan.phase != AirSurgePhase::Strike {
             // Denounce while the wing is being built, so the Formal War clock
             // and the buildout run together. The casus belli itself is never
@@ -3143,6 +3149,13 @@ impl AdvancedAi {
                 && !status.denial_elsewhere
                 && self.air_surge_proves_capture(g, pid, &plan, &action))
         {
+            return true;
+        }
+        // `air-surge-needs-the-edge`: the declaration also needs the edge a
+        // staged war needs; short of it the turn's war-opening decision is
+        // spent holding. Never with the gene off. See
+        // `advanced/air_surge_needs_the_edge.rs`.
+        if declares && self.air_surge_lacks_the_edge(g, pid, target, status.bombers) {
             return true;
         }
         if g.apply(pid, &action).is_err() || !declares {
