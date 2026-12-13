@@ -17,6 +17,61 @@ fn plain() -> Game {
     game
 }
 
+#[test]
+fn terrain_queries_keep_the_domain_gate_in_both_call_orders() {
+    let mut game = plain();
+    let coast = (9, 7);
+    game.map.tiles.get_mut(&coast).unwrap().terrain = crate::name!("coast");
+    let ship = game.spawn_test_unit("galley", 0, coast);
+    let land = game.spawn_test_unit("builder", 0, (10, 7));
+    let air = game.spawn_test_unit("biplane", 0, (11, 7));
+    for raw_first in [false, true] {
+        let _memo = game.query_memo();
+        for uid in [ship, land, air] {
+            let raw = game.traversal_class_for(&game.units[&uid], uid == ship);
+            if raw_first {
+                assert_eq!(game.traversal_class(uid), raw);
+            }
+            let surface = (uid != air).then_some(raw);
+            assert_eq!(game.unit_traversal(uid), surface);
+            assert_eq!(game.traversal_class(uid), raw);
+            let _inner = game.query_memo();
+            for &pos in &[(10, 7), coast] {
+                assert_eq!(
+                    game.unit_can_traverse(uid, pos),
+                    surface.is_some_and(|class| game.class_can_enter(class, pos))
+                );
+            }
+        }
+        assert_eq!(game.unit_traversal(u32::MAX), None);
+        assert!(!game.unit_can_traverse(u32::MAX, coast));
+    }
+}
+
+#[test]
+fn terrain_queries_see_later_unlocks_host_restrictions_and_removal() {
+    let mut game = plain();
+    let builder = game.spawn_test_unit("builder", 0, (10, 7));
+    let mountain = (11, 7);
+    game.map.tiles.get_mut(&mountain).unwrap().terrain = crate::name!("mountain");
+    {
+        let _memo = game.query_memo();
+        assert!(!game.unit_can_traverse(builder, mountain));
+    }
+    game.players[0]
+        .civics
+        .insert(crate::name!("professional_sports"));
+    {
+        let _memo = game.query_memo();
+        assert!(game.unit_can_traverse(builder, mountain));
+    }
+    game.observed_builders_avoid_mountains = true;
+    assert!(!game.unit_can_traverse(builder, mountain));
+    game.remove_unit(builder);
+    let _memo = game.query_memo();
+    assert_eq!(game.unit_traversal(builder), None);
+}
+
 /// Price the same destinations in both directions within one flood. Each
 /// entry must match a standalone read, including the unit's observed state.
 fn check_allowances(game: &Game, uid: u32, positions: &[Pos]) {

@@ -248,7 +248,7 @@ pub(super) fn apply_identity(game: &mut crate::game::Game, state: &StateSnapshot
     if let Some(speed) = civvis_game_speed(&state.seat.speed) {
         game.game_speed = speed;
     }
-    apply_seat_victories(game, &state.seat);
+    apply_seat_rules(game, &state.seat);
     Arc::make_mut(&mut game.observed_leader_types).clear();
     if !state.seat.leader.is_empty() {
         Arc::make_mut(&mut game.observed_leader_types).insert(0, state.seat.leader.clone());

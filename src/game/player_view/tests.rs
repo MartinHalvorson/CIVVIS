@@ -1,6 +1,83 @@
 use super::*;
 
 #[test]
+fn tile_memory_walk_matches_direct_reads_with_gaps_repeats_and_a_second_pass() {
+    let positions: Vec<Pos> = (-7..=8)
+        .flat_map(|q| (-4..=5).map(move |r| (q, r)))
+        .collect();
+    for step in [1, 3, 19, 200] {
+        let memory: BTreeMap<_, _> = positions
+            .iter()
+            .copied()
+            .enumerate()
+            .filter(|(i, _)| (i + 1) % step == 0)
+            .map(|(i, pos)| (pos, i))
+            .collect();
+        let mut read = tile_memory_reader(&memory);
+        for pos in positions
+            .iter()
+            .step_by(2)
+            .chain(positions.iter().rev().step_by(3))
+            .chain(&positions)
+            .chain([&(99, 99)])
+            .chain(&positions)
+        {
+            assert_eq!(read(pos), memory.get(pos));
+            assert_eq!(read(pos), memory.get(pos));
+        }
+    }
+}
+
+#[test]
+fn remembered_terrain_uses_the_latest_sighting_and_the_later_viewer_on_ties() {
+    let mut game = Game::new_full(2, 30, 20, 91_706, 120, 0, false);
+    game.turn = 2;
+    game.players[0].team = Some(7);
+    game.players[1].team = Some(7);
+    assert_eq!(game.visibility_viewers(0), BTreeSet::from([0, 1]));
+    let hidden: Vec<_> = game
+        .map
+        .tiles
+        .keys()
+        .copied()
+        .filter(|&pos| !game.player_can_see(0, pos))
+        .take(4)
+        .collect();
+    assert_eq!(hidden.len(), 4);
+    for player in [0, 1] {
+        game.players[player].remembered_tiles.forget_all();
+        for &pos in &hidden[..3] {
+            let mut tile = Tile::new(pos);
+            tile.terrain = if player == 0 {
+                crate::name!("plains")
+            } else {
+                crate::name!("grassland")
+            };
+            let memory = RememberedTile {
+                tile,
+                owner: None,
+                seen_turn: 1,
+            };
+            game.players[player]
+                .remembered_tiles
+                .remember(pos, memory, 1);
+            game.players[player].explored.insert(pos);
+        }
+    }
+    game.players[0].remembered_tiles.mark_seen(hidden[0], 2);
+    game.players[1].remembered_tiles.mark_seen(hidden[1], 2);
+    for pid in [0, 1] {
+        let view = game.player_decision_view(pid);
+        for (&pos, expected) in hidden
+            .iter()
+            .zip(["plains", "grassland", "grassland", "unknown"])
+        {
+            assert_eq!(view.map.tiles[&pos].terrain.as_str(), expected);
+        }
+    }
+}
+
+#[test]
 fn decision_views_share_one_ruleset_until_the_ruleset_changes() {
     let mut game = Game::new_full(2, 30, 20, 918, 40, 0, false);
     let first = game.player_decision_view(0);
@@ -92,6 +169,57 @@ fn hidden_terrain_and_future_rolls_do_not_change_the_board() {
         serde_json::to_value(&before).unwrap(),
         serde_json::to_value(&after).unwrap()
     );
+}
+
+#[test]
+fn visible_and_remembered_resources_both_require_discovery() {
+    let mut game = Game::new_full(2, 30, 20, 91_332_019, 120, 0, false);
+    let seen = game.units[&game.player_unit_ids(0)[0]].pos;
+    let remembered = game
+        .map
+        .tiles
+        .keys()
+        .copied()
+        .find(|&pos| !game.player_can_see(0, pos))
+        .unwrap();
+    let uranium = crate::name!("uranium");
+    game.map.tiles.get_mut(&seen).unwrap().resource = Some(uranium);
+    let mut tile = game.map.tiles[&remembered];
+    tile.resource = Some(uranium);
+    let memory = RememberedTile {
+        tile,
+        owner: None,
+        seen_turn: game.turn,
+    };
+    game.players[0]
+        .remembered_tiles
+        .remember(remembered, memory, game.turn);
+    game.players[0].explored.insert(remembered);
+
+    for discovered in [false, true] {
+        if discovered {
+            game.players[0]
+                .techs
+                .extend(game.rules.techs.keys().copied());
+            game.players[0]
+                .civics
+                .extend(game.rules.civics.keys().copied());
+        }
+        assert_eq!(game.resource_visible_to(0, "uranium"), discovered);
+        let view = game.player_decision_view(0);
+        let expected = discovered.then_some(uranium);
+        for pos in [seen, remembered] {
+            assert_eq!(view.map.tiles[&pos].resource, expected);
+        }
+        assert_eq!(
+            view.players[0].remembered_tiles[&remembered].tile.resource,
+            expected
+        );
+        assert_eq!(
+            game.players[0].remembered_tiles[&remembered].tile.resource,
+            Some(uranium)
+        );
+    }
 }
 
 #[test]
@@ -286,9 +414,8 @@ fn a_wonder_finished_in_an_unseen_city_leaves_the_observers_build_list() {
     );
 }
 
-/// What a tile says about the frontier, and how often the map was opened
-/// for writing to say it.
-fn frontier_reading(view: &Game) -> (Vec<(Pos, bool, bool)>, u64) {
+/// Compare both flags, the number of writes and the order of those writes.
+fn frontier_reading(view: &Game) -> (Vec<(Pos, bool, bool)>, u64, u64) {
     (
         view.map
             .tiles
@@ -296,6 +423,7 @@ fn frontier_reading(view: &Game) -> (Vec<(Pos, bool, bool)>, u64) {
             .map(|tile| (tile.pos, tile.assumed_traversable, tile.assumed_navigable))
             .collect(),
         view.map.tiles.epoch(),
+        view.map.tiles.write_chain(),
     )
 }
 
@@ -322,6 +450,18 @@ fn the_frontier_table_marks_what_the_ordered_set_marked_and_moves_the_epoch_as_f
     for (game, seats) in [(&opening, 6), (&played, 4)] {
         for pid in 0..seats {
             let view = game.player_decision_view(pid);
+            // Compare every observed field, including remembered districts,
+            // foreign units, the city's yield corrections and hidden plots.
+            let reference = {
+                let _memo = game.query_memo();
+                game.decision_view_with_sight(pid, &game.player_visibility(pid))
+            };
+            assert!(
+                serde_json::to_value(&view).unwrap() == serde_json::to_value(&reference).unwrap(),
+                "ordered sight and the tile bits disagree for seat {pid} on turn {}",
+                game.turn
+            );
+            assert_eq!(frontier_reading(&view), frontier_reading(&reference));
             assert!(
                 view.map.tiles.values().any(|t| t.terrain == "unknown"),
                 "seat {pid} has nothing left to flood into"
@@ -385,6 +525,17 @@ fn the_frontier_table_agrees_on_a_grid_with_a_tile_outside_its_rectangle() {
     view.map = serde_json::from_value(saved).unwrap();
     assert_eq!(view.map.tiles.len(), game.map.tiles.len() + 1);
     assert!(view.map.tiles.index_of(stray).is_none());
+    let bits = TileBits::all(view.map.tiles.len());
+    let sight = GridSight::new(&view.map.tiles, &bits);
+    let positions: BTreeSet<_> = view.map.tiles.positions(&bits).collect();
+    assert!(positions.contains(&stray));
+    for (index, tile) in view.map.tiles.values().enumerate() {
+        assert_eq!(sight.sees_tile(tile.pos), positions.contains(&tile.pos));
+        assert_eq!(
+            sight.sees_index(index, tile.pos),
+            positions.contains(&tile.pos)
+        );
+    }
     let mut table = view.clone();
     let mut ordered_set = view.clone();
     table.grow_player_frontier(6);

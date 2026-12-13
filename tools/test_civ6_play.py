@@ -929,6 +929,44 @@ class AttachSummaryTests(unittest.TestCase):
 
         self.assertEqual(summary["operator_retire"], retirement)
 
+    def test_attached_summary_records_the_deal_switches(self):
+        # The live policy turns these on (`deploy/live-policy.txt`); the ledger
+        # can only measure them if each run's summary says which it played.
+        def summary_for(**switches):
+            args = SimpleNamespace(
+                tag="civvis-attach-deal-switches", ruleset="RULESET_EXPANSION_2",
+                game_mode=[], civvis_decides=True, civvis_victory="science",
+                civvis_without=[], civvis_with=[], move_fallback=True, **switches)
+            config = {"Difficulty": "DIFFICULTY_DEITY", "MapSize": "MAPSIZE_SMALL",
+                      "GameSpeed": "GAMESPEED_ONLINE", "MapSeed": None, "MaxTurns": 250}
+            return civ6_play.attached_summary(
+                args, config, {"turn": 10, "score": 20},
+                Path("/tmp/civvis-attach-deal-switches"), "ended")["mod_arms"]
+
+        on = summary_for(deal_ask_on_tick=True, deal_counter_refuse=True,
+                         unanswered_proposal_withdraw=True)
+        self.assertIs(on["DealAskOnTick"], True)
+        self.assertIs(on["DealCounterRefuse"], True)
+        self.assertIs(on["UnansweredProposalWithdraw"], True)
+        off = summary_for()
+        self.assertIs(off["DealAskOnTick"], False)
+        self.assertIs(off["DealCounterRefuse"], False)
+
+    def test_both_summaries_carry_the_deal_switches(self):
+        # `attached_summary` and the launched game's own summary each build a
+        # `mod_arms`; a switch recorded in only one goes missing from the other.
+        source = Path(civ6_play.__file__).read_text(encoding="utf-8")
+        for key in ('"DealAskOnTick": getattr(args, "deal_ask_on_tick", False)',
+                    '"DealCounterRefuse": getattr(args, "deal_counter_refuse", False)'):
+            self.assertEqual(source.count(key), 2, key)
+        # And the mod's own `loaded` row, which every run's events carry.
+        mod = (Path(civ6_play.__file__).resolve().parent / "civ6_control" / "mod"
+               / "CivvisControlAgent.lua").read_text(encoding="utf-8")
+        loaded = mod[mod.index('emit("loaded", {'):]
+        loaded = loaded[:loaded.index("});")]
+        self.assertIn("deal_ask_on_tick = cfg.DealAskOnTick == true", loaded)
+        self.assertIn("deal_counter_refuse = cfg.DealCounterRefuse == true", loaded)
+
 
 class TermTakesTheBrainWithIt(unittest.TestCase):
     """A TERMed harness must not leak the brain that blocks the next game.
@@ -4171,7 +4209,7 @@ class TheSummaryNamesTheObjective(unittest.TestCase):
         self.assertIn('"screen_arm": args.screen_arm if args.civvis_decides else None', source)
         self.assertIn('ap.add_argument("--screen-arm", default=None, choices=("on", "off")', source)
         self.assertIn('summary["genome_treatments"] = {', source)
-        for key in ("treatments", "ledger_withheld", "forced"):
+        for key in ("treatments", "production_on", "ledger_withheld", "forced"):
             self.assertIn(f'"{key}"', source[source.index('summary["genome_treatments"]'):
                                              source.index('summary["genome"] = genome')])
 
