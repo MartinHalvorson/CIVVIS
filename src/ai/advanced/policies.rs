@@ -153,7 +153,7 @@ impl AdvancedAi {
         let card = crate::name!("merchant_confederation");
         let spec = g.rules.policies.get(&card)?;
         let held = g.players[pid].policies.contains(&card);
-        if !held && !g.available_policies(pid).contains(&card) {
+        if !held && !g.policy_available(pid, card) {
             return None;
         }
         if g.gov_slots(pid).diplomatic < 1 {
@@ -226,9 +226,7 @@ impl AdvancedAi {
         let _memo = g.query_memo();
         let planning = Name::new("urban_planning");
         let colonization = Name::new("colonization");
-        if !g.available_policies(pid).contains(&planning)
-            && !g.players[pid].policies.contains(&planning)
-        {
+        if !g.policy_available(pid, planning) && !g.players[pid].policies.contains(&planning) {
             return false;
         }
         let pct = |card: &Name, effect: &str| {
@@ -263,9 +261,8 @@ impl AdvancedAi {
         // One memo for the whole sweep; see `Game::query_memo`.
         let _memo = g.query_memo();
         let planning = Name::new("urban_planning");
-        let held_or_offered = |card: &Name| {
-            g.players[pid].policies.contains(card) || g.available_policies(pid).contains(card)
-        };
+        let held_or_offered =
+            |card: &Name| g.players[pid].policies.contains(card) || g.policy_available(pid, *card);
         if !held_or_offered(&planning)
             || ["serfdom", "public_works"]
                 .iter()
@@ -1065,7 +1062,7 @@ impl AdvancedAi {
         let urban_planning_tail =
             self.urban_planning_fills_the_slot && !desired.contains(&"urban_planning") && {
                 let card = crate::name!("urban_planning");
-                g.players[pid].policies.contains(&card) || g.available_policies(pid).contains(&card)
+                g.players[pid].policies.contains(&card) || g.policy_available(pid, card)
             };
         if urban_planning_tail {
             desired.push("urban_planning");
