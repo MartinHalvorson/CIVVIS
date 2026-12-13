@@ -6865,6 +6865,10 @@ pub struct Player {
     pub quests: BTreeMap<usize, crate::game::quests::CityStateQuest>,
     #[serde(default)]
     pub boosted_techs: BTreeSet<Name>,
+    /// Science already awarded on technologies still waiting to be
+    /// selected. Old saves only recorded the set of Eurekas above.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub banked_eurekas: BTreeMap<Name, f64>,
     #[serde(default)]
     pub boosted_civics: BTreeSet<Name>,
     /// What this seat has seen, what it has done and what a host reported
@@ -6980,6 +6984,7 @@ impl Player {
             great_work_pieces: Vec::new(),
             quests: BTreeMap::new(),
             boosted_techs: BTreeSet::new(),
+            banked_eurekas: BTreeMap::new(),
             boosted_civics: BTreeSet::new(),
         }
     }
