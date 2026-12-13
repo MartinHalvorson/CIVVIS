@@ -666,6 +666,21 @@ impl Game {
         {
             return Err("this Great Engineer requires an active Industrial Zone".into());
         }
+        if !live_named_offer && kind == "merchant" {
+            for (effect, family, district) in [
+                ("campus_tourism", crate::name!("campus"), "Campus"),
+                (
+                    "industrial_zone_tourism",
+                    crate::name!("industrial_zone"),
+                    "Industrial Zone",
+                ),
+            ] {
+                if spec.effects.contains_key(effect) && !self.has_great_person_district(pid, family)
+                {
+                    return Err(format!("this Great Merchant requires an active {district}"));
+                }
+            }
+        }
         if kind == "prophet" {
             let claimed = self.religions_founded()
                 + self
@@ -967,6 +982,11 @@ impl Game {
             }
         }
         for (effect, counter) in [
+            ("campus_tourism", "great_person:campus_tourism"),
+            (
+                "industrial_zone_tourism",
+                "great_person:industrial_zone_tourism",
+            ),
             ("oil_per_turn", "great_person:oil_per_turn"),
             (
                 "strategic_destination_trade_gold",
@@ -1314,9 +1334,8 @@ impl Game {
         minimum_era: usize,
         maximum_era: usize,
     ) {
-        let game_speed = self.game_speed;
         for _ in 0..n {
-            let candidates: Vec<(Name, f64)> = self
+            let candidates: Vec<Name> = self
                 .rules
                 .techs
                 .iter()
@@ -1325,18 +1344,13 @@ impl Game {
                         && !self.players[pid].techs.contains(*name)
                         && !self.players[pid].boosted_techs.contains(*name)
                 })
-                .map(|(name, tech)| (*name, game_speed.scale(tech.cost)))
+                .map(|(name, _)| *name)
                 .collect();
             if candidates.is_empty() {
                 return;
             }
-            let (name, cost) = candidates[self.rng.below(candidates.len())];
-            let fraction = self.node_boost_frac(pid, &name, true);
-            let player = &mut self.players[pid];
-            player.boosted_techs.insert(Name::new(&name));
-            if player.research.as_deref() == Some(name.as_str()) {
-                player.research_progress += fraction * cost;
-            }
+            let name = candidates[self.rng.below(candidates.len())];
+            self.grant_eureka(pid, name);
         }
     }
 

@@ -33,7 +33,9 @@ use crate::setup::{
     BaseRuleset, FutureEra, GameSpeed, MapPoles, MapScript, MapSize, MapTopology, TacticsRules,
     TurnStructure,
 };
-use crate::world::{DistrictFoundation, RememberedTile, Tile, TileBits, TileMemory, WorldMap};
+use crate::world::{
+    DistrictFoundation, RememberedTile, SharedSight, Tile, TileBits, TileMemory, WorldMap,
+};
 use crate::{hex, mapgen, Pos};
 
 pub use crate::leader_roster::LeaderPool;
@@ -1694,7 +1696,7 @@ fn vision_key_iter(parts: impl IntoIterator<Item = u64>) -> u64 {
 struct VisionCacheEntries {
     units: Vec<u32>,
     keys: Vec<u64>,
-    seen: Vec<Arc<TileBits>>,
+    seen: Vec<SharedSight>,
 }
 
 /// What each unit could see, the last time anybody asked.
@@ -2784,17 +2786,17 @@ impl VisionCache {
         &self.built_wonders.as_ref().expect("just built").1
     }
 
-    fn lookup(&mut self, stamp: u64, uid: u32, key: u64) -> Option<&TileBits> {
+    fn lookup(&mut self, stamp: u64, uid: u32, key: u64) -> Option<&SharedSight> {
         if self.stamp != stamp {
             self.reset(stamp);
             return None;
         }
         let entries = self.entries.as_ref();
         let slot = entries.units.binary_search(&uid).ok()?;
-        (entries.keys[slot] == key).then(|| entries.seen[slot].as_ref())
+        (entries.keys[slot] == key).then(|| &entries.seen[slot])
     }
 
-    fn put_shared(&mut self, stamp: u64, uid: u32, key: u64, seen: Arc<TileBits>) {
+    fn put_shared(&mut self, stamp: u64, uid: u32, key: u64, seen: SharedSight) {
         if self.stamp != stamp {
             self.reset(stamp);
         }
@@ -2835,7 +2837,7 @@ impl VisionCache {
                 .zip(&other.entries.keys)
                 .zip(&other.entries.seen)
             {
-                self.put_shared(stamp, *unit, *key, Arc::clone(seen));
+                self.put_shared(stamp, *unit, *key, seen.clone());
             }
         }
         if let Some(wonders) = other.built_wonders {
@@ -4568,6 +4570,13 @@ pub struct HostUnitFacts {
 #[derive(Clone, Copy, Serialize, Deserialize, PartialEq, Debug, Default)]
 pub struct HostSpyTarget {
     pub pos: Pos,
+    /// The turn this offer was observed. A simulated future turn must
+    /// price the operation again even if the mirror still holds the menu.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub observed_turn: Option<u32>,
+    /// Turns to complete, including speed and discounts (EspionagePopup.lua:72).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turns: Option<u32>,
     #[serde(default)]
     pub success: Option<f64>,
     #[serde(default)]
@@ -6856,6 +6865,10 @@ pub struct Player {
     pub quests: BTreeMap<usize, crate::game::quests::CityStateQuest>,
     #[serde(default)]
     pub boosted_techs: BTreeSet<Name>,
+    /// Science already awarded on technologies still waiting to be
+    /// selected. Old saves only recorded the set of Eurekas above.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub banked_eurekas: BTreeMap<Name, f64>,
     #[serde(default)]
     pub boosted_civics: BTreeSet<Name>,
     /// What this seat has seen, what it has done and what a host reported
@@ -6971,6 +6984,7 @@ impl Player {
             great_work_pieces: Vec::new(),
             quests: BTreeMap::new(),
             boosted_techs: BTreeSet::new(),
+            banked_eurekas: BTreeMap::new(),
             boosted_civics: BTreeSet::new(),
         }
     }
@@ -9161,6 +9175,9 @@ pub struct Game {
     pub active_trade_deals: Vec<ActiveTradeDeal>,
     pub next_deal_id: u32,
     pub congress: Option<CongressSession>,
+    /// Next opening of a regular Online session. A Special Session can
+    /// move it away from both Medieval entry and a calendar multiple.
+    next_regular_congress: Option<u32>,
     pub active_congress_effects: Vec<CongressEffect>,
     /// The scored competition CIVVIS is running itself, if any. Off unless
     /// `native_competitions` is set. See [`Competition`].
@@ -9571,6 +9588,8 @@ struct GameSer {
     next_deal_id: u32,
     #[serde(default)]
     congress: Option<CongressSession>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    next_regular_congress: Option<u32>,
     #[serde(default)]
     active_congress_effects: Vec<CongressEffect>,
     #[serde(default)]
@@ -9725,6 +9744,7 @@ impl From<GameSer> for Game {
             active_trade_deals: s.active_trade_deals,
             next_deal_id: s.next_deal_id,
             congress: s.congress,
+            next_regular_congress: s.next_regular_congress,
             active_congress_effects: s.active_congress_effects,
             competition: s.competition,
             competition_lockout_until: s.competition_lockout_until,
@@ -10091,6 +10111,7 @@ impl From<Game> for GameSer {
             active_trade_deals: g.active_trade_deals,
             next_deal_id: g.next_deal_id,
             congress: g.congress,
+            next_regular_congress: g.next_regular_congress,
             active_congress_effects: g.active_congress_effects,
             host_competitions: Arc::unwrap_or_clone(host.host_competitions),
             competition: g.competition,
@@ -10560,6 +10581,7 @@ impl Game {
             active_trade_deals: Vec::new(),
             next_deal_id: 1,
             congress: None,
+            next_regular_congress: None,
             active_congress_effects: Vec::new(),
             competition: None,
             competition_lockout_until: BTreeMap::new(),
@@ -11247,6 +11269,16 @@ impl Game {
                 | "launch_mars_colony"
                 | "exoplanet_expedition"
         )
+    }
+
+    /// Projects.SpaceRace includes the four launches and both laser stations.
+    /// Train Astronauts uses the same district but has SpaceRace = 0.
+    pub(crate) fn is_space_race_project(project: &str) -> bool {
+        Self::is_space_project(project)
+            || matches!(
+                project,
+                "lagrange_laser_station" | "terrestrial_laser_station"
+            )
     }
 
     /// A handicapped AI major: the seats the calibration knobs reach.
@@ -13104,17 +13136,19 @@ impl Game {
                 }
             }
             Some(Item::Project { project }) => {
-                // Model the late-game factory, power and specialist stack that
-                // the compact city layer does not represent explicitly.
-                if self
-                    .rules
-                    .projects
-                    .get(project)
-                    .and_then(|spec| spec.district)
-                    == Some(crate::name!("spaceport"))
-                {
-                    bonus += 1.0;
-                }
+                // Online already prices the project at its speed-scaled cost.
+                // A Spaceport alone grants no production multiplier. Retain
+                // the older late-game production estimate at other speeds.
+                let space_race = if self.game_speed == GameSpeed::Online {
+                    Self::is_space_race_project(project.as_str())
+                } else {
+                    let spaceport =
+                        self.rules.projects[project].district == Some(crate::name!("spaceport"));
+                    if spaceport {
+                        bonus += 1.0;
+                    }
+                    spaceport
+                };
                 bonus += self.gov_effects(pid).project_production_pct / 100.0;
                 if self.grants_city_state_unique_bonus(pid, "Hong Kong") {
                     bonus += 0.20;
@@ -13148,22 +13182,22 @@ impl Game {
                 } else if self.congress_effect_active("public_works_program", "B", project) {
                     bonus -= 0.5;
                 }
-                if self.rules.projects[project].district == Some(crate::name!("spaceport")) {
+                if space_race {
                     bonus += self.governor_effect(
                         pid,
                         cid,
                         crate::name!("space_project_production_pct"),
                     ) / 100.0;
-                }
-                if self.rules.projects[project].district == Some(crate::name!("spaceport"))
-                    && (self.city_has_building_family(
+                    if self.city_has_building_family(
                         &self.cities[&cid],
                         crate::name!("military_academy"),
                     ) || self
-                        .city_has_building_family(&self.cities[&cid], crate::name!("seaport")))
-                {
-                    bonus += self.policy_effect(pid, crate::name!("space_project_production_pct"))
-                        / 100.0;
+                        .city_has_building_family(&self.cities[&cid], crate::name!("seaport"))
+                    {
+                        bonus += self
+                            .policy_effect(pid, crate::name!("space_project_production_pct"))
+                            / 100.0;
+                    }
                 }
                 let completions = self.players[pid]
                     .counters
@@ -14417,7 +14451,7 @@ impl Game {
             };
             self.congress = Some(CongressSession {
                 convened: self.turn,
-                closes: self.turn + self.standard_duration(5),
+                closes: self.congress_vote_deadline(),
                 resolutions: vec![CongressResolution {
                     id: Self::emergency_resolution_id(proposal.id),
                     title: title.to_string(),
@@ -14493,7 +14527,9 @@ impl Game {
             eligible,
             requested: self.turn,
         });
-        if self.congress.is_none() {
+        // A one-round ballot has to start before the first player acts.
+        // Earlier players would miss a session opened during this capture.
+        if !self.online_congress() && self.congress.is_none() {
             self.convene_pending_emergency();
         }
     }
@@ -15043,10 +15079,9 @@ impl Game {
             })
     }
 
-    /// The native simulator's laser-station model. It remains separate from
-    /// the host reading below because advancing a speculative game must never
-    /// mutate it using a snapshot's real-world measurement.
-    fn modeled_exoplanet_speed(&self, pid: usize) -> f64 {
+    /// Native flight speed for the interval starting on this turn. Speculative
+    /// play uses the model even if the host supplied a speed for the rankings.
+    fn modeled_exoplanet_speed(&self, pid: usize, interval_start: u32) -> f64 {
         let p = &self.players[pid];
         if !p.science_projects.contains("exoplanet_expedition") {
             return 0.0;
@@ -15060,6 +15095,7 @@ impl Game {
                 .get("project:terrestrial_laser_station")
                 .copied()
                 .unwrap_or(0) as f64
+            + self.station_flight_bonus(pid, interval_start)
     }
 
     fn advance_exoplanet(&mut self, pid: usize) {
@@ -15071,9 +15107,11 @@ impl Game {
             return;
         }
         let destination = self.science_victory_points_needed(pid);
-        self.players[pid].exoplanet_distance = (self.players[pid].exoplanet_distance
-            + self.modeled_exoplanet_speed(pid))
-        .min(destination);
+        // Congress has settled this turn's competitions already. A prize
+        // just announced affects the flight ahead, after this elapsed leg.
+        let speed = self.modeled_exoplanet_speed(pid, self.turn.saturating_sub(1));
+        self.players[pid].exoplanet_distance =
+            (self.players[pid].exoplanet_distance + speed).min(destination);
         if self.players[pid].exoplanet_distance >= destination {
             self.set_winner(pid, "science");
         }

@@ -305,12 +305,6 @@ fn an_empty_great_person_table_arrives_as_a_json_array_and_must_not_lose_the_boa
     assert_eq!(absent.great_person_points, None);
 }
 
-/// Housing must survive the wire, including the empty and absent forms.
-///
-/// This is the field that gates the population every yield is a linear
-/// function of, so it is worth pinning that it parses rather than assuming
-/// it — the last host field I added took every live game down because an
-/// empty value serialised in a shape serde would not read (#983 → #996).
 /// ⚠ The eureka discount must survive the wire, and an older mod that sends
 /// neither field must still parse — a hard error here takes the WHOLE
 /// StateSnapshot down, not just this field (#983 → #996).
@@ -323,17 +317,68 @@ fn the_eureka_reaches_the_planner_from_the_host() {
     assert_eq!(state.boosted_techs, ["TECH_WRITING", "TECH_MASONRY"]);
     assert_eq!(state.boosted_civics, ["CIVIC_CRAFTSMANSHIP"]);
 
+    let snapshot = Snapshot::from_chunks(&[TilesChunk {
+        turn: 40,
+        width: 8,
+        height: 8,
+        chunk: 1,
+        plots: vec![host_grass(3, 3)],
+    }]);
+    // The live controller constructs a fresh mirror for each decision.
+    let mut mirror = LiveMirror::new(&snapshot, &state, 2, 1, 250, 0);
+    let local = &mirror.game.players[0];
+    assert_eq!(
+        local.boosted_techs,
+        BTreeSet::from([crate::name!("writing"), crate::name!("masonry")])
+    );
+    assert_eq!(
+        local.boosted_civics,
+        BTreeSet::from([crate::name!("craftsmanship")])
+    );
+    assert!(mirror.game.players[1].boosted_techs.is_empty());
+    assert!(mirror.game.players[1].boosted_civics.is_empty());
+
+    // An alias, duplicate, spent boost and unknown mod entry. An active
+    // node's quoted progress must survive exactly once on both paths.
+    let next: StateSnapshot = serde_json::from_str(
+        r#"{"turn":41,"techs":["TECH_POTTERY","TECH_MINING"],
+            "civics":["CIVIC_CODE_OF_LAWS"],
+            "research":"TECH_THE_WHEEL","research_progress":19.25,
+            "civic":"CIVIC_CRAFTSMANSHIP","civic_progress":11.5,
+            "boosted_techs":["TECH_THE_WHEEL","TECH_THE_WHEEL","TECH_POTTERY","TECH_UNKNOWN"],
+            "boosted_civics":["CIVIC_CRAFTSMANSHIP","CIVIC_CODE_OF_LAWS","CIVIC_UNKNOWN"]}"#,
+    )
+    .unwrap();
+    mirror.sync(&snapshot, &next, 0);
+    let fresh = rebuild_from_state(&snapshot, &next, 2, 1, 250, 0);
+    for game in [&fresh.game, &mirror.game] {
+        let local = &game.players[0];
+        assert_eq!(local.boosted_techs, BTreeSet::from([crate::name!("wheel")]));
+        assert_eq!(
+            local.boosted_civics,
+            BTreeSet::from([crate::name!("craftsmanship")])
+        );
+        assert_eq!(local.research_progress, 19.25);
+        assert_eq!(local.civic_progress, 11.5);
+    }
+
     // An empty list is the ordinary case on turn 1 and must be a SEQUENCE.
     let empty: StateSnapshot =
         serde_json::from_str(r#"{"turn": 1, "boosted_techs": [], "boosted_civics": []}"#)
             .expect("an empty boost list parses");
     assert!(empty.boosted_techs.is_empty());
+    mirror.sync(&snapshot, &empty, 0);
+    assert!(mirror.game.players[0].boosted_techs.is_empty());
+    assert!(mirror.game.players[0].boosted_civics.is_empty());
 
     // And an older mod that sends neither field still parses.
     let absent: StateSnapshot =
         serde_json::from_str(r#"{"turn": 1}"#).expect("an older mod still parses");
     assert!(absent.boosted_techs.is_empty());
     assert!(absent.boosted_civics.is_empty());
+    let old = LiveMirror::new(&snapshot, &absent, 2, 1, 250, 0);
+    assert!(old.game.players[0].boosted_techs.is_empty());
+    assert!(old.game.players[0].boosted_civics.is_empty());
 }
 
 /// A completed strategic project disappears from every city queue, so this

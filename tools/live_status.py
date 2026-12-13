@@ -42,7 +42,7 @@ draws; `tools/test_live_status.py` holds the two to one answer):
 - A win is `outcome == "win"`; every other counted game is a loss.
 
 By default only the benchmark setup counts towards the win rates: one CIVVIS
-agent and five Firaxis AI (`players == 6`, a single civ in `civ`), on
+agent and five AI rivals (`players == 6`, a single civ in `civ`), on
 `Continents.lua`. `--any-setup` counts every game. The window is the last
 seven UTC days of the ledger, by the day a game was launched (the stamp in its
 tag); `--since` moves it. The day tables use the day a game ENDED (`utc`),
@@ -60,7 +60,10 @@ victories its wins were. The level's one number is an average over lanes and
 civilizations that stand far apart, and which of them the host deals is the
 operator's choice (`tools/leader_ledger.py` holds the leader table's evidence
 from a seat's own run directories). With `--victory-settings` each lane is
-split by the Diplomatic setting too.
+split by the Diplomatic setting too. The same read separates stock Firaxis
+rivals from games with rival mods. Only the counted seat's explicit empty
+`rival_mods` list confirms stock. A missing readback stays unknown, even
+when the game was launched as a stock game.
 
 Two graded readings per lane come from the run summaries, not the rows:
 the clock margin (`tools/clock_margin.py`, the `clock_margin` every summary
@@ -108,7 +111,7 @@ import sys
 import urllib.request
 import zlib
 from pathlib import Path
-from typing import Callable
+from typing import Callable, NamedTuple
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
@@ -395,6 +398,28 @@ def tally(labels: list[str]) -> list[list]:
     return [[label, count] for label, count in sorted(counts.items(), key=lambda item: (-item[1], item[0]))]
 
 
+class SeatSettings(NamedTuple):
+    diplomatic: dict[str, bool]
+    opponents: dict[str, str]
+
+
+def opponent_records(at: list[dict], seats: SeatSettings) -> list[dict]:
+    """Keep the official aggregate intact and show every game in one cell."""
+    groups = {}
+    for game in at:
+        key = game["key"]
+        opponent = seats.opponents.get(key, "unknown")
+        value = seats.diplomatic.get(key)
+        switch = "off" if value is False else "on" if value is True else "unknown"
+        groups.setdefault((opponent, switch), []).append(game)
+    rows = []
+    for (opponent, switch), group in sorted(groups.items()):
+        losses = [loss_cause(g["row"]) for g in group if g["row"]["outcome"] != "win"]
+        rows.append({"opponents": opponent, "diplomatic": switch, **record(group),
+                     "rival_science": losses.count("rival Science"), "eliminated": losses.count("eliminated")})
+    return rows
+
+
 def focus(counted: list[dict], lv: int, victory_settings: dict | Callable | None = None,
           read_summaries=None) -> dict:
     """The one level's detail: how it loses, when games end, how far behind.
@@ -435,6 +460,9 @@ def focus(counted: list[dict], lv: int, victory_settings: dict | Callable | None
     summaries = read_summaries(at) if read_summaries is not None else None
     if callable(victory_settings):
         victory_settings = victory_settings(at, summaries["by_key"] if summaries else {})
+    if isinstance(victory_settings, SeatSettings):
+        out["by_opponent"] = opponent_records(at, victory_settings)
+        victory_settings = victory_settings.diplomatic
     if victory_settings is not None:
         known = {key: value for key, value in victory_settings.items() if type(value) is bool}
         out["diplomatic"] = {
@@ -576,9 +604,8 @@ def throughput(rows: list[dict], since: str | None, through: dt.datetime | None)
 # ─── The diplomatic setting, read from each game's own seat event ────────────
 
 
-def seat_victories(blob: bytes) -> dict | None:
-    """The `victories` map of the first `seat` event in a gzipped events log,
-    decompressing only as far as that event."""
+def seat_event(blob: bytes) -> dict | None:
+    """The first seat event, decompressing only as far as that event."""
     inflate = zlib.decompressobj(16 + zlib.MAX_WBITS)
     pending = b""
     for at in range(0, len(blob), 1 << 16):
@@ -595,9 +622,21 @@ def seat_victories(blob: bytes) -> dict | None:
             except ValueError:
                 continue
             if isinstance(event, dict) and event.get("kind") == "seat":
-                victories = event.get("victories")
-                return victories if isinstance(victories, dict) else None
+                return event
     return None
+
+
+def seat_victories(blob: bytes) -> dict | None:
+    victories = (seat_event(blob) or {}).get("victories")
+    return victories if isinstance(victories, dict) else None
+
+
+def opponent_kind(seat: dict) -> str | None:
+    """The control mod checks every registered rival mod with IsModActive."""
+    mods = seat.get("rival_mods")
+    if not isinstance(mods, list) or any(not isinstance(mod, str) or not mod.strip() for mod in mods):
+        return None
+    return "modded" if mods else "stock"
 
 
 def diplomatic_switch(victories) -> bool | None:
@@ -607,26 +646,35 @@ def diplomatic_switch(victories) -> bool | None:
 
 
 def diplomatic_settings(repo: Path, ref: str | None, runs_dir: Path | None,
-                        keys: list[str]) -> dict[str, bool | None]:
+                        keys: list[str], *, opponents: dict | None = None) -> dict[str, bool]:
     """Look up seat readbacks by run tag, locally first, then on the tree.
 
     civ6_play saves the seat event in summary.json. Older summaries may lack
-    it, so only those runs need the much larger gzipped event log.
+    it, so only those runs need the much larger gzipped event log. Collect
+    the opponent from those same seats, without loading historic logs just
+    to find a field that older versions of the mod did not yet export.
     """
-    found: dict[str, bool | None] = {}
+    found: dict[str, bool] = {}
 
     def from_summary(blob):
-        return (_slim(blob) or {}).get("seat", {}).get("victories")
+        return (_slim(blob) or {}).get("seat")
 
-    readers = (("summary.json", from_summary), ("events.jsonl.gz", seat_victories))
+    def remember(key, seat):
+        if not seat:
+            return
+        if opponents is not None and (kind := opponent_kind(seat)):
+            opponents.setdefault(key, kind)
+        if (value := diplomatic_switch(seat.get("victories"))) is not None:
+            found[key] = value
+
+    readers = (("summary.json", from_summary), ("events.jsonl.gz", seat_event))
     if runs_dir:
         for key in keys:
             for name, read in readers:
                 path = runs_dir / key / name
                 if path.is_file():
-                    value = diplomatic_switch(read(path.read_bytes()))
-                    if value is not None:
-                        found[key] = value
+                    remember(key, read(path.read_bytes()))
+                    if key in found:
                         break
     if ref:
         for name, read in readers:
@@ -634,14 +682,12 @@ def diplomatic_settings(repo: Path, ref: str | None, runs_dir: Path | None,
             if not paths:
                 break
             for path, blob in tree_blobs(repo, ref, list(paths)):
-                value = diplomatic_switch(read(blob))
-                if value is not None:
-                    found[paths[path]] = value
+                remember(paths[path], read(blob))
     return found
 
 
 def game_settings(repo: Path, ref: str | None, runs_dir: Path | None,
-                  at: list[dict], by_key: dict) -> dict:
+                  at: list[dict], by_key: dict, *, include_opponents=False) -> dict | SeatSettings:
     """Read the counted run's seat, falling back to the root for old resumes.
 
     Clock readings use the *last* segment. Reuse them only when it is the
@@ -649,19 +695,31 @@ def game_settings(repo: Path, ref: str | None, runs_dir: Path | None,
     """
     known = {}
     missing = {}
+    opponents = {}
+    tags = {}
     for game in at:
         key = game["key"]
         tag = game["row"].get("tag") or key
+        tags[tag] = key
         if last_segment(game).get("tag") == tag:
-            value = diplomatic_switch(by_key.get(key, {}).get("seat", {}).get("victories"))
+            seat = by_key.get(key, {}).get("seat", {})
+            if include_opponents and (kind := opponent_kind(seat)):
+                opponents[tag] = kind
+            value = diplomatic_switch(seat.get("victories"))
             if value is not None:
                 known[key] = value
                 continue
         missing[tag] = key
-    for tag, value in diplomatic_settings(repo, ref, runs_dir, list(missing)).items():
+    found = diplomatic_settings(repo, ref, runs_dir, list(missing),
+                                opponents=opponents if include_opponents else None)
+    for tag, value in found.items():
         known[missing[tag]] = value
     roots = [key for tag, key in missing.items() if key != tag and key not in known]
     known.update(diplomatic_settings(repo, ref, runs_dir, roots))
+    if include_opponents:
+        # A saved game's victory rules persist. The active mods can change
+        # at a restart, so never borrow a different segment's opponent.
+        return SeatSettings(known, {tags[tag]: kind for tag, kind in opponents.items()})
     return known
 
 
@@ -720,8 +778,8 @@ def _slim(blob: bytes) -> dict | None:
         return None
     result = {field: summary.get(field) for field in ("victory_target", "clock_margin", "reach_marks")}
     seat = summary.get("seat")
-    if isinstance(seat, dict) and isinstance(seat.get("victories"), dict):
-        result["seat"] = {"victories": seat["victories"]}
+    if isinstance(seat, dict):
+        result["seat"] = {key: seat[key] for key in ("victories", "rival_mods") if key in seat}
     return result
 
 
@@ -1092,7 +1150,7 @@ def status(rows: list[dict], *, since: str | None = "", tags: list[str] | None =
         "source": (source or {}).get("source"),
         "through": through.strftime("%Y-%m-%dT%H:%M:%SZ") if through else None,
         "window": {"since": since, "means": window, "tags": tags or [],
-                   "setup": "any" if any_setup else "1 CIVVIS + 5 Firaxis AI, 6P Continents.lua"},
+                   "setup": "any" if any_setup else "1 CIVVIS + 5 AI rivals, 6P Continents.lua"},
         "counting": {"games": len(counted), "outside_setup": len(in_window) - len(counted),
                      "launches_never_finished": unfinished},
         "levels": [{"level": lv, "name": level_name(lv),
@@ -1261,6 +1319,12 @@ def text(state: dict) -> str:
                    f"{pct(d['on']['rate'])}; setting unknown: {d['unknown']}")
     else:
         out.append("  Diplomatic setting not read (add --victory-settings; it reads each game's seat event)")
+    if f.get("by_opponent"):
+        out.append("  Rival mods reported by the game")
+        for row in f["by_opponent"]:
+            out.append(f"    {row['opponents']:<8} Diplomatic {row['diplomatic']:<7} "
+                       f"{row['wins']}/{row['games']} = {pct(row['rate'])} (95% {interval_text(row)})  "
+                       f"rival Science {row['rival_science']}  eliminated {row['eliminated']}")
     out.append("  by UTC day the game ended:")
     for day in f["by_day"]:
         out.append(f"    {day['day']}  {day['wins']:>3}/{day['games']:<4} {pct(day['rate']):>5}")
@@ -1419,6 +1483,12 @@ def markdown(state: dict) -> str:
         d = f["diplomatic"]
         out += ["", f"Diplomatic victory off: {d['off']['wins']} / {d['off']['games']} ({pct(d['off']['rate'])}); "
                     f"on: {d['on']['wins']} / {d['on']['games']} ({pct(d['on']['rate'])}); unknown: {d['unknown']}."]
+    if f.get("by_opponent"):
+        out += ["", "| rival mods reported | Diplomatic | wins / games | rate | 95% | rival Science | eliminated |",
+                "|---|---|---:|---:|---:|---:|---:|"]
+        for row in f["by_opponent"]:
+            out.append(f"| {row['opponents']} | {row['diplomatic']} | {row['wins']} / {row['games']} | "
+                       f"{pct(row['rate'])} | {interval_text(row)} | {row['rival_science']} | {row['eliminated']} |")
     out += ["", f"**{f['name']}** by the lane the seat was assigned:", "",
             "| lane | wins / games | rate | 95% | eliminated | wins by victory |", "|---|---:|---:|---:|---:|---|"]
     for lane in f["by_lane"]:
@@ -1475,7 +1545,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--level", default=DEFAULT_LEVEL, choices=RUNGS,
                         help="the level the detail sections read (default: deity)")
     parser.add_argument("--victory-settings", action="store_true",
-                        help="split the level by the Diplomatic victory setting, read from each game's "
+                        help="split the level by rival mods and the Diplomatic victory setting, read from each game's "
                              "recorded seat (summary first, then the event log if needed)")
     parser.add_argument("--runs", metavar="DIR", help="a local runs directory (runs/<tag>/summary.json, "
                                                       "`live_ledger.py pull` layout) to read before the ledger tree")
@@ -1504,7 +1574,7 @@ def main(argv: list[str] | None = None) -> int:
     settings = None
     if args.victory_settings:
         def settings(at, by_key):
-            return game_settings(repo, origin["ref"], runs_dir, at, by_key)
+            return game_settings(repo, origin["ref"], runs_dir, at, by_key, include_opponents=True)
     genes_section = None
     if not args.no_genes:
         try:
