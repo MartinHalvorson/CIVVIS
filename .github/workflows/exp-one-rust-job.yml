@@ -1,0 +1,94 @@
+# Experiment, not for merge. `rust-target-tests` and `rust-tool-tests` each
+# compile the library, once without the `developer-tools` feature and once
+# with it, on two runners. The feature adds two functions to the library and
+# changes nothing else in it. This measures, on ONE runner, what one build
+# with the feature costs for everything both jobs test, against the two
+# builds as they are, and prints each tool test's time.
+name: exp-one-rust-job
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/exp-one-rust-job.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: exp-one-rust-job-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  one-runner:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    env:
+      CARGO_INCREMENTAL: 0
+      RUSTFLAGS: -C link-arg=-fuse-ld=lld
+      CARGO_PROFILE_CI_LTO: "off"
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/rust-gate-toolchain
+      - uses: taiki-e/install-action@nextest
+      - name: Fetch the dependencies, so no build below waits on the network
+        run: cargo fetch --locked
+      - name: Measure
+        run: |
+          set +e
+          : > "$RUNNER_TEMP/results.txt"
+          say() { echo "RESULT $*" | tee -a "$RUNNER_TEMP/results.txt"; }
+          # How long a command took and how much memory its largest process held.
+          timed() {
+            local label="$1"; shift
+            python3 - "$label" "$@" > "$RUNNER_TEMP/line.txt" <<'PY'
+          import os, resource, subprocess, sys, time
+          start = time.time()
+          with open(os.environ["RUNNER_TEMP"] + "/out.txt", "w") as log:
+              status = subprocess.run(sys.argv[2:], stdout=log, stderr=subprocess.STDOUT).returncode
+          largest = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss / 1048576
+          print(f"{sys.argv[1]}: {time.time() - start:.0f} s (exit {status}), largest process {largest:.1f} GB")
+          sys.exit(status)
+          PY
+            local status=$?
+            say "$(cat "$RUNNER_TEMP/line.txt"); $(grep -E 'Finished|Summary \[|^test result: ' "$RUNNER_TEMP/out.txt" | tr -s ' ' | cut -c1-110 | paste -sd'|' -)"
+            if [ "$status" -ne 0 ]; then tail -40 "$RUNNER_TEMP/out.txt"; fi
+          }
+          tools="--bin gene_screen --bin live_divergence --bin victory_eval --bin science_race"
+
+          echo "== one build, with the feature, for everything both jobs test"
+          export CARGO_TARGET_DIR="$PWD/target-one"
+          nohup python3 tools/ci_peak_memory.py watch "$RUNNER_TEMP/peak-one.json" > /dev/null 2>&1 &
+          watch=$!
+          timed "one build: the shipping binaries and the integration tests, built and run" \
+            cargo nextest run --cargo-profile ci --locked --features developer-tools --bin civvis --bin civvis_orders --test '*' --no-fail-fast
+          timed "one build: the doc-tests" \
+            cargo test --doc --profile ci --locked --no-fail-fast --features developer-tools
+          timed "one build: the four tools' tests built on top, not run" \
+            cargo test --profile ci --locked --no-fail-fast --features developer-tools $tools --no-run
+          kill "$watch"; sleep 3
+          python3 tools/ci_peak_memory.py report "$RUNNER_TEMP/peak-one.json" | tail -3
+          say "one build: target directory $(du -sm "$CARGO_TARGET_DIR" | cut -f1) MB"
+          timed "the four tools' tests as the job runs them" \
+            cargo test --profile ci --locked --no-fail-fast --features developer-tools $tools
+          echo "== each tool test's time, a process to each"
+          cargo nextest run --cargo-profile ci --locked --features developer-tools $tools --no-fail-fast > "$RUNNER_TEMP/each.txt" 2>&1
+          grep -E "Summary \[" "$RUNNER_TEMP/each.txt"
+          grep -E "PASS \[|FAIL \[" "$RUNNER_TEMP/each.txt" | sed -E 's/^ *(PASS|FAIL) \[ *([0-9.]+)s\] */\2 /' | sort -rn | head -15 | while read -r line; do say "tool test: $line"; done
+          rm -rf "$CARGO_TARGET_DIR"
+
+          echo "== the two builds as they are, on this same runner"
+          export CARGO_TARGET_DIR="$PWD/target-plain"
+          timed "as it is: rust-target-tests, built and run" \
+            cargo nextest run --cargo-profile ci --locked --bins --test '*' --no-fail-fast
+          timed "as it is: its doc-tests" \
+            cargo test --doc --profile ci --locked --no-fail-fast
+          rm -rf "$CARGO_TARGET_DIR"
+          export CARGO_TARGET_DIR="$PWD/target-tools"
+          timed "as it is: rust-tool-tests, built and not run" \
+            cargo test --profile ci --locked --no-fail-fast --features developer-tools $tools --no-run
+          rm -rf "$CARGO_TARGET_DIR"
+
+          echo
+          echo "======== results"
+          cat "$RUNNER_TEMP/results.txt"
