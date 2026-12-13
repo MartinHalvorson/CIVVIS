@@ -16,6 +16,7 @@
 //! `pub(in crate::game)`, the same reach; the code is otherwise unchanged.
 
 use super::*;
+use crate::game::adjacency::NeighborDistricts;
 use crate::rules::AdjacencyCount;
 
 impl Game {
@@ -127,18 +128,28 @@ impl Game {
             .any(|district| self.district_is_family(district, family))
     }
 
-    /// The districts Civilization VI counts as *specialty* — the ones the
-    /// Insulae and Medina Quarter housing cards key off, and the ones that
-    /// carry the yield buildings. Public for the same reason it was
-    /// `pub(crate)`: every caller asks this instead of keeping a second list
-    /// of district families that would drift the first time Firaxis moved
-    /// one. `gene_screen` is the caller outside the crate, recording
-    /// development per seat.
+    /// Completed specialty districts, including pillaged ones. They still
+    /// occupy population slots and count toward development in `gene_screen`.
     pub fn city_specialty_district_count(&self, city: &City) -> usize {
         city.districts
             .keys()
             .filter(|district| self.rules.districts[district].specialty)
             .count()
+    }
+
+    /// Whether a policy with REQUIREMENT_CITY_HAS_X_SPECIALTY_DISTRICTS
+    /// would pay here. The one, two and three district bonuses require
+    /// functioning districts, including the city's unique replacements.
+    pub(crate) fn city_has_active_specialty_districts(&self, city: &City, minimum: usize) -> bool {
+        city.districts
+            .iter()
+            .filter(|(district, position)| {
+                self.rules.districts[district].specialty
+                    && self.district_is_active(city, district, **position)
+            })
+            .take(minimum)
+            .count()
+            == minimum
     }
 
     pub(in crate::game) fn city_foundation_count(
@@ -381,36 +392,36 @@ impl Game {
         assume: Option<&crate::game::adjacency::PlanAssumption>,
         detail: Option<&mut Vec<AdjacencySource>>,
     ) -> Yields {
-        let dname = dname.as_name();
-        let spec = &self.rules.districts[dname];
-        if spec.adjacency.is_empty() {
-            return Yields::default();
-        }
-        let family = self.district_family(dname);
-        self.district_adjacency_assuming_with_family(dname, dpos, assume, detail, family)
+        self.district_adjacency_for_player(dname.as_name(), dpos, assume, detail, None)
     }
 
-    pub(crate) fn district_adjacency_assuming_with_family(
+    pub(in crate::game) fn district_adjacency_for_player(
         &self,
         dname: Name,
         dpos: Pos,
         assume: Option<&crate::game::adjacency::PlanAssumption>,
         detail: Option<&mut Vec<AdjacencySource>>,
-        family: Name,
+        planner: Option<usize>,
     ) -> Yields {
+        let spec = &self.rules.districts[dname];
+        if spec.adjacency.is_empty() {
+            return Yields::default();
+        }
+        let family = self.district_family(dname);
         let mut neighbors = [None; 6];
         for (index, pos) in self.nbrs(dpos).into_iter().enumerate() {
             neighbors[index] = self.map.get(pos);
         }
+        let nearby = planner.map(|pid| self.neighbor_districts(Some(pid), &neighbors, assume));
         self.district_adjacency_with_neighbors(
-            dname, dpos, assume, detail, family, &neighbors, None,
+            dname, dpos, assume, detail, family, &neighbors, nearby,
         )
     }
 
     /// The adjacency count itself, for a caller that already holds the
     /// plot's six neighbouring tiles (in `nbrs` order, `None` off the map)
     /// and the district's `family`. A caller that has already counted the
-    /// neighbours the `district` key counts passes that as `district_count`;
+    /// neighbours the `district` key counts passes those as `nearby`;
     /// `None` counts them here.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn district_adjacency_with_neighbors(
@@ -421,7 +432,7 @@ impl Game {
         mut detail: Option<&mut Vec<AdjacencySource>>,
         family: Name,
         neighbors: &[Option<&crate::world::Tile>; 6],
-        district_count: Option<usize>,
+        nearby: Option<NeighborDistricts>,
     ) -> Yields {
         let spec = &self.rules.districts[dname];
         let mut adj = Yields::default();
@@ -494,22 +505,11 @@ impl Game {
                     // "+6" from the turn after the Holy Site was pillaged
                     // (t82) until it was repaired (t96), Natural Philosophy
                     // doubling a base that had lost its district pair.
-                    AdjacencyCount::District => district_count.unwrap_or_else(|| {
-                        neighbors
-                            .iter()
-                            .flatten()
-                            .filter(|t| {
-                                !gaul
-                                    && ((t.district.is_some() && !t.pillaged)
-                                        || self.city_at(t.pos).is_some()
-                                        || assume.is_some_and(|plan| {
-                                            plan.treats_as_city_center(t.pos)
-                                                || (plan.foundations
-                                                    && t.district_foundation.is_some())
-                                        }))
-                            })
-                            .count()
-                    }),
+                    AdjacencyCount::District => {
+                        nearby
+                            .unwrap_or_else(|| self.neighbor_districts(owner, neighbors, assume))
+                            .general
+                    }
                     AdjacencyCount::CityCenter => neighbors
                         .iter()
                         .flatten()
@@ -564,10 +564,9 @@ impl Game {
                         .flatten()
                         .filter(|t| t.improvement == Some(improvement))
                         .count(),
-                    // The settlement scan already counted every standing district
-                    // and planned foundation. Gaul suppresses this general count
-                    // even beside a district that pays a specific family bonus.
-                    AdjacencyCount::Family(_) if district_count == Some(0) && !gaul => 0,
+                    // A named district can pay even if the general count is
+                    // zero (Gaul, or a Government Plaza across a border).
+                    AdjacencyCount::Family(_) if nearby.is_some_and(|n| !n.has_named) => 0,
                     AdjacencyCount::Family(wanted) => neighbors
                         .iter()
                         .flatten()
@@ -818,3 +817,7 @@ impl Game {
         adj
     }
 }
+
+#[cfg(test)]
+#[path = "districts/owned_adjacency_tests.rs"]
+mod owned_adjacency_tests;

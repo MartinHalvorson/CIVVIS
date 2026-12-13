@@ -1,5 +1,8 @@
 use super::*;
 
+#[path = "first_trader_tests.rs"]
+mod first_trader_tests;
+
 /// A founded capital and a second city four or more tiles away, both idle at
 /// population 4, every unit removed, so no Settler walks and none is queued.
 fn two_idle_cities() -> (Game, u32, u32) {
