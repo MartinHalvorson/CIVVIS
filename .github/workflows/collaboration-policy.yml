@@ -87,6 +87,14 @@ jobs:
       #
       # 647 tests, ~17s. Adding a suite now costs nothing and forgetting to
       # register one is no longer possible.
+      #
+      # That was then. By 2026-12-13 it was 6,466 tests and 3.8 of this job's
+      # 4.5 minutes, one file after another on a runner with four cores.
+      # `tools/run_tool_tests.py` collects the same files the same way and
+      # runs them side by side, each still through `unittest discover`. A file
+      # that fails is run again by itself and that verdict is the one that
+      # counts, so two files that collide over a path or a port show up as a
+      # warning here and not as a red check on somebody else's pull request.
       # `tools/test_no_personal_information.py` holds a pull request to the
       # rules for the files it changes, not for the whole tree: a violation
       # that reached `main` through another pull request would otherwise fail
@@ -106,7 +114,7 @@ jobs:
             echo "::warning::could not fetch the base commit; the personal-information check answers for the whole tree"
           fi
       - name: Test the repository tooling
-        run: python3 -m unittest discover -s tools -p 'test_*.py'
+        run: python3 tools/run_tool_tests.py
       - name: Check generated evaluation status
         run: python3 tools/eval_manifest.py --check
       - name: Validate branch, ownership, overlap, and commits
