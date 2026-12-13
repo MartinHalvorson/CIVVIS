@@ -757,28 +757,34 @@ fn state_line_can_match_turn_in_log(raw: &str, range: (usize, usize), turn: Opti
     let Some(want) = turn else {
         return true;
     };
-    let wanted = want.to_string();
     let possible = EVENTS_READ.with(|cell| {
         let mut slot = cell.borrow_mut();
-        let read = slot.as_mut()?;
-        if !std::ptr::eq(read.text.as_ptr(), raw.as_ptr()) || read.text.len() != raw.len() {
-            return None;
-        }
-        let hints = read
-            .turn_hints
-            .entry(range)
-            .or_insert_with(|| integer_turn_ranges(&raw[range.0..range.1], range.0));
-        Some(
-            hints.is_empty()
-                || hints
-                    .iter()
-                    .any(|&(start, end)| &raw.as_bytes()[start..end] == wanted.as_bytes()),
-        )
+        let read = slot.as_mut().filter(|r| r.is_current_text(raw))?;
+        Some(read.possible_turn(range, &[want.to_string()]))
     });
     if possible == Some(false) {
         return false;
     }
     state_line_can_match_turn(&raw[range.0..range.1], turn)
+}
+
+/// Apply [`turn_may_be_any`] to ranges from [`line_ranges_containing`].
+/// The order verifier revisits the same state and receipt lines on each
+/// turn. Reuse the digit offsets already found in this log, including by
+/// the board reader. A different or older buffer gets the ordinary scan.
+/// The caller still checks the parsed top-level turn.
+pub fn retain_possible_turns(raw: &str, lines: &mut Vec<(usize, usize)>, turns: &[u32]) {
+    EVENTS_READ.with(|cell| {
+        let mut slot = cell.borrow_mut();
+        if let Some(read) = slot.as_mut().filter(|r| r.is_current_text(raw)) {
+            let mut wanted: Vec<_> = turns.iter().map(u32::to_string).collect();
+            wanted.sort_unstable();
+            wanted.dedup();
+            lines.retain(|&range| read.possible_turn(range, &wanted));
+        } else {
+            lines.retain(|&(start, end)| turn_may_be_any(&raw[start..end], turns));
+        }
+    });
 }
 
 /// The digit ranges the existing turn_may_be_any scan treats as integer
@@ -903,7 +909,7 @@ struct EventsRead {
     /// Per needle: the byte ranges of the lines that contain it, and how far
     /// into `text` they were looked for. Kept while the log only grows.
     hits: std::collections::HashMap<String, NeedleHits>,
-    /// Lexical digit offsets, keyed by the enclosing state-line range.
+    /// Lexical digit offsets, keyed by the enclosing event's line range.
     /// Prefix offsets survive append-only growth; a full read discards them.
     turn_hints: std::collections::HashMap<(usize, usize), Vec<(usize, usize)>>,
     /// Exact combat-kind predicate per line; follows the same retained prefix.
@@ -923,6 +929,18 @@ struct RequestedStateDecode {
 }
 
 impl EventsRead {
+    fn possible_turn(&mut self, range: (usize, usize), wanted: &[String]) -> bool {
+        let raw = &self.text;
+        let hints = self
+            .turn_hints
+            .entry(range)
+            .or_insert_with(|| integer_turn_ranges(&raw[range.0..range.1], range.0));
+        hints.is_empty()
+            || hints
+                .iter()
+                .any(|&(start, end)| wanted.iter().any(|want| &raw[start..end] == want))
+    }
+
     fn is_current_text(&self, raw: &str) -> bool {
         std::ptr::eq(self.text.as_ptr(), raw.as_ptr()) && self.text.len() == raw.len()
     }
@@ -1298,6 +1316,43 @@ mod log_scan_prefilter_tests {
             assert_eq!(got, want, "{needle}");
         }
         assert_eq!(lines_containing("", "x").count(), 0);
+    }
+
+    #[test]
+    fn receipt_turn_filter_matches_a_scan_across_appends_and_replacements() {
+        use super::{line_ranges_containing, read_events, retain_possible_turns, turn_may_be_any};
+        let file =
+            std::env::temp_dir().join(format!("civvis-turn-filter-{}.jsonl", std::process::id()));
+        let first = concat!(
+            "{\"kind\":\"state\",\"turn\":7}\r\n",
+            "{\"kind\":\"state\",\"turn\":70}\n",
+            "{\"kind\":\"state\",\"nested\":{\"turn\":2},\"turn\":8}\n",
+            "{\"kind\":\"state\",\"turn\":4,\"turn\":7}\n",
+            "{\"kind\":\"state\",\"turn\":7.0}\n",
+            "{\"kind\":\"state\",\"tu\\u0072n\":7}\n",
+            "{\"kind\":\"state\",\"turn\":18446744073709551616}\n",
+            "{\"kind\":\"state\"}\n",
+        );
+        let check = |raw: &str| {
+            for turns in [&[7, 8, 7][..], &[2], &[70], &[], &[1, 3]] {
+                let mut lines = line_ranges_containing(raw, "\"state\"");
+                let mut expected = lines.clone();
+                expected.retain(|&(lo, hi)| turn_may_be_any(&raw[lo..hi], turns));
+                retain_possible_turns(raw, &mut lines, turns);
+                assert_eq!(lines, expected, "{turns:?}");
+            }
+        };
+        std::fs::write(&file, first).unwrap();
+        let older = read_events(&file).unwrap();
+        check(&older);
+        std::fs::write(&file, format!("{first}{{\"kind\":\"state\",\"turn\":8}}\n")).unwrap();
+        check(&read_events(&file).unwrap());
+        check(&older);
+        // Reuse the very same byte ranges with different turns.
+        std::fs::write(&file, first.replace('7', "1")).unwrap();
+        check(&read_events(&file).unwrap());
+        check(&older);
+        std::fs::remove_file(&file).unwrap();
     }
 
     #[test]
@@ -2926,6 +2981,8 @@ const CITY_KEYS: &[&str] = &[
     "food_favored",
     "food_disfavored",
     "food_focus_managed",
+    "food_focus_release_blocked",
+    "food_focus_rescue_turn",
     "production_favored",
     "production_disfavored",
     "production_focus_managed",
@@ -3070,6 +3127,7 @@ const RIVAL_KEYS: &[&str] = &[
     "era_score",
     "trade_routes",
     "tradeable_luxuries",
+    "our_tradeable_resources",
     "tradeable_strategics",
     "captives_of_ours",
     "opinion_modifiers",
@@ -3677,6 +3735,34 @@ fn completed_strategic_projects(
     }
 
     Some(completed)
+}
+
+/// Bring the outstanding boosts, saved progress and revealed tree across
+/// together on the full host-observation step and on a partial sync.
+fn apply_host_research(
+    game: &mut crate::game::Game,
+    state: &StateSnapshot,
+    unmapped: &mut Vec<String>,
+) {
+    // Replace both sets on every board. Progress on an active node already
+    // includes its boost, and a completed node has spent it.
+    let player = &mut game.players[0];
+    player.boosted_techs = state
+        .boosted_techs
+        .iter()
+        .filter_map(|id| civvis_node_name(&game.rules.techs, id, "TECH_"))
+        .map(|name| crate::name::Name::new(&name))
+        .filter(|name| !player.techs.contains(name))
+        .collect();
+    player.boosted_civics = state
+        .boosted_civics
+        .iter()
+        .filter_map(|id| civvis_node_name(&game.rules.civics, id, "CIVIC_"))
+        .map(|name| crate::name::Name::new(&name))
+        .filter(|name| !player.civics.contains(name))
+        .collect();
+    apply_research_quotes(game, state, unmapped);
+    research_tree::apply(game, state, unmapped);
 }
 
 /// Civilization VI's node name as CIVVIS spells it, or None if CIVVIS has no such node.
@@ -5224,8 +5310,8 @@ fn record_host_unit_facts(game: &mut crate::game::Game, uid: u32, unit: &StateUn
                 .collect::<BTreeSet<String>>()
         })
         .filter(|menu| !menu.is_empty());
-    // Each offered mission's target plot and odds, keyed by CIVVIS mission
-    // kind; odds outside [0, 1] are no reading.
+    // Each offered mission's plot, duration and odds stand independently.
+    // A missing time on an older export leaves the odds and target intact.
     let odds = |value: Option<f64>| finite(value).filter(|odds| (0.0..=1.0).contains(odds));
     let spy_targets = unit
         .spy_mission_targets
@@ -5237,6 +5323,12 @@ fn record_host_unit_facts(game: &mut crate::game::Game, uid: u32, unit: &StateUn
                         civvis_spy_mission_kind(&row.op),
                         crate::game::HostSpyTarget {
                             pos: crate::hex::offset_to_axial(row.x, row.y),
+                            observed_turn: Some(game.turn),
+                            turns: finite(row.turns)
+                                .filter(|t| {
+                                    t.fract() == 0.0 && (1.0..=f64::from(u16::MAX)).contains(t)
+                                })
+                                .map(|turns| turns as u32),
                             success: odds(row.success),
                             fail: odds(row.fail),
                         },
@@ -7813,8 +7905,7 @@ fn step_record_host_observed(ctx: &mut HostStepCtx<'_>) {
     // barbarian for this turn is on it by now, and the previous turn's
     // sightings were removed with them.
     strategic_income::apply(ctx.game, ctx.state, ctx.unmapped);
-    apply_research_quotes(ctx.game, ctx.state, ctx.unmapped);
-    research_tree::apply(ctx.game, ctx.state, ctx.unmapped);
+    apply_host_research(ctx.game, ctx.state, ctx.unmapped);
     record_host_observed(ctx.game, ctx.snapshot);
     air_fog_targets::apply(ctx.game, ctx.snapshot);
     // After every band and its concert highlights are on the board. See
@@ -9608,22 +9699,6 @@ impl LiveMirror {
                     .insert(crate::name::Name::new(&name));
             }
         }
-        // ⚠ REPLACED, not merged. A boost is spent the moment its technology is
-        // researched, and the host reports only the ones still outstanding — so
-        // carrying last turn's set forward would keep paying `tech_value`'s +28
-        // for discounts that no longer exist.
-        self.game.players[0].boosted_techs = state
-            .boosted_techs
-            .iter()
-            .filter_map(|civ6| civvis_node_name(&self.game.rules.techs, civ6, "TECH_"))
-            .map(|name| crate::name::Name::new(&name))
-            .collect();
-        self.game.players[0].boosted_civics = state
-            .boosted_civics
-            .iter()
-            .filter_map(|civ6| civvis_node_name(&self.game.rules.civics, civ6, "CIVIC_"))
-            .map(|name| crate::name::Name::new(&name))
-            .collect();
         self.game.players[0].research = match &state.research {
             Some(civ6) => match civvis_node_name(&self.game.rules.techs, civ6, "TECH_") {
                 Some(name) => Some(name),
@@ -9986,8 +10061,7 @@ impl LiveMirror {
             apply_great_person_points(&mut self.game, state, &mut self.unmapped);
             apply_strategic_stockpiles(&mut self.game, state, &mut self.unmapped);
             strategic_income::apply(&mut self.game, state, &mut self.unmapped);
-            apply_research_quotes(&mut self.game, state, &mut self.unmapped);
-            research_tree::apply(&mut self.game, state, &mut self.unmapped);
+            apply_host_research(&mut self.game, state, &mut self.unmapped);
             return;
         }
         self.foreign_uid_of.clear();

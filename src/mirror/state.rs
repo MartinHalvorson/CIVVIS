@@ -694,6 +694,14 @@ pub struct StateCity {
     /// Preferences set elsewhere are observed but never claimed as ours.
     #[serde(default)]
     pub food_focus_managed: Option<bool>,
+    /// The control mod is still settling a release, or already observed that
+    /// releasing this allocation would starve the city. Unknown on older mods.
+    #[serde(default)]
+    pub food_focus_release_blocked: Option<bool>,
+    /// Turn on which the bridge requested Food to avert a population loss.
+    /// Absent for ordinary growth preferences and after a completed release.
+    #[serde(default)]
+    pub food_focus_rescue_turn: Option<u32>,
     /// The same readings for a Production preference
     /// (`settler-pump-leans-on-production`). `None` from a mod that takes no
     /// Production focus, which is every mod before that half lands.
@@ -1617,6 +1625,11 @@ pub struct StateRival {
     /// six-turn purchase window.
     #[serde(default)]
     pub tradeable_luxuries: Option<Vec<String>>,
+    /// Our side of this rival's deal when shopping for luxuries. Imported
+    /// copies can count as owned without being available as payment.
+    /// Missing means unknown. An empty Lua table means nothing is offered.
+    #[serde(default, deserialize_with = "map_or_empty_sequence")]
+    pub our_tradeable_resources: Option<BTreeMap<String, i64>>,
     /// Strategic quantities offered on this met rival's public trade screen.
     /// These are current available offers, not total stockpiles or income.
     /// Unknown API/deal data is `None`; a queried empty catalogue is `Some({})`.

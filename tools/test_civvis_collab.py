@@ -18,6 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import civvis_collab as collab
 import civvis_push_guard as push_guard
+import test_no_personal_information as check_names
 
 # No test may ask GitHub who is signed in, or reach its merge call. The address
 # a squash merge is authored with is "unknown" here, which is the plain merge
@@ -498,6 +499,47 @@ class FreshnessTests(unittest.TestCase):
         Path(root, "tracked.txt").write_text("one\n", encoding="utf-8")
         self.git(root, "add", "tracked.txt")
         self.git(root, "commit", "-m", "one")
+
+    @mock.patch.dict(os.environ, GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_COUNT="0")
+    def test_fetch_options_require_blobless_origin_and_respect_configured_thresholds(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            repo = Path(temporary)
+            self.git(repo, "init", "--quiet")
+            options = collab.partial_clone_fetch_options
+            self.assertEqual(options(repo), ())
+            self.git(repo, "config", "remote.origin.partialclonefilter", "blob:none")
+            self.assertEqual(options(repo), ())
+            self.git(repo, "config", "remote.origin.promisor", "false")
+            self.assertEqual(options(repo), ())
+            self.git(repo, "config", "remote.origin.promisor", "yes")
+            self.git(repo, "config", "remote.origin.partialclonefilter", "blob:limit=64k")
+            self.assertEqual(options(repo), ())
+            self.git(repo, "config", "remote.origin.partialclonefilter", "blob:none")
+            self.assertEqual(options(repo), ("-c", "core.bigFileThreshold=1m"))
+            with mock.patch.dict(os.environ, GIT_CONFIG_COUNT="1",
+                                 GIT_CONFIG_KEY_0="core.bigFileThreshold", GIT_CONFIG_VALUE_0="4m"):
+                self.assertEqual(options(repo), ())
+            self.git(repo, "config", "core.bigFileThreshold", "2m")
+            self.assertEqual(options(repo), ())
+
+    @mock.patch.dict(os.environ, GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_COUNT="0")
+    def test_blobless_refresh_limits_only_its_fetch_and_advances_main(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary).resolve()
+            remote, clone = base / "remote.git", base / "blobless"
+            seed, _ = self.guarded_clone(base, "v1")
+            self.git(remote, "config", "uploadpack.allowFilter", "true")
+            self.git(base, "clone", "--filter=blob:none", remote.as_uri(), str(clone))
+            self.publish_guard(seed, "v2")
+            new_head = self.git(seed, "rev-parse", "HEAD")
+            with mock.patch.object(collab, "git", wraps=collab.git) as spy:
+                report = collab.refresh_repository(clone)
+            self.assertEqual(report["origin_main"], new_head)
+            self.assertEqual(self.git(clone, "rev-parse", "HEAD"), new_head)
+            self.assertEqual([call.args[1:] for call in spy.call_args_list
+                              if "core.bigFileThreshold=1m" in call.args],
+                             [("-c", "core.bigFileThreshold=1m", "fetch", "--prune", "origin")])
+            self.assertEqual(collab.partial_clone_fetch_options(clone), ("-c", "core.bigFileThreshold=1m"))
 
     def test_refresh_updates_main_without_changing_a_development_worktree(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -1261,6 +1303,34 @@ class PolicyTests(unittest.TestCase):
             commit_subjects=[],
         )
         self.assertIn("Machine ID must match the branch machine component", errors)
+
+    def test_a_branch_started_under_a_retired_machine_id_is_refused(self):
+        # Assembled from the check's own words: this file is public too.
+        retired = f"{check_names.GIVEN}s-m4-air"
+        self.assertEqual(collab.retired_machine(retired), "m4-air")
+        files = ["src/game.rs", "data/governments.json"]
+        subjects = ["claim: government cleanup", "Fix government cleanup"]
+        late = f"agent/{retired}/codex-47/government-cleanup-20261213T071236Z-a31f"
+        errors = collab.validate_pr(pr(late, body(machine=retired)), files=files, commit_subjects=subjects)
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("retired", errors[0])
+        self.assertIn("the launcher then uses 'm4-air'", errors[0])
+        self.assertIn("start the task again", errors[0])
+        self.assertNotIn(retired, errors[0])  # a public log does not repeat it
+        # Started before every checkout could have had the swap: accepted.
+        early = late.replace("20261213T071236Z", "20261212T235959Z")
+        self.assertEqual(collab.validate_pr(pr(early, body(machine=retired)), files=files, commit_subjects=subjects), [])
+        # What the swap makes of it is accepted whenever it was started.
+        swapped = late.replace(retired, "m4-air")
+        self.assertEqual(collab.validate_pr(pr(swapped, body(machine="m4-air")), files=files, commit_subjects=subjects), [])
+        # An ID that fitted several machines names no single one to use.
+        shared = f"{check_names.FLEET}-mbp"
+        self.assertEqual(collab.retired_machine(shared), "")
+        errors = collab.validate_pr(pr(late.replace(retired, shared), body(machine=shared)),
+                                    files=files, commit_subjects=subjects)
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("this computer's ID from docs/MACHINES.md", errors[0])
+        self.assertNotIn(shared, errors[0])
 
     def test_every_changed_file_must_be_claimed(self):
         errors = collab.validate_pr(

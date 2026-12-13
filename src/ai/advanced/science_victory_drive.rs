@@ -27,9 +27,10 @@
 //! remaining projects, their techs and fifty light-years do not fit"*. That
 //! estimate priced the
 //! whole chain at the best city's **current** production, 31–46 a turn in
-//! those games, and ignores the engine's own +100% on every Spaceport
-//! project (`Game::item_prod_mult`), so it reads 96 turns of production
-//! where the engine would take 59. The refusal is self-fulfilling: the pass
+//! those games, and ignored the simulator's then-unconditional +100% on
+//! Spaceport projects. It predicted 96 production turns where that build
+//! took 59. Online now uses earned modifiers in `Game::item_prod_mult`.
+//! The refusal is self-fulfilling: the pass
 //! it skips is the one that sites the pad, and nothing else builds
 //! production for the race. The late game went to Builders (20–30 a game
 //! after t180), anti-tank crews and Campus Research Grants instead.

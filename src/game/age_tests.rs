@@ -1,6 +1,6 @@
 //! Rise & Fall Ages: the Normal-Age half of every Dedication, the era each
 //! Dedication can be chosen in, and the Dark/Normal/Golden/Heroic ladder.
-use super::{Action, Emergency, Game, Item, TradeRoute};
+use super::{Action, Emergency, Game, GameSpeed, Item, TradeRoute};
 use crate::name::Name;
 
 fn two_player_game() -> Game {
@@ -105,6 +105,78 @@ fn an_era_turns_over_at_its_shipped_maximum() {
         game.world_era, 1,
         "GameEraMaximumTurns advances even before the research median"
     );
+}
+
+#[test]
+fn online_ages_count_the_full_warning_from_the_first_playable_turn() {
+    let mut game = two_player_game();
+    game.game_speed = GameSpeed::Online;
+    assert_eq!(game.turn, 1);
+    assert_eq!(game.world_era_since, 0);
+    for turn in 1..31 {
+        game.turn = turn;
+        game.process_eras();
+        assert_eq!(game.world_era, 0);
+        assert_eq!(game.world_era_countdown_end, (turn >= 21).then_some(31));
+    }
+    game.turn = 31;
+    game.process_eras();
+    assert_eq!(game.world_era, 1);
+    assert_eq!(game.world_era_since, 31);
+    assert_eq!(game.world_era_countdown_end, None);
+
+    // Half the living majors are already far ahead. One era at a time
+    // still passes, with ten playable turns of warning in each.
+    game.players[0]
+        .techs
+        .insert(crate::name!("telecommunications"));
+    for era in 1..=6 {
+        let start = game.world_era_since;
+        for elapsed in 1..20 {
+            game.turn = start + elapsed;
+            game.process_eras();
+            assert_eq!(game.world_era, era);
+            assert_eq!(
+                game.world_era_countdown_end,
+                (elapsed >= 10).then_some(start + 20)
+            );
+        }
+        game.turn = start + 20;
+        game.process_eras();
+        assert_eq!(game.world_era, era + 1);
+        assert_eq!(game.world_era_since, start + 20);
+        assert_eq!(game.world_era_countdown_end, None);
+    }
+}
+
+#[test]
+fn online_era_progress_can_arm_an_intermediate_date_and_cannot_change_it() {
+    let mut game = two_player_game();
+    game.game_speed = GameSpeed::Online;
+    game.world_era_since = 41;
+    game.world_era = 2;
+    game.turn = 56;
+    game.process_eras();
+    assert_eq!(game.world_era_countdown_end, None);
+    let tech = crate::name!("telecommunications");
+    game.players[0].techs.insert(tech);
+    game.process_eras();
+    assert_eq!(game.world_era_countdown_end, Some(66));
+    game.players[0].techs.remove(&tech);
+    game.turn = 65;
+    game.process_eras();
+    assert_eq!(game.world_era, 2);
+    game.turn = 66;
+    game.process_eras();
+    assert_eq!(game.world_era, 3);
+    assert_eq!(game.world_era_since, 66);
+
+    // A supplied countdown wins even outside the locally inferred bounds.
+    game.world_era_countdown_end = Some(68);
+    game.turn = 68;
+    game.process_eras();
+    assert_eq!(game.world_era, 4);
+    assert_eq!(game.world_era_countdown_end, None);
 }
 
 #[test]

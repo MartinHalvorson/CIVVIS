@@ -66,7 +66,7 @@ impl Game {
             bump(&mut self.players[pid], "great_people");
         }
         if effect("ancient_classical_tech_boosts") > 0.0 {
-            let boosts: Vec<(Name, f64)> = self
+            let boosts: Vec<Name> = self
                 .rules
                 .techs
                 .iter()
@@ -75,14 +75,10 @@ impl Game {
                         && !self.players[pid].techs.contains(*node)
                         && !self.players[pid].boosted_techs.contains(*node)
                 })
-                .map(|(node, tech)| (*node, game_speed.scale(tech.cost)))
+                .map(|(node, _)| *node)
                 .collect();
-            for (node, cost) in boosts {
-                let fraction = self.node_boost_frac(pid, &node, true);
-                self.players[pid].boosted_techs.insert(Name::new(&node));
-                if self.players[pid].research.as_deref() == Some(node.as_str()) {
-                    self.players[pid].research_progress += fraction * cost;
-                }
+            for node in boosts {
+                self.grant_eureka(pid, node);
             }
         }
         self.complete_random_nodes(pid, effect("free_random_techs") as usize, true);
@@ -395,6 +391,12 @@ impl Game {
                 if spec.district.is_some_and(|district| {
                     self.district_is_family(district, crate::name!("government_plaza"))
                 }) {
+                    if matches!(
+                        building.as_str(),
+                        "ancestral_hall" | "audience_chamber" | "warlords_throne"
+                    ) {
+                        self.players[pid].tier_one_legacy_unlocked = true;
+                    }
                     *self.players[pid]
                         .counters
                         .entry("district_governor_titles".to_string())

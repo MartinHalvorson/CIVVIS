@@ -135,6 +135,8 @@ mod palace_makes_room_for_the_music;
 mod purchases_and_founds_once_a_turn;
 #[path = "civvis_orders/rear_trade_route.rs"]
 mod rear_trade_route;
+#[path = "civvis_orders/renewable_surplus.rs"]
+mod renewable_surplus;
 /// `space-person-is-worth-the-wait`: a Science seat passes on a non-space
 /// Atomic or Information era Engineer or Scientist while a space-race person
 /// of the class is still to come.
@@ -2709,6 +2711,19 @@ const LUXURY_SWAP_2_MIN_DEFICIT: f64 = 1.0;
 const LUXURY_SWAP_SECOND_COPY_SPARES: f64 = 4.0;
 const LUXURY_SWAP_DENOUNCE_TURNS: i64 = 30;
 
+/// The native deal screen limits a payment to this partner. Keep the
+/// planner's own limits when the host did not supply a catalogue.
+fn luxury_payment_limit(rival: &civvis::mirror::StateRival, resource: &str) -> u32 {
+    let Some(stock) = &rival.our_tradeable_resources else {
+        return u32::MAX;
+    };
+    stock
+        .get(resource)
+        .copied()
+        .unwrap_or(0)
+        .clamp(0, i64::from(u32::MAX)) as u32
+}
+
 /// The swap's fit test: whether the seller's seat holds none of a luxury
 /// (`None` when the board cannot read it). `luxury-swap-asks-2` only.
 type LuxuryLacks<'a> = Option<&'a dyn Fn(i64, &str) -> Option<bool>>;
@@ -2825,38 +2840,39 @@ fn luxury_swap_order(
     }
     partners.sort_by_key(|rival| rival.player);
     let week = (state.turn / LUXURY_BUY_CADENCE) as usize;
-    let (partner, given) = match lacks {
-        None => (partners[week % partners.len()], give(&spares)),
-        Some(lacks) => {
-            // Each partner with the spares its board holds none of, a known
-            // lack before one the board cannot read, most copies first.
-            let fitted: Vec<(&civvis::mirror::StateRival, Vec<(&str, f64)>)> = partners
-                .iter()
-                .filter_map(|rival| {
-                    let mut fit: Vec<(&str, f64, bool)> = spares
-                        .iter()
-                        .filter_map(|(name, spare)| match lacks(rival.player as i64, name) {
-                            Some(false) => None,
-                            known => Some((*name, *spare, known.is_some())),
-                        })
-                        .collect();
-                    fit.sort_by_key(|(_, _, known)| !*known);
-                    (!fit.is_empty()).then(|| {
-                        (
-                            *rival,
-                            fit.into_iter()
-                                .map(|(name, spare, _)| (name, spare))
-                                .collect(),
-                        )
-                    })
-                })
-                .collect();
-            if fitted.is_empty() {
-                return Some("luxury_swap_hold:no_fit");
+    // Keep the board's fit order and the existing seller rotation. A
+    // different seller's limits must not displace an already payable ask.
+    let mut fitted = Vec::new();
+    for rival in partners {
+        let mut fit = Vec::new();
+        for &(name, spare) in &spares {
+            let needed = lacks.and_then(|check| check(rival.player as i64, name));
+            if needed != Some(false) {
+                fit.push((name, spare, needed.is_some()));
             }
-            let (partner, fit) = &fitted[week % fitted.len()];
-            (*partner, give(fit))
         }
+        if !fit.is_empty() {
+            fit.sort_by_key(|(_, _, known)| !*known);
+            fitted.push((rival, fit));
+        }
+    }
+    if fitted.is_empty() {
+        return Some("luxury_swap_hold:no_fit");
+    }
+    let start = week % fitted.len();
+    fitted.rotate_left(start);
+    let Some((partner, given)) = fitted.into_iter().find_map(|(rival, fit)| {
+        let offered: Vec<_> = fit
+            .into_iter()
+            .filter_map(|(name, spare, _)| {
+                let cap = luxury_payment_limit(rival, name);
+                (cap > 0).then_some((name, spare.min(f64::from(cap))))
+            })
+            .take(2)
+            .collect();
+        (!offered.is_empty()).then(|| (rival, give(&offered)))
+    }) else {
+        return Some("luxury_swap_hold:no_fit");
     };
     let income = state
         .gold_per_turn
@@ -2980,13 +2996,6 @@ fn luxury_strategic_ask(
         .filter(|spare| !spare.luxury && spare.amount > 0)
         .filter(|spare| !selling.contains(spare.resource.as_str()))
         .collect();
-    if horses_last
-        && payable
-            .iter()
-            .any(|spare| spare.resource != "RESOURCE_HORSES")
-    {
-        payable.retain(|spare| spare.resource != "RESOURCE_HORSES");
-    }
     if payable.is_empty() {
         return Some("luxury_strategic_hold:no_strategic");
     }
@@ -3013,12 +3022,31 @@ fn luxury_strategic_ask(
         })
         .filter(|rival| !skip(rival.player as i64))
         .collect();
+    // Keep Horses in reserve only when some seller can take another spare.
+    let accepts = |rival: &civvis::mirror::StateRival, spare: &civvis::ai::BarterSpare| {
+        luxury_payment_limit(rival, &spare.resource) > 0
+    };
+    if horses_last
+        && payable.iter().any(|spare| {
+            spare.resource != "RESOURCE_HORSES"
+                && partners.iter().any(|rival| accepts(rival, spare))
+        })
+    {
+        payable.retain(|spare| spare.resource != "RESOURCE_HORSES");
+    }
     if partners.is_empty() {
         return Some("luxury_strategic_hold:no_partner");
     }
     partners.sort_by_key(|rival| rival.player);
     let week = (state.turn / LUXURY_BUY_CADENCE) as usize;
-    let partner = partners[week % partners.len()];
+    let start = week % partners.len();
+    partners.rotate_left(start);
+    let Some(partner) = partners
+        .into_iter()
+        .find(|rival| payable.iter().any(|spare| accepts(rival, spare)))
+    else {
+        return Some("luxury_strategic_hold:no_partner");
+    };
     let seller = partner.player as i64;
     let worth = f64::from(
         (LUXURY_BUY_CEILING_BASE
@@ -3027,32 +3055,38 @@ fn luxury_strategic_ask(
     );
     // (lot, its worth to the seller) for each spare: the smallest lot that
     // meets a copy's worth, else the whole spare; unpriced, a fixed lot.
-    let lot = |spare: &civvis::ai::BarterSpare| -> (u32, f64) {
-        if give_worth(seller, &spare.resource_id, spare.amount) <= 0.0 {
-            return (spare.amount.min(LUXURY_STRATEGIC_ASK_UNPRICED_LOT), 0.0);
+    let lot = |spare: &civvis::ai::BarterSpare| -> Option<(u32, f64)> {
+        let available = spare
+            .amount
+            .min(luxury_payment_limit(partner, &spare.resource));
+        if available == 0 {
+            return None;
         }
-        (1..=spare.amount)
+        let full_value = give_worth(seller, &spare.resource_id, available);
+        if full_value <= 0.0 {
+            return Some((available.min(LUXURY_STRATEGIC_ASK_UNPRICED_LOT), 0.0));
+        }
+        (1..available)
             .map(|count| (count, give_worth(seller, &spare.resource_id, count)))
             .find(|(_, value)| *value >= worth)
-            .unwrap_or_else(|| {
-                (
-                    spare.amount,
-                    give_worth(seller, &spare.resource_id, spare.amount),
-                )
-            })
+            .or(Some((available, full_value)))
     };
     // The spare whose lot covers most of a copy, then the smaller lot, then
     // the name: a priced lot that meets the worth beats one that does not.
-    let Some((spare, (count, _))) = payable.iter().map(|spare| (*spare, lot(spare))).max_by(
-        |(left, (left_count, left_value)), (right, (right_count, right_value))| {
-            left_value
-                .min(worth)
-                .partial_cmp(&right_value.min(worth))
-                .unwrap_or(std::cmp::Ordering::Equal)
-                .then_with(|| right_count.cmp(left_count))
-                .then_with(|| right.resource.cmp(&left.resource))
-        },
-    ) else {
+    let Some((spare, (count, _))) = payable
+        .into_iter()
+        .filter_map(|spare| lot(spare).map(|price| (spare, price)))
+        .max_by(
+            |(left, (left_count, left_value)), (right, (right_count, right_value))| {
+                left_value
+                    .min(worth)
+                    .partial_cmp(&right_value.min(worth))
+                    .unwrap_or(std::cmp::Ordering::Equal)
+                    .then_with(|| right_count.cmp(left_count))
+                    .then_with(|| right.resource.cmp(&left.resource))
+            },
+        )
+    else {
         return Some("luxury_strategic_hold:no_strategic");
     };
     let income = state
@@ -5334,6 +5368,7 @@ fn decide(
     // board shown to the next decision is never a mixture of one real game and one
     // speculative CIVVIS turn.
     let mut planned_game = mirror_state.game.clone();
+    ai.native_plan_for_space_people(&mut planned_game, state);
     if let Some((deadline, late)) = &late_first_pads {
         ai.native_plan_skips_late_first_pads(&mut planned_game, *deadline, late);
     }
@@ -6298,6 +6333,9 @@ fn decide(
             }
             Some("no_need") => {}
             Some(why) => note_bits.push(format!("army_material_buy_hold:{why}")),
+        }
+        if let Some(resource) = renewable_surplus::price_sale(state, &spares, &mut orders) {
+            note_bits.push(format!("renewable_surplus={resource}"));
         }
     }
     let sales = orders.iter().filter(|order| order.kind == "sell").count();
@@ -8933,9 +8971,6 @@ fn ledger_evidence_and_states(
     // are the same ones the old `contains` test kept, in file order; a record
     // that spells only other integer turns cannot pass the `as_u64` check below.
     let mut lines = civvis::mirror::line_ranges_containing(&raw, "\"state\"");
-    // State events omit identity; retain the preceding seat even though its
-    // metadata event has no requested turn. Do not parse unrelated state rows.
-    lines.extend(civvis::mirror::line_ranges_containing(&raw, "\"seat\""));
     for kind in EVIDENCE_KINDS
         .iter()
         .chain(host_move_postconditions::ARRIVAL_KINDS)
@@ -8952,13 +8987,14 @@ fn ledger_evidence_and_states(
             &format!("\"{kind}\""),
         ));
     }
+    civvis::mirror::retain_possible_turns(&raw, &mut lines, turns);
+    // State events omit identity. Add every seat line after filtering so
+    // even a seat stamped with an older turn still supplies that identity.
+    lines.extend(civvis::mirror::line_ranges_containing(&raw, "\"seat\""));
     lines.sort_unstable();
     lines.dedup();
     for (start, end) in lines {
         let line = &raw[start..end];
-        if !civvis::mirror::turn_may_be_any(line, turns) && !line.contains("\"seat\"") {
-            continue;
-        }
         let Ok(event) = serde_json::from_str::<serde_json::Value>(line) else {
             continue;
         };
@@ -11100,6 +11136,9 @@ mod army_upgrade_materials_tests;
 #[cfg(test)]
 #[path = "civvis_orders/repair_postconditions_tests.rs"]
 mod repair_postconditions_tests;
+#[cfg(test)]
+#[path = "civvis_orders/verification_turns_tests.rs"]
+mod verification_turns_tests;
 
 #[cfg(test)]
 #[path = "civvis_orders/culture_war_materials_tests.rs"]

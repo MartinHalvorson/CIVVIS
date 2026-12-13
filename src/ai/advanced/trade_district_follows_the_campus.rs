@@ -496,6 +496,10 @@ impl AdvancedAi {
             // `science-universities-pass-the-claims`' University. Always
             // false with that gene off.
             || self.science_university_holds(g, pid, cid, plan, head)
+            // `trade-district-spares-the-claimed-zone`: an Industrial Zone or
+            // Workshop the producer claim holds. Always false with that gene
+            // off. See `advanced/trade_district_spares_the_claimed_zone.rs`.
+            || self.trade_claim_spares_the_zone(g, pid, cid, plan, head)
         {
             return false;
         }

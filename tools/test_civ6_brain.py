@@ -310,6 +310,11 @@ class IdlePollTest(unittest.TestCase):
     def test_the_loop_backs_off_on_a_quiet_journal_and_returns_on_a_line(self):
         self.assert_the_backoff(self.sleeps_of_a_quiet_journal())
 
+    def test_a_process_wait_on_the_loop_thread_is_not_a_journal_poll(self):
+        slept = self.sleeps_of_a_quiet_journal(process_wait=True)
+        self.assertNotIn(0.001, slept)
+        self.assert_the_backoff(slept)
+
     def test_another_threads_sleeps_are_not_the_loops(self):
         done = threading.Event()
 
@@ -334,7 +339,7 @@ class IdlePollTest(unittest.TestCase):
         self.assertEqual(max(slept), 0.25)
         self.assertEqual(slept[-2:], [0.01, 0.01], "a new line puts the rate back")
 
-    def sleeps_of_a_quiet_journal(self) -> list[float]:
+    def sleeps_of_a_quiet_journal(self, *, process_wait: bool = False) -> list[float]:
         quiet = [[] for _ in range(120)]
         pending = [[json.dumps(LOADED) + "\n"]] + quiet + [[json.dumps(LOADED) + "\n"], []]
         clock = [0.0]
@@ -343,24 +348,20 @@ class IdlePollTest(unittest.TestCase):
         def scripted(events: Path, offset: int) -> tuple[list[str], int]:
             if not pending:
                 raise _JournalRead
+            if process_wait and offset == 0:
+                # The first backoff in subprocess.Popen._wait can also
+                # run on this very thread while the brain starts up.
+                time.sleep(0.001)
             return pending.pop(0), offset + 1
 
-        # ⚠ `civ6_brain.time` IS the stdlib module, so this patch replaces
-        # `time.sleep` for every thread in the interpreter, not for the loop
-        # alone. A thread another test left waiting on a child process sleeps
-        # too (`subprocess.Popen._wait` starts at 0.001 s), and its nap landed
-        # at the head of `slept` on CI on 2026-12-11: `[0.001, 0.01, ...]`, one
-        # reading too many, a red gate on a change that touched none of this.
-        # Only the loop under test is counted; any other thread really sleeps.
-        loop_thread = threading.get_ident()
-        really_sleep = time.sleep
-
         def nap(seconds: float) -> None:
-            if threading.get_ident() != loop_thread:
-                really_sleep(seconds)
-                return
             slept.append(seconds)
             clock[0] += seconds
+
+        # Replace only the brain's reference to time. Patching the stdlib
+        # functions also catches process waits on this thread and changes
+        # the clock used for timeouts by other modules.
+        poll_clock = mock.Mock(wraps=time, sleep=nap, monotonic=lambda: clock[0])
 
         # The stub brain leaves orders.sqlite open, which Windows will not delete.
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temporary:
@@ -371,8 +372,7 @@ class IdlePollTest(unittest.TestCase):
                     "--poll-seconds", "0.01"]
             with mock.patch.object(sys, "argv", argv), \
                     mock.patch.object(civ6_brain, "read_event_lines", scripted), \
-                    mock.patch.object(civ6_brain.time, "sleep", nap), \
-                    mock.patch.object(civ6_brain.time, "monotonic", lambda: clock[0]), \
+                    mock.patch.object(civ6_brain, "time", poll_clock), \
                     mock.patch("sys.stdout", io.StringIO()):
                 try:
                     civ6_brain.main()
