@@ -1150,6 +1150,42 @@ two policies and the other 16 as a group. Reuse the original two
 lists and verify the resulting fields. This is a diagnostic prompted
 by the 48-map result. Keep it out of the independent comparison.
 
+### Which of the 18 slowed the flight?
+
+**The free-slot Campus rule explains most of the production loss.**
+On each of the 68 maps, start with the 18 policies off and restore
+the two Campus rules and the other 16 in each of the six possible
+orders. Average the change at the step where each group enters.
+These three contributions add to the effect of all 18 on each map.
+Keep the two samples separate.
+
+| Contribution to the change | Free-slot Campus | Campus before army | Other 16 together |
+|---|---:|---:|---:|
+| Campuses at t75, original 20 | +1.77 | +0.14 | +0.29 |
+| Campuses at t75, other 48 | +2.34 | +0.23 | +0.06 |
+| Population at t100, original 20 | −9.90 | −0.10 | +1.35 |
+| Population at t100, other 48 | −6.19 | −0.30 | +0.41 |
+| Production at t100, original 20 | −32.90 | −1.41 | +2.82 |
+| Production at t100, other 48 | −20.16 | −2.41 | −0.01 |
+| Science at t100, original 20 | −1.62 | +3.16 | +4.50 |
+| Science at t100, other 48 | +0.20 | +2.05 | +1.51 |
+| Capped landing turn, original 20 | +6.18 | −0.13 | −2.35 |
+| Capped landing turn, other 48 | +5.60 | −0.40 | +0.57 |
+
+The free-slot rule added Campuses with little change to Science at
+t100. Its estimated delay was +6.18 turns [+2.68, +9.67] and +5.60
+[+2.60, +8.60]. The other early Campus priority had a much smaller
+population cost and contributed more Science at t100 in both samples.
+
+A separate comparison asks exactly what happens when we turn off
+only the free-slot rule with all 17 others on. Capped landings
+moved 4.75 turns earlier on the original 20, with six wins either
+way. On the other 48 they moved 4.29 turns earlier [0.84, 7.75].
+Four maps gained a Science victory and two lost one, for three
+wins with the rule and five without (p = 0.69). These are the
+oldguard tests. The separate calibrated comparison below measures
+the same change against a different field.
+
 ## Replaying the historical lists
 
 ### The early tech lead came with lower production
@@ -1378,6 +1414,13 @@ the Campus rule recurred on the same boards. So did all 25 changes
 from the civic window. Each retained the same order types and the
 same construction or research labels in the difference. The 101
 control repeats per build all agreed.
+
+With the Monopolies fix and later defaults (`b85bbe9d4c`), those
+same 51 changes and all 101 repeat checks still held. Two more
+Culture boards changed, bringing that count to 27 across 18 games.
+Both new cases had five slots. The older window called for
+Mercantilism in place of the Enlightenment at t88 and Divine
+Right at t102.
 
 On the primary build, the Science change affected 25 production
 decisions. Across the affected boards, it removed 17 instructions
