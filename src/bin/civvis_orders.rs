@@ -9703,12 +9703,14 @@ struct LaterFrames<'a> {
 }
 
 /// A repair spends no charge and can be queued behind a walk. Use the tile
-/// Civ VI actually tried to repair, not the Builder's planning location or
-/// its next-turn survival. Older native mods still give explicit refusals.
+/// Civ VI actually tried to repair. A site-bound order also needs agreement
+/// with that tile, since a replay can send the same Builder somewhere else.
+/// Older orders without a site still use the native receipt.
 fn verify_builder_repair(
     turn: u32,
     frame: u32,
     id: i64,
+    site: Option<(i32, i32)>,
     tiles: &civvis::mirror::Snapshot,
     evidence: &[serde_json::Value],
 ) -> Verdict {
@@ -9716,6 +9718,10 @@ fn verify_builder_repair(
         event["turn"].as_u64() == Some(u64::from(turn))
             && event["frame"].as_u64() == Some(u64::from(frame))
             && event["unit"].as_i64() == Some(id)
+            && site.is_none_or(|(x, y)| {
+                event["x"].as_i64() == Some(i64::from(x))
+                    && event["y"].as_i64() == Some(i64::from(y))
+            })
     };
     let failed = |reason: &str| Verdict::Failed(reason.to_string());
     let mut unsettled = Verdict::Unverifiable;
@@ -9823,7 +9829,7 @@ fn verify_unit_order(
     let now = own_unit(after, id);
     let gone = || Verdict::Failed("unit_gone".to_string());
     match op {
-        "REPAIR" => verify_builder_repair(turn, before.frame, id, tiles, evidence),
+        "REPAIR" => verify_builder_repair(turn, before.frame, id, order.pos, tiles, evidence),
         "MOVE_TO" => {
             let Some(want) = order.pos else {
                 return Verdict::Failed("no_destination".to_string());

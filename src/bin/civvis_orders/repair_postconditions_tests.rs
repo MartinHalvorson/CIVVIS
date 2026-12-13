@@ -125,6 +125,25 @@ fn builder_repair_requires_the_submitted_improvement_to_clear() {
 }
 
 #[test]
+fn a_replay_asking_for_another_farm_cannot_inherit_the_native_repair() {
+    // T11 002226Z, turn 144. The replay chose (22,32) for the same
+    // Builder whose original operation targeted (21,32).
+    let tiles = Snapshot::default();
+    let check = |x, submitted| {
+        let receipt = serde_json::json!({
+            "kind":"repair_result", "turn":144, "frame":0, "unit":4915221,
+            "x":21, "y":32, "improvement":"IMPROVEMENT_FARM", "pillaged_before":true,
+            "submitted":submitted, "repaired":submitted, "why":"cannot_REPAIR"
+        });
+        verify_builder_repair(144, 0, 4915221, Some((x, 32)), &tiles, &[receipt])
+    };
+    assert_eq!(check(21, true), Verdict::Verified);
+    assert_eq!(check(21, false), Verdict::Failed("cannot_REPAIR".into()));
+    assert_eq!(check(22, true), Verdict::Unverifiable);
+    assert_eq!(check(22, false), Verdict::Unverifiable);
+}
+
+#[test]
 fn a_later_plot_delta_can_verify_only_one_submitted_repair() {
     let path =
         std::env::temp_dir().join(format!("civvis-repair-delta-{}.jsonl", std::process::id()));
@@ -154,6 +173,18 @@ fn a_later_plot_delta_can_verify_only_one_submitted_repair() {
     let mine = "IMPROVEMENT_MINE";
     let mut tiles = read(3.into(), false, true, mine);
     assert_eq!(verdict(&tiles), Verdict::Verified);
+    let check = |site| {
+        verify_builder_repair(
+            144,
+            1,
+            7995414,
+            Some(site),
+            &tiles,
+            std::slice::from_ref(&result),
+        )
+    };
+    assert_eq!(check((14, 9)), Verdict::Verified);
+    assert_eq!(check((14, 8)), Verdict::Unverifiable);
     let mut receipts = vec![result.clone(), later.clone()];
     assert_eq!(repair_attempt(&tiles, &receipts), Verdict::Verified);
     receipts[1]["submitted"] = true.into();
