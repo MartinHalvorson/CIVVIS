@@ -28,13 +28,20 @@ mod gaesatae_tests;
 #[cfg(test)]
 mod strike_boundary_tests;
 
-/// Positive scores are legal attack stands. Zero scores serve only to
-/// invalidate the cached reach when the board changes.
+/// A step that spends the remaining movement on terrain can neither
+/// expand nor attack. Its price reads the two endpoints. The envelope
+/// already watches every neighbor of the source for unit changes and
+/// extends the map watch by at least one tile. A faster route to the
+/// same destination still enters the flood.
+///
+/// Apply the cutoff *before* zones of control. A ZOC stop with movement
+/// to spare can still strike in the stricter approach flood. Keeping that
+/// zero score here watches the adjacent unit responsible for the stop.
 #[derive(Default)]
 struct AttackFootprint(Vec<(Pos, f64)>);
 
 impl MovementFloodOutput<f64> for AttackFootprint {
-    const KEEP_SPENT_BOUNDARY: bool = true;
+    const NEEDS_MOVEMENT_LEFT: bool = true;
 
     fn reserve_reached(&mut self, count: usize) {
         self.0.reserve(count);

@@ -6,7 +6,16 @@ fn check(g: &Game, uid: u32, key: u64) {
     assert_eq!(cached.shared_targets().as_ref(), targets);
     let footprint = cached.flood().iter().copied().collect::<BTreeSet<_>>();
     assert_eq!(footprint.len(), cached.flood().len());
-    assert!(reached.iter().all(|p| footprint.contains(p)));
+    assert!(footprint.iter().all(|p| reached.contains(p)));
+    // The cache watches the footprint and every neighbor of it.
+    assert!(reached
+        .iter()
+        .all(|p| footprint.contains(p) || g.nbrs(*p).into_iter().any(|n| footprint.contains(&n))));
+    if !footprint.is_empty() {
+        let mut stands = Vec::new();
+        g.approach_arrivals_on_a_fresh_turn(uid, &mut stands);
+        assert!(stands.iter().all(|(p, _)| footprint.contains(p)));
+    }
 
     let start = g.units[&uid].pos;
     let moves = g.unit_max_moves(uid);
@@ -42,18 +51,37 @@ fn board() -> (Game, u32, Pos) {
 }
 
 #[test]
-fn a_blocked_last_step_is_watched_but_never_reached_by_a_real_move() {
+fn the_last_step_is_already_watched_from_the_adjacent_stand() {
     let (mut g, uid, start) = board();
     let blocked = (start.0 + 2, start.1);
-    g.map.tiles.get_mut(&blocked).unwrap().terrain = crate::name!("mountain");
     check(&g, uid, 1);
     let cached = g.cached_attack_reach_from_flood((g.turn, 1), uid);
-    assert!(cached.flood().contains(&blocked));
+    assert!(!cached.flood().contains(&blocked));
+    assert!(cached.flood().contains(&(start.0 + 1, start.1)));
+    assert!(g.attack_reach_from_flood(uid).1.contains(&blocked));
+    assert!(cached.shared_targets().contains(&blocked));
+    g.map.tiles.get_mut(&blocked).unwrap().terrain = crate::name!("mountain");
+    check(&g, uid, 2);
     assert!(!g.attack_reach_from_flood(uid).1.contains(&blocked));
     assert!(!g
         .flow_past(uid, start, 2.0, true)
         .iter()
         .any(|(p, _)| *p == blocked));
+}
+
+#[test]
+fn a_stop_with_movement_to_spare_watches_the_unit_exerting_control() {
+    let (mut g, uid, start) = board();
+    let stop = (start.0 + 1, start.1);
+    g.at_war.insert(pair(0, 1));
+    g.spawn_test_unit("warrior", 1, (start.0 + 2, start.1));
+    let mut boundary = AttackFootprint::default();
+    g.flow_past_into(uid, start, 2.0, true, &mut boundary);
+    assert!(boundary.0.contains(&(stop, 0.0)));
+    let mut stands = Vec::new();
+    g.approach_arrivals_on_a_fresh_turn(uid, &mut stands);
+    assert!(stands.contains(&(stop, 1.0)));
+    check(&g, uid, 5);
 }
 
 #[test]
