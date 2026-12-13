@@ -41,7 +41,7 @@ Seven **content** sources, against a threshold of 20
 
 | source | amount | where CIVVIS keeps it |
 |---|---:|---|
-| `WC_RES_DIPLOVICTORY`, injected into every congress from the Modern era | ±2 | `resolve_congress`, gated on `world_era >= 5` |
+| `WC_RES_DIPLOVICTORY`, added to regular sessions from the Modern era | ±2 | `convene_congress` also checks the Diplomatic Victory setting on Online speed |
 | `BUILDING_MAHABODHI_TEMPLE` | 2 | `wonders.json` |
 | `BUILDING_POTALA_PALACE` | 1 | `wonders.json` |
 | `BUILDING_STATUE_LIBERTY` | 4 | `wonders.json` |
@@ -49,7 +49,10 @@ Seven **content** sources, against a threshold of 20
 | `TECH_SEASTEADS` | 1 | **`tree_effects.json`** |
 
 All six are modelled, and the congress injection matches the shipped
-`InjectionOnly="true" EarliestEra="ERA_MODERN"`.
+`InjectionOnly="true" EarliestEra="ERA_MODERN"`. In the recorded Online
+games, disabling Diplomatic Victory leaves both ordinary resolutions on
+the agenda and removes the extra vote. The other speeds still use the
+era gate alone. Host-supplied ballots remain authoritative.
 
 ⚠ **The last two are not in `techs.json` or `civics.json`.** They are in
 `tree_effects.json`, the overlay `Rules::load` folds in with `add_effects`.

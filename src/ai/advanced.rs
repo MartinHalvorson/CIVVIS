@@ -5877,6 +5877,15 @@ pub struct AdvancedAi {
     /// `builders-work-through-raiders` keeps it working through raiders. See
     /// `advanced/builders_dodge_the_war_reach.rs`. Opt-in.
     builders_dodge_the_war_reach: bool,
+    /// `barbarian-front-keeps-the-settlers`: at peace with every major, the
+    /// `no-city-limit` front rule keeps only the threatened city's queue. See
+    /// `advanced/barbarian_front_keeps_the_settlers.rs`. Opt-in.
+    barbarian_front_keeps_the_settlers: bool,
+    /// `air-surge-needs-the-edge`: the air surge declares its war only at the
+    /// version-2 edge a staged war needs (twice the target's 30-turn peak
+    /// power, or 1.5 times its steady power against a rival we out-produce).
+    /// See `advanced/air_surge_needs_the_edge.rs`. Opt-in.
+    air_surge_needs_the_edge: bool,
     // ---- append: c-d ------------------------------------------------
     /// `city-rings-hold-the-one-blow`: at war with a major, the heal rotation
     /// leaves a healthy land soldier within two of any city of ours on its
@@ -8676,7 +8685,7 @@ pub struct AdvancedAi {
     /// tier-2 government also carries 5 influence per turn against 3, two
     /// envoys per threshold against one, two Diplomatic Favor per turn against
     /// one, and Merchant Republic's `district_production_pct 15` and
-    /// `trade_route_capacity 2` on top.
+    /// `governor_gold_pct 10` on top.
     ///
     /// The gene supplies the goal the chooser is missing and nothing else:
     /// `goal_pick` already walks the prerequisite chain to the cheapest
@@ -8864,6 +8873,16 @@ pub struct AdvancedAi {
     /// stands at a city whose Defend row is short. See
     /// `advanced/home_war_calls_off_the_camp.rs`. Opt-in.
     home_war_calls_off_the_camp: bool,
+    /// `holdable-land-outwaits-the-queue`: once the holdable-land Settler
+    /// claim has been refused only by its cities' queue holds for
+    /// [`holdable_land_outwaits_the_queue::HOLDABLE_LAND_OUTWAIT_STANDARD_TURNS`]
+    /// standard turns at peace, a city's queue head gives way unless it is a
+    /// wonder, Walls, the empire's first Campus or nearly built. See
+    /// `advanced/holdable_land_outwaits_the_queue.rs`. Off by default.
+    holdable_land_outwaits_the_queue: bool,
+    /// `holdable-land-outwaits-the-queue`: the turn the claim's current run
+    /// of queue-held refusals began. Kept only with the gene on.
+    holdable_land_queue_wait: std::cell::Cell<Option<u32>>,
     // ---- append: l-o ------------------------------------------------
     /// `opening-builder-keeps-the-defender-gold`: the opening Builder purchase
     /// leaves the watched capital's defender Gold in the bank. See
@@ -9729,6 +9748,11 @@ pub struct AdvancedAi {
     /// `declaration-needs-a-capture`: that war is fought for the pad. See
     /// `advanced/launcher_war/raids_without_a_capture.rs`. Opt-in.
     launcher_war_raids_without_a_capture: bool,
+    /// `outgunned-peace-learns-the-upgrade`: at peace, while a met major whose
+    /// city stands within ten tiles of ours fields twice our power, research
+    /// takes the standing army's upgrade the wartime modernization would. See
+    /// `advanced/outgunned_peace_learns_the_upgrade.rs`. Opt-in.
+    outgunned_peace_learns_the_upgrade: bool,
     // ---- append: p-r ------------------------------------------------
     /// `plaza-waits-for-the-backlog-builder`: the Science Plaza's claims leave
     /// a city's queue to the worked backlog's held Builder. See
@@ -11495,6 +11519,13 @@ pub struct AdvancedAi {
     /// `anvil-spares-the-one-blow`. See
     /// `advanced/spared_soldiers_come_to_the_capital.rs`. Off by default.
     spared_soldiers_come_to_every_city: bool,
+    /// `spared-soldiers-come-to-every-city-2`: version 2 of
+    /// `spared-soldiers-come-to-every-city`, carrying the Anvil's one-blow
+    /// rewrite itself: with it on the rewrite runs and every city of ours
+    /// reads the capital's two-tile limit, whatever
+    /// `anvil-spares-the-one-blow` says. See
+    /// `advanced/spared_soldiers_come_to_the_capital.rs`. Off by default.
+    spared_soldiers_come_to_every_city_2: bool,
     /// `score-seat-sprints-to-the-tally-2`: version 2 of
     /// `score-seat-sprints-to-the-tally`. A Great Person is priced with its
     /// Historic Moment, each class goes to the currency that is idle and
@@ -11689,6 +11720,11 @@ pub struct AdvancedAi {
     /// has stalled loses the wing's peace exemption and offers peace. See
     /// `advanced/stalled_surge_takes_the_peace.rs`. Opt-in.
     stalled_surge_takes_the_peace: bool,
+    /// `surge-arm-yields-to-the-capture`: while the air surge arms its wing,
+    /// a Domination seat's ground war on its target is not held once the
+    /// ground corps forecasts a capture. See
+    /// `advanced/surge_arm_yields_to_the_capture.rs`. Opt-in.
+    surge_arm_yields_to_the_capture: bool,
     // ---- append: t-z ------------------------------------------------
     /// `unbreachable-capital-yields-the-front`: a finishing capital at full
     /// health behind full walls our land guns cannot breach yields the
@@ -12653,6 +12689,9 @@ mod religion_lane_outlasts_the_denial;
 /// `religion-lane-spreads-from-founding`: see `advanced/religion_lane_spreads.rs`.
 mod religion_lane_spreads;
 mod religion_majorities;
+/// `surge-arm-yields-to-the-capture`: see
+/// `advanced/surge_arm_yields_to_the_capture.rs`.
+mod surge_arm_yields_to_the_capture;
 /// A short, defender-only declaration shock. See
 /// `advanced/surprise_defense.rs`.
 mod surprise_defense;
@@ -12675,6 +12714,8 @@ mod air_resource_settlement;
 mod air_surge;
 /// `air-surge-holds-its-queue`: see `advanced/air_surge_holds_its_queue.rs`.
 mod air_surge_holds_its_queue;
+/// `air-surge-needs-the-edge`: see `advanced/air_surge_needs_the_edge.rs`.
+mod air_surge_needs_the_edge;
 mod native_air_assault;
 mod native_capital_elite_raiders;
 mod native_production_contract;
@@ -12906,6 +12947,9 @@ mod foreign_site_open_border;
 /// `capital-monument-after-the-second-city`: see `advanced/capital_monument.rs`.
 mod capital_monument;
 mod capture_scar_deepens_on_the_ground;
+/// `monument-first`: a city with no Monument opens on one, and the routine
+/// claims leave it there. See `advanced/monument_first.rs`.
+mod monument_first;
 mod parallel_library_backlog;
 
 /// `capital-walls-at-any-ratio`: see `advanced/capital_walls_at_any_ratio.rs`.
@@ -13213,6 +13257,9 @@ mod outgrown_army_holds_the_claims;
 /// also reaches a neighbour we cannot see within ten tiles. See
 /// `advanced/outgrown_army_holds_the_claims_2.rs`.
 mod outgrown_army_holds_the_claims_2;
+/// `outgunned-peace-learns-the-upgrade`: see
+/// `advanced/outgunned_peace_learns_the_upgrade.rs`.
+mod outgunned_peace_learns_the_upgrade;
 /// `outmatched-war-prices-the-army`: see
 /// `advanced/outmatched_war_prices_the_army.rs`.
 mod outmatched_war_prices_the_army;
@@ -13442,6 +13489,7 @@ mod land_grab_outlasts;
 /// `advanced/lens_reads_beside_the_site.rs`.
 mod lens_reads_beside_the_site;
 mod native_breach_garrison_upgrade;
+mod native_route_offers;
 /// `naval-crossing-keeps-going`: see `advanced/naval_crossing.rs`.
 mod naval_crossing;
 /// `near-done-work-finishes`: see `advanced/near_done_work_finishes.rs`.
@@ -13663,6 +13711,7 @@ mod group_steps_read_the_field;
 /// `holdable-land-keeps-settling`: a mid-game Settler floor for land we can
 /// very likely hold. See `advanced/holdable_land_keeps_settling.rs`.
 mod holdable_land_keeps_settling;
+mod holdable_land_outwaits_the_queue;
 /// `founder-holds-the-holy-city`: a founder keeps its Holy City on its own
 /// faith. See `advanced/holy_city_guard.rs`.
 mod holy_city_guard;
@@ -13697,6 +13746,7 @@ mod nearly_built_keeps_its_queue;
 /// `advanced/science_seat_campus_before_the_settler.rs`.
 mod science_seat_campus_before_the_settler;
 
+mod barbarian_front_keeps_the_settlers;
 mod barbarian_research_prices_the_field;
 /// `duel-peace-takes-the-bargain-wonders`: a Domination seat in a duel at
 /// peace takes the bargain wonders. See the module.
@@ -18316,26 +18366,11 @@ impl AdvancedAi {
             return 0.0;
         }
         let half = g.policy_effect(city.owner, "campus_building_science_pct") / 2.0;
-        let mut pct = 0.0;
-        if city.pop >= 15 {
-            pct += half;
-        }
-        let campus_adjacency_science = g
-            .city_district_family_position(city, campus)
-            .map(|position| {
-                let placed = g.map.tiles[&position].district.unwrap_or(campus);
-                let mut adjacency = Yields::default();
-                for source in g.district_adjacency_sources(placed, position) {
-                    if source.source != "adjacency_bonus" {
-                        adjacency.add(source.yields);
-                    }
-                }
-                adjacency.science
-            })
-            .unwrap_or(0.0);
-        if campus_adjacency_science >= 4.0 {
-            pct += half;
-        }
+        let pct = if half == 0.0 {
+            0.0
+        } else {
+            half * f64::from(g.building_policy_halves(city, campus))
+        };
         let powered = if g.city_is_powered(city) {
             spec.effects.get("powered_science").copied().unwrap_or(0.0)
         } else {
@@ -23280,9 +23315,11 @@ impl AdvancedAi {
                 .is_some_and(|(_, item)| self.bound_granary_holds(g, pid, cid, plan, item));
             // `capital-monument-after-the-second-city`: the claimed Monument
             // finishes while the capital still wants it.
-            let capital_monument_commitment = committed
-                .as_ref()
-                .is_some_and(|(_, item)| self.capital_monument_holds(g, pid, cid, plan, item));
+            // `monument-first`: so does the Monument a city opened on.
+            let capital_monument_commitment = committed.as_ref().is_some_and(|(_, item)| {
+                self.capital_monument_holds(g, pid, cid, plan, item)
+                    || self.opening_monument_holds(g, pid, cid, plan, item)
+            });
             // `culture-seat-theater-first`: the claimed Theater Square finishes
             // while the Culture seat still wants it.
             let culture_theater_commitment = committed
@@ -24389,6 +24426,17 @@ impl AdvancedAi {
         // the next edge unit, in the opening book too. Exact no-op off the
         // rush.
         preview.claim_edge_rush_queue(&mut board, pid);
+        // `monument-first`: inside the opening book the main path plays the
+        // capital's queue from `BasicAi::cities`, which the hint never runs,
+        // so the Monument that follows the first build is asked here too.
+        // Exact no-op with the gene off, past the book, for any other city
+        // and on a queue a claim above has filled. See
+        // `advanced/monument_first.rs`.
+        if let Some(monument) =
+            preview.hint_opening_monument(&mut board, pid, city, in_reach_of_war)
+        {
+            return Some(monument);
+        }
         preview.advanced_production(&mut board, pid, &plan, false);
         // `hint-runs-the-claims`: the defensive writers that follow the
         // governors on the main path, in the same order, so the hint is never
@@ -27092,9 +27140,7 @@ impl AdvancedAi {
         // Every destination reads the same board; see `culture_route_bonus`,
         // which asks for the whole empire's Tourism per candidate.
         let _memo = g.query_memo();
-        g.cities
-            .values()
-            .filter(|city| g.can_establish_trade_route(pid, origin, city.id))
+        native_route_offers::destinations(g, pid, origin)
             .map(|city| {
                 (
                     self.trade_route_destination_value_from(g, pid, Some(origin), city, strategy),

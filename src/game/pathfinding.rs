@@ -791,6 +791,7 @@ impl Game {
         // between steps, and the source is shared by all its neighbours.
         let unit = &self.units[&uid];
         let terms = self.step_terms(unit);
+        let position = self.step_on_tile(unit);
         let mut allowance = self.flood_allowance(uid);
         let zoc = self.formation_zoc_test(uid);
         const UNSEEN: f64 = f64::NEG_INFINITY;
@@ -822,7 +823,7 @@ impl Game {
             let cur = map_tiles[cur_index].pos;
             let rem = scratch.movement_score[cur_index];
             debug_assert!(rem > 0.0 && scratch.movement_zoc[cur_index] != Some(true));
-            let source = self.step_position(unit, cur);
+            let source = position(&map_tiles[cur_index]);
             let fresh = cur == start && rem >= max_moves;
             let neighbors = self.map.neighbor_indices(cur_index);
             for &neighbor_index in neighbors.as_slice() {
@@ -860,7 +861,7 @@ impl Game {
                 if previous >= rem {
                     continue;
                 }
-                let destination = self.step_position(unit, n);
+                let destination = position(&map_tiles[index]);
                 let cost = self.price_step(unit, &terms, source, destination);
                 // No route can improve this tile beyond the amount left
                 // after paying for this step. The allowance can only lower
