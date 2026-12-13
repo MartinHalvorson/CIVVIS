@@ -858,6 +858,97 @@ class Scoreboard(unittest.TestCase):
             self.assertIn(reader, source)
 
 
+class Testable(unittest.TestCase):
+    """Operator 2026-12-12: "remove the civvis ai strats we cannot properly
+    test for. we should only have testable strategies in the elo rankings".
+    A strategy is testable when a seat in Civilization VI is rated as it: a
+    victory lane's twin, or the seat with no lane. The roster's others play
+    in the simulator alone, and no Elo table lists one."""
+
+    #: The roster on 2026-12-12: the six a Civilization VI seat is rated as,
+    #: and the four of the simulator alone.
+    SEATED = {"moonshot", "tourist", "holy", "swing", "siege", "jack"}
+    SIMULATOR = {"forward": "ForwardSettle", "stock": "ByTheBook", "oldguard": "OldGuard", "wheels": "TrainingWheels"}
+
+    def test_the_testable_strategies_are_the_ones_a_civilization_vi_seat_is_rated_as(self):
+        self.assertEqual(elo_page.TESTABLE, {*elo_page.TWINS.values(), elo_page.ADAPTIVE})
+        self.assertEqual(set(elo_page.TESTABLE), self.SEATED)
+        # Every lane a game can be dealt, and a game dealt none, is rated as one of them.
+        for lane in ("science", "culture", "religious", "diplomatic", "domination", None, "", "score"):
+            self.assertIn(elo_page.twin(lane), elo_page.TESTABLE, lane)
+        # Each is a strategy of the roster, and the roster's others are the simulator's four.
+        roster = ranks.roster(ROOT)
+        self.assertLessEqual(set(elo_page.TESTABLE), set(roster))
+        self.assertEqual({agent: roster[agent]["name"] for agent in roster if agent not in elo_page.TESTABLE}, self.SIMULATOR)
+
+    def test_a_fit_s_ranking_keeps_the_testable_agents_and_every_rung(self):
+        rows = [{"kind": "agent", "id": "holy", "elo": 1900.0}, {"kind": "agent", "id": "stock", "elo": 1000.0},
+                {"kind": "rung", "name": "Prince", "levels": [4], "elo": 1000.0}, {"kind": "agent", "id": "jack", "elo": 990.0},
+                {"kind": "agent", "id": "wheels", "elo": 600.0}]
+        fit = {"tables": 480, "players": 6, "turns": 250, "runs": 2, "latest_run": "2026-12-11", "rows": rows}
+        kept = elo_page.listed(fit)
+        self.assertEqual([(r["kind"], r.get("id", r.get("name"))) for r in kept["rows"]],
+                         [("agent", "holy"), ("rung", "Prince"), ("agent", "jack")])
+        self.assertEqual({k: v for k, v in kept.items() if k != "rows"}, {k: v for k, v in fit.items() if k != "rows"})
+        # The fit it was given is left as it was, and no fit is no ranking.
+        self.assertEqual(len(fit["rows"]), 5)
+        self.assertIsNone(elo_page.listed(None))
+
+    def test_the_scoreboard_has_no_row_for_a_strategy_of_the_simulator_alone(self):
+        names = {**Scoreboard.NAMES, "jack": {"name": "JackOfAllTrades", "tilt": "Balanced"},
+                 "stock": {"name": "ByTheBook", "tilt": "Balanced · lighter"}, "forward": {"name": "ForwardSettle", "tilt": "Expansion"}}
+        played = [{"kind": "agent", "id": agent, "name": names[agent]["name"], "tilt": names[agent]["tilt"], "elo": elo,
+                   "margin": 30.0, "games": 400, "wins": 200, "bound": "", "sd": 15.0}
+                  for agent, elo in (("holy", 1900.0), ("forward", 1400.0), ("stock", 1000.0))]
+        setups = {"continents6": {"strategies": {"rows": played, "tables": 720, "players": 6, "turns": 250}, "simulator": []}}
+        games = Verified.games("holy", 4, 10, 30, table="on")
+        board = elo_page.scoreboard(elo_page.verified(games, names), names, setups)
+        agents = {r["id"]: r for r in board["rows"] if r["kind"] == "agent"}
+        # The testable ones, rated yet or not; the simulator's own nowhere,
+        # whatever self-play says of them.
+        self.assertEqual(set(agents), {"holy", "siege", "tourist", "jack"})
+        self.assertEqual(agents["holy"]["self"]["continents6"]["elo"], 1900.0)
+        self.assertEqual(agents["jack"]["elo"], dict.fromkeys(elo_page.SCOREBOARD))
+        self.assertEqual(agents["jack"]["self"], dict.fromkeys(elo_page.SCOREBOARD))
+        # Every other player keeps its row.
+        self.assertEqual({r["kind"] for r in board["rows"]}, {"agent", "level", "mod", "person"})
+
+    def test_the_record_lists_them_in_every_reading_and_names_the_rest(self):
+        with contextlib.redirect_stderr(io.StringIO()):
+            record = elo_page.record(ROOT)
+        readings = [record, record["off"], *record["setups"].values()]
+        self.assertGreater(len(readings), 2)
+        for view in readings:
+            ranked = [r["id"] for r in view["strategies"]["rows"] if r["kind"] == "agent"]
+            self.assertTrue(ranked)
+            self.assertLessEqual(set(ranked), self.SEATED)
+            # The graph's lines: the same agents.
+            self.assertLessEqual({a["id"] for a in view["agents"]}, self.SEATED)
+        self.assertEqual({a["id"] for a in record["agents"]}, self.SEATED)
+        # The rungs, the scale's landmarks, stay, and the agents kept are as the fit ranks them.
+        whole = ranks.strategies(ROOT)["rows"]
+        self.assertEqual(record["strategies"]["rows"], [r for r in whole if r["kind"] == "rung" or r["id"] in self.SEATED])
+        self.assertTrue(any(r["kind"] == "rung" for r in record["strategies"]["rows"]))
+        self.assertEqual({r["id"] for r in whole if r["kind"] == "agent"} - self.SEATED, set(self.SIMULATOR))
+        self.assertEqual(sorted(record["unlisted"]), sorted(self.SIMULATOR.values()))
+        # `strategy_elo` still rates all of them: only the site's rankings leave them out.
+        published = json.loads((ROOT / elo_page.PUBLISHED).read_text(encoding="utf-8"))["ratings"]
+        self.assertLessEqual(set(self.SIMULATOR), set(published))
+
+    def test_the_pages_say_which_strategies_are_listed(self):
+        landing = (BETA / "landing.html").read_text(encoding="utf-8")
+        tournaments = (BETA / "tournaments.html").read_text(encoding="utf-8")
+        # The one table's note, under "How it is counted", on both pages that carry it.
+        said = '" A CIVVIS AI strategy is listed when a seat in Civilization VI can play it, so the Firaxis AI can test it"'
+        for page in (PAGE, tournaments):
+            self.assertEqual(page.count(said), 1)
+            self.assertIn("data.unlisted", page)
+        self.assertIn("Every Civ AI Agent that can be tested in <cite>Civilization VI</cite>", PAGE)
+        self.assertEqual(PAGE.count("The Civ AI Agents that can be tested in Civilization VI, and the Firaxis AI at Lv 4 to Lv 8."), 2)
+        self.assertNotIn("top 10", PAGE)
+        self.assertIn("Only the strategies that can also be \"\n        + \"tested in Civilization VI are listed. ", landing)
+
+
 class Agents(unittest.TestCase):
     def test_the_top_ten_by_the_newest_fit_each_over_every_fit(self):
         points = strategy_elo_history.read(ROOT)["points"]
@@ -939,7 +1030,7 @@ class Readings(unittest.TestCase):
         self.assertEqual([r["elo"] for r in record["off"]["strategies"]["rows"]], [1300.0])
         self.assertEqual(record["off"]["agents"][0]["series"], [["2026-11-20T00:00:00Z", 1300.0, 20, ""]])
         # The diplo-off reading carries every field the stock one does.
-        self.assertEqual(set(record["off"]), set(record) - {"off", "unswitched", "setups", "control", "verified", "scoreboard"})
+        self.assertEqual(set(record["off"]), set(record) - {"off", "unswitched", "setups", "control", "verified", "scoreboard", "unlisted"})
         # Home's reading, from the games alone: no Prince game here, so no
         # figure, and whatever the self-play fits say, the same reading.
         self.assertEqual((record["verified"]["continents6"]["games"], record["verified"]["continents6"]["levels"]), (18, []))

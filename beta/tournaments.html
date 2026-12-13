@@ -1502,6 +1502,13 @@
   // Deity 4), the people who play the agents in Civilization VI itself, and
   // under them the two steps of the scale past Deity, Lv 9 at 5 and Lv 10 at
   // 6, and a row kept for the mods of the game's AI, none rated yet.
+  // The strategies are the ones Civilization VI can test (operator
+  // 2026-12-12: "remove the civvis ai strats we cannot properly test for. we
+  // should only have testable strategies in the elo rankings"): those a seat
+  // there is rated as, a victory lane's each and the seat with no lane
+  // (`elo_page.TESTABLE`). The record leaves the simulator's other
+  // strategies out of every reading and names them (`unlisted`), and the
+  // note under the table says who they are.
   // After the player and the scale come the columns of what Civilization VI
   // itself measured under computer control, with that name over those
   // alone ("have civ 6 computer control be just over the 2 columns it
@@ -1810,6 +1817,8 @@
     const seated = [...new Set(CONTROL.flatMap(([key]) => seatsOf(key).map((a) => a.name)))];
     const met = CONTROL.flatMap(([key]) => (controlView(key) && Array.isArray(controlView(key).people) ? controlView(key).people : []))
       .reduce((n, p) => n + (p.games || 0), 0);
+    // The roster's strategies the record lists nowhere: the simulator's own.
+    const unlisted = (Array.isArray(data.unlisted) ? data.unlisted : []).filter((name) => typeof name === "string" && name);
     table.querySelector("[data-elo-note]").textContent =
       (fitted.length ? "CIVVIS self-play, simulator tables of 250 turns, Online, at each setup: " + fitted.join(", ") + "." : "")
       + (waiting.length ? " Not yet rated: " + waiting.join(", ") + "." : "")
@@ -1827,6 +1836,8 @@
         + " The levels were placed by reading each lane at its self-play figure, so what these measure is how the strategies stand to one another in Civilization VI." : "")
       + (standing.length ? " " + standing.join(" and ") + " in Civilization VI " + (standing.length === 1 ? "is" : "are") + " read against the four-player fit until the six-player one is published." : "")
       + (met ? " People: " + count(met) + (met === 1 ? " hot seat game" : " hot seat games") + " against the agents in Civilization VI itself, each agent at its Elo when the game began." : "")
+      + " A CIVVIS AI strategy is listed when a seat in Civilization VI can play it, so the Firaxis AI can test it"
+      + (unlisted.length ? "; " + listed(unlisted) + (unlisted.length === 1 ? " plays in the simulator alone and is left out." : " play in the simulator alone and are left out.") : ".")
       + " A star on the Scale of Cheating is a step of the bonuses Civilization VI hands its own AI over Prince; the CIVVIS AI and people play with none."
       + " ± is the 95% margin of error, white where it rests on more than " + FIRM + " games.";
     table.hidden = false;
