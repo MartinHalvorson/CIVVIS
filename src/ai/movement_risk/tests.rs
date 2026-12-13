@@ -1,6 +1,6 @@
 use super::*;
 
-fn board() -> (Game, Pos) {
+pub(super) fn board() -> (Game, Pos) {
     let mut g = Game::new_full(2, 24, 18, 9185, 100, 0, false);
     for id in g.units.keys().copied().collect::<Vec<_>>() {
         g.remove_unit(id);
@@ -369,13 +369,7 @@ fn movement_risk_cached_strike_reach_agrees_with_fresh_after_board_changes() {
         let saved = MOVEMENT_REACH.with(|slot| std::mem::take(&mut *slot.borrow_mut()));
         let fresh = BasicAi::new().movement_risk_frame(&g, 0, ours, pos);
         MOVEMENT_REACH.with(|slot| *slot.borrow_mut() = saved);
-        let contents = |frame: &MovementRiskFrame| {
-            frame
-                .envelopes
-                .iter()
-                .map(|(id, reach)| (*id, reach.iter().copied().collect::<Vec<_>>()))
-                .collect::<Vec<_>>()
-        };
+        let contents = |frame: &MovementRiskFrame| frame.envelopes.contents(&g, 0);
         assert_eq!(
             contents(&cached),
             contents(&fresh),
