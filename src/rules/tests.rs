@@ -30,6 +30,10 @@ fn a_policy_may_retire_one_card_or_several_and_both_shapes_parse() {
 
 #[test]
 fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
+    // No build is needed to learn the value at the end of this test: it is
+    // computed from `data/` alone. `python3 tools/rules_fingerprint.py` says
+    // it, and `--write` puts it into the assertion.
+    //
     // The fingerprint is the Elo ledger's binding. Firaxis-exact unique units,
     // including the Shield Bearer, Oromo Cavalry, Pairidaeza, and Armagh's
     // Monastery found by live replay, exact Natural Wonder placement rows, and

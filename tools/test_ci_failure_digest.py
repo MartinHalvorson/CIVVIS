@@ -259,6 +259,65 @@ class CompilerErrors(unittest.TestCase):
         self.assertEqual(said[-1], "and 3 more compiler errors")
 
 
+RUSTC = ("/home/runner/.rustup/toolchains/1.97.0-x86_64-unknown-linux-gnu/bin/rustc --crate-name civvis "
+         "--edition=2021 src/lib.rs --error-format=json --json=diagnostic-rendered-ansi,artifacts,future-incompat "
+         "--crate-type lib --emit=dep-info,link -C opt-level=3 -C lto=off -C codegen-units=16 --test "
+         + " ".join(f"--extern dep{n}=/home/runner/work/CIVVIS/CIVVIS/target/ci/deps/libdep{n}-0123456789abcdef.rlib"
+                    for n in range(17))
+         + " -C link-arg=-fuse-ld=lld")
+
+KILLED = [
+    "   Compiling civvis v0.1.0 (/home/runner/work/CIVVIS/CIVVIS)",
+    f"{RED}error{PLAIN}: could not compile `civvis` (lib test)",
+    "",
+    "Caused by:",
+    f"  process didn't exit successfully: `{RUSTC}` (signal: 9, SIGKILL: kill)",
+    "error: command `/home/runner/.cargo/bin/cargo test --no-run --message-format json-render-diagnostics "
+    "--lib --profile ci --locked` exited with code 101",
+]
+
+
+class ABuildThatRanOutOfMemory(unittest.TestCase):
+    def test_the_killed_compiler_is_said_in_words_and_the_cause_with_it(self):
+        self.assertGreater(len(RUSTC), 2 * digests.WIDEST, "the signal is past where a line is cut")
+        self.assertEqual(digest(job(SETUP, step("cargo nextest run --lib", *KILLED, failed=101))), [
+            "rustc was killed while it built `civvis` (lib test) (signal: 9, SIGKILL): "
+            "the build ran out of its runner's memory",
+            "    That is rarely the change's own doing, and no test ran. The build's memory "
+            "follows the size of the whole crate;",
+            "    the job's step \"Say how much memory the build used\" has the figure, "
+            "and tools/ci_peak_memory.py what it means.",
+        ])
+
+    def test_it_is_said_once_however_many_were_killed(self):
+        twice = KILLED[:5] + KILLED[1:5] + KILLED[5:]
+        said = digest(job(SETUP, step("cargo nextest run --lib", *twice, failed=101)))
+        self.assertEqual(len(said), 3)
+
+    def test_what_was_being_built_is_left_out_when_cargo_did_not_say(self):
+        said = digest(job(SETUP, step("cargo nextest run --lib", *KILLED[3:], failed=101)))
+        self.assertEqual(said[0], "rustc was killed (signal: 9, SIGKILL): "
+                                  "the build ran out of its runner's memory")
+
+    def test_it_comes_after_the_errors_the_compiler_did_report(self):
+        said = digest(job(SETUP, step("cargo nextest run", *COMPILE[:-1], *KILLED[1:], failed=101)))
+        self.assertEqual([line.split(":")[0] for line in said[:3]], ["error[E0308]", "error[E0061]", "error"])
+        self.assertTrue(said[3].startswith("rustc was killed while it built `civvis` (lib test)"))
+
+    def test_a_process_that_ended_any_other_way_is_not_out_of_memory(self):
+        """A compiler that crashed, a test that was killed and a command that
+        merely quotes the words are answered as they always were."""
+        for ending in ("(signal: 11, SIGSEGV: invalid memory reference)", "(exit status: 101)",
+                       "(signal: 9, SIGKILL: kill) and then some"):
+            with self.subTest(ending=ending):
+                printed = KILLED[:4] + [f"  process didn't exit successfully: `rustc --crate-name civvis` {ending}"]
+                said = digest(job(SETUP, step("cargo nextest run --lib", *printed, failed=101)))
+                self.assertEqual(said, [line.replace(RED, "").replace(PLAIN, "") for line in printed if line])
+        echoed = ["grep -c '(signal: 9, SIGKILL: kill)' build.log", "0",
+                  "the last build ended: `rustc --crate-name civvis` (signal: 9, SIGKILL: kill)"]
+        self.assertEqual(digest(job(SETUP, step("bash count.sh", *echoed, failed=1))), echoed)
+
+
 def unittest_step(*, with_fixture_annotation: bool = False) -> list:
     printed = [
         "...F.E.",

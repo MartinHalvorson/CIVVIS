@@ -530,28 +530,34 @@ impl Game {
         !self.rules.is_water(a) && !self.rules.is_water(b) && self.map.has_river_edge(a.pos, b.pos)
     }
 
-    pub(super) fn crosses_cliff(&self, from: Pos, to: Pos) -> bool {
-        let Some(a) = self.map.get(from) else {
-            return false;
-        };
-        let Some(b) = self.map.get(to) else {
-            return false;
-        };
-        self.rules.is_water(a) != self.rules.is_water(b) && self.map.has_cliff_edge(from, to)
+    fn crosses_cliff(&self, from: &Tile, to: &Tile) -> bool {
+        // has_cliff_edge requires a flag at both ends. Most origins have
+        // none, so avoid testing both terrains on every outgoing step.
+        from.cliff_edges != [false; 6]
+            && to.cliff_edges != [false; 6]
+            && self.rules.is_water(from) != self.rules.is_water(to)
+            && self.map.has_cliff_edge(from.pos, to.pos)
     }
 
     pub(super) fn unit_can_cross_cliff(&self, uid: u32, from: Pos, to: Pos) -> bool {
+        let (Some(a), Some(b)) = (self.map.get(from), self.map.get(to)) else {
+            return true;
+        };
+        self.unit_can_cross_cliff_between(uid, a, b)
+    }
+
+    pub(super) fn unit_can_cross_cliff_between(&self, uid: u32, from: &Tile, to: &Tile) -> bool {
         if !self.crosses_cliff(from, to) {
             return true;
         }
         let unit = &self.units[&uid];
-        let water_side = if self.rules.is_water(&self.map.tiles[&from]) {
-            from
+        let water_side = if self.rules.is_water(from) {
+            from.pos
         } else {
-            to
+            to.pos
         };
-        self.map.tiles[&from].wonder.as_deref() == Some("golden_gate_bridge")
-            || self.map.tiles[&to].wonder.as_deref() == Some("golden_gate_bridge")
+        from.wonder.as_deref() == Some("golden_gate_bridge")
+            || to.wonder.as_deref() == Some("golden_gate_bridge")
             || self.promotion_effect(unit, crate::name!("scale_cliffs")) > 0.0
             || self.embarkation_facility_at(water_side)
     }

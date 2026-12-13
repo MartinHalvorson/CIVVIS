@@ -608,10 +608,6 @@ impl AdvancedAi {
         /// for a unit that moved this turn; see
         /// `advanced/fortify_waits_a_turn.rs`.
         fortify_waits_a_turn => enable_fortify_waits_a_turn, disable_fortify_waits_a_turn;
-        /// Opt-in gene `frame-steps-past-a-refusal`: the turn's last frame
-        /// skips a refused order and runs the rest; see
-        /// `advanced/frame_steps_past_a_refusal.rs`.
-        frame_steps_past_a_refusal => enable_frame_steps_past_a_refusal, disable_frame_steps_past_a_refusal;
         /// Opt-in gene `founding-voyage-3`: version two's voyage holds one
         /// heading, follows the coast and sails for land once it was seen;
         /// see `advanced/maori_founds_from_the_sea.rs`.
@@ -1458,6 +1454,10 @@ impl AdvancedAi {
         /// unique improvement closes a near-miss Dark Age; see
         /// `advanced/unique_improvement_closes_the_age.rs`.
         unique_improvement_closes_the_dark_age => enable_unique_improvement_closes_the_dark_age, disable_unique_improvement_closes_the_dark_age;
+        /// Opt-in gene `thin-majority-keeps-the-corps`: a converted major at
+        /// half plus one keeps the corps; see
+        /// `advanced/religion_majorities.rs`.
+        thin_majority_keeps_the_corps => enable_thin_majority_keeps_the_corps, disable_thin_majority_keeps_the_corps;
         /// Opt-in gene `winning-capital-calls-every-taker`: the city whose
         /// capture wins calls takers from any distance once its walls are
         /// down; see `advanced/falling_city_takers.rs`.

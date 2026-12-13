@@ -12102,7 +12102,7 @@ fn trade_capacity_without_an_open_destination_does_not_create_a_trader() {
     };
     assert!(g.trade_capacity(0) > 0);
     assert!(g.can_produce(0, city, &trader));
-    assert_eq!(BasicAi::open_trade_destinations(&g, 0), 0);
+    assert_eq!(BasicAi::open_trade_pairs(&g, 0, 1), 0);
     assert!(!BasicAi::should_add_trader(&g, 0, 0));
 
     let ai = BasicAi::new();
@@ -12115,6 +12115,32 @@ fn trade_capacity_without_an_open_destination_does_not_create_a_trader() {
         .player_unit_ids(0)
         .into_iter()
         .all(|unit| g.units[&unit].kind != "trader"));
+}
+
+#[test]
+fn two_origins_can_use_two_traders_for_one_market() {
+    let mut g = Game::new_full(2, 42, 26, 742_102, 250, 0, false);
+    let a = (12, 10);
+    let b = (16, 10);
+    let first = g.place_city(0, a, None);
+    g.place_city(0, b, None);
+    let market = g.place_city(1, (12, 6), None);
+    g.record_contact(0, 1);
+    std::sync::Arc::make_mut(&mut g.blocked_trade_routes).extend([(a, b), (b, a)]);
+    std::sync::Arc::make_mut(&mut g.observed_trade_capacity).insert(0, 3);
+    assert_eq!(BasicAi::open_trade_pairs(&g, 0, 0), 0);
+    assert_eq!(BasicAi::open_trade_pairs(&g, 0, 1), 1);
+    assert_eq!(BasicAi::open_trade_pairs(&g, 0, 3), 2);
+    assert!(BasicAi::should_add_trader(&g, 0, 1));
+    assert!(!BasicAi::should_add_trader(&g, 0, 2));
+    g.routes.push(crate::game::TradeRoute {
+        origin: first,
+        dest: market,
+        owner: 0,
+        ends: g.turn + 10,
+    });
+    assert!(BasicAi::should_add_trader(&g, 0, 0));
+    assert!(!BasicAi::should_add_trader(&g, 0, 1));
 }
 
 #[test]

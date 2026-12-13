@@ -863,7 +863,7 @@ impl Game {
                     debug_assert_eq!(cached, self.enters_enemy_zoc(&zoc, n));
                     cached
                 } else {
-                    let value = self.enters_enemy_zoc(&zoc, n);
+                    let value = self.enters_enemy_zoc_index(&zoc, index);
                     scratch.movement_zoc[index] = Some(value);
                     value
                 };
