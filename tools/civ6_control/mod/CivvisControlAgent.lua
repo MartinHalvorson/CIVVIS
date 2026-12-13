@@ -21709,6 +21709,22 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 			-- The operation itself opens the selection prompt; the blocker handler
 			-- above supplies the selected belief only after that native state exists.
 			local started = operate(unit, OP["UNITOPERATION_EVANGELIZE_BELIEF"], {});
+			-- ★ A BELIEF PROMPT LEFT STANDING. An evangelize whose ADD_BELIEF never
+			-- landed is dropped the next turn (`religion_enhancement_failed`), but
+			-- the selection it opened stays open, and while it does the host will
+			-- start no further evangelize. `civvis-t12-20261213T035308Z` (Deity):
+			-- Holy Order failed at t96, ENDTURN_BLOCKING_BELIEF then stood on every
+			-- turn to t167, and 200 `cannot_evangelize_BELIEF_MOSQUE` refusals
+			-- left the religion without a worship belief until Maya's launch.
+			-- `civvis-t12-20261211T230945Z-cont1` (Immortal) lost t112-198 the same
+			-- way. The prompt is asking for a belief, so this choice answers it:
+			-- the pending record below lets `answerBlocker` supply ADD_BELIEF.
+			if not started and blockerName(currentBlocker(pid)) == "ENDTURN_BLOCKING_BELIEF" then
+				emit("evangelize_standing_prompt", {
+					turn = turn, unit = subject, belief = resolved,
+				});
+				started = true;
+			end
 			if not started then return false, "cannot_evangelize_" .. resolved; end
 			pendingReligionChoice = {
 				mode = "evangelize",
