@@ -45,12 +45,25 @@ jobs:
         run: bash .github/scripts/install-apt-packages.sh valgrind
       - name: Build the unit tests with function names kept
         run: |
+          set +e
           cargo nextest run --cargo-profile ci --locked --lib --no-run 2>&1 | tail -3
-          bin="$(ls -S target/ci/deps/civvis-* | grep -v '\.d$' | head -1)"
+          # Ask nextest where the binary is: the first run looked in
+          # target/ci/deps and it was not there.
+          cargo nextest list --cargo-profile ci --locked --lib --list-type binaries-only --message-format json \
+            > "$RUNNER_TEMP/binaries.json" 2> "$RUNNER_TEMP/binaries-err.txt"
+          bin="$(python3 -c 'import json, sys; print(next(iter(json.load(open(sys.argv[1]))["rust-binaries"].values()))["binary-path"])' "$RUNNER_TEMP/binaries.json")"
+          if [ ! -x "$bin" ]; then
+            echo "nextest did not say; searching"; head -c 600 "$RUNNER_TEMP/binaries.json"; tail -3 "$RUNNER_TEMP/binaries-err.txt"
+            bin="$(find target "$HOME/.cargo" -type f -name 'civvis-*' -perm -u+x -size +50M 2>/dev/null | head -1)"
+          fi
           echo "BIN=$bin" >> "$GITHUB_ENV"
+          echo "RESULT the unit-test binary is $bin"
           ls -la "$bin"
+          find target -maxdepth 3 -type d | head -20
       - name: One test, many times
+        if: ${{ !cancelled() }}
         run: |
+          set +e
           set -uo pipefail
           many() {
             local label="$1" times="$2"; shift 2
@@ -86,7 +99,9 @@ jobs:
           print(f"RESULT its module, a process to each test: {1000 * wall / 20:.1f} ms for the {len(names)} tests, over 20 rounds")
           PY
       - name: The typical test, instruction by instruction
+        if: ${{ !cancelled() }}
         run: |
+          set +e
           set -uo pipefail
           valgrind --tool=callgrind --callgrind-out-file="$RUNNER_TEMP/typical.out" --dump-instr=no \
             "$BIN" --exact "$TYPICAL" --test-threads 1 > "$RUNNER_TEMP/valgrind.txt" 2>&1 || tail -20 "$RUNNER_TEMP/valgrind.txt"
@@ -98,14 +113,18 @@ jobs:
           callgrind_annotate --threshold=97 "$RUNNER_TEMP/typical.out" 2>/dev/null \
             | cut -c1-230 | sed -n 1,90p
       - name: The test that builds nothing, instruction by instruction
+        if: ${{ !cancelled() }}
         run: |
+          set +e
           valgrind --tool=callgrind --callgrind-out-file="$RUNNER_TEMP/nothing.out" --dump-instr=no \
             "$BIN" --exact "$NOTHING" --test-threads 1 > "$RUNNER_TEMP/valgrind.txt" 2>&1 || tail -20 "$RUNNER_TEMP/valgrind.txt"
           grep -E "Collected|refs" "$RUNNER_TEMP/valgrind.txt" || true
           callgrind_annotate --inclusive=yes --threshold=99 "$RUNNER_TEMP/nothing.out" 2>/dev/null \
             | cut -c1-230 | sed -n 1,40p
       - name: Every test, a process each and then as libtest runs them
+        if: ${{ !cancelled() }}
         run: |
+          set +e
           set -uo pipefail
           for round in 1 2; do
             /usr/bin/time -f "RESULT nextest, round $round: wall %e s, user %U s, kernel %S s" \
