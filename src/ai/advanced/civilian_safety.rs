@@ -144,6 +144,10 @@ pub(super) struct BarbarianReach {
 }
 
 impl BarbarianReach {
+    pub(super) fn ships_only(&self) -> bool {
+        !self.raiders.is_empty() && self.raiders.iter().all(|raider| raider.sea)
+    }
+
     pub(super) fn is_empty(&self) -> bool {
         self.raiders.is_empty()
     }
