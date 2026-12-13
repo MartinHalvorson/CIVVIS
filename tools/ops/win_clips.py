@@ -25,11 +25,16 @@ recording every game, or into keeping the victories that were to be skipped.
 
 Each poll:
 
- 1. The live game is the holder of the Civ VI game lock. Once its `seat`
-    record says a level the rule names, the screen is recorded until the
-    harness lets go of the game. That is after the victory film, which the
-    harness holds for. The film lands in
+ 1. The live game is the holder of the Civ VI game lock. A game at a level
+    the rule names is recorded until the harness lets go of it. That is after
+    the victory film, which the harness holds for. The film lands in
     ~/civvis-civ6-runs/win-clips/staging/<game>/ when the recorder is stopped.
+    Turn 1 begins with the game's `seat` record, so a recording that waited
+    for that record would begin on turn 2. It begins when the game's journal
+    does, two to three seconds earlier, on the level the harness was asked to
+    play (`--difficulty` on its command line), and the seat record confirms
+    it. A game whose level cannot be read that way is recorded from its seat
+    record.
  2. A game that is over is settled from its own `victory` event. A win by a
     victory the rule keeps is KEPT. Anything else is deleted: a loss, a
     skipped victory, a game that ended with no result.
@@ -89,6 +94,15 @@ INSTALLED_KEEPER = HOME / ".local/share/civvis-clip-recorder/civvis_clip_keeper.
 SCREENCAPTURE = "/usr/sbin/screencapture"
 
 POLL_S = 3.0
+#: While a game that is to be recorded is loading: the journal's first line
+#: comes two to three seconds before turn 1, and the recorder must be running
+#: by then.
+FAST_POLL_S = 0.25
+#: A recording begun before the seat record is dropped if no seat comes.
+SEAT_WAIT_S = 300.0
+#: The harness puts the game's window in the operator's frame when the seat
+#: loads. Where the window is, is asked this long after.
+SETTLE_S = 3.0
 #: Measured on the M4 Max, 2026-12-11: the game's row of a 3456-pixel display
 #: is 5 MB a second, so a 15-minute game is 4.5 GB until it is settled.
 START_FREE_BYTES = 40 * 1024 ** 3
@@ -284,6 +298,23 @@ def pid_alive(pid) -> bool:
     except (OSError, TypeError, ValueError):
         return False
     return True
+
+
+def asked_difficulty(lock: Path = GAME_LOCK):
+    """The difficulty the harness holding the game lock was asked to play, or None.
+
+    It is on the harness's command line (`civ6_play.py --difficulty
+    DIFFICULTY_DEITY`) from the moment it takes the lock, a minute before the
+    game says so itself.
+    """
+    try:
+        holder = json.loads((lock / "holder.json").read_text())
+        command = subprocess.run(["ps", "-o", "command=", "-p", str(int(holder["pid"]))],
+                                 capture_output=True, text=True, timeout=10).stdout
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+        return None
+    asked = re.search(r"--difficulty[= ](DIFFICULTY_[A-Z_]+)", command)
+    return asked.group(1) if asked else None
 
 
 def work_of(runs) -> Path:
@@ -579,7 +610,7 @@ class Keeper:
     def __init__(self, *, rule_path=RULE, off_switch=OFF_SWITCH, runs=RUNS, desktop=DESKTOP,
                  game_lock=GAME_LOCK, installed_keeper=INSTALLED_KEEPER, record=start_recorder,
                  stop=stop_recorder, area=recording_area, pictures=picture_rects, master=start_master,
-                 work=None, clock=time.time,
+                 asked=asked_difficulty, work=None, clock=time.time,
                  free_bytes=lambda path: shutil.disk_usage(path).free, say=log):
         self.rule_path, self.off_switch = Path(rule_path), Path(off_switch)
         self.control = Path(runs) / "control"
@@ -590,8 +621,11 @@ class Keeper:
         self.desktop, self.game_lock = Path(desktop), Path(game_lock)
         self.installed_keeper = Path(installed_keeper)
         self.record, self.stop, self.area, self.pictures, self.master = record, stop, area, pictures, master
-        self.clock, self.free_bytes, self.say = clock, free_bytes, say
-        self.recording = None        # {"tag", "base", "child", "path", "started"}
+        self.asked, self.clock, self.free_bytes, self.say = asked, clock, free_bytes, say
+        self.recording = None        # {"tag", "base", "child", "path", "started", "seat", ...}
+        self.asked_for = (None, None)  # the live game, and the level its harness was asked to play
+        self.unseated = set()        # tags recorded before their seat record, for which none came
+        self.close_watch = False     # a game to record is loading: poll fast
         self.mastering = None        # {"base", "child", "started"}
         self.passed = set()          # tags this keeper has decided not to record (again)
         self.said = {}               # the standing condition last logged on each subject
@@ -631,12 +665,17 @@ class Keeper:
     def poll(self) -> None:
         rule = self.rule()
         tag = live_game(self.game_lock)
+        self.close_watch = False
         if self.recording:
             self._watch_recording(rule, tag)
         if rule and tag and not self.recording and tag not in self.passed:
             self._consider(rule, tag)
         self._settle(rule, tag)
         self._master()
+
+    def nap(self) -> float:
+        """How long to wait before the next poll."""
+        return FAST_POLL_S if self.close_watch else POLL_S
 
     def _watch_recording(self, rule, tag) -> None:
         now, recording = self.clock(), self.recording
@@ -655,13 +694,46 @@ class Keeper:
         elif self.free_bytes(self.staging) < STOP_FREE_BYTES:
             why = "the disk is nearly full"
             self.passed.add(recording["tag"])
-        else:
-            self._measure_again(recording, now)
+        elif recording["seat"] is None:
+            self._await_seat(rule, recording, now)
             return
-        self._stop(why)
+        else:
+            self._measure(recording, now)
+            return
+        if recording["seat"] is None:
+            self._drop(f"{why} before its seat was loaded")
+        else:
+            self._stop(why)
 
-    def _measure_again(self, recording, now) -> None:
-        """Look again for the two pictures of a recording that began without them."""
+    def _await_seat(self, rule, recording, now) -> None:
+        """A recording begun on what the harness was asked to play, until the game says what it is."""
+        tag = recording["tag"]
+        seat = seat_of(self.control / tag)
+        if seat is None:
+            if now - recording["started"] > SEAT_WAIT_S:
+                self.unseated.add(tag)
+                self._drop(f"no seat was loaded in {SEAT_WAIT_S / 60:.0f} minutes")
+            return
+        level = LEVELS.get(seat.get("difficulty"))
+        if level not in rule.levels:
+            self.passed.add(tag)
+            self._drop(f"it is Lv {level if level else '?'} ({seat.get('difficulty')}), "
+                       "not the level its harness was asked to play")
+            return
+        (recording["path"].parent / "seat.json").write_text(json.dumps(seat, sort_keys=True) + "\n")
+        recording["seat"], recording["check_at"] = seat, now + SETTLE_S
+        self.say(f"{tag} is Lv {level} {civ_name(seat.get('civ'))}; it is recorded from before its first turn")
+
+    def _measure(self, recording, now) -> None:
+        """Where the pictures are in the recording, once the game's window is where it will stay."""
+        if not recording["checked"]:
+            if now < recording["check_at"]:
+                return
+            recording["checked"] = True
+            if self.area(recording["kind"]) != recording["area"]:
+                # Rare, and it costs the first turns: what was recorded so far is of another rectangle.
+                self._drop("the game's window was moved when its seat loaded; it is recorded again from here")
+                return
         if (recording["pictures"] or not recording["area"] or recording["tries"] >= MEASURE_TRIES
                 or now - recording["measured"] < MEASURE_EVERY_S):
             return
@@ -671,7 +743,8 @@ class Keeper:
             recording["pictures"] = pictures
             side = recording["path"].with_suffix(".json")
             write_json(side, dict(read_json(side) or {}, pictures=pictures))
-            self.say(f"found the two pictures of {recording['tag']}: {pictures}")
+            if recording["tries"] > 1:
+                self.say(f"found the two pictures of {recording['tag']}: {pictures}")
 
     def _stop(self, why: str) -> None:
         recording, self.recording = self.recording, None
@@ -689,25 +762,62 @@ class Keeper:
                  f"({how}{'' if finished else ', the recorder had to be ended'})")
         (self.staging / "recorder.pid").unlink(missing_ok=True)
 
+    def _drop(self, why: str) -> None:
+        """End a recording that is not of a game to record, and delete it."""
+        recording, self.recording = self.recording, None
+        self.stop(recording["child"])
+        (self.staging / "recorder.pid").unlink(missing_ok=True)
+        folder = recording["path"].parent
+        try:
+            recording["path"].unlink(missing_ok=True)
+            recording["path"].with_suffix(".json").unlink(missing_ok=True)
+            if not any(folder.glob("*.mov")) and not (folder / "job.json").exists():
+                shutil.rmtree(folder, ignore_errors=True)
+        except OSError:
+            pass
+        self.say(f"dropped the recording of {recording['tag']}: {why}")
+
+    def _asked_level(self, tag):
+        """The level the live game's harness was asked to play. Asked once a game."""
+        if self.asked_for[0] != tag:
+            self.asked_for = (tag, LEVELS.get(self.asked(self.game_lock)))
+        return self.asked_for[1]
+
     def _consider(self, rule, tag) -> None:
         run = self.control / tag
         seat = seat_of(run)
         if seat is None:
-            return  # still in setup; the seat record comes when the game loads
-        level = LEVELS.get(seat.get("difficulty"))
-        if level not in rule.levels:
-            self.passed.add(tag)
-            self.say(f"{tag} is Lv {level if level else '?'} ({seat.get('difficulty')}); not recorded")
-            return
-        if result_of(run) is not None:
-            self.passed.add(tag)  # this keeper started after the game was decided
-            return
+            # Turn 1 begins with the seat record, so a recorder started on it
+            # films from turn 2 (measured 2026-12-12: the first `turn` event
+            # is 0.3 s after the seat, the second 2.3 to 3.0 s). The journal's
+            # first line is written 2.3 to 2.9 s before the seat, when the
+            # game has loaded. What the harness was asked to play is enough to
+            # start on then; the seat record confirms it.
+            level = self._asked_level(tag)
+            if level not in rule.levels or tag in self.unseated:
+                return  # the seat record will say
+            self.close_watch = True
+            try:
+                if (run / "events.jsonl").stat().st_size == 0:
+                    return
+            except OSError:
+                return  # still in setup
+        else:
+            level = LEVELS.get(seat.get("difficulty"))
+            if level not in rule.levels:
+                self.passed.add(tag)
+                self.say(f"{tag} is Lv {level if level else '?'} ({seat.get('difficulty')}); not recorded")
+                return
+            if result_of(run) is not None:
+                self.passed.add(tag)  # this keeper started after the game was decided
+                return
         folder = self.staging / base_of(tag)
         folder.mkdir(parents=True, exist_ok=True)
         if self.free_bytes(folder) < START_FREE_BYTES:
             self._once("disk", f"under {START_FREE_BYTES / 1024 ** 3:.0f} GB free; {tag} is not recorded")
             return
-        (folder / "seat.json").write_text(json.dumps(seat, sort_keys=True) + "\n")
+        if seat is not None:
+            (folder / "seat.json").write_text(json.dumps(seat, sort_keys=True) + "\n")
         taken = len(list(folder.glob("*.mov")))
         path = folder / f"{taken + 1:02d} {tag}.mov"
         area = self.area(rule.area)
@@ -719,16 +829,24 @@ class Keeper:
             return
         (self.staging / "recorder.pid").write_text(f"{child.pid}\n{path}\n")
         started = self.clock()
-        # Measured once the recorder runs: the first turn is not kept waiting for it.
-        pictures = self.pictures(area)
+        self.close_watch = False
+        # Measured once the recorder runs: the first turn is not kept waiting
+        # for it. Before the seat the window may yet be moved, so then later.
+        pictures = self.pictures(area) if seat is not None else None
         write_json(path.with_suffix(".json"), {"tag": tag, "started": started, "pictures": pictures,
                                                "area": list(area) if area else None})
-        late = started - seat["t"] if isinstance(seat.get("t"), (int, float)) else 0
         self.recording = {"tag": tag, "base": base_of(tag), "child": child, "path": path, "started": started,
-                          "area": area, "pictures": pictures, "measured": self.clock(), "tries": 1}
+                          "seat": seat, "kind": rule.area, "area": area, "pictures": pictures,
+                          "checked": seat is not None, "check_at": None,
+                          "measured": self.clock() if seat is not None else float("-inf"),
+                          "tries": 1 if seat is not None else 0}
+        where = "the whole display" if not area else "area " + ",".join(map(str, area))
+        if seat is None:
+            self.say(f"recording {tag} (asked for at Lv {level}; its seat is not loaded yet) {where} -> {path}")
+            return
+        late = started - seat["t"] if isinstance(seat.get("t"), (int, float)) else 0
         self.say(f"recording {tag} (Lv {level} {civ_name(seat.get('civ'))}"
-                 f"{f', {late / 60:.0f} min into the game' if late > 120 else ''}) "
-                 f"{'the whole display' if not area else 'area ' + ','.join(map(str, area))} -> {path}")
+                 f"{f', {late / 60:.0f} min into the game' if late > 120 else ''}) {where} -> {path}")
 
     # -- what becomes of a recorded game
 
@@ -1014,7 +1132,9 @@ class Keeper:
     def close(self) -> None:
         # The recorder is ended so that its film is written. A master step is
         # left at its work: the next keeper waits for it by `master.pid`.
-        if self.recording:
+        if self.recording and self.recording["seat"] is None:
+            self._drop("the keeper is stopping before its seat was loaded")
+        elif self.recording:
             self._stop("the keeper is stopping")
 
 
@@ -1054,7 +1174,7 @@ def watch(args) -> int:
                 log(f"poll failed: {type(error).__name__}: {error}")
             if args.once:
                 break
-            time.sleep(POLL_S)
+            time.sleep(keeper.nap())
     finally:
         keeper.close()
         try:

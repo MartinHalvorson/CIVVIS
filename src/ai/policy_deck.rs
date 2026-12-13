@@ -17,6 +17,10 @@
 use super::*;
 use crate::shared_sort::SharedSort;
 
+#[cfg(test)]
+mod host_maintenance_tests;
+mod information_age;
+
 pub(super) const POLICY_PRIORITY: [&str; 20] = [
     "urban_planning",
     "colonization",
@@ -226,10 +230,12 @@ pub(super) fn empire_terms(
     // that was wrong — the discount never touches production.) Subtract the
     // empire's own unit bill at the gold weight: for every card that does not
     // move maintenance the bill is identical either side and cancels exactly,
-    // so no other ranking changes. Behind `maintenance_aware_deck` so the
-    // entrant `advanced_maintenance_deck` can price it first.
+    // so no other ranking changes. Both sides must read the per-unit
+    // prices, including the trace of the unchanged deck. Using the host's
+    // current total there hides the discount from the trace, so the
+    // scorer skips the challenger before it even tries the new deck.
     let maintenance = if net_maintenance {
-        w.pol_gold * g.unit_gold_maintenance(pid)
+        w.pol_gold * g.modeled_unit_maintenance(pid)
     } else {
         0.0
     };
@@ -286,10 +292,8 @@ pub(super) fn empire_terms(
 /// in Unity is the explicit exception and keeps the literal ranking in every
 /// age.
 ///
-/// Ties — including the all-zero tie of a civilization whose first age arrives
-/// before it has done anything the table counts — fall back to the alphabetical
-/// order this code has always used, so the choice only moves where there is
-/// evidence to move it.
+/// Ties fall back to alphabetical order. Banking can break a live Information
+/// Age tie with a Spy on the board when the host history has no usable tally.
 pub(crate) fn choose_dedications(g: &mut Game, pid: usize, choice: DedicationChoice) {
     loop {
         let mut offered = g.available_dedications(pid);
@@ -314,6 +318,9 @@ pub(crate) fn choose_dedications(g: &mut Game, pid: usize, choice: DedicationCho
                     .cmp(&g.projected_dedication_score(pid, left))
                     .then(left.cmp(right))
             });
+            if choice == DedicationChoice::Banking {
+                information_age::prefer_spy_on_tie(g, pid, &mut offered);
+            }
         }
         let mut progressed = false;
         for dedication in offered {

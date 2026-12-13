@@ -25,6 +25,8 @@
 use super::*;
 use crate::shared_sort::SharedSort;
 
+mod hidden_routes;
+
 /// Each tile a movement flood improved, with the tile it was improved from.
 pub(super) type FloodParents = crate::fast_map::FastMap<Pos, Pos>;
 
@@ -188,7 +190,7 @@ impl Game {
             scratch.distance[slot] = UNREACHED;
         }
         scratch.astar_touched.clear();
-        scratch.astar_frontier.clear();
+        scratch.astar_frontier.reset(tile_count);
         scratch.path.clear();
         scratch.parent[start_index] = NO_PARENT;
         scratch.distance[start_index] = 0;
@@ -196,11 +198,9 @@ impl Game {
         // On equal f-scores, prefer the node furthest along the route. This
         // avoids breadth-first expansion of an entire open plain/ocean before
         // following one of several equally short paths to the destination.
-        scratch.astar_frontier.push(Reverse(Self::astar_key(
-            self.wdist(start, to),
-            0,
-            start_index,
-        )));
+        scratch
+            .astar_frontier
+            .push(self.wdist(start, to), 0, start_index);
 
         let mut goal = None;
         let map_tiles = self.map.tiles.values().as_slice();
@@ -211,8 +211,7 @@ impl Game {
             .map
             .sphere()
             .and_then(|sphere| sphere.cached_row_to(to));
-        while let Some(Reverse(key)) = scratch.astar_frontier.pop() {
-            let (estimate, traveled, cur_index) = Self::astar_unkey(key);
+        while let Some((estimate, traveled, cur_index)) = scratch.astar_frontier.pop() {
             // The start is queued under the caller's own position; every
             // other entry is a tile the grid handed out.
             let cur = if cur_index == start_index {
@@ -282,11 +281,7 @@ impl Game {
                     .and_then(|row| row.distance_from(n))
                     .unwrap_or_else(|| self.wdist(n, to));
                 let estimate = next_distance + (to_go - range).max(0);
-                scratch.astar_frontier.push(Reverse(Self::astar_key(
-                    estimate,
-                    next_distance,
-                    index,
-                )));
+                scratch.astar_frontier.push(estimate, next_distance, index);
             }
         }
         let mut cursor = goal?;
@@ -311,30 +306,6 @@ impl Game {
             path: std::mem::take(&mut scratch.path),
         });
         Some(step)
-    }
-
-    /// `(estimate, Reverse(traveled), pos, index)` as one integer in the same
-    /// order: estimate ascending, then the longer walk first, then the tile.
-    /// The tile's index stands in for its position because the grid keeps
-    /// its tiles in position order (`TileGrid::sort_positions` relies on the
-    /// same), so the two order alike and an equal index is an equal
-    /// position. Both counts are steps, never negative, so each fits 32 bits.
-    #[inline]
-    fn astar_key(estimate: i32, traveled: i32, index: usize) -> u128 {
-        debug_assert!(estimate >= 0 && traveled >= 0);
-        ((estimate as u32 as u128) << 96)
-            | (((u32::MAX - traveled as u32) as u128) << 64)
-            | index as u64 as u128
-    }
-
-    /// [`Self::astar_key`] read back: `(estimate, traveled, index)`.
-    #[inline]
-    fn astar_unkey(key: u128) -> (i32, i32, usize) {
-        (
-            (key >> 96) as u32 as i32,
-            (u32::MAX - (key >> 64) as u32) as i32,
-            key as u64 as usize,
-        )
     }
 
     fn cached_route_step(&self, unit: &Unit, start: Pos, to: Pos, range: i32) -> Option<Pos> {
@@ -791,23 +762,20 @@ impl Game {
         // between steps, and the source is shared by all its neighbours.
         let unit = &self.units[&uid];
         let terms = self.step_terms(unit);
+        let position = self.step_on_tile(unit);
         let mut allowance = self.flood_allowance(uid);
         let zoc = self.formation_zoc_test(uid);
         const UNSEEN: f64 = f64::NEG_INFINITY;
         let tile_count = self.map.tiles.len();
         let mut scratch = self.route_scratch.borrow_mut();
-        if scratch.movement_seen.len() < tile_count {
-            scratch.movement_seen.resize(tile_count, false);
+        if scratch.movement_score.len() < tile_count {
             scratch.movement_score.resize(tile_count, UNSEEN);
-            scratch.movement_stopped.resize(tile_count, false);
             scratch.movement_zoc.resize(tile_count, None);
         }
         let touched = scratch.movement_touched.len();
         for index in 0..touched {
             let slot = scratch.movement_touched[index];
-            scratch.movement_seen[slot] = false;
             scratch.movement_score[slot] = UNSEEN;
-            scratch.movement_stopped[slot] = false;
             scratch.movement_zoc[slot] = None;
         }
         scratch.movement_touched.clear();
@@ -816,19 +784,17 @@ impl Game {
             self.map.tiles.index_of(start).unwrap_or_else(|| {
                 panic!("movement flood started outside the world map at {start:?}")
             });
-        scratch.movement_seen[start_index] = true;
         scratch.movement_score[start_index] = moves;
         scratch.movement_touched.push(start_index);
-        scratch.movement_frontier.push(start_index);
+        if moves > 0.0 {
+            scratch.movement_frontier.push(start_index);
+        }
         let map_tiles = self.map.tiles.values().as_slice();
         while let Some(cur_index) = scratch.movement_frontier.pop() {
             let cur = map_tiles[cur_index].pos;
             let rem = scratch.movement_score[cur_index];
-            let stopped = scratch.movement_stopped[cur_index];
-            if rem <= 0.0 || stopped {
-                continue;
-            }
-            let source = self.step_position(unit, cur);
+            debug_assert!(rem > 0.0 && scratch.movement_zoc[cur_index] != Some(true));
+            let source = position(&map_tiles[cur_index]);
             let fresh = cur == start && rem >= max_moves;
             let neighbors = self.map.neighbor_indices(cur_index);
             for &neighbor_index in neighbors.as_slice() {
@@ -862,10 +828,11 @@ impl Game {
                 // above already skips on the same argument. Do not weaken `>=`
                 // to `>` here — equal scores must still fall through to the
                 // test, which rejects them.
-                if scratch.movement_seen[index] && scratch.movement_score[index] >= rem {
+                let previous = scratch.movement_score[index];
+                if previous >= rem {
                     continue;
                 }
-                let destination = self.step_position(unit, n);
+                let destination = position(&map_tiles[index]);
                 let cost = self.price_step(unit, &terms, source, destination);
                 // No route can improve this tile beyond the amount left
                 // after paying for this step. The allowance can only lower
@@ -877,9 +844,7 @@ impl Game {
                     continue;
                 }
                 let paid = (rem - cost).max(0.0);
-                if (scratch.movement_seen[index] && scratch.movement_score[index] >= paid)
-                    || !passable(cur, n)
-                {
+                if previous >= paid || !passable(cur, n) {
                     continue;
                 }
                 let new_rem = paid.min(allowance(destination));
@@ -888,7 +853,13 @@ impl Game {
                 // movement depends on the route: this predicate reads the
                 // fixed formation, destination and board. Its result expires
                 // with this flood, using the same touched list as its scores.
-                let enters_zoc = if let Some(cached) = scratch.movement_zoc[index] {
+                // A path with zero left already has the same score with
+                // or without ZOC. Leave the answer unknown in case a
+                // faster route reaches this tile later. An approach must
+                // still report the stop separately.
+                let enters_zoc = if V::ZOC_EXHAUSTS_MOVEMENT && new_rem == 0.0 {
+                    false
+                } else if let Some(cached) = scratch.movement_zoc[index] {
                     debug_assert_eq!(cached, self.enters_enemy_zoc(&zoc, n));
                     cached
                 } else {
@@ -927,15 +898,15 @@ impl Game {
                      from {rem}: a step granted movement, which makes the \
                      unimprovable-arrival skip above unsound"
                 );
-                if !scratch.movement_seen[index] || score > scratch.movement_score[index] {
-                    if !scratch.movement_seen[index] {
-                        scratch.movement_seen[index] = true;
+                if score > previous {
+                    if previous == UNSEEN {
                         scratch.movement_touched.push(index);
                     }
                     scratch.movement_score[index] = score;
-                    scratch.movement_stopped[index] = arrival.stopped();
                     record_parent(n, cur);
-                    scratch.movement_frontier.push(index);
+                    if score > 0.0 && !arrival.stopped() {
+                        scratch.movement_frontier.push(index);
+                    }
                 }
             }
         }
@@ -944,9 +915,11 @@ impl Game {
             let value = if index == start_index {
                 V::start(moves)
             } else {
-                V::recorded(
+                // Reapplying ZOC leaves a zeroed score at zero. Approach
+                // scores keep their movement and carry the stop separately.
+                V::arrival(
                     scratch.movement_score[index],
-                    scratch.movement_stopped[index],
+                    scratch.movement_zoc[index] == Some(true),
                 )
             };
             output.push_reached(map_tiles[index].pos, value);

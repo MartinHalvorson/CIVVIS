@@ -206,6 +206,12 @@ impl AdvancedAi {
         /// Opt-in gene `builders-dodge-the-war-reach`; see
         /// `advanced/builders_dodge_the_war_reach.rs`.
         builders_dodge_the_war_reach => enable_builders_dodge_the_war_reach, disable_builders_dodge_the_war_reach;
+        /// Opt-in gene `barbarian-front-keeps-the-settlers`; see
+        /// `advanced/barbarian_front_keeps_the_settlers.rs`.
+        barbarian_front_keeps_the_settlers => enable_barbarian_front_keeps_the_settlers, disable_barbarian_front_keeps_the_settlers;
+        /// Opt-in gene `air-surge-needs-the-edge`; see
+        /// `advanced/air_surge_needs_the_edge.rs`.
+        air_surge_needs_the_edge => enable_air_surge_needs_the_edge, disable_air_surge_needs_the_edge;
         // ---- append: c-d --------------------------------------------
         /// Opt-in gene `city-rings-hold-the-one-blow`; see
         /// `advanced/city_rings_hold_the_one_blow.rs`.
@@ -498,7 +504,23 @@ impl AdvancedAi {
         /// Opt-in gene `doomed-capture-reads-the-host`; see
         /// `advanced/doomed_capture_reads_the_host.rs`.
         doomed_capture_reads_the_host => enable_doomed_capture_reads_the_host, disable_doomed_capture_reads_the_host;
+        /// Opt-in gene `duel-war-learns-the-castle-2`: the live duel capital's
+        /// next wall tier at peace once the rival fields at least our power and
+        /// its engines or a war party stand near; see
+        /// `advanced/duel_war_learns_the_castle_2.rs`.
+        duel_war_learns_the_castle_2 => enable_duel_war_learns_the_castle_2, disable_duel_war_learns_the_castle_2;
+        /// Opt-in gene `captives-come-home-3` (version 3, carrying versions
+        /// 1 and 2): the ransom counts Gold a turn while a rival races to
+        /// space; see `advanced/captives_come_home.rs`.
+        captives_come_home_3 => enable_captives_come_home_3, disable_captives_come_home_3;
+        /// Opt-in gene `delegated-settler-asks-the-walker`: the delegated city
+        /// governor starts a Settler only from a city the site gate admits
+        /// one from; see `advanced/delegated_settler_asks_the_walker.rs`.
+        delegated_settler_asks_the_walker => enable_delegated_settler_asks_the_walker, disable_delegated_settler_asks_the_walker;
         // ---- append: e-f --------------------------------------------
+        /// Opt-in gene `fog-yields-to-a-stranded-settler-2`; see
+        /// [`Self::fog_yields_to_a_stranded_settler_2`].
+        fog_yields_to_a_stranded_settler_2 => enable_fog_yields_to_a_stranded_settler_2, disable_fog_yields_to_a_stranded_settler_2;
         /// Opt-in `faith-strike-wipes-the-spreaders`; see
         /// `AdvancedAi::faith_strike_wipes_the_spreaders`.
         faith_strike_wipes_the_spreaders => enable_faith_strike_wipes_the_spreaders, disable_faith_strike_wipes_the_spreaders;
@@ -627,6 +649,9 @@ impl AdvancedAi {
         /// Opt-in gene `edge-raid-spares-a-richer-neighbour`; see
         /// `advanced/edge_raid_spares_a_richer_neighbour.rs`.
         edge_raid_spares_a_richer_neighbour => enable_edge_raid_spares_a_richer_neighbour, disable_edge_raid_spares_a_richer_neighbour;
+        /// Opt-in gene `fuel-units-wait-for-the-income`; see
+        /// `advanced/fuel_units_wait_for_the_income.rs`.
+        fuel_units_wait_for_the_income => enable_fuel_units_wait_for_the_income, disable_fuel_units_wait_for_the_income;
         // ---- append: g-k --------------------------------------------
         /// Opt-in gene `heritage-tourism-takes-the-held-art`; see
         /// `advanced/heritage_tourism_takes_the_held_art.rs`.
@@ -673,6 +698,14 @@ impl AdvancedAi {
         /// Domination seat whose offensive reads hopeless past mid-game plays
         /// Score; see `advanced/hopeless_duel_plays_for_score.rs`.
         hopeless_duel_plays_for_score => enable_hopeless_duel_plays_for_score, disable_hopeless_duel_plays_for_score;
+        /// A holdable-land Settler claim refused by queue holds for five
+        /// Online turns at peace takes the next safe queue; see
+        /// `advanced/holdable_land_outwaits_the_queue.rs`.
+        holdable_land_outwaits_the_queue => enable_holdable_land_outwaits_the_queue, disable_holdable_land_outwaits_the_queue;
+        /// Opt-in gene `handed-lane-keeps-the-competition`: a seat handed the
+        /// Diplomatic lane keeps the racer's competition claim; see
+        /// `advanced/diplo_competition_claim.rs`.
+        handed_lane_keeps_the_competition => enable_handed_lane_keeps_the_competition, disable_handed_lane_keeps_the_competition;
         // ---- append: l-o --------------------------------------------
         /// Opt-in gene `opening-builder-keeps-the-defender-gold`; see
         /// `advanced/opening_builder_keeps_the_defender_gold.rs`.
@@ -794,6 +827,108 @@ impl AdvancedAi {
         /// space racer whose pad our soldiers reach skips the capture gate.
         /// Opt-in; see `advanced/launcher_war/raids_without_a_capture.rs`.
         launcher_war_raids_without_a_capture => enable_launcher_war_raids_without_a_capture, disable_launcher_war_raids_without_a_capture;
+        /// `outgunned-peace-learns-the-upgrade`: research takes the standing
+        /// army's upgrade at peace beside a neighbour of twice our power.
+        /// Opt-in; see `advanced/outgunned_peace_learns_the_upgrade.rs`.
+        outgunned_peace_learns_the_upgrade => enable_outgunned_peace_learns_the_upgrade, disable_outgunned_peace_learns_the_upgrade;
+        /// Opt-in gene `outgunned-peace-learns-the-upgrade-2`: version 1's
+        /// peace arm, yielding on a Science seat once a rival has landed a
+        /// space project; see `advanced/outgunned_peace_learns_the_upgrade_2.rs`.
+        outgunned_peace_learns_the_upgrade_2 => enable_outgunned_peace_learns_the_upgrade_2, disable_outgunned_peace_learns_the_upgrade_2;
+        /// Opt-in gene `outgunned-peace-learns-the-upgrade-3`: version 1's
+        /// peace arm, also read for a neighbour five technologies ahead off a
+        /// Science race; see `advanced/outgunned_peace_learns_the_upgrade_3.rs`.
+        outgunned_peace_learns_the_upgrade_3 => enable_outgunned_peace_learns_the_upgrade_3, disable_outgunned_peace_learns_the_upgrade_3;
+        /// Napoleon's maxim LVI: a policy card's production counts 1.5x in the
+        /// choice of cards. Opt-in gene `napoleon-a-well-organised-system`;
+        /// see `advanced/napoleon_campaign.rs`.
+        napoleon_a_well_organised_system => enable_napoleon_a_well_organised_system, disable_napoleon_a_well_organised_system;
+        /// Napoleon's maxim XLVII: with hostiles in the field, guns keep
+        /// closer behind their screen and each arm holds its depth. Opt-in
+        /// gene `napoleon-arms-support-each-other`; see
+        /// `advanced/napoleon_campaign.rs`.
+        napoleon_arms_support_each_other => enable_napoleon_arms_support_each_other, disable_napoleon_arms_support_each_other;
+        /// Napoleon's maxim XXIV: a city site within seven tiles of an
+        /// unfriendly major's city, or four of a hostile soldier, is debited.
+        /// Opt-in gene `napoleon-camps-away-from-the-enemy`; see
+        /// `advanced/napoleon_campaign.rs`.
+        napoleon_camps_away_from_the_enemy => enable_napoleon_camps_away_from_the_enemy, disable_napoleon_camps_away_from_the_enemy;
+        /// Napoleon's maxim XXXV: a city site four or five tiles from a city
+        /// of ours is credited, one beyond six debited. Opt-in gene `napoleon-
+        /// camps-protect-each-other`; see `advanced/napoleon_campaign.rs`.
+        napoleon_camps_protect_each_other => enable_napoleon_camps_protect_each_other, disable_napoleon_camps_protect_each_other;
+        /// Napoleon's maxim LIX: at peace in the first 60% of the game, every
+        /// city gets its Builder. Opt-in gene `napoleon-carries-the-
+        /// entrenching-tool`; see `advanced/napoleon_campaign.rs`.
+        napoleon_carries_the_entrenching_tool => enable_napoleon_carries_the_entrenching_tool, disable_napoleon_carries_the_entrenching_tool;
+        /// Napoleon's maxim XXIII: two major wars, or a threatened city,
+        /// muster nine tenths of a force before it moves. Opt-in gene
+        /// `napoleon-collects-when-surrounded`; see
+        /// `advanced/napoleon_campaign.rs`.
+        napoleon_collects_when_surrounded => enable_napoleon_collects_when_surrounded, disable_napoleon_collects_when_surrounded;
+        /// Napoleon's maxim LVII: at peace beside no stronger unfriendly
+        /// neighbour, the army floor is 0.6 of itself. Opt-in gene `napoleon-
+        /// establishments-before-the-army`; see
+        /// `advanced/napoleon_campaign.rs`.
+        napoleon_establishments_before_the_army => enable_napoleon_establishments_before_the_army, disable_napoleon_establishments_before_the_army;
+        /// Napoleon's maxim XL: at peace, the walled share of our cities
+        /// lowers the army floor by up to 0.4 a city. Opt-in gene `napoleon-
+        /// fortresses-spare-the-army`; see `advanced/napoleon_campaign.rs`.
+        napoleon_fortresses_spare_the_army => enable_napoleon_fortresses_spare_the_army, disable_napoleon_fortresses_spare_the_army;
+        /// Napoleon's maxim I: at peace behind distance, water or mountains,
+        /// the early army floor is halved. Opt-in gene `napoleon-frontier-
+        /// rests-on-nature`; see `advanced/napoleon_campaign.rs`.
+        napoleon_frontier_rests_on_nature => enable_napoleon_frontier_rests_on_nature, disable_napoleon_frontier_rests_on_nature;
+        /// Napoleon's maxim X: against 1.25x our strength, in the field or in
+        /// a major's army, soldiers keep out of reach and price the reply
+        /// higher. Opt-in gene `napoleon-inferior-avoids-the-battle`; see
+        /// `advanced/napoleon_campaign.rs`.
+        napoleon_inferior_avoids_the_battle => enable_napoleon_inferior_avoids_the_battle, disable_napoleon_inferior_avoids_the_battle;
+        /// Napoleon's maxim XII: a peaceful strategy holds for 24 Standard
+        /// turns before another replaces it. Opt-in gene `napoleon-keeps-one-
+        /// line`; see `advanced/napoleon_campaign.rs`.
+        napoleon_keeps_one_line => enable_napoleon_keeps_one_line, disable_napoleon_keeps_one_line;
+        /// Napoleon's maxim XXXIV: with hostiles in the field, a force's
+        /// cohesion counts double. Opt-in gene `napoleon-leaves-no-intervals`;
+        /// see `advanced/napoleon_campaign.rs`.
+        napoleon_leaves_no_intervals => enable_napoleon_leaves_no_intervals, disable_napoleon_leaves_no_intervals;
+        /// Napoleon's maxim XXX: with hostiles in the field, a threatened tile
+        /// costs a march 1.8x. Opt-in gene `napoleon-makes-no-flank-march`;
+        /// see `advanced/napoleon_campaign.rs`.
+        napoleon_makes_no_flank_march => enable_napoleon_makes_no_flank_march, disable_napoleon_makes_no_flank_march;
+        /// Napoleon's maxim XVIII: a threat the soldiers near the city
+        /// outweigh 1.3 to 1 does not turn the plan to Recovery. Opt-in gene
+        /// `napoleon-marches-to-meet-it`; see `advanced/napoleon_campaign.rs`.
+        napoleon_marches_to_meet_it => enable_napoleon_marches_to_meet_it, disable_napoleon_marches_to_meet_it;
+        /// Napoleon's maxim XXVII: against a stronger enemy, in the field or
+        /// in a major's army, the wounded withdraw at 60 HP and rejoin at 90.
+        /// Opt-in gene `napoleon-rallies-in-the-rear`; see
+        /// `advanced/napoleon_campaign.rs`.
+        napoleon_rallies_in_the_rear => enable_napoleon_rallies_in_the_rear, disable_napoleon_rallies_in_the_rear;
+        /// Napoleon's maxim XXXI: in an even fight in the field a soldier
+        /// keeps a friend beside it, and a declaration on a major waits for
+        /// 1.5x its power. Opt-in gene `napoleon-reserves-every-chance`; see
+        /// `advanced/napoleon_campaign.rs`.
+        napoleon_reserves_every_chance => enable_napoleon_reserves_every_chance, disable_napoleon_reserves_every_chance;
+        /// Napoleon's maxim XLII: with a city threatened and no enemy of twice
+        /// our strength, the army attacks rather than waits. Opt-in gene
+        /// `napoleon-sallies-from-the-lines`; see
+        /// `advanced/napoleon_campaign.rs`.
+        napoleon_sallies_from_the_lines => enable_napoleon_sallies_from_the_lines, disable_napoleon_sallies_from_the_lines;
+        /// Napoleon's maxim LXXVIII: a policy card's science counts 1.5x in
+        /// the choice of cards. Opt-in gene `napoleon-studies-the-great-
+        /// captains`; see `advanced/napoleon_campaign.rs`.
+        napoleon_studies_the_great_captains => enable_napoleon_studies_the_great_captains, disable_napoleon_studies_the_great_captains;
+        /// Napoleon's maxim VI: with 1.3x the hostile strength in the field,
+        /// or the power of the plan's target, the offensive does not pause to
+        /// muster. Opt-in gene `napoleon-sustains-the-offensive`; see
+        /// `advanced/napoleon_campaign.rs`.
+        napoleon_sustains_the_offensive => enable_napoleon_sustains_the_offensive, disable_napoleon_sustains_the_offensive;
+        /// Napoleon's maxim XIX: for 16 Standard turns after a city was
+        /// threatened, the wounded heal and the army gathers before it
+        /// attacks, and no major is declared on. Opt-in gene `napoleon-turns-
+        /// to-the-attack-with-care`; see `advanced/napoleon_campaign.rs`.
+        napoleon_turns_to_the_attack_with_care => enable_napoleon_turns_to_the_attack_with_care, disable_napoleon_turns_to_the_attack_with_care;
         // ---- append: p-r --------------------------------------------
         /// Opt-in gene `plaza-waits-for-the-backlog-builder`; see
         /// `advanced/plaza_waits_for_the_backlog_builder.rs`.
@@ -975,6 +1110,20 @@ impl AdvancedAi {
         /// Opt-in gene `reserve-garrisons-the-short-cities`; see
         /// `advanced/reserve_garrisons_the_short_cities.rs`.
         reserve_garrisons_the_short_cities => enable_reserve_garrisons_the_short_cities, disable_reserve_garrisons_the_short_cities;
+        /// Opt-in gene `retainers-leads-an-amenity-crisis`; see
+        /// `advanced/retainers_leads_an_amenity_crisis.rs`.
+        retainers_leads_an_amenity_crisis => enable_retainers_leads_an_amenity_crisis, disable_retainers_leads_an_amenity_crisis;
+        /// Opt-in gene `rear-cities-industrialize-through-the-war`; see
+        /// `advanced/rear_cities_industrialize_through_the_war.rs`.
+        rear_cities_industrialize_through_the_war => enable_rear_cities_industrialize_through_the_war, disable_rear_cities_industrialize_through_the_war;
+        /// Opt-in gene `religion-seat-builds-the-worship-house`; see
+        /// `advanced/religion_seat_builds_the_worship_house.rs`.
+        religion_seat_builds_the_worship_house => enable_religion_seat_builds_the_worship_house, disable_religion_seat_builds_the_worship_house;
+        /// Opt-in gene `religion-seat-enhances-before-the-inquisition`: a
+        /// Religion seat's Apostle evangelizes the missing beliefs before the
+        /// defensive Inquisition; see
+        /// `advanced/religion_seat_enhances_before_the_inquisition.rs`.
+        religion_seat_enhances_before_the_inquisition => enable_religion_seat_enhances_before_the_inquisition, disable_religion_seat_enhances_before_the_inquisition;
         // ---- append: s-s --------------------------------------------
         /// Opt-in gene `space-person-is-worth-the-wait`; see
         /// `advanced/space_person_is_worth_the_wait.rs`.
@@ -1060,6 +1209,9 @@ impl AdvancedAi {
         /// Opt-in gene `spared-soldiers-come-to-every-city`; see
         /// `advanced/spared_soldiers_come_to_the_capital.rs`.
         spared_soldiers_come_to_every_city => enable_spared_soldiers_come_to_every_city, disable_spared_soldiers_come_to_every_city;
+        /// Opt-in gene `spared-soldiers-come-to-every-city-2`; see
+        /// `advanced/spared_soldiers_come_to_the_capital.rs`.
+        spared_soldiers_come_to_every_city_2 => enable_spared_soldiers_come_to_every_city_2, disable_spared_soldiers_come_to_every_city_2;
         /// Opt-in gene `score-seat-sprints-to-the-tally`; see
         /// `advanced/score_sprints_to_the_tally.rs`.
         score_seat_sprints_to_the_tally => enable_score_seat_sprints_to_the_tally, disable_score_seat_sprints_to_the_tally;
@@ -1201,6 +1353,13 @@ impl AdvancedAi {
         /// Opt-in gene `stalled-surge-takes-the-peace`; see
         /// `advanced/stalled_surge_takes_the_peace.rs`.
         stalled_surge_takes_the_peace => enable_stalled_surge_takes_the_peace, disable_stalled_surge_takes_the_peace;
+        /// `surge-arm-yields-to-the-capture`: an arming air surge yields the
+        /// war to a ground capture that reads Go. Opt-in; see
+        /// `advanced/surge_arm_yields_to_the_capture.rs`.
+        surge_arm_yields_to_the_capture => enable_surge_arm_yields_to_the_capture, disable_surge_arm_yields_to_the_capture;
+        /// Opt-in gene `statue-claim-counts-to-twenty`; see
+        /// `advanced/statue_claim_counts_to_twenty.rs`.
+        statue_claim_counts_to_twenty => enable_statue_claim_counts_to_twenty, disable_statue_claim_counts_to_twenty;
         // ---- append: t-z --------------------------------------------
         /// Opt-in gene `trader-braves-the-far-raid`; see
         /// `advanced/trader_braves_the_far_raid.rs`.
@@ -1282,6 +1441,22 @@ impl AdvancedAi {
         /// Opt-in gene `war-in-hand-buys-the-gun-resource`; see
         /// `advanced/war_in_hand_buys_the_gun_resource.rs`.
         war_in_hand_buys_the_gun_resource => enable_war_in_hand_buys_the_gun_resource, disable_war_in_hand_buys_the_gun_resource;
+        /// Opt-in gene `trade-district-spares-the-claimed-zone`: the trade
+        /// district claims leave a held Industrial Zone or Workshop in its
+        /// queue; see `advanced/trade_district_spares_the_claimed_zone.rs`.
+        trade_district_spares_the_claimed_zone => enable_trade_district_spares_the_claimed_zone, disable_trade_district_spares_the_claimed_zone;
+        /// Opt-in gene `unique-improvement-closes-the-dark-age`: the first
+        /// unique improvement closes a near-miss Dark Age; see
+        /// `advanced/unique_improvement_closes_the_age.rs`.
+        unique_improvement_closes_the_dark_age => enable_unique_improvement_closes_the_dark_age, disable_unique_improvement_closes_the_dark_age;
+        /// Opt-in gene `thin-majority-keeps-the-corps`: a converted major at
+        /// half plus one keeps the corps; see
+        /// `advanced/religion_majorities.rs`.
+        thin_majority_keeps_the_corps => enable_thin_majority_keeps_the_corps, disable_thin_majority_keeps_the_corps;
+        /// Opt-in gene `winning-capital-calls-every-taker`: the city whose
+        /// capture wins calls takers from any distance once its walls are
+        /// down; see `advanced/falling_city_takers.rs`.
+        winning_capital_calls_every_taker => enable_winning_capital_calls_every_taker, disable_winning_capital_calls_every_taker;
     }
 
     toggles! {

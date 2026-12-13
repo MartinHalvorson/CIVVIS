@@ -34,7 +34,26 @@ pub(super) fn apply_research_quotes(
     }
     // Replace, not union: a refreshed or older export cannot retain stale prices
     // or already-spent progress. These quotes belong only to the mirrored seat.
+    game.players[0].banked_eurekas.clear();
     game.host_research_quotes = Arc::new(BTreeMap::from([(0, quotes)]));
+}
+
+#[test]
+fn a_native_refresh_drops_speculative_eurekas_for_the_live_seat_only() {
+    let mut game = crate::game::Game::new_full(2, 14, 14, 727_802, 250, 0, false);
+    let tech = crate::name!("pottery");
+    for player in game.players.iter_mut() {
+        player.banked_eurekas.insert(tech, 10.0);
+    }
+    let state: StateSnapshot = serde_json::from_value(serde_json::json!({
+        "turn": 40,
+        "research_quotes": [{"t":"TECH_POTTERY", "c":12.0, "p":8.0}]
+    }))
+    .unwrap();
+    apply_research_quotes(&mut game, &state, &mut Vec::new());
+    assert!(game.players[0].banked_eurekas.is_empty());
+    assert_eq!(game.players[1].banked_eurekas[&tech], 10.0);
+    assert_eq!(game.host_remaining_research_cost(0, tech), Some(4.0));
 }
 
 /// Put the host's binding World Congress resolutions on the board.
@@ -83,9 +102,14 @@ pub(super) fn apply_host_congress(
     }
 }
 
-/// Copy the host's victory checkboxes onto the mirrored game. Firaxis's
+/// Copy the host's Monopolies switch and victory checkboxes. Firaxis's
 /// `technology`/`conquest` names map to CIVVIS's `science`/`domination`.
-pub(super) fn apply_seat_victories(game: &mut crate::game::Game, seat: &Seat) {
+pub(super) fn apply_seat_rules(game: &mut crate::game::Game, seat: &Seat) {
+    if seat.modes.iter().any(|id| id == "GAMEMODE_MONOPOLIES") {
+        game.game_modes.insert("monopolies".to_owned());
+    } else {
+        game.game_modes.remove("monopolies");
+    }
     let Some(v) = seat.victories.as_ref() else {
         return;
     };

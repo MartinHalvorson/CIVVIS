@@ -661,24 +661,53 @@ impl Game {
         pid: usize,
         mut by_tile: Option<&mut BTreeMap<Pos, f64>>,
     ) -> (f64, f64) {
-        // A sweep of every city the empire owns, each of which is asked for
-        // its full yields to read one figure out of them.
+        // Ordinary city Culture goes towards domestic tourists. Only
+        // specific effects turn Culture into Tourism, such as Flight on
+        // improvements. Count those at the source, once.
         let _memo = self.query_memo();
         let mut tourism = 0.0;
         let mut film_studio_bonus = 0.0;
         let housed_works = self.housed_great_works(pid);
         let housed_pieces = self.housed_great_work_pieces(pid);
+        let counters = &self.players[pid].counters;
+        let campus = counters
+            .get("great_person:campus_tourism")
+            .copied()
+            .unwrap_or(0);
+        let industrial = counters
+            .get("great_person:industrial_zone_tourism")
+            .copied()
+            .unwrap_or(0);
+        let mut owner_era = None;
         for city in self.cities.values().filter(|city| city.owner == pid) {
             let city_tourism_start = tourism;
-            for position in city.wonders.values() {
-                Self::add_tourism_source(&mut tourism, &mut by_tile, *position, 2.0);
+            for (wonder, position) in &city.wonders {
+                // TOURISM_BASE_FROM_WONDER plus TOURISM_ADVANCED_ERA_WONDER
+                // for each personal era past the Wonder's unlock. A capture
+                // can give a player a Wonder ahead of their own progress.
+                let era = *owner_era.get_or_insert_with(|| self.player_era(pid));
+                let age = era.saturating_sub(self.wonder_era(wonder.as_str()));
+                Self::add_tourism_source(&mut tourism, &mut by_tile, *position, 2.0 + age as f64);
             }
             Self::add_tourism_source(
                 &mut tourism,
                 &mut by_tile,
                 city.pos,
-                city.products.len().min(self.product_capacity(city)) as f64,
+                self.housed_products(city).len() as f64,
             );
+            // Tata and Ibuka grant permanent player modifiers. Their district
+            // type tests track completed holdings, including later builds,
+            // replacements and pillaged districts. Use the actual source tile.
+            if campus != 0 || industrial != 0 {
+                for (district, &pos) in city.districts.iter() {
+                    let amount = match self.district_family(*district).as_str() {
+                        "campus" => campus,
+                        "industrial_zone" => industrial,
+                        _ => continue,
+                    };
+                    Self::add_tourism_source(&mut tourism, &mut by_tile, pos, amount as f64);
+                }
+            }
             let (_, _, theming_tourism) = self.city_theming(
                 pid,
                 city.id,
@@ -998,21 +1027,6 @@ impl Game {
                 / 100.0;
         }
 
-        // Preserve the total's original arithmetic order — a few gameplay
-        // callers compare exact floating-point deltas — while allocating its
-        // Culture component to the cities that produced it for the map ledger.
-        let culture = self
-            .player_city_ids(pid)
-            .into_iter()
-            .map(|city_id| self.city_yields(city_id).culture)
-            .sum::<f64>();
-        for city in self.cities.values().filter(|city| city.owner == pid) {
-            Self::record_tourism_source(
-                &mut by_tile,
-                city.pos,
-                0.15 * self.city_yields(city.id).culture,
-            );
-        }
         let mut holy_city_tourism = 0.0;
         for city_id in self
             .players
@@ -1039,7 +1053,7 @@ impl Game {
             }
         }
         (
-            (tourism + holy_city_tourism + 0.15 * culture) * global_multiplier,
+            (tourism + holy_city_tourism) * global_multiplier,
             film_studio_bonus * global_multiplier,
         )
     }
@@ -1050,9 +1064,9 @@ impl Game {
         })
     }
 
-    /// Exact current Tourism source value at every map tile. Values sum to
-    /// [`Game::tourism_per_turn`]; the map lens can therefore explain the
-    /// culture race without reimplementing its rules in JavaScript.
+    /// Current modeled Tourism at every map tile. Values sum to
+    /// [`Game::tourism_per_turn_model`]. A live host can report a different
+    /// total without identifying which tiles supplied it.
     pub fn tourism_by_tile(&self, pid: usize) -> BTreeMap<Pos, f64> {
         let mut sources = BTreeMap::new();
         let components = self.tourism_components_per_turn_with_sources(pid, Some(&mut sources));
@@ -1256,3 +1270,6 @@ mod housed_works_tests;
 
 #[cfg(test)]
 mod sundiata_market_slots_tests;
+
+#[cfg(test)]
+mod tests;

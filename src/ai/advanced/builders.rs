@@ -18,17 +18,21 @@ use std::cell::OnceCell;
 
 mod culture_ski_resorts;
 mod diagnostics;
+mod idle_repair;
+mod last_charge;
 mod native_strategic_repair;
+mod nearby_work;
 
 impl AdvancedAi {
     pub(super) fn improvement_value(
         &self,
         g: &Game,
+        pid: usize,
         pos: Pos,
         improvement: &str,
         strategy: GrandStrategy,
     ) -> f64 {
-        self.improvement_value_with_appeal(g, pos, improvement, strategy, &OnceCell::new())
+        self.improvement_value_with_appeal(g, pid, pos, improvement, strategy, &OnceCell::new())
     }
 
     /// See `improvement_upgrades_count`: what `pid`'s researched techs and
@@ -67,6 +71,7 @@ impl AdvancedAi {
     pub(super) fn improvement_value_with_appeal(
         &self,
         g: &Game,
+        pid: usize,
         pos: Pos,
         improvement: &str,
         strategy: GrandStrategy,
@@ -85,12 +90,12 @@ impl AdvancedAi {
         };
         let mut yields = spec.yields;
         yields.gold += from_appeal("appeal_gold");
+        let owner = tile
+            .owner_city
+            .and_then(|city| g.cities.get(&city))
+            .map(|city| city.owner);
         if self.improvement_upgrades_count {
-            if let Some(owner) = tile
-                .owner_city
-                .and_then(|city| g.cities.get(&city))
-                .map(|city| city.owner)
-            {
+            if let Some(owner) = owner {
                 yields.add(Self::improvement_tree_yields(g, owner, improvement));
             }
         }
@@ -111,7 +116,11 @@ impl AdvancedAi {
         // `sweden-builds-open-air-museums`: the museum's Culture and Tourism,
         // which its spec does not carry. Zero with the gene off. See
         // `advanced/sweden_builds_open_air_museums.rs`.
-        value += self.open_air_museum_value(g, pos, improvement, strategy);
+        value += self.open_air_museum_value(g, pid, pos, improvement, strategy);
+        // `unique-improvement-closes-the-dark-age`: the first unique
+        // improvement while it would turn this era's Dark Age Normal. Zero
+        // with the gene off. See `advanced/unique_improvement_closes_the_age.rs`.
+        value += self.unique_improvement_age_premium(g, pid, improvement);
         if let Some(resource) = &tile.resource {
             // Only the improvement that actually works the resource connects
             // it. A Farm on an Iron hill was scoring the same premium as the
@@ -130,14 +139,21 @@ impl AdvancedAi {
                 _ => 4.0,
             };
         }
+        // A suzerain may improve a city-state deposit and a Nau may build
+        // abroad. Game::boost_progress counts only our own tiles. Pricing
+        // the owner's research here would also replace our commitments
+        // with theirs, even when inspecting an existing improvement.
+        let site_value = value + self.conversion_land_penalty(g, pos, improvement);
+        if owner != Some(pid) {
+            return site_value;
+        }
         // `eureka_chasing_builder`: the boost this improvement on this tile
         // earns. See `advanced/deity_habits.rs`.
         // `quest_boost`: the Envoy a city-state pays for the Eureka or
         // Inspiration this improvement completes — beside the research the
         // line above prices, and independent of it. See
         // `advanced/city_state_quests.rs`.
-        value
-            + self.conversion_land_penalty(g, pos, improvement)
+        site_value
             + self.builder_boost_premium(g, pos, improvement, value)
             // `boost-planner`: the deadlined side objective this Builder job
             // satisfies, as a share of the job's own value. Zero with the
@@ -245,7 +261,7 @@ impl AdvancedAi {
         strategy: GrandStrategy,
     ) -> f64 {
         let spec = &g.rules.improvements[improvement];
-        let mut value = self.improvement_value(g, pos, improvement, strategy);
+        let mut value = self.improvement_value(g, pid, pos, improvement, strategy);
         value += spec
             .effects
             .get("foreign_route_gold")
@@ -418,13 +434,13 @@ impl AdvancedAi {
         // Priced on BOTH sides — a plantation already standing here is not an
         // upgrade to itself — see `advanced/first_luxury.rs`.
         let price = |improvement: &str| {
-            self.improvement_value_with_appeal(g, pos, improvement, strategy, &appeal)
+            self.improvement_value_with_appeal(g, pid, pos, improvement, strategy, &appeal)
                 + self.first_luxury_premium(g, pid, pos, improvement)
                 + self.growth_farm_premium(g, pid, pos, improvement)
                 + self.growing_city_food_premium(g, pid, pos, improvement, strategy)
                 + self.worked_production_premium(g, pid, pos, improvement, strategy)
         };
-        // Pricing the current job also refreshes the boost planner's
+        // Pricing our own current job also refreshes the boost planner's
         // commitments. Keep that visit even when there is no replacement.
         let current_value = g.map.tiles[&pos]
             .improvement
@@ -451,16 +467,17 @@ impl AdvancedAi {
     }
 
     /// If a Builder is already in a visible Barbarian capture envelope, use
-    /// its turn to reach the safest legal neighbouring tile before considering
-    /// an improvement. A friendly city is an absolute refuge and breaks ties;
+    /// its turn to reach the safest legal neighbouring tile, unless it can
+    /// finish its last improvement here. A friendly city breaks ties;
     /// otherwise return toward the nearest own city. `Some(false)` is
     /// intentional: when every neighbour is still capturable, the Builder
-    /// must not fall through and spend a charge on the doomed tile.
+    /// must not spend a charge that leaves it on the doomed tile.
     fn builder_retreat_from_barbarian_capture(
         &mut self,
         g: &mut Game,
         pid: usize,
         uid: u32,
+        strategy: GrandStrategy,
     ) -> Option<bool> {
         if !self.builder_barbarian_safety {
             return None;
@@ -472,6 +489,9 @@ impl AdvancedAi {
             .builder_barbarian_capture_risk_with_threats(g, pid, uid, current, &visible, &threats);
         if current_risk <= BUILDER_BARBARIAN_CAPTURE_RISK_LIMIT {
             return None;
+        }
+        if self.finish_exposed_builder(g, pid, uid, strategy) {
+            return Some(true);
         }
         self.builder_targets.remove(&uid);
         let retreat = g
@@ -581,13 +601,16 @@ impl AdvancedAi {
             return acted;
         }
         let current = g.units[&uid].pos;
-        if let Some(retreated) = self.builder_retreat_from_barbarian_capture(g, pid, uid) {
+        if let Some(retreated) = self.builder_retreat_from_barbarian_capture(g, pid, uid, strategy)
+        {
             return retreated;
         }
         // The native opt-in and the live capture lessons share the exact
-        // reach response: a builder inside it leaves before it takes a job.
+        // reach response. Only the native opt-in can also finish the last
+        // charge here. The host-only lessons keep their existing retreat.
         if self.builder_reach_safety_on() {
-            if let Some(acted) = self.civilian_flee_step(g, pid, uid) {
+            let last_job = self.civilian_out_of_reach.then_some(strategy);
+            if let Some(acted) = self.flee_or_finish_builder(g, pid, uid, last_job) {
                 return acted;
             }
         }
@@ -731,6 +754,10 @@ impl AdvancedAi {
                            here_shortfall,
                        ),
                        strategy.as_str(), here.len(); current);
+                // Read before the order, which books the Moment itself.
+                let closing = (self.unique_improvement_age_premium(g, pid, improvement) > 0.0)
+                    .then(|| self.unique_improvement_age_short(g, pid))
+                    .flatten();
                 if g.apply(
                     pid,
                     &Action::Improve {
@@ -743,6 +770,7 @@ impl AdvancedAi {
                     // ⚠ Journal AFTER the engine answers. `first-luxury-first`
                     // says nothing while it is off.
                     self.note_first_luxury_opened(g, pid, current, improvement);
+                    self.note_unique_improvement_closes_the_age(g, current, improvement, closing);
                     return true;
                 }
             }
@@ -766,7 +794,8 @@ impl AdvancedAi {
         // sweep rather than once per tile. The borrow checker rejects the
         // guard the moment anything in here starts mutating the game.
         if self.base.builder_tries_the_next_tile {
-            return self.builder_step_to_the_first_reachable_job(g, pid, uid, strategy, &reserved);
+            return self.builder_step_to_the_first_reachable_job(g, pid, uid, strategy, &reserved)
+                || self.idle_builder_repair(g, pid, uid, &reserved);
         }
 
         // ⚠ The `builder_tries_the_next_tile` branch above performs the same
@@ -861,7 +890,8 @@ impl AdvancedAi {
         target.is_some_and(|pos| {
             self.builder_targets.insert(uid, pos);
             self.builder_step_toward_job(g, pid, uid, pos)
-        })
+                || self.builder_takes_nearby_work(g, pid, uid, strategy, pos, &reserved)
+        }) || self.idle_builder_repair(g, pid, uid, &reserved)
     }
 
     pub(super) fn builder_step_toward_job(

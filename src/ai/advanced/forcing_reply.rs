@@ -8,9 +8,7 @@
 //! `enemy_can_force_a_reply_against_any` answers whether a search is needed at
 //! all, and `note_illegal_attack` records a candidate the engine refused.
 //!
-//! Moved verbatim out of the `impl AdvancedAi` block in `advanced.rs`
-//! (2026-11-06). Methods the rest of the controller calls are `pub(super)`; the
-//! code is otherwise unchanged.
+//! Only nodes with another ply to search need to keep the resulting boards.
 
 use super::*;
 use crate::shared_sort::SharedSort;
@@ -29,11 +27,9 @@ impl AdvancedAi {
         only_unit: Option<u32>,
     ) -> Vec<Action> {
         let mut replies = Vec::new();
-        for unit in position.units.values().filter(|unit| {
-            unit.owner == enemy && only_unit.is_none_or(|candidate| candidate == unit.id)
-        }) {
-            if unit.moves_left <= 0.0 || unit.attacks_left <= 0 {
-                continue;
+        let mut add_unit = |unit: &crate::game::Unit| {
+            if unit.owner != enemy || unit.moves_left <= 0.0 || unit.attacks_left <= 0 {
+                return;
             }
             let spec = &position.rules.units[unit.kind];
             let distance = position.wdist(unit.pos, victim_pos);
@@ -44,10 +40,10 @@ impl AdvancedAi {
                         target: victim_pos,
                     });
                 }
-                continue;
+                return;
             }
             if spec.class != "military" || position.is_embarked(unit) {
-                continue;
+                return;
             }
             if spec.has_ranged_attack() && distance <= position.unit_attack_range(unit.id) {
                 replies.push(Action::Ranged {
@@ -61,8 +57,14 @@ impl AdvancedAi {
                     target: victim_pos,
                 });
             }
-        }
-        if only_unit.is_none() {
+        };
+        if let Some(id) = only_unit {
+            // After a step, only the mover can finish this reply.
+            if let Some(unit) = position.units.get(&id) {
+                add_unit(unit);
+            }
+        } else {
+            position.units.values().for_each(add_unit);
             for city in position.cities.values().filter(|city| city.owner == enemy) {
                 // ★★★★ THE CALLER PROVES THESE ILLEGAL BY CLONING THE WHOLE
                 // GAME. Every reply this function returns is tried as
@@ -127,6 +129,51 @@ impl AdvancedAi {
         }
     }
 
+    /// Preserve the attacker's turn order and the board's neighbor order.
+    /// Moving cannot replenish a spent attack. For ordinary units it also
+    /// leaves the type and range promotions unchanged, so even before
+    /// copying the board we know which destinations are too far away.
+    /// Siege range can grow beside a Balloon or Drone. Keep every approach
+    /// for those units and measure again on the moved board.
+    fn forcing_approaches<'a>(
+        position: &'a Game,
+        enemy: usize,
+        victim_pos: Pos,
+        direct_attackers: &'a BTreeSet<u32>,
+    ) -> impl Iterator<Item = (u32, Pos)> + 'a {
+        position
+            .units
+            .values()
+            .filter_map(move |unit| {
+                if unit.owner != enemy
+                    || unit.attacks_left <= 0
+                    || direct_attackers.contains(&unit.id)
+                {
+                    return None;
+                }
+                let spec = &position.rules.units[unit.kind];
+                if spec.class != "military" || spec.domain.as_deref() == Some("air") {
+                    return None;
+                }
+                let reach = position.unit_attack_range(unit.id);
+                if position.wdist(unit.pos, victim_pos) > reach + 2 {
+                    return None;
+                }
+                let bound = (spec.promotion_class != "siege").then_some(reach.max(1));
+                Some((unit, bound))
+            })
+            .flat_map(move |(unit, bound)| {
+                position.nbrs(unit.pos).into_iter().filter_map(move |to| {
+                    if let Some(range) = bound {
+                        if position.wdist_capped(to, victim_pos, range) > range {
+                            return None;
+                        }
+                    }
+                    position.can_move(unit.id, to).then_some((unit.id, to))
+                })
+            })
+    }
+
     pub(super) fn forcing_reply_line(
         work_pool: Option<&Arc<WorkPool>>,
         position: &Game,
@@ -134,14 +181,41 @@ impl AdvancedAi {
         victim: u32,
         depth: usize,
     ) -> f64 {
-        if depth == 0 || !position.units.contains_key(&victim) {
+        if depth == 0 {
             return 0.0;
         }
-        let victim_hp = position.units[&victim].hp;
-        let victim_pos = position.units[&victim].pos;
+        let Some(target) = position.units.get(&victim) else {
+            return 0.0;
+        };
+        let (victim_hp, victim_pos) = (target.hp, target.pos);
         let replies = Self::forcing_attacks_to(position, enemy, victim_pos, None);
 
-        let mut reply_branches = Vec::new();
+        let mut ordered = Vec::new();
+        let mut best = 0.0_f64;
+        let mut score = |reply, followup, branch: Game, attacker: Option<(u32, i32)>| {
+            let loss = branch
+                .units
+                .get(&victim)
+                .map(|unit| (victim_hp - unit.hp).max(0) as f64)
+                .unwrap_or(victim_hp as f64 + 35.0);
+            let counter_loss = match attacker {
+                Some((unit, hp)) => branch
+                    .units
+                    .get(&unit)
+                    .map(|unit| (hp - unit.hp).max(0) as f64)
+                    .unwrap_or(hp as f64 + 20.0),
+                None => 0.0,
+            };
+            let immediate = (loss - 0.35 * counter_loss).max(0.0);
+            if depth == 1 {
+                // The continuation is zero for every candidate. The strongest
+                // score always survives the width cut and no action escapes
+                // this node, so ties and the order of the rest are immaterial.
+                best = best.max(immediate);
+            } else {
+                ordered.push((immediate, reply, followup, branch));
+            }
+        };
         let mut direct_attackers = BTreeSet::new();
         for reply in replies {
             let reply_unit = match &reply {
@@ -151,15 +225,12 @@ impl AdvancedAi {
                 _ => None,
             };
             direct_attackers.extend(reply_unit);
-            let reply_hp =
-                reply_unit.and_then(|unit| position.units.get(&unit).map(|candidate| candidate.hp));
+            let attacker = reply_unit.map(|id| (id, position.units[&id].hp));
             let mut branch = position.clone();
             if branch.apply(enemy, &reply).is_err() {
                 continue;
             }
-            // `reply` itself (not a formatted String) is stored so its Debug
-            // text is only built lazily, in the sort tie-break below.
-            reply_branches.push((reply, None, branch, reply_unit, reply_hp));
+            score(reply, None, branch, attacker);
         }
 
         // A Civ unit can normally move and attack in the same turn. Search
@@ -167,69 +238,35 @@ impl AdvancedAi {
         // has a legal attack on the victim. This is the tactical analogue of
         // a check extension: it closes the horizon gap around an exposed
         // capture without admitting every quiet movement into quiescence.
-        let mobile_attackers: Vec<u32> = position
-            .units
-            .values()
-            .filter(|unit| unit.owner == enemy && !direct_attackers.contains(&unit.id))
-            .filter(|unit| {
-                let spec = &position.rules.units[unit.kind];
-                spec.class == "military"
-                    && spec.domain.as_deref() != Some("air")
-                    && position.wdist(unit.pos, victim_pos)
-                        <= position.unit_attack_range(unit.id) + 2
-            })
-            .map(|unit| unit.id)
-            .collect();
-        for attacker in mobile_attackers {
-            let reply_hp = position.units[&attacker].hp;
-            for to in position
-                .nbrs(position.units[&attacker].pos)
-                .into_iter()
-                .filter(|to| position.can_move(attacker, *to))
-            {
-                let movement = Action::Move { unit: attacker, to };
-                let mut moved = position.clone();
-                if moved.apply(enemy, &movement).is_err() {
-                    continue;
+        for (attacker, to) in
+            Self::forcing_approaches(position, enemy, victim_pos, &direct_attackers)
+        {
+            let unit = Some((attacker, position.units[&attacker].hp));
+            let movement = Action::Move { unit: attacker, to };
+            let mut moved = position.speculative_clone();
+            if moved.apply(enemy, &movement).is_err() {
+                continue;
+            }
+            let mut followups = Self::forcing_attacks_to(&moved, enemy, victim_pos, Some(attacker));
+            // A hybrid can have more than one followup. Preserve their
+            // order, copying the moved board only while another reply needs
+            // it. The usual single followup owns this board outright.
+            let Some(last) = followups.pop() else {
+                continue;
+            };
+            for followup in followups {
+                let mut branch = moved.speculative_clone();
+                if branch.apply(enemy, &followup).is_ok() {
+                    score(movement.clone(), Some(followup), branch, unit);
                 }
-                let followups = Self::forcing_attacks_to(&moved, enemy, victim_pos, Some(attacker));
-                for followup in followups {
-                    let mut branch = moved.speculative_clone();
-                    if branch.apply(enemy, &followup).is_err() {
-                        continue;
-                    }
-                    reply_branches.push((
-                        movement.clone(),
-                        Some(followup),
-                        branch,
-                        Some(attacker),
-                        Some(reply_hp),
-                    ));
-                }
+            }
+            if moved.apply(enemy, &last).is_ok() {
+                score(movement, Some(last), moved, unit);
             }
         }
 
-        let mut ordered = Vec::new();
-        for (reply, followup, branch, reply_unit, reply_hp) in reply_branches {
-            let loss = branch
-                .units
-                .get(&victim)
-                .map(|unit| (victim_hp - unit.hp).max(0) as f64)
-                .unwrap_or(victim_hp as f64 + 35.0);
-            let counter_loss = match (reply_unit, reply_hp) {
-                (Some(unit), Some(hp)) => branch
-                    .units
-                    .get(&unit)
-                    .map(|unit| (hp - unit.hp).max(0) as f64)
-                    .unwrap_or(hp as f64 + 20.0),
-                _ => 0.0,
-            };
-            ordered.push((
-                (loss - 0.35 * counter_loss).max(0.0),
-                reply,
-                followup,
-                branch,
-            ));
+        if depth == 1 {
+            return best;
         }
 
         // Chess-style move ordering keeps the extension bounded: examine all
@@ -489,3 +526,6 @@ impl AdvancedAi {
         )
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -2663,8 +2663,21 @@ def cut_request_path(state_root: Path) -> Path:
     return state_root / CUT_REQUEST_NAME
 
 
+def check_cut_target(batch: dict[str, Any]) -> None:
+    """Check both when the operator selects the batch and when the daemon adopts the cut."""
+    if batch["phase"] != "running":
+        raise SchedulerError(
+            f"batch {batch['id']} is {batch['phase']!r}, not running; only a running batch can be cut")
+    if batch_deadline(batch) is not None:
+        raise SchedulerError("this batch already has a pending deadline")
+    # A sealed prefix remains in the running phase until hand-off. Overwriting
+    # its deadline here would lose the raw ledger checksum and successor goal.
+    if batch.get("deadline") is not None:
+        raise SchedulerError("this batch already has a sealed cutoff")
+
+
 def write_cut_request(state_root: Path, *, deadline_at: dt.datetime,
-                      note: str | None = None) -> Path:
+                      note: str | None = None, batch_id: str | None = None) -> Path:
     """Ask the running scheduler to stop at ``deadline_at`` and freeze what it has.
 
     The request is a file beside the state, so it never needs the daemon's
@@ -2680,6 +2693,7 @@ def write_cut_request(state_root: Path, *, deadline_at: dt.datetime,
             "(is it running?)")
     request: dict[str, Any] = {
         "schema": CUT_REQUEST_SCHEMA,
+        "batch_id": batch_id if batch_id is not None else read_state(state_root)["current"]["id"],
         "deadline_at": utc_timestamp(deadline_at),
         "requested_at": utc_now(),
     }
@@ -2711,10 +2725,12 @@ def adopt_cut_request(state_root: Path, state_pathname: Path,
         if not isinstance(request, dict) or request.get("schema") != CUT_REQUEST_SCHEMA:
             raise SchedulerError(f"cut request schema must be {CUT_REQUEST_SCHEMA!r}")
         deadline_at = parse_utc_timestamp(request.get("deadline_at"), name="cut request deadline")
-        if batch["phase"] != "running":
-            raise SchedulerError(f"batch is {batch['phase']!r}, not running")
-        if batch_deadline(batch) is not None:
-            raise SchedulerError("batch already has an unconsumed deadline")
+        # The request file lives outside the batch directory. Rotation can
+        # win the race with adoption. Older v1 writers omitted the ID.
+        if "batch_id" in request and request["batch_id"] != batch["id"]:
+            raise SchedulerError(
+                f"cut targets batch {request['batch_id']!r}, current batch is {batch['id']!r}")
+        check_cut_target(batch)
     except SchedulerError as error:
         rejected = path.with_name(
             f"cut-request.rejected-{utc_now().replace(':', '')}-{secrets.token_hex(2)}.json")
@@ -4157,12 +4173,9 @@ def main(argv: list[str] | None = None) -> int:
                            + dt.timedelta(minutes=args.in_minutes or 0.0))
             state = read_state(state_root)
             batch = state["current"]
-            if batch["phase"] != "running":
-                raise SchedulerError(
-                    f"batch {batch['id']} is {batch['phase']!r}; only a running batch can be cut")
-            if batch_deadline(batch) is not None:
-                raise SchedulerError("this batch already has a pending deadline")
-            path = write_cut_request(state_root, deadline_at=deadline_at, note=args.note)
+            check_cut_target(batch)
+            path = write_cut_request(state_root, deadline_at=deadline_at, note=args.note,
+                                     batch_id=batch["id"])
             running = scheduler_is_running(state_root)
             print(f"cut request written: {path}")
             print(f"  stop at: {utc_timestamp(deadline_at)}")

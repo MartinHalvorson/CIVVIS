@@ -31,6 +31,9 @@ impl Game {
     }
 
     pub fn can_found_corporation(&self, pid: usize, pos: Pos) -> bool {
+        if !self.game_mode("monopolies") {
+            return false;
+        }
         let Some(tile) = self.map.get(pos) else {
             return false;
         };
@@ -83,7 +86,7 @@ impl Game {
             return Err("not enough Great Merchant points".into());
         }
         self.players[pid].gpp.insert("merchant".to_string(), 0.0);
-        self.retired_great_people.insert(id.clone());
+        self.retire_great_person(id.clone(), "merchant");
         self.players[pid].great_people.push(id);
         *self.players[pid]
             .gp_claimed
@@ -246,6 +249,9 @@ impl Game {
     }
 
     pub(super) fn city_economic_improvement(&self, city: &City) -> Option<(Name, bool)> {
+        if !self.game_mode("monopolies") {
+            return None;
+        }
         city.owned_tiles.iter().find_map(|position| {
             let tile = &self.map.tiles[position];
             let corporation = match tile.improvement.as_deref() {
@@ -272,12 +278,22 @@ impl Game {
         })
     }
 
+    /// An inactive Product stays in the city and can still move. The active
+    /// prefix alone earns yields, resource modifiers and Tourism. With no
+    /// Products, none of those queries needs to walk the host buildings.
+    pub(super) fn housed_products<'a>(&self, city: &'a City) -> &'a [String] {
+        if city.products.is_empty() {
+            return &[];
+        }
+        &city.products[..city.products.len().min(self.product_capacity(city))]
+    }
+
     /// Complete city effect of Industries, Corporations and housed Products.
     /// The improvement is one Industry bundle (two for a Corporation); each
     /// active Product contributes its own shipped Product modifier bundle.
     pub(super) fn city_resource_industry_effects(&self, city: &City) -> ResourceIndustryEffects {
         let mut effects = ResourceIndustryEffects::default();
-        for product in city.products.iter().take(self.product_capacity(city)) {
+        for product in self.housed_products(city) {
             if let Some(resource) = self.rules.resources.get(product) {
                 effects.add_scaled(resource.product_effects, 1.0);
             }
@@ -295,7 +311,7 @@ impl Game {
 
     pub(super) fn city_product_yields(&self, city: &City) -> Yields {
         let mut yields = Yields::default();
-        for product in city.products.iter().take(self.product_capacity(city)) {
+        for product in self.housed_products(city) {
             if let Some(resource) = self.rules.resources.get(product) {
                 yields.add(resource.product_yields);
             }
@@ -313,19 +329,20 @@ impl Game {
     }
 
     pub fn product_capacity(&self, city: &City) -> usize {
+        // Stock Exchanges and Seaports exist in every game. Only the
+        // Monopolies and Corporations mode gives them Product slots.
+        if !self.game_mode("monopolies") {
+            return 0;
+        }
         city.buildings
             .iter()
-            .filter(|building| {
-                !city.pillaged_buildings.contains(*building)
-                    && self.building_district_is_active(city, building)
-            })
-            .map(|building| {
-                self.rules.buildings[building]
+            .filter(|building| !city.pillaged_buildings.contains(*building))
+            .filter_map(|building| {
+                let slots = self.rules.buildings[building]
                     .effects
-                    .get("product_slots")
-                    .copied()
-                    .unwrap_or(0.0)
-                    .max(0.0) as usize
+                    .get("product_slots")?;
+                self.building_district_is_active(city, building)
+                    .then_some(slots.max(0.0) as usize)
             })
             .sum()
     }
@@ -358,6 +375,11 @@ impl Game {
     /// Monopolies. The percentage follows Civ VI's 1% per controlled copy and
     /// foreign non-controller, or 3% after establishing an Industry/Corporation.
     pub fn monopoly_bonuses(&self, pid: usize) -> (f64, f64) {
+        // The host loads the bonus rules only with GAMEMODE_MONOPOLIES.
+        // Ordinary luxury connections still feed Amenities and trade.
+        if !self.game_mode("monopolies") {
+            return (0.0, 0.0);
+        }
         // A standalone query must remain a faithful snapshot even for
         // callers that assemble a test/scenario board by editing fields
         // directly. The retained form is populated by the action boundary;
@@ -653,6 +675,9 @@ impl Game {
     /// transfer, trade, or Suzerain changes. Running this one transition
     /// detector after each successful action covers every such mutation.
     pub(super) fn note_first_monopoly_moments(&mut self) {
+        if !self.game_mode("monopolies") {
+            return;
+        }
         if !self.players.iter().any(|player| {
             player.alive
                 && !player.is_minor

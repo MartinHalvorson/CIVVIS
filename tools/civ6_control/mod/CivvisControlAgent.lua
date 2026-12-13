@@ -747,6 +747,17 @@ CivvisK.readRivalTree = function(subject, getter, rows, predicate, field)
 end;
 -- END single rival research walk
 
+-- A resource promised in a pending deal cannot back another offer.
+CivvisK.resourcePromised = function(forType)
+	local trade = CivvisTrade;
+	if trade == nil or trade.pending == nil then return false; end
+	local key = "RESOURCES:" .. tostring(forType);
+	for _, pending in pairs(trade.pending) do
+		if pending.gave ~= nil and pending.gave[key] ~= nil then return true; end
+	end
+	return false;
+end;
+
 -- The resource types the shipped diplomacy screen currently puts on a
 -- rival's side of a working deal, narrowed to luxuries this seat actually
 -- lacks. Kept as a bare global because the control agent is already at the
@@ -767,18 +778,8 @@ CivvisTradeableLuxuries = function(player, pid, otherId)
 				return resources:GetResourceAmount(entry.ForType);
 			end, nil);
 			if row ~= nil and row.ResourceClassType == "RESOURCECLASS_LUXURY"
-				and owned == 0 then
-				local key = "RESOURCES:" .. tostring(entry.ForType);
-				local selling = false;
-				local trade = CivvisTrade;
-				if trade ~= nil and trade.pending ~= nil then
-					for _, pending in pairs(trade.pending) do
-						if pending.gave ~= nil and pending.gave[key] ~= nil then
-							selling = true;
-						end
-					end
-				end
-				if not selling then out[#out + 1] = row.ResourceType; end
+				and owned == 0 and not CivvisK.resourcePromised(entry.ForType) then
+				out[#out + 1] = row.ResourceType;
 			end
 		end
 	end
@@ -852,10 +853,10 @@ CivvisOpinionModifiers = function(other, pid)
 	return out;
 end;
 
--- Quantities displayed in the met rival's strategic-resource trade column.
+-- Quantities in one column of the deal screen for this pair of players.
 -- Read their existing deal only: never clear, add to, price or submit it.
--- DiplomacyDealView.lua:1715,1722-1724 reads and displays this same MaxAmount.
-CivvisTradeableStrategics = function(player, pid, otherId)
+-- DiplomacyDealView.lua:1715,1722-1725 reads and displays this same MaxAmount.
+CivvisK.offerAmounts = function(player, pid, otherId, ours)
 	local diplomacy = player:GetDiplomacy();
 	if diplomacy == nil or not diplomacy:HasMet(otherId)
 			or diplomacy:IsAtWarWith(otherId) or not Players[otherId]:IsMajor() then
@@ -864,7 +865,7 @@ CivvisTradeableStrategics = function(player, pid, otherId)
 	local deal = DealManager.GetWorkingDeal(DealDirection.OUTGOING, pid, otherId);
 	if deal == nil then return nil; end
 	local possible = DealManager.GetPossibleDealItems(
-		otherId, pid, DealItemTypes.RESOURCES, deal);
+		ours and pid or otherId, ours and otherId or pid, DealItemTypes.RESOURCES, deal);
 	if type(possible) ~= "table" then return nil; end
 	local out = {};
 	for _, entry in ipairs(possible) do
@@ -872,12 +873,18 @@ CivvisTradeableStrategics = function(player, pid, otherId)
 		if entry.IsValid ~= false and type(amount) == "number" and amount > 0
 				and amount < math.huge and amount == math.floor(amount) then
 			local row = try(function() return GameInfo.Resources[entry.ForType]; end, nil);
-			if row ~= nil and row.ResourceClassType == "RESOURCECLASS_STRATEGIC" then
+			if row ~= nil and not (ours and CivvisK.resourcePromised(entry.ForType))
+					and (row.ResourceClassType == "RESOURCECLASS_STRATEGIC"
+						or (ours and row.ResourceClassType == "RESOURCECLASS_LUXURY")) then
 				out[row.ResourceType] = amount;
 			end
 		end
 	end
 	return out;
+end;
+
+CivvisTradeableStrategics = function(player, pid, otherId)
+	return CivvisK.offerAmounts(player, pid, otherId, false);
 end;
 
 -- `siege-buys-the-gun-resource`: put `ask` of the strategic `name` from
@@ -972,11 +979,7 @@ CivvisBarterGive = function(deal, pid, subject, list, player)
 		local owned = forType ~= nil and try(function()
 			return player:GetResources():GetResourceAmount(forType);
 		end, nil) or nil;
-		local busy = false;
-		for _, other in pairs(CivvisTrade.pending) do
-			if other.gave ~= nil and other.gave[key] ~= nil then busy = true; end
-		end
-		if forType ~= nil and amount > 0 and not busy
+		if forType ~= nil and amount > 0 and not CivvisK.resourcePromised(forType)
 				and not (luxury and (type(owned) ~= "number" or owned <= amount)) then
 			local consumption = try(function() return GameInfo.Resource_Consumption[name]; end, nil);
 			local lump = consumption ~= nil
@@ -8449,7 +8452,13 @@ end;
 -- PARAM_YIELD_TYPE and PARAM_DATA0=1/0. Preserve other yield preferences and
 -- release only a Food preference this bridge requested. A successful request
 -- is not readback: keep release ownership until IsFavoredYield says false.
-CivvisCitizenGrowth = { managed = {}, cities = {}, blocked = {} };
+CivvisCitizenGrowth = { managed = {}, cities = {}, blocked = {}, rescueTurn = {} };
+CivvisCitizenGrowth.forget = function(key)
+	CivvisCitizenGrowth.managed[key] = nil;
+	CivvisCitizenGrowth.cities[key] = nil;
+	CivvisCitizenGrowth.blocked[key] = nil;
+	CivvisCitizenGrowth.rescueTurn[key] = nil;
+end;
 CivvisCitizenGrowth.facts = function(city)
 	return try(function()
 		local owner, id = city:GetOwner(), city:GetID();
@@ -8502,17 +8511,13 @@ CivvisCitizenGrowth.read = function(city, final)
 	if phase == "releasing" and not facts.favored then
 		if facts.disfavored then
 			-- An external disfavor is an explicit choice; do not overwrite it.
-			CivvisCitizenGrowth.managed[key] = nil;
-			CivvisCitizenGrowth.cities[key] = nil;
-			CivvisCitizenGrowth.blocked[key] = nil;
+			CivvisCitizenGrowth.forget(key);
 		elseif type(facts.surplus) == "number" and facts.surplus == facts.surplus
 				and facts.surplus >= 0 and facts.surplus < math.huge then
 			-- Export can precede more orders. Commit a safe release only at
 			-- the final end-turn guard, after all other own actions settled.
 			if final then
-				CivvisCitizenGrowth.managed[key] = nil;
-				CivvisCitizenGrowth.cities[key] = nil;
-				CivvisCitizenGrowth.blocked[key] = nil;
+				CivvisCitizenGrowth.forget(key);
 			end
 		else
 			CivvisCitizenGrowth.managed[key] = "recovering";
@@ -8533,7 +8538,11 @@ CivvisCitizenGrowth.read = function(city, final)
 			end
 		end
 	end
-	facts.managed = CivvisCitizenGrowth.managed[key] ~= nil;
+	phase = CivvisCitizenGrowth.managed[key];
+	facts.managed = phase ~= nil;
+	facts.releaseBlocked = phase == "releasing" or phase == "recovering"
+		or CivvisCitizenGrowth.blocked[key] ~= nil;
+	facts.rescueTurn = CivvisCitizenGrowth.rescueTurn[key];
 	return facts;
 end;
 CivvisCitizenGrowth.request = function(city, enable)
@@ -8548,18 +8557,32 @@ CivvisCitizenGrowth.request = function(city, enable)
 		return false, "food_focus_not_owned";
 	elseif CivvisCitizenGrowth.blocked[before.key] then
 		return false, "food_release_would_starve";
+	elseif before.rescueTurn ~= nil
+			and try(function() return Game.GetCurrentGameTurn(); end, nil) == before.rescueTurn then
+		return false, "food_rescue_this_turn";
 	end
 	if CivvisCitizenGrowth.managed[before.key] == "releasing"
 			or CivvisCitizenGrowth.managed[before.key] == "recovering" then
 		return false, "food_focus_pending";
 	end
 	local previous = CivvisCitizenGrowth.managed[before.key];
+	-- A deficit request must survive the later planning frames of this turn.
+	-- On the next turn let the governor try again under the usual release guard.
+	local rescueTurn;
+	if enable and type(before.surplus) == "number" and before.surplus < 0 then
+		rescueTurn = try(function() return Game.GetCurrentGameTurn(); end, nil);
+		if type(rescueTurn) ~= "number" or rescueTurn < 0 or rescueTurn % 1 ~= 0 then
+			return false, "no_rescue_turn";
+		end
+	end
 	CivvisCitizenGrowth.managed[before.key] = enable and "growing" or "releasing";
 	CivvisCitizenGrowth.cities[before.key] = city;
 	local ok, why = CivvisCitizenGrowth.command(city, enable);
 	if not ok then
 		CivvisCitizenGrowth.managed[before.key] = previous;
 		if previous == nil then CivvisCitizenGrowth.cities[before.key] = nil; end
+	elseif enable then
+		CivvisCitizenGrowth.rescueTurn[before.key] = rescueTurn;
 	end
 	return ok, why;
 end;
@@ -8570,9 +8593,7 @@ CivvisCitizenGrowth.pending = function(final)
 		if phase == "releasing" or phase == "recovering" then
 			local owner = try(function() return city:GetOwner(); end, nil);
 			if type(owner) == "number" and tostring(owner) ~= key:match("^([^:]+):") then
-				CivvisCitizenGrowth.managed[key] = nil;
-				CivvisCitizenGrowth.cities[key] = nil;
-				CivvisCitizenGrowth.blocked[key] = nil;
+				CivvisCitizenGrowth.forget(key);
 			else
 				local facts = CivvisCitizenGrowth.read(city, final);
 				phase = CivvisCitizenGrowth.managed[key];
@@ -8855,7 +8876,7 @@ end
 -- rival's Campus once it has seen the tile, and never the host's odds: live
 -- 080206Z lost both of its late Steal Tech Boosts (t159, t164) in the leader's
 -- cities. `names` keeps the old shape (sorted OperationType strings); each
--- `targets` row is { op, x, y, success?, fail? } for the first target plot (the
+-- `targets` row is { op, x, y, turns?, success?, fail? } for the first target plot (the
 -- city plot when the host names none). nil when nothing is offered. A global
 -- table, not a top-level local: the main chunk is near Lua's register ceiling.
 CivvisSpyMenu = {
@@ -8883,6 +8904,14 @@ CivvisSpyMenu = {
 						target = Map.GetPlotByIndex(plots[1]) or cityPlot;
 					end
 					local row = { op = operation.OperationType, x = target:GetX(), y = target:GetY() };
+					-- EspionagePopup.lua:72 displays the operation Index here.
+					-- No duration reading must cost the Spy its menu or odds.
+					local turns = try(function()
+						return UnitManager.GetTimeToComplete(operation.Index, unit);
+					end, nil);
+					if type(turns) == "number" and turns > 0 and turns % 1 == 0 then
+						row.turns = turns;
+					end
 					local odds = try(function()
 						return UnitManager.GetResultProbability(operation.Index, unit, target);
 					end, nil);
@@ -9237,6 +9266,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 			local q = city:GetBuildQueue();
 			return q and q:GetCurrentProductionTypeHash() or 0;
 		end, 0);
+		local foodFocus = try(function() return CivvisCitizenGrowth.read(city); end, nil);
 		local productionFocus = CivvisProductionFocus.read(city, turn);
 		-- Once per city, not three times: this runs for every city every turn and
 		-- each call is three guarded engine reads.
@@ -9770,9 +9800,11 @@ local function exportState(player, pid, turn, frame, eventKind)
 			-- Growth, as the host computes it: the surplus after consumption,
 			-- the next-citizen threshold, the housing/happiness multipliers and
 			-- the turns the host itself forecasts. `food` above is the stockpile.
-			food_favored = try(function() return CivvisCitizenGrowth.read(city).favored; end, nil),
-			food_disfavored = try(function() return CivvisCitizenGrowth.read(city).disfavored; end, nil),
-			food_focus_managed = try(function() return CivvisCitizenGrowth.read(city).managed; end, nil),
+			food_favored = foodFocus and foodFocus.favored,
+			food_disfavored = foodFocus and foodFocus.disfavored,
+			food_focus_managed = foodFocus and foodFocus.managed,
+			food_focus_release_blocked = foodFocus and foodFocus.releaseBlocked,
+			food_focus_rescue_turn = foodFocus and foodFocus.rescueTurn,
 			production_favored = productionFocus and productionFocus.favored,
 			production_disfavored = productionFocus and productionFocus.disfavored,
 			production_focus_managed = productionFocus and productionFocus.managed,
@@ -10062,6 +10094,18 @@ local function exportState(player, pid, turn, frame, eventKind)
 		local fortifyTurns = try(function() return unit:GetFortifyTurns(); end, nil);
 		local embarked = try(function() return unit:IsEmbarked(); end, nil);
 		local cityColumn = garrisonCityPlots[unitX];
+		-- The production replan can see a new city before Members() drops
+		-- its founder. In civvis-t11-20261206T060847Z t1 the second frame
+		-- sent the consumed Settler walking (unit_gone) and the escort back
+		-- to its start. A request alone proves nothing. Match the owner's
+		-- city, the site and the very Settler still executing this operation.
+		if name == "UNIT_SETTLER" and activity == "operation"
+				and cityColumn and cityColumn[unitY] then
+			local founders = CivvisFrames.founders;
+			local site = founders and founders.turn == turn and founders.owner == pid
+				and founders.sites[unitId];
+			if site and site.x == unitX and site.y == unitY then return; end
+		end
 		CivvisLedger.kinds[tostring(unitId)] = name;
 		if unitId >= 0 and unitX >= 0 and unitY >= 0 then
 			CivvisLedger.positions[tostring(unitId)] = { x = unitX, y = unitY };
@@ -10323,6 +10367,9 @@ local function exportState(player, pid, turn, frame, eventKind)
 				other, "GetTechs", GameInfo.Technologies, "HasTech", "TechnologyType");
 			local theirCivics = CivvisK.readRivalTree(
 				other, "GetCulture", GameInfo.Civics, "HasCivic", "CivicType");
+			local theirLuxuries = try(function()
+				return CivvisTradeableLuxuries(player, pid, otherId);
+			end, nil);
 			rivals[#rivals + 1] = {
 				player = otherId,
 				-- Who they actually are. The reconstruction seats rivals from
@@ -10652,8 +10699,13 @@ local function exportState(player, pid, turn, frame, eventKind)
 				-- items contain no useful luxury.
 				-- `Some([])` is a real no-stock answer; the outer `try` leaves the
 				-- field nil when this build cannot query a working deal.
-				tradeable_luxuries = try(function()
-					return CivvisTradeableLuxuries(player, pid, otherId);
+				tradeable_luxuries = theirLuxuries,
+				-- Imports can appear in our stock without being transferable.
+				-- Only read our column in the bridge's luxury purchase window
+				-- (LUXURY_BUY_CADENCE and LUXURY_BUY_PHASE in civvis_orders).
+				our_tradeable_resources = try(function()
+					if turn % 6 ~= 4 or theirLuxuries == nil or #theirLuxuries == 0 then return nil; end
+					return CivvisK.offerAmounts(player, pid, otherId, true);
 				end, nil),
 				tradeable_strategics = try(function()
 					return CivvisTradeableStrategics(player, pid, otherId);
@@ -11027,6 +11079,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 			end
 		end
 	end
+	local inspiration_progress;
 	local pculture = try(function() return player:GetCulture(); end);
 	if pculture ~= nil then
 		for row in GameInfo.Civics() do
@@ -11036,6 +11089,16 @@ local function exportState(player, pid, turn, frame, eventKind)
 				return pculture:HasBoostBeenTriggered(row.Index);
 			end, false) then
 				boosted_civics[#boosted_civics + 1] = row.CivicType;
+				-- CivicsTree.lua:1288-1289 reads both fields on each node.
+				-- The progress already includes the Inspiration, even if
+				-- the world era has changed its price in the meantime.
+				local progress = try(function()
+					return pculture:GetCulturalProgress(row.Index);
+				end);
+				if type(progress) == "number" and progress >= 0 and progress < math.huge then
+					inspiration_progress = inspiration_progress or {};
+					inspiration_progress[row.CivicType] = progress;
+				end
 			end
 		end
 	end
@@ -11557,6 +11620,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 		-- as `[]` and take the whole StateSnapshot down with it.
 		boosted_techs = boosted_techs,
 		boosted_civics = boosted_civics,
+		inspiration_progress = inspiration_progress,
 		civics = civics,
 		research = research,
 		research_progress = research_progress,
@@ -12473,12 +12537,74 @@ end
 -- changed plots, as a `tiles` chunk stamped `delta = true`, every turn and on every
 -- mid-turn frame. The Rust side merges chunks cumulatively already; the
 -- stamp only keeps a delta from being mistaken for a fresh sweep. The full
--- sweep keeps its cadence (resources, improvements and pillage refresh there)
+-- sweep keeps its cadence (including changes outside our delta signature)
 -- and re-primes `known`. `TileDelta = false` withholds the deltas.
 -- One bare global table (200-local ceiling).
 CivvisTiles = { known = {}, districtPillage = {}, districtHealth = {}, currentHealth = {}, districtParent = {} };
 CivvisTiles.improvementOwners = {};
 CivvisTiles.archaeologicalSites = {};
+
+-- Research can change the map without changing a single plot scalar.
+-- Keep only the database rows still waiting on this seat's techs and
+-- civics. No plot or hidden deposit is stored in this list.
+CivvisTiles.pendingResearch = {};
+function CivvisTiles.researchChanges(player, pid, full)
+	if GameInfo == nil then return nil; end
+	local pending = CivvisTiles.pendingResearch[pid];
+	if not pending then
+		pending = {};
+		local function watch(row, resource, improvement)
+			if row.PrereqTech == nil and row.PrereqCivic == nil then return; end
+			local tech = row.PrereqTech and GameInfo.Technologies and GameInfo.Technologies[row.PrereqTech];
+			local civic = row.PrereqCivic and GameInfo.Civics and GameInfo.Civics[row.PrereqCivic];
+			if (row.PrereqTech and not tech) or (row.PrereqCivic and not civic) then return; end
+			pending[#pending + 1] = {
+				tech = tech and tech.Index, civic = civic and civic.Index,
+				resource = resource, improvement = improvement,
+			};
+		end
+		if GameInfo.Resources then
+			for row in GameInfo.Resources() do watch(row, row, nil); end
+		end
+		-- A ruleset without the bonus table can still reveal Horses.
+		if cfg.TileYields ~= false and GameInfo.Improvements then
+			try(function()
+				if not GameInfo.Improvement_BonusYieldChanges then return; end
+				for row in GameInfo.Improvement_BonusYieldChanges() do
+					local improvement = GameInfo.Improvements[row.ImprovementType];
+					if improvement then watch(row, nil, improvement.Index); end
+				end
+			end);
+		end
+		CivvisTiles.pendingResearch[pid] = pending;
+	end
+	if #pending == 0 then return nil; end
+	local techs = try(function() return player:GetTechs(); end);
+	local culture = try(function() return player:GetCulture(); end);
+	local resources = try(function() return player:GetResources(); end);
+	local changes;
+	for i = #pending, 1, -1 do
+		local gate = pending[i];
+		-- A failed native read stays pending and cannot drop another unlock.
+		if try(function()
+			return (not gate.tech or (techs and techs:HasTech(gate.tech)))
+				and (not gate.civic or (culture and culture:HasCivic(gate.civic)))
+				and (not gate.resource or (resources and resources:IsResourceVisible(gate.resource.Hash)));
+		end, false) then
+			table.remove(pending, i);
+			if not full then
+				changes = changes or { improvements = {} };
+				if gate.resource then
+					changes.resources = changes.resources or {};
+					changes.resources[gate.resource.ResourceType] = true;
+				else
+					changes.improvements[gate.improvement] = true;
+				end
+			end
+		end
+	end
+	return changes;
+end
 
 -- Gathering Storm CityBannerManager.lua:2800 asks GetImprovementOwner, not
 -- GetOwner: an Airstrip can stand outside any city's territory. Refresh only
@@ -12689,6 +12815,28 @@ function CivvisTiles.readDeltaScalars(shared, plot, pid, x, y)
 	shared.visible = PlayersVisibility[pid]:IsVisible(x, y) and true or nil;
 end
 
+-- An unchanged mark need not mean unchanged yields. Between full sweeps,
+-- the citizen governor needs a current alternative before it can avert a
+-- loss (Olympia, 064031Z t102 and t107). Refresh just that city's visible
+-- land at turn start. Never manufacture a new discovery on a replan frame.
+function CivvisTiles.foodShortfalls(player)
+	local refresh;
+	for _, city in player:GetCities():Members() do
+		local id = try(function()
+			local growth = city:GetGrowth();
+			local net = growth:GetFoodSurplus();
+			if net >= 0 or city:GetPopulation() <= 1 then return nil; end
+			local stored = growth:GetFood();
+			if stored >= 0 and stored + net < 0 then return city:GetID(); end
+		end, nil);
+		if id ~= nil then
+			refresh = refresh or {};
+			refresh[id] = true;
+		end
+	end
+	return refresh;
+end
+
 local function exportTiles(player, pid, turn, frame, deltaOnly)
 	if cfg.ExportState ~= true then return; end
 	local every = cfg.TileExportEvery or 25;
@@ -12701,6 +12849,10 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 	-- (and on a frame) send the delta — see `CivvisTiles`.
 	local full = not deltaOnly and (turn <= 1 or turn % every == 0);
 	if not full and cfg.TileDelta == false then return 0; end
+	local shortfalls;
+	if not full and not deltaOnly and cfg.TileYields ~= false then
+		shortfalls = try(function() return CivvisTiles.foodShortfalls(player); end, nil);
+	end
 	local width = try(function() return Map.GetGridSize(); end, 0) or 0;
 	local height = 0;
 	pcall(function() width, height = Map.GetGridSize(); end);
@@ -12791,6 +12943,7 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 	end
 
 	local known = CivvisTiles.known;
+	local research = try(function() return CivvisTiles.researchChanges(player, pid, full); end);
 	local sites = CivvisTiles.archaeologicalSites[pid] or {};
 	CivvisTiles.archaeologicalSites[pid] = sites;
 	-- One scratch record per sweep, refilled for every revealed plot.
@@ -12878,10 +13031,25 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 				local spentSite = mark ~= nil and knownSite ~= nil and shared.visible
 					and try(function() return plot:GetResourceType() == -1; end, false);
 				local changed = mark ~= nil and (full or known[key] ~= mark or spentSite);
-				if changed then
+				local resource;
+				-- Xi'an worked Plains (19,34) at 1/1 on turn 8 and 2/2 on
+				-- turn 9. Without this check the Horses first arrived on turn
+				-- 12. Only a reveal calls for looking up an unchanged plot's
+				-- resource. A Pasture upgrade uses the existing scalar read.
+				if not changed and research and mark and shared.visible then
+					changed = shared.owner == pid and not shared.pillaged
+						and research.improvements[shared.improvement];
+					if not changed and research.resources and not knownSite then
+						resource = visibleResourceName(player, plot);
+						changed = resource and research.resources[resource];
+					end
+				end
+				local refreshLand = shortfalls and mark ~= nil and not changed
+					and shared.owner == pid and shared.visible and shortfalls[shared.city]
+					and try(function() return plot:IsWater() == false; end, false);
+				if changed or refreshLand then
 					known[key] = mark;
-					local resource;
-					if not spentSite then resource = knownSite or visibleResourceName(player, plot); end
+					if not spentSite then resource = resource or knownSite or visibleResourceName(player, plot); end
 					if resource == "RESOURCE_ANTIQUITY_SITE" or resource == "RESOURCE_SHIPWRECK" then
 						sites[key] = resource;
 					elseif knownSite ~= nil then
@@ -12889,7 +13057,7 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 					end
 					if not full then fresh = fresh + 1; end
 					index = index + 1;
-					local water = try(function() return plot:IsWater(); end, false);
+					local water = not refreshLand and try(function() return plot:IsWater(); end, false);
 					chunk[index] = {
 						x = x, y = y,
 						-- The host's own six yields for this plot; see
@@ -13892,18 +14060,33 @@ end;
 -- alliance proposals was answered either ("0 of 636" above, the same
 -- finding). Reloading the autosave played the same board into the same send,
 -- so one hang became three. Sending nothing gives up nothing.
-CivvisTrade.quarantinedUntil = function(subject)
-	local spec = cfg.DealSessionQuarantine;
+CivvisTrade.quarantineFrom = function(spec, slot, subject)
 	if type(spec) ~= "string" or spec == "" then return nil; end
-	local cache = CivvisTrade.quarantine;
+	local cache = CivvisTrade[slot];
 	if cache == nil or cache.spec ~= spec then
 		cache = { spec = spec, last = {} };
 		for player, last in string.gmatch(spec, "(%d+):(%d+)") do
 			cache.last[tonumber(player)] = tonumber(last);
 		end
-		CivvisTrade.quarantine = cache;
+		CivvisTrade[slot] = cache;
 	end
 	return cache.last[subject];
+end;
+CivvisTrade.quarantinedUntil = function(subject)
+	return CivvisTrade.quarantineFrom(cfg.DealSessionQuarantine, "quarantine", subject);
+end;
+-- ★★★ A PEACE ASK HAS ITS OWN, SHORTER HOLD. The game-long hold above was a
+-- war to the end: 126 of the 146 wars with a major that ended in peace over
+-- the 2026-12-11..13 live games ended within three turns of a peace ask we
+-- submitted, and `civvis-t12-20261213T042944Z` was eliminated at t134 after
+-- its t37 peace ask hung the Ottomans' turn and 13 later asks went unsent.
+-- The climb names here the last turn of the peace hold for each held rival
+-- (`hold_hung_rival` in civ6_civvis_climb.py: ten turns past the first hang,
+-- the rest of the game after a second), baked as
+-- `DealSessionPeaceQuarantine = "3:47"`. A rival not named keeps the hold
+-- above for its peace asks too, so an older climb changes nothing.
+CivvisTrade.peaceQuarantinedUntil = function(subject)
+	return CivvisTrade.quarantineFrom(cfg.DealSessionPeaceQuarantine, "peaceQuarantine", subject);
 end;
 -- ★★ A ROCK BAND DOES NOT PLAY BEHIND A DEAL SESSION. A concert raises
 -- `RockBandMoviePopup`, which takes an engine event lock for its cinematic
@@ -13950,6 +14133,8 @@ end;
 CivvisTrade.ask = function(pid, subject, action, kind, turn)
 	local trade = CivvisTrade;
 	local lastQuarantined = CivvisTrade.quarantinedUntil(subject);
+	local peaceLast = kind == "peace" and CivvisTrade.peaceQuarantinedUntil(subject) or nil;
+	if peaceLast ~= nil then lastQuarantined = peaceLast; end
 	local quarantined = lastQuarantined ~= nil and type(turn) == "number"
 		and turn <= lastQuarantined;
 	if quarantined then
@@ -20336,6 +20521,12 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 				and (unit:GetX() ~= x or unit:GetY() ~= y) then
 			return false, "builder_work_position_changed";
 		end
+		-- These operations act where the unit stands. Coordinates bind the
+		-- queued order to its site, even if a walk ends at another legal one.
+		if (verb == "EXCAVATE" or verb == "DESIGNATE_PARK" or verb == "TOURISM_BOMB")
+				and (x ~= nil or y ~= nil) and (unit:GetX() ~= x or unit:GetY() ~= y) then
+			return false, "culture_work_position_changed";
+		end
 		-- `generals-lead-the-army`: CIVVIS keeps this General where it stands.
 		-- No command; the Great Person pass reads the row and does not retire it.
 		if verb == "KEEP_GREAT_PERSON" then return true, verb; end
@@ -20596,6 +20787,14 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 				-- loop a wrong conclusion, stated twice.
 				--
 				emit("found", { turn = turn, unit = subject, x = atX, y = atY });
+				if cfg.CivvisDecides == true and cfg.Hotseat ~= true then
+					local founders = CivvisFrames.founders;
+					if not founders or founders.turn ~= turn or founders.owner ~= pid then
+						founders = { turn = turn, owner = pid, sites = {} };
+						CivvisFrames.founders = founders;
+					end
+					founders.sites[subject] = { x = atX, y = atY };
+				end
 				CivvisFrames.noteFounding(player, turn, true);
 			end
 			return placed, "found";
@@ -21564,6 +21763,22 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 			-- The operation itself opens the selection prompt; the blocker handler
 			-- above supplies the selected belief only after that native state exists.
 			local started = operate(unit, OP["UNITOPERATION_EVANGELIZE_BELIEF"], {});
+			-- ★ A BELIEF PROMPT LEFT STANDING. An evangelize whose ADD_BELIEF never
+			-- landed is dropped the next turn (`religion_enhancement_failed`), but
+			-- the selection it opened stays open, and while it does the host will
+			-- start no further evangelize. `civvis-t12-20261213T035308Z` (Deity):
+			-- Holy Order failed at t96, ENDTURN_BLOCKING_BELIEF then stood on every
+			-- turn to t167, and 200 `cannot_evangelize_BELIEF_MOSQUE` refusals
+			-- left the religion without a worship belief until Maya's launch.
+			-- `civvis-t12-20261211T230945Z-cont1` (Immortal) lost t112-198 the same
+			-- way. The prompt is asking for a belief, so this choice answers it:
+			-- the pending record below lets `answerBlocker` supply ADD_BELIEF.
+			if not started and blockerName(currentBlocker(pid)) == "ENDTURN_BLOCKING_BELIEF" then
+				emit("evangelize_standing_prompt", {
+					turn = turn, unit = subject, belief = resolved,
+				});
+				started = true;
+			end
 			if not started then return false, "cannot_evangelize_" .. resolved; end
 			pendingReligionChoice = {
 				mode = "evangelize",
@@ -23662,6 +23877,7 @@ CivvisWcJoinCast = function(q)
 	if entry == nil then rec.why = "no_review"; return nil, nil, nil, rec; end
 	local byOption, byTarget, rivals, ours = { [1] = 0, [2] = 0 }, { [1] = {}, [2] = {} }, 0, false;
 	local uncast = 0;
+	local castBy = type(q.finalMajors) == "table" and {} or nil;
 	for _, sel in pairs(type(entry.PlayerSelections) == "table" and entry.PlayerSelections or {}) do
 		if type(sel) == "table" then
 			local who, o, n, t = tonumber(sel.PlayerID), tonumber(sel.OptionChosen), tonumber(sel.Votes),
@@ -23674,6 +23890,7 @@ CivvisWcJoinCast = function(q)
 				rivals = rivals + 1;
 				byOption[o] = byOption[o] + n;
 				if t ~= nil and tostring(t) ~= "" then
+					if castBy then castBy[who] = true; end
 					byTarget[o][tostring(t)] = (byTarget[o][tostring(t)] or 0) + n;
 				end
 			end
@@ -23710,6 +23927,59 @@ CivvisWcJoinCast = function(q)
 	local mine = targets[selection] ~= nil and tostring(targets[selection]) or nil;
 	local keepOption, keepTarget = outcome(option, mine, votes);
 	rec.keep_option, rec.keep_target = keepOption, keepTarget;
+	-- With Diplomatic victory explicitly disabled, joining the leader can
+	-- give away an available route or wildcard. In T11 151653Z t93 the
+	-- seat had two Traders and capacity for two. Trade Policy went to
+	-- player 5 even though three votes on us would have won it outright.
+	-- Expansion2_Congress.xml: TARGET_ADD_TRADE_ROUTE, GOVT_ADD_WILDCARD_SLOT.
+	-- Only spend the remaining bank on the last row, never replace an
+	-- embargo, and require a strict win against the complete cast review.
+	local function complete()
+		if not castBy or uncast > 0 or rivals + 1 ~= #q.finalMajors then return false; end
+		for _, id in ipairs(q.finalMajors) do
+			if id ~= pid and not castBy[id] then return false; end
+		end
+		return true;
+	end
+	if armed and config.WcCarryOffered == true and option == 1 and type(q.costs) == "table"
+			and ((rtype == "WC_RES_TRADE_TREATY" and mine == tostring(pid))
+				or rtype == "WC_RES_WORLD_IDEOLOGY")
+			and complete()
+			and try(function() return Game.IsVictoryEnabled("VICTORY_DIPLOMATIC"); end, nil) == false then
+		local want = try(function()
+			if rtype == "WC_RES_WORLD_IDEOLOGY" then
+				local row = GameInfo.Governments[Players[pid]:GetCulture():GetCurrentGovernment()];
+				return row and row.Name;
+			end
+			-- Buy room for expansion only when we have Traders and at
+			-- most one unused slot. A Trader awaiting a route counts.
+			local player = Players[pid];
+			local capacity = player:GetTrade():GetOutgoingRouteCapacity();
+			local trader, count = GameInfo.Units["UNIT_TRADER"].Index, 0;
+			for _, unit in player:GetUnits():Members() do
+				if unit:GetUnitType() == trader then count = count + 1; end
+			end
+			if capacity >= 0 and count > 0 and count + 1 >= capacity then return mine; end
+			return nil;
+		end, nil);
+		local at, costs = index(want), q.costs;
+		local paid = votes == 1 and 0 or tonumber(costs[votes - 1]);
+		if at and paid and not (keepOption == 1 and keepTarget == want) then
+			local cap = math.min(tonumber(config.WcCarryOfferedMaxFavor) or 40,
+				(tonumber(q.favor) or 0) + paid);
+			for n = 1, tonumber(costs.MaxVotes) or 0 do
+				local price = n == 1 and 0 or tonumber(costs[n - 1]);
+				if price == nil or price > cap then break; end
+				local wo, wt = outcome(1, want, n);
+				if wo == 1 and wt == want then
+					rec.choice, rec.winner_option, rec.winner = "seat", 1, want;
+					rec.before_option, rec.before_target, rec.before_votes = option, mine, votes;
+					rec.seat_votes, rec.seat_price = n, price;
+					return 1, at, n, rec;
+				end
+			end
+		end
+	end
 	-- ★★ OPT-IN (`WcMilitaryEdge`, off unless set): MILITARY ADVISORY IN A
 	-- DUEL. Its option A gives one promotion class +5 Combat Strength, option
 	-- B takes 5, for every player's units of that class. Two-major games are
@@ -26946,6 +27216,7 @@ CivvisBoard = { stats = { capped = 0, no_reach = 0, escort_cap_synced = 0,
 	                         settler_barbarian_combat_capture_held = 0,
 	                         settler_barbarian_combat_guard_held = 0,
 	                         settler_barbarian_combat_guard_rescued = 0,
+	                         settler_capture_lesser_exposure = 0,
 	                         builder_barbarian_capture_held = 0,
 	                         builder_capture_escaped = 0,
 	                         active_fire_civilian_held = 0,
@@ -26963,6 +27234,7 @@ CivvisBoard.reset = function()
 	                     settler_barbarian_combat_capture_held = 0,
 	                     settler_barbarian_combat_guard_held = 0,
 	                     settler_barbarian_combat_guard_rescued = 0,
+	                     settler_capture_lesser_exposure = 0,
 	                     builder_barbarian_capture_held = 0,
 	                     builder_capture_escaped = 0,
 	                     active_fire_civilian_held = 0,
@@ -27473,25 +27745,72 @@ end;
 -- the fallback radius. The caller owns the threat predicate
 -- because scouts use their measured geometric floor, while combat units prefer
 -- their path query and then a BaseMoves fallback.
+--
+-- `lesser` (the combat Settler hold only): when no reachable tile is out of
+-- every threat, the escape may still be the reachable tile LESS exposed than
+-- the one the Settler stands on -- fewer threats reach it, or as many reach it
+-- from farther away. Holding is then the worst answer on offer. Live run
+-- 20261213T005314Z t41: a Warrior stood adjacent at (23,13); the brain sent
+-- the Settler two tiles away, both legs were refused because the Warrior's
+-- BaseMoves reached them, and the Settler held at distance 1 and was captured.
+-- Of 51 Settler captures in 117 runs of 12-11..13, 22 came on the turn of a
+-- capture hold or the turn after, 11 of them with the refused leg farther
+-- from the hostile than the held tile. A tile no better than the origin is
+-- never chosen, so the hold still stands when standing is as good as moving.
+-- Threats reaching (x, y), and the plot distance to the nearest of them.
+CivvisBoard.civilianExposure = function(x, y, threats, threatReaches)
+	local reaching, nearest = 0, 9999;
+	for _, threat in ipairs(threats) do
+		if threatReaches(threat, x, y) then
+			reaching = reaching + 1;
+			local d = tonumber(threat.x ~= nil and threat.y ~= nil and try(function()
+				return Map.GetPlotDistance(x, y, threat.x, threat.y);
+			end, 0)) or 0;
+			if d < nearest then nearest = d; end
+		end
+	end
+	return reaching, nearest;
+end;
+
+-- Whether (ax, ay) is strictly less exposed than (bx, by): fewer threats
+-- reach it, or as many reach it from farther away.
+CivvisBoard.lessExposed = function(ax, ay, bx, by, threats, threatReaches)
+	local ar, an = CivvisBoard.civilianExposure(ax, ay, threats, threatReaches);
+	local br, bn = CivvisBoard.civilianExposure(bx, by, threats, threatReaches);
+	return ar < br or (ar == br and an > bn);
+end;
+
 CivvisBoard.findSettlerCaptureEscape = function(settler, fromX, fromY, wantX, wantY,
-		threats, threatReaches, shelterOwner)
-	local candidates = {};
+		threats, threatReaches, shelterOwner, lesser)
+	local candidates, exposed = {}, {};
 	local checked = { [fromX .. ":" .. fromY] = true };
+	local function exposure(x, y)
+		return CivvisBoard.civilianExposure(x, y, threats, threatReaches);
+	end
 	local function consider(x, y)
 		local key = x .. ":" .. y;
 		if checked[key] then return; end
 		checked[key] = true;
 		if not CivvisBoard.reachesThisTurn(settler, x, y) then return; end
-		-- Only a Settler caller names `shelterOwner`; the Builder hold keeps its
-		-- own naval-raider reading of a city doorway.
-		if not CivvisBoard.ownCityShelters(shelterOwner, x, y) then
-			for _, threat in ipairs(threats) do
-				if threatReaches(threat, x, y) then return; end
-			end
-		end
 		local distance = tonumber(try(function()
 			return Map.GetPlotDistance(x, y, wantX, wantY);
 		end, 9999)) or 9999;
+		-- Only a Settler caller names `shelterOwner`; the Builder hold keeps its
+		-- own naval-raider reading of a city doorway.
+		if not CivvisBoard.ownCityShelters(shelterOwner, x, y) then
+			if lesser then
+				local reaching, nearest = exposure(x, y);
+				if reaching > 0 then
+					exposed[#exposed + 1] = { x = x, y = y, distance = distance,
+						reaching = reaching, nearest = nearest };
+					return;
+				end
+			else
+				for _, threat in ipairs(threats) do
+					if threatReaches(threat, x, y) then return; end
+				end
+			end
+		end
 		candidates[#candidates + 1] = { x = x, y = y, distance = distance };
 	end
 	local frontier = { { x = fromX, y = fromY } };
@@ -27530,7 +27849,28 @@ CivvisBoard.findSettlerCaptureEscape = function(settler, fromX, fromY, wantX, wa
 		if a.x ~= b.x then return a.x < b.x; end
 		return a.y < b.y;
 	end);
-	return candidates[1];
+	if candidates[1] ~= nil or not lesser then return candidates[1]; end
+	local hereReaching, hereNearest = exposure(fromX, fromY);
+	local better = {};
+	for _, c in ipairs(exposed) do
+		if c.reaching < hereReaching
+				or (c.reaching == hereReaching and c.nearest > hereNearest) then
+			better[#better + 1] = c;
+		end
+	end
+	table.sort(better, function(a, b)
+		if a.reaching ~= b.reaching then return a.reaching < b.reaching; end
+		if a.nearest ~= b.nearest then return a.nearest > b.nearest; end
+		if a.distance ~= b.distance then return a.distance < b.distance; end
+		if a.x ~= b.x then return a.x < b.x; end
+		return a.y < b.y;
+	end);
+	local best = better[1];
+	if best ~= nil then
+		best.lesser = true;
+		best.fromReaching, best.fromNearest = hereReaching, hereNearest;
+	end
+	return best;
 end;
 
 CivvisBoard.isCombatEscort = function(unit)
@@ -28155,11 +28495,36 @@ CivvisBoard.holdVisibleBarbarianCombatCaptureLegs = function(pid, turn, rows)
 			end
 		end
 		if currentThreat then
+			-- With no tile out of every threat, take the reachable tile less
+			-- exposed than this one rather than hold where the threat already
+			-- reaches (see `findSettlerCaptureEscape`). A combat unit sharing
+			-- the tile may be what keeps the Settler: then only a planner leg
+			-- that is itself a retreat -- the brain has priced that guard and
+			-- found it wanting -- releases the Settler from its side.
+			local lesser = CivvisBoard.lessExposed(heldLeg.sentX, heldLeg.sentY,
+				heldLeg.fromX, heldLeg.fromY, threats, threatReaches);
+			if not lesser then
+				lesser = true;
+				eachUnit(player, function(candidate)
+					if not lesser then return; end
+					local guardId = tonumber(try(function() return candidate:GetID(); end, nil));
+					local guardX = tonumber(try(function() return candidate:GetX(); end, nil));
+					local guardY = tonumber(try(function() return candidate:GetY(); end, nil));
+					if guardId ~= nil and guardId ~= settlerId and guardX == heldLeg.fromX
+							and guardY == heldLeg.fromY and CivvisBoard.isCombatEscort(candidate) then
+						lesser = false;
+					end
+				end);
+			end
 			local escape = CivvisBoard.findSettlerCaptureEscape(
 				liveUnit(pid, settlerId), heldLeg.fromX, heldLeg.fromY,
-				heldLeg.wantX, heldLeg.wantY, threats, threatReaches, pid);
+				heldLeg.wantX, heldLeg.wantY, threats, threatReaches, pid, lesser);
 			if escape ~= nil then
 				heldLeg.row.x, heldLeg.row.y = escape.x, escape.y;
+				if escape.lesser then
+					CivvisBoard.stats.settler_capture_lesser_exposure =
+						CivvisBoard.stats.settler_capture_lesser_exposure + 1;
+				end
 				emit("settler_capture_escape", {
 					turn = turn, settler = settlerId,
 					from = { heldLeg.fromX, heldLeg.fromY },
@@ -28168,6 +28533,9 @@ CivvisBoard.holdVisibleBarbarianCombatCaptureLegs = function(pid, turn, rows)
 					reach = heldLeg.reachKind,
 					threat_kind = heldLeg.threat.name, threat = heldLeg.threat.id,
 					threat_pos = { heldLeg.threat.x, heldLeg.threat.y },
+					lesser = escape.lesser == true,
+					reaching = escape.reaching, from_reaching = escape.fromReaching,
+					nearest = escape.nearest, from_nearest = escape.fromNearest,
 				});
 				held[settlerId] = nil;
 			end
@@ -30026,6 +30394,10 @@ local function applyOrders(player, pid, turn, rows)
 		-- current tile when the host could prove the rescue leg this turn.
 		settler_barbarian_combat_guard_rescued =
 			CivvisBoard.stats.settler_barbarian_combat_guard_rescued,
+		-- An exposed Settler with no tile out of every threat was sent to the
+		-- reachable tile less exposed than its own instead of being held there.
+		settler_capture_lesser_exposure =
+			CivvisBoard.stats.settler_capture_lesser_exposure,
 		-- Builders are civilians as well.  These are visible barbarian capture
 		-- legs held by the host bridge, plus proven escapes for Builders that were
 		-- already exposed before the current order frame.
@@ -31235,7 +31607,8 @@ CivvisQueue.checkAiPhaseStall = function()
 	-- lock still held, with the context and turn that took it.
 	local held, overflow = {}, nil;
 	CivvisK.guard(function()
-		local ledger = ExposedMembers.CivvisEventLocks;
+		local ledger = ExposedMembers and ExposedMembers.CivvisEventLocks;
+		if type(ledger) ~= "table" or type(ledger.held) ~= "table" then return; end
 		for id, entry in pairs(ledger.held) do
 			held[#held + 1] = { id = id, ctx = entry.ctx, turn = entry.turn, at = entry.at };
 		end
@@ -32980,6 +33353,10 @@ local function tick()
 							end, nil)),
 							rivalPoints = CivvisRivalPoints(candidates),
 							playerTargets = r.TargetType == "PlayerType",
+							finalMajors = entry == list[#list] and (rtype == "WC_RES_TRADE_TREATY"
+								or rtype == "WC_RES_WORLD_IDEOLOGY") and try(function()
+									return PlayerManager.GetAliveMajorIDs();
+								end, nil) or nil,
 							majors = rtype == "WC_RES_MILITARY_ADVISORY" and try(function()
 								return #PlayerManager.GetAliveMajorIDs(); end, nil) or nil,
 							unitClasses = rtype == "WC_RES_MILITARY_ADVISORY"

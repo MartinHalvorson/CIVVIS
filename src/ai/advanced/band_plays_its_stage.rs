@@ -37,6 +37,15 @@
 //! offered to other bands. The Arena Rock pick played for the first time
 //! fifteen turns later. Other promotions can open sites of their own, so
 //! an absent highlight cannot disqualify those sites.
+//!
+//! A new Culture band choosing its first promotion needs to get to a
+//! concert. In 36 retained opening menus with Roadies the seat took it
+//! zero times. Eleven picks instead paid in Gold, Loyalty or conversion.
+//! In 20261211T050021Z band 11534371 took Indie on turn 175 and first
+//! played on 187. The host's ROCKBAND_ROADIES gives +4 Movement, doubling
+//! an ordinary band's land allowance. Use the existing mobility premium
+//! when the level chooser found no matching reachable venue. Goes to 11
+//! still outranks it and later promotions keep their career valuation.
 
 use super::*;
 use crate::shared_sort::SharedSort;
@@ -348,9 +357,14 @@ impl AdvancedAi {
                 let score = if let Some(stage) = stage {
                     stage
                 } else if effects.contains_key("movement") {
-                    // Roadies reaches more stages; worth more once the band
-                    // already has somewhere it can survive.
-                    let mobility = if held_bonus > 0 && held_stages >= 5 {
+                    // The level chooser above already took any promotion
+                    // that raises the level on a reachable stage.
+                    let first_tour = unit.promotions.is_empty()
+                        && self.base.band_plays_at_level_three
+                        && self.base.band_plays_what_it_can_reach
+                        && !self.lane_lost
+                        && self.active_victory_target(g) == Some(VictoryTarget::Culture);
+                    let mobility = if first_tour || (held_bonus > 0 && held_stages >= 5) {
                         1.15
                     } else {
                         0.8
@@ -375,6 +389,9 @@ impl AdvancedAi {
 }
 
 #[cfg(test)]
+mod first_tour_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::ai::BasicAi;
@@ -382,7 +399,7 @@ mod tests {
     use crate::name;
     use std::sync::Arc;
 
-    fn world_with_theaters() -> (Game, u32) {
+    pub(super) fn world_with_theaters() -> (Game, u32) {
         let mut game = Game::new_full(2, 40, 16, 472_501, 250, 0, false);
         for uid in game.units.keys().copied().collect::<Vec<_>>() {
             game.remove_unit(uid);

@@ -15,6 +15,8 @@
 //! `pick_item`, stays in `ai.rs` for now because an open PR edits it.
 
 use super::*;
+
+mod plaza_neighbors;
 use crate::shared_sort::SharedSort;
 
 impl BasicAi {
@@ -855,6 +857,9 @@ impl BasicAi {
             && ((n_cities + settlers) as f64) < self.w.city_target
             && (g.turn as f64) < self.w.settler_stop_turn
             && self.has_practical_settle_site(g, pid)
+            // `delegated-settler-asks-the-walker`: and a seat the walker
+            // would take. `true` outside the strategic delegation.
+            && self.settler_seat_admits(cid, settlers)
         {
             let settler = Item::Unit {
                 unit: crate::name!("settler"),
@@ -1341,16 +1346,29 @@ impl BasicAi {
                 in_window,
             } = self.settler_gates(g, pid, city_pop, n_cities, settlers);
             if room && none_in_flight && grown && in_window {
-                if self.has_practical_settle_site(g, pid) {
+                let practical = self.has_practical_settle_site(g, pid);
+                if practical && self.settler_seat_admits(cid, settlers) {
                     return Some(Item::Unit {
                         unit: crate::name!("settler"),
                     });
                 }
-                think!(self.journal, Cities, Detail,
-                       "No settler: every reachable site is refused";
-                       "{n_cities} cities against a target of {:.1}, and the site \
-                        search found nothing within reach",
-                       self.w.city_target);
+                if practical {
+                    think!(self.journal, Cities, Detail,
+                           "No settler: the walker would take no free seat from {}",
+                           g.cities[&cid].name;
+                           "delegated-settler-asks-the-walker: {settlers} settler{} out or \
+                            queued against {} the site gate admits from this city; {n_cities} \
+                            cities against a target of {:.1}",
+                           if settlers == 1 { "" } else { "s" },
+                           self.settler_seat_cap(cid).unwrap_or(0),
+                           self.w.city_target);
+                } else {
+                    think!(self.journal, Cities, Detail,
+                           "No settler: every reachable site is refused";
+                           "{n_cities} cities against a target of {:.1}, and the site \
+                            search found nothing within reach",
+                           self.w.city_target);
+                }
             } else if self.journal.wants(crate::reasoning::Level::Detail) {
                 let mut why: Vec<&str> = Vec::new();
                 if !room {
@@ -2805,6 +2823,23 @@ impl BasicAi {
         })
     }
 
+    /// `delegated-settler-asks-the-walker`: the Settler count below which
+    /// the lent site gate admits one more from `cid`, while the strategic
+    /// controller delegates. `None` outside that call, with the gene off, or
+    /// for a city that was not lent a cap.
+    pub(crate) fn settler_seat_cap(&self, cid: u32) -> Option<usize> {
+        self.settler_seat_caps
+            .as_ref()
+            .and_then(|caps| caps.get(&cid).copied())
+    }
+
+    /// Whether a Settler started in `cid` with `settlers` already alive or
+    /// queued would have a seat the walker takes. Always `true` with no cap
+    /// lent: every Settler arm then reads only its own gates.
+    pub(crate) fn settler_seat_admits(&self, cid: u32, settlers: usize) -> bool {
+        self.settler_seat_cap(cid).is_none_or(|cap| settlers < cap)
+    }
+
     /// Whether `cid` holds production for a Settler past half its price.
     fn settler_half_built(g: &Game, pid: usize, cid: u32) -> bool {
         let settler = Item::Unit {
@@ -2933,8 +2968,7 @@ impl BasicAi {
     }
 
     /// `plaza-in-the-district-list`: the empire's first Government Plaza for
-    /// `cid` when `plaza_wanted_here`, on the site whose district yields are
-    /// highest (ties to the lowest tile), if the city can produce it there.
+    /// `cid` when `plaza_wanted_here`, if the city can produce it there.
     pub(crate) fn plaza_item(g: &Game, pid: usize, cid: u32) -> Option<Item> {
         if !Self::plaza_wanted_here(g, pid, cid) {
             return None;
@@ -2942,19 +2976,25 @@ impl BasicAi {
         Self::plaza_site_item(g, pid, cid)
     }
 
-    /// `plaza-in-the-district-list`: a Government Plaza for `cid` on its
-    /// highest-yield site (ties to the lowest tile), if it can produce one.
+    /// `plaza-in-the-district-list`: the Plaza pays its neighboring districts.
+    /// Use those yields and the land the city would lose to break site ties.
     pub(crate) fn plaza_site_item(g: &Game, pid: usize, cid: u32) -> Option<Item> {
         let plaza = Self::civ_district(g, pid, "government_plaza");
-        g.district_sites(cid, plaza)
-            .into_iter()
+        let sites = g.district_sites(cid, plaza);
+        let (_, first) = sites
+            .iter()
+            .copied()
             .map(|pos| (g.district_site_yields(plaza, pos).total(), pos))
-            .max_by(|a, b| a.0.total_cmp(&b.0).then(b.1.cmp(&a.1)))
-            .map(|(_, pos)| Item::District {
-                district: Name::new(&plaza),
-                pos,
-            })
-            .filter(|item| g.can_produce(pid, cid, item))
+            .max_by(|a, b| a.0.total_cmp(&b.0).then(b.1.cmp(&a.1)))?;
+        let item = |pos| Item::District {
+            district: plaza,
+            pos,
+        };
+        if !g.can_produce(pid, cid, &item(first)) {
+            return None;
+        }
+        let pos = plaza_neighbors::better_site(g, pid, cid, plaza, first, &sites).unwrap_or(first);
+        Some(item(pos))
     }
 
     /// `plaza-in-the-district-list`: the next Government Plaza building for a

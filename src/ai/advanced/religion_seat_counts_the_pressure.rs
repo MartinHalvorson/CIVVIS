@@ -309,10 +309,34 @@ impl AdvancedAi {
         )
     }
 
+    pub(super) fn take_adjacent_holdout_flip(
+        &self,
+        g: &mut Game,
+        pid: usize,
+        uid: u32,
+        offensive: bool,
+    ) -> bool {
+        let Some(city) = self.religion_seat_adjacent_holdout_flip(g, pid, uid, offensive) else {
+            return false;
+        };
+        let speaker = if g.units[&uid].kind == "missionary" {
+            "Missionary"
+        } else {
+            "Apostle"
+        };
+        if g.apply(pid, &Action::Spread { unit: uid }).is_err() {
+            return false;
+        }
+        think!(self.journal(), Faith, Decision,
+            "{} takes the adjacent conversion in {}", speaker, g.cities[&city].name;
+            "the host's observed pressure puts the city one charge away, and the conversion matters to the world majority race");
+        true
+    }
+
     /// Cash a known single-charge conversion in the last holdout before an
     /// Apostle marches off to fight. Also spend a charge otherwise reserved
-    /// for escort when it clinches an earlier majority with all the rival's
-    /// city banners read. Native Arabia 20261204T105503Z kept the final
+    /// for escort or scouting when it clinches an earlier majority.
+    /// Native Arabia 20261204T105503Z kept the final
     /// charge at Cahokia on turn 154 and at Chen on turn 178, each one city
     /// short of winning that majority. Keep adjacent combat first.
     pub(super) fn religion_seat_adjacent_holdout_flip(
@@ -335,7 +359,7 @@ impl AdvancedAi {
         let unit = g.units.get(&uid)?;
         let faith = g.players[pid].religion.as_deref()?;
         if unit.owner != pid
-            || unit.kind != "apostle"
+            || !matches!(unit.kind.as_str(), "apostle" | "missionary")
             || unit.religion.as_deref() != Some(faith)
             || unit.moves_left <= 0.0
             || unit.charges <= 0
@@ -371,9 +395,8 @@ impl AdvancedAi {
         {
             return None;
         }
-        // A last-charge escort may stand next to a city that settles one
-        // majority while other majors still need us. The observed rival
-        // headcount and city banners must account for that entire empire.
+        // A last-charge escort or scout may stand next to a city that
+        // settles one majority while other majors still need us.
         // Avoid guessing which city the untargeted host spread would select.
         if unit.charges == 1
             && self.keeps_its_last_charge(g, pid, uid)
@@ -386,6 +409,10 @@ impl AdvancedAi {
             && Self::adjacent_flip_clinches_native_majority(g, city.owner, faith)
         {
             return Some(cid);
+        }
+        // Only Apostles interrupt a hunt for progress short of a majority.
+        if unit.kind != "apostle" {
+            return None;
         }
         // A partial map must not certify a majority for the other majors.
         let mut converted = 0;
@@ -424,7 +451,10 @@ impl AdvancedAi {
             read += 1;
             held += usize::from(g.city_religion(city) == Some(faith));
         }
-        read == count && held == count / 2
+        // Sidon, 20261206T160742Z t83. Three of Phoenicia's seven cities
+        // already followed us among the five we knew. A fourth suffices
+        // even if every unseen city opposes us. Reject inconsistent totals.
+        read <= count && held == count / 2
     }
 
     /// The adjustment to the spreader's target score for each rival major's
@@ -461,8 +491,10 @@ impl AdvancedAi {
                 && !g.is_at_war(pid, rival.id)
                 // The target loop cannot use these scores. In the winning
                 // Saladin t167 board, this skips 14 of 17 city forecasts.
+                // `thin-majority-keeps-the-corps`: a majority no more than
+                // half plus one keeps its forecasts. Version one's verdict off.
                 && !(self.religion_finishes_majorities
-                    && Self::religion_campaign_has_converted_civ(g, rival.id, religion))
+                    && self.religion_campaign_releases_civ(g, rival.id, religion))
         }) {
             let cities: Vec<&crate::game::City> = g
                 .cities
