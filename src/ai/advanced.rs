@@ -64,6 +64,9 @@ mod native_capital_workshop_commitment;
 /// `purchases-and-founds-go-once-a-turn`: see
 /// `advanced/purchases_and_founds_go_once_a_turn.rs`.
 mod purchases_and_founds_go_once_a_turn;
+/// `sim-seat-reads-the-settler-lens`: see
+/// `advanced/sim_seat_reads_the_settler_lens.rs`.
+mod sim_seat_reads_the_settler_lens;
 
 /// The diplomatic turn: deals, alliances, war openings, the World Congress,
 /// envoys and spies. See `advanced/diplomacy.rs`.
@@ -7511,6 +7514,11 @@ pub struct AdvancedAi {
     /// near the capital. See `advanced/duel_war_learns_the_castle_2.rs`.
     /// Opt-in.
     duel_war_learns_the_castle_2: bool,
+    /// `captives-come-home-3`: version 3 of the family, carrying versions 1
+    /// and 2. While a rival races to space, the ransom ceiling counts half our
+    /// net Gold a turn at the mod's 25-turn book. See
+    /// `advanced/captives_come_home.rs`. Off by default.
+    captives_come_home_3: bool,
     /// `delegated-settler-asks-the-walker`: the delegated city governor
     /// starts a Settler only from a city the site gate would admit one from.
     /// Opt-in gene; see `advanced/delegated_settler_asks_the_walker.rs`.
@@ -7554,6 +7562,10 @@ pub struct AdvancedAi {
     /// yields once a Settler has walked fifteen turns. See
     /// `advanced/fog_yields_stranded.rs`. Off by default.
     fog_yields_to_a_stranded_settler: bool,
+    /// `fog-yields-to-a-stranded-settler-2`: version one's yield, for the
+    /// sites around the stranded Settler only. See
+    /// `advanced/fog_yields_stranded.rs`. Off by default.
+    fog_yields_to_a_stranded_settler_2: bool,
     /// `early-route-feeds-production`: within about 100 Online turns a
     /// route's Production outbids the foreign-Gold premium. See
     /// `advanced/early_route_production.rs`. Off by default.
@@ -8931,6 +8943,9 @@ pub struct AdvancedAi {
     /// Paid native queues before the adapter releases foreign production.
     /// City IDs are valid only on this frame's planning clone.
     native_frontier_production_observation: Option<(u32, BTreeMap<u32, f64>)>,
+    /// Opening queues before the native adapter releases foreign production.
+    /// Consumed by this frame's Builder policy check.
+    native_builder_review: Option<builder_policy::BuilderReview>,
     /// Original capital's host queue before any production is paused on the
     /// planning clone. The interceptor only claims a genuinely open slot.
     native_capital_ground_queue_observation: Option<(u32, u32, bool)>,
@@ -10705,6 +10720,11 @@ pub struct AdvancedAi {
     /// `advanced/religion_seat_builds_the_worship_house.rs`. Opt-in.
     religion_seat_builds_the_worship_house: bool,
     // ---- append: s-s ------------------------------------------------
+    /// `sim-seat-reads-the-settler-lens`: the observed seat's view reads the
+    /// board's settler lens while it holds a Settler, as the live seat reads
+    /// Civilization VI's. See `advanced/sim_seat_reads_the_settler_lens.rs`.
+    /// Off by default.
+    sim_seat_reads_the_settler_lens: bool,
     /// Opt-in gene `space-person-is-worth-the-wait`: a Science seat passes on
     /// a non-space Atomic or Information era Engineer or Scientist while a
     /// space-race person of the class is still to come. See
@@ -12440,6 +12460,10 @@ pub struct AdvancedAi {
     /// queue. See `advanced/trade_district_spares_the_claimed_zone.rs`.
     /// Opt-in.
     trade_district_spares_the_claimed_zone: bool,
+    /// `winning-capital-calls-every-taker`: the city whose capture wins by
+    /// Domination calls takers from any distance once its walls are down. See
+    /// `advanced/falling_city_takers.rs`. Opt-in.
+    winning_capital_calls_every_taker: bool,
     /// `diplomatic-lead-takes-the-lane` has handed this seat the Diplomatic
     /// lane. Set on the retarget and never cleared, like the retarget;
     /// read only by `handed-lane-keeps-the-competition`.
@@ -13314,6 +13338,7 @@ mod chemistry_before_the_rocket;
 /// table and at most three committed side objectives. Opt-in gene
 /// `boost-planner`; see `advanced/boost_planner.rs`.
 mod boost_planner;
+mod builder_policy;
 /// `builder-prices-travel-in-turns`: a Builder prices a walk in the turns it
 /// costs, not in hexes. See `advanced/builder_travel_turns.rs`.
 mod builder_travel_turns;
@@ -15107,6 +15132,7 @@ impl AdvancedAi {
             queue_claim_turns: BTreeMap::new(),
             reserve_garrisons_the_short_cities: false,
             // ---- append: s-s ----------------------------------------
+            sim_seat_reads_the_settler_lens: false,
             science_seat_builds_the_statue: false,
             science_seat_races_the_congress: false,
             science_seat_allies_2: false,
@@ -27135,7 +27161,7 @@ impl AdvancedAi {
         // turns lifts this clause. See `advanced/fog_yields_stranded.rs`.
         if self.frontier_loyalty
             && Self::beyond_loyalty_reach(g, pid, site)
-            && !self.fog_veto_yields(g, pid)
+            && !self.fog_veto_yields(g, pid, site)
         {
             return Some(
                 "it lies beyond the empire's Loyalty reach on ground the seat has not \
@@ -29398,6 +29424,7 @@ impl AdvancedAi {
         // any living-majors reading of this turn.
         self.retire_defeated_majors(g, pid);
         self.turn_start_policies = g.players[pid].policies.clone();
+        let builder_review = self.native_builder_review.take();
         let upkeep_review = self.host_upkeep_review(g, pid);
         let campus_review = self.host_campus_review(g, pid);
         // See `founder_faith` (`founder-spreads-only-its-faith`).
@@ -30656,6 +30683,9 @@ impl AdvancedAi {
         // objective. The final queue and the projected post-movement screen
         // still have to qualify, so the claim cannot displace a defender.
         self.claim_screened_first_campus(g, pid, &plan, screened_first_campus);
+        if let Some(review) = builder_review {
+            self.finish_host_builder_review(g, pid, review);
+        }
         if let Some(review) = upkeep_review {
             self.finish_host_upkeep_review(g, pid, review);
         }

@@ -112,3 +112,50 @@ fn a_body_beyond_the_reach_is_not_called() {
         .is_empty());
     assert_eq!(g.units[&knight].pos, far);
 }
+
+/// `winning-capital-calls-every-taker`: the fixture's target is the rival's
+/// original capital in a two-player game, so its capture wins. A Knight 17
+/// tiles out, beyond `TAKER_CALL_REACH`, is called in.
+#[test]
+fn the_winning_capital_calls_a_taker_from_beyond_the_reach() {
+    let far = (3, 10);
+    for (hp, base_gene) in [(20, false), (20, true), (WINNING_CAPITAL_CALL_HP, false)] {
+        let (mut g, mut ai, plan, target) = fixture(hp);
+        assert!(AdvancedAi::capture_completes_domination(&g, 0, target));
+        let knight = g.spawn_test_unit("knight", 0, far);
+        ai.falling_city_calls_the_takers = base_gene;
+        ai.winning_capital_calls_every_taker = true;
+        let reserved = ai.plan_falling_city_takers(&mut g, 0, &plan, &BTreeSet::new());
+        assert!(reserved.contains(&knight), "hp {hp}, base gene {base_gene}");
+        assert!(
+            g.wdist(g.units[&knight].pos, (20, 10)) < g.wdist(far, (20, 10)),
+            "hp {hp}, base gene {base_gene}: the knight closed in"
+        );
+    }
+}
+
+#[test]
+fn the_winning_capital_waits_off_the_gene_above_its_health_or_without_the_win() {
+    for case in ["off", "healthy city", "walls", "not the win"] {
+        let (mut g, mut ai, plan, target) = fixture(20);
+        let far = (3, 10);
+        let knight = g.spawn_test_unit("knight", 0, far);
+        ai.falling_city_calls_the_takers = true;
+        ai.winning_capital_calls_every_taker = true;
+        match case {
+            "off" => ai.winning_capital_calls_every_taker = false,
+            "healthy city" => g.cities.get_mut(&target).unwrap().hp = WINNING_CAPITAL_CALL_HP + 1,
+            "walls" => g.cities.get_mut(&target).unwrap().wall_hp = 100,
+            // A capital we have never seen leaves the Domination count
+            // unknown, so the capture is not known to win.
+            "not the win" => g.cities.get_mut(&target).unwrap().is_capital = false,
+            _ => unreachable!(),
+        }
+        assert!(
+            ai.plan_falling_city_takers(&mut g, 0, &plan, &BTreeSet::new())
+                .is_empty(),
+            "{case}"
+        );
+        assert_eq!(g.units[&knight].pos, far, "{case}");
+    }
+}

@@ -21,6 +21,8 @@ use crate::shared_sort::SharedSort;
 
 #[cfg(test)]
 mod progress_cost_tests;
+#[cfg(test)]
+mod urban_defense_tests;
 
 impl Game {
     pub fn item_cost(&self, item: &Item) -> f64 {
@@ -874,8 +876,19 @@ impl Game {
                     }
                 }
                 // All required building families were checked above.
-                if spec.outer_defense > 0 && city.wall_hp < self.city_max_wall_hp(city) {
-                    return false;
+                if spec.outer_defense > 0 {
+                    if city.wall_hp < self.city_max_wall_hp(city) {
+                        return false;
+                    }
+                    // STEEL_UNLOCK_URBAN_DEFENSES closes new starts. The
+                    // native menu keeps work already paid for, even paused
+                    // walls whose exported progress rounds down to zero.
+                    if !self.host_buildable.contains_key(&cid)
+                        && self.tree_effect(pid, crate::name!("urban_defenses")) > 0.0
+                        && self.item_invested_production(cid, item) <= 0.0
+                    {
+                        return false;
+                    }
                 }
                 if spec
                     .effects

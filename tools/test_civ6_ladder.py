@@ -3199,8 +3199,9 @@ class BloblessFirstFetchTests(unittest.TestCase):
         listings = [argv for argv in seen if "ls-remote" in argv]
         self.assertTrue(listings and all("origin" in argv for argv in listings))
 
-    def test_a_whole_ledger_keeps_fetching_from_origin(self):
+    def test_a_whole_ledger_gets_the_ledger_remote_on_its_next_fetch(self):
         _git(self.work, "fetch", "-q", "origin", "+refs/heads/ledger:refs/remotes/origin/ledger")
+        self.assertEqual(self.missing(self.work, "refs/remotes/origin/ledger"), set())
         seen = []
         real = civ6_ladder._run_bounded
 
@@ -3211,10 +3212,55 @@ class BloblessFirstFetchTests(unittest.TestCase):
         with patch.object(civ6_ladder, "_run_bounded", recording):
             civ6_ladder.ledger_tip(self.work, env=PROBE)
         fetch = [argv for argv in seen if "fetch" in argv][0]
-        self.assertEqual(fetch[fetch.index("fetch") + 2], "origin")
-        self.assertNotIn(civ6_ladder.LEDGER_FIRST_FETCH_FILTER, fetch)
-        self.assertEqual(self.config_keys("remote.origin" + civ6_ladder.LEDGER_PROMISOR_SUFFIX),
-                         set())
+        ledger_remote = "origin" + civ6_ladder.LEDGER_PROMISOR_SUFFIX
+        self.assertEqual(fetch[fetch.index("fetch") + 3], ledger_remote)
+        self.assertIn(civ6_ladder.LEDGER_FIRST_FETCH_FILTER, fetch)
+        self.assertEqual(_git(self.work, "config", "--get", f"remote.{ledger_remote}.skipFetchAll"), "true")
+        # `origin` is left as it was, and what the clone held is still held.
+        self.assertEqual(self.config_keys("remote.origin."), {"remote.origin.url", "remote.origin.fetch"})
+        self.assertEqual(self.missing(self.work, "refs/remotes/origin/ledger"), set())
+
+    def test_a_whole_ledger_follows_a_branch_whose_logs_were_rewritten(self):
+        # This clone holds the ledger whole, as every clone did before the
+        # first fetch learned to leave the logs behind.
+        _git(self.work, "fetch", "-q", "origin", "+refs/heads/ledger:refs/remotes/origin/ledger")
+        before = _git(self.work, "rev-parse", "refs/remotes/origin/ledger")
+        # The branch is replaced by one with the same files, the log written
+        # again (the rewrite that takes a name out of it), on a history of
+        # its own: nothing the clone holds is an ancestor of the new tip.
+        seat = Path(self.tmp.name) / "seat"
+        old_log = _git(self.origin, "ls-tree", "-r", "refs/heads/ledger",
+                       "runs/civvis-1/events.jsonl.gz").split()[2]
+        scratch = Path(self.tmp.name) / "rewritten"
+        scratch.mkdir()
+        (scratch / "log").write_bytes(b"the same run, its log written again\n" * 2000)
+        new_log = _git(seat, "hash-object", "-w", str(scratch / "log"))
+        listing = _git(seat, "ls-tree", "-r", "refs/remotes/origin/ledger")
+        self.assertIn(old_log, listing)
+        index = {**os.environ, **PROBE, "GIT_INDEX_FILE": str(scratch / "index")}
+
+        def plumbing(*args: str, stdin: bytes = b"") -> str:
+            return subprocess.run(["git", "-C", str(seat), *args], check=True, env=index, input=stdin,
+                                  capture_output=True).stdout.decode().strip()
+
+        plumbing("update-index", "--add", "--index-info", stdin=listing.replace(old_log, new_log).encode() + b"\n")
+        replaced = plumbing("commit-tree", plumbing("write-tree"), "-m", "ledger: the same runs, logs rewritten")
+        _git(seat, "push", "-q", "--force", "origin", f"{replaced}:refs/heads/ledger")
+
+        tip = civ6_ladder.ledger_tip(self.work, env=PROBE)
+        self.assertEqual(tip, replaced)
+        self.assertNotEqual(subprocess.run(["git", "-C", str(self.work), "merge-base", before, tip],
+                                           capture_output=True).returncode, 0)
+        # The rewritten log did not come down: only the listing did.
+        self.assertEqual(self.missing(self.work, tip), {new_log})
+        # And this clone still publishes, onto the new history.
+        self.assertEqual(civ6_ladder.publish_run("civvis-2", self.runs, repo=self.work, env=PROBE), "published")
+        landed = _git(self.origin, "rev-parse", "refs/heads/ledger")
+        self.assertEqual(_git(self.origin, "rev-parse", f"{landed}^"), replaced)
+        on_branch = _git(self.origin, "ls-tree", "-r", "--name-only", "refs/heads/ledger").splitlines()
+        self.assertIn("runs/civvis-1/events.jsonl.gz", on_branch)
+        self.assertIn("runs/civvis-2/events.jsonl.gz", on_branch)
+        self.assertEqual(self.config_keys("remote.origin."), {"remote.origin.url", "remote.origin.fetch"})
 
 
 class ResultRowTests(unittest.TestCase):
