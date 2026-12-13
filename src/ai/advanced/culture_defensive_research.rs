@@ -68,7 +68,12 @@ impl AdvancedAi {
         if !self.native_duel_wall_profile(g, pid) {
             return None;
         }
-        Self::native_duel_next_wall(g, Self::capital_watch_city(g, pid)?)
+        let capital = Self::capital_watch_city(g, pid)?;
+        // `duel-war-learns-the-castle-3`: an unwalled capital's first tier,
+        // Ancient Walls behind Masonry. `None` with the gene off. See
+        // `advanced/duel_war_learns_the_castle_3.rs`.
+        Self::native_duel_next_wall(g, capital)
+            .or_else(|| self.duel_castle_3_ancient_wall(g, capital))
     }
 
     /// Being at peace does not put the captured frontier back in our hands.
