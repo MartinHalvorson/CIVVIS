@@ -193,7 +193,7 @@ impl AdvancedAi {
 
     /// Version two: whether an at-war major's land or naval soldier stands
     /// within [`MONUMENT_THREAT_RADIUS`] tiles of `pos`.
-    fn monument_city_under_arms(g: &Game, pid: usize, pos: Pos) -> bool {
+    pub(super) fn monument_city_under_arms(g: &Game, pid: usize, pos: Pos) -> bool {
         g.units.values().any(|unit| {
             unit.owner != pid
                 && g.players

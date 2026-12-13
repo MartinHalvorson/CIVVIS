@@ -578,18 +578,32 @@ impl Game {
             let state = (hash ^ value).wrapping_mul(SEED);
             state ^ (state >> 29)
         };
-        let units = self
-            .units
-            .values()
-            .fold(self.units.len() as u64, |hash, unit| {
-                mix(hash, (u64::from(unit.id) << 8) | unit.owner as u64)
-            });
-        let cities = self
-            .cities
-            .values()
-            .fold(self.cities.len() as u64, |hash, city| {
-                mix(hash, (u64::from(city.id) << 8) | city.owner as u64)
-            });
+        // Each fold is kept with the stamp it was taken at: every write to
+        // the unit roster moves `Units::vision_epoch` and every write to the
+        // city roster moves `Cities::generation`, so an equal stamp is the
+        // same roster and the same fold.
+        let units = kept_fold(
+            &self.query_memo.move_watch_units,
+            self.units.vision_epoch(),
+            || {
+                self.units
+                    .values()
+                    .fold(self.units.len() as u64, |hash, unit| {
+                        mix(hash, (u64::from(unit.id) << 8) | unit.owner as u64)
+                    })
+            },
+        );
+        let cities = kept_fold(
+            &self.query_memo.move_watch_cities,
+            self.cities.generation(),
+            || {
+                self.cities
+                    .values()
+                    .fold(self.cities.len() as u64, |hash, city| {
+                        mix(hash, (u64::from(city.id) << 8) | city.owner as u64)
+                    })
+            },
+        );
         OrdinaryMoveWatch {
             on_a_city_centre: self
                 .units
@@ -4899,16 +4913,13 @@ impl Game {
     pub(super) fn install_government(&mut self, pid: usize, g: &str) {
         self.players[pid].government = Some(g.to_string());
         self.players[pid].past_governments.insert(g.to_string());
+        if self.government_tier(pid) == Some(1) && !self.players[pid].tier_one_legacy_unlocked {
+            self.players[pid].tier_one_government = Some(Name::new(g));
+        }
         self.note_government_tier_moment(pid, g);
         self.players[pid].pending_government = None;
         self.players[pid].anarchy_turns = 0;
-        // new slot layout: drop slotted cards until they fit again
-        while !self.policies_fit(pid, &self.players[pid].policies)
-            && !self.players[pid].policies.is_empty()
-        {
-            let drop = *self.players[pid].policies.iter().next_back().unwrap();
-            self.players[pid].policies.remove(&drop);
-        }
+        self.prune_policies_to_government(pid);
         self.note(pid, "General", format!("adopted {}", pretty(g)), None);
     }
 
@@ -5920,6 +5931,12 @@ impl Game {
     /// base unit and Armies/Armadas cost 200%; policy reductions then apply
     /// once because each formation is a single unit on the map.
     pub(super) fn unit_gold_maintenance_cost(&self, pid: usize, unit: &Unit) -> f64 {
+        // The suzerain pays for the levy up front. The host still quotes a
+        // price for the unit's type and formation, but its treasury omits
+        // that charge (and any saving on it) until the unit is returned.
+        if unit.levied_from.is_some() {
+            return 0.0;
+        }
         // An arena has no empire behind it — no cities, no income, no
         // treasury — so an army on one costs nothing to keep. Charged the
         // ordinary upkeep, a Tactics side would run a deficit it could never
@@ -5965,14 +5982,43 @@ impl Game {
         if let Some(total) = self.host_maintenance.get(&pid).and_then(|bill| bill.units) {
             return total.max(0.0);
         }
+        self.modeled_unit_maintenance(pid)
+    }
+
+    /// Reprice each formation under the board's current policies. The host
+    /// quotes each unit before discounts (ReportScreen.lua:306-334), but
+    /// its treasury total already includes the deck it actually played.
+    /// That total cannot answer what a different deck would cost.
+    pub(crate) fn modeled_unit_maintenance(&self, pid: usize) -> f64 {
+        if self.is_arena() {
+            return 0.0;
+        }
         let units = self
             .player_unit_ids(pid)
             .into_iter()
             .map(|uid| self.unit_gold_maintenance_cost(pid, &self.units[&uid]))
             .sum::<f64>();
-        units
-            + self.spies.values().filter(|spy| spy.owner == pid).count() as f64
-                * self.rules.units["spy"].maintenance
+        let agents = self.off_map_spy_count(pid);
+        if agents == 0 {
+            return units;
+        }
+        let discount = self.policy_effect(pid, crate::name!("unit_maintenance_discount"));
+        units + agents as f64 * (self.rules.units["spy"].maintenance - discount).max(0.0)
+    }
+
+    // A trained Spy has only a mission record. The live mirror also has
+    // a map unit of the same id (seat_live_spies), charged with the roster.
+    fn off_map_spy_count(&self, pid: usize) -> usize {
+        self.spies
+            .values()
+            .filter(|spy| {
+                spy.owner == pid
+                    && !self
+                        .units
+                        .get(&spy.id)
+                        .is_some_and(|unit| unit.owner == pid && unit.kind == "spy")
+            })
+            .count()
     }
 
     pub(super) fn building_district_is_active(&self, city: &City, building: impl AsName) -> bool {
@@ -7291,3 +7337,20 @@ mod found_city_movement_tests;
 
 #[cfg(test)]
 mod native_formation_actor_tests;
+
+/// The fold kept in `cell` when it was taken at `stamp`, else `fold()`, kept
+/// at `stamp` for the next ask (see [`Game::ordinary_move_watch`]).
+fn kept_fold(
+    cell: &std::cell::Cell<Option<(u64, u64)>>,
+    stamp: u64,
+    fold: impl FnOnce() -> u64,
+) -> u64 {
+    match cell.get() {
+        Some((at, folded)) if at == stamp => folded,
+        _ => {
+            let folded = fold();
+            cell.set(Some((stamp, folded)));
+            folded
+        }
+    }
+}

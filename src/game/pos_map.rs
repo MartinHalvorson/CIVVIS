@@ -86,6 +86,23 @@ impl CityIndex {
     }
 }
 
+impl super::Game {
+    /// City positions in tile order. A tile can have its coordinates
+    /// edited in place. Return a missing position for that slot so the
+    /// caller can fall back to looking up the map's current keys.
+    pub(crate) fn indexed_city_positions(&self) -> impl Iterator<Item = Option<crate::Pos>> + '_ {
+        self.city_by_pos
+            .slots()
+            .iter()
+            .zip(self.map.tiles.values().as_slice())
+            .enumerate()
+            .filter(|(_, (slot, _))| CityIndex::names_a_city(Some(slot)))
+            .map(|(i, (_, tile))| {
+                (self.map.tiles.index_of(tile.pos) == Some(i)).then_some(tile.pos)
+            })
+    }
+}
+
 /// The units standing on each tile, in the order they arrived, read through
 /// the tile grid's own index.
 ///

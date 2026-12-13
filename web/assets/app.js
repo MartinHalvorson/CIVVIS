@@ -7867,23 +7867,25 @@ function stateFrameSequence(st) {
 function adoptTiles(st) {
   const map = st && st.map;
   if (!map) return st;
-  if (Array.isArray(map.tiles)) {
-    tileStore = {seed: st.seed, turn: st.turn,
-                 finished:gameFinished(st),
-                 sequence:stateFrameSequence(st),
-                 tiles: map.tiles};
-    return st;
+  if (!Array.isArray(map.tiles)) {
+    const patch = map.tiles_changed;
+    if (!Array.isArray(patch)) return st;
+    if (!tileStore || tileStore.seed !== st.seed)
+      throw new Error("tile patch for a world this page is not holding");
+    const tiles = tileStore.tiles.slice();
+    for (const [at, tile] of patch) tiles[at] = tile;
+    map.tiles = tiles;
   }
-  const patch = map.tiles_changed;
-  if (!Array.isArray(patch)) return st;
-  if (!tileStore || tileStore.seed !== st.seed)
-    throw new Error("tile patch for a world this page is not holding");
-  const tiles = tileStore.tiles.slice();
-  for (const [at, tile] of patch) tiles[at] = tile;
+  if (map.sight_from_tiles === true) {
+    // Only a full-map spectator gets this marker. Use this frame's tile
+    // order, including any replacements, and keep both lists independent.
+    st.visible = map.tiles.map(tile => [tile.pos[0], tile.pos[1]]);
+    st.turn_visible = map.tiles.map(tile => [tile.pos[0], tile.pos[1]]);
+    delete map.sight_from_tiles;
+  }
   tileStore = {seed: st.seed, turn: st.turn,
                finished:gameFinished(st),
-               sequence:stateFrameSequence(st), tiles};
-  map.tiles = tiles;
+               sequence:stateFrameSequence(st), tiles: map.tiles};
   return st;
 }
 // Operator-requested simulation requirement: every published boundary is owed
@@ -7939,7 +7941,7 @@ function paintedQuery() {
   // server to hold the answer back until there is a next turn, and the human
   // game's one-off boot read wants the state that exists now.
   const held = SPEC && tileStore
-    ? `&have=${tileStore.seed}:${tileStore.turn}:${tileStore.finished ? 1 : 0}:${tileStore.sequence}` : "";
+    ? `&have=${tileStore.seed}:${tileStore.turn}:${tileStore.finished ? 1 : 0}:${tileStore.sequence}&sight=tiles` : "";
   const who = `&viewer=${VIEWER_ID}`;
   // The last thought this page holds. Naming it is what asks for the AI
   // reasoning delta and what keeps it to the handful of lines recorded since,
@@ -35042,11 +35044,9 @@ function pickTree(kind, n) {
 // ---------------------------------------------------------------- lens/tacks
 // ★★★★★ THE GROUND'S YIELDS, AS THE ENGINE ITSELF COUNTS THEM.
 //
-// `tile.yields` is `Game::workable_tile_yields` for a tile the seat can see
-// right now — the same function the citizen planner and the city's own totals
-// go through. Prefer it over anything derived here, because a derivation out of
-// the shipped catalogue is short by every term the ground carries and the
-// catalogue does not: the fertility a flood or an eruption left behind, the
+// `tile.yields` uses the engine's ground model with undiscovered resources
+// masked for the current perspective. The shipped catalogue alone misses
+// the fertility a flood or an eruption left behind, the
 // host's own per-plot reading on a mirrored board, a neighbouring feature's
 // adjacency, drought, fallout, flooding, and a pillaged improvement that pays
 // nothing. The operator's report was a live 3 Food 3 Production tile the board
@@ -35083,10 +35083,7 @@ function catalogTileYields(t) {
   if (t.hills) y.production += 1;
   if (t.feature && RULES.features) add(RULES.features[t.feature]);
   if (t.resource && RULES.resources) add(RULES.resources[t.resource]);
-  // ⚠ A PILLAGED IMPROVEMENT PAYS NOTHING until it is repaired
-  // (`Game::modeled_tile_yields` strips it), and this used to pay it in full.
-  if (t.improvement && t.improvement !== "barbarian_camp" && !t.pillaged && RULES.improvements)
-    add(RULES.improvements[t.improvement]);
+  addTileYields(y, tileImprovementYields(t));
   addTileYields(y, tileDisasterYields(t));
   if (t.drought) y.food = Math.max(0, y.food - 1);
   return tileYieldsSuppressed(t) ? emptyTileYields() : y;
@@ -37736,10 +37733,17 @@ function wonderTipLines(t) {
     `<span class="tip-breakdown">Wonder yields: ${tileDetailYieldWords(yields) || "none"}</span>`,
   ];
 }
+// The owner may have researched better Pastures. A live breakdown carries
+// that contribution separately. The engine total already includes it.
+function tileImprovementYields(t) {
+  if (!t.improvement || t.improvement === "barbarian_camp" || t.pillaged || tileYieldsSuppressed(t))
+    return null;
+  return t.improvement_yields ?? ruleSpec("improvements", t.improvement)?.yields;
+}
 function improvementTipLines(t) {
-  const yields = ruleSpec("improvements", t.improvement)?.yields;
+  const yields = tileImprovementYields(t);
   return [
-    "Improvement: " + titleCase(t.improvement),
+    "Improvement: " + titleCase(t.improvement) + (t.pillaged ? " (pillaged)" : ""),
     `<span class="tip-breakdown">Improvement yields: ${tileDetailYieldWords(yields) || "none"}</span>`,
   ];
 }
@@ -37810,8 +37814,7 @@ function tileBaseYieldLines(t) {
   const engine = engineTileYields(t);
   if (engine) {
     const named = tileBaseYields(t);
-    if (t.improvement && t.improvement !== "barbarian_camp" && !t.pillaged)
-      addTileYields(named, ruleSpec("improvements", t.improvement)?.yields);
+    addTileYields(named, tileImprovementYields(t));
     addTileYields(named, tileDisasterYields(t));
     const residual = emptyTileYields();
     for (const kind of TILE_TIP_YIELD_ORDER) residual[kind] = engine[kind] - named[kind];
