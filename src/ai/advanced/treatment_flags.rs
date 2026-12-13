@@ -513,6 +513,10 @@ impl AdvancedAi {
         /// 1 and 2): the ransom counts Gold a turn while a rival races to
         /// space; see `advanced/captives_come_home.rs`.
         captives_come_home_3 => enable_captives_come_home_3, disable_captives_come_home_3;
+        /// Opt-in gene `delegated-settler-asks-the-walker`: the delegated city
+        /// governor starts a Settler only from a city the site gate admits
+        /// one from; see `advanced/delegated_settler_asks_the_walker.rs`.
+        delegated_settler_asks_the_walker => enable_delegated_settler_asks_the_walker, disable_delegated_settler_asks_the_walker;
         // ---- append: e-f --------------------------------------------
         /// Opt-in `faith-strike-wipes-the-spreaders`; see
         /// `AdvancedAi::faith_strike_wipes_the_spreaders`.
@@ -601,6 +605,10 @@ impl AdvancedAi {
         /// for a unit that moved this turn; see
         /// `advanced/fortify_waits_a_turn.rs`.
         fortify_waits_a_turn => enable_fortify_waits_a_turn, disable_fortify_waits_a_turn;
+        /// Opt-in gene `frame-steps-past-a-refusal`: the turn's last frame
+        /// skips a refused order and runs the rest; see
+        /// `advanced/frame_steps_past_a_refusal.rs`.
+        frame_steps_past_a_refusal => enable_frame_steps_past_a_refusal, disable_frame_steps_past_a_refusal;
         /// Opt-in gene `founding-voyage-3`: version two's voyage holds one
         /// heading, follows the coast and sails for land once it was seen;
         /// see `advanced/maori_founds_from_the_sea.rs`.
@@ -1337,6 +1345,9 @@ impl AdvancedAi {
         /// war to a ground capture that reads Go. Opt-in; see
         /// `advanced/surge_arm_yields_to_the_capture.rs`.
         surge_arm_yields_to_the_capture => enable_surge_arm_yields_to_the_capture, disable_surge_arm_yields_to_the_capture;
+        /// Opt-in gene `statue-claim-counts-to-twenty`; see
+        /// `advanced/statue_claim_counts_to_twenty.rs`.
+        statue_claim_counts_to_twenty => enable_statue_claim_counts_to_twenty, disable_statue_claim_counts_to_twenty;
         // ---- append: t-z --------------------------------------------
         /// Opt-in gene `trader-braves-the-far-raid`; see
         /// `advanced/trader_braves_the_far_raid.rs`.
@@ -1422,6 +1433,10 @@ impl AdvancedAi {
         /// district claims leave a held Industrial Zone or Workshop in its
         /// queue; see `advanced/trade_district_spares_the_claimed_zone.rs`.
         trade_district_spares_the_claimed_zone => enable_trade_district_spares_the_claimed_zone, disable_trade_district_spares_the_claimed_zone;
+        /// Opt-in gene `unique-improvement-closes-the-dark-age`: the first
+        /// unique improvement closes a near-miss Dark Age; see
+        /// `advanced/unique_improvement_closes_the_age.rs`.
+        unique_improvement_closes_the_dark_age => enable_unique_improvement_closes_the_dark_age, disable_unique_improvement_closes_the_dark_age;
     }
 
     toggles! {

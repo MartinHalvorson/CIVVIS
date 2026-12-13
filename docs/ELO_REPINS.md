@@ -2516,6 +2516,53 @@ decisions / `0x60d7_e1cf_30b1_23fc`** to **17,084 decisions /
 five anchor profiles are unchanged. This re-pin records a rules boundary
 and does not establish stronger play.
 
+## v67 (2026-12-13) — Traders cost more as the empire advances
+
+The Gathering Storm Units rows for the Trader and Nihang specify
+`COST_PROGRESSION_GAME_PROGRESS` with a maximum of 400 percent of base
+cost. At 35 technologies and 27 civics on turn 128 of
+`civvis-t11-20261212T012206Z`, the host quoted 47 Production and 185 Gold
+for a Trader at Online speed. The simulator used to charge 20 and 80.
+On a mirrored board the host's purchase offer still takes precedence.
+
+Comparing the ordered actions of the same five legacy games, all five
+first differences follow Trader payments.
+
+* On 73, Rome spends 44 Production on its Trader. Its Slinger now has 34
+  of 35 instead of 38, so the Warrior order at action 409 waits.
+* On 31337, Rome has 41 of 43. At action 685 a different city starts a
+  Slinger while Rome finishes its Trader.
+* On 95000000, Athens has 40 of 43 and delays the Builder at action 1,133.
+* On 424242, China pays 180 Gold for a Trader instead of 160. Chengdu's
+  Monument purchase at action 1,491 waits one turn.
+* On 8675309, Chengdu has 48.6 of 52 and delays the Monument at action
+  1,124.
+
+The planner and profiles are unchanged. The total moves from **17,362
+decisions / `0x6c75_e65b_e5dc_65c2`** to **17,123 decisions /
+`0x349c_4164_fbad_2f23`**.
+
+## v66 (2026-12-13) — An Inspiration keeps its earned Culture
+
+Gathering Storm reprices a civic as the world advances
+(`Expansion2_GlobalParameters.xml`). Its existing progress survives.
+In `civvis-t11-20261207T003440Z`, Digital Democracy was boosted on turn
+144 in world era 6. When selected on turn 184 in era 8, the host showed
+717 Culture. Pricing the boost at selection would give 480. Pricing it
+when earned gives 720. The live mirror now uses the reported progress
+when available and the simulator keeps the grant until selection.
+
+On four profiles Craftsmanship cost 40 when inspired and 32 by the time
+it was chosen. Rome and Sumeria keep 16 Culture and China keeps 20.
+Repricing the grants would have reduced them to 12.8 and 16. The first
+changed action in each game is choosing State Workforce one turn sooner.
+Rome does so at action 2,033 on 31337 and 1,901 on 95000000, Sumeria
+at 3,006 on 424242 and China at 2,300 on 8675309. All 796 actions on
+seed 73 are unchanged.
+
+The same five profiles and planner move from **17,356 decisions /
+`0x0d56_0ed8_b26b_549d`** to **17,362 decisions / `0x6c75_e65b_e5dc_65c2`**.
+
 ## v65 (2026-12-13) — Revelation retires when Greece earns its Prophet
 
 The Gathering Storm `ObsoletePolicies` row for Revelation names the Great

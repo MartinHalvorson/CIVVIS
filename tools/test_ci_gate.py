@@ -354,13 +354,28 @@ class TheWorkflowKeepsTheBargain(unittest.TestCase):
             with self.subTest(job=name):
                 self.assertRegex(jobs[name], r'(?m)^      CARGO_PROFILE_CI_LTO: "off"$')
 
+    def test_a_red_run_names_every_failing_test(self):
+        """Stopping at the first failure cost a second trip through the gate
+        on a quarter of the branches that failed a test (`tests.yml` has the
+        count). Every command of the gate that runs Rust tests runs them all.
+        """
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        commands = re.findall(r"(?m)^\s+run: (cargo (?:nextest run|test)\b.*)$", workflow)
+        # The unit tests, the other targets, the doc-tests and the tools.
+        self.assertEqual(len(commands), 4, commands)
+        for command in commands:
+            with self.subTest(command=command):
+                self.assertIn(" --no-fail-fast", command)
+        # And none is hidden in a script block where the pattern cannot see it.
+        self.assertEqual(len(re.findall(r"\bcargo (?:nextest run|test) ", re.sub(r"(?m)^\s*#.*$", "", workflow))), 4)
+
     def test_the_two_nextest_jobs_take_every_test_target(self):
         """`--lib` and `--bins --test '*'` are everything nextest selects by
         default only while the crate has no example or bench target."""
         jobs = workflow_jobs()
-        self.assertIn("cargo nextest run --cargo-profile ci --locked --lib\n",
+        self.assertIn("cargo nextest run --cargo-profile ci --locked --lib --no-fail-fast\n",
                       jobs["cargo-test"] + "\n")
-        self.assertIn("cargo nextest run --cargo-profile ci --locked --bins --test '*'\n",
+        self.assertIn("cargo nextest run --cargo-profile ci --locked --bins --test '*' --no-fail-fast\n",
                       jobs["rust-target-tests"] + "\n")
         self.assertIn("cargo test --doc --profile ci --locked",
                       jobs["rust-target-tests"])

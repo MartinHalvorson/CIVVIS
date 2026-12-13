@@ -73,11 +73,8 @@ impl BasicAi {
     fn garrison_loyalty_reachable(g: &Game, pid: usize) -> bool {
         g.policy_effect(pid, "garrison_loyalty") > 0.0
             || g.civ_effect(pid, crate::name!("garrison_loyalty")) > 0.0
-            || {
-                let available = g.available_policies(pid);
-                available.contains(&crate::name!("limitanei"))
-                    || available.contains(&crate::name!("martial_law"))
-            }
+            || g.policy_available(pid, crate::name!("limitanei"))
+            || g.policy_available(pid, crate::name!("martial_law"))
     }
 
     /// A loyalty garrison stays while its city is below full Loyalty or

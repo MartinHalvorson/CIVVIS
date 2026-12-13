@@ -2851,9 +2851,9 @@ impl VisionCache {
 /// An AI still decides whether this unit is hostile and visible to its own
 /// seat. Once those filters have selected a unit, though,
 /// [`Game::attack_reach_from_flood`] reads only the board and that unit. Keep
-/// both products together: the target list is the answer callers need and the
-/// flood is the exact sensitivity input the envelope cache needs to decide
-/// whether that answer survives a later board change.
+/// the exact targets with the movement footprint used for invalidation.
+/// The footprint includes stops imposed by zones of control. Its one-tile
+/// border covers the steps that exhausted movement on terrain alone.
 #[derive(Debug)]
 pub(crate) struct AttackReachFromFlood {
     /// The target list is immutable once the flood has built it. Keeping it
@@ -6871,6 +6871,10 @@ pub struct Player {
     pub banked_eurekas: BTreeMap<Name, f64>,
     #[serde(default)]
     pub boosted_civics: BTreeSet<Name>,
+    /// Culture already credited on inspired civics awaiting selection.
+    /// Older saves carry only the boost flag.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub banked_inspirations: BTreeMap<Name, f64>,
     /// What this seat has seen, what it has done and what a host reported
     /// about it: none of it is read by the rules (`docs/CORE_STATE.md`), so
     /// none of it is the world. One shared pointer that a fork copies only if
@@ -6986,6 +6990,7 @@ impl Player {
             boosted_techs: BTreeSet::new(),
             banked_eurekas: BTreeMap::new(),
             boosted_civics: BTreeSet::new(),
+            banked_inspirations: BTreeMap::new(),
         }
     }
 }
@@ -12214,7 +12219,10 @@ impl Game {
     /// game borrowed, so neither can change under it. One site game asked
     /// this 1.5% of its time, mostly the same few effects of the same seat
     /// from every tile of every city.
-    pub fn tree_effect(&self, pid: usize, effect: &str) -> f64 {
+    ///
+    /// Interned keys reach the sources by slot, including on memo hits.
+    /// The same index accepts dynamic modifier keys by their text.
+    pub fn tree_effect(&self, pid: usize, effect: impl crate::specmap::SpecKey) -> f64 {
         match self.rules.tree_effects.get_key_value(effect) {
             Some((name, sources)) => {
                 crate::game::remembered(&self.query_memo.tree_effects, (pid, name.id()), || {
@@ -13284,7 +13292,7 @@ impl Game {
             // ranged and city shots use this defensive value; air strikes
             // against GDRs use their dedicated Anti-Air Strength instead.
             if u.kind == "giant_death_robot" {
-                s += self.tree_effect(u.owner, "gdr_armor");
+                s += self.tree_effect(u.owner, crate::name!("gdr_armor"));
             }
             s += self.governor_unit_defense_bonus(u);
             s += 3.0 * u.fortify_turns.clamp(0, 2) as f64;
