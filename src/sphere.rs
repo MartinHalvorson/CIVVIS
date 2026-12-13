@@ -158,12 +158,33 @@ type ShortSightArcRows = Box<[OnceLock<Box<[ShortSightArcEntry]>>]>;
 
 /// Full distance rows are valuable when one tile is compared with many
 /// others, but one row per tile turns a frequency-76 globe into an all-pairs
-/// table of more than six gigabytes. The byte budget keeps large worlds
-/// bounded while allowing a stock frequency-21 globe's complete 39 MB table:
-/// a fixed row-count cap used to stop that globe at 512 rows and force every
-/// later game back through point-to-point A* after the shared cache filled.
+/// table of more than three gigabytes even at one byte per entry. The byte
+/// budget keeps large worlds bounded while allowing stock globes to cache
+/// every row (frequency 21 fits in 19.5 MB at one byte per distance).
 const DISTANCE_ROW_CACHE_BYTES: usize = 64 * 1024 * 1024;
 const DISTANCE_ROW_ADMISSION_HITS: u16 = 8;
+/// Globes whose complete one-byte all-pairs distance matrix fits inside this
+/// budget (up to ~2,896 tiles, including the site's frequency-15 Tennis Ball
+/// globe at 5.07 MB and every tetrahedron) materialize that contiguous matrix
+/// once when the shared [`Sphere`] is built. Every `distance` and
+/// `distance_capped` call then becomes one non-atomic byte load with no
+/// binary search, no landmark scan, and half the memory of scattered `u16` rows.
+const FLAT_DISTANCE_MATRIX_BYTES: usize = 8 * 1024 * 1024;
+
+enum DistanceRow {
+    Bytes(Box<[u8]>),
+    Shorts(Box<[u16]>),
+}
+
+impl DistanceRow {
+    #[inline]
+    fn get(&self, index: usize) -> u16 {
+        match self {
+            DistanceRow::Bytes(row) => row[index] as u16,
+            DistanceRow::Shorts(row) => row[index],
+        }
+    }
+}
 
 /// What one thread may keep in [`RecentRows`] once the shared table is full.
 /// A frequency-76 globe runs out of shared rows during map generation, and
@@ -343,10 +364,17 @@ pub struct Sphere {
     /// globe's twelve pentagons, a tetrahedron's four corners. Their triangle
     /// inequalities are an admissible A* heuristic for any other pair.
     landmarks: Vec<Box<[u16]>>,
-    /// Full rows retained for reused endpoints. Each row has its own lock-free
-    /// read path; a single global read lock here added measurable overhead to
-    /// every long-distance comparison in map generation.
-    distance_rows: Vec<OnceLock<Box<[u16]>>>,
+    /// Complete contiguous `len × len` one-byte distance table for globes whose
+    /// full matrix fits in [`FLAT_DISTANCE_MATRIX_BYTES`] and whose diameter
+    /// fits in `u8` (`< 255`). Shared across all games of this frequency.
+    all_distances: Option<Box<[u8]>>,
+    /// Whether this globe's diameter is strictly below `u8::MAX`, allowing
+    /// one-byte rows in `distance_rows`.
+    compact_rows: bool,
+    /// Full rows retained for reused endpoints when `all_distances` is `None`.
+    /// Each row has its own lock-free read path; a single global read lock here
+    /// added measurable overhead to every long-distance comparison in mapgen.
+    distance_rows: Vec<OnceLock<DistanceRow>>,
     /// Long-distance misses observed at each endpoint. Waiting for repeated
     /// use keeps one-off candidates from consuming the bounded row cache.
     distance_hits: Vec<AtomicU16>,
@@ -687,14 +715,22 @@ impl Sphere {
             .map_or(0.0, |cell| trig::atan2(cell.center[1], cell.center[0]))
     }
 
-    /// Steps along the tile graph between two tiles. Exact: within
-    /// [`RING_RADIUS`] it is a table lookup, and past it the map is searched.
+    /// Steps along the tile graph between two tiles. Exact: on compact globes
+    /// it is a direct table load; on larger globes, cached rows and local
+    /// rings answer before searching.
+    #[inline]
     pub fn distance(&self, a: Pos, b: Pos) -> i32 {
         let (Some(from), Some(to)) = (self.index_of(a), self.index_of(b)) else {
             return hex::wdistance(a, b, self.width);
         };
+        if let Some(matrix) = self.all_distances.as_deref() {
+            return matrix[from as usize * self.pos.len() + to as usize] as i32;
+        }
         if from == to {
             return 0;
+        }
+        if let Some(distance) = self.cached_distance(from, to) {
+            return distance as i32;
         }
         // Adjacency is a common distance query in combat and movement gates.
         // The six-entry topology row answers it with integer comparisons and
@@ -702,29 +738,24 @@ impl Sphere {
         if self.adjacent[from as usize][..self.degree[from as usize] as usize].contains(&to) {
             return 1;
         }
-        if self.distance_rows[from as usize].get().is_some()
-            || self.distance_rows[to as usize].get().is_some()
-        {
-            if let Some(distance) = self.cached_distance(from, to) {
-                return distance as i32;
-            }
-        }
         let ring = &self.ring_indices[from as usize];
         if let Ok(at) = ring.binary_search_by_key(&to, |(index, _)| *index) {
             return ring[at].1 as i32;
         }
+        self.distance_long_uncached(from, to) as i32
+    }
 
+    fn distance_long_uncached(&self, from: u32, to: u32) -> u16 {
         if let Some(source) = self.cache_source(from, to) {
-            let row = self.search_all(source);
-            let distance = row[if source == from { to } else { from } as usize];
+            let row = self.search_all_row(source);
+            let distance = row.get(if source == from { to } else { from } as usize);
             self.cache_row(source, row);
-            return distance as i32;
+            return distance;
         }
         if let Some(distance) = self.recent_distance(from, to) {
-            return distance as i32;
+            return distance;
         }
-
-        self.search_between(from, to) as i32
+        self.search_between(from, to)
     }
 
     /// Answer a long-distance miss from this thread's recent rows, building a
@@ -746,16 +777,27 @@ impl Sphere {
     /// comparisons against `cap` read exactly as they would on the true value.
     ///
     /// Most rules ask how far something is in order to discard everything more
-    /// than a few tiles away. Inside the precomputed ring that takes a binary
-    /// search; past it, the landmark bound settles nearly every remaining pair
-    /// without a row or a search.
+    /// than a few tiles away. On compact globes this is a direct table load;
+    /// on larger globes, cached rows answer before the local ring binary
+    /// search, and the landmark bound settles nearly every remaining pair
+    /// without a search.
+    #[inline]
     pub fn distance_capped(&self, a: Pos, b: Pos, cap: i32) -> i32 {
         let beyond = cap.saturating_add(1);
         let (Some(from), Some(to)) = (self.index_of(a), self.index_of(b)) else {
             return hex::wdistance(a, b, self.width).min(beyond);
         };
+        if let Some(matrix) = self.all_distances.as_deref() {
+            return (matrix[from as usize * self.pos.len() + to as usize] as i32).min(beyond);
+        }
         if from == to {
             return 0.min(beyond);
+        }
+        if let Some(distance) = self.cached_distance(from, to) {
+            return (distance as i32).min(beyond);
+        }
+        if self.adjacent[from as usize][..self.degree[from as usize] as usize].contains(&to) {
+            return 1.min(beyond);
         }
         let ring = &self.ring_indices[from as usize];
         if let Ok(at) = ring.binary_search_by_key(&to, |(index, _)| *index) {
@@ -765,7 +807,7 @@ impl Sphere {
         if cap <= RING_RADIUS || self.lower_bound(from, to) as i32 > cap {
             return beyond;
         }
-        self.distance(a, b).min(beyond)
+        (self.distance_long_uncached(from, to) as i32).min(beyond)
     }
 
     /// One exact, caller-owned distance row for algorithms that deliberately
@@ -774,7 +816,18 @@ impl Sphere {
     /// keep the row only for the bulk pass that asked for it.
     pub(crate) fn distance_row(&self, from: Pos) -> Box<[u16]> {
         self.index_of(from)
-            .map(|index| self.search_all(index))
+            .map(|index| {
+                if let Some(matrix) = self.all_distances.as_deref() {
+                    let n = self.pos.len();
+                    let start = index as usize * n;
+                    return matrix[start..start + n]
+                        .iter()
+                        .map(|&d| u16::from(d))
+                        .collect::<Vec<u16>>()
+                        .into_boxed_slice();
+                }
+                self.search_all(index)
+            })
             .unwrap_or_default()
     }
 
@@ -962,14 +1015,15 @@ impl Sphere {
         out
     }
 
+    #[inline]
     fn cached_distance(&self, from: u32, to: u32) -> Option<u16> {
         self.distance_rows[from as usize]
             .get()
-            .map(|row| row[to as usize])
+            .map(|row| row.get(to as usize))
             .or_else(|| {
                 self.distance_rows[to as usize]
                     .get()
-                    .map(|row| row[from as usize])
+                    .map(|row| row.get(from as usize))
             })
     }
 
@@ -1001,7 +1055,7 @@ impl Sphere {
         })
     }
 
-    fn cache_row(&self, source: u32, row: Box<[u16]>) {
+    fn cache_row(&self, source: u32, row: DistanceRow) {
         if self.distance_rows[source as usize].get().is_some() {
             return;
         }
@@ -1019,8 +1073,84 @@ impl Sphere {
     }
 
     fn distance_row_capacity(&self) -> usize {
-        let row_bytes = self.len().saturating_mul(std::mem::size_of::<u16>()).max(1);
+        let elem_bytes = if self.compact_rows {
+            std::mem::size_of::<u8>()
+        } else {
+            std::mem::size_of::<u16>()
+        };
+        let row_bytes = self.len().saturating_mul(elem_bytes).max(1);
         (DISTANCE_ROW_CACHE_BYTES / row_bytes).clamp(1, self.len())
+    }
+
+    fn search_all_row(&self, from: u32) -> DistanceRow {
+        if self.compact_rows {
+            if let Some(row) = self.search_all_u8(from) {
+                return DistanceRow::Bytes(row);
+            }
+        }
+        DistanceRow::Shorts(self.search_all(from))
+    }
+
+    /// Exact one-byte distance row when every tile is within `254` steps of
+    /// `from`; falls back to `None` if any step ever reaches `u8::MAX`.
+    fn search_all_u8(&self, from: u32) -> Option<Box<[u8]>> {
+        let mut distance = vec![u8::MAX; self.len()];
+        distance[from as usize] = 0;
+        let mut frontier = vec![from];
+        let mut next = Vec::new();
+        let mut step = 0u8;
+        while !frontier.is_empty() {
+            step = step.checked_add(1)?;
+            if step == u8::MAX {
+                return None;
+            }
+            for cell in frontier.drain(..) {
+                let cell = cell as usize;
+                for neighbor in &self.adjacent[cell][..self.degree[cell] as usize] {
+                    if distance[*neighbor as usize] == u8::MAX {
+                        distance[*neighbor as usize] = step;
+                        next.push(*neighbor);
+                    }
+                }
+            }
+            std::mem::swap(&mut frontier, &mut next);
+        }
+        Some(distance.into_boxed_slice())
+    }
+
+    /// Build the flat `len × len` one-byte distance matrix in one pass using
+    /// reused BFS buffers. Returns `None` if the diameter reaches `u8::MAX`.
+    fn build_all_distances_u8(&self) -> Option<Box<[u8]>> {
+        let n = self.len();
+        let mut matrix = vec![u8::MAX; n.checked_mul(n)?];
+        let mut frontier = Vec::with_capacity(n);
+        let mut next = Vec::with_capacity(n);
+        for from in 0..n {
+            let row = &mut matrix[from * n..(from + 1) * n];
+            row[from] = 0;
+            frontier.clear();
+            frontier.push(from as u32);
+            let mut step = 0u8;
+            while !frontier.is_empty() {
+                step = step.checked_add(1)?;
+                if step == u8::MAX {
+                    return None;
+                }
+                next.clear();
+                for &cell in &frontier {
+                    let cell = cell as usize;
+                    for &neighbor in &self.adjacent[cell][..self.degree[cell] as usize] {
+                        let ni = neighbor as usize;
+                        if row[ni] == u8::MAX {
+                            row[ni] = step;
+                            next.push(neighbor);
+                        }
+                    }
+                }
+                std::mem::swap(&mut frontier, &mut next);
+            }
+        }
+        Some(matrix.into_boxed_slice())
     }
 
     /// Exact distances from one tile to the whole globe. Rows use two bytes:
@@ -1608,14 +1738,36 @@ fn build_solid(solid: Solid, frequency: i32) -> Sphere {
         slot[(row * width + col) as usize] = index as u32;
     }
 
+    // The diameter of a frequency-n icosahedral lattice is at most 3n, and a
+    // tetrahedron's at most 2n. Both fit strictly below `u8::MAX` up to the
+    // thresholds below (`search_all_u8` also guards dynamically against overflow).
+    let compact_rows = match solid {
+        Solid::Icosahedron => n <= 80,
+        Solid::Tetrahedron => n <= 120,
+    };
+    let use_flat_matrix = compact_rows
+        && pos
+            .len()
+            .checked_mul(pos.len())
+            .is_some_and(|bytes| bytes <= FLAT_DISTANCE_MATRIX_BYTES);
     let mut sphere = Sphere {
         solid,
         frequency: n,
         width,
         height,
         landmarks: Vec::new(),
-        distance_rows: (0..pos.len()).map(|_| OnceLock::new()).collect(),
-        distance_hits: (0..pos.len()).map(|_| AtomicU16::new(0)).collect(),
+        all_distances: None,
+        compact_rows,
+        distance_rows: if use_flat_matrix {
+            Vec::new()
+        } else {
+            (0..pos.len()).map(|_| OnceLock::new()).collect()
+        },
+        distance_hits: if use_flat_matrix {
+            Vec::new()
+        } else {
+            (0..pos.len()).map(|_| AtomicU16::new(0)).collect()
+        },
         distance_row_count: AtomicUsize::new(0),
         short_sight_arcs: OnceLock::new(),
         pos,
@@ -1628,6 +1780,13 @@ fn build_solid(solid: Solid, frequency: i32) -> Sphere {
         near: Vec::new(),
         ring_indices: Vec::new(),
     };
+    if use_flat_matrix {
+        sphere.all_distances = sphere.build_all_distances_u8();
+        if sphere.all_distances.is_none() {
+            sphere.distance_rows = (0..sphere.len()).map(|_| OnceLock::new()).collect();
+            sphere.distance_hits = (0..sphere.len()).map(|_| AtomicU16::new(0)).collect();
+        }
+    }
     sphere.landmarks = sphere
         .degree
         .iter()
@@ -2258,6 +2417,81 @@ mod tests {
                     globe.distance_capped(positions[from], positions[to], cap),
                     true_distance.min(cap + 1),
                     "{from} to {to} at cap {cap}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn compact_flat_matrix_and_row_cache_agree_with_exact_bfs() {
+        // Frequency 15 (civvis.ai Tennis Ball globe, 2,252 tiles) uses the
+        // flat one-byte all-pairs matrix.
+        let site_globe = sphere(15);
+        assert!(site_globe.all_distances.is_some());
+        let site_positions: Vec<Pos> = site_globe.positions().collect();
+        for &source in &[0usize, 17, 511, 1_125, site_positions.len() - 1] {
+            let expected = site_globe.search_all(source as u32);
+            let row = site_globe.distance_row(site_positions[source]);
+            assert_eq!(row.as_ref(), expected.as_ref());
+            for target in (0..site_positions.len()).step_by(29) {
+                let d = expected[target] as i32;
+                assert_eq!(
+                    site_globe.distance(site_positions[source], site_positions[target]),
+                    d
+                );
+                for cap in [0, 1, 6, 12, 40] {
+                    assert_eq!(
+                        site_globe.distance_capped(
+                            site_positions[source],
+                            site_positions[target],
+                            cap
+                        ),
+                        d.min(cap + 1)
+                    );
+                }
+            }
+        }
+
+        // Frequency 21 (4,412 tiles) exceeds the flat-matrix budget and uses
+        // compact one-byte lazy rows; verify cached rows answer both `distance`
+        // and `distance_capped` identically to exact BFS.
+        let large_globe = sphere(21);
+        assert!(large_globe.all_distances.is_none());
+        assert!(large_globe.compact_rows);
+        let large_positions: Vec<Pos> = large_globe.positions().collect();
+        let source = 700usize;
+        let expected = large_globe.search_all(source as u32);
+        let long_targets: Vec<usize> = expected
+            .iter()
+            .enumerate()
+            .filter(|(_, d)| **d > RING_RADIUS as u16)
+            .map(|(i, _)| i)
+            .take(DISTANCE_ROW_ADMISSION_HITS as usize)
+            .collect();
+        for target in long_targets {
+            assert_eq!(
+                large_globe.distance(large_positions[source], large_positions[target]),
+                expected[target] as i32
+            );
+        }
+        assert!(matches!(
+            large_globe.distance_rows[source].get(),
+            Some(DistanceRow::Bytes(_))
+        ));
+        for target in (0..large_positions.len()).step_by(53) {
+            let d = expected[target] as i32;
+            assert_eq!(
+                large_globe.distance(large_positions[source], large_positions[target]),
+                d
+            );
+            for cap in [0, 1, 6, 12, 40] {
+                assert_eq!(
+                    large_globe.distance_capped(
+                        large_positions[source],
+                        large_positions[target],
+                        cap
+                    ),
+                    d.min(cap + 1)
                 );
             }
         }
