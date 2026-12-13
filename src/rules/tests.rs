@@ -834,10 +834,36 @@ fn assert_randomized_tree_shape(
         .filter(|name| tree[*name].cost == tree[*name].random_costs[1])
         .collect();
     assert_eq!(first.len() + second.len(), regular.len());
+    let previous: BTreeSet<&str> = previous.iter().copied().collect();
+    if let Some(gateway) = gateway {
+        // A Future technology branch may end before Offworld Mission.
+        // Each requirement still points to the preceding occupied column.
+        let mut parents = &previous;
+        for column in [&first, &second] {
+            if column.is_empty() {
+                continue;
+            }
+            for name in column {
+                let requires = &tree[*name].requires;
+                assert!(!requires.is_empty());
+                assert!(requires.iter().all(|p| parents.contains(p.as_str())));
+                assert!(ancestors[*name]
+                    .iter()
+                    .any(|p| previous.contains(p.as_str())));
+            }
+            parents = column;
+        }
+        let required = &tree[gateway].requires;
+        assert!(!required.is_empty());
+        assert!(required.iter().all(|p| parents.contains(p.as_str())));
+        assert_eq!(tree[terminal].requires, [Name::new(gateway)]);
+        assert!(ancestors[terminal].contains(gateway));
+        return;
+    }
+
+    // Future civics still use all of both columns.
     assert!(first.len() >= 2 && first.len() < regular.len());
     assert!(!second.is_empty());
-
-    let previous: BTreeSet<&str> = previous.iter().copied().collect();
     let first_parents: BTreeSet<&str> = first
         .iter()
         .flat_map(|name| tree[*name].requires.iter().map(|name| name.as_str()))
@@ -865,33 +891,15 @@ fn assert_randomized_tree_shape(
     }
 
     let second_owned: BTreeSet<Name> = second.iter().map(|name| Name::new(name)).collect();
-    match gateway {
-        Some(gateway) => {
-            assert_eq!(
-                tree[gateway]
-                    .requires
-                    .iter()
-                    .cloned()
-                    .collect::<BTreeSet<_>>(),
-                second_owned
-            );
-            assert_eq!(tree[terminal].requires, [Name::new(gateway)]);
-        }
-        None => assert_eq!(
-            tree[terminal]
-                .requires
-                .iter()
-                .cloned()
-                .collect::<BTreeSet<_>>(),
-            second_owned
-        ),
-    }
-    for node in previous
-        .iter()
-        .copied()
-        .chain(regular.iter().copied())
-        .chain(gateway)
-    {
+    assert_eq!(
+        tree[terminal]
+            .requires
+            .iter()
+            .copied()
+            .collect::<BTreeSet<_>>(),
+        second_owned
+    );
+    for node in previous.iter().copied().chain(regular.iter().copied()) {
         assert!(
             ancestors[terminal].contains(node),
             "{terminal} does not descend from {node}"
@@ -900,7 +908,7 @@ fn assert_randomized_tree_shape(
 }
 
 #[test]
-fn future_research_trees_use_the_shipped_two_column_shape() {
+fn future_research_trees_link_the_occupied_columns_and_round_trip() {
     let base = Rules::embedded();
     assert!(base
         .techs

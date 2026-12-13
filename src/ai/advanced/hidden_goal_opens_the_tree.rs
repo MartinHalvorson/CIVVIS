@@ -28,6 +28,12 @@
 //! - Smart Materials was a first-column node in 7 of the 14 and a
 //!   second-column node in 7.
 //!
+//! A column can be empty. At t162 of civvis-t11-20261207T083934Z all
+//! six technologies cost 1380 against 1500 for Offworld Mission. Advanced
+//! AI and Predictive Systems were already visible behind Nanotechnology.
+//! Both were siblings of Smart Materials, which only appeared at Nuclear
+//! Fusion. Advanced AI was needed later for Offworld Mission.
+//!
 //! ## What the seat did
 //!
 //! `science_endgame_research_goal` names Smart Materials, then Offworld
@@ -53,15 +59,14 @@
 //! board carries the host's tree and the goal is not on it, the step is the
 //! cheapest research toward something that can reveal the goal
 //! (`hidden_goal_step`):
-//! - toward Offworld Mission: a revealed second-column technology first (only
-//!   those can show it), then the cheaper of a revealed first-column
+//! - toward Offworld Mission: a revealed second-column technology first,
+//!   then the cheaper of a revealed first-column
 //!   technology and an unknown gateway (Nanotechnology, Nuclear Fusion,
 //!   Robotics);
 //! - toward Smart Materials: the cheaper of a revealed first-column
 //!   technology and an unknown gateway. If the host's quoted cost places
-//!   Smart Materials in the first column, go straight to a gateway instead.
-//!   Researching another first-column technology only reveals second-column
-//!   nodes; it cannot reveal Smart Materials in that case.
+//!   Smart Materials in the first occupied column, go straight to a gateway.
+//!   Another technology in the same column cannot reveal Smart Materials.
 //!
 //! "Cheapest" is the host's remaining cost of the whole road, so a boost in
 //! hand counts. Only technologies the host says can be researched now are
@@ -184,11 +189,40 @@ impl AdvancedAi {
         let era_scale = endcap_price / endcap_spec.cost;
         let first_price = era_scale * first;
         let second_price = era_scale * second;
-        (goal_price - first_price).abs() <= 1.0
-            && (goal_price - second_price).abs() > 1.0
-            && openers
-                .iter()
-                .any(|(tech, _)| price(*tech).is_some_and(|cost| (cost - first_price).abs() <= 1.0))
+        let cheap = (goal_price - first_price).abs() <= 1.0;
+        let dear = (goal_price - second_price).abs() <= 1.0;
+        if cheap == dear {
+            return false;
+        }
+        if cheap {
+            return openers.iter().any(|(tech, _)| {
+                price(*tech).is_some_and(|cost| (cost - first_price).abs() <= 1.0)
+            });
+        }
+        // The higher price is also the first occupied column when the
+        // cheaper one is empty. Require a revealed example directly off
+        // the gateways and agreeing prices for every unfinished sibling.
+        // Never read an unrevealed prerequisite or the simulator's draw.
+        let higher_quote =
+            |tech| price(tech).is_some_and(|cost| (cost - second_price).abs() <= 1.0);
+        openers.iter().any(|(tech, _)| {
+            let node = &g.rules.techs[*tech];
+            node.random_costs == spec.random_costs
+                && !node.requires.is_empty()
+                && node.requires.iter().all(|p| {
+                    g.rules
+                        .techs
+                        .get(p.as_str())
+                        .is_some_and(|root| root.random_tree_root)
+                })
+                && higher_quote(*tech)
+        }) && g.rules.techs.iter().all(|(name, node)| {
+            !node.random_prereqs
+                || node.era != spec.era
+                || node.random_costs != spec.random_costs
+                || g.players[pid].techs.contains(name)
+                || higher_quote(*name)
+        })
     }
 
     /// See the module. `None` with the gene off, for any goal but the two
