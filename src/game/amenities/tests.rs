@@ -2,6 +2,128 @@
 
 use super::*;
 
+// Use the single-resource reader for every entry in the catalogue. It
+// walks the holdings independently, including trades and Amani's host.
+fn check_luxuries(game: &Game, pid: usize) -> BTreeSet<Name> {
+    let bonuses = game.grants_city_state_unique_bonus(pid, "Buenos Aires");
+    let mut expected: BTreeSet<_> = game
+        .rules
+        .resources
+        .iter()
+        .filter(|(_, spec)| spec.class == "luxury" || (bonuses && spec.class == "bonus"))
+        .filter(|(name, _)| game.resource_access_count(pid, name.as_str()) > 0)
+        .map(|(&name, _)| name)
+        .collect();
+    if game.grants_city_state_unique_bonus(pid, "Zanzibar") {
+        expected.extend([crate::name!("cinnamon"), crate::name!("cloves")]);
+    }
+    let _scope = game.query_memo();
+    assert_eq!(game.empire_luxury_names(pid), expected);
+    assert_eq!(game.empire_luxuries(pid), expected.len());
+    expected
+}
+
+#[test]
+fn luxury_candidates_include_both_sides_of_current_deals() {
+    let mut game = Game::new_full(2, 26, 16, 91_780, 200, 0, false);
+    let settler = game
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|unit| game.units[unit].kind == "settler")
+        .unwrap();
+    let pos = game.units[&settler].pos;
+    game.found_city_for(0, pos, None);
+    game.map.tiles.get_mut(&pos).unwrap().resource = Some(crate::name!("silk"));
+    Arc::make_mut(&mut game.rules)
+        .resources
+        .get_mut("wine")
+        .unwrap()
+        .tech = Some(crate::name!("rocketry"));
+    assert!(!game.resource_visible_to(0, "wine"));
+    let items = |names: &[&str]| DealItems {
+        resources: names.iter().map(|&name| (name.to_owned(), 1)).collect(),
+        ..DealItems::default()
+    };
+    game.active_trade_deals.push(ActiveTradeDeal {
+        id: 1,
+        from: 0,
+        to: 1,
+        offer: items(&["silk"]),
+        request: items(&["wine", "wheat", "iron", "missing"]),
+        started: game.turn,
+        ends: game.turn + 2,
+    });
+    let mine = check_luxuries(&game, 0);
+    assert!(mine.contains(&crate::name!("wine")));
+    assert!(!mine.contains(&crate::name!("silk")));
+    assert!(!mine.contains(&crate::name!("wheat")));
+    assert!(check_luxuries(&game, 1).contains(&crate::name!("silk")));
+    for name in ["Buenos Aires", "Zanzibar"] {
+        let minor = game.players.len();
+        game.players.push(Player::new(minor, name, true));
+        game.players[0].envoys.push((minor, 3));
+    }
+    let mine = check_luxuries(&game, 0);
+    for name in ["wheat", "cinnamon", "cloves"] {
+        assert!(mine.contains(&Name::new(name)));
+    }
+    game.active_trade_deals.push(ActiveTradeDeal {
+        id: 2,
+        from: 1,
+        to: 0,
+        offer: items(&["silk"]),
+        request: items(&["wine"]),
+        started: game.turn,
+        ends: game.turn + 1,
+    });
+    let mine = check_luxuries(&game, 0);
+    assert!(mine.contains(&crate::name!("silk")));
+    assert!(!mine.contains(&crate::name!("wine")));
+    game.turn += 1;
+    assert!(check_luxuries(&game, 0).contains(&crate::name!("wine")));
+    game.turn += 1;
+    let mine = check_luxuries(&game, 0);
+    assert!(mine.contains(&crate::name!("silk")));
+    assert!(!mine.contains(&crate::name!("wheat")));
+    assert!(!mine.contains(&crate::name!("wine")));
+}
+
+#[test]
+fn the_same_connected_copy_can_come_from_amani_or_suzerainty() {
+    let mut game = Game::new_full(2, 26, 16, 91_780, 200, 1, false);
+    let minor = game
+        .players
+        .iter()
+        .find(|p| p.is_minor && !p.is_barbarian)
+        .unwrap()
+        .id;
+    let city = game.player_city_ids(minor)[0];
+    let pos = game.cities[&city].pos;
+    let resource = crate::name!("spices");
+    game.map.tiles.get_mut(&pos).unwrap().resource = Some(resource);
+    game.turn = 10;
+    game.players[0].governor_roster.insert(
+        "amani".to_string(),
+        GovernorState {
+            city: Some(city),
+            assigned_turn: 0,
+            disabled_until: 0,
+            promotions: BTreeSet::from(["affluence".to_string()]),
+        },
+    );
+    game.sync_governor_cities(0);
+    assert_eq!(game.suzerain_of(minor), None);
+    assert!(check_luxuries(&game, 0).contains(&resource));
+    game.players[0].envoys.push((minor, 3));
+    assert_eq!(game.suzerain_of(minor), Some(0));
+    assert!(check_luxuries(&game, 0).contains(&resource));
+    game.players[0].governor_roster.clear();
+    game.sync_governor_cities(0);
+    assert!(check_luxuries(&game, 0).contains(&resource));
+    game.map.tiles.get_mut(&pos).unwrap().pillaged = true;
+    assert!(!check_luxuries(&game, 0).contains(&resource));
+}
+
 #[test]
 fn each_luxury_ranks_updated_need_then_city_id() {
     // A separate reference keeps the original surplus fixed, adding each

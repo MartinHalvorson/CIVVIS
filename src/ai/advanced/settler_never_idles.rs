@@ -176,6 +176,9 @@ impl AdvancedAi {
     fn exhaustion_site_revolt(&self, g: &Game, pid: usize, site: Pos) -> Option<(f64, f64)> {
         Self::settle_site_forecast_revolt(g, pid, site)
             .filter(|(_, turns)| self.science_targeted(g) || *turns < STRANDED_SITE_MIN_HOLD_TURNS)
+            // `pressed-site-sends-the-governor`: less a revolt the Governor we
+            // can send would stop. Unchanged with the gene off.
+            .filter(|(rate, _)| !self.base.pressed_site_held_by_a_governor(g, pid, *rate))
     }
 
     /// The countdown case belongs to every fallback (including nearest-legal),

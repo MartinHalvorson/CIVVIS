@@ -1547,6 +1547,22 @@ class Drawn(unittest.TestCase):
         self.assertEqual(drawn["fits"], [True, True, True, True])
         self.assertEqual(self.dev.console, [])
 
+    def test_the_elo_leaderboard_s_four_columns_fit_the_left_column_on_a_laptop(self):
+        # The left column is narrower than Home's page gives the table,
+        # 690px of card in a 1280px window, so there a column's name takes
+        # more lines and the cells a little less padding (the scoreboard's
+        # own rules, `fair-elo`): the four kinds of game are all in sight
+        # with nothing to scroll, in two columns and in one.
+        for width in (1500, 1280, 1000, 768):
+            with self.subTest(width=width):
+                self.rows(width)
+                fits = self.dev.evaluate("""(() => { const card = document.getElementById('tour-elo'), pane = card.querySelector('.fair-elo-scroll');
+                  return [pane.scrollWidth <= pane.clientWidth, document.documentElement.scrollWidth <= innerWidth,
+                    Math.round(card.querySelector('.fair-elo').getBoundingClientRect().width)]; })()""")
+                self.assertGreaterEqual(fits[2], 600)
+                self.assertEqual(fits[:2], [True, True], f"the table scrolls sideways in a card {fits[2]}px wide")
+        self.assertEqual(self.dev.console, [])
+
     def test_the_elo_table_scrolls_sideways_inside_its_card(self):
         # On a phone the table is wider than its card: it scrolls there, the
         # player's name staying at the card's edge, and the page does not
