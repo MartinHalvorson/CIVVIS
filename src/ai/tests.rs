@@ -9879,6 +9879,7 @@ fn naval_recon_early_exit_agrees_with_the_full_walk() {
     let mut agreed_false = 0usize;
     for seed in [11_u64, 4_531, 90_210, 7_310_002] {
         let mut g = Game::new_full(2, 30, 18, seed, 300, 0, false);
+        std::sync::Arc::make_mut(&mut g.rules).enable_unknown_terrain();
         g.current = 0;
         // Blind, partly charted, fully charted (the exhausting case), then
         // patches of fog on a mirror where all known water is explored.
@@ -9968,6 +9969,7 @@ fn naval_recon_early_exit_agrees_with_the_full_walk() {
 #[test]
 fn naval_chart_keeps_the_fog_on_the_shore_and_the_two_inlets_separate() {
     let mut g = Game::new_full(2, 30, 18, 4_531, 300, 0, false);
+    std::sync::Arc::make_mut(&mut g.rules).enable_unknown_terrain();
     for tile in g.map.tiles.values_mut() {
         tile.terrain = crate::name!("grassland");
         tile.feature = None;
