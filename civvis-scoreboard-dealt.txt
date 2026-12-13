@@ -94,3 +94,5 @@ civvis-t12-20261213T112925Z -> science duel DIFFICULTY_PRINCE ai-plus
 civvis-t12-20261213T113846Z -> civvis c6 DIFFICULTY_EMPEROR ai-plus
 civvis-t12-20261213T114427Z -> diplomatic c6 DIFFICULTY_KING ai-plus
 civvis-t12-20261213T120110Z -> civvis c6nd DIFFICULTY_KING ai-plus
+civvis-t12-20261213T121115Z -> civvis c6 DIFFICULTY_PRINCE ai-plus
+civvis-t12-20261213T122347Z -> diplomatic c6 DIFFICULTY_EMPEROR ai-plus
