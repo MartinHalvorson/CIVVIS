@@ -18,6 +18,7 @@ use std::cell::OnceCell;
 
 mod culture_ski_resorts;
 mod diagnostics;
+mod idle_repair;
 mod last_charge;
 mod native_strategic_repair;
 mod nearby_work;
@@ -793,7 +794,8 @@ impl AdvancedAi {
         // sweep rather than once per tile. The borrow checker rejects the
         // guard the moment anything in here starts mutating the game.
         if self.base.builder_tries_the_next_tile {
-            return self.builder_step_to_the_first_reachable_job(g, pid, uid, strategy, &reserved);
+            return self.builder_step_to_the_first_reachable_job(g, pid, uid, strategy, &reserved)
+                || self.idle_builder_repair(g, pid, uid, &reserved);
         }
 
         // ⚠ The `builder_tries_the_next_tile` branch above performs the same
@@ -889,7 +891,7 @@ impl AdvancedAi {
             self.builder_targets.insert(uid, pos);
             self.builder_step_toward_job(g, pid, uid, pos)
                 || self.builder_takes_nearby_work(g, pid, uid, strategy, pos, &reserved)
-        })
+        }) || self.idle_builder_repair(g, pid, uid, &reserved)
     }
 
     pub(super) fn builder_step_toward_job(

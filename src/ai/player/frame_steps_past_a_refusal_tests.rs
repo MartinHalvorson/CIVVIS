@@ -54,3 +54,20 @@ fn the_last_frame_runs_the_order_behind_a_refusal() {
     );
     assert_eq!(game.players[0].counters["player:refused"], 1);
 }
+
+/// The gene journals only refusals that stop a frame: the per-order step
+/// answers `None` for a refused unit order and `Some(true)` for a refused
+/// economic order such as a plot purchase, which never stopped one.
+#[test]
+fn only_a_refusal_that_stops_the_frame_is_stepped_past() {
+    let mut game = Game::new_full(2, 24, 16, 41, 20, 0, false);
+    let plot = Action::BuyPlot {
+        city: u32::MAX,
+        pos: (0, 0),
+        cost: 0.0,
+    };
+    assert_eq!(execute_observed_action(&mut game, 0, &plot), Some(true));
+    let founding = Action::FoundCity { unit: u32::MAX };
+    assert_eq!(execute_observed_action(&mut game, 0, &founding), None);
+    assert_eq!(game.players[0].counters["player:refused"], 2);
+}

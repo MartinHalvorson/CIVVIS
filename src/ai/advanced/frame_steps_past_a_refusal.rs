@@ -18,9 +18,12 @@
 //! UpgradeUnit or a TradeRoute.
 //!
 //! With the gene on, the last frame's finishing volley runs as before and
-//! then each ordinary order runs through the same executor one at a time; a
-//! refused one is counted and skipped. Earlier frames are unchanged, and so is
-//! every frame with the gene off.
+//! then each ordinary order runs through the executor's own per-order step; a
+//! refusal that would have stopped the frame is skipped and journalled. A
+//! refused deal or economic order, which never stopped a frame, is neither
+//! (the first version journalled those too: 123 of 185 journalled frames in
+//! the A/B and fires games began with a refused `Trade` or `ProposeDeal`).
+//! Earlier frames are unchanged, and so is every frame with the gene off.
 
 use super::*;
 
@@ -44,7 +47,7 @@ impl AdvancedAi {
         };
         let units = g.player_unit_ids(pid).len();
         think!(self.journal(), Military, Decision,
-            "The last frame stepped past {} refused order(s) and ran the rest", stepped.len();
+            "The last frame stepped past {} refused order(s) that stop a frame and ran the rest", stepped.len();
             "frame-steps-past-a-refusal: first {:?}; {} unit(s) of ours on the board",
             first, units);
     }

@@ -12219,7 +12219,10 @@ impl Game {
     /// game borrowed, so neither can change under it. One site game asked
     /// this 1.5% of its time, mostly the same few effects of the same seat
     /// from every tile of every city.
-    pub fn tree_effect(&self, pid: usize, effect: &str) -> f64 {
+    ///
+    /// Interned keys reach the sources by slot, including on memo hits.
+    /// The same index accepts dynamic modifier keys by their text.
+    pub fn tree_effect(&self, pid: usize, effect: impl crate::specmap::SpecKey) -> f64 {
         match self.rules.tree_effects.get_key_value(effect) {
             Some((name, sources)) => {
                 crate::game::remembered(&self.query_memo.tree_effects, (pid, name.id()), || {
@@ -13289,7 +13292,7 @@ impl Game {
             // ranged and city shots use this defensive value; air strikes
             // against GDRs use their dedicated Anti-Air Strength instead.
             if u.kind == "giant_death_robot" {
-                s += self.tree_effect(u.owner, "gdr_armor");
+                s += self.tree_effect(u.owner, crate::name!("gdr_armor"));
             }
             s += self.governor_unit_defense_bonus(u);
             s += 3.0 * u.fortify_turns.clamp(0, 2) as f64;
