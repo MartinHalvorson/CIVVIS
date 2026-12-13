@@ -112,3 +112,5 @@ civvis-t12-20261213T145755Z -> religious c6ndr DIFFICULTY_EMPEROR ai-plus
 civvis-t12-20261213T150811Z -> religious c6ndr DIFFICULTY_DEITY ai-plus
 civvis-t12-20261213T152506Z -> diplomatic c6nd DIFFICULTY_KING rhai
 civvis-t12-20261213T153954Z -> domination c6 DIFFICULTY_DEITY ai-plus
+civvis-t12-20261213T155755Z -> civvis c6nd DIFFICULTY_DEITY ai-plus
+civvis-t12-20261213T160650Z -> diplomatic c6nd DIFFICULTY_EMPEROR ai-plus
