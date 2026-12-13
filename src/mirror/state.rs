@@ -694,6 +694,14 @@ pub struct StateCity {
     /// Preferences set elsewhere are observed but never claimed as ours.
     #[serde(default)]
     pub food_focus_managed: Option<bool>,
+    /// The control mod is still settling a release, or already observed that
+    /// releasing this allocation would starve the city. Unknown on older mods.
+    #[serde(default)]
+    pub food_focus_release_blocked: Option<bool>,
+    /// Turn on which the bridge requested Food to avert a population loss.
+    /// Absent for ordinary growth preferences and after a completed release.
+    #[serde(default)]
+    pub food_focus_rescue_turn: Option<u32>,
     /// The same readings for a Production preference
     /// (`settler-pump-leans-on-production`). `None` from a mod that takes no
     /// Production focus, which is every mod before that half lands.

@@ -103,10 +103,10 @@ local function fixture(code, width, height)
 	-- Expose the local full sweep only to this isolated test chunk.
 	local chunk = assert(loadstring(code .. "\nreturn exportTiles\n")); setfenv(chunk, env)
 	local fullSweep = chunk()
-	local function sweep(t, full)
+	local function sweep(t, full, player)
 		s.events = {}
-		if full then return fullSweep({}, 0, t) end
-		return env.CivvisTiles.sweep({}, 0, t, 1)
+		if full then return fullSweep(player or {}, 0, t) end
+		return env.CivvisTiles.sweep(player or {}, 0, t, 1)
 	end
 	return s, sweep, env
 end
@@ -168,6 +168,40 @@ local function exercise(code)
 end
 
 local actual = exercise(current)
+do
+	-- t2 is a delta even at turn start. Only the starving city's visible,
+	-- owned land should cross before a decision. Same-turn replans are quiet.
+	local s, sweep, env = fixture(current, 5, 1)
+	env.cfg.TileYields = true
+	env.YieldTypes = { FOOD=0, PRODUCTION=1, GOLD=2, SCIENCE=3, CULTURE=4, FAITH=5 }
+	local stored, net, pop, foods = 0.4, -1, 6, 1
+	local growth = { GetFoodSurplus=function() return net end, GetFood=function() return stored end }
+	local city = { GetID=function() return 0 end, GetPopulation=function() return pop end,
+		GetGrowth=function() return growth end }
+	local player = { GetCities=function() return { Members=function() return ipairs({city}) end } end }
+	for _, row in ipairs(s.rows) do
+		row.owner, row.purchaseCity = 0, 0
+		row.plot.GetYield = function(_, k) return k == 0 and foods or 0 end
+	end
+	s.rows[2].purchaseCity, s.rows[3].visible, s.rows[5].owner = 1, false, 1
+	assert(s.rows[4].water)
+	sweep(1, true, player)
+	foods = 3
+	assert(sweep(2, true, player) == 1)
+	local row = s.events[1][2].plots[1]
+	assert(row.x == 0 and row.oc == 0 and row.yl[1] == 3)
+	assert(sweep(2, false, player) == 0, "never replan on a forced refresh")
+	stored = 1
+	assert(sweep(3, true, player) == 0, "enough food in storage")
+	stored = -1
+	assert(sweep(4, true, player) == 0, "missing food read")
+	stored, pop = 0, 1
+	assert(sweep(5, true, player) == 0, "last citizen")
+	pop, net = 6, 0
+	assert(sweep(6, true, player) == 0)
+	net, env.cfg.TileYields = -1, false
+	assert(sweep(7, true, player) == 0)
+end
 do
 	local s, sweep = fixture(current, 1, 1)
 	sweep(1, true)

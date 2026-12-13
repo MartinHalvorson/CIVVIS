@@ -206,6 +206,9 @@ impl AdvancedAi {
         /// Opt-in gene `builders-dodge-the-war-reach`; see
         /// `advanced/builders_dodge_the_war_reach.rs`.
         builders_dodge_the_war_reach => enable_builders_dodge_the_war_reach, disable_builders_dodge_the_war_reach;
+        /// Opt-in gene `barbarian-front-keeps-the-settlers`; see
+        /// `advanced/barbarian_front_keeps_the_settlers.rs`.
+        barbarian_front_keeps_the_settlers => enable_barbarian_front_keeps_the_settlers, disable_barbarian_front_keeps_the_settlers;
         // ---- append: c-d --------------------------------------------
         /// Opt-in gene `city-rings-hold-the-one-blow`; see
         /// `advanced/city_rings_hold_the_one_blow.rs`.
@@ -1071,6 +1074,9 @@ impl AdvancedAi {
         /// Opt-in gene `spared-soldiers-come-to-every-city`; see
         /// `advanced/spared_soldiers_come_to_the_capital.rs`.
         spared_soldiers_come_to_every_city => enable_spared_soldiers_come_to_every_city, disable_spared_soldiers_come_to_every_city;
+        /// Opt-in gene `spared-soldiers-come-to-every-city-2`; see
+        /// `advanced/spared_soldiers_come_to_the_capital.rs`.
+        spared_soldiers_come_to_every_city_2 => enable_spared_soldiers_come_to_every_city_2, disable_spared_soldiers_come_to_every_city_2;
         /// Opt-in gene `score-seat-sprints-to-the-tally`; see
         /// `advanced/score_sprints_to_the_tally.rs`.
         score_seat_sprints_to_the_tally => enable_score_seat_sprints_to_the_tally, disable_score_seat_sprints_to_the_tally;
