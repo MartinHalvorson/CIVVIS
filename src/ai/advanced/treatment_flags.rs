@@ -1007,6 +1007,9 @@ impl AdvancedAi {
         /// Opt-in gene `rear-cities-industrialize-through-the-war`; see
         /// `advanced/rear_cities_industrialize_through_the_war.rs`.
         rear_cities_industrialize_through_the_war => enable_rear_cities_industrialize_through_the_war, disable_rear_cities_industrialize_through_the_war;
+        /// Opt-in gene `religion-seat-builds-the-worship-house`; see
+        /// `advanced/religion_seat_builds_the_worship_house.rs`.
+        religion_seat_builds_the_worship_house => enable_religion_seat_builds_the_worship_house, disable_religion_seat_builds_the_worship_house;
         // ---- append: s-s --------------------------------------------
         /// Opt-in gene `space-person-is-worth-the-wait`; see
         /// `advanced/space_person_is_worth_the_wait.rs`.

@@ -7284,6 +7284,15 @@ pub const GENES: &[Gene] = &[
     // hold (29% of turns from t100) stops them in every city. See
     // `advanced/rear_cities_industrialize_through_the_war.rs`.
     Gene { tag: "rear-cities-industrialize-through-the-war", field: "rear_cities_industrialize_through_the_war", kind: Kind::OptIn, enable: AdvancedAi::enable_rear_cities_industrialize_through_the_war, disable: AdvancedAi::disable_rear_cities_industrialize_through_the_war },
+    // `religion-seat-builds-the-worship-house` (2026-12-13): live Emperor+
+    // Religious seats 12-11..13 earned 211 Faith a turn at t120 in the 5 wins
+    // and 72 in the 7 losses. In the 25 turns after their Mosque belief the
+    // wins bought 3-5 Mosques each; four losses bought none, and 12-17
+    // religious units each: a worship building is bought only above the
+    // lane's, the corps' and the Inquisition's reserves, after the corps has
+    // spent the bank, and our rules let no queue build one. Bought before
+    // the corps here. See `advanced/religion_seat_builds_the_worship_house.rs`.
+    Gene { tag: "religion-seat-builds-the-worship-house", field: "religion_seat_builds_the_worship_house", kind: Kind::OptIn, enable: AdvancedAi::enable_religion_seat_builds_the_worship_house, disable: AdvancedAi::disable_religion_seat_builds_the_worship_house },
     // ---- append: s-s ------------------------------------------------
     // `space-person-is-worth-the-wait`: the four space-race people were offered
     // 104 times in T11/T12 2026-12-05..08 and we took 31; holding their cost

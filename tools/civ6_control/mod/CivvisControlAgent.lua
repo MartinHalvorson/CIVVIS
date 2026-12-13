@@ -14037,18 +14037,33 @@ end;
 -- alliance proposals was answered either ("0 of 636" above, the same
 -- finding). Reloading the autosave played the same board into the same send,
 -- so one hang became three. Sending nothing gives up nothing.
-CivvisTrade.quarantinedUntil = function(subject)
-	local spec = cfg.DealSessionQuarantine;
+CivvisTrade.quarantineFrom = function(spec, slot, subject)
 	if type(spec) ~= "string" or spec == "" then return nil; end
-	local cache = CivvisTrade.quarantine;
+	local cache = CivvisTrade[slot];
 	if cache == nil or cache.spec ~= spec then
 		cache = { spec = spec, last = {} };
 		for player, last in string.gmatch(spec, "(%d+):(%d+)") do
 			cache.last[tonumber(player)] = tonumber(last);
 		end
-		CivvisTrade.quarantine = cache;
+		CivvisTrade[slot] = cache;
 	end
 	return cache.last[subject];
+end;
+CivvisTrade.quarantinedUntil = function(subject)
+	return CivvisTrade.quarantineFrom(cfg.DealSessionQuarantine, "quarantine", subject);
+end;
+-- ★★★ A PEACE ASK HAS ITS OWN, SHORTER HOLD. The game-long hold above was a
+-- war to the end: 126 of the 146 wars with a major that ended in peace over
+-- the 2026-12-11..13 live games ended within three turns of a peace ask we
+-- submitted, and `civvis-t12-20261213T042944Z` was eliminated at t134 after
+-- its t37 peace ask hung the Ottomans' turn and 13 later asks went unsent.
+-- The climb names here the last turn of the peace hold for each held rival
+-- (`hold_hung_rival` in civ6_civvis_climb.py: ten turns past the first hang,
+-- the rest of the game after a second), baked as
+-- `DealSessionPeaceQuarantine = "3:47"`. A rival not named keeps the hold
+-- above for its peace asks too, so an older climb changes nothing.
+CivvisTrade.peaceQuarantinedUntil = function(subject)
+	return CivvisTrade.quarantineFrom(cfg.DealSessionPeaceQuarantine, "peaceQuarantine", subject);
 end;
 -- ★★ A ROCK BAND DOES NOT PLAY BEHIND A DEAL SESSION. A concert raises
 -- `RockBandMoviePopup`, which takes an engine event lock for its cinematic
@@ -14095,6 +14110,8 @@ end;
 CivvisTrade.ask = function(pid, subject, action, kind, turn)
 	local trade = CivvisTrade;
 	local lastQuarantined = CivvisTrade.quarantinedUntil(subject);
+	local peaceLast = kind == "peace" and CivvisTrade.peaceQuarantinedUntil(subject) or nil;
+	if peaceLast ~= nil then lastQuarantined = peaceLast; end
 	local quarantined = lastQuarantined ~= nil and type(turn) == "number"
 		and turn <= lastQuarantined;
 	if quarantined then

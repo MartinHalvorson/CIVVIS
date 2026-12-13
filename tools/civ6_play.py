@@ -2786,6 +2786,13 @@ def build_config(args: argparse.Namespace) -> dict:
         # `deal_session_quarantine` and `CivvisTrade.quarantinedUntil`.
         "DealSessionQuarantine": ",".join(
             getattr(args, "deal_session_quarantine", None) or []),
+        # The shorter hold on PEACE asks to those rivals: a rival named here
+        # is asked for peace again after its own last turn, while every other
+        # ask keeps the hold above. Empty: a peace ask keeps that hold too.
+        # See `hold_hung_rival` in civ6_civvis_climb.py and
+        # `CivvisTrade.peaceQuarantinedUntil`.
+        "DealSessionPeaceQuarantine": ",".join(
+            getattr(args, "deal_session_peace_quarantine", None) or []),
         # A peace or alliance question put on the next tick instead of inside
         # the statement that opened its session (`CivvisTrade.askDeferred`):
         # the lost counters behind every hung rival turn after a refused
@@ -10670,6 +10677,12 @@ def build_parser() -> argparse.ArgumentParser:
                     help="open no deal session with this rival through this game "
                          "turn (repeatable); the climb passes it when it reloads "
                          "a game whose rival turn hung")
+    ap.add_argument("--deal-session-peace-quarantine", dest="deal_session_peace_quarantine",
+                    action="append", type=deal_session_quarantine, default=None,
+                    metavar="PLAYER:TURN",
+                    help="send no peace ask to this rival through this game turn "
+                         "(repeatable), in place of --deal-session-quarantine for "
+                         "peace asks only")
     ap.add_argument("--deal-ask-on-tick", dest="deal_ask_on_tick", action="store_true",
                     help="put a peace or alliance question on the next tick, not "
                          "inside the statement that opened its session (opt-in)")
