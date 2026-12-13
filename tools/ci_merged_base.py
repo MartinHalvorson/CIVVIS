@@ -26,6 +26,16 @@ merged in between as this pull request's work:
 prints the commit to compare `HEAD` against. It is the first parent of
 `HEAD` when `HEAD` is that merge commit, and the event's base otherwise.
 
+    python3 tools/ci_merged_base.py --notice --event-head SHA
+
+says the same thing where it can be read back afterwards. It prints the
+workflow command that pins a notice titled `tested-main` to the job, with
+that first parent as its text, and `civvis_collab.py ship` reads the notice
+to learn how far `main` has moved since a run began. It prints the notice
+only when `HEAD` is that merge commit: a run that cannot say exactly which
+`main` it tested says nothing, and `ship` treats nothing as "merge `main`
+and test again".
+
 "Is that merge commit" is checked, not assumed: `HEAD` must have exactly two
 parents and the second must be the pull request's head. A workflow that
 checks out the head itself would otherwise be read wrongly on the day the
@@ -72,25 +82,62 @@ def parents(repo: Path, revision: str = "HEAD") -> list[str]:
     return parents_in(raw)
 
 
-def merged_base(recorded: list[str], event_base: str, event_head: str) -> str:
-    """The commit to compare the checked-out commit against."""
+#: The title of the notice `--notice` pins to the job. `civvis_collab.py`
+#: looks for it by this name (`TESTED_MAIN_NOTICE` there; a test holds the
+#: two together).
+NOTICE = "tested-main"
+
+
+def tested_main(recorded: list[str], event_head: str) -> str | None:
+    """The `main` under test, when the checkout is the pull request's merge.
+
+    ``None`` for anything else: the head itself, a merge of some other pair,
+    an ordinary commit.
+    """
     if len(recorded) == 2 and recorded[1] == event_head:
         return recorded[0]
-    return event_base
+    return None
+
+
+def merged_base(recorded: list[str], event_base: str, event_head: str) -> str:
+    """The commit to compare the checked-out commit against."""
+    return tested_main(recorded, event_head) or event_base
+
+
+def notice(recorded: list[str], event_head: str) -> str | None:
+    """The workflow command that records the `main` under test on the job."""
+    tested = tested_main(recorded, event_head)
+    if tested is None or not SHA.fullmatch(tested):
+        return None
+    return f"::notice title={NOTICE}::{tested}"
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n", 1)[0])
-    parser.add_argument("--event-base", required=True,
+    parser.add_argument("--event-base",
                         help="pull_request.base.sha from the event payload")
     parser.add_argument("--event-head", required=True,
                         help="pull_request.head.sha from the event payload")
+    parser.add_argument("--notice", action="store_true",
+                        help="record the main under test on the job, for "
+                             "`ship` to read back, instead of printing a base")
     parser.add_argument("--repo", type=Path, default=Path("."))
     args = parser.parse_args(argv)
+    if not args.notice and args.event_base is None:
+        parser.error("--event-base is required")
     for name, value in (("--event-base", args.event_base),
                         ("--event-head", args.event_head)):
-        if not SHA.fullmatch(value):
+        if value is not None and not SHA.fullmatch(value):
             parser.error(f"{name} must be a full commit id, got {value!r}")
+
+    if args.notice:
+        command = notice(parents(args.repo), args.event_head)
+        if command is None:
+            print("this checkout is not the pull request merged with main; "
+                  "nothing to record")
+        else:
+            print(command)
+        return 0
 
     base = merged_base(parents(args.repo), args.event_base, args.event_head)
     if base != args.event_base:
