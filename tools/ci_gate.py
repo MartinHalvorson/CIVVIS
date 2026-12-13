@@ -23,6 +23,10 @@ one and not named `--advisory` has to conclude `success`. A `--rust-lane` job
 has to be there, and may also conclude `skipped` when `--rust-gate` is
 `false` (a change that cannot affect the Rust artifact starts none of them).
 `tools/test_ci_gate.py` holds the workflow to the names passed here.
+
+`speed.yml` uses the same step for the same reason: `paired-cost` builds the
+candidate while `paired-cost-baseline` builds the base commit, and it reads
+that job's verdict (`--needs`) before it downloads the binary.
 """
 
 from __future__ import annotations
@@ -48,6 +52,7 @@ def verdict(
     rust_lane: Sequence[str] = (),
     advisory: Sequence[str] = (),
     rust_gate: bool = True,
+    needs: Sequence[str] = (),
 ) -> tuple[str, list[str]]:
     """Judge one reading of the run's jobs.
 
@@ -67,7 +72,9 @@ def verdict(
 
     failed: list[str] = []
     pending: list[str] = []
-    for name in rust_lane:
+    # A job this one cannot do without is waited for by name, so a run that
+    # has not listed it yet is never read as a run that does not have it.
+    for name in (*rust_lane, *needs):
         if name not in listed and name != own and name not in advisory:
             pending.append(f"{name}: not started")
     for name in sorted(listed):
@@ -159,12 +166,16 @@ def wait(
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--rust-gate", choices=("true", "false"), required=True,
-                        help="whether this change needs the Rust suite")
+    parser.add_argument("--rust-gate", choices=("true", "false"), default="true",
+                        help="whether this change needs the Rust suite "
+                             "(only `--rust-lane` jobs read it)")
     parser.add_argument("--rust-lane", action="append", default=[], metavar="JOB",
                         help="a job that runs only when the Rust suite is needed")
     parser.add_argument("--advisory", action="append", default=[], metavar="JOB",
                         help="a job of the same workflow that does not gate a merge")
+    parser.add_argument("--needs", action="append", default=[], metavar="JOB",
+                        help="a job that must be listed and pass, whatever "
+                             "the change is")
     parser.add_argument("--timeout-minutes", type=float, default=40.0)
     parser.add_argument("--poll-seconds", type=float, default=20.0)
     args = parser.parse_args(argv)
@@ -187,6 +198,7 @@ def main(argv: list[str] | None = None) -> int:
             rust_lane=args.rust_lane,
             advisory=args.advisory,
             rust_gate=args.rust_gate == "true",
+            needs=args.needs,
         ),
         timeout_seconds=args.timeout_minutes * 60,
         poll_seconds=args.poll_seconds,
