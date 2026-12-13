@@ -381,8 +381,15 @@ Before marking the PR ready:
 
 ```bash
 git diff --check origin/main...
-cargo test --profile ci --locked
+CARGO_PROFILE_CI_LTO=off cargo test --profile ci --locked
 ```
+
+`CARGO_PROFILE_CI_LTO=off` is how the gate's test jobs build. Without it the
+`ci` profile runs thin-local LTO over every test binary, which the simulator's
+speed needs and the tests do not: on a gate runner the test binaries took
+16.9 minutes to build with it and 11.4 without, and the whole run is about a
+quarter shorter although the unit tests then run an eighth slower (#7327,
+#7409). Leave it out when building a simulator to measure.
 
 Also run the soak validation required by `CONTRIBUTING.md` for engine changes.
 Record exact commands and results in the PR. CI is a required independent gate,
@@ -453,6 +460,33 @@ Because squash merge does not make the task commit an ancestor of `main`, Git
 may refuse safe local deletion with `git branch -d`. After verifying that the
 PR is merged and the remote branch was deleted, remove the remaining local ref
 with `git branch -D <exact-task-branch>`.
+
+### The run ledger comes without its run logs
+
+The `ledger` branch holds every published run, and its run logs are 34 GB. A
+plain `git fetch origin` takes every branch, the ledger with them. The tools
+that fetch everything (`civvis_collab.py` when it refreshes a clone,
+`tools/civvis_sync.sh`, the worktree audit, `tools/live_status.py`) therefore
+fetch the ledger first, through a remote of its own (`origin-ledger`: the same
+URL, no refspec, `skipFetchAll`) and with `--filter=blob:none`, so the branch
+arrives as commits and listings and the fetch of everything finds it already
+there. A log the clone lacks is read on demand through that remote.
+
+On 2026-12-13 the logs from before 2026-12-12 were written again (each carried
+one line naming a home directory) and the branch was replaced by the same runs
+on a new history. A clone that holds the old logs and runs a plain fetch of
+everything before any of the tools above have run is sent all 34 GB. If a
+`git fetch origin` or a `git pull` with no branch named hangs on a computer
+that was off that day, stop it and run this once from the main checkout, then
+fetch again:
+
+```sh
+git config remote.origin-ledger.url "$(git config --get remote.origin.url)"
+git config remote.origin-ledger.skipFetchAll true
+git fetch --filter=blob:none origin-ledger '+refs/heads/ledger:refs/remotes/origin/ledger'
+```
+
+`git pull --ff-only origin main` names its branch and is never affected.
 
 ## GitHub repository settings
 

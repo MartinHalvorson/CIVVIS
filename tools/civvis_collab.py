@@ -499,14 +499,25 @@ def run(
     check: bool = True,
     capture: bool = True,
 ) -> subprocess.CompletedProcess[str]:
-    result = subprocess.run(
-        list(args),
-        cwd=str(cwd) if cwd else None,
-        text=True,
-        stdout=subprocess.PIPE if capture else None,
-        stderr=subprocess.PIPE if capture else None,
-        check=False,
-    )
+    try:
+        result = subprocess.run(
+            list(args),
+            cwd=str(cwd) if cwd else None,
+            text=True,
+            stdout=subprocess.PIPE if capture else None,
+            stderr=subprocess.PIPE if capture else None,
+            check=False,
+        )
+    except FileNotFoundError as missing:
+        # A program this machine does not have is an answer, not a crash: said
+        # in one line like every other failed command, so that callers that
+        # tolerate a failure (`check=False` does not cover this one) and the
+        # person reading both get the name of what is missing.
+        if cwd is not None and not Path(cwd).is_dir():
+            raise CommandError(f"{' '.join(args)} failed: no directory {cwd}") from missing
+        raise CommandError(
+            f"{' '.join(args)} failed: `{args[0]}` is not installed, or not on this shell's PATH"
+        ) from missing
     if check and result.returncode:
         rendered = " ".join(args)
         detail = (result.stderr or result.stdout or "").strip()
@@ -2295,6 +2306,14 @@ def merge_current_main(repo: Path) -> bool:
     is asked of `tools/ci_scope.py`, the classifier the hosted gate uses to
     skip Rust for the same changes, so the two cannot disagree about which
     paths those are.
+
+    ★ It is skipped, and says so, on a machine with no `cargo` to run. On
+    2026-12-13 a `ship` from a shell without one on its PATH merged `main`,
+    then died in a traceback (`FileNotFoundError: 'cargo'`) with the merge
+    commit made and not pushed. The second `ship` went through, because by
+    then the branch held `main` and this function had nothing to do: the
+    check had never been needed to ship, only to learn of a type error a few
+    minutes before the gate's own build of the same tree reports it.
     """
     fetch_main(repo)
     if ref_contains(repo, "origin/main"):
@@ -2307,17 +2326,22 @@ def merge_current_main(repo: Path) -> bool:
     if merged.returncode:
         settle_merge_conflict(repo, (merged.stderr or merged.stdout or "").strip())
     git(repo, "diff", "--check", "origin/main...")
-    if task_changes_rust_inputs(repo):
+    if not task_changes_rust_inputs(repo):
+        print(
+            "nothing this task changes can reach the Rust build "
+            "(tools/ci_scope.py); no type-check needed"
+        )
+    elif shutil.which("cargo") is None:
+        print(
+            "no `cargo` on this shell's PATH to type-check the merged result with; "
+            "the gate's build of it is the check"
+        )
+    else:
         print("type-checking the merged result")
         run(
             ("cargo", "check", "--locked"),
             cwd=repo,
             capture=False,
-        )
-    else:
-        print(
-            "nothing this task changes can reach the Rust build "
-            "(tools/ci_scope.py); no type-check needed"
         )
     return True
 
@@ -3112,7 +3136,7 @@ Draft claim; implementation is in progress.
 - [ ] Ownership/overlap is coordinated above
 - [ ] Latest `origin/main` merged, or left to `ship` (which merges it or keeps a fresh gate run)
 - [ ] `git diff --check origin/main...`
-- [ ] `cargo test --profile ci --locked`
+- [ ] `CARGO_PROFILE_CI_LTO=off cargo test --profile ci --locked`
 - [ ] Relevant focused tests
 - [ ] Soak run for engine changes, or reason it is not applicable
 - [ ] No unrelated formatting, generated output, or runtime artifacts
@@ -3937,6 +3961,59 @@ def partial_clone_fetch_options(repo: Path) -> Tuple[str, ...]:
     return ("-c", "core.bigFileThreshold=1m")
 
 
+#: The run ledger's branch, and what its own remote is called after the remote
+#: it copies (`tools/civ6_ladder.py`, `LEDGER_PROMISOR_SUFFIX`: a test holds the
+#: two spellings together).
+LEDGER_BRANCH = "ledger"
+LEDGER_REMOTE_SUFFIX = "-ledger"
+
+
+def fetch_ledger_without_logs(root: Path, remote: str = "origin", *, timeout: Optional[float] = None) -> bool:
+    """Bring the run ledger's branch up to date WITHOUT its run logs, ahead of
+    a fetch of everything. True when the branch came.
+
+    `git fetch origin` takes every branch, the ledger with them, and the
+    ledger's run logs are 34 GB. While the branch only grows that costs a
+    clone one run's log per run. It stops being true the day the logs are
+    written again (2026-12-13: the logs from before 2026-12-12 each carried
+    one line naming a home directory, and the branch was replaced by the same
+    runs with that line rewritten): a clone that holds the old logs is then
+    sent every rewritten one, all 34 GB, by the first fetch of everything it
+    runs, and on a slow line that fetch never ends.
+
+    So the ledger comes first, through its own remote (the same URL, no
+    refspec of its own, `skipFetchAll`) and with `--filter=blob:none`: the
+    commits and the listings, a few megabytes. The fetch of everything that
+    follows finds the branch where it already is. What the clone holds stays,
+    and a log it lacks is read on demand through that remote. A clone that
+    never fetched the ledger is spared the 34 GB the same way.
+
+    A failure is the caller's to ignore: a remote with no ledger (a fork, a
+    test) is left with no ledger remote, exactly as it was.
+    """
+    name = f"{remote}{LEDGER_REMOTE_SUFFIX}"
+    made = False
+    if not git(root, "config", "--get", f"remote.{name}.url", check=False):
+        url = git(root, "config", "--get", f"remote.{remote}.url", check=False)
+        if not url:
+            return False
+        git(root, "config", f"remote.{name}.url", url)
+        git(root, "config", f"remote.{name}.skipFetchAll", "true")
+        made = True
+    tracking = f"refs/remotes/{remote}/{LEDGER_BRANCH}"
+    try:
+        came = subprocess.run(
+            ("git", "-C", str(root), "-c", "gc.auto=0", "fetch", "--quiet", "--no-tags", "--filter=blob:none",
+             name, f"+refs/heads/{LEDGER_BRANCH}:{tracking}"),
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=timeout, check=False,
+            env={**os.environ, "GIT_TERMINAL_PROMPT": "0"}).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        came = False
+    if not came and made and not git(root, "rev-parse", "--verify", "--quiet", tracking, check=False):
+        run(("git", "-C", str(root), "config", "--remove-section", f"remote.{name}"), check=False)
+    return came
+
+
 def refresh_repository(repo: Path, *, wait_seconds: float = 0.0) -> Dict[str, Any]:
     root = repo_root(repo)
     with FreshnessLock(root, wait_seconds=wait_seconds) as acquired:
@@ -3950,6 +4027,7 @@ def refresh_repository(repo: Path, *, wait_seconds: float = 0.0) -> Dict[str, An
             "attempted_at": utc_now(),
         }
         try:
+            fetch_ledger_without_logs(root)
             git(root, *partial_clone_fetch_options(root), "fetch", "--prune", "origin")
             origin_main = git(root, "rev-parse", f"origin/{DEFAULT_BRANCH}")
             report["fetched_at"] = utc_now()

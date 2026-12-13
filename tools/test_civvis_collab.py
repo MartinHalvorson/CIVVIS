@@ -654,6 +654,91 @@ class FreshnessTests(unittest.TestCase):
                              [("-c", "core.bigFileThreshold=1m", "fetch", "--prune", "origin")])
             self.assertEqual(collab.partial_clone_fetch_options(clone), ("-c", "core.bigFileThreshold=1m"))
 
+    def ledger_commit(self, seed, branch, log: bytes):
+        """An orphan `branch` in `seed` holding one run: a summary and a log."""
+        self.git(seed, "checkout", "-q", "--orphan", branch)
+        self.git(seed, "rm", "-rq", "--cached", ".")
+        run = Path(seed, "runs", "civvis-1")
+        run.mkdir(parents=True, exist_ok=True)
+        (run / "summary.json").write_text("{}\n", encoding="utf-8")
+        (run / "events.jsonl.gz").write_bytes(log)
+        self.git(seed, "add", "runs")
+        self.git(seed, "commit", "-q", "-m", "ledger: civvis-1")
+        tip = self.git(seed, "rev-parse", "HEAD")
+        blob = self.git(seed, "rev-parse", "HEAD:runs/civvis-1/events.jsonl.gz")
+        self.git(seed, "checkout", "-q", "-f", "main")
+        return tip, blob
+
+    def missing(self, repo, rev):
+        listing = self.git(repo, "rev-list", "--objects", "--missing=print", rev)
+        return {line[1:].split()[0] for line in listing.splitlines() if line.startswith("?")}
+
+    @mock.patch.dict(os.environ, GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_COUNT="0")
+    def test_a_refresh_follows_a_ledger_whose_logs_were_rewritten_without_fetching_them(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary).resolve()
+            remote = base / "remote.git"
+            seed, clone = self.guarded_clone(base, "v1")
+            self.git(remote, "config", "uploadpack.allowFilter", "true")
+            self.git(remote, "config", "uploadpack.allowAnySHA1InWant", "true")
+            old_tip, old_log = self.ledger_commit(seed, "ledger", os.urandom(4000))
+            self.git(seed, "push", "-q", "origin", "ledger")
+            # The clone holds the ledger whole, as a fetch of everything brings it.
+            self.git(clone, "fetch", "-q", "origin")
+            self.assertEqual(self.git(clone, "rev-parse", "refs/remotes/origin/ledger"), old_tip)
+            self.assertEqual(self.missing(clone, old_tip), set())
+            # The branch is replaced: the same run, its log written again, on a
+            # history that shares nothing with the old one.
+            new_tip, new_log = self.ledger_commit(seed, "rewritten", os.urandom(4000))
+            self.git(seed, "push", "-q", "--force", "origin", "rewritten:ledger")
+            self.publish_guard(seed, "v2")
+
+            report = collab.refresh_repository(clone)
+
+            self.assertEqual(report["origin_main"], self.git(seed, "rev-parse", "main"))
+            self.assertEqual(self.git(clone, "rev-parse", "refs/remotes/origin/ledger"), new_tip)
+            # The rewritten log stayed behind; the old one is still here.
+            self.assertEqual(self.missing(clone, new_tip), {new_log})
+            self.assertEqual(self.git(clone, "cat-file", "-t", old_log), "blob")
+            # ...and is read on demand, through the ledger's own remote.
+            self.assertEqual(self.git(clone, "cat-file", "-s", new_log), "4000")
+            name = "origin" + collab.LEDGER_REMOTE_SUFFIX
+            self.assertEqual(self.git(clone, "config", "--get", f"remote.{name}.skipFetchAll"), "true")
+            self.assertEqual(self.git(clone, "config", "--get", f"remote.{name}.url"),
+                             self.git(clone, "config", "--get", "remote.origin.url"))
+            # `origin` itself is not filtered: main still comes whole.
+            listing = self.git(clone, "config", "--list", "--local")
+            self.assertNotIn("remote.origin.promisor", listing)
+            self.assertNotIn("remote.origin.partialclonefilter", listing)
+            self.assertEqual(self.missing(clone, "refs/remotes/origin/main"), set())
+            # A second refresh is the same answer and the same configuration.
+            collab.refresh_repository(clone)
+            self.assertEqual(self.git(clone, "config", "--list", "--local"), listing)
+
+    @mock.patch.dict(os.environ, GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_COUNT="0")
+    def test_a_remote_with_no_ledger_is_left_with_no_ledger_remote(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary).resolve()
+            _, clone = self.guarded_clone(base, "v1")
+            def remotes():
+                return [line for line in self.git(clone, "config", "--list", "--local").splitlines()
+                        if line.startswith("remote.")]
+
+            before = remotes()
+            self.assertFalse(collab.fetch_ledger_without_logs(clone))
+            self.assertEqual(remotes(), before)
+            collab.refresh_repository(clone)
+            self.assertEqual(remotes(), before)
+
+    def test_the_ledger_remote_is_the_one_the_ladder_fetches_through(self):
+        ladder = Path(collab.__file__).with_name("civ6_ladder.py").read_text(encoding="utf-8")
+        self.assertIn(f'LEDGER_PROMISOR_SUFFIX = "{collab.LEDGER_REMOTE_SUFFIX}"', ladder)
+        sync = Path(collab.__file__).with_name("civvis_sync.sh").read_text(encoding="utf-8")
+        self.assertIn(f"remote.origin{collab.LEDGER_REMOTE_SUFFIX}.url", sync)
+        self.assertIn(f"--filter=blob:none origin{collab.LEDGER_REMOTE_SUFFIX}", sync)
+        self.assertLess(sync.index(f"--filter=blob:none origin{collab.LEDGER_REMOTE_SUFFIX}"),
+                        sync.index("fetch -q --prune origin"))
+
     def test_refresh_updates_main_without_changing_a_development_worktree(self):
         with tempfile.TemporaryDirectory() as temporary:
             base = Path(temporary)
@@ -2283,6 +2368,50 @@ class ShipTests(unittest.TestCase):
         )
 
 
+class AProgramThisMachineLacksTests(unittest.TestCase):
+    """`run` answers a missing program as it answers a failed one."""
+
+    ABSENT = "civvis-no-such-program-b757"
+
+    def test_it_is_a_command_error_that_names_the_program(self):
+        with self.assertRaises(collab.CommandError) as raised:
+            collab.run((self.ABSENT, "check", "--locked"))
+        self.assertEqual(
+            str(raised.exception),
+            f"{self.ABSENT} check --locked failed: `{self.ABSENT}` is not installed, "
+            "or not on this shell's PATH",
+        )
+
+    def test_it_is_one_even_where_a_failure_would_be_tolerated(self):
+        """`check=False` means "tell me the exit code"; there is none."""
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaises(collab.CommandError) as raised:
+                collab.run((self.ABSENT,), cwd=Path(directory), check=False, capture=False)
+        self.assertIn(f"`{self.ABSENT}` is not installed", str(raised.exception))
+
+    def test_a_directory_that_is_not_there_is_not_blamed_on_the_program(self):
+        with tempfile.TemporaryDirectory() as directory:
+            gone = Path(directory) / "gone"
+            with self.assertRaises(collab.CommandError) as raised:
+                collab.run(("git", "status"), cwd=gone)
+        self.assertEqual(str(raised.exception), f"git status failed: no directory {gone}")
+
+    def test_the_tool_ends_with_one_line_and_no_traceback(self):
+        def lacks(args):
+            return collab.run((self.ABSENT, "pr", "view"))
+
+        parsed = collab.argparse.Namespace(command="ship", func=lacks)
+        with mock.patch.object(collab.argparse.ArgumentParser, "parse_args", return_value=parsed), \
+                contextlib.redirect_stderr(io.StringIO()) as said:
+            verdict = collab.main([])
+        self.assertNotEqual(verdict, 0)
+        self.assertEqual(
+            said.getvalue(),
+            f"ERROR: {self.ABSENT} pr view failed: `{self.ABSENT}` is not installed, "
+            "or not on this shell's PATH\n",
+        )
+
+
 class MergeTypeCheckTests(unittest.TestCase):
     """`ship` type-checks a merged `main` only when the task can reach Rust.
 
@@ -2291,7 +2420,7 @@ class MergeTypeCheckTests(unittest.TestCase):
     that never built the crate is minutes and a gigabyte to confirm it.
     """
 
-    def merge(self, changed, *, listing_fails=False, advanced=True):
+    def merge(self, changed, *, listing_fails=False, advanced=True, cargo="/usr/local/bin/cargo"):
         import contextlib
         import io
 
@@ -2311,10 +2440,32 @@ class MergeTypeCheckTests(unittest.TestCase):
             ref_contains=mock.Mock(return_value=not advanced),
             git=mock.Mock(return_value=""),
             run=mock.Mock(side_effect=run_result),
+        ), mock.patch.object(
+            collab.shutil, "which", side_effect=lambda program: cargo if program == "cargo" else None
         ), contextlib.redirect_stdout(io.StringIO()) as said:
             merged = collab.merge_current_main(Path("/repo"))
         checks = [kwargs for args, kwargs in ran if args[:2] == ("cargo", "check")]
         return merged, checks, ran, said.getvalue()
+
+    def test_a_machine_without_cargo_merges_says_so_and_goes_on(self):
+        merged, checks, ran, said = self.merge(["src/game.rs"], cargo=None)
+        self.assertTrue(merged)
+        self.assertEqual(checks, [])
+        self.assertIn(("git", "-C", "/repo", "merge", "--no-edit", "origin/main"),
+                      [args for args, _ in ran])
+        self.assertIn("no `cargo` on this shell's PATH", said)
+        self.assertNotIn("type-checking", said)
+
+    def test_with_cargo_it_says_it_is_type_checking(self):
+        _, checks, _, said = self.merge(["src/game.rs"])
+        self.assertEqual(len(checks), 1)
+        self.assertEqual(said.splitlines()[-1], "type-checking the merged result")
+
+    def test_a_task_that_cannot_reach_rust_does_not_look_for_cargo(self):
+        _, checks, _, said = self.merge(["docs/ROADMAP.md"], cargo=None)
+        self.assertEqual(checks, [])
+        self.assertIn("no type-check needed", said)
+        self.assertNotIn("PATH", said)
 
     def test_a_task_of_documents_and_tooling_is_not_type_checked(self):
         merged, checks, ran, said = self.merge(
@@ -4764,6 +4915,40 @@ class ValidationSectionTests(QuotationFixture):
     def test_an_unticked_box_still_refuses_a_ready_pr(self):
         self.assertTrue(any("must complete every validation checkbox" in e
                             for e in self.ready(body(checked=False))))
+
+    def test_the_two_templates_ask_for_the_same_validation(self):
+        """`start` writes one and GitHub's form offers the other; a task
+        reads whichever it meets. Nothing held them together."""
+        def checklist(text):
+            return [line for line in text.splitlines() if line.startswith("- [ ] ")]
+
+        written = collab.format_claim_body(
+            machine="m", agent="a", task="t", paths=["p"], coordinated=())
+        offered = (Path(collab.__file__).resolve().parents[1] / ".github" / "pull_request_template.md").read_text(encoding="utf-8")
+        self.assertEqual(checklist(offered), checklist(written))
+        self.assertGreater(len(checklist(written)), 1)
+
+    def test_the_test_command_it_asks_for_builds_as_the_gate_builds(self):
+        """The checklist's test command carries every `CARGO_PROFILE_CI_*`
+        setting the gate's unit-test job builds with, and no other.
+
+        ⚠ It carried none while the gate set `CARGO_PROFILE_CI_LTO=off`
+        (#7332), so every local run of the suite built with the profile's
+        thin-local LTO: the same tests, on nearly twice the build.
+        """
+        workflow = (Path(collab.__file__).resolve().parents[1] / ".github" / "workflows" / "tests.yml").read_text(encoding="utf-8")
+        job = workflow[workflow.index("\n  cargo-test:\n"):]
+        job = job[:re.search(r"\n  [a-z][a-z-]*:\n", job[1:]).start() + 1]
+        gate = dict(re.findall(r"^      (CARGO_PROFILE_CI_[A-Z_]+): \"?([^\"\n]+)\"?$", job, re.MULTILINE))
+        self.assertEqual(gate, {"CARGO_PROFILE_CI_LTO": "off"},
+                         "the gate's settings changed: change the checklist's command with them")
+        written = collab.format_claim_body(
+            machine="m", agent="a", task="t", paths=["p"], coordinated=())
+        commands = [line for line in written.splitlines() if "cargo test" in line]
+        self.assertEqual(len(commands), 1, commands)
+        asked = dict(re.findall(r"(CARGO_PROFILE_CI_[A-Z_]+)=(\S+)", commands[0]))
+        self.assertEqual(asked, gate)
+        self.assertIn(" cargo test --profile ci --locked`", commands[0])
 
     def test_the_required_count_follows_the_template(self):
         template = collab.format_claim_body(

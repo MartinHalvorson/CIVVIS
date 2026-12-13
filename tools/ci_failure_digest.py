@@ -11,13 +11,16 @@ that stop a plain search for `FAIL [` from matching. The failure itself is a
 handful of lines: which tests, where each panicked, and what it said.
 
 `digest` takes a job's log as GitHub serves it and returns those lines. It
-reads four things, because the gate's jobs fail in four ways:
+reads five things, because the gate's jobs fail in five ways:
 
 - tests that failed under `cargo nextest`, each with the place it panicked
   and the message;
 - tests that failed under Python's `unittest`, each with the last frame in
   this repository and the exception;
 - compiler errors, each with its place in the source;
+- a compiler the kernel killed, which is how a build that has outgrown its
+  runner's memory ends: cargo says so in the last twenty-five characters of
+  a line three thousand long;
 - an annotation a step wrote on purpose (`##[error]changed path is not
   claimed: ...`): the policy check's own refusals.
 
@@ -89,6 +92,13 @@ COMPILER_ERROR = re.compile(r"^(error(?:\[E\d+\])?): (.*\S)\s*$")
 COMPILER_PLACE = re.compile(r"^\s*(?:-->|:::) (\S+)")
 #: What cargo says after the errors, which names no cause.
 COMPILER_AFTERMATH = ("could not compile", "test run failed", "command `", "aborting due to")
+#: Cargo's account of a process it started that was killed outright: the whole
+#: command line in backticks, then the signal. Nothing sends a compiler that
+#: signal on a gate runner but the kernel, when memory has run out.
+KILLED = re.compile(
+    r"process didn't exit successfully: `(?:\S*/)?([^/\s`]+)[^`]*` \(signal: 9, SIGKILL: kill\)\s*$"
+)
+COULD_NOT_COMPILE = re.compile(r"^error: could not compile (`[^`]+`(?: \([^)]*\))?)")
 
 
 def cut(line: str) -> str:
@@ -281,6 +291,36 @@ def compiler_errors(step: Sequence[str]) -> List[Tuple[str, str]]:
     return found
 
 
+def killed_for_memory(step: Sequence[str]) -> List[str]:
+    """What to make of a compiler that was killed, or nothing.
+
+    Said in words because the log's own are cut off: the signal is the end of
+    a line that starts with the compiler's whole command line, and `cut` stops
+    long before it. Whoever reads the digest is about to look for the fault in
+    their change, and it is rarely there: the build's memory follows the size
+    of the whole crate (`tools/ci_peak_memory.py`).
+    """
+    for index, line in enumerate(step):
+        match = KILLED.search(line)
+        if not match:
+            continue
+        what = ""
+        for earlier in reversed(step[max(0, index - 6) : index]):
+            named = COULD_NOT_COMPILE.match(earlier)
+            if named:
+                what = f" while it built {named.group(1)}"
+                break
+        return [
+            f"{match.group(1)} was killed{what} (signal: 9, SIGKILL): "
+            "the build ran out of its runner's memory",
+            "    That is rarely the change's own doing, and no test ran. The build's memory "
+            "follows the size of the whole crate;",
+            "    the job's step \"Say how much memory the build used\" has the figure, "
+            "and tools/ci_peak_memory.py what it means.",
+        ]
+    return []
+
+
 def tail(step: Sequence[str]) -> List[str]:
     """The last things a step printed before it ended."""
     body = [line.rstrip() for line in step if line.strip() and not line.startswith("##[")]
@@ -322,6 +362,7 @@ def digest(log: str) -> List[str]:
         out.append(cut(f"{error} ({place})"))
     if len(errors) > MOST_FAILURES:
         out.append(f"and {len(errors) - MOST_FAILURES} more compiler errors")
+    out.extend(killed_for_memory(step))
 
     if not out:
         out.extend(cut(line) for line in tail(step))
