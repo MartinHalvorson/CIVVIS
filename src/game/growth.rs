@@ -42,7 +42,17 @@ impl Game {
             let hf = Self::housing_growth_mult(headroom);
             let af = Self::amenity_growth_mult(amenities);
             let lf = Self::loyalty_growth_mult(city.loyalty);
-            surplus *= hf * af * lf * (1.0 + growth_bonus / 100.0);
+            // The host adds Happiness and city bonuses in 1/256 steps.
+            // At -15% with Fertility Rites, GetOverallGrowthModifier
+            // reads (256 - 38 + 25) / 256 before Housing and Loyalty.
+            // A -100% Happiness penalty can still leave a positive bonus.
+            const SCALE: f64 = 256.0;
+            let happiness = ((af - 1.0) * SCALE).trunc();
+            let bonuses = (growth_bonus * SCALE / 100.0).trunc();
+            let rate = (SCALE + happiness + bonuses).max(0.0);
+            let housed = (rate * hf).floor();
+            let effective = (housed * lf).floor();
+            surplus = (surplus * effective).floor() / SCALE;
         }
         surplus
     }
