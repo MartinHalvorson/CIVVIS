@@ -447,6 +447,15 @@ is held to a pass by that step unless the step names it advisory, and
 `tools/test_ci_gate.py` fails until `FOLDED_CHECKS` or `ADVISORY_CHECKS` in
 `tools/civvis_collab.py` says which it is.
 
+One rule of the crate is answered before the build: shipping code may not
+call std's comparator sorts (`.sort_by(` and its three siblings; use the
+`_shared` methods of `crate::shared_sort::SharedSort`). The rule is a unit
+test and that test is the authority, but it was also the test the gate failed
+on most, 11 branches in ten days, each learning of it at the end of the
+build. `python3 tools/shared_sort_lint.py` reads the same source by the same
+steps in a second, and `tools/test_shared_sort_lint.py` holds the tree to it,
+so `collaboration-policy` and `python3 tools/run_tool_tests.py` say so first.
+
 `paired-cost` is built the same way. `paired-cost-baseline` compiles the
 baseline while `paired-cost` compiles the candidate, and `paired-cost` reads
 that job, downloads its binary and measures both on its own runner. A red
