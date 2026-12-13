@@ -174,6 +174,14 @@ class Page(unittest.TestCase):
         # Its range is read from what the engine says of itself.
         self.assertIn(r"option name UCI_Elo type spin default \d+ min (\d+) max (\d+)", engine)
 
+    def test_no_move_is_awaited_inside_one_call_to_the_browser(self):
+        # An arrow that hands `make`'s promise back to `evaluate` is awaited
+        # there, inside the sixty seconds a call is given, which a move on a
+        # slow runner can outlast (`Played.make` says what that cost).
+        played = pathlib.Path(__file__).read_text(encoding="utf-8").split("\nclass Played(unittest.TestCase):\n", 1)[1]
+        self.assertEqual(re.findall(r"=> *w\.make\(|=> *wizardChess\.make\(", played), [])
+        self.assertEqual(played.count("        self.make("), 2)
+
     def test_it_is_set_aside_and_publish_leaves_it_here(self):
         # From 2026-11-23 `publish.sh` set the page at /wizard-chess/ with
         # its parts beside it. Set aside, it copies nothing of the game into
@@ -253,6 +261,26 @@ class Played(unittest.TestCase):
                 pass
             time.sleep(0.2)
         self.fail(f"never happened: {what} ({self.dev.console[-5:]})")
+
+    def make(self, uci: str, by: str, seconds: float = 300):
+        """A move played out to its end, however slowly the frames come.
+
+        `make` resolves when the move has been played out on the board, and
+        time on the page is the world's: where frames are slow, so is that.
+        Awaited inside the one call that asked for it, the move had the
+        sixty seconds any call to the browser is given, and on a slow runner
+        it did not always finish in them: `Runtime.evaluate never answered`,
+        the only failure this file had on `main` (9 of 199 runs) and the
+        only reason a gate run was ever run again (5 of 5 in the last 500).
+        So the move is started in one call and its end is waited for the way
+        everything else here is, by asking again. What is waited for is the
+        same promise, and a move that fails still fails here, with its reason.
+        """
+        ev = self.dev.evaluate
+        ev("(w => { window.madeHow = null; w.make(w.moveFromUci(w.game.position, '%s'), '%s')"
+           ".then(() => { window.madeHow = 'made'; }, error => { window.madeHow = String(error); }); })(wizardChess)" % (uci, by))
+        self.until("window.madeHow !== null", f"the move {uci} is played out", seconds=seconds)
+        self.assertEqual(ev("window.madeHow"), "made")
 
     def open(self):
         if not self.chrome:
@@ -526,7 +554,7 @@ class Played(unittest.TestCase):
         cost = ev("wizardChess.frameCost(5)")
         self.assertTrue(cost["ms"] > 0 and cost["drawnBy"] and cost["seat"] == "ride", cost)
         # Taken: the rider is thrown, and stands at the side of the board.
-        ev("(w => w.make(w.moveFromUci(w.game.position, 'd6e5'), 'b'))(wizardChess)")
+        self.make("d6e5", "b")
         self.until("wizardChess.seat.mode === 'aside'", "the rider is thrown and gets up", seconds=120)
         self.assertIn("thrown clear", ev("document.getElementById('said').textContent"))
         x, y, z = ev("wizardChess.seat.camera.position.toArray()")
@@ -565,7 +593,7 @@ class Played(unittest.TestCase):
         ev("wizardChess.heldMove = wizardChess.opponent.move; wizardChess.opponent.move = () => Promise.resolve(null)")
         ev("wizardChess.opponent.stop(), wizardChess.begin('w', ['a2a4', 'b7b5', 'a4b5', 'a7a6', 'b5a6', 'c8b7', 'a6b7', 'b8c6']), wizardChess.game.turn++")
         self.assertTrue(ev("wizardChess.rideSquare(49)"))
-        ev("(w => w.make(w.moveFromUci(w.game.position, 'b7a8q'), 'w'))(wizardChess)")
+        self.make("b7a8q", "w")
         self.until("wizardChess.game.played.length >= 9 && !wizardChess.game.busy", "the pawn crowns", seconds=120)
         self.assertEqual(ev("[wizardChess.world.ridden.userData.kind, wizardChess.seat.mode, wizardChess.seat.mounted === wizardChess.world.ridden, wizardChess.game.mount]"),
                          ["q", "ride", True, 8])
