@@ -21,12 +21,23 @@ fn growth_query_preserves_housing_amenity_loyalty_and_starvation_bands() {
     assert_eq!(g.city_growth_surplus(0, cid, 18.0, 4.0, 0), 2.5);
     assert_eq!(g.city_growth_surplus(0, cid, 18.0, 5.0, 0), 5.0);
     assert_eq!(g.city_growth_surplus(0, cid, 18.0, 6.0, 0), 10.0);
-    assert_eq!(g.city_growth_surplus(0, cid, 18.0, 0.0, 0), 0.0);
+    assert_eq!(g.city_growth_surplus(0, cid, 18.0, 0.0, 0), 2.5);
     assert_eq!(g.city_growth_surplus(0, cid, 18.0, 6.0, -5), 0.0);
     assert_eq!(g.city_growth_surplus(0, cid, 18.0, 6.0, 5), 12.0);
     g.cities.get_mut(&cid).unwrap().loyalty = 25.0;
     assert_eq!(g.city_growth_surplus(0, cid, 18.0, 6.0, 5), 0.0);
     assert_eq!(g.city_growth_surplus(0, cid, 7.0, 0.0, -5), -1.0);
+}
+
+#[test]
+fn housing_limits_only_stop_surplus_beyond_four_excess_citizens() {
+    let (mut g, cid) = board();
+    let city = g.cities.get_mut(&cid).unwrap();
+    city.loyalty = 100.0;
+    city.pop = 17;
+    assert_eq!(g.city_growth_surplus(0, cid, 42.0, 13.0, 0), 2.0);
+    assert_eq!(g.city_growth_surplus(0, cid, 42.0, 12.0, 0), 0.0);
+    assert_eq!(g.city_growth_surplus(0, cid, 32.0, 12.0, 0), -2.0);
 }
 
 #[test]
