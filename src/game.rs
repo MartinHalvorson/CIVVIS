@@ -13228,9 +13228,11 @@ impl Game {
             }
             _ => {}
         }
-        // A civilization whose signature ability speeds one kind of build
-        // declares the percentage in civs.json rather than earning a branch of
-        // its own here.
+        // Civilization percentages are declared in civs.json. Mali's
+        // TRAIT_LESS_BUILDING_PRODUCTION scales the rate with item bonuses.
+        // Under Limes a Castle at 12 Production earned 17 progress at t140
+        // of civvis-t11-20261208T215049Z (12 x 2 x 0.7, rounded).
+        let mut building_rate = 1.0;
         bonus += match item {
             Some(Item::Unit { unit }) | Some(Item::Formation { unit, .. }) => {
                 let mut pct = self.civ_effect(pid, crate::name!("unit_production_pct"));
@@ -13240,7 +13242,13 @@ impl Game {
                 pct
             }
             Some(Item::Building { .. }) => {
-                self.civ_effect(pid, crate::name!("building_production_pct"))
+                let pct = self.civ_effect(pid, crate::name!("building_production_pct"));
+                if pct != 0.0 && self.owns_civ_unique(pid, "Mali") {
+                    building_rate += pct / 100.0;
+                    0.0
+                } else {
+                    pct
+                }
             }
             Some(Item::District { .. }) => {
                 self.civ_effect(pid, crate::name!("district_production_pct"))
@@ -13260,7 +13268,7 @@ impl Game {
         if let Some(kind) = kilwa_kind {
             bonus += self.kilwa_type_bonus_pct(pid, &self.cities[&cid], kind) / 100.0;
         }
-        1.0 + bonus
+        (1.0 + bonus) * building_rate
     }
 
     pub fn unit_strength(&self, u: &Unit, defending: bool) -> f64 {

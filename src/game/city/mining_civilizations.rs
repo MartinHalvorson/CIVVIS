@@ -142,6 +142,13 @@ mod tests {
             building: crate::name!("monument"),
         };
         assert_eq!(g.item_prod_mult(0, cid, Some(&building)), 0.7);
+        let walls = Item::Building {
+            building: crate::name!("walls"),
+        };
+        assert_eq!(g.item_prod_mult(0, cid, Some(&walls)), 0.7);
+        g.players[0].policies.insert(crate::name!("limes"));
+        assert_eq!(g.item_prod_mult(0, cid, Some(&walls)), 1.4);
+        assert_eq!(g.item_prod_mult(0, cid, Some(&building)), 0.7);
         for item in [
             Item::Wonder {
                 wonder: crate::name!("pyramids"),
@@ -162,6 +169,7 @@ mod tests {
         }
         g.players[0].civ = "Gaul".to_string();
         assert_eq!(g.item_prod_mult(0, cid, Some(&building)), 1.0);
+        assert_eq!(g.item_prod_mult(0, cid, Some(&walls)), 2.0);
         let builder = Item::Unit {
             unit: crate::name!("builder"),
         };
