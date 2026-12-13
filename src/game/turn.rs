@@ -502,12 +502,12 @@ impl Game {
                 )
         );
         let surplus = self.city_growth_surplus(pid, cid, ys.food, housing, am);
+        let need = self.growth_cost(self.cities[&cid].pop);
         let mut grew = false;
         let mut grew_to: Option<i64> = None;
         {
             let city = self.cities.get_mut(&cid).unwrap();
             city.food += surplus;
-            let need = self.game_speed.scale(growth_threshold(city.pop));
             if city.food >= need {
                 city.pop += 1;
                 city.food -= need;
