@@ -31380,7 +31380,8 @@ CivvisQueue.checkAiPhaseStall = function()
 	-- lock still held, with the context and turn that took it.
 	local held, overflow = {}, nil;
 	CivvisK.guard(function()
-		local ledger = ExposedMembers.CivvisEventLocks;
+		local ledger = ExposedMembers and ExposedMembers.CivvisEventLocks;
+		if type(ledger) ~= "table" or type(ledger.held) ~= "table" then return; end
 		for id, entry in pairs(ledger.held) do
 			held[#held + 1] = { id = id, ctx = entry.ctx, turn = entry.turn, at = entry.at };
 		end

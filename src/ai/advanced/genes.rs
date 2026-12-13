@@ -7252,6 +7252,14 @@ pub const GENES: &[Gene] = &[
     // "Slotted total war over retainers" at t155; all 12 cities short by
     // t200. See `advanced/retainers_leads_an_amenity_crisis.rs`.
     Gene { tag: "retainers-leads-an-amenity-crisis", field: "retainers_leads_an_amenity_crisis", kind: Kind::OptIn, enable: AdvancedAi::enable_retainers_leads_an_amenity_crisis, disable: AdvancedAi::disable_retainers_leads_an_amenity_crisis },
+    // `rear-cities-industrialize-through-the-war` (2026-12-12): in 15 lost
+    // live Domination games of 12-11/12, 51% of the city-turns with an
+    // Industrial Zone, a Workshop and Industrialization had no Factory (22%
+    // in the 6 won), and 42% of those trained a soldier: at war with a major
+    // a soldier keeps its queue against both industry claims, and the war
+    // hold (29% of turns from t100) stops them in every city. See
+    // `advanced/rear_cities_industrialize_through_the_war.rs`.
+    Gene { tag: "rear-cities-industrialize-through-the-war", field: "rear_cities_industrialize_through_the_war", kind: Kind::OptIn, enable: AdvancedAi::enable_rear_cities_industrialize_through_the_war, disable: AdvancedAi::disable_rear_cities_industrialize_through_the_war },
     // ---- append: s-s ------------------------------------------------
     // `space-person-is-worth-the-wait`: the four space-race people were offered
     // 104 times in T11/T12 2026-12-05..08 and we took 31; holding their cost

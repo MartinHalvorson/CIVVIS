@@ -14,6 +14,7 @@ import hashlib
 import json
 import math
 import re
+from collections import Counter
 from pathlib import Path
 
 TECHS = ("WRITING", "EDUCATION", "INDUSTRIALIZATION", "FLIGHT", "RADIO",
@@ -99,6 +100,75 @@ def band_totals(band_turns: dict, concerts: dict, offers: set) -> dict:
             "concert_tourism_observed": sum(yields) if yields else None}
 
 
+class ProductionAudit:
+    """Find A → B → A on three consecutive opening boards of the same city.
+
+    In Thebes on turns 53–58 of civvis-t12-20261206T073821Z a Library
+    alternated with a Trader. Both retained their Production between orders.
+    This measures changes of plan. A threat may justify an interruption.
+    """
+
+    def __init__(self):
+        self.previous_turn = None
+        self.previous = {}
+        self.readable = False
+        self.receipts = set()
+        self.switches = {}
+
+    def receipt(self, event):
+        city, item = event.get("subject"), event.get("verb")
+        if (event.get("order_kind") == "produce" and type(city) is int and city >= 0
+                and isinstance(item, str) and item):
+            self.receipts.add((event["turn"], city, item))
+
+    def opening(self, turn, cities):
+        current = {}
+        for city in cities if isinstance(cities, list) else ():
+            cid, head = city.get("id"), city.get("producing")
+            paid = nonnegative(city.get("production_progress"))
+            cost = nonnegative(city.get("production_cost"))
+            if (type(cid) is not int or cid < 0 or not isinstance(head, str) or not head
+                    or paid is None or cost is None or not 0 < paid < cost):
+                continue
+            self.readable = True
+            current[cid] = (head, paid)
+            if self.previous_turn != turn - 1 or cid not in self.previous:
+                continue
+            old, invested = self.previous[cid]
+            quotes = city.get("buildable")
+            if old == head or not isinstance(quotes, list):
+                continue
+            # The host quotes saved progress in buildable[].pr. A fresh copy
+            # of a completed unit or project cannot establish a switch.
+            banked = next((nonnegative(q.get("pr")) for q in quotes
+                           if isinstance(q, dict) and q.get("t") == old), None)
+            if banked is not None and banked >= invested:
+                self.switches[turn - 1, cid] = old, head, banked, paid
+        self.previous_turn, self.previous = turn, current
+
+    def totals(self):
+        if not self.readable or not self.receipts:
+            return None
+        confirmed = {key: change for key, change in self.switches.items()
+                     if (*key, change[1]) in self.receipts}
+        pairs, runs = Counter(), {}
+        longest = None
+        for (turn, city), (old, head, _, paid) in confirmed.items():
+            prior = turn - 1, city
+            before = confirmed.get(prior)
+            if before is None or before[:2] != (head, old) or paid <= before[2]:
+                continue
+            pairs[tuple(sorted((old, head)))] += 1
+            # A → B → A → B has two returns in a single run of three switches.
+            length = runs[turn, city] = runs.get(prior, 1) + 1
+            if longest is None or length > longest["switches"]:
+                longest = {"first_turn": turn + 1 - length, "city": city,
+                           "switches": length, "items": [old, head] if length % 2 else [head, old]}
+        return {"paid_switches": len(confirmed), "reversals": sum(pairs.values()),
+                "pairs": [{"items": list(items), "reversals": n} for items, n in pairs.most_common()],
+                "longest": longest}
+
+
 def race_totals(path: Path, *, rows=None) -> dict | None:
     first = last = None
     milestones, checkpoints, city_history = {}, {}, {}
@@ -108,6 +178,7 @@ def race_totals(path: Path, *, rows=None) -> dict | None:
     observed_turns = set()
     idle = set()
     economy = {}
+    production = ProductionAudit()
     band_turns, concerts = {}, {}
     offers = set()
     at_cold_war = latest = None
@@ -115,6 +186,11 @@ def race_totals(path: Path, *, rows=None) -> dict | None:
     for state in observations:
         turn = state.get("turn")
         if type(turn) is not int or turn < 0:
+            continue
+        # Verification names the order's turn and often arrives after the
+        # next opening board. Collect it without rewinding the chronology.
+        if state.get("kind") == "order_verified":
+            production.receipt(state)
             continue
         if last is not None and turn < last:
             continue  # never merge a stale frame into the forward chronology
@@ -134,6 +210,7 @@ def race_totals(path: Path, *, rows=None) -> dict | None:
         last = turn
         observed_turns.add(turn)
         if turn not in economy:
+            production.opening(turn, state.get("cities"))
             gold, gpt = state.get("gold"), state.get("gold_per_turn")
             economy[turn] = (gold, gpt)
 
@@ -241,6 +318,7 @@ def race_totals(path: Path, *, rows=None) -> dict | None:
             "missing_turns": last - first + 1 - len(observed_turns),
             "milestones": milestones, "checkpoints": checkpoints,
             "cities": city_history, "idle_city_turns": len(idle),
+            "production_reversals": production.totals(),
             "economy_observed_turns": sum(isinstance(gold, (int, float)) and
                                           isinstance(gpt, (int, float))
                                           for gold, gpt in economy.values()),
