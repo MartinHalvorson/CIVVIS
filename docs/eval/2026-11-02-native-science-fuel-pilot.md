@@ -1,5 +1,7 @@
 # Eight-family native Science fuel feasibility pilot
 
+⚠ `tools/civ6_science_fuel_pilot.py` was removed in #7459 (2026-12-13): the pilot it collected for is complete, and this note is its answer. The collector named below does not run against this tree. The source is in the history at `be014cb153`; the frozen archive and its own `final-analysis.py` are unaffected.
+
 **Completed: the candidate did not demonstrate Coal delivery.** The first eight configured Science families after arming produced 23 explicit Coal-buy offers in two enabled families. All 23 correlated replies were unclosable; none produced a matching `deal_closed` sent command. This does not establish a Lab Science gain or a strength improvement. Keep `science-power-buys-fuel` default OFF.
 
 The registered stop rule completed on November 3 at `02:02:09.621488Z`: the monitor verified that the screen still contained the owned tag and restored its previously empty bytes. The stop receipt binds the final census and collector hash. It did not stop a live game or change the external verification policy.
