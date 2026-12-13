@@ -362,7 +362,8 @@ fn barbarians_know_what_half_the_majors_know() {
     use super::barbarians::{BarbarianRole, BarbarianTribe};
     let mut game = Game::new_full(4, 34, 22, 91_805, 200, 0, true);
     game.set_barbarian_difficulty("prince").unwrap();
-    let melee = |game: &Game| game.barbarian_tribe_pool(BarbarianTribe::Melee, BarbarianRole::Melee);
+    let melee =
+        |game: &Game| game.barbarian_tribe_pool(BarbarianTribe::Melee, BarbarianRole::Melee);
     let musketman = crate::name!("musketman");
     let gunpowder = crate::name!("gunpowder");
     assert!(game.rules.units[&musketman].tech.as_deref() == Some("gunpowder"));
@@ -430,7 +431,8 @@ fn the_deity_barbarian_rung_keeps_the_live_fields_clock() {
             "{rung}: only Deity has been measured"
         );
     }
-    let melee = |game: &Game| game.barbarian_tribe_pool(BarbarianTribe::Melee, BarbarianRole::Melee);
+    let melee =
+        |game: &Game| game.barbarian_tribe_pool(BarbarianTribe::Melee, BarbarianRole::Melee);
     let musketman = crate::name!("musketman");
 
     game.set_barbarian_difficulty("deity").unwrap();
@@ -446,7 +448,10 @@ fn the_deity_barbarian_rung_keeps_the_live_fields_clock() {
         melee(&game).contains(&musketman),
         "no major on this board knows Gunpowder; the Deity field does"
     );
-    assert!(game.players.iter().all(|p| !p.techs.contains(&crate::name!("gunpowder"))));
+    assert!(game
+        .players
+        .iter()
+        .all(|p| !p.techs.contains(&crate::name!("gunpowder"))));
 
     // The same turn at the default rung and at Immortal: no clock, so only
     // what the board's own majors know.
@@ -468,7 +473,10 @@ fn the_deity_barbarian_rung_keeps_the_live_fields_clock() {
     game.turn = 1;
     assert!(!melee(&game).contains(&musketman));
     game.players[0].techs.insert(crate::name!("gunpowder"));
-    assert!(melee(&game).contains(&musketman), "one of two majors is half");
+    assert!(
+        melee(&game).contains(&musketman),
+        "one of two majors is half"
+    );
 }
 
 #[test]

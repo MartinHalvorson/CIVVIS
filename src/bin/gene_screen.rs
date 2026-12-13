@@ -11887,9 +11887,11 @@ mod tests {
     fn tournament_barbarians_keep_the_deity_fields_clock() {
         let options = GameOptions::new(2, 12, 10, 42, 5, 0);
         let normal = Game::new_with(options.clone());
-        assert!(normal.rules.difficulties[normal.barbarian_difficulty.as_str()]
-            .barb_field_techs
-            .is_empty());
+        assert!(
+            normal.rules.difficulties[normal.barbarian_difficulty.as_str()]
+                .barb_field_techs
+                .is_empty()
+        );
         let game = Game::new_with(tournament_options(options));
         let clock = &game.rules.difficulties[SCREEN_BARBARIAN_DIFFICULTY].barb_field_techs;
         assert!(

@@ -1030,7 +1030,9 @@ fn setup(check: &mut Check) {
             if !techs.contains_key(tech) {
                 check.error(
                     &subject,
-                    format!("clocks the barbarian field on {tech:?}, which is not a known technology"),
+                    format!(
+                        "clocks the barbarian field on {tech:?}, which is not a known technology"
+                    ),
                 );
             }
         }
