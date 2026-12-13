@@ -2991,15 +2991,16 @@ fn a_planned_founding_keeps_the_walk_deadline_until_the_settler_is_gone() {
     // the first one's clock even before the end of the pass.
     let other = view.spawn_test_unit("settler", 0, home);
     ai.note_settler_walk(&view, 0, other);
-    assert_eq!(ai.settler_walk_started.get(&settler), Some(&1));
+    // A fresh search still resets the site price. Carrying that price
+    // forward sent the next search back toward Auckland on seed 612126041.
+    assert!(!ai.settler_walk_started.contains_key(&settler));
     assert_eq!(ai.note_settler_walk(&host, 0, settler), (1, 5));
     host.turn += 1;
     assert_eq!(ai.note_settler_walk(&host, 0, settler), (1, 6));
 
     // If the founding is confirmed, the next pass sees the new city
-    // without its founder and clears both clocks.
+    // without its founder and retires the deadline.
     ai.advanced_units(&mut view, 0, &plan);
-    assert!(!ai.settler_walk_started.contains_key(&settler));
     assert!(!ai.settler_walk_clock.contains_key(&settler));
 }
 

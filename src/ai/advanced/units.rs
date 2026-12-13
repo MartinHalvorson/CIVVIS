@@ -2808,10 +2808,8 @@ impl AdvancedAi {
 
     pub(super) fn advanced_units(&mut self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
         // A planned FoundCity consumes its Settler on this board before the
-        // host can refuse the site. Only retire walk clocks on the incoming
+        // host can refuse the site. Only retire the deadline on the incoming
         // roster. A refused site still costs every turn spent getting there.
-        self.settler_walk_started
-            .retain(|uid, _| g.units.contains_key(uid));
         self.settler_walk_clock
             .retain(|uid, _| g.units.contains_key(uid));
         // `camp-stall-goes-home`: where this pass begins in the log, for the
@@ -3277,6 +3275,8 @@ impl AdvancedAi {
         self.settler_avoid
             .retain(|uid, _| g.units.contains_key(uid));
         self.settler_closest
+            .retain(|uid, _| g.units.contains_key(uid));
+        self.settler_walk_started
             .retain(|uid, _| g.units.contains_key(uid));
         self.settler_idle_streak
             .retain(|uid, _| g.units.contains_key(uid));
