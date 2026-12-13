@@ -328,9 +328,10 @@ impl AdvancedAi {
             .collect()
     }
 
-    /// The best of [`Self::settler_walk_deadline_candidates`] that clears
-    /// the value floor set by the site the Settler was walking to, skipping
-    /// the tile underfoot when the engine will not take a city there.
+    /// Finish an accepted nearby founding on its last step. Otherwise take
+    /// the best of [`Self::settler_walk_deadline_candidates`] that clears
+    /// the value floor, skipping the tile underfoot when the engine will
+    /// not take a city there.
     pub(super) fn settler_walk_deadline_site(
         &self,
         g: &Game,
@@ -341,12 +342,24 @@ impl AdvancedAi {
         // Half the walk standard, never less than half the plan it holds.
         // See `advanced/settler_walk_standard.rs`.
         let floor = self.settler_walk_floor(g, pid, uid);
+        // The two-tile search moves with the Settler. Re-ranking on every
+        // step can trade the selected city for a new horizon indefinitely.
+        // Keep only a plan already accepted for a quick founding, still in
+        // reach and passing all of the same checks on the current board.
+        let approach = self.settler_targets.get(&uid).copied().filter(|site| {
+            self.settler_relaxed_targets.get(&uid) == Some(site) && g.wdist(here, *site) <= 1
+        });
         self.settler_walk_deadline_candidates(g, pid, uid)
             .into_iter()
             .filter(|(pos, worth)| {
                 (*pos != here || g.can_found_city(uid)) && floor.is_none_or(|floor| *worth >= floor)
             })
-            .max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0)))
+            .max_by(|a, b| {
+                (Some(a.0) == approach)
+                    .cmp(&(Some(b.0) == approach))
+                    .then_with(|| a.1.total_cmp(&b.1))
+                    .then_with(|| b.0.cmp(&a.0))
+            })
     }
 
     /// The deadline's turn, when it has come: `Some(acted)` when the Settler
@@ -380,7 +393,7 @@ impl AdvancedAi {
         }
         think!(self.journal(), Expansion, Detail,
                "Settler past its walk deadline takes {site:?}";
-               "{out} turns out of a city against a deadline of {deadline}; the best legal \
+               "{out} turns out of a city against a deadline of {deadline}; the chosen legal \
                 site within {SETTLER_WALK_DEADLINE_RADIUS} tiles is worth {worth:.1} net of \
                 the step, and a city there beats the site it has not reached"; site);
         self.settler_targets.insert(uid, site);

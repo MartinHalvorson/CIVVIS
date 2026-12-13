@@ -186,7 +186,7 @@ local function load(config, prepare)
 		}
 	end
 	for _, name in ipairs({ "LocalPlayerTurnEnd", "LocalPlayerTurnBegin", "LoadScreenClose", "TeamVictory",
-			"UserRequestClose", "PlayerDefeat", "LocalPlayerChanged", "Camera_Updated",
+			"UserRequestClose", "PlayerDefeat", "LocalPlayerChanged", "Camera_Updated", "EndWonderReveal",
 			"PlayerTurnActivated", "PlayerTurnDeactivated", "RemotePlayerTurnBegin", "RemotePlayerTurnEnd",
 			"TurnBegin", "TurnEnd", "GameCoreEventPublishComplete" }) do
 		env.Events[name] = event(name)
@@ -1078,7 +1078,10 @@ do
 				if at == nil then return nil end
 				return { GetX = function() return at[1] end, GetY = function() return at[2] end }
 			end },
-			PlayersVisibility = { [0] = { IsVisible = function(self, x, y) return g.sight[0][x .. "," .. y] == true end } },
+			PlayersVisibility = { [0] = {
+				IsVisible = function(self, x, y) return g.sight[0][x .. "," .. y] == true end,
+				IsUnitVisible = function() return g.detected ~= false end,
+			} },
 			GameEvents = source("GameEvents."), Events = source("Events.") }
 		local chunk = assert(loadstring(read("CivvisHotseatObserver.lua")))
 		setfenv(chunk, env)
@@ -1109,6 +1112,7 @@ do
 		g.publish(60)
 		local after = g.refreshes()
 		assert(after >= 1 and after <= 2, name .. ": refreshed " .. after .. " times in 60 publishes")
+		if sync then assert(after == 1, "synchronous observer echo restarted the refresh") end
 		g.publish(60)
 		assert(g.refreshes() == after, name .. ": still refreshing: " .. g.refreshes())
 		assert(g.observer == 0, name)
@@ -1142,6 +1146,60 @@ do
 		g.publish(60)
 		assert(g.refreshes() == again, name)
 		assert(select(6, g.o.kept()) > 0, name .. ": the echoes are counted")
+	end
+	-- A snapshot can be sent twice in one publish, first for the playing
+	-- seat and then corrected for the observer. A completed hide needs no
+	-- further observer change. A fresh sighting on that plot still counts.
+	do
+		local g = game(false)
+		assert(g.o.hold(0))
+		local event = g.heard["Events.UnitVisibilityChanged"]
+		event(3, 1, 2)
+		event(3, 1, 0)
+		g.publish(3)
+		assert(g.refreshes() == 0, "a corrected unit triggered a redraw")
+		event(3, 1, 2)
+		event(3, 2, 2)
+		event(3, 2, 1)
+		g.publish()
+		assert(g.refreshes() == 1 and g.observer == 0, "keep the other unit's correction")
+		-- The deferred snapshot includes the unit the person cannot see
+		-- and a correction for it, both in the same publish.
+		g.queue[#g.queue + 1] = { "Events.UnitVisibilityChanged", 3, 2, 0 }
+		g.publish(20)
+		assert(g.refreshes() == 1, "a deferred show and hide restarted the refresh")
+		event(3, 2, 2)
+		g.publish()
+		assert(g.refreshes() == 2, "hide must not consume a later sighting")
+		g.queue = {}
+		-- A real addition is stronger evidence than a transient visibility
+		-- report. It still gets a refresh even with a hide in this batch.
+		g.units[3][3] = { 42, 21 }
+		event(3, 3, 2)
+		g.heard["Events.UnitAddedToMap"](3, 3, 42, 21)
+		event(3, 3, 0)
+		g.publish()
+		assert(g.refreshes() == 3 and g.observer == 0)
+	end
+	-- Units can be concealed even on visible terrain. Allow a refresh
+	-- for the model, then stop once the observer has been restored.
+	do
+		local g = game(true)
+		assert(g.o.hold(0))
+		g.units[3][1] = { 5, 5 }
+		g.detected = false
+		local event = g.heard["Events.UnitVisibilityChanged"]
+		event(3, 1, 2)
+		g.publish(20)
+		assert(g.refreshes() == 1 and g.observer == 0, "undetected unit on visible terrain")
+		g.detected = true
+		event(3, 1, 2)
+		g.publish()
+		assert(g.refreshes() == 1, "a detected unit needs no refresh")
+		g.detected = false
+		event(3, 1, 2)
+		g.publish(20)
+		assert(g.refreshes() == 2, "lost detection on the same plot")
 	end
 end
 -- ...and whatever a game does that `told` does not know of, a refresh that
@@ -1296,8 +1354,8 @@ do
 	assert(table.concat(views, " ") == "0 nil" and env.ExposedMembers.CivvisView.seat == nil)
 end
 -- A context that is not armed (another mod's replacement won, or the shipped
--- script did not load): what it holds is hidden as before; so is a group
--- with one of its two contexts armed.
+-- script did not load) stays hidden. If the children cannot be inspected,
+-- a group with one of its two contexts armed stays hidden too.
 do
 	local cover, world, did, handlers = viewGame({ UnitFlagManager = true, WorldViewIconsManager = true })
 	start(handlers, world)
@@ -1305,6 +1363,50 @@ do
 	assert(world.hidden["/InGame/BannerAndFlags"] == true, "the city banners would be the CIVVIS seat's")
 	assert(world.hidden["/InGame/MapPinManager"] == true)
 	assert(world.hidden["/InGame/WorldViewIconsManager"] ~= true)
+end
+-- The active install reported UnitFlagManager and WorldViewIconsManager
+-- only. Keep the flags if the sibling banner layer can be isolated.
+do
+	local path = "/InGame/BannerAndFlags"
+	local function layers(mode)
+		local ready = { UnitFlagManager = true, WorldViewIconsManager = true }
+		local cover, world, did, handlers, env = viewGame(ready)
+		local banner = { hidden = mode == "hidden" }
+		function banner:GetID() return "CityBannerManager" end
+		function banner:IsHidden() return self.hidden end
+		function banner:SetHide(hide) if mode ~= "refused" then self.hidden = hide end end
+		local children = { banner, { GetID = function() return "UnitFlagManager" end } }
+		if mode == "extra" then children[3] = { GetID = function() return "Unknown" end } end
+		if mode == "missing" then children[1] = children[2] end
+		local group = env.ContextPtr:LookUpControl(path)
+		function group:GetChildren() return children end
+		start(handlers, world)
+		personEnds(handlers, world)
+		return cover, world, did, handlers, banner, ready
+	end
+	local cover, world, did, handlers, banner, ready = layers()
+	assert(world.hidden[path] ~= true and banner.hidden, "leave only the person's flags on the map")
+	seatBegins(handlers, world, 1)
+	seatBegins(handlers, world, 2)
+	banner.hidden = false
+	handlers.EndWonderReveal()
+	assert(banner.hidden, "a wonder reveal showed the other seat's banners")
+	handlers.update(0.016)
+	assert(world.hidden[path] ~= true and banner.hidden)
+	cover.glassDown("test")
+	assert(not banner.hidden, "the person's city banners come back")
+	assert(last(did, "hotseat_see_through"):find("HUD+UnitFlagManager+WorldViewIconsManager", 1, true))
+	cover, world, did, handlers, banner = layers("hidden")
+	cover.glassDown("test")
+	assert(banner.hidden, "a banner that was hidden stays hidden")
+	cover, world, did, handlers, banner, ready = layers()
+	ready.UnitFlagManager = false
+	handlers.update(0.016)
+	assert(world.hidden[path] == true, "the flag context lost its hold")
+	for _, mode in ipairs({ "refused", "extra", "missing" }) do
+		cover, world = layers(mode)
+		assert(world.hidden[path] == true, mode .. " must hide the whole group")
+	end
 end
 -- Nothing armed, the HUD's panels not listable: exactly the wait it was.
 do

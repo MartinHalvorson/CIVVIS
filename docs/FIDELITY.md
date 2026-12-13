@@ -41,7 +41,7 @@ Seven **content** sources, against a threshold of 20
 
 | source | amount | where CIVVIS keeps it |
 |---|---:|---|
-| `WC_RES_DIPLOVICTORY`, injected into every congress from the Modern era | ±2 | `resolve_congress`, gated on `world_era >= 5` |
+| `WC_RES_DIPLOVICTORY`, added to regular sessions from the Modern era | ±2 | `convene_congress` also checks the Diplomatic Victory setting on Online speed |
 | `BUILDING_MAHABODHI_TEMPLE` | 2 | `wonders.json` |
 | `BUILDING_POTALA_PALACE` | 1 | `wonders.json` |
 | `BUILDING_STATUE_LIBERTY` | 4 | `wonders.json` |
@@ -49,7 +49,10 @@ Seven **content** sources, against a threshold of 20
 | `TECH_SEASTEADS` | 1 | **`tree_effects.json`** |
 
 All six are modelled, and the congress injection matches the shipped
-`InjectionOnly="true" EarliestEra="ERA_MODERN"`.
+`InjectionOnly="true" EarliestEra="ERA_MODERN"`. In the recorded Online
+games, disabling Diplomatic Victory leaves both ordinary resolutions on
+the agenda and removes the extra vote. The other speeds still use the
+era gate alone. Host-supplied ballots remain authoritative.
 
 ⚠ **The last two are not in `techs.json` or `civics.json`.** They are in
 `tree_effects.json`, the overlay `Rules::load` folds in with `add_effects`.
@@ -129,8 +132,8 @@ Nobel `FromGreatPerson` groups are described the same way ("Generating Great
 Writer, Artist, and Musician **Points**"), so `FromGreatPerson` is a point, not a
 recruit. #2173 read it as one point per Great Person recruited; over a 29-turn
 competition that is two orders of magnitude too small, and it decides the race
-on whether two empires each happened to claim one person — which is a tie, and a
-tie pays nobody.
+on whether two empires each happened to claim one person. That can create
+an artificial tie for first.
 
 ⚠ **`FromDistrict` and `FromBuilding` pay for *maintaining*, so they accrue
 every turn.** "Maintaining Spaceport Districts", "Maintaining Stadiums". Without
@@ -153,10 +156,9 @@ newest-era-first and takes the first eligible entry, so the latest competition a
 era has unlocked takes the seat. That is a stated simplification, not a shipped
 rule.
 
-⚠ **Ties pay nobody.** `SCORED_COMPETITION_FIRST_PLACE_REQUIREMENTS` is one
-requirement, `REQUIREMENT_PLAYER_GOT_FIRST_PLACE_IN_EMERGENCY`, and nothing says
-how the engine breaks a tie for it. A tie has no first place and inventing a
-tiebreak would be inventing a rule.
+**Every player tied for the highest positive score gets Gold.** A competition
+with no positive scores awards no points or Favor. Settlement still starts
+its lockout. The host records below distinguish an empty contest from a tie.
 
 ⚠ **Nothing is paid on the mirrored path** — a live host has already counted its
 own. A native competition lives in `Game::competition`; a mirrored one in
@@ -171,38 +173,47 @@ valuation needed no change at all. A congress seats one
 (`EMERGENCY_TRIGGER_WORLD_CONGRESS`, not a clock of its own); a completed
 scoring project adds the `competition_score` it declares; the per-turn sources
 add theirs at the same point in the turn as the yields they count; and the clock
-running out pays first place.
+running out pays the eligible tiers.
 
 ⚠ **The lockout is per kind**, because the shipped `LockoutTime` is a column on
 the emergency row. #2171 made it global, and one empty competition then blocked
 every other kind for sixty turns.
 
-### The Favor beside the point
+### Competition ranks and Favor
 
-Favor is not a first-place row at all — it is the competition's **top tier**
-row, and first place is read as being in it. The shipped strings name the bands
-"Gold Tier Rewards (for highest score)", "Silver Tier Rewards (for the top 25%
-of scores)", "Bronze Tier Rewards (for the next 25% of scores)" and "Members
-with no score, or who are in the bottom 50% of scores, will receive nothing",
-and a separate string, `LOC_SCORED_COMPETITION_SILVER_TIER_CHILD`, exists to say
-"All Silver Tier Rewards". The highest score is in the top 25% of scores, so the
-winner takes both. The amounts are per competition — 100 for the aid requests
-and the Climate Accords, 50 for the World's Fair, World Games and the ISS, none
-for the Nobel prizes, whose tiers pay Great People instead.
+Sort the positive scores in descending order, then by ascending player ID.
+Number the places from zero. All leaders get Gold, even if they occupy
+several places. Of the remaining players, those through `floor(n / 4)`
+inclusive get Silver and those through `floor(n / 2)` inclusive get Bronze.
+Here `n` counts positive scorers. With six distinct positive scores, the
+awards are Gold, Silver, Bronze, Bronze and two places without a prize.
 
-⚠ **This one is a reading, and it is the weakest link in this section.** The
-band predicates are `REQUIREMENT_PLAYER_GOT_FIRST_PLACE_IN_EMERGENCY`,
-`..._HIGH_TIER_SCORE_...` and `..._LOW_TIER_SCORE_...`, all three compiled into
-the engine, and `LOC_SCORED_COMPETITION_SILVER_TIER_CHILD` is referenced by no
-shipped Lua — it lives only in the text tables. The alternative reading is that
-the bands are disjoint, under which the Climate Accords' winner would take 2
-points and no Favor while second place took 100. The strings are the only
-evidence either way and they favour the inclusive reading.
+`EmergencyRewards` and `ModifierArguments` supply the amounts. Gold earns
+the first-place points and the top-tier Favor. Silver earns the top-tier
+Favor alone. Bronze earns the bottom-tier Favor.
 
-⚠ CIVVIS paid a flat **25** to every winner until #2379, which is a number that
-appears nowhere in the shipped data. The two lower bands are still not paid,
-because where a 25% cut falls among five or six scoring empires is a rounding
-rule the data does not state.
+| Competition | Gold points | Gold or Silver Favor | Bronze Favor |
+|---|---:|---:|---:|
+| Aid requests and Climate Accords | 2 | 100 | 50 |
+| World's Fair, World Games and International Space Station | 1 | 50 | 0 |
+| Nobel Peace Prize | 1 | 0 | 0 |
+
+The compiled tier rules were checked against the recorded host standings
+at ledger `7d682d80dcabce28d395ad43c11832cada64c123`. After developing
+the rule on 200 games, the separate check read 1,675 games. Of these,
+614 had standings. Another 46 games lacked a readable final segment.
+The rule reproduced the award band for all 174,773 displayed
+positions, including 2,880 tied leaders and 2,178 places where reversing
+the tie order would change a lower award. Repeated displays count here.
+
+An award can change between the last visible standings and resolution.
+Across 1,493 transitions with readable balances, the predicted point
+change matched 1,469 times. Favor after subtracting the next turn's income
+was within one of the expected amount 1,448 times. Paying only a sole
+winner matched 1,453 and 1,363 respectively. I also compared public point
+totals for tied rivals. In 38 of 44 resolutions with at least two visible
+co-leaders, at least two received exactly the first-place point increment.
+Other income, resolutions and intervening turns can affect those balances.
 
 ### The target, with the number that was missing
 
@@ -297,6 +308,31 @@ Statue of Liberty needs a Harbor and Civil Engineering. The two sources that
 need no such chain are Future-era and worth one point each. That leaves the
 congress, at ±2 from the Modern era, as very nearly the whole of a 20-point
 victory — which is why the lane completes about twice in a hundred games.
+
+## Online Space Race production
+
+The installed Gathering Storm database sets `GameSpeeds.CostMultiplier` to
+50 for Online. The Earth Satellite costs 900 at Standard and 450 at
+Online. A Spaceport by itself gives no additional production. CIVVIS used
+to add another 100% to every Spaceport project to estimate late-game
+production missing from its city model. Other speeds retain that estimate
+pending comparable measurements.
+
+On Online speed, `Projects.SpaceRace` selects the four launches and both
+laser stations. Pingala's Space Initiative and Integrated Space Cell can
+add 30% and 15% respectively to those six projects. Train Astronauts has
+`SpaceRace = 0` and can still benefit from general project bonuses. An
+earned 100% effect such as `GREATPERSON_SPACE_RACE_PRODUCTION_RATE_LARGE`
+requires the relevant Great Person. The native model's coverage of Great
+People is a separate limitation.
+
+On ledger `7d682d80`, a held-out comparison reconstructed 4,946 production
+increments from 307 games using the simulator's own city yields. Removing
+the estimate reduced the mean absolute error from 46.86 to 27.41
+Production, weighting each game equally. The paired 95% interval for the
+change was −24.17 to −14.73. Error on 6,427 displayed completion estimates
+from 319 games fell from 2.36 to 1.19 turns. These measurements compare
+predictions on recorded states. They do not measure win rates.
 
 ## The difficulty ladder, table by table (2026-08-23)
 
