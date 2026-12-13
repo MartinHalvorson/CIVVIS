@@ -3736,6 +3736,34 @@ fn completed_strategic_projects(
     Some(completed)
 }
 
+/// Bring the outstanding boosts, saved progress and revealed tree across
+/// together on the full host-observation step and on a partial sync.
+fn apply_host_research(
+    game: &mut crate::game::Game,
+    state: &StateSnapshot,
+    unmapped: &mut Vec<String>,
+) {
+    // Replace both sets on every board. Progress on an active node already
+    // includes its boost, and a completed node has spent it.
+    let player = &mut game.players[0];
+    player.boosted_techs = state
+        .boosted_techs
+        .iter()
+        .filter_map(|id| civvis_node_name(&game.rules.techs, id, "TECH_"))
+        .map(|name| crate::name::Name::new(&name))
+        .filter(|name| !player.techs.contains(name))
+        .collect();
+    player.boosted_civics = state
+        .boosted_civics
+        .iter()
+        .filter_map(|id| civvis_node_name(&game.rules.civics, id, "CIVIC_"))
+        .map(|name| crate::name::Name::new(&name))
+        .filter(|name| !player.civics.contains(name))
+        .collect();
+    apply_research_quotes(game, state, unmapped);
+    research_tree::apply(game, state, unmapped);
+}
+
 /// Civilization VI's node name as CIVVIS spells it, or None if CIVVIS has no such node.
 ///
 /// ⚠ THE TWO RULESETS DISAGREE ON ARTICLES. Civ 6's `TECH_THE_WHEEL` is CIVVIS's
@@ -5281,8 +5309,8 @@ fn record_host_unit_facts(game: &mut crate::game::Game, uid: u32, unit: &StateUn
                 .collect::<BTreeSet<String>>()
         })
         .filter(|menu| !menu.is_empty());
-    // Each offered mission's target plot and odds, keyed by CIVVIS mission
-    // kind; odds outside [0, 1] are no reading.
+    // Each offered mission's plot, duration and odds stand independently.
+    // A missing time on an older export leaves the odds and target intact.
     let odds = |value: Option<f64>| finite(value).filter(|odds| (0.0..=1.0).contains(odds));
     let spy_targets = unit
         .spy_mission_targets
@@ -5294,6 +5322,12 @@ fn record_host_unit_facts(game: &mut crate::game::Game, uid: u32, unit: &StateUn
                         civvis_spy_mission_kind(&row.op),
                         crate::game::HostSpyTarget {
                             pos: crate::hex::offset_to_axial(row.x, row.y),
+                            observed_turn: Some(game.turn),
+                            turns: finite(row.turns)
+                                .filter(|t| {
+                                    t.fract() == 0.0 && (1.0..=f64::from(u16::MAX)).contains(t)
+                                })
+                                .map(|turns| turns as u32),
                             success: odds(row.success),
                             fail: odds(row.fail),
                         },
@@ -7870,8 +7904,7 @@ fn step_record_host_observed(ctx: &mut HostStepCtx<'_>) {
     // barbarian for this turn is on it by now, and the previous turn's
     // sightings were removed with them.
     strategic_income::apply(ctx.game, ctx.state, ctx.unmapped);
-    apply_research_quotes(ctx.game, ctx.state, ctx.unmapped);
-    research_tree::apply(ctx.game, ctx.state, ctx.unmapped);
+    apply_host_research(ctx.game, ctx.state, ctx.unmapped);
     record_host_observed(ctx.game, ctx.snapshot);
     air_fog_targets::apply(ctx.game, ctx.snapshot);
     // After every band and its concert highlights are on the board. See
@@ -9665,22 +9698,6 @@ impl LiveMirror {
                     .insert(crate::name::Name::new(&name));
             }
         }
-        // ⚠ REPLACED, not merged. A boost is spent the moment its technology is
-        // researched, and the host reports only the ones still outstanding — so
-        // carrying last turn's set forward would keep paying `tech_value`'s +28
-        // for discounts that no longer exist.
-        self.game.players[0].boosted_techs = state
-            .boosted_techs
-            .iter()
-            .filter_map(|civ6| civvis_node_name(&self.game.rules.techs, civ6, "TECH_"))
-            .map(|name| crate::name::Name::new(&name))
-            .collect();
-        self.game.players[0].boosted_civics = state
-            .boosted_civics
-            .iter()
-            .filter_map(|civ6| civvis_node_name(&self.game.rules.civics, civ6, "CIVIC_"))
-            .map(|name| crate::name::Name::new(&name))
-            .collect();
         self.game.players[0].research = match &state.research {
             Some(civ6) => match civvis_node_name(&self.game.rules.techs, civ6, "TECH_") {
                 Some(name) => Some(name),
@@ -10043,8 +10060,7 @@ impl LiveMirror {
             apply_great_person_points(&mut self.game, state, &mut self.unmapped);
             apply_strategic_stockpiles(&mut self.game, state, &mut self.unmapped);
             strategic_income::apply(&mut self.game, state, &mut self.unmapped);
-            apply_research_quotes(&mut self.game, state, &mut self.unmapped);
-            research_tree::apply(&mut self.game, state, &mut self.unmapped);
+            apply_host_research(&mut self.game, state, &mut self.unmapped);
             return;
         }
         self.foreign_uid_of.clear();

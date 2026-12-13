@@ -127,6 +127,51 @@ impl AdvancedAi {
         }
     }
 
+    /// Preserve the attacker's turn order and the board's neighbor order.
+    /// Moving cannot replenish a spent attack. For ordinary units it also
+    /// leaves the type and range promotions unchanged, so even before
+    /// copying the board we know which destinations are too far away.
+    /// Siege range can grow beside a Balloon or Drone. Keep every approach
+    /// for those units and measure again on the moved board.
+    fn forcing_approaches<'a>(
+        position: &'a Game,
+        enemy: usize,
+        victim_pos: Pos,
+        direct_attackers: &'a BTreeSet<u32>,
+    ) -> impl Iterator<Item = (u32, Pos)> + 'a {
+        position
+            .units
+            .values()
+            .filter_map(move |unit| {
+                if unit.owner != enemy
+                    || unit.attacks_left <= 0
+                    || direct_attackers.contains(&unit.id)
+                {
+                    return None;
+                }
+                let spec = &position.rules.units[unit.kind];
+                if spec.class != "military" || spec.domain.as_deref() == Some("air") {
+                    return None;
+                }
+                let reach = position.unit_attack_range(unit.id);
+                if position.wdist(unit.pos, victim_pos) > reach + 2 {
+                    return None;
+                }
+                let bound = (spec.promotion_class != "siege").then_some(reach.max(1));
+                Some((unit, bound))
+            })
+            .flat_map(move |(unit, bound)| {
+                position.nbrs(unit.pos).into_iter().filter_map(move |to| {
+                    if let Some(range) = bound {
+                        if position.wdist_capped(to, victim_pos, range) > range {
+                            return None;
+                        }
+                    }
+                    position.can_move(unit.id, to).then_some((unit.id, to))
+                })
+            })
+    }
+
     pub(super) fn forcing_reply_line(
         work_pool: Option<&Arc<WorkPool>>,
         position: &Game,
@@ -167,45 +212,28 @@ impl AdvancedAi {
         // has a legal attack on the victim. This is the tactical analogue of
         // a check extension: it closes the horizon gap around an exposed
         // capture without admitting every quiet movement into quiescence.
-        let mobile_attackers: Vec<u32> = position
-            .units
-            .values()
-            .filter(|unit| unit.owner == enemy && !direct_attackers.contains(&unit.id))
-            .filter(|unit| {
-                let spec = &position.rules.units[unit.kind];
-                spec.class == "military"
-                    && spec.domain.as_deref() != Some("air")
-                    && position.wdist(unit.pos, victim_pos)
-                        <= position.unit_attack_range(unit.id) + 2
-            })
-            .map(|unit| unit.id)
-            .collect();
-        for attacker in mobile_attackers {
+        for (attacker, to) in
+            Self::forcing_approaches(position, enemy, victim_pos, &direct_attackers)
+        {
             let reply_hp = position.units[&attacker].hp;
-            for to in position
-                .nbrs(position.units[&attacker].pos)
-                .into_iter()
-                .filter(|to| position.can_move(attacker, *to))
-            {
-                let movement = Action::Move { unit: attacker, to };
-                let mut moved = position.clone();
-                if moved.apply(enemy, &movement).is_err() {
+            let movement = Action::Move { unit: attacker, to };
+            let mut moved = position.clone();
+            if moved.apply(enemy, &movement).is_err() {
+                continue;
+            }
+            let followups = Self::forcing_attacks_to(&moved, enemy, victim_pos, Some(attacker));
+            for followup in followups {
+                let mut branch = moved.speculative_clone();
+                if branch.apply(enemy, &followup).is_err() {
                     continue;
                 }
-                let followups = Self::forcing_attacks_to(&moved, enemy, victim_pos, Some(attacker));
-                for followup in followups {
-                    let mut branch = moved.speculative_clone();
-                    if branch.apply(enemy, &followup).is_err() {
-                        continue;
-                    }
-                    reply_branches.push((
-                        movement.clone(),
-                        Some(followup),
-                        branch,
-                        Some(attacker),
-                        Some(reply_hp),
-                    ));
-                }
+                reply_branches.push((
+                    movement.clone(),
+                    Some(followup),
+                    branch,
+                    Some(attacker),
+                    Some(reply_hp),
+                ));
             }
         }
 
@@ -489,3 +517,6 @@ impl AdvancedAi {
         )
     }
 }
+
+#[cfg(test)]
+mod tests;

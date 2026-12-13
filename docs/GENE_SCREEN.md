@@ -688,6 +688,23 @@ choose games by their starting conditions before looking at results, orient
 each pair by the recorded on and off values, and count the game once. Keep
 both files out of the ledger.
 
+### Test one requested victory on the same draw
+
+Keep the original batch flags, including its target mix. Changing that mix
+can also change the draw probabilities for expensive genes. First reproduce
+the original game. Then pass `--replay-target 2:science` with a fresh output
+path to ask seat 2 to pursue Science, or use `2:civvis` to let that seat choose.
+Use the zero-based seat on the row. Only measured seats can change. A named
+victory must be open under this seed's mask. A request matching the original
+is useful as a control. Test gene flips in separate replays.
+
+The diagnostic document has kind `gene_screen_replay_target`. Its `target`
+records the seat and the canonical requests `before` and `after`. The header
+keeps the batch mix and priors. Check that every genome, civilization and
+victory mask matches the original and that only the selected row can have a
+different `player_target`. Count each paired map once, even if several seats
+change their play in response. Keep these diagnostics out of the ledger.
+
 ### Compare flipped seats with a tournament archive
 
 Choose one gene, the full list of games and one measured seat per game from
