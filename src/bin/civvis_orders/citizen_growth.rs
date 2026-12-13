@@ -89,6 +89,32 @@ pub(super) struct Choice {
     pub verb: &'static str,
 }
 
+/// The governor chooses the workers. Only ask for extra Food near a
+/// deadline if at least one better-fed assignment can keep the schedule.
+fn production_to_spare(city: &mirror::StateCity) -> Option<f64> {
+    if city.food_surplus <= 1e-6 {
+        return None;
+    }
+    // A citizen due this turn cannot arrive any sooner.
+    if city.growth_turns == 1.0 {
+        return Some(0.0);
+    }
+    let left = city.production_cost - city.production_progress;
+    if city.production_turns == 1.0
+        && city.producing.is_some()
+        && city.production_progress >= 0.0
+        && left.is_finite()
+        && left > 0.0
+        && city.production.is_finite()
+        && city.production > 0.0
+    {
+        // A build modifier may be what puts the finish in reach. Count
+        // only spare Production visible in the city's own reading.
+        return Some((city.production - left).max(0.0));
+    }
+    None
+}
+
 fn richer_unworked_food(
     snapshot: &mirror::Snapshot,
     city: &mirror::StateCity,
@@ -98,15 +124,17 @@ fn richer_unworked_food(
     let Some(worked) = &city.worked else {
         return false;
     };
-    let Some(lowest) = worked
-        .iter()
-        .filter(|plot| (plot.x, plot.y) != (city.x, city.y))
-        .filter_map(|plot| plot.yields.as_ref().map(|yields| yields.food))
-        .filter(|food| food.is_finite() && *food >= 0.0)
-        .min_by(f64::total_cmp)
-    else {
+    let workers = || {
+        worked
+            .iter()
+            .filter(|plot| (plot.x, plot.y) != (city.x, city.y))
+            .filter_map(|plot| plot.yields.as_ref())
+            .filter(|y| y.food.is_finite() && y.food >= 0.0)
+    };
+    let Some(lowest) = workers().map(|y| y.food).min_by(f64::total_cmp) else {
         return false;
     };
+    let spare = production_to_spare(city);
     let center = hex::offset_to_axial(city.x, city.y);
     // Search only the 37 positions in the city's working radius. For a
     // rescue the replacement must cover the whole shortfall in one swap.
@@ -129,7 +157,17 @@ fn richer_unworked_food(
                             && plot.submerged != Some(true)
                     })
                     && plot.host_yields().is_some_and(|yields| {
-                        yields.food.is_finite() && yields.food >= lowest + gain
+                        yields.food.is_finite()
+                            && yields.food >= lowest + gain
+                            && spare.is_none_or(|margin| {
+                                // Compare both yields for the same worker.
+                                yields.production >= 0.0
+                                    && workers().any(|held| {
+                                        yields.food >= held.food + 1.0
+                                            && held.production >= 0.0
+                                            && yields.production + margin >= held.production
+                                    })
+                            })
                     })
             })
     })
@@ -436,6 +474,10 @@ pub(super) fn verify(order: &IssuedOrder, after: &mirror::StateSnapshot) -> Verd
 #[cfg(test)]
 #[path = "citizen_growth_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "citizen_growth/finish_tests.rs"]
+mod finish_tests;
 
 #[cfg(test)]
 #[path = "citizen_growth/rescue_tests.rs"]
