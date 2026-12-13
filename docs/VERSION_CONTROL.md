@@ -339,12 +339,38 @@ including the generator itself — `ship` stops exactly as before and the whole
 merge is yours, because regenerating on top of a conflicted source would
 publish one side's arms and call it a merge.
 
+The gene ledger's two documents, `GENE_HEURISTIC_RANKING.md` and
+`docs/GENE_RANKING_EVIDENCE.md`, are settled the same way since 2026-12-13,
+by `python3 tools/genes.py write` and then `check`. Every gene and every
+published batch rewrites both, and of the 42 merges of `main` that recorded a
+conflict in the 300 pull requests merged before that day, 31 named the
+evidence and 5 the ranking. `write` also rebuilds the ledger, the verdict
+block in the registry and the compute bill, which merge cleanly and are stale
+afterwards, so `ship` commits all five. The ledger (`docs/gene_ledger.json`)
+and the registry are what `write` reads: a conflict in either is a source
+conflict and the merge is yours. If `write` or `check` fails on the merged
+tree (a gene the batch rule now removes, a screen file that is missing),
+`ship` stops with the generator's last line and leaves the merge open.
+
+One file is merged as a set instead. `deploy/live-force-on.txt` is a single
+line of sorted, comma-separated gene names, so two pull requests that each arm
+a gene conflict on the whole file (10 of the same 42 merges). `ship` takes the
+three versions as sets: a name either side added is kept, a name either side
+removed is gone, and the line is written back sorted. If any of the three is
+not one sorted line of unique names, or one side deleted the file, the merge
+is yours. Replayed on the 36 recorded merges that conflicted only in these
+three files, this gave on 35 the tree that was committed by hand (for the
+batch publisher, which settles a conflict by publishing again, the commit
+after its merge), and on the other a ledger note one sentence shorter than
+the publisher's, written after `main` reworded the rule that writes it.
+
 ⚠ `docs/closed/TACTICS_BASELINE.md` looks like it belongs here and does not.
 `tools/tactics_bench.py --write-baseline` runs a benchmark, so its content
 depends on the machine that measured it; it must never be regenerated to settle
 somebody else's merge. The rule for adding a path to `REGENERATED_ON_MERGE` is
 all three of: deterministic in tracked source, cheap to rebuild, and nothing
-about it measured.
+about it measured. The rule for `MERGED_AS_NAME_SETS` is that every reader
+treats the file as a set and its whole content is one sorted line of names.
 
 Before marking the PR ready:
 
@@ -477,6 +503,14 @@ on every change and answers in about a minute. A new job added to `tests.yml`
 is held to a pass by that step unless the step names it advisory, and
 `tools/test_ci_gate.py` fails until `FOLDED_CHECKS` or `ADVISORY_CHECKS` in
 `tools/civvis_collab.py` says which it is.
+
+`ship` does not wait for that last step to announce what one of those jobs
+has already settled. From the moment a job that `cargo-test` or `paired-cost`
+reads has failed, the check is certain to fail, and `ship` stops there and
+names the job, instead of printing `waiting on: cargo-test` until the unit
+tests are done (4 of the 11 red runs after the gate was split had such a job
+fail first, 3.9 to 11.6 minutes before `cargo-test` said so). A job that was
+cancelled or timed out is not a verdict and is waited through as before.
 
 One rule of the crate is answered before the build: shipping code may not
 call std's comparator sorts (`.sort_by(` and its three siblings; use the
