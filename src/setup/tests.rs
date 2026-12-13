@@ -1066,7 +1066,7 @@ fn every_speed_is_applied_to_live_research_growth_and_production_costs() {
             game.tech_cost("pottery"),
             game.rules.techs["pottery"].cost * multiplier
         );
-        assert_eq!(game.growth_cost(1), 15.0 * multiplier);
+        assert_eq!(game.growth_cost(1), (15.0 * multiplier).floor());
         // Durations ride the separate SCALING_HALF curve, not `multiplier`.
         assert_eq!(game.standard_duration(30), speed.scale_turns(30));
         assert_eq!(
