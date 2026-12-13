@@ -334,36 +334,37 @@ pub fn finish_live_war_units_excluding(
     excluded: &std::collections::BTreeSet<u32>,
     ai: &crate::ai::AdvancedAi,
 ) -> WarFinishingVolley {
-    let withdrawing = ai.live_wounded_unit_reservations(planned_game, pid);
-    let mapped: std::collections::BTreeMap<u32, i64> = mapped
-        .iter()
-        .filter(|(uid, _)| !excluded.contains(uid) && !withdrawing.contains(uid))
-        .map(|(uid, civ6)| (*uid, *civ6))
-        .collect();
-    let mapped = &mapped;
     let mut targets = planned_game
         .units
         .values()
         .filter(|unit| {
-            unit.owner != pid
+            unit.hp < 100
+                && unit.owner != pid
                 && planned_game.is_at_war(pid, unit.owner)
                 && planned_game.rules.units[unit.kind].class == "military"
-                && unit.hp < 100
         })
         .map(|unit| (unit.hp, unit.pos, unit.id))
         .collect::<Vec<_>>();
+    if targets.is_empty() {
+        return WarFinishingVolley::default();
+    }
     targets.sort_unstable();
 
     let mut result = WarFinishingVolley::default();
-    let mut committed = std::collections::BTreeSet::new();
+    // Candidate selection requires an actor to be both mapped and uncommitted.
+    // Reserve guards and withdrawals here for every target, including proof
+    // branches and backups, without rebuilding the entire host map per frame.
+    let mut committed = ai.live_wounded_unit_reservations(planned_game, pid);
+    committed.extend(excluded);
     for (_, _, target) in targets {
         if !planned_game.units.contains_key(&target) {
             continue;
         }
-        let initial = live_finishing_candidates(planned_game, pid, target, mapped, &committed);
-        if initial.is_empty() {
+        let mut initial =
+            live_finishing_candidates(planned_game, pid, target, mapped, &committed).into_iter();
+        let Some(mut candidate) = initial.next() else {
             continue;
-        }
+        };
 
         // Prove that a direct volley actually removes the target before taking
         // any unit away from the ordinary AI. Damage-only opportunities remain
@@ -371,14 +372,9 @@ pub fn finish_live_war_units_excluding(
         let mut proof = planned_game.speculative_clone();
         let mut proof_committed = committed.clone();
         let mut chosen = Vec::new();
-        while proof.units.contains_key(&target) {
-            let Some(candidate) =
-                live_finishing_candidates(&proof, pid, target, mapped, &proof_committed)
-                    .into_iter()
-                    .next()
-            else {
-                break;
-            };
+        // The proof starts on the very board we just ranked. Recompute the
+        // ordering after each hit while the defender survives.
+        loop {
             let mut legal = true;
             for action in &candidate.simulation {
                 if proof.apply(pid, action).is_err() {
@@ -391,6 +387,17 @@ pub fn finish_live_war_units_excluding(
             }
             proof_committed.insert(candidate.unit);
             chosen.push(candidate);
+            if !proof.units.contains_key(&target) {
+                break;
+            }
+            let Some(next) =
+                live_finishing_candidates(&proof, pid, target, mapped, &proof_committed)
+                    .into_iter()
+                    .next()
+            else {
+                break;
+            };
+            candidate = next;
         }
         if proof.units.contains_key(&target) {
             continue;
@@ -421,6 +428,7 @@ pub fn finish_live_war_units_excluding(
         // its survival on the original board where that defender still exists.
         let backup = if needs_reserve {
             initial
+                .as_slice()
                 .iter()
                 .filter(|candidate| !chosen.iter().any(|primary| primary.unit == candidate.unit))
                 .find(|candidate| {
@@ -539,6 +547,9 @@ pub fn finish_live_war_units_excluding(
     }
     result
 }
+
+#[cfg(test)]
+mod actor_map_tests;
 
 #[cfg(test)]
 mod mean_tests;
