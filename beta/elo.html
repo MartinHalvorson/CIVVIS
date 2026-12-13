@@ -17,7 +17,7 @@
      `beta/page_jump_test.py` holds the two ends of it. -->
 <link rel="expect" href="#slots-read" blocking="render">
 <title>ELO Rankings · CIVVIS.ai</title>
-<meta name="description" content="CIVVIS ELO rankings: every Civ AI Agent and Civilization VI's own AI at Lv 4 to Lv 8 on one Elo scale, now and over time. The Firaxis levels are rated from the benchmark games against the real AI.">
+<meta name="description" content="CIVVIS ELO rankings: every Civ AI Agent that can be tested in Civilization VI and the game's own AI at Lv 4 to Lv 8 on one Elo scale, now and over time. The Firaxis levels are rated from the benchmark games against the real AI.">
 <link rel="canonical" href="https://civvis.ai/charts/elo-rankings/">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23171d25'/%3E%3Ccircle cx='16' cy='16' r='11.5' fill='none' stroke='%2366c0f4'/%3E%3Cpath d='M7 16h18M16 4.5c-4.2 4.1-4.2 18.9 0 23M16 4.5c4.2 4.1 4.2 18.9 0 23' fill='none' stroke='%2366c0f4' stroke-width='1.15'/%3E%3C/svg%3E">
 <style>
@@ -519,8 +519,10 @@
   .res-seg button[aria-pressed="true"] { background: var(--action-bg); color: #fff; }
   .res-seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 
-  /* The graph: every agent's rating from fit to fit and every Firaxis level
-     day by day, on one Elo axis. */
+  /* The graph: every listed agent's rating from fit to fit and every Firaxis
+     level day by day, on one Elo axis. The agents are the ones Civilization
+     VI can test, as in the table above (operator 2026-12-12: "we should only
+     have testable strategies in the elo rankings"; `elo_page.agents`). */
   .elo-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 8px 0 2px; padding: 0; list-style: none; color: var(--text); font-size: 12.5px; }
   .elo-legend li { display: inline-flex; align-items: center; gap: 6px; cursor: default; }
   .elo-legend li[data-dim] { opacity: 0.4; }
@@ -674,7 +676,7 @@
          much"). What the figures count is under "How it is counted", closed
          until it is pressed. -->
     <p class="intro">
-      Every Civ AI Agent and <cite>Civilization VI</cite>&#8217;s own AI on one Elo scale.
+      Every Civ AI Agent that can be tested in <cite>Civilization VI</cite>, and the game&#8217;s own AI, on one Elo scale.
     </p>
 
     <!-- The figures: `beta/publish.sh` fills the slot below
@@ -707,7 +709,7 @@
 
       <section class="res-section" id="elo-over-time" data-elo-card hidden aria-labelledby="elo-over-time-title">
         <h2 class="rank-title" id="elo-over-time-title">Elo over time</h2>
-        <p class="rank-sub" id="elo-over-time-sub">The top 10 Civ AI Agents, and the Firaxis AI at Lv 4 to Lv 8.</p>
+        <p class="rank-sub" id="elo-over-time-sub">The Civ AI Agents that can be tested in Civilization VI, and the Firaxis AI at Lv 4 to Lv 8.</p>
         <div class="res-seg" id="elo-diplo" role="group" aria-label="Diplomatic victory" hidden>
           <button type="button" data-diplo="on" aria-pressed="true">Diplo on</button>
           <button type="button" data-diplo="off" aria-pressed="false">Diplo off</button>
@@ -761,7 +763,9 @@
     // magenta), and the others the palette's next slots. The palette's
     // eight are checked as one against this panel (#1f2733); the two
     // agents past eight repeat a colour with a dotted line, and every line
-    // is named at its end.
+    // is named at its end. The record draws only the agents Civilization VI
+    // can test (`elo_page.TESTABLE`), six of the roster's ten; the others
+    // keep their colours here for a record that was written before.
     const COLOURS = {
       moonshot: ["#3987e5", ""], tourist: ["#d95926", ""], swing: ["#199e70", ""], holy: ["#c98500", ""],
       siege: ["#d55181", ""], jack: ["#0ca30c", ""], forward: ["#9085e9", ""], stock: ["#e66767", ""],
@@ -823,7 +827,7 @@
       // nothing to draw says so here, in the open, where the chart would be:
       // the note under it is closed until it is pressed.
       document.getElementById("elo-over-time-sub").textContent = lines.length
-        ? "The top 10 Civ AI Agents, and the Firaxis AI at Lv 4 to Lv 8."
+        ? "The Civ AI Agents that can be tested in Civilization VI, and the Firaxis AI at Lv 4 to Lv 8."
         : "No fit or benchmark game to draw with the Diplomatic victory " + side + " yet.";
       document.getElementById("elo-over-time-fine").hidden = !lines.length;
       for (const button of document.querySelectorAll("#elo-diplo button")) button.setAttribute("aria-pressed", String(button.dataset.diplo === side));
@@ -1033,6 +1037,13 @@
   // Deity 4), the people who play the agents in Civilization VI itself, and
   // under them the two steps of the scale past Deity, Lv 9 at 5 and Lv 10 at
   // 6, and a row kept for the mods of the game's AI, none rated yet.
+  // The strategies are the ones Civilization VI can test (operator
+  // 2026-12-12: "remove the civvis ai strats we cannot properly test for. we
+  // should only have testable strategies in the elo rankings"): those a seat
+  // there is rated as, a victory lane's each and the seat with no lane
+  // (`elo_page.TESTABLE`). The record leaves the simulator's other
+  // strategies out of every reading and names them (`unlisted`), and the
+  // note under the table says who they are.
   // After the player and the scale come the columns of what Civilization VI
   // itself measured under computer control, with that name over those
   // alone ("have civ 6 computer control be just over the 2 columns it
@@ -1341,6 +1352,8 @@
     const seated = [...new Set(CONTROL.flatMap(([key]) => seatsOf(key).map((a) => a.name)))];
     const met = CONTROL.flatMap(([key]) => (controlView(key) && Array.isArray(controlView(key).people) ? controlView(key).people : []))
       .reduce((n, p) => n + (p.games || 0), 0);
+    // The roster's strategies the record lists nowhere: the simulator's own.
+    const unlisted = (Array.isArray(data.unlisted) ? data.unlisted : []).filter((name) => typeof name === "string" && name);
     table.querySelector("[data-elo-note]").textContent =
       (fitted.length ? "CIVVIS self-play, simulator tables of 250 turns, Online, at each setup: " + fitted.join(", ") + "." : "")
       + (waiting.length ? " Not yet rated: " + waiting.join(", ") + "." : "")
@@ -1358,6 +1371,8 @@
         + " The levels were placed by reading each lane at its self-play figure, so what these measure is how the strategies stand to one another in Civilization VI." : "")
       + (standing.length ? " " + standing.join(" and ") + " in Civilization VI " + (standing.length === 1 ? "is" : "are") + " read against the four-player fit until the six-player one is published." : "")
       + (met ? " People: " + count(met) + (met === 1 ? " hot seat game" : " hot seat games") + " against the agents in Civilization VI itself, each agent at its Elo when the game began." : "")
+      + " A CIVVIS AI strategy is listed when a seat in Civilization VI can play it, so the Firaxis AI can test it"
+      + (unlisted.length ? "; " + listed(unlisted) + (unlisted.length === 1 ? " plays in the simulator alone and is left out." : " play in the simulator alone and are left out.") : ".")
       + " A star on the Scale of Cheating is a step of the bonuses Civilization VI hands its own AI over Prince; the CIVVIS AI and people play with none."
       + " ± is the 95% margin of error, white where it rests on more than " + FIRM + " games.";
     table.hidden = false;
