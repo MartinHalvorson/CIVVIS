@@ -26,7 +26,7 @@ for lane, policy in [('science',args.science),('culture',args.culture)]:
   assert len((d/'pilot'/lane/(policy+'.jsonl')).read_text().splitlines())==48
  print('same exact field difference',lane,v,flush=True)
 if args.register is not None:
- assert args.reason
+ assert args.reason and args.register==288 and c.name==(d/'fresh-id').read_text().strip()
  directory=d/'evidence/paired/pilot'
  index=read(directory/'index.json')
  assert len(index)==72 and all(x['games']==48 for x in index.values())
@@ -34,8 +34,17 @@ if args.register is not None:
  assert blind['source']==c.name and args.register>=blind['n'] and args.register%blind['block']==0
  spec={k:blind[k]for k in ['stage','first','block','source']}
  spec.update(n=args.register,at=datetime.now(timezone.utc).isoformat(timespec='seconds'),variants=vars,reason=args.reason,
-     test="Two-sided exact McNemar on first wins by the assigned route, threshold 0.025 per lane. Review wins by any route, survival, costs, progress and activation. All maps count. No interim decisions.")
- f=c/'registration.json'
+     role="bridge",test="Descriptive comparison between the direct restoration build and the new Tourism accounting. Both versions play these maps. It is outside the two primary tests.",
+     primary_source=(d/'modern-id').read_text().strip(),primary_n=2560,
+     primary_test="Two-sided exact McNemar on first wins by the assigned route, threshold 0.025 per lane. Review wins by any route, survival, costs, progress and activation. All maps count. No interim decisions.")
+ transfer=read(c/'transfer/protocol.json')
+ spec['secondary']={}
+ for lane in vars:
+  [resolved]=[q for q in transfer['design']['variants'][lane] if q['name']=='resolved']
+  assert vars[lane]['name']!='resolved'
+  spec['secondary'][lane]=resolved
+ spec['secondary_purpose']="Descriptive replication of the exact missing November fields on the same maps. Outside the two primary tests."
+ f=c/'registration.json' 
  if f.is_file():
   spec['at']=read(f)['at']
   assert read(f)==spec

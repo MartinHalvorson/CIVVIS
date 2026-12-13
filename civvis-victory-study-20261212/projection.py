@@ -1,45 +1,42 @@
-from budget import *
+"""Blind, weighted by throughput. No game data or arm-specific summaries."""
 from pathlib import Path
-import time, json,math,os,sys,statistics as st
-def hours(j,blocks):
- return sum((n*sec/j/3600)for n,sec in blocks)
-def nleft(l,labels):
- n=0
- for label in labels:
-  f=d/'pilot'/l/(label+'.jsonl')
-  n+=48-(len(f.read_text().splitlines())if f.exists()else 0)
- return n
-def samples(l):
- data=[]
- for f in (d/'pilot'/l).glob('*.cpu'):
-  for row in f.read_text().splitlines():
-   x=json.loads(row)
-   n=len(x['seeds'])
-   if n<7:continue
-   data.append((f.stat().st_mtime,x['jobs'],x['seconds']/n,x['jobs']*x['wall']/n))
- return sorted(data)
-def project():
- lanes=['science','culture']
- data={l:samples(l)for l in lanes}
- speed=[duration/cpu for l in lanes for tm,jobs,cpu,duration in data[l]if tm>time.time()-3000]
- slowdown=st.median(speed) if speed else 10
- if len(sys.argv)>1:slowdown=float(sys.argv[1])
- speed={l:st.fmean(v[2] for v in data[l][-15:])*slowdown for l in lanes}
- print('wall per CPU',round(slowdown,1),'seconds per job',*[f'{k} {v:.1f}'for k,v in speed.items()])
- limits=[]
- for script,default in [('pilot',5),('supplement',4),('focused',6),('factor',4)]:
-  f=next((p for p in [d/'pilot.jobs',d/(script+'.jobs')] if p.exists()),None)
-  j=int(f.read_text()) if f else default
-  groups=arm_lists(script+'.py')
-  n={l:nleft(l,groups[l])for l in lanes}
-  eff=hours(j,[(n[l],speed[l])for l in lanes])
-  limits.append(eff)
-  print(script,j,sum(n.values()),'remaining',round(eff,1),stamp(eff),'@6',stamp(eff*j/6))
- print('available after @6',round((1797146170-time.time())/3600-max([t*j/6 for t,j in zip(limits,[5,4,6,4])]),1))
- print('pairs/lane at original jobs then 18 before last 2h',int((1797146170-time.time()-7200-max(limits)*3600)*18/(sum(speed.values())*2)))
- for k in ['current','old','contact','priorLate','priorBoth']:
-  fs=sorted((d/'model'/k).glob('*.jsonl'))
-  games=[json.loads(r)for p in fs for r in p.read_text().splitlines()[1:]]
-  x=[r for r in games if r['seat']==0]
-  print(k,len(x),'cpu',round(st.fmean(r['cpu_secs']for r in x),1),'per game',round((192-len(x))*st.fmean(r['cpu_secs']for r in x)*slowdown/3/3600,1),'h remaining for arm @3')
-if __name__=='__main__':project()
+from datetime import datetime,timezone
+import os,time,json,statistics
+d=Path(os.environ['D'])
+def number(p):
+    with p.open('rb') as f:return sum(1 for r in f if r.endswith(b'\n'))
+def short(t):return time.strftime('%d/%H:%M',time.gmtime(t))
+def display(id,stage,lane,start=None):
+    root=d/'refresh'/(d/(id+'-id')).read_text().strip()
+    if not (root/stage/'protocol.json').exists():return
+    data=json.loads((root/stage/'protocol.json').read_bytes())
+    n=len(data['fields'][lane])*data['design']['n']
+    if id=='modern' and (root/'confirm-tail').is_dir():
+        total=0
+        for f in (root/'confirm-tail'/lane).glob("*.jsonl"):
+            if not (root/'original-blocks'/lane/(f.stem+'.checked')).is_file():
+                total+=number(f)
+        n-=1920-640*len(list((root/'original-blocks'/lane).glob('*.checked')))
+        print('extra blocks',lane[0],total,'/',7680-n,end='; ')
+    completed=sum(number(f)for f in (root/stage/lane).glob('*.jsonl'))
+    history=[json.loads(s)for p in (root/stage/lane).glob('*.cpu')for s in p.read_text().splitlines() if json.loads(s)['wall']<3800 and (id!='fresh'or p.stem!='base')]
+    if not history:
+        print(id,lane[0],completed,'/',n)
+        return
+    seed=len(history[0]['seeds'])
+    active=(root/f'{stage}-{lane}.jobs')
+    j=int(active.read_text())if active.is_file()else history[-1]['jobs']
+    if stage=='confirm' and id=='fresh':j=3 if lane=='culture'else 4
+    def margin(r):
+        sec=sum(x['wall']*x['jobs'] for x in r)
+        count=sum(len(x['seeds'])for x in r)
+        return sec/count/j
+    rates=margin(history)
+    cpu=sum(r['seconds']for r in history)/sum(len(r['seeds'])for r in history)
+    projected=(n-completed)*rates
+    when=time.time()+projected
+    print(id,lane[0],str(completed)+'/'+str(n),j,'workers; sec/map',round(cpu,1),'cpu',round(rates,2),'wall; end',short(when), 'remaining CPU h',round((n-completed)*cpu/3600,1))
+if __name__=='__main__':
+    print(short(time.time()),'UTC')
+    for src,stage in [('modern','confirm'),('fresh','confirm'),('stock','stock')]:
+        for lane in ['science','culture']:display(src,stage,lane)

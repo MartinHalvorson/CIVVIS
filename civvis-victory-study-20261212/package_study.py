@@ -102,7 +102,7 @@ def stage(name,root=d,folder=None):
    assert len(seeds)==len(data)
    assert all(r['arm']['hash']==armdata['arm']['hash']and r['commit']==armdata['commit']for r in data)
    with dst.open('w')as stream:
-    for r in sorted(data,key=lambda v:v['seed']):stream.write(canon(compress(r,opponents=label=="base" and name in ("pilot","confirm")))+'\n')
+    for r in sorted(data,key=lambda v:v['seed']):stream.write(canon(compress(r,opponents=label=="base" and name in ("pilot","confirm","stock")))+'\n')
    spec={k:v for k,v in armdata.items()if k!='arm'}
    spec['inputs_sha256']={t:full(out/t)for t in spec['cmd'] if t.endswith('.txt')}
    spec.update(arm_hash=armdata['arm']['hash'],games=len(data),first=min(seeds),last=max(seeds),jsonl_sha256=full(dst))
@@ -114,9 +114,9 @@ def stage(name,root=d,folder=None):
   print(name,l,sum(spec['games'] for key,spec in meta.items()if key.startswith(l+'/')))
  if meta:dump_json(dest/'index.json',meta)
  if (root/name/'protocol.json').exists():dump_json(dest/'protocol.json',read(root/name/'protocol.json'))
- if name=="confirm":dump_json(dest/'blind-controls.json',read(root/'blind-controls.json'))
- if name in ("pilot","transfer","confirm"):
-  result=subprocess.check_output(["python3","-B",str(out/"outcomes.py"),name],text=True)
+ if name=="confirm" and folder=="bridge":dump_json(dest/'blind-controls.json',read(root/'blind-controls.json'))
+ if name in ("pilot","transfer","confirm","stock"):
+  result=subprocess.check_output(["python3","-B",str(out/"outcomes.py"),folder or name],text=True)
   (dest/"comparisons.csv").write_text(result)
   print(name,'comparisons',len(result.splitlines())-1)
 

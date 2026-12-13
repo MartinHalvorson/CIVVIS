@@ -246,9 +246,12 @@ def assemble(preview=False):
     add("## Integration decisions")
     if all(r["checked_at"] for r in revisions):
         start,end=[op(r["checked_at"] for r in revisions)[11:16] for op in (min,max)]
-        add(f"GitHub status was checked between {start} and {end} UTC on 12 December. "
-            "An open proposal has not merged. Hosted runs can finish after this snapshot. "
-            "Live verification of the new revisions is still outstanding.")
+        when=f"at {end}" if start==end else f"between {start} and {end}"
+        add(f"Pull request status was checked {when} UTC on 12 December. "
+            "The [hosted timings](COSTS.md) cover the reviewed branches. "
+            "The [post-merge checks](data/main-checks.json) identify the exact squash commits. "
+            "An operator halt was active during the handoff check. The spectator reported "
+            "`cdc8080ed5`, which predates these changes. Live performance remains unverified.")
     rows=["| Proposal | Status | Evidence and decision |","|---|---|---|"]
     for r in revisions:
         pr=r["pr"]

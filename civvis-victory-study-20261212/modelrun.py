@@ -11,7 +11,7 @@ def run(key,offset,n,jobs,binary=binary,base=dset):
  dest.mkdir(parents=True,exist_ok=True)
  p=dest/(str(start+offset)+'.jsonl')
  meta=p.with_suffix('.meta')
- flags={'current':[],'old':['BACKFILL','NO_CREDIT'],'contact':['NO_CREDIT'],'credit':['BACKFILL'],'priorBase':[],'priorBoth':[],'priorLate':[],'priorPre':[],'priorPost':[],'pilot':[]}[key]
+ flags={'sources':[],'current':[],'old':['BACKFILL','NO_CREDIT'],'contact':['NO_CREDIT'],'credit':['BACKFILL'],'priorBase':[],'priorBoth':[],'priorLate':[],'priorPre':[],'priorPost':[],'pilot':[]}[key]
  args=[str(binary),'--quiet','--games',str(n),'--jobs',str(jobs),'--start-seed',str(start+offset),'--out',str(p)]
  if key.startswith('prior'): args+=['--live-genome',str(d/(key+'.txt'))]
  env={k:v for k,v in os.environ.items()if not k.startswith('TRIAL_')};env.update({'TRIAL_'+k:'1' for k in flags})

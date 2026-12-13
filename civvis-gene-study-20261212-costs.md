@@ -1,6 +1,6 @@
 # CIVVIS · Hosted timing checks · 12 December 2026
 
-This sheet updates the 15:07 UTC archive. At 15:13 UTC, [Housing #7085](https://civvis.ai/github/pull/7085) and [Last Builder job #7099](https://civvis.ai/github/pull/7099) had passed paired cost. Both were still awaiting the cargo-test workflow. The merge helper timed out on both with auto-merge off. All eight other entries in the table had merged. The last production spectator reading was `cdc8080ed5`, which predates these changes.
+All ten changes in this table merged. [Housing #7085](https://civvis.ai/github/pull/7085) landed as `23846a8945` and [Last Builder job #7099](https://civvis.ai/github/pull/7099) as `7b960b38f1`. The table identifies the reviewed branches used in the cost tests. The spectator was on an older build during the handoff check. An operator halt was in effect.
 
 All ten cost jobs passed on the reviewed branches. Nine measured gameplay. The comparison tool produced no timings. The five-game benchmark found no clear CPU regression on any of the nine builds. The three-game site benchmark had wider variation. Open the job links below for the raw runs.
 

@@ -23,6 +23,11 @@ if len(sys.argv)==1:
 else:
  result=read(out/'builds.json')
  c=Path(sys.argv[1]).resolve()
- check('confirmation',c.name,c/'source',['observer'])
+ check('bridge',c.name,c/'source',['observer'])
+ check('sources',rev,d/'explicit/source',['tourism','sources'])
+ m=d/'refresh'/(d/'modern-id').read_text().strip()
+ check('confirmation',m.name,m/'source',['observer'])
+ s=d/'refresh'/(d/'stock-id').read_text().strip()
+ if (s/'source/src/bin/science_race.rs').exists() and 'fn record_milestones(' in (s/'source/src/bin/science_race.rs').read_text():check('stock',s.name,s/'source',['observer'])
  check('removed',c.name,d/'removed/source',['observer','removed'])
 dump_json(out/'builds.json',result)

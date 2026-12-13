@@ -70,6 +70,16 @@ def confirm(registered,validate):
   assert lane in ('science','culture')
   info[lane]=[prepare(lane,a,validate)for a in [dict(name='base'),spec]]
  if validate:
+  if text.get('secondary'):
+   assert set(text['secondary'])==set(info) and text['stage']=='confirm'
+   prior=read(c/'transfer/protocol.json')
+   assert prior['sha256']==full(c/'race') and prior['probe_sha256']==full(c/'flags')
+   for lane,pol in text['secondary'].items():
+    assert pol in prior['design']['variants'][lane] and pol['name']=='resolved'
+    assert prior['fields'][lane][0]==info[lane][0]
+    [field]=[f for f in prior['fields'][lane] if f['label']=='resolved']
+    assert field['hash']==read(c/'arms'/lane/'resolved'/'arm.json')['hash']
+    info[lane].append(field)
   dest=c/text['stage']
   dest.mkdir(exist_ok=True)
   manifest=dict(design=text,fields=info,sha256=full(c/'race'),probe_sha256=full(c/'flags'))

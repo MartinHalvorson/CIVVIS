@@ -65,6 +65,17 @@ def check_jobs(rows,checks,landing):
                     f'wrong job recorded for #{r["pr"]}')
 
 
+def check_main(rows,info):
+    """Verify each post-merge run against its exact squash commit."""
+    merged={r["pr"]:r["merge"] for r in info if r["status"]=="merged"}
+    check_jobs(rows,merged,False)
+    for row in rows:
+        require(row["source"]==row["checkout"]==merged[row["pr"]],
+                f'wrong main checkout for #{row["pr"]}')
+    for field in ("workflow","job"):
+        require(len({r[field] for r in rows})==len(rows),"repeated main job or workflow")
+
+
 def snapshot():
     sources=csv_records(ROOT/"review"/"sources.csv")
     local=csv_records(DATA/"validation.csv")

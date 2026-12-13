@@ -9,7 +9,7 @@ n.brain=c/'decider';n.arm_root=c/'arms'
 n.sha_cache=full(n.brain);n.output=c/'native'
 n.output.mkdir(exist_ok=True)
 n.env['CIVVIS_COMMIT']=c.name
-n.comparison=read(c/'confirm/protocol.json')['design']
+n.comparison=read(c/('stock' if (c/'stock').is_dir() else 'confirm')/'protocol.json')['design']
 assert n.comparison['source']==c.name
 targets=[v for v in read(d/'board-selection.json') if v['lane'] in n.comparison['variants']]
 random.Random(121888).shuffle(targets)
@@ -25,6 +25,7 @@ for t in targets:
    w=n.board_row(r,name)
    if name in ('base','repeat'):assert not w['changed']and not w['reordered_only']
    rows.append(w)
-dump_csv(out/'confirm-boards.csv',rows)
-dump_json(out/'confirm-decider.json',dict(commit=c.name,sha256=n.sha_cache,profile="release"))
+prefix='confirm' if n.comparison['role']=='primary' else n.comparison['role']
+dump_csv(out/(prefix+'-boards.csv'),rows)
+dump_json(out/(prefix+'-decider.json'),dict(commit=c.name,sha256=n.sha_cache,profile="release"))
 n.verify(targets)

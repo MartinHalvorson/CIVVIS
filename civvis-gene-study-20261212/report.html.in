@@ -87,9 +87,9 @@ details{margin:12px 0 0}summary{cursor:pointer;font-weight:580;color:var(--green
 <p id="turnLead" hidden></p>
 <details id="changes" hidden>
 <summary id="changesHeadline">Review the changes</summary>
-<p>Each proposal has a separate patch and test record. The game trials use pinned revisions from before integration. Times show the last status check on 12 December. The PR links show current status. A merge does not establish that a live player ran that revision.</p>
+<p>Each proposal has a separate patch and test record. Game trials used pinned revisions from before integration. Times show the pull request checks on 12 December. The live spectator reported an older build during an operator halt. Live performance remains unverified.</p>
 <div class="panel" tabindex="0"><table><thead><tr><th>PR</th><th>Change</th><th>State</th><th>Local suite</th><th>Assessment</th></tr></thead><tbody id="changesRows"></tbody></table></div>
-<div class="linkset"><a href="data/integration.csv">Integration record</a><a href="data/validation.csv">Local commands</a><a href="data/hosted.json">Hosted checks</a><a href="review/sources.csv">Patch sources</a></div>
+<div class="linkset"><a href="data/integration.csv">Integration record</a><a href="data/validation.csv">Local commands</a><a href="data/hosted.json">Branch checks</a><a href="data/main-checks.json">Post-merge checks</a><a href="COSTS.md">Hosted timings</a><a href="review/sources.csv">Patch sources</a></div>
 </details>
 <section class="intro" id="field">
 <span class="kicker">01 &nbsp; Firaxis Deity games</span>

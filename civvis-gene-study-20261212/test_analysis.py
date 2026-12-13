@@ -24,7 +24,7 @@ from seed_details import pair as seed_pair, ending
 from cards import spells
 from growth_check import joined,sequence
 from registry_update import quick_report
-from integration import check_jobs
+from integration import check_jobs, check_main
 from food_check import summarize_maps
 from replay_turn import check_events
 
@@ -64,6 +64,19 @@ class HousingRegression(unittest.TestCase):
 
 
 class HostedChecks(unittest.TestCase):
+    def test_main_requires_the_actual_squash_checkout(self):
+        included=[dict(pr=7,merge="b"*40,status="merged"),dict(pr=8,merge="",status="closed")]
+        receipt=dict(self.row,source="b"*40)
+        check_main([receipt],included)
+        for bad in ([],[self.row],[dict(receipt,checkout="c"*40)],[dict(receipt,pr=8)]):
+            with self.assertRaises(ValueError):
+                check_main(bad,included)
+
+    def test_main_cannot_reuse_a_workflow_for_another_change(self):
+        included=[dict(pr=7,merge="a"*40,status="merged"),dict(pr=8,merge="b"*40,status="merged")]
+        with self.assertRaisesRegex(ValueError,"repeated main"):
+            check_main([dict(self.row,checkout="a"*40),dict(self.row,pr=8,source="b"*40)],included)
+
     def setUp(self):
         self.head=dict(status="ready",head_sha="a"*40,
                        workflows=[dict(name="cargo-test",id=42,conclusion="in_progress")])

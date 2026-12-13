@@ -23,6 +23,9 @@ def build(arms,n,dest):
   selection=range(start,start+(3 if key=='priorBase'else n))
   if n!=3:assert len(rows)==len(selection)*6
   if key.startswith('prior'):assert set(verify(key,complete=n!=3))>=set(selection)
+  elif key=='sources':
+   assert h['prior']==h0['prior']
+   assert all(all(v[t]==baseline[j][t] for t in ('civ','player_target','genome')) for j,v in rows.items())
   else:assert set(common[key])>=set(selection)
   meta=dict(binary_sha256=h['build']['binary_sha256'],prior=h['prior'])
   if key.startswith('prior'):
@@ -56,7 +59,7 @@ def build(arms,n,dest):
  dump_json(dest/'design.json',headers)
  print('wrote',len(results),'tournament games,',len(seats),'seat records')
 if __name__=='__main__':
- arms=['old','contact','current','priorBase','priorLate','priorBoth']
+ arms=['old','contact','current','priorBase','priorLate','priorBoth','sources']
  if sys.argv[1:]==['test']:
   build(arms[:4],3,d/'modeltest')
  else:

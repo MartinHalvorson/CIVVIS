@@ -1,6 +1,6 @@
 # CIVVIS gene results · 12 December 2026
 
-**13 proposals · 8 merged, 3 withheld, 2 open.** No default or force-list edits in these proposals. The live games predate the changes. [Open the interactive report](index.html) or [look up a gene](data/genes.html).
+**13 proposals · 10 merged, 3 withheld.** No default or force-list edits in these proposals. The live games predate the changes. [Open the interactive report](index.html) or [look up a gene](data/genes.html).
 
 **Strongest result.** Finishing the turn after the opening volley raised wins from 40 to 52 in the same 299 enabled seats (+4.01 percentage points, paired 95% interval +1.36 to +6.73). Across all six players, CPU time per turn changed by +0.57 [−3.01, +4.11]%. The games took different paths. [Raw seat results](data/seat-changes.csv)
 
@@ -74,7 +74,7 @@ The narrower rule at `5644d89ac3` reproduced all 30 seat records in the five-map
 
 ## Integration decisions
 
-GitHub status was checked between 15:07 and 15:07 UTC on 12 December. An open proposal has not merged. Hosted runs can finish after this snapshot. Live verification of the new revisions is still outstanding.
+Pull request status was checked at 18:53 UTC on 12 December. The [hosted timings](COSTS.md) cover the reviewed branches. The [post-merge checks](data/main-checks.json) identify the exact squash commits. An operator halt was active during the handoff check. The spectator reported `cdc8080ed5`, which predates these changes. Live performance remains unverified.
 
 | Proposal | Status | Evidence and decision |
 |---|---|---|
@@ -85,9 +85,9 @@ GitHub status was checked between 15:07 and 15:07 UTC on 12 December. An open pr
 | [#7077](https://civvis.ai/github/pull/7077) · Ordinary orders after a volley | merged `4a8b3da55a` | Missed follow-ups fell from 198 of 200 to 0 of 202. The paired win contrast improved 10.01 percentage points on 96 maps. This opt-in remains off. |
 | [#7079](https://civvis.ai/github/pull/7079) · Neutral healing locations | merged `5ab7713a70` | All 10 game pairs agreed. Instructions fell 0.39% overall. CPU time was sensitive to the first control. |
 | [#7083](https://civvis.ai/github/pull/7083) · Actual live settings and replay | merged `52c42b5353` | Removed ten superseded listings in each of five forced settings, with no change to the 341 unforced entries. Checked 1,460 version orderings. |
-| [#7085](https://civvis.ai/github/pull/7085) · Housing before the growth deadline | open · ready · cargo-test in progress | The updated timing rule changed 17 city orders on 54 saved turns. The 32 Science and 24 Prince pairs measured the first version. The update retains priority for replacements and Public Transport. |
+| [#7085](https://civvis.ai/github/pull/7085) · Housing before the growth deadline | merged `23846a8945` | The updated timing rule changed 17 city orders on 54 saved turns. The 32 Science and 24 Prince pairs measured the first version. The update retains priority for replacements and Public Transport. |
 | [#7090](https://civvis.ai/github/pull/7090) · Unit preservation | merged `3bf6aabf17` | All 72 seat records agreed. CPU per turn changed by −6.50% and retired instructions by −5.98% with the gene heavily sampled. |
-| [#7099](https://civvis.ai/github/pull/7099) · Complete the last Builder job | open · ready · cargo-test in progress | Restored 41 of 41 missed jobs. Separate 24-map strict-safety samples gave −6.56 and +3.47 points. Keep the mechanical fix and leave strict safety off. Barbarian safety broke even and added one Mine order on 47 saved turns. |
+| [#7099](https://civvis.ai/github/pull/7099) · Complete the last Builder job | merged `7b960b38f1` | Restored 41 of 41 missed jobs. Separate 24-map strict-safety samples gave −6.56 and +3.47 points. Keep the mechanical fix and leave strict safety off. Barbarian safety broke even and added one Mine order on 47 saved turns. |
 | [#7108](https://civvis.ai/github/pull/7108) · Battle solver | merged `9073164b0d` | Matched all 112 decisions and forecasts. Standard cases used 9.86% fewer simulations. Four matched games saved 2.47% CPU and 2.28% retired instructions overall. |
 | [#7117](https://civvis.ai/github/pull/7117) · Writer and Artist wildcards | merged `e937969a6a` | Funded cards blocked by slots fell from 217 to 38 observations. The longest stretch fell from 32 turns to three. Disabled traces matched. |
 | [#7121](https://civvis.ai/github/pull/7121) · Compare gene revisions | merged `e545ab316c` | The two-build comparison reproduced all 84 independently enumerated seat pairs on 11 mixed maps. Its 40 focused tests passed normally and under Python optimization. |

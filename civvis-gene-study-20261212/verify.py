@@ -36,7 +36,7 @@ from growth_check import audit as later_growth
 from food_check import FOLLOWUP, audit as housing_update, city_audit, regression
 from pathways import tables as profiles
 from secondary import evidence as additional_signals
-from integration import snapshot
+from integration import check_main, snapshot
 from spaceports import queue_data, stages
 from review import verify as review_patches
 from speed import quantify
@@ -415,7 +415,11 @@ def main():
     if ready(ROOT/"data"/"integration.csv"):
         for run in ("draft","final"):
             ready(ROOT/"data"/(run+"-checks.json"))
-        check_csv(ROOT/"data"/"integration.csv",snapshot())
+        integration=snapshot()
+        check_csv(ROOT/"data"/"integration.csv",integration)
+        if ready(ROOT/"data"/"main-checks.json"):
+            check_main(read(ROOT/"data"/"main-checks.json"),integration)
+            print("Checked main jobs on",sum(r["status"]=="merged" for r in integration),"squash commits")
     if ready(ROOT/"data"/"secondary.csv"):
         checks,summary=additional_signals(ROOT/"data")
         check_csv(ROOT/"data"/"secondary.csv",checks)

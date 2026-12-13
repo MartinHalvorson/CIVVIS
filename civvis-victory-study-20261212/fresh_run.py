@@ -72,14 +72,18 @@ def run(stage,lane,jobs):
  args=spec.get('options',[])
  challenger=spec['variants'][lane]['name']
  names=['base',challenger]
- for name,check in zip(names,protocol['fields'][lane]):
+ if 'secondary' in spec:
+  names.append(spec['secondary'][lane]['name'])
+  assert names[-1]=='resolved' and len(set(names))==3
+ for name,check in zip(names,protocol['fields'][lane],strict=True):
   assert name==check['label'] and make(lane,name).hash==check['hash']
  block=spec['block']
  n=spec['n']
  pace=d/(stage+'-'+lane+'.jobs')
  for i in range(0,n,block):
-  seq=names.copy()
+  seq=names[:2]
   if bool((i//block)%2)==(lane=='culture'):seq.reverse()
+  if len(names)>2:seq.insert(2 if (i//block)%2 else 0,names[2])
   for arm in seq:
    if pace.is_file():jobs=int(pace.read_text().strip())
    simulate(lane,arm,stage,spec['first']+i,min(block,n-i),jobs,args)
