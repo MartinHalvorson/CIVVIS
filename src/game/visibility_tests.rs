@@ -1377,6 +1377,33 @@ fn shared_exploration_keeps_the_newest_memory_without_copying_units() {
 }
 
 #[test]
+fn a_lost_city_is_forgotten_only_when_its_center_is_visible_again() {
+    let (mut game, origin) = controlled_game(91_054);
+    let position = along(&game, origin, -2);
+    let city = game.found_city_for(1, position, None);
+    let scout = game.spawn_unit("warrior", 0, origin);
+    game.refresh_player_visibility(0);
+    assert!(game.players[0].remembered_cities.contains_key(&city));
+
+    game.remove_unit(scout);
+    game.cities.remove(&city).unwrap();
+    for tile in game.map.tiles.values_mut() {
+        if tile.owner_city == Some(city) {
+            tile.owner_city = None;
+            tile.district = None;
+        }
+    }
+    game.refresh_player_visibility(0);
+    assert!(!game.player_can_see(0, position));
+    assert!(game.players[0].remembered_cities.contains_key(&city));
+
+    game.spawn_unit("warrior", 0, origin);
+    game.refresh_player_visibility(0);
+    assert!(game.player_can_see(0, position));
+    assert!(!game.players[0].remembered_cities.contains_key(&city));
+}
+
+#[test]
 fn fog_uses_last_seen_tiles_and_cities_and_never_remembers_units() {
     let (mut game, origin) = controlled_game(91_003);
     let remembered_position = along(&game, origin, 2);

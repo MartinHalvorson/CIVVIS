@@ -1895,13 +1895,11 @@ impl Game {
                 .values()
                 .filter(|memory| !visible.sees_tile(memory.pos))
             {
-                let mut memory = previous.clone();
-                self.refresh_defending_district_memory(&mut memory, visible);
-                if memory.defending_districts != previous.defending_districts {
+                if let Some(memory) = self.changed_defending_district_memory(previous, visible) {
                     cities.push(memory);
                 }
             }
-            let live_city_ids: BTreeSet<u32> = self.cities.keys().copied().collect();
+            let live_cities = &self.cities;
             let grid = &self.map.tiles;
             let player = self.players.sight_mut(pid).memory();
             // Only reach for the memory mutably when a stamp actually has to
@@ -1923,7 +1921,7 @@ impl Game {
                 player.remembered_tiles.remember(position, tile, turn);
             }
             player.remembered_cities.retain(|city, memory| {
-                !visible.sees_tile(memory.pos) || live_city_ids.contains(city)
+                !visible.sees_tile(memory.pos) || live_cities.contains_key(city)
             });
             for city in cities {
                 player.remembered_cities.insert(city.id, city);

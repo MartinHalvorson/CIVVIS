@@ -107,6 +107,24 @@ impl Game {
             })
     }
 
+    /// A hidden center keeps its last observation. Only the independent
+    /// district pools can change here. The inline Encampment is excluded
+    /// by `refresh_defending_district_memory`, so with both lists empty a
+    /// reveal cannot change anything, even if the city has an Encampment.
+    pub(super) fn changed_defending_district_memory(
+        &self,
+        previous: &RememberedCity,
+        visible: &impl super::visibility::SightSet,
+    ) -> Option<RememberedCity> {
+        let city = self.cities.get(&previous.id)?;
+        if previous.defending_districts.is_empty() && city.defending_districts.is_empty() {
+            return None;
+        }
+        let mut memory = previous.clone();
+        self.refresh_defending_district_memory(&mut memory, visible);
+        (memory.defending_districts != previous.defending_districts).then_some(memory)
+    }
+
     pub(crate) fn refresh_defending_district_memory(
         &self,
         memory: &mut RememberedCity,

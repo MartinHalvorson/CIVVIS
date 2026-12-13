@@ -257,6 +257,47 @@ fn public_memory_keeps_fort_health_without_revealing_shot_history() {
 }
 
 #[test]
+fn hidden_center_updates_match_a_full_district_refresh() {
+    let (mut g, city, enc, opp) = fixture();
+    let center = g.cities[&city].pos;
+    let empty = g.remember_city_for_viewer(&g.cities[&city], 1, &BTreeSet::from([center]));
+    let known = g.remember_city(&g.cities[&city]);
+    assert!(empty.defending_districts.is_empty());
+    assert_eq!(known.defending_districts.len(), 1);
+    let seen = BTreeSet::from([enc, opp]);
+    let learned = g.changed_defending_district_memory(&empty, &seen).unwrap();
+    assert!(learned == known);
+    assert!(g.changed_defending_district_memory(&known, &seen).is_none());
+
+    // A visible fort can change or vanish independently of its center.
+    // Exercise both directions of the empty-list shortcut, a new owner
+    // and a vanished city against the public observation path.
+    for step in 0..4 {
+        match step {
+            0 => {
+                let c = g.cities.get_mut(&city).unwrap();
+                c.pop += 1;
+                c.defending_districts[0].hp = 13;
+            }
+            1 => g.cities.get_mut(&city).unwrap().defending_districts.clear(),
+            2 => g.cities.get_mut(&city).unwrap().owner = 1,
+            _ => {
+                g.cities.remove(&city);
+            }
+        }
+        for previous in [&empty, &known] {
+            for visible in [&seen, &BTreeSet::from([enc]), &BTreeSet::new()] {
+                let mut expected = previous.clone();
+                g.refresh_defending_district_memory(&mut expected, visible);
+                let update = g.changed_defending_district_memory(previous, visible);
+                assert_eq!(update.is_some(), expected != *previous);
+                assert!(update.as_ref().unwrap_or(previous) == &expected);
+            }
+        }
+    }
+}
+
+#[test]
 fn seeing_a_center_does_not_reveal_an_unseen_oppidum() {
     let (g, city, enc, _) = fixture();
     let visible = BTreeSet::from([g.cities[&city].pos, enc]);
