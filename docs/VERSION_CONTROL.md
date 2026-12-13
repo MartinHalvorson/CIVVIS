@@ -381,7 +381,7 @@ Before marking the PR ready:
 
 ```bash
 git diff --check origin/main...
-CARGO_PROFILE_CI_LTO=off cargo test --profile ci --locked
+CARGO_PROFILE_CI_LTO=off CARGO_PROFILE_CI_CODEGEN_UNITS=256 cargo test --profile ci --locked
 ```
 
 `CARGO_PROFILE_CI_LTO=off` is how the gate's test jobs build. Without it the
@@ -390,6 +390,38 @@ speed needs and the tests do not: on a gate runner the test binaries took
 16.9 minutes to build with it and 11.4 without, and the whole run is about a
 quarter shorter although the unit tests then run an eighth slower (#7327,
 #7409). Leave it out when building a simulator to measure.
+
+`CARGO_PROFILE_CI_CODEGEN_UNITS=256` is for the build after the first, and the
+gate does not set it. A local build keeps the compiler's incremental cache
+(`incremental = true` in the profile), and the cache reuses a codegen unit
+whole or not at all. The profile's 16 units are each a sixteenth of the crate,
+so one edited line recompiled a sixteenth of it at full optimisation. Measured
+on a gate runner (four cores) with the cache on (#7410):
+
+| the unit-test binary                                       |       16 units |     256 units |
+|------------------------------------------------------------|---------------:|--------------:|
+| built from nothing                                         |          443 s |         427 s |
+| rebuilt after an edit of a gene's module                   |          260 s |         154 s |
+| rebuilt after an edit of its tests                         |   187 to 193 s |   72 to 108 s |
+| rebuilt after an edit of a small function in `src/game.rs` |          285 s |         281 s |
+| every unit test run                                        |          208 s |         221 s |
+| the compiler's largest size during a rebuild               | 9.0 to 10.1 GB | 7.5 to 8.8 GB |
+
+The last edit is of a function that is inlined everywhere, which no number of
+units helps. The tests are the same tests built at the same optimisation level
+with the same assertions: all of them pass either way, the pinned games
+included.
+
+The gate keeps 16 because it builds from nothing, with no cache to reuse, and
+there more units only cost: 256 took 2% to 14% longer to build and 6% to 10%
+longer to run, 1,024 took 18% and 8%, and 4 took longer to build with a
+compiler of 14.7 GB on a 15.6 GB runner. So the setting is on this command and
+not in `Cargo.toml`, where it would also slow every simulator built with the
+profile to be measured or played.
+
+Use this one command for the whole of a task, with a test filter after it
+while iterating. A build with a different setting is a second build from
+nothing and a second cache of about 2 GB in the worktree.
 
 Also run the soak validation required by `CONTRIBUTING.md` for engine changes.
 Record exact commands and results in the PR. CI is a required independent gate,
