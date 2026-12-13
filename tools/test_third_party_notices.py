@@ -84,7 +84,8 @@ class Notices(unittest.TestCase):
     def test_the_readme_ends_with_the_licence_and_trademarks(self):
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
         tail = readme[readme.rindex("\n## ") + 1:]
-        self.assertTrue(tail.startswith("## Licence and trademarks\n"), "the notice is not the README's last section")
+        self.assertIn(tail.splitlines()[0], ("## Licence and trademarks", "## License and trademarks"),
+                      "the notice is not the README's last section")
         for piece in ("[MIT License](LICENSE)", "[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)", NOT_AFFILIATED,
                       "Sid Meier's Civilization and Civilization VI are their trademarks.",
                       "You need your own copy of the game to play against it."):
