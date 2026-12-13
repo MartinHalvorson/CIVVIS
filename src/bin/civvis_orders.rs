@@ -2173,6 +2173,16 @@ const RANSOM_FAVOR_MIN: i64 = 20;
 const RANSOM_FAVOR_VOTE_RESERVE: i64 = 120;
 /// A rival this near a Diplomatic Victory keeps the whole bank for Congress.
 const RANSOM_FAVOR_DVP_CEILING: i64 = 15;
+/// `captives-come-home-3`: the share of our net Gold a turn a ransom may take
+/// while a rival races to space. The captors' race asks were a median 36 a
+/// turn against a median 168 of income.
+const RANSOM_RACE_INCOME_SHARE: f64 = 0.5;
+/// The mod's book for Gold a turn in a buy: lump plus 25 times the per-turn
+/// amount (`CivvisControlAgent.lua`, the deal answer's `pay`).
+const RANSOM_PER_TURN_BOOK: i64 = 25;
+/// The most a Spy is worth back during a space race, Gold-equivalent. The
+/// captors' race asks were a median 990; this closes about half of them.
+const RANSOM_RACE_CEILING_MAX: i64 = 1200;
 
 /// `captives-come-home`: ask one captor at peace with us for one of our
 /// captured Spies (`buy CAPTIVE`), Gold up to the ceiling. The captor is the
@@ -2187,12 +2197,38 @@ const RANSOM_FAVOR_DVP_CEILING: i64 = 15;
 /// too (`CAPTIVE;FAVOR=n`), so the price can be met where the Gold alone
 /// cannot; with Favor offered, a treasury under the Gold floor asks anyway
 /// at whatever Gold it can add.
+#[cfg(test)]
 fn append_captive_ransom_order(
     state: &civvis::mirror::StateSnapshot,
     orders: &mut Vec<Order>,
     favor: Option<u32>,
 ) -> Option<&'static str> {
-    append_captive_ransom_at_budget(state, orders, favor, state.gold)
+    append_captive_ransom_order_priced(state, orders, favor, false)
+}
+
+/// `captives-come-home-3`: [`append_captive_ransom_order`], and with `race`
+/// (`AdvancedAi::captives_come_home_prices_the_race`) the ceiling adds
+/// [`RANSOM_RACE_INCOME_SHARE`] of our net Gold a turn at the mod's
+/// [`RANSOM_PER_TURN_BOOK`], capped at [`RANSOM_RACE_CEILING_MAX`]. A per-turn
+/// ask inside that ceiling takes at most that share of the income, plus the
+/// version-1 Gold over its reserve spread over the book. An unread or negative
+/// income adds nothing.
+fn append_captive_ransom_order_priced(
+    state: &civvis::mirror::StateSnapshot,
+    orders: &mut Vec<Order>,
+    favor: Option<u32>,
+    race: bool,
+) -> Option<&'static str> {
+    let per_turn = if race {
+        state
+            .gold_per_turn
+            .filter(|income| income.is_finite())
+            .map(|income| (income * RANSOM_RACE_INCOME_SHARE).floor().max(0.0) as i64)
+            .unwrap_or(0)
+    } else {
+        0
+    };
+    append_captive_ransom_inner(state, orders, favor, state.gold, per_turn)
 }
 
 fn append_captive_ransom_at_budget(
@@ -2200,6 +2236,16 @@ fn append_captive_ransom_at_budget(
     orders: &mut Vec<Order>,
     favor: Option<u32>,
     remaining_gold: i64,
+) -> Option<&'static str> {
+    append_captive_ransom_inner(state, orders, favor, remaining_gold, 0)
+}
+
+fn append_captive_ransom_inner(
+    state: &civvis::mirror::StateSnapshot,
+    orders: &mut Vec<Order>,
+    favor: Option<u32>,
+    remaining_gold: i64,
+    per_turn: i64,
 ) -> Option<&'static str> {
     let held = |rival: &civvis::mirror::StateRival| rival.captives_of_ours.unwrap_or(0);
     let captor = state
@@ -2211,9 +2257,16 @@ fn append_captive_ransom_at_budget(
     let Some(captor) = captor else {
         return Some("ransom_hold:no_captor");
     };
-    let ceiling = (state.gold.min(remaining_gold) - RANSOM_GOLD_RESERVE)
+    let banked = (state.gold.min(remaining_gold) - RANSOM_GOLD_RESERVE)
         .min(RANSOM_CEILING_MAX as i64)
-        .max(0) as i32;
+        .max(0);
+    let ceiling = if per_turn > 0 {
+        (banked + per_turn * RANSOM_PER_TURN_BOOK)
+            .min(RANSOM_RACE_CEILING_MAX)
+            .max(banked)
+    } else {
+        banked
+    } as i32;
     if ceiling < RANSOM_CEILING_MIN && favor.is_none() {
         return Some("ransom_hold:treasury");
     }
@@ -5381,6 +5434,7 @@ fn decide(
     // The clone can release a queue the last reply did not ask for. A short
     // frontier wall still yields to faster paid work confirmed by the host.
     ai.observe_native_frontier_wall_production(&mirror_state.game, 0);
+    ai.observe_native_builder_queue(&mirror_state.game, 0, state.frame);
     // If the requested wall did not become the host's queue, trust the
     // observed paid unit instead of turning the city's clone into an idle
     // slot for a Builder or Trader. Do not adopt other unrelated host queues.
@@ -5966,7 +6020,7 @@ fn decide(
         }
     }
     // `captives-come-home`: our captured Spies bought back while the network
-    // is short of its slots. See `append_captive_ransom_order`.
+    // is short of its slots. See `append_captive_ransom_order_priced`.
     if ai.captives_come_home_enabled() {
         let held = state
             .units
@@ -5995,7 +6049,10 @@ fn decide(
             .then(|| state.favor.unwrap_or(0.0).floor() as i64 - reserve)
             .filter(|points| *points >= RANSOM_FAVOR_MIN)
             .map(|points| points.min(RANSOM_FAVOR_CAP) as u32);
-            match append_captive_ransom_order(state, &mut orders, favor) {
+            // `captives-come-home-3`: a space race prices Gold a turn too.
+            let race = ai.captives_come_home_prices_the_race(&mirror_state.game, 0);
+            match append_captive_ransom_order_priced(state, &mut orders, favor, race) {
+                None if race => note_bits.push("captive_ransom=1 ransom_race=1".to_string()),
                 None => note_bits.push("captive_ransom=1".to_string()),
                 Some(why) if why != "ransom_hold:no_captor" => note_bits.push(why.to_string()),
                 Some(_) => {}

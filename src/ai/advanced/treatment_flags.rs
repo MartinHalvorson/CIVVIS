@@ -509,11 +509,18 @@ impl AdvancedAi {
         /// its engines or a war party stand near; see
         /// `advanced/duel_war_learns_the_castle_2.rs`.
         duel_war_learns_the_castle_2 => enable_duel_war_learns_the_castle_2, disable_duel_war_learns_the_castle_2;
+        /// Opt-in gene `captives-come-home-3` (version 3, carrying versions
+        /// 1 and 2): the ransom counts Gold a turn while a rival races to
+        /// space; see `advanced/captives_come_home.rs`.
+        captives_come_home_3 => enable_captives_come_home_3, disable_captives_come_home_3;
         /// Opt-in gene `delegated-settler-asks-the-walker`: the delegated city
         /// governor starts a Settler only from a city the site gate admits
         /// one from; see `advanced/delegated_settler_asks_the_walker.rs`.
         delegated_settler_asks_the_walker => enable_delegated_settler_asks_the_walker, disable_delegated_settler_asks_the_walker;
         // ---- append: e-f --------------------------------------------
+        /// Opt-in gene `fog-yields-to-a-stranded-settler-2`; see
+        /// [`Self::fog_yields_to_a_stranded_settler_2`].
+        fog_yields_to_a_stranded_settler_2 => enable_fog_yields_to_a_stranded_settler_2, disable_fog_yields_to_a_stranded_settler_2;
         /// Opt-in `faith-strike-wipes-the-spreaders`; see
         /// `AdvancedAi::faith_strike_wipes_the_spreaders`.
         faith_strike_wipes_the_spreaders => enable_faith_strike_wipes_the_spreaders, disable_faith_strike_wipes_the_spreaders;
@@ -832,6 +839,10 @@ impl AdvancedAi {
         /// peace arm, yielding on a Science seat once a rival has landed a
         /// space project; see `advanced/outgunned_peace_learns_the_upgrade_2.rs`.
         outgunned_peace_learns_the_upgrade_2 => enable_outgunned_peace_learns_the_upgrade_2, disable_outgunned_peace_learns_the_upgrade_2;
+        /// Opt-in gene `outgunned-peace-learns-the-upgrade-3`: version 1's
+        /// peace arm, also read for a neighbour five technologies ahead off a
+        /// Science race; see `advanced/outgunned_peace_learns_the_upgrade_3.rs`.
+        outgunned_peace_learns_the_upgrade_3 => enable_outgunned_peace_learns_the_upgrade_3, disable_outgunned_peace_learns_the_upgrade_3;
         /// Napoleon's maxim LVI: a policy card's production counts 1.5x in the
         /// choice of cards. Opt-in gene `napoleon-a-well-organised-system`;
         /// see `advanced/napoleon_campaign.rs`.
@@ -1446,6 +1457,10 @@ impl AdvancedAi {
         /// unique improvement closes a near-miss Dark Age; see
         /// `advanced/unique_improvement_closes_the_age.rs`.
         unique_improvement_closes_the_dark_age => enable_unique_improvement_closes_the_dark_age, disable_unique_improvement_closes_the_dark_age;
+        /// Opt-in gene `winning-capital-calls-every-taker`: the city whose
+        /// capture wins calls takers from any distance once its walls are
+        /// down; see `advanced/falling_city_takers.rs`.
+        winning_capital_calls_every_taker => enable_winning_capital_calls_every_taker, disable_winning_capital_calls_every_taker;
     }
 
     toggles! {

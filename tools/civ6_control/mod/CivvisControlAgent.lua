@@ -23877,6 +23877,7 @@ CivvisWcJoinCast = function(q)
 	if entry == nil then rec.why = "no_review"; return nil, nil, nil, rec; end
 	local byOption, byTarget, rivals, ours = { [1] = 0, [2] = 0 }, { [1] = {}, [2] = {} }, 0, false;
 	local uncast = 0;
+	local castBy = type(q.finalMajors) == "table" and {} or nil;
 	for _, sel in pairs(type(entry.PlayerSelections) == "table" and entry.PlayerSelections or {}) do
 		if type(sel) == "table" then
 			local who, o, n, t = tonumber(sel.PlayerID), tonumber(sel.OptionChosen), tonumber(sel.Votes),
@@ -23889,6 +23890,7 @@ CivvisWcJoinCast = function(q)
 				rivals = rivals + 1;
 				byOption[o] = byOption[o] + n;
 				if t ~= nil and tostring(t) ~= "" then
+					if castBy then castBy[who] = true; end
 					byTarget[o][tostring(t)] = (byTarget[o][tostring(t)] or 0) + n;
 				end
 			end
@@ -23925,6 +23927,59 @@ CivvisWcJoinCast = function(q)
 	local mine = targets[selection] ~= nil and tostring(targets[selection]) or nil;
 	local keepOption, keepTarget = outcome(option, mine, votes);
 	rec.keep_option, rec.keep_target = keepOption, keepTarget;
+	-- With Diplomatic victory explicitly disabled, joining the leader can
+	-- give away an available route or wildcard. In T11 151653Z t93 the
+	-- seat had two Traders and capacity for two. Trade Policy went to
+	-- player 5 even though three votes on us would have won it outright.
+	-- Expansion2_Congress.xml: TARGET_ADD_TRADE_ROUTE, GOVT_ADD_WILDCARD_SLOT.
+	-- Only spend the remaining bank on the last row, never replace an
+	-- embargo, and require a strict win against the complete cast review.
+	local function complete()
+		if not castBy or uncast > 0 or rivals + 1 ~= #q.finalMajors then return false; end
+		for _, id in ipairs(q.finalMajors) do
+			if id ~= pid and not castBy[id] then return false; end
+		end
+		return true;
+	end
+	if armed and config.WcCarryOffered == true and option == 1 and type(q.costs) == "table"
+			and ((rtype == "WC_RES_TRADE_TREATY" and mine == tostring(pid))
+				or rtype == "WC_RES_WORLD_IDEOLOGY")
+			and complete()
+			and try(function() return Game.IsVictoryEnabled("VICTORY_DIPLOMATIC"); end, nil) == false then
+		local want = try(function()
+			if rtype == "WC_RES_WORLD_IDEOLOGY" then
+				local row = GameInfo.Governments[Players[pid]:GetCulture():GetCurrentGovernment()];
+				return row and row.Name;
+			end
+			-- Buy room for expansion only when we have Traders and at
+			-- most one unused slot. A Trader awaiting a route counts.
+			local player = Players[pid];
+			local capacity = player:GetTrade():GetOutgoingRouteCapacity();
+			local trader, count = GameInfo.Units["UNIT_TRADER"].Index, 0;
+			for _, unit in player:GetUnits():Members() do
+				if unit:GetUnitType() == trader then count = count + 1; end
+			end
+			if capacity >= 0 and count > 0 and count + 1 >= capacity then return mine; end
+			return nil;
+		end, nil);
+		local at, costs = index(want), q.costs;
+		local paid = votes == 1 and 0 or tonumber(costs[votes - 1]);
+		if at and paid and not (keepOption == 1 and keepTarget == want) then
+			local cap = math.min(tonumber(config.WcCarryOfferedMaxFavor) or 40,
+				(tonumber(q.favor) or 0) + paid);
+			for n = 1, tonumber(costs.MaxVotes) or 0 do
+				local price = n == 1 and 0 or tonumber(costs[n - 1]);
+				if price == nil or price > cap then break; end
+				local wo, wt = outcome(1, want, n);
+				if wo == 1 and wt == want then
+					rec.choice, rec.winner_option, rec.winner = "seat", 1, want;
+					rec.before_option, rec.before_target, rec.before_votes = option, mine, votes;
+					rec.seat_votes, rec.seat_price = n, price;
+					return 1, at, n, rec;
+				end
+			end
+		end
+	end
 	-- ★★ OPT-IN (`WcMilitaryEdge`, off unless set): MILITARY ADVISORY IN A
 	-- DUEL. Its option A gives one promotion class +5 Combat Strength, option
 	-- B takes 5, for every player's units of that class. Two-major games are
@@ -33298,6 +33353,10 @@ local function tick()
 							end, nil)),
 							rivalPoints = CivvisRivalPoints(candidates),
 							playerTargets = r.TargetType == "PlayerType",
+							finalMajors = entry == list[#list] and (rtype == "WC_RES_TRADE_TREATY"
+								or rtype == "WC_RES_WORLD_IDEOLOGY") and try(function()
+									return PlayerManager.GetAliveMajorIDs();
+								end, nil) or nil,
 							majors = rtype == "WC_RES_MILITARY_ADVISORY" and try(function()
 								return #PlayerManager.GetAliveMajorIDs(); end, nil) or nil,
 							unitClasses = rtype == "WC_RES_MILITARY_ADVISORY"

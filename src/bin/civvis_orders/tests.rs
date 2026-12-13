@@ -11693,6 +11693,74 @@ fn captive_ransom_offers_favor_beside_the_gold() {
     );
 }
 
+/// `captives-come-home-3`: during a space race the ceiling adds half our net
+/// Gold a turn at the 25-turn book, capped; off the race, or with no income
+/// read, it is version 2's.
+#[test]
+fn captive_ransom_prices_gold_a_turn_during_a_space_race() {
+    let mut state = StateSnapshot {
+        turn: 12,
+        gold: 420,
+        gold_per_turn: Some(60.0),
+        rivals: vec![StateRival {
+            player: 7,
+            captives_of_ours: Some(1),
+            ..StateRival::default()
+        }],
+        ..StateSnapshot::default()
+    };
+    let ask = |state: &StateSnapshot, favor: Option<u32>, race: bool| {
+        let mut orders = Vec::new();
+        let why = append_captive_ransom_order_priced(state, &mut orders, favor, race);
+        (why, orders.first().and_then(|order| order.pos))
+    };
+    // 200 banked over the reserve, plus 30 a turn at the 25-turn book.
+    assert_eq!(
+        ask(&state, None, true),
+        (None, Some((RANSOM_CEILING_MAX + 30 * 25, 0)))
+    );
+    assert_eq!(
+        ask(&state, None, false),
+        (None, Some((RANSOM_CEILING_MAX, 0))),
+        "off the race the ceiling is version 2's"
+    );
+
+    // A rich income is capped.
+    state.gold_per_turn = Some(400.0);
+    assert_eq!(
+        ask(&state, None, true),
+        (None, Some((RANSOM_RACE_CEILING_MAX as i32, 0)))
+    );
+
+    // A short treasury still asks on the income; with neither, it holds.
+    state.gold = RANSOM_GOLD_RESERVE - 10;
+    state.gold_per_turn = Some(9.0);
+    assert_eq!(ask(&state, None, true), (None, Some((4 * 25, 0))));
+    state.gold_per_turn = Some(2.0);
+    assert_eq!(ask(&state, None, true).0, Some("ransom_hold:treasury"));
+
+    // An unread, negative or broken income adds nothing.
+    state.gold = 420;
+    for income in [None, Some(-25.0), Some(f64::NAN)] {
+        state.gold_per_turn = income;
+        assert_eq!(
+            ask(&state, None, true),
+            (None, Some((RANSOM_CEILING_MAX, 0))),
+            "{income:?}"
+        );
+    }
+
+    // Favor still rides beside it.
+    state.gold_per_turn = Some(60.0);
+    let mut orders = Vec::new();
+    assert_eq!(
+        append_captive_ransom_order_priced(&state, &mut orders, Some(90), true),
+        None
+    );
+    assert_eq!(orders[0].verb.as_deref(), Some("CAPTIVE;FAVOR=90"));
+    assert_eq!(orders[0].pos, Some((RANSOM_CEILING_MAX + 30 * 25, 0)));
+}
+
 /// `tribute-buys-the-friendship`: the strongest neighbour at peace, stronger
 /// than us and too cold for the friendship ask, is sent one whole gift that
 /// closes its opinion gap to the Friendly median, on its cadence turn. A gap

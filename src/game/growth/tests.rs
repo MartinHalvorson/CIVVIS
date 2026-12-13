@@ -15,6 +15,41 @@ fn board() -> (Game, u32) {
 }
 
 #[test]
+fn online_growth_costs_follow_the_city_panel() {
+    let (mut g, _) = board();
+    g.game_speed = crate::setup::GameSpeed::Online;
+    // GetGrowthThreshold across 83 stock Deity games, population 1..22.
+    let costs = [
+        7, 12, 16, 22, 27, 33, 38, 44, 50, 57, 63, 69, 76, 82, 89, 96, 103, 110, 117, 124, 132, 139,
+    ];
+    for (index, cost) in costs.into_iter().enumerate() {
+        assert_eq!(g.growth_cost(index as i32 + 1), f64::from(cost));
+    }
+}
+
+#[test]
+fn growth_charges_the_whole_threshold_and_keeps_fractional_food() {
+    let (mut g, cid) = board();
+    g.game_speed = crate::setup::GameSpeed::Online;
+    g.cities.get_mut(&cid).unwrap().pop = 3;
+    let city = &g.cities[&cid];
+    let growth = g.city_growth_surplus(
+        0,
+        cid,
+        g.city_yields(cid).food,
+        g.city_housing(city),
+        g.city_amenity_surplus(city),
+    );
+    for (total, pop, stored) in [(15.75, 3, 15.75), (16.0, 4, 0.0), (16.25, 4, 0.25)] {
+        let mut turn = g.clone();
+        turn.cities.get_mut(&cid).unwrap().food = total - growth;
+        turn.process_city(0, cid);
+        assert_eq!(turn.cities[&cid].pop, pop);
+        assert!((turn.cities[&cid].food - stored).abs() < 1e-9);
+    }
+}
+
+#[test]
 fn growth_query_preserves_housing_amenity_loyalty_and_starvation_bands() {
     let (mut g, cid) = board();
     g.cities.get_mut(&cid).unwrap().loyalty = 100.0;
