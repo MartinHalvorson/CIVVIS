@@ -3204,7 +3204,11 @@ impl Units {
     pub fn clear(&mut self) {
         self.1.extend(self.0.keys().copied());
         self.mark_mutated();
-        Arc::make_mut(&mut self.0).clear();
+        if let Some(map) = Arc::get_mut(&mut self.0) {
+            map.clear();
+        } else {
+            self.0 = Arc::new(IdMap::new());
+        }
     }
 
     /// Retain units by their immutable value.  No unit clone is needed for a
@@ -3215,7 +3219,17 @@ impl Units {
     {
         self.1.extend(self.0.keys().copied());
         self.mark_mutated();
-        Arc::make_mut(&mut self.0).retain(|id, unit| keep(id, unit));
+        if let Some(map) = Arc::get_mut(&mut self.0) {
+            map.retain(|id, unit| keep(id, unit));
+        } else {
+            let mut next = IdMap::new();
+            for (id, unit) in self.0.iter() {
+                if keep(id, unit) {
+                    next.insert(*id, Arc::clone(unit));
+                }
+            }
+            self.0 = Arc::new(next);
+        }
     }
 
     /// Consume the roster in stable id order.  A unique snapshot unwraps all
@@ -3619,7 +3633,11 @@ mod city_roster {
 
         pub fn clear(&mut self) {
             self.invalidate();
-            Arc::make_mut(&mut self.map).clear();
+            if let Some(map) = Arc::get_mut(&mut self.map) {
+                map.clear();
+            } else {
+                self.map = Arc::new(IdMap::new());
+            }
         }
 
         pub fn into_values(self) -> crate::idmap::IntoValues<City> {

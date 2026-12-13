@@ -32,6 +32,28 @@ impl Game {
         // which values the owner's whole luxury allocation; one memo shares it.
         let _memo = self.query_memo();
         let visible = self.player_visibility(pid);
+        let mut visible_mask = vec![false; self.map.tiles.len()];
+        let mut has_unslotted_visible = false;
+        for &pos in &visible {
+            match self.map.tiles.index_of(pos) {
+                Some(idx) => visible_mask[idx] = true,
+                None => has_unslotted_visible = true,
+            }
+        }
+        let is_visible = |pos: Pos| -> bool {
+            match self.map.tiles.index_of(pos) {
+                Some(idx) => visible_mask[idx],
+                None => has_unslotted_visible && visible.contains(&pos),
+            }
+        };
+        let unrevealed_resources: Vec<Name> = self
+            .rules
+            .resources
+            .keys()
+            .copied()
+            .filter(|res| !self.resource_visible_to(pid, res.as_str()))
+            .collect();
+        let resource_hidden = |res: Name| -> bool { unrevealed_resources.contains(&res) };
         let viewers = self.visibility_viewers(pid);
         // What each hex was last seen as across every viewer's memory: the
         // newest sighting, a later viewer winning a tie. With one viewer —
@@ -71,7 +93,7 @@ impl Game {
                 }
             }
         }
-        for city in self.cities.values().filter(|c| visible.contains(&c.pos)) {
+        for city in self.cities.values().filter(|c| is_visible(c.pos)) {
             remembered.insert(city.id, self.remember_city_for_viewer(city, pid, &visible));
         }
         // A fort can be seen while its center stays under fog.
@@ -79,7 +101,7 @@ impl Game {
             self.refresh_defending_district_memory(memory, &visible);
         }
         remembered
-            .retain(|id, city| !visible.contains(&city.pos) || self.city_at(city.pos) == Some(*id));
+            .retain(|id, city| !is_visible(city.pos) || self.city_at(city.pos) == Some(*id));
         let mut view = self.clone();
         view.observed_settlement_loyalty = self
             .observed_settlement_loyalty
@@ -95,26 +117,42 @@ impl Game {
                 .filter_map(|p| p.pantheon.as_deref())
                 .map(Name::new),
         );
-        for tile in view.map.tiles.values_mut() {
+        let mut tile_wonders: Vec<Name> = Vec::new();
+        view.map.tiles.map_tiles(|idx, tile| {
+            if let Some(wonder) = tile.wonder {
+                tile_wonders.push(wonder);
+            }
             let pos = tile.pos;
-            if visible.contains(&pos) {
+            let seen_now = if idx < visible_mask.len()
+                && self.map.tiles.index_of(pos) == Some(idx)
+            {
+                visible_mask[idx]
+            } else {
+                is_visible(pos)
+            };
+            if seen_now {
+                let mut redacted = *tile;
                 // Strategic resources below our discovery technology must not
                 // become visible merely because the model knows their type.
-                if let Some(resource) = tile.resource {
-                    if !self.resource_visible_to(pid, resource.as_str()) {
-                        tile.resource = None;
-                    }
+                if redacted.resource.is_some_and(resource_hidden) {
+                    redacted.resource = None;
                 }
+                redacted
             } else if let Some(known) = known(&pos) {
-                *tile = known.tile.clone();
+                let mut redacted = known.tile;
+                if redacted.resource.is_some_and(resource_hidden) {
+                    redacted.resource = None;
+                }
+                redacted
             } else {
-                *tile = Tile::new(pos);
-                tile.terrain = crate::name!("unknown");
+                let mut unknown = Tile::new(pos);
+                unknown.terrain = crate::name!("unknown");
                 // A probe is an assumption, never knowledge of hidden terrain.
+                unknown
             }
-        }
+        });
         view.units.retain(|id, unit| {
-            unit.owner == pid || (visible.contains(&unit.pos) && self.unit_visible_to(*id, pid))
+            unit.owner == pid || (is_visible(unit.pos) && self.unit_visible_to(*id, pid))
         });
         for unit in view.units.values_mut().filter(|unit| unit.owner != pid) {
             // Seeing a unit is not access to its owner's investment ledger,
@@ -163,12 +201,12 @@ impl Game {
             .cities
             .values()
             .flat_map(|city| city.wonders.keys().copied())
-            .chain(self.map.tiles.values().filter_map(|tile| tile.wonder));
+            .chain(tile_wonders);
         Arc::make_mut(&mut view.host_unavailable_wonders).extend(built_anywhere);
         for city in remembered.values().filter(|c| c.owner != pid) {
             view.cities.insert(city.id, public_city(city));
             Arc::make_mut(&mut view.observed_city_max_wall_hp).insert(city.id, city.wall_max);
-            if visible.contains(&city.pos) {
+            if is_visible(city.pos) {
                 Arc::make_mut(&mut view.observed_city_strength)
                     .insert(city.id, self.city_strength(city.id));
             }
@@ -216,7 +254,7 @@ impl Game {
                 .owner_city
                 .is_some_and(|id| !view.cities.contains_key(&id))
             {
-                let owner = if visible.contains(&tile.pos) {
+                let owner = if is_visible(tile.pos) {
                     tile.owner_city
                         .and_then(|id| self.cities.get(&id))
                         .map(|c| c.owner)

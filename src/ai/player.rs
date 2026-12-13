@@ -192,6 +192,24 @@ impl PaceSample {
 }
 
 pub fn take_turn(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
+    let previous = game.yield_keeping_flags();
+    let enable_board_keeping = ai.view_yields.mode != ViewYields::Derived && !previous.0;
+    let before = game.rival_yields_reused();
+    if enable_board_keeping {
+        game.audit_rival_yields(ai.view_yields.mode == ViewYields::Audited);
+        game.keep_rival_yields(true);
+        game.keep_own_yields(true);
+    }
+    take_turn_frames(ai, game, pid);
+    if enable_board_keeping {
+        let after = game.rival_yields_reused();
+        ai.view_yields.reused += after.0 - before.0;
+        ai.view_yields.derived += after.1 - before.1;
+        game.restore_yield_keeping_flags(previous);
+    }
+}
+
+fn take_turn_frames(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
     // Production orders the authoritative board refused this turn. A view
     // can offer what the board will not build — a wonder site on a strategic
     // resource the seat has not revealed yet is one measured case — and
@@ -219,9 +237,20 @@ pub fn take_turn(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
         let (finishing, ordinary_begin) = plan_frame(ai, &mut view, pid, &mapped);
         ai.view_yields.count(&view);
         // Governor preferences are player decisions, not predicted resources.
-        game.players[pid].citizen_food_bias = view.players[pid].citizen_food_bias;
-        game.players[pid].city_directives = view.players[pid].city_directives.clone();
-        game.board_written();
+        // Only write (and drop own kept yields) when a preference actually moved;
+        // rivals' yields never read another seat's food bias or city directives.
+        let mut own_prefs_changed = false;
+        if game.players[pid].citizen_food_bias != view.players[pid].citizen_food_bias {
+            game.players[pid].citizen_food_bias = view.players[pid].citizen_food_bias;
+            own_prefs_changed = true;
+        }
+        if game.players[pid].city_directives != view.players[pid].city_directives {
+            game.players[pid].city_directives = view.players[pid].city_directives.clone();
+            own_prefs_changed = true;
+        }
+        if own_prefs_changed {
+            game.own_board_written();
+        }
         let mut executed_movement = Vec::new();
         let refusals_before = refusal_count(game, pid);
         // `districts-price-the-improvement`: like the live bridge, which sends

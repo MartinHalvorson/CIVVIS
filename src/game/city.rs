@@ -1782,6 +1782,38 @@ impl Game {
         self.query_memo.own_yields.borrow_mut().clear();
     }
 
+    /// Something about the acting seat's own preferences (governor food bias
+    /// or city directives) changed without touching any rival city. Drops only
+    /// the acting seat's kept yields so rivals' kept derivations survive across
+    /// replan frames.
+    pub(crate) fn own_board_written(&mut self) {
+        self.query_memo.own_yields.borrow_mut().clear();
+    }
+
+    /// Snapshot of `(keeps_rival_yields, keeps_own_yields, audits_rival_yields)`
+    /// so a scoped driver such as `ai::player::take_turn` can enable keeping
+    /// for one turn and restore the caller's exact state on return.
+    pub(crate) fn yield_keeping_flags(&self) -> (bool, bool, bool) {
+        (
+            self.query_memo.keeps_rival_yields.get(),
+            self.query_memo.keeps_own_yields.get(),
+            self.query_memo.audits_rival_yields.get(),
+        )
+    }
+
+    /// Restore flags read by [`Self::yield_keeping_flags`], clearing any kept
+    /// maps left behind when turning keeping back off.
+    pub(crate) fn restore_yield_keeping_flags(&mut self, flags: (bool, bool, bool)) {
+        self.query_memo.keeps_rival_yields.set(flags.0);
+        self.query_memo.keeps_own_yields.set(flags.1);
+        self.query_memo.audits_rival_yields.set(flags.2);
+        if !flags.0 {
+            self.board_written();
+        } else if !flags.1 {
+            self.own_board_written();
+        }
+    }
+
     /// Run `what_if`, which may rearrange the board in place and must put it
     /// back exactly as it found it, then hand back what
     /// [`Game::keep_rival_yields`] held before it, with the tile epoch and

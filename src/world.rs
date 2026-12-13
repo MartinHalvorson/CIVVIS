@@ -173,7 +173,11 @@ impl TileMemory {
     }
 
     pub fn forget_all(&mut self) {
-        std::sync::Arc::make_mut(&mut self.tiles).clear();
+        if let Some(tiles) = std::sync::Arc::get_mut(&mut self.tiles) {
+            tiles.clear();
+        } else {
+            self.tiles = std::sync::Arc::new(BTreeMap::new());
+        }
         self.stamps.clear();
     }
 }
@@ -571,6 +575,19 @@ impl TileGrid {
     pub fn values_mut(&mut self) -> std::slice::IterMut<'_, Tile> {
         self.note_write(None);
         std::sync::Arc::make_mut(&mut self.tiles).iter_mut()
+    }
+
+    /// Build a replacement tile vector from the current tiles without cloning a
+    /// shared backing buffer only to overwrite most of it.
+    pub fn map_tiles(&mut self, mut f: impl FnMut(usize, &Tile) -> Tile) {
+        self.note_write(None);
+        let next: Vec<Tile> = self
+            .tiles
+            .iter()
+            .enumerate()
+            .map(|(idx, tile)| f(idx, tile))
+            .collect();
+        self.tiles = std::sync::Arc::new(next);
     }
 
     pub fn iter(&self) -> impl Iterator<Item = (&Pos, &Tile)> + '_ {

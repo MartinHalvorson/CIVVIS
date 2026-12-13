@@ -75,8 +75,8 @@ fn every_yield_a_view_keeps_is_what_the_view_gives() {
     assert!(audited.turn > TURNS || audited.winner.is_some());
 }
 
-/// Keeping is the default, it is per seat, and it is the native executor's:
-/// the board the game is played on keeps nothing because of it.
+/// Keeping is the default, it is per seat, and it is scoped to each seat's turn:
+/// once `take_turn` returns, the authoritative board's keeping flags are back off.
 #[test]
 fn keeping_is_the_default_and_stays_on_the_view() {
     assert_eq!(AdvancedAi::new().view_yields().mode, ViewYields::Kept);
@@ -97,8 +97,8 @@ fn keeping_is_the_default_and_stays_on_the_view() {
         "seat 1 was told to derive"
     );
     assert_eq!(
-        game.rival_yields_reused(),
-        (0, 0),
-        "the authoritative board was never asked to keep"
+        game.yield_keeping_flags(),
+        (false, false, false),
+        "authoritative board keeping is restored off after every seat's turn"
     );
 }
