@@ -11744,11 +11744,6 @@ pub struct AdvancedAi {
     /// ground corps forecasts a capture. See
     /// `advanced/surge_arm_yields_to_the_capture.rs`. Opt-in.
     surge_arm_yields_to_the_capture: bool,
-    /// `trade-district-spares-the-claimed-zone`: the trade district claims
-    /// leave an Industrial Zone or Workshop the producer claim holds in its
-    /// queue. See `advanced/trade_district_spares_the_claimed_zone.rs`.
-    /// Opt-in.
-    trade_district_spares_the_claimed_zone: bool,
     // ---- append: t-z ------------------------------------------------
     /// `unbreachable-capital-yields-the-front`: a finishing capital at full
     /// health behind full walls our land guns cannot breach yields the
@@ -12293,6 +12288,11 @@ pub struct AdvancedAi {
     /// any victory target, not only Domination. See
     /// `advanced/war_in_hand_buys_the_gun_resource.rs`. Opt-in.
     war_in_hand_buys_the_gun_resource: bool,
+    /// `trade-district-spares-the-claimed-zone`: the trade district claims
+    /// leave an Industrial Zone or Workshop the producer claim holds in its
+    /// queue. See `advanced/trade_district_spares_the_claimed_zone.rs`.
+    /// Opt-in.
+    trade_district_spares_the_claimed_zone: bool,
 }
 
 /// Science weight floor at the start of a game, and at its very end.

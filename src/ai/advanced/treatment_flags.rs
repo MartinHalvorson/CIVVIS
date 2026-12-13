@@ -1235,10 +1235,6 @@ impl AdvancedAi {
         /// war to a ground capture that reads Go. Opt-in; see
         /// `advanced/surge_arm_yields_to_the_capture.rs`.
         surge_arm_yields_to_the_capture => enable_surge_arm_yields_to_the_capture, disable_surge_arm_yields_to_the_capture;
-        /// Opt-in gene `trade-district-spares-the-claimed-zone`: the trade
-        /// district claims leave a held Industrial Zone or Workshop in its
-        /// queue; see `advanced/trade_district_spares_the_claimed_zone.rs`.
-        trade_district_spares_the_claimed_zone => enable_trade_district_spares_the_claimed_zone, disable_trade_district_spares_the_claimed_zone;
         // ---- append: t-z --------------------------------------------
         /// Opt-in gene `trader-braves-the-far-raid`; see
         /// `advanced/trader_braves_the_far_raid.rs`.
@@ -1320,6 +1316,10 @@ impl AdvancedAi {
         /// Opt-in gene `war-in-hand-buys-the-gun-resource`; see
         /// `advanced/war_in_hand_buys_the_gun_resource.rs`.
         war_in_hand_buys_the_gun_resource => enable_war_in_hand_buys_the_gun_resource, disable_war_in_hand_buys_the_gun_resource;
+        /// Opt-in gene `trade-district-spares-the-claimed-zone`: the trade
+        /// district claims leave a held Industrial Zone or Workshop in its
+        /// queue; see `advanced/trade_district_spares_the_claimed_zone.rs`.
+        trade_district_spares_the_claimed_zone => enable_trade_district_spares_the_claimed_zone, disable_trade_district_spares_the_claimed_zone;
     }
 
     toggles! {
