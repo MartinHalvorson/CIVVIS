@@ -1262,6 +1262,39 @@ impl WorldMap {
         col >= radius && row >= radius && col < self.width - radius && row < self.height - radius
     }
 
+    /// Emit a disk on a complete rectangle or cylinder, in axial order.
+    /// For fixed x, the hex bounds on y and x+y leave one interval. The
+    /// offset column constraint 0 <= x + floor(y/2) < width clips it to
+    /// [-2x, 2(width-x)-1]. No per-cell fold or slot lookup is needed.
+    ///
+    /// The caller checks 2*radius < width. The x ranges of the west,
+    /// original and east images are therefore disjoint and already ordered.
+    fn clipped_disk(&self, (q, r): Pos, radius: i32) -> Vec<Pos> {
+        let mut out = Vec::with_capacity(hex_disk_cells(radius) as usize);
+        let bottom = (r - radius).max(0);
+        let top = (r + radius).min(self.height - 1);
+        let mut append = |cq: i32| {
+            let left = (cq - radius).max(-(top / 2));
+            let right = (cq + radius).min(self.width - 1 - bottom / 2);
+            for x in left..=right {
+                let lo = bottom.max(r - radius + cq - x).max(-2 * x);
+                let hi = top.min(r + radius + cq - x).min(2 * (self.width - x) - 1);
+                for y in lo..=hi {
+                    out.push((x, y));
+                }
+            }
+        };
+        let col = q + r / 2;
+        if self.topology == Topology::Cylinder && col + radius >= self.width {
+            append(q - self.width);
+        }
+        append(q);
+        if self.topology == Topology::Cylinder && col < radius {
+            append(q + self.width);
+        }
+        out
+    }
+
     /// Every tile within `radius` steps of `center`, sorted.
     pub fn disk(&self, center: Pos, radius: i32) -> Vec<Pos> {
         if let Some(sphere) = self.sphere() {
@@ -1286,6 +1319,13 @@ impl WorldMap {
             && self.fold(center) == center
         {
             return self.tiles_within(center, radius);
+        }
+        if radius >= 0
+            && 2 * i64::from(radius) < i64::from(self.width)
+            && matches!(self.topology, Topology::Rectangle | Topology::Cylinder)
+            && self.interior_disk(center, 0)
+        {
+            return self.clipped_disk(center, radius);
         }
         // `hex::disk` yields its cells in ascending order without repeats, and
         // dropping off-map cells keeps that order. Only a wrap fold can move
@@ -1312,17 +1352,20 @@ impl WorldMap {
     /// of `center`, sorted. Only a tile its own position addresses counts,
     /// which is the tile a folded cell would have found.
     fn tiles_within(&self, center: Pos, radius: i32) -> Vec<Pos> {
-        let mut out: Vec<Pos> = self
-            .tiles
-            .values()
-            .enumerate()
-            .filter(|(index, tile)| {
-                self.tiles.index_of(tile.pos) == Some(*index)
-                    && self.distance(center, tile.pos) <= radius
-            })
-            .map(|(_, tile)| tile.pos)
-            .collect();
-        out.sort_unstable();
+        // TileGrid::rebuild sorted by position. The slot check admits
+        // only a tile still at that position, even on a sparse grid.
+        // From an in-grid centre, width + height reaches every grid
+        // cell even without wrapping. This is the global Settler scan.
+        let inside = self.tiles.cell(center).is_some();
+        let all = inside && radius >= self.tiles.width.saturating_add(self.tiles.height);
+        let mut out = Vec::with_capacity(if inside { self.tiles.len() } else { 0 });
+        for (index, tile) in self.tiles.values().enumerate() {
+            if self.tiles.index_of(tile.pos) == Some(index)
+                && (all || self.distance(center, tile.pos) <= radius)
+            {
+                out.push(tile.pos);
+            }
+        }
         out
     }
 
