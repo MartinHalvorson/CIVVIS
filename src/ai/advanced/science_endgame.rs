@@ -132,21 +132,47 @@ impl AdvancedAi {
         if !g.host_laser_power_shortfalls.contains(&city) {
             return false;
         }
+        // The mirror has already checked the native commitment. A bid
+        // for an idle city would otherwise be replaced by a new unpowered
+        // station below. Preserve Logistics and any new orbital station.
+        if matches!(head, Some(Item::Project { project }) if project == LOGISTICS || project == LASERS[0])
+        {
+            return true;
+        }
+        Self::offered_logistics(g, pid, city)
+            .is_some_and(|item| g.apply(pid, &Action::Produce { city, item }).is_ok())
+    }
+
+    fn offered_logistics(g: &Game, pid: usize, city: u32) -> Option<Item> {
         let item = Item::Project {
             project: Name::new(LOGISTICS),
         };
-        if head == Some(&item) {
-            return true;
+        g.host_production_turns(city, &item)?;
+        g.can_produce(pid, city, &item).then_some(item)
+    }
+
+    /// The deferred production prompt can arrive after Logistics expires,
+    /// before another turn of planning. Avoid restarting the unpowered laser
+    /// there too. A defender or an orbital station keeps its priority.
+    pub(super) fn powered_laser_hint(
+        &self,
+        g: &Game,
+        pid: usize,
+        city: u32,
+        choice: &Item,
+    ) -> Item {
+        if matches!(choice, Item::Project { project } if project == LASERS[1])
+            && g.host_laser_power_shortfalls.contains(&city)
+            && g.players[pid]
+                .science_projects
+                .contains("exoplanet_expedition")
+            && self.science_endgame_lane_committed(g, pid)
+        {
+            if let Some(item) = Self::offered_logistics(g, pid, city) {
+                return item;
+            }
         }
-        // The mirror has already checked the native commitment. A bid
-        // for an idle city would otherwise be replaced by a new unpowered
-        // station below. Preserve a newly assigned orbital station too.
-        if matches!(head, Some(Item::Project { project }) if project == LASERS[0]) {
-            return true;
-        }
-        g.host_production_turns(city, &item).is_some()
-            && g.can_produce(pid, city, &item)
-            && g.apply(pid, &Action::Produce { city, item }).is_ok()
+        choice.clone()
     }
 
     /// Once the serial launch chain has reached its late research rungs, the

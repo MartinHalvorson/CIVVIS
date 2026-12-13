@@ -312,6 +312,31 @@ fn project_power_for_a_finished_station_leaves_the_other_pad_free_to_accelerate(
 }
 
 #[test]
+fn the_post_completion_hint_renews_laser_power_only_in_place_of_an_unpowered_station() {
+    let (mut g, city, _) = board();
+    short_of_power(&mut g, city);
+    let ai = AdvancedAi::targeting(VictoryTarget::Science);
+    let laser = project(LASERS[1]);
+    let logistics = project(LOGISTICS);
+    g.cities.get_mut(&city).unwrap().queue = vec![logistics.clone()];
+    assert_eq!(ai.powered_laser_hint(&g, 0, city, &laser), logistics);
+    for choice in [
+        project(LASERS[0]),
+        Item::Unit {
+            unit: crate::name!("mobile_sam"),
+        },
+    ] {
+        assert_eq!(ai.powered_laser_hint(&g, 0, city, &choice), choice);
+    }
+    assert_eq!(g.cities[&city].queue, [logistics]);
+    g.victory_conditions.science = false;
+    assert_eq!(ai.powered_laser_hint(&g, 0, city, &laser), laser);
+    g.victory_conditions.science = true;
+    laser_menu(&mut g, city, 2.0);
+    assert_eq!(ai.powered_laser_hint(&g, 0, city, &laser), laser);
+}
+
+#[test]
 fn a_proposal_in_an_idle_pad_does_not_hide_the_native_power_loss() {
     let (mut g, city, _) = board();
     short_of_power(&mut g, city);
