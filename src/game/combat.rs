@@ -639,6 +639,12 @@ impl Game {
         // one position never rules it out from another. TileGrid indices
         // already have the ascending Pos order the envelope promises.
         let mut shot = TileBits::with_capacity(self.map.tiles.len());
+        let ranged = spec.has_ranged_attack().then(|| {
+            (
+                self.ranged_targets(unit, attack_range, false),
+                !spec.siege || self.siege_may_attack_after_moving(unit),
+            )
+        });
         // Each melee edge is priced for the same unit on the same board.
         // Share its movement terms and attack domain across the whole flood.
         let melee = spec.is_melee_capable().then(|| {
@@ -654,20 +660,10 @@ impl Game {
                 continue;
             }
 
-            if spec.has_ranged_attack()
-                && !self.unit_is_embarked_at(unit, from)
-                && (!spec.siege || from == start || self.siege_may_attack_after_moving(unit))
-            {
-                self.map.for_each_disk(from, attack_range, |target| {
-                    if let Some(index) = self.map.tiles.index_of(target) {
-                        if target != from
-                            && !shot.contains(index)
-                            && self.unit_has_line_of_sight_from(uid, from, target)
-                        {
-                            shot.insert(index);
-                        }
-                    }
-                });
+            if let Some((mark, after_move)) = &ranged {
+                if (from == start || *after_move) && !self.unit_is_embarked_at(unit, from) {
+                    mark(from, &mut shot);
+                }
             }
 
             if let Some((domain, terms, step)) = &melee {

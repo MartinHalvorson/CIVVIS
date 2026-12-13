@@ -586,7 +586,9 @@ impl Game {
     /// ten range-2 strikes on a Hills city across a Hills tile from flat
     /// ground (`can_start=false`) that the district's +1 had read as clear,
     /// and none of the 47 recorded range-2 city hits needs that +1.
-    fn tile_has_strike_line(
+    /// Only range two calls for a sight test. The globe can reuse that
+    /// distance in the arc walk instead of searching the same ring again.
+    fn strike_line_at_two(
         &self,
         from: Pos,
         to: Pos,
@@ -605,7 +607,7 @@ impl Game {
             &mut heights,
             from,
             to,
-            None,
+            Some(2),
             viewer_height,
             target_height,
             see_through_woods,
@@ -761,7 +763,7 @@ impl Game {
             } else {
                 0
             };
-        self.tile_has_strike_line(from, to, attacker_height, false)
+        self.strike_line_at_two(from, to, attacker_height, false)
     }
 
     /// Whether a unit standing on `from` would have line of sight to `to`.
@@ -786,7 +788,7 @@ impl Game {
         if self.unit_effect(unit, "see_through_woods") > 0.0 && self.wdist_capped(from, to, 2) == 2
         {
             let attacker_height = self.see_from_level(from);
-            return self.tile_has_strike_line(from, to, attacker_height, true);
+            return self.strike_line_at_two(from, to, attacker_height, true);
         }
         self.has_line_of_sight(from, to, true)
     }
@@ -798,6 +800,45 @@ impl Game {
     /// the tile version would refuse a Ranger the engine would have allowed.
     pub(crate) fn unit_has_line_of_sight(&self, uid: u32, to: Pos) -> bool {
         self.unit_has_line_of_sight_from(uid, self.units[&uid].pos, to)
+    }
+
+    /// Add the ranged targets visible from each stand to a shared union.
+    /// The unit keeps its sight traits throughout the flood. A stand keeps
+    /// its viewpoint across the whole ring, and needs it only if a new
+    /// range-two target remains. A blocked line never marks the target, so
+    /// the next stand can try it again. The live planner can include the
+    /// entire disk when it leaves the sight check to the host.
+    pub(crate) fn ranged_targets<'a>(
+        &'a self,
+        unit: &Unit,
+        range: i32,
+        host_sight: bool,
+    ) -> impl Fn(Pos, &mut TileBits) + 'a {
+        let check = !host_sight && range >= 2;
+        let woods = check && self.unit_effect(unit, "see_through_woods") > 0.0;
+        move |from, reached| {
+            let mut viewpoint = None;
+            self.map
+                .for_each_disk_with_distance(from, range, |to, distance| {
+                    let Some(index) = self.map.tiles.index_of(to) else {
+                        return;
+                    };
+                    if to == from || reached.contains(index) {
+                        return;
+                    }
+                    if !check
+                        || distance.unwrap_or_else(|| self.wdist_capped(from, to, 2)) != 2
+                        || self.strike_line_at_two(
+                            from,
+                            to,
+                            *viewpoint.get_or_insert_with(|| self.see_from_level(from)),
+                            woods,
+                        )
+                    {
+                        reached.insert(index);
+                    }
+                });
+        }
     }
 
     pub fn unit_sight(&self, uid: u32) -> i32 {

@@ -59,6 +59,52 @@ fn attack_targets_follow_position_order_across_map_shapes() {
 }
 
 #[test]
+fn sharing_the_viewpoint_matches_individual_lines_across_rings_and_overlaps() {
+    for topology in [
+        MapTopology::Flat,
+        MapTopology::Planet,
+        MapTopology::Mobius,
+        MapTopology::Tetrahedron,
+    ] {
+        let mut options = GameOptions::new(2, 40, 26, 7470, 100, 0);
+        options.map_topology = topology;
+        let mut g = Game::new_with(options);
+        let start = g.units[&g.player_unit_ids(0)[0]].pos;
+        let uid = g.spawn_test_unit("archer", 0, start);
+        for sentry in [false, true] {
+            if sentry {
+                g.units
+                    .get_mut(&uid)
+                    .unwrap()
+                    .promotions
+                    .insert(crate::name!("sentry"));
+            }
+            for range in 1..=4 {
+                for host in [false, true] {
+                    let mark = g.ranged_targets(&g.units[&uid], range, host);
+                    for tile in g.map.tiles.values().step_by(61) {
+                        let mut reached = TileBits::with_capacity(g.map.tiles.len());
+                        let mut expected = BTreeSet::new();
+                        for from in
+                            std::iter::once(tile.pos).chain(g.nbrs(tile.pos).into_iter().take(2))
+                        {
+                            mark(from, &mut reached);
+                            expected.extend(g.wdisk(from, range).into_iter().filter(|&to| {
+                                from != to && (host || g.unit_has_line_of_sight_from(uid, from, to))
+                            }));
+                            assert!(
+                                g.map.tiles.positions(&reached).eq(expected.iter().copied()),
+                                "{topology:?} {from:?} range {range} sentry={sentry} host={host}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn unordered_attack_flood_matches_the_ordered_movement_contract() {
     let mut game = Game::new_full(2, 32, 22, 8_181, 300, 0, false);
     game.at_war.insert(pair(0, 1));
