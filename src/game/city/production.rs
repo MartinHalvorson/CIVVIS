@@ -80,6 +80,12 @@ impl Game {
                             .copied()
                             .unwrap_or(0) as f64,
             ),
+            // UNIT_SPY, COST_PROGRESSION_PREVIOUS_COPIES, Param1 = 75.
+            // Online quotes alternate a 38 and a 37 Production increase.
+            Item::Unit { unit } if unit == "spy" => self
+                .game_speed
+                .scale(standard + 75.0 * self.previous_spies(pid) as f64)
+                .floor(),
             Item::Project { project } => {
                 // `GameOptions::ai_space_project_cost_pct`: 1 unless set.
                 let standard = standard * self.space_project_cost_scale(pid, project.as_str());

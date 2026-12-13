@@ -252,6 +252,47 @@ impl Game {
                 || self.rules.units[&unit].promotion_class == "light_cavalry")
     }
 
+    /// A loss frees a slot but does not reset the production price. On an
+    /// older save or a board without a lifetime count, surviving agents
+    /// give a lower bound. An exported city price still takes precedence.
+    pub(super) fn previous_spies(&self, pid: usize) -> i64 {
+        self.players[pid]
+            .counters
+            .get("trained:spy")
+            .copied()
+            .unwrap_or_else(|| {
+                if self.host_observed.is_empty() {
+                    self.spies.values().filter(|spy| spy.owner == pid).count() as i64
+                } else {
+                    self.spy_agents(pid) as i64
+                }
+            })
+    }
+
+    fn grant_spy(&mut self, pid: usize, cid: u32) {
+        let copies = self.previous_spies(pid) + 1;
+        self.players[pid]
+            .counters
+            .insert("trained:spy".into(), copies);
+        let id = self.next_id;
+        self.next_id += 1;
+        self.spies.insert(
+            id,
+            Spy {
+                id,
+                owner: pid,
+                level: 0,
+                promotions: BTreeSet::new(),
+                city: Some(cid),
+                ready_turn: self.turn,
+                mission: None,
+                sources_city: None,
+                sources_until: 0,
+                captured_by: None,
+            },
+        );
+    }
+
     pub(super) fn complete_item(&mut self, pid: usize, cid: u32, item: &Item) -> bool {
         match item {
             Item::Formation { unit, formation } => {
@@ -293,23 +334,7 @@ impl Game {
                     return false;
                 }
                 if unit == "spy" {
-                    let id = self.next_id;
-                    self.next_id += 1;
-                    self.spies.insert(
-                        id,
-                        Spy {
-                            id,
-                            owner: pid,
-                            level: 0,
-                            promotions: BTreeSet::new(),
-                            city: Some(cid),
-                            ready_turn: self.turn,
-                            mission: None,
-                            sources_city: None,
-                            sources_until: 0,
-                            captured_by: None,
-                        },
-                    );
+                    self.grant_spy(pid, cid);
                     return true;
                 }
                 let pos = self.cities[&cid].pos;
@@ -386,6 +411,11 @@ impl Game {
                 }
                 self.note_dedicated_building(pid, building, &spec);
                 self.note_building_completed_moments(pid, building);
+                // GOV_ADD_SPY_UNIT is a one-time grant in the completing
+                // city, separate from GOV_GRANT_SPY's capacity effect.
+                if building == "intelligence_agency" {
+                    self.grant_spy(pid, cid);
+                }
                 if spec.district.is_some_and(|district| {
                     self.district_is_family(district, crate::name!("government_plaza"))
                 }) {
