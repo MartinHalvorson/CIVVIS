@@ -1,0 +1,128 @@
+# Experiment, not for merge. One question: when a build directory made in one
+# checkout is copied into a new worktree of the same commit at another path,
+# does Cargo reuse it, or does the new worktree build from nothing?
+#
+# A task worktree starts with no `target/`, so its first `cargo check` or
+# `cargo test --profile ci` is a cold build of the whole crate. If a copied
+# directory is reused, `civvis_collab.py start` can seed one (on macOS as a
+# copy-on-write clone, which costs no disk until files change).
+name: exp-seeded-target
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/exp-seeded-target.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: exp-seeded-target-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  seeded:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    env:
+      # As a developer's machine builds: the `ci` profile's own settings
+      # (incremental, thin-local LTO), the default linker flags apart.
+      RUSTFLAGS: -C link-arg=-fuse-ld=lld
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/rust-gate-toolchain
+      - name: Fetch the dependencies, so no build below waits on the network
+        run: cargo fetch --locked
+      - name: Measure
+        run: |
+          set -uo pipefail
+          A="$PWD"
+          B="$(dirname "$PWD")/worktree-b"
+          C="$(dirname "$PWD")/worktree-c"
+          : > "$RUNNER_TEMP/results.txt"
+
+          # timed <label> <dir> <cargo args...>: wall seconds, how many crates
+          # compiled, and why Cargo thought this crate was not fresh.
+          timed() {
+            local label="$1" dir="$2"; shift 2
+            local out="$RUNNER_TEMP/out.txt" start end
+            start=$(date +%s.%N)
+            (cd "$dir" && cargo "$@" -v) > "$out" 2>&1
+            local status=$?
+            end=$(date +%s.%N)
+            local compiled fresh dirty
+            compiled=$(grep -cE '^\s+Compiling ' "$out" || true)
+            fresh=$(grep -cE '^\s+Fresh ' "$out" || true)
+            dirty=$(grep -E '^\s+Dirty civvis' "$out" | head -1 | cut -c1-200 || true)
+            printf 'RESULT %-44s %7.1f s  exit %s  compiled %s  fresh %s  %s\n' \
+              "$label" "$(echo "$end - $start" | bc)" "$status" "$compiled" "$fresh" "$dirty" \
+              | tee -a "$RUNNER_TEMP/results.txt"
+            if [ "$status" -ne 0 ]; then tail -40 "$out"; fi
+          }
+          check() { timed "$1" "$2" check --locked; }
+          tests() { timed "$1" "$2" test --profile ci --locked --lib --no-run; }
+
+          # A small edit of shipping code, as a task makes before it builds.
+          edit() {
+            python3 - "$1/src/game.rs" <<'PY'
+          import pathlib, re, sys
+          path = pathlib.Path(sys.argv[1])
+          text = path.read_text(encoding="utf-8")
+          match = re.search(r"\n    pub fn \w+\(&self[^)\n]*\) -> \w+ \{\n", text)
+          assert match, "no function to edit"
+          path.write_text(text[: match.end()] + "        std::hint::black_box(0u8);\n" + text[match.end():],
+                          encoding="utf-8")
+          print("edited", match.group(0).strip())
+          PY
+          }
+
+          echo "== A: the checkout, from nothing"
+          check "A cold: cargo check" "$A"
+          tests "A cold: test build (ci profile)" "$A"
+          du -sh "$A/target" | sed 's/^/RESULT size of target after both: /' | tee -a "$RUNNER_TEMP/results.txt"
+          du -sh "$A"/target/*/ "$A"/target/*/incremental 2>/dev/null | sed 's/^/  /'
+
+          echo "== A again, nothing changed"
+          check "A unchanged: cargo check" "$A"
+          tests "A unchanged: test build" "$A"
+
+          echo "== A with every source file's time moved to now, contents the same"
+          find "$A/src" "$A/tests" "$A/data" "$A/build.rs" "$A/Cargo.toml" -type f -exec touch {} + 2>/dev/null
+          check "A touched: cargo check" "$A"
+          tests "A touched: test build" "$A"
+
+          echo "== B: a new worktree of the same commit, with A's build directory copied in"
+          git worktree add --detach "$B" HEAD > /dev/null
+          start=$(date +%s.%N)
+          cp -a "$A/target" "$B/target"
+          end=$(date +%s.%N)
+          printf 'RESULT %-44s %7.1f s\n' "copying target into B" "$(echo "$end - $start" | bc)" | tee -a "$RUNNER_TEMP/results.txt"
+          check "B seeded: cargo check" "$B"
+          tests "B seeded: test build" "$B"
+          check "B seeded, unchanged: cargo check" "$B"
+
+          echo "== B after a small edit of shipping code"
+          edit "$B"
+          check "B seeded + edit: cargo check" "$B"
+          tests "B seeded + edit: test build" "$B"
+
+          echo "== A after the same edit: the best a warm directory can do"
+          edit "$A"
+          check "A warm + edit: cargo check" "$A"
+          tests "A warm + edit: test build" "$A"
+
+          echo "== C: a new worktree with nothing copied in, and the same edit"
+          git worktree add --detach "$C" HEAD > /dev/null
+          edit "$C"
+          check "C unseeded + edit: cargo check" "$C"
+          tests "C unseeded + edit: test build" "$C"
+
+          echo
+          echo "======== results"
+          cat "$RUNNER_TEMP/results.txt"
+          {
+            echo '### Seeded build directory'
+            echo '```'
+            cat "$RUNNER_TEMP/results.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
