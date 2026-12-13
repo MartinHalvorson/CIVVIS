@@ -339,10 +339,11 @@ impl AdvancedAi {
             return None;
         }
         let mut choices = Vec::new();
-        let park_window = g.players[pid]
+        let has_conservation = g.players[pid]
             .civics
-            .contains(&crate::name!("conservation"))
-            || g.players[pid].civic.as_deref() == Some("conservation");
+            .contains(&crate::name!("conservation"));
+        let park_window =
+            has_conservation || g.players[pid].civic.as_deref() == Some("conservation");
         let band_window = g.players[pid].civics.contains(&crate::name!("cold_war"))
             || g.players[pid].civic.as_deref() == Some("cold_war");
         if !park_window && !band_window {
@@ -370,8 +371,8 @@ impl AdvancedAi {
             .values()
             .any(|u| u.owner == pid && u.kind == "naturalist");
         let horizon = self.conversion_horizon(g);
-        // Bound the route search to the three closest purchase cities. Each
-        // probe starts at a real purchase city, never at a veteran overseas.
+        // Give each unit up to three purchase cities in the existing order.
+        // A city with no offer should not consume one of its route probes.
         let mut cities = g.player_city_ids(pid);
         cities.sort_by_key_shared(|cid| {
             (
@@ -383,9 +384,30 @@ impl AdvancedAi {
                 *cid,
             )
         });
-        cities.truncate(3);
-        for cid in cities {
-            if park_window && !active_naturalist && !parks.is_empty() {
+        if park_window && !active_naturalist && !parks.is_empty() {
+            // 023755Z, turns 163 and 177. Aduatuca was closest to the park
+            // but could sell neither unit. The one empire-wide price made
+            // that impossible purchase win over every actual Band and park.
+            // Keep banking while Conservation is in research or we are
+            // still short of Faith. The host omits unaffordable purchases,
+            // but an actual (possibly discounted) quote takes precedence.
+            let nominal = g.naturalist_purchase_cost(pid);
+            let forecast = !has_conservation
+                || (g.players[pid].faith < nominal
+                    && !g.host_purchasable.is_empty()
+                    && !cities.iter().any(|&cid| {
+                        g.unit_purchase_cost(pid, cid, "naturalist", "faith")
+                            .is_some()
+                    }));
+            let sellers = cities.iter().copied().filter_map(|cid| {
+                let cost = if !forecast && g.host_purchasable.contains_key(&cid) {
+                    g.unit_purchase_cost(pid, cid, "naturalist", "faith")?
+                } else {
+                    nominal
+                };
+                Some((cid, cost))
+            });
+            for (cid, cost) in sellers.take(3) {
                 let mut probe = future.clone();
                 let uid = probe.spawn_unit("naturalist", pid, g.cities[&cid].pos);
                 let best = parks
@@ -411,11 +433,20 @@ impl AdvancedAi {
                 // region labels this one drew (see `adopt_routing_zones_of`).
                 future.adopt_routing_zones_of(&probe);
                 if let Some(value) = best.filter(|value| *value > 0.0) {
-                    let cost = g.naturalist_purchase_cost(pid);
                     choices.push((value / cost.max(1.0), crate::name!("naturalist"), cost, cid));
                 }
             }
-            if band_window {
+        }
+        if band_window {
+            let mut probed = 0;
+            for cid in cities {
+                if probed == 3 {
+                    break;
+                }
+                let Some(cost) = future.unit_purchase_cost(pid, cid, "rock_band", "faith") else {
+                    continue;
+                };
+                probed += 1;
                 let mut probe = future.clone();
                 let uid = probe.spawn_unit("rock_band", pid, g.cities[&cid].pos);
                 // A new band must take its free promotion before it can perform.
@@ -457,9 +488,7 @@ impl AdvancedAi {
                     .max_by(f64::total_cmp);
                 future.adopt_routing_zones_of(&probe);
                 if let Some(value) = best {
-                    if let Some(cost) = future.unit_purchase_cost(pid, cid, "rock_band", "faith") {
-                        choices.push((value / cost.max(1.0), crate::name!("rock_band"), cost, cid));
-                    }
+                    choices.push((value / cost.max(1.0), crate::name!("rock_band"), cost, cid));
                 }
             }
         }
