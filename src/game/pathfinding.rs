@@ -25,6 +25,8 @@
 use super::*;
 use crate::shared_sort::SharedSort;
 
+mod hidden_routes;
+
 /// Each tile a movement flood improved, with the tile it was improved from.
 pub(super) type FloodParents = crate::fast_map::FastMap<Pos, Pos>;
 
