@@ -61,6 +61,13 @@
 //! training a Settler: no widened request, and a growing focus is released.
 //! A capital stalled at zero surplus keeps #4003's focus.
 //!
+//! **A finish due this turn.** In `civvis-t11-20261211T210830Z`, turn 36,
+//! a Campus needed six more Production. The Food request moved a worker
+//! from 1 Food / 2 Production to 2 / 1 and left the Campus at 43/44.
+//! For a growing city, require a richer tile that can preserve the quoted
+//! finish. If the citizen itself is due this turn, require a trade that
+//! costs no Production. A city stalled at zero still gets the old request.
+//!
 //! Off, `civvis_orders` asks exactly what it did before.
 
 use super::*;

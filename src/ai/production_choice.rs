@@ -15,6 +15,8 @@
 //! `pick_item`, stays in `ai.rs` for now because an open PR edits it.
 
 use super::*;
+
+mod plaza_neighbors;
 use crate::shared_sort::SharedSort;
 
 impl BasicAi {
@@ -2933,8 +2935,7 @@ impl BasicAi {
     }
 
     /// `plaza-in-the-district-list`: the empire's first Government Plaza for
-    /// `cid` when `plaza_wanted_here`, on the site whose district yields are
-    /// highest (ties to the lowest tile), if the city can produce it there.
+    /// `cid` when `plaza_wanted_here`, if the city can produce it there.
     pub(crate) fn plaza_item(g: &Game, pid: usize, cid: u32) -> Option<Item> {
         if !Self::plaza_wanted_here(g, pid, cid) {
             return None;
@@ -2942,19 +2943,25 @@ impl BasicAi {
         Self::plaza_site_item(g, pid, cid)
     }
 
-    /// `plaza-in-the-district-list`: a Government Plaza for `cid` on its
-    /// highest-yield site (ties to the lowest tile), if it can produce one.
+    /// `plaza-in-the-district-list`: the Plaza pays its neighboring districts.
+    /// Use those yields and the land the city would lose to break site ties.
     pub(crate) fn plaza_site_item(g: &Game, pid: usize, cid: u32) -> Option<Item> {
         let plaza = Self::civ_district(g, pid, "government_plaza");
-        g.district_sites(cid, plaza)
-            .into_iter()
+        let sites = g.district_sites(cid, plaza);
+        let (_, first) = sites
+            .iter()
+            .copied()
             .map(|pos| (g.district_site_yields(plaza, pos).total(), pos))
-            .max_by(|a, b| a.0.total_cmp(&b.0).then(b.1.cmp(&a.1)))
-            .map(|(_, pos)| Item::District {
-                district: Name::new(&plaza),
-                pos,
-            })
-            .filter(|item| g.can_produce(pid, cid, item))
+            .max_by(|a, b| a.0.total_cmp(&b.0).then(b.1.cmp(&a.1)))?;
+        let item = |pos| Item::District {
+            district: plaza,
+            pos,
+        };
+        if !g.can_produce(pid, cid, &item(first)) {
+            return None;
+        }
+        let pos = plaza_neighbors::better_site(g, pid, cid, plaza, first, &sites).unwrap_or(first);
+        Some(item(pos))
     }
 
     /// `plaza-in-the-district-list`: the next Government Plaza building for a
