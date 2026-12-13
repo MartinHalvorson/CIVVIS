@@ -431,6 +431,24 @@ ever hits, and the 10 GB quota evicts itself. If a run looks slow, check the
 cache actually hit before blaming anything else; the `Cache restored from key:`
 line is in the job log.
 
+The Rust gate is several jobs of `tests.yml` that compile side by side, and
+`cargo-test` is still the only name `main` requires for them. `cargo-test`
+runs the library's unit tests; `rust-target-tests` runs the binaries' own
+tests, the integration tests and the doc-tests; `rust-tool-tests` runs the
+developer tools' tests; `rust-warnings` holds the crate at zero compiler
+warnings. The last step of `cargo-test` (`tools/ci_gate.py`) reads the other
+jobs of the same run and fails unless each passed, so a red sibling is a red
+`cargo-test`. When a pull request's `cargo-test` fails on its last step, the
+failure to read is the sibling job it names. A new job added to `tests.yml`
+is held to a pass by that step unless the step names it advisory, and
+`tools/test_ci_gate.py` fails until `FOLDED_CHECKS` or `ADVISORY_CHECKS` in
+`tools/civvis_collab.py` says which it is.
+
+`paired-cost` is built the same way. `paired-cost-baseline` compiles the pull
+request's base commit while `paired-cost` compiles the candidate, and
+`paired-cost` reads that job, downloads its binary and measures both on its
+own runner. A red `paired-cost-baseline` is a red `paired-cost`.
+
 For about an hour on 2026-07-25 this ran on two self-hosted runners instead.
 That was a workaround for the repository being *private* with unpaid metered
 minutes, when every hosted job died in three seconds on *"recent account

@@ -1,0 +1,343 @@
+"""`cargo-test` still carries the whole Rust gate now that it is several jobs.
+
+`tests.yml` runs the gate's compiles side by side: `cargo-test` runs the
+library's unit tests while `rust-target-tests`, `rust-tool-tests` and
+`rust-warnings` build the rest. Only `cargo-test` is required on `main`, so
+the split is safe only while three things hold, and each is checked here
+against the workflow as it is written:
+
+* the last step of `cargo-test` reads the other jobs (`tools/ci_gate.py`) and
+  every job of the workflow is accounted for in that call;
+* `cargo-test` itself waits on nothing, so its check run exists from the
+  first second of a run;
+* the two nextest jobs between them select every test target the crate has.
+"""
+
+from pathlib import Path
+import re
+import sys
+import unittest
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tools"))
+
+import ci_gate  # noqa: E402
+import civvis_collab as collab  # noqa: E402
+
+WORKFLOW = ROOT / ".github" / "workflows" / "tests.yml"
+
+
+def job(name, status="completed", conclusion="success"):
+    return {"name": name, "status": status, "conclusion": conclusion}
+
+
+def workflow_jobs() -> dict:
+    """Each job of tests.yml and its text, comments stripped.
+
+    Read as text on purpose: a runner's Python has no YAML parser, and the
+    stripping is what keeps a job named in a comment from counting.
+    """
+    lines = []
+    for line in WORKFLOW.read_text(encoding="utf-8").splitlines():
+        head, _, _ = line.partition("#")
+        if head.strip():
+            lines.append(head.rstrip())
+    jobs: dict = {}
+    name = None
+    inside = False
+    for line in lines:
+        if line.startswith("jobs:"):
+            inside = True
+            continue
+        if not inside:
+            continue
+        found = re.match(r"^  ([A-Za-z][\w-]*):$", line)
+        if found:
+            name = found.group(1)
+            jobs[name] = []
+        elif name:
+            jobs[name].append(line)
+    return {name: "\n".join(body) for name, body in jobs.items()}
+
+
+def gate_arguments(flag: str) -> list:
+    return re.findall(rf"{flag} ([\w-]+)", workflow_jobs()["cargo-test"])
+
+
+class TheVerdict(unittest.TestCase):
+    LANE = ("rust-target-tests", "rust-tool-tests", "rust-warnings")
+    ADVISORY = ("published-build", "control-mod")
+
+    def judge(self, jobs, rust_gate=True):
+        return ci_gate.verdict(
+            jobs, own="cargo-test", rust_lane=self.LANE,
+            advisory=self.ADVISORY, rust_gate=rust_gate)
+
+    def run_of(self, **overrides):
+        jobs = {name: job(name) for name in ("scope", "cargo-test", *self.LANE)}
+        jobs["cargo-test"] = job("cargo-test", "in_progress", None)
+        jobs.update({name.replace("_", "-"): value for name, value in overrides.items()})
+        return [value for value in jobs.values() if value is not None]
+
+    def test_every_other_job_passing_passes(self):
+        self.assertEqual(self.judge(self.run_of()), (ci_gate.PASSED, []))
+
+    def test_one_failed_job_fails_the_gate_and_is_named(self):
+        state, lines = self.judge(
+            self.run_of(rust_warnings=job("rust-warnings", conclusion="failure")))
+        self.assertEqual(state, ci_gate.FAILED)
+        self.assertEqual(lines, ["rust-warnings: failure"])
+
+    def test_a_failure_does_not_wait_for_the_jobs_still_running(self):
+        state, lines = self.judge(self.run_of(
+            rust_tool_tests=job("rust-tool-tests", conclusion="failure"),
+            rust_target_tests=job("rust-target-tests", "in_progress", None)))
+        self.assertEqual(state, ci_gate.FAILED)
+        self.assertIn("rust-tool-tests: failure", lines)
+
+    def test_an_unfinished_job_is_waited_for(self):
+        for status in ("queued", "in_progress", "waiting", "pending"):
+            with self.subTest(status=status):
+                state, lines = self.judge(self.run_of(
+                    rust_target_tests=job("rust-target-tests", status, None)))
+                self.assertEqual(state, ci_gate.PENDING)
+                self.assertEqual(lines, [f"rust-target-tests: {status}"])
+
+    def test_a_rust_job_the_run_has_not_listed_yet_is_waited_for(self):
+        """A job behind `needs:` may not be listed until what it needs ends."""
+        state, lines = self.judge(self.run_of(rust_warnings=None))
+        self.assertEqual(state, ci_gate.PENDING)
+        self.assertEqual(lines, ["rust-warnings: not started"])
+
+    def test_a_needed_job_is_waited_for_by_name_then_held_to_a_pass(self):
+        """`paired-cost` reads `paired-cost-baseline` this way before it
+        downloads the binary that job built."""
+        own = job("paired-cost", "in_progress", None)
+
+        def judge(*others):
+            return ci_gate.verdict([own, *others], own="paired-cost",
+                                   needs=("paired-cost-baseline",))
+
+        self.assertEqual(judge(), (ci_gate.PENDING,
+                                   ["paired-cost-baseline: not started"]))
+        self.assertEqual(judge(job("paired-cost-baseline", "in_progress", None))[0],
+                         ci_gate.PENDING)
+        self.assertEqual(judge(job("paired-cost-baseline")), (ci_gate.PASSED, []))
+        for conclusion in ("failure", "cancelled", "skipped", "timed_out"):
+            with self.subTest(conclusion=conclusion):
+                self.assertEqual(
+                    judge(job("paired-cost-baseline", "completed", conclusion)),
+                    (ci_gate.FAILED, [f"paired-cost-baseline: {conclusion}"]))
+
+    def test_no_other_verdict_is_a_pass(self):
+        for conclusion in ("failure", "cancelled", "timed_out", "skipped",
+                           "neutral", "action_required", "stale", "", None):
+            with self.subTest(conclusion=conclusion):
+                state, _ = self.judge(self.run_of(
+                    rust_target_tests=job("rust-target-tests", conclusion=conclusion)))
+                self.assertEqual(state, ci_gate.FAILED)
+
+    def test_skipped_rust_jobs_pass_only_when_the_change_needs_no_rust(self):
+        skipped = {name.replace("-", "_"): job(name, conclusion="skipped")
+                   for name in self.LANE}
+        self.assertEqual(self.judge(self.run_of(**skipped), rust_gate=False),
+                         (ci_gate.PASSED, []))
+        state, lines = self.judge(self.run_of(**skipped), rust_gate=True)
+        self.assertEqual(state, ci_gate.FAILED)
+        self.assertEqual(len(lines), 3)
+
+    def test_a_skipped_scope_job_is_never_a_pass(self):
+        """`scope` failing or being skipped is how the Rust jobs would all be
+        skipped on a change that needs them."""
+        for rust_gate in (True, False):
+            with self.subTest(rust_gate=rust_gate):
+                state, lines = self.judge(
+                    self.run_of(scope=job("scope", conclusion="skipped")),
+                    rust_gate=rust_gate)
+                self.assertEqual(state, ci_gate.FAILED)
+                self.assertEqual(lines, ["scope: skipped"])
+
+    def test_a_job_nobody_named_is_held_to_a_pass(self):
+        """Discovered, not listed: a job added to the workflow tomorrow gates
+        the merge without anybody remembering to add it here."""
+        state, lines = self.judge(
+            self.run_of() + [job("a-new-job", conclusion="failure")])
+        self.assertEqual((state, lines), (ci_gate.FAILED, ["a-new-job: failure"]))
+
+    def test_advisory_jobs_are_not_read(self):
+        jobs = self.run_of() + [job("published-build", conclusion="failure"),
+                                job("control-mod", "in_progress", None)]
+        self.assertEqual(self.judge(jobs), (ci_gate.PASSED, []))
+
+    def test_a_run_that_does_not_list_this_job_is_not_trusted(self):
+        state, lines = self.judge([job("scope"), job("cargo-test (1)")])
+        self.assertEqual(state, ci_gate.FAILED)
+        self.assertIn("cargo-test", lines[0])
+
+
+class TheWait(unittest.TestCase):
+    def wait(self, readings, timeout_seconds=600.0):
+        """Feed `wait` one reading per poll; a reading may be an exception."""
+        said, clock = [], [0.0]
+        readings = iter(readings)
+
+        def read():
+            reading = next(readings)
+            if isinstance(reading, Exception):
+                raise reading
+            return reading
+
+        passed = ci_gate.wait(
+            read, lambda state: state, timeout_seconds=timeout_seconds,
+            poll_seconds=20.0, sleep=lambda seconds: clock.__setitem__(0, clock[0] + seconds),
+            clock=lambda: clock[0], say=said.append)
+        return passed, said, clock[0]
+
+    def test_it_waits_until_the_jobs_pass(self):
+        passed, said, waited = self.wait([
+            (ci_gate.PENDING, ["rust-target-tests: in_progress"]),
+            (ci_gate.PENDING, ["rust-target-tests: in_progress"]),
+            (ci_gate.PASSED, []),
+        ])
+        self.assertTrue(passed)
+        self.assertEqual(waited, 40.0)
+        # The same wait is reported once, not once a poll.
+        self.assertEqual(said, ["waiting on: rust-target-tests: in_progress",
+                                "every other job of this gate passed"])
+
+    def test_a_failure_ends_the_wait(self):
+        passed, said, _ = self.wait([
+            (ci_gate.PENDING, ["rust-warnings: queued"]),
+            (ci_gate.FAILED, ["rust-warnings: failure"]),
+        ])
+        self.assertFalse(passed)
+        self.assertEqual(said[-1], "the gate does not pass: rust-warnings: failure")
+
+    def test_an_unreadable_run_is_retried_not_judged(self):
+        passed, said, _ = self.wait([
+            OSError("connection reset"),
+            ValueError("not JSON"),
+            (ci_gate.PASSED, []),
+        ])
+        self.assertTrue(passed)
+        self.assertIn("could not read the run's jobs", said[0])
+
+    def test_it_gives_up_at_the_deadline_and_fails(self):
+        forever = iter(lambda: (ci_gate.PENDING, ["rust-tool-tests: in_progress"]), None)
+        passed, said, waited = self.wait(forever, timeout_seconds=100.0)
+        self.assertFalse(passed)
+        self.assertEqual(waited, 100.0)
+        self.assertEqual(said[-1], "timed out waiting on: rust-tool-tests: in_progress")
+
+    def test_outside_a_run_it_refuses_rather_than_passes(self):
+        import contextlib
+        import io
+        import os
+        from unittest import mock
+        with mock.patch.dict(os.environ, {}, clear=True), \
+                contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(ci_gate.main(["--rust-gate", "true"]), 2)
+
+
+class TheWorkflowKeepsTheBargain(unittest.TestCase):
+    def test_cargo_test_ends_by_reading_the_other_jobs(self):
+        body = workflow_jobs()["cargo-test"]
+        steps = re.findall(r"^      - (?:name|uses): (.*)$", body, re.M)
+        self.assertEqual(steps[-1], "Every other job of this gate passed")
+        last = body[body.rindex("      - name: Every other job of this gate passed"):]
+        self.assertIn("python3 tools/ci_gate.py", last)
+        self.assertIn("GH_TOKEN: ${{ github.token }}", last)
+        # A conditional or tolerated verdict step is a gate that can be skipped.
+        self.assertNotIn("if:", last)
+        self.assertNotIn("continue-on-error", last)
+        self.assertNotIn("|| true", last)
+        # Listing a run's jobs needs this, and the job sets its own
+        # permissions, so the workflow's default does not reach it.
+        self.assertRegex(body, r"permissions:\n      contents: read\n\s+actions: read")
+
+    def test_cargo_test_waits_on_no_other_job(self):
+        """A job behind `needs:` has no check run until those jobs finish, so
+        the required name would show a previous attempt's verdict meanwhile."""
+        self.assertNotRegex(workflow_jobs()["cargo-test"], r"(?m)^    needs:")
+
+    def test_every_job_of_the_workflow_is_accounted_for(self):
+        jobs = workflow_jobs()
+        lane = gate_arguments("--rust-lane")
+        advisory = gate_arguments("--advisory")
+        self.assertTrue(lane and advisory)
+        # The jobs started by `scope` are exactly the ones the verdict lets
+        # be skipped when the change needs no Rust.
+        started_by_scope = sorted(
+            name for name, body in jobs.items()
+            if re.search(r"(?m)^    needs: scope$", body))
+        self.assertEqual(started_by_scope, sorted(lane))
+        for name in lane:
+            with self.subTest(job=name):
+                self.assertRegex(
+                    jobs[name],
+                    r"(?m)^    if: needs\.scope\.outputs\.rust_gate == 'true'$")
+        # Whatever is left is discovered at run time and has to pass.
+        self.assertEqual(
+            sorted(set(jobs) - set(lane) - set(advisory)), ["cargo-test", "scope"])
+        for name in advisory:
+            with self.subTest(advisory=name):
+                self.assertIn(name, jobs)
+                self.assertIn(name, collab.ADVISORY_CHECKS)
+        for name in (*lane, "scope"):
+            with self.subTest(folded=name):
+                self.assertEqual(collab.FOLDED_CHECKS.get(name), "cargo-test")
+
+    def test_no_job_sets_a_display_name(self):
+        """The verdict finds jobs by the names the API reports, which are the
+        job ids only while no job has a `name:` of its own."""
+        for name, body in workflow_jobs().items():
+            with self.subTest(job=name):
+                self.assertNotRegex(body, r"(?m)^    name:")
+
+    def test_the_rust_jobs_compile_as_cargo_test_does(self):
+        jobs = workflow_jobs()
+        environment = re.search(r"(?m)^    env:\n((?:      .*\n)+)", jobs["cargo-test"])
+        self.assertIsNotNone(environment)
+        for name in gate_arguments("--rust-lane"):
+            with self.subTest(job=name):
+                self.assertIn(environment.group(0), jobs[name])
+                self.assertIn("uses: ./.github/actions/rust-gate-toolchain", jobs[name])
+
+    def test_every_rust_job_compiles_without_local_lto(self):
+        """`lto = false` still runs ThinLTO over the crate's own codegen
+        units; only `"off"` stops it, and a bare `off` is YAML for false."""
+        jobs = workflow_jobs()
+        for name in ("cargo-test", *gate_arguments("--rust-lane")):
+            with self.subTest(job=name):
+                self.assertRegex(jobs[name], r'(?m)^      CARGO_PROFILE_CI_LTO: "off"$')
+
+    def test_the_two_nextest_jobs_take_every_test_target(self):
+        """`--lib` and `--bins --test '*'` are everything nextest selects by
+        default only while the crate has no example or bench target."""
+        jobs = workflow_jobs()
+        self.assertIn("cargo nextest run --cargo-profile ci --locked --lib\n",
+                      jobs["cargo-test"] + "\n")
+        self.assertIn("cargo nextest run --cargo-profile ci --locked --bins --test '*'\n",
+                      jobs["rust-target-tests"] + "\n")
+        self.assertIn("cargo test --doc --profile ci --locked",
+                      jobs["rust-target-tests"])
+        manifest = (ROOT / "Cargo.toml").read_text(encoding="utf-8")
+        for table in ("[[example]]", "[[bench]]", "[workspace]"):
+            with self.subTest(table=table):
+                self.assertNotIn(
+                    table, manifest,
+                    f"Cargo.toml gained {table}: decide which job of tests.yml "
+                    "builds and tests it, then widen this test")
+        for directory in ("examples", "benches"):
+            with self.subTest(directory=directory):
+                self.assertFalse(
+                    (ROOT / directory).exists(),
+                    f"{directory}/ holds targets Cargo discovers by itself and "
+                    "neither nextest job of tests.yml selects")
+        # A `[[test]]` table can turn the harness or the target off; `--test
+        # '*'` covers whatever it declares, but say so when one appears.
+        self.assertNotIn("[[test]]", manifest)
+
+
+if __name__ == "__main__":
+    unittest.main()

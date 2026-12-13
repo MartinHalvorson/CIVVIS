@@ -186,6 +186,26 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 |---|---|---|---:|
 | `duel-war-learns-the-castle-2` | off (unmeasured) | Opt-in gene `duel-war-learns-the-castle-2`: the live duel capital's next wall tier at peace once the rival fields at least our power and its engines or a war party stand near; see `advanced/duel_war_learns_the_castle_2.rs`. | 1 \| 2 |
 | `fuel-units-wait-for-the-income` | off (unmeasured) | Opt-in gene `fuel-units-wait-for-the-income`; see `advanced/fuel_units_wait_for_the_income.rs`. | 1 \| 1 |
+| `napoleon-a-well-organised-system` | off (unmeasured) | Napoleon's maxim LVI: a policy card's production counts 1.5x in the choice of cards. | 1 \| 1 |
+| `napoleon-arms-support-each-other` | off (unmeasured) | Napoleon's maxim XLVII: with hostiles in the field, guns keep closer behind their screen and each arm holds its depth. | 1 \| 1 |
+| `napoleon-camps-away-from-the-enemy` | off (unmeasured) | Napoleon's maxim XXIV: a city site within seven tiles of an unfriendly major's city, or four of a hostile soldier, is debited. | 1 \| 1 |
+| `napoleon-camps-protect-each-other` | off (unmeasured) | Napoleon's maxim XXXV: a city site four or five tiles from a city of ours is credited, one beyond six debited. | 1 \| 1 |
+| `napoleon-carries-the-entrenching-tool` | off (unmeasured) | Napoleon's maxim LIX: at peace in the first 60% of the game, every city gets its Builder. | 1 \| 1 |
+| `napoleon-collects-when-surrounded` | off (unmeasured) | Napoleon's maxim XXIII: two major wars, or a threatened city, muster nine tenths of a force before it moves. | 1 \| 1 |
+| `napoleon-establishments-before-the-army` | off (unmeasured) | Napoleon's maxim LVII: at peace beside no stronger unfriendly neighbour, the army floor is 0.6 of itself. | 1 \| 1 |
+| `napoleon-fortresses-spare-the-army` | off (unmeasured) | Napoleon's maxim XL: at peace, the walled share of our cities lowers the army floor by up to 0.4 a city. | 1 \| 1 |
+| `napoleon-frontier-rests-on-nature` | off (unmeasured) | Napoleon's maxim I: at peace behind distance, water or mountains, the early army floor is halved. | 1 \| 1 |
+| `napoleon-inferior-avoids-the-battle` | off (unmeasured) | Napoleon's maxim X: against 1.25x our strength, in the field or in a major's army, soldiers keep out of reach and price the reply higher. | 1 \| 1 |
+| `napoleon-keeps-one-line` | off (unmeasured) | Napoleon's maxim XII: a peaceful strategy holds for 24 Standard turns before another replaces it. | 1 \| 1 |
+| `napoleon-leaves-no-intervals` | off (unmeasured) | Napoleon's maxim XXXIV: with hostiles in the field, a force's cohesion counts double. | 1 \| 1 |
+| `napoleon-makes-no-flank-march` | off (unmeasured) | Napoleon's maxim XXX: with hostiles in the field, a threatened tile costs a march 1.8x. | 1 \| 1 |
+| `napoleon-marches-to-meet-it` | off (unmeasured) | Napoleon's maxim XVIII: a threat the soldiers near the city outweigh 1.3 to 1 does not turn the plan to Recovery. | 1 \| 1 |
+| `napoleon-rallies-in-the-rear` | off (unmeasured) | Napoleon's maxim XXVII: against a stronger enemy, in the field or in a major's army, the wounded withdraw at 60 HP and rejoin at 90. | 1 \| 1 |
+| `napoleon-reserves-every-chance` | off (unmeasured) | Napoleon's maxim XXXI: in an even fight in the field a soldier keeps a friend beside it, and a declaration on a major waits for 1.5x its power. | 1 \| 1 |
+| `napoleon-sallies-from-the-lines` | off (unmeasured) | Napoleon's maxim XLII: with a city threatened and no enemy of twice our strength, the army attacks rather than waits. | 1 \| 1 |
+| `napoleon-studies-the-great-captains` | off (unmeasured) | Napoleon's maxim LXXVIII: a policy card's science counts 1.5x in the choice of cards. | 1 \| 1 |
+| `napoleon-sustains-the-offensive` | off (unmeasured) | Napoleon's maxim VI: with 1.3x the hostile strength in the field, or the power of the plan's target, the offensive does not pause to muster. | 1 \| 1 |
+| `napoleon-turns-to-the-attack-with-care` | off (unmeasured) | Napoleon's maxim XIX: for 16 Standard turns after a city was threatened, the wounded heal and the army gathers before it attacks, and no major is declared on. | 1 \| 1 |
 | `outgunned-peace-learns-the-upgrade-2` | off (unmeasured) | Opt-in gene `outgunned-peace-learns-the-upgrade-2`: version 1's peace arm, yielding on a Science seat once a rival has landed a space project; see `advanced/outgunned_peace_learns_the_upgrade_2.rs`. | 1 \| 2 |
 | `rear-cities-industrialize-through-the-war` | off (unmeasured) | Opt-in gene `rear-cities-industrialize-through-the-war`; see `advanced/rear_cities_industrialize_through_the_war.rs`. | 1 \| 1 |
 | `religion-seat-builds-the-worship-house` | off (unmeasured) | Opt-in gene `religion-seat-builds-the-worship-house`; see `advanced/religion_seat_builds_the_worship_house.rs`. | 1 \| 1 |
