@@ -138,6 +138,21 @@ Restoring 11 defense and peace rules to the smaller Culture list
 eliminations at five and lowered wins from 150 to 145 (−2.1 points,
 95% interval −6.2 to +2.5). It stayed out of the selected strategy.
 
+### Recheck after the research cost and boost changes
+
+At `eececfe638` the recommended pair replayed the 16 additional maps
+per level against the repository list. The resolved treatment hashes
+were unchanged. These 320 games reuse the earlier map seeds and are
+excluded from the ratings and counts above.
+
+| Target | Repository live | Recommended | On target with recommendation | Win change, 95% map interval |
+| --- | ---: | ---: | ---: | ---: |
+| Science | 51 / 80 | 57 / 80 | 57 / 80 | +7.5 points (−1.3 to +16.3) |
+| Culture | 40 / 80 | 48 / 80 | 46 / 80 | +10.0 points (+2.5 to +17.5) |
+
+Each recommended seat won only two of 16 games at Deity. One of
+Culture's two wins there was by Score.
+
 ### Other changes tested
 
 * Removing the three early Science preferences for a Campus over a
