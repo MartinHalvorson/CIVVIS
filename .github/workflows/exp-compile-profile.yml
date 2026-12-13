@@ -1,0 +1,120 @@
+# Experiment, not for merge. One question: of the six and a half minutes the
+# merge gate spends compiling the crate for its unit tests, where does the
+# time go?
+#
+# The build is the gate's floor (396 s of a 592 s step on 2026-12-13), and it
+# is one rustc run over one crate. Which half of the compiler it sits in says
+# which lever can move it: time in the front end (parsing, type checking,
+# borrow checking) grows with the lines of code and only a smaller crate
+# shortens it; time in LLVM follows how much code is instantiated and at what
+# optimization, and can be cut where a few generic functions are stamped out
+# thousands of times.
+#
+# Measured here, with the gate's own settings, on the gate's own runner:
+#   1. the compiler's pass timings for the unit-test build (the gate's build),
+#   2. the same for the library without its tests (what the tests add),
+#   3. which functions produce the most LLVM IR, and in how many copies.
+name: exp-compile-profile
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/exp-compile-profile.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: exp-compile-profile-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  profile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
+    env:
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_CI_LTO: "off"
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/rust-gate-toolchain
+      - name: A nightly compiler, for the pass timings only
+        run: rustup toolchain install nightly --profile minimal
+      - name: Fetch the dependencies, so no build below waits on the network
+        run: cargo fetch --locked
+
+      - name: How much code there is
+        run: |
+          python3 - <<'PY'
+          import pathlib, re
+          total = tests = files = 0
+          for path in sorted(pathlib.Path("src").rglob("*.rs")):
+              lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+              files += 1
+              total += len(lines)
+              name = str(path)
+              if re.search(r"(^|/)(tests?|.*_tests?)(\.rs$|/)", name):
+                  tests += len(lines)
+                  continue
+              # Lines from the first `#[cfg(test)]` of a file to its end: the
+              # usual place of a module's tests.
+              for index, line in enumerate(lines):
+                  if line.strip() == "#[cfg(test)]":
+                      tests += len(lines) - index
+                      break
+          print(f"RESULT source: {files} files, {total} lines, of which about {tests} are tests ({100 * tests // total}%)")
+          PY
+
+      - name: Pass timings of the unit-test build (stable compiler first, for the wall time)
+        run: |
+          set -uo pipefail
+          export RUSTFLAGS="-C link-arg=-fuse-ld=lld"
+          start=$(date +%s)
+          cargo test --profile ci --locked --lib --no-run 2>&1 | tail -3
+          echo "RESULT stable, unit-test build, from nothing: $(( $(date +%s) - start )) s"
+
+      - name: Pass timings, library alone and library with its tests (nightly, -Ztime-passes)
+        run: |
+          set -uo pipefail
+          export RUSTFLAGS="-C link-arg=-fuse-ld=lld -Ztime-passes"
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/target-nightly"
+          start=$(date +%s)
+          cargo +nightly build --profile ci --locked --lib > "$RUNNER_TEMP/lib-passes.txt" 2>&1
+          status=$?
+          echo "RESULT nightly, dependencies and the library without tests: $(( $(date +%s) - start )) s (exit $status)"
+          start=$(date +%s)
+          cargo +nightly test --profile ci --locked --lib --no-run > "$RUNNER_TEMP/test-passes.txt" 2>&1
+          status=$?
+          echo "RESULT nightly, the library with its tests: $(( $(date +%s) - start )) s (exit $status)"
+          for name in lib test; do
+            echo "======== $name: every pass of the crate that took a second or more, in the compiler's order"
+            python3 - "$RUNNER_TEMP/$name-passes.txt" "$name" <<'PY'
+          import re, sys
+          lines = open(sys.argv[1], encoding="utf-8", errors="replace").read().splitlines()
+          starts = [index for index, line in enumerate(lines) if re.search(r"Compiling civvis ", line)]
+          rows = []
+          for line in lines[starts[-1] if starts else 0:]:
+              match = re.match(r"\s*time:\s+([\d.]+);\s+rss:\s+(\d+)MB\s+->\s+(\d+)MB.*?\)\s+(.*)$", line)
+              if match:
+                  rows.append((float(match.group(1)), match.group(4).strip(), int(match.group(3))))
+          for seconds, name, rss in rows:
+              if seconds >= 1.0:
+                  print(f"RESULT {sys.argv[2]:4s} {seconds:8.1f} s  rss {rss:6d} MB  {name}")
+          print(f"RESULT {sys.argv[2]:4s} {len(rows)} timed passes in all; {sum(1 for row in rows if row[0] >= 1.0)} of a second or more")
+          if not rows:
+              print("no pass timings found; the file's last lines:")
+              print("\n".join(lines[-30:]))
+          PY
+          done
+
+      - name: Which functions make the most LLVM IR
+        run: |
+          set -uo pipefail
+          export RUSTFLAGS="-C link-arg=-fuse-ld=lld"
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/target-lines"
+          cargo install cargo-llvm-lines --locked 2>&1 | tail -1
+          echo "======== library without tests"
+          cargo llvm-lines --profile ci --lib 2> "$RUNNER_TEMP/lines.err" | head -70 | sed 's/^/RESULT lines-lib  /' \
+            || tail -20 "$RUNNER_TEMP/lines.err"
+          tail -3 "$RUNNER_TEMP/lines.err"
