@@ -3684,6 +3684,14 @@ impl Game {
             && matches!(spec.domain.as_deref(), Some("sea"))
     }
 
+    // COMMEMORATION_INFRASTRUCTURE_GA_PURCHASE_CIVILIAN covers the
+    // trainable CLASS_LANDCIVILIAN units. Only the Settler and Builder
+    // receive the additional 30% discount.
+    fn monumentality_purchase(&self, pid: usize, unit: &str) -> bool {
+        matches!(unit, "builder" | "settler" | "trader" | "archaeologist")
+            && self.dedication_active(pid, "monumentality")
+    }
+
     pub(super) fn unit_purchase_cost_for_formation_uncached(
         &self,
         pid: usize,
@@ -3771,8 +3779,7 @@ impl Game {
                 return None;
             }
             if currency == "faith" && !nihang {
-                let monumentality = matches!(unit, "builder" | "settler")
-                    && self.dedication_active(pid, "monumentality");
+                let monumentality = self.monumentality_purchase(pid, unit);
                 let faith_land_combat = spec.class == "military"
                     && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
                     && spec.faith_purchasable
@@ -3885,6 +3892,13 @@ impl Game {
             } else if self.congress_effect_active("mercenary_companies", "B", currency) {
                 cost *= 0.5;
             }
+        }
+        // The purchase menu rounds the converted and discounted price
+        // down to five. A Trader costing 47 Production was offered for
+        // 185 Gold in civvis-t11-20261212T012206Z on turn 128. A native
+        // purchase quote has already returned above.
+        if matches!(unit, "trader" | "nihang") {
+            cost = (cost / 5.0 + 1e-9).floor() * 5.0;
         }
         Some(cost)
     }
@@ -4081,8 +4095,7 @@ impl Game {
                 return Err("cannot buy that".into());
             }
             if currency == "faith" && !nihang {
-                let monumentality = matches!(unit, "builder" | "settler")
-                    && self.dedication_active(pid, "monumentality");
+                let monumentality = self.monumentality_purchase(pid, unit);
                 let faith_land_combat = spec.class == "military"
                     && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
                     && spec.faith_purchasable
