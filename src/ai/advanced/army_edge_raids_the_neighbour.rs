@@ -133,6 +133,10 @@ impl AdvancedAi {
             // of our score. `false` with the gene off. See
             // `advanced/edge_raid_spares_a_richer_neighbour.rs`.
             && !self.edge_raid_spares_the_richer(g, pid, target)
+            // `edge-raid-spares-a-richer-neighbour-2`: not a neighbour that
+            // makes more Production a turn than we do. `false` with the gene
+            // off. See `advanced/edge_raid_spares_a_richer_neighbour_2.rs`.
+            && !self.edge_raid_spares_the_richer_producer(g, pid, target)
     }
 
     /// The edge raid's declaration: a casus belli already legal, else the

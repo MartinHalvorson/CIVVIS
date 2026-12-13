@@ -630,6 +630,9 @@ impl AdvancedAi {
         /// Opt-in gene `edge-raid-spares-a-richer-neighbour`; see
         /// `advanced/edge_raid_spares_a_richer_neighbour.rs`.
         edge_raid_spares_a_richer_neighbour => enable_edge_raid_spares_a_richer_neighbour, disable_edge_raid_spares_a_richer_neighbour;
+        /// Opt-in gene `edge-raid-spares-a-richer-neighbour-2`; see
+        /// `advanced/edge_raid_spares_a_richer_neighbour_2.rs`.
+        edge_raid_spares_a_richer_neighbour_2 => enable_edge_raid_spares_a_richer_neighbour_2, disable_edge_raid_spares_a_richer_neighbour_2;
         // ---- append: g-k --------------------------------------------
         /// Opt-in gene `heritage-tourism-takes-the-held-art`; see
         /// `advanced/heritage_tourism_takes_the_held_art.rs`.

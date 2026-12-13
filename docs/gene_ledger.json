@@ -8894,6 +8894,15 @@
           "early-project-restraint-2": null
         }
       },
+      "edge-raid-spares-a-richer-neighbour": {
+        "rule_on": [],
+        "head": null,
+        "ships": null,
+        "versions": {
+          "edge-raid-spares-a-richer-neighbour": null,
+          "edge-raid-spares-a-richer-neighbour-2": null
+        }
+      },
       "elimination-yields-to-a-launch": {
         "rule_on": [
           "elimination-yields-to-a-launch-2"

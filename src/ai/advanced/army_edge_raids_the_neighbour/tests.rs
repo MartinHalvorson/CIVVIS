@@ -233,6 +233,43 @@ fn a_richer_neighbour_is_spared_under_edge_raid_spares_a_richer_neighbour() {
     assert!(spare.raid_opportunity(&game, 0).is_some());
 }
 
+/// `edge-raid-spares-a-richer-neighbour-2`: the same unarmed neighbour,
+/// once the host reports it making more Production a turn than we do, is
+/// spared and the plain raid's score test then holds; with our Production
+/// ahead of its own the edge raid opens as shipped.
+#[test]
+fn a_neighbour_that_out_produces_us_is_spared_under_version_2() {
+    let mut game = board(6, 0);
+    Arc::make_mut(&mut game.observed_score).insert(0, 272);
+    Arc::make_mut(&mut game.observed_score).insert(1, 479);
+    let ours = crate::ai::BasicAi::seat_production_per_turn(&game, 0);
+    let theirs = crate::ai::BasicAi::seat_production_per_turn(&game, 1);
+    // A zero adjustment reads as no host figure at all, so a reading that
+    // lands exactly on the board's own total is nudged off it.
+    let report = |game: &mut Game, production: f64| {
+        let adjustment = production - theirs;
+        Arc::make_mut(&mut game.observed_yield_adjustments).insert(
+            1,
+            crate::rules::Yields {
+                production: if adjustment == 0.0 { 1e-6 } else { adjustment },
+                ..Default::default()
+            },
+        );
+    };
+    assert!(ours > 0.0, "fixture: our cities make Production");
+    let mut spare = seat(None, true);
+    spare.enable_edge_raid_spares_a_richer_neighbour_2();
+    report(&mut game, ours + 5.0);
+    assert!(!spare.raid_edge_over(&game, 0, 1));
+    assert!(
+        spare.raid_opportunity(&game, 0).is_none(),
+        "without the edge the score lead vetoes the pillage raid"
+    );
+    report(&mut game, ours * 0.5);
+    assert!(spare.raid_edge_over(&game, 0, 1));
+    assert!(spare.raid_opportunity(&game, 0).is_some());
+}
+
 /// One Warrior takes no city, so `declaration-needs-a-capture` holds the
 /// raid's opening; the edge raid does not ask it, and declares.
 #[test]

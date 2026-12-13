@@ -6541,6 +6541,14 @@ pub const GENES: &[Gene] = &[
     // raided the Maya at 2.1 times their power and 0.73 times their score
     // and ended eliminated. See `advanced/edge_raid_spares_a_richer_neighbour.rs`.
     Gene { tag: "edge-raid-spares-a-richer-neighbour", field: "edge_raid_spares_a_richer_neighbour", kind: Kind::OptIn, enable: AdvancedAi::enable_edge_raid_spares_a_richer_neighbour, disable: AdvancedAi::disable_edge_raid_spares_a_richer_neighbour },
+    // `edge-raid-spares-a-richer-neighbour-2` (2026-12-12): live T11/T12
+    // edge raids of 12-10/12 opened at or over the target's Production were
+    // all in games won (19 of 19); under it, 4 won and 7 lost. King duel
+    // civvis-t12-20261212T191501Z raided the Ottomans at t43 at 0.68 times
+    // their Production (0.88 times their score, so version 1 kept it); the
+    // war ran 138 turns and took no city. See
+    // `advanced/edge_raid_spares_a_richer_neighbour_2.rs`.
+    Gene { tag: "edge-raid-spares-a-richer-neighbour-2", field: "edge_raid_spares_a_richer_neighbour_2", kind: Kind::OptIn, enable: AdvancedAi::enable_edge_raid_spares_a_richer_neighbour_2, disable: AdvancedAi::disable_edge_raid_spares_a_richer_neighbour_2 },
     // ---- append: g-k ------------------------------------------------
     // `heritage-tourism-takes-the-held-art`: a Culture seat housing Art and
     // Artifacts worth 8+ Tourism a turn puts Heritage Tourism first, and the

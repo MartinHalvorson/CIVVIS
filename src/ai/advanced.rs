@@ -8461,6 +8461,10 @@ pub struct AdvancedAi {
     /// on a neighbour whose score is over 4/3 of ours. See
     /// `advanced/edge_raid_spares_a_richer_neighbour.rs`. Opt-in.
     edge_raid_spares_a_richer_neighbour: bool,
+    /// `edge-raid-spares-a-richer-neighbour-2`: the edge raid is not opened
+    /// on a neighbour that makes more Production a turn than we do. See
+    /// `advanced/edge_raid_spares_a_richer_neighbour_2.rs`. Opt-in.
+    edge_raid_spares_a_richer_neighbour_2: bool,
     // ---- append: g-k ------------------------------------------------
     /// Opt-in gene `heritage-tourism-takes-the-held-art`: a Culture seat that
     /// houses Art and Artifacts worth 8 or more Tourism a turn puts Heritage
@@ -12636,6 +12640,9 @@ mod doomed_capture_reads_the_host;
 /// `edge-raid-spares-a-richer-neighbour`: see
 /// `advanced/edge_raid_spares_a_richer_neighbour.rs`.
 mod edge_raid_spares_a_richer_neighbour;
+/// `edge-raid-spares-a-richer-neighbour-2`: see
+/// `advanced/edge_raid_spares_a_richer_neighbour_2.rs`.
+mod edge_raid_spares_a_richer_neighbour_2;
 /// `flower-power-in-the-dark`: see `advanced/flower_power_in_the_dark.rs`.
 mod flower_power_in_the_dark;
 /// `founding-waits-out-the-raiders`: see
