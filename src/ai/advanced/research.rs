@@ -19,6 +19,7 @@ mod duel_land_tech;
 mod duel_ranged_defense;
 mod host_offer;
 mod native_three_seat_defender;
+mod science_education;
 mod walls_interrupt;
 
 /// `spies-steal-the-lead`: the civic value Diplomatic Service (Spy capacity)
@@ -887,6 +888,8 @@ impl AdvancedAi {
                 // one-turn finish only, on a peaceful seat whose lane is not
                 // about to land its target. See `boosted_bargain_tech_3`.
                 _ if bargain_goal_3.is_some() => bargain_goal_3.as_deref(),
+                _ if science_harbor_goal.is_some()
+                    && self.science_education_before_harbor(g, pid) => Some("education"),
                 _ if science_harbor_goal.is_some() => science_harbor_goal,
                 _ if chemistry_goal.is_some() => chemistry_goal,
                 _ if science_victory_goal.is_some() => science_victory_goal,
