@@ -57,6 +57,8 @@ mod defender_gold_outlasts_the_full_garrison_tests;
 mod defensive_apostle;
 /// `fortify-waits-a-turn`: see `advanced/fortify_waits_a_turn.rs`.
 mod fortify_waits_a_turn;
+/// `frame-steps-past-a-refusal`: see `advanced/frame_steps_past_a_refusal.rs`.
+mod frame_steps_past_a_refusal;
 mod native_capital_air_cover;
 mod native_capital_workshop_commitment;
 /// `purchases-and-founds-go-once-a-turn`: see
@@ -7514,6 +7516,11 @@ pub struct AdvancedAi {
     /// Opt-in gene; see `advanced/delegated_settler_asks_the_walker.rs`.
     delegated_settler_asks_the_walker: bool,
     // ---- append: e-f ------------------------------------------------
+    /// `frame-steps-past-a-refusal`: on the turn's last frame a refused
+    /// ordinary order is skipped and the rest of the frame runs, instead of
+    /// the refusal dropping every order behind it. See
+    /// `advanced/frame_steps_past_a_refusal.rs`. Off by default.
+    frame_steps_past_a_refusal: bool,
     /// `faith-strike-wipes-the-spreaders`: declare on a rival faith on the
     /// turn several of its spreaders can be condemned at once. See
     /// `advanced/faith_strike.rs`. Opt-in.
@@ -15031,6 +15038,7 @@ impl AdvancedAi {
             disrupt_from_the_first_landing: false,
             defender_gold_outlasts_the_full_garrison: false,
             // ---- append: e-f ----------------------------------------
+            frame_steps_past_a_refusal: false,
             early_cities_keep_their_distance: false,
             field_reads_the_tile_it_leaves: false,
             exalted_goddess_buys_the_coastal_guard: false,
