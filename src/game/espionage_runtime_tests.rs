@@ -189,6 +189,84 @@ fn install_spy_district(game: &mut Game, city: u32, district: &str) -> Pos {
 }
 
 #[test]
+fn the_agency_grants_one_spy_in_its_city_and_counts_toward_the_next_quote() {
+    let (mut game, home, _, _) = game_with_spy_cities(774_272);
+    game.game_speed = crate::setup::GameSpeed::Online;
+    game.players[0]
+        .civics
+        .insert(crate::name!("diplomatic_service"));
+    install_spy_district(&mut game, home, "government_plaza");
+    let spy = Item::Unit {
+        unit: crate::name!("spy"),
+    };
+    let agency = Item::Building {
+        building: crate::name!("intelligence_agency"),
+    };
+    // Khmer in civvis-t11-20261212T012206Z trained its first Spy, then
+    // finished the Agency on turn 117. The next quote was 187 on turn 121.
+    assert_eq!(game.item_cost_for_city(0, home, &spy), 112.0);
+    assert!(game.complete_item(0, home, &spy));
+    assert_eq!(game.item_cost_for(0, &spy), 150.0);
+    let before = game.spy_capacity(0);
+    let new_id = game.next_id;
+    assert!(game.complete_item(0, home, &agency));
+    assert_eq!(game.spy_capacity(0), before + 1);
+    assert_eq!(game.spy_agents(0), 2);
+    assert_eq!(game.spies[&new_id].city, Some(home));
+    assert_eq!(game.spies[&new_id].ready_turn, game.turn);
+    assert_eq!(game.spies[&new_id].level, 0);
+    assert_eq!(game.item_cost_for_city(0, home, &spy), 187.0);
+    assert!(!game.can_produce(0, home, &spy));
+    assert!(game.complete_item(0, home, &agency));
+    assert_eq!(
+        game.spy_agents(0),
+        2,
+        "a stale queued Agency gives no second grant"
+    );
+    game.spies.remove(&new_id);
+    let mut loaded: Game = serde_json::from_str(&serde_json::to_string(&game).unwrap()).unwrap();
+    assert!(loaded.can_produce(0, home, &spy));
+    assert_eq!(
+        loaded.item_cost_for(0, &spy),
+        187.0,
+        "a loss only frees a slot"
+    );
+    assert!(loaded.complete_item(0, home, &spy));
+    assert_eq!(loaded.item_cost_for(0, &spy), 225.0);
+    assert_eq!(loaded.item_cost_for(1, &spy), 112.0);
+}
+
+#[test]
+fn the_spy_curve_keeps_survivors_from_old_saves_and_defers_to_the_host() {
+    let (mut game, home, _, _) = game_with_spy_cities(774_273);
+    game.game_speed = crate::setup::GameSpeed::Standard;
+    let spy = Item::Unit {
+        unit: crate::name!("spy"),
+    };
+    assert_eq!(game.item_cost_for(0, &spy), 225.0);
+    assert!(game.complete_item(0, home, &spy));
+    game.players[0].counters.remove("trained:spy");
+    assert_eq!(game.item_cost_for(0, &spy), 300.0);
+    assert!(game.complete_item(0, home, &spy));
+    assert_eq!(game.item_cost_for(0, &spy), 375.0);
+    game.game_speed = crate::setup::GameSpeed::Online;
+    for quote in [187.0, 225.0, 262.0, 300.0, 337.0, 375.0, 412.0, 450.0] {
+        assert_eq!(game.item_cost_for(0, &spy), quote);
+        assert!(game.complete_item(0, home, &spy));
+    }
+    let entry = HostMenuEntry {
+        cost: Some(337.0),
+        turns: Some(4.0),
+    };
+    game.replace_host_menus(
+        [(home, [(Game::production_block_key(&spy), entry)].into())].into(),
+        Default::default(),
+        Default::default(),
+    );
+    assert_eq!(game.item_cost_for_city(0, home, &spy), 337.0);
+}
+
+#[test]
 fn spy_production_purchase_maintenance_and_promotion_rules_execute() {
     let (mut game, home, _, _) = game_with_spy_cities(774_262);
     assert_eq!(Game::SPY_PROMOTIONS.len(), 17);

@@ -231,7 +231,8 @@ pub fn take_turn(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
         ai.view_yields.begin(&mut view);
         view
     };
-    for _frame in 0..=replan_frames(ai) {
+    let last_frame = replan_frames(ai);
+    for frame in 0..=last_frame {
         if game.current != pid || game.winner.is_some() {
             return;
         }
@@ -312,16 +313,65 @@ pub fn take_turn(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
         } else {
             view.log.since(ordinary_begin).collect()
         };
-        let changed = execute_frame_recorded(
-            game,
-            pid,
-            &finishing,
-            ordinary.into_iter(),
-            &mut executed_movement,
-            &mut refused,
-            &mut ai.refused_city_sites,
-        );
+        // `frame-steps-past-a-refusal`: on the last frame no replan follows,
+        // so a refused order is skipped and the orders behind it still run.
+        // Each runs through the same executor, one at a time; off, or before
+        // the last frame, the frame stops at its first refusal as before.
+        let changed = if frame == last_frame && ai.frame_steps_past_a_refusal_on() {
+            let mut changed = execute_frame_recorded(
+                game,
+                pid,
+                &finishing,
+                std::iter::empty(),
+                &mut executed_movement,
+                &mut refused,
+                &mut ai.refused_city_sites,
+            );
+            // Each order goes through the executor's own per-order step, as
+            // `execute_frame_recorded` sends it. Only a refusal that would
+            // have stopped the frame (`None`) is stepped past and journalled:
+            // a refused deal or economic order never stopped one.
+            let mut stepped = Vec::new();
+            for (seat, action) in ordinary {
+                if game.current != pid || game.winner.is_some() {
+                    break;
+                }
+                if *seat != pid || matches!(action, Action::EndTurn) {
+                    continue;
+                }
+                match execute_observed_action_recorded(
+                    game,
+                    pid,
+                    action,
+                    &mut executed_movement,
+                    &mut refused,
+                    &mut ai.refused_city_sites,
+                ) {
+                    Some(refresh) => changed |= refresh,
+                    None if game.current == pid && game.winner.is_none() => {
+                        changed = true;
+                        stepped.push(action);
+                    }
+                    None => break,
+                }
+            }
+            ai.note_frame_steps_past_a_refusal(game, pid, &stepped);
+            changed
+        } else {
+            execute_frame_recorded(
+                game,
+                pid,
+                &finishing,
+                ordinary.into_iter(),
+                &mut executed_movement,
+                &mut refused,
+                &mut ai.refused_city_sites,
+            )
+        };
         ai.reconcile_observed_movement(game, movement_memory, &executed_movement);
+        // The hold drew its posts on the view; a post whose orders the
+        // executor did not carry to the board is not held.
+        ai.drop_unheld_posts(&view, game);
         // `refusals-alone-reopen-the-turn`: ground the orders explored, a unit
         // or city they created and a strike's rolled outcome no longer each
         // buy a fresh view and a second plan of the whole turn; an order the
@@ -339,10 +389,13 @@ pub fn take_turn(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
         record_replan(game, pid);
     }
     // A random combat outcome can introduce a mandatory city disposition
-    // absent from the projection. Resolve only that explicit blocking choice.
+    // absent from the projection. Clear it before the last free ballots.
     for _ in 0..64 {
-        if game.current != pid || game.winner.is_some() || game.apply(pid, &Action::EndTurn).is_ok()
-        {
+        if game.current != pid || game.winner.is_some() {
+            break;
+        }
+        ai.finish_tournament_ballots(game, pid);
+        if game.apply(pid, &Action::EndTurn).is_ok() {
             break;
         }
         let resolution = game.legal_actions(pid).into_iter().find(|action| {
@@ -692,6 +745,9 @@ mod refusals_alone_reopen_tests;
 
 #[cfg(test)]
 mod one_replan_per_turn_tests;
+
+#[cfg(test)]
+mod frame_steps_past_a_refusal_tests;
 
 #[cfg(test)]
 mod exploration_replans_need_a_sighting_tests;

@@ -14,7 +14,7 @@
 
 - [ ] Branch started from current `origin/main`
 - [ ] Ownership/overlap is coordinated above
-- [ ] Latest `origin/main` merged before ready
+- [ ] Latest `origin/main` merged, or left to `ship` (which merges it or keeps a fresh gate run)
 - [ ] `git diff --check origin/main...`
 - [ ] `cargo test --profile ci --locked`
 - [ ] Relevant focused tests

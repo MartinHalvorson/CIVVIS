@@ -139,9 +139,81 @@ REQUIRED_CHECKS = (
 #: The eval pair is discovered from the generator rather than spelled again
 #: here, so a third artifact cannot be added to `eval_manifest.py` and quietly
 #: left out of this map.
+#:
+#: The gene ledger's two documents joined on 2026-12-13. They were the most
+#: conflicted paths in the repository: of the 42 merges of `main` that recorded
+#: a conflict in the last 300 merged pull requests (40 hours), 31 named
+#: `docs/GENE_RANKING_EVIDENCE.md` and 5 `GENE_HEURISTIC_RANKING.md`, because
+#: every gene and every published batch rewrites both. Replayed on the 26 of
+#: those merges that conflicted nowhere else, `genes.py write` over the merged
+#: tree gave byte for byte what the author committed by hand on all 9 from
+#: gene-adding branches, and on the 17 from the batch publisher it gave the
+#: publisher's own next commit (it resolves by publishing again) on 16; the
+#: 17th differs in one sentence of a recorded note, after `main` changed the
+#: wording the selection rule writes. The ledger itself
+#: (`docs/gene_ledger.json`) and the registry are what `write` reads, so they
+#: are sources here and a conflict in either is the author's.
+GENE_LEDGER_WRITE = ("tools/genes.py", "write")
 REGENERATED_ON_MERGE: Dict[str, Tuple[str, ...]] = {
-    name: ("tools/eval_manifest.py", "--write")
-    for name in _eval_manifest_outputs()
+    **{name: ("tools/eval_manifest.py", "--write") for name in _eval_manifest_outputs()},
+    "GENE_HEURISTIC_RANKING.md": GENE_LEDGER_WRITE,
+    "docs/GENE_RANKING_EVIDENCE.md": GENE_LEDGER_WRITE,
+}
+
+#: The command that asks a generator whether what it owns is current, for a
+#: generator whose check is not its own script with `--check`.
+REGENERATION_CHECKS: Dict[Tuple[str, ...], Tuple[str, ...]] = {
+    GENE_LEDGER_WRITE: ("tools/genes.py", "check"),
+}
+
+#: Every path a generator's write command may rewrite, when that is more than
+#: the documents a conflict may be settled in. `genes.py write` rebuilds the
+#: ledger, the verdict block inside the registry and the compute bill in the
+#: same run, and a merge that brought a gene from each side leaves all of them
+#: behind the merged sources: staging only the conflicted document would
+#: commit a ranking the ledger beside it contradicts.
+#: `test_civvis_collab.py` holds this tuple to the writers' own path constants.
+REGENERATION_ALSO_WRITES: Dict[Tuple[str, ...], Tuple[str, ...]] = {
+    GENE_LEDGER_WRITE: (
+        "GENE_HEURISTIC_RANKING.md",
+        "docs/GENE_RANKING_EVIDENCE.md",
+        "docs/gene_ledger.json",
+        "src/ai/advanced/genes.rs",
+        "tools/genome_cost_floor.json",
+    ),
+}
+
+#: Files that hold one set of names on one line, merged as the sets they are.
+#:
+#: `deploy/live-force-on.txt` is 736 gene names, comma-separated, sorted, on a
+#: single line, so any two pull requests that each arm a gene conflict on the
+#: whole file: 10 of the same 42 conflicted merges. A set has an exact
+#: three-way merge and no judgement in it (`merged_name_set`), and on all 10
+#: it gave byte for byte the file the author committed by hand, three of them
+#: with a name removed on one side.
+#:
+#: A path belongs here only if every reader treats it as a set and its form is
+#: one sorted line of unique names; `merged_name_set` refuses any other form.
+MERGED_AS_NAME_SETS = ("deploy/live-force-on.txt",)
+#: How the merge commit of a conflict `ship` settled itself says so.
+SETTLED_BY_SHIP = "Settled by ship:"
+NAME_IN_A_SET = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
+
+#: Jobs whose verdict reaches a merge through another check, mapped to that
+#: check. They are the other compile jobs of the Rust gate: the last step of
+#: `cargo-test` reads each of them and fails unless it passed
+#: (`tools/ci_gate.py`), so they bind without being waited on by name. Naming
+#: them in `REQUIRED_CHECKS` as well would have `ship` re-dispatch one
+#: cancelled run once for every name. `tools/test_ci_gate.py` holds the
+#: workflow to this list. `paired-cost-baseline` is the same arrangement in
+#: `speed.yml`, held by `tools/test_speed_ab.py`.
+FOLDED_CHECKS = {
+    "paired-cost-baseline": "paired-cost",
+    "repository-ratchets": "cargo-test",
+    "rust-target-tests": "cargo-test",
+    "rust-tool-tests": "cargo-test",
+    "rust-warnings": "cargo-test",
+    "scope": "cargo-test",
 }
 
 #: Every other check a pull request gets, with the reason it is NOT required.
@@ -633,6 +705,40 @@ def retired_machine(machine: str) -> Optional[str]:
     return RETIRED_MACHINE_IDS.get(hashlib.sha256(machine.encode("utf-8")).hexdigest()[:16])
 
 
+#: A branch stamped from here on may not carry a retired ID. `start` has
+#: swapped a retired ID for its canonical one since 2026-12-11, so a branch
+#: that still carries one was started by a launcher older than that: a
+#: checkout nobody has updated, on a machine that will go on putting a
+#: person's name into a public branch name with every task. `check-pr` runs
+#: from `main`, which makes it the one place such a checkout can be told
+#: (2026-12-13: a laptop's did exactly this, two days after the retirement).
+#: Branches stamped earlier keep passing: they were started before every
+#: checkout could have had the swap.
+RETIRED_MACHINE_CUTOFF = "20261213T000000Z"
+
+
+def retired_machine_error(branch: str) -> Optional[str]:
+    """Why `branch` may not be merged, when it was started after the cutoff
+    under a retired machine ID; None otherwise. The ID is not repeated: this
+    is printed into a public log."""
+    match = BRANCH_RE.fullmatch(branch)
+    if not match or match.group("stamp") < RETIRED_MACHINE_CUTOFF:
+        return None
+    canonical = retired_machine(match.group("machine"))
+    if canonical is None:
+        return None
+    use = f"'{canonical}'" if canonical else "this computer's ID from docs/MACHINES.md"
+    return (
+        "this branch was started under a machine ID that was retired on "
+        "2026-12-11 because it was built from a person's name, and a branch "
+        "name is public. The launcher that started it is out of date: update "
+        "the checkout tasks are started from (git pull --ff-only origin main), "
+        f"start the task again (the launcher then uses {use}), bring the "
+        "commits over with git cherry-pick, and close this pull request. "
+        "Do not rename this branch."
+    )
+
+
 def public_identifier(value: str) -> str:
     """`value` as a branch name may spell it.
 
@@ -874,6 +980,9 @@ def validate_pr(
             "do not rename this branch, start a new task with: "
             "python3 tools/civvis_collab.py start <task-slug> --path <path>"
         )
+    retired = retired_machine_error(branch)
+    if retired:
+        errors.append(retired)
 
     claims, shadowed, has_ownership_heading = scan_claims(body)
     notes = advisories if advisories is not None else []
@@ -1406,6 +1515,185 @@ def required_check_state(
     return "success", []
 
 
+def doomed_checks(rows: Sequence[Dict[str, Any]]) -> List[str]:
+    """Required checks that can no longer pass, each with the job that says so.
+
+    ★ `ship` USED TO WAIT OUT A VERDICT THAT WAS ALREADY IN. A required check
+    of the gate reads the other jobs of its run as its last step and fails
+    unless each passed (`FOLDED_CHECKS`, `tools/ci_gate.py`). So from the
+    moment one of those jobs fails, the required check is certain to fail;
+    but it says so only when its own work is done, and `ship` printed
+    "waiting on: cargo-test" until then. Of the 11 pull-request runs the gate
+    failed between its split on 2026-12-13 and this note, 4 had such a job
+    fail first, 3.9, 7.4, 11.2 and 11.6 minutes before `cargo-test` reported
+    it: integration tests, the ratchets (which take a minute), a compiler
+    warning.
+
+    Only a verdict counts. The job must be the newest of its name, belong to
+    the same workflow run as the newest run of the check that reads it, and
+    have concluded `failure`: a cancelled or timed-out job is not a verdict
+    (`RETRYABLE_CHECK_CONCLUSIONS`), and a job of an older run says nothing
+    about this one. A check that has already concluded is left to
+    `required_check_state`, which reports what it said.
+    """
+    def name_of(row: Dict[str, Any]) -> str:
+        return str(row.get("name") or row.get("context") or "")
+
+    def started(row: Dict[str, Any]) -> str:
+        return str(row.get("startedAt") or row.get("started_at") or "")
+
+    newest: Dict[str, Dict[str, Any]] = {}
+    for row in rows:
+        name = name_of(row)
+        if name not in newest or started(row) > started(newest[name]):
+            newest[name] = row
+    doomed: List[str] = []
+    for job, check in sorted(FOLDED_CHECKS.items()):
+        failed, reader = newest.get(job), newest.get(check)
+        if failed is None or reader is None:
+            continue
+        if str(reader.get("status") or "").lower() == "completed":
+            continue
+        run_id = check_run_id(failed)
+        if run_id is None or run_id != check_run_id(reader):
+            continue
+        if (str(failed.get("status") or "").lower() == "completed"
+                and str(failed.get("conclusion") or "").lower() == "failure"):
+            doomed.append(
+                f"{check} (the {job} job of its run has failed, and {check} "
+                "fails with it when its own work is done)"
+            )
+    return doomed
+
+
+def failed_jobs(rows: Sequence[Dict[str, Any]]) -> List[Dict[str, str]]:
+    """The jobs behind a pull request's checks that have failed, the causes
+    before the checks that only report them.
+
+    Newest row of each name only, and only a verdict: a cancelled or
+    timed-out job has no reason to read (`RETRYABLE_CHECK_CONCLUSIONS`), and
+    a status from outside Actions has no log. A job a required check reads
+    (`FOLDED_CHECKS`) comes before that check, whose own log says only that
+    the job failed.
+    """
+    newest: Dict[str, Dict[str, Any]] = {}
+    for row in rows:
+        name = str(row.get("name") or row.get("context") or "")
+        started = str(row.get("startedAt") or row.get("started_at") or "")
+        held = newest.get(name)
+        if held is None or started > str(held.get("startedAt") or held.get("started_at") or ""):
+            newest[name] = row
+    found: List[Dict[str, str]] = []
+    for name, row in newest.items():
+        url = str(row.get("detailsUrl") or row.get("details_url") or "")
+        job = re.search(r"/actions/runs/\d+/job/(\d+)", url)
+        if job is None or str(row.get("conclusion") or "").lower() != "failure":
+            continue
+        found.append({"name": name, "job": job.group(1), "url": url})
+    reads = set(FOLDED_CHECKS.values())
+    return sorted(found, key=lambda job: (job["name"] in reads, job["name"]))
+
+
+def failed_jobs_of_run(run_id: str) -> List[Dict[str, str]]:
+    """The failed jobs of one Actions run, for a run that is no pull
+    request's: `main`'s own."""
+    status, listed = gh_api_optional(f"repos/{REPOSITORY}/actions/runs/{run_id}/jobs?per_page=100")
+    if status:
+        raise CommandError(f"GitHub would not list the jobs of run {run_id}")
+    reads = set(FOLDED_CHECKS.values())
+    found = [
+        {"name": str(job.get("name")), "job": str(job.get("id")), "url": str(job.get("html_url") or "")}
+        for job in (listed or {}).get("jobs") or []
+        if job.get("conclusion") == "failure"
+    ]
+    return sorted(found, key=lambda job: (job["name"] in reads, job["name"]))
+
+
+def job_log(job: str) -> Optional[str]:
+    """One job's log as GitHub serves it, or None when it cannot be had.
+
+    Read as bytes and decoded leniently: a test that prints a stray byte
+    must not be the reason its own failure cannot be read.
+    """
+    result = subprocess.run(
+        ["gh", "api", f"repos/{REPOSITORY}/actions/jobs/{job}/logs"],
+        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=False,
+    )
+    if result.returncode:
+        return None
+    return result.stdout.decode("utf-8", errors="replace")
+
+
+def why_failed(jobs: Sequence[Dict[str, str]]) -> List[str]:
+    """What each failed job said, ready to print.
+
+    ★ "required checks failed: cargo-test" SENT EVERYBODY TO THE LOG. The
+    log of a failed `cargo-test` is a median 1.1 MB and 5,560 lines, and the
+    failure in it is a handful: `tools/ci_failure_digest.py` has the
+    measurement and does the reading. This fetches each failed job's log and
+    the name of the step that failed, and prints the handful.
+    """
+    import ci_failure_digest  # here: only a red gate needs it
+
+    lines: List[str] = []
+    for job in jobs:
+        status, detail = gh_api_optional(f"repos/{REPOSITORY}/actions/jobs/{job['job']}")
+        steps = [
+            str(step.get("name")) for step in ((detail or {}).get("steps") or [] if not status else [])
+            if step.get("conclusion") == "failure"
+        ]
+        where = f', at "{steps[0]}"' if steps else ""
+        advisory = " (advisory: it holds nothing back)" if job["name"] in ADVISORY_CHECKS else ""
+        log = job_log(job["job"])
+        if log is None:
+            lines.append(f"why {job['name']} failed{where}{advisory}: its log could not be read ({job['url']})")
+            continue
+        lines.append(f"why {job['name']} failed{where}{advisory} ({job['url']}):")
+        said = ci_failure_digest.digest(log)
+        lines.extend("  " + line for line in said or ["its log names no failure"])
+    return lines
+
+
+def explain_failed_checks(rows: Sequence[Dict[str, Any]]) -> None:
+    """Print why the gate failed, for `ship` on its way to saying that it did.
+
+    Only what binds: the required checks and the jobs they read. Nothing
+    here may hide the verdict it explains, so a reason that cannot be read
+    is one line and the verdict follows.
+    """
+    binding = set(REQUIRED_CHECKS) | set(FOLDED_CHECKS)
+    try:
+        lines = why_failed([job for job in failed_jobs(rows) if job["name"] in binding])
+    except Exception as error:  # the verdict stands whether or not it can be explained
+        lines = [f"note: the reason could not be read ({error}); `python3 tools/civvis_collab.py why` tries again"]
+    for line in lines:
+        print(line)
+
+
+def why_command(args: argparse.Namespace) -> int:
+    """`why`: which tests failed in a pull request's checks, or in one run."""
+    if args.run:
+        run_id = re.search(r"/runs/(\d+)", str(args.run)) or re.fullmatch(r"(\d+)", str(args.run).strip())
+        if run_id is None:
+            raise CommandError(f"not a run id or a run's address: {args.run}")
+        subject, jobs, rows = f"run {run_id.group(1)}", failed_jobs_of_run(run_id.group(1)), None
+    else:
+        if args.pr:
+            pr = dict(gh_json(("pr", "view", str(args.pr), "--repo", REPOSITORY,
+                               "--json", "number,statusCheckRollup")))
+        else:
+            pr = current_pr(repo_root())
+        rows = pr.get("statusCheckRollup") or []
+        subject, jobs = f"PR #{pr['number']}", failed_jobs(rows)
+    if not jobs:
+        waiting = sum(1 for row in rows or [] if str(row.get("status") or "").lower() != "completed")
+        print(f"no check of {subject} has failed" + (f" ({waiting} still at work)" if waiting else ""))
+        return 0
+    for line in why_failed(jobs):
+        print(line)
+    return 0
+
+
 def check_run_id(row: Dict[str, Any]) -> Optional[str]:
     """The Actions run id behind a check rollup row, if it has one.
 
@@ -1627,21 +1915,78 @@ def wait_for_pr_head(
         time.sleep(max(0.1, poll_seconds))
 
 
-def regenerable_conflicts(repo: Path) -> List[str]:
-    """The conflicted paths this tool is allowed to resolve by regenerating.
+def settleable_conflicts(repo: Path) -> List[str]:
+    """The conflicted paths this tool is allowed to settle itself.
 
     Empty when nothing is conflicted, and empty when *anything* conflicted is
-    not on the list — a partial automatic resolution is worse than none,
-    because it hands the author a half-merged tree that looks resolved.
+    neither a generated document nor a set of names: a partial automatic
+    resolution is worse than none, because it hands the author a half-merged
+    tree that looks resolved.
     """
     unmerged = [
         line.strip()
         for line in git(repo, "diff", "--name-only", "--diff-filter=U").splitlines()
         if line.strip()
     ]
-    if not unmerged or any(name not in REGENERATED_ON_MERGE for name in unmerged):
+    if any(
+        name not in REGENERATED_ON_MERGE and name not in MERGED_AS_NAME_SETS
+        for name in unmerged
+    ):
         return []
     return sorted(unmerged)
+
+
+def merged_name_set(base: str, ours: str, theirs: str) -> Optional[str]:
+    """The three-way merge of a one-line set of names, or None.
+
+    A name is in the result when both sides have it, or when one side added
+    it; a name either side removed is gone. That is the whole of a three-way
+    merge of a set, and it is exact: no order of events gives another answer.
+
+    None when any of the three texts is not the form this merge understands
+    (one line, comma-separated, sorted, each name once, a newline at the end).
+    A file that has grown comments or a second line is no longer something
+    this function knows how to write back, and the conflict is the author's.
+    """
+    def names(text: str) -> Optional[Set[str]]:
+        if not text.endswith("\n"):
+            return None
+        found = text[:-1].split(",")
+        if found != sorted(set(found)):
+            return None
+        # A second line, a space or a comment is not a name, so this is also
+        # what holds the text to one line.
+        if not all(NAME_IN_A_SET.fullmatch(name) for name in found):
+            return None
+        return set(found)
+
+    was, mine, yours = names(base), names(ours), names(theirs)
+    if was is None or mine is None or yours is None:
+        return None
+    merged = (mine & yours) | (mine - was) | (yours - was)
+    if not merged:
+        return None
+    return ",".join(sorted(merged)) + "\n"
+
+
+def name_set_merges(repo: Path, conflicted: Sequence[str]) -> Optional[Dict[str, str]]:
+    """Each conflicted set of names with its merged text, or None if any of
+    them cannot be merged as a set: a form `merged_name_set` refuses, which
+    includes the empty text a side that deleted the file shows as."""
+    merges: Dict[str, str] = {}
+    for name in conflicted:
+        # The index holds the three versions of a conflicted path: the common
+        # ancestor, this branch's, main's. Not `git()`: it strips the newline
+        # the form is checked for.
+        sides = [
+            run(("git", "-C", str(repo), "show", f":{stage}:{name}"), check=False).stdout
+            for stage in ("1", "2", "3")
+        ]
+        merged = merged_name_set(*sides)
+        if merged is None:
+            return None
+        merges[name] = merged
+    return merges
 
 
 def resolve_by_regenerating(repo: Path, conflicted: List[str]) -> None:
@@ -1657,30 +2002,51 @@ def resolve_by_regenerating(repo: Path, conflicted: List[str]) -> None:
     request hit the same conflict on four consecutive ship attempts and
     resolved it four identical times by hand.
 
-    ⚠ This is sound *because the source merged cleanly*. `regenerable_conflicts`
-    returns nothing unless every conflicted path is generated, so the tree this
+    ⚠ This is sound *because the source merged cleanly*. `settleable_conflicts`
+    returns nothing unless every conflicted path is generated or a set of
+    names (which is merged exactly before this runs), so the tree this
     regenerates from is the real merge of both branches' sources. Regenerating
     over a conflicted source file would silently publish one side's arms.
 
-    ⚠ And it regenerates rather than choosing a side. `--write` is run, then
-    `--check`, so a resolution that does not match what the merged source
-    implies fails loudly instead of being committed.
+    ⚠ And it regenerates rather than choosing a side. The write is run, then
+    the generator's own check, so a resolution that does not match what the
+    merged source implies fails loudly instead of being committed.
+
+    ⚠ A generator may rewrite more than the document that conflicted
+    (`REGENERATION_ALSO_WRITES`). All of it is staged, and anything else the
+    run changed stops the merge: a path nobody listed is not something to
+    sweep into somebody's pull request.
     """
     commands = []
     for name in conflicted:
         command = REGENERATED_ON_MERGE[name]
         if command not in commands:
             commands.append(command)
+    written = set(conflicted)
     for command in commands:
-        run((sys.executable, str(repo / command[0]), *command[1:]), cwd=repo, capture=False)
-        # The generator reporting success is not the same as every artifact it
-        # owns being current; ask it.
-        run(
-            (sys.executable, str(repo / command[0]), "--check"),
-            cwd=repo,
-            capture=False,
+        written.update(REGENERATION_ALSO_WRITES.get(command, ()))
+        check = REGENERATION_CHECKS.get(command, (command[0], "--check"))
+        for argv in (command, check):
+            # The generator reporting success is not the same as every
+            # artifact it owns being current; so it is asked, after it wrote.
+            done = run((sys.executable, str(repo / argv[0]), *argv[1:]), cwd=repo, check=False)
+            if done.returncode:
+                said = (done.stderr or done.stdout or "").strip().splitlines()
+                raise CommandError(
+                    f"`python3 {' '.join(argv)}` could not settle the conflict in "
+                    + ", ".join(conflicted)
+                    + f" ({said[-1] if said else 'no output'}); the merge is open in "
+                    "this task worktree: finish it by hand, revalidate it, and run "
+                    "ship again"
+                )
+    git(repo, "add", "--", *sorted(written))
+    stray = [line for line in git(repo, "diff", "--name-only").splitlines() if line.strip()]
+    if stray:
+        raise CommandError(
+            "regenerating " + ", ".join(conflicted) + " also changed "
+            + ", ".join(stray) + ", which the generator is not known to write "
+            "(`REGENERATION_ALSO_WRITES`); the merge is open in this task worktree"
         )
-    git(repo, "add", "--", *conflicted)
     still = [line for line in git(repo, "diff", "--name-only", "--diff-filter=U").splitlines() if line.strip()]
     if still:
         raise CommandError(
@@ -1691,22 +2057,221 @@ def resolve_by_regenerating(repo: Path, conflicted: List[str]) -> None:
 def settle_merge_conflict(repo: Path, detail: str) -> None:
     """Finish a conflicted merge, or hand it back to the author.
 
-    A conflict confined to generated documents is arithmetic, not a decision:
-    rebuild them from the merged source and commit. Anything else raises, with
-    git's own message, exactly as it did before. See `resolve_by_regenerating`.
+    A conflict confined to generated documents and sets of names is
+    arithmetic, not a decision: merge the sets, rebuild the documents from the
+    merged source, and commit. Anything else raises, with git's own message,
+    exactly as it did before. See `resolve_by_regenerating` and
+    `merged_name_set`.
     """
-    conflicted = regenerable_conflicts(repo)
-    if not conflicted:
+    conflicted = settleable_conflicts(repo)
+    sets = [name for name in conflicted if name in MERGED_AS_NAME_SETS]
+    generated = [name for name in conflicted if name not in MERGED_AS_NAME_SETS]
+    # Worked out before anything is written, so a set that cannot be merged
+    # hands back the tree git left, not one this tool has half settled.
+    merges = name_set_merges(repo, sets) if conflicted else None
+    if merges is None:
         raise CommandError(
             "latest main did not merge cleanly; resolve this task worktree, "
             f"revalidate it, and run ship again: {detail or 'merge conflict'}"
         )
-    print(
-        "main advanced into a generated-document conflict; regenerating "
-        + ", ".join(conflicted)
-    )
-    resolve_by_regenerating(repo, conflicted)
+    did: List[str] = []
+    if merges:
+        print(
+            "main advanced into a conflict in a set of names; merging "
+            + ", ".join(sets) + " as a set"
+        )
+        for name, text in merges.items():
+            (repo / name).write_text(text, encoding="utf-8")
+        git(repo, "add", "--", *sets)
+        did.append("merged " + ", ".join(sets) + " as a set")
+    if generated:
+        print(
+            "main advanced into a generated-document conflict; regenerating "
+            + ", ".join(generated)
+        )
+        resolve_by_regenerating(repo, generated)
+        did.append("regenerated " + ", ".join(generated))
+    # The merge commit says a tool settled it, so a reader of the branch (and
+    # a count of how often this runs) need not guess from the timing.
+    message = repo / git(repo, "rev-parse", "--git-path", "MERGE_MSG")
+    with message.open("a", encoding="utf-8") as out:
+        out.write(f"\n{SETTLED_BY_SHIP} {'; '.join(did)}\n")
     git(repo, "commit", "--no-edit")
+
+
+#: The check whose run `ship` may keep: the gate's one required name, which
+#: reads every other job of its run before it concludes.
+GATE_RUN_CHECK = "cargo-test"
+
+#: The title of the notice in which that run names the `main` it was merged
+#: with (`tools/ci_merged_base.py --notice`), and the job of the run that
+#: pins it.
+TESTED_MAIN_NOTICE = "tested-main"
+TESTED_MAIN_JOB = "scope"
+
+#: How many commits `main` may have taken since a head's gate run began for
+#: `ship` to keep that run rather than merge `main` and start another. See
+#: `keepable_gate` for where six comes from.
+GATE_KEEP_LIMIT = 6
+
+
+def gate_tested_main(
+    rollup: Sequence[Dict[str, Any]], gate: Dict[str, Any]
+) -> Optional[str]:
+    """The `main` a gate run says it was merged with, or ``None``.
+
+    Read from the run and not worked out from the clock. A pull request is
+    tested as GitHub's merge of its head into `main`, and which `main` that
+    was is recorded nowhere in the pull request or the run that an API
+    returns; a job is the one place that knows, so one pins a notice to
+    itself and this reads the notice back.
+
+    The job that pins it is `scope`, not the gate's own. GitHub attaches a
+    job's notices to its check run when the job ends, and `scope` ends within
+    seconds of the run starting, so a gate that is still running can be read
+    too. Every job of a workflow run checks out the same commit, so ``gate``
+    is matched to its `scope` by the run in both addresses
+    (`.../actions/runs/<run>/job/<job>`); a job's number is its check run's.
+
+    Anything short of exactly one well-formed answer is ``None``: no
+    address, no `scope` job in that run, a request that failed, a run from
+    before the notice existed, two notices. ``None`` sends `ship` down the
+    path it always took.
+    """
+    def address(row: Dict[str, Any]) -> str:
+        return str(row.get("detailsUrl") or row.get("details_url") or "")
+
+    run_id = check_run_id(gate)
+    if not run_id:
+        return None
+    jobs = {
+        match.group(1)
+        for row in rollup
+        if str(row.get("name") or "") == TESTED_MAIN_JOB
+        and check_run_id(row) == run_id
+        and (match := re.search(r"/job/(\d+)", address(row)))
+    }
+    if len(jobs) != 1:
+        return None
+    (job,) = jobs
+    result = run(
+        ("gh", "api",
+         f"repos/{REPOSITORY}/check-runs/{job}/annotations?per_page=100"),
+        check=False,
+    )
+    if result.returncode:
+        return None
+    try:
+        notices = json.loads(result.stdout or "null")
+    except ValueError:
+        return None
+    if not isinstance(notices, list):
+        return None
+    named = [
+        str(notice.get("message") or "").strip()
+        for notice in notices
+        if isinstance(notice, dict) and notice.get("title") == TESTED_MAIN_NOTICE
+    ]
+    if len(named) != 1 or not re.fullmatch(r"[0-9a-f]{40}", named[0]):
+        return None
+    return named[0]
+
+
+def keepable_gate(repo: Path, pr: Dict[str, Any], local_head: str) -> Optional[str]:
+    """Why `ship` may keep the gate run this head already has, or ``None``.
+
+    ★ `ship` USED TO PAY FOR THE GATE TWICE. Its first act was to merge `main`
+    and push, and a push starts the gate from nothing, whatever the head
+    before it had already passed. Of 60 pull requests shipped up to
+    2026-12-13, 42 had a gate run on the head they arrived with. 35 were
+    green, and from that merge of `main` to the squash they waited a median
+    25.9 minutes for a second verdict on nearly the same tree (most of them
+    under the gate of that week, 24.6 minutes; it is about twelve now); 6
+    were still running, and the push cancelled them; one had failed.
+
+    What the second run bought is a tree tested against a newer `main`. It is
+    never the newest: `main` moves while the gate runs, and nothing waits for
+    it (`base_staleness` explains why `strict` is off). Between `ship`'s merge
+    and the squash, `main` took a median 3 commits over those 60 ships, 5 at
+    the third quartile, 7 at the ninth decile and 10 at most. That is the
+    distance this repository already merges at, and in the 700 pushes to
+    `main` from 2026-12-04 to 12-13 the Rust gate failed on `main` once, on
+    an apt mirror. No pair of changes that each passed alone failed together.
+
+    So a run is kept when the tree it tested is no further from `main` than
+    that, and by a narrower rule than the gate itself applies:
+
+    - everything local is pushed, and GitHub sees no conflict;
+    - the head's newest gate run is green or still running, and no other
+      required check has failed on this head or is missing from it;
+    - the run says which `main` it tested (`gate_tested_main`), that commit
+      is on `main`, and `main` has taken at most `GATE_KEEP_LIMIT` commits
+      since. Six, with what `main` takes while the policy check runs again,
+      is the ninth decile of the distance above;
+    - none of those commits touches a file this task changes. The gate has
+      no such rule; it is here because two changes to one file are where a
+      combination nobody tested is likeliest to matter.
+
+    Replayed over the 60 ships with the run's start taken five minutes early,
+    13 qualify (10 green, 3 running). A kept green run turns the wait for
+    the gate, about twelve minutes on the Rust lane, into the wait for the
+    policy check, about two.
+
+    A kept run costs nothing in what is checked afterwards: the squash still
+    runs the whole gate on `main`, and `collaboration-policy` and
+    `overwrite-guard` still run again when the pull request is marked ready.
+    `ship --merge-main` takes the old path regardless.
+    """
+    if str(pr.get("headRefOid") or "") != local_head:
+        return None
+    if str(pr.get("mergeStateStatus") or "").upper() == "DIRTY":
+        return None
+    rollup = pr.get("statusCheckRollup") or []
+
+    def started(row: Dict[str, Any]) -> str:
+        return str(row.get("startedAt") or row.get("started_at") or "")
+
+    # The policy check is left out: marking ready starts it again, and `ship`
+    # waits for that run whatever the draft's said.
+    others = [name for name in REQUIRED_CHECKS if name != "collaboration-policy"]
+    present = {str(row.get("name") or row.get("context") or "") for row in rollup}
+    if any(name not in present for name in others):
+        # A check with no run on this head never gets one unless something
+        # is pushed, and `ship` would wait for it until it timed out.
+        return None
+    state, _ = required_check_state(rollup, required=others)
+    if state not in {"success", "pending"}:
+        return None
+    runs = [row for row in rollup if str(row.get("name") or "") == GATE_RUN_CHECK]
+    if not runs:
+        return None
+    tested = gate_tested_main(rollup, max(runs, key=started))
+    if not tested or not ref_contains(repo, tested, "origin/main"):
+        return None
+    try:
+        taken = int(git(repo, "rev-list", "--count", f"{tested}..origin/main"))
+        behind = int(git(repo, "rev-list", "--count", "HEAD..origin/main"))
+    except (CommandError, ValueError):
+        return None
+    if taken > GATE_KEEP_LIMIT or behind >= STALE_BASE_LIMIT:
+        return None
+    if taken:
+        try:
+            theirs = set(git(repo, "diff", "--no-renames", "--name-only",
+                             tested, "origin/main").splitlines())
+            ours = set(git(repo, "diff", "--no-renames", "--name-only",
+                           "origin/main...HEAD").splitlines())
+        except CommandError:
+            return None
+        if not ours or not theirs or theirs & ours:
+            return None
+    verdict = "passed" if state == "success" else "is running"
+    if not taken:
+        return f"its gate {verdict} against the main that is still current"
+    return (
+        f"its gate {verdict} against main {taken} commit"
+        f"{'' if taken == 1 else 's'} ago, none of which touches this task's files"
+    )
 
 
 def merge_current_main(repo: Path) -> bool:
@@ -1721,11 +2286,20 @@ def merge_current_main(repo: Path) -> bool:
     diff, and `cargo check` catches that whole class in a fraction of the
     time. A conflicted merge never reaches this path — it raises above, and
     resolving plus revalidating it is on the author.
+
+    The type-check is skipped when nothing the task changes can reach the Rust
+    build. The merged tree then compiles exactly what `main` compiles, which
+    `main`'s own gate checks, and `cargo check` here was a cold build of the
+    whole crate (in a task worktree that never built it, on a laptop, several
+    minutes and about a gigabyte of `target/`) to learn nothing. The question
+    is asked of `tools/ci_scope.py`, the classifier the hosted gate uses to
+    skip Rust for the same changes, so the two cannot disagree about which
+    paths those are.
     """
     fetch_main(repo)
     if ref_contains(repo, "origin/main"):
         return False
-    print("main advanced; merging it and type-checking the result")
+    print("main advanced; merging it")
     merged = run(
         ("git", "-C", str(repo), "merge", "--no-edit", "origin/main"),
         check=False,
@@ -1733,12 +2307,45 @@ def merge_current_main(repo: Path) -> bool:
     if merged.returncode:
         settle_merge_conflict(repo, (merged.stderr or merged.stdout or "").strip())
     git(repo, "diff", "--check", "origin/main...")
-    run(
-        ("cargo", "check", "--locked"),
-        cwd=repo,
-        capture=False,
-    )
+    if task_changes_rust_inputs(repo):
+        print("type-checking the merged result")
+        run(
+            ("cargo", "check", "--locked"),
+            cwd=repo,
+            capture=False,
+        )
+    else:
+        print(
+            "nothing this task changes can reach the Rust build "
+            "(tools/ci_scope.py); no type-check needed"
+        )
     return True
+
+
+def task_changes_rust_inputs(repo: Path) -> bool:
+    """Whether the task's changes against `main` can affect the Rust build.
+
+    Compares the two trees, as the hosted gate does: once `main` is merged
+    in, `origin/main..HEAD` is exactly what the task adds to it. Renames are
+    not detected, so a Rust file moved under `docs/` still reports the path
+    it left. Anything unreadable or empty answers yes.
+    """
+    # A sibling in tools/. Not at module level: see the note below the imports.
+    try:
+        import ci_scope
+    except ImportError:
+        return True
+
+    listed = run(
+        ("git", "-C", str(repo), "diff", "--no-renames", "--name-only", "-z",
+         "origin/main", "HEAD"),
+        check=False,
+    )
+    if listed.returncode:
+        return True
+    return ci_scope.requires_rust_gate(
+        [path for path in (listed.stdout or "").split("\0") if path]
+    )
 
 
 def local_deploy_root(repo: Path) -> Optional[Path]:
@@ -2069,6 +2676,7 @@ def ship_task(args: argparse.Namespace) -> int:
             return finished
 
         local_head = git(root, "rev-parse", "HEAD")
+        first_pass = resume_ready_head
         resume = (resume_ready_head and pr.get("isDraft") is False
                   and str(pr.get("headRefOid") or "") == local_head)
         # A fresh invocation after a network failure must rejoin the ready
@@ -2077,8 +2685,15 @@ def ship_task(args: argparse.Namespace) -> int:
         # this exception once: real conflicts and excessive staleness still
         # return from the inner loop to the normal integration path below.
         resume_ready_head = False
+        # The same once, and for the same reason, for a head (a draft's,
+        # usually) whose gate run is still worth having: see `keepable_gate`.
+        kept = (keepable_gate(root, pr, local_head)
+                if first_pass and not resume
+                and not getattr(args, "merge_main", False) else None)
         if resume:
             print(f"resuming ready PR #{pr['number']} on its existing head")
+        elif kept:
+            print(f"keeping the gate run PR #{pr['number']}'s head already has: {kept}")
         else:
             merged_main = merge_current_main(root)
             if merged_main and git(root, "status", "--porcelain"):
@@ -2132,6 +2747,7 @@ def ship_task(args: argparse.Namespace) -> int:
                         f"PR #{pr['number']} on this head"
                     )
                 if state == "failed":
+                    explain_failed_checks(rollup)
                     raise CommandError("required checks failed: " + ", ".join(names))
                 raise CommandError(
                     "timed out waiting for required checks ("
@@ -2231,7 +2847,14 @@ def ship_task(args: argparse.Namespace) -> int:
                 rollup, minimum_started=ready_thresholds
             )
             if state == "failed":
+                explain_failed_checks(rollup)
                 raise CommandError("required checks failed: " + ", ".join(names))
+            # A job the gate reads has failed while the gate is still at
+            # work: the verdict is in, eleven minutes before it is announced.
+            doomed = doomed_checks(rollup)
+            if doomed:
+                explain_failed_checks(rollup)
+                raise CommandError("required checks failed: " + ", ".join(doomed))
             retryable_since = {
                 key: since for key, since in retryable_since.items()
                 if state == "retryable" and key[0] == local_head and key[1] in names
@@ -2487,7 +3110,7 @@ Draft claim; implementation is in progress.
 
 - [ ] Branch started from current `origin/main`
 - [ ] Ownership/overlap is coordinated above
-- [ ] Latest `origin/main` merged before ready
+- [ ] Latest `origin/main` merged, or left to `ship` (which merges it or keeps a fresh gate run)
 - [ ] `git diff --check origin/main...`
 - [ ] `cargo test --profile ci --locked`
 - [ ] Relevant focused tests
@@ -2834,7 +3457,59 @@ def start_task(args: argparse.Namespace) -> int:
     print(f"worktree: {worktree}")
     print(f"branch:   {branch}")
     print(f"draft PR: {result.stdout.strip()}")
+    for line in red_on_main():
+        print(line)
     return 0
+
+
+#: The workflows whose runs on a push to `main` say whether `main` itself is
+#: sound.
+MAIN_WORKFLOWS = ("collaboration-policy.yml", "tests.yml")
+
+
+def red_on_main() -> List[str]:
+    """One line for each of `main`'s own runs that failed, newest run only.
+
+    ★ A FAULT THAT ONLY `main` HAS NEEDS SOMEBODY TO BE TOLD. The README is
+    edited on `main` directly, and the checks that read it hold a pull request
+    to it only when the pull request changes it
+    (`tools/test_third_party_notices.py`, `beta/battle_page_test.py`): one
+    such edit used to fail the required check of every open pull request
+    (48 failures on about 30 branches on 2026-12-13), which stopped the fleet
+    and was also the only way anybody learned of it. Now `main`'s own run
+    goes red and pull requests pass, so the start of a task says so instead.
+
+    Empty when all is well and empty when GitHub could not be asked: this is
+    a word at the start of a task, never a reason to refuse one.
+    """
+    lines: List[str] = []
+    for workflow in MAIN_WORKFLOWS:
+        status, listed = gh_api_optional(
+            f"repos/{REPOSITORY}/actions/workflows/{workflow}/runs"
+            f"?branch={DEFAULT_BRANCH}&event=push&status=completed&per_page=1"
+        )
+        runs = [] if status else (listed or {}).get("workflow_runs") or []
+        if not runs or runs[0].get("conclusion") != "failure":
+            continue
+        newest = runs[0]
+        status, listed = gh_api_optional(
+            f"repos/{REPOSITORY}/actions/runs/{newest.get('id')}/jobs?per_page=100"
+        )
+        failed = []
+        for job in ([] if status else (listed or {}).get("jobs") or []):
+            if job.get("conclusion") != "failure":
+                continue
+            steps = [step.get("name") for step in job.get("steps") or []
+                     if step.get("conclusion") == "failure"]
+            failed.append(f"{job.get('name')} at \"{steps[0]}\"" if steps else str(job.get("name")))
+        lines.append(
+            f"note: {DEFAULT_BRANCH} is red: "
+            + (", ".join(failed) or workflow)
+            + f" failed on {str(newest.get('head_sha') or '')[:9]} ({newest.get('html_url')}). "
+            f"`python3 tools/civvis_collab.py why --run {newest.get('id')}` says what failed. "
+            "If no open pull request repairs it, that repair is worth a task of its own."
+        )
+    return lines
 
 
 def parse_worktrees(raw: str) -> List[Dict[str, str]]:
@@ -4555,6 +5230,12 @@ def build_parser() -> argparse.ArgumentParser:
             "CIVVIS_LIVE_STATUS_URL", "http://127.0.0.1:8766/status"
         ),
     )
+    ship.add_argument(
+        "--merge-main",
+        action="store_true",
+        help="merge main and start a new gate run even when the pushed head "
+             "already has one worth keeping",
+    )
     ship.set_defaults(func=ship_task)
 
     check_pr = sub.add_parser("check-pr", help="validate the current GitHub pull request event")
@@ -4573,6 +5254,13 @@ def build_parser() -> argparse.ArgumentParser:
         "install-hooks", help="install the shared local pre-push guard for this clone"
     )
     install_hooks.set_defaults(func=install_hooks_command)
+
+    why = sub.add_parser(
+        "why", help="say which tests failed in this task's red checks, and what each said"
+    )
+    why.add_argument("--pr", type=int, help="another pull request's number")
+    why.add_argument("--run", help="an Actions run's id or address, for a run on main")
+    why.set_defaults(func=why_command)
 
     monitor = sub.add_parser("monitor", help="run recurring fleet audits")
     monitor.add_argument("--duration-minutes", type=int, default=180)

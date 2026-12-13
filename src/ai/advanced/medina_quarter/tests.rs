@@ -288,17 +288,22 @@ fn on_a_free_slot_it_simply_slots() {
 }
 
 #[test]
-fn insulae_makes_way_first_and_nothing_retires_medina_quarter() {
-    // No shipped row names Medina Quarter as its successor's predecessor, so
-    // the deck's successor retirement cannot drop it.
-    let game = empire(1, 1).0;
-    assert!(game
-        .rules
-        .policies
-        .values()
-        .all(|policy| !policy.replaces.iter().any(|card| *card == "medina_quarter")));
+fn insulae_makes_way_first_and_new_deal_retires_medina_quarter() {
+    let mut game = empire(1, 1).0;
+    assert_eq!(
+        game.rules.policies["medina_quarter"].replaces,
+        [crate::name!("insulae")]
+    );
+    assert_eq!(
+        game.rules.policies["new_deal"].replaces,
+        [crate::name!("medina_quarter")]
+    );
+    let card = crate::name!("medina_quarter");
+    assert!(game.available_policies(0).contains(&card));
+    game.players[0].civics.insert(crate::name!("suffrage"));
+    assert!(!game.available_policies(0).contains(&card));
 
-    // A slotted Insulae is an ordinary Economic card and goes first.
+    // An old board can still carry the predecessor into the policy review.
     let (mut game, _) = empire(2, 2);
     for card in ["insulae", "natural_philosophy", "urban_planning"] {
         game.players[0].policies.insert(Name::new(card));

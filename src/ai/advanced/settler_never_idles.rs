@@ -566,10 +566,14 @@ impl AdvancedAi {
         // 29 to 66, twelve turns of them walking back into the corridor, and
         // the empire held two cities at turn 60. A stranded Settler is the
         // exhausted state, so the corridor drops here and the next turn's
-        // search runs as any Settler's.
+        // search runs as any Settler's. The release is remembered: a Settler
+        // released while it stands in the one-city capital would otherwise be
+        // anchored again by `remember_early_settler_home` on the next turn
+        // (live Immortal civvis-t1*-20261212T171044Z, turns 25 to 55).
         if self.stranded_settler_leaves_the_corridor
             && self.early_settler_homes.remove(&uid).is_some()
         {
+            self.early_settler_released.insert(uid);
             think!(self.journal(), Expansion, Decision, "Settler leaves its early corridor at {here:?}";
                    "no legal site is reachable within {EARLY_SETTLER_HOME_RADIUS} tiles of its \
                     capital and none here; it searches as any Settler from next turn"; here);
