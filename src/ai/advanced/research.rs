@@ -262,11 +262,7 @@ impl AdvancedAi {
             .into_iter()
             // One obsolete scout must not displace the empire's victory lane.
             .filter(|(_, (count, _))| *count >= 2)
-            .max_by(|(a, (_, av)), (b, (_, bv))| {
-                self.modernization_research_value(g, pid, *a, *av)
-                    .total_cmp(&self.modernization_research_value(g, pid, *b, *bv))
-                    .then_with(|| b.cmp(a))
-            })
+            .max_by(|(a, (_, av)), (b, (_, bv))| av.total_cmp(bv).then_with(|| b.cmp(a)))
             .map(|(tech, _)| tech)
     }
 
@@ -1276,16 +1272,6 @@ impl AdvancedAi {
                 {
                     self.culture_museum_unlock_goal(g, pid)
                 }
-                // The active Culture plan needs its Faith-to-tourism unlocks.
-                // A later government's cheapest path can postpone Conservation
-                // and take Professional Sports before Cold War.
-                // An assigned Culture lane keeps this priority through a
-                // temporary counterplan once it has six policy slots. Native
-                // 040449Z reached 121 Faith/turn but lost at 179 without Cold
-                // War after researching Class Struggle and then Suffrage.
-                // See `advanced/cold_war_before_conservation.rs`. No-op with
-                // the gene off.
-                _ if self.cold_war_first_goal(g, pid).is_some() => self.cold_war_first_goal(g, pid),
                 GrandStrategy::Culture
                     if self.culture_cold_war_window
                         && (plan.strategy == GrandStrategy::Culture
@@ -1309,14 +1295,6 @@ impl AdvancedAi {
                 _ if decisive_civic_goal.is_some() => decisive_civic_goal.map(Name::as_str),
                 _ if self.domination_upgrade_civic_goal(g, pid).is_some() => {
                     self.domination_upgrade_civic_goal(g, pid)
-                }
-                // `cold-war-then-heritage`: after Cold War, Conservation and
-                // then Cultural Heritage, below the emergency and window goals
-                // above and ahead of the government ladder and the culture
-                // list. See `advanced/cold_war_then_heritage.rs`. No-op with
-                // the gene off.
-                _ if self.cold_war_then_heritage_goal(g, pid).is_some() => {
-                    self.cold_war_then_heritage_pick(g, pid)
                 }
                 // Filled museums can use this tourism card now; eight slots
                 // already provide room for it. Keep emergency and unit-window
@@ -2288,10 +2266,6 @@ impl AdvancedAi {
                 _ => 0.0,
             };
         }
-        // `spy-civics-come-first`: Spy capacity past Diplomatic Service
-        // (which `spies-steal-the-lead` already brings forward). Zero with
-        // the gene off. See `advanced/spy_civics_come_first.rs`.
-        value += self.spy_civic_value(strategy, civic);
         value += match civic {
             "foreign_trade" | "craftsmanship" => 25.0,
             "early_empire" | "state_workforce" => 38.0,

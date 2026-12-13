@@ -527,18 +527,10 @@ impl AdvancedAi {
             || self.liang_follows_builders
             || self.reyna_follows_revenue
             || self.amani_follows_suzerainty;
-        // `curator-sits-with-the-works` reads the same post clock.
-        let observed = enabled || self.curator_sits_with_the_works;
-        if observed && self.live_governor_assignment_adapter {
+        if enabled && self.live_governor_assignment_adapter {
             self.observe_governor_posts(g, pid);
         } else {
             self.remembered_governor_posts.clear();
-        }
-        // `curator-sits-with-the-works`: every turn, at war or at peace, before
-        // the reviews below. See `advanced/curator_sits_with_the_works.rs`.
-        // Exact no-op while the gene is off.
-        if self.curator_follows_the_works(g, pid, plan) {
-            return;
         }
         if !enabled
             || self.base.minor

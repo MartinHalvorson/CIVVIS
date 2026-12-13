@@ -300,8 +300,7 @@ impl AdvancedAi {
         home: Pos,
         target: Pos,
     ) -> bool {
-        let uncharted_is_land = self.first_capital_walks_the_one_landmass_on(g);
-        Self::first_capital_walk(g, pid, rival, home, target, uncharted_is_land).is_some()
+        Self::first_capital_walk(g, pid, rival, home, target, false).is_some()
     }
 
     /// The shortest walk [`Self::first_capital_walk_is_charted`] asks for,

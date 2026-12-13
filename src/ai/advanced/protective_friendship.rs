@@ -273,16 +273,12 @@ impl AdvancedAi {
             });
         }
         // `friendship-ends-at-the-race`: a rival racing to win is left to the
-        // counter once the friendship lapses. `friendship-outlasts-the-gated-race`:
-        // not while `denial-war-needs-the-lane-edge` would refuse that war.
+        // counter once the friendship lapses.
         // `score-seat-keeps-friends`: not on a Score seat, whose denial wars
         // have taken no city; the friendship is worth more there.
         if self.friendship_ends_at_the_race
             && !self.score_keeps_friends_on(g)
             && self.friend_is_racing(g, other)
-            && self
-                .gated_race_keeps_the_friend(g, pid, other, lapsed)
-                .is_none()
         {
             return Some("friendship-ends-at-the-race: they are racing to win, so they are left to the counter");
         }
@@ -454,9 +450,6 @@ impl AdvancedAi {
             && self.journal().wants(crate::reasoning::Level::Decision)
         {
             let civ = g.players[partner].civ.clone();
-            if let Some(power) = self.gated_race_keeps_the_friend(g, pid, partner, &lapsed) {
-                self.journal_gated_race_renewal(g, partner, power);
-            }
             if keeps_friends {
                 let tiles = Self::score_friend_distance(g, pid, partner);
                 let power = g.military_power(partner);

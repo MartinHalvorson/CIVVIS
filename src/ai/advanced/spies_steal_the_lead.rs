@@ -336,7 +336,12 @@ impl AdvancedAi {
             })
             .map(|cid| (g.city_yields(cid).production, cid))
             .collect();
-        self.rank_spy_producers(g, &mut candidates);
+        crate::shared_sort::SharedSort::sort_by_shared(
+            candidates.as_mut_slice(),
+            |(left, left_city), (right, right_city)| {
+                right.total_cmp(left).then(left_city.cmp(right_city))
+            },
+        );
         let Some((production, city)) = candidates.first().copied() else {
             return;
         };

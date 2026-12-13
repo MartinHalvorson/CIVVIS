@@ -812,17 +812,6 @@ impl AdvancedAi {
         desired = temporary;
         desired.retain(|card| g.rules.policies[*card].offered(&g.players[pid].age, g.world_era));
 
-        // `flower-power-in-the-dark`: Flower Power at the front of the
-        // portfolio while the Culture seat wants it; the contest and
-        // emergency cards spliced in below still rank first. See
-        // `advanced/flower_power_in_the_dark.rs`. `None` with the gene off.
-        let flower_power = self.flower_power_verdict(g, pid);
-        let flower_power_card = matches!(flower_power, Some(Ok(_))).then_some("flower_power");
-        if let Some(card) = flower_power_card {
-            desired.retain(|wanted| *wanted != card);
-            desired.insert(0, card);
-        }
-
         // `prophet-race-earns-its-points`: Revelation's +2 Prophet points a
         // turn while the race has a Prophet for this seat. The deck prices a
         // Great Person card at zero, so it never took the wildcard on its own
@@ -885,11 +874,7 @@ impl AdvancedAi {
         desired.splice(0..0, culture_defense_cards.iter().copied());
         let unproductive_economic_cards =
             self.domination_productive_policy_fallbacks(g, pid, &mut desired);
-        // `upgrade-card-for-the-backlog`: every other target's backlog takes
-        // the same card through the same slot. `None` with the gene off.
-        let upgrade_card = self
-            .domination_upgrade_policy(g, pid)
-            .or_else(|| self.backlog_upgrade_card(g, pid));
+        let upgrade_card = self.domination_upgrade_policy(g, pid);
         if let Some(card) = upgrade_card {
             desired.retain(|wanted| *wanted != card);
             desired.insert(0, card);
@@ -1014,22 +999,6 @@ impl AdvancedAi {
                     while our Spies answer the space race",
                    denial_spy_cards.iter().map(|card| plain(card)).collect::<Vec<_>>().join(" and "));
         }
-        // `policy-swap-keeps-the-army-paid`: income is projected against the
-        // deck the turn began with. While the deck the base review (or a
-        // government change) left projects zero or less, the paying cards it
-        // gave up are wanted back first. `None` with the gene off. See
-        // `advanced/policy_swap_keeps_the_army_paid.rs`.
-        let army_pay = self.army_pay(g, pid, &desired, protect_wartime_income);
-        let mut army_paid_kept: BTreeMap<Name, String> = BTreeMap::new();
-        if let Some(pay) = &army_pay {
-            let slottable: HashSet<Name> = g.available_policies(pid).into_iter().collect();
-            let back = pay.restores(&g.players[pid].policies, |card| slottable.contains(card));
-            for (card, projected) in back.into_iter().rev() {
-                desired.retain(|wanted| *wanted != card.as_str());
-                desired.insert(0, card.as_str());
-                army_paid_kept.insert(card, pay.detail(card.as_str(), projected, None));
-            }
-        }
         let desired_set: HashSet<&str> = desired.iter().copied().collect();
         // If circumstances changed, remove a downside-bearing Dark Age card
         // immediately. Isolationism must not coexist with a live Settler.
@@ -1044,29 +1013,9 @@ impl AdvancedAi {
             })
             .cloned()
             .collect();
-        // `flower-power-in-the-dark`: one line when the seat lets the card go,
-        // whether this pass unslots it or the base deck already has.
-        let flower_power_dropped = match &flower_power {
-            Some(Err(why)) => {
-                let card = crate::name!("flower_power");
-                let dropped = g.players[pid].policies.contains(&card)
-                    || self.turn_start_policies.contains(&card);
-                if dropped {
-                    think!(self.journal(), Policies, Decision, "Dropping flower power";
-                           "flower-power-in-the-dark: {why}");
-                } else {
-                    think!(self.journal(), Policies, Detail, "Flower power waits";
-                           "flower-power-in-the-dark: {why}");
-                }
-                dropped
-            }
-            _ => false,
-        };
         for card in unsafe_dark_cards {
-            if !(flower_power_dropped && card == "flower_power") {
-                think!(self.journal(), Policies, Decision, "Dropping the situational card {}", plain(&card);
-                       "its downside no longer suits the {} plan", objective.as_str());
-            }
+            think!(self.journal(), Policies, Decision, "Dropping the situational card {}", plain(&card);
+                   "its downside no longer suits the {} plan", objective.as_str());
             let _ = g.apply(pid, &Action::UnslotPolicy { policy: card });
         }
 
@@ -1096,18 +1045,7 @@ impl AdvancedAi {
         // `solvent-or-hold`: each card kept this pass, and the first card it
         // kept out; journalled once after the pass.
         let mut solvency_kept: BTreeMap<Name, &str> = BTreeMap::new();
-        // `flower-power-in-the-dark`: the card keeps its rank but takes its
-        // seat last, from the card the plan ranks lowest once the others are
-        // seated. Taken first, it took the seat of an unwanted card that a
-        // higher-ranked card (Satellite Broadcasts) then could not reach.
-        let mut passes: Vec<(usize, &str)> = desired.iter().copied().enumerate().collect();
-        if let Some(at) =
-            flower_power_card.and_then(|card| passes.iter().position(|(_, wanted)| *wanted == card))
-        {
-            let last = passes.remove(at);
-            passes.push(last);
-        }
-        for (rank, card) in passes {
+        for (rank, card) in desired.iter().copied().enumerate() {
             if g.players[pid].policies.contains(&Name::new(card))
                 || !available.contains(&Name::new(card))
             {
@@ -1125,10 +1063,6 @@ impl AdvancedAi {
                     think!(self.journal(), Policies, Decision, "Slotted medina quarter";
                            "{qualifying} housing-limited cities with 3 or more specialty \
                             districts gain +2 Housing; into a free slot");
-                    continue;
-                }
-                if flower_power_card == Some(card) {
-                    self.journal_flower_power_slotted(flower_power.as_ref(), None);
                     continue;
                 }
                 think!(self.journal(), Policies, Decision, "Slotted {}", plain(card);
@@ -1182,21 +1116,6 @@ impl AdvancedAi {
                             && builder_window_card != Some(current)
                             && upgrade_card != Some(current)
                             && race_card != Some(current);
-                    }
-                    // `flower-power-in-the-dark`: the card takes the seat of a
-                    // card the portfolio ranks after it (the cards spliced in
-                    // ahead of it rank first), never a loyalty card, the
-                    // maintenance emergency's relief or the Amenity repair.
-                    if flower_power_card == Some(card) {
-                        let current = current.as_str();
-                        return desired
-                            .iter()
-                            .position(|wanted| *wanted == current)
-                            .is_none_or(|theirs| theirs > rank)
-                            && !matches!(current, "limitanei" | "praetorium")
-                            && !(maintenance_emergency
-                                && matches!(current, "conscription" | "levee_en_masse"))
-                            && !(liberalism_repair && current == "liberalism");
                     }
                     // `urban-planning-fills-the-slot`: the tail entry takes only
                     // an orphaned timed economy card's slot.
@@ -1256,7 +1175,6 @@ impl AdvancedAi {
                         return true;
                     }
                     !desired_set.contains(current.as_str())
-                        || self.religion_orders_may_displace(g, pid, &desired, card, current.as_str())
                         || self.domination_multiplier_reclaims_fallback(
                             g, card, current.as_str(), &unproductive_economic_cards,
                         )
@@ -1354,21 +1272,6 @@ impl AdvancedAi {
                     }
                 }
             }
-            // `policy-swap-keeps-the-army-paid`: a card stays when giving it
-            // up for this one takes the projected income to zero or below,
-            // counting every card given up or slotted since the turn began.
-            if let Some(pay) = &army_pay {
-                let deck = &g.players[pid].policies;
-                replaceable.retain(|current| {
-                    let Some(after) = pay.keeps(deck, current.as_str(), card) else {
-                        return true;
-                    };
-                    army_paid_kept
-                        .entry(*current)
-                        .or_insert_with(|| pay.detail(current.as_str(), after, Some(card)));
-                    false
-                });
-            }
             replaceable.sort_by_shared(|first, second| {
                 let key = |current: &str| {
                     let policy = &g.rules.policies[current];
@@ -1385,9 +1288,7 @@ impl AdvancedAi {
                 };
                 key(first).cmp(&key(second)).then(first.cmp(second))
             });
-            if (medina_quarter.is_some() && card == "medina_quarter")
-                || flower_power_card == Some(card)
-            {
+            if medina_quarter.is_some() && card == "medina_quarter" {
                 Self::medina_quarter_weakest_first(g, &desired, &mut replaceable);
             }
             for current in replaceable {
@@ -1409,8 +1310,6 @@ impl AdvancedAi {
                         think!(self.journal(), Policies, Decision,
                                "Slotted {} over {}", plain(card), plain(&current);
                                "a Builder is almost finished; Serfdom adds two build charges");
-                    } else if flower_power_card == Some(card) {
-                        self.journal_flower_power_slotted(flower_power.as_ref(), Some(&current));
                     } else if let (true, Some(qualifying)) =
                         (card == "medina_quarter", medina_quarter)
                     {
@@ -1419,17 +1318,6 @@ impl AdvancedAi {
                                "{qualifying} housing-limited cities with 3 or more specialty \
                                 districts gain +2 Housing; {} was the Economic card the {} \
                                 plan wants least", plain(&current), objective.as_str());
-                    } else if self.religion_orders_may_displace(
-                        g,
-                        pid,
-                        &desired,
-                        card,
-                        current.as_str(),
-                    ) {
-                        think!(self.journal(), Policies, Decision,
-                               "Religious Orders takes the lower-ranked Economic card {}", plain(&current);
-                               "religion-seat-slots-the-orders: the founder has an Apostle in the field; \
-                                use this policy window for +5 theological strength");
                     } else if loyalty_policy_needed && card == "praetorium" {
                         think!(self.journal(), Policies, Decision,
                                "Slotted praetorium over {}", plain(&current);
@@ -1456,14 +1344,6 @@ impl AdvancedAi {
                    "Keeping {} while income is not positive", plain(&current);
                    "solvent-or-hold: {:+.1} Gold a turn; {} would have taken its slot",
                    g.players[pid].gold_per_turn, plain(card));
-        }
-        // `policy-swap-keeps-the-army-paid`: only a card the deck still holds.
-        for (current, detail) in army_paid_kept {
-            if g.players[pid].policies.contains(&current) {
-                think!(self.journal(), Policies, Decision,
-                       "Keeping {} while income is not positive", plain(&current);
-                       "{detail}");
-            }
         }
     }
 
@@ -1694,14 +1574,6 @@ impl AdvancedAi {
         governor: &str,
     ) -> Option<String> {
         let available = g.available_governor_promotions(pid, governor);
-        // `curator-sits-with-the-works`: once a Culture seat holds the works,
-        // Curator is Pingala's next promotion. The stock order otherwise.
-        if governor == "pingala"
-            && self.curator_comes_next(g, pid)
-            && available.iter().any(|candidate| *candidate == "curator")
-        {
-            return Some("curator".to_string());
-        }
         let strategy = self.pingala_title_strategy(g, strategy, governor);
         Self::governor_promotion_priority(strategy, governor)
             .iter()
@@ -1712,11 +1584,6 @@ impl AdvancedAi {
     pub(super) fn strategic_governors(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
         let strategy = self.governor_title_strategy(g, pid, plan.strategy);
         while g.governor_titles_available(pid) > 0 {
-            // `curator-sits-with-the-works`: Curator first once the works
-            // stand. Exact no-op with the gene off.
-            if self.promote_the_curator(g, pid) {
-                continue;
-            }
             let priority = self.governor_priority_for(g, pid, strategy);
             let priority = priority.as_slice();
             // Strategy can change every assessment window, but Governor

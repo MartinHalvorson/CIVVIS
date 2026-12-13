@@ -167,11 +167,6 @@ impl AdvancedAi {
         // after the Trader and ahead of the Prophet race and the routine
         // claims. Exact no-op while the gene is off. See
         // `advanced/backlog_builder_takes_the_queue.rs`.
-        let early_library = if growth_claims {
-            self.claim_parallel_library_backlog(g, pid, plan)
-        } else {
-            None
-        };
         if growth_claims {
             self.claim_backlog_builder(g, pid, plan);
         }
@@ -207,12 +202,7 @@ impl AdvancedAi {
         // building, after the Industrial Zone and ahead of the Prophet race
         // and the routine claims. Exact no-op while the gene is off. See
         // `advanced/campus_building_claims_the_queue.rs`.
-        let library_still_held = early_library.as_ref().is_some_and(|(cid, item)| {
-            g.cities
-                .get(cid)
-                .is_some_and(|city| city.queue.first() == Some(item))
-        });
-        if growth_claims && !library_still_held {
+        if growth_claims {
             self.claim_campus_building(g, pid, plan);
         }
         // `campus-claims-the-free-slot`: a free district slot's first
@@ -396,8 +386,6 @@ impl AdvancedAi {
         self.claim_walls_for_the_war_front(g, pid);
         self.mobilize_surprise_defense_production(g, pid);
         self.redirect_unsafe_city_queue_for_defense(g, pid, plan.threatened_city);
-        // `threatened-capital-trains-its-shooters`: no-op with the gene off.
-        self.claim_threatened_capital_shooters(g, pid);
     }
 
     /// Whether the city a hint is for stands in the war's reach: hit within

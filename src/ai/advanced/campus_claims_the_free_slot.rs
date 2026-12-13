@@ -272,7 +272,7 @@ impl AdvancedAi {
                 district: crate::name!("seowon"),
                 pos: city.pos,
             }).is_some_and(|turns| turns.is_finite() && turns > 0.0
-                && turns <= self.free_slot_campus_turn_budget(g));
+                && turns <= BasicAi::FIRST_CAMPUS_MAX_TURNS);
         let min_pop = if one_citizen_seowon {
             1
         } else if self.campus_claims_the_free_slot_2 {
@@ -316,7 +316,7 @@ impl AdvancedAi {
             g,
             pid,
             cid,
-            self.free_slot_campus_turn_budget(g),
+            BasicAi::FIRST_CAMPUS_MAX_TURNS,
         )?;
         let turns = g.host_production_turns(cid, &item).unwrap_or_else(|| {
             g.item_cost_for(pid, &item) / g.city_yields(cid).production.max(0.5)

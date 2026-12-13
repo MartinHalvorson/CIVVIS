@@ -185,7 +185,12 @@ impl AdvancedAi {
             let refused_everywhere = city_ids.iter().all(|cid| !g.can_produce(pid, *cid, &spy));
             self.racer_spy_note_held_slots(g, pid, held, needed, refused_everywhere);
         }
-        self.rank_spy_producers(g, &mut candidates);
+        crate::shared_sort::SharedSort::sort_by_shared(
+            candidates.as_mut_slice(),
+            |(left, left_city), (right, right_city)| {
+                right.total_cmp(left).then(left_city.cmp(right_city))
+            },
+        );
         // `denial-spies-fill-every-slot`: the host's soonest Spy first. Exact
         // no-op with that gene off.
         self.denial_fill_rank_by_quote(g, &mut candidates);

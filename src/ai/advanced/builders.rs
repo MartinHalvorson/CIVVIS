@@ -84,10 +84,6 @@ impl AdvancedAi {
                 yields.add(Self::improvement_tree_yields(g, owner, improvement));
             }
         }
-        // `korea-mines-beside-the-seowon`: Three Kingdoms' +1 Science per
-        // Mine and +1 Food per Farm beside a Seowon. Zero with the gene off.
-        // See `advanced/korea_mines_beside_the_seowon.rs`.
-        yields.add(self.three_kingdoms_improvement_yields(g, pos, improvement));
         let mut value = self.yield_value(yields, strategy);
         if strategy == GrandStrategy::Culture {
             // Tourism is cumulative: delaying a resort or national park by
@@ -129,10 +125,6 @@ impl AdvancedAi {
         value
             + self.conversion_land_penalty(g, pos, improvement)
             + self.builder_boost_premium(g, pos, improvement, value)
-            // `boost-planner`: the deadlined side objective this Builder job
-            // satisfies, as a share of the job's own value. Zero with the
-            // gene off. See `advanced/boost_planner.rs`.
-            + self.boost_planner_builder_premium(g, pos, improvement, value)
             + self.quest_boost_builder_premium(g, pos, improvement, strategy)
             // `culture-road-builds-its-triggers`: the improvement a near road
             // civic's Inspiration counts. Zero with the gene off. See
