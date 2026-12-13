@@ -55,9 +55,8 @@ impl Game {
             return false;
         }
         let t = &self.map.tiles[&u.pos];
-        // Founding clears the centre tile's feature, so a Settler standing on
-        // a natural wonder would erase it. Oasis likewise ships
-        // `Settlement=false`; Civ VI blocks both sites outright. So do the four
+        // Natural wonders and Oasis block settlement outright
+        // (`Features.Settlement=false`). So do the four
         // fire features (`GranColombia_Maya_Expansion2.xml`, `Features`): no
         // city on burning or burnt ground until it has regrown.
         if self.rules.is_water(t)
@@ -374,6 +373,24 @@ impl Game {
         yields
     }
 
+    fn add_pasture_research(&self, pid: usize, yields: &mut Yields) {
+        yields.food += self.tree_effect(pid, "pasture_food");
+        yields.production += self.tree_effect(pid, "pasture_production");
+    }
+
+    /// The line attributed to a Pasture in a live tile's breakdown. Keep
+    /// host adjustments and unrelated bonuses in the ground total only.
+    pub(crate) fn pasture_yields(&self, tile: &crate::world::Tile, owner: Option<usize>) -> Yields {
+        if tile.pillaged || self.tile_pays_nothing(tile) {
+            return Yields::default();
+        }
+        let mut yields = self.rules.improvements[crate::name!("pasture")].yields;
+        if let Some(pid) = owner {
+            self.add_pasture_research(pid, &mut yields);
+        }
+        yields
+    }
+
     pub(super) fn player_tile_yields(
         &self,
         pid: usize,
@@ -401,10 +418,7 @@ impl Game {
         });
         match tile.improvement.as_deref() {
             Some("mine") => yields.production += self.tree_effect(pid, "mine_production"),
-            Some("pasture") => {
-                yields.food += self.tree_effect(pid, "pasture_food");
-                yields.production += self.tree_effect(pid, "pasture_production");
-            }
+            Some("pasture") => self.add_pasture_research(pid, &mut yields),
             Some("quarry") => yields.production += self.tree_effect(pid, "quarry_production"),
             Some("plantation") => {
                 yields.food += self.tree_effect(pid, "plantation_food");
@@ -1640,7 +1654,10 @@ impl Game {
     /// and so `civvis-orders --dump-mirror` can print it per plot beside the
     /// host's own reading.
     pub fn workable_tile_yields(&self, pos: Pos) -> Yields {
-        let mut yields = self.modeled_tile_yields(pos);
+        self.corrected_tile_yields(pos, self.modeled_tile_yields(pos))
+    }
+
+    fn corrected_tile_yields(&self, pos: Pos, mut yields: Yields) -> Yields {
         // A mirrored board pays the tile what the host pays it; see
         // `observed_tile_yield_adjustments`. Empty on a native game.
         if let Some(adjustment) = self.observed_tile_yield_adjustments.get(&pos) {
@@ -1681,12 +1698,21 @@ impl Game {
     /// mirror measures the host's per-plot export against.
     pub fn modeled_tile_yields(&self, pos: Pos) -> Yields {
         crate::game::remembered(&self.query_memo.tile_yields, pos, || {
-            self.modeled_tile_yields_uncached(pos)
+            self.modeled_tile_yields_uncached(&self.map.tiles[&pos])
         })
     }
 
-    fn modeled_tile_yields_uncached(&self, pos: Pos) -> Yields {
-        let tile = &self.map.tiles[&pos];
+    /// Project a still-hidden deposit as bare ground before applying drought,
+    /// flooding and other rules. Subtracting a resource from the finished
+    /// total can leave negative yields. Keep this out of the position cache.
+    pub(crate) fn unrevealed_tile_yields(&self, tile: &crate::world::Tile) -> Yields {
+        let mut visible = *tile;
+        visible.resource = None;
+        self.corrected_tile_yields(tile.pos, self.modeled_tile_yields_uncached(&visible))
+    }
+
+    fn modeled_tile_yields_uncached(&self, tile: &crate::world::Tile) -> Yields {
+        let pos = tile.pos;
         let owner = tile
             .owner_city
             .and_then(|city| self.cities.get(&city))
@@ -3002,10 +3028,7 @@ impl Game {
                     .collect();
             pct.science += 5.0 * kinds.len() as f64;
         }
-        pct.science += self.kilwa_type_bonus_pct(city.owner, city, "scientific");
-        pct.culture += self.kilwa_type_bonus_pct(city.owner, city, "cultural");
-        pct.gold += self.kilwa_type_bonus_pct(city.owner, city, "trade");
-        pct.faith += self.kilwa_type_bonus_pct(city.owner, city, "religious");
+        self.add_kilwa_yield_pct(city, &mut pct);
         // The difficulty handicap is one more term of the same sum.
         let handicap = self.handicap_yield_pct(city.owner);
         pct.production += handicap.production;

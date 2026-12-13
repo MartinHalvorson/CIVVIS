@@ -1,7 +1,9 @@
 """The visual backstop must not answer a first meeting with blind clicks."""
+import io
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -87,6 +89,69 @@ class CongressRacerWiringTest(unittest.TestCase):
         self.assertFalse(self._config(civvis_decides=True, civvis_victory="culture",
                                       civvis_with=[])["LaneCongressRacer"])
         self.assertFalse(self._config(civvis_victory="culture", civvis_with=[tag])["LaneCongressRacer"])
+
+    def test_a_tag_the_deployment_genome_ships_sets_the_flag_too(self):
+        tag = "culture-and-religion-race-the-congress"
+        shipped = self._config(civvis_decides=True, civvis_victory="religious",
+                               civvis_with=[], civvis_shipped_with=[tag])
+        self.assertTrue(shipped["LaneCongressRacer"])
+        self.assertFalse(self._config(civvis_decides=True, civvis_victory="religious",
+                                      civvis_without=[tag],
+                                      civvis_shipped_with=[tag])["LaneCongressRacer"])
+        self.assertFalse(self._config(civvis_victory="religious",
+                                      civvis_shipped_with=[tag])["LaneCongressRacer"])
+        both = self._config(civvis_decides=True, civvis_victory="domination",
+                            civvis_shipped_with=["military-alliance-shield-2",
+                                                 "land-army-asks-the-host-price"])
+        self.assertTrue(both["MilitaryAllies"])
+        self.assertTrue(both["ShieldAllies"])
+        self.assertTrue(both["StrategicCashCeilingBid"])
+
+
+class ShippedModGenesTest(unittest.TestCase):
+    """`apply_shipped_mod_genes` asks the decider which mod-key genes its
+    deployment genome plays, and only those the run neither forces, withholds
+    nor screens."""
+
+    def _args(self, binary, **changes):
+        base = dict(civvis_decides=True, civvis_bin=str(binary), civvis_with=[],
+                    civvis_without=[], screen_gene=None)
+        base.update(changes)
+        return SimpleNamespace(**base)
+
+    def test_the_shipped_ones_are_recorded(self):
+        asked = []
+
+        def run(command, **_):
+            asked.append(command[-1])
+            if command[-1] == "culture-and-religion-race-the-congress":
+                return SimpleNamespace(returncode=2, stdout="",
+                                       stderr='--with treatment(s) "x" already ship in the '
+                                              'deployment genome; ...')
+            return SimpleNamespace(returncode=0, stdout="", stderr="")
+        with tempfile.TemporaryDirectory() as tmp:
+            binary = Path(tmp) / "civvis_orders"
+            binary.write_text("")
+            args = self._args(binary, civvis_with=["culture-seat-allies"],
+                              civvis_without=["science-seat-allies"],
+                              screen_gene="military-alliance-shield")
+            with redirect_stdout(io.StringIO()):
+                found = civ6_play.apply_shipped_mod_genes(args, run)
+        self.assertEqual(found, ["culture-and-religion-race-the-congress"])
+        self.assertEqual(args.civvis_shipped_with, found)
+        self.assertNotIn("culture-seat-allies", asked)
+        self.assertNotIn("science-seat-allies", asked)
+        self.assertNotIn("military-alliance-shield", asked)
+        self.assertIn("science-seat-races-the-congress", asked)
+
+    def test_nothing_is_asked_without_a_decider(self):
+        def run(*_, **__):
+            raise AssertionError("not asked")
+        args = self._args(Path("/nonexistent/civvis_orders"))
+        self.assertEqual(civ6_play.apply_shipped_mod_genes(args, run), [])
+        args = self._args(Path("/bin/sh"), civvis_decides=False)
+        self.assertEqual(civ6_play.apply_shipped_mod_genes(args, run), [])
+        self.assertEqual(args.civvis_shipped_with, [])
 
 
 if __name__ == "__main__":

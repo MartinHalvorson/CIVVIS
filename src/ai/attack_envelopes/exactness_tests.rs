@@ -117,3 +117,49 @@ fn an_unread_entry_does_not_survive_a_change_that_reaches_it() {
         .expect("the enemy is back in the table");
     assert_eq!(*reach, EnvelopeReach::from_tiles(g.attack_reach(enemy)));
 }
+
+#[test]
+fn a_new_answer_survives_the_change_that_invalidated_the_old_one() {
+    let (mut g, enemy, _) = board();
+    let ai = BasicAi::new();
+    let cached = || std::sync::Arc::clone(&ai.enemy_envelope_cache.lock().unwrap()[&enemy].reach);
+    ai.enemy_attack_envelopes(&g, 0);
+    let before = cached();
+    g.units.get_mut(&enemy).unwrap().moved = true;
+    ai.enemy_attack_envelopes(&g, 0);
+    let after = cached();
+    assert!(!std::sync::Arc::ptr_eq(&before, &after));
+    assert_eq!(*after, EnvelopeReach::from_tiles(g.attack_reach(enemy)));
+    // Force the per-enemy cache to answer again with an empty delta.
+    ai.enemy_attack_envelopes(&g, 1);
+    ai.enemy_attack_envelopes(&g, 0);
+    assert!(std::sync::Arc::ptr_eq(&after, &cached()));
+}
+
+#[test]
+fn a_local_change_invalidates_an_unread_entry_before_it_returns() {
+    let (mut g, enemy, _) = board();
+    let ai = BasicAi::new();
+    let centre = g.units[&enemy].pos;
+    for change_tile in [false, true] {
+        ai.enemy_attack_envelopes(&g, 0);
+        assert!(ai.enemy_envelope_cache.lock().unwrap().contains_key(&enemy));
+        if change_tile {
+            g.map.tiles.get_mut(&centre).unwrap().hills = true;
+        } else {
+            g.units.get_mut(&enemy).unwrap().formation = 1;
+        }
+        // This unit belongs to the observer, so it won't be visited.
+        ai.enemy_attack_envelopes(&g, 1);
+        assert!(!ai.enemy_envelope_cache.lock().unwrap().contains_key(&enemy));
+        ai.enemy_attack_envelopes(&g, 0);
+        let store = ai.enemy_envelope_cache.lock().unwrap();
+        assert_eq!(
+            *store[&enemy].reach,
+            EnvelopeReach::from_tiles(g.attack_reach(enemy))
+        );
+    }
+    g.remove_unit(enemy);
+    ai.enemy_attack_envelopes(&g, 1);
+    assert!(!ai.enemy_envelope_cache.lock().unwrap().contains_key(&enemy));
+}
