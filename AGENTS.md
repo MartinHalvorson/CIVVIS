@@ -227,7 +227,11 @@ green; something simply asserts a fact that nothing verifies.
   Stay with the command until it reports the squash merge and, on a production
   spectator host, the live revision. If it stops on a conflict, failed check,
   or permission boundary, resolve or report that concrete blocker; never leave
-  completed work waiting silently in a draft PR.
+  completed work waiting silently in a draft PR. When it stops on a failed
+  check it prints, above the error, which tests failed and what each said;
+  `python3 tools/civvis_collab.py why` prints the same at any time (`--pr N`
+  for another pull request, `--run ID` for a run on `main`), so do not fetch
+  the job's log to find it: fix everything it lists, then push once.
 - **While a PR's checks are in flight, leave its head alone**: do not push to
   it, merge `main` into it, or edit its body. Every refreshed head cancels the
   in-flight CI run and restarts the ~7-minute gate; chasing a busy trunk this

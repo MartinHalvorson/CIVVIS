@@ -19,6 +19,9 @@
 use super::*;
 use crate::shared_sort::SharedSort;
 
+#[cfg(test)]
+mod progress_cost_tests;
+
 impl Game {
     pub fn item_cost(&self, item: &Item) -> f64 {
         self.game_speed.scale(self.base_item_cost(item))
@@ -62,6 +65,14 @@ impl Game {
     pub fn item_cost_for(&self, pid: usize, item: &Item) -> f64 {
         let standard = self.base_item_cost(item);
         match item {
+            // Units.CostProgressionModel = COST_PROGRESSION_GAME_PROGRESS,
+            // Param1 = 400 for UNIT_TRADER and UNIT_LAHORE_NIHANG. Their
+            // price runs from 1x to 4x as the leading tree advances.
+            Item::Unit { unit } if matches!(unit.as_str(), "trader" | "nihang") => {
+                let percent = (100.0 * self.game_progress_ratio(pid)).round();
+                let progressed = (standard * (100.0 + 3.0 * percent) / 100.0).floor();
+                self.game_speed.scale(progressed).floor()
+            }
             Item::Unit { unit } if unit == "settler" => self.game_speed.scale(
                 standard
                     + 30.0
@@ -80,6 +91,12 @@ impl Game {
                             .copied()
                             .unwrap_or(0) as f64,
             ),
+            // UNIT_SPY, COST_PROGRESSION_PREVIOUS_COPIES, Param1 = 75.
+            // Online quotes alternate a 38 and a 37 Production increase.
+            Item::Unit { unit } if unit == "spy" => self
+                .game_speed
+                .scale(standard + 75.0 * self.previous_spies(pid) as f64)
+                .floor(),
             Item::Project { project } => {
                 // `GameOptions::ai_space_project_cost_pct`: 1 unless set.
                 let standard = standard * self.space_project_cost_scale(pid, project.as_str());
@@ -142,29 +159,8 @@ impl Game {
     /// of Coastal Lowland tiles they must protect; all other items retain the
     /// civilization-wide cost rules above.
     pub fn item_cost_for_city(&self, pid: usize, cid: u32, item: &Item) -> f64 {
-        // ★ The host's own cost first, when its menu carries this item for
-        // this city (`StateCity::buildable`): `GetXCost(row.Index)` after
-        // every modifier the engine applies. A founded district keeps the cost
-        // it was founded at, exactly as below.
-        if !self.host_buildable.is_empty() {
-            let founded = matches!(item, Item::District { district, pos }
-                if self
-                    .map
-                    .get(*pos)
-                    .and_then(|tile| tile.district_foundation.as_ref())
-                    .is_some_and(|foundation| foundation.district == *district));
-            if !founded {
-                if let Some(cost) = self
-                    .host_buildable
-                    .get(&cid)
-                    .and_then(|menu| menu.get(&Self::production_block_key(item)))
-                    .and_then(|entry| entry.cost)
-                    .filter(|cost| *cost > 0.0)
-                {
-                    return cost;
-                }
-            }
-        }
+        // A foundation keeps its own quote through research, menu changes
+        // and pauses. A menu entry identifies a type, not a particular site.
         if let Item::District { district, pos } = item {
             if let Some(foundation) = self
                 .map
@@ -175,9 +171,23 @@ impl Game {
                     return foundation.cost;
                 }
             }
+        }
+        // For a new build take the city's GetXCost, already adjusted by
+        // the host for game speed and any applicable modifiers.
+        if let Some(cost) = self
+            .host_buildable
+            .get(&cid)
+            .and_then(|menu| menu.get(&Self::production_block_key(item)))
+            .and_then(|entry| entry.cost)
+            .filter(|cost| cost.is_finite() && *cost > 0.0)
+        {
+            return cost;
+        }
+        if let Item::District { district, .. } = item {
             return self
                 .game_speed
-                .scale(self.district_cost_for_placement(pid, district, false));
+                .scale(self.district_cost_for_placement(pid, district, false))
+                .floor();
         }
         if let Item::Building { building } = item {
             let spec = &self.rules.buildings[building];

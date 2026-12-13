@@ -1566,6 +1566,134 @@ def doomed_checks(rows: Sequence[Dict[str, Any]]) -> List[str]:
     return doomed
 
 
+def failed_jobs(rows: Sequence[Dict[str, Any]]) -> List[Dict[str, str]]:
+    """The jobs behind a pull request's checks that have failed, the causes
+    before the checks that only report them.
+
+    Newest row of each name only, and only a verdict: a cancelled or
+    timed-out job has no reason to read (`RETRYABLE_CHECK_CONCLUSIONS`), and
+    a status from outside Actions has no log. A job a required check reads
+    (`FOLDED_CHECKS`) comes before that check, whose own log says only that
+    the job failed.
+    """
+    newest: Dict[str, Dict[str, Any]] = {}
+    for row in rows:
+        name = str(row.get("name") or row.get("context") or "")
+        started = str(row.get("startedAt") or row.get("started_at") or "")
+        held = newest.get(name)
+        if held is None or started > str(held.get("startedAt") or held.get("started_at") or ""):
+            newest[name] = row
+    found: List[Dict[str, str]] = []
+    for name, row in newest.items():
+        url = str(row.get("detailsUrl") or row.get("details_url") or "")
+        job = re.search(r"/actions/runs/\d+/job/(\d+)", url)
+        if job is None or str(row.get("conclusion") or "").lower() != "failure":
+            continue
+        found.append({"name": name, "job": job.group(1), "url": url})
+    reads = set(FOLDED_CHECKS.values())
+    return sorted(found, key=lambda job: (job["name"] in reads, job["name"]))
+
+
+def failed_jobs_of_run(run_id: str) -> List[Dict[str, str]]:
+    """The failed jobs of one Actions run, for a run that is no pull
+    request's: `main`'s own."""
+    status, listed = gh_api_optional(f"repos/{REPOSITORY}/actions/runs/{run_id}/jobs?per_page=100")
+    if status:
+        raise CommandError(f"GitHub would not list the jobs of run {run_id}")
+    reads = set(FOLDED_CHECKS.values())
+    found = [
+        {"name": str(job.get("name")), "job": str(job.get("id")), "url": str(job.get("html_url") or "")}
+        for job in (listed or {}).get("jobs") or []
+        if job.get("conclusion") == "failure"
+    ]
+    return sorted(found, key=lambda job: (job["name"] in reads, job["name"]))
+
+
+def job_log(job: str) -> Optional[str]:
+    """One job's log as GitHub serves it, or None when it cannot be had.
+
+    Read as bytes and decoded leniently: a test that prints a stray byte
+    must not be the reason its own failure cannot be read.
+    """
+    result = subprocess.run(
+        ["gh", "api", f"repos/{REPOSITORY}/actions/jobs/{job}/logs"],
+        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=False,
+    )
+    if result.returncode:
+        return None
+    return result.stdout.decode("utf-8", errors="replace")
+
+
+def why_failed(jobs: Sequence[Dict[str, str]]) -> List[str]:
+    """What each failed job said, ready to print.
+
+    ★ "required checks failed: cargo-test" SENT EVERYBODY TO THE LOG. The
+    log of a failed `cargo-test` is a median 1.1 MB and 5,560 lines, and the
+    failure in it is a handful: `tools/ci_failure_digest.py` has the
+    measurement and does the reading. This fetches each failed job's log and
+    the name of the step that failed, and prints the handful.
+    """
+    import ci_failure_digest  # here: only a red gate needs it
+
+    lines: List[str] = []
+    for job in jobs:
+        status, detail = gh_api_optional(f"repos/{REPOSITORY}/actions/jobs/{job['job']}")
+        steps = [
+            str(step.get("name")) for step in ((detail or {}).get("steps") or [] if not status else [])
+            if step.get("conclusion") == "failure"
+        ]
+        where = f', at "{steps[0]}"' if steps else ""
+        advisory = " (advisory: it holds nothing back)" if job["name"] in ADVISORY_CHECKS else ""
+        log = job_log(job["job"])
+        if log is None:
+            lines.append(f"why {job['name']} failed{where}{advisory}: its log could not be read ({job['url']})")
+            continue
+        lines.append(f"why {job['name']} failed{where}{advisory} ({job['url']}):")
+        said = ci_failure_digest.digest(log)
+        lines.extend("  " + line for line in said or ["its log names no failure"])
+    return lines
+
+
+def explain_failed_checks(rows: Sequence[Dict[str, Any]]) -> None:
+    """Print why the gate failed, for `ship` on its way to saying that it did.
+
+    Only what binds: the required checks and the jobs they read. Nothing
+    here may hide the verdict it explains, so a reason that cannot be read
+    is one line and the verdict follows.
+    """
+    binding = set(REQUIRED_CHECKS) | set(FOLDED_CHECKS)
+    try:
+        lines = why_failed([job for job in failed_jobs(rows) if job["name"] in binding])
+    except Exception as error:  # the verdict stands whether or not it can be explained
+        lines = [f"note: the reason could not be read ({error}); `python3 tools/civvis_collab.py why` tries again"]
+    for line in lines:
+        print(line)
+
+
+def why_command(args: argparse.Namespace) -> int:
+    """`why`: which tests failed in a pull request's checks, or in one run."""
+    if args.run:
+        run_id = re.search(r"/runs/(\d+)", str(args.run)) or re.fullmatch(r"(\d+)", str(args.run).strip())
+        if run_id is None:
+            raise CommandError(f"not a run id or a run's address: {args.run}")
+        subject, jobs, rows = f"run {run_id.group(1)}", failed_jobs_of_run(run_id.group(1)), None
+    else:
+        if args.pr:
+            pr = dict(gh_json(("pr", "view", str(args.pr), "--repo", REPOSITORY,
+                               "--json", "number,statusCheckRollup")))
+        else:
+            pr = current_pr(repo_root())
+        rows = pr.get("statusCheckRollup") or []
+        subject, jobs = f"PR #{pr['number']}", failed_jobs(rows)
+    if not jobs:
+        waiting = sum(1 for row in rows or [] if str(row.get("status") or "").lower() != "completed")
+        print(f"no check of {subject} has failed" + (f" ({waiting} still at work)" if waiting else ""))
+        return 0
+    for line in why_failed(jobs):
+        print(line)
+    return 0
+
+
 def check_run_id(row: Dict[str, Any]) -> Optional[str]:
     """The Actions run id behind a check rollup row, if it has one.
 
@@ -2619,6 +2747,7 @@ def ship_task(args: argparse.Namespace) -> int:
                         f"PR #{pr['number']} on this head"
                     )
                 if state == "failed":
+                    explain_failed_checks(rollup)
                     raise CommandError("required checks failed: " + ", ".join(names))
                 raise CommandError(
                     "timed out waiting for required checks ("
@@ -2718,11 +2847,13 @@ def ship_task(args: argparse.Namespace) -> int:
                 rollup, minimum_started=ready_thresholds
             )
             if state == "failed":
+                explain_failed_checks(rollup)
                 raise CommandError("required checks failed: " + ", ".join(names))
             # A job the gate reads has failed while the gate is still at
             # work: the verdict is in, eleven minutes before it is announced.
             doomed = doomed_checks(rollup)
             if doomed:
+                explain_failed_checks(rollup)
                 raise CommandError("required checks failed: " + ", ".join(doomed))
             retryable_since = {
                 key: since for key, since in retryable_since.items()
@@ -3326,7 +3457,59 @@ def start_task(args: argparse.Namespace) -> int:
     print(f"worktree: {worktree}")
     print(f"branch:   {branch}")
     print(f"draft PR: {result.stdout.strip()}")
+    for line in red_on_main():
+        print(line)
     return 0
+
+
+#: The workflows whose runs on a push to `main` say whether `main` itself is
+#: sound.
+MAIN_WORKFLOWS = ("collaboration-policy.yml", "tests.yml")
+
+
+def red_on_main() -> List[str]:
+    """One line for each of `main`'s own runs that failed, newest run only.
+
+    ★ A FAULT THAT ONLY `main` HAS NEEDS SOMEBODY TO BE TOLD. The README is
+    edited on `main` directly, and the checks that read it hold a pull request
+    to it only when the pull request changes it
+    (`tools/test_third_party_notices.py`, `beta/battle_page_test.py`): one
+    such edit used to fail the required check of every open pull request
+    (48 failures on about 30 branches on 2026-12-13), which stopped the fleet
+    and was also the only way anybody learned of it. Now `main`'s own run
+    goes red and pull requests pass, so the start of a task says so instead.
+
+    Empty when all is well and empty when GitHub could not be asked: this is
+    a word at the start of a task, never a reason to refuse one.
+    """
+    lines: List[str] = []
+    for workflow in MAIN_WORKFLOWS:
+        status, listed = gh_api_optional(
+            f"repos/{REPOSITORY}/actions/workflows/{workflow}/runs"
+            f"?branch={DEFAULT_BRANCH}&event=push&status=completed&per_page=1"
+        )
+        runs = [] if status else (listed or {}).get("workflow_runs") or []
+        if not runs or runs[0].get("conclusion") != "failure":
+            continue
+        newest = runs[0]
+        status, listed = gh_api_optional(
+            f"repos/{REPOSITORY}/actions/runs/{newest.get('id')}/jobs?per_page=100"
+        )
+        failed = []
+        for job in ([] if status else (listed or {}).get("jobs") or []):
+            if job.get("conclusion") != "failure":
+                continue
+            steps = [step.get("name") for step in job.get("steps") or []
+                     if step.get("conclusion") == "failure"]
+            failed.append(f"{job.get('name')} at \"{steps[0]}\"" if steps else str(job.get("name")))
+        lines.append(
+            f"note: {DEFAULT_BRANCH} is red: "
+            + (", ".join(failed) or workflow)
+            + f" failed on {str(newest.get('head_sha') or '')[:9]} ({newest.get('html_url')}). "
+            f"`python3 tools/civvis_collab.py why --run {newest.get('id')}` says what failed. "
+            "If no open pull request repairs it, that repair is worth a task of its own."
+        )
+    return lines
 
 
 def parse_worktrees(raw: str) -> List[Dict[str, str]]:
@@ -5071,6 +5254,13 @@ def build_parser() -> argparse.ArgumentParser:
         "install-hooks", help="install the shared local pre-push guard for this clone"
     )
     install_hooks.set_defaults(func=install_hooks_command)
+
+    why = sub.add_parser(
+        "why", help="say which tests failed in this task's red checks, and what each said"
+    )
+    why.add_argument("--pr", type=int, help="another pull request's number")
+    why.add_argument("--run", help="an Actions run's id or address, for a run on main")
+    why.set_defaults(func=why_command)
 
     monitor = sub.add_parser("monitor", help="run recurring fleet audits")
     monitor.add_argument("--duration-minutes", type=int, default=180)

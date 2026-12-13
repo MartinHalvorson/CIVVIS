@@ -192,6 +192,7 @@ class ShipResumeTests(unittest.TestCase):
             "rerun_required_check": mock.Mock(return_value=rerun_ok),
             "merge_pr_or_observe_auto_merge": mock.Mock(return_value="merged-head"),
             "finish_ship": mock.Mock(return_value=0),
+            "explain_failed_checks": mock.Mock(),
         }
         if server_omits_local_gate:
             patches["current_pr"] = mock.Mock(
@@ -225,6 +226,10 @@ class ShipResumeTests(unittest.TestCase):
             patches["finish_ship"].assert_not_called()
         else:
             patches["finish_ship"].assert_called_once()
+        # The reason is printed exactly when the gate is said to have failed,
+        # and never on the way to anything else.
+        self.assertEqual(patches["explain_failed_checks"].call_count,
+                         int("required checks failed" in (expected_error or "")))
         patches["elapsed"] = clock[0]
         return patches
 
@@ -443,11 +448,13 @@ class ShipResumeTests(unittest.TestCase):
         return rows
 
     def test_a_failed_job_the_gate_reads_stops_the_ship_at_once(self):
+        rows = self.gate_at_work("rust-warnings", "FAILURE")
         calls = self.run_ship(
-            rollups=[self.gate_at_work("rust-warnings", "FAILURE")] * 3,
+            rollups=[rows] * 3,
             expected_error=r"required checks failed: cargo-test \(the rust-warnings job "
                            r"of its run has failed")
         self.assertEqual(calls["elapsed"], 0)
+        calls["explain_failed_checks"].assert_called_once_with(rows)
         calls["rerun_required_check"].assert_not_called()
         self.assertFalse(any("--auto" in call.args[0]
                              for call in calls["run"].call_args_list))
@@ -463,10 +470,19 @@ class ShipResumeTests(unittest.TestCase):
                 self.assertEqual(calls["elapsed"], 20)
 
     def test_replacement_failure_is_not_retried(self):
-        calls = self.run_ship(rollups=[self.policy_rows(), self.policy_rows(replacement="FAILURE")],
+        failed = self.policy_rows(replacement="FAILURE")
+        calls = self.run_ship(rollups=[self.policy_rows(), failed],
             expected_error="required checks failed: collaboration-policy")
         calls["rerun_required_check"].assert_not_called()
         self.assertEqual(calls["elapsed"], 20)
+        calls["explain_failed_checks"].assert_called_once_with(failed)
+
+    def test_a_failure_seen_as_the_wait_runs_out_is_explained_too(self):
+        waiting = self.gate_at_work("rust-warnings", "SUCCESS")
+        failed = self.policy_rows("FAILURE")
+        calls = self.run_ship(rollups=[waiting, failed], timeout_seconds=10,
+            expected_error="required checks failed: collaboration-policy")
+        calls["explain_failed_checks"].assert_called_once_with(failed)
 
     def test_observation_timeout_does_not_dispatch_a_retry(self):
         calls = self.run_ship(rollups=[self.policy_rows()] * 2, timeout_seconds=10,
@@ -3739,6 +3755,305 @@ class GeneratedDocumentMergeTests(unittest.TestCase):
                     collab.settle_merge_conflict(root, "CONFLICT in src/game.rs")
             self.assertIn("resolve this task worktree", str(raised.exception))
             self.assertIn("src/game.rs", str(raised.exception))
+
+
+class WhyTests(unittest.TestCase):
+    """A red check is answered with what its log said."""
+
+    JOB = "https://github.test/o/r/actions/runs/{}/job/{}"
+
+    def row(self, name, conclusion="FAILURE", *, job=1, run=5, status="COMPLETED",
+            started="2026-12-13T03:00:00Z"):
+        return {"name": name, "status": status, "conclusion": conclusion, "startedAt": started,
+                "detailsUrl": self.JOB.format(run, job)}
+
+    def test_only_a_verdict_of_the_newest_run_of_each_name_is_a_failed_job(self):
+        rows = [
+            self.row("cargo-test", job=1),
+            self.row("rust-warnings", "CANCELLED", job=2),
+            self.row("rust-tool-tests", "TIMED_OUT", job=3),
+            self.row("rust-target-tests", "", job=4, status="IN_PROGRESS"),
+            self.row("paired-cost", "SUCCESS", job=5),
+            # An older failure a newer run has replaced, and an older pass a
+            # newer run has failed.
+            self.row("collaboration-policy", job=6, started="2026-12-13T02:00:00Z"),
+            self.row("collaboration-policy", "SUCCESS", job=7, started="2026-12-13T03:30:00Z"),
+            self.row("repository-ratchets", "SUCCESS", job=8, started="2026-12-13T02:00:00Z"),
+            self.row("repository-ratchets", job=9, started="2026-12-13T03:30:00Z"),
+            # A status from outside Actions has no job and so no log.
+            {"context": "GitGuardian", "state": "FAILURE", "status": "COMPLETED", "conclusion": "FAILURE",
+             "detailsUrl": "https://dashboard.test/incident/1"},
+            self.row("published-build", job=10),
+        ]
+        self.assertEqual(collab.failed_jobs(rows), [
+            {"name": "published-build", "job": "10", "url": self.JOB.format(5, 10)},
+            {"name": "repository-ratchets", "job": "9", "url": self.JOB.format(5, 9)},
+            {"name": "cargo-test", "job": "1", "url": self.JOB.format(5, 1)},
+        ])
+        self.assertEqual(collab.failed_jobs([]), [])
+
+    def test_a_job_comes_before_the_check_that_only_reports_it(self):
+        for job, check in collab.FOLDED_CHECKS.items():
+            with self.subTest(job=job):
+                names = [found["name"] for found in collab.failed_jobs([self.row(check, job=1), self.row(job, job=2)])]
+                self.assertEqual(names, [job, check])
+
+    def test_rows_as_the_rest_api_spells_them_are_read_the_same(self):
+        rows = [{"name": "cargo-test", "status": "completed", "conclusion": "failure",
+                 "started_at": "2026-12-13T03:00:00Z", "details_url": self.JOB.format(5, 1)}]
+        self.assertEqual(collab.failed_jobs(rows), [{"name": "cargo-test", "job": "1", "url": self.JOB.format(5, 1)}])
+
+    def test_the_failed_jobs_of_a_run_are_listed_the_same_way(self):
+        listed = {"jobs": [
+            {"name": "cargo-test", "id": 11, "conclusion": "failure", "html_url": self.JOB.format(5, 11)},
+            {"name": "scope", "id": 12, "conclusion": "success", "html_url": self.JOB.format(5, 12)},
+            {"name": "rust-warnings", "id": 13, "conclusion": "failure", "html_url": self.JOB.format(5, 13)},
+            {"name": "published-build", "id": 14, "conclusion": "cancelled", "html_url": self.JOB.format(5, 14)},
+        ]}
+        with patch.object(collab, "gh_api_optional", return_value=(0, listed)) as api:
+            self.assertEqual(collab.failed_jobs_of_run("5"), [
+                {"name": "rust-warnings", "job": "13", "url": self.JOB.format(5, 13)},
+                {"name": "cargo-test", "job": "11", "url": self.JOB.format(5, 11)},
+            ])
+        api.assert_called_once_with(f"repos/{collab.REPOSITORY}/actions/runs/5/jobs?per_page=100")
+        with patch.object(collab, "gh_api_optional", return_value=(1, None)), \
+                self.assertRaisesRegex(collab.CommandError, "would not list the jobs of run 5"):
+            collab.failed_jobs_of_run("5")
+
+    LOG = ("2026-12-13T03:30:00.0000001Z ##[group]Run cargo nextest run\n"
+           "2026-12-13T03:30:00.0000002Z ##[endgroup]\n"
+           "2026-12-13T03:30:00.0000003Z         \x1b[31;1mFAIL\x1b[0m [   0.052s] ( 1/2) civvis tests::it_broke\n"
+           "2026-12-13T03:30:00.0000004Z     thread 'tests::it_broke' (1) panicked at src/t.rs:9:5:\n"
+           "2026-12-13T03:30:00.0000005Z     it said why\n"
+           "2026-12-13T03:30:00.0000006Z \n"
+           "2026-12-13T03:30:00.0000007Z ##[error]Process completed with exit code 100.\n")
+
+    def why(self, jobs, *, steps=("Run the library's unit tests",), log=LOG, detail_status=0):
+        detail = {"steps": [{"name": "Set up job", "conclusion": "success"},
+                            {"name": "Only on main", "conclusion": "skipped"}]
+                  + [{"name": name, "conclusion": "failure"} for name in steps]
+                  + [{"name": "Post", "conclusion": "skipped"}]}
+        with patch.object(collab, "gh_api_optional", return_value=(detail_status, detail if not detail_status else None)) as api, \
+                patch.object(collab, "job_log", return_value=log) as fetched:
+            lines = collab.why_failed(jobs)
+        return lines, api, fetched
+
+    def test_a_failed_job_is_answered_with_the_step_and_what_its_log_said(self):
+        job = {"name": "cargo-test", "job": "11", "url": self.JOB.format(5, 11)}
+        lines, api, fetched = self.why([job])
+        self.assertEqual(lines, [
+            f'why cargo-test failed, at "Run the library\'s unit tests" ({self.JOB.format(5, 11)}):',
+            "  FAIL tests::it_broke",
+            "      at src/t.rs:9:5",
+            "      it said why",
+        ])
+        api.assert_called_once_with(f"repos/{collab.REPOSITORY}/actions/jobs/11")
+        fetched.assert_called_once_with("11")
+
+    def test_the_first_failed_step_is_named_and_an_advisory_job_is_called_one(self):
+        job = {"name": "published-build", "job": "14", "url": self.JOB.format(5, 14)}
+        self.assertIn("published-build", collab.ADVISORY_CHECKS)
+        lines, _, _ = self.why([job], steps=("The publish pipeline's own tests", "Upload"))
+        self.assertEqual(lines[0], 'why published-build failed, at "The publish pipeline\'s own tests" '
+                                   f"(advisory: it holds nothing back) ({self.JOB.format(5, 14)}):")
+
+    def test_what_cannot_be_read_is_said_in_a_line(self):
+        job = {"name": "cargo-test", "job": "11", "url": self.JOB.format(5, 11)}
+        lines, _, _ = self.why([job], log=None)
+        self.assertEqual(lines, ['why cargo-test failed, at "Run the library\'s unit tests": '
+                                 f"its log could not be read ({self.JOB.format(5, 11)})"])
+        lines, _, _ = self.why([job], detail_status=1)
+        self.assertEqual(lines[0], f"why cargo-test failed ({self.JOB.format(5, 11)}):")
+        self.assertEqual(len(lines), 4)
+        lines, _, _ = self.why([job], log="")
+        self.assertEqual(lines[1:], ["  its log names no failure"])
+        self.assertEqual(self.why([])[0], [])
+
+    def test_each_job_gets_its_own_answer_in_the_order_given(self):
+        jobs = [{"name": "rust-warnings", "job": "13", "url": "u13"}, {"name": "cargo-test", "job": "11", "url": "u11"}]
+        lines, api, fetched = self.why(jobs)
+        self.assertEqual([line for line in lines if line.startswith("why ")],
+                         ['why rust-warnings failed, at "Run the library\'s unit tests" (u13):',
+                          'why cargo-test failed, at "Run the library\'s unit tests" (u11):'])
+        self.assertEqual([call.args[0] for call in fetched.call_args_list], ["13", "11"])
+
+    def test_a_jobs_log_is_fetched_as_bytes_and_decoded_leniently(self):
+        done = subprocess.CompletedProcess([], 0, stdout=b"a stray \xff byte\n", stderr=None)
+        with patch.object(collab.subprocess, "run", return_value=done) as ran:
+            self.assertEqual(collab.job_log("11"), "a stray \ufffd byte\n")
+        self.assertEqual(ran.call_args.args[0], ["gh", "api", f"repos/{collab.REPOSITORY}/actions/jobs/11/logs"])
+        self.assertNotIn("text", ran.call_args.kwargs)
+        refused = subprocess.CompletedProcess([], 1, stdout=b"Not Found", stderr=None)
+        with patch.object(collab.subprocess, "run", return_value=refused):
+            self.assertIsNone(collab.job_log("11"))
+
+    def printed(self, function, *args):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            result = function(*args)
+        return result, out.getvalue().splitlines()
+
+    def test_ship_explains_only_what_binds(self):
+        rows = [self.row("published-build", job=10), self.row("rust-warnings", job=13), self.row("cargo-test", job=11)]
+        with patch.object(collab, "why_failed", return_value=["why …", "  FAIL x"]) as why:
+            _, lines = self.printed(collab.explain_failed_checks, rows)
+        self.assertEqual(lines, ["why …", "  FAIL x"])
+        self.assertEqual([job["name"] for job in why.call_args.args[0]], ["rust-warnings", "cargo-test"])
+        for name in (*collab.REQUIRED_CHECKS, *collab.FOLDED_CHECKS):
+            with self.subTest(name=name), patch.object(collab, "why_failed", return_value=[]) as why:
+                collab.explain_failed_checks([self.row(name)])
+                self.assertEqual([job["name"] for job in why.call_args.args[0]], [name])
+
+    def test_a_reason_that_cannot_be_read_never_hides_the_verdict(self):
+        """`ship` is about to say the gate failed; nothing here may raise
+        in its place."""
+        for error in (collab.CommandError("gh failed"), json.JSONDecodeError("bad", "", 0),
+                      OSError("no gh"), KeyError("job")):
+            with self.subTest(error=error), patch.object(collab, "why_failed", side_effect=error):
+                _, lines = self.printed(collab.explain_failed_checks, [self.row("cargo-test")])
+                self.assertEqual(len(lines), 1)
+                self.assertTrue(lines[0].startswith("note: the reason could not be read ("), lines)
+                self.assertIn("python3 tools/civvis_collab.py why", lines[0])
+
+    def command(self, *argv, pr=None, run_jobs=None):
+        args = collab.build_parser().parse_args(["why", *argv])
+        self.assertIs(args.func, collab.why_command)
+        patches = {
+            "gh_json": mock.Mock(return_value=pr),
+            "current_pr": mock.Mock(return_value=pr),
+            "repo_root": mock.Mock(return_value=Path("/repo")),
+            "failed_jobs_of_run": mock.Mock(return_value=run_jobs or []),
+            "why_failed": mock.Mock(side_effect=lambda jobs: [f"why {job['name']} failed" for job in jobs]),
+        }
+        with mock.patch.multiple(collab, **patches):
+            code, lines = self.printed(args.func, args)
+        self.assertEqual(code, 0)
+        return lines, patches
+
+    def test_why_reads_this_tasks_pull_request_unless_told_another(self):
+        pr = {"number": 7, "statusCheckRollup": [self.row("cargo-test"), self.row("scope", "SUCCESS", job=2)]}
+        lines, calls = self.command(pr=pr)
+        self.assertEqual(lines, ["why cargo-test failed"])
+        calls["current_pr"].assert_called_once_with(Path("/repo"))
+        calls["gh_json"].assert_not_called()
+        lines, calls = self.command("--pr", "7", pr=pr)
+        self.assertEqual(lines, ["why cargo-test failed"])
+        calls["current_pr"].assert_not_called()
+        self.assertEqual(calls["gh_json"].call_args.args[0][:3], ("pr", "view", "7"))
+        self.assertIn("statusCheckRollup", calls["gh_json"].call_args.args[0][-1])
+
+    def test_why_says_so_when_nothing_has_failed(self):
+        green = {"number": 7, "statusCheckRollup": [self.row("cargo-test", "SUCCESS")]}
+        self.assertEqual(self.command(pr=green)[0], ["no check of PR #7 has failed"])
+        waiting = {"number": 7, "statusCheckRollup": [
+            self.row("cargo-test", "", status="IN_PROGRESS"), self.row("scope", "", job=2, status="QUEUED"),
+            self.row("paired-cost", "SUCCESS", job=3)]}
+        self.assertEqual(self.command(pr=waiting)[0], ["no check of PR #7 has failed (2 still at work)"])
+        self.assertEqual(self.command(pr={"number": 7})[0], ["no check of PR #7 has failed"])
+        self.assertEqual(self.command("--run", "5")[0], ["no check of run 5 has failed"])
+
+    def test_why_reads_a_run_by_its_id_or_its_address(self):
+        jobs = [{"name": "published-build", "job": "14", "url": "u"}]
+        for said in ("49105045112", " 49105045112 ",
+                     "https://github.test/o/r/actions/runs/49105045112",
+                     "https://github.test/o/r/actions/runs/49105045112/job/151051661130",
+                     "https://github.test/o/r/actions/runs/49105045112/attempts/2"):
+            with self.subTest(said=said):
+                lines, calls = self.command("--run", said, run_jobs=jobs)
+                self.assertEqual(lines, ["why published-build failed"])
+                calls["failed_jobs_of_run"].assert_called_once_with("49105045112")
+                calls["current_pr"].assert_not_called()
+        for said in ("main", "https://github.test/o/r/pull/7382", "12a"):
+            with self.subTest(said=said), self.assertRaisesRegex(collab.CommandError, "not a run id"):
+                self.command("--run", said)
+
+
+class RedOnMainTests(unittest.TestCase):
+    """`start` says when `main`'s own run is red."""
+
+    RUN = {"id": 77, "conclusion": "failure", "head_sha": "0123456789abcdef",
+           "html_url": "https://github.test/o/r/actions/runs/77"}
+    JOBS = {"jobs": [
+        {"name": "scope", "conclusion": "success", "steps": []},
+        {"name": "collaboration-policy", "conclusion": "failure", "steps": [
+            {"name": "Run actions/checkout@v4", "conclusion": "success"},
+            {"name": "Test the repository tooling", "conclusion": "failure"},
+            {"name": "Validate branch, ownership, overlap, and commits", "conclusion": "skipped"},
+            {"name": "Post Run actions/checkout@v4", "conclusion": "failure"}]},
+    ]}
+
+    def ask(self, answers):
+        """`red_on_main` against a GitHub that answers each path from `answers`
+        (a prefix of the path -> (status, body))."""
+        asked = []
+
+        def api(path):
+            asked.append(path)
+            for prefix, answer in answers.items():
+                if prefix in path:
+                    return answer
+            return 1, None
+
+        with patch.object(collab, "gh_api_optional", side_effect=api):
+            return collab.red_on_main(), asked
+
+    def test_a_green_main_says_nothing_and_asks_once_a_workflow(self):
+        green = (0, {"workflow_runs": [{**self.RUN, "conclusion": "success"}]})
+        lines, asked = self.ask({"/workflows/": green})
+        self.assertEqual(lines, [])
+        self.assertEqual(len(asked), len(collab.MAIN_WORKFLOWS))
+        for path, workflow in zip(asked, collab.MAIN_WORKFLOWS):
+            self.assertIn(f"/actions/workflows/{workflow}/runs?", path)
+            # The newest finished run of a push to main: one still running is
+            # no verdict, and a pull request's run is not main's.
+            for said in ("branch=main", "event=push", "status=completed", "per_page=1"):
+                self.assertIn(said, path)
+
+    def test_a_red_run_is_named_with_the_job_and_step_that_failed(self):
+        lines, asked = self.ask({
+            "/workflows/collaboration-policy.yml/": (0, {"workflow_runs": [self.RUN]}),
+            "/workflows/tests.yml/": (0, {"workflow_runs": [{**self.RUN, "conclusion": "success"}]}),
+            "/runs/77/jobs": (0, self.JOBS)})
+        (line,) = lines
+        self.assertTrue(line.startswith(
+            'note: main is red: collaboration-policy at "Test the repository tooling" '
+            "failed on 012345678 (https://github.test/o/r/actions/runs/77). "), line)
+        self.assertIn("that repair is worth a task of its own", line)
+        self.assertIn("`python3 tools/civvis_collab.py why --run 77` says what failed. ", line)
+        self.assertNotIn("scope", line)
+        self.assertEqual(len(asked), 3)
+
+    def test_both_workflows_red_are_both_said(self):
+        red = (0, {"workflow_runs": [self.RUN]})
+        lines, _ = self.ask({"/workflows/": red, "/runs/77/jobs": (0, self.JOBS)})
+        self.assertEqual(len(lines), 2)
+
+    def test_a_run_whose_jobs_cannot_be_read_is_still_said(self):
+        lines, _ = self.ask({"/workflows/collaboration-policy.yml/": (0, {"workflow_runs": [self.RUN]}),
+                             "/workflows/tests.yml/": (0, {"workflow_runs": []})})
+        (line,) = lines
+        self.assertIn("main is red: collaboration-policy.yml failed on 012345678", line)
+
+    def test_only_a_failure_counts_and_an_unanswered_question_is_silence(self):
+        for conclusion in ("success", "cancelled", "skipped", "timed_out", None):
+            with self.subTest(conclusion=conclusion):
+                lines, _ = self.ask({"/workflows/": (0, {"workflow_runs": [{**self.RUN, "conclusion": conclusion}]})})
+                self.assertEqual(lines, [])
+        for answer in ((1, None), (0, None), (0, {}), (0, {"workflow_runs": []}),
+                       (1, {"workflow_runs": [self.RUN]})):
+            with self.subTest(answer=answer):
+                lines, _ = self.ask({"/workflows/": answer})
+                self.assertEqual(lines, [])
+
+    def test_start_says_it_after_the_claim_is_made(self):
+        """Read from the source: `start` creates a worktree and a pull
+        request, which a unit test should not."""
+        source = Path(collab.__file__).read_text(encoding="utf-8")
+        start = source[source.index("def start_task("):source.index("\n\n\n", source.index("def start_task("))]
+        self.assertIn('    print(f"draft PR: {result.stdout.strip()}")\n'
+                      "    for line in red_on_main():\n"
+                      "        print(line)\n"
+                      "    return 0", start)
 
 
 class NameSetMergeTests(unittest.TestCase):
