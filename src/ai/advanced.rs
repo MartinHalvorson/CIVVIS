@@ -12456,6 +12456,10 @@ pub struct AdvancedAi {
     /// lane. Set on the retarget and never cleared, like the retarget;
     /// read only by `handed-lane-keeps-the-competition`.
     took_the_diplomatic_lane: bool,
+    /// `thin-majority-keeps-the-corps`: a rival major that follows our faith
+    /// by no more than half its cities plus one keeps its holdouts as campaign
+    /// targets. See `advanced/religion_majorities.rs`. Opt-in.
+    thin_majority_keeps_the_corps: bool,
 }
 
 /// Science weight floor at the start of a game, and at its very end.
@@ -26012,7 +26016,7 @@ impl AdvancedAi {
                     .trade_capacity(pid)
                     .saturating_sub(g.active_routes(pid))
                     .max(0) as usize;
-                let usable_capacity = open_capacity.min(self.trade_route_opportunity_count(g, pid));
+                let usable_capacity = BasicAi::open_trade_pairs(g, pid, open_capacity);
                 if counts.traders < usable_capacity && barbarian_trade_safe {
                     let opportunity = self
                         .best_trade_route_origin(g, pid, city.pos, plan.strategy)
@@ -27391,20 +27395,6 @@ impl AdvancedAi {
                     .total_cmp(&right.0)
                     .then_with(|| right.1.cmp(&left.1))
             })
-    }
-
-    /// Count destinations, not origin/destination pairs: final-patch Civ VI
-    /// permits only one active route to a destination per empire.
-    fn trade_route_opportunity_count(&self, g: &Game, pid: usize) -> usize {
-        let origins = g.player_city_ids(pid);
-        g.cities
-            .values()
-            .filter(|destination| {
-                origins
-                    .iter()
-                    .any(|origin| g.can_establish_trade_route(pid, *origin, destination.id))
-            })
-            .count()
     }
 
     /// Best city in which an idle or newly completed Trader can begin a

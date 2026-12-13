@@ -1449,6 +1449,10 @@ impl AdvancedAi {
         /// unique improvement closes a near-miss Dark Age; see
         /// `advanced/unique_improvement_closes_the_age.rs`.
         unique_improvement_closes_the_dark_age => enable_unique_improvement_closes_the_dark_age, disable_unique_improvement_closes_the_dark_age;
+        /// Opt-in gene `thin-majority-keeps-the-corps`: a converted major at
+        /// half plus one keeps the corps; see
+        /// `advanced/religion_majorities.rs`.
+        thin_majority_keeps_the_corps => enable_thin_majority_keeps_the_corps, disable_thin_majority_keeps_the_corps;
         /// Opt-in gene `winning-capital-calls-every-taker`: the city whose
         /// capture wins calls takers from any distance once its walls are
         /// down; see `advanced/falling_city_takers.rs`.
