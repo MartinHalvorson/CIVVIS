@@ -509,6 +509,10 @@ impl AdvancedAi {
         /// its engines or a war party stand near; see
         /// `advanced/duel_war_learns_the_castle_2.rs`.
         duel_war_learns_the_castle_2 => enable_duel_war_learns_the_castle_2, disable_duel_war_learns_the_castle_2;
+        /// Opt-in gene `delegated-settler-asks-the-walker`: the delegated city
+        /// governor starts a Settler only from a city the site gate admits
+        /// one from; see `advanced/delegated_settler_asks_the_walker.rs`.
+        delegated_settler_asks_the_walker => enable_delegated_settler_asks_the_walker, disable_delegated_settler_asks_the_walker;
         // ---- append: e-f --------------------------------------------
         /// Opt-in `faith-strike-wipes-the-spreaders`; see
         /// `AdvancedAi::faith_strike_wipes_the_spreaders`.
