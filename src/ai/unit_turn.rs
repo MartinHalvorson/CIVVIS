@@ -17,6 +17,12 @@
 use super::*;
 use crate::shared_sort::SharedSort;
 
+enum HealingPriority {
+    City,
+    Friendly,
+    Neutral,
+}
+
 impl BasicAi {
     /// A remembered capture objective is actionable only while the city still
     /// belongs to a hostile civilization. It can be retained before a formal
@@ -200,8 +206,64 @@ impl BasicAi {
             .collect()
     }
 
-    /// Every route target [`Self::safe_healing_step`] would select before it
-    /// asks the moving unit for a path.
+    /// An observed city and the territory claim beneath it can have
+    /// different owners. Check both before giving a city first priority.
+    fn healing_priority(
+        g: &Game,
+        pid: usize,
+        position: Pos,
+        claim: Option<u32>,
+        city_here: Option<u32>,
+    ) -> Option<HealingPriority> {
+        let friendly = |owner| owner == pid || g.suzerain_of(owner) == Some(pid);
+        let friendly_owner = claim
+            .and_then(|city| g.cities.get(&city))
+            .is_some_and(|city| friendly(city.owner));
+        let healing = g.healing_location(pid, position).rate();
+        if (friendly_owner && healing < 15) || (!friendly_owner && healing != 10) {
+            return None;
+        }
+        Some(
+            if city_here.is_some_and(|city| friendly(g.cities[&city].owner)) {
+                HealingPriority::City
+            } else if friendly_owner {
+                HealingPriority::Friendly
+            } else {
+                HealingPriority::Neutral
+            },
+        )
+    }
+
+    /// A centre always shelters a garrison. The city set is independent
+    /// of which tiles hostile units and districts cover.
+    fn healing_cities(g: &Game, pid: usize) -> crate::fast_map::FastSet<Pos> {
+        let eligible = |pos| {
+            g.map.get(pos).is_some_and(|tile| {
+                matches!(
+                    Self::healing_priority(g, pid, pos, tile.owner_city, g.city_at(pos)),
+                    Some(HealingPriority::City)
+                )
+            })
+        };
+        let mut cities = crate::fast_map::FastSet::default();
+        for position in g.indexed_city_positions() {
+            let Some(pos) = position else {
+                return g
+                    .map
+                    .tiles
+                    .keys()
+                    .copied()
+                    .filter(|&p| eligible(p))
+                    .collect();
+            };
+            if eligible(pos) {
+                cities.insert(pos);
+            }
+        }
+        cities
+    }
+
+    /// The complete set of recovery sites, used when the city search fails.
     ///
     /// ★★★★ THE KEY COVERS EVERY READ, NOT JUST THE OBVIOUS MAP. The exact
     /// hostile-envelope `Arc` protects coverage, while
@@ -263,29 +325,21 @@ impl BasicAi {
                 }
                 continue;
             }
-            let friendly_owner = tile
-                .owner_city
-                .and_then(|city| g.cities.get(&city))
-                .is_some_and(|city| city.owner == pid || g.suzerain_of(city.owner) == Some(pid));
-            let healing = g.healing_location(pid, position).rate();
-            if (friendly_owner && healing < 15) || (!friendly_owner && healing != 10) {
+            let Some(priority) =
+                Self::healing_priority(g, pid, position, tile.owner_city, city_here)
+            else {
                 continue;
-            }
+            };
             let garrisoned = city_here.is_some() || g.defending_district_at(position).is_some();
             if !garrisoned && covered_or_struck(position) {
                 continue;
             }
-            let city = city_here.is_some_and(|city| {
-                let owner = g.cities[&city].owner;
-                owner == pid || g.suzerain_of(owner) == Some(pid)
-            });
-            if city {
-                cities.insert(position);
-            } else if friendly_owner {
-                friendly_tiles.insert(position);
-            } else {
-                neutral_tiles.insert(position);
-            }
+            let goals = match priority {
+                HealingPriority::City => &mut cities,
+                HealingPriority::Friendly => &mut friendly_tiles,
+                HealingPriority::Neutral => &mut neutral_tiles,
+            };
+            goals.insert(position);
         }
         let targets = std::sync::Arc::new(SafeHealingTargets {
             cities,
@@ -309,24 +363,18 @@ impl BasicAi {
         uid: u32,
         envelopes: &std::sync::Arc<AttackEnvelopes>,
     ) -> Option<Pos> {
-        // ★★★★ THIS WALKS THE WHOLE MAP, ONCE PER RECOVERING UNIT PER TURN,
-        // and it used to price every tile with `evacuation_tile` — a defender
-        // strength, every covering enemy's attack strength, and a scan of
-        // every hostile city with `is_at_war` per city — 3,404 times per unit
-        // on a 74×46 map. That was half the simulator after #2059. The scan
-        // only keeps a tile whose incoming damage is exactly zero, and
-        // `evacuation_incoming_damage` is zero precisely when the tile is a
-        // garrison district or lies outside every enemy envelope AND out of
-        // strike range of every hostile walled city and encampment (each
-        // covering source contributes at least the clamp's floor of one).
-        // So the safety test is a set lookup, computed once, and the tile
-        // loop pays only for its heal-rate read — under a query-memo scope, so
-        // `suzerain_of` is answered once per minor, not once per tile.
+        // A route to a city settles the choice. Only the other two
+        // priorities need a map scan and the coverage of hostile sources.
+        // Keep the movement check after choosing the first route.
         let _memo = g.query_memo();
-        let targets = self.safe_healing_targets(g, pid, envelopes);
-        g.route_step_to_any(uid, &targets.cities)
-            .or_else(|| g.route_step_to_any(uid, &targets.friendly_tiles))
-            .or_else(|| g.route_step_to_any(uid, &targets.neutral_tiles))
+        let cities = Self::healing_cities(g, pid);
+        g.route_step_to_any(uid, &cities)
+            .or_else(|| {
+                let targets = self.safe_healing_targets(g, pid, envelopes);
+                debug_assert_eq!(targets.cities, cities);
+                g.route_step_to_any(uid, &targets.friendly_tiles)
+                    .or_else(|| g.route_step_to_any(uid, &targets.neutral_tiles))
+            })
             .filter(|next| g.can_move(uid, *next))
     }
 
