@@ -327,24 +327,32 @@ pub fn take_turn(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
                 &mut refused,
                 &mut ai.refused_city_sites,
             );
+            // Each order goes through the executor's own per-order step, as
+            // `execute_frame_recorded` sends it. Only a refusal that would
+            // have stopped the frame (`None`) is stepped past and journalled:
+            // a refused deal or economic order never stopped one.
             let mut stepped = Vec::new();
-            let alone = Default::default();
-            for order in ordinary {
+            for (seat, action) in ordinary {
                 if game.current != pid || game.winner.is_some() {
                     break;
                 }
-                let before = refusal_count(game, pid);
-                changed |= execute_frame_recorded(
+                if *seat != pid || matches!(action, Action::EndTurn) {
+                    continue;
+                }
+                match execute_observed_action_recorded(
                     game,
                     pid,
-                    &alone,
-                    std::iter::once(order),
+                    action,
                     &mut executed_movement,
                     &mut refused,
                     &mut ai.refused_city_sites,
-                );
-                if refusal_count(game, pid) != before {
-                    stepped.push(&order.1);
+                ) {
+                    Some(refresh) => changed |= refresh,
+                    None if game.current == pid && game.winner.is_none() => {
+                        changed = true;
+                        stepped.push(action);
+                    }
+                    None => break,
                 }
             }
             ai.note_frame_steps_past_a_refusal(game, pid, &stepped);

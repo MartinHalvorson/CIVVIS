@@ -208,8 +208,14 @@ green; something simply asserts a fact that nothing verifies.
 
 - Keep tasks small and single-purpose. Split independent work into independent
   branches and PRs.
-- Before marking a PR ready, merge the latest `origin/main`, run the validation
-  required by `CONTRIBUTING.md`, and record the results in the PR.
+- Before a PR becomes ready, run the validation required by `CONTRIBUTING.md`
+  and record the results in the PR. Bringing the branch up to the latest
+  `origin/main` is `ship`'s step, not yours: it merges `main` and starts the
+  gate again, unless the head you pushed already has a gate run that is still
+  fresh, which it then keeps (`docs/VERSION_CONTROL.md`, "Update and
+  integrate"). Merge `main` by hand when you need what is on it or it
+  conflicts, not as a last step before `ship`: a merge pushed then throws
+  away the gate run the head had and waits for another.
 - A finished feature is not finished at a local commit or draft PR. Once the
   implementation works, the worktree is clean, the PR summary is final, and
   every validation checkbox is accurate, run:
@@ -221,7 +227,11 @@ green; something simply asserts a fact that nothing verifies.
   Stay with the command until it reports the squash merge and, on a production
   spectator host, the live revision. If it stops on a conflict, failed check,
   or permission boundary, resolve or report that concrete blocker; never leave
-  completed work waiting silently in a draft PR.
+  completed work waiting silently in a draft PR. When it stops on a failed
+  check it prints, above the error, which tests failed and what each said;
+  `python3 tools/civvis_collab.py why` prints the same at any time (`--pr N`
+  for another pull request, `--run ID` for a run on `main`), so do not fetch
+  the job's log to find it: fix everything it lists, then push once.
 - **While a PR's checks are in flight, leave its head alone**: do not push to
   it, merge `main` into it, or edit its body. Every refreshed head cancels the
   in-flight CI run and restarts the ~7-minute gate; chasing a busy trunk this

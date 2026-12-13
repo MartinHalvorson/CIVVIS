@@ -806,6 +806,109 @@ check("two-ring combat retreat identifies the escape", has(lastEvent("settler_ca
 	and has(lastEvent("settler_capture_escape"), '"sent":[3,1]'), true)
 check("two-ring combat retreat is not counted as a hold", has(lastEvent("orders"), '"settler_barbarian_combat_capture_held":0'), true)
 
+-- No tile out of reach is not a reason to hold where the threat already
+-- stands adjacent.  Live run 20261213T005314Z t41: a Warrior at distance 1,
+-- the brain's retreat two tiles away refused because the Warrior's BaseMoves
+-- reached it, the Settler held at distance 1 and was captured.  The reachable
+-- tile farther from the only threat is taken instead.
+reset()
+host.units[61] = { id = 61, kind = "UNIT_SETTLER", x = 1, y = 2, moves = 2 }
+host.barbarians[105] = { id = 105, kind = "UNIT_WARRIOR", x = 1, y = 3, moves = 0 }
+host.paths["61:" .. plotIndex(1, 1)] = {
+	plots = { plotIndex(1, 2), plotIndex(1, 1) }, turns = { 0, 1 } }
+applyOrders(player, PID, 7, { row(61, "MOVE_TO", 1, 1) })
+check("adjacent threat: the farther reachable leg is sent", ops(61), "UNITOPERATION_MOVE_TO@1,1")
+check("adjacent threat: the escape is marked lesser",
+	has(lastEvent("settler_capture_escape"), '"lesser":true')
+	and has(lastEvent("settler_capture_escape"), '"sent":[1,1]')
+	and has(lastEvent("settler_capture_escape"), '"nearest":2')
+	and has(lastEvent("settler_capture_escape"), '"from_nearest":1'), true)
+check("adjacent threat: counted as lesser exposure, not a hold",
+	has(lastEvent("orders"), '"settler_capture_lesser_exposure":1')
+	and has(lastEvent("orders"), '"settler_barbarian_combat_capture_held":0'), true)
+
+-- A tile no less exposed than the Settler's own is no escape: the hold stands.
+reset()
+host.units[62] = { id = 62, kind = "UNIT_SETTLER", x = 1, y = 2, moves = 2 }
+host.barbarians[106] = { id = 106, kind = "UNIT_WARRIOR", x = 1, y = 3, moves = 0 }
+host.paths["62:" .. plotIndex(2, 2)] = {
+	plots = { plotIndex(1, 2), plotIndex(2, 2) }, turns = { 0, 1 } }
+applyOrders(player, PID, 7, { row(62, "MOVE_TO", 2, 2) })
+check("equal exposure: the leg is still held", ops(62), "")
+check("equal exposure: counted as a hold, not lesser",
+	has(lastEvent("orders"), '"settler_barbarian_combat_capture_held":1')
+	and has(lastEvent("orders"), '"settler_capture_lesser_exposure":0'), true)
+
+-- A combat unit on the Settler's tile may be what keeps it.  The live t41
+-- Settler stood with a 35-hp Warrior the brain had priced as outmatched, and
+-- the brain's own leg was the retreat: that leg is taken.
+reset()
+host.units[65] = { id = 65, kind = "UNIT_SETTLER", x = 1, y = 2, moves = 2 }
+host.units[66] = { id = 66, kind = "UNIT_WARRIOR", x = 1, y = 2, moves = 2 }
+host.barbarians[107] = { id = 107, kind = "UNIT_WARRIOR", x = 1, y = 3, moves = 0 }
+host.paths["65:" .. plotIndex(1, 1)] = {
+	plots = { plotIndex(1, 2), plotIndex(1, 1) }, turns = { 0, 1 } }
+applyOrders(player, PID, 7, { row(65, "MOVE_TO", 1, 1) })
+check("stacked guard: the brain's retreat leg is sent", ops(65), "UNITOPERATION_MOVE_TO@1,1")
+check("stacked guard: the retreat is a lesser escape",
+	has(lastEvent("settler_capture_escape"), '"lesser":true'), true)
+
+-- With the guard on its tile and a planner leg that does not retreat, the
+-- Settler is not taken from its guard for a lone tile: the hold stands.
+reset()
+host.units[67] = { id = 67, kind = "UNIT_SETTLER", x = 1, y = 2, moves = 2 }
+host.units[68] = { id = 68, kind = "UNIT_WARRIOR", x = 1, y = 2, moves = 2 }
+host.barbarians[108] = { id = 108, kind = "UNIT_WARRIOR", x = 1, y = 3, moves = 0 }
+host.paths["67:" .. plotIndex(2, 2)] = {
+	plots = { plotIndex(1, 2), plotIndex(2, 2) }, turns = { 0, 1 } }
+host.paths["67:" .. plotIndex(1, 1)] = {
+	plots = { plotIndex(1, 2), plotIndex(1, 1) }, turns = { 0, 1 } }
+applyOrders(player, PID, 7, { row(67, "MOVE_TO", 2, 2) })
+check("stacked guard, onward leg: the Settler holds with its guard", ops(67), "")
+check("stacked guard, onward leg: no lesser escape",
+	has(lastEvent("orders"), '"settler_capture_lesser_exposure":0')
+	and has(lastEvent("orders"), '"settler_barbarian_combat_capture_held":1'), true)
+
+-- Ranking: fewer threats reaching first, then the nearest threat farthest.
+-- Origin (5,5): T1 at (5,4) adjacent and T2 at (7,5) two away both reach it.
+-- (4,5): only T1 reaches, at 1.  (6,5): both reach, nearest 1 -- no better.
+-- (5,6): both reach, nearest 2 -- better than the origin, but behind (4,5).
+reset()
+UnitManager.GetReachableMovement = nil
+host.units[64] = { id = 64, kind = "UNIT_SETTLER", x = 5, y = 5, moves = 2 }
+for _, p in ipairs({ { 4, 5 }, { 6, 5 }, { 5, 6 } }) do
+	host.paths["64:" .. plotIndex(p[1], p[2])] = {
+		plots = { plotIndex(5, 5), plotIndex(p[1], p[2]) }, turns = { 0, 1 } }
+end
+local lesserEscape
+local lesserThreats = { { x = 5, y = 4 }, { x = 7, y = 5 } }
+local function withinTwo(threat, x, y)
+	return Map.GetPlotDistance(x, y, threat.x, threat.y) <= 2
+end
+lesserEscape = CivvisBoard.findSettlerCaptureEscape(unitObject(host.units[64]), 5, 5, 6, 5,
+	lesserThreats, withinTwo, PID)
+check("lesser is opt-in: without it no exposed tile is an escape", lesserEscape, nil)
+lesserEscape = CivvisBoard.findSettlerCaptureEscape(unitObject(host.units[64]), 5, 5, 6, 5,
+	lesserThreats, withinTwo, PID, true)
+check("lesser ranks fewer reaching threats first", lesserEscape and (lesserEscape.x .. "," .. lesserEscape.y), "4,5")
+check("lesser reports both exposures", lesserEscape and (lesserEscape.reaching .. "/" .. lesserEscape.fromReaching), "1/2")
+host.paths["64:" .. plotIndex(4, 5)] = nil
+lesserEscape = CivvisBoard.findSettlerCaptureEscape(unitObject(host.units[64]), 5, 5, 6, 5,
+	lesserThreats, withinTwo, PID, true)
+check("lesser then takes the same count from farther", lesserEscape and (lesserEscape.x .. "," .. lesserEscape.y), "5,6")
+host.paths["64:" .. plotIndex(5, 6)] = nil
+lesserEscape = CivvisBoard.findSettlerCaptureEscape(unitObject(host.units[64]), 5, 5, 6, 5,
+	lesserThreats, withinTwo, PID, true)
+check("lesser never takes a tile no better than the origin", lesserEscape, nil)
+host.paths["64:" .. plotIndex(8, 8)] = {
+	plots = { plotIndex(5, 5), plotIndex(8, 8) }, turns = { 0, 1 } }
+UnitManager.GetReachableMovement = function() return { plotIndex(8, 8) } end
+lesserEscape = CivvisBoard.findSettlerCaptureEscape(unitObject(host.units[64]), 5, 5, 6, 5,
+	lesserThreats, withinTwo, PID, true)
+check("a fully safe tile still wins over every lesser one",
+	lesserEscape and (lesserEscape.x .. "," .. lesserEscape.y .. ":" .. tostring(lesserEscape.lesser)), "8,8:nil")
+UnitManager.GetReachableMovement = nil
+
 -- Gran Colombia and roads can expose escapes beyond the fallback's two rings.
 -- Host movement candidates still need a same-turn path and threat clearance.
 reset()
@@ -924,7 +1027,11 @@ host.cities[1] = nil
 terrainPlots[plotIndex(0, 1)] = nil
 host.ops = {}
 applyOrders(player, PID, 7, { row(61, "MOVE_TO", 1, 2) })
-check("without the city the cornered Settler holds", ops(61), "")
+-- Without the city, (0,1) is still two tiles from the Swordsman where the
+-- Settler's own tile is one: the less exposed tile is taken, not a hold.
+check("without the city the cornered Settler steps off the doorstep", ops(61), "UNITOPERATION_MOVE_TO@0,1")
+check("without the city the step is a lesser escape, not shelter",
+	has(lastEvent("settler_capture_escape"), '"lesser":true'), true)
 
 -- Standing in our city, a Settler whose leg is covered stays put: the city is
 -- not an exposed tile to flee from, even when an open tile is safe.

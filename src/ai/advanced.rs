@@ -8191,6 +8191,14 @@ pub struct AdvancedAi {
     /// Settler's home anchor stable after another Settler founds a city while
     /// it is still walking. Unit-keyed and remapped with the live bridge.
     early_settler_homes: BTreeMap<u32, Pos>,
+    /// Settlers `stranded-settler-leaves-the-corridor` released from their
+    /// early corridor. `remember_early_settler_home` anchors any Settler that
+    /// stands in the one-city capital and has no home yet, so without this the
+    /// release was undone the next turn for a Settler released IN the capital:
+    /// live Immortal civvis-t1*-20261212T171044Z logged the release at the
+    /// capital (46,18) on every turn from 25 to 55 and held one city at turn 50.
+    /// Unit-keyed and remapped with the live bridge; filled only by that gene.
+    early_settler_released: BTreeSet<u32>,
     /// `first-granary-reserve-3`: version one's rule (population within one
     /// of housing, no Granary) reaches the delegated city governor too, and an
     /// Aqueduct follows the Granary while the city is still housing-bound. See
@@ -8908,6 +8916,10 @@ pub struct AdvancedAi {
     /// `holdable-land-outwaits-the-queue`: the turn the claim's current run
     /// of queue-held refusals began. Kept only with the gene on.
     holdable_land_queue_wait: std::cell::Cell<Option<u32>>,
+    /// `handed-lane-keeps-the-competition`: a seat handed the Diplomatic
+    /// lane keeps the racer's competition claim. See
+    /// `advanced/diplo_competition_claim.rs`. Opt-in.
+    handed_lane_keeps_the_competition: bool,
     // ---- append: l-o ------------------------------------------------
     /// `opening-builder-keeps-the-defender-gold`: the opening Builder purchase
     /// leaves the watched capital's defender Gold in the bank. See
@@ -10435,6 +10447,11 @@ pub struct AdvancedAi {
     /// spreaders kept home, and (faithless) the homeland pass. See
     /// `AdvancedAi::religion_seat_or_domination`. Off by default.
     religion_seat_defends_its_faith: bool,
+    /// `religion-seat-enhances-before-the-inquisition`: a Religion seat's
+    /// Apostle evangelizes the missing beliefs before the defensive
+    /// Inquisition while no rival faith holds a city of ours. See
+    /// `advanced/religion_seat_enhances_before_the_inquisition.rs`. Opt-in.
+    religion_seat_enhances_before_the_inquisition: bool,
     /// `retainers-garrison-the-short-cities`: with Retainers slotted, an idle
     /// soldier garrisons each Amenity-short city. The behaviour lives on
     /// `BasicAi::retainers_garrison_the_short_cities`. Off by default.
@@ -11859,6 +11876,11 @@ pub struct AdvancedAi {
     /// ground corps forecasts a capture. See
     /// `advanced/surge_arm_yields_to_the_capture.rs`. Opt-in.
     surge_arm_yields_to_the_capture: bool,
+    /// `statue-claim-counts-to-twenty`: every seat the wonder claim serves
+    /// starts the Statue of Liberty past the 30-turn bar when its four
+    /// points, with the Congress's before it lands, make twenty. See
+    /// `advanced/statue_claim_counts_to_twenty.rs`. Off by default.
+    statue_claim_counts_to_twenty: bool,
     // ---- append: t-z ------------------------------------------------
     /// `unbreachable-capital-yields-the-front`: a finishing capital at full
     /// health behind full walls our land guns cannot breach yields the
@@ -12413,6 +12435,10 @@ pub struct AdvancedAi {
     /// queue. See `advanced/trade_district_spares_the_claimed_zone.rs`.
     /// Opt-in.
     trade_district_spares_the_claimed_zone: bool,
+    /// `diplomatic-lead-takes-the-lane` has handed this seat the Diplomatic
+    /// lane. Set on the retarget and never cleared, like the retarget;
+    /// read only by `handed-lane-keeps-the-competition`.
+    took_the_diplomatic_lane: bool,
 }
 
 /// Science weight floor at the start of a game, and at its very end.
@@ -14030,6 +14056,9 @@ mod spy_targets;
 mod stacked_shooter_steps_out;
 /// `stacked-soldiers-step-apart`: see `advanced/stacked_soldiers_step_apart.rs`.
 mod stacked_soldiers_step_apart;
+/// `statue-claim-counts-to-twenty`: see
+/// `advanced/statue_claim_counts_to_twenty.rs`.
+mod statue_claim_counts_to_twenty;
 /// `statue-claim-outlasts-the-army-hold`: see
 /// `advanced/statue_claim_outlasts_the_army_hold.rs`.
 mod statue_claim_outlasts_the_army_hold;
@@ -14751,6 +14780,7 @@ impl AdvancedAi {
         self.settler_dead_sites.clear();
         self.settler_last_seen.clear();
         self.early_settler_homes.clear();
+        self.early_settler_released.clear();
         self.hostile_last_seen.clear();
         self.settler_vanished.clear();
         self.forget_taken_civilians();
@@ -14835,6 +14865,11 @@ impl AdvancedAi {
         // longer carries waits for the next reading. Empty with the gene off.
         self.remap_taken_civilian_watch(map);
         self.early_settler_homes = remap(&self.early_settler_homes);
+        self.early_settler_released = self
+            .early_settler_released
+            .iter()
+            .filter_map(|uid| map.get(uid).copied())
+            .collect();
         self.summoned_guard_turn = self
             .summoned_guard_turn
             .iter()
@@ -30800,6 +30835,9 @@ mod religion_seat_charts_the_rivals;
 mod religion_seat_counts_the_pressure;
 /// A drained founder uses upkeep relief before losing its standing army.
 mod religion_seat_cuts_the_upkeep;
+/// `religion-seat-enhances-before-the-inquisition`: see
+/// `advanced/religion_seat_enhances_before_the_inquisition.rs`.
+mod religion_seat_enhances_before_the_inquisition;
 /// `religion-seat-fields-apostles` and `religion-seat-takes-the-faith-beliefs`:
 /// see `advanced/religion_seat_fields_apostles.rs`.
 mod religion_seat_fields_apostles;

@@ -6689,6 +6689,14 @@ pub const GENES: &[Gene] = &[
     // against the leaders' 11-14 from t63 to t102). Opt-in; see
     // `advanced/holdable_land_outwaits_the_queue.rs`.
     Gene { tag: "holdable-land-outwaits-the-queue", field: "holdable_land_outwaits_the_queue", kind: Kind::OptIn, enable: AdvancedAi::enable_holdable_land_outwaits_the_queue, disable: AdvancedAi::disable_holdable_land_outwaits_the_queue },
+    // Live 2026-12-11..13: 18 games had the diplomatic-lead-takes-the-lane
+    // handover; 11 claimed competitions before it and none after it, because
+    // the retarget hands the claim to the Diplomatic seat's gene, which is
+    // off. Four were lost to Science on 16-19 points (072004Z on 19). With
+    // the gene and racer-seat-claims-the-competition on, a handed seat keeps
+    // the racer's claim (a competition it trails and can still win). Opt-in;
+    // see `advanced/diplo_competition_claim.rs`.
+    Gene { tag: "handed-lane-keeps-the-competition", field: "handed_lane_keeps_the_competition", kind: Kind::OptIn, enable: AdvancedAi::enable_handed_lane_keeps_the_competition, disable: AdvancedAi::disable_handed_lane_keeps_the_competition },
     // ---- append: l-o ------------------------------------------------
     // `opening-builder-keeps-the-defender-gold`: the opening Builder purchase
     // ignored the watched capital's defender reserve; in the T11 Deity duel
@@ -7394,6 +7402,15 @@ pub const GENES: &[Gene] = &[
     // spent the bank, and our rules let no queue build one. Bought before
     // the corps here. See `advanced/religion_seat_builds_the_worship_house.rs`.
     Gene { tag: "religion-seat-builds-the-worship-house", field: "religion_seat_builds_the_worship_house", kind: Kind::OptIn, enable: AdvancedAi::enable_religion_seat_builds_the_worship_house, disable: AdvancedAi::disable_religion_seat_builds_the_worship_house },
+    // Live 2026-12-11..13, Small Religious seats at Emperor and above: the
+    // wins enhanced the religion (Holy Order, then the Mosque) 7-12 turns
+    // after their first Apostle, six of seven losses 17-36 turns after it
+    // (060135Z t69 to t101), because the first Apostle launches the
+    // defensive Inquisition and the Faith then buys its Inquisitor. Every
+    // city already followed our faith in 12 of 13 games. With the gene, while
+    // no rival faith holds a city of ours, the Apostle evangelizes first.
+    // Opt-in; see `advanced/religion_seat_enhances_before_the_inquisition.rs`.
+    Gene { tag: "religion-seat-enhances-before-the-inquisition", field: "religion_seat_enhances_before_the_inquisition", kind: Kind::OptIn, enable: AdvancedAi::enable_religion_seat_enhances_before_the_inquisition, disable: AdvancedAi::disable_religion_seat_enhances_before_the_inquisition },
     // ---- append: s-s ------------------------------------------------
     // `space-person-is-worth-the-wait`: the four space-race people were offered
     // 104 times in T11/T12 2026-12-05..08 and we took 31; holding their cost
@@ -7861,6 +7878,15 @@ pub const GENES: &[Gene] = &[
     // the war to a ground capture that reads Go. Opt-in; see
     // `advanced/surge_arm_yields_to_the_capture.rs`.
     Gene { tag: "surge-arm-yields-to-the-capture", field: "surge_arm_yields_to_the_capture", kind: Kind::OptIn, enable: AdvancedAi::enable_surge_arm_yields_to_the_capture, disable: AdvancedAi::disable_surge_arm_yields_to_the_capture },
+    // Live 2026-12-11..13, 6-player Small with Diplomatic Victory on: the
+    // Emperor-and-above Science seats won 15 of 19, and all four losses (to a
+    // rival's Science) ended on 16 to 19 points without the Statue of Liberty. Norway (Immortal, 072004Z)
+    // had it on offer from t142 in its one Harbor city at 57 turns; the
+    // 30-turn bar left it unstarted and the seat lost on 19 at t193. The claim
+    // starts it past the bar when its four points, with two a Congress
+    // session before it lands, make twenty. See
+    // `advanced/statue_claim_counts_to_twenty.rs`.
+    Gene { tag: "statue-claim-counts-to-twenty", field: "statue_claim_counts_to_twenty", kind: Kind::OptIn, enable: AdvancedAi::enable_statue_claim_counts_to_twenty, disable: AdvancedAi::disable_statue_claim_counts_to_twenty },
     // ---- append: t-z ------------------------------------------------
     // `trader-braves-the-far-raid`: live T11 Deity 2026-12-05/06 held a route
     // slot empty with no Trader a median 26 turns before the first route; on
