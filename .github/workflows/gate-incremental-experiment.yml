@@ -1,0 +1,128 @@
+name: gate-incremental-experiment
+
+# EXPERIMENT, NOT FOR MERGE. The question: the library's test harness is the
+# whole length of the Rust gate (about 8 minutes compiling, 3 running). If
+# `main` kept an incremental build in the Actions cache, how long would a pull
+# request take to rebuild from it, how much slower do the tests then run, and
+# how big is the thing that has to be stored?
+#
+# `seed` builds the harness with incremental compilation at a commit some
+# number of merges behind the tip and saves `target/`. `reuse` restores that at
+# the tip and rebuilds, which is what a pull request would do with a cache that
+# old. `control` is today's build at the tip on the same day's runners.
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/gate-incremental-experiment.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gate-incremental-experiment-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  CARGO_PROFILE_CI_LTO: "off"
+  RUSTFLAGS: -C link-arg=-fuse-ld=lld
+
+jobs:
+  seed:
+    name: seed ${{ matrix.back }} merges back
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        back: [0, 4, 20]
+    env:
+      CARGO_INCREMENTAL: 1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 40
+          filter: blob:none
+      - name: Go to the commit the cache is built at
+        run: |
+          tip="$(git rev-parse HEAD^1)"
+          seed="$(git rev-list --first-parent -n 1 --skip=${{ matrix.back }} "$tip")"
+          echo "tip of main:  $tip"
+          echo "seed commit:  $seed ($(git log -1 --format=%cI "$seed"))"
+          echo "Rust between them:"
+          git diff --shortstat "$seed" "$tip" -- src Cargo.toml Cargo.lock data || true
+          git diff --name-only "$seed" "$tip" -- src | sed 's/^/  /' | head -60
+          git checkout --detach "$seed"
+      - uses: dtolnay/rust-toolchain@stable
+      - run: sudo apt-get install -y --no-install-recommends lld
+      - uses: taiki-e/install-action@nextest
+      - name: Build the library's test harness (cold, incremental)
+        run: |
+          start=$SECONDS
+          cargo nextest run --cargo-profile ci --locked --lib --no-run
+          echo "::notice::seed back=${{ matrix.back }}: cold incremental build $((SECONDS - start)) s"
+      - name: How big is it
+        run: |
+          du -sh target target/ci/incremental target/ci/deps || true
+          rustc -Vv
+      - uses: actions/cache/save@v4
+        with:
+          path: target
+          key: exp-incremental-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.back }}
+
+  reuse:
+    name: reuse ${{ matrix.back }} merges back
+    needs: seed
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        back: [0, 4, 20]
+    env:
+      CARGO_INCREMENTAL: 1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: sudo apt-get install -y --no-install-recommends lld
+      - uses: taiki-e/install-action@nextest
+      - name: Note the time before the restore
+        run: echo "RESTORE_START=$(date +%s)" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@v4
+        with:
+          path: target
+          key: exp-incremental-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.back }}
+          fail-on-cache-miss: true
+      - name: Rebuild at the tip from the restored cache
+        run: |
+          echo "::notice::reuse back=${{ matrix.back }}: restore $(( $(date +%s) - RESTORE_START )) s"
+          start=$SECONDS
+          cargo nextest run --cargo-profile ci --locked --lib --no-run
+          echo "::notice::reuse back=${{ matrix.back }}: rebuild $((SECONDS - start)) s"
+      - name: Run the tests it built
+        run: |
+          start=$SECONDS
+          cargo nextest run --cargo-profile ci --locked --lib
+          echo "::notice::reuse back=${{ matrix.back }}: tests ran in $((SECONDS - start)) s"
+
+  control:
+    name: control (today's build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: sudo apt-get install -y --no-install-recommends lld
+      - uses: taiki-e/install-action@nextest
+      - name: Build the library's test harness
+        run: |
+          start=$SECONDS
+          cargo nextest run --cargo-profile ci --locked --lib --no-run
+          echo "::notice::control: build $((SECONDS - start)) s"
+      - name: Run the tests it built
+        run: |
+          start=$SECONDS
+          cargo nextest run --cargo-profile ci --locked --lib
+          echo "::notice::control: tests ran in $((SECONDS - start)) s"
