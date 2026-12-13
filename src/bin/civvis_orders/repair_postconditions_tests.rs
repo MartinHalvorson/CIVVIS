@@ -141,6 +141,15 @@ fn a_replay_asking_for_another_farm_cannot_inherit_the_native_repair() {
     assert_eq!(check(21, false), Verdict::Failed("cannot_REPAIR".into()));
     assert_eq!(check(22, true), Verdict::Unverifiable);
     assert_eq!(check(22, false), Verdict::Unverifiable);
+    // A site-bound probe also needs a location on the receipt itself.
+    let missing_site = serde_json::json!({
+        "kind":"repair_result", "turn":144, "frame":0, "unit":4915221,
+        "submitted":false, "why":"cannot_REPAIR"
+    });
+    assert_eq!(
+        verify_builder_repair(144, 0, 4915221, Some((21, 32)), &tiles, &[missing_site]),
+        Verdict::Unverifiable
+    );
 }
 
 #[test]
