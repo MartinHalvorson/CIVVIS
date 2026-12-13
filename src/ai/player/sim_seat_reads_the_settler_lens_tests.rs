@@ -10,7 +10,8 @@ fn sim_seat_reads_the_settler_lens_ships_off_and_is_registered() {
 
 /// Two majors on a board cleared of cities: a rival city of ten at `rival`,
 /// our capital at least ten tiles from both it and `site`, four tiles from the
-/// rival, which is all our seat has explored. Returns the game and the site.
+/// rival, which is all our seat has explored. Returns the game, the site and
+/// the rival's plot.
 fn hidden_rival() -> (Game, Pos, Pos) {
     let mut game = Game::new_full(2, 40, 24, 918, 250, 0, false);
     game.clear_mirror_cities();
@@ -24,10 +25,10 @@ fn hidden_rival() -> (Game, Pos, Pos) {
     let (rival, site, home) = land
         .iter()
         .find_map(|rival| {
-            let site = land.iter().find(|site| game.wdist(**rival, **site) == 4)?;
-            let home = land.iter().find(|home| {
-                game.wdist(**home, *site) >= 10 && game.wdist(**home, **rival) >= 10
-            })?;
+            let site = land.iter().find(|site| game.wdist(*rival, **site) == 4)?;
+            let home = land
+                .iter()
+                .find(|home| game.wdist(**home, *site) >= 10 && game.wdist(**home, *rival) >= 10)?;
             Some((*rival, *site, *home))
         })
         .expect("fixture: a rival plot, a site four tiles off and a far home");
