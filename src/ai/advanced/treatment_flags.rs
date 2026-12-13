@@ -699,6 +699,10 @@ impl AdvancedAi {
         /// Online turns at peace takes the next safe queue; see
         /// `advanced/holdable_land_outwaits_the_queue.rs`.
         holdable_land_outwaits_the_queue => enable_holdable_land_outwaits_the_queue, disable_holdable_land_outwaits_the_queue;
+        /// Opt-in gene `handed-lane-keeps-the-competition`: a seat handed the
+        /// Diplomatic lane keeps the racer's competition claim; see
+        /// `advanced/diplo_competition_claim.rs`.
+        handed_lane_keeps_the_competition => enable_handed_lane_keeps_the_competition, disable_handed_lane_keeps_the_competition;
         // ---- append: l-o --------------------------------------------
         /// Opt-in gene `opening-builder-keeps-the-defender-gold`; see
         /// `advanced/opening_builder_keeps_the_defender_gold.rs`.
@@ -828,6 +832,10 @@ impl AdvancedAi {
         /// peace arm, yielding on a Science seat once a rival has landed a
         /// space project; see `advanced/outgunned_peace_learns_the_upgrade_2.rs`.
         outgunned_peace_learns_the_upgrade_2 => enable_outgunned_peace_learns_the_upgrade_2, disable_outgunned_peace_learns_the_upgrade_2;
+        /// Opt-in gene `outgunned-peace-learns-the-upgrade-3`: version 1's
+        /// peace arm, also read for a neighbour five technologies ahead off a
+        /// Science race; see `advanced/outgunned_peace_learns_the_upgrade_3.rs`.
+        outgunned_peace_learns_the_upgrade_3 => enable_outgunned_peace_learns_the_upgrade_3, disable_outgunned_peace_learns_the_upgrade_3;
         /// Napoleon's maxim LVI: a policy card's production counts 1.5x in the
         /// choice of cards. Opt-in gene `napoleon-a-well-organised-system`;
         /// see `advanced/napoleon_campaign.rs`.

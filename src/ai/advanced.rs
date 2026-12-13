@@ -8916,6 +8916,10 @@ pub struct AdvancedAi {
     /// `holdable-land-outwaits-the-queue`: the turn the claim's current run
     /// of queue-held refusals began. Kept only with the gene on.
     holdable_land_queue_wait: std::cell::Cell<Option<u32>>,
+    /// `handed-lane-keeps-the-competition`: a seat handed the Diplomatic
+    /// lane keeps the racer's competition claim. See
+    /// `advanced/diplo_competition_claim.rs`. Opt-in.
+    handed_lane_keeps_the_competition: bool,
     // ---- append: l-o ------------------------------------------------
     /// `opening-builder-keeps-the-defender-gold`: the opening Builder purchase
     /// leaves the watched capital's defender Gold in the bank. See
@@ -9880,6 +9884,11 @@ pub struct AdvancedAi {
     /// The campaign maxims' state between turns: lent weights, the strategy in
     /// force, the wars' ages. See `advanced/napoleon_campaign.rs`.
     napoleon_campaign: napoleon_campaign::CampaignState,
+    /// `outgunned-peace-learns-the-upgrade-3`: version 1's peace arm, also
+    /// read for a neighbour whose public technology count leads ours by five,
+    /// off a Science race. See
+    /// `advanced/outgunned_peace_learns_the_upgrade_3.rs`. Opt-in.
+    outgunned_peace_learns_the_upgrade_3: bool,
     // ---- append: p-r ------------------------------------------------
     /// `plaza-waits-for-the-backlog-builder`: the Science Plaza's claims leave
     /// a city's queue to the worked backlog's held Builder. See
@@ -12435,6 +12444,10 @@ pub struct AdvancedAi {
     /// Domination calls takers from any distance once its walls are down. See
     /// `advanced/falling_city_takers.rs`. Opt-in.
     winning_capital_calls_every_taker: bool,
+    /// `diplomatic-lead-takes-the-lane` has handed this seat the Diplomatic
+    /// lane. Set on the retarget and never cleared, like the retarget;
+    /// read only by `handed-lane-keeps-the-competition`.
+    took_the_diplomatic_lane: bool,
 }
 
 /// Science weight floor at the start of a game, and at its very end.
@@ -13440,6 +13453,9 @@ mod outgunned_peace_learns_the_upgrade;
 /// `outgunned-peace-learns-the-upgrade-2`: see
 /// `advanced/outgunned_peace_learns_the_upgrade_2.rs`.
 mod outgunned_peace_learns_the_upgrade_2;
+/// `outgunned-peace-learns-the-upgrade-3`: see
+/// `advanced/outgunned_peace_learns_the_upgrade_3.rs`.
+mod outgunned_peace_learns_the_upgrade_3;
 /// `outmatched-war-prices-the-army`: see
 /// `advanced/outmatched_war_prices_the_army.rs`.
 mod outmatched_war_prices_the_army;

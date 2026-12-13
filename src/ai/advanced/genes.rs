@@ -6689,6 +6689,14 @@ pub const GENES: &[Gene] = &[
     // against the leaders' 11-14 from t63 to t102). Opt-in; see
     // `advanced/holdable_land_outwaits_the_queue.rs`.
     Gene { tag: "holdable-land-outwaits-the-queue", field: "holdable_land_outwaits_the_queue", kind: Kind::OptIn, enable: AdvancedAi::enable_holdable_land_outwaits_the_queue, disable: AdvancedAi::disable_holdable_land_outwaits_the_queue },
+    // Live 2026-12-11..13: 18 games had the diplomatic-lead-takes-the-lane
+    // handover; 11 claimed competitions before it and none after it, because
+    // the retarget hands the claim to the Diplomatic seat's gene, which is
+    // off. Four were lost to Science on 16-19 points (072004Z on 19). With
+    // the gene and racer-seat-claims-the-competition on, a handed seat keeps
+    // the racer's claim (a competition it trails and can still win). Opt-in;
+    // see `advanced/diplo_competition_claim.rs`.
+    Gene { tag: "handed-lane-keeps-the-competition", field: "handed_lane_keeps_the_competition", kind: Kind::OptIn, enable: AdvancedAi::enable_handed_lane_keeps_the_competition, disable: AdvancedAi::disable_handed_lane_keeps_the_competition },
     // ---- append: l-o ------------------------------------------------
     // `opening-builder-keeps-the-defender-gold`: the opening Builder purchase
     // ignored the watched capital's defender reserve; in the T11 Deity duel
@@ -6943,6 +6951,15 @@ pub const GENES: &[Gene] = &[
     // t185. Version 2 yields on a Science seat once a rival has landed a space
     // project. See `advanced/outgunned_peace_learns_the_upgrade_2.rs`.
     Gene { tag: "outgunned-peace-learns-the-upgrade-2", field: "outgunned_peace_learns_the_upgrade_2", kind: Kind::OptIn, enable: AdvancedAi::enable_outgunned_peace_learns_the_upgrade_2, disable: AdvancedAi::disable_outgunned_peace_learns_the_upgrade_2 },
+    // `outgunned-peace-learns-the-upgrade-3` (2026-12-13): live Immortal duel
+    // civvis-t12-20261213T000445Z: Georgia fielded 1.07 to 1.93 times our power,
+    // under version 1's bar, while leading 47 technologies to 37; it declared at
+    // t143 with a Tank against our Crossbowmen and took the capital, and the game,
+    // at t144. Over 65 high-difficulty wars a rival five technologies ahead at
+    // under twice our power took a city in 15 of 27, against 3 of 16 for a
+    // smaller lead. The peace arm also reads that lead, off a Science race. See
+    // `advanced/outgunned_peace_learns_the_upgrade_3.rs`.
+    Gene { tag: "outgunned-peace-learns-the-upgrade-3", field: "outgunned_peace_learns_the_upgrade_3", kind: Kind::OptIn, enable: AdvancedAi::enable_outgunned_peace_learns_the_upgrade_3, disable: AdvancedAi::disable_outgunned_peace_learns_the_upgrade_3 },
     // Napoleon's maxim LVI (operator 2026-12-12): a policy card's production
     // counts 1.5x in the choice of cards. See `advanced/napoleon_campaign.rs`.
     Gene { tag: "napoleon-a-well-organised-system", field: "napoleon_a_well_organised_system", kind: Kind::OptIn, enable: AdvancedAi::enable_napoleon_a_well_organised_system, disable: AdvancedAi::disable_napoleon_a_well_organised_system },
