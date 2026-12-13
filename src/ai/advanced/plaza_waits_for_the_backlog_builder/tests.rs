@@ -176,7 +176,6 @@ fn a_nearly_complete_hall_beats_only_an_unstarted_builder() {
         .insert(Game::item_progress_key(&hall), cost - 2.0);
     let mut ai = scientist(true);
     ai.disable_near_done_work_finishes();
-    ai.disable_science_campus_and_library_pass_the_claims();
     let mut off = g.clone();
     ai.claim_queue_for_the_plaza_tier(&mut off, 0, &plan());
     assert_eq!(head(&off, capital).as_deref(), Some("builder"));
@@ -199,7 +198,7 @@ fn a_paid_hall_can_supply_the_settlers_builder_but_a_slow_hall_waits() {
         building: crate::name!("ancestral_hall"),
     };
     let mut ai = scientist(true);
-    ai.enable_science_campus_and_library_pass_the_claims();
+    ai.enable_near_done_work_finishes();
     let quote = |g: &mut Game, item: &Item, turns: f64| {
         std::sync::Arc::make_mut(&mut g.host_buildable)
             .entry(cid)
@@ -238,7 +237,12 @@ fn a_paid_hall_can_supply_the_settlers_builder_but_a_slow_hall_waits() {
     }
     assert!(waits(&g), "no Settler is out and the Builder is quicker");
     quote(&mut g, &hall, 3.0);
-    assert!(!waits(&g), "the paid Hall completes as soon as the Builder");
+    assert!(
+        waits(&g),
+        "a tie cannot supply a Builder without another founding"
+    );
+    quote(&mut g, &hall, 2.0);
+    assert!(!waits(&g), "the ordinary finish window still applies");
     g.cities.get_mut(&cid).unwrap().production = 1.0;
     assert!(waits(&g), "only a fresh Builder gives way");
 }

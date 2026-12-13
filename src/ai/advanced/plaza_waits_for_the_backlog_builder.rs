@@ -48,7 +48,7 @@ use super::*;
 
 impl AdvancedAi {
     /// Whether `cid`'s head is the worked backlog's Builder, still held by
-    /// [`Self::backlog_builder_holds`], so the Plaza claim `what` waits for
+    /// [`Self::backlog_builder_holds`], so the Plaza claim waits for
     /// it. Journals the wait. Always false with the gene off.
     pub(super) fn plaza_waits_for_the_backlog_builder(
         &self,
@@ -69,22 +69,21 @@ impl AdvancedAi {
         if !self.backlog_builder_holds(g, city.owner, cid, plan, head) {
             return false;
         }
-        if matches!(item, Item::Building { building } if *building == "ancestral_hall")
+        if self.near_done_work_finishes
+            && matches!(item, Item::Building { building } if *building == "ancestral_hall")
             && g.item_invested_production(cid, head) <= 0.0
             && g.item_invested_production(cid, item) > 0.0
         {
             let hall = self.production_build_turns(g, city.owner, cid, item);
-            let near_done = self.near_done_work_finishes
-                && hall <= super::near_done_work_finishes::NEAR_DONE_MAX_TURNS;
-            // Do not let a Library passing on the Builder postpone a free
-            // Builder. Compare both on the city's own production quotes.
-            let quick_hall = self.science_campus_and_library_pass_the_claims
-                && hall <= g.standard_duration(BasicAi::WORKED_BACKLOG_BUILDER_MAX_TURNS) as f64
-                && (hall <= self.production_build_turns(g, city.owner, cid, head)
-                    || g.player_unit_ids(city.owner)
+            // A quick Hall only supplies a Builder if another city is
+            // founded. Beyond the normal finish window require a Settler
+            // already in the field.
+            if hall <= super::near_done_work_finishes::NEAR_DONE_MAX_TURNS
+                || (hall <= g.standard_duration(BasicAi::WORKED_BACKLOG_BUILDER_MAX_TURNS) as f64
+                    && g.player_unit_ids(city.owner)
                         .into_iter()
-                        .any(|u| g.units[&u].kind == "settler"));
-            if near_done || quick_hall {
+                        .any(|u| g.units[&u].kind == "settler"))
+            {
                 think!(self.journal(), Economy, Decision,
                        "{} finishes its Ancestral Hall before a fresh Builder", city.name;
                        "plaza-waits-for-the-backlog-builder: {hall:.1} turns of work left to unlock a free Builder in each new city");
