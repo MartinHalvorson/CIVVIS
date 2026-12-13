@@ -189,10 +189,7 @@ fn sky_and_stars_credits_active_research_and_preserves_earlier_grants() {
     g.do_choose_dedication(0, "bodyguard_of_lies").unwrap();
     assert_eq!(g.players[0].research_progress, 25.0);
     g.do_choose_dedication(0, "sky_and_stars").unwrap();
-    assert_eq!(
-        g.players[0].research_progress,
-        25.0 + g.tech_cost("satellites") * 0.4
-    );
+    assert_eq!(g.players[0].research_progress, 25.0 + 368.0);
     assert_eq!(g.players[0].banked_eurekas.len(), 1);
     assert_eq!(g.players[0].banked_eurekas[&nano], earlier);
     assert!(!g.players[0]

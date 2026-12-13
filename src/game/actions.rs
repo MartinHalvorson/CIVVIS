@@ -4633,7 +4633,7 @@ impl Game {
                 .banked_inspirations
                 .get(&node)
                 .copied()
-                .unwrap_or_else(|| self.civic_cost(civic) * self.node_boost_frac(pid, civic, false))
+                .unwrap_or_else(|| self.node_boost_credit(pid, node, false))
         } else {
             0.0
         };

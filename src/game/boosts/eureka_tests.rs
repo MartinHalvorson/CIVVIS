@@ -39,7 +39,7 @@ fn meeting_a_civilization_banks_writing_at_the_old_price_through_a_save() {
     game.players[0].explored.insert(pos);
     assert_eq!(game.tech_cost("writing"), 25.0);
     game.check_boosts(0);
-    assert_eq!(game.players[0].banked_eurekas[&writing], 10.0);
+    assert_eq!(game.players[0].banked_eurekas[&writing], 9.0);
     assert_eq!(game.players[0].research_progress, 0.0);
 
     let mut next: Game = serde_json::from_str(&serde_json::to_string(&game).unwrap()).unwrap();
@@ -48,20 +48,20 @@ fn meeting_a_civilization_banks_writing_at_the_old_price_through_a_save() {
     next.check_boosts(0);
     next.players[0].research_overflow = 1.25;
     next.apply(0, &Action::Research { tech: writing }).unwrap();
-    assert_eq!(next.players[0].research_progress, 11.25);
+    assert_eq!(next.players[0].research_progress, 10.25);
     assert_eq!(next.players[0].research_overflow, 0.0);
     assert!(!next.players[0].banked_eurekas.contains_key(&writing));
     next.grant_eureka(0, writing);
-    assert_eq!(next.players[0].research_progress, 11.25);
+    assert_eq!(next.players[0].research_progress, 10.25);
 }
 
 #[test]
 fn active_and_waiting_eurekas_pay_the_same_price_and_respect_the_recipient() {
     let tech = crate::name!("education");
-    for (civ, fraction) in [("Rome", 0.4), ("China", 0.5)] {
+    for (civ, amount) in [("Rome", 92.0), ("China", 115.0)] {
         let mut game = board();
         game.players[0].civ = civ.into();
-        let amount = game.tech_cost("education") * fraction;
+        assert_eq!(game.tech_cost("education"), 234.0);
         let mut active = game.clone();
         active.begin_research(0, "education");
         active.grant_eureka(0, tech);
@@ -69,7 +69,7 @@ fn active_and_waiting_eurekas_pay_the_same_price_and_respect_the_recipient() {
         assert!(active.players[0].banked_eurekas.is_empty());
         game.grant_eureka(0, tech);
         game.world_era = game.rules.techs[&tech].era + 1;
-        assert_ne!(game.tech_cost("education") * fraction, amount);
+        assert_ne!(game.node_boost_credit(0, tech, true), amount);
         game.begin_research(0, "education");
         assert_eq!(game.players[0].research_progress, amount);
         assert!(game.players[1].banked_eurekas.is_empty());
@@ -79,17 +79,19 @@ fn active_and_waiting_eurekas_pay_the_same_price_and_respect_the_recipient() {
 #[test]
 fn free_inquiry_boosts_only_science_earned_in_the_golden_or_heroic_age() {
     let writing = crate::name!("writing");
-    for (age, fraction) in [
-        ("golden", 0.5),
-        ("heroic", 0.5),
-        ("normal", 0.4),
-        ("dark", 0.4),
+    for (age, credit) in [
+        ("golden", 12.0),
+        ("heroic", 12.0),
+        ("normal", 9.0),
+        ("dark", 9.0),
     ] {
         let mut game = board();
         game.players[0].age = age.into();
         game.players[0].dedications.insert("free_inquiry".into());
-        assert_eq!(game.node_boost_frac(0, "recorded_history", false), 0.4);
-        let credit = game.tech_cost("writing") * fraction;
+        assert_eq!(
+            game.node_boost_credit(0, crate::name!("recorded_history"), false),
+            41.0
+        );
         game.grant_eureka(0, writing);
         game.players[0].age = "normal".into();
         game.players[0].dedications.clear();
@@ -132,14 +134,14 @@ fn a_rollout_can_add_an_eureka_to_partial_research_then_select_or_switch_to_it()
     game.grant_eureka(0, mining);
     game.grant_eureka(0, mining);
     assert_eq!(original.host_research_progress(0, mining), Some(2.0));
-    assert_eq!(game.host_research_progress(0, mining), Some(7.0));
+    assert_eq!(game.host_research_progress(0, mining), Some(5.0));
     let mut switched = game.clone();
     switched
         .apply(0, &Action::Research { tech: pottery })
         .unwrap();
     for branch in [&mut game, &mut switched] {
         branch.apply(0, &Action::Research { tech: mining }).unwrap();
-        assert_eq!(branch.players[0].research_progress, 7.0);
+        assert_eq!(branch.players[0].research_progress, 5.0);
     }
 }
 
@@ -153,7 +155,7 @@ fn older_saves_and_invalid_quotes_keep_the_discount_and_free_techs_spend_it() {
     let mut restored: Game = serde_json::from_str(&old).unwrap();
     observe(&mut restored, tech, 12.0, f64::NAN);
     restored.apply(0, &Action::Research { tech }).unwrap();
-    assert_eq!(restored.players[0].research_progress, 5.0);
+    assert_eq!(restored.players[0].research_progress, 3.0);
 
     let writing = crate::name!("writing");
     game.grant_eureka(0, writing);
@@ -161,4 +163,41 @@ fn older_saves_and_invalid_quotes_keep_the_discount_and_free_techs_spend_it() {
     game.apply_tree_completion(0, true, "writing", true);
     game.grant_eureka(0, writing);
     assert!(!game.players[0].banked_eurekas.contains_key(&writing));
+}
+
+#[test]
+fn the_base_grant_uses_whole_points_then_256ths_of_the_cost() {
+    let mut g = board();
+    g.world_era = 5;
+    let theory = crate::name!("scientific_theory");
+    assert_eq!(g.tech_cost("scientific_theory"), 372.0);
+    g.grant_eureka(0, theory);
+    assert_eq!(g.players[0].banked_eurekas[&theory], 146.0);
+
+    // civvis-t11-20261211T023755Z t40. Bronze Working at 32, mid-research.
+    let bronze = crate::name!("bronze_working");
+    g.begin_research(0, "bronze_working");
+    g.players[0].research_progress = 15.6171875;
+    g.grant_eureka(0, bronze);
+    assert_eq!(g.players[0].research_progress, 27.6171875);
+}
+
+#[test]
+fn bonus_points_stack_after_the_base_and_the_future_price_comes_from_the_host() {
+    let mut g = board();
+    g.world_era = 2;
+    g.players[0].civ = "China".into();
+    g.players[0].age = "golden".into();
+    g.players[0].dedications.insert("free_inquiry".into());
+    let buttress = crate::name!("buttress");
+    g.grant_eureka(0, buttress);
+    assert_eq!(g.players[0].banked_eurekas[&buttress], 89.0);
+
+    g.world_era = 8;
+    g.players[0].civ = "Rome".into();
+    g.players[0].dedications.clear();
+    let systems = crate::name!("predictive_systems");
+    observe(&mut g, systems, 1_150.0, 4.5);
+    g.grant_eureka(0, systems);
+    assert_eq!(g.host_research_progress(0, systems), Some(462.5));
 }

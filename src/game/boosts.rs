@@ -2,8 +2,8 @@
 //!
 //! Whether a boost's trigger is met (`boost_met`) and how far along it is
 //! (`boost_progress`); the turn's `check_boosts`; sharing a technology
-//! boost with a team; the fraction a boost is worth for a node
-//! (`node_boost_frac`); granting random boosts and completing
+//! boost with a team; the credit a boost is worth for a node
+//! (`node_boost_credit`); granting random boosts and completing
 //! random nodes; and finishing a tree node (`apply_tree_completion`).
 //!
 
@@ -23,7 +23,7 @@ impl Game {
         if player.techs.contains(&tech) || !player.boosted_techs.insert(tech) {
             return;
         }
-        let credit = self.tech_cost(tech.as_str()) * self.node_boost_frac(pid, tech.as_str(), true);
+        let credit = self.node_boost_credit(pid, tech, true);
         if self.players[pid].research.as_deref() == Some(tech.as_str()) {
             self.players[pid].research_progress += credit;
         } else if !self.add_to_host_research_bank(pid, tech, credit) {
@@ -41,25 +41,42 @@ impl Game {
             .banked_eurekas
             .get(&tech)
             .copied()
-            .unwrap_or_else(|| {
-                self.tech_cost(tech.as_str()) * self.node_boost_frac(pid, tech.as_str(), true)
-            })
+            .unwrap_or_else(|| self.node_boost_credit(pid, tech, true))
     }
 
     /// Price a boost for its recipient, including grants from huts and
     /// Great People on nodes with no ordinary boost row.
-    pub(super) fn node_boost_frac(&self, pid: usize, name: &str, techs: bool) -> f64 {
-        let tree = if techs {
-            &self.rules.techs
+    pub(crate) fn node_boost_credit(&self, pid: usize, node: Name, techs: bool) -> f64 {
+        let spec = if techs {
+            &self.rules.techs[&node]
         } else {
-            &self.rules.civics
+            &self.rules.civics[&node]
         };
-        let mut percent = tree
-            .get(name)
-            .and_then(|spec| spec.boost.as_ref()?.percent)
-            .unwrap_or(40.0);
+        // The live Future tree can assign a different price to the same
+        // technology. Use its full cost, even when it is partially researched.
+        let quoted = if techs {
+            self.host_research_quotes
+                .get(&pid)
+                .and_then(|quotes| quotes.get(&node))
+                .filter(|quote| quote.remaining().is_some())
+                .and_then(|quote| quote.cost)
+        } else {
+            None
+        };
+        let cost = quoted.unwrap_or_else(|| self.tree_cost(spec.cost, spec.era));
+        if cost <= 0.0 {
+            return 0.0;
+        }
+        // TechTree.GetResearchProgress and CivicsTree.GetCulturalProgress:
+        // the base grant is whole points, expressed in 256ths of this cost.
+        // Scientific Theory at 372 Science pays 148 -> 101/256 -> 146
+        // (civvis-t11-20261206T134125Z t129). Keep any earlier fraction.
+        let percent = spec.boost.as_ref().and_then(|b| b.percent).unwrap_or(40.0);
+        let base = (cost * percent / 100.0).floor();
+        let units = (base * 256.0 / cost).floor();
+        let mut bonus = 0.0;
         if self.has_ability(pid, "dynastic_cycle") {
-            percent += 10.0;
+            bonus += 10.0;
         }
         // COMMEMORATION_SCIENTIFIC_GA_BOOSTS and its CULTURAL counterpart
         // add ten percentage points in the age when the boost is earned.
@@ -69,9 +86,10 @@ impl Game {
             "pen_brush_and_voice"
         };
         if self.dedication_active(pid, dedication) {
-            percent += 10.0;
+            bonus += 10.0;
         }
-        percent / 100.0
+        // Add the percentage-point bonuses after quantizing the base.
+        (cost * (units * 100.0 + bonus * 256.0) / 25_600.0).floor()
     }
 
     /// Eureka (techs) or Inspiration (civics) boosts on `n` random
@@ -120,8 +138,7 @@ impl Game {
         {
             return;
         }
-        let credit =
-            self.civic_cost(node.as_str()) * self.node_boost_frac(pid, node.as_str(), false);
+        let credit = self.node_boost_credit(pid, node, false);
         // Battlefield uses a fixed tactical economy with no lifetime Culture.
         // Incidental boost bookkeeping must not create a Culture economy there.
         let earns_lifetime_culture = !self.is_arena();
