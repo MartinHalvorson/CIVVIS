@@ -4,26 +4,26 @@
 //! across four competing tiers: city-saving defense, surprise/fresh-war
 //! defense, siege wall-breakers, and peaceful economy buys (builders, traders,
 //! tiles, archaeologists). Pulling that cascade into one module gives the
-//! treasury a single explicit owner, makes the tier priority readable in one
-//! place, and shares the common unit-purchase ranking helper instead of
-//! duplicating it across callers.
+//! treasury a single explicit owner and makes the tier priority readable in one
+//! place.
 
+use super::culture_theater_first::CultureSiteReservation;
 use super::*;
 
 /// What the turn's unified purchase arbitrator spent or reserved.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct TreasuryPurchaseOutcome {
     /// A city-saving emergency purchase ran and owns the purchase lane.
     pub(super) emergency_city_defense: bool,
     /// A surprise/prewar/fresh-war defense purchase ran and owns the lane.
     pub(super) surprise_defense_purchase: bool,
     /// An Acropolis site reserved by `culture_acropolis_site_purchase`, if any.
-    pub(super) held_acropolis_site: Option<(u32, Pos)>,
+    pub(super) held_acropolis_site: Option<CultureSiteReservation>,
 }
 
 impl TreasuryPurchaseOutcome {
     /// Whether any defensive tier consumed the turn's purchase lane.
-    pub(super) const fn defense_claimed(self) -> bool {
+    pub(super) const fn defense_claimed(&self) -> bool {
         self.emergency_city_defense || self.surprise_defense_purchase
     }
 }
