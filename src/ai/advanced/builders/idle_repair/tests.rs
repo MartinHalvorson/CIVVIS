@@ -51,6 +51,23 @@ fn an_idle_builder_walks_and_repairs_without_spending_its_last_charge() {
 }
 
 #[test]
+fn culture_keeps_the_builder_for_adjacent_ski_resorts_after_professional_sports() {
+    let (mut g, mut ai, uid, _) = fixture();
+    ai.victory_target = Some(VictoryTarget::Culture);
+    assert!(ai
+        .clone()
+        .idle_builder_repair(&mut g.clone(), 0, uid, &HashSet::new()));
+    g.players[0]
+        .civics
+        .insert(crate::name!("professional_sports"));
+    assert!(!ai.idle_builder_repair(&mut g, 0, uid, &HashSet::new()));
+    assert_eq!(g.units[&uid].pos, HOME);
+    assert!(g.map.tiles[&FARM].pillaged);
+    ai.victory_target = Some(VictoryTarget::Science);
+    assert!(ai.idle_builder_repair(&mut g, 0, uid, &HashSet::new()));
+}
+
+#[test]
 fn a_walk_using_all_movement_leaves_the_repair_until_next_turn() {
     let (mut g, mut ai, uid, _) = fixture();
     let mine = g.map.tiles.get_mut(&FARM).unwrap();

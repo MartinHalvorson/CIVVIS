@@ -17,6 +17,16 @@ impl AdvancedAi {
         if !self.builders_work_through_raiders || !self.builder_barbarian_safety {
             return false;
         }
+        // After Professional Sports a Culture Builder with no on-tile job
+        // can still build on an adjacent mountain. The native Ski Resort
+        // pass runs after ordinary Builder orders and needs this unit free.
+        if self.active_victory_target(g) == Some(VictoryTarget::Culture)
+            && g.players[pid]
+                .civics
+                .contains(&crate::name!("professional_sports"))
+        {
+            return false;
+        }
         let unit = &g.units[&uid];
         if unit.moves_left <= 0.0
             || unit.moves_left < g.unit_max_moves(uid)
