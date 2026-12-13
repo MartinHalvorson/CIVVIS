@@ -25,6 +25,7 @@ fn observed() -> StateSnapshot {
 #[test]
 fn revealed_native_requirements_replace_the_generated_route_and_follow_new_knowledge() {
     let mut g = game();
+    install_advanced_ai_branch(&mut g);
     let baseline = g.rules.clone();
     g.players[0].techs.insert(crate::name!("nanotechnology"));
     let mut gaps = Vec::new();
@@ -209,8 +210,8 @@ fn speculative_clone_can_clear_observations_without_changing_the_observed_board(
 }
 
 /// Install an explicit generated Future technology tree: each column node's
-/// column (0 or 1) and prerequisites; Offworld Mission requires the second
-/// column, as the generator draws it.
+/// column (0 or 1) and prerequisites. In this layout Offworld Mission
+/// requires every technology of the second column.
 fn install_generated_future_tree(g: &mut Game, columns: &[(&str, usize, &[&str])]) {
     let mut layout = g.rules.future_tree_layout();
     for (tech, column, requires) in columns {
@@ -233,21 +234,11 @@ fn install_generated_future_tree(g: &mut Game, columns: &[(&str, usize, &[&str])
     rules.tech_ancestors = crate::rules::ancestry(&rules.techs);
 }
 
-#[test]
-fn actual_planner_uses_the_observed_ancestor_instead_of_the_generated_branch() {
-    let mut legacy = game();
-    for tile in legacy.map.tiles.values_mut() {
-        tile.terrain = crate::name!("grassland");
-        tile.feature = None;
-        tile.hills = false;
-    }
-    legacy.found_city_for(0, (2, 2), None);
-    // The model's tree this test reads, set here rather than drawn from the
-    // seed: Smart Materials in the second column under Advanced AI, which hangs
-    // from Nanotechnology, so the generated branch never passes Nuclear Fusion
-    // while the host's observed one (`observed`) does.
+/// Advanced AI hangs from Nanotechnology. Only the observed branch to
+/// Smart Materials passes through Nuclear Fusion.
+fn install_advanced_ai_branch(g: &mut Game) {
     install_generated_future_tree(
-        &mut legacy,
+        g,
         &[
             ("advanced_ai", 0, &["nanotechnology"]),
             ("seasteads", 0, &["nuclear_fusion"]),
@@ -257,6 +248,18 @@ fn actual_planner_uses_the_observed_ancestor_instead_of_the_generated_branch() {
             ("predictive_systems", 1, &["cybernetics"]),
         ],
     );
+}
+
+#[test]
+fn actual_planner_uses_the_observed_ancestor_instead_of_the_generated_branch() {
+    let mut legacy = game();
+    for tile in legacy.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.hills = false;
+    }
+    legacy.found_city_for(0, (2, 2), None);
+    install_advanced_ai_branch(&mut legacy);
     legacy.turn = 163;
     legacy.world_era = 7;
     legacy.players[0].techs = legacy

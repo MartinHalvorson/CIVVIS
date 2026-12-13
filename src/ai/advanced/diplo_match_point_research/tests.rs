@@ -58,6 +58,14 @@ fn a_recovery_plan_still_researches_the_points_at_match_point() {
         .map(|(tech, _)| Name::new(tech))
         .collect();
     g.players[0].techs.extend(before_future);
+    // This case is about choosing an offered Seasteads. It can be
+    // downstream of other Future technologies in the random draw.
+    g.players[0].techs.extend(
+        g.rules.tech_ancestors["seasteads"]
+            .iter()
+            .map(|tech| Name::new(tech)),
+    );
+    assert!(g.available_techs(0).contains(&crate::name!("seasteads")));
     let civics_before: Vec<Name> = g
         .rules
         .civics

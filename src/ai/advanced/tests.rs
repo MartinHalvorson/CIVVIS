@@ -11293,7 +11293,7 @@ fn advanced_trade_routes_value_named_great_person_destination_gold() {
 }
 
 #[test]
-fn advanced_trader_uses_an_unreserved_destination_empire_wide() {
+fn advanced_traders_share_a_market_but_never_duplicate_a_city_pair() {
     let mut game = Game::new_full(1, 30, 18, 79_003, 200, 0, false);
     let settler = game
         .player_unit_ids(0)
@@ -11308,13 +11308,38 @@ fn advanced_trader_uses_an_unreserved_destination_empire_wide() {
     game.players[0].civics.insert(crate::name!("foreign_trade"));
     game.players[0]
         .counters
-        .insert("great_person_trade_capacity".to_string(), 1);
+        .insert("great_person_trade_capacity".to_string(), 2);
     game.routes.push(crate::game::TradeRoute {
         origin: second,
         dest: first,
         owner: 0,
         ends: game.turn + 30,
     });
+    // Lisbon and Porto both served Funchal at t111 of
+    // civvis-t11-20261211T062319Z. Keep both choices in the menu for
+    // the second decision so the stale offer has to be checked again.
+    let offers = std::sync::Arc::make_mut(&mut game.observed_route_options);
+    for (dest, amount) in [(first, 4.0), (second, 1.0)] {
+        offers.insert(
+            (third, dest),
+            Yields {
+                production: amount,
+                ..Default::default()
+            },
+        );
+    }
+    let first_trader = game.spawn_test_unit("trader", 0, game.cities[&third].pos);
+    assert!(AdvancedAi::new().advanced_trader_step(
+        &mut game,
+        0,
+        first_trader,
+        GrandStrategy::Expansion
+    ));
+    assert!(!game.units.contains_key(&first_trader));
+    assert!(game
+        .routes
+        .iter()
+        .any(|route| route.origin == third && route.dest == first));
     let trader = game.spawn_test_unit("trader", 0, game.cities[&third].pos);
 
     assert!(AdvancedAi::new().advanced_trader_step(&mut game, 0, trader, GrandStrategy::Expansion,));

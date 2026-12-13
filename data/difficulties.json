@@ -80,6 +80,25 @@
     "ai_bonus_units": {"warrior": 4, "builder": 2, "settler": 2},
     "starting_buildings": [{"building": "walls", "minor_only": true}],
     "barb_force_scale": 1.5,
-    "barb_spawn_scale": 0.5
+    "barb_spawn_scale": 0.5,
+    "barb_field_techs": {
+      "animal_husbandry": 10, "mining": 12, "pottery": 10, "archery": 34,
+      "astrology": 13, "irrigation": 41, "sailing": 31, "writing": 23,
+      "bronze_working": 22, "masonry": 45, "wheel": 25, "celestial_navigation": 51,
+      "currency": 37, "horseback_riding": 43, "iron_working": 36, "construction": 55,
+      "engineering": 32, "mathematics": 43, "shipbuilding": 44, "apprenticeship": 50,
+      "buttress": 52, "machinery": 47, "military_tactics": 56, "castles": 64,
+      "education": 65, "military_engineering": 61, "stirrups": 62, "banking": 82,
+      "cartography": 65, "gunpowder": 71, "mass_production": 95, "printing": 73,
+      "astronomy": 91, "metal_casting": 77, "siege_tactics": 79, "square_rigging": 97,
+      "ballistics": 90, "industrialization": 105, "military_science": 86, "scientific_theory": 96,
+      "economics": 121, "rifling": 100, "sanitation": 131, "steam_power": 118,
+      "flight": 117, "refining": 110, "replaceable_parts": 127, "steel": 120,
+      "chemistry": 137, "combustion": 129, "electricity": 132, "radio": 126,
+      "advanced_ballistics": 157, "advanced_flight": 143, "combined_arms": 151, "plastics": 154,
+      "rocketry": 141, "computers": 138, "nuclear_fission": 160, "synthetic_materials": 157,
+      "composites": 165, "guidance_systems": 180, "lasers": 165, "satellites": 151,
+      "stealth_technology": 173, "telecommunications": 148, "nanotechnology": 168, "nuclear_fusion": 171
+    }
   }
 }

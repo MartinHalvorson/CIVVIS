@@ -3039,6 +3039,75 @@ class WatchTest(unittest.TestCase):
         self.assertEqual(attached(old).watch, hotseat.WATCH_PACE)
 
 
+
+class PersonBoardTest(unittest.TestCase):
+    """`--person-board`: the person's own board is written and relayed beside
+    the CIVVIS seats', under a run of its own, for a mirror of the game as
+    their seat sees it (CivvisPersonBoard.lua; what it writes is
+    mod/person_board_test.lua's)."""
+
+    config = WatchTest.config
+    started_with = WatchTest.started_with
+
+    def test_it_is_off_unless_asked_for_and_only_a_person_has_one(self) -> None:
+        for name, overrides in {"a person's game": {}, "see-through": {"see_through": True},
+                                "watched": {"watch": 1.5}}.items():
+            with self.subTest(name):
+                self.assertNotIn("HotseatPersonBoard", self.config(**overrides))
+        asked = self.config(person_board=True)
+        self.assertIs(asked["HotseatPersonBoard"], True)
+        self.assertTrue(install.hotseat_person_board_wanted(asked))
+        # Nobody's seat has no board of a person's: asked for or not.
+        for name, overrides in {"unattended": {"players": 6, "civvis_seats": 2, "leader": None},
+                                "the test stub": {"auto_human": "stub"}}.items():
+            with self.subTest(name):
+                config = self.config(person_board=True, **overrides)
+                self.assertNotIn("HotseatPersonBoard", config)
+                self.assertFalse(install.hotseat_person_board_wanted(config))
+
+    def test_the_flag_reaches_the_game_and_a_resume_keeps_it(self) -> None:
+        self.assertIs(self.started_with("--duel", "--person-board").person_board, True)
+        self.assertIs(self.started_with("--duel").person_board, False)
+        self.assertIn("person_board", hotseat.CHOICES)
+        self.assertEqual(hotseat.flag("person_board"), "--person-board")
+
+    def test_the_board_is_relayed_to_a_folder_of_its_own(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            run_dir = Path(tmp) / "hs"
+            log = Path(tmp) / "Automation.log"
+            log.write_text("")
+            asked = self.config(person_board=True)
+            with patch.object(hotseat.watch, "EventLogBridge") as bridge:
+                made = hotseat.person_board_bridges(asked, run_dir)
+                self.assertEqual(len(made), 1)
+                tag = install.hotseat_person_tag(asked["RunTag"], hotseat.HUMAN_SEAT)
+                bridge.assert_called_once_with(run_dir / tag, tag=tag)
+                bridge.reset_mock()
+                self.assertEqual(hotseat.person_board_bridges(self.config(), run_dir), [])
+                bridge.assert_not_called()
+            # A real relay: the board's records and no other run's reach it.
+            tag = install.hotseat_person_tag(asked["RunTag"], hotseat.HUMAN_SEAT)
+            seat = install.hotseat_seat_tag(asked["RunTag"], 1)
+            relay = hotseat.watch.EventLogBridge(run_dir / tag, tag=tag, log_path=log)
+            with log.open("a") as out:
+                for run, kind in ((tag, "seat"), (seat, "state"), (asked["RunTag"], "person_board_flush"),
+                                  (tag, "state")):
+                    out.write(f'CIVVISJSON {{"kind":"{kind}","ctx":"person","run":"{run}","turn":3}}\n')
+            relay.pump()
+            lines = [json.loads(line) for line in (run_dir / tag / "events.jsonl").read_text().splitlines()]
+            self.assertEqual([(row["kind"], row["run"]) for row in lines], [("seat", tag), ("state", tag)])
+            self.assertFalse((run_dir / seat).exists())
+
+    def test_the_log_says_where_the_board_is_or_why_there_is_none(self) -> None:
+        self.assertIsNone(hotseat.person_board_note(game_args(), self.config()))
+        asked = self.config(person_board=True)
+        note = hotseat.person_board_note(game_args(person_board=True), asked, Path("/tmp/r"))
+        self.assertIn(str(Path("/tmp/r") / install.hotseat_person_tag(asked["RunTag"], 0)), note)
+        unattended = {"players": 6, "civvis_seats": 2, "leader": None, "person_board": True}
+        note = hotseat.person_board_note(game_args(**unattended), self.config(**unattended))
+        self.assertIn("off for this game", note)
+
+
 class DuelUnderYourNameTest(unittest.TestCase):
     """`--duel --name dev`: one against one with the strongest agent, the
     person's seat under their name, and the ending kept for their Elo."""

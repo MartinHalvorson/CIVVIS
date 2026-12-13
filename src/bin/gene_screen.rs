@@ -140,6 +140,9 @@ mod edge_ledger_tests;
 #[path = "gene_screen/edge_unit_takes_the_soft_city_tests.rs"]
 mod edge_unit_takes_the_soft_city_tests;
 #[cfg(test)]
+#[path = "gene_screen/host_only_tests.rs"]
+mod host_only_tests;
+#[cfg(test)]
 #[path = "gene_screen/host_tactics_tests.rs"]
 mod host_tactics_tests;
 #[cfg(test)]
@@ -167,6 +170,45 @@ mod war_gate_tests;
 /// drop what it must. A process-wide switch rather than a leg of the
 /// profile, because it is not one: no row can tell which mode wrote it.
 static VIEW_YIELDS: std::sync::OnceLock<ViewYields> = std::sync::OnceLock::new();
+
+/// ⭐ `--host-only-p P` (2026-12-13): PRICE THE HOST-ONLY GENES.
+///
+/// A `Kind::HostOnly` gene is on in every seat, live and native alike
+/// (`enable_engine_repairs_universe` is `enable_live_bridge_universe`), and is
+/// kept out of the screen genome, so none of the 35 had ever been priced. Some
+/// read host state a native board lacks and do nothing here, but many are
+/// strategy: `land-grab`, `parallel-settlers`, `era-paced-expansion`,
+/// `opening-settler-waits`, `expansion-pantheon`, `no-elective-war`.
+///
+/// With the flag every measured seat keeps each one with probability P and
+/// switches the rest off, writing the withheld tags on its row
+/// (`host_only_off`): the native counterpart of `civvis_orders --without`, so
+/// a Deity probe can say which of them a live seat should withhold. Rival
+/// chairs and field seats keep every one. Without the flag nothing changes.
+static HOST_ONLY_KEEP: std::sync::OnceLock<f64> = std::sync::OnceLock::new();
+
+/// Switch off the host-only genes one measured seat withholds under
+/// `--host-only-p` and return their tags. The draw is the seat's own, from the
+/// game's seed and the seat's major index, apart from its genome draw.
+fn withhold_host_only(keep: f64, seed: u64, index: usize, ai: &mut AdvancedAi) -> Vec<String> {
+    let mut rng = Rng::new(
+        seed.wrapping_mul(0xD1B5_4A32_D192_ED03)
+            .wrapping_add(index as u64)
+            .wrapping_add(0x4057_0417),
+    );
+    let mut withheld = Vec::new();
+    for tag in civvis::ai::host_only_tags() {
+        if rng.chance(keep) {
+            continue;
+        }
+        if let Some(gene) = civvis::ai::gene(tag) {
+            (gene.disable)(ai);
+            withheld.push(tag.to_string());
+        }
+    }
+    withheld
+}
+
 /// City yields the batch's planning views answered from what they kept, and
 /// derived while keeping, summed over every seat of every game.
 static VIEW_YIELD_READS: [std::sync::atomic::AtomicU64; 2] = [
@@ -1562,6 +1604,10 @@ struct Row {
     /// in older batches means unmeasured, never a zero-valued trajectory.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     trajectory: Vec<civvis::ai::player::PaceSample>,
+    /// ⭐ `--host-only-p`: the host-only genes this measured seat withheld
+    /// ([`HOST_ONLY_KEEP`]). Empty, and so absent, without the flag.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    host_only_off: Vec<String>,
     /// ⭐ `--trace`: this seat's economy at every [`TRACE_TURNS`] mark it
     /// lived to, rival chairs included. Empty — and so absent from the row —
     /// without the flag.
@@ -3298,6 +3344,7 @@ fn play_game_with_target(
     let pinned = pinned_seats(profile.players, game, &profile.field);
     let kind = batch_rival_mode_kind(profile.faithful, profile.oldguard, seed);
     let mut majors = Vec::new();
+    let mut host_only_off: Vec<Vec<String>> = vec![Vec::new(); world.players.len()];
     let mut ais: Vec<AdvancedAi> = (0..world.players.len())
         .map(|pid| {
             if world.players[pid].is_minor || world.players[pid].is_barbarian {
@@ -3317,6 +3364,9 @@ fn play_game_with_target(
                     }
                     (None, None) => {
                         let mut ai = seat_with_genome(genes, &genomes[index]);
+                        if let Some(&keep) = HOST_ONLY_KEEP.get() {
+                            host_only_off[pid] = withhold_host_only(keep, seed, index, &mut ai);
+                        }
                         if profile.seat_pace {
                             ai.set_seat_city_pace();
                         }
@@ -3603,6 +3653,7 @@ fn play_game_with_target(
             row.cpu_secs = cpu_secs;
             row.victories_off = closed.clone();
             row.trajectory = trajectories[seat].clone();
+            row.host_only_off = std::mem::take(&mut host_only_off[seat]);
             row.trace = std::mem::take(&mut traces[seat]);
             row.edge_marks = std::mem::take(&mut edge_marks[seat]);
             row.project_turns = std::mem::take(&mut project_turns[seat]);
@@ -3768,6 +3819,7 @@ fn row_for_seat(
         player_target: String::new(),
         victory_portfolio: None,
         trajectory: Vec::new(),
+        host_only_off: Vec::new(),
         trace: Vec::new(),
         project_turns: BTreeMap::new(),
         rival_war_turns: Vec::new(),
@@ -8373,7 +8425,7 @@ fn usage() -> ! {
          on native scored competitions, the only recurring native route to the {DIPLOMATIC_VICTORY_POINTS} \
          Diplomatic Victory Points that lane needs)\n       \
          the fidelity run, NOT a screen: [--deployment-genome] every measured seat plays the genome the ledger ships, no gene is screened, and the file prices nothing — the shape `civ6_trajectory_fidelity.py` compares against the live seat\n       \
-         [--live-genome FILE] set unscreened genes from why.log, a run summary or a literal tag list. Older live records lack production flags and use this build's production defaults.
+         [--live-genome FILE] set unscreened genes from why.log, a run summary or a literal tag list. Older live records lack production flags and use this build's production defaults. [--host-only-p P] every measured seat keeps each host-only gene (on in every seat, never screened) with probability P and switches the rest off, writing them on the row as `host_only_off`, to price them.
        gene_screen --analyze PATH [PATH ...] [--json OUT] [--interactions] [--denial] [--top N] [--by-civ TAG] [--mask KEY]\n       \
          --mask KEY reads only the games that closed exactly those lanes: none, diplomatic, diplomatic+religious, ...\n       \
          gene_screen --list",
@@ -8990,6 +9042,22 @@ fn main() {
                 std::process::exit(2);
             }
         }
+    }
+    // ⭐ `--host-only-p`: see `HOST_ONLY_KEEP`.
+    if let Some(p) = text(&args, "--host-only-p") {
+        let keep = p
+            .parse::<f64>()
+            .ok()
+            .filter(|keep| *keep > 0.0 && *keep < 1.0)
+            .unwrap_or_else(|| {
+                eprintln!("--host-only-p must be strictly between 0 and 1, got {p}");
+                std::process::exit(2);
+            });
+        eprintln!(
+            "host-only: every measured seat keeps each of {} host-only genes with probability {keep}",
+            civvis::ai::host_only_tags().len()
+        );
+        let _ = HOST_ONLY_KEEP.set(keep);
     }
     let screened: Vec<bool> = match text(&args, "--genes") {
         _ if deployment_genome => vec![false; genes.len()],
@@ -9834,6 +9902,7 @@ mod tests {
             player_target: String::new(),
             victory_portfolio: None,
             trajectory: Vec::new(),
+            host_only_off: Vec::new(),
             trace: Vec::new(),
             project_turns: BTreeMap::new(),
             rival_war_turns: Vec::new(),
@@ -11808,6 +11877,30 @@ mod tests {
         assert_eq!(game.barbarian_difficulty, "deity");
         assert_eq!(game.difficulty, normal_rung);
         assert!(game.players.iter().any(|player| player.is_barbarian));
+    }
+
+    /// The tournament's Barbarians know what half of a live Deity table's
+    /// AIs know by each turn: no seat here plays Deity, so the rung has to
+    /// bring that field with it (`DifficultySpec::barb_field_techs`). A
+    /// normal game's rung carries no clock.
+    #[test]
+    fn tournament_barbarians_keep_the_deity_fields_clock() {
+        let options = GameOptions::new(2, 12, 10, 42, 5, 0);
+        let normal = Game::new_with(options.clone());
+        assert!(
+            normal.rules.difficulties[normal.barbarian_difficulty.as_str()]
+                .barb_field_techs
+                .is_empty()
+        );
+        let game = Game::new_with(tournament_options(options));
+        let clock = &game.rules.difficulties[SCREEN_BARBARIAN_DIFFICULTY].barb_field_techs;
+        assert!(
+            clock.len() > 60,
+            "the tournament's barbarian rung lost its field clock ({} entries)",
+            clock.len()
+        );
+        assert!(clock.keys().all(|tech| game.rules.techs.contains_key(tech)));
+        assert!(clock.values().all(|turn| (1..=250).contains(turn)));
     }
 
     #[test]
