@@ -1,6 +1,47 @@
 use super::*;
 
 #[test]
+fn writing_an_observed_grid_preserves_slots_and_the_whole_map_write() {
+    let mut game = Game::new_full(2, 30, 20, 91_808, 120, 0, false);
+    for sparse in [false, true] {
+        if sparse {
+            let mut saved = serde_json::to_value(&game.map).unwrap();
+            let entries = saved["tiles"].as_array_mut().unwrap();
+            entries.drain(10..13);
+            let outside = Tile::new((400, 400));
+            entries.push(serde_json::to_value(outside).unwrap());
+            game.map = serde_json::from_value(saved).unwrap();
+        }
+        let board = &game.map.tiles;
+        let before: Vec<_> = board.values().copied().collect();
+        let origin = board.write_chain();
+        let mask = |index: usize, tile: &Tile| {
+            if index % 3 == 1 {
+                *tile
+            } else {
+                Tile::new(tile.pos)
+            }
+        };
+        let mut expected = board.clone();
+        for (index, tile) in expected.values_mut().enumerate() {
+            *tile = mask(index, tile);
+        }
+        let mut observed = board.clone();
+        observed.rewrite_tiles(mask);
+        assert!(observed.values().eq(expected.values()));
+        assert!(observed.values().ne(board.values()));
+        assert!(board.values().eq(&before));
+        for &pos in board.keys() {
+            assert_eq!(board.index_of(pos), observed.index_of(pos));
+        }
+        assert_eq!(observed.epoch(), expected.epoch());
+        assert_eq!(observed.write_chain(), expected.write_chain());
+        assert_eq!(board.write_chain(), origin);
+        assert!(observed.writes_since(origin).is_none());
+    }
+}
+
+#[test]
 fn tile_memory_walk_matches_direct_reads_with_gaps_repeats_and_a_second_pass() {
     let positions: Vec<Pos> = (-7..=8)
         .flat_map(|q| (-4..=5).map(move |r| (q, r)))

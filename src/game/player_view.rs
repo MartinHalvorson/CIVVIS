@@ -145,11 +145,13 @@ impl Game {
                 .filter_map(|p| p.pantheon.as_deref())
                 .map(Name::new),
         );
-        // Redacting a copy preserves its tile order. Read the corresponding
-        // sight bit directly, including when a hand-built grid has holes.
-        for (index, tile) in view.map.tiles.values_mut().enumerate() {
-            let pos = tile.pos;
+        // The view still shares the board's tile array. Fill its private
+        // array from sight, memory or fog at each index. Copying the entire
+        // board first used to copy even the tiles about to be overwritten.
+        view.map.tiles.rewrite_tiles(|index, current| {
+            let pos = current.pos;
             if visible.sees_index(index, pos) {
+                let mut tile = *current;
                 // Strategic resources below our discovery technology must not
                 // become visible merely because the model knows their type.
                 if let Some(resource) = tile.resource {
@@ -157,14 +159,16 @@ impl Game {
                         tile.resource = None;
                     }
                 }
+                tile
             } else if let Some(known) = known(&pos) {
-                *tile = known.tile.clone();
+                known.tile
             } else {
-                *tile = Tile::new(pos);
-                tile.terrain = crate::name!("unknown");
                 // A probe is an assumption, never knowledge of hidden terrain.
+                let mut tile = Tile::new(pos);
+                tile.terrain = crate::name!("unknown");
+                tile
             }
-        }
+        });
         view.units.retain(|id, unit| {
             unit.owner == pid || (visible.sees_tile(unit.pos) && self.unit_visible_to(*id, pid))
         });
