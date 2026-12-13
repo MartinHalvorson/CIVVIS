@@ -59,14 +59,14 @@ mod defensive_apostle;
 mod fortify_waits_a_turn;
 /// `frame-steps-past-a-refusal`: see `advanced/frame_steps_past_a_refusal.rs`.
 mod frame_steps_past_a_refusal;
-/// `sim-seat-reads-the-settler-lens`: see
-/// `advanced/sim_seat_reads_the_settler_lens.rs`.
-mod sim_seat_reads_the_settler_lens;
 mod native_capital_air_cover;
 mod native_capital_workshop_commitment;
 /// `purchases-and-founds-go-once-a-turn`: see
 /// `advanced/purchases_and_founds_go_once_a_turn.rs`.
 mod purchases_and_founds_go_once_a_turn;
+/// `sim-seat-reads-the-settler-lens`: see
+/// `advanced/sim_seat_reads_the_settler_lens.rs`.
+mod sim_seat_reads_the_settler_lens;
 
 /// The diplomatic turn: deals, alliances, war openings, the World Congress,
 /// envoys and spies. See `advanced/diplomacy.rs`.
