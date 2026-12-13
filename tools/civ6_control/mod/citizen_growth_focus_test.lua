@@ -53,8 +53,11 @@ assert(growth.request(city,true)==false, "do not claim another source's Food pre
 favored=false; disfavored=true
 assert(growth.request(city,true)==false, "preserve explicitly ignored Food")
 assert(growth.read({})==nil, "a failed native accessor stays unknown")
-for _,field in ipairs({"food_favored","food_disfavored","food_focus_managed"}) do
-    assert(source:find(field .. " = try(function() return CivvisCitizenGrowth.read(city).",1,true))
+assert(source:find("local foodFocus = try(function() return CivvisCitizenGrowth.read(city); end, nil)",1,true))
+for field, fact in pairs({food_favored="favored", food_disfavored="disfavored",
+        food_focus_managed="managed", food_focus_release_blocked="releaseBlocked",
+        food_focus_rescue_turn="rescueTurn"}) do
+    assert(source:find(field .. " = foodFocus and foodFocus." .. fact .. ",",1,true))
 end
 assert(source:find('return CivvisCitizenGrowth.request(city, verb == "FAVOR_FOOD")',1,true))
 -- Native Panama104: release with almost no storedFood reallocates7Food
@@ -139,4 +142,34 @@ assert(growth.request(city,true));favored=true
 assert(growth.request(city,false));owner=1
 assert(not growth.pending() and #requests==2)
 owner=0
+-- A one-turn rescue can arrive in an already large city. Another planning
+-- frame that turn must not give the citizen straight back to starvation.
+chunk(); growth=env.CivvisCitizenGrowth
+favored=false;surplus=-1;requests={}
+local turn
+env.Game={GetCurrentGameTurn=function() return turn end}
+assert(not growth.request(city,true) and not growth.read(city).managed and #requests==0)
+turn=141; can=false
+assert(not growth.request(city,true) and growth.read(city).rescueTurn==nil)
+can=true
+assert(growth.request(city,true) and requests[1]==1)
+favored=true;surplus=2
+local active=growth.read(city)
+assert(active.managed and active.rescueTurn==141 and not active.releaseBlocked)
+assert(not growth.request(city,false) and #requests==1)
+turn=142
+assert(growth.request(city,false) and requests[2]==0)
+assert(growth.read(city).releaseBlocked, "release pending on the engine")
+favored=false;surplus=-1
+assert(growth.pending() and requests[3]==1)
+favored=true;surplus=2
+assert(not growth.pending() and growth.read(city).releaseBlocked)
+assert(not growth.request(city,false) and #requests==3)
+housing=housing+1
+assert(not growth.read(city).releaseBlocked and growth.request(city,false))
+favored=false;surplus=0
+assert(growth.read(city).releaseBlocked, "provisional until the final guard")
+assert(not growth.pending(true))
+local cleared=growth.read(city)
+assert(not cleared.managed and cleared.rescueTurn==nil and not cleared.releaseBlocked)
 print("native citizen Food focus request/readback and starvation guard checks passed")

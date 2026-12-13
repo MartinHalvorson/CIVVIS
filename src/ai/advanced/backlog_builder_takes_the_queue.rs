@@ -470,6 +470,9 @@ impl AdvancedAi {
                     || self.idle_route_trader_holds(g, pid, cid, plan, item)
                     || self.charting_hull_holds(g, pid, cid, plan, item)
                     || self.culture_monument_finishes_first(g, pid, cid, plan, item)
+                    // `monument-first`: the Monument the city opened on
+                    // keeps its queue.
+                    || self.opening_monument_holds(g, pid, cid, plan, item)
                     // `campus-and-library-before-the-claims`: its first
                     // Campus, Library or University goes first.
                     || self.campus_and_library_holds(g, pid, cid, plan, item)
