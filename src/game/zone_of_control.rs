@@ -120,26 +120,53 @@ impl Game {
 
     /// Which units of a formation a tile has to be tested against, decided
     /// without naming one. See [`ZocTest`].
-    pub(super) fn formation_zoc_test(&self, uid: u32) -> ZocTest {
+    pub(super) fn formation_zoc_test(&self, uid: u32) -> ZocTest<'_> {
+        let subject = |id| {
+            self.units
+                .get(&id)
+                .filter(|_| !self.unit_ignores_zoc(id))
+                .map(|u| self.zoc_mover(u))
+        };
+        let mover = subject(uid);
+        let peer = self
+            .units
+            .get(&uid)
+            .filter(|_| self.is_linked_leader(uid))
+            .and_then(|unit| unit.linked_to)
+            .and_then(subject);
         ZocTest {
-            mover: (!self.unit_ignores_zoc(uid)).then_some(uid),
-            peer: self
-                .units
-                .get(&uid)
-                .filter(|_| self.is_linked_leader(uid))
-                .and_then(|unit| unit.linked_to)
-                .filter(|peer| !self.unit_ignores_zoc(*peer)),
+            mover,
+            // Two ordinary escorts of one owner ask exactly the same question.
+            peer: peer.filter(|other| Some(*other) != mover),
+        }
+    }
+
+    fn zoc_mover<'a>(&self, unit: &'a Unit) -> ZocMover<'a> {
+        ZocMover {
+            owner: unit.owner,
+            religion: unit
+                .religion
+                .as_deref()
+                .filter(|_| self.rules.units[unit.kind].class == "religious"),
         }
     }
 
     /// The tile half of [`Game::formation_enters_enemy_zoc`], once the
     /// formation half is settled.
-    pub(super) fn enters_enemy_zoc(&self, test: &ZocTest, pos: Pos) -> bool {
+    pub(super) fn enters_enemy_zoc(&self, test: &ZocTest<'_>, pos: Pos) -> bool {
+        self.map
+            .tiles
+            .index_of(pos)
+            .is_some_and(|index| self.enters_enemy_zoc_index(test, index))
+    }
+
+    #[inline]
+    pub(super) fn enters_enemy_zoc_index(&self, test: &ZocTest<'_>, index: usize) -> bool {
         test.mover
-            .is_some_and(|uid| self.in_enemy_zoc_for(uid, pos))
+            .is_some_and(|mover| self.in_enemy_zoc_at(mover, index))
             || test
                 .peer
-                .is_some_and(|peer| self.in_enemy_zoc_for(peer, pos))
+                .is_some_and(|peer| self.in_enemy_zoc_at(peer, index))
     }
 
     pub(super) fn formation_enters_enemy_zoc(&self, uid: u32, pos: Pos) -> bool {
@@ -174,11 +201,10 @@ impl Game {
     /// City Centers and every district whose rules data grants ZOC (the
     /// Encampment family and Oppidum in stock Civ VI) project across both
     /// domains and across rivers until pillaged.
-    fn defensible_district_owner_at(&self, pos: Pos) -> Option<usize> {
-        if let Some(cid) = self.city_at(pos) {
+    fn defensible_district_owner_at(&self, index: usize, tile: &Tile) -> Option<usize> {
+        if let Some(cid) = self.city_by_pos.get_index(index) {
             return self.cities.get(&cid).map(|city| city.owner);
         }
-        let tile = self.map.get(pos)?;
         let district = tile.district?;
         let has_zoc = self
             .rules
@@ -203,76 +229,60 @@ impl Game {
     /// Units only project into their native domain and rivers block projection;
     /// defensible districts project into every adjacent land or water tile.
     pub fn in_enemy_zoc(&self, pid: usize, pos: Pos) -> bool {
-        let t = match self.map.get(pos) {
-            Some(t) => t,
-            None => return false,
+        let mover = ZocMover {
+            owner: pid,
+            religion: None,
         };
-        let water = self.rules.is_water(t);
-        for n in self.nbrs(pos) {
-            if self.map.get(n).is_none() {
-                continue;
-            }
-            for oid in self.unit_ids_at(n) {
-                let o = &self.units[oid];
-                if o.owner == pid || !self.is_at_war(pid, o.owner) || !self.exerts_zoc(o) {
-                    continue;
-                }
-                let o_water = self.rules.units[o.kind].domain.as_deref() == Some("sea");
-                if (o.kind != "giant_death_robot" && o_water != water) || self.crosses_river(n, pos)
-                {
-                    continue;
-                }
-                return true;
-            }
-            if self
-                .defensible_district_owner_at(n)
-                .is_some_and(|owner| owner != pid && self.is_at_war(pid, owner))
-            {
-                return true;
-            }
-        }
-        false
+        self.map
+            .tiles
+            .index_of(pos)
+            .is_some_and(|index| self.in_enemy_zoc_at(mover, index))
     }
 
     pub(super) fn in_enemy_zoc_for(&self, uid: u32, pos: Pos) -> bool {
-        let mover = &self.units[&uid];
-        let mover_spec = &self.rules.units[mover.kind];
-        let Some(t) = self.map.get(pos) else {
-            return false;
-        };
-        let water = self.rules.is_water(t);
-        // The mover's half of the religious test is the same at all six
-        // neighbours and for every unit standing on them, and the occupancy
-        // list is read, not kept — `units_at` would copy it into a fresh
-        // `Vec` once per neighbour of every tile a flood expands.
-        let mover_religious = mover_spec.class == "religious" && mover.religion.is_some();
-        for n in self.nbrs(pos) {
-            for oid in self.unit_ids_at(n) {
+        let mover = self.zoc_mover(&self.units[&uid]);
+        self.map
+            .tiles
+            .index_of(pos)
+            .is_some_and(|index| self.in_enemy_zoc_at(mover, index))
+    }
+
+    /// The flood already knows the destination's tile index. Its adjacency
+    /// entries address the tile, occupancy and city arrays directly.
+    fn in_enemy_zoc_at(&self, mover: ZocMover<'_>, index: usize) -> bool {
+        let tiles = self.map.tiles.values().as_slice();
+        let target = &tiles[index];
+        let water = self.rules.is_water(target);
+        for &n in self.map.neighbor_indices(index).as_slice() {
+            let n = n as usize;
+            let tile = &tiles[n];
+            for oid in self.occ.get_index(n) {
                 let other = &self.units[oid];
                 if other.owner == mover.owner {
                     continue;
                 }
-                let other_spec = &self.rules.units[other.kind];
-                let religious_zoc = mover_religious
-                    && other_spec.class == "religious"
-                    && other.religion.is_some()
-                    && mover.religion != other.religion;
-                let military_zoc =
-                    self.is_at_war(mover.owner, other.owner) && self.exerts_zoc(other);
-                if !religious_zoc && !military_zoc {
+                let religious_zoc = mover.religion.is_some_and(|religion| {
+                    other
+                        .religion
+                        .as_deref()
+                        .is_some_and(|faith| faith != religion)
+                        && self.rules.units[other.kind].class == "religious"
+                });
+                if !(religious_zoc
+                    || (self.is_at_war(mover.owner, other.owner) && self.exerts_zoc(other)))
+                {
                     continue;
                 }
-                let other_water = other_spec.domain.as_deref() == Some("sea");
+                let other_water = self.rules.units[other.kind].domain.as_deref() == Some("sea");
                 if (other.kind == "giant_death_robot" || other_water == water)
-                    && !self.crosses_river(n, pos)
+                    && !self.crosses_river(tile.pos, target.pos)
                 {
                     return true;
                 }
             }
             if self
-                .defensible_district_owner_at(n)
-                .map(|owner| owner != mover.owner && self.is_at_war(mover.owner, owner))
-                .unwrap_or(false)
+                .defensible_district_owner_at(n, tile)
+                .is_some_and(|owner| owner != mover.owner && self.is_at_war(mover.owner, owner))
             {
                 return true;
             }
@@ -280,3 +290,6 @@ impl Game {
         false
     }
 }
+
+#[cfg(test)]
+mod tests;
