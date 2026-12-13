@@ -391,7 +391,7 @@ pub(super) fn strike_reach_reading(
             relaxed.push(unit.pos);
             stands.extend(arrivals);
         }
-        None => stands.extend(g.approach_arrivals_on_a_fresh_turn(uid)),
+        None => g.approach_arrivals_on_a_fresh_turn(uid, &mut stands),
     }
     strikes_from_stands(g, pid, uid, stands)
 }
@@ -3186,6 +3186,12 @@ impl AdvancedAi {
             // a healthy soldier beside our original capital. See
             // `advanced/duel_capital_ring_holds_the_one_blow.rs`.
             if !wounded && self.duel_ring_holds(g, pid, uid, here) {
+                continue;
+            }
+            // `city-rings-hold-the-one-blow`: nor, at war, a healthy soldier
+            // within two of any city of ours. See
+            // `advanced/city_rings_hold_the_one_blow.rs`.
+            if !wounded && self.city_ring_holds(g, pid, uid, here) {
                 continue;
             }
             // `wounded-ship-sails-on`: neutral water heals a ship nothing, so

@@ -318,6 +318,38 @@ impl AdvancedAi {
     pub(super) fn builder_reach_safety_on(&self) -> bool {
         self.civilian_out_of_reach
             || (self.live_settler_capture_lessons && !self.builders_work_through_raiders)
+            || self.builders_dodge_the_war_reach
+    }
+
+    /// `builders-dodge-the-war-reach`: the Builder's reach leaves the
+    /// barbarians out. True only where the gene alone switched the Builder's
+    /// reach safety on; under `civilian-out-of-reach` or the live lessons
+    /// without `builders-work-through-raiders` the Builder keeps the full
+    /// reach. See `advanced/builders_dodge_the_war_reach.rs`.
+    pub(super) fn builder_reach_is_war_only(&self) -> bool {
+        self.builders_dodge_the_war_reach
+            && !self.civilian_out_of_reach
+            && !(self.live_settler_capture_lessons && !self.builders_work_through_raiders)
+    }
+
+    /// The reach a Builder answers: [`Self::barbarian_reach`], or under
+    /// `builders-dodge-the-war-reach` alone every owner at war with us but
+    /// the barbarians.
+    pub(super) fn builder_reach(
+        &self,
+        g: &Game,
+        pid: usize,
+        around: Pos,
+        radius: i32,
+    ) -> BarbarianReach {
+        self.raider_reach_in(
+            g,
+            pid,
+            around,
+            radius,
+            true,
+            self.builder_reach_is_war_only(),
+        )
     }
 
     /// The reach of every visible hostile military unit that could capture a
@@ -389,6 +421,20 @@ impl AdvancedAi {
         radius: i32,
         civilian_capture_floor: bool,
     ) -> BarbarianReach {
+        self.raider_reach_in(g, pid, around, radius, civilian_capture_floor, false)
+    }
+
+    /// [`Self::raider_reach`], or with `war_only` the units of every owner
+    /// at war with us but the barbarians, whichever other gene is on.
+    fn raider_reach_in(
+        &self,
+        g: &Game,
+        pid: usize,
+        around: Pos,
+        radius: i32,
+        civilian_capture_floor: bool,
+        war_only: bool,
+    ) -> BarbarianReach {
         let mut raiders = Vec::new();
         // Native/evaluator boards preserve their screened barbarian-only
         // answer. The live host has proved that the same capture rule applies
@@ -403,7 +449,9 @@ impl AdvancedAi {
         let in_scope = |owner: usize| {
             owner < g.players.len()
                 && g.is_at_war(pid, owner)
-                && if current_frame_includes_all_hostiles {
+                && if war_only {
+                    owner != pid && !g.players[owner].is_barbarian
+                } else if current_frame_includes_all_hostiles {
                     owner != pid
                 } else {
                     Some(owner) == g.barb_pid
@@ -816,12 +864,28 @@ impl AdvancedAi {
         pid: usize,
         uid: u32,
     ) -> Option<bool> {
+        self.flee_or_finish_builder(g, pid, uid, None)
+    }
+
+    pub(super) fn flee_or_finish_builder(
+        &mut self,
+        g: &mut Game,
+        pid: usize,
+        uid: u32,
+        last_job: Option<super::GrandStrategy>,
+    ) -> Option<bool> {
         if self.settler_escapes_falling_city(g, pid, uid) {
             return Some(true);
         }
         let current = g.units[&uid].pos;
         let kind = g.units[&uid].kind;
-        let reach = self.barbarian_reach(g, pid, current, REACH_SCAN_RADIUS);
+        // `builders-dodge-the-war-reach`: a Builder flees the reach it
+        // answers; a Settler keeps the full reach.
+        let reach = if kind == "builder" {
+            self.builder_reach(g, pid, current, REACH_SCAN_RADIUS)
+        } else {
+            self.barbarian_reach(g, pid, current, REACH_SCAN_RADIUS)
+        };
         if reach.is_empty() || self.civilian_safe_at(g, pid, uid, current, &reach) {
             return None;
         }
@@ -837,6 +901,9 @@ impl AdvancedAi {
         // it safe without giving up the ground.
         if kind == "settler" && self.summon_guard_to(g, pid, uid, current) {
             return None;
+        }
+        if last_job.is_some_and(|strategy| self.finish_exposed_builder(g, pid, uid, strategy)) {
+            return Some(true);
         }
         let goal = self.civilian_goal(g, pid, uid);
         if self.live_settler_capture_lessons {
@@ -1082,7 +1149,14 @@ impl AdvancedAi {
 
     /// Could the bound guard, stacked on `from`, stand on `to` with the
     /// settler after this step?
-    fn guard_can_follow(&self, g: &Game, pid: usize, settler: u32, from: Pos, to: Pos) -> bool {
+    pub(super) fn guard_can_follow(
+        &self,
+        g: &Game,
+        pid: usize,
+        settler: u32,
+        from: Pos,
+        to: Pos,
+    ) -> bool {
         let visible = self
             .settler_guard_holds_on()
             .then(|| self.battlefront_visibility(g, pid));
@@ -1251,6 +1325,27 @@ impl AdvancedAi {
         }
         let founds_on_arrival =
             next == target && g.units[&uid].moves_left - g.step_cost_for(uid, current, next) > 1e-9;
+        use super::settler_route_recovery::RaiderLeg;
+        match self.settler_raider_detour(g, pid, uid, next, target, &reach) {
+            RaiderLeg::Around { step, .. } if self.base.path_move(g, pid, uid, step) => {
+                self.pull_guard_along(g, pid, uid, current, step);
+                think!(self.journal(), Expansion, Detail, "Settler routes around a visible raider";
+                       "the host can hold {next:?} even with a guard. {step:?} still leads to {target:?}"; step);
+                return true;
+            }
+            // The same-turn trail or the risk check can still refuse the
+            // detour. On safe ground that is a hold. An exposed Settler
+            // retains the usual emergency options below.
+            RaiderLeg::Stop
+            | RaiderLeg::Around {
+                safe_here: true, ..
+            } => {
+                think!(self.journal(), Expansion, Detail, "Settler ends its move outside a visible raider's reach";
+                       "the host can hold {next:?} and the pair has no clear detour from {current:?}"; current);
+                return false;
+            }
+            _ => {}
+        }
         let next_safe = (self.civilian_safe_at(g, pid, uid, next, &reach) && !scarred_next)
             || self.guard_can_follow(g, pid, uid, current, next)
             || founds_on_arrival;
@@ -1326,7 +1421,7 @@ impl AdvancedAi {
         target: Pos,
     ) -> bool {
         let current = g.units[&uid].pos;
-        let reach = self.barbarian_reach(g, pid, current, REACH_SCAN_RADIUS);
+        let reach = self.builder_reach(g, pid, current, REACH_SCAN_RADIUS);
         if reach.is_empty() {
             return self.builder_step_toward_barbarian_safe(g, pid, uid, target);
         }
@@ -1399,7 +1494,7 @@ impl AdvancedAi {
     /// Ground within `SETTLER_CAPTURE_SCAR_RADIUS` of a settler's capture,
     /// still under its retirement, and not one of our own cities. Under
     /// `live_settler_capture_lessons` only (the scar map is empty otherwise).
-    fn scarred_ground(&self, g: &Game, pid: usize, pos: Pos) -> bool {
+    pub(super) fn scarred_ground(&self, g: &Game, pid: usize, pos: Pos) -> bool {
         self.live_settler_capture_lessons
             && self.settler_capture_scars.contains_key(&pos)
             && !g

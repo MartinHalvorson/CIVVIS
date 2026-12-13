@@ -578,18 +578,32 @@ impl Game {
             let state = (hash ^ value).wrapping_mul(SEED);
             state ^ (state >> 29)
         };
-        let units = self
-            .units
-            .values()
-            .fold(self.units.len() as u64, |hash, unit| {
-                mix(hash, (u64::from(unit.id) << 8) | unit.owner as u64)
-            });
-        let cities = self
-            .cities
-            .values()
-            .fold(self.cities.len() as u64, |hash, city| {
-                mix(hash, (u64::from(city.id) << 8) | city.owner as u64)
-            });
+        // Each fold is kept with the stamp it was taken at: every write to
+        // the unit roster moves `Units::vision_epoch` and every write to the
+        // city roster moves `Cities::generation`, so an equal stamp is the
+        // same roster and the same fold.
+        let units = kept_fold(
+            &self.query_memo.move_watch_units,
+            self.units.vision_epoch(),
+            || {
+                self.units
+                    .values()
+                    .fold(self.units.len() as u64, |hash, unit| {
+                        mix(hash, (u64::from(unit.id) << 8) | unit.owner as u64)
+                    })
+            },
+        );
+        let cities = kept_fold(
+            &self.query_memo.move_watch_cities,
+            self.cities.generation(),
+            || {
+                self.cities
+                    .values()
+                    .fold(self.cities.len() as u64, |hash, city| {
+                        mix(hash, (u64::from(city.id) << 8) | city.owner as u64)
+                    })
+            },
+        );
         OrdinaryMoveWatch {
             on_a_city_centre: self
                 .units
@@ -4899,16 +4913,13 @@ impl Game {
     pub(super) fn install_government(&mut self, pid: usize, g: &str) {
         self.players[pid].government = Some(g.to_string());
         self.players[pid].past_governments.insert(g.to_string());
+        if self.government_tier(pid) == Some(1) && !self.players[pid].tier_one_legacy_unlocked {
+            self.players[pid].tier_one_government = Some(Name::new(g));
+        }
         self.note_government_tier_moment(pid, g);
         self.players[pid].pending_government = None;
         self.players[pid].anarchy_turns = 0;
-        // new slot layout: drop slotted cards until they fit again
-        while !self.policies_fit(pid, &self.players[pid].policies)
-            && !self.players[pid].policies.is_empty()
-        {
-            let drop = *self.players[pid].policies.iter().next_back().unwrap();
-            self.players[pid].policies.remove(&drop);
-        }
+        self.prune_policies_to_government(pid);
         self.note(pid, "General", format!("adopted {}", pretty(g)), None);
     }
 
@@ -7326,3 +7337,20 @@ mod found_city_movement_tests;
 
 #[cfg(test)]
 mod native_formation_actor_tests;
+
+/// The fold kept in `cell` when it was taken at `stamp`, else `fold()`, kept
+/// at `stamp` for the next ask (see [`Game::ordinary_move_watch`]).
+fn kept_fold(
+    cell: &std::cell::Cell<Option<(u64, u64)>>,
+    stamp: u64,
+    fold: impl FnOnce() -> u64,
+) -> u64 {
+    match cell.get() {
+        Some((at, folded)) if at == stamp => folded,
+        _ => {
+            let folded = fold();
+            cell.set(Some((stamp, folded)));
+            folded
+        }
+    }
+}

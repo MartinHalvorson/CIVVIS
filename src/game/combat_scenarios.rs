@@ -2916,6 +2916,11 @@ fn air_promotions_apply_exact_target_bonuses_and_patrol_healing() {
     // Keep the fixture out of the bankruptcy-disband path; this assertion
     // isolates Ground Crews healing rather than economy maintenance.
     game.players[0].gold = 1_000.0;
+    // Nor the fuel shortage: an aircraft on an empty Aluminum stockpile
+    // does not heal (`Game::unit_fuel_starved`).
+    game.players[0]
+        .strategic_resources
+        .insert(crate::name!("aluminum"), 10.0);
     game.begin_turn(0);
     assert!(game.units[&fighter].hp > 50);
 }
@@ -3196,6 +3201,14 @@ fn based_aircraft_are_protected_but_deployed_fighters_can_be_dogfought() {
 fn aircraft_heal_only_at_bases_and_interception_counts_as_combat() {
     let (mut game, target, ring) = controlled_game(31_444);
     let unbased = game.spawn_unit("biplane", 0, target);
+    // Fuel enough to heal on (`Game::unit_fuel_starved`): only the base and
+    // the interception are under test here.
+    game.players[0]
+        .strategic_resources
+        .insert(crate::name!("oil"), 10.0);
+    game.players[1]
+        .strategic_resources
+        .insert(crate::name!("aluminum"), 10.0);
     assert_eq!(game.unit_heal_rate(unbased), 0);
     game.found_city_for(0, target, None);
     assert_eq!(game.unit_heal_rate(unbased), 20);

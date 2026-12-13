@@ -60,7 +60,9 @@ impl AdvancedAi {
     /// [`super::gun_resource::GUN_RESOURCE_FUEL_TURNS`] of its upkeep) and
     /// owns no deposit yet. Empty off a Domination seat.
     pub(super) fn gun_tile_resources_wanted(&self, g: &Game, pid: usize) -> BTreeSet<Name> {
-        if self.active_victory_target(g) != Some(VictoryTarget::Domination) {
+        // `war-in-hand-buys-the-gun-resource`: a war in hand opens the want
+        // under any victory target. Domination only with the gene off.
+        if !self.gun_resource_campaign_open(g, pid) {
             return BTreeSet::new();
         }
         let player = &g.players[pid];

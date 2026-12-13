@@ -26,7 +26,82 @@ fn board() -> (Game, AdvancedAi, u32, Pos) {
     let mut ai = AdvancedAi::new();
     ai.settlement_safety = true;
     ai.settler_founds_when_stalled = true;
+    ai.settler_founds_under_raiders = false;
     (g, ai, uid, here)
+}
+
+/// The only way out is a legal step beside the warrior. The guard
+/// declines that step. The site itself is legal and can survive it.
+fn held_on_the_march() -> (Game, AdvancedAi, u32, Pos) {
+    let (mut g, mut ai, uid, here) = board();
+    let raider = (9, 6);
+    let gap = g
+        .nbrs(here)
+        .into_iter()
+        .find(|&pos| g.wdist(pos, raider) == 1)
+        .unwrap();
+    for pos in g.nbrs(here) {
+        if pos != gap && pos != raider {
+            g.map.tiles.get_mut(&pos).unwrap().terrain = crate::name!("mountain");
+        }
+    }
+    let target = (14, 6);
+    ai.settler_targets.insert(uid, target);
+    ai.settler_blocked_turns.insert(uid, 1);
+    ai.enable_settler_founds_under_raiders();
+    assert!(g.can_found_city(uid));
+    assert_eq!(g.route_step(uid, target, 0), Some(gap));
+    assert!(g.can_move(uid, gap));
+    assert!(!ai.settler_step_toward_safe(&mut g.clone(), 0, uid, target));
+    (g, ai, uid, here)
+}
+
+#[test]
+fn the_second_hold_founds_with_or_without_detail_logging() {
+    use crate::reasoning::{Journal, Level};
+
+    let (g, ai, uid, here) = held_on_the_march();
+    let mut quiet = g.clone();
+    let start = quiet.log.len();
+    assert!(ai.clone().advanced_settler_step(&mut quiet, 0, uid));
+    assert!(quiet.city_at(here).is_some());
+    assert!(quiet
+        .log
+        .since(start)
+        .eq([(0, Action::FoundCity { unit: uid })].iter()));
+    for level in [Level::Decision, Level::Detail] {
+        let mut game = g.clone();
+        let mut planner = ai.clone();
+        let journal = Journal::recording();
+        journal.set_ceiling(level);
+        planner.attach_journal(journal.handle());
+        assert!(planner.advanced_settler_step(&mut game, 0, uid));
+        assert!(game.log.since(start).eq(quiet.log.since(start)));
+        assert_eq!(
+            journal
+                .since(0)
+                .thoughts
+                .iter()
+                .any(|thought| thought.headline.starts_with("Settler HELD")),
+            level == Level::Detail
+        );
+    }
+}
+
+#[test]
+fn a_first_hold_or_a_disabled_fallback_leaves_the_settler_in_place() {
+    let (g, ai, uid, here) = held_on_the_march();
+    for enabled in [false, true] {
+        let mut game = g.clone();
+        let mut planner = ai.clone();
+        planner.settler_founds_under_raiders = enabled;
+        if enabled {
+            planner.settler_blocked_turns.remove(&uid);
+        }
+        planner.advanced_settler_step(&mut game, 0, uid);
+        assert_eq!(game.units[&uid].pos, here);
+        assert!(game.city_at(here).is_none());
+    }
 }
 
 #[test]

@@ -3987,6 +3987,7 @@ fn island_colony_game() -> (Game, Pos, Pos) {
 #[test]
 fn product_search_concentrates_culture_multipliers_without_cycling() {
     let mut game = Game::new_full(1, 20, 14, 92_101, 120, 0, false);
+    game.game_modes.insert("monopolies".to_owned());
     let settler = game
         .player_unit_ids(0)
         .into_iter()
@@ -8543,7 +8544,7 @@ fn widespread_observed_amenity_deficits_slot_liberalism_over_aesthetics() {
     // Amenity deficit, and a yield penalty, while Aesthetics occupied an
     // economic/wildcard lane. Liberalism pays immediately in all three;
     // the existing project repair cannot help until its build completes.
-    let build = |live: bool, deficits: bool| {
+    let build = |live: bool, deficits: bool, pillaged: bool| {
         let mut game = Game::new(2, 32, 24, 71_111, 250, 0);
         let settler = game
             .player_unit_ids(0)
@@ -8562,8 +8563,11 @@ fn widespread_observed_amenity_deficits_slot_liberalism_over_aesthetics() {
             crate::name!("scorched_earth"),
         ]);
         for city in [capital, other] {
-            install_ai_test_district(&mut game, city, "campus");
+            let campus = install_ai_test_district(&mut game, city, "campus");
             install_ai_test_district(&mut game, city, "theater_square");
+            if pillaged && city == other {
+                game.map.tiles.get_mut(&campus).unwrap().pillaged = true;
+            }
             if deficits {
                 // This is the additive correction the live mirror writes:
                 // hold each city at -4 regardless of its modeled luxuries.
@@ -8597,17 +8601,18 @@ fn widespread_observed_amenity_deficits_slot_liberalism_over_aesthetics() {
         game.players[0].policies.clone()
     };
 
-    let ordinary = build(false, true);
-    let healthy = build(true, false);
-    let relieved = build(true, true);
-    for control in [&ordinary, &healthy] {
+    let ordinary = build(false, true, false);
+    let healthy = build(true, false, false);
+    let one_eligible_city = build(true, true, true);
+    let relieved = build(true, true, false);
+    for control in [&ordinary, &healthy, &one_eligible_city] {
         assert!(
             control.contains(&crate::name!("aesthetics")),
-            "the live gate and a real deficit are both required: {control:?}"
+            "the live gate and two eligible deficit cities are required: {control:?}"
         );
         assert!(
             !control.contains(&crate::name!("liberalism")),
-            "normal or healthy decks keep their existing culture card: {control:?}"
+            "without two eligible deficits the existing culture card stays: {control:?}"
         );
     }
     assert!(
@@ -10969,6 +10974,14 @@ fn explicit_targets_replace_early_cards_with_victory_policies() {
 #[test]
 fn future_policy_reassessment_replaces_ancient_fillers() {
     let mut game = Game::new(2, 24, 16, 79_100, 250, 0);
+    // Give the future Science portfolio a reason to want Rationalism.
+    let cid = game.found_city_for(0, (6, 8), None);
+    install_ai_test_district(&mut game, cid, "campus");
+    let city = game.cities.get_mut(&cid).unwrap();
+    city.pop = 15;
+    city.buildings.push(crate::name!("library"));
+    game.board_written();
+    assert!(game.city_qualifies_for_rationalism(&game.cities[&cid]));
     let civics: Vec<Name> = game.rules.civics.keys().cloned().collect();
     game.players[0].civics.extend(civics);
     game.players[0].government = Some("synthetic_technocracy".to_string());
@@ -11574,8 +11587,8 @@ fn culture_strategy_treats_tourism_as_a_builder_yield() {
     assert!(g.tile_appeal(pos) >= 4);
     let ai = AdvancedAi::targeting(VictoryTarget::Culture);
 
-    let resort = ai.improvement_value(&g, pos, "seaside_resort", GrandStrategy::Culture);
-    let farm = ai.improvement_value(&g, pos, "farm", GrandStrategy::Culture);
+    let resort = ai.improvement_value(&g, 0, pos, "seaside_resort", GrandStrategy::Culture);
+    let farm = ai.improvement_value(&g, 0, pos, "farm", GrandStrategy::Culture);
 
     assert!(resort > farm + 100.0, "resort={resort}, farm={farm}");
 }
