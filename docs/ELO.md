@@ -407,9 +407,9 @@ HolyRoller, Diplomacy SwingVote, Domination SiegeTheDay, and no lane
 JackOfAllTrades. Those six are `elo_page.TESTABLE`. The roster's other four,
 ForwardSettle, ByTheBook, OldGuard and TrainingWheels, are genomes of the
 simulator alone: no game in Civilization VI seats one, so no game against the
-Firaxis AI can test its Elo, and it has no row on Home's scoreboard, none in
-the one table of Tournaments and ELO Rankings, and no line on the graph, in
-Firaxis play or in self-play. The record leaves them out of every reading
+Firaxis AI can test its Elo, and it has no row on the scoreboard of Home and
+Tournaments, none in the one table of ELO Rankings, and no line on the graph,
+in Firaxis play or in self-play. The record leaves them out of every reading
 (`elo_page.listed`, `agents`, `scoreboard`) and names them under `unlisted`;
 the table says who they are under "How it is counted". Nothing else changes:
 `strategy_elo` rates all ten in the simulator as before, the published files
@@ -522,13 +522,22 @@ here against a player at 1000. A category with no game against Prince in the
 window has no figures, because nothing in it can be measured from Prince:
 6P Continents with the Diplomatic and the Religious victory off had never met
 Prince on 2026-12-07. Home's scoreboard, below, is read from it.
-Tournaments and ELO Rankings keep the whole table. Home carried a copy of it
-too, limited to this reading's columns, until 2026-12-10 (operator: "drop the
-second elo table from home/").
+ELO Rankings keeps the whole table. Home carried a copy of it too, limited to
+this reading's columns, until 2026-12-10 (operator: "drop the second elo
+table from home/"), and Tournaments carried the whole table until 2026-12-13,
+when it took a copy of Home's scoreboard in its place (operator: "change the
+elo table in tournaments to be a copy of the elo table on home/"). That copy
+is the same block of rules, markup and script on both pages, byte for byte
+(`fair-elo: begin` to `fair-elo: end`; `beta/elo_table_test.py` holds the two
+to one another), so a change to Home's table is a change to Tournaments'.
 
-On every Elo table, a margin of error that rests on more than 200 games is
-white, as its figure is, and one on fewer stays grey (operator 2026-12-10:
-"we should highlight elo margins of error over 200 games in white too").
+On every Elo table, a margin of error over 200 is white, as its figure is,
+and one of 200 or under stays grey: the white ones mark the figures that are
+still uncertain (operator 2026-12-10: "we should highlight elo margins of
+error over 200 games in white too"). Until 2026-12-13 the rule was read the
+other way round, white for a margin that rested on more than 200 games, which
+marked the settled figures (operator: "right now we highlight the +- score
+uncertainty when under the limit, we should highlight the over").
 
 ### The scoreboard: non-cheating first, cheating on a check
 
@@ -543,11 +552,16 @@ the reading above, and three checks that say which rows are listed. A row's
 place on the Scale of Cheating is the steps of the AI bonuses its player is
 given: 0 for none, 1 at King's to 4 at Deity's. The page writes it in stars,
 a star a step and none no star (operator 2026-12-10: "lets use stars to
-denote cheat level"), here and in the table of ELO Rankings and Tournaments
-alike; a cell says its number to a reader who is read the page.
+denote cheat level"), here, on Tournaments' copy and in the table of ELO
+Rankings alike; a cell says its number to a reader who is read the page. A row at 0
+says "(none)" there, a little faint (operator 2026-12-13: "add a somewhat
+faint (none) to the scale of cheating col for strategies that don't cheat").
 **Non-cheating**, checked when the page opens, lists the rows at 0;
 **Cheating** lists the rows above it.
-Both checked rank every player together; a column's name ranks by it. The
+Both checked rank every player together; a column's name ranks by it, and
+the page opens ranked by **6P Continents · No Diplo** (operator 2026-12-13:
+"lets make 6p continents no diplo the default col to sort the elo table by"),
+or by the first column with a figure where that one has none. The
 third, **Include centaur games**, off when the page opens, lists the centaurs
 (below). The Scale of Cheating is a column of its own before the four,
 always (operator 2026-12-10: "add scale of cheating to the tpo elo chart
