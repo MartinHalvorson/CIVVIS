@@ -490,7 +490,7 @@ pub(super) fn dump_mirror(
                 .rules
                 .governors
                 .get(name)
-                .map(|spec| game.standard_duration(spec.establish_turns))
+                .map(|spec| game.governor_establishment_turns(spec))
                 .unwrap_or(0);
             let mut promotions = governor
                 .promotions

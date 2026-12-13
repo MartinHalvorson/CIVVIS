@@ -164,6 +164,53 @@ fn adjacency_sources_account_for_every_point_a_district_earns() {
 }
 
 #[test]
+fn online_victor_still_needs_three_turns_and_an_ordinary_governor_five() {
+    let mut game = Game::new_full(1, 24, 16, 91_957, 250, 0, false);
+    game.game_speed = GameSpeed::Online;
+    let city = found_capital(&mut game, 0);
+    game.turn = 117;
+    let before = game.city_strength(city);
+    game.players[0].civics.insert(crate::name!("early_empire"));
+    game.apply(
+        0,
+        &Action::AppointGovernor {
+            governor: crate::name!("victor"),
+            city,
+        },
+    )
+    .unwrap();
+    assert_eq!(game.standard_duration(3), 2);
+    assert_eq!(
+        game.governor_establishment_turns(&game.rules.governors["pingala"]),
+        5
+    );
+    for elapsed in 0..=3 {
+        game.turn = 117 + elapsed;
+        assert_eq!(game.governor_established(0, "victor"), elapsed == 3);
+        assert_eq!(
+            game.city_strength(city),
+            before + if elapsed == 3 { 5.0 } else { 0.0 }
+        );
+        let view = crate::obs::observation(&game, 0);
+        let status = &view["cities"][0]["governor_assignment"];
+        assert_eq!(status["turns_remaining"], 3 - elapsed);
+        assert_eq!(status["established"], elapsed == 3);
+    }
+    for speed in [
+        GameSpeed::Standard,
+        GameSpeed::Quick,
+        GameSpeed::Epic,
+        GameSpeed::Marathon,
+    ] {
+        game.game_speed = speed;
+        assert_eq!(
+            game.governor_establishment_turns(&game.rules.governors["victor"]),
+            game.standard_duration(3)
+        );
+    }
+}
+
+#[test]
 fn losing_a_governors_city_clears_live_and_legacy_assignments() {
     let mut game = Game::new_full(2, 28, 18, 91_779, 200, 0, false);
     let capital = found_capital(&mut game, 0);

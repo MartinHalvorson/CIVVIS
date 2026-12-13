@@ -202,7 +202,7 @@ impl AdvancedAi {
             }
         }
         let settle = g
-            .standard_duration(g.rules.governors["pingala"].establish_turns)
+            .governor_establishment_turns(&g.rules.governors["pingala"])
             .max(1);
         // Until he is established wherever anyone posted him; and where he
         // sits with works, the longer stay that keeps him off a near tie.
