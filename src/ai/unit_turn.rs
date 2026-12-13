@@ -17,6 +17,7 @@
 use super::*;
 use crate::shared_sort::SharedSort;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum HealingPriority {
     City,
     Friendly,
@@ -263,15 +264,9 @@ impl BasicAi {
         cities
     }
 
-    /// The complete set of recovery sites, used when the city search fails.
-    ///
-    /// ★★★★ THE KEY COVERS EVERY READ, NOT JUST THE OBVIOUS MAP. The exact
-    /// hostile-envelope `Arc` protects coverage, while
-    /// `Game::healing_target_stamp` changes for every map, city, player, or
-    /// diplomacy input used below. The cache entry retains that `Arc`, so
-    /// pointer identity cannot be recycled under a live entry. This is one
-    /// immutable full-map scan per shared frontier board rather than one per
-    /// recovering unit.
+    /// Only consulted after the city search fails. Keep the hostile reach
+    /// and strike origins together while the board and envelope table match.
+    /// Holding the envelope Arc keeps its address unique for this entry.
     pub(super) fn safe_healing_targets(
         &self,
         g: &Game,
@@ -290,61 +285,9 @@ impl BasicAi {
         }
         drop(slot);
 
-        let covered = self.covered_tiles(envelopes);
-        let strike_sources = Self::district_strike_sources(g, pid);
-        // Every tile a district can strike, gathered from each source's own
-        // two-tile disk: asking every source about every tile of the map was
-        // a globe distance per pair, most of what building these targets cost.
-        let mut struck_tiles = crate::fast_map::FastSet::<Pos>::default();
-        for source in &strike_sources {
-            g.map.for_each_disk(*source, 2, |position| {
-                if g.wdist(*source, position) <= 2 && g.line_of_sight_from(*source, position) {
-                    struck_tiles.insert(position);
-                }
-            });
-        }
-        let covered_or_struck =
-            |position: Pos| covered.contains(&position) || struck_tiles.contains(&position);
-        let mut cities = crate::fast_map::FastSet::default();
-        let mut friendly_tiles = crate::fast_map::FastSet::default();
-        let mut neutral_tiles = crate::fast_map::FastSet::default();
-        // A planning view includes the entire fogged map. Most of it goes
-        // into this set. Route search only tests membership or sorts a copy.
-        neutral_tiles.reserve(g.map.tiles.len().saturating_sub(covered.len()));
-        for position in g.map.tiles.keys().copied() {
-            let Some(tile) = g.map.get(position) else {
-                continue;
-            };
-            let city_here = g.city_at(position);
-            // Without a territory claim, a city centre or a district, this
-            // is neutral ground and cannot shelter a garrison. Avoid asking
-            // healing_location and defending_district_at for the same facts.
-            if tile.owner_city.is_none() && city_here.is_none() && tile.district.is_none() {
-                if !covered_or_struck(position) {
-                    neutral_tiles.insert(position);
-                }
-                continue;
-            }
-            let Some(priority) =
-                Self::healing_priority(g, pid, position, tile.owner_city, city_here)
-            else {
-                continue;
-            };
-            let garrisoned = city_here.is_some() || g.defending_district_at(position).is_some();
-            if !garrisoned && covered_or_struck(position) {
-                continue;
-            }
-            let goals = match priority {
-                HealingPriority::City => &mut cities,
-                HealingPriority::Friendly => &mut friendly_tiles,
-                HealingPriority::Neutral => &mut neutral_tiles,
-            };
-            goals.insert(position);
-        }
         let targets = std::sync::Arc::new(SafeHealingTargets {
-            cities,
-            friendly_tiles,
-            neutral_tiles,
+            covered: self.covered_tiles(envelopes),
+            strike_sources: Self::district_strike_sources(g, pid),
         });
         let mut slot = self.safe_healing_targets_cache.lock();
         *slot = Some(SafeHealingTargetCache {
@@ -356,6 +299,41 @@ impl BasicAi {
         targets
     }
 
+    /// Only test hostile reach for plots of the requested priority. An
+    /// unclaimed plot without a district or city heals at the neutral rate.
+    /// Elsewhere a garrison still shelters a unit inside hostile reach.
+    fn safe_healing_plot(
+        g: &Game,
+        pid: usize,
+        targets: &SafeHealingTargets,
+        priority: HealingPriority,
+        position: Pos,
+    ) -> bool {
+        let Some(tile) = g.map.get(position) else {
+            return false;
+        };
+        if priority == HealingPriority::Friendly && tile.owner_city.is_none() {
+            return false;
+        }
+        let city = g.city_at(position);
+        if tile.owner_city.is_none() && city.is_none() && tile.district.is_none() {
+            if priority != HealingPriority::Neutral {
+                return false;
+            }
+        } else {
+            if Self::healing_priority(g, pid, position, tile.owner_city, city) != Some(priority) {
+                return false;
+            }
+            if city.is_some() || g.defending_district_at(position).is_some() {
+                return true;
+            }
+        }
+        !targets.covered.contains(&position)
+            && !targets.strike_sources.iter().any(|&source| {
+                g.wdist_capped(source, position, 2) <= 2 && g.line_of_sight_from(source, position)
+            })
+    }
+
     pub(super) fn safe_healing_step(
         &self,
         g: &Game,
@@ -364,16 +342,19 @@ impl BasicAi {
         envelopes: &std::sync::Arc<AttackEnvelopes>,
     ) -> Option<Pos> {
         // A route to a city settles the choice. Only the other two
-        // priorities need a map scan and the coverage of hostile sources.
+        // priorities need the coverage of hostile sources.
         // Keep the movement check after choosing the first route.
         let _memo = g.query_memo();
         let cities = Self::healing_cities(g, pid);
         g.route_step_to_any(uid, &cities)
             .or_else(|| {
                 let targets = self.safe_healing_targets(g, pid, envelopes);
-                debug_assert_eq!(targets.cities, cities);
-                g.route_step_to_any(uid, &targets.friendly_tiles)
-                    .or_else(|| g.route_step_to_any(uid, &targets.neutral_tiles))
+                let route = |priority| {
+                    g.route_step_to_plots(uid, |tile, _| {
+                        Self::safe_healing_plot(g, pid, &targets, priority, tile.pos)
+                    })
+                };
+                route(HealingPriority::Friendly).or_else(|| route(HealingPriority::Neutral))
             })
             .filter(|next| g.can_move(uid, *next))
     }
@@ -2667,18 +2648,10 @@ impl BasicAi {
             return Some(self.fortify_or_stop(g, pid, uid));
         }
 
-        // The fast hasher, not SipHash: this set is built over the whole map
-        // for every unit that reaches this fallback, and `route_step_to_any`
-        // only asks it membership (or sorts a copy), so no order is read.
-        let friendly_tiles: crate::fast_map::FastSet<Pos> = g
-            .map
-            .tiles
-            .keys()
-            .filter(|pos| g.healing_location(pid, **pos).rate() >= 15)
-            .copied()
-            .collect();
         if let Some(next) = g
-            .route_step_to_any(uid, &friendly_tiles)
+            .route_step_to_plots(uid, |tile, _| {
+                g.healing_location(pid, tile.pos).rate() >= 15
+            })
             .filter(|pos| g.can_move(uid, *pos))
         {
             return Some(self.path_move(g, pid, uid, next));

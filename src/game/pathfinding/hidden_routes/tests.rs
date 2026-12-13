@@ -85,6 +85,14 @@ fn a_reverse_field_can_return_through_the_origin_but_a_single_goal_cannot() {
     assert_eq!(compare(&g, uid, false), Some((6, 6)));
     hide(&mut g, &[(10, 6)]);
     assert_eq!(compare(&g, uid, false), None);
+    // The second recovery plot is on a mountain. Counting it before
+    // filtering terrain still selects the multi-goal route.
+    let plots: crate::fast_map::FastSet<_> = [(10, 6), (10, 5)].into_iter().collect();
+    assert_eq!(g.route_step_to_any(uid, &plots), Some((6, 6)));
+    assert_eq!(
+        g.route_step_to_plots(uid, |tile, _| plots.contains(&tile.pos)),
+        Some((6, 6))
+    );
     hide(&mut g, &[]);
     assert_eq!(compare(&g, uid, false), None);
     hide(&mut g, &[(7, 6), (10, 6)]);
@@ -128,6 +136,15 @@ fn fog_changes_terrain_and_seams_keep_the_exact_first_move() {
                 hide(&mut g, &hidden);
                 compare(&g, uid, false);
                 compare(&g, uid, true);
+                // Recovery goals can include plots outside the traversal
+                // class. They still count toward the singleton rule.
+                let goals: crate::fast_map::FastSet<_> = hidden.iter().copied().collect();
+                assert_eq!(
+                    g.route_step_to_plots(uid, |tile, _| goals.contains(&tile.pos)),
+                    g.route_step_to_any(uid, &goals),
+                    "{kind} stride {stride}, {} plots",
+                    goals.len()
+                );
             }
             g.remove_unit(uid);
         }

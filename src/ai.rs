@@ -1228,14 +1228,12 @@ type CoveredTiles = (
     std::sync::Arc<crate::fast_map::FastSet<Pos>>,
 );
 
-/// The three route priorities used by a recovering unit. They are immutable
-/// while a board and hostile-envelope table are unchanged, so frontier clones
-/// can share one full-map scan instead of repeating it per unit.
+/// Information shared by all routes to safe ground on the same board.
+/// Most neutral plots are never visited by a recovery search.
 #[derive(Debug, PartialEq, Eq)]
 struct SafeHealingTargets {
-    cities: crate::fast_map::FastSet<Pos>,
-    friendly_tiles: crate::fast_map::FastSet<Pos>,
-    neutral_tiles: crate::fast_map::FastSet<Pos>,
+    covered: std::sync::Arc<crate::fast_map::FastSet<Pos>>,
+    strike_sources: Vec<Pos>,
 }
 
 /// A cache slot that a clone does NOT inherit.
@@ -2662,7 +2660,7 @@ pub struct BasicAi {
     /// Every tile any hostile envelope covers, unioned once and kept against
     /// the exact envelope table it was built from. See [`Self::covered_tiles`].
     covered_tiles_cache: std::sync::Arc<std::sync::Mutex<Option<CoveredTiles>>>,
-    /// Safe recovery destinations, reused across this seat's own recovering
+    /// Threats to recovery destinations, reused across this seat's recovering
     /// units while the board state and hostile-envelope table stay identical.
     /// NOT inherited by a cloned AI -- see `FreshOnClone`.
     safe_healing_targets_cache: FreshOnClone<SafeHealingTargetCache>,
