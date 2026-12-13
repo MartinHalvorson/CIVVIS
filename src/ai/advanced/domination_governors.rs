@@ -41,7 +41,7 @@
 //! The cost is Magnus arriving two titles later (his Provision spares a
 //! citizen per Settler trained in his city), so the gene is judged on cities
 //! at t60 as well as on Science at t60 and t100. Off, or for any victory
-//! target but Domination and Score, nothing changes.
+//! target outside Domination, Score and Science, nothing changes.
 //!
 //! **A Score seat too (live Deity Rome, 6-player Continents, Online, turn
 //! limit 170, from 2026-11-12 18:58Z).** The score counts 3 a civic, 5 a
@@ -50,16 +50,25 @@
 //! rival's score at every mark from t25 to t170, so the economy this gene
 //! builds is the Score seat's aim as much as the Domination seat's. It reads
 //! [`AdvancedAi::conquest_or_score_seat`].
+//!
+//! **Science openings.** In 57 stock Deity Science games with a first
+//! appointment, Magnus came first in all 57. The median first active
+//! Researcher was turn 65, compared with turn 34 for the second title.
+//! In Expansion use the same first two titles as the Domination opening.
+//! Return the next title to the plan. Keep Victor first in a Recovery or
+//! Conquest and keep urgent religious defense ahead of either opening.
 
-use super::{AdvancedAi, GrandStrategy};
+use super::{AdvancedAi, GrandStrategy, VictoryTarget};
 use crate::game::Game;
 
 impl AdvancedAi {
-    /// `domination-seat-appoints-pingala-first`: the gene is on and the seat
-    /// plays the Domination lane or aims at Score
-    /// ([`AdvancedAi::conquest_or_score_seat`]).
-    pub(super) fn domination_seat_titles_pingala_first(&self, g: &Game) -> bool {
-        self.domination_seat_appoints_pingala_first && self.conquest_or_score_seat(g)
+    /// Keep this separate from conquest_or_score_seat. The Science target
+    /// shares the Researcher opening alone, not the rest of that economy.
+    pub(super) fn researcher_first_seat(&self, g: &Game) -> bool {
+        self.domination_seat_appoints_pingala_first
+            && (self.conquest_or_score_seat(g)
+                || (!self.lane_lost
+                    && self.active_victory_target(g) == Some(VictoryTarget::Science)))
     }
 
     /// `domination-seat-appoints-pingala-first`: whether this frame's titles
@@ -71,8 +80,9 @@ impl AdvancedAi {
         pid: usize,
         strategy: GrandStrategy,
     ) -> bool {
-        matches!(strategy, GrandStrategy::Expansion | GrandStrategy::Conquest)
-            && self.domination_seat_titles_pingala_first(g)
+        self.researcher_first_seat(g)
+            && (strategy == GrandStrategy::Expansion
+                || (strategy == GrandStrategy::Conquest && self.conquest_or_score_seat(g)))
             && !g.players[pid]
                 .governor_roster
                 .get("pingala")
@@ -92,7 +102,7 @@ impl AdvancedAi {
         strategy: GrandStrategy,
     ) -> bool {
         governor == "pingala"
-            && self.domination_seat_titles_pingala_first(g)
+            && self.researcher_first_seat(g)
             && g.players[pid]
                 .governor_roster
                 .get("pingala")

@@ -208,7 +208,7 @@ fn a_domination_opening_appoints_pingala_with_the_gene_and_magnus_without() {
 fn pingala_first_leaves_other_targets_and_a_recovery_alone() {
     let mut game = opening_board(9_202);
     let opening = opening_plan(&game, GrandStrategy::Expansion);
-    pingala_first_seat(VictoryTarget::Science, true).strategic_governors(&mut game, 0, &opening);
+    pingala_first_seat(VictoryTarget::Diplomacy, true).strategic_governors(&mut game, 0, &opening);
     assert_eq!(opening_roster(&game), ["magnus"]);
 
     let mut game = opening_board(9_203);
@@ -282,7 +282,59 @@ fn a_domination_pingala_stays_seated_with_the_gene() {
     assert_eq!(name, "pingala");
     assert!(within > 0.0);
     let science = pingala_first_seat(VictoryTarget::Science, true);
-    assert_eq!(science.culture_pingala_stays_home(&game), None);
+    assert_eq!(
+        science.culture_pingala_stays_home(&game),
+        Some((name, within))
+    );
+    let diplomatic = pingala_first_seat(VictoryTarget::Diplomacy, true);
+    assert_eq!(diplomatic.culture_pingala_stays_home(&game), None);
+}
+
+#[test]
+fn science_takes_researcher_then_returns_the_next_title_to_expansion() {
+    for batch in [true, false] {
+        let mut game = two_city_board(if batch { 3 } else { 1 });
+        let opening = opening_plan(&game, GrandStrategy::Expansion);
+        let mut ai = pingala_first_seat(VictoryTarget::Science, true);
+        ai.enable_domination_seat_raises_its_culture();
+        for n in (if batch { 3 } else { 1 })..=3 {
+            game.players[0]
+                .counters
+                .insert("district_governor_titles".into(), n);
+            ai.strategic_governors(&mut game, 0, &opening);
+            assert_eq!(game.governor_titles_available(0), 0);
+            let state = &game.players[0].governor_roster["pingala"];
+            assert!(state.city.is_some());
+            assert_eq!(state.promotions.contains("researcher"), n >= 2);
+            assert!(!state.promotions.contains("connoisseur"));
+            assert_eq!(
+                game.players[0].governor_roster.contains_key("magnus"),
+                n == 3
+            );
+        }
+    }
+}
+
+#[test]
+fn the_science_opening_respects_the_target_switch_and_urgent_plans() {
+    for (gene, enabled, lost, plan, expected) in [
+        (false, true, false, GrandStrategy::Expansion, "magnus"),
+        (true, false, false, GrandStrategy::Expansion, "magnus"),
+        (true, true, true, GrandStrategy::Expansion, "magnus"),
+        (true, true, false, GrandStrategy::Recovery, "victor"),
+        (true, true, false, GrandStrategy::Conquest, "victor"),
+    ] {
+        let mut game = opening_board(9_206);
+        game.victory_conditions.science = enabled;
+        let plan = opening_plan(&game, plan);
+        let mut ai = pingala_first_seat(VictoryTarget::Science, gene);
+        ai.lane_lost = lost;
+        ai.strategic_governors(&mut game, 0, &plan);
+        assert_eq!(opening_roster(&game), [expected]);
+        if !gene || !enabled || lost {
+            assert_eq!(ai.culture_pingala_stays_home(&game), None);
+        }
+    }
 }
 
 /// `conquest_or_score_seat`: a Score seat (an Expansion plan) seats Pingala
