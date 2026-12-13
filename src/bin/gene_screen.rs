@@ -8394,20 +8394,21 @@ fn main() {
         std::process::exit(2);
     }
     let games_to_play = number(&args, "--games", 200).max(1) as usize;
-    let replay_game = [
+    let replay_flags = [
         "--replay-game",
         "--replay-flip",
         "--replay-target",
         "--replay-family",
-    ]
-    .iter()
-    .any(|flag| present(&args, flag))
-    .then(|| {
-        replay::index(&args, games_to_play).unwrap_or_else(|error| {
-            eprintln!("gene_screen: {error}");
-            std::process::exit(2);
-        })
-    });
+    ];
+    let replay_game = replay_flags
+        .iter()
+        .any(|flag| present(&args, flag))
+        .then(|| {
+            replay::index(&args, games_to_play).unwrap_or_else(|error| {
+                eprintln!("gene_screen: {error}");
+                std::process::exit(2);
+            })
+        });
     let mut genes = gene_table();
     // `--live-genome`: price genes against the genome the live seat plays.
     // The live seat forces some 300 tags beside the ledger's defaults, and a
@@ -9071,40 +9072,40 @@ fn main() {
 
     // Validate before opening the output. Both the field and the rivals
     // rotate with the original worker index.
-    let (replay_flip, replay_target, replay_family) =
-        replay_game.map_or((None, None, None), |game| {
-            let pinned = pinned_seats(players, game, &field);
-            let measured = |seat: usize| {
-                seat < players
-                    && pinned[seat].is_none()
-                    && !(rivals && rival_offset(players, game, rival_chairs, seat).is_some())
-            };
-            let flip = text(&args, "--replay-flip").map(|value| {
-                replay::Flip::parse(&value, &tags, &families, measured).unwrap_or_else(|error| {
-                    eprintln!("gene_screen: {error}");
-                    std::process::exit(2);
-                })
-            });
-            let target = text(&args, "--replay-target").map(|value| {
-                let seed = start_seed + game as u64;
-                let enabled = victory_mask
-                    .as_ref()
-                    .map_or(victories, |mask| mask.apply(seed, victories));
-                replay::Target::parse(&value, seed, &target_mix, enabled, measured).unwrap_or_else(
-                    |error| {
-                        eprintln!("gene_screen: {error}");
-                        std::process::exit(2);
-                    },
-                )
-            });
-            let family = text(&args, "--replay-family").map(|value| {
-                replay::Family::parse(&value, &tags, &families, measured).unwrap_or_else(|error| {
-                    eprintln!("gene_screen: {error}");
-                    std::process::exit(2);
-                })
-            });
-            (flip, target, family)
+    let no_changes = (None, None, None);
+    let (replay_flip, replay_target, replay_family) = replay_game.map_or(no_changes, |game| {
+        let pinned = pinned_seats(players, game, &field);
+        let measured = |seat: usize| {
+            seat < players
+                && pinned[seat].is_none()
+                && !(rivals && rival_offset(players, game, rival_chairs, seat).is_some())
+        };
+        let flip = text(&args, "--replay-flip").map(|value| {
+            replay::Flip::parse(&value, &tags, &families, measured).unwrap_or_else(|error| {
+                eprintln!("gene_screen: {error}");
+                std::process::exit(2);
+            })
         });
+        let target = text(&args, "--replay-target").map(|value| {
+            let seed = start_seed + game as u64;
+            let enabled = victory_mask
+                .as_ref()
+                .map_or(victories, |mask| mask.apply(seed, victories));
+            replay::Target::parse(&value, seed, &target_mix, enabled, measured).unwrap_or_else(
+                |error| {
+                    eprintln!("gene_screen: {error}");
+                    std::process::exit(2);
+                },
+            )
+        });
+        let family = text(&args, "--replay-family").map(|value| {
+            replay::Family::parse(&value, &tags, &families, measured).unwrap_or_else(|error| {
+                eprintln!("gene_screen: {error}");
+                std::process::exit(2);
+            })
+        });
+        (flip, target, family)
+    });
     let out_path = text(&args, "--out").unwrap_or_else(|| match replay_game {
         Some(game) if replay_flip.is_some() => {
             format!("gene_screen-replay-{start_seed}-{game}-flip.json")
