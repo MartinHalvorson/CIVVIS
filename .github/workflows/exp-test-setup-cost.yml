@@ -1,9 +1,10 @@
 # Experiment, not for merge. Second question on this branch: the guide's
 # local test command built with no incremental cache on a hosted runner
 # although the profile says `incremental = true` and CARGO_INCREMENTAL was
-# unset. Which flags does cargo pass to the compiler for this crate, under
-# each setting? No build is waited for: the compiler is stopped as soon as
-# its command line has been printed.
+# unset. Which flags does cargo pass to the compiler, under each setting?
+# Asked twice: of a scratch crate with the same two profiles (seconds), and
+# of this crate through a wrapper that writes the compiler's arguments down
+# and stops the build there.
 name: exp-test-setup-cost
 
 on:
@@ -25,26 +26,23 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/rust-gate-toolchain
-      - name: Which flags
+      - name: Which flags, a scratch crate
         run: |
           set +e
           cargo --version; rustc --version
           env | grep -E "^(CARGO|RUST)" | sort
-          ls -la ~/.cargo/config* .cargo 2>/dev/null
-          cargo fetch --locked
+          ls -la ~/.cargo/config* .cargo 2>&1 | head
+          mkdir -p "$RUNNER_TEMP/probe/src"; cd "$RUNNER_TEMP/probe"
+          printf '%s\n' '[package]' 'name = "probe"' 'version = "0.1.0"' 'edition = "2021"' '' \
+            '[profile.release]' 'lto = "thin"' 'codegen-units = 1' '' \
+            '[profile.ci]' 'inherits = "release"' 'lto = false' 'codegen-units = 16' 'debug-assertions = true' 'incremental = true' > Cargo.toml
+          printf '%s\n' 'pub fn f() -> u32 { 1 }' '#[test] fn t() { assert_eq!(f(), 1); }' > src/lib.rs
           flags() {
-            # Start the build, wait for the library's own compiler line, stop.
             local label="$1"; shift
-            ( "$@" cargo test --profile ci --locked --lib --no-run -v > "$RUNNER_TEMP/v.txt" 2>&1 & echo $! > "$RUNNER_TEMP/pid" )
-            for _ in $(seq 240); do
-              grep -q "Running .*rustc --crate-name civvis .*--test" "$RUNNER_TEMP/v.txt" && break
-              sleep 1
-            done
-            pkill -TERM -f "cargo test --profile ci" ; pkill -KILL rustc; sleep 2
-            line="$(grep "Running .*rustc --crate-name civvis .*--test" "$RUNNER_TEMP/v.txt" | head -1)"
-            echo "RESULT $label: $(echo "$line" | grep -oE "\-C (incremental|lto|codegen-units|embed-bitcode|opt-level|debug-assertions)(=[A-Za-z0-9]*)?" | sort -u | tr '\n' ' ')"
-            [ -z "$line" ] && tail -5 "$RUNNER_TEMP/v.txt"
-            rm -rf target
+            touch src/lib.rs
+            "$@" cargo test --profile ci --no-run -v > v.txt 2>&1
+            echo "RESULT scratch, $label: $(grep -- "--test" v.txt | grep -oE "\-C (incremental|lto|codegen-units|embed-bitcode|opt-level)(=[A-Za-z0-9]*)?" | sort -u | tr '\n' ' ')"
+            grep -c "Running" v.txt
           }
           flags "as the job's environment has it (CARGO_INCREMENTAL=${CARGO_INCREMENTAL:-unset})" env
           flags "CARGO_INCREMENTAL unset" env -u CARGO_INCREMENTAL
@@ -52,4 +50,27 @@ jobs:
           flags "CARGO_INCREMENTAL unset, LTO off, 256 units" env -u CARGO_INCREMENTAL CARGO_PROFILE_CI_LTO=off CARGO_PROFILE_CI_CODEGEN_UNITS=256
           flags "CARGO_INCREMENTAL unset, LTO off, lld" env -u CARGO_INCREMENTAL CARGO_PROFILE_CI_LTO=off RUSTFLAGS="-C link-arg=-fuse-ld=lld"
           flags "CARGO_INCREMENTAL=1, LTO off" env CARGO_INCREMENTAL=1 CARGO_PROFILE_CI_LTO=off
-          flags "CARGO_INCREMENTAL unset, RUSTFLAGS unset" env -u CARGO_INCREMENTAL -u RUSTFLAGS
+          flags "CARGO_INCREMENTAL unset, --locked --lib" env -u CARGO_INCREMENTAL
+          echo "== the last one, whole"; cat v.txt | cut -c1-1500
+      - name: Which flags, this crate
+        if: ${{ !cancelled() }}
+        run: |
+          set +e
+          awk '/^\[profile.ci\]/{p=1} p' Cargo.toml | grep -vE "^\s*#"
+          export FLAGLOG="$RUNNER_TEMP/flags.txt"
+          printf '%s\n' '#!/bin/bash' 'case " $* " in *" --crate-name civvis "*) echo "$*" >> "$FLAGLOG"; exit 1;; esac' 'exec "$@"' > "$RUNNER_TEMP/w.sh"
+          chmod +x "$RUNNER_TEMP/w.sh"
+          flags() {
+            local label="$1"; shift
+            : > "$FLAGLOG"
+            "$@" RUSTC_WRAPPER="$RUNNER_TEMP/w.sh" cargo test --profile ci --locked --no-run > "$RUNNER_TEMP/v.txt" 2>&1
+            echo "RESULT this crate, $label: $(wc -l < "$FLAGLOG") compiler calls for it before the stop"
+            while read -r line; do
+              echo "RESULT   $(echo "$line" | grep -oE "(--test|--crate-type [a-z]+|src/[a-z_/]+\.rs)" | head -3 | tr '\n' ' '): $(echo "$line" | grep -oE "\-C (incremental|lto|codegen-units|embed-bitcode|opt-level)(=[A-Za-z0-9]*)?" | sort -u | tr '\n' ' ')"
+            done < "$FLAGLOG"
+            tail -3 "$RUNNER_TEMP/v.txt" | cut -c1-300
+          }
+          flags "as the job's environment has it (CARGO_INCREMENTAL=${CARGO_INCREMENTAL:-unset})" env
+          flags "CARGO_INCREMENTAL unset" env -u CARGO_INCREMENTAL
+          flags "CARGO_INCREMENTAL unset, LTO off, lld, as the sixth run had it" env -u CARGO_INCREMENTAL CARGO_PROFILE_CI_LTO=off RUSTFLAGS="-C link-arg=-fuse-ld=lld"
+          flags "CARGO_INCREMENTAL=1, LTO off, lld, as the third run had it" env CARGO_INCREMENTAL=1 CARGO_PROFILE_CI_LTO=off RUSTFLAGS="-C link-arg=-fuse-ld=lld"
