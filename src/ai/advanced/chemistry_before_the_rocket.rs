@@ -34,6 +34,12 @@
 //! known and a University can use the unlock. This leaves the production
 //! unlock in place and only reorders prerequisites of the winning goal.
 //!
+//! When a civic can earn a Eureka, take a prerequisite already boosted
+//! first. For example, Guilds boosts Banking, and Astronomy and Banking
+//! both lead to Scientific Theory (Gathering Storm Boosts.BoostingCivicType
+//! and TechnologyPrereqs). Finishing Banking first loses the chance to
+//! earn the discount. The extra time costs no side research.
+//!
 //! Grep the journal for `chemistry-before-the-rocket:`.
 
 use super::*;
@@ -58,6 +64,67 @@ impl AdvancedAi {
         }
         let tech = self.unreachable_science_building_tech(g, pid)?;
         self.tech_leads_to(g, tech, "rocketry").then_some(tech)
+    }
+
+    /// `steps` already passed both the host offer and Chemistry ancestry
+    /// checks. Leave direct orders, active research, major wars and the
+    /// separate Eureka planner alone. Never wait with the lab idle.
+    pub(super) fn chemistry_civic_eureka(
+        &self,
+        g: &Game,
+        pid: usize,
+        strategy: GrandStrategy,
+        steps: &[Name],
+        pick: Name,
+    ) -> Option<Name> {
+        let player = &g.players[pid];
+        if self.science_road_earns_its_eurekas
+            || self.active_victory_target(g) != Some(VictoryTarget::Science)
+            || self.lane_lost
+            || player.research.is_some()
+            || player.boosted_techs.contains(&pick)
+        {
+            return None;
+        }
+        let civic = g
+            .rules
+            .techs
+            .get(&pick)?
+            .boost
+            .as_ref()?
+            .trigger
+            .strip_prefix("civic:")?;
+        let civic = Name::new(civic);
+        if player.civics.contains(&civic)
+            || !g.available_civics(pid).contains(&civic)
+            || g.players.iter().any(|other| {
+                other.id != pid
+                    && other.alive
+                    && !other.is_minor
+                    && !other.is_barbarian
+                    && g.is_at_war(pid, other.id)
+            })
+        {
+            return None;
+        }
+        // The host banks work on non-current technologies too. Finish an
+        // investment already made, including partially researched steps.
+        if let Some(quotes) = g.host_research_quotes.get(&pid) {
+            if quotes.get(&pick)?.progress != Some(0.0) {
+                return None;
+            }
+        }
+        let boosted: Vec<_> = steps
+            .iter()
+            .copied()
+            .filter(|tech| player.boosted_techs.contains(tech))
+            .collect();
+        let next = self.beeline_step(g, pid, strategy, &boosted, true)?;
+        think!(self.journal(), Research, Decision,
+               "Researching {} before {}", plain(&next), plain(&pick);
+               "chemistry-before-the-rocket: {} already has its Eureka and {} can still earn one from {}",
+               plain(&next), plain(&pick), plain(&civic));
+        Some(next)
     }
 
     /// The journal line for a research pick this gene's goal made.

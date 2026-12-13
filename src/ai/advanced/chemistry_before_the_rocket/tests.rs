@@ -217,3 +217,78 @@ fn the_research_pick_steps_toward_chemistry_with_the_gene() {
         "{details:?}"
     );
 }
+
+fn banking_or_astronomy() -> Game {
+    let mut g = university_empire(8_816);
+    let player = &mut g.players[0];
+    for tech in ["banking", "astronomy", "scientific_theory"] {
+        player.techs.remove(&Name::new(tech));
+    }
+    player
+        .civics
+        .extend([crate::name!("feudalism"), crate::name!("civil_service")]);
+    player.boosted_techs.insert(crate::name!("astronomy"));
+    assert!(g.available_civics(0).contains(&crate::name!("guilds")));
+    for step in ["banking", "astronomy"] {
+        assert!(g.available_techs(0).contains(&Name::new(step)));
+    }
+    g
+}
+
+#[test]
+fn a_boosted_prerequisite_leaves_time_for_guilds_but_an_unoffered_one_never_wins() {
+    let astronomy = crate::name!("astronomy");
+    let banking = crate::name!("banking");
+    for offered in [false, true] {
+        let mut g = banking_or_astronomy();
+        // A boosted Radio step outside Chemistry stays out of the choice.
+        g.players[0]
+            .boosted_techs
+            .insert(crate::name!("industrialization"));
+        g.host_research_eligibility = Arc::new(BTreeMap::from([(
+            0,
+            BTreeMap::from([(banking, true), (astronomy, offered)]),
+        )]));
+        let mut ai = science_seat(true);
+        ai.enable_beeline_orders_by_value();
+        let plan = science_plan(&g);
+        ai.advanced_research(&mut g, 0, &plan);
+        assert_eq!(
+            g.players[0].research.as_deref(),
+            Some(if offered { "astronomy" } else { "banking" })
+        );
+    }
+}
+
+#[test]
+fn protecting_a_civic_eureka_needs_an_open_civic_a_banked_alternative_and_a_fresh_choice() {
+    let banking = crate::name!("banking");
+    let astronomy = crate::name!("astronomy");
+    let steps = [banking, astronomy];
+    let ai = science_seat(true);
+    let choose =
+        |g: &Game| ai.chemistry_civic_eureka(g, 0, GrandStrategy::Science, &steps, banking);
+    let mut g = banking_or_astronomy();
+    assert_eq!(choose(&g), Some(astronomy));
+    g.players[0].boosted_techs.remove(&astronomy);
+    assert_eq!(choose(&g), None);
+    g.players[0].boosted_techs.insert(astronomy);
+    g.players[0].civics.remove(&crate::name!("feudalism"));
+    assert_eq!(choose(&g), None);
+    g.players[0].civics.insert(crate::name!("feudalism"));
+    g.players[0].boosted_techs.insert(banking);
+    assert_eq!(choose(&g), None);
+    g.players[0].boosted_techs.remove(&banking);
+    g.at_war.insert((0, 1));
+    assert_eq!(choose(&g), None);
+    g.at_war.remove(&(0, 1));
+    for progress in [None, Some(1.0), Some(0.0)] {
+        let quote = crate::game::HostResearchQuote {
+            cost: Some(300.0),
+            progress,
+        };
+        g.host_research_quotes =
+            Arc::new(BTreeMap::from([(0, BTreeMap::from([(banking, quote)]))]));
+        assert_eq!(choose(&g), (progress == Some(0.0)).then_some(astronomy));
+    }
+}

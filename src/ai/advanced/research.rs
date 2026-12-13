@@ -1114,7 +1114,13 @@ impl AdvancedAi {
                             .filter(|tech| self.tech_leads_to(g, tech, goal))
                             .cloned()
                             .collect();
-                        return self.beeline_step(g, pid, plan.strategy, &steps, true);
+                        let pick = self.beeline_step(g, pid, plan.strategy, &steps, true)?;
+                        if goal == "chemistry" && chemistry_goal == Some(goal) {
+                            return self
+                                .chemistry_civic_eureka(g, pid, plan.strategy, &steps, pick)
+                                .or(Some(pick));
+                        }
+                        return Some(pick);
                     }
                     available
                         .iter()
