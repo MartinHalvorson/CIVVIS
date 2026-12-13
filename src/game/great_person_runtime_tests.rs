@@ -918,7 +918,7 @@ fn great_person_eras_offer_prices_and_patronage_follow_stock_rules() {
 fn every_effect_key_in_the_roster_is_read_by_the_engine() {
     // Read off `Game::named_great_person_effect`, `great_person_effect` and
     // `validate_great_person_activation` -- the three places a key is spent.
-    const READ_BY_THE_ENGINE: [&str; 34] = [
+    const READ_BY_THE_ENGINE: &[&str] = &[
         "ancient_classical_wonder_multiplier",
         "annex_tile",
         "city_production",
@@ -947,6 +947,8 @@ fn every_effect_key_in_the_roster_is_read_by_the_engine() {
         "naval_unit_formation",
         "oil_per_turn",
         "research_labs_science",
+        "rocketry_boost",
+        "space_race_production_pct",
         "strategic_destination_trade_gold",
         "tech_boosts",
         "trade_capacity",

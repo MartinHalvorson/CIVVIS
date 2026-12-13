@@ -372,9 +372,11 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // effects from Expansion2/Data/Expansion1_Governments.xml.
     // Gathering Storm converts America's diplomatic slots to Wildcards
     // and gives Merchant Republic no unconditional Trade Route capacity.
+    // Goddard and Kwolek join the roster. Von Braun grants Space Race
+    // production in place of the previously modeled Wonder production.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:001cafa0e54ba7e4"
+        "fnv1a64:71882034a5c7fe35"
     );
 }
 

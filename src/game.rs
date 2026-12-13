@@ -13160,6 +13160,16 @@ impl Game {
                 } else if self.congress_effect_active("public_works_program", "B", project) {
                     bonus -= 0.5;
                 }
+                // Great Person modifiers require Projects.SpaceRace even at
+                // speeds where the older policy estimate uses the district.
+                if Self::is_space_race_project(project.as_str()) {
+                    bonus += self.players[pid]
+                        .counters
+                        .get("great_person:space_race_production_pct")
+                        .copied()
+                        .unwrap_or(0) as f64
+                        / 100.0;
+                }
                 if space_race {
                     bonus += self.governor_effect(
                         pid,
