@@ -537,7 +537,10 @@ jobs of the same run and fails unless each passed, so a red sibling is a red
 failure to read is the sibling job it names. A red run of the Rust tests
 names every failing test, not the first one (`--no-fail-fast`): read the
 whole list and fix all of it before pushing again, and pass the same flag to
-`cargo nextest run` locally for the same reason.
+`cargo test` locally for the same reason. The unit tests run there as they do
+locally, every test in one process (a process to each took half as long
+again); `main` also runs them a process each, which is where each test's time
+is printed.
 
 That list is not something to go and find in the log, which for a failed
 `cargo-test` is about a megabyte with colour codes that defeat a plain
