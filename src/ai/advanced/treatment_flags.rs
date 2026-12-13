@@ -504,6 +504,11 @@ impl AdvancedAi {
         /// Opt-in gene `doomed-capture-reads-the-host`; see
         /// `advanced/doomed_capture_reads_the_host.rs`.
         doomed_capture_reads_the_host => enable_doomed_capture_reads_the_host, disable_doomed_capture_reads_the_host;
+        /// Opt-in gene `duel-war-learns-the-castle-2`: the live duel capital's
+        /// next wall tier at peace once the rival fields at least our power and
+        /// its engines or a war party stand near; see
+        /// `advanced/duel_war_learns_the_castle_2.rs`.
+        duel_war_learns_the_castle_2 => enable_duel_war_learns_the_castle_2, disable_duel_war_learns_the_castle_2;
         // ---- append: e-f --------------------------------------------
         /// Opt-in `faith-strike-wipes-the-spreaders`; see
         /// `AdvancedAi::faith_strike_wipes_the_spreaders`.

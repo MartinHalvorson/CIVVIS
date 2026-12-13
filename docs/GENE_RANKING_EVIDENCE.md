@@ -187,6 +187,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | `air-surge-needs-the-edge` | off (unmeasured) | Opt-in gene `air-surge-needs-the-edge`; see `advanced/air_surge_needs_the_edge.rs`. | 1 \| 1 |
 | `barbarian-front-keeps-the-settlers` | off (unmeasured) | Opt-in gene `barbarian-front-keeps-the-settlers`; see `advanced/barbarian_front_keeps_the_settlers.rs`. | 1 \| 1 |
 | `doomed-capture-reads-the-host` | off (unmeasured) | Opt-in gene `doomed-capture-reads-the-host`; see `advanced/doomed_capture_reads_the_host.rs`. | 1 \| 1 |
+| `duel-war-learns-the-castle-2` | off (unmeasured) | Opt-in gene `duel-war-learns-the-castle-2`: the live duel capital's next wall tier at peace once the rival fields at least our power and its engines or a war party stand near; see `advanced/duel_war_learns_the_castle_2.rs`. | 1 \| 2 |
 | `edge-raid-spares-a-richer-neighbour` | off (unmeasured) | Opt-in gene `edge-raid-spares-a-richer-neighbour`; see `advanced/edge_raid_spares_a_richer_neighbour.rs`. | 1 \| 1 |
 | `fuel-units-wait-for-the-income` | off (unmeasured) | Opt-in gene `fuel-units-wait-for-the-income`; see `advanced/fuel_units_wait_for_the_income.rs`. | 1 \| 1 |
 | `holdable-land-outwaits-the-queue` | off (unmeasured) | A holdable-land Settler claim refused by queue holds for five Online turns at peace takes the next safe queue; see `advanced/holdable_land_outwaits_the_queue.rs`. | 1 \| 1 |
