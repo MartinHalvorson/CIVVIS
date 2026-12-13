@@ -2851,9 +2851,9 @@ impl VisionCache {
 /// An AI still decides whether this unit is hostile and visible to its own
 /// seat. Once those filters have selected a unit, though,
 /// [`Game::attack_reach_from_flood`] reads only the board and that unit. Keep
-/// both products together: the target list is the answer callers need and the
-/// flood is the exact sensitivity input the envelope cache needs to decide
-/// whether that answer survives a later board change.
+/// the exact targets with the movement footprint used for invalidation.
+/// The footprint includes stops imposed by zones of control. Its one-tile
+/// border covers the steps that exhausted movement on terrain alone.
 #[derive(Debug)]
 pub(crate) struct AttackReachFromFlood {
     /// The target list is immutable once the flood has built it. Keeping it
@@ -6871,6 +6871,10 @@ pub struct Player {
     pub banked_eurekas: BTreeMap<Name, f64>,
     #[serde(default)]
     pub boosted_civics: BTreeSet<Name>,
+    /// Culture already credited on inspired civics awaiting selection.
+    /// Older saves carry only the boost flag.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub banked_inspirations: BTreeMap<Name, f64>,
     /// What this seat has seen, what it has done and what a host reported
     /// about it: none of it is read by the rules (`docs/CORE_STATE.md`), so
     /// none of it is the world. One shared pointer that a fork copies only if
@@ -6986,6 +6990,7 @@ impl Player {
             boosted_techs: BTreeSet::new(),
             banked_eurekas: BTreeMap::new(),
             boosted_civics: BTreeSet::new(),
+            banked_inspirations: BTreeMap::new(),
         }
     }
 }
@@ -8664,6 +8669,9 @@ pub struct HostMirror {
     /// list — the positive gate beside the refusal cooldown — and
     /// [`Game::item_cost_for_city`] prices from it.
     pub host_buildable: Arc<BTreeMap<u32, BTreeMap<String, HostMenuEntry>>>,
+    /// Spaceport cities where completed Terrestrial Laser Stations need
+    /// more Power than the host reports outside an active project.
+    pub host_laser_power_shortfalls: BTreeSet<u32>,
     /// The HOST's saved work per city on PAUSED units, buildings and projects
     /// (`StateCity::buildable[].pr`, from `BuildQueue:GetUnitProgress`,
     /// `GetBuildingProgress` and `GetProjectProgress`), keyed like
@@ -9842,6 +9850,7 @@ impl From<GameSer> for Game {
                 blocked_production: Arc::new(BTreeMap::new()),
                 blocked_purchases: Arc::new(BTreeMap::new()),
                 host_buildable: Arc::new(BTreeMap::new()),
+                host_laser_power_shortfalls: BTreeSet::new(),
                 host_saved_work: Arc::new(BTreeMap::new()),
                 host_research_quotes: Arc::new(BTreeMap::new()),
                 host_research_base_rules: None,
@@ -10669,6 +10678,7 @@ impl Game {
                 blocked_production: Arc::new(BTreeMap::new()),
                 blocked_purchases: Arc::new(BTreeMap::new()),
                 host_buildable: Arc::new(BTreeMap::new()),
+                host_laser_power_shortfalls: BTreeSet::new(),
                 host_saved_work: Arc::new(BTreeMap::new()),
                 host_research_quotes: Arc::new(BTreeMap::new()),
                 host_research_base_rules: None,

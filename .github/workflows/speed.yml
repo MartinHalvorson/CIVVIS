@@ -28,17 +28,29 @@ on:
   # always reports success, and costs about forty seconds when there is
   # nothing to measure.
   #
-  # ⚠ `ready_for_review` is added to the DEFAULT types (which are `opened`,
-  # `synchronize` and `reopened`) for the transition, and it earns its keep
-  # afterwards. Every task pull request in this fleet opens as a draft and is
-  # marked ready by `civvis_collab.py ship`; a pull request that was already
-  # open with a settled head when this workflow changed would otherwise have no
-  # `paired-cost` run at all, and a required check with no run reads as pending
-  # until `ship` times out. `edited` is deliberately NOT here: it would re-run a
-  # ten-minute job on every body edit, which is how `overwrite-guard` ends up
-  # cancelled on 15 of its 50 most recent runs.
+  # ⚠ THE DEFAULT TYPES, AND NOT `ready_for_review`. Every task pull request
+  # opens as a draft and is marked ready by `civvis_collab.py ship`, and for a
+  # while that transition started this workflow too. It was added so that a
+  # pull request already open with a settled head on the day this workflow
+  # became required would get a run at all; that day is long past, and every
+  # push since has started one.
+  #
+  # What it did afterwards was start the same head's measurement twice. `ship`
+  # pushes and marks ready seconds apart, so the push's run was cancelled by
+  # the transition's and begun again: of the 60 pull requests merged before
+  # this note was written (2026-12-13), 39 read `paired-cost` cancelled, then
+  # success, the second starting a median 41 seconds after the first. And a
+  # head whose measurement had already finished would be measured a second
+  # time when it was marked ready, about nine minutes when the change reaches
+  # the simulator, which `ship` would wait for: the newest run of a required
+  # check is the one that counts. That is the wait `ship` no longer has to
+  # make when it keeps the gate run a head already has.
+  #
+  # `edited` is not here either: it would re-run a ten-minute job on every
+  # body edit, which is how `overwrite-guard` ends up cancelled on 15 of its
+  # 50 most recent runs.
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened]
 
 permissions:
   contents: read
@@ -58,7 +70,7 @@ jobs:
   # 16.7 at worst, as long as `cargo-test` now takes.
   #
   # The two builds share nothing but the dependency crates (well under a
-  # minute of either), so `paired-cost-baseline` now builds the base commit on
+  # minute of either), so `paired-cost-baseline` now builds the baseline on
   # a runner of its own and hands the binary over as an artifact. Both arms
   # are still MEASURED on one machine, this one, interleaved as before: only
   # the compiling moved. Both jobs install the same toolchain and build with
@@ -77,7 +89,6 @@ jobs:
       actions: read
     env:
       CARGO_INCREMENTAL: 0
-      CIVVIS_BASE_SHA: ${{ github.event.pull_request.base.sha }}
     steps:
       # Build the same two pinned trees without downloading the repository's
       # full history (17 GB on the verification host). Fetching the baseline
@@ -95,6 +106,7 @@ jobs:
         uses: ./.github/actions/paired-cost-scope
         with:
           base-sha: ${{ github.event.pull_request.base.sha }}
+          head-sha: ${{ github.event.pull_request.head.sha }}
 
       - uses: dtolnay/rust-toolchain@stable
         if: steps.scope.outputs.measure == 'true'
@@ -188,7 +200,7 @@ jobs:
       # intended cost, the same escape hatch `overwrite-guard: allow` is. The
       # body arrives through `env:` rather than through the command line, which
       # is the documented safe way to hand untrusted text to a step.
-      - name: Paired cost against the base commit
+      - name: Paired cost against the main this pull request is merged with
         if: steps.scope.outputs.measure == 'true'
         env:
           PR_BODY: ${{ github.event.pull_request.body }}
@@ -204,7 +216,7 @@ jobs:
             --acknowledge-env PR_BODY \
             --budget 8
 
-  # The base commit's binary, built while `paired-cost` builds the
+  # The baseline's binary, built while `paired-cost` builds the
   # candidate. Not a check anybody waits on by name: `paired-cost` fails
   # unless this passed (`FOLDED_CHECKS` in `tools/civvis_collab.py`).
   paired-cost-baseline:
@@ -212,9 +224,8 @@ jobs:
     timeout-minutes: 45
     env:
       CARGO_INCREMENTAL: 0
-      CIVVIS_BASE_SHA: ${{ github.event.pull_request.base.sha }}
     steps:
-      # The candidate's checkout, then the base commit fetched into it, as
+      # The candidate's checkout, then the baseline fetched into it, as
       # `paired-cost` does: the scope action is read from the candidate.
       - uses: actions/checkout@v4
         with:
@@ -226,6 +237,7 @@ jobs:
         uses: ./.github/actions/paired-cost-scope
         with:
           base-sha: ${{ github.event.pull_request.base.sha }}
+          head-sha: ${{ github.event.pull_request.head.sha }}
 
       - uses: dtolnay/rust-toolchain@stable
         if: steps.scope.outputs.measure == 'true'
@@ -240,10 +252,15 @@ jobs:
           restore-keys: |
             cargo-ci-deps-${{ runner.os }}-
 
-      - name: Build the baseline (the pull request's base commit)
+      # The baseline is the `main` this pull request is merged with, which
+      # the scope step found: not the event's base, which can be an older
+      # commit (see `.github/actions/paired-cost-scope`).
+      - name: Build the baseline (the main this pull request is merged with)
         if: steps.scope.outputs.measure == 'true'
+        env:
+          BASELINE: ${{ steps.scope.outputs.base }}
         run: |
-          git checkout --detach "$CIVVIS_BASE_SHA"
+          git checkout --detach "$BASELINE"
           cargo build --profile ci --bin civvis --locked
           rustc -Vv > target/ci/civvis.rustc
       # `overwrite`: a re-run of this job uploads under the same name again.

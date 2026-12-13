@@ -208,8 +208,14 @@ green; something simply asserts a fact that nothing verifies.
 
 - Keep tasks small and single-purpose. Split independent work into independent
   branches and PRs.
-- Before marking a PR ready, merge the latest `origin/main`, run the validation
-  required by `CONTRIBUTING.md`, and record the results in the PR.
+- Before a PR becomes ready, run the validation required by `CONTRIBUTING.md`
+  and record the results in the PR. Bringing the branch up to the latest
+  `origin/main` is `ship`'s step, not yours: it merges `main` and starts the
+  gate again, unless the head you pushed already has a gate run that is still
+  fresh, which it then keeps (`docs/VERSION_CONTROL.md`, "Update and
+  integrate"). Merge `main` by hand when you need what is on it or it
+  conflicts, not as a last step before `ship`: a merge pushed then throws
+  away the gate run the head had and waits for another.
 - A finished feature is not finished at a local commit or draft PR. Once the
   implementation works, the worktree is clean, the PR summary is final, and
   every validation checkbox is accurate, run:

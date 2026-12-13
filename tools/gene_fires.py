@@ -189,6 +189,44 @@ def _screen_files() -> list[Path]:
     return files
 
 
+# What each screen file says, kept for the life of the process. The committed
+# screens are 922 files and 465 MB of JSON (2026-12-13) and one reading of them
+# took about fifteen seconds on a hosted runner; `tools/test_gene_fires.py`
+# asks six times, which made it 86 seconds and the longest file in the tooling
+# suite by a factor of three. Keyed by the file as it is on disk (inode, size,
+# modification time), so a file that is rewritten is read again.
+_READ: dict[str, tuple[tuple[int, int, int], list[tuple[bool, str]]]] = {}
+
+
+def _screen_evidence(path: Path) -> list[tuple[bool, str]]:
+    """What one screen file says: `(fired, tag)` for every row that says
+    anything, in the file's order. `fired` False is a zero-width row."""
+    stat = path.stat()
+    version = (stat.st_ino, stat.st_size, stat.st_mtime_ns)
+    known = _READ.get(str(path))
+    if known is not None and known[0] == version:
+        return known[1]
+    try:
+        screen = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as broken:
+        raise SystemExit(f"{path} is not readable JSON: {broken}") from broken
+    found: list[tuple[bool, str]] = []
+    if screen.get("kind") == "captured_native_action_pairs_v1":
+        if captured_action_pair_fired(screen):
+            found.append((True, screen["tag"]))
+    else:
+        for row in screen.get("genes", []):
+            tag = row.get("tag")
+            if not tag:
+                continue
+            present = [row[key] for key in STATISTICS if key in row]
+            if not present:
+                continue
+            found.append((any(value for value in present), tag))
+    _READ[str(path)] = (version, found)
+    return found
+
+
 def firing_evidence() -> tuple[dict[str, list[str]], list[tuple[str, str]]]:
     """(tag -> screens whose row for it is non-zero, [(screen, tag) zero-width]).
 
@@ -199,23 +237,9 @@ def firing_evidence() -> tuple[dict[str, list[str]], list[tuple[str, str]]]:
     fired: dict[str, list[str]] = {}
     flat: list[tuple[str, str]] = []
     for path in _screen_files():
-        try:
-            screen = json.loads(path.read_text(encoding="utf-8"))
-        except json.JSONDecodeError as broken:
-            raise SystemExit(f"{path} is not readable JSON: {broken}") from broken
         name = str(path.relative_to(SCREENS))
-        if screen.get("kind") == "captured_native_action_pairs_v1":
-            if captured_action_pair_fired(screen):
-                fired.setdefault(screen["tag"], []).append(name)
-            continue
-        for row in screen.get("genes", []):
-            tag = row.get("tag")
-            if not tag:
-                continue
-            present = [row[key] for key in STATISTICS if key in row]
-            if not present:
-                continue
-            if any(value for value in present):
+        for moved, tag in _screen_evidence(path):
+            if moved:
                 fired.setdefault(tag, []).append(name)
             else:
                 flat.append((name, tag))
