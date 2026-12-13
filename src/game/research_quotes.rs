@@ -23,6 +23,33 @@ impl HostResearchQuote {
 }
 
 impl Game {
+    /// Saved beakers on an observed node. A zero bank is an observation.
+    pub(super) fn host_research_progress(&self, pid: usize, tech: Name) -> Option<f64> {
+        let quote = self.host_research_quotes.get(&pid)?.get(&tech)?;
+        quote.remaining()?;
+        quote.progress
+    }
+
+    /// Keep an observed bank current if a rollout earns another Eureka
+    /// after the snapshot. Selecting or switching to it reads the same bank.
+    pub(super) fn add_to_host_research_bank(
+        &mut self,
+        pid: usize,
+        tech: Name,
+        credit: f64,
+    ) -> bool {
+        let Some(progress) = self.host_research_progress(pid, tech) else {
+            return false;
+        };
+        Arc::make_mut(&mut self.host_research_quotes)
+            .get_mut(&pid)
+            .unwrap()
+            .get_mut(&tech)
+            .unwrap()
+            .progress = Some(progress + credit);
+        true
+    }
+
     /// Whether this frame observed the complete prerequisite list, including
     /// lists that happen to agree with our generated layout.
     pub fn host_research_prerequisites_revealed(&self, technology: Name) -> bool {

@@ -795,13 +795,7 @@ impl Game {
             .cloned()
             .collect();
         for tech in candidates {
-            let cost = self.tech_cost(tech.as_str());
-            let fraction = self.node_boost_frac(attacker, tech.as_str(), true);
-            let player = &mut self.players[attacker];
-            player.boosted_techs.insert(tech);
-            if player.research.as_deref() == Some(tech.as_str()) {
-                player.research_progress += cost * fraction;
-            }
+            self.grant_eureka(attacker, tech);
         }
     }
 

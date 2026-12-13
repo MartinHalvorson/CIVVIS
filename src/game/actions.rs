@@ -4581,15 +4581,17 @@ impl Game {
     /// side has earned go on the new node. The caller has checked that
     /// nothing is being studied and that the technology is open.
     pub(super) fn begin_research(&mut self, pid: usize, tech: &str) {
-        let cost = self.tech_cost(tech);
+        let node = Name::new(tech);
+        // TechTree.lua:1114 includes both partial research and earned
+        // Eurekas, even when no node is currently under study.
+        let progress = self
+            .host_research_progress(pid, node)
+            .unwrap_or_else(|| self.eureka_progress(pid, node));
         let p = &mut self.players[pid];
+        p.banked_eurekas.remove(&node);
         p.research = Some(tech.to_string());
-        p.research_progress = p.research_overflow;
+        p.research_progress = p.research_overflow + progress;
         p.research_overflow = 0.0;
-        let f = self.node_boost_frac(pid, tech, true);
-        if self.players[pid].boosted_techs.contains(&Name::new(tech)) {
-            self.players[pid].research_progress += f * cost;
-        }
     }
 
     pub(super) fn do_civic(&mut self, pid: usize, civic: &str) -> Result<(), String> {
