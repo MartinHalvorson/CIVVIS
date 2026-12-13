@@ -11,7 +11,7 @@ against the workflow as it is written:
   ratchets among them (`repository-ratchets`, which compiles nothing);
 * `cargo-test` itself waits on nothing, so its check run exists from the
   first second of a run;
-* the two nextest jobs between them select every test target the crate has.
+* the two test jobs between them select every test target the crate has.
 """
 
 from pathlib import Path
@@ -361,19 +361,64 @@ class TheWorkflowKeepsTheBargain(unittest.TestCase):
         """
         workflow = WORKFLOW.read_text(encoding="utf-8")
         commands = re.findall(r"(?m)^\s+run: (cargo (?:nextest run|test)\b.*)$", workflow)
-        # The unit tests, the other targets, the doc-tests and the tools.
-        self.assertEqual(len(commands), 4, commands)
+        # The unit tests, the same again a process each on `main`, the other
+        # targets, the doc-tests and the tools.
+        self.assertEqual(len(commands), 5, commands)
         for command in commands:
             with self.subTest(command=command):
                 self.assertIn(" --no-fail-fast", command)
         # And none is hidden in a script block where the pattern cannot see it.
-        self.assertEqual(len(re.findall(r"\bcargo (?:nextest run|test) ", re.sub(r"(?m)^\s*#.*$", "", workflow))), 4)
+        self.assertEqual(len(re.findall(r"\bcargo (?:nextest run|test) ", re.sub(r"(?m)^\s*#.*$", "", workflow))), 5)
 
-    def test_the_two_nextest_jobs_take_every_test_target(self):
+    def steps_of(self, job: str) -> dict:
+        """Each named step of a job: its `if` (or None) and its `run`."""
+        found = {}
+        for text in re.split(r"\n      - ", workflow_jobs()[job]):
+            name = re.match(r"(?:name|uses): (.+)", text)
+            if name:
+                condition = re.search(r"\n        if: (.+)", text)
+                command = re.search(r"\n        run: (.+)", text)
+                found[name.group(1)] = (condition.group(1) if condition else None,
+                                        command.group(1) if command else None)
+        return found
+
+    def test_the_unit_tests_run_in_one_process(self):
+        """★ A process to each test cost a third more: 184 and 186 s under
+        nextest against 122 and 123 s as `cargo test` runs the same binary,
+        measured twice on one runner (`tests.yml` has the account). This is
+        the step every pull request with a Rust change waits for."""
+        steps = self.steps_of("cargo-test")
+        condition, command = steps["Run the library's unit tests"]
+        self.assertEqual(command, "cargo test --profile ci --locked --lib --no-fail-fast")
+        self.assertEqual(condition, "github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true'")
+
+    def test_a_process_to_each_test_is_run_on_main_only_and_after_the_verdict(self):
+        """It is what prints each test's time and what a test that leans on
+        another's leavings fails under. No pull request waits for it: the
+        step that installs nextest and the step that uses it both run only
+        for a push."""
+        steps = self.steps_of("cargo-test")
+        again = "Run them again a process to each, for each test's time"
+        self.assertEqual(steps[again], ("github.event_name != 'pull_request'",
+                                        "cargo nextest run --cargo-profile ci --locked --lib --no-fail-fast"))
+        self.assertEqual(steps["taiki-e/install-action@nextest"][0], "github.event_name != 'pull_request'")
+        order = list(steps)
+        self.assertLess(order.index("taiki-e/install-action@nextest"), order.index(again))
+        self.assertLess(order.index("Run the library's unit tests"), order.index(again))
+        # Whatever it selects, the verdict's command selects: same profile,
+        # same target, the two spellings of one build.
+        verdict = steps["Run the library's unit tests"][1]
+        self.assertEqual(steps[again][1].replace("nextest run --cargo-profile", "test --profile"), verdict)
+        # And nothing else in the job needs nextest, so nothing can run
+        # where it was not installed.
+        uses = [name for name, (_, command) in steps.items() if command and "nextest" in command]
+        self.assertEqual(uses, [again])
+
+    def test_the_two_test_jobs_take_every_test_target(self):
         """`--lib` and `--bins --test '*'` are everything nextest selects by
         default only while the crate has no example or bench target."""
         jobs = workflow_jobs()
-        self.assertIn("cargo nextest run --cargo-profile ci --locked --lib --no-fail-fast\n",
+        self.assertIn("cargo test --profile ci --locked --lib --no-fail-fast\n",
                       jobs["cargo-test"] + "\n")
         self.assertIn("cargo nextest run --cargo-profile ci --locked --bins --test '*' --no-fail-fast\n",
                       jobs["rust-target-tests"] + "\n")
@@ -391,7 +436,7 @@ class TheWorkflowKeepsTheBargain(unittest.TestCase):
                 self.assertFalse(
                     (ROOT / directory).exists(),
                     f"{directory}/ holds targets Cargo discovers by itself and "
-                    "neither nextest job of tests.yml selects")
+                    "neither test job of tests.yml selects")
         # A `[[test]]` table can turn the harness or the target off; `--test
         # '*'` covers whatever it declares, but say so when one appears.
         self.assertNotIn("[[test]]", manifest)
