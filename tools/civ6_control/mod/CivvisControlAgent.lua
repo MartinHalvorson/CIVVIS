@@ -11068,6 +11068,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 			end
 		end
 	end
+	local inspiration_progress;
 	local pculture = try(function() return player:GetCulture(); end);
 	if pculture ~= nil then
 		for row in GameInfo.Civics() do
@@ -11077,6 +11078,16 @@ local function exportState(player, pid, turn, frame, eventKind)
 				return pculture:HasBoostBeenTriggered(row.Index);
 			end, false) then
 				boosted_civics[#boosted_civics + 1] = row.CivicType;
+				-- CivicsTree.lua:1288-1289 reads both fields on each node.
+				-- The progress already includes the Inspiration, even if
+				-- the world era has changed its price in the meantime.
+				local progress = try(function()
+					return pculture:GetCulturalProgress(row.Index);
+				end);
+				if type(progress) == "number" and progress >= 0 and progress < math.huge then
+					inspiration_progress = inspiration_progress or {};
+					inspiration_progress[row.CivicType] = progress;
+				end
 			end
 		end
 	end
@@ -11598,6 +11609,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 		-- as `[]` and take the whole StateSnapshot down with it.
 		boosted_techs = boosted_techs,
 		boosted_civics = boosted_civics,
+		inspiration_progress = inspiration_progress,
 		civics = civics,
 		research = research,
 		research_progress = research_progress,

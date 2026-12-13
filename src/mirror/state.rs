@@ -1929,6 +1929,10 @@ pub struct StateSnapshot {
     pub boosted_techs: Vec<String>,
     #[serde(default)]
     pub boosted_civics: Vec<String>,
+    /// GetCulturalProgress on inspired, unfinished civics. A missing reading
+    /// leaves the boost known with its exact earned amount unknown.
+    #[serde(default, deserialize_with = "map_or_empty_sequence")]
+    pub inspiration_progress: Option<BTreeMap<String, f64>>,
     /// The active Civilization VI technology and the accumulated beakers on it.
     /// Completed technologies alone do not tell the planner whether changing
     /// course discards a nearly finished choice.
