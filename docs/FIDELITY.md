@@ -1215,6 +1215,72 @@ Still not modelled, because the rules live in the compiled game:
   `Barbarian City Assault` operation. Rare live: 5 siege units and 3 Battering
   Rams among the 1,186.
 
+## Closed: Barbarians know what half the majors know
+
+`Base/Assets/Gameplay/Data/GlobalParameters.xml:68` ships
+`<Replace Name="BARBARIAN_TECH_PERCENT" Value="50" />`. CIVVIS read it as
+"half the leading civilization's technology": it ranked the tree in research
+order and gave the camps the first half of the leader's technology *count*.
+The live games say the 50 is a share of the *majors*: a technology is the
+Barbarians' once half the major civilizations know it.
+
+Measured on 90 live Deity games of 2026-12-08..13 (six majors, Continents,
+Online; `python3 tools/civ6_barbarian_field.py <run-dir>...`). Each Barbarian
+military unit is counted once, at its first sighting, and only on a turn when
+our seat had met all five rivals, so every major's technologies are on the row
+(`rivals[].tech_names`):
+
+| the unit's technology was known by | of 392 sightings |
+|---|---:|
+| at least 2 of the 6 majors | 391 (99.7%) |
+| **at least 3 (half)** | **387 (98.7%)** |
+| at least 4 | 326 (83.2%) |
+| at least 5 | 249 (63.5%) |
+| all 6 | 127 (32.4%) |
+| the old rule: within the first half of the leader's count | 83 (21.2%) |
+
+The step between three and four majors is the rule; five sightings in 392 fall
+under it, and a unit first *seen* on a turn can have been raised earlier, which
+only ever moves a sighting up this table. `Game::barbarian_known_techs` now
+counts the living majors who know each technology and hands it to the camps at
+`BARBARIAN_TECH_PERCENT`; `barbarian_tribe_pool` reads that set. City-states,
+the Free Cities, the Barbarians and dead majors are not counted.
+
+What the old rule cost: a live camp raises Men-at-Arms, Crossbowmen and
+Skirmishers by Online turn 50-74 and Musketmen and Line Infantry by 75-99,
+units of the leaders' own era. Half of a leader's count, in research order,
+is always an era behind that.
+
+### The Deity rung keeps a live Deity field's clock
+
+On a live Deity table the three majors who decide that are AIs with Deity's
+bonuses, whatever our seat knows: half the rival majors read on those 90 games
+know 18 technologies at Online turn 50, 39 at 100 and 57 at 150, while our own
+seat knew 10, 25 and 40 on the 30 newest. A board whose majors do not play the
+rung has no such field. Every self-play tournament is one (six of our seats at
+Prince, `docs/GENE_SCREEN.md`), so under the shipped rule alone its Barbarians
+would know only what our own seats do, an era behind the Barbarians the live
+seat meets.
+
+`DifficultySpec::barb_field_techs` is that field's clock: per technology, the
+first Online turn on which half of the pooled rival rows knew it
+(`civ6_barbarian_field.py --table`; a turn counts from 10 rows, the reading
+stops at the median game's last turn, 180, and a technology is never read
+before one it requires). 68 of the 77 technologies have an entry. The barbarian
+seat's rung (`Game::barbarian_spec`) brings its clock with it: at the Deity
+rung a listed technology is the Barbarians' from its turn on, beside what half
+the board's own majors know. A slower speed reaches each entry proportionally
+later. Only Deity is measured, so no other rung carries a clock, and a normal
+game, whose Barbarians play Emperor, is unchanged by it. This is a measurement
+standing in for five opponents the board does not have, not a shipped table.
+
+On 24 tournament games played on the same seeds before and after
+([DEITY_FIELD.md](DEITY_FIELD.md)), a seat took 18% of the Barbarians' blows
+from a unit ten or more points stronger and lost 0.08 units a blow; it now
+takes 51% and loses 0.18. Live, on those games, it is 63% and 0.18 to 0.23. A
+seat's units lost to Barbarians by Online turn 150 went from 2.9 to 6.7; the
+live seat loses 6.7.
+
 ## Resolved: buying a tile with Gold
 
 `BuyPlot` is a complete legal action. A city may annex an explored, unowned

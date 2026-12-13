@@ -1710,6 +1710,25 @@ pub struct DifficultySpec {
     /// Read from the barbarian seat's own rung, like `barb_force_scale`.
     #[serde(default = "done")]
     pub barb_spawn_scale: f64,
+    /// ⭐ THE FIELD CLOCK (2026-12-13): the Online-speed turn by which half of
+    /// a live table's rival majors at this rung know each technology
+    /// (`tools/civ6_barbarian_field.py --table`, 90 live Deity games).
+    ///
+    /// Shipped `BARBARIAN_TECH_PERCENT` (50) hands the Barbarians a
+    /// technology once half the majors know it, and on a live table five of
+    /// the six majors are the game's AI at this rung: the Barbarians of a
+    /// Deity game fight with the Deity AIs' technology whatever our seat
+    /// knows. A board whose majors do not play the rung has no such field.
+    /// Every self-play tournament is one, six of our seats at Prince, and its
+    /// Barbarians would know only what our own seats do. So the barbarian
+    /// seat's rung (`Game::barbarian_spec`) brings its field's clock with it:
+    /// a technology listed here is the Barbarians' from its turn on, beside
+    /// whatever half the board's own majors know
+    /// (`Game::barbarian_known_techs`).
+    ///
+    /// Measured, not shipped: the game has no such table, it has the AIs.
+    /// Empty on every rung nobody has measured, and only Deity has been.
+    pub barb_field_techs: BTreeMap<String, u32>,
 }
 
 /// A game speed: everything a civilization buys with a stockpiled yield scales
