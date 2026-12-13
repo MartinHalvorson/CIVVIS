@@ -31,6 +31,7 @@ mod production;
 /// Rivers: river edges and components, dams, and the river Holy Site. See
 /// `game/city/rivers.rs`.
 mod rivers;
+pub(super) mod tile_cache;
 /// The two longest sources of a city's yields: its buildings and its trade
 /// routes. See `game/city/yield_sources.rs`.
 mod yield_sources;
@@ -1680,13 +1681,21 @@ impl Game {
     /// [`Self::workable_tile_yields`] pays on a native game, and the number the
     /// mirror measures the host's per-plot export against.
     pub fn modeled_tile_yields(&self, pos: Pos) -> Yields {
-        crate::game::remembered(&self.query_memo.tile_yields, pos, || {
-            self.modeled_tile_yields_uncached(pos)
-        })
+        let grid = &self.map.tiles;
+        let index = grid.index_of(pos).expect("tile outside the map");
+        let memo = &self.query_memo.tile_yields;
+        if let Some(value) = memo.borrow().get(index) {
+            return value;
+        }
+        // Derivation can ask other questions of the board. Hold no borrow
+        // of the cache across those calls.
+        let tile = &grid.values().as_slice()[index];
+        let value = self.modeled_tile_yields_uncached(pos, tile);
+        memo.borrow_mut().keep(index, grid.len(), value);
+        value
     }
 
-    fn modeled_tile_yields_uncached(&self, pos: Pos) -> Yields {
-        let tile = &self.map.tiles[&pos];
+    fn modeled_tile_yields_uncached(&self, pos: Pos, tile: &Tile) -> Yields {
         let owner = tile
             .owner_city
             .and_then(|city| self.cities.get(&city))
@@ -1715,7 +1724,7 @@ impl Game {
         if outermost {
             *self.query_memo.yields.borrow_mut() = Some(Default::default());
             *self.query_memo.appeal.borrow_mut() = Some(Default::default());
-            *self.query_memo.tile_yields.borrow_mut() = Some(Default::default());
+            self.query_memo.tile_yields.borrow_mut().begin();
             *self.query_memo.district_yields.borrow_mut() = Some(Default::default());
             *self.query_memo.traversal.borrow_mut() = Some(Default::default());
             *self.query_memo.air_patrols.borrow_mut() = None;
