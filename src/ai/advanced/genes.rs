@@ -6921,6 +6921,85 @@ pub const GENES: &[Gene] = &[
     // t185. Version 2 yields on a Science seat once a rival has landed a space
     // project. See `advanced/outgunned_peace_learns_the_upgrade_2.rs`.
     Gene { tag: "outgunned-peace-learns-the-upgrade-2", field: "outgunned_peace_learns_the_upgrade_2", kind: Kind::OptIn, enable: AdvancedAi::enable_outgunned_peace_learns_the_upgrade_2, disable: AdvancedAi::disable_outgunned_peace_learns_the_upgrade_2 },
+    // Napoleon's maxim LVI (operator 2026-12-12): a policy card's production
+    // counts 1.5x in the choice of cards. See `advanced/napoleon_campaign.rs`.
+    Gene { tag: "napoleon-a-well-organised-system", field: "napoleon_a_well_organised_system", kind: Kind::OptIn, enable: AdvancedAi::enable_napoleon_a_well_organised_system, disable: AdvancedAi::disable_napoleon_a_well_organised_system },
+    // Napoleon's maxim XLVII (operator 2026-12-12): with hostiles in the
+    // field, guns keep closer behind their screen and each arm holds its
+    // depth. See `advanced/napoleon_campaign.rs`.
+    Gene { tag: "napoleon-arms-support-each-other", field: "napoleon_arms_support_each_other", kind: Kind::OptIn, enable: AdvancedAi::enable_napoleon_arms_support_each_other, disable: AdvancedAi::disable_napoleon_arms_support_each_other },
+    // Napoleon's maxim XXIV (operator 2026-12-12): a city site within seven
+    // tiles of an unfriendly major's city, or four of a hostile soldier, is
+    // debited. See `advanced/napoleon_campaign.rs`.
+    Gene { tag: "napoleon-camps-away-from-the-enemy", field: "napoleon_camps_away_from_the_enemy", kind: Kind::OptIn, enable: AdvancedAi::enable_napoleon_camps_away_from_the_enemy, disable: AdvancedAi::disable_napoleon_camps_away_from_the_enemy },
+    // Napoleon's maxim XXXV (operator 2026-12-12): a city site four or five
+    // tiles from a city of ours is credited, one beyond six debited. See
+    // `advanced/napoleon_campaign.rs`.
+    Gene { tag: "napoleon-camps-protect-each-other", field: "napoleon_camps_protect_each_other", kind: Kind::OptIn, enable: AdvancedAi::enable_napoleon_camps_protect_each_other, disable: AdvancedAi::disable_napoleon_camps_protect_each_other },
+    // Napoleon's maxim LIX (operator 2026-12-12): at peace in the first 60% of
+    // the game, every city gets its Builder. See
+    // `advanced/napoleon_campaign.rs`.
+    Gene { tag: "napoleon-carries-the-entrenching-tool", field: "napoleon_carries_the_entrenching_tool", kind: Kind::OptIn, enable: AdvancedAi::enable_napoleon_carries_the_entrenching_tool, disable: AdvancedAi::disable_napoleon_carries_the_entrenching_tool },
+    // Napoleon's maxim XXIII (operator 2026-12-12): two major wars, or a
+    // threatened city, muster nine tenths of a force before it moves. See
+    // `advanced/napoleon_campaign.rs`.
+    Gene { tag: "napoleon-collects-when-surrounded", field: "napoleon_collects_when_surrounded", kind: Kind::OptIn, enable: AdvancedAi::enable_napoleon_collects_when_surrounded, disable: AdvancedAi::disable_napoleon_collects_when_surrounded },
+    // Napoleon's maxim LVII (operator 2026-12-12): at peace beside no stronger
+    // unfriendly neighbour, the army floor is 0.6 of itself. See
+    // `advanced/napoleon_campaign.rs`.
+    Gene { tag: "napoleon-establishments-before-the-army", field: "napoleon_establishments_before_the_army", kind: Kind::OptIn, enable: AdvancedAi::enable_napoleon_establishments_before_the_army, disable: AdvancedAi::disable_napoleon_establishments_before_the_army },
+    // Napoleon's maxim XL (operator 2026-12-12): at peace, the walled share of
+    // our cities lowers the army floor by up to 0.4 a city. See
+    // `advanced/napoleon_campaign.rs`.
+    Gene { tag: "napoleon-fortresses-spare-the-army", field: "napoleon_fortresses_spare_the_army", kind: Kind::OptIn, enable: AdvancedAi::enable_napoleon_fortresses_spare_the_army, disable: AdvancedAi::disable_napoleon_fortresses_spare_the_army },
+    // Napoleon's maxim I (operator 2026-12-12): at peace behind distance,
+    // water or mountains, the early army floor is halved. See
+    // `advanced/napoleon_campaign.rs`.
+    Gene { tag: "napoleon-frontier-rests-on-nature", field: "napoleon_frontier_rests_on_nature", kind: Kind::OptIn, enable: AdvancedAi::enable_napoleon_frontier_rests_on_nature, disable: AdvancedAi::disable_napoleon_frontier_rests_on_nature },
+    // Napoleon's maxim X (operator 2026-12-12): against 1.25x our strength, in
+    // the field or in a major's army, soldiers keep out of reach and price the
+    // reply higher. See `advanced/napoleon_campaign.rs`.
+    Gene { tag: "napoleon-inferior-avoids-the-battle", field: "napoleon_inferior_avoids_the_battle", kind: Kind::OptIn, enable: AdvancedAi::enable_napoleon_inferior_avoids_the_battle, disable: AdvancedAi::disable_napoleon_inferior_avoids_the_battle },
+    // Napoleon's maxim XII (operator 2026-12-12): a peaceful strategy holds
+    // for 24 Standard turns before another replaces it. See
+    // `advanced/napoleon_campaign.rs`.
+    Gene { tag: "napoleon-keeps-one-line", field: "napoleon_keeps_one_line", kind: Kind::OptIn, enable: AdvancedAi::enable_napoleon_keeps_one_line, disable: AdvancedAi::disable_napoleon_keeps_one_line },
+    // Napoleon's maxim XXXIV (operator 2026-12-12): with hostiles in the
+    // field, a force's cohesion counts double. See
+    // `advanced/napoleon_campaign.rs`.
+    Gene { tag: "napoleon-leaves-no-intervals", field: "napoleon_leaves_no_intervals", kind: Kind::OptIn, enable: AdvancedAi::enable_napoleon_leaves_no_intervals, disable: AdvancedAi::disable_napoleon_leaves_no_intervals },
+    // Napoleon's maxim XXX (operator 2026-12-12): with hostiles in the field,
+    // a threatened tile costs a march 1.8x. See
+    // `advanced/napoleon_campaign.rs`.
+    Gene { tag: "napoleon-makes-no-flank-march", field: "napoleon_makes_no_flank_march", kind: Kind::OptIn, enable: AdvancedAi::enable_napoleon_makes_no_flank_march, disable: AdvancedAi::disable_napoleon_makes_no_flank_march },
+    // Napoleon's maxim XVIII (operator 2026-12-12): a threat the soldiers near
+    // the city outweigh 1.3 to 1 does not turn the plan to Recovery. See
+    // `advanced/napoleon_campaign.rs`.
+    Gene { tag: "napoleon-marches-to-meet-it", field: "napoleon_marches_to_meet_it", kind: Kind::OptIn, enable: AdvancedAi::enable_napoleon_marches_to_meet_it, disable: AdvancedAi::disable_napoleon_marches_to_meet_it },
+    // Napoleon's maxim XXVII (operator 2026-12-12): against a stronger enemy,
+    // in the field or in a major's army, the wounded withdraw at 60 HP and
+    // rejoin at 90. See `advanced/napoleon_campaign.rs`.
+    Gene { tag: "napoleon-rallies-in-the-rear", field: "napoleon_rallies_in_the_rear", kind: Kind::OptIn, enable: AdvancedAi::enable_napoleon_rallies_in_the_rear, disable: AdvancedAi::disable_napoleon_rallies_in_the_rear },
+    // Napoleon's maxim XXXI (operator 2026-12-12): in an even fight in the
+    // field a soldier keeps a friend beside it, and a declaration on a major
+    // waits for 1.5x its power. See `advanced/napoleon_campaign.rs`.
+    Gene { tag: "napoleon-reserves-every-chance", field: "napoleon_reserves_every_chance", kind: Kind::OptIn, enable: AdvancedAi::enable_napoleon_reserves_every_chance, disable: AdvancedAi::disable_napoleon_reserves_every_chance },
+    // Napoleon's maxim XLII (operator 2026-12-12): with a city threatened and
+    // no enemy of twice our strength, the army attacks rather than waits. See
+    // `advanced/napoleon_campaign.rs`.
+    Gene { tag: "napoleon-sallies-from-the-lines", field: "napoleon_sallies_from_the_lines", kind: Kind::OptIn, enable: AdvancedAi::enable_napoleon_sallies_from_the_lines, disable: AdvancedAi::disable_napoleon_sallies_from_the_lines },
+    // Napoleon's maxim LXXVIII (operator 2026-12-12): a policy card's science
+    // counts 1.5x in the choice of cards. See `advanced/napoleon_campaign.rs`.
+    Gene { tag: "napoleon-studies-the-great-captains", field: "napoleon_studies_the_great_captains", kind: Kind::OptIn, enable: AdvancedAi::enable_napoleon_studies_the_great_captains, disable: AdvancedAi::disable_napoleon_studies_the_great_captains },
+    // Napoleon's maxim VI (operator 2026-12-12): with 1.3x the hostile
+    // strength in the field, or the power of the plan's target, the offensive
+    // does not pause to muster. See `advanced/napoleon_campaign.rs`.
+    Gene { tag: "napoleon-sustains-the-offensive", field: "napoleon_sustains_the_offensive", kind: Kind::OptIn, enable: AdvancedAi::enable_napoleon_sustains_the_offensive, disable: AdvancedAi::disable_napoleon_sustains_the_offensive },
+    // Napoleon's maxim XIX (operator 2026-12-12): for 16 Standard turns after
+    // a city was threatened, the wounded heal and the army gathers before it
+    // attacks, and no major is declared on. See
+    // `advanced/napoleon_campaign.rs`.
+    Gene { tag: "napoleon-turns-to-the-attack-with-care", field: "napoleon_turns_to_the_attack_with_care", kind: Kind::OptIn, enable: AdvancedAi::enable_napoleon_turns_to_the_attack_with_care, disable: AdvancedAi::disable_napoleon_turns_to_the_attack_with_care },
     // ---- append: p-r ------------------------------------------------
     // Live T11/T12 2026-12-05/06: in 42 games the Science Plaza's tier claim
     // (the Ancestral Hall, then the Intelligence Agency) went back over the

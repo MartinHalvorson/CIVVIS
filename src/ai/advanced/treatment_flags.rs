@@ -820,6 +820,96 @@ impl AdvancedAi {
         /// peace arm, yielding on a Science seat once a rival has landed a
         /// space project; see `advanced/outgunned_peace_learns_the_upgrade_2.rs`.
         outgunned_peace_learns_the_upgrade_2 => enable_outgunned_peace_learns_the_upgrade_2, disable_outgunned_peace_learns_the_upgrade_2;
+        /// Napoleon's maxim LVI: a policy card's production counts 1.5x in the
+        /// choice of cards. Opt-in gene `napoleon-a-well-organised-system`;
+        /// see `advanced/napoleon_campaign.rs`.
+        napoleon_a_well_organised_system => enable_napoleon_a_well_organised_system, disable_napoleon_a_well_organised_system;
+        /// Napoleon's maxim XLVII: with hostiles in the field, guns keep
+        /// closer behind their screen and each arm holds its depth. Opt-in
+        /// gene `napoleon-arms-support-each-other`; see
+        /// `advanced/napoleon_campaign.rs`.
+        napoleon_arms_support_each_other => enable_napoleon_arms_support_each_other, disable_napoleon_arms_support_each_other;
+        /// Napoleon's maxim XXIV: a city site within seven tiles of an
+        /// unfriendly major's city, or four of a hostile soldier, is debited.
+        /// Opt-in gene `napoleon-camps-away-from-the-enemy`; see
+        /// `advanced/napoleon_campaign.rs`.
+        napoleon_camps_away_from_the_enemy => enable_napoleon_camps_away_from_the_enemy, disable_napoleon_camps_away_from_the_enemy;
+        /// Napoleon's maxim XXXV: a city site four or five tiles from a city
+        /// of ours is credited, one beyond six debited. Opt-in gene `napoleon-
+        /// camps-protect-each-other`; see `advanced/napoleon_campaign.rs`.
+        napoleon_camps_protect_each_other => enable_napoleon_camps_protect_each_other, disable_napoleon_camps_protect_each_other;
+        /// Napoleon's maxim LIX: at peace in the first 60% of the game, every
+        /// city gets its Builder. Opt-in gene `napoleon-carries-the-
+        /// entrenching-tool`; see `advanced/napoleon_campaign.rs`.
+        napoleon_carries_the_entrenching_tool => enable_napoleon_carries_the_entrenching_tool, disable_napoleon_carries_the_entrenching_tool;
+        /// Napoleon's maxim XXIII: two major wars, or a threatened city,
+        /// muster nine tenths of a force before it moves. Opt-in gene
+        /// `napoleon-collects-when-surrounded`; see
+        /// `advanced/napoleon_campaign.rs`.
+        napoleon_collects_when_surrounded => enable_napoleon_collects_when_surrounded, disable_napoleon_collects_when_surrounded;
+        /// Napoleon's maxim LVII: at peace beside no stronger unfriendly
+        /// neighbour, the army floor is 0.6 of itself. Opt-in gene `napoleon-
+        /// establishments-before-the-army`; see
+        /// `advanced/napoleon_campaign.rs`.
+        napoleon_establishments_before_the_army => enable_napoleon_establishments_before_the_army, disable_napoleon_establishments_before_the_army;
+        /// Napoleon's maxim XL: at peace, the walled share of our cities
+        /// lowers the army floor by up to 0.4 a city. Opt-in gene `napoleon-
+        /// fortresses-spare-the-army`; see `advanced/napoleon_campaign.rs`.
+        napoleon_fortresses_spare_the_army => enable_napoleon_fortresses_spare_the_army, disable_napoleon_fortresses_spare_the_army;
+        /// Napoleon's maxim I: at peace behind distance, water or mountains,
+        /// the early army floor is halved. Opt-in gene `napoleon-frontier-
+        /// rests-on-nature`; see `advanced/napoleon_campaign.rs`.
+        napoleon_frontier_rests_on_nature => enable_napoleon_frontier_rests_on_nature, disable_napoleon_frontier_rests_on_nature;
+        /// Napoleon's maxim X: against 1.25x our strength, in the field or in
+        /// a major's army, soldiers keep out of reach and price the reply
+        /// higher. Opt-in gene `napoleon-inferior-avoids-the-battle`; see
+        /// `advanced/napoleon_campaign.rs`.
+        napoleon_inferior_avoids_the_battle => enable_napoleon_inferior_avoids_the_battle, disable_napoleon_inferior_avoids_the_battle;
+        /// Napoleon's maxim XII: a peaceful strategy holds for 24 Standard
+        /// turns before another replaces it. Opt-in gene `napoleon-keeps-one-
+        /// line`; see `advanced/napoleon_campaign.rs`.
+        napoleon_keeps_one_line => enable_napoleon_keeps_one_line, disable_napoleon_keeps_one_line;
+        /// Napoleon's maxim XXXIV: with hostiles in the field, a force's
+        /// cohesion counts double. Opt-in gene `napoleon-leaves-no-intervals`;
+        /// see `advanced/napoleon_campaign.rs`.
+        napoleon_leaves_no_intervals => enable_napoleon_leaves_no_intervals, disable_napoleon_leaves_no_intervals;
+        /// Napoleon's maxim XXX: with hostiles in the field, a threatened tile
+        /// costs a march 1.8x. Opt-in gene `napoleon-makes-no-flank-march`;
+        /// see `advanced/napoleon_campaign.rs`.
+        napoleon_makes_no_flank_march => enable_napoleon_makes_no_flank_march, disable_napoleon_makes_no_flank_march;
+        /// Napoleon's maxim XVIII: a threat the soldiers near the city
+        /// outweigh 1.3 to 1 does not turn the plan to Recovery. Opt-in gene
+        /// `napoleon-marches-to-meet-it`; see `advanced/napoleon_campaign.rs`.
+        napoleon_marches_to_meet_it => enable_napoleon_marches_to_meet_it, disable_napoleon_marches_to_meet_it;
+        /// Napoleon's maxim XXVII: against a stronger enemy, in the field or
+        /// in a major's army, the wounded withdraw at 60 HP and rejoin at 90.
+        /// Opt-in gene `napoleon-rallies-in-the-rear`; see
+        /// `advanced/napoleon_campaign.rs`.
+        napoleon_rallies_in_the_rear => enable_napoleon_rallies_in_the_rear, disable_napoleon_rallies_in_the_rear;
+        /// Napoleon's maxim XXXI: in an even fight in the field a soldier
+        /// keeps a friend beside it, and a declaration on a major waits for
+        /// 1.5x its power. Opt-in gene `napoleon-reserves-every-chance`; see
+        /// `advanced/napoleon_campaign.rs`.
+        napoleon_reserves_every_chance => enable_napoleon_reserves_every_chance, disable_napoleon_reserves_every_chance;
+        /// Napoleon's maxim XLII: with a city threatened and no enemy of twice
+        /// our strength, the army attacks rather than waits. Opt-in gene
+        /// `napoleon-sallies-from-the-lines`; see
+        /// `advanced/napoleon_campaign.rs`.
+        napoleon_sallies_from_the_lines => enable_napoleon_sallies_from_the_lines, disable_napoleon_sallies_from_the_lines;
+        /// Napoleon's maxim LXXVIII: a policy card's science counts 1.5x in
+        /// the choice of cards. Opt-in gene `napoleon-studies-the-great-
+        /// captains`; see `advanced/napoleon_campaign.rs`.
+        napoleon_studies_the_great_captains => enable_napoleon_studies_the_great_captains, disable_napoleon_studies_the_great_captains;
+        /// Napoleon's maxim VI: with 1.3x the hostile strength in the field,
+        /// or the power of the plan's target, the offensive does not pause to
+        /// muster. Opt-in gene `napoleon-sustains-the-offensive`; see
+        /// `advanced/napoleon_campaign.rs`.
+        napoleon_sustains_the_offensive => enable_napoleon_sustains_the_offensive, disable_napoleon_sustains_the_offensive;
+        /// Napoleon's maxim XIX: for 16 Standard turns after a city was
+        /// threatened, the wounded heal and the army gathers before it
+        /// attacks, and no major is declared on. Opt-in gene `napoleon-turns-
+        /// to-the-attack-with-care`; see `advanced/napoleon_campaign.rs`.
+        napoleon_turns_to_the_attack_with_care => enable_napoleon_turns_to_the_attack_with_care, disable_napoleon_turns_to_the_attack_with_care;
         // ---- append: p-r --------------------------------------------
         /// Opt-in gene `plaza-waits-for-the-backlog-builder`; see
         /// `advanced/plaza_waits_for_the_backlog_builder.rs`.
