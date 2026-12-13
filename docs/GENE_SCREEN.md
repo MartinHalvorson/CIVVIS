@@ -264,7 +264,7 @@ gene is on and when gene is off."*
 | lanes | **all six**; no restricted-lane regime |
 | civs | shuffled per map |
 | majors' rung | **Prince** in every published batch. This row named `--difficulty emperor` as the documented invocation from 2026-08-25, but the continuous batch passes no `--difficulty`, so it plays the code's Prince default, and every source in `docs/gene_ledger.json` records `prince` or nothing (*What the screen measures*, above). ⚠ Provenance, not an enforced leg: the header records the rung and the ledger would pool another one, so read `difficulty` on a source before comparing two |
-| barbarians | Deity, their own tournament rung whatever the majors play: the high raid band (three melee and two ranged, every turn) and, since 2026-12-13, a live Deity table's technology clock (`barb_field_techs`, [DEITY_FIELD.md](DEITY_FIELD.md)), because the Barbarians know what half the majors know and no major here plays Deity |
+| barbarians | Deity, their own tournament rung whatever the majors play: the high raid band (three melee and two ranged) and, since 2026-12-13, a live Deity table's technology clock (`barb_field_techs`, [DEITY_FIELD.md](DEITY_FIELD.md)), because the Barbarians know what half the majors know and no major here plays Deity |
 
 `gene_screen --games N --out rows.jsonl` *is* the screen, at Prince, as the
 continuous batch runs it (`--difficulty emperor` was the documented form from
@@ -3069,6 +3069,22 @@ games still use their explicit Deity setting. New headers record
 recorded barbarian rungs. Historical headers without that field remain
 explicitly unrecorded, not retroactively labeled Deity. Keep existing
 Immortal batches separate from new Emperor-default batches.
+
+**What the Deity rung means changed on 2026-12-13.** Until then it set the
+raid band and the spawn rate, and the Barbarians fought with the first half of
+the leading seat's technology count: on a board of six Prince seats, whose
+leader knows 30 technologies at Online turn 100, that is Ancient and early
+Classical units where a live Deity table's camps raise Musketmen and Line
+Infantry. The rule is now the shipped one, a technology is
+theirs once half the majors know it, and the Deity rung adds the clock of a
+live Deity table (`barb_field_techs` in `data/difficulties.json`), because no
+major on a tournament board plays Deity. On the same 24 seeds a seat's units
+lost to Barbarians went from 3.1 to 8.6 a game and its Science at turn 150
+from 151 to 131; a live Deity game costs the seat 7.2
+([DEITY_FIELD.md](DEITY_FIELD.md)). The header's `barbarian_difficulty` reads
+`deity` on both sides of the change, so a gene whose value depends on the
+Barbarians (`builders-work-through-raiders`, for one) is compared across that
+date by the header's `build`, not by the rung.
 
 The majors' flags remain independent:
 

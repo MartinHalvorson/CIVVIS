@@ -1247,9 +1247,9 @@ counts the living majors who know each technology and hands it to the camps at
 the Free Cities, the Barbarians and dead majors are not counted.
 
 What the old rule cost: a live camp raises Men-at-Arms, Crossbowmen and
-Skirmishers by Online turn 50-74 and Musketmen and Line Infantry by 75-99. The
-old rule's camps were on Swordsmen at turn 100, because half of a 40-technology
-leader's count is the Classical era.
+Skirmishers by Online turn 50-74 and Musketmen and Line Infantry by 75-99,
+units of the leaders' own era. Half of a leader's count, in research order,
+is always an era behind that.
 
 ### The Deity rung keeps a live Deity field's clock
 
@@ -1273,6 +1273,13 @@ the board's own majors know. A slower speed reaches each entry proportionally
 later. Only Deity is measured, so no other rung carries a clock, and a normal
 game, whose Barbarians play Emperor, is unchanged by it. This is a measurement
 standing in for five opponents the board does not have, not a shipped table.
+
+On 24 tournament games played on the same seeds before and after
+([DEITY_FIELD.md](DEITY_FIELD.md)), a seat took 18% of the Barbarians' blows
+from a unit ten or more points stronger and lost 0.08 units a blow; it now
+takes 51% and loses 0.18. Live, on those games, it is 63% and 0.18 to 0.23. A
+seat's units lost to Barbarians by Online turn 150 went from 2.9 to 6.7; the
+live seat loses 6.7.
 
 ## Resolved: buying a tile with Gold
 
