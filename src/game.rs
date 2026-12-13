@@ -13030,18 +13030,8 @@ impl Game {
                         .pantheon_effect(pid, crate::name!("early_military_production_pct"))
                         / 100.0;
                 }
-                if matches!(item, Some(Item::Formation { .. })) {
-                    let effect = if spec.domain.as_deref() == Some("sea") {
-                        "fleet_armada_production_pct"
-                    } else {
-                        "corps_army_production_pct"
-                    };
-                    bonus += self.city_building_effect(&self.cities[&cid], effect) / 100.0;
-                    let discount = self
-                        .city_district_effect(&self.cities[&cid], "corps_army_discount_pct")
-                        .clamp(0.0, 99.0);
-                    bonus += discount / (100.0 - discount);
-                }
+                // Training a formation discounts the queue price itself
+                // (item_cost_for_city), including in a live menu quote.
             }
             Some(Item::Building { building }) => {
                 let spec = &self.rules.buildings[building];
