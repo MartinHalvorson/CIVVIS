@@ -174,6 +174,15 @@ This brings the number of missing fields back down to **14 and 19**.
 The list differs from the earlier 14 and 19 by one substitution.
 The two single changes still switch exactly one field apiece.
 
+A final check of the integrated tool uses `a32eef8559` with the
+observer from this change. The deployment list has 365 defaults.
+The Science and Culture seats start with 895 and 891 fields on.
+They still lack 14 of 231 and 19 of 237 lost fields. The planned
+Science removal and Culture return still change exactly one field
+each. This check verifies what the switches would do at seat setup.
+The paired win estimates belong to the earlier builds in the table
+of experiments.
+
 ### Which rules actually left the code?
 
 Reading all 893 revisions of the gene registry on the first-parent
@@ -954,6 +963,38 @@ For a final scoring check, remove only the 15% addition from city
 Culture as in #7189. Use the same 192 maps and seat genomes as the
 other scoring checks on `342f7659d8`. This isolates a change in how
 the simulator counts visitors. No Firaxis result uses that formula.
+
+### How much of the drop can scoring reproduce?
+
+**The simulator changes alone reduced Culture endings from 58 to
+32 in 192 games.** All 1,152 seat assignments and all their policy
+draws are identical across the four conditions. Each row adds one
+scoring change to the preceding row.
+
+| Scoring rules on 192 maps | Culture endings | Culture wins on 158 Culture assignments | Science endings | Science wins on 171 Science assignments |
+|---|---:|---:|---:|---:|
+| Credit pre-contact turns, omit Inspirations | 58 | 51 | 82 | 35 |
+| Require contact | 48 | 44 | 84 | 34 |
+| Count Inspirations for domestic tourists | 32 | 31 | 88 | 32 |
+| Remove automatic Tourism from city Culture | 27 | 27 | 85 | 31 |
+
+Contact cost 15 Culture endings and gained five (paired p = 0.041).
+Adding Inspiration credit cost 18 and gained two (p = 0.00040).
+Together, the first two changes cost 27 and gained one (p < 0.000001).
+On the assigned path, the corresponding change was 21 losses and
+one gain on the same 192 maps. The Science changes were smaller.
+
+Average final domestic tourists per seat rose from 103.11 to 144.63
+when Inspirations counted. Visiting tourists rose too, from 28.87
+to 31.35. These are end-of-game means, including eliminated seats.
+It is possible for Culture to win less often even as the average
+visitor count goes up.
+
+Removing automatic Tourism cost another nine Culture endings and
+gained four (p = 0.27). Mean visiting tourists on Culture assignments
+fell from 105.98 to 95.75. Keep the size of this last change tentative.
+These comparisons explain a mechanism behind the historical self-play
+rates. They cannot establish why a real Firaxis opponent won.
 
 ### What happened when all six seats drew more of the old policies?
 
