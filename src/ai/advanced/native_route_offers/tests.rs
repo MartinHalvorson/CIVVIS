@@ -91,7 +91,7 @@ fn another_origin_and_an_empty_menu_leave_both_choices_open() {
 }
 
 #[test]
-fn a_refused_or_already_used_offer_does_not_block_the_fallback() {
+fn a_refused_or_already_used_pair_does_not_block_the_fallback() {
     let (mut g, origin, home, abroad) = board();
     offer(&mut g, origin, abroad);
     assert_eq!(choices(&g, origin), vec![abroad]);
@@ -101,6 +101,22 @@ fn a_refused_or_already_used_offer_does_not_block_the_fallback() {
     Arc::make_mut(&mut g.blocked_trade_routes).clear();
     g.routes.push(TradeRoute {
         origin: home,
+        dest: abroad,
+        owner: 0,
+        ends: g.turn + 10,
+    });
+    // A different origin can still take this offer. Once it does,
+    // the same entry in the frame's menu becomes stale for that origin.
+    assert_eq!(choices(&g, origin), vec![abroad]);
+    let ai = culture(&mut g);
+    assert_eq!(
+        ai.best_trade_route_destination(&g, 0, origin, GrandStrategy::Expansion)
+            .unwrap()
+            .1,
+        abroad
+    );
+    g.routes.push(TradeRoute {
+        origin,
         dest: abroad,
         owner: 0,
         ends: g.turn + 10,

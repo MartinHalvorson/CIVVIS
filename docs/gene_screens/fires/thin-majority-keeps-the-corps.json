@@ -1,20 +1,20 @@
 {
   "batch": {
-    "complete_games": 6,
-    "complete_seats": 6,
+    "complete_games": 24,
+    "complete_seats": 144,
     "completion": 1.0,
     "partial": false,
-    "read": "screen complete · 6 of 6 intended seats (100.0%) · seeds 2026121399100..2026121399105 reserved",
+    "read": "screen complete · 144 of 144 intended seats (100.0%) · seeds 99393700..99393723 reserved",
     "seed_window": [
-      2026121399100,
-      2026121399105
+      99393700,
+      99393723
     ],
     "seed_window_played": [
-      2026121399100,
-      2026121399105
+      99393700,
+      99393723
     ],
-    "target_games": 6,
-    "target_seats": 6
+    "target_games": 24,
+    "target_seats": 144
   },
   "cost_clock": "cpu",
   "cost_method": {
@@ -26,26 +26,16 @@
   "difficulty": null,
   "drift": {
     "batch": {
-      "culture": 0.3333333333333333,
+      "culture": 0.0,
       "diplomatic": 0.0,
       "domination": 0.0,
       "religious": 0.0,
-      "science": 0.6666666666666666,
+      "science": 1.0,
       "score": 0.0,
       "unfinished": 0.0
     },
-    "games": 6,
-    "live_ladder": {
-      "games": 304,
-      "shares": {
-        "culture": 0.27631578947368424,
-        "diplomatic": 0.10197368421052631,
-        "religious": 0.14144736842105263,
-        "science": 0.2894736842105263,
-        "score": 0.19078947368421054
-      },
-      "source": "docs/civ6_ladder.json"
-    },
+    "games": 24,
+    "live_ladder": null,
     "live_loss_census": {
       "games": 72,
       "shares": {
@@ -61,48 +51,43 @@
   },
   "endings": {
     "by_kind": {
-      "culture": {
-        "games": 2,
-        "median_turn": 159,
-        "seats": 2,
-        "share": 0.3333333333333333,
-        "won_by_field": 2
-      },
       "science": {
-        "games": 4,
-        "median_turn": 168,
-        "seats": 4,
-        "share": 0.6666666666666666,
-        "won_by_field": 4
+        "games": 24,
+        "median_turn": 146,
+        "seats": 144,
+        "share": 1.0,
+        "won_by_field": 0
       }
     },
     "by_mask_target": null,
     "by_target": {
-      "science": {
-        "seats": 6,
-        "win": 0.0,
-        "wins": 0,
-        "won_by": {}
+      "religious": {
+        "seats": 144,
+        "win": 0.16666666666666666,
+        "wins": 24,
+        "won_by": {
+          "science": 24
+        }
       }
     },
-    "games": 6,
+    "games": 24,
     "lanes": {
-      "domestic_mean": 18.0,
-      "dvp_mean": 5.0,
+      "domestic_mean": 292.96527777777777,
+      "dvp_mean": 7.027777777777778,
       "dvp_required": 20,
-      "rival_dvp_mean": 13.0,
-      "rival_tourists_mean": 221.0,
+      "rival_dvp_mean": 10.430555555555555,
+      "rival_tourists_mean": 40.06944444444444,
       "seats_where_somebody_reached_the_threshold": 0.0,
-      "tourists_mean": 0.0
+      "tourists_mean": 21.229166666666668
     },
     "lost_to": {
-      "culture": 0.3333333333333333,
+      "culture": 0.0,
       "diplomatic": 0.0,
       "religious": 0.0,
-      "science": 0.6666666666666666
+      "science": 0.8333333333333334
     },
     "unit": "games, and the seats of those games",
-    "won_by_field": 6
+    "won_by_field": 120
   },
   "families": [
     {
@@ -122,8 +107,8 @@
         },
         {
           "label": "naval-recon-2",
-          "seats": 6,
-          "share": 0.08997787355668341,
+          "seats": 0,
+          "share": 0.0,
           "win": 0.0
         },
         {
@@ -202,9 +187,9 @@
         },
         {
           "label": "settler-guard-holds",
-          "seats": 6,
-          "share": 0.08997787355668341,
-          "win": 0.0
+          "seats": 144,
+          "share": 0.16666666666666666,
+          "win": 0.16666666666666666
         },
         {
           "label": "settler-guard-holds-2",
@@ -217,10 +202,10 @@
         {
           "a": "off",
           "b": "settler-guard-holds",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
@@ -237,10 +222,10 @@
         {
           "a": "settler-guard-holds",
           "b": "settler-guard-holds-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": -16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": -16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -261,9 +246,9 @@
         },
         {
           "label": "amenity-project-preemption",
-          "seats": 6,
-          "share": 0.08997787355668341,
-          "win": 0.0
+          "seats": 144,
+          "share": 0.16666666666666666,
+          "win": 0.16666666666666666
         },
         {
           "label": "amenity-project-preemption-2",
@@ -276,10 +261,10 @@
         {
           "a": "off",
           "b": "amenity-project-preemption",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
@@ -296,10 +281,10 @@
         {
           "a": "amenity-project-preemption",
           "b": "amenity-project-preemption-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": -16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": -16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -314,8 +299,8 @@
       "cells": [
         {
           "label": "off",
-          "seats": 6,
-          "share": 0.08997787355668341,
+          "seats": 0,
+          "share": 0.0,
           "win": 0.0
         },
         {
@@ -326,9 +311,9 @@
         },
         {
           "label": "housing-research-2",
-          "seats": 0,
-          "share": 0.0,
-          "win": 0.0
+          "seats": 144,
+          "share": 0.16666666666666666,
+          "win": 0.16666666666666666
         }
       ],
       "contrasts": [
@@ -345,20 +330,20 @@
         {
           "a": "off",
           "b": "housing-research-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
         {
           "a": "housing-research",
           "b": "housing-research-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -373,9 +358,9 @@
       "cells": [
         {
           "label": "off",
-          "seats": 0,
-          "share": 0.0,
-          "win": 0.0
+          "seats": 144,
+          "share": 0.16666666666666666,
+          "win": 0.16666666666666666
         },
         {
           "label": "district-coverage",
@@ -385,8 +370,8 @@
         },
         {
           "label": "district-coverage-2",
-          "seats": 6,
-          "share": 0.08997787355668341,
+          "seats": 0,
+          "share": 0.0,
           "win": 0.0
         }
       ],
@@ -394,20 +379,20 @@
         {
           "a": "off",
           "b": "district-coverage",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": -16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": -16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
         {
           "a": "off",
           "b": "district-coverage-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": -16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": -16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
@@ -438,9 +423,9 @@
         },
         {
           "label": "settler-target-hysteresis",
-          "seats": 6,
-          "share": 0.08997787355668341,
-          "win": 0.0
+          "seats": 144,
+          "share": 0.16666666666666666,
+          "win": 0.16666666666666666
         },
         {
           "label": "settler-target-hysteresis-2",
@@ -453,10 +438,10 @@
         {
           "a": "off",
           "b": "settler-target-hysteresis",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
@@ -473,10 +458,10 @@
         {
           "a": "settler-target-hysteresis",
           "b": "settler-target-hysteresis-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": -16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": -16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -491,9 +476,9 @@
       "cells": [
         {
           "label": "off",
-          "seats": 6,
-          "share": 0.08997787355668341,
-          "win": 0.0
+          "seats": 144,
+          "share": 0.16666666666666666,
+          "win": 0.16666666666666666
         },
         {
           "label": "holy-site-where-the-threat-is",
@@ -512,20 +497,20 @@
         {
           "a": "off",
           "b": "holy-site-where-the-threat-is",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": -16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": -16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
         {
           "a": "off",
           "b": "holy-site-where-the-threat-is-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": -16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": -16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
@@ -556,9 +541,9 @@
         },
         {
           "label": "early-contact-window",
-          "seats": 6,
-          "share": 0.08997787355668341,
-          "win": 0.0
+          "seats": 144,
+          "share": 0.16666666666666666,
+          "win": 0.16666666666666666
         },
         {
           "label": "early-contact-window-2",
@@ -571,10 +556,10 @@
         {
           "a": "off",
           "b": "early-contact-window",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
@@ -591,10 +576,10 @@
         {
           "a": "early-contact-window",
           "b": "early-contact-window-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": -16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": -16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -615,14 +600,14 @@
         },
         {
           "label": "opportunistic-war",
-          "seats": 0,
-          "share": 0.0,
-          "win": 0.0
+          "seats": 144,
+          "share": 0.16666666666666666,
+          "win": 0.16666666666666666
         },
         {
           "label": "opportunistic-war-2",
-          "seats": 6,
-          "share": 0.08997787355668341,
+          "seats": 0,
+          "share": 0.0,
           "win": 0.0
         }
       ],
@@ -630,10 +615,10 @@
         {
           "a": "off",
           "b": "opportunistic-war",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
@@ -650,10 +635,10 @@
         {
           "a": "opportunistic-war",
           "b": "opportunistic-war-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": -16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": -16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -668,8 +653,8 @@
       "cells": [
         {
           "label": "off",
-          "seats": 6,
-          "share": 0.08997787355668341,
+          "seats": 0,
+          "share": 0.0,
           "win": 0.0
         },
         {
@@ -680,9 +665,9 @@
         },
         {
           "label": "recovery-reads-the-war-2",
-          "seats": 0,
-          "share": 0.0,
-          "win": 0.0
+          "seats": 144,
+          "share": 0.16666666666666666,
+          "win": 0.16666666666666666
         }
       ],
       "contrasts": [
@@ -699,20 +684,20 @@
         {
           "a": "off",
           "b": "recovery-reads-the-war-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
         {
           "a": "recovery-reads-the-war",
           "b": "recovery-reads-the-war-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -739,9 +724,9 @@
         },
         {
           "label": "conversion-majority-alarm-2",
-          "seats": 6,
-          "share": 0.08997787355668341,
-          "win": 0.0
+          "seats": 144,
+          "share": 0.16666666666666666,
+          "win": 0.16666666666666666
         }
       ],
       "contrasts": [
@@ -758,20 +743,20 @@
         {
           "a": "off",
           "b": "conversion-majority-alarm-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
         {
           "a": "conversion-majority-alarm",
           "b": "conversion-majority-alarm-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -792,9 +777,9 @@
         },
         {
           "label": "culture-lane-forecast",
-          "seats": 6,
-          "share": 0.08997787355668341,
-          "win": 0.0
+          "seats": 144,
+          "share": 0.16666666666666666,
+          "win": 0.16666666666666666
         },
         {
           "label": "culture-lane-forecast-2",
@@ -807,10 +792,10 @@
         {
           "a": "off",
           "b": "culture-lane-forecast",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
@@ -827,10 +812,10 @@
         {
           "a": "culture-lane-forecast",
           "b": "culture-lane-forecast-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": -16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": -16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -845,14 +830,14 @@
       "cells": [
         {
           "label": "off",
-          "seats": 0,
-          "share": 0.0,
-          "win": 0.0
+          "seats": 144,
+          "share": 0.16666666666666666,
+          "win": 0.16666666666666666
         },
         {
           "label": "diplomatic-lane-forecast",
-          "seats": 6,
-          "share": 0.08997787355668341,
+          "seats": 0,
+          "share": 0.0,
           "win": 0.0
         },
         {
@@ -866,20 +851,20 @@
         {
           "a": "off",
           "b": "diplomatic-lane-forecast",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": -16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": -16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
         {
           "a": "off",
           "b": "diplomatic-lane-forecast-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": -16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": -16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
@@ -916,9 +901,9 @@
         },
         {
           "label": "air-surge-2",
-          "seats": 6,
-          "share": 0.08997787355668341,
-          "win": 0.0
+          "seats": 144,
+          "share": 0.16666666666666666,
+          "win": 0.16666666666666666
         }
       ],
       "contrasts": [
@@ -935,20 +920,20 @@
         {
           "a": "off",
           "b": "air-surge-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
         {
           "a": "air-surge",
           "b": "air-surge-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -975,9 +960,9 @@
         },
         {
           "label": "power-the-laboratory-2",
-          "seats": 6,
-          "share": 0.08997787355668341,
-          "win": 0.0
+          "seats": 144,
+          "share": 0.16666666666666666,
+          "win": 0.16666666666666666
         }
       ],
       "contrasts": [
@@ -994,20 +979,20 @@
         {
           "a": "off",
           "b": "power-the-laboratory-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
         {
           "a": "power-the-laboratory",
           "b": "power-the-laboratory-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -1034,9 +1019,9 @@
         },
         {
           "label": "campus-adjacency-threshold-2",
-          "seats": 6,
-          "share": 0.08997787355668341,
-          "win": 0.0
+          "seats": 144,
+          "share": 0.16666666666666666,
+          "win": 0.16666666666666666
         }
       ],
       "contrasts": [
@@ -1053,20 +1038,20 @@
         {
           "a": "off",
           "b": "campus-adjacency-threshold-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
         {
           "a": "campus-adjacency-threshold",
           "b": "campus-adjacency-threshold-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -1093,9 +1078,9 @@
         },
         {
           "label": "district-planning-3",
-          "seats": 6,
-          "share": 0.08997787355668341,
-          "win": 0.0
+          "seats": 144,
+          "share": 0.16666666666666666,
+          "win": 0.16666666666666666
         }
       ],
       "contrasts": [
@@ -1112,20 +1097,20 @@
         {
           "a": "off",
           "b": "district-planning-3",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
         {
           "a": "district-planning",
           "b": "district-planning-3",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -1146,9 +1131,9 @@
         },
         {
           "label": "missionary-last-charge-explores",
-          "seats": 6,
-          "share": 0.08997787355668341,
-          "win": 0.0
+          "seats": 144,
+          "share": 0.16666666666666666,
+          "win": 0.16666666666666666
         },
         {
           "label": "missionary-last-charge-explores-2",
@@ -1161,10 +1146,10 @@
         {
           "a": "off",
           "b": "missionary-last-charge-explores",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
@@ -1181,10 +1166,10 @@
         {
           "a": "missionary-last-charge-explores",
           "b": "missionary-last-charge-explores-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": -16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": -16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -1205,15 +1190,15 @@
         },
         {
           "label": "pass-picket",
-          "seats": 6,
-          "share": 0.08997787355668341,
+          "seats": 0,
+          "share": 0.0,
           "win": 0.0
         },
         {
           "label": "pass-picket-2",
-          "seats": 0,
-          "share": 0.0,
-          "win": 0.0
+          "seats": 144,
+          "share": 0.16666666666666666,
+          "win": 0.16666666666666666
         }
       ],
       "contrasts": [
@@ -1230,20 +1215,20 @@
         {
           "a": "off",
           "b": "pass-picket-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
         {
           "a": "pass-picket",
           "b": "pass-picket-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -1276,8 +1261,8 @@
         },
         {
           "label": "city-campaign-3",
-          "seats": 6,
-          "share": 0.08997787355668341,
+          "seats": 0,
+          "share": 0.0,
           "win": 0.0
         }
       ],
@@ -1350,9 +1335,9 @@
         },
         {
           "label": "science-victory-drive",
-          "seats": 6,
-          "share": 0.08997787355668341,
-          "win": 0.0
+          "seats": 144,
+          "share": 0.16666666666666666,
+          "win": 0.16666666666666666
         },
         {
           "label": "science-victory-drive-2",
@@ -1365,10 +1350,10 @@
         {
           "a": "off",
           "b": "science-victory-drive",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
@@ -1385,10 +1370,10 @@
         {
           "a": "science-victory-drive",
           "b": "science-victory-drive-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": -16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": -16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -1415,9 +1400,9 @@
         },
         {
           "label": "eureka-chasing-builder-2",
-          "seats": 6,
-          "share": 0.08997787355668341,
-          "win": 0.0
+          "seats": 144,
+          "share": 0.16666666666666666,
+          "win": 0.16666666666666666
         }
       ],
       "contrasts": [
@@ -1434,20 +1419,20 @@
         {
           "a": "off",
           "b": "eureka-chasing-builder-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
         {
           "a": "eureka-chasing-builder",
           "b": "eureka-chasing-builder-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -1462,9 +1447,9 @@
       "cells": [
         {
           "label": "off",
-          "seats": 0,
-          "share": 0.0,
-          "win": 0.0
+          "seats": 144,
+          "share": 0.16666666666666666,
+          "win": 0.16666666666666666
         },
         {
           "label": "coalition-before-war",
@@ -1474,8 +1459,8 @@
         },
         {
           "label": "coalition-before-war-2",
-          "seats": 6,
-          "share": 0.08997787355668341,
+          "seats": 0,
+          "share": 0.0,
           "win": 0.0
         },
         {
@@ -1489,30 +1474,30 @@
         {
           "a": "off",
           "b": "coalition-before-war",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": -16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": -16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
         {
           "a": "off",
           "b": "coalition-before-war-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": -16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": -16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
         {
           "a": "off",
           "b": "coalition-before-war-3",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": -16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": -16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
@@ -1560,9 +1545,9 @@
         },
         {
           "label": "government-ladder-2",
-          "seats": 6,
-          "share": 0.08997787355668341,
-          "win": 0.0
+          "seats": 144,
+          "share": 0.16666666666666666,
+          "win": 0.16666666666666666
         },
         {
           "label": "government-ladder-3",
@@ -1585,10 +1570,10 @@
         {
           "a": "off",
           "b": "government-ladder-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
@@ -1605,20 +1590,20 @@
         {
           "a": "government-ladder",
           "b": "government-ladder-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
         {
           "a": "government-ladder-2",
           "b": "government-ladder-3",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": -16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": -16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -1640,9 +1625,9 @@
         },
         {
           "label": "chain-payback-window",
-          "seats": 6,
-          "share": 0.08997787355668341,
-          "win": 0.0
+          "seats": 144,
+          "share": 0.16666666666666666,
+          "win": 0.16666666666666666
         },
         {
           "label": "chain-payback-window-2",
@@ -1655,10 +1640,10 @@
         {
           "a": "off",
           "b": "chain-payback-window",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
@@ -1675,10 +1660,10 @@
         {
           "a": "chain-payback-window",
           "b": "chain-payback-window-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": -16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": -16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -1705,8 +1690,8 @@
         },
         {
           "label": "never-an-empty-queue-2",
-          "seats": 6,
-          "share": 0.08997787355668341,
+          "seats": 0,
+          "share": 0.0,
           "win": 0.0
         },
         {
@@ -1791,9 +1776,9 @@
         },
         {
           "label": "first-builder-reserve-2",
-          "seats": 6,
-          "share": 0.08997787355668341,
-          "win": 0.0
+          "seats": 144,
+          "share": 0.16666666666666666,
+          "win": 0.16666666666666666
         }
       ],
       "contrasts": [
@@ -1810,20 +1795,20 @@
         {
           "a": "off",
           "b": "first-builder-reserve-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
         {
           "a": "first-builder-reserve",
           "b": "first-builder-reserve-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -1850,9 +1835,9 @@
         },
         {
           "label": "wonder-ring-recon-2",
-          "seats": 6,
-          "share": 0.08997787355668341,
-          "win": 0.0
+          "seats": 144,
+          "share": 0.16666666666666666,
+          "win": 0.16666666666666666
         }
       ],
       "contrasts": [
@@ -1869,20 +1854,20 @@
         {
           "a": "off",
           "b": "wonder-ring-recon-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
         {
           "a": "wonder-ring-recon",
           "b": "wonder-ring-recon-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -1897,9 +1882,9 @@
       "cells": [
         {
           "label": "off",
-          "seats": 6,
-          "share": 0.08997787355668341,
-          "win": 0.0
+          "seats": 144,
+          "share": 0.16666666666666666,
+          "win": 0.16666666666666666
         },
         {
           "label": "native-emergency-purchase",
@@ -1918,20 +1903,20 @@
         {
           "a": "off",
           "b": "native-emergency-purchase",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": -16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": -16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
         {
           "a": "off",
           "b": "native-emergency-purchase-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": -16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": -16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
@@ -1962,9 +1947,9 @@
         },
         {
           "label": "boost-first-research",
-          "seats": 6,
-          "share": 0.08997787355668341,
-          "win": 0.0
+          "seats": 144,
+          "share": 0.16666666666666666,
+          "win": 0.16666666666666666
         },
         {
           "label": "boost-first-research-2",
@@ -1977,10 +1962,10 @@
         {
           "a": "off",
           "b": "boost-first-research",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
@@ -1997,10 +1982,10 @@
         {
           "a": "boost-first-research",
           "b": "boost-first-research-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": -16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": -16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -2015,9 +2000,9 @@
       "cells": [
         {
           "label": "off",
-          "seats": 0,
-          "share": 0.0,
-          "win": 0.0
+          "seats": 144,
+          "share": 0.16666666666666666,
+          "win": 0.16666666666666666
         },
         {
           "label": "treasury-at-work-2",
@@ -2027,8 +2012,8 @@
         },
         {
           "label": "treasury-at-work-2-2",
-          "seats": 6,
-          "share": 0.08997787355668341,
+          "seats": 0,
+          "share": 0.0,
           "win": 0.0
         }
       ],
@@ -2036,20 +2021,20 @@
         {
           "a": "off",
           "b": "treasury-at-work-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": -16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": -16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
         {
           "a": "off",
           "b": "treasury-at-work-2-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": -16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": -16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
@@ -2074,14 +2059,14 @@
       "cells": [
         {
           "label": "off",
-          "seats": 0,
-          "share": 0.0,
-          "win": 0.0
+          "seats": 144,
+          "share": 0.16666666666666666,
+          "win": 0.16666666666666666
         },
         {
           "label": "swap-rotation",
-          "seats": 6,
-          "share": 0.08997787355668341,
+          "seats": 0,
+          "share": 0.0,
           "win": 0.0
         },
         {
@@ -2095,20 +2080,20 @@
         {
           "a": "off",
           "b": "swap-rotation",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": -16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": -16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
         {
           "a": "off",
           "b": "swap-rotation-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": -16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": -16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
@@ -2139,8 +2124,8 @@
         },
         {
           "label": "coastal-city-sites",
-          "seats": 6,
-          "share": 0.08997787355668341,
+          "seats": 0,
+          "share": 0.0,
           "win": 0.0
         },
         {
@@ -2198,14 +2183,14 @@
         },
         {
           "label": "capture-go-or-stand-down",
-          "seats": 0,
-          "share": 0.0,
-          "win": 0.0
+          "seats": 144,
+          "share": 0.16666666666666666,
+          "win": 0.16666666666666666
         },
         {
           "label": "capture-go-or-stand-down-2",
-          "seats": 6,
-          "share": 0.08997787355668341,
+          "seats": 0,
+          "share": 0.0,
           "win": 0.0
         }
       ],
@@ -2213,10 +2198,10 @@
         {
           "a": "off",
           "b": "capture-go-or-stand-down",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
@@ -2233,10 +2218,10 @@
         {
           "a": "capture-go-or-stand-down",
           "b": "capture-go-or-stand-down-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": -16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": -16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -2257,9 +2242,9 @@
         },
         {
           "label": "threatened-city-reserve",
-          "seats": 6,
-          "share": 0.08997787355668341,
-          "win": 0.0
+          "seats": 144,
+          "share": 0.16666666666666666,
+          "win": 0.16666666666666666
         },
         {
           "label": "threatened-city-reserve-2",
@@ -2272,10 +2257,10 @@
         {
           "a": "off",
           "b": "threatened-city-reserve",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
@@ -2292,10 +2277,10 @@
         {
           "a": "threatened-city-reserve",
           "b": "threatened-city-reserve-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": -16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": -16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -2316,8 +2301,8 @@
         },
         {
           "label": "settler-backlog-brake",
-          "seats": 6,
-          "share": 0.08997787355668341,
+          "seats": 0,
+          "share": 0.0,
           "win": 0.0
         },
         {
@@ -2375,8 +2360,8 @@
         },
         {
           "label": "first-granary-reserve",
-          "seats": 6,
-          "share": 0.08997787355668341,
+          "seats": 0,
+          "share": 0.0,
           "win": 0.0
         },
         {
@@ -2461,14 +2446,14 @@
         },
         {
           "label": "connect-the-luxury",
-          "seats": 0,
-          "share": 0.0,
-          "win": 0.0
+          "seats": 144,
+          "share": 0.16666666666666666,
+          "win": 0.16666666666666666
         },
         {
           "label": "connect-the-luxury-2",
-          "seats": 6,
-          "share": 0.08997787355668341,
+          "seats": 0,
+          "share": 0.0,
           "win": 0.0
         }
       ],
@@ -2476,10 +2461,10 @@
         {
           "a": "off",
           "b": "connect-the-luxury",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
@@ -2496,10 +2481,10 @@
         {
           "a": "connect-the-luxury",
           "b": "connect-the-luxury-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": -16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": -16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -2520,9 +2505,9 @@
         },
         {
           "label": "border-parity",
-          "seats": 6,
-          "share": 0.08997787355668341,
-          "win": 0.0
+          "seats": 144,
+          "share": 0.16666666666666666,
+          "win": 0.16666666666666666
         },
         {
           "label": "border-parity-2",
@@ -2541,10 +2526,10 @@
         {
           "a": "off",
           "b": "border-parity",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
@@ -2571,10 +2556,10 @@
         {
           "a": "border-parity",
           "b": "border-parity-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": -16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": -16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
@@ -2612,9 +2597,9 @@
         },
         {
           "label": "age-closer-2",
-          "seats": 6,
-          "share": 0.08997787355668341,
-          "win": 0.0
+          "seats": 144,
+          "share": 0.16666666666666666,
+          "win": 0.16666666666666666
         }
       ],
       "contrasts": [
@@ -2631,20 +2616,20 @@
         {
           "a": "off",
           "b": "age-closer-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
         {
           "a": "age-closer",
           "b": "age-closer-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -2659,14 +2644,14 @@
       "cells": [
         {
           "label": "off",
-          "seats": 0,
-          "share": 0.0,
-          "win": 0.0
+          "seats": 144,
+          "share": 0.16666666666666666,
+          "win": 0.16666666666666666
         },
         {
           "label": "boosted-bargain-first",
-          "seats": 6,
-          "share": 0.08997787355668341,
+          "seats": 0,
+          "share": 0.0,
           "win": 0.0
         },
         {
@@ -2686,30 +2671,30 @@
         {
           "a": "off",
           "b": "boosted-bargain-first",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": -16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": -16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
         {
           "a": "off",
           "b": "boosted-bargain-first-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": -16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": -16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
         {
           "a": "off",
           "b": "boosted-bargain-first-3",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": -16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": -16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
@@ -2763,9 +2748,9 @@
         },
         {
           "label": "hostile-memory-3",
-          "seats": 6,
-          "share": 0.08997787355668341,
-          "win": 0.0
+          "seats": 144,
+          "share": 0.16666666666666666,
+          "win": 0.16666666666666666
         }
       ],
       "contrasts": [
@@ -2792,10 +2777,10 @@
         {
           "a": "off",
           "b": "hostile-memory-3",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
@@ -2812,10 +2797,10 @@
         {
           "a": "hostile-memory-2",
           "b": "hostile-memory-3",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -2902,9 +2887,9 @@
         },
         {
           "label": "early-project-restraint-2",
-          "seats": 6,
-          "share": 0.08997787355668341,
-          "win": 0.0
+          "seats": 144,
+          "share": 0.16666666666666666,
+          "win": 0.16666666666666666
         }
       ],
       "contrasts": [
@@ -2921,20 +2906,20 @@
         {
           "a": "off",
           "b": "early-project-restraint-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
         {
           "a": "early-project-restraint",
           "b": "early-project-restraint-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -2949,9 +2934,9 @@
       "cells": [
         {
           "label": "off",
-          "seats": 6,
-          "share": 0.08997787355668341,
-          "win": 0.0
+          "seats": 144,
+          "share": 0.16666666666666666,
+          "win": 0.16666666666666666
         },
         {
           "label": "wounded-out-of-reach",
@@ -2970,20 +2955,20 @@
         {
           "a": "off",
           "b": "wounded-out-of-reach",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": -16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": -16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
         {
           "a": "off",
           "b": "wounded-out-of-reach-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": -16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": -16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
@@ -3026,9 +3011,9 @@
         },
         {
           "label": "battle-planner-3",
-          "seats": 6,
-          "share": 0.08997787355668341,
-          "win": 0.0
+          "seats": 144,
+          "share": 0.16666666666666666,
+          "win": 0.16666666666666666
         }
       ],
       "contrasts": [
@@ -3055,10 +3040,10 @@
         {
           "a": "off",
           "b": "battle-planner-3",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
@@ -3075,10 +3060,10 @@
         {
           "a": "battle-planner-2",
           "b": "battle-planner-3",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -3094,9 +3079,9 @@
       "cells": [
         {
           "label": "off",
-          "seats": 6,
-          "share": 0.08997787355668341,
-          "win": 0.0
+          "seats": 144,
+          "share": 0.16666666666666666,
+          "win": 0.16666666666666666
         },
         {
           "label": "chase-every-boost",
@@ -3115,20 +3100,20 @@
         {
           "a": "off",
           "b": "chase-every-boost",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": -16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": -16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
         {
           "a": "off",
           "b": "chase-every-boost-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": -16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": -16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
@@ -3159,9 +3144,9 @@
         },
         {
           "label": "doomed-blow-veto",
-          "seats": 6,
-          "share": 0.08997787355668341,
-          "win": 0.0
+          "seats": 144,
+          "share": 0.16666666666666666,
+          "win": 0.16666666666666666
         },
         {
           "label": "doomed-blow-veto-2",
@@ -3174,10 +3159,10 @@
         {
           "a": "off",
           "b": "doomed-blow-veto",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
@@ -3194,10 +3179,10 @@
         {
           "a": "doomed-blow-veto",
           "b": "doomed-blow-veto-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": -16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": -16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -3218,9 +3203,9 @@
         },
         {
           "label": "builder-workforce-recovery",
-          "seats": 6,
-          "share": 0.08997787355668341,
-          "win": 0.0
+          "seats": 144,
+          "share": 0.16666666666666666,
+          "win": 0.16666666666666666
         },
         {
           "label": "builder-workforce-recovery-2",
@@ -3239,10 +3224,10 @@
         {
           "a": "off",
           "b": "builder-workforce-recovery",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
@@ -3269,10 +3254,10 @@
         {
           "a": "builder-workforce-recovery",
           "b": "builder-workforce-recovery-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": -16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": -16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
@@ -3298,9 +3283,9 @@
       "cells": [
         {
           "label": "off",
-          "seats": 6,
-          "share": 0.08997787355668341,
-          "win": 0.0
+          "seats": 144,
+          "share": 0.16666666666666666,
+          "win": 0.16666666666666666
         },
         {
           "label": "culture-building-catchup",
@@ -3325,30 +3310,30 @@
         {
           "a": "off",
           "b": "culture-building-catchup",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": -16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": -16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
         {
           "a": "off",
           "b": "culture-building-catchup-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": -16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": -16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
         {
           "a": "off",
           "b": "culture-building-catchup-3",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": -16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": -16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
@@ -3390,9 +3375,9 @@
         },
         {
           "label": "expansion-best-idle-city",
-          "seats": 6,
-          "share": 0.08997787355668341,
-          "win": 0.0
+          "seats": 144,
+          "share": 0.16666666666666666,
+          "win": 0.16666666666666666
         },
         {
           "label": "expansion-best-idle-city-2",
@@ -3405,10 +3390,10 @@
         {
           "a": "off",
           "b": "expansion-best-idle-city",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
@@ -3425,10 +3410,10 @@
         {
           "a": "expansion-best-idle-city",
           "b": "expansion-best-idle-city-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": -16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": -16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -3461,9 +3446,9 @@
         },
         {
           "label": "research-building-catchup-3",
-          "seats": 6,
-          "share": 0.08997787355668341,
-          "win": 0.0
+          "seats": 144,
+          "share": 0.16666666666666666,
+          "win": 0.16666666666666666
         }
       ],
       "contrasts": [
@@ -3490,10 +3475,10 @@
         {
           "a": "off",
           "b": "research-building-catchup-3",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
@@ -3510,10 +3495,10 @@
         {
           "a": "research-building-catchup-2",
           "b": "research-building-catchup-3",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -3541,8 +3526,8 @@
         },
         {
           "label": "trade-building-before-bankruptcy-2",
-          "seats": 6,
-          "share": 0.08997787355668341,
+          "seats": 0,
+          "share": 0.0,
           "win": 0.0
         }
       ],
@@ -3594,9 +3579,9 @@
         },
         {
           "label": "pingala-follows-research",
-          "seats": 6,
-          "share": 0.08997787355668341,
-          "win": 0.0
+          "seats": 144,
+          "share": 0.16666666666666666,
+          "win": 0.16666666666666666
         },
         {
           "label": "pingala-follows-research-2",
@@ -3609,10 +3594,10 @@
         {
           "a": "off",
           "b": "pingala-follows-research",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
@@ -3629,10 +3614,10 @@
         {
           "a": "pingala-follows-research",
           "b": "pingala-follows-research-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": -16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": -16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -3659,9 +3644,9 @@
         },
         {
           "label": "domination-siege-research-2",
-          "seats": 6,
-          "share": 0.08997787355668341,
-          "win": 0.0
+          "seats": 144,
+          "share": 0.16666666666666666,
+          "win": 0.16666666666666666
         }
       ],
       "contrasts": [
@@ -3678,20 +3663,20 @@
         {
           "a": "off",
           "b": "domination-siege-research-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
         {
           "a": "domination-siege-research",
           "b": "domination-siege-research-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -3718,9 +3703,9 @@
         },
         {
           "label": "lane-delegates-production-2",
-          "seats": 6,
-          "share": 0.08997787355668341,
-          "win": 0.0
+          "seats": 144,
+          "share": 0.16666666666666666,
+          "win": 0.16666666666666666
         }
       ],
       "contrasts": [
@@ -3737,20 +3722,20 @@
         {
           "a": "off",
           "b": "lane-delegates-production-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
         {
           "a": "lane-delegates-production",
           "b": "lane-delegates-production-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -3777,8 +3762,8 @@
         },
         {
           "label": "campus-before-harbor-2",
-          "seats": 6,
-          "share": 0.08997787355668341,
+          "seats": 0,
+          "share": 0.0,
           "win": 0.0
         }
       ],
@@ -3830,15 +3815,15 @@
         },
         {
           "label": "district-buildings-first",
-          "seats": 6,
-          "share": 0.08997787355668341,
+          "seats": 0,
+          "share": 0.0,
           "win": 0.0
         },
         {
           "label": "district-buildings-first-2",
-          "seats": 0,
-          "share": 0.0,
-          "win": 0.0
+          "seats": 144,
+          "share": 0.16666666666666666,
+          "win": 0.16666666666666666
         }
       ],
       "contrasts": [
@@ -3855,20 +3840,20 @@
         {
           "a": "off",
           "b": "district-buildings-first-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
         {
           "a": "district-buildings-first",
           "b": "district-buildings-first-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -3889,8 +3874,8 @@
         },
         {
           "label": "culture-defense-theater",
-          "seats": 6,
-          "share": 0.08997787355668341,
+          "seats": 0,
+          "share": 0.0,
           "win": 0.0
         },
         {
@@ -3948,8 +3933,8 @@
         },
         {
           "label": "policy-deck-hysteresis",
-          "seats": 6,
-          "share": 0.08997787355668341,
+          "seats": 0,
+          "share": 0.0,
           "win": 0.0
         },
         {
@@ -4019,8 +4004,8 @@
         },
         {
           "label": "builder-before-the-army-3",
-          "seats": 6,
-          "share": 0.08997787355668341,
+          "seats": 0,
+          "share": 0.0,
           "win": 0.0
         }
       ],
@@ -4099,8 +4084,8 @@
         },
         {
           "label": "campus-before-the-army-2",
-          "seats": 6,
-          "share": 0.08997787355668341,
+          "seats": 0,
+          "share": 0.0,
           "win": 0.0
         },
         {
@@ -4185,8 +4170,8 @@
         },
         {
           "label": "granary-before-the-army-2",
-          "seats": 6,
-          "share": 0.08997787355668341,
+          "seats": 0,
+          "share": 0.0,
           "win": 0.0
         }
       ],
@@ -4238,8 +4223,8 @@
         },
         {
           "label": "front-weighted-floor",
-          "seats": 6,
-          "share": 0.08997787355668341,
+          "seats": 0,
+          "share": 0.0,
           "win": 0.0
         },
         {
@@ -4291,8 +4276,8 @@
       "cells": [
         {
           "label": "off",
-          "seats": 6,
-          "share": 0.08997787355668341,
+          "seats": 0,
+          "share": 0.0,
           "win": 0.0
         },
         {
@@ -4309,9 +4294,9 @@
         },
         {
           "label": "industry-before-the-army-3",
-          "seats": 0,
-          "share": 0.0,
-          "win": 0.0
+          "seats": 144,
+          "share": 0.16666666666666666,
+          "win": 0.16666666666666666
         }
       ],
       "contrasts": [
@@ -4338,10 +4323,10 @@
         {
           "a": "off",
           "b": "industry-before-the-army-3",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
@@ -4358,10 +4343,10 @@
         {
           "a": "industry-before-the-army-2",
           "b": "industry-before-the-army-3",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -4389,9 +4374,9 @@
         },
         {
           "label": "colonization-earns-its-slot-2",
-          "seats": 6,
-          "share": 0.08997787355668341,
-          "win": 0.0
+          "seats": 144,
+          "share": 0.16666666666666666,
+          "win": 0.16666666666666666
         }
       ],
       "contrasts": [
@@ -4408,20 +4393,20 @@
         {
           "a": "off",
           "b": "colonization-earns-its-slot-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
         {
           "a": "colonization-earns-its-slot",
           "b": "colonization-earns-its-slot-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -4507,9 +4492,9 @@
         },
         {
           "label": "breaker-supply-scales-2",
-          "seats": 6,
-          "share": 0.08997787355668341,
-          "win": 0.0
+          "seats": 144,
+          "share": 0.16666666666666666,
+          "win": 0.16666666666666666
         }
       ],
       "contrasts": [
@@ -4526,20 +4511,20 @@
         {
           "a": "off",
           "b": "breaker-supply-scales-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
         {
           "a": "breaker-supply-scales",
           "b": "breaker-supply-scales-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -4560,9 +4545,9 @@
         },
         {
           "label": "second-front-kept-when-winning",
-          "seats": 6,
-          "share": 0.08997787355668341,
-          "win": 0.0
+          "seats": 144,
+          "share": 0.16666666666666666,
+          "win": 0.16666666666666666
         },
         {
           "label": "second-front-kept-when-winning-2",
@@ -4575,10 +4560,10 @@
         {
           "a": "off",
           "b": "second-front-kept-when-winning",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
@@ -4595,10 +4580,10 @@
         {
           "a": "second-front-kept-when-winning",
           "b": "second-front-kept-when-winning-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": -16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": -16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -4625,9 +4610,9 @@
         },
         {
           "label": "prophet-race-takes-a-district-slot-2",
-          "seats": 6,
-          "share": 0.08997787355668341,
-          "win": 0.0
+          "seats": 144,
+          "share": 0.16666666666666666,
+          "win": 0.16666666666666666
         }
       ],
       "contrasts": [
@@ -4644,20 +4629,20 @@
         {
           "a": "off",
           "b": "prophet-race-takes-a-district-slot-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
         {
           "a": "prophet-race-takes-a-district-slot",
           "b": "prophet-race-takes-a-district-slot-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -4737,8 +4722,8 @@
         },
         {
           "label": "capital-prey-opens-a-front",
-          "seats": 6,
-          "share": 0.08997787355668341,
+          "seats": 0,
+          "share": 0.0,
           "win": 0.0
         },
         {
@@ -4796,9 +4781,9 @@
         },
         {
           "label": "guns-stay-out-of-reach",
-          "seats": 6,
-          "share": 0.08997787355668341,
-          "win": 0.0
+          "seats": 144,
+          "share": 0.16666666666666666,
+          "win": 0.16666666666666666
         },
         {
           "label": "guns-stay-out-of-reach-2",
@@ -4817,10 +4802,10 @@
         {
           "a": "off",
           "b": "guns-stay-out-of-reach",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
@@ -4847,10 +4832,10 @@
         {
           "a": "guns-stay-out-of-reach",
           "b": "guns-stay-out-of-reach-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": -16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": -16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
@@ -4888,8 +4873,8 @@
         },
         {
           "label": "declaration-needs-the-edge-2",
-          "seats": 6,
-          "share": 0.08997787355668341,
+          "seats": 0,
+          "share": 0.0,
           "win": 0.0
         }
       ],
@@ -4947,9 +4932,9 @@
         },
         {
           "label": "growth-prices-the-farm-2",
-          "seats": 6,
-          "share": 0.08997787355668341,
-          "win": 0.0
+          "seats": 144,
+          "share": 0.16666666666666666,
+          "win": 0.16666666666666666
         }
       ],
       "contrasts": [
@@ -4966,20 +4951,20 @@
         {
           "a": "off",
           "b": "growth-prices-the-farm-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
         {
           "a": "growth-prices-the-farm",
           "b": "growth-prices-the-farm-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -5006,8 +4991,8 @@
         },
         {
           "label": "siege-tier-yields-to-the-bombers-2",
-          "seats": 6,
-          "share": 0.08997787355668341,
+          "seats": 0,
+          "share": 0.0,
           "win": 0.0
         }
       ],
@@ -5065,8 +5050,8 @@
         },
         {
           "label": "luxury-swap-asks-2",
-          "seats": 6,
-          "share": 0.08997787355668341,
+          "seats": 0,
+          "share": 0.0,
           "win": 0.0
         }
       ],
@@ -5183,8 +5168,8 @@
         },
         {
           "label": "amphibious-siege-train-2",
-          "seats": 6,
-          "share": 0.08997787355668341,
+          "seats": 0,
+          "share": 0.0,
           "win": 0.0
         }
       ],
@@ -5236,8 +5221,8 @@
         },
         {
           "label": "elimination-yields-to-a-launch",
-          "seats": 6,
-          "share": 0.08997787355668341,
+          "seats": 0,
+          "share": 0.0,
           "win": 0.0
         },
         {
@@ -5295,9 +5280,9 @@
         },
         {
           "label": "embassy-finds-the-capital",
-          "seats": 0,
-          "share": 0.0,
-          "win": 0.0
+          "seats": 144,
+          "share": 0.16666666666666666,
+          "win": 0.16666666666666666
         },
         {
           "label": "embassy-finds-the-capital-2",
@@ -5310,10 +5295,10 @@
         {
           "a": "off",
           "b": "embassy-finds-the-capital",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
@@ -5330,10 +5315,10 @@
         {
           "a": "embassy-finds-the-capital",
           "b": "embassy-finds-the-capital-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": -16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": -16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -5354,8 +5339,8 @@
         },
         {
           "label": "holdout-keeps-the-faith-war",
-          "seats": 6,
-          "share": 0.08997787355668341,
+          "seats": 0,
+          "share": 0.0,
           "win": 0.0
         },
         {
@@ -5419,9 +5404,9 @@
         },
         {
           "label": "faith-war-before-the-flip-2",
-          "seats": 6,
-          "share": 0.08997787355668341,
-          "win": 0.0
+          "seats": 144,
+          "share": 0.16666666666666666,
+          "win": 0.16666666666666666
         }
       ],
       "contrasts": [
@@ -5438,20 +5423,20 @@
         {
           "a": "off",
           "b": "faith-war-before-the-flip-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
         {
           "a": "faith-war-before-the-flip",
           "b": "faith-war-before-the-flip-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -5478,9 +5463,9 @@
         },
         {
           "label": "merchant-confederation-earns-its-slot-2",
-          "seats": 6,
-          "share": 0.08997787355668341,
-          "win": 0.0
+          "seats": 144,
+          "share": 0.16666666666666666,
+          "win": 0.16666666666666666
         }
       ],
       "contrasts": [
@@ -5497,20 +5482,20 @@
         {
           "a": "off",
           "b": "merchant-confederation-earns-its-slot-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
         {
           "a": "merchant-confederation-earns-its-slot",
           "b": "merchant-confederation-earns-its-slot-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -5537,8 +5522,8 @@
         },
         {
           "label": "bankruptcy-exits-the-drain-2",
-          "seats": 6,
-          "share": 0.08997787355668341,
+          "seats": 0,
+          "share": 0.0,
           "win": 0.0
         }
       ],
@@ -5596,9 +5581,9 @@
         },
         {
           "label": "campus-claims-the-free-slot-2",
-          "seats": 6,
-          "share": 0.08997787355668341,
-          "win": 0.0
+          "seats": 144,
+          "share": 0.16666666666666666,
+          "win": 0.16666666666666666
         }
       ],
       "contrasts": [
@@ -5615,20 +5600,20 @@
         {
           "a": "off",
           "b": "campus-claims-the-free-slot-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
         {
           "a": "campus-claims-the-free-slot",
           "b": "campus-claims-the-free-slot-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -5655,9 +5640,9 @@
         },
         {
           "label": "threatened-city-buys-its-defender-2",
-          "seats": 0,
-          "share": 0.0,
-          "win": 0.0
+          "seats": 144,
+          "share": 0.16666666666666666,
+          "win": 0.16666666666666666
         }
       ],
       "contrasts": [
@@ -5674,20 +5659,20 @@
         {
           "a": "off",
           "b": "threatened-city-buys-its-defender-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
         {
           "a": "threatened-city-buys-its-defender",
           "b": "threatened-city-buys-its-defender-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -5708,8 +5693,8 @@
         },
         {
           "label": "faith-war-is-no-front",
-          "seats": 6,
-          "share": 0.08997787355668341,
+          "seats": 0,
+          "share": 0.0,
           "win": 0.0
         },
         {
@@ -5767,9 +5752,9 @@
         },
         {
           "label": "prey-waits-for-the-march",
-          "seats": 6,
-          "share": 0.08997787355668341,
-          "win": 0.0
+          "seats": 144,
+          "share": 0.16666666666666666,
+          "win": 0.16666666666666666
         },
         {
           "label": "prey-waits-for-the-march-2",
@@ -5782,10 +5767,10 @@
         {
           "a": "off",
           "b": "prey-waits-for-the-march",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
@@ -5802,10 +5787,10 @@
         {
           "a": "prey-waits-for-the-march",
           "b": "prey-waits-for-the-march-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": -16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": -16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -5826,8 +5811,8 @@
         },
         {
           "label": "culture-seat-theater-first",
-          "seats": 6,
-          "share": 0.08997787355668341,
+          "seats": 0,
+          "share": 0.0,
           "win": 0.0
         },
         {
@@ -5885,9 +5870,9 @@
         },
         {
           "label": "culture-seat-monuments",
-          "seats": 6,
-          "share": 0.08997787355668341,
-          "win": 0.0
+          "seats": 144,
+          "share": 0.16666666666666666,
+          "win": 0.16666666666666666
         },
         {
           "label": "culture-seat-monuments-2",
@@ -5900,10 +5885,10 @@
         {
           "a": "off",
           "b": "culture-seat-monuments",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
@@ -5920,10 +5905,10 @@
         {
           "a": "culture-seat-monuments",
           "b": "culture-seat-monuments-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": -16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": -16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -5950,8 +5935,8 @@
         },
         {
           "label": "culture-keeps-every-border-open-2",
-          "seats": 6,
-          "share": 0.08997787355668341,
+          "seats": 0,
+          "share": 0.0,
           "win": 0.0
         }
       ],
@@ -5997,8 +5982,8 @@
       "cells": [
         {
           "label": "off",
-          "seats": 6,
-          "share": 0.08997787355668341,
+          "seats": 0,
+          "share": 0.0,
           "win": 0.0
         },
         {
@@ -6009,9 +5994,9 @@
         },
         {
           "label": "diplo-seat-statue-harbor-2",
-          "seats": 0,
-          "share": 0.0,
-          "win": 0.0
+          "seats": 144,
+          "share": 0.16666666666666666,
+          "win": 0.16666666666666666
         }
       ],
       "contrasts": [
@@ -6028,20 +6013,20 @@
         {
           "a": "off",
           "b": "diplo-seat-statue-harbor-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
         {
           "a": "diplo-seat-statue-harbor",
           "b": "diplo-seat-statue-harbor-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -6062,9 +6047,9 @@
         },
         {
           "label": "science-seat-allies",
-          "seats": 6,
-          "share": 0.08997787355668341,
-          "win": 0.0
+          "seats": 144,
+          "share": 0.16666666666666666,
+          "win": 0.16666666666666666
         },
         {
           "label": "science-seat-allies-2",
@@ -6077,10 +6062,10 @@
         {
           "a": "off",
           "b": "science-seat-allies",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
@@ -6097,10 +6082,10 @@
         {
           "a": "science-seat-allies",
           "b": "science-seat-allies-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": -16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": -16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -6127,9 +6112,9 @@
         },
         {
           "label": "science-drive-answers-from-the-pad-2",
-          "seats": 6,
-          "share": 0.08997787355668341,
-          "win": 0.0
+          "seats": 144,
+          "share": 0.16666666666666666,
+          "win": 0.16666666666666666
         }
       ],
       "contrasts": [
@@ -6146,20 +6131,20 @@
         {
           "a": "off",
           "b": "science-drive-answers-from-the-pad-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
         {
           "a": "science-drive-answers-from-the-pad",
           "b": "science-drive-answers-from-the-pad-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -6180,8 +6165,8 @@
         },
         {
           "label": "founding-voyage",
-          "seats": 6,
-          "share": 0.08997787355668341,
+          "seats": 0,
+          "share": 0.0,
           "win": 0.0
         },
         {
@@ -6278,9 +6263,9 @@
         },
         {
           "label": "camps-close-the-age-3",
-          "seats": 6,
-          "share": 0.08997787355668341,
-          "win": 0.0
+          "seats": 144,
+          "share": 0.16666666666666666,
+          "win": 0.16666666666666666
         }
       ],
       "contrasts": [
@@ -6307,10 +6292,10 @@
         {
           "a": "off",
           "b": "camps-close-the-age-3",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
@@ -6327,10 +6312,10 @@
         {
           "a": "camps-close-the-age-2",
           "b": "camps-close-the-age-3",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -6352,9 +6337,9 @@
         },
         {
           "label": "capital-keeps-its-defender",
-          "seats": 6,
-          "share": 0.08997787355668341,
-          "win": 0.0
+          "seats": 144,
+          "share": 0.16666666666666666,
+          "win": 0.16666666666666666
         },
         {
           "label": "capital-keeps-its-defender-2",
@@ -6373,10 +6358,10 @@
         {
           "a": "off",
           "b": "capital-keeps-its-defender",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
@@ -6403,10 +6388,10 @@
         {
           "a": "capital-keeps-its-defender",
           "b": "capital-keeps-its-defender-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": -16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": -16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
@@ -6438,9 +6423,9 @@
         },
         {
           "label": "luxury-asks-pay-in-strategics",
-          "seats": 6,
-          "share": 0.08997787355668341,
-          "win": 0.0
+          "seats": 144,
+          "share": 0.16666666666666666,
+          "win": 0.16666666666666666
         },
         {
           "label": "luxury-asks-pay-in-strategics-2",
@@ -6453,10 +6438,10 @@
         {
           "a": "off",
           "b": "luxury-asks-pay-in-strategics",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
@@ -6473,10 +6458,10 @@
         {
           "a": "luxury-asks-pay-in-strategics",
           "b": "luxury-asks-pay-in-strategics-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": -16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": -16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -6491,9 +6476,9 @@
       "cells": [
         {
           "label": "off",
-          "seats": 6,
-          "share": 0.08997787355668341,
-          "win": 0.0
+          "seats": 144,
+          "share": 0.16666666666666666,
+          "win": 0.16666666666666666
         },
         {
           "label": "military-alliance-shield",
@@ -6512,20 +6497,20 @@
         {
           "a": "off",
           "b": "military-alliance-shield",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": -16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": -16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
         {
           "a": "off",
           "b": "military-alliance-shield-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": -16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": -16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
@@ -6568,9 +6553,9 @@
         },
         {
           "label": "plaza-serves-the-scientist-3",
-          "seats": 6,
-          "share": 0.08997787355668341,
-          "win": 0.0
+          "seats": 144,
+          "share": 0.16666666666666666,
+          "win": 0.16666666666666666
         }
       ],
       "contrasts": [
@@ -6597,10 +6582,10 @@
         {
           "a": "off",
           "b": "plaza-serves-the-scientist-3",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
@@ -6617,10 +6602,10 @@
         {
           "a": "plaza-serves-the-scientist-2",
           "b": "plaza-serves-the-scientist-3",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -6642,8 +6627,8 @@
         },
         {
           "label": "parity-upgrades-before-it-buys",
-          "seats": 6,
-          "share": 0.08997787355668341,
+          "seats": 0,
+          "share": 0.0,
           "win": 0.0
         },
         {
@@ -6734,9 +6719,9 @@
         },
         {
           "label": "settler-shelters-from-the-war-2",
-          "seats": 6,
-          "share": 0.08997787355668341,
-          "win": 0.0
+          "seats": 144,
+          "share": 0.16666666666666666,
+          "win": 0.16666666666666666
         }
       ],
       "contrasts": [
@@ -6753,20 +6738,20 @@
         {
           "a": "off",
           "b": "settler-shelters-from-the-war-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
         {
           "a": "settler-shelters-from-the-war",
           "b": "settler-shelters-from-the-war-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -6793,9 +6778,9 @@
         },
         {
           "label": "captives-come-home-2",
-          "seats": 6,
-          "share": 0.08997787355668341,
-          "win": 0.0
+          "seats": 144,
+          "share": 0.16666666666666666,
+          "win": 0.16666666666666666
         }
       ],
       "contrasts": [
@@ -6812,20 +6797,20 @@
         {
           "a": "off",
           "b": "captives-come-home-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
         {
           "a": "captives-come-home",
           "b": "captives-come-home-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -6852,8 +6837,8 @@
         },
         {
           "label": "tribute-buys-the-friendship-2",
-          "seats": 6,
-          "share": 0.08997787355668341,
+          "seats": 0,
+          "share": 0.0,
           "win": 0.0
         }
       ],
@@ -6911,9 +6896,9 @@
         },
         {
           "label": "sea-scout-claims-the-queue-2",
-          "seats": 6,
-          "share": 0.08997787355668341,
-          "win": 0.0
+          "seats": 144,
+          "share": 0.16666666666666666,
+          "win": 0.16666666666666666
         }
       ],
       "contrasts": [
@@ -6930,20 +6915,20 @@
         {
           "a": "off",
           "b": "sea-scout-claims-the-queue-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
         {
           "a": "sea-scout-claims-the-queue",
           "b": "sea-scout-claims-the-queue-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -6964,9 +6949,9 @@
         },
         {
           "label": "border-cities-wall-against-the-stronger",
-          "seats": 6,
-          "share": 0.08997787355668341,
-          "win": 0.0
+          "seats": 144,
+          "share": 0.16666666666666666,
+          "win": 0.16666666666666666
         },
         {
           "label": "border-cities-wall-against-the-stronger-2",
@@ -6979,10 +6964,10 @@
         {
           "a": "off",
           "b": "border-cities-wall-against-the-stronger",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
@@ -6999,10 +6984,10 @@
         {
           "a": "border-cities-wall-against-the-stronger",
           "b": "border-cities-wall-against-the-stronger-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": -16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": -16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -7035,9 +7020,9 @@
         },
         {
           "label": "culture-faith-site-per-theater-3",
-          "seats": 6,
-          "share": 0.08997787355668341,
-          "win": 0.0
+          "seats": 144,
+          "share": 0.16666666666666666,
+          "win": 0.16666666666666666
         }
       ],
       "contrasts": [
@@ -7064,10 +7049,10 @@
         {
           "a": "off",
           "b": "culture-faith-site-per-theater-3",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
@@ -7084,10 +7069,10 @@
         {
           "a": "culture-faith-site-per-theater-2",
           "b": "culture-faith-site-per-theater-3",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -7115,8 +7100,8 @@
         },
         {
           "label": "denial-spies-fill-every-slot-2",
-          "seats": 6,
-          "share": 0.08997787355668341,
+          "seats": 0,
+          "share": 0.0,
           "win": 0.0
         },
         {
@@ -7189,8 +7174,8 @@
       "cells": [
         {
           "label": "off",
-          "seats": 6,
-          "share": 0.08997787355668341,
+          "seats": 0,
+          "share": 0.0,
           "win": 0.0
         },
         {
@@ -7201,9 +7186,9 @@
         },
         {
           "label": "defend-force-holds-the-city-2",
-          "seats": 0,
-          "share": 0.0,
-          "win": 0.0
+          "seats": 144,
+          "share": 0.16666666666666666,
+          "win": 0.16666666666666666
         }
       ],
       "contrasts": [
@@ -7220,20 +7205,20 @@
         {
           "a": "off",
           "b": "defend-force-holds-the-city-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
         {
           "a": "defend-force-holds-the-city",
           "b": "defend-force-holds-the-city-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -7248,8 +7233,8 @@
       "cells": [
         {
           "label": "off",
-          "seats": 6,
-          "share": 0.08997787355668341,
+          "seats": 0,
+          "share": 0.0,
           "win": 0.0
         },
         {
@@ -7260,9 +7245,9 @@
         },
         {
           "label": "capital-archers-before-the-surprise-2",
-          "seats": 0,
-          "share": 0.0,
-          "win": 0.0
+          "seats": 144,
+          "share": 0.16666666666666666,
+          "win": 0.16666666666666666
         }
       ],
       "contrasts": [
@@ -7279,20 +7264,20 @@
         {
           "a": "off",
           "b": "capital-archers-before-the-surprise-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
         {
           "a": "capital-archers-before-the-surprise",
           "b": "capital-archers-before-the-surprise-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -7307,9 +7292,9 @@
       "cells": [
         {
           "label": "off",
-          "seats": 6,
-          "share": 0.08997787355668341,
-          "win": 0.0
+          "seats": 144,
+          "share": 0.16666666666666666,
+          "win": 0.16666666666666666
         },
         {
           "label": "duel-war-learns-the-castle",
@@ -7328,20 +7313,20 @@
         {
           "a": "off",
           "b": "duel-war-learns-the-castle",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": -16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": -16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
         {
           "a": "off",
           "b": "duel-war-learns-the-castle-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": -16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": -16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
@@ -7378,9 +7363,9 @@
         },
         {
           "label": "near-rival-deterrence-holds-late-2",
-          "seats": 6,
-          "share": 0.08997787355668341,
-          "win": 0.0
+          "seats": 144,
+          "share": 0.16666666666666666,
+          "win": 0.16666666666666666
         }
       ],
       "contrasts": [
@@ -7397,20 +7382,20 @@
         {
           "a": "off",
           "b": "near-rival-deterrence-holds-late-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
         {
           "a": "near-rival-deterrence-holds-late",
           "b": "near-rival-deterrence-holds-late-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -7431,9 +7416,9 @@
         },
         {
           "label": "outgrown-army-holds-the-claims",
-          "seats": 0,
-          "share": 0.0,
-          "win": 0.0
+          "seats": 144,
+          "share": 0.16666666666666666,
+          "win": 0.16666666666666666
         },
         {
           "label": "outgrown-army-holds-the-claims-2",
@@ -7446,10 +7431,10 @@
         {
           "a": "off",
           "b": "outgrown-army-holds-the-claims",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
@@ -7466,10 +7451,10 @@
         {
           "a": "outgrown-army-holds-the-claims",
           "b": "outgrown-army-holds-the-claims-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": -16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": -16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -7484,15 +7469,15 @@
       "cells": [
         {
           "label": "off",
-          "seats": 6,
-          "share": 0.08997787355668341,
+          "seats": 0,
+          "share": 0.0,
           "win": 0.0
         },
         {
           "label": "outgunned-peace-learns-the-upgrade",
-          "seats": 0,
-          "share": 0.0,
-          "win": 0.0
+          "seats": 144,
+          "share": 0.16666666666666666,
+          "win": 0.16666666666666666
         },
         {
           "label": "outgunned-peace-learns-the-upgrade-2",
@@ -7505,10 +7490,10 @@
         {
           "a": "off",
           "b": "outgunned-peace-learns-the-upgrade",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
@@ -7525,10 +7510,10 @@
         {
           "a": "outgunned-peace-learns-the-upgrade",
           "b": "outgunned-peace-learns-the-upgrade-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": -16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": -16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -7549,9 +7534,9 @@
         },
         {
           "label": "score-seat-takes-what-pays",
-          "seats": 6,
-          "share": 0.08997787355668341,
-          "win": 0.0
+          "seats": 144,
+          "share": 0.16666666666666666,
+          "win": 0.16666666666666666
         },
         {
           "label": "score-seat-takes-what-pays-2",
@@ -7570,10 +7555,10 @@
         {
           "a": "off",
           "b": "score-seat-takes-what-pays",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
@@ -7600,10 +7585,10 @@
         {
           "a": "score-seat-takes-what-pays",
           "b": "score-seat-takes-what-pays-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": -16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": -16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
@@ -7647,9 +7632,9 @@
         },
         {
           "label": "score-seat-raises-wonders-3",
-          "seats": 6,
-          "share": 0.08997787355668341,
-          "win": 0.0
+          "seats": 144,
+          "share": 0.16666666666666666,
+          "win": 0.16666666666666666
         }
       ],
       "contrasts": [
@@ -7676,10 +7661,10 @@
         {
           "a": "off",
           "b": "score-seat-raises-wonders-3",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
@@ -7696,10 +7681,10 @@
         {
           "a": "score-seat-raises-wonders-2",
           "b": "score-seat-raises-wonders-3",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -7715,9 +7700,9 @@
       "cells": [
         {
           "label": "off",
-          "seats": 6,
-          "share": 0.08997787355668341,
-          "win": 0.0
+          "seats": 144,
+          "share": 0.16666666666666666,
+          "win": 0.16666666666666666
         },
         {
           "label": "spared-soldiers-come-to-every-city",
@@ -7736,20 +7721,20 @@
         {
           "a": "off",
           "b": "spared-soldiers-come-to-every-city",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": -16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": -16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
         {
           "a": "off",
           "b": "spared-soldiers-come-to-every-city-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": -16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": -16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
@@ -7780,14 +7765,14 @@
         },
         {
           "label": "score-seat-sprints-to-the-tally",
-          "seats": 0,
-          "share": 0.0,
-          "win": 0.0
+          "seats": 144,
+          "share": 0.16666666666666666,
+          "win": 0.16666666666666666
         },
         {
           "label": "score-seat-sprints-to-the-tally-2",
-          "seats": 6,
-          "share": 0.08997787355668341,
+          "seats": 0,
+          "share": 0.0,
           "win": 0.0
         }
       ],
@@ -7795,10 +7780,10 @@
         {
           "a": "off",
           "b": "score-seat-sprints-to-the-tally",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
@@ -7815,10 +7800,10 @@
         {
           "a": "score-seat-sprints-to-the-tally",
           "b": "score-seat-sprints-to-the-tally-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": -16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": -16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -7839,15 +7824,15 @@
         },
         {
           "label": "settler-brake-counts-the-wanderer",
-          "seats": 6,
-          "share": 0.08997787355668341,
+          "seats": 0,
+          "share": 0.0,
           "win": 0.0
         },
         {
           "label": "settler-brake-counts-the-wanderer-2",
-          "seats": 0,
-          "share": 0.0,
-          "win": 0.0
+          "seats": 144,
+          "share": 0.16666666666666666,
+          "win": 0.16666666666666666
         }
       ],
       "contrasts": [
@@ -7864,20 +7849,20 @@
         {
           "a": "off",
           "b": "settler-brake-counts-the-wanderer-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
         {
           "a": "settler-brake-counts-the-wanderer",
           "b": "settler-brake-counts-the-wanderer-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -7957,9 +7942,9 @@
         },
         {
           "label": "stranded-scientist-passes-the-claim",
-          "seats": 6,
-          "share": 0.08997787355668341,
-          "win": 0.0
+          "seats": 144,
+          "share": 0.16666666666666666,
+          "win": 0.16666666666666666
         },
         {
           "label": "stranded-scientist-passes-the-claim-2",
@@ -7972,10 +7957,10 @@
         {
           "a": "off",
           "b": "stranded-scientist-passes-the-claim",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": 16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": 16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         },
@@ -7992,10 +7977,10 @@
         {
           "a": "stranded-scientist-passes-the-claim",
           "b": "stranded-scientist-passes-the-claim-2",
-          "share_delta_pp": 0.0,
+          "share_delta_pp": -16.666666666666664,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 0.0,
+          "win_delta_pp": -16.666666666666664,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -8007,217 +7992,217 @@
     }
   ],
   "family_wise_z": 1.9599628032746734,
-  "games": 6,
+  "games": 24,
   "genes": [
     {
-      "adjusted_pp": null,
-      "adjusted_se_pp": null,
+      "adjusted_pp": -2.3260321767784453,
+      "adjusted_se_pp": 5.733984694159321,
       "civics_inspired_share_pp": {
-        "diff": 1.5638528138528187,
-        "n_off": 3,
-        "n_on": 3,
-        "se": null,
-        "z": 0.0
+        "diff": 0.8686357144861159,
+        "n_off": 67,
+        "n_on": 77,
+        "se": 1.3946515913902482,
+        "z": 0.6228334874807139
       },
-      "compute_cost_pct": null,
-      "compute_cost_se_pct": null,
-      "cost_games": null,
-      "done_delta_pp": -0.6623514893088212,
-      "done_se_pp": null,
+      "compute_cost_pct": -2.597020651452925,
+      "compute_cost_se_pct": 2.021101875449675,
+      "cost_games": 24,
+      "done_delta_pp": -0.558804808968838,
+      "done_se_pp": 1.2175547961314623,
       "edge_ledger": {
         "blows_struck": {
-          "diff": 28.33333333333333,
-          "n_off": 3,
-          "n_on": 3,
-          "se": null,
-          "z": 0.0
+          "diff": 10.338243845706533,
+          "n_off": 67,
+          "n_on": 77,
+          "se": 7.596899963583523,
+          "z": 1.3608503330653172
         },
         "blows_struck_high": {
-          "diff": 29.333333333333332,
-          "n_off": 3,
-          "n_on": 3,
-          "se": null,
-          "z": 0.0
+          "diff": 2.8780771467338635,
+          "n_off": 67,
+          "n_on": 77,
+          "se": 2.918632427050866,
+          "z": 0.9861046975490567
         },
         "blows_struck_low": {
-          "diff": -5.333333333333329,
-          "n_off": 3,
-          "n_on": 3,
-          "se": null,
-          "z": 0.0
+          "diff": 3.050203527815468,
+          "n_off": 67,
+          "n_on": 77,
+          "se": 1.557120171029342,
+          "z": 1.958874841239206
         },
         "kills_struck_high": {
-          "diff": 15.666666666666666,
-          "n_off": 3,
-          "n_on": 3,
-          "se": null,
-          "z": 0.0
+          "diff": 2.32661368482264,
+          "n_off": 67,
+          "n_on": 77,
+          "se": 1.8881361192222346,
+          "z": 1.2322277303720157
         },
         "lost_to_major_blows_10": {
-          "diff": -4.333333333333333,
-          "n_off": 3,
-          "n_on": 3,
-          "se": null,
-          "z": 0.0
+          "diff": 0.0657104089939911,
+          "n_off": 67,
+          "n_on": 77,
+          "se": 0.12535775972177132,
+          "z": 0.5241830193825563
         },
         "major_blows_taken": {
-          "diff": -18.666666666666668,
-          "n_off": 3,
-          "n_on": 3,
-          "se": null,
-          "z": 0.0
+          "diff": 0.12386121341345223,
+          "n_off": 67,
+          "n_on": 77,
+          "se": 0.17658880578980732,
+          "z": 0.7014103349273654
         },
         "major_blows_taken_10": {
-          "diff": -9.0,
-          "n_off": 3,
-          "n_on": 3,
-          "se": null,
-          "z": 0.0
+          "diff": 0.15933320410932353,
+          "n_off": 67,
+          "n_on": 77,
+          "se": 0.1761957698331091,
+          "z": 0.9042964213059278
         }
       },
-      "forgotten_delta_pp": -2.775535337395735,
-      "forgotten_se_pp": null,
-      "n_off": 3,
-      "n_on": 3,
+      "forgotten_delta_pp": -1.1485318346044988,
+      "forgotten_se_pp": 1.16005871384081,
+      "n_off": 67,
+      "n_on": 77,
       "read": "~",
       "science_end": {
-        "diff": -64.49499999999998,
-        "n_off": 3,
-        "n_on": 3,
-        "se": null,
-        "z": 0.0
+        "diff": -28.839023711959726,
+        "n_off": 67,
+        "n_on": 77,
+        "se": 24.811556569140574,
+        "z": -1.1623222280148406
       },
       "science_pace": {
-        "diff": 0.33333333333333215,
-        "n_off": 3,
-        "n_on": 3,
-        "se": null,
-        "z": 0.0
+        "diff": -0.3409575499127735,
+        "n_off": 67,
+        "n_on": 77,
+        "se": 0.5472609970052297,
+        "z": -0.6230254883475923
       },
-      "seats": 6,
-      "share_delta_pp": -0.7704390287498114,
-      "share_resolves_pp": null,
-      "share_se_pp": null,
-      "share_z": 0.0,
-      "tag": "frame-steps-past-a-refusal",
+      "seats": 144,
+      "share_delta_pp": -0.08118292790767548,
+      "share_resolves_pp": 1.7490375195158903,
+      "share_se_pp": 0.6246562569699609,
+      "share_z": -0.12996416349284962,
+      "tag": "thin-majority-keeps-the-corps",
       "techs_boosted_share_pp": {
-        "diff": -1.892937699307776,
-        "n_off": 3,
-        "n_on": 3,
-        "se": null,
-        "z": 0.0
+        "diff": 0.14085059883102247,
+        "n_off": 67,
+        "n_on": 77,
+        "se": 0.7146509829634037,
+        "z": 0.1970900512120827
       },
       "techs_end": {
-        "diff": -4.333333333333336,
-        "n_off": 3,
-        "n_on": 3,
-        "se": null,
-        "z": 0.0
+        "diff": -1.4570653227369643,
+        "n_off": 67,
+        "n_on": 77,
+        "se": 1.0737451829087032,
+        "z": -1.356993582769678
       },
-      "time_cost_pct": null,
-      "time_cost_se_pct": null,
+      "time_cost_pct": -2.458975172488326,
+      "time_cost_se_pct": 2.757928146082248,
       "unit_ledger": {
         "cities_lost": {
-          "diff": 1.0,
-          "n_off": 3,
-          "n_on": 3,
-          "se": null,
-          "z": 0.0
+          "diff": 0.07869742198100407,
+          "n_off": 67,
+          "n_on": 77,
+          "se": 0.08352116738764442,
+          "z": 0.9422452348606187
         },
         "cities_taken": {
-          "diff": 0.0,
-          "n_off": 3,
-          "n_on": 3,
-          "se": null,
-          "z": 0.0
+          "diff": -0.06803644117076954,
+          "n_off": 67,
+          "n_on": 77,
+          "se": 0.07713019511305366,
+          "z": -0.8820986524284693
         },
         "civilians_lost": {
-          "diff": -0.3333333333333335,
-          "n_off": 3,
-          "n_on": 3,
-          "se": null,
-          "z": 0.0
+          "diff": 0.20701686373328165,
+          "n_off": 67,
+          "n_on": 77,
+          "se": 0.2208461074235574,
+          "z": 0.9373806319178049
         },
         "loyalty_revolts": {
-          "diff": 1.0,
-          "n_off": 3,
-          "n_on": 3,
-          "se": null,
-          "z": 0.0
+          "diff": 0.07288234153905795,
+          "n_off": 67,
+          "n_on": 77,
+          "se": 0.10199932070829748,
+          "z": 0.7145375188084865
         },
         "units_killed": {
-          "diff": 10.333333333333336,
-          "n_off": 3,
-          "n_on": 3,
-          "se": null,
-          "z": 0.0
+          "diff": 4.067067261097112,
+          "n_off": 67,
+          "n_on": 77,
+          "se": 2.937731325020496,
+          "z": 1.3844245137253102
         },
         "units_lost": {
-          "diff": -9.666666666666666,
-          "n_off": 3,
-          "n_on": 3,
-          "se": null,
-          "z": 0.0
+          "diff": 0.16379143244814887,
+          "n_off": 67,
+          "n_on": 77,
+          "se": 0.31164843325324687,
+          "z": 0.5255647549334902
         },
         "units_lost_to_barbarians": {
-          "diff": -1.3333333333333333,
-          "n_off": 3,
-          "n_on": 3,
-          "se": null,
-          "z": 0.0
+          "diff": 0.24113200232603219,
+          "n_off": 67,
+          "n_on": 77,
+          "se": 0.18230798277672366,
+          "z": 1.322662884276173
         },
         "units_lost_to_majors": {
-          "diff": -6.0,
-          "n_off": 3,
-          "n_on": 3,
-          "se": null,
-          "z": 0.0
+          "diff": 0.11145570847063385,
+          "n_off": 67,
+          "n_on": 77,
+          "se": 0.21390305099374235,
+          "z": 0.5210571235559162
         }
       },
-      "win_delta_pp": 0.0,
-      "win_off": 0.0,
-      "win_on": 0.0,
-      "win_resolves_pp": null,
-      "win_se_pp": null,
+      "win_delta_pp": -2.3260321767784453,
+      "win_off": 0.1791044776119403,
+      "win_on": 0.15584415584415584,
+      "win_resolves_pp": 16.0551571436461,
+      "win_se_pp": 5.733984694159321,
       "win_tranches": [
         {
-          "games": 6,
+          "games": 24,
           "position": "latest",
-          "seats": 6,
-          "win_delta_pp": 0.0,
-          "win_se_pp": null,
-          "win_z": 0.0
+          "seats": 144,
+          "win_delta_pp": -2.3260321767784453,
+          "win_se_pp": 5.733984694159321,
+          "win_z": -0.405657200157468
         }
       ],
-      "win_z": 0.0
+      "win_z": -0.405657200157468
     }
   ],
   "genes_by_mask": null,
   "kind": "gene_screen_analysis",
-  "overall_share": 0.08997787355668341,
-  "overall_win": 0.0,
+  "overall_share": 0.16666666666666666,
+  "overall_win": 0.16666666666666666,
   "profile": {
     "all_seats": true,
     "barbarian_difficulty": "deity",
     "baseline": "best",
     "batch": {
-      "seed_first": 2026121399100,
-      "seed_last": 2026121399105,
-      "target_games": 6,
-      "target_seats": 6
+      "seed_first": 99393700,
+      "seed_last": 99393723,
+      "target_games": 24,
+      "target_seats": 144
     },
     "build": {
-      "binary_sha256": "7f09c93d56b1dcbbd8380fec8b2e9e0f1b9218d1f9141cec30a99c2c2698aeb5",
-      "commit": "c14ba83607ce393bebaca54b14d53c7bee7dbb3d",
+      "binary_sha256": "372db7320942707d28196dfbd71bce141a8fe9ffaad4e2ec3dcc58b1491d3b54",
+      "commit": "7bce0a077ec3065e64ed3150a84d7c28a46def89",
       "commit_source": "build-tree",
-      "dirty": false,
-      "genes_sha256": "cdd4a0f44d668be433be1a9e204b0411e043a58d4a43210864cfd0072dd4ad6f"
+      "dirty": true,
+      "genes_sha256": "825f258be3c37dced61938041b449ea18416ff05ebaea80cf5362fd409b5926a"
     },
     "city_states": 9,
     "contested_field": "",
     "contested_field_genes": "",
     "design": "independent",
-    "difficulty": "deity",
+    "difficulty": "immortal",
     "difficulty_rotate": "",
     "families": [
       [
@@ -9735,7 +9720,6 @@
       "fresh-war-holds-the-home",
       "founding-voyage-2",
       "fortify-waits-a-turn",
-      "frame-steps-past-a-refusal",
       "founding-voyage-3",
       "futile-siege-stands-down",
       "every-lane-fights-the-conversion",
@@ -9992,9 +9976,9 @@
       "war-learns-the-castle",
       "war-in-hand-buys-the-gun-resource",
       "trade-district-spares-the-claimed-zone",
-      "unique-improvement-closes-the-dark-age"
+      "unique-improvement-closes-the-dark-age",
+      "thin-majority-keeps-the-corps"
     ],
-    "handicap": "rivals",
     "height": 46,
     "kind": "header",
     "map": "continents",
@@ -10010,7 +9994,6 @@
       0.0,
       1.0,
       0.0,
-      0.0,
       1.0,
       1.0,
       1.0,
@@ -10019,8 +10002,9 @@
       1.0,
       1.0,
       1.0,
-      0.0,
+      1.0,
       1.0,
+      1.0,
       0.0,
       0.0,
       1.0,
@@ -10034,9 +10018,7 @@
       1.0,
       0.0,
       0.0,
-      1.0,
       1.0,
-      0.0,
       1.0,
       1.0,
       1.0,
@@ -10046,10 +10028,10 @@
       0.0,
       1.0,
       1.0,
-      0.0,
+      1.0,
+      1.0,
       0.0,
       0.0,
-      1.0,
       0.0,
       1.0,
       0.0,
@@ -10063,6 +10045,8 @@
       1.0,
       0.0,
       1.0,
+      0.0,
+      0.0,
       1.0,
       1.0,
       1.0,
@@ -10077,33 +10061,33 @@
       1.0,
       0.0,
       1.0,
-      0.0,
       1.0,
       0.0,
       0.0,
       0.0,
       0.0,
       0.0,
-      1.0,
-      1.0,
+      0.0,
       1.0,
+      0.0,
       1.0,
       0.0,
+      0.0,
       1.0,
       1.0,
       0.0,
       0.0,
       0.0,
+      1.0,
       1.0,
       1.0,
       1.0,
       0.0,
       0.0,
-      1.0,
-      1.0,
       1.0,
       0.0,
       1.0,
+      1.0,
       0.0,
       1.0,
       0.0,
@@ -10120,32 +10104,32 @@
       1.0,
       0.0,
       0.0,
-      1.0,
-      1.0,
       1.0,
       0.0,
-      1.0,
-      1.0,
       0.0,
       0.0,
+      1.0,
+      1.0,
       0.0,
       0.0,
       1.0,
-      1.0,
       0.0,
       1.0,
       0.0,
+      0.0,
       1.0,
       0.0,
       1.0,
+      0.0,
       1.0,
       0.0,
+      0.0,
       1.0,
       0.0,
       0.0,
       0.0,
       1.0,
-      0.0,
+      1.0,
       0.0,
       0.0,
       1.0,
@@ -10155,7 +10139,7 @@
       0.0,
       1.0,
       0.0,
-      1.0,
+      0.0,
       1.0,
       1.0,
       1.0,
@@ -10166,7 +10150,7 @@
       1.0,
       0.0,
       1.0,
-      1.0,
+      0.0,
       1.0,
       1.0,
       0.0,
@@ -10174,34 +10158,34 @@
       0.0,
       1.0,
       0.0,
-      0.0,
       1.0,
+      0.0,
       1.0,
+      0.0,
       1.0,
       1.0,
-      0.0,
       1.0,
       0.0,
       1.0,
-      0.0,
       1.0,
       0.0,
       0.0,
       1.0,
+      1.0,
       0.0,
       0.0,
       1.0,
       0.0,
       1.0,
-      0.0,
       1.0,
-      0.0,
       1.0,
-      0.0,
       1.0,
-      0.0,
       1.0,
+      0.0,
       0.0,
+      0.0,
+      0.0,
+      0.0,
       1.0,
       1.0,
       0.0,
@@ -10221,15 +10205,15 @@
       1.0,
       1.0,
       1.0,
-      0.0,
-      0.0,
       1.0,
       0.0,
+      1.0,
+      1.0,
+      1.0,
       0.0,
       0.0,
       0.0,
       0.0,
-      1.0,
       0.0,
       1.0,
       0.0,
@@ -10249,12 +10233,12 @@
       1.0,
       1.0,
       1.0,
-      0.0,
-      0.0,
+      1.0,
       0.0,
       1.0,
       1.0,
       1.0,
+      1.0,
       0.0,
       1.0,
       1.0,
@@ -10265,8 +10249,8 @@
       1.0,
       0.0,
       1.0,
-      0.0,
       0.0,
+      1.0,
       0.0,
       0.0,
       0.0,
@@ -10275,13 +10259,13 @@
       0.0,
       0.0,
       1.0,
-      0.0,
-      0.0,
       1.0,
+      0.0,
       1.0,
       1.0,
       1.0,
       1.0,
+      0.0,
       0.0,
       0.0,
       0.0,
@@ -10293,34 +10277,34 @@
       1.0,
       0.0,
       1.0,
-      0.0,
       1.0,
       1.0,
       1.0,
-      0.0,
       1.0,
       0.0,
-      1.0,
+      0.0,
+      0.0,
       1.0,
       1.0,
       1.0,
       0.0,
+      0.0,
       1.0,
       1.0,
       0.0,
       0.0,
-      1.0,
       0.0,
       0.0,
       0.0,
       0.0,
+      0.0,
       1.0,
       1.0,
+      0.0,
       1.0,
       0.0,
       0.0,
       0.0,
-      1.0,
       0.0,
       0.0,
       0.0,
@@ -10335,16 +10319,12 @@
       1.0,
       1.0,
       1.0,
-      0.0,
       1.0,
-      0.0,
       1.0,
       1.0,
       0.0,
-      0.0,
       1.0,
       1.0,
-      0.0,
       1.0,
       1.0,
       1.0,
@@ -10352,20 +10332,24 @@
       1.0,
       1.0,
       1.0,
-      0.0,
       1.0,
-      0.0,
-      0.0,
-      0.0,
       1.0,
       1.0,
-      0.0,
       1.0,
       1.0,
-      0.0,
+      1.0,
+      1.0,
+      1.0,
       0.0,
       1.0,
+      1.0,
       0.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
       1.0,
       1.0,
       1.0,
@@ -10382,12 +10366,12 @@
       1.0,
       1.0,
       1.0,
-      0.0,
       1.0,
       1.0,
       1.0,
       1.0,
       1.0,
+      1.0,
       0.0,
       1.0,
       1.0,
@@ -10429,12 +10413,12 @@
       1.0,
       1.0,
       1.0,
+      0.0,
       1.0,
       1.0,
       1.0,
       1.0,
       1.0,
-      0.0,
       1.0,
       1.0,
       1.0,
@@ -10459,7 +10443,6 @@
       1.0,
       1.0,
       1.0,
-      0.0,
       1.0,
       1.0,
       1.0,
@@ -10467,7 +10450,6 @@
       1.0,
       1.0,
       1.0,
-      0.0,
       1.0,
       1.0,
       1.0,
@@ -10478,6 +10460,7 @@
       1.0,
       1.0,
       1.0,
+      0.0,
       1.0,
       1.0,
       1.0,
@@ -10505,6 +10488,7 @@
       1.0,
       1.0,
       1.0,
+      0.0,
       1.0,
       1.0,
       1.0,
@@ -10530,7 +10514,6 @@
       1.0,
       1.0,
       1.0,
-      1.0,
       0.0,
       1.0,
       1.0,
@@ -10542,13 +10525,14 @@
       1.0,
       1.0,
       1.0,
-      0.0,
       1.0,
       1.0,
       1.0,
       1.0,
       1.0,
       1.0,
+      1.0,
+      1.0,
       0.0,
       1.0,
       1.0,
@@ -10598,7 +10582,6 @@
       1.0,
       1.0,
       1.0,
-      0.0,
       1.0,
       1.0,
       1.0,
@@ -10612,6 +10595,7 @@
       1.0,
       1.0,
       1.0,
+      0.0,
       1.0,
       1.0,
       1.0,
@@ -10629,20 +10613,21 @@
       0.0,
       1.0,
       1.0,
-      0.0,
       1.0,
       1.0,
-      0.0,
       1.0,
       1.0,
       1.0,
       1.0,
       1.0,
+      0.0,
+      0.0,
       1.0,
       0.0,
       1.0,
       1.0,
       1.0,
+      0.0,
       1.0,
       1.0,
       1.0,
@@ -10654,9 +10639,9 @@
       1.0,
       0.0,
       0.0,
-      1.0,
       0.0,
       1.0,
+      0.0,
       1.0,
       1.0,
       1.0,
@@ -10664,12 +10649,10 @@
       1.0,
       1.0,
       1.0,
-      0.0,
       1.0,
       0.0,
       1.0,
       1.0,
-      0.0,
       1.0,
       1.0,
       1.0,
@@ -10679,6 +10662,7 @@
       1.0,
       1.0,
       1.0,
+      0.0,
       1.0,
       1.0,
       1.0,
@@ -10692,7 +10676,7 @@
       1.0,
       1.0,
       1.0,
-      0.0,
+      1.0,
       1.0,
       0.0,
       1.0,
@@ -10745,7 +10729,7 @@
       1.0,
       1.0,
       1.0,
-      0.0,
+      1.0,
       1.0,
       1.0,
       0.0,
@@ -10777,9 +10761,9 @@
       1.0,
       0.0,
       1.0,
-      1.0,
       0.0,
       0.0,
+      0.0,
       1.0,
       0.0,
       0.0,
@@ -10788,12 +10772,12 @@
       0.0,
       0.0,
       0.0,
-      1.0,
       1.0,
       0.0,
       0.0,
       0.0,
       1.0,
+      0.0,
       1.0,
       1.0,
       1.0,
@@ -10801,7 +10785,7 @@
       1.0,
       0.0,
       1.0,
-      0.0,
+      1.0,
       0.0,
       0.0,
       1.0,
@@ -10811,9 +10795,9 @@
       1.0,
       1.0,
       0.0,
-      1.0,
       1.0,
       1.0,
+      0.0,
       1.0,
       0.0,
       1.0,
@@ -10827,14 +10811,14 @@
       1.0,
       0.0,
       1.0,
-      0.0,
-      0.0,
+      1.0,
+      1.0,
       0.0,
       0.0,
       1.0,
       1.0,
       1.0,
-      1.0,
+      0.0,
       0.0,
       0.0,
       1.0,
@@ -10846,7 +10830,7 @@
       1.0,
       0.0,
       0.0,
-      1.0,
+      0.0,
       1.0,
       0.0,
       1.0,
@@ -10861,19 +10845,19 @@
       1.0,
       1.0,
       1.0,
-      0.0,
       1.0,
-      0.0,
       1.0,
       0.0,
       1.0,
-      0.0,
       1.0,
       1.0,
+      0.0,
       1.0,
       0.0,
       0.0,
+      1.0,
       0.0,
+      1.0,
       0.0,
       0.0,
       1.0,
@@ -10883,9 +10867,9 @@
       1.0,
       1.0,
       0.0,
-      0.0,
       1.0,
       1.0,
+      0.0,
       1.0,
       1.0,
       1.0,
@@ -10893,7 +10877,7 @@
       0.0,
       0.0,
       0.0,
-      1.0,
+      0.0,
       1.0,
       1.0,
       1.0,
@@ -10932,26 +10916,26 @@
       1.0,
       0.0,
       0.0,
-      0.0,
       1.0,
-      0.0,
+      1.0,
       0.0,
       0.0,
       1.0,
       1.0,
       1.0,
       1.0,
-      0.0,
       1.0,
+      0.0,
       0.0,
+      0.0,
       1.0,
       1.0,
       0.0,
       1.0,
       1.0,
-      0.0,
-      0.0,
+      1.0,
       1.0,
+      1.0,
       0.0,
       1.0,
       1.0,
@@ -10967,11 +10951,11 @@
       0.0,
       1.0,
       1.0,
-      0.0,
-      0.0,
       0.0,
       0.0,
+      1.0,
       0.0,
+      1.0,
       0.0,
       0.0,
       0.0,
@@ -10982,10 +10966,10 @@
       1.0,
       1.0,
       0.0,
+      1.0,
       0.0,
       0.0,
       0.0,
-      1.0,
       1.0,
       1.0,
       1.0,
@@ -11003,22 +10987,19 @@
       0.0,
       0.0,
       1.0,
-      0.5,
-      0.0,
       1.0,
-      0.0,
-      0.0,
       1.0,
       0.0,
-      0.0,
-      0.0,
+      1.0,
+      1.0,
       0.0,
       0.0,
+      1.0,
+      1.0,
       0.0,
       0.0,
       0.0,
       0.0,
-      1.0,
       1.0,
       1.0,
       1.0,
@@ -11028,12 +11009,14 @@
       1.0,
       1.0,
       1.0,
-      0.0,
       1.0,
       1.0,
+      0.0,
       1.0,
       0.0,
+      1.0,
       0.0,
+      1.0,
       1.0,
       1.0,
       1.0,
@@ -11056,13 +11039,11 @@
       0.0,
       0.0,
       1.0,
-      1.0,
-      1.0,
+      0.0,
       1.0,
       1.0,
       1.0,
       1.0,
-      0.0,
       1.0,
       0.0,
       0.0,
@@ -11075,7 +11056,9 @@
       0.0,
       0.0,
       0.0,
+      1.0,
       0.0,
+      1.0,
       0.0,
       0.0,
       0.0,
@@ -11105,12 +11088,12 @@
       1.0,
       1.0,
       1.0,
-      0.0,
       0.0,
       0.0,
       1.0,
       0.0,
-      1.0,
+      0.0,
+      0.0,
       1.0,
       1.0,
       1.0,
@@ -11131,7 +11114,7 @@
       1.0,
       1.0,
       1.0,
-      0.0,
+      1.0,
       0.0,
       1.0,
       0.0,
@@ -11153,13 +11136,12 @@
       1.0,
       1.0,
       1.0,
-      0.0,
       1.0,
       1.0,
-      0.0,
       0.0,
       0.0,
-      0.0,
+      1.0,
+      1.0,
       0.0,
       1.0,
       1.0,
@@ -11168,18 +11150,20 @@
       1.0,
       1.0,
       1.0,
-      0.0,
-      0.0,
       1.0,
       1.0,
       0.0,
       0.0,
       1.0,
+      0.0,
+      0.0,
       0.0,
       0.0,
       0.0,
+      0.0,
       1.0,
       1.0,
+      0.0,
       1.0,
       1.0,
       1.0,
@@ -11187,12 +11171,11 @@
       1.0,
       1.0,
       1.0,
-      0.0,
       0.0,
       0.0,
+      1.0,
       0.0,
       0.0,
-      1.0,
       1.0,
       1.0,
       1.0,
@@ -11200,12 +11183,10 @@
       1.0,
       1.0,
       1.0,
-      1.0,
       0.0,
       1.0,
       1.0,
       1.0,
-      0.0,
       1.0,
       1.0,
       1.0,
@@ -11214,8 +11195,10 @@
       1.0,
       1.0,
       0.0,
+      1.0,
       0.0,
       1.0,
+      1.0,
       0.0,
       1.0,
       1.0,
@@ -11227,14 +11210,13 @@
       1.0,
       1.0,
       1.0,
-      0.0,
       0.0,
-      0.0,
+      1.0,
+      1.0,
       0.0,
       1.0,
       1.0,
       1.0,
-      0.0,
       1.0,
       1.0,
       1.0,
@@ -11242,7 +11224,8 @@
       1.0,
       1.0,
       1.0,
-      0.0,
+      1.0,
+      1.0,
       0.0,
       1.0,
       1.0,
@@ -11257,32 +11240,22 @@
       0.0,
       0.0,
       1.0,
-      0.0,
       0.0,
-      0.0,
-      0.0
+      1.0,
+      1.0,
+      1.0,
+      0.5
     ],
     "randomize_civs": true,
-    "rival_chairs": 5,
-    "rival_games": {
-      "firaxis-faithful": 6
-    },
-    "rival_host_tactics": true,
-    "rival_late_science": 75,
-    "rival_pace": true,
-    "rival_rung": "-2",
-    "rival_space_floor": 62,
-    "rival_victory_pace": 175,
-    "rival_war_pace": 100,
-    "rivals": "firaxis-faithful",
+    "rivals": "",
     "screened": [
-      "frame-steps-past-a-refusal"
+      "thin-majority-keeps-the-corps"
     ],
     "speed": "online",
-    "start_seed": 2026121399100,
-    "target_mix": "science",
+    "start_seed": 99393700,
+    "target_mix": "religion",
     "turns": 250,
-    "victories": "science,culture,domination,score",
+    "victories": "science,culture,religious,domination,score",
     "victory_mask": "",
     "width": 74
   },
@@ -11297,42 +11270,11 @@
     "genes": 1,
     "power": 0.8,
     "read": "the smallest Δ this run could resolve at 80% power; a Δ below it is inside the run's own noise",
-    "share_pp": null,
-    "win_pp": null
+    "share_pp": 1.7490375195158903,
+    "win_pp": 16.0551571436461
   },
-  "rival_mix": {
-    "family_wise_z": 1.9599628032746734,
-    "genes_past_the_bar": [],
-    "graded": {
-      "cities_taken_mean": 0.0,
-      "eliminations": 0,
-      "games_with_capture": 0,
-      "measured_seats": 6,
-      "our_win_turn_median": null,
-      "our_wins_by_victory": {},
-      "rival_science_turn_median": 168,
-      "rival_win_turn_median": 167,
-      "rival_wins_by_victory": {
-        "culture": 2,
-        "science": 4
-      },
-      "score_ratio_losses_median": 0.41353326307092186,
-      "score_ratio_median": 0.41353326307092186,
-      "score_ratio_wins_median": null,
-      "wins": 0
-    },
-    "handicap": "rivals",
-    "kinds": [
-      {
-        "games": 6,
-        "kind": "firaxis-faithful",
-        "rival_won": 6
-      }
-    ],
-    "rival_chairs": 5,
-    "rivals": "firaxis-faithful"
-  },
-  "seats": 6,
+  "rival_mix": null,
+  "seats": 144,
   "shape": "legacy",
   "victory_masks": null
 }

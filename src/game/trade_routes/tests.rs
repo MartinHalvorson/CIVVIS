@@ -22,6 +22,38 @@ fn distant_route() -> (Game, u32, u32) {
 }
 
 #[test]
+fn routes_to_one_city_use_distinct_origins_and_a_slot_each() {
+    let mut game = Game::new_full(2, 42, 26, 742_101, 250, 0, false);
+    for tile in game.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+    }
+    let capital = game.place_city(0, (12, 10), None);
+    let first = game.place_city(0, (16, 10), None);
+    let second = game.place_city(0, (12, 6), None);
+    Arc::make_mut(&mut game.observed_trade_capacity).insert(0, 2);
+    let a = game.spawn_unit("trader", 0, game.cities[&first].pos);
+    game.do_trade_route(0, a, capital).unwrap();
+
+    let duplicate = game.spawn_unit("trader", 0, game.cities[&first].pos);
+    let b = game.spawn_unit("trader", 0, game.cities[&second].pos);
+    let options = game.legal_actions_within(0, ActionFamilies::EMPIRE);
+    let serves = |uid| {
+        options.iter().any(|action| {
+            matches!(action, Action::TradeRoute { unit, city } if *unit == uid && *city == capital)
+        })
+    };
+    assert!(!serves(duplicate));
+    assert!(serves(b));
+    assert!(game.do_trade_route(0, duplicate, capital).is_err());
+    game.do_trade_route(0, b, capital).unwrap();
+    assert_eq!(game.active_routes(0), 2);
+    assert!(game.do_trade_route(0, duplicate, second).is_err());
+    assert!(game.units.contains_key(&duplicate));
+    assert!(game.can_establish_trade_route(0, capital, first));
+}
+
+#[test]
 fn a_current_native_offer_allows_a_distant_trader_to_start() {
     let (mut game, origin, destination) = distant_route();
     let trader = game.spawn_unit("trader", 0, game.cities[&origin].pos);

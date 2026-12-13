@@ -13,6 +13,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from unittest.mock import patch
@@ -654,13 +655,13 @@ class FreshnessTests(unittest.TestCase):
                              [("-c", "core.bigFileThreshold=1m", "fetch", "--prune", "origin")])
             self.assertEqual(collab.partial_clone_fetch_options(clone), ("-c", "core.bigFileThreshold=1m"))
 
-    def ledger_commit(self, seed, branch, log: bytes):
+    def ledger_commit(self, seed, branch, log: bytes, summary: str = "{}\n"):
         """An orphan `branch` in `seed` holding one run: a summary and a log."""
         self.git(seed, "checkout", "-q", "--orphan", branch)
         self.git(seed, "rm", "-rq", "--cached", ".")
         run = Path(seed, "runs", "civvis-1")
         run.mkdir(parents=True, exist_ok=True)
-        (run / "summary.json").write_text("{}\n", encoding="utf-8")
+        (run / "summary.json").write_text(summary, encoding="utf-8")
         (run / "events.jsonl.gz").write_bytes(log)
         self.git(seed, "add", "runs")
         self.git(seed, "commit", "-q", "-m", "ledger: civvis-1")
@@ -689,7 +690,7 @@ class FreshnessTests(unittest.TestCase):
             self.assertEqual(self.missing(clone, old_tip), set())
             # The branch is replaced: the same run, its log written again, on a
             # history that shares nothing with the old one.
-            new_tip, new_log = self.ledger_commit(seed, "rewritten", os.urandom(4000))
+            new_tip, new_log = self.ledger_commit(seed, "rewritten", os.urandom(4000), '{"written": "again"}\n')
             self.git(seed, "push", "-q", "--force", "origin", "rewritten:ledger")
             self.publish_guard(seed, "v2")
 
@@ -697,8 +698,10 @@ class FreshnessTests(unittest.TestCase):
 
             self.assertEqual(report["origin_main"], self.git(seed, "rev-parse", "main"))
             self.assertEqual(self.git(clone, "rev-parse", "refs/remotes/origin/ledger"), new_tip)
-            # The rewritten log stayed behind; the old one is still here.
+            # The rewritten log stayed behind; the old one is still here. The
+            # run's summary, written again too, came: it is not a log.
             self.assertEqual(self.missing(clone, new_tip), {new_log})
+            self.assertEqual(collab.ledger_small_files_missing(clone, "refs/remotes/origin/ledger"), [])
             self.assertEqual(self.git(clone, "cat-file", "-t", old_log), "blob")
             # ...and is read on demand, through the ledger's own remote.
             self.assertEqual(self.git(clone, "cat-file", "-s", new_log), "4000")
@@ -729,6 +732,26 @@ class FreshnessTests(unittest.TestCase):
             self.assertEqual(remotes(), before)
             collab.refresh_repository(clone)
             self.assertEqual(remotes(), before)
+
+    @mock.patch.dict(os.environ, GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_COUNT="0")
+    def test_a_clone_that_never_held_the_ledger_reads_its_small_files_on_demand(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary).resolve()
+            remote = base / "remote.git"
+            seed, clone = self.guarded_clone(base, "v1")
+            self.git(remote, "config", "uploadpack.allowFilter", "true")
+            self.git(remote, "config", "uploadpack.allowAnySHA1InWant", "true")
+            tip, log = self.ledger_commit(seed, "ledger", os.urandom(4000), '{"a": "summary"}\n')
+            summary = self.git(seed, "rev-parse", f"{tip}:runs/civvis-1/summary.json")
+            self.git(seed, "push", "-q", "origin", "ledger")
+            # More missing than the limit: the branch comes, no file with it.
+            with mock.patch.object(collab, "LEDGER_TOP_UP_LIMIT", 0):
+                self.assertTrue(collab.fetch_ledger_without_logs(clone))
+            self.assertEqual(self.missing(clone, tip), {log, summary})
+            self.assertEqual(collab.ledger_small_files_missing(clone, "refs/remotes/origin/ledger"), [summary])
+            # Within it: the summary comes, the log never does.
+            self.assertTrue(collab.fetch_ledger_without_logs(clone))
+            self.assertEqual(self.missing(clone, tip), {log})
 
     def test_the_ledger_remote_is_the_one_the_ladder_fetches_through(self):
         ladder = Path(collab.__file__).with_name("civ6_ladder.py").read_text(encoding="utf-8")
@@ -1311,6 +1334,149 @@ class ClaimTests(unittest.TestCase):
     def test_root_wide_and_parent_traversal_claims_are_rejected(self):
         self.assertFalse(collab.valid_claim_pattern("**"))
         self.assertFalse(collab.valid_claim_pattern("../src/game.rs"))
+
+
+def rules_pin_patch(*entry: str, before: str = "2166dbf6d5089b81", after: str = "5e21a49fbcb4ee38",
+                    start: int = 380) -> str:
+    """The hunk a change to the rules data makes in `src/rules/tests.rs`, as
+    GitHub serves it: its entry above the assertion, and the value moved."""
+    lines = [
+        f"@@ -{start},9 +{start},{9 + len(entry)} @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {{",
+        "     // The nine worship buildings drop purchase_only: no shipped",
+        "     // Buildings.xml row sets MustPurchase on one, so a city may build them",
+        "     // with Production as well as buy them with Faith.",
+        *(f"+    // {line}" for line in entry),
+        "     assert_eq!(",
+        "         Rules::shipped().source_fingerprint(),",
+        f'-        "fnv1a64:{before}"',
+        f'+        "fnv1a64:{after}"',
+        "     );",
+        " }",
+        " ",
+    ]
+    return "\n".join(lines)
+
+
+A_NEW_TEST = "@@ -900,3 +902,9 @@ fn older()\n ctx\n+#[test]\n+fn newer() {\n+    check();\n+}\n ctx\n ctx"
+
+
+class RulesPinCollisionTests(unittest.TestCase):
+    """Two changes to the rules data both move one pinned line. That is not
+    two writers on the same work, and it is not reported as a collision."""
+
+    FILE = "src/rules/tests.rs"
+
+    def ranges(self, patch: str, path: str = FILE):
+        rows = [{"filename": path, "patch": patch}]
+        with mock.patch.object(collab, "github_json", return_value=rows):
+            api = collab.pr_file_ranges("o/r", 7, "token")
+        with mock.patch.object(collab, "gh_json", return_value=rows):
+            cli = collab.gh_pr_file_ranges(7)
+        self.assertEqual(api, cli)
+        return api[path]
+
+    def collide(self, mine: str, theirs: str) -> bool:
+        return collab.file_edits_collide(self.ranges(mine), self.ranges(theirs))
+
+    def test_two_re_pins_do_not_collide(self):
+        mine = rules_pin_patch("Ilkum retires at Serfdom.", after="1111111111111111")
+        theirs = rules_pin_patch("The Bireme replaces the Galley,", "as the installed rows say.",
+                                 after="2222222222222222")
+        self.assertEqual(self.ranges(mine), [collab.NO_LINES])
+        self.assertFalse(self.collide(mine, theirs))
+
+    def test_a_re_pin_with_no_entry_is_still_only_a_re_pin(self):
+        self.assertEqual(self.ranges(rules_pin_patch()), [collab.NO_LINES])
+
+    def test_a_re_pin_collides_with_no_other_edit_of_the_file(self):
+        """Not with one at the top of the file, where a range of no lines
+        would sit if it were compared like the others."""
+        mine = rules_pin_patch("An entry.")
+        for other in ("@@ -1,2 +1,3 @@\n ctx\n+new\n ctx", "@@ -0,0 +1,3 @@\n+a\n+b\n+c",
+                      "@@ -384,3 +384,3 @@ fn shipped()\n ctx\n-x\n+y\n ctx"):
+            with self.subTest(other=other):
+                self.assertFalse(self.collide(mine, other))
+                self.assertFalse(self.collide(other, mine))
+
+    def test_a_patch_that_could_not_be_read_still_collides_with_a_re_pin(self):
+        self.assertTrue(collab.file_edits_collide(self.ranges(rules_pin_patch("An entry.")), None))
+        self.assertTrue(collab.file_edits_collide([], self.ranges(rules_pin_patch("An entry."))))
+
+    def test_the_rest_of_the_file_is_compared_as_before(self):
+        mine = rules_pin_patch("An entry.") + "\n" + A_NEW_TEST
+        self.assertEqual(self.ranges(mine), [(900, 902)])
+        self.assertTrue(self.collide(mine, "@@ -901,2 +901,2 @@ fn older()\n-a\n+b\n ctx"))
+        self.assertFalse(self.collide(mine, rules_pin_patch("Another.")))
+        # Whichever order the hunks come in.
+        self.assertEqual(self.ranges(A_NEW_TEST.replace("-900,3 +902,9", "-20,3 +20,9") + "\n"
+                                     + rules_pin_patch("An entry.")), [(20, 22)])
+
+    def test_a_hunk_that_does_more_than_re_pin_still_collides(self):
+        plain = rules_pin_patch("An entry.")
+        for what, patch in (
+            ("rewrites an older entry",
+             plain.replace("     // with Production as well as buy them with Faith.",
+                           "-    // with Production as well as buy them with Faith.\n"
+                           "+    // with Production, or buy them with Faith.")),
+            ("removes an older entry",
+             plain.replace("     // with Production as well as buy them with Faith.",
+                           "-    // with Production as well as buy them with Faith.")),
+            ("adds code beside the entry", plain.replace("+    // An entry.", "+    let rules = Rules::shipped();")),
+            ("adds a test after it", plain + "\n+#[test]\n+fn another() {}"),
+            ("changes the assertion", plain.replace("     assert_eq!(", "-    assert_eq!(\n+    assert_ne!(")),
+            ("pins two values", plain + '\n+        "fnv1a64:3333333333333333"'),
+            ("removes a line below the value", plain[: plain.rindex("\n ")] + "\n-"),
+            ("removes a line of code first", plain.replace(
+                "     // The nine worship buildings drop purchase_only: no shipped",
+                "-    let rules = Rules::shipped();", 1)),
+            ("puts a value where there was none", plain.replace(
+                '-        "fnv1a64:2166dbf6d5089b81"', "-        EXPECTED_FINGERPRINT")),
+        ):
+            with self.subTest(what=what):
+                self.assertEqual(self.ranges(patch), [(380, 388)])
+                self.assertTrue(self.collide(patch, rules_pin_patch("Another.") + "\n@@ -385 +386 @@\n-x\n+y"))
+
+    def test_a_patch_of_the_file_with_no_hunk_in_it_is_still_unread(self):
+        """Nothing was left out of it, so it is not given the range of no
+        lines: a list of no ranges collides with everything, as before."""
+        self.assertEqual(collab.file_base_ranges(self.FILE, "Binary files differ"), [])
+        self.assertTrue(collab.file_edits_collide(collab.file_base_ranges(self.FILE, ""), [(900, 902)]))
+
+    def test_a_value_moved_anywhere_else_is_not_the_pin(self):
+        """Another ledger's fingerprint, in another assertion."""
+        elsewhere = rules_pin_patch("An entry.").replace(
+            "Rules::shipped().source_fingerprint(),", "ledger.source_fingerprint(),")
+        self.assertEqual(self.ranges(elsewhere), [(380, 388)])
+        moved_only = '@@ -50 +50 @@ fn other()\n-        "fnv1a64:2166dbf6d5089b81"\n+        "fnv1a64:5e21a49fbcb4ee38"'
+        self.assertEqual(self.ranges(moved_only), [(50, 50)])
+
+    def test_the_same_hunk_in_any_other_file_is_an_ordinary_edit(self):
+        self.assertEqual(self.ranges(rules_pin_patch("An entry."), path="src/elo/tests.rs"), [(380, 388)])
+
+    def test_through_the_policy_check_two_ready_re_pins_are_advice_not_a_refusal(self):
+        mine = {self.FILE: self.ranges(rules_pin_patch("Mine.", after="1111111111111111"))}
+        theirs = {self.FILE: self.ranges(rules_pin_patch("Theirs.", after="2222222222222222"))}
+
+        def refusals(ours, others):
+            advisories = []
+            errors = collab.validate_pr(
+                pr("agent/render-win-02/codex-47/re-pin-20261213T000000Z-abcd",
+                   body(paths="`src/rules/tests.rs`"), draft=False),
+                files=[self.FILE], commit_subjects=["Re-pin"], ranges=ours,
+                other_ranges={41: others}, advisories=advisories,
+            )
+            return [error for error in errors if "collide" in error], advisories
+
+        errors, advisories = refusals(mine, theirs)
+        self.assertEqual(errors, [])
+        self.assertTrue(any("PR #41 edits the same file(s) in different places" in note
+                            for note in advisories), advisories)
+        # The same pair as ordinary edits of those lines is refused, so the
+        # check above is the exemption's doing.
+        plain = {self.FILE: collab.patch_base_ranges(rules_pin_patch("Mine."))}
+        errors, _ = refusals(plain, plain)
+        self.assertEqual(len(errors), 1)
+        self.assertIn("edits collide with PR #41 on the same lines of src/rules/tests.rs", errors[0])
 
 
 class HunkTests(unittest.TestCase):
@@ -2732,9 +2898,25 @@ class KeepableGateTests(unittest.TestCase):
         self.assertIn("main 3 commits ago", self.ask(self.back(3)))
 
     def test_the_limit_is_the_last_distance_kept(self):
-        self.assertEqual(collab.GATE_KEEP_LIMIT, 6)
-        self.assertIn("main 6 commits ago", self.ask(self.back(6)))
-        self.assertIsNone(self.ask(self.back(7)))
+        with mock.patch.object(collab, "GATE_KEEP_LIMIT", 6):
+            self.assertIn("main 6 commits ago", self.ask(self.back(6)))
+            self.assertIsNone(self.ask(self.back(7)))
+        with mock.patch.object(collab, "GATE_KEEP_LIMIT", 0):
+            self.assertIsNotNone(self.ask(self.back(0)))
+            self.assertIsNone(self.ask(self.back(1)))
+
+    def test_the_limit_is_as_far_as_the_record_of_re_tested_merges_goes(self):
+        """Fifty, where `keepable_gate` says what was counted. Within the
+        distance at which the policy check refuses a branch for being stale,
+        so a kept run is never of a head that check would turn away."""
+        self.assertEqual(collab.GATE_KEEP_LIMIT, 50)
+        self.assertLess(collab.GATE_KEEP_LIMIT, collab.STALE_BASE_LIMIT)
+        self.assertIn("main 8 commits ago", self.ask(self.back(8)))
+
+    def test_the_guide_gives_the_limit_the_tool_keeps_to(self):
+        guide = (Path(__file__).resolve().parent.parent / "docs" / "VERSION_CONTROL.md").read_text()
+        said = re.findall(r"tested a `main` at most (\d+) commits behind", guide)
+        self.assertEqual(said, [str(collab.GATE_KEEP_LIMIT)])
 
     def test_main_touching_a_file_of_the_task_is_not_kept(self):
         self.git("checkout", "--quiet", "main")
@@ -2989,6 +3171,234 @@ class BaseStalenessTests(unittest.TestCase):
     def test_one_commit_under_the_limit_still_only_advises(self):
         kind, _ = collab.base_staleness("behind", collab.STALE_BASE_LIMIT - 1)
         self.assertEqual(kind, "advisory")
+
+
+class WhatThePolicyCheckAsksGitHubTests(unittest.TestCase):
+    """Every page of a list, and the other open pull requests side by side
+    and once each."""
+
+    MINE = 77
+    LINES_10_TO_12 = "@@ -10,3 +10,3 @@ fn f()\n-old\n+new\n ctx\n ctx"
+    LINES_90_TO_92 = "@@ -90,3 +90,3 @@ fn g()\n-old\n+new\n ctx\n ctx"
+
+    def pages(self, counts):
+        """A GitHub whose every list has `counts[n - 1]` rows on page n."""
+        asked = []
+
+        def github(path, token):
+            asked.append(path)
+            page = int(re.search(r"[?&]per_page=100&page=(\d+)$", path).group(1))
+            size = counts[page - 1] if page <= len(counts) else counts[-1]
+            return [{"filename": f"f{(page - 1) * 100 + row}"} for row in range(size)]
+
+        return asked, mock.patch.object(collab, "github_json", side_effect=github)
+
+    def test_a_list_longer_than_a_page_is_read_to_its_end(self):
+        asked, github = self.pages([100, 100, 7])
+        with github:
+            rows = collab.github_pages("/repos/o/r/pulls?state=open", "token")
+        self.assertEqual([row["filename"] for row in rows], [f"f{n}" for n in range(207)])
+        self.assertEqual(asked, [f"/repos/o/r/pulls?state=open&per_page=100&page={n}"
+                                 for n in (1, 2, 3)])
+
+    def test_a_short_first_page_is_the_only_request(self):
+        asked, github = self.pages([3])
+        with github:
+            self.assertEqual(len(collab.github_pages("/repos/o/r/pulls/7/files", "token")), 3)
+        self.assertEqual(asked, ["/repos/o/r/pulls/7/files?per_page=100&page=1"])
+
+    def test_a_full_page_is_followed_by_a_look_at_the_next(self):
+        asked, github = self.pages([100, 0])
+        with github:
+            self.assertEqual(len(collab.github_pages("/x", "token")), 100)
+        self.assertEqual(len(asked), 2)
+
+    def test_an_answer_of_nothing_is_no_rows(self):
+        with mock.patch.object(collab, "github_json", return_value=None):
+            self.assertEqual(collab.github_pages("/x", "token"), [])
+
+    def test_a_list_that_never_ends_is_given_up_on(self):
+        asked, github = self.pages([100])
+        with github:
+            rows = collab.github_pages("/x", "token")
+        self.assertEqual(len(asked), collab.GITHUB_PAGES)
+        self.assertEqual(len(rows), 100 * collab.GITHUB_PAGES)
+        # All of what GitHub will list of one pull request's files.
+        self.assertEqual(len(rows), 3000)
+
+    def test_the_101st_file_a_pull_request_changes_is_seen(self):
+        rows = [{"filename": f"src/f{n}.rs", "patch": "@@ -1,1 +1,2 @@\n ctx\n+added"}
+                for n in range(150)]
+
+        def github(path, token):
+            page = int(path.rsplit("page=", 1)[1])
+            return rows[(page - 1) * 100: page * 100]
+
+        with mock.patch.object(collab, "github_json", side_effect=github):
+            self.assertEqual(collab.pr_files("o/r", 7, "token")[-1], "src/f149.rs")
+            self.assertEqual(len(collab.pr_file_ranges("o/r", 7, "token")), 150)
+            self.assertEqual(collab.pr_added_lines("o/r", 7, "token")["src/f149.rs"], ["added"])
+
+    def test_the_101st_commit_is_read_for_its_subject(self):
+        commits = [{"commit": {"message": f"subject {n}\n\nbody"}} for n in range(120)]
+
+        def github(path, token):
+            page = int(path.rsplit("page=", 1)[1])
+            return commits[(page - 1) * 100: page * 100]
+
+        with mock.patch.object(collab, "github_json", side_effect=github):
+            subjects = collab.pr_commit_subjects("o/r", 7, "token")
+        self.assertEqual(subjects[0], "subject 0")
+        self.assertEqual(subjects[-1], "subject 119")
+
+    def test_the_others_are_asked_side_by_side(self):
+        """Three answers that each wait for the other two to be asked for."""
+        together = threading.Barrier(3, timeout=5)
+
+        def rows(repository, number, token):
+            together.wait()
+            return [{"filename": f"f{number}"}]
+
+        with mock.patch.object(collab, "pr_file_rows", side_effect=rows):
+            got = collab.other_pr_file_rows("o/r", [5, 6, 7], "token")
+        self.assertEqual(got, {n: [{"filename": f"f{n}"}] for n in (5, 6, 7)})
+        self.assertEqual(list(got), [5, 6, 7])
+
+    def test_no_more_are_in_flight_than_the_limit(self):
+        lock = threading.Lock()
+        flying = [0, 0]
+
+        def rows(repository, number, token):
+            with lock:
+                flying[0] += 1
+                flying[1] = max(flying)
+            time.sleep(0.01)
+            with lock:
+                flying[0] -= 1
+            return []
+
+        with mock.patch.object(collab, "pr_file_rows", side_effect=rows):
+            got = collab.other_pr_file_rows("o/r", list(range(60)), "token")
+        self.assertEqual(len(got), 60)
+        self.assertEqual(flying[1], collab.OTHER_PR_REQUESTS_AT_ONCE)
+        self.assertEqual(collab.OTHER_PR_REQUESTS_AT_ONCE, 8)
+
+    def test_a_request_that_fails_fails_as_it_did_one_by_one(self):
+        def rows(repository, number, token):
+            if number == 6:
+                raise collab.CommandError("GitHub API /repos/o/r/pulls/6/files failed (502): bad")
+            return []
+
+        with mock.patch.object(collab, "pr_file_rows", side_effect=rows), \
+                self.assertRaisesRegex(collab.CommandError, r"pulls/6/files failed \(502\)"):
+            collab.other_pr_file_rows("o/r", [5, 6, 7], "token")
+
+    def test_no_others_is_nothing_to_ask(self):
+        with mock.patch.object(collab, "pr_file_rows") as asked:
+            self.assertEqual(collab.other_pr_file_rows("o/r", [], "token"), {})
+        asked.assert_not_called()
+
+    def check(self, others, *, mine=None, draft=False):
+        """Run the whole check on pull request 77 beside `others`, a map of
+        number to the rows GitHub gives for that pull request's files. Returns
+        the exit code, what was printed and every path asked for."""
+        mine = [{"filename": "docs/X.md", "patch": self.LINES_10_TO_12}] if mine is None else mine
+        listing = [{"number": self.MINE, "body": ""}] + [
+            {"number": number,
+             "body": body(machine="mbp-m5-max-128", agent="claude-2", paths="`docs/X.md`")}
+            for number in others
+        ]
+        asked = []
+
+        def github(path, token):
+            asked.append(path)
+            if "/compare/" in path:
+                return {"status": "ahead", "behind_by": 0}
+            page = int(path.rsplit("page=", 1)[1]) if "page=" in path else 1
+            window = slice((page - 1) * 100, page * 100)
+            if "/pulls?state=open" in path:
+                return listing[window]
+            files = re.search(r"/pulls/(\d+)/files\?", path)
+            if files:
+                number = int(files.group(1))
+                return (mine if number == self.MINE else others[number])[window]
+            return []
+
+        tmp = Path(tempfile.mkdtemp(prefix="civvis-policy-"))
+        self.addCleanup(shutil.rmtree, tmp, True)
+        event = tmp / "event.json"
+        event.write_text(json.dumps({"pull_request": {
+            "number": self.MINE,
+            "head": {"ref": "agent/mbp-m5-max-128/claude-1/t-20260817T000000Z-aaaa",
+                     "sha": "head1234"},
+            "base": {"sha": "base5678"},
+            "draft": draft,
+            "body": body(machine="mbp-m5-max-128", agent="claude-1", paths="`docs/X.md`"),
+        }}))
+        printed = io.StringIO()
+        with mock.patch.object(collab, "github_json", side_effect=github), \
+                mock.patch.object(collab, "pr_commit_subjects", return_value=["work"]), \
+                mock.patch.object(collab, "machine_registry", return_value=None), \
+                contextlib.redirect_stdout(printed):
+            code = collab.check_pr_action(event, "token", "o/r")
+        return code, printed.getvalue(), asked
+
+    def other(self, patch, path="docs/X.md"):
+        return [{"filename": path, "patch": patch}]
+
+    def test_another_pull_request_on_the_same_lines_is_still_a_collision(self):
+        code, said, _ = self.check({80: self.other(self.LINES_10_TO_12)})
+        self.assertEqual(code, 1, said)
+        self.assertIn("::error::edits collide with PR #80 on the same lines of docs/X.md", said)
+
+    def test_on_a_draft_it_is_still_only_a_warning_of_one(self):
+        code, said, _ = self.check({80: self.other(self.LINES_10_TO_12)}, draft=True)
+        self.assertEqual(code, 0, said)
+        self.assertIn("::notice::edits collide with PR #80 on the same lines of docs/X.md", said)
+
+    def test_one_on_other_lines_of_the_file_is_still_only_mentioned(self):
+        code, said, _ = self.check({80: self.other(self.LINES_90_TO_92)})
+        self.assertEqual(code, 0, said)
+        self.assertIn("PR #80 edits the same file(s) in different places", said)
+
+    def test_one_that_shares_no_path_is_not_mentioned(self):
+        code, said, _ = self.check({80: self.other(self.LINES_10_TO_12, "docs/Y.md")})
+        self.assertEqual(code, 0, said)
+        self.assertNotIn("#80", said)
+
+    def test_only_the_ones_that_share_a_path_are_compared_line_by_line(self):
+        with mock.patch.object(collab, "validate_pr", wraps=collab.validate_pr) as validated:
+            self.check({80: self.other(self.LINES_90_TO_92),
+                        81: self.other(self.LINES_10_TO_12, "docs/Y.md")})
+        given = validated.call_args.kwargs
+        self.assertEqual(given["other_ranges"], {80: {"docs/X.md": [(90, 92)]}})
+        self.assertEqual(set(given["other_coordination"]), {80})
+
+    def test_each_other_pull_request_is_asked_about_once(self):
+        """Its one answer holds the names and the patches; it used to be asked
+        for twice when it shared a path."""
+        _, _, asked = self.check({80: self.other(self.LINES_10_TO_12),
+                                  81: self.other(self.LINES_90_TO_92, "docs/Y.md")})
+        for number in (80, 81):
+            self.assertEqual(
+                [path for path in asked if f"/pulls/{number}/files" in path],
+                [f"/repos/o/r/pulls/{number}/files?per_page=100&page=1"])
+        self.assertEqual([path for path in asked if f"/pulls/{self.MINE}/files" in path][0],
+                         f"/repos/o/r/pulls/{self.MINE}/files?per_page=100&page=1")
+
+    def test_the_101st_open_pull_request_is_compared_too(self):
+        others = {number: self.other(self.LINES_90_TO_92, "docs/Y.md") for number in range(100, 230)}
+        others[229] = self.other(self.LINES_10_TO_12)
+        code, said, asked = self.check(others)
+        self.assertEqual(code, 1, said)
+        self.assertIn("edits collide with PR #229", said)
+        self.assertIn("/repos/o/r/pulls?state=open&per_page=100&page=2", asked)
+
+    def test_the_check_does_not_ask_about_itself_among_the_others(self):
+        _, _, asked = self.check({80: self.other(self.LINES_90_TO_92)})
+        mine = [path for path in asked if f"/pulls/{self.MINE}/files" in path]
+        # Once for the lines it rewrites and once for the lines it adds.
+        self.assertEqual(len(mine), 2)
 
 
 class ComparisonUnavailableTests(unittest.TestCase):
@@ -4702,6 +5112,340 @@ class NameSetMergeTests(unittest.TestCase):
             self.assertEqual((root / self.LIST).read_text(), "alpha,mine,theirs\n")
             self.assertEqual((root / "docs" / "generated.txt").read_text(), "base\nmine\ntheirs\n")
             self.assertEqual(self.git(root, "status", "--porcelain"), "")
+
+
+class RulesPinSettlementTests(unittest.TestCase):
+    """Two changes to the rules data conflict on the pinned fingerprint, and
+    `ship` settles it: both entries kept, the value computed from the merged
+    data. The repositories here are real ones, merged by Git."""
+
+    FILE = "src/rules/tests.rs"
+    TABLE = (
+        "pub const DATA_FILES: [(&str, &str); 2] = [\n"
+        '    ("units", include_str!("../data/units.json")),\n'
+        '    ("terrains", include_str!("../data/terrains.json")),\n'
+        "];\n"
+    )
+    HEAD_OF_FILE = "#[test]\nfn an_older_test() {\n    check(1);\n}\n\n"
+    PINNED = (
+        "#[test]\n"
+        "fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {{\n"
+        "    // The fingerprint is the ledger's binding.\n"
+        "    // Moved again by the first audit.\n"
+        "{entries}"
+        "    assert_eq!(\n"
+        "        Rules::shipped().source_fingerprint(),\n"
+        '        "{value}"\n'
+        "    );\n"
+        "}}\n"
+    )
+    REST_OF_FILE = "\n#[test]\nfn a_later_test() {\n    check(2);\n}\n"
+
+    def git(self, repo, *args):
+        return subprocess.run(("git", "-C", str(repo), *args), check=True,
+                              capture_output=True, text=True).stdout.strip()
+
+    def pinned_file(self, root, *entries, head=None, rest=None):
+        """Write the pinned file with these entries, pinned to what the data
+        in the tree fingerprints as, which is what an honest branch holds."""
+        import rules_fingerprint
+
+        value, _ = rules_fingerprint.fingerprint(root)
+        text = (
+            (self.HEAD_OF_FILE if head is None else head)
+            + self.PINNED.format(entries="".join(f"    // {line}\n" for line in entries), value=value)
+            + (self.REST_OF_FILE if rest is None else rest)
+        )
+        (root / self.FILE).write_text(text, encoding="utf-8")
+        return value
+
+    def repo(self, root, mine, theirs):
+        """`mine` and `theirs` each change the tree on their own branch from
+        the same seed; then `task` merges `main`."""
+        self.git(root.parent, "init", "--initial-branch=main", str(root))
+        self.git(root, "config", "user.email", "merge@example.invalid")
+        self.git(root, "config", "user.name", "Merge Test")
+        (root / "src" / "rules").mkdir(parents=True)
+        (root / "data").mkdir()
+        (root / "src" / "rules.rs").write_text(self.TABLE, encoding="utf-8")
+        (root / "data" / "units.json").write_text('{"warrior": {"cost": 40}}\n', encoding="utf-8")
+        (root / "data" / "terrains.json").write_text('{"grass": {"food": 2}}\n', encoding="utf-8")
+        self.seed = self.pinned_file(root)
+        self.git(root, "add", "-A")
+        self.git(root, "commit", "-m", "seed")
+        for branch, change in (("task", mine), ("main", theirs)):
+            self.git(root, "checkout", "-b" if branch == "task" else "-q", branch)
+            change(root)
+            self.git(root, "add", "-A")
+            self.git(root, "commit", "-m", branch)
+        self.git(root, "checkout", "task")
+        return subprocess.run(("git", "-C", str(root), "merge", "--no-edit", "main"),
+                              capture_output=True, text=True).returncode
+
+    def units(self, root, cost):
+        (root / "data" / "units.json").write_text(f'{{"warrior": {{"cost": {cost}}}}}\n', encoding="utf-8")
+
+    def terrains(self, root, food):
+        (root / "data" / "terrains.json").write_text(f'{{"grass": {{"food": {food}}}}}\n', encoding="utf-8")
+
+    def mine(self, root):
+        self.units(root, 45)
+        self.pinned_file(root, "Moved again by the Warrior's cost,", "which the installed row puts at 45.")
+
+    def theirs(self, root):
+        self.terrains(root, 3)
+        self.pinned_file(root, "Moved again by Grassland's food.")
+
+    def settle(self, root):
+        with contextlib.redirect_stdout(io.StringIO()) as said:
+            collab.settle_merge_conflict(root, "CONFLICT in the fixture")
+        return said.getvalue()
+
+    def refused(self, root):
+        """It is handed back exactly as Git left it."""
+        left = (root / self.FILE).read_text()
+        self.assertIn("<<<<<<<", left)
+        with self.assertRaises(collab.CommandError) as raised:
+            self.settle(root)
+        self.assertIn("did not merge cleanly", str(raised.exception))
+        self.assertEqual((root / self.FILE).read_text(), left)
+        self.assertIn(self.FILE, self.git(root, "diff", "--name-only", "--diff-filter=U"))
+
+    def test_two_changes_to_the_data_are_merged_without_the_author(self):
+        import rules_fingerprint
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "repo"
+            self.assertNotEqual(self.repo(root, self.mine, self.theirs), 0, "the fixture must conflict")
+            self.assertEqual(collab.settleable_conflicts(root), [self.FILE])
+            said = self.settle(root)
+
+            together, _ = rules_fingerprint.fingerprint(root)
+            self.assertNotIn(together, (self.seed,))
+            self.assertEqual((root / self.FILE).read_text(), self.HEAD_OF_FILE + self.PINNED.format(
+                entries="    // Moved again by Grassland's food.\n"
+                        "    // Moved again by the Warrior's cost,\n"
+                        "    // which the installed row puts at 45.\n",
+                value=together) + self.REST_OF_FILE)
+            # Both changes are in the data the value was computed from.
+            self.assertEqual((root / "data" / "units.json").read_text(), '{"warrior": {"cost": 45}}\n')
+            self.assertEqual((root / "data" / "terrains.json").read_text(), '{"grass": {"food": 3}}\n')
+            self.assertEqual(rules_fingerprint.pinned(root)[1], rules_fingerprint.fingerprint(root)[0])
+            self.assertIn(f"keeping both entries in {self.FILE} and pinning {together}", said)
+            message = self.git(root, "log", "-1", "--format=%B")
+            self.assertTrue(message.startswith("Merge branch 'main' into task"), message)
+            self.assertIn(f"Settled by ship: kept both entries in {self.FILE} and pinned {together}",
+                          message.splitlines())
+            self.assertEqual(self.git(root, "status", "--porcelain"), "")
+
+    def test_a_side_that_only_moved_the_value_is_settled_too(self):
+        import rules_fingerprint
+
+        def bare(root):
+            self.terrains(root, 3)
+            self.pinned_file(root)
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "repo"
+            self.assertNotEqual(self.repo(root, self.mine, bare), 0)
+            self.settle(root)
+            self.assertEqual(rules_fingerprint.pinned(root)[1], rules_fingerprint.fingerprint(root)[0])
+            self.assertEqual((root / self.FILE).read_text().count("// "), 4)
+
+    def test_other_tests_added_on_each_side_merge_as_git_merges_them(self):
+        import rules_fingerprint
+
+        def mine(root):
+            self.units(root, 45)
+            self.pinned_file(root, "Mine.", head="#[test]\nfn mine() {}\n\n" + self.HEAD_OF_FILE)
+
+        def theirs(root):
+            self.terrains(root, 3)
+            self.pinned_file(root, "Theirs.", rest=self.REST_OF_FILE + "\n#[test]\nfn theirs() {}\n")
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "repo"
+            self.assertNotEqual(self.repo(root, mine, theirs), 0)
+            self.settle(root)
+            text = (root / self.FILE).read_text()
+            self.assertTrue(text.startswith("#[test]\nfn mine() {}\n"))
+            self.assertTrue(text.endswith("fn theirs() {}\n"))
+            self.assertLess(text.index("// Theirs."), text.index("// Mine."))
+            self.assertEqual(rules_fingerprint.pinned(root)[1], rules_fingerprint.fingerprint(root)[0])
+
+    def test_an_entry_put_above_the_last_one_is_still_only_an_entry(self):
+        """As a hand merge has left them: `main`'s new entry is not at the end."""
+        import rules_fingerprint
+
+        def theirs(root):
+            self.terrains(root, 3)
+            self.pinned_file(root)
+            path = root / self.FILE
+            path.write_text(path.read_text().replace(
+                "    // Moved again by the first audit.\n",
+                "    // Moved again by Grassland's food.\n    // Moved again by the first audit.\n"))
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "repo"
+            self.assertNotEqual(self.repo(root, self.mine, theirs), 0)
+            self.settle(root)
+            lines, start, end, _ = collab.rules_pin_parts((root / self.FILE).read_text())
+            self.assertEqual([line.strip() for line in lines[start:end]], [
+                "// The fingerprint is the ledger's binding.",
+                "// Moved again by Grassland's food.",
+                "// Moved again by the first audit.",
+                "// Moved again by the Warrior's cost,",
+                "// which the installed row puts at 45.",
+            ])
+            self.assertEqual(rules_fingerprint.pinned(root)[1], rules_fingerprint.fingerprint(root)[0])
+
+    def test_the_same_entry_on_both_sides_is_kept_once(self):
+        def also(root):
+            self.terrains(root, 3)
+            self.pinned_file(root, "Moved again by the Warrior's cost,", "which the installed row puts at 45.")
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "repo"
+            self.assertNotEqual(self.repo(root, self.mine, also), 0)
+            self.settle(root)
+            self.assertEqual((root / self.FILE).read_text().count("which the installed row puts at 45."), 1)
+
+    def test_lines_are_added_or_they_are_not(self):
+        for before, after, adds in (
+            ("ab", "ab", True), ("ab", "xaybz", True), ("", "x", True), ("ab", "a", False),
+            ("ab", "ba", False), ("ab", "aXb", True), ("aa", "a", False), ("aa", "axa", True),
+            ("ab", "ac", False),
+        ):
+            with self.subTest(before=before, after=after):
+                self.assertEqual(collab.only_adds_lines(list(before), list(after)), adds)
+
+    def test_a_side_that_rewrote_an_older_entry_is_the_authors_to_merge(self):
+        def rewrote(root):
+            self.units(root, 45)
+            self.pinned_file(root, "Mine.")
+            path = root / self.FILE
+            path.write_text(path.read_text().replace("by the first audit.", "by the first audit, in August."))
+
+        def removed(root):
+            self.units(root, 45)
+            self.pinned_file(root, "Mine.")
+            path = root / self.FILE
+            path.write_text(path.read_text().replace("    // Moved again by the first audit.\n", ""))
+
+        def main_rewrote(root):
+            self.terrains(root, 3)
+            self.pinned_file(root, "Theirs.")
+            path = root / self.FILE
+            path.write_text(path.read_text().replace("by the first audit.", "by the first audit, in August."))
+
+        for mine, theirs in ((rewrote, self.theirs), (removed, self.theirs), (self.mine, main_rewrote)):
+            with self.subTest(mine=mine.__name__, theirs=theirs.__name__), \
+                    tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary) / "repo"
+                self.assertNotEqual(self.repo(root, mine, theirs), 0)
+                self.refused(root)
+
+    def test_a_merge_that_lost_or_doubled_what_was_set_aside_is_no_merge(self):
+        """The entries and the value are set aside while the rest is merged,
+        and put back where they were: once each, or not at all."""
+        text = self.HEAD_OF_FILE + self.PINNED.format(entries="", value="fnv1a64:" + "1" * 16)
+        real = collab.three_way_merge
+
+        def merge(base, ours, theirs, **how):
+            merged = real(base, ours, theirs, **how)
+            return merged if how else spoil(merged)
+
+        for name, spoil in (
+            ("as it is", lambda merged: merged),
+            ("entries twice", lambda merged: merged + collab.RULES_PIN_ENTRIES_HERE),
+            ("no entries", lambda merged: merged.replace(collab.RULES_PIN_ENTRIES_HERE, "")),
+            ("value twice", lambda merged: merged + collab.RULES_PIN_VALUE_HERE),
+            ("no value", lambda merged: merged.replace(collab.RULES_PIN_VALUE_HERE, "")),
+        ):
+            with self.subTest(name=name), mock.patch.object(collab, "three_way_merge", side_effect=merge):
+                merged = collab.merged_rules_pin_file(text, text, text)
+                if name == "as it is":
+                    self.assertEqual(merged, text.replace('"fnv1a64:' + "1" * 16 + '"', collab.RULES_PIN_VALUE_HERE))
+                else:
+                    self.assertIsNone(merged)
+
+    def test_a_conflict_elsewhere_in_the_file_is_the_authors_to_merge(self):
+        def mine(root):
+            self.units(root, 45)
+            self.pinned_file(root, "Mine.", rest=self.REST_OF_FILE.replace("check(2)", "check(20)"))
+
+        def theirs(root):
+            self.terrains(root, 3)
+            self.pinned_file(root, "Theirs.", rest=self.REST_OF_FILE.replace("check(2)", "check(200)"))
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "repo"
+            self.assertNotEqual(self.repo(root, mine, theirs), 0)
+            self.refused(root)
+
+    def test_a_conflict_in_the_data_itself_settles_nothing(self):
+        """All or nothing: the value would be of one side's data."""
+        def theirs(root):
+            self.units(root, 50)
+            self.pinned_file(root, "Theirs.")
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "repo"
+            self.assertNotEqual(self.repo(root, self.mine, theirs), 0)
+            self.assertEqual(collab.settleable_conflicts(root), [])
+            self.refused(root)
+
+    def test_a_file_that_is_not_shaped_as_the_pin_is_handed_back(self):
+        def no_assertion(root):
+            self.units(root, 45)
+            self.pinned_file(root, "Mine.")
+            path = root / self.FILE
+            path.write_text(path.read_text().replace("    assert_eq!(\n", "    assert_ne!(\n"))
+
+        def two_assertions(root):
+            self.units(root, 45)
+            self.pinned_file(root, "Mine.")
+            path = root / self.FILE
+            path.write_text(path.read_text() + self.PINNED.format(entries="", value="fnv1a64:" + "0" * 16))
+
+        for change in (no_assertion, two_assertions):
+            with self.subTest(change=change.__name__), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary) / "repo"
+                self.assertNotEqual(self.repo(root, change, self.theirs), 0)
+                self.refused(root)
+
+    def test_data_the_tool_cannot_read_is_handed_back(self):
+        def mine(root):
+            self.units(root, 45)
+            self.pinned_file(root, "Mine.")
+            (root / "data" / "units.json").write_text('{"warrior": ', encoding="utf-8")
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "repo"
+            self.assertNotEqual(self.repo(root, mine, self.theirs), 0)
+            self.refused(root)
+
+    def test_the_parts_of_the_file_are_found_or_it_is_not_read(self):
+        text = self.HEAD_OF_FILE + self.PINNED.format(entries="    // One more.\n", value="fnv1a64:" + "1" * 16)
+        lines, start, end, value = collab.rules_pin_parts(text)
+        self.assertEqual(lines[start:end], ["    // The fingerprint is the ledger's binding.",
+                                            "    // Moved again by the first audit.", "    // One more."])
+        self.assertEqual(lines[end], "    assert_eq!(")
+        self.assertEqual(lines[value], '        "fnv1a64:1111111111111111"')
+        for broken in (text.replace("assert_eq!(", "assert!("), text + text,
+                       text.replace('"fnv1a64:1111111111111111"', "EXPECTED"), "", "Rules::shipped().source_fingerprint(),"):
+            with self.subTest(broken=broken[-60:]):
+                self.assertIsNone(collab.rules_pin_parts(broken))
+
+    def test_a_merge_git_cannot_be_asked_for_is_no_merge(self):
+        self.assertEqual(collab.three_way_merge("a\nb\nc\n", "A\nb\nc\n", "a\nb\nC\n"), "A\nb\nC\n")
+        self.assertIsNone(collab.three_way_merge("a\n", "b\n", "c\n"))
+        # Two additions at one place: a conflict, unless both are wanted.
+        self.assertIsNone(collab.three_way_merge("a\n", "a\nours\n", "a\ntheirs\n"))
+        self.assertEqual(collab.three_way_merge("a\n", "a\nours\n", "a\ntheirs\n", keep_both=True),
+                         "a\nours\ntheirs\n")
+        with mock.patch.object(collab, "run", side_effect=collab.CommandError("no git")):
+            self.assertIsNone(collab.three_way_merge("a\n", "a\n", "a\n"))
 
 
 # --- Writing about the ownership gate must not switch it off ----------------
