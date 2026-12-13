@@ -246,8 +246,10 @@ impl Game {
         // Whether a governor sits in this city, asked once: the building loop
         // asked it for every building.
         let governor_active = self.city_governor_active(city.owner, city.id);
+        let sources = &self.rules.effect_index.housing_buildings;
         for b in city.buildings.iter().filter(|building| {
-            !city.pillaged_buildings.contains(*building)
+            sources.contains_name(**building)
+                && !city.pillaged_buildings.contains(*building)
                 && self.building_district_is_active(city, building)
         }) {
             let building = &self.rules.buildings[b];
@@ -307,6 +309,10 @@ impl Game {
         }
         if specialty_districts >= 3 {
             s.civics += self.policy_effect(city.owner, crate::name!("housing_at_3_districts"));
+        }
+        let legacy = self.policy_effect(city.owner, crate::name!("housing_at_1_district"));
+        if legacy != 0.0 && self.city_earns_republican_legacy(city) {
+            s.civics += legacy;
         }
         if governor_active {
             s.civics += self.policy_effect(city.owner, crate::name!("governor_housing"));

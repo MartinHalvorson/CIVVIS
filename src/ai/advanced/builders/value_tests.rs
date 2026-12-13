@@ -18,7 +18,8 @@ fn only_a_priced_appeal_effect_reads_the_site() {
         ] {
             let lazy = OnceCell::new();
             let eager = OnceCell::from(f64::from(reported.max(0)));
-            let price = |cell| ai.improvement_value_with_appeal(&game, site, job, strategy, cell);
+            let price =
+                |cell| ai.improvement_value_with_appeal(&game, 0, site, job, strategy, cell);
             assert_eq!(price(&lazy).to_bits(), price(&eager).to_bits());
             assert_eq!(lazy.get().is_some(), uses_appeal, "{job}");
             if uses_appeal {

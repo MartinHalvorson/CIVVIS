@@ -27,7 +27,7 @@ had never been seen by a CI run. This page is how any Mac gets the same loop.
 | `deploy/com.civvis.keepplaying.plist` | `~/Library/LaunchAgents/…` | `civvis-games ensure` every 5 min |
 | `deploy/com.civvis.run-prune.plist` | `~/Library/LaunchAgents/…` | `civvis-run-prune.sh` hourly |
 | `deploy/com.civvis.worktree-prune.plist` | `~/Library/LaunchAgents/…` | `civvis-worktree-prune.sh` hourly |
-| `tools/ops/win_clips.py` | — (started by the ladder's Terminal host) | records the games `~/.civvis-win-clips` asks for and saves the wins to the Desktop; see [Keeping the wins](#keeping-the-wins) |
+| `tools/ops/win_clips.py` | — (started by the ladder's Terminal host) | records the games `~/.civvis-win-clips` asks for and saves the wins to the Desktop as 4K YouTube masters (`win_clip_master.py`); see [Keeping the wins](#keeping-the-wins) |
 | `tools/ops/civvis-install-host-automation.sh` | — | wires all of the above, idempotently |
 
 Symlinks, never copies: a home copy of a tracked script is exactly what
@@ -175,9 +175,45 @@ SKIP_VICTORIES=diplomatic
 
 That is the operator's rule of 2026-12-11, "save lv 8 non-diplo wins to
 desktop": every level-8 (Deity) game is recorded, and a win by any victory but
-a Diplomatic one is saved as `~/Desktop/lv 8 Spain Science 2026-12-12.mov`,
-with a `.txt` beside it saying what was played. A loss, a skipped victory and
-a game that ended with no result are deleted as soon as the game is over.
+a Diplomatic one is saved as `~/Desktop/lv 8 Spain Science 2026-12-12.mp4`,
+with a `.txt` beside it holding a YouTube title and description. A loss, a
+skipped victory and a game that ended with no result are deleted as soon as
+the game is over.
+
+What is saved is a YouTube master, not the recording (operator, 2026-12-12:
+"are you saving youtube quality win videos to desktop?"). The recording is of
+the screen: it holds the Civ VI window's title bar and the browser's tabs and
+address bar, it is 3456x1084 H.264, and it runs on after the game is closed.
+`tools/ops/win_clip_master.py` makes the master from it with the renderer every
+CIVVIS film uses (`tools/recording/youtube_master.swift`):
+
+- 3840x2160, 60 fps, HEVC, `.mp4` with its index first.
+- Only the two pictures: the game without its title bar, and the mirror's page
+  without the browser. Where they are is measured when the recording starts
+  (the game's window from System Events, the page from Chrome's own view
+  tree) and written beside the recording.
+- The title band above them and, below, the turn-by-turn scoreboard and
+  call-outs of `tools/recording/civvis_video_story.py`.
+- Real time and every turn. It opens during turn 1, where the mirror's page
+  turns from the game before to this one (about a second after the `seat`
+  record; until then the screen shows Civ VI's loading screen and the last
+  game's result), and ends where the harness journals
+  `victory_presentation_complete`, the end of the victory film. The
+  scoreboard opens on the turn under way and closes on the victory, also
+  when the game is won in the change of turn.
+- A game reloaded as `<tag>-contN` is one master: its recordings are joined
+  and what lies between the runs is cut.
+- The master is checked for its size, frame rate, codec and length before it
+  is called one.
+
+A master takes about as long to make as the game took to play. It is made
+below the live game's priority, one win at a time, while the next games are
+played and recorded. The two programs are built from their source with
+`swiftc` (Command Line Tools) the first time they are needed.
+
+If no master can be made in two attempts, the recording itself is saved to the
+Desktop as `.mov`, and its `.txt` says it is not a master and why. A win is
+never lost to a renderer.
 
 - `LEVELS` is a list of levels from 1 (Settler) to 8 (Deity), or `all`.
   `SKIP_VICTORIES` is a list from `science`, `culture`, `domination`,
@@ -188,13 +224,20 @@ a game that ended with no result are deleted as soon as the game is over.
 - `AREA` is optional: `row` (the default) films the game's window and what is
   beside it at the same height, which is where the mirror's Chrome window is
   put; `game` films the game's window alone; `screen` the whole display.
-- The film is the screen as the game was played, uncut, from the moment the
-  seat loads until the harness lets go of the game after the victory film. A
-  game reloaded as `<tag>-contN` is saved as `part 1 of 2`, `part 2 of 2`.
+- The recording runs until the harness lets go of the game after the victory
+  film. It starts when the game's journal does, two to three seconds before
+  turn 1, on the level the harness was asked to play (`--difficulty` on its
+  command line); the game's own `seat` record then confirms the level, and a
+  recording of a game that turns out to be at another level is dropped. A
+  game whose asked level cannot be read is recorded from its seat record, a
+  turn or two in.
 - It costs disk while a game is in play: about 5 MB a second for the game's
   row of a 3456-pixel display, so 4.5 GB for a 15-minute game, gone again
   when a game that is not kept ends. Nothing is recorded with under 40 GB
-  free, and a recording stops at 10 GB.
+  free, and a recording stops at 10 GB. The recordings of the six newest
+  mastered wins stay under `~/civvis-civ6-runs/win-clips/mastered/`, each
+  with what its master was made from; `win_clip_master.py <that folder>`
+  makes the master again.
 - `~/.civvis-clips-off` turns it off without touching the rule. A host with
   the installed clip recorder (`~/.local/share/civvis-clip-recorder`) is left
   to that recorder.
@@ -205,7 +248,11 @@ Desktop access are the Terminal's, and a launchd job has neither. The host
 starts it when the rule file exists, including one written while the lane is
 running, and adopts one already running. Its log is
 `~/Library/Logs/civvis-win-clips.log`; what it kept and discarded is in
-`~/civvis-civ6-runs/win-clips/win-clips.jsonl`.
+`~/civvis-civ6-runs/win-clips/win-clips.jsonl`. A master being made writes
+`master.log` in its game's folder under `win-clips/staging/`, and
+`civvis-games status` names the game on its `win clips:` line. Stopping the
+keeper ends a recording so that its film is written, and leaves a master at
+its work: the next keeper waits for it.
 
 ## A seat that sleeps plays nothing
 

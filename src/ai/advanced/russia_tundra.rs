@@ -16,11 +16,10 @@
 //! decision. `capital-leaves-the-frost` already leaves Russia alone, on the
 //! same reasoning.
 //!
-//! The gene adds the two yields to each workable Tundra plot in the forecast,
-//! and to the plot's neighbours in the prefilter so a top-N scan keeps the
-//! seat the full score would prefer. The founding plot itself is left out,
-//! because what the City Center keeps of this modifier has not been read from
-//! the host.
+//! Apply both yields to the founding plot after the City Center minimum.
+//! Kazan on wooded flat Tundra (civvis-t12-20261207T120421Z, turn 23)
+//! lost the Woods and paid 2 Food, 2 Production and 1 Faith. The shortlist
+//! and the growth forecast both credit the center and the worked ring.
 //!
 //! `data/civs.json` still models Mother Russia as a flat +1 Faith and +1
 //! Production per city, so a headless read of a Russian seat can show this
@@ -54,15 +53,22 @@ impl AdvancedAi {
         }
     }
 
-    /// The prefilter's share of the same credit: each neighbour at the
-    /// prefilter's own weight of 1, so the top-N cut cannot drop a site the
-    /// forecast would rank first. Zero whenever the tile credit is.
+    /// Use the shortlist's own weights for the free center and its neighbors.
     pub(super) fn mother_russia_prefilter_credit(&self, g: &Game, pid: usize, pos: Pos) -> f64 {
-        g.nbrs(pos)
+        if !self.russia_settles_the_tundra
+            || g.players.get(pid).is_none_or(|seat| seat.civ != "Russia")
+        {
+            return 0.0;
+        }
+        let credit =
+            |tile| Self::settlement_yield_value(self.mother_russia_tile_yields(g, pid, tile));
+        let ring: f64 = g
+            .nbrs(pos)
             .into_iter()
             .filter_map(|neighbour| g.map.get(neighbour))
-            .map(|tile| Self::settlement_yield_value(self.mother_russia_tile_yields(g, pid, tile)))
-            .sum()
+            .map(credit)
+            .sum();
+        ring + Self::PREFILTER_CENTER_WEIGHT * credit(&g.map.tiles[&pos])
     }
 }
 

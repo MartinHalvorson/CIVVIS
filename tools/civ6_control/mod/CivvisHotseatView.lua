@@ -30,9 +30,9 @@
 --  * The visibility events (`JUDGED`): the engine tells the screen what comes
 --    into view, and once in a while that is what the PLAYING seat came to see,
 --    whoever the observer is (CivvisHotseatObserver.lua, "AND WHICH UNITS").
---    While the view is held another seat's turn, a state an event gives is
---    never more than the view seat's own on that plot: an event can hide a
---    banner or a flag, never show what the person does not see.
+--    During the wait the view seat's sight bounds every event. A temporary
+--    observer's hide can leave a visible flag alone only while the person
+--    still sees that particular live unit.
 --
 -- Clicks: none reach these layers while the cover is up (it consumes every
 -- input), and in the person's own turn the view seat is the local player.
@@ -93,31 +93,47 @@ local function stateAt(seat, x, y)
 end
 -- Whether a seat sees a unit (a stealthy one on a plot in sight is not seen).
 local function seesUnit(seat, unit)
-	local seen = false;
-	pcall(function()
+	local ok, seen = pcall(function()
 		local vis = PlayersVisibility[seat];
-		if not vis:IsVisible(unit:GetX(), unit:GetY()) then return; end
-		seen = true;
-		if type(vis.IsUnitVisible) == "function" then seen = vis:IsUnitVisible(unit) == true; end
+		return vis:IsVisible(unit:GetX(), unit:GetY()) == true and vis:IsUnitVisible(unit) == true
+			and not unit:IsDead() and not unit:IsDelayedDeath();
 	end);
-	return seen;
+	return ok and seen == true;
+end
+-- UnitFlagManager.lua:560–580, 697–728, 1117–1127. Hiding and immediately
+-- showing starts two fades even within one publish. Keep the position and
+-- icon stack updates by passing the flag's existing state to the handler.
+-- A hide can never introduce a flag. Combat's separate force-hide stays put.
+local function flagShowing(owner, unitID)
+	if NAME ~= "UnitFlagManager" or type(GetUnitFlag) ~= "function" then return false; end
+	local ok, showing = pcall(function()
+		local flag = GetUnitFlag(owner, unitID);
+		return flag ~= nil and flag.m_eVisibility == VISIBLE and flag.m_IsCurrentlyVisible == true;
+	end);
+	return ok and showing == true;
 end
 local function lower(state, own)
 	if type(state) ~= "number" then return state; end
 	if own < state then return own; end
 	return state;
 end
-local judged = { lowered = 0, dropped = 0 };
+local judged = { lowered = 0, dropped = 0, steady = 0 };
 -- Each takes the event's arguments and gives them back, the state never
 -- above the view seat's own; `false` drops the event.
 local JUDGED = {
 	UnitVisibilityChanged = function(seat, owner, unitID, state, ...)
-		if state == HIDDEN or owner == seat then return true, owner, unitID, state, ...; end
+		if owner == seat then return true, owner, unitID, state, ...; end
+		local hold = (state == HIDDEN or state == REVEALED) and flagShowing(owner, unitID);
+		if state == HIDDEN and not hold then return true, owner, unitID, state, ...; end
 		local unit = nil;
 		pcall(function() unit = UnitManager.GetUnit(owner, unitID); end);
-		if unit ~= nil and not seesUnit(seat, unit) then
-			judged.lowered = judged.lowered + 1;
+		if unit == nil or not seesUnit(seat, unit) then
+			if state ~= HIDDEN then judged.lowered = judged.lowered + 1; end
 			return true, owner, unitID, HIDDEN, ...;
+		end
+		if hold then
+			judged.steady = judged.steady + 1;
+			return true, owner, unitID, VISIBLE, ...;
 		end
 		return true, owner, unitID, state, ...;
 	end,
@@ -277,6 +293,22 @@ local function loaded()
 end
 if not loaded() then pcall(function() include(NAME); end); end
 
+-- CIVVIS occupies human slots. UnitFlagManager.lua:377–382, 530–554,
+-- 1680–1710 and 1877–1888 therefore dim those rivals to 65% when they
+-- spend their moves and brighten them again on restoration. Only the
+-- person needs a readiness indicator. Leave actual visibility alone.
+if NAME == "UnitFlagManager" and type(UnitFlag) == "table" and type(UnitFlag.UpdateReadyState) == "function" then
+	local ready = UnitFlag.UpdateReadyState;
+	UnitFlag.UpdateReadyState = function(flag, ...)
+		local seat = viewSeat();
+		if seat ~= nil and flag.m_Player and type(flag.m_Player.GetID) == "function"
+				and flag.m_Player:GetID() ~= seat and type(flag.SetDim) == "function" then
+			return flag:SetDim(false);
+		end
+		return ready(flag, ...);
+	end;
+end
+
 -- What each layer is told again when the seat it draws changes, from that
 -- seat's own visibility (the shipped hotload paths, and what they leave out).
 local function eachUnit(visit)
@@ -284,6 +316,79 @@ local function eachUnit(visit)
 		local owner = player:GetID();
 		for _, unit in player:GetUnits():Members() do pcall(visit, owner, unit); end
 	end
+end
+-- WorldViewIconsManager.lua:292–305, 365–412 draws newly revealed
+-- resources on research. PlotInfo.lua:525–568 caches yield icons separately
+-- and only changes plots named in PlotYieldChanged. A discovery can arrive
+-- without that event. Use the resource icon as the notification and read
+-- the person's own GetYield amounts after the batch, as PlotToolTip.lua:802
+-- does. Never ask for an amount while the playing seat is somebody else's.
+local function followResources()
+	local draw = SetResourceIcon;
+	if type(draw) ~= "function" then return; end
+	local pending, viewer = {}, nil;
+	-- PlotInfo.lua:21–31 and 472–521. The game draws one stack per yield
+	-- in database order, with numbers above five shown on the fifth icon.
+	local names = { YIELD_FOOD = "Food", YIELD_PRODUCTION = "Production", YIELD_GOLD = "Gold",
+		YIELD_SCIENCE = "Science", YIELD_CULTURE = "Culture", YIELD_FAITH = "Faith" };
+	local function repaint(seat, id, kind)
+		if PlayerVisibilityManager == nil or VisibilityLayerTypes == nil or UILens == nil then return; end
+		local sight = PlayerVisibilityManager.GetPlayerVisibility(seat);
+		if sight == nil or sight:GetState(id) ~= VISIBLE
+				or sight:GetLayerValue(VisibilityLayerTypes.RESOURCES, id) ~= kind then return; end
+		local player, resource = Players[seat], GameInfo.Resources[kind];
+		if player:GetResources():IsResourceVisible(resource.Hash) ~= true then return; end
+		if resource.PrereqTech and
+				player:GetTechs():HasTech(GameInfo.Technologies[resource.PrereqTech].Index) ~= true then return; end
+		if resource.PrereqCivic and
+				player:GetCulture():HasCivic(GameInfo.Civics[resource.PrereqCivic].Index) ~= true then return; end
+		local plot = Map.GetPlotByIndex(id);
+		local district = plot:GetDistrictType();
+		if district ~= -1 and district ~= GameInfo.Districts.DISTRICT_CITY_CENTER.Index then return; end
+		local icons = {};
+		for row in GameInfo.Yields() do
+			local amount = plot:GetYield(row.Index);
+			if amount > 0 then
+				local name = names[row.YieldType];
+				if not name then return; end
+				local key = "Yield_" .. name .. "_" .. (amount > 5 and 5 or amount);
+				local variation = {};
+				if amount > 5 then
+					variation[1] = { "Yield_Variation_" .. (amount > 11 and "Many" or amount), id };
+				end
+				icons[#icons + 1] = { key, variation };
+			end
+		end
+		if type(UILens.SetLayerHexesArea) ~= "function" then return; end
+		local layer = UILens.CreateLensLayerHash("Yield_Icons");
+		local plots = { id };
+		UILens.ClearHexes(layer, plots);
+		for _, icon in ipairs(icons) do
+			UILens.SetLayerHexesArea(layer, seat, plots, icon[2], icon[1]);
+		end
+	end
+	local function note(plot, kind, state)
+		local seat = viewSeat();
+		if seat == nil or state ~= VISIBLE then return; end
+		local resource = GameInfo.Resources[kind];
+		if not resource or (not resource.PrereqTech and not resource.PrereqCivic) then return; end
+		if viewer ~= seat then pending, viewer = {}, seat; end
+		pending[plot:GetIndex()] = kind;
+	end
+	local function flush()
+		if viewer == nil then return; end
+		if viewer ~= viewSeat() then pending, viewer = {}, nil; return; end
+		if viewer ~= realLocal() then return; end
+		local plots, seat = pending, viewer;
+		pending, viewer = {}, nil;
+		for id, kind in pairs(plots) do pcall(repaint, seat, id, kind); end
+	end
+	realEvents.GameCoreEventPublishComplete.Add(flush);
+	realEvents.LocalPlayerTurnBegin.Add(flush);
+	SetResourceIcon = function(instance, plot, kind, state)
+		pcall(note, plot, kind, state);
+		return draw(instance, plot, kind, state);
+	end;
 end
 if NAME == "UnitFlagManager" then
 	CivvisView.reload = function(seat)
@@ -323,6 +428,7 @@ elseif NAME == "CityBannerManager" then
 	end;
 elseif NAME == "WorldViewIconsManager" then
 	CivvisView.reload = function() Rebuild(); end;
+	pcall(followResources);
 elseif NAME == "MapPinManager" then
 	CivvisView.reload = function() Refresh(); end;
 end
@@ -342,7 +448,7 @@ pcall(function()
 	ExposedMembers.CivvisView.armed[NAME] = armed;
 	ExposedMembers.CivvisView.counts = ExposedMembers.CivvisView.counts or {};
 	ExposedMembers.CivvisView.counts[NAME] = function()
-		return rebuilt.count, rebuilt.skipped, judged.lowered, judged.dropped;
+		return rebuilt.count, rebuilt.skipped, judged.lowered, judged.dropped, judged.steady;
 	end;
 end);
 print("CivvisHotseatView: " .. NAME .. (armed and " armed" or " NOT armed (shipped script missing)"));
