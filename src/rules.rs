@@ -782,10 +782,15 @@ pub struct BuildingSpec {
     /// plain yields (production modifiers, combat strength, tourism, etc.).
     #[serde(default)]
     pub effects: crate::effect_map::EffectMap,
-    /// Worship buildings are selected by this religion belief and purchased
-    /// with Faith rather than constructed with Production.
+    /// Worship buildings are unlocked by this religion belief. Civilization VI
+    /// sells them for Faith and builds them with Production alike: no shipped
+    /// worship building sets `MustPurchase`, and the host's production menu
+    /// offers the Mosque at its 190 Production. Faith-only worship buildings
+    /// were the Civilization V rule.
     #[serde(default)]
     pub worship_belief: Option<Name>,
+    /// The game's `MustPurchase`: bought, never produced. No building this
+    /// ruleset ships sets it.
     #[serde(default)]
     pub purchase_only: bool,
 }
