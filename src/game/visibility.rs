@@ -1335,15 +1335,15 @@ impl Game {
     /// every turn compared every tile in sight with its memory again.
     fn tile_memory_stamp(&self, pid: usize) -> u64 {
         let seat = &self.players[pid];
-        let mut key = vision_key(&[
+        // A capture changes the owner stored for a tile even if its city
+        // id on the map stays put. Share that roster check across seats,
+        // including the second stamp taken after recording new ground.
+        vision_key(&[
             self.track_fog_memory as u64,
             seat.explored.len() as u64,
             seat.remembered_tiles.len() as u64,
-        ]);
-        for city in self.cities.values() {
-            key = vision_key(&[key, city.id as u64, city.owner as u64]);
-        }
-        key
+            self.cities.location_stamp(),
+        ])
     }
 
     /// Everything shared by every seat's remembered map.
@@ -1599,7 +1599,6 @@ impl Game {
         // border or chop anywhere sent every seat back over all of its sight.
         // A chain the log cannot follow (another branch, a whole-map write)
         // still walks everything.
-        let tile_stamp = self.tile_memory_stamp(pid);
         let mut reconciled: Option<TileBits> = None;
         // Whether every tile `reconciled` keeps was already marked seen this
         // turn. When it was not, the pass marks all of `visible`.
@@ -1611,7 +1610,7 @@ impl Game {
             if under.stamp == stamp && visible.is_subset_of(&under.sight) {
                 return;
             }
-            if under.tiles == tile_stamp {
+            if under.tiles == self.tile_memory_stamp(pid) {
                 if let Some(written) = self.map.tiles.writes_since(under.chain) {
                     let mut kept = under.covered.clone();
                     for position in written {

@@ -42,6 +42,11 @@ fn improved_ground_keeps_the_industry_and_strategic_exceptions() {
     let industry = crate::name!("industry");
     let mine = crate::name!("mine");
     game.players[0].techs.insert(crate::name!("currency"));
+    assert!(game.valid_builder_improvements(0, site).is_empty());
+    assert!(game
+        .valid_improvements_among(0, site, Some(&[industry]))
+        .is_empty());
+    game.game_modes.insert("monopolies".to_owned());
     assert_eq!(game.valid_builder_improvements(0, site), [industry]);
     assert_eq!(
         game.valid_improvements_among(0, site, Some(&[industry])),

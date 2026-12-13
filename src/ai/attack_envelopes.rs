@@ -568,21 +568,7 @@ impl BasicAi {
 
     /// The cities as `attack_reach` sees them: identity, owner and place.
     pub(crate) fn envelope_city_fingerprint(g: &Game) -> u64 {
-        g.cities.envelope_stamp(|| {
-            let mut hash = FINGERPRINT_SEED;
-            for city in g.cities.values() {
-                for value in [
-                    u64::from(city.id),
-                    city.owner as u64,
-                    city.pos.0 as u64,
-                    city.pos.1 as u64,
-                ] {
-                    hash = (hash ^ value).wrapping_mul(FINGERPRINT_SEED);
-                    hash ^= hash >> 29;
-                }
-            }
-            hash
-        })
+        g.cities.location_stamp()
     }
 
     pub(super) fn compute_enemy_attack_envelopes(

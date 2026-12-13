@@ -58,6 +58,9 @@ OFF_VALUES = ("0", "off", "false", "no")
 REFUSED_TAG = re.compile(r'--with treatment "([^"]+)"')
 #: The most tags one launch drops before it adds none.
 MOST_REFUSED = 40
+#: What `civvis_orders` says when every `--with` it is given already plays in
+#: its deployment genome (`--with treatment(s) "x" already ship in ...`).
+SHIPPED = "already ship in the deployment genome"
 #: Additive science Embassy extension: v2 keeps v1's Domination path and adds
 #: the Science path. A host can keep its v1 arm while only Science seats opt in.
 ADDITIVE_LANE_PAIRS = {"embassy-finds-the-capital-2": "embassy-finds-the-capital"}
@@ -180,7 +183,7 @@ def armed(binary: Path, with_: list[str], without: list[str], adds: list[str],
         if done.returncode == 0:
             return keep, notes
         said = (done.stderr or "").strip()
-        if "already ship in the deployment genome" in said:
+        if SHIPPED in said:
             return [], notes + ["every listed gene already ships in this decider's deployment "
                                 "genome; no lane gene added"]
         named = REFUSED_TAG.search(said)
@@ -191,6 +194,36 @@ def armed(binary: Path, with_: list[str], without: list[str], adds: list[str],
         notes.append(f"{named[1]}: this decider does not know it or cannot force it")
         keep.remove(named[1])
     return [], notes + [f"more than {MOST_REFUSED} lane genes refused; no lane gene added"]
+
+
+def shipped(binary: Path, tags: list[str], run=None) -> tuple[list[str], list[str]]:
+    """The `tags` the decider at `binary` already plays from its deployment
+    genome, and a note for each that could not be asked.
+
+    A mod-key gene (one the agent reads, `civ6_play.MOD_KEY_GENES`) is on in a
+    game when the run forces it or when the ledger ships it. `civvis_orders`
+    refuses a `--with` list of shipped genes only, and `additions` and `armed`
+    keep a shipped tag out of a lane's additions, so a shipped mod-key gene
+    is never on the run's list, and the key read from that list stayed off:
+    `culture-and-religion-race-the-congress` shipped in the ledger's genome
+    and all 19 live Religious and 4 Culture seats of 2026-12-11/12 cast their
+    Congress ballots with `congress_racer` false. Each tag is asked alone,
+    on an empty board; the refusal naming the deployment genome is the
+    answer, and any other result means not shipped."""
+    run = run or subprocess.run
+    found: list[str] = []
+    for tag in tags:
+        with tempfile.TemporaryDirectory(prefix="civvis-shipped-probe-") as probe:
+            try:
+                # Never the caller's stdin: the empty board is all it is given.
+                done = run([str(binary), "--mirror", probe, "--with", tag], capture_output=True,
+                           text=True, timeout=60, check=False, stdin=subprocess.DEVNULL)
+            except (OSError, subprocess.SubprocessError) as error:
+                return found, [f"the decider could not be asked ({error}); "
+                               "no shipped mod gene read"]
+        if done.returncode != 0 and SHIPPED in (done.stderr or ""):
+            found.append(tag)
+    return found, []
 
 
 def describe(lane: str, path: Path, listed: int, added: list[str], notes: list[str],

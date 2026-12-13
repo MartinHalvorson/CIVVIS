@@ -2693,6 +2693,43 @@ fn online_congress_uses_the_host_cost_curve_for_actions_and_refunds() {
 }
 
 #[test]
+fn online_congress_respects_the_diplomatic_switch_when_it_sets_the_agenda() {
+    let mut start = game_with_capitals(3, 4_134, 300);
+    start.game_speed = GameSpeed::Online;
+    for era in 2..=8 {
+        let mut enabled = start.clone();
+        enabled.world_era = era;
+        enabled.victory_conditions.diplomatic = true;
+        let mut disabled = enabled.clone();
+        disabled.victory_conditions.diplomatic = false;
+        assert_eq!(
+            enabled.regular_congress_candidates(),
+            disabled.regular_congress_candidates()
+        );
+        enabled.convene_congress();
+        disabled.convene_congress();
+
+        let ordinary = &disabled.congress.as_ref().unwrap().resolutions;
+        let agenda = &enabled.congress.as_ref().unwrap().resolutions;
+        assert_eq!(ordinary.len(), 2);
+        assert!(ordinary.iter().all(|r| r.id != "world_leader"));
+        assert_eq!(ordinary, &agenda[..2]);
+        if era < 5 {
+            assert_eq!(agenda.len(), 2);
+        } else {
+            assert_eq!(agenda.len(), 3);
+            assert_eq!(agenda[2].id, "world_leader");
+        }
+        let id = ordinary[0].id.clone();
+        let choice = ordinary[0].choices[0].clone();
+        assert!(disabled
+            .do_congress_vote(0, "world_leader", "A:0", 1)
+            .is_err());
+        disabled.do_congress_vote(0, &id, &choice, 1).unwrap();
+    }
+}
+
+#[test]
 fn congress_generates_two_stock_outcome_target_proposals_by_era() {
     let mut g = game_with_capitals(3, 4_131, 300);
     g.world_era = 2;
