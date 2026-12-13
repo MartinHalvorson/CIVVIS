@@ -144,32 +144,38 @@ impl Game {
     /// Eureka (techs) or Inspiration (civics) boosts on `n` random
     /// not-yet-boosted entries.
     pub(super) fn grant_random_boosts(&mut self, pid: usize, n: usize, techs: bool) {
-        for _ in 0..n {
-            let cands: Vec<Name> = if techs {
-                self.rules
-                    .techs
-                    .keys()
-                    .filter(|name| {
-                        let p = &self.players[pid];
-                        !p.techs.contains(*name) && !p.boosted_techs.contains(*name)
-                    })
-                    .copied()
-                    .collect()
-            } else {
-                self.rules
-                    .civics
-                    .keys()
-                    .filter(|name| {
-                        let p = &self.players[pid];
-                        !p.civics.contains(*name) && !p.boosted_civics.contains(*name)
-                    })
-                    .copied()
-                    .collect()
-            };
-            if cands.is_empty() {
-                return;
-            }
-            let name = cands[self.rng.below(cands.len())];
+        self.grant_boosts_in_eras(pid, n, techs, [0, usize::MAX]);
+    }
+
+    pub(super) fn grant_boosts_in_eras(
+        &mut self,
+        pid: usize,
+        n: usize,
+        techs: bool,
+        [start, end]: [usize; 2],
+    ) {
+        if n == 0 {
+            return;
+        }
+        let p = &self.players[pid];
+        let (tree, learned, boosted) = if techs {
+            (&self.rules.techs, &p.techs, &p.boosted_techs)
+        } else {
+            (&self.rules.civics, &p.civics, &p.boosted_civics)
+        };
+        let mut candidates: Vec<Name> = tree
+            .iter()
+            .filter(|(name, node)| {
+                (start..=end).contains(&node.era)
+                    && !learned.contains(*name)
+                    && !boosted.contains(*name)
+            })
+            .map(|(name, _)| *name)
+            .collect();
+        // One scan per award. Preserve the order of the remaining nodes so
+        // the same random draw still picks the same technology or civic.
+        for _ in 0..n.min(candidates.len()) {
+            let name = candidates.remove(self.rng.below(candidates.len()));
             if techs {
                 self.grant_eureka(pid, name);
             } else {
@@ -678,6 +684,22 @@ impl Game {
         }
     }
 
+    /// A free technology can also finish the current research and give
+    /// teammates a Eureka. Do not pay those effects again for a known node.
+    pub(super) fn grant_free_technology(&mut self, pid: usize, node: Name) {
+        let player = &mut self.players[pid];
+        if !player.techs.insert(node) {
+            return;
+        }
+        player.boosted_techs.remove(&node);
+        if player.research.as_deref() == Some(node.as_str()) {
+            player.research = None;
+            player.research_progress = 0.0;
+        }
+        self.apply_tree_completion(pid, true, &node, true);
+        self.share_team_technology_boost(pid, &node);
+    }
+
     pub(super) fn complete_random_nodes(&mut self, pid: usize, amount: usize, technologies: bool) {
         for _ in 0..amount {
             let candidates: Vec<Name> = if technologies {
@@ -700,16 +722,7 @@ impl Game {
             }
             let node = candidates[self.rng.below(candidates.len())];
             if technologies {
-                let first = self.players[pid].techs.insert(node);
-                self.players[pid].boosted_techs.remove(&node);
-                if self.players[pid].research.as_deref() == Some(node.as_str()) {
-                    self.players[pid].research = None;
-                    self.players[pid].research_progress = 0.0;
-                }
-                self.apply_tree_completion(pid, true, &node, first);
-                if first {
-                    self.share_team_technology_boost(pid, &node);
-                }
+                self.grant_free_technology(pid, node);
             } else {
                 let first = self.players[pid].civics.insert(node);
                 self.players[pid].boosted_civics.remove(&node);

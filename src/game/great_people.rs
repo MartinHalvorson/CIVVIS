@@ -1066,13 +1066,13 @@ impl Game {
             }
         }
         if let Some(amount) = spec.effects.get("tech_boosts") {
-            self.grant_random_boosts(pid, *amount as usize, true);
+            self.grant_great_person_boosts(pid, *amount as usize, spec.boost_targets.as_deref());
         }
         if let Some(amount) = spec.effects.get("modern_atomic_tech_boosts") {
-            self.grant_random_tech_boosts_in_eras(pid, *amount as usize, 5, 6);
+            self.grant_boosts_in_eras(pid, *amount as usize, true, [5, 6]);
         }
         if let Some(amount) = spec.effects.get("modern_tech_boosts") {
-            self.grant_random_tech_boosts_in_eras(pid, *amount as usize, 5, 5);
+            self.grant_boosts_in_eras(pid, *amount as usize, true, [5, 5]);
         }
         if let Some(amount) = spec.effects.get("city_production") {
             if let Some(cid) = self
@@ -1359,31 +1359,30 @@ impl Game {
         }
     }
 
-    fn grant_random_tech_boosts_in_eras(
+    fn grant_great_person_boosts(
         &mut self,
         pid: usize,
         n: usize,
-        minimum_era: usize,
-        maximum_era: usize,
+        targets: Option<&crate::rules::GreatPersonBoostTargets>,
     ) {
-        for _ in 0..n {
-            let candidates: Vec<Name> = self
-                .rules
-                .techs
-                .iter()
-                .filter(|(name, tech)| {
-                    (minimum_era..=maximum_era).contains(&tech.era)
-                        && !self.players[pid].techs.contains(*name)
-                        && !self.players[pid].boosted_techs.contains(*name)
-                })
-                .map(|(name, _)| *name)
-                .collect();
-            if candidates.is_empty() {
-                return;
+        let Some(targets) = targets else {
+            self.grant_random_boosts(pid, n, true);
+            return;
+        };
+        for &tech in targets.technologies.iter().take(n) {
+            if !self.rules.techs.contains_key(tech) || self.players[pid].techs.contains(&tech) {
+                continue;
             }
-            let name = candidates[self.rng.below(candidates.len())];
-            self.grant_eureka(pid, name);
+            if targets.grant_if_boosted && self.players[pid].boosted_techs.contains(&tech) {
+                self.grant_free_technology(pid, tech);
+            } else {
+                self.grant_eureka(pid, tech);
+            }
         }
+        let random = n.saturating_sub(targets.technologies.len());
+        let eras = targets.eras.unwrap_or([0, usize::MAX]);
+        self.grant_boosts_in_eras(pid, random, true, eras);
+        self.grant_boosts_in_eras(pid, targets.inspirations, false, eras);
     }
 
     // -------------------------------------------------- city-state envoys

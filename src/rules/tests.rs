@@ -389,9 +389,11 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // The Deity rung gains `barb_field_techs`, the turn by which half of a
     // live Deity table's rivals know each technology: the clock the
     // tournament's Barbarians know technology by.
+    // Ten Scientists use the named technologies and era windows of their
+    // Gathering Storm actions, including the Inspiration from Omar Khayyam.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:b8dc0006b876faef"
+        "fnv1a64:af71a22fbcc92e9e"
     );
 }
 
