@@ -3111,6 +3111,21 @@ def refresh_managed_worker(repo: Path) -> None:
         atomic_write(target, source, executable=True)
 
 
+def partial_clone_fetch_options(repo: Path) -> Tuple[str, ...]:
+    """Limit delta searches on large local artifacts during a blobless refresh."""
+    if git(repo, "config", "--type=bool", "--get", "remote.origin.promisor", check=False) != "true":
+        return ()
+    if git(repo, "config", "--get", "remote.origin.partialclonefilter", check=False) != "blob:none":
+        return ()
+    # A promisor fetch may repack large tournament files that are already
+    # here. Only override the default for this fetch. Respect settings from
+    # every scope and leave the command alone if the lookup itself failed.
+    configured = run(("git", "-C", str(repo), "config", "--get", "core.bigFileThreshold"), check=False)
+    if configured.returncode != 1:
+        return ()
+    return ("-c", "core.bigFileThreshold=1m")
+
+
 def refresh_repository(repo: Path, *, wait_seconds: float = 0.0) -> Dict[str, Any]:
     root = repo_root(repo)
     with FreshnessLock(root, wait_seconds=wait_seconds) as acquired:
@@ -3124,7 +3139,7 @@ def refresh_repository(repo: Path, *, wait_seconds: float = 0.0) -> Dict[str, An
             "attempted_at": utc_now(),
         }
         try:
-            git(root, "fetch", "--prune", "origin")
+            git(root, *partial_clone_fetch_options(root), "fetch", "--prune", "origin")
             origin_main = git(root, "rev-parse", f"origin/{DEFAULT_BRANCH}")
             report["fetched_at"] = utc_now()
             report["origin_main"] = origin_main

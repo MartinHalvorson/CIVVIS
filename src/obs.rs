@@ -326,6 +326,14 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
     let revealed = revealed_resources(g, pid, omniscient);
     let marks_asked = tile_marks_asked();
     let as_marks = marks_asked.is_some();
+    // In a full spectator frame, both sight lists are the positions of the
+    // tiles in this very order. Only a reader that can restore the lists
+    // after applying its tile patch may use this representation.
+    let mut sight_from_tiles = omniscient
+        && !interactive
+        && marks_asked
+            .as_ref()
+            .is_some_and(|request| request.sight_from_tiles);
     let mut tile_docs: Vec<TileDoc> = Vec::new();
     let tiles: Vec<Value> = explored
         .iter()
@@ -354,6 +362,7 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
             };
             let planned = planned.get(pos).copied().filter(|_| live);
             if as_marks {
+                sight_from_tiles &= tile.pos == *pos;
                 tile_docs.push(tile_doc(
                     g,
                     tile,
@@ -377,9 +386,10 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
         })
         .collect();
     let mut camps_from_docs: Vec<Value> = Vec::new();
-    if let Some(held) = marks_asked {
+    if let Some(request) = marks_asked {
+        sight_from_tiles &= tile_docs.len() == vis.len();
         let marks: Vec<u64> = tile_docs.iter().map(tile_mark::mark_of).collect();
-        let held = held.filter(|held| held.len() == marks.len());
+        let held = request.held.filter(|held| held.len() == marks.len());
         let values = tile_docs
             .iter()
             .enumerate()
@@ -1239,6 +1249,10 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
     observation["map"]["tiles"] = Value::Array(tiles);
     observation["units"] = Value::Array(units);
     observation["cities"] = Value::Array(cities);
+    if sight_from_tiles {
+        observation["map"]["sight_from_tiles"] = Value::Bool(true);
+        return observation;
+    }
     // The spectator set came straight from the tile keys. A player's
     // remembered positions still need to be clipped to the current map.
     let on_map = |pos: &&Pos| omniscient || g.map.tiles.contains_key(pos);
@@ -2026,6 +2040,8 @@ struct TileDoc<'a> {
     flooded: bool,
     hills: bool,
     improvement: Option<Name>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    improvement_yields: Option<Box<crate::rules::Yields>>,
     owner: Option<usize>,
     owner_city: Option<u32>,
     owner_city_name: Option<&'a str>,
@@ -2116,6 +2132,10 @@ fn tile_doc<'a>(
         flooded: tile.flooded,
         hills: tile.hills,
         improvement: tile.improvement,
+        // Only a live Pasture needs a research-aware override. Do not send
+        // a current owner's research through a remembered tile.
+        improvement_yields: (live && tile.improvement == Some(crate::name!("pasture")))
+            .then(|| Box::new(g.pasture_yields(tile, owner))),
         owner,
         owner_city: tile.owner_city,
         owner_city_name,
@@ -2139,8 +2159,13 @@ fn tile_doc<'a>(
         terrain: tile.terrain,
         tourism: live.then(|| round1(tourism_by_tile.get(&tile.pos).copied().unwrap_or(0.0))),
         wonder: tile.wonder,
-        yields: (live && g.map.tiles.contains_key(&tile.pos))
-            .then(|| g.workable_tile_yields(tile.pos)),
+        yields: (live && g.map.tiles.contains_key(&tile.pos)).then(|| {
+            if tile.resource.is_some() && resource.is_none() {
+                g.unrevealed_tile_yields(tile)
+            } else {
+                g.workable_tile_yields(tile.pos)
+            }
+        }),
     }
 }
 
@@ -2189,9 +2214,14 @@ impl FrameTileMarks {
     }
 }
 
-enum MarkRequest {
+struct TileRequest {
     /// The marks of the tiles the page holds, if it holds a frame.
-    Asked(Option<Vec<u64>>),
+    held: Option<Vec<u64>>,
+    sight_from_tiles: bool,
+}
+
+enum MarkRequest {
+    Asked(TileRequest),
     Answered(FrameTileMarks),
 }
 
@@ -2206,11 +2236,26 @@ thread_local! {
 /// cannot be sent a patch). A tile is built as a `Value` when the page holds
 /// no tiles, holds a different number of them, or holds a different mark for
 /// it: exactly the tiles a delivery comparing the same marks sends.
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn with_tile_marks<T>(
     held: Option<Vec<u64>>,
     observe: impl FnOnce() -> T,
 ) -> (T, Option<FrameTileMarks>) {
-    TILE_MARKS.with(|slot| *slot.borrow_mut() = Some(MarkRequest::Asked(held)));
+    with_frame_tiles(held, false, observe)
+}
+
+/// Mark a frame's tiles and optionally let a full-map spectator derive
+/// visibility from them. Seated views always carry their own sight lists.
+pub(crate) fn with_frame_tiles<T>(
+    held: Option<Vec<u64>>,
+    sight_from_tiles: bool,
+    observe: impl FnOnce() -> T,
+) -> (T, Option<FrameTileMarks>) {
+    let request = TileRequest {
+        held,
+        sight_from_tiles,
+    };
+    TILE_MARKS.with(|slot| *slot.borrow_mut() = Some(MarkRequest::Asked(request)));
     let answer = observe();
     let tiles = TILE_MARKS.with(|slot| match slot.borrow_mut().take() {
         Some(MarkRequest::Answered(tiles)) => Some(tiles),
@@ -2219,12 +2264,12 @@ pub(crate) fn with_tile_marks<T>(
     (answer, tiles)
 }
 
-/// The held marks, if this observation is the first asked to mark its tiles.
-fn tile_marks_asked() -> Option<Option<Vec<u64>>> {
+/// The request, if this observation is the first asked to mark its tiles.
+fn tile_marks_asked() -> Option<TileRequest> {
     TILE_MARKS.with(|slot| {
         let mut slot = slot.borrow_mut();
         match slot.take() {
-            Some(MarkRequest::Asked(held)) => Some(held),
+            Some(MarkRequest::Asked(request)) => Some(request),
             other => {
                 *slot = other;
                 None

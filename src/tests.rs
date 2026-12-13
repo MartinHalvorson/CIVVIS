@@ -1881,11 +1881,13 @@ fn trade_routes_and_envoys() {
         .unwrap();
     let before_government = g4.trade_capacity(0);
     g4.players[0].government = Some("merchant_republic".to_string());
-    // Merchant Republic carries two Trade Routes of its own.
-    assert_eq!(g4.trade_capacity(0), before_government + 2);
+    // Gathering Storm GovernmentModifiers lists only MERCHANT_REPUBLIC_DISTRICTS
+    // and MERCHANT_REPUBLIC_GOLD_MODIFIER for this government.
+    assert_eq!(g4.trade_capacity(0), before_government);
     g4.players[0]
         .counters
         .insert("great_person_trade_capacity".to_string(), 1);
+    assert_eq!(g4.trade_capacity(0), before_government + 1);
     assert!(g4.trade_capacity(0) > g4.active_routes(0));
     let third_pos = g4.cities[&third].pos;
     let (mut g4, third_trader) = conjure(&g4, "trader", third_pos);
