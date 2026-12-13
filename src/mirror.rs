@@ -51,6 +51,7 @@ mod dedication_history;
 mod great_people;
 use great_people::*;
 mod host_deaths;
+mod laser_power;
 mod native_builder_denials;
 pub use native_builder_denials::BuilderWorkVerb;
 mod policy_windows;
@@ -4890,6 +4891,7 @@ pub fn host_production_key(
 #[derive(Default)]
 pub(crate) struct HostMenus {
     pub buildable: BTreeMap<u32, BTreeMap<String, crate::game::HostMenuEntry>>,
+    pub laser_power_shortfalls: BTreeSet<u32>,
     pub unit_resource_prices: BTreeMap<u32, BTreeMap<String, f64>>,
     pub purchasable: BTreeMap<u32, BTreeMap<String, crate::game::HostPurchaseEntry>>,
     pub plot_purchases: BTreeMap<u32, Vec<crate::game::HostPlotPurchaseEntry>>,
@@ -4910,6 +4912,9 @@ fn host_menus_from(
             continue;
         };
         if let Some(menu) = city.buildable.as_deref() {
+            if laser_power::needs_project(city, rules) {
+                out.laser_power_shortfalls.insert(*cid);
+            }
             let mut translated = BTreeMap::new();
             let mut resource_prices = BTreeMap::new();
             let mut plots: BTreeMap<crate::name::Name, BTreeSet<crate::Pos>> = BTreeMap::new();
@@ -8753,6 +8758,7 @@ pub fn rebuild_from_state(
     // `Game::host_buildable`; wired on BOTH paths for the reason the
     // promotion blocks are.
     let menus = host_menus_from(&state.cities, &city_ids, &game.rules);
+    game.host_laser_power_shortfalls = menus.laser_power_shortfalls;
     game.replace_host_unit_resource_prices(menus.unit_resource_prices);
     game.replace_host_saved_work(menus.saved_work);
     game.host_plot_purchases = std::sync::Arc::new(menus.plot_purchases);
@@ -9503,6 +9509,7 @@ impl LiveMirror {
         );
         self.game
             .replace_host_unit_resource_prices(menus.unit_resource_prices);
+        self.game.host_laser_power_shortfalls = menus.laser_power_shortfalls;
         self.game.replace_host_saved_work(menus.saved_work);
         self.game.host_plot_purchases = std::sync::Arc::new(menus.plot_purchases);
         self.game

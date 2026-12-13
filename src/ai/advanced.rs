@@ -23259,7 +23259,7 @@ impl AdvancedAi {
             });
             let science_endgame_commitment = committed.as_ref().is_some_and(|(_, item)| {
                 Self::production_commitment_is_legal(g, pid, cid, item)
-                    && self.science_endgame_queue_authoritative(g, pid, item)
+                    && self.science_endgame_queue_authoritative(g, pid, cid, item)
             });
             // The physical-person planner runs before this governor. Its
             // fresh district has no banked production yet and can score far

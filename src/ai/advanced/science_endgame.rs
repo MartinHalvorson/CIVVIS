@@ -13,6 +13,7 @@ const LAUNCHES: [&str; 4] = [
     "exoplanet_expedition",
 ];
 const LASERS: [&str; 2] = ["lagrange_laser_station", "terrestrial_laser_station"];
+const LOGISTICS: &str = "industrial_zone_logistics";
 
 impl AdvancedAi {
     /// A Culture target does not start a space program for an idle person.
@@ -103,14 +104,50 @@ impl AdvancedAi {
         &self,
         g: &Game,
         pid: usize,
+        city: u32,
         item: &Item,
     ) -> bool {
         self.science_endgame_lane_committed(g, pid)
             && matches!(
                 item,
                 Item::Project { project }
-                    if LAUNCHES.contains(&project.as_str()) || LASERS.contains(&project.as_str())
+                    if LAUNCHES.contains(&project.as_str())
+                        || LASERS.contains(&project.as_str())
+                        || (project == LOGISTICS
+                            && g.host_laser_power_shortfalls.contains(&city)
+                            && g.players[pid].science_projects.contains("exoplanet_expedition"))
             )
+    }
+
+    /// A completed Terrestrial Laser Station adds one light-year per turn
+    /// only while its city is fully powered. Industrial Zone Logistics gives
+    /// the city full Power while active (Projects_XP2). An additional station
+    /// would increase the shortfall by five and leave the flight unchanged.
+    fn power_terrestrial_stations(
+        g: &mut Game,
+        pid: usize,
+        city: u32,
+        head: Option<&Item>,
+    ) -> bool {
+        if !g.host_laser_power_shortfalls.contains(&city) {
+            return false;
+        }
+        let item = Item::Project {
+            project: Name::new(LOGISTICS),
+        };
+        if head == Some(&item) {
+            return true;
+        }
+        // Preserve an orbital station or any unrelated commitment. Use the
+        // city's own offer and the ordinary production and refusal checks.
+        if head.is_some()
+            && !matches!(head, Some(Item::Project { project }) if project == LASERS[1])
+        {
+            return false;
+        }
+        g.host_production_turns(city, &item).is_some()
+            && g.can_produce(pid, city, &item)
+            && g.apply(pid, &Action::Produce { city, item }).is_ok()
     }
 
     /// Once the serial launch chain has reached its late research rungs, the
@@ -282,6 +319,9 @@ impl AdvancedAi {
             let mut lagrange_started = false;
             for city in cities {
                 let head = g.cities[&city].queue.first().cloned();
+                if Self::power_terrestrial_stations(g, pid, city, head.as_ref()) {
+                    continue;
+                }
                 let mut offered: Vec<Item> = LASERS
                     .into_iter()
                     .map(|project| Item::Project {

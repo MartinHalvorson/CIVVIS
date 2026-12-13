@@ -257,6 +257,73 @@ fn laser_menu(g: &mut Game, city: u32, turns: f64) {
     );
 }
 
+fn short_of_power(g: &mut Game, city: u32) {
+    let district = crate::name!("industrial_zone");
+    let pos = g.cities[&city]
+        .owned_tiles
+        .iter()
+        .copied()
+        .find(|p| *p != g.cities[&city].pos && g.map.tiles[p].district.is_none())
+        .unwrap();
+    g.map.tiles.get_mut(&pos).unwrap().district = Some(district);
+    let live = g.cities.get_mut(&city).unwrap();
+    live.districts.insert(district, pos);
+    live.buildings.push(crate::name!("factory"));
+    g.host_laser_power_shortfalls.insert(city);
+    laser_menu(g, city, 3.0);
+    Arc::make_mut(&mut g.host_buildable)
+        .get_mut(&city)
+        .unwrap()
+        .insert(
+            format!("project:{LOGISTICS}"),
+            crate::game::HostMenuEntry {
+                cost: Some(166.0),
+                turns: Some(2.0),
+            },
+        );
+}
+
+#[test]
+fn project_power_for_a_finished_station_leaves_the_other_pad_free_to_accelerate() {
+    let (mut g, a, b) = board();
+    short_of_power(&mut g, a);
+    laser_menu(&mut g, b, 2.0);
+    assert!(!g.city_is_powered(&g.cities[&a]));
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Science,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 2,
+        assessed_turn: g.turn,
+        rush: false,
+    };
+    ai.space_race_production(&mut g, 0, &plan);
+    assert_eq!(g.cities[&a].queue.first(), Some(&project(LOGISTICS)));
+    assert!(g.city_is_powered(&g.cities[&a]));
+    assert_eq!(g.cities[&b].queue.first(), Some(&project(LASERS[0])));
+    ai.advanced_production(&mut g, 0, &plan, false);
+    assert_eq!(g.cities[&a].queue.first(), Some(&project(LOGISTICS)));
+    assert!(!ai.science_endgame_queue_authoritative(&g, 0, b, &project(LOGISTICS)));
+    g.host_laser_power_shortfalls.clear();
+    ai.science_production(&mut g, 0);
+    assert_ne!(g.cities[&a].queue.first(), Some(&project(LOGISTICS)));
+}
+
+#[test]
+fn powering_a_station_requires_the_offer_and_preserves_an_orbital_project() {
+    let (mut g, a, b) = board();
+    short_of_power(&mut g, a);
+    short_of_power(&mut g, b);
+    g.cities.get_mut(&a).unwrap().queue = vec![project(LASERS[0])];
+    laser_menu(&mut g, b, 3.0);
+    let ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.science_production(&mut g, 0);
+    assert_eq!(g.cities[&a].queue.first(), Some(&project(LASERS[0])));
+    assert_ne!(g.cities[&b].queue.first(), Some(&project(LOGISTICS)));
+}
+
 /// Live Deity civvis-t7-20261125T052420Z t196: the host offered the Lagrange
 /// station to all three pad cities on a stock of Aluminum that paid for one,
 /// took the first order and refused the others, which lost the turn.
