@@ -30,10 +30,9 @@
 //! the deck protects (culture defence, a timed Nobel Peace card, the Builder
 //! window, an upgrade card, the race card, wartime Economic Union).
 //!
-//! Succession: the shipped rows carry no `replaces` for Medina Quarter or New
-//! Deal, so the deck's successor retirement can never drop Medina Quarter as
-//! someone's predecessor; a slotted Insulae is an Economic card outside the
-//! spares and is the first to make way for it.
+//! Medieval Faires retires Insulae. Suffrage retires Medina Quarter for
+//! New Deal. If an older board still holds Insulae, its Economic slot is
+//! outside the protected cards and can make way for Medina Quarter.
 //!
 //! `medina-yields-to-the-amenities` (opt-in): live Lv 8 Deity Korea Online
 //! (11-04/05), the card held a slot on 243 late turns (t100+) of the long
