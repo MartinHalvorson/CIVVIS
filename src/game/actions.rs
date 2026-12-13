@@ -6041,6 +6041,18 @@ impl Game {
         if family == crate::name!("city_center") {
             return true;
         }
+        // The district listed on a building is usually present by that
+        // exact name. Its family necessarily matches, even for a replacement.
+        // Only short-circuit a hit. A disabled instance can coexist with
+        // another member of the same family on a captured or mirrored board.
+        if city
+            .districts
+            .positions(family)
+            .iter()
+            .any(|&pos| self.district_is_active(city, family, pos))
+        {
+            return true;
+        }
         let wanted = self.district_family(family);
         city.districts.iter().any(|(district, position)| {
             self.district_family(*district) == wanted
@@ -7350,6 +7362,9 @@ mod found_city_movement_tests;
 
 #[cfg(test)]
 mod native_formation_actor_tests;
+
+#[cfg(test)]
+mod building_district_tests;
 
 #[cfg(test)]
 mod ordinary_concert_tests;
