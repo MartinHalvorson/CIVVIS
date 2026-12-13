@@ -636,6 +636,8 @@ pairs collided, all of them on that line.
 | `--games N` | the batch size; `--target-games N` declares the whole screen when it is split over `--append` sessions |
 | `--replay-game I` | play only zero-based index `I` from that worker's batch and write one diagnostic JSON file |
 | `--replay-flip SEAT:TAG` | with `--replay-game`, toggle one independent gene on one measured seat after drawing all genomes |
+| `--replay-family SEAT:TAG=on` or `=off` | with `--replay-game`, select one version or clear the whole family on one measured seat |
+| `--replay-target SEAT:LANE` | with `--replay-game`, request an enabled victory or adaptive `civvis` play for one measured seat |
 | `--genes a,b,c` | screen only these; the rest are held at the deployment default. This is the single-gene run that confirms a flag |
 | `--p-on`, `--p-default-on` | the draw: ¼ and 0.75 by default (a default-off gene turns on one time in four, a default-on gene turns off one time in four), both strictly inside (0, 1) so every gene keeps both arms |
 | `--victories a,b,…` | **all six, and a batch that changes them is a probe.** The lanes decide which genes can act at all |
@@ -687,6 +689,26 @@ opponents can respond differently as play unfolds. For a paired estimate,
 choose games by their starting conditions before looking at results, orient
 each pair by the recorded on and off values, and count the game once. Keep
 both files out of the ledger.
+
+### Test one version of a strategy on the same draw
+
+Pick a measured seat and reproduce the original game first. Keep the worker's
+flags and use a fresh output path for each replay. Use only one of
+`--replay-family`, `--replay-flip` and `--replay-target` per replay.
+
+For example, `--replay-family 2:campus-claims-the-free-slot-2=on` selects
+version two on seat 2 and turns off its siblings. Using `=off` clears
+the **entire family** on that seat, including the original version.
+The edit happens after drawing every genome. It leaves the other seats,
+the original draw probabilities and all unrelated bits alone.
+
+The diagnostic document has kind `gene_screen_replay_family`. Its `family`
+object lists the seat, requested tag, Boolean `enabled`, all `members`,
+and the active tag `before` and `after`. A null tag means no version was
+active. To compare version two with no version, use one of those two
+states on each side. A draw that began with version one requires two edited
+replays for that comparison. Selecting the current state makes a useful
+control. Keep these documents separate from screen rows.
 
 ### Test one requested victory on the same draw
 
