@@ -55,10 +55,8 @@ fn art_museum_theming_needs_one_era_and_three_artists() {
     let tourism_plain = game.tourism_per_turn(0);
     let band = Game::amenity_yield_mult_for(game.city_amenity_surplus(&game.cities[&city]));
     assert!((culture_themed - culture_plain - 9.0 * band).abs() < 1e-9);
-    // The trio adds its own 6 Tourism plus the 15%-of-culture stream on
-    // the theming Culture.
-    let expected = 6.0 + 0.15 * (culture_themed - culture_plain);
-    assert!((tourism_themed - tourism_plain - expected).abs() < 1e-9);
+    // The trio earns its theming Tourism independently of the Culture bonus.
+    assert!((tourism_themed - tourism_plain - 6.0).abs() < 1e-9);
     assert!(!game.boost_met(
         0,
         &crate::rules::BoostSpec {

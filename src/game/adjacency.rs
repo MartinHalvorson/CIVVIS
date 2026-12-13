@@ -47,6 +47,14 @@ impl PlanAssumption {
     }
 }
 
+/// The generic `OtherDistrictAdjacent` count is owner-specific. A named
+/// bonus (for example, a Government Plaza) can still pay across a border.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct NeighborDistricts {
+    pub(super) general: usize,
+    pub(super) has_named: bool,
+}
+
 /// One candidate plot in a district's forecast.
 #[derive(Clone, serde::Serialize)]
 pub struct SiteForecast {
@@ -128,7 +136,7 @@ impl Game {
                 let sites = self
                     .district_sites(cid, district)
                     .into_iter()
-                    .map(|pos| self.site_forecast(district, pos, &assume))
+                    .map(|pos| self.site_forecast(owner, district, pos, &assume))
                     .collect();
                 DistrictForecast {
                     district,
@@ -165,7 +173,7 @@ impl Game {
                     .iter()
                     .copied()
                     .filter(|pos| self.plot_fits_placement(pid, district, *pos, center))
-                    .map(|pos| self.site_forecast(district, pos, &assume))
+                    .map(|pos| self.site_forecast(pid, district, pos, &assume))
                     .collect();
                 DistrictForecast {
                     district,
@@ -272,7 +280,7 @@ impl Game {
         for (index, neighbor) in neighbors.iter().copied().enumerate() {
             neighbor_tiles[index] = self.map.get(neighbor);
         }
-        let district_count = self.settlement_neighbor_district_count(pos, &neighbor_tiles, assume);
+        let districts_nearby = self.neighbor_districts(Some(pid), &neighbor_tiles, Some(assume));
         for (index, (district, family)) in districts.iter().copied().enumerate() {
             if !self.plot_fits_placement_with_neighbors(pid, district, pos, center, neighbors) {
                 continue;
@@ -286,37 +294,52 @@ impl Game {
                     None,
                     family,
                     &neighbor_tiles,
-                    Some(district_count),
+                    Some(districts_nearby),
                 ),
             );
         }
     }
 
-    /// How many standing or assumed districts neighbour `pos` — the count
-    /// the `district` adjacency key pays on.
-    fn settlement_neighbor_district_count(
+    /// Count the same six tiles for settlement, planned sites and live
+    /// yields. A new city's plots have no owner yet, so pass the founding
+    /// player. Keep counting a district when its owner is unknown.
+    pub(super) fn neighbor_districts(
         &self,
-        pos: Pos,
+        owner: Option<usize>,
         neighbor_tiles: &[Option<&crate::world::Tile>; 6],
-        assume: &PlanAssumption,
-    ) -> usize {
-        let gaul = self
-            .map
-            .get(pos)
-            .and_then(|tile| tile.owner_city)
-            .and_then(|city_id| self.cities.get(&city_id))
-            .is_some_and(|city| self.players[city.owner].civ == "Gaul");
-        neighbor_tiles
-            .iter()
-            .flatten()
-            .filter(|tile| {
-                !gaul
-                    && ((tile.district.is_some() && !tile.pillaged)
-                        || self.city_at(tile.pos).is_some()
-                        || assume.treats_as_city_center(tile.pos)
-                        || (assume.foundations && tile.district_foundation.is_some()))
-            })
-            .count()
+        assume: Option<&PlanAssumption>,
+    ) -> NeighborDistricts {
+        let gaul = owner.is_some_and(|pid| self.players[pid].civ == "Gaul");
+        let mut nearby = NeighborDistricts::default();
+        for tile in neighbor_tiles.iter().flatten() {
+            let named = (tile.district.is_some() && !tile.pillaged)
+                || (assume.is_some_and(|plan| plan.foundations)
+                    && tile.district_foundation.is_some());
+            nearby.has_named |= named;
+            if gaul {
+                continue;
+            }
+            if assume.is_some_and(|plan| plan.treats_as_city_center(tile.pos)) {
+                nearby.general += 1;
+                continue;
+            }
+            let city = if named {
+                tile.owner_city
+            } else {
+                let Some(center) = self.city_at(tile.pos) else {
+                    continue;
+                };
+                Some(center)
+            };
+            if owner.is_some_and(|pid| {
+                city.and_then(|cid| self.cities.get(&cid))
+                    .is_some_and(|other| other.owner != pid)
+            }) {
+                continue;
+            }
+            nearby.general += 1;
+        }
+        nearby
     }
 
     /// Unclaimed, physically buildable plots within `radius` of `center`.
@@ -327,10 +350,21 @@ impl Game {
             .collect()
     }
 
-    fn site_forecast(&self, district: Name, pos: Pos, assume: &PlanAssumption) -> SiteForecast {
+    fn site_forecast(
+        &self,
+        pid: usize,
+        district: Name,
+        pos: Pos,
+        assume: &PlanAssumption,
+    ) -> SiteForecast {
         let mut sources = Vec::new();
-        let yields =
-            self.district_adjacency_assuming(district, pos, Some(assume), Some(&mut sources));
+        let yields = self.district_adjacency_for_player(
+            district,
+            pos,
+            Some(assume),
+            Some(&mut sources),
+            Some(pid),
+        );
         SiteForecast {
             pos,
             yields,
@@ -657,8 +691,8 @@ mod tests {
         game.map.tiles.get_mut(&ring[0]).unwrap().district = Some(crate::name!("government_plaza"));
         let neighbors = std::array::from_fn(|i| ring.get(i).and_then(|pos| game.map.get(*pos)));
         let assume = PlanAssumption::default();
-        let count = game.settlement_neighbor_district_count(site, &neighbors, &assume);
-        assert_eq!(count, 0);
+        let count = game.neighbor_districts(Some(0), &neighbors, Some(&assume));
+        assert_eq!(count.general, 0);
         let campus = crate::name!("campus");
         let mut sources = Vec::new();
         let paid = game.district_adjacency_with_neighbors(
