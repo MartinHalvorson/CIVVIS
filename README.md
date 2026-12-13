@@ -6,6 +6,9 @@ All for fun. Everything is free, open source, and runs locally. Only ask is that
 
 Latest (11/30/26): CIVVIS has won on Deity (Lv 8) on all six victory types - [Lv 8 Wins Playlist](https://www.youtube.com/playlist?list=PLWcKlP8e8iy4). 6P Continents Online for Science, Culture, Religion, Diplo and 2P Pangaea Online for Domination and Score.
 
+<a id="play-against-civvis-in-your-own-civ-6"></a>
+<a id="play-against-civvisai-agents-in-civ-6"></a>
+
 ## Battle CIVVIS AI in Civ 6
 
 SOTA Civ 6 AI is [playable now(!)](https://civvis.ai/battle-civvis-ai-in-civ-6/) with a bit of technical grit (probably the most fun right now for Lv 6 Emperor - Lv 7 Immortal players)
