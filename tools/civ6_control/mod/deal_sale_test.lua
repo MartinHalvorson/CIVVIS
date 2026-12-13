@@ -326,6 +326,52 @@ local noCandidates = tradeableLuxuries(emptyCataloguePlayer, 7, 3)
 check("the stock probe distinguishes no luxury from an error", #noCandidates, 0)
 
 do
+	-- Exercise the exported value, including the direction of the query.
+	local file = assert(io.open(here .. "/CivvisControlAgent.lua"))
+	local source = file:read("*a"); file:close()
+	local expression = assert(source:match("our_tradeable_resources = (try%(function%(%).-end, nil%)),"))
+	local export = assert(loadstring("return " .. expression))
+	local state, player = fixture({
+		possible = { RESOURCE_NITER = 3, RESOURCE_AMBER = 1 },
+		theirPossible = { RESOURCE_JADE = 2 },
+	})
+	local env = setmetatable({
+		player = player, pid = 7, otherId = 3, turn = 93, theirLuxuries = { "RESOURCE_JADE" },
+		try = function(fn, fallback)
+			local ok, value = pcall(fn)
+			if ok then return value end
+			return fallback
+		end,
+	}, { __index = _G })
+	setfenv(export, env)
+	check("ordinary turns skip the payment read", export(), nil)
+	env.turn = 94
+	env.theirLuxuries = {}
+	check("no luxury to buy skips the payment read", export(), nil)
+	check("skipped reads leave the deal untouched", state.possibleArgs, nil)
+	env.theirLuxuries = { "RESOURCE_JADE" }
+	local limits = assert(export())
+	check("payment reads our side", table.concat(state.possibleArgs, ":"), "7:3")
+	check("available luxury payment", limits.RESOURCE_AMBER, 1)
+	check("available strategic payment", limits.RESOURCE_NITER, 3)
+	trade.pending[4] = { gave = { ["RESOURCES:46"] = 1 } }
+	local unpromised = assert(export())
+	check("an outstanding offer ties up the resource", unpromised.RESOURCE_NITER, nil)
+	check("unrelated payment remains available", unpromised.RESOURCE_AMBER, 1)
+	trade.pending[4] = nil
+	check("the seller's stock is separate", limits.RESOURCE_JADE, nil)
+	check("read never adds to the deal", #state.items, 0)
+	check("read never clears a working deal", state.clears, nil)
+	check("read never sends a deal", state.sends, nil)
+	DealManager.GetPossibleDealItems = function()
+		return { { ForType = 46, MaxAmount = 5, IsValid = false }, { ForType = 3, MaxAmount = 0 } }
+	end
+	check("known empty payment column", next(export()), nil)
+	DealManager.GetPossibleDealItems = function() error("API unavailable") end
+	check("unreadable payment column is unknown", export(), nil)
+end
+
+do
 	-- Read-only strategic offers, as shown in the rival's deal column.
 	local tradeableStrategics = rawget(_G, "CivvisTradeableStrategics")
 	assert(type(tradeableStrategics) == "function",

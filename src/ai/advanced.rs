@@ -2251,6 +2251,9 @@ pub struct AdvancedAi {
     peace_asks_city: BTreeSet<usize>,
     victory_planning: bool,
     victory_target: Option<VictoryTarget>,
+    /// The tournament awards any enabled victory. Assigned strategies there
+    /// still cast the free vote on each regular Congress resolution.
+    tournament_ballots: bool,
     forced_target_player: Option<usize>,
     force_groups: Vec<ForceGroup>,
     force_groups_dirty: bool,
@@ -9768,6 +9771,96 @@ pub struct AdvancedAi {
     /// yields on a Science seat once a rival has landed a space project. See
     /// `advanced/outgunned_peace_learns_the_upgrade_2.rs`. Opt-in.
     outgunned_peace_learns_the_upgrade_2: bool,
+    /// `napoleon-a-well-organised-system` (Napoleon's maxim LVI): a policy
+    /// card's production counts 1.5x in the choice of cards. See
+    /// `advanced/napoleon_campaign.rs`. Off by default.
+    napoleon_a_well_organised_system: bool,
+    /// `napoleon-arms-support-each-other` (Napoleon's maxim XLVII): with
+    /// hostiles in the field, guns keep closer behind their screen and each
+    /// arm holds its depth. See `advanced/napoleon_campaign.rs`. Off by
+    /// default.
+    napoleon_arms_support_each_other: bool,
+    /// `napoleon-camps-away-from-the-enemy` (Napoleon's maxim XXIV): a city
+    /// site within seven tiles of an unfriendly major's city, or four of a
+    /// hostile soldier, is debited. See `advanced/napoleon_campaign.rs`. Off
+    /// by default.
+    napoleon_camps_away_from_the_enemy: bool,
+    /// `napoleon-camps-protect-each-other` (Napoleon's maxim XXXV): a city
+    /// site four or five tiles from a city of ours is credited, one beyond six
+    /// debited. See `advanced/napoleon_campaign.rs`. Off by default.
+    napoleon_camps_protect_each_other: bool,
+    /// `napoleon-carries-the-entrenching-tool` (Napoleon's maxim LIX): at
+    /// peace in the first 60% of the game, every city gets its Builder. See
+    /// `advanced/napoleon_campaign.rs`. Off by default.
+    napoleon_carries_the_entrenching_tool: bool,
+    /// `napoleon-collects-when-surrounded` (Napoleon's maxim XXIII): two major
+    /// wars, or a threatened city, muster nine tenths of a force before it
+    /// moves. See `advanced/napoleon_campaign.rs`. Off by default.
+    napoleon_collects_when_surrounded: bool,
+    /// `napoleon-establishments-before-the-army` (Napoleon's maxim LVII): at
+    /// peace beside no stronger unfriendly neighbour, the army floor is 0.6 of
+    /// itself. See `advanced/napoleon_campaign.rs`. Off by default.
+    napoleon_establishments_before_the_army: bool,
+    /// `napoleon-fortresses-spare-the-army` (Napoleon's maxim XL): at peace,
+    /// the walled share of our cities lowers the army floor by up to 0.4 a
+    /// city. See `advanced/napoleon_campaign.rs`. Off by default.
+    napoleon_fortresses_spare_the_army: bool,
+    /// `napoleon-frontier-rests-on-nature` (Napoleon's maxim I): at peace
+    /// behind distance, water or mountains, the early army floor is halved.
+    /// See `advanced/napoleon_campaign.rs`. Off by default.
+    napoleon_frontier_rests_on_nature: bool,
+    /// `napoleon-inferior-avoids-the-battle` (Napoleon's maxim X): against
+    /// 1.25x our strength, in the field or in a major's army, soldiers keep
+    /// out of reach and price the reply higher. See
+    /// `advanced/napoleon_campaign.rs`. Off by default.
+    napoleon_inferior_avoids_the_battle: bool,
+    /// `napoleon-keeps-one-line` (Napoleon's maxim XII): a peaceful strategy
+    /// holds for 24 Standard turns before another replaces it. See
+    /// `advanced/napoleon_campaign.rs`. Off by default.
+    napoleon_keeps_one_line: bool,
+    /// `napoleon-leaves-no-intervals` (Napoleon's maxim XXXIV): with hostiles
+    /// in the field, a force's cohesion counts double. See
+    /// `advanced/napoleon_campaign.rs`. Off by default.
+    napoleon_leaves_no_intervals: bool,
+    /// `napoleon-makes-no-flank-march` (Napoleon's maxim XXX): with hostiles
+    /// in the field, a threatened tile costs a march 1.8x. See
+    /// `advanced/napoleon_campaign.rs`. Off by default.
+    napoleon_makes_no_flank_march: bool,
+    /// `napoleon-marches-to-meet-it` (Napoleon's maxim XVIII): a threat the
+    /// soldiers near the city outweigh 1.3 to 1 does not turn the plan to
+    /// Recovery. See `advanced/napoleon_campaign.rs`. Off by default.
+    napoleon_marches_to_meet_it: bool,
+    /// `napoleon-rallies-in-the-rear` (Napoleon's maxim XXVII): against a
+    /// stronger enemy, in the field or in a major's army, the wounded withdraw
+    /// at 60 HP and rejoin at 90. See `advanced/napoleon_campaign.rs`. Off by
+    /// default.
+    napoleon_rallies_in_the_rear: bool,
+    /// `napoleon-reserves-every-chance` (Napoleon's maxim XXXI): in an even
+    /// fight in the field a soldier keeps a friend beside it, and a
+    /// declaration on a major waits for 1.5x its power. See
+    /// `advanced/napoleon_campaign.rs`. Off by default.
+    napoleon_reserves_every_chance: bool,
+    /// `napoleon-sallies-from-the-lines` (Napoleon's maxim XLII): with a city
+    /// threatened and no enemy of twice our strength, the army attacks rather
+    /// than waits. See `advanced/napoleon_campaign.rs`. Off by default.
+    napoleon_sallies_from_the_lines: bool,
+    /// `napoleon-studies-the-great-captains` (Napoleon's maxim LXXVIII): a
+    /// policy card's science counts 1.5x in the choice of cards. See
+    /// `advanced/napoleon_campaign.rs`. Off by default.
+    napoleon_studies_the_great_captains: bool,
+    /// `napoleon-sustains-the-offensive` (Napoleon's maxim VI): with 1.3x the
+    /// hostile strength in the field, or the power of the plan's target, the
+    /// offensive does not pause to muster. See
+    /// `advanced/napoleon_campaign.rs`. Off by default.
+    napoleon_sustains_the_offensive: bool,
+    /// `napoleon-turns-to-the-attack-with-care` (Napoleon's maxim XIX): for 16
+    /// Standard turns after a city was threatened, the wounded heal and the
+    /// army gathers before it attacks, and no major is declared on. See
+    /// `advanced/napoleon_campaign.rs`. Off by default.
+    napoleon_turns_to_the_attack_with_care: bool,
+    /// The campaign maxims' state between turns: lent weights, the strategy in
+    /// force, the wars' ages. See `advanced/napoleon_campaign.rs`.
+    napoleon_campaign: napoleon_campaign::CampaignState,
     // ---- append: p-r ------------------------------------------------
     /// `plaza-waits-for-the-backlog-builder`: the Science Plaza's claims leave
     /// a city's queue to the worked backlog's held Builder. See
@@ -10573,6 +10666,11 @@ pub struct AdvancedAi {
     /// The rear cities the industry claims may take during one idle-queue
     /// pass under the war hold. `None` outside such a pass.
     rear_industry_open_under_the_hold: Option<BTreeSet<u32>>,
+    /// `religion-seat-builds-the-worship-house`: a Religion-target founder
+    /// buys its religion's worship building before the corps spends the
+    /// turn's Faith, first in the corps' purchase city. See
+    /// `advanced/religion_seat_builds_the_worship_house.rs`. Opt-in.
+    religion_seat_builds_the_worship_house: bool,
     // ---- append: s-s ------------------------------------------------
     /// Opt-in gene `space-person-is-worth-the-wait`: a Science seat passes on
     /// a non-space Atomic or Information era Engineer or Scientist while a
@@ -12816,6 +12914,9 @@ mod racer_chart_buys_the_passage;
 mod rear_cities_industrialize_through_the_war;
 /// `religion-race-keeps-expanding`: see `advanced/religion_race_expands.rs`.
 mod religion_race_expands;
+/// `religion-seat-builds-the-worship-house`: see
+/// `advanced/religion_seat_builds_the_worship_house.rs`.
+mod religion_seat_builds_the_worship_house;
 /// `religious-seat-dedicates-to-the-evangelists`: see
 /// `advanced/religious_seat_dedicates_to_the_evangelists.rs`.
 mod religious_seat_dedicates_to_the_evangelists;
@@ -13272,6 +13373,9 @@ mod losing_war_skips_expansion;
 /// `advanced/military_alliance_shield.rs`.
 mod military_alliance_shield;
 mod missionary_field;
+/// Napoleon's campaign maxims: weights lent for a turn, war and peace gates,
+/// site credits and plan discipline.
+mod napoleon_campaign;
 /// One war at a time: one campaign front, peace on every other front, and
 /// peace on the front once the tide has run against us for long enough
 /// with nothing left in reach. Opt-in gene `one-war-at-a-time`; see
@@ -13486,6 +13590,7 @@ pub mod victory_portfolio;
 /// inside `gold-buys-the-opening-builder`: see
 /// `advanced/banked_work_finishes_first.rs`.
 mod banked_work_finishes_first;
+mod campus_policy;
 /// `each-civ-draws-its-width`: a drawn city width past the shared ten. See
 /// `advanced/each_civ_draws_its_width.rs`.
 mod each_civ_draws_its_width;
@@ -29186,6 +29291,7 @@ impl AdvancedAi {
         } else {
             g.with_deferred_visibility_pool(pool.as_deref(), |g| self.take_turn_inner(g, pid));
         }
+        self.napoleon_return_weights();
         self.note_frame_declarations(g, pid, frame_log_start);
     }
 
@@ -29219,6 +29325,7 @@ impl AdvancedAi {
         self.retire_defeated_majors(g, pid);
         self.turn_start_policies = g.players[pid].policies.clone();
         let upkeep_review = self.host_upkeep_review(g, pid);
+        let campus_review = self.host_campus_review(g, pid);
         // See `founder_faith` (`founder-spreads-only-its-faith`).
         self.record_turn_start_faith(g, pid);
         self.air_city_assault = None;
@@ -29445,6 +29552,9 @@ impl AdvancedAi {
         self.maintain_air_surge(g, pid);
         if rush_routes_frozen || self.plan_stale(g, pid) {
             let mut next = self.assess(g, pid);
+            // `napoleon-keeps-one-line`: nothing with the gene off. See
+            // `advanced/napoleon_campaign.rs`.
+            self.napoleon_keep_the_line(g, &mut next);
             self.apply_war_plan_to_strategy(&mut next);
             self.apply_city_state_harvest_to_strategy(g, pid, &mut next);
             // `edge-unit-takes-the-soft-city`: no-op with the gene off.
@@ -29473,6 +29583,9 @@ impl AdvancedAi {
         // the first objective. No-op with the gene off.
         self.declared_capture_holds_the_plan(g, pid);
         let plan = self.plan.clone().unwrap();
+        // Napoleon's campaign maxims: the weights this turn plays, returned
+        // when it closes. See `advanced/napoleon_campaign.rs`.
+        self.napoleon_lend_weights(g, pid, &plan);
         // `air-surge-2`: the wing adopts the land campaign's city while it is
         // still being built. See `AdvancedAi::air_surge_adopt_campaign`.
         self.air_surge_adopt_campaign(g, pid, &plan);
@@ -29713,6 +29826,10 @@ impl AdvancedAi {
         // `religion-seat-fields-apostles`: a positive saving decision below
         // reaches the later city governor, and expires before the next pass.
         self.base.bank_faith_for_apostle = false;
+        // `religion-seat-builds-the-worship-house`: the worship building in
+        // the corps' purchase city before the corps spends the bank. Exact
+        // no-op with the gene off.
+        self.religion_seat_buys_the_worship_house(g, pid, &plan);
         if self.victory_planning && g.victory_conditions.religious {
             let committed =
                 plan.strategy == GrandStrategy::Religion || self.religion_lane_spreads(g, pid);
@@ -30467,6 +30584,9 @@ impl AdvancedAi {
         self.claim_screened_first_campus(g, pid, &plan, screened_first_campus);
         if let Some(review) = upkeep_review {
             self.finish_host_upkeep_review(g, pid, review);
+        }
+        if let Some(review) = campus_review {
+            self.finish_host_campus_review(g, pid, review);
         }
         // `fresh-war-holds-the-home`: the majors at peace with us once our
         // own declarations are made. Exact no-op with the gene off.

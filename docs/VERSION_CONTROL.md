@@ -123,6 +123,12 @@ named after its owner: those names went onto `main` with every squash merge. A
 commit message is public and permanent, so the trailer says what the box is and
 nothing about whose it is.
 
+`start` swaps a retired ID for the canonical one, so a branch that still carries
+a retired ID was started from a checkout older than 2026-12-11. `check-pr`
+refuses such a branch when it is stamped 2026-12-13 or later: update the
+checkout tasks are started from, start the task again, bring the commits over
+and close the old pull request.
+
 The trailer does **not** reach `main` on its own. This repository squash-merges
 with `squash_merge_commit_message = PR_BODY`, so the commit that lands on `main`
 is titled by the PR title and bodied by the PR description; the branch's own
@@ -425,6 +431,24 @@ ever hits, and the 10 GB quota evicts itself. If a run looks slow, check the
 cache actually hit before blaming anything else; the `Cache restored from key:`
 line is in the job log.
 
+The Rust gate is several jobs of `tests.yml` that compile side by side, and
+`cargo-test` is still the only name `main` requires for them. `cargo-test`
+runs the library's unit tests; `rust-target-tests` runs the binaries' own
+tests, the integration tests and the doc-tests; `rust-tool-tests` runs the
+developer tools' tests; `rust-warnings` holds the crate at zero compiler
+warnings. The last step of `cargo-test` (`tools/ci_gate.py`) reads the other
+jobs of the same run and fails unless each passed, so a red sibling is a red
+`cargo-test`. When a pull request's `cargo-test` fails on its last step, the
+failure to read is the sibling job it names. A new job added to `tests.yml`
+is held to a pass by that step unless the step names it advisory, and
+`tools/test_ci_gate.py` fails until `FOLDED_CHECKS` or `ADVISORY_CHECKS` in
+`tools/civvis_collab.py` says which it is.
+
+`paired-cost` is built the same way. `paired-cost-baseline` compiles the pull
+request's base commit while `paired-cost` compiles the candidate, and
+`paired-cost` reads that job, downloads its binary and measures both on its
+own runner. A red `paired-cost-baseline` is a red `paired-cost`.
+
 For about an hour on 2026-07-25 this ran on two self-hosted runners instead.
 That was a workaround for the repository being *private* with unpaid metered
 minutes, when every hosted job died in three seconds on *"recent account
@@ -479,6 +503,20 @@ locally at any time:
 ```bash
 python3 tools/civvis_collab.py audit
 ```
+
+`collaboration-policy` also runs every test file under `tools/`. Run the same
+suite locally before you push a tooling change; it uses every core, and takes
+file names or globs when you want only part of it:
+
+```bash
+python3 tools/run_tool_tests.py
+python3 tools/run_tool_tests.py test_civvis_collab 'test_ci_*'
+```
+
+It runs each file through `unittest discover`, as CI always has, one process
+to a file. A file that fails is run once more by itself: red both times is a
+failure, and red then green is a warning that the file shares a path, a port
+or a clock with another one.
 
 After authenticating the repository-owner account, the desired GitHub settings
 can be applied and verified without clicking through the UI:

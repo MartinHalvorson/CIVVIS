@@ -467,6 +467,10 @@ impl AdvancedAi {
         if self.declaration_lacks_a_capture(g, pid, target) {
             return None;
         }
+        // Maxims XXXI and XIX; see `advanced/napoleon_campaign.rs`.
+        if self.napoleon_waits_to_declare(g, pid, target) {
+            return None;
+        }
         let legal = g.legal_actions_within(pid, ActionFamilies::DIPLOMACY);
         if let Some(action) = self.preferred_war_opening(g, pid, target) {
             if matches!(action, Action::DeclareWarWithCasusBelli { .. }) {

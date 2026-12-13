@@ -1625,6 +1625,11 @@ pub struct StateRival {
     /// six-turn purchase window.
     #[serde(default)]
     pub tradeable_luxuries: Option<Vec<String>>,
+    /// Our side of this rival's deal when shopping for luxuries. Imported
+    /// copies can count as owned without being available as payment.
+    /// Missing means unknown. An empty Lua table means nothing is offered.
+    #[serde(default, deserialize_with = "map_or_empty_sequence")]
+    pub our_tradeable_resources: Option<BTreeMap<String, i64>>,
     /// Strategic quantities offered on this met rival's public trade screen.
     /// These are current available offers, not total stockpiles or income.
     /// Unknown API/deal data is `None`; a queried empty catalogue is `Some({})`.

@@ -7,13 +7,30 @@
 //! (`available_policies`). Reading what a slotted card does is in
 //! `game/modifiers.rs`.
 //!
-//! Moved verbatim out of the main `impl Game` block in `game.rs`
-//! (2026-11-05). Methods the rest of `game` calls are `pub(super)`; public
-//! methods stay public; the code is otherwise unchanged.
+//! A civic that unlocks a replacement also retires any predecessors in
+//! the current deck. The player chooses how to refill the vacant slots.
 
 use super::*;
 
 impl Game {
+    /// Gathering Storm's ObsoletePolicies applies when the successor
+    /// unlocks, even if the player never slots it. Walk only the unlocks
+    /// indexed for the newly completed civic. A successor can retire
+    /// several cards, including cards in another slot type.
+    pub(super) fn retire_civic_policies(&mut self, pid: usize, civic: &str) {
+        let cards = &mut self.players[pid].policies;
+        if cards.is_empty() {
+            return;
+        }
+        for unlock in &self.rules.civics[civic].unlocks {
+            if unlock.kind == "policy" {
+                for old in &self.rules.policies[unlock.id.as_str()].replaces {
+                    cards.remove(old);
+                }
+            }
+        }
+    }
+
     /// Both Republican Legacy modifiers require CITY_HAS_1_SPECIALTY_DISTRICT.
     /// A damaged Campus still uses a population slot, but earns neither bonus.
     pub(crate) fn city_earns_republican_legacy(&self, city: &City) -> bool {
@@ -209,6 +226,9 @@ impl Game {
                         .as_ref()
                         .map(|c| p.civics.contains(c))
                         .unwrap_or(true)
+                    && (menu.is_some() || s.requires_great_person.is_none_or(|kind| {
+                        self.great_person_class_earnable(pid, kind.as_str())
+                    }))
             })
             .map(|(name, _)| *name)
             .collect()
@@ -218,6 +238,9 @@ impl Game {
 #[cfg(test)]
 #[path = "leader_policy_slots_tests.rs"]
 mod leader_policy_slots_tests;
+
+#[cfg(test)]
+mod retirement_tests;
 
 #[cfg(test)]
 mod tests;

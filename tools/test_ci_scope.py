@@ -49,12 +49,19 @@ class CiScopeTests(unittest.TestCase):
 
     def test_workflow_reports_both_sides_of_a_rename(self):
         """Moving a Rust file into docs must retain the deleted Rust path."""
-        workflow = (
-            Path(__file__).resolve().parent.parent / ".github/workflows/tests.yml"
+        root = Path(__file__).resolve().parent.parent
+        action = (
+            root / ".github/actions/rust-gate-scope/action.yml"
         ).read_text(encoding="utf-8")
         self.assertIn(
-            'git diff --no-renames --name-only -z "$BASE_SHA..HEAD"', workflow
+            'git diff --no-renames --name-only -z "$BASE_SHA..HEAD"', action
         )
+        # Both jobs that ask the question ask it through that one action.
+        workflow = (root / ".github/workflows/tests.yml").read_text(encoding="utf-8")
+        self.assertEqual(
+            workflow.count("uses: ./.github/actions/rust-gate-scope"), 2
+        )
+        self.assertNotIn("tools/ci_scope.py --paths0", workflow)
         self.assertTrue(
             ci_scope.requires_rust_gate(["src/lib.rs", "README.md"]),
         )
