@@ -309,6 +309,31 @@ need no such chain are Future-era and worth one point each. That leaves the
 congress, at ±2 from the Modern era, as very nearly the whole of a 20-point
 victory — which is why the lane completes about twice in a hundred games.
 
+## Online Space Race production
+
+The installed Gathering Storm database sets `GameSpeeds.CostMultiplier` to
+50 for Online. The Earth Satellite costs 900 at Standard and 450 at
+Online. A Spaceport by itself gives no additional production. CIVVIS used
+to add another 100% to every Spaceport project to estimate late-game
+production missing from its city model. Other speeds retain that estimate
+pending comparable measurements.
+
+On Online speed, `Projects.SpaceRace` selects the four launches and both
+laser stations. Pingala's Space Initiative and Integrated Space Cell can
+add 30% and 15% respectively to those six projects. Train Astronauts has
+`SpaceRace = 0` and can still benefit from general project bonuses. An
+earned 100% effect such as `GREATPERSON_SPACE_RACE_PRODUCTION_RATE_LARGE`
+requires the relevant Great Person. The native model's coverage of Great
+People is a separate limitation.
+
+On ledger `7d682d80`, a held-out comparison reconstructed 4,946 production
+increments from 307 games using the simulator's own city yields. Removing
+the estimate reduced the mean absolute error from 46.86 to 27.41
+Production, weighting each game equally. The paired 95% interval for the
+change was −24.17 to −14.73. Error on 6,427 displayed completion estimates
+from 319 games fell from 2.36 to 1.19 turns. These measurements compare
+predictions on recorded states. They do not measure win rates.
+
 ## The difficulty ladder, table by table (2026-08-23)
 
 The ladder is this project's only **absolute** yardstick. Elo between our own
