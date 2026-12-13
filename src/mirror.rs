@@ -3681,6 +3681,27 @@ fn completed_strategic_projects(
     Some(completed)
 }
 
+/// The host lists earned boosts on unfinished nodes. Replace both lists on
+/// every board, including the first one used by `--serve --fresh-board`.
+/// Progress already includes any credit on an active node.
+fn apply_host_boosts(game: &mut crate::game::Game, state: &StateSnapshot) {
+    let player = &mut game.players[0];
+    player.boosted_techs = state
+        .boosted_techs
+        .iter()
+        .filter_map(|id| civvis_node_name(&game.rules.techs, id, "TECH_"))
+        .map(|name| crate::name::Name::new(&name))
+        .filter(|name| !player.techs.contains(name))
+        .collect();
+    player.boosted_civics = state
+        .boosted_civics
+        .iter()
+        .filter_map(|id| civvis_node_name(&game.rules.civics, id, "CIVIC_"))
+        .map(|name| crate::name::Name::new(&name))
+        .filter(|name| !player.civics.contains(name))
+        .collect();
+}
+
 /// Civilization VI's node name as CIVVIS spells it, or None if CIVVIS has no such node.
 ///
 /// ⚠ THE TWO RULESETS DISAGREE ON ARTICLES. Civ 6's `TECH_THE_WHEEL` is CIVVIS's
@@ -8099,6 +8120,7 @@ pub fn rebuild_from_state(
             }
         }
     }
+    apply_host_boosts(&mut game, state);
     if let Some(civ6) = &state.research {
         match civvis_node_name(&game.rules.techs, civ6, "TECH_") {
             Some(name) => {
@@ -9610,22 +9632,7 @@ impl LiveMirror {
                     .insert(crate::name::Name::new(&name));
             }
         }
-        // ⚠ REPLACED, not merged. A boost is spent the moment its technology is
-        // researched, and the host reports only the ones still outstanding — so
-        // carrying last turn's set forward would keep paying `tech_value`'s +28
-        // for discounts that no longer exist.
-        self.game.players[0].boosted_techs = state
-            .boosted_techs
-            .iter()
-            .filter_map(|civ6| civvis_node_name(&self.game.rules.techs, civ6, "TECH_"))
-            .map(|name| crate::name::Name::new(&name))
-            .collect();
-        self.game.players[0].boosted_civics = state
-            .boosted_civics
-            .iter()
-            .filter_map(|civ6| civvis_node_name(&self.game.rules.civics, civ6, "CIVIC_"))
-            .map(|name| crate::name::Name::new(&name))
-            .collect();
+        apply_host_boosts(&mut self.game, state);
         self.game.players[0].research = match &state.research {
             Some(civ6) => match civvis_node_name(&self.game.rules.techs, civ6, "TECH_") {
                 Some(name) => Some(name),
