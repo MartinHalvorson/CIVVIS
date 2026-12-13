@@ -109,6 +109,26 @@ class TheVerdict(unittest.TestCase):
         self.assertEqual(state, ci_gate.PENDING)
         self.assertEqual(lines, ["rust-warnings: not started"])
 
+    def test_a_needed_job_is_waited_for_by_name_then_held_to_a_pass(self):
+        """`paired-cost` reads `paired-cost-baseline` this way before it
+        downloads the binary that job built."""
+        own = job("paired-cost", "in_progress", None)
+
+        def judge(*others):
+            return ci_gate.verdict([own, *others], own="paired-cost",
+                                   needs=("paired-cost-baseline",))
+
+        self.assertEqual(judge(), (ci_gate.PENDING,
+                                   ["paired-cost-baseline: not started"]))
+        self.assertEqual(judge(job("paired-cost-baseline", "in_progress", None))[0],
+                         ci_gate.PENDING)
+        self.assertEqual(judge(job("paired-cost-baseline")), (ci_gate.PASSED, []))
+        for conclusion in ("failure", "cancelled", "skipped", "timed_out"):
+            with self.subTest(conclusion=conclusion):
+                self.assertEqual(
+                    judge(job("paired-cost-baseline", "completed", conclusion)),
+                    (ci_gate.FAILED, [f"paired-cost-baseline: {conclusion}"]))
+
     def test_no_other_verdict_is_a_pass(self):
         for conclusion in ("failure", "cancelled", "timed_out", "skipped",
                            "neutral", "action_required", "stale", "", None):
