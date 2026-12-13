@@ -371,7 +371,12 @@ impl AdvancedAi {
     pub(super) fn native_duel_capital_wall_research(&self, g: &Game, pid: usize) -> Option<Name> {
         let (cid, wall, tech) = self.native_duel_next_capital_wall(g, pid)?;
         let truce_warning = Self::native_duel_truce_frontier_warning(g, pid, cid, tech);
-        if !g.is_at_war(pid, 1) && !truce_warning {
+        // `duel-war-learns-the-castle-2`: a rival fielding at least our power
+        // whose engines or war party stand near the capital calls the next
+        // tier at peace too. `None` with the gene off. See
+        // `advanced/duel_war_learns_the_castle_2.rs`.
+        let castle_2 = self.duel_castle_2_limits(g, pid, cid, tech, truce_warning);
+        if !g.is_at_war(pid, 1) && !truce_warning && castle_2.is_none() {
             return None;
         }
         if g.players[pid].techs.contains(&tech) || g.host_can_research(pid, tech) != Some(true) {
@@ -397,7 +402,9 @@ impl AdvancedAi {
         // `duel-war-learns-the-castle`: at war with a rival fielding at least
         // our power, Castles may be further off and needs no sighting. `None`
         // with the gene off. See `advanced/duel_war_learns_the_castle.rs`.
-        let war_reach = self.duel_war_castle_limits(g, pid, tech, truce_warning);
+        let war_reach = self
+            .duel_war_castle_limits(g, pid, tech, truce_warning)
+            .or(castle_2);
         let (research_limit, build_limit) = if truce_warning {
             (TRUCE_WALL_RESEARCH_TURNS, TRUCE_WALL_BUILD_TURNS)
         } else if let Some(limits) = war_reach {
@@ -453,7 +460,12 @@ impl AdvancedAi {
                     .map(String::as_str),
                 Some("UNFRIENDLY" | "DENOUNCED")
             );
-        if !at_war && !truce_warning && !peace_armor {
+        // `duel-war-learns-the-castle-2`: see the research goal above. `false`
+        // with the gene off.
+        let castle_2 = self
+            .duel_castle_2_limits(g, pid, cid, tech, truce_warning)
+            .is_some();
+        if !at_war && !truce_warning && !peace_armor && !castle_2 {
             return None;
         }
         if !g.players[pid].techs.contains(&tech) {
@@ -468,12 +480,14 @@ impl AdvancedAi {
         }
         // The prewar opportunity is an empty queue. Leave standing civilian
         // and military production alone, even against the verified column.
-        if peace_armor && committed.is_some() {
+        if peace_armor && !castle_2 && committed.is_some() {
             return None;
         }
         let turns = g.host_production_turns(cid, &wall)?;
         let build_limit = if truce_warning {
             TRUCE_WALL_BUILD_TURNS
+        } else if castle_2 {
+            super::duel_war_learns_the_castle_2::DUEL_CASTLE_2_BUILD_TURNS
         } else {
             DUEL_CAPITAL_WALL_BUILD_TURNS
         };
@@ -483,24 +497,25 @@ impl AdvancedAi {
         {
             return None;
         }
-        let warning = if peace_armor {
-            if !Self::native_duel_peace_armor_approach(g, pid, cid) {
-                return None;
-            }
-            "four stronger armoured units can reach the capital by dry land"
+        let warning = if peace_armor && Self::native_duel_peace_armor_approach(g, pid, cid) {
+            "four stronger armoured units can reach the capital by dry land".to_string()
+        } else if peace_armor && !castle_2 {
+            return None;
         } else if truce_warning {
-            "a stronger hostile rival holds one of our original cities near the capital"
+            "a stronger hostile rival holds one of our original cities near the capital".to_string()
         } else if Self::native_duel_capital_column(g, cid, false) {
-            "a visible gun and escort approach"
+            "a visible gun and escort approach".to_string()
         } else if Self::native_duel_capital_armor(g, cid) {
-            "multiple stronger armoured units have a short dry approach"
+            "multiple stronger armoured units have a short dry approach".to_string()
+        } else if castle_2 {
+            Self::duel_castle_2_warning(g, pid, cid)
         } else {
             return None;
         };
         // Use the peace window without throwing away paid troop training or
         // a civilian build the host says will finish this turn.
         if let Some(item) = committed.filter(|item| {
-            truce_warning
+            (truce_warning || (castle_2 && !at_war))
                 && **item != wall
                 && g.item_invested_production(cid, item) > 0.0
                 && Self::production_commitment_is_legal(g, pid, cid, item)
