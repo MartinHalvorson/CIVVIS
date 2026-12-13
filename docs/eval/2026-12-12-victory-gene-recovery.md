@@ -1182,9 +1182,13 @@ only the free-slot rule with all 17 others on. Capped landings
 moved 4.75 turns earlier on the original 20, with six wins either
 way. On the other 48 they moved 4.29 turns earlier [0.84, 7.75].
 Four maps gained a Science victory and two lost one, for three
-wins with the rule and five without (p = 0.69). These are the
-oldguard tests. The separate calibrated comparison below measures
-the same change against a different field.
+wins with the rule and five without (p = 0.69). The discovery
+comparison below uses the same binary, ordered inputs, active
+switches and opponent settings on 48 different seeds. The explicit
+oldguard settings match the `calibrated` preset. All three samples
+point toward faster landings with this rule off. Discovery helped
+select the rule, so keep these observations separate from the
+independent test.
 
 ## Replaying the historical lists
 
@@ -1550,3 +1554,69 @@ The earlier build's protocol locks both individual choices and the
 later build, sample size and test. The choice was recorded at 19:53 UTC
 on December 12, after checking the discovery counts and before reading
 any of the reserved outcomes.
+
+## Restoring the missing policies on 128 separate maps
+
+These tests use `52c42b5353`. They were outside selection and use
+different seeds from both discovery and confirmation. All changes
+within a lane share one control. Compare assigned first victories.
+The any-route counts were identical on these maps.
+
+| Lane and change | Wins on control → changed | Gained | Lost | Exact p | Change in pace |
+|---|---:|---:|---:|---:|---:|
+| Science, original request | 17 → 10 | 6 | 13 | 0.17 | −1.59 turns |
+| Science, all missing fields | 17 → 10 | 5 | 12 | 0.14 | −1.70 turns |
+| Culture, original request | 4 → 7 | 6 | 3 | 0.51 | +1.25 points |
+| Culture, all missing fields | 4 → 7 | 6 | 3 | 0.51 | +1.26 points |
+| Culture, revised Great Person cards alone | 4 → 6 | 3 | 1 | 0.63 | −1.06 points |
+
+The two broad Culture requests produced identical game records on
+127 maps and identical assigned win results on all 128. The Science
+requests produced identical records on just four maps. On 14 maps they differed
+on whether the assigned seat won by Science, even though the totals match.
+
+**Science won less often despite reaching Rocketry sooner.** With
+all missing fields on, the number at Rocketry by t150 went from 78
+to 89. Mean capped landing improved from 221.92 to 220.23 (difference
+−1.70, interval [−4.22, +0.83]). By t200 only 11 had landed, down
+from 17. Ten of the 11 landed after the game had been decided,
+compared with seven of 17 on the control.
+
+Across the 106 maps where neither side won by Science, the restored
+list saved 300 turns in total. Across the 22 where at least one won
+by Science, it took 83 extra turns. This accounts for the entire
+217-turn saving. A faster losing flight can make the average look
+better without helping the result.
+
+On Culture, the resolved list gained 1.26 points of visitor progress
+[−3.81, +6.33] on 126 paired decisions. The revised Great Person cards
+lost 1.06 points [−5.43, +3.30] on 123. The win counts are compatible
+with a useful return or a loss. Neither comparison can resolve a
+small gain. In eight matched blocks of 16, the geometric mean CPU
+cost per turn for the resolved lists changed by +1.41% in Science
+and −2.22% in Culture. These timings include the cost of the changed
+game as a whole.
+
+### What about the three rules deleted in August?
+
+On the same maps, apply one historical rule to the assigned seat.
+A separate control with the diagnostic code present and all three
+rules off matched the original game digests on the first 16 maps
+of each lane. Check the counter at the affected decision site
+separately from the digest of the recorded game.
+
+| Rule and lane | Maps reaching rule | Changed records | Assigned wins | Gained | Lost |
+|---|---:|---:|---:|---:|---:|
+| Research Grants first, Science | 106 | 0 | 17 → 17 | 0 | 0 |
+| Theater coverage, Culture | 8 | 1 | 4 → 4 | 0 | 0 |
+| Suzerain cards, Science | 128 | 67 | 17 → 16 | 1 | 2 |
+| Suzerain cards, Culture | 128 | 53 | 4 → 6 | 2 | 0 |
+
+**Leave Research Grants and Theater coverage out.** Both reached
+the relevant code, yet neither changed a win. The older suzerain
+rule still has influence. Its two extra Culture victories came with
+no clear change in average visitor progress (−0.23 points on 125
+paired decisions). Two gains and zero losses give p = 0.50. Given
+that it was picked for having the strongest win result among dozens
+of deletions, this is weak evidence for restoring it. Its Science
+estimate points the other way.
