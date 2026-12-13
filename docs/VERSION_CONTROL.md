@@ -305,7 +305,7 @@ hold:
 - everything local is pushed and GitHub reports no conflict;
 - the head's newest `cargo-test` run is green or still running, and no other
   required check has failed on that head or is missing from it;
-- that run tested a `main` at most six commits behind the current one. The
+- that run tested a `main` at most 50 commits behind the current one. The
   run says which: its `scope` job pins a notice titled `tested-main` to
   itself, naming the commit the run's checkouts are merged with;
 - none of those commits touches a file the task changes.
@@ -314,10 +314,10 @@ hold:
 checks that the transition starts again (`collaboration-policy` and
 `overwrite-guard`, about two minutes) instead of for the gate. Anything else,
 including a run that does not say what it tested, is the old path.
-`ship --merge-main` takes the old path regardless. Why six, and what was
+`ship --merge-main` takes the old path regardless. Why 50, and what was
 measured, is written on `keepable_gate` in `tools/civvis_collab.py`; in short,
-`main` already takes that many commits while a gate runs, and the squash still
-runs the whole gate on `main`.
+of 95 gate runs in nine days that re-tested such a merge, none failed for what
+the merge joined, and the squash still runs the whole gate on `main`.
 
 Resolve conflicts by intent. Review all three sides with the `zdiff3` context,
 run focused tests, and inspect the final diff. Never accept an entire large file
@@ -470,7 +470,9 @@ that fetch everything (`civvis_collab.py` when it refreshes a clone,
 fetch the ledger first, through a remote of its own (`origin-ledger`: the same
 URL, no refspec, `skipFetchAll`) and with `--filter=blob:none`, so the branch
 arrives as commits and listings and the fetch of everything finds it already
-there. A log the clone lacks is read on demand through that remote.
+there. A log the clone lacks is read on demand through that remote. What is
+not a log (the results table, each run's summary) still comes with the branch
+for a clone that held those files before.
 
 On 2026-12-13 the logs from before 2026-12-12 were written again (each carried
 one line naming a home directory) and the branch was replaced by the same runs

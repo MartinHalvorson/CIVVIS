@@ -1,7 +1,7 @@
 //! Gathering Storm's era cost rule: a technology or civic from an era before the
 //! world era costs 80%, one from a later era 120%. The prices below are the live
 //! host's own quotes at Online speed (`research_quotes`, ladder games
-//! 2026-11-22..28). See `Game::era_cost_factor`.
+//! 2026-11-22..28). See `Game::tree_cost`.
 use super::Game;
 use crate::setup::GameSpeed;
 
@@ -9,6 +9,23 @@ fn online() -> Game {
     let mut g = Game::new_full(2, 30, 18, 6_141, 250, 0, false);
     g.game_speed = GameSpeed::Online;
     g
+}
+
+#[test]
+fn online_costs_round_only_after_applying_the_era_adjustment() {
+    let mut g = online();
+    g.world_era = 0;
+    assert_eq!(g.tech_cost("mining"), 12.0);
+    assert_eq!(g.civic_cost("defensive_tactics"), 105.0);
+    // 2,155 * 0.5 * 1.2 = 1,293. Rounding midway would charge 1,292.
+    assert_eq!(g.tech_cost("nanotechnology"), 1_293.0);
+    g.world_era = 1;
+    assert_eq!(g.tech_cost("mining"), 10.0);
+    assert_eq!(g.civic_cost("defensive_tactics"), 87.0);
+    g.world_era = 7;
+    assert_eq!(g.tech_cost("nanotechnology"), 1_077.0);
+    g.world_era = 8;
+    assert_eq!(g.tech_cost("nanotechnology"), 862.0);
 }
 
 #[test]
