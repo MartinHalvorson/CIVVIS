@@ -1450,6 +1450,10 @@ impl AdvancedAi {
         /// unique improvement closes a near-miss Dark Age; see
         /// `advanced/unique_improvement_closes_the_age.rs`.
         unique_improvement_closes_the_dark_age => enable_unique_improvement_closes_the_dark_age, disable_unique_improvement_closes_the_dark_age;
+        /// Opt-in gene `winning-capital-calls-every-taker`: the city whose
+        /// capture wins calls takers from any distance once its walls are
+        /// down; see `advanced/falling_city_takers.rs`.
+        winning_capital_calls_every_taker => enable_winning_capital_calls_every_taker, disable_winning_capital_calls_every_taker;
     }
 
     toggles! {
