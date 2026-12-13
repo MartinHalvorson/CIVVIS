@@ -2283,6 +2283,50 @@ class ShipTests(unittest.TestCase):
         )
 
 
+class AProgramThisMachineLacksTests(unittest.TestCase):
+    """`run` answers a missing program as it answers a failed one."""
+
+    ABSENT = "civvis-no-such-program-b757"
+
+    def test_it_is_a_command_error_that_names_the_program(self):
+        with self.assertRaises(collab.CommandError) as raised:
+            collab.run((self.ABSENT, "check", "--locked"))
+        self.assertEqual(
+            str(raised.exception),
+            f"{self.ABSENT} check --locked failed: `{self.ABSENT}` is not installed, "
+            "or not on this shell's PATH",
+        )
+
+    def test_it_is_one_even_where_a_failure_would_be_tolerated(self):
+        """`check=False` means "tell me the exit code"; there is none."""
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaises(collab.CommandError) as raised:
+                collab.run((self.ABSENT,), cwd=Path(directory), check=False, capture=False)
+        self.assertIn(f"`{self.ABSENT}` is not installed", str(raised.exception))
+
+    def test_a_directory_that_is_not_there_is_not_blamed_on_the_program(self):
+        with tempfile.TemporaryDirectory() as directory:
+            gone = Path(directory) / "gone"
+            with self.assertRaises(collab.CommandError) as raised:
+                collab.run(("git", "status"), cwd=gone)
+        self.assertEqual(str(raised.exception), f"git status failed: no directory {gone}")
+
+    def test_the_tool_ends_with_one_line_and_no_traceback(self):
+        def lacks(args):
+            return collab.run((self.ABSENT, "pr", "view"))
+
+        parsed = collab.argparse.Namespace(command="ship", func=lacks)
+        with mock.patch.object(collab.argparse.ArgumentParser, "parse_args", return_value=parsed), \
+                contextlib.redirect_stderr(io.StringIO()) as said:
+            verdict = collab.main([])
+        self.assertNotEqual(verdict, 0)
+        self.assertEqual(
+            said.getvalue(),
+            f"ERROR: {self.ABSENT} pr view failed: `{self.ABSENT}` is not installed, "
+            "or not on this shell's PATH\n",
+        )
+
+
 class MergeTypeCheckTests(unittest.TestCase):
     """`ship` type-checks a merged `main` only when the task can reach Rust.
 
@@ -2291,7 +2335,7 @@ class MergeTypeCheckTests(unittest.TestCase):
     that never built the crate is minutes and a gigabyte to confirm it.
     """
 
-    def merge(self, changed, *, listing_fails=False, advanced=True):
+    def merge(self, changed, *, listing_fails=False, advanced=True, cargo="/usr/local/bin/cargo"):
         import contextlib
         import io
 
@@ -2311,10 +2355,32 @@ class MergeTypeCheckTests(unittest.TestCase):
             ref_contains=mock.Mock(return_value=not advanced),
             git=mock.Mock(return_value=""),
             run=mock.Mock(side_effect=run_result),
+        ), mock.patch.object(
+            collab.shutil, "which", side_effect=lambda program: cargo if program == "cargo" else None
         ), contextlib.redirect_stdout(io.StringIO()) as said:
             merged = collab.merge_current_main(Path("/repo"))
         checks = [kwargs for args, kwargs in ran if args[:2] == ("cargo", "check")]
         return merged, checks, ran, said.getvalue()
+
+    def test_a_machine_without_cargo_merges_says_so_and_goes_on(self):
+        merged, checks, ran, said = self.merge(["src/game.rs"], cargo=None)
+        self.assertTrue(merged)
+        self.assertEqual(checks, [])
+        self.assertIn(("git", "-C", "/repo", "merge", "--no-edit", "origin/main"),
+                      [args for args, _ in ran])
+        self.assertIn("no `cargo` on this shell's PATH", said)
+        self.assertNotIn("type-checking", said)
+
+    def test_with_cargo_it_says_it_is_type_checking(self):
+        _, checks, _, said = self.merge(["src/game.rs"])
+        self.assertEqual(len(checks), 1)
+        self.assertEqual(said.splitlines()[-1], "type-checking the merged result")
+
+    def test_a_task_that_cannot_reach_rust_does_not_look_for_cargo(self):
+        _, checks, _, said = self.merge(["docs/ROADMAP.md"], cargo=None)
+        self.assertEqual(checks, [])
+        self.assertIn("no type-check needed", said)
+        self.assertNotIn("PATH", said)
 
     def test_a_task_of_documents_and_tooling_is_not_type_checked(self):
         merged, checks, ran, said = self.merge(

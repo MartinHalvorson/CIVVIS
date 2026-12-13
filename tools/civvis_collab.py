@@ -499,14 +499,25 @@ def run(
     check: bool = True,
     capture: bool = True,
 ) -> subprocess.CompletedProcess[str]:
-    result = subprocess.run(
-        list(args),
-        cwd=str(cwd) if cwd else None,
-        text=True,
-        stdout=subprocess.PIPE if capture else None,
-        stderr=subprocess.PIPE if capture else None,
-        check=False,
-    )
+    try:
+        result = subprocess.run(
+            list(args),
+            cwd=str(cwd) if cwd else None,
+            text=True,
+            stdout=subprocess.PIPE if capture else None,
+            stderr=subprocess.PIPE if capture else None,
+            check=False,
+        )
+    except FileNotFoundError as missing:
+        # A program this machine does not have is an answer, not a crash: said
+        # in one line like every other failed command, so that callers that
+        # tolerate a failure (`check=False` does not cover this one) and the
+        # person reading both get the name of what is missing.
+        if cwd is not None and not Path(cwd).is_dir():
+            raise CommandError(f"{' '.join(args)} failed: no directory {cwd}") from missing
+        raise CommandError(
+            f"{' '.join(args)} failed: `{args[0]}` is not installed, or not on this shell's PATH"
+        ) from missing
     if check and result.returncode:
         rendered = " ".join(args)
         detail = (result.stderr or result.stdout or "").strip()
@@ -2295,6 +2306,14 @@ def merge_current_main(repo: Path) -> bool:
     is asked of `tools/ci_scope.py`, the classifier the hosted gate uses to
     skip Rust for the same changes, so the two cannot disagree about which
     paths those are.
+
+    ★ It is skipped, and says so, on a machine with no `cargo` to run. On
+    2026-12-13 a `ship` from a shell without one on its PATH merged `main`,
+    then died in a traceback (`FileNotFoundError: 'cargo'`) with the merge
+    commit made and not pushed. The second `ship` went through, because by
+    then the branch held `main` and this function had nothing to do: the
+    check had never been needed to ship, only to learn of a type error a few
+    minutes before the gate's own build of the same tree reports it.
     """
     fetch_main(repo)
     if ref_contains(repo, "origin/main"):
@@ -2307,17 +2326,22 @@ def merge_current_main(repo: Path) -> bool:
     if merged.returncode:
         settle_merge_conflict(repo, (merged.stderr or merged.stdout or "").strip())
     git(repo, "diff", "--check", "origin/main...")
-    if task_changes_rust_inputs(repo):
+    if not task_changes_rust_inputs(repo):
+        print(
+            "nothing this task changes can reach the Rust build "
+            "(tools/ci_scope.py); no type-check needed"
+        )
+    elif shutil.which("cargo") is None:
+        print(
+            "no `cargo` on this shell's PATH to type-check the merged result with; "
+            "the gate's build of it is the check"
+        )
+    else:
         print("type-checking the merged result")
         run(
             ("cargo", "check", "--locked"),
             cwd=repo,
             capture=False,
-        )
-    else:
-        print(
-            "nothing this task changes can reach the Rust build "
-            "(tools/ci_scope.py); no type-check needed"
         )
     return True
 
