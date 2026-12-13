@@ -457,6 +457,35 @@ jobs:
           restore-keys: |
             cargo-wasm-deps-${{ runner.os }}-
       - run: cargo check --lib --locked --target wasm32-unknown-unknown
+      # A few of the tests below open a browser and play one self-contained
+      # page through, minutes of this runner each. They ask whether the pull
+      # request changes anything the page is made of and stand down when it
+      # does not (`beta/changed_paths.py`). This is the list they ask.
+      #
+      # Measured 2026-12-13: this job was 21% of all the runner time the
+      # repository used (730 of 3,457 job-minutes in two hours, as much as
+      # `cargo-test`), 354 of the 523 seconds of its tests were the played
+      # half of `wizard_chess_test.py`, a page set aside and unpublished since
+      # 2026-11-24, and the account's 40 concurrent jobs were all busy 5% of
+      # that time.
+      #
+      # Pull requests only. A push to `main` has no such list, so `main` plays
+      # everything on every push: a dependency nobody listed still shows there
+      # within minutes of landing. Compared with the `main` the pull request
+      # is merged with and not with the event's base, which goes stale and
+      # would put other pull requests' files on the list.
+      - name: Note what this pull request changes
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          base="$(python3 tools/ci_merged_base.py \
+            --event-base "$BASE_SHA" --event-head "$HEAD_SHA")"
+          git fetch --no-tags --depth=1 origin "$base"
+          git diff --no-renames --name-only "$base" HEAD > "$RUNNER_TEMP/changed-paths"
+          echo "CIVVIS_CHANGED_PATHS=$RUNNER_TEMP/changed-paths" >> "$GITHUB_ENV"
+          echo "$(wc -l < "$RUNNER_TEMP/changed-paths") changed paths"
       # The publish pipeline's own tests. #1289 moved the viewer's script to
       # assets/app.js and broke both the stable-lane build and these tests
       # without any gate noticing — the deploy failed days later instead.
