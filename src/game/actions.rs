@@ -3505,19 +3505,17 @@ impl Game {
         }) {
             return true;
         }
-        if !self.district_sites(cid, Name::new(district)).contains(&pos) {
+        let district = Name::new(district);
+        if !self.district_sites(cid, district).contains(&pos) {
             return false;
         }
-        let cost = self
-            .game_speed
-            .scale(self.district_cost_for_placement(pid, district, false));
+        // Freeze the same quote the city used to choose this site. In a
+        // mirror the host may already be offering a different discount.
+        let cost = self.item_cost_for_city(pid, cid, &Item::District { district, pos });
         let spec = &self.rules.districts[district];
         let preserve_feature = self.players[pid].civ == "Vietnam" && spec.specialty;
         let tile = self.map.tiles.get_mut(&pos).unwrap();
-        tile.district_foundation = Some(DistrictFoundation {
-            district: Name::new(district),
-            cost,
-        });
+        tile.district_foundation = Some(DistrictFoundation { district, cost });
         tile.improvement = None;
         tile.pillaged = false;
         if !preserve_feature {
