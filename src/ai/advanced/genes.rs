@@ -7719,6 +7719,15 @@ pub const GENES: &[Gene] = &[
     // the war to a ground capture that reads Go. Opt-in; see
     // `advanced/surge_arm_yields_to_the_capture.rs`.
     Gene { tag: "surge-arm-yields-to-the-capture", field: "surge_arm_yields_to_the_capture", kind: Kind::OptIn, enable: AdvancedAi::enable_surge_arm_yields_to_the_capture, disable: AdvancedAi::disable_surge_arm_yields_to_the_capture },
+    // `trade-district-spares-the-claimed-zone` (2026-12-13): over the live runs
+    // of 12-11..13 a trade district claim displaced an Industrial Zone or
+    // Workshop 136 times, 129 of them the turn the producer claim had queued
+    // it; 27 of those cities still had no zone 20 turns later. In Immortal
+    // duel 000445Z Hobart and Adelaide lost their claimed zone to a Commercial
+    // Hub three times and the empire held no Industrial Zone at t144. The
+    // trade claims leave a zone the producer claim holds alone. See
+    // `advanced/trade_district_spares_the_claimed_zone.rs`.
+    Gene { tag: "trade-district-spares-the-claimed-zone", field: "trade_district_spares_the_claimed_zone", kind: Kind::OptIn, enable: AdvancedAi::enable_trade_district_spares_the_claimed_zone, disable: AdvancedAi::disable_trade_district_spares_the_claimed_zone },
     // ---- append: t-z ------------------------------------------------
     // `trader-braves-the-far-raid`: live T11 Deity 2026-12-05/06 held a route
     // slot empty with no Trader a median 26 turns before the first route; on

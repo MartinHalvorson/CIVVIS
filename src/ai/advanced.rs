@@ -11725,6 +11725,11 @@ pub struct AdvancedAi {
     /// ground corps forecasts a capture. See
     /// `advanced/surge_arm_yields_to_the_capture.rs`. Opt-in.
     surge_arm_yields_to_the_capture: bool,
+    /// `trade-district-spares-the-claimed-zone`: the trade district claims
+    /// leave an Industrial Zone or Workshop the producer claim holds in its
+    /// queue. See `advanced/trade_district_spares_the_claimed_zone.rs`.
+    /// Opt-in.
+    trade_district_spares_the_claimed_zone: bool,
     // ---- append: t-z ------------------------------------------------
     /// `unbreachable-capital-yields-the-front`: a finishing capital at full
     /// health behind full walls our land guns cannot breach yields the
@@ -13883,6 +13888,9 @@ mod sweden_builds_open_air_museums;
 /// `trade-district-follows-the-campus`: see
 /// `advanced/trade_district_follows_the_campus.rs`.
 mod trade_district_follows_the_campus;
+/// `trade-district-spares-the-claimed-zone`: see
+/// `advanced/trade_district_spares_the_claimed_zone.rs`.
+mod trade_district_spares_the_claimed_zone;
 /// `trader-braves-the-far-raid`: see the module.
 mod trader_braves_the_far_raid;
 #[cfg(test)]
