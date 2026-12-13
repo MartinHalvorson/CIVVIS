@@ -33,8 +33,7 @@ impl Game {
                 // UNIT_CORPS_COST_MODIFIER 1.5 and UNIT_ARMY_COST_MODIFIER 2.0.
                 // Both are read against the base unit's cost, so an Army is 2x
                 // rather than the 1.5 x 1.5 an extrapolated Corps rate gives.
-                // The resource cost is separate and really does step 2 then 3,
-                // one per unit folded in -- see unit_resource_cost.
+                // See unit_resource_cost for the city's material discount.
                 self.rules.units[unit].cost * if *formation >= 2 { 2.0 } else { 1.5 }
             }
             Item::Unit { unit } => self.rules.units[unit].cost,
@@ -287,7 +286,28 @@ impl Game {
         (self.item_cost_for_city(pid, cid, item) - invested).max(0.0)
     }
 
-    pub(in crate::game) fn unit_resource_cost(&self, cid: u32, item: &Item) -> f64 {
+    /// Units_XP2.ResourceCost is the Standard bill for one unit. Online
+    /// halves 20 to 10 and 5 to 2, but even a one-resource bill stays one.
+    /// ResourceMaintenanceAmount is a separate per-turn expense.
+    pub fn unit_resource_base_cost(&self, spec: &crate::rules::UnitSpec) -> f64 {
+        if spec.resource_cost <= 0.0 {
+            return 0.0;
+        }
+        self.game_speed.scale(spec.resource_cost).floor().max(1.0)
+    }
+
+    pub(in crate::game) fn formation_discount_pct(&self, city: &City, naval: bool) -> f64 {
+        // MODIFIER_CITY_CORPS_ARMY_ADJUST_DISCOUNT applies by domain.
+        if naval {
+            self.city_building_effect(city, crate::name!("fleet_armada_production_pct"))
+        } else {
+            self.city_building_effect(city, crate::name!("corps_army_production_pct"))
+                + self.city_district_effect(city, "corps_army_discount_pct")
+        }
+        .clamp(0.0, 100.0)
+    }
+
+    pub(crate) fn unit_resource_cost(&self, cid: u32, item: &Item) -> f64 {
         // The host prices the exact city/tier after all modifiers. Preserve
         // explicit zero prices and do not discount or multiply them again.
         // Empty on ordinary boards, avoiding a key allocation there.
@@ -311,7 +331,18 @@ impl Game {
         let Some(spec) = self.rules.units.get(unit) else {
             return 0.0;
         };
+        let base = self.unit_resource_base_cost(spec);
+        if base == 0.0 {
+            return 0.0;
+        }
         let city = &self.cities[&cid];
+        // GetUnitResourceCost in civvis-t11-20261213T124203Z, turn 181:
+        // the new Seaport took 20/30 to 15/23. Round up once at the end.
+        let formation_discount = if multiplier > 1.0 {
+            self.formation_discount_pct(city, spec.domain.as_deref() == Some("sea"))
+        } else {
+            0.0
+        };
         let discount = self
             .governor_effect(
                 city.owner,
@@ -319,7 +350,7 @@ impl Game {
                 crate::name!("strategic_resource_discount_pct"),
             )
             .clamp(0.0, 100.0);
-        spec.resource_cost * multiplier * (100.0 - discount) / 100.0
+        (base * multiplier * (100.0 - formation_discount) * (100.0 - discount) / 10_000.0).ceil()
     }
 
     /// Drop queued units the owner has just retired. Without this a city that
