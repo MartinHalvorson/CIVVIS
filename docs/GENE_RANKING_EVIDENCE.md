@@ -186,6 +186,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 |---|---|---|---:|
 | `duel-war-learns-the-castle-2` | off (unmeasured) | Opt-in gene `duel-war-learns-the-castle-2`: the live duel capital's next wall tier at peace once the rival fields at least our power and its engines or a war party stand near; see `advanced/duel_war_learns_the_castle_2.rs`. | 1 \| 2 |
 | `fuel-units-wait-for-the-income` | off (unmeasured) | Opt-in gene `fuel-units-wait-for-the-income`; see `advanced/fuel_units_wait_for_the_income.rs`. | 1 \| 1 |
+| `handed-lane-keeps-the-competition` | off (unmeasured) | Opt-in gene `handed-lane-keeps-the-competition`: a seat handed the Diplomatic lane keeps the racer's competition claim; see `advanced/diplo_competition_claim.rs`. | 1 \| 1 |
 | `outgunned-peace-learns-the-upgrade-2` | off (unmeasured) | Opt-in gene `outgunned-peace-learns-the-upgrade-2`: version 1's peace arm, yielding on a Science seat once a rival has landed a space project; see `advanced/outgunned_peace_learns_the_upgrade_2.rs`. | 1 \| 2 |
 | `rear-cities-industrialize-through-the-war` | off (unmeasured) | Opt-in gene `rear-cities-industrialize-through-the-war`; see `advanced/rear_cities_industrialize_through_the_war.rs`. | 1 \| 1 |
 | `religion-seat-builds-the-worship-house` | off (unmeasured) | Opt-in gene `religion-seat-builds-the-worship-house`; see `advanced/religion_seat_builds_the_worship_house.rs`. | 1 \| 1 |
