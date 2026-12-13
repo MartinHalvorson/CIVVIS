@@ -1616,6 +1616,36 @@ fn a_levy_follows_the_game_speed_and_sumerias_discount() {
 }
 
 #[test]
+fn levying_an_army_costs_gold_once_and_returns_the_units_to_the_minor_bill() {
+    let (mut game, _) = game_with_capitals(2, 89_116);
+    game.players[0].gold = 10_000.0;
+    let minor = add_city_state(&mut game, "Geneva");
+    make_suzerain(&mut game, 0, minor);
+    let site = game
+        .map
+        .tiles
+        .keys()
+        .copied()
+        .find(|pos| game.city_at(*pos).is_none() && game.unit_ids_at(*pos).is_empty())
+        .unwrap();
+    let id = game.spawn_unit("musketman", minor, site);
+    let own = game.unit_gold_maintenance(0);
+    let home = game.unit_gold_maintenance(minor);
+    assert!(home > 0.0);
+    let price = game.levy_cost(0, minor).unwrap();
+    assert!(price > 0.0);
+    game.do_levy_military(0, minor).unwrap();
+    assert_close(game.players[0].gold, 10_000.0 - price);
+    assert_eq!(game.units[&id].owner, 0);
+    assert_close(game.unit_gold_maintenance(0), own);
+    game.turn = game.units[&id].levied_until;
+    game.process_levies(0);
+    assert_eq!(game.units[&id].owner, minor);
+    assert_close(game.unit_gold_maintenance(minor), home);
+    assert_close(game.unit_gold_maintenance(0), own);
+}
+
+#[test]
 fn raven_king_movement_and_strength_follow_only_active_hungarian_levies() {
     let (mut game, _) = game_with_capitals(2, 89_115);
     game.game_speed = GameSpeed::Online;
