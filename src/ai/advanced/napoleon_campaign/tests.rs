@@ -427,8 +427,9 @@ fn the_field_is_what_is_in_sight_and_near() {
     assert_eq!(AdvancedAi::napoleon_field(&g, 0), (0.0, 0.0, vec![]));
     let ring: Vec<Pos> = g.nbrs(home).into_iter().collect();
     g.spawn_unit("swordsman", 0, home);
-    let barbarians = g.barb_pid.expect("a barbarian seat");
-    g.spawn_unit("warrior", barbarians, ring[0]);
+    g.spawn_unit("warrior", 1, ring[0]);
+    assert_eq!(AdvancedAi::napoleon_field(&g, 0).0, 0.0, "at peace");
+    g.at_war.insert((0, 1));
     let (hostile, near, posts) = AdvancedAi::napoleon_field(&g, 0);
     assert!(hostile > 0.0 && near > hostile, "{hostile} {near}");
     assert_eq!(posts, vec![ring[0]]);
