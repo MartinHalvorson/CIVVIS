@@ -9,6 +9,7 @@ claims, and this script checks the contract at both boundaries.
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 import datetime as dt
 import fnmatch
 import hashlib
@@ -1311,26 +1312,93 @@ def github_json(path: str, token: str) -> Any:
         raise CommandError(f"GitHub API {path} failed ({exc.code}): {detail}") from exc
 
 
+#: The most pages of a hundred rows `github_pages` reads of one list. The
+#: files of a pull request stop at 3,000 on GitHub's side, which is thirty.
+GITHUB_PAGES = 30
+
+
+def github_pages(path: str, token: str) -> List[Any]:
+    """Every row of a list GitHub returns a page at a time.
+
+    ★ ONE PAGE WAS READ, AND A LIST LONGER THAN ONE PAGE WAS CUT THERE WITHOUT
+    A WORD. The files of a pull request and the open pull requests were each
+    asked for with `per_page=100` and nothing after it. So the 101st file a
+    pull request changed was never held to its claim, and the 101st open pull
+    request was never compared with this one. Neither has happened yet (the
+    largest of the last 300 merged pull requests changed fewer than a hundred
+    files; 64 were open when this was written), which is the only reason the
+    ownership check has been complete.
+    """
+    joiner = "&" if "?" in path else "?"
+    rows: List[Any] = []
+    for page in range(1, GITHUB_PAGES + 1):
+        batch = github_json(f"{path}{joiner}per_page=100&page={page}", token) or []
+        rows.extend(batch)
+        if len(batch) < 100:
+            break
+    return rows
+
+
+def pr_file_rows(repository: str, number: int, token: str) -> List[Dict[str, Any]]:
+    """What GitHub says of every file the PR changes: its name and its patch."""
+    return github_pages(f"/repos/{repository}/pulls/{number}/files", token)
+
+
 def pr_files(repository: str, number: int, token: str) -> List[str]:
-    rows = github_json(f"/repos/{repository}/pulls/{number}/files?per_page=100", token)
-    return [str(row["filename"]) for row in rows]
+    return [str(row["filename"]) for row in pr_file_rows(repository, number, token)]
 
 
-def pr_file_ranges(
-    repository: str, number: int, token: str
+def file_ranges_of(
+    rows: Iterable[Dict[str, Any]]
 ) -> Dict[str, Optional[List[Tuple[int, int]]]]:
-    """Map every changed path to the base-side line ranges the PR rewrites.
+    """Map every changed path to the base-side line ranges its patch rewrites.
 
     A path maps to ``None`` when GitHub does not return a patch (binary content
     or a diff too large to inline); callers must treat that as whole-file.
     """
-    rows = github_json(f"/repos/{repository}/pulls/{number}/files?per_page=100", token)
     ranges: Dict[str, Optional[List[Tuple[int, int]]]] = {}
     for row in rows:
         patch = row.get("patch")
         name = str(row["filename"])
         ranges[name] = file_base_ranges(name, str(patch)) if patch else None
     return ranges
+
+
+def pr_file_ranges(
+    repository: str, number: int, token: str
+) -> Dict[str, Optional[List[Tuple[int, int]]]]:
+    """`file_ranges_of` the files the PR changes."""
+    return file_ranges_of(pr_file_rows(repository, number, token))
+
+
+#: How many requests are in flight at once while the policy check reads what
+#: the other open pull requests change.
+OTHER_PR_REQUESTS_AT_ONCE = 8
+
+
+def other_pr_file_rows(
+    repository: str, numbers: Sequence[int], token: str
+) -> Dict[int, List[Dict[str, Any]]]:
+    """`pr_file_rows` of each of these pull requests, asked for side by side.
+
+    ★ THIS WAS MOST OF THE POLICY CHECK'S OWN TIME. To find the pull requests
+    that share a path with this one, the check read the files of every open
+    pull request, one request after another: 64 of them on 2026-12-13, about
+    a third of a second each, and then a second identical request for each
+    one that did share a path, to read the same answer's patches. That step
+    took a median 24 seconds over 25 runs, on a check every `ship` waits for
+    (the whole job was 112).
+
+    Every answer is still read; they are only not waited for in turn, and a
+    pull request's one answer now serves for both its names and its patches.
+    A request that fails raises here as it did in the loop, and the check
+    fails with GitHub's own words.
+    """
+    with concurrent.futures.ThreadPoolExecutor(
+        max_workers=OTHER_PR_REQUESTS_AT_ONCE
+    ) as pool:
+        rows = pool.map(lambda number: pr_file_rows(repository, number, token), numbers)
+        return dict(zip(numbers, rows))
 
 
 def patch_added_lines(patch: str) -> List[str]:
@@ -1353,7 +1421,7 @@ def pr_added_lines(repository: str, number: int, token: str) -> Dict[str, List[s
     list: the effect-size gate can only judge text it can see, and silently
     passing an unreadable diff is the correct failure direction for a lint.
     """
-    rows = github_json(f"/repos/{repository}/pulls/{number}/files?per_page=100", token)
+    rows = pr_file_rows(repository, number, token)
     added: Dict[str, List[str]] = {}
     for row in rows:
         patch = row.get("patch")
@@ -1362,8 +1430,10 @@ def pr_added_lines(repository: str, number: int, token: str) -> Dict[str, List[s
 
 
 def pr_commit_subjects(repository: str, number: int, token: str) -> List[str]:
-    rows = github_json(f"/repos/{repository}/pulls/{number}/commits?per_page=100", token)
-    return [str(row["commit"]["message"]).splitlines()[0] for row in rows]
+    return [
+        str(row["commit"]["message"]).splitlines()[0]
+        for row in pr_commits(repository, number, token)
+    ]
 
 
 def pr_commits(repository: str, number: int, token: str) -> List[Dict[str, Any]]:
@@ -1444,18 +1514,23 @@ def check_pr_action(event_path: Path, token: str, repository: str) -> int:
     ranges = pr_file_ranges(repository, number, token)
     files = sorted(ranges)
     subjects = pr_commit_subjects(repository, number, token)
-    open_prs = github_json(f"/repos/{repository}/pulls?state=open&per_page=100", token)
-    # Only PRs that share at least one path can collide, so fetch patches for
-    # those alone instead of every open PR on the repository.
+    others = [
+        other
+        for other in github_pages(f"/repos/{repository}/pulls?state=open", token)
+        if int(other["number"]) != number
+    ]
+    other_rows = other_pr_file_rows(
+        repository, [int(other["number"]) for other in others], token
+    )
+    # Only PRs that share at least one path can collide, so those alone are
+    # compared line by line.
     other_ranges: Dict[int, Dict[str, Optional[List[Tuple[int, int]]]]] = {}
     other_coordination: Dict[int, Set[int]] = {}
-    for other in open_prs:
+    for other in others:
         other_number = int(other["number"])
-        if other_number == number:
-            continue
-        shared = set(pr_files(repository, other_number, token)) & set(files)
-        if shared:
-            other_ranges[other_number] = pr_file_ranges(repository, other_number, token)
+        rows = other_rows[other_number]
+        if {str(row["filename"]) for row in rows} & set(files):
+            other_ranges[other_number] = file_ranges_of(rows)
             other_claims = parse_claims(str(other.get("body") or ""))
             other_coordination[other_number] = split_coordination(
                 other_claims.get("coordinated", "")
