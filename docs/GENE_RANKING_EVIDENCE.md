@@ -189,6 +189,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | `outgunned-peace-learns-the-upgrade-2` | off (unmeasured) | Opt-in gene `outgunned-peace-learns-the-upgrade-2`: version 1's peace arm, yielding on a Science seat once a rival has landed a space project; see `advanced/outgunned_peace_learns_the_upgrade_2.rs`. | 1 \| 2 |
 | `rear-cities-industrialize-through-the-war` | off (unmeasured) | Opt-in gene `rear-cities-industrialize-through-the-war`; see `advanced/rear_cities_industrialize_through_the_war.rs`. | 1 \| 1 |
 | `religion-seat-builds-the-worship-house` | off (unmeasured) | Opt-in gene `religion-seat-builds-the-worship-house`; see `advanced/religion_seat_builds_the_worship_house.rs`. | 1 \| 1 |
+| `religion-seat-enhances-before-the-inquisition` | off (unmeasured) | Opt-in gene `religion-seat-enhances-before-the-inquisition`: a Religion seat's Apostle evangelizes the missing beliefs before the defensive Inquisition; see `advanced/religion_seat_enhances_before_the_inquisition.rs`. | 1 \| 1 |
 | `trade-district-spares-the-claimed-zone` | off (unmeasured) | Opt-in gene `trade-district-spares-the-claimed-zone`: the trade district claims leave a held Industrial Zone or Workshop in its queue; see `advanced/trade_district_spares_the_claimed_zone.rs`. | 1 \| 1 |
 
 ## Removed from the code

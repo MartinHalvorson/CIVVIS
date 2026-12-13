@@ -1010,6 +1010,11 @@ impl AdvancedAi {
         /// Opt-in gene `religion-seat-builds-the-worship-house`; see
         /// `advanced/religion_seat_builds_the_worship_house.rs`.
         religion_seat_builds_the_worship_house => enable_religion_seat_builds_the_worship_house, disable_religion_seat_builds_the_worship_house;
+        /// Opt-in gene `religion-seat-enhances-before-the-inquisition`: a
+        /// Religion seat's Apostle evangelizes the missing beliefs before the
+        /// defensive Inquisition; see
+        /// `advanced/religion_seat_enhances_before_the_inquisition.rs`.
+        religion_seat_enhances_before_the_inquisition => enable_religion_seat_enhances_before_the_inquisition, disable_religion_seat_enhances_before_the_inquisition;
         // ---- append: s-s --------------------------------------------
         /// Opt-in gene `space-person-is-worth-the-wait`; see
         /// `advanced/space_person_is_worth_the_wait.rs`.
