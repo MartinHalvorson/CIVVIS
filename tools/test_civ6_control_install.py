@@ -3250,3 +3250,103 @@ class HotseatWatchInstallTest(unittest.TestCase):
             head = (out / f"CivvisControlAgentSeat{seat}.lua").read_text().split("}\n", 1)[0]
             self.assertIn("HotseatWatch = true,", head)
             self.assertIn("HotseatWatchPace = 1.5,", head)
+
+
+class HotseatPersonBoardInstallTest(unittest.TestCase):
+    """`tools/civ6_hotseat.py --person-board`: the script that writes the
+    person's own board (CivvisPersonBoard.lua/.xml) and its AddUserInterfaces
+    action are in that game's install and in no other. What the script writes
+    is mod/person_board_test.lua's."""
+
+    #: A person at seat 0 and CIVVIS at 1 and 2, as the launcher writes it.
+    TABLE = HotseatWatchInstallTest.TABLE
+    FILES = ("CivvisPersonBoard.lua", "CivvisPersonBoard.xml")
+
+    install = HotseatWatchInstallTest.install
+
+    def others(self, asked: dict) -> dict:
+        return {
+            "single player": {"RunTag": "civvis-solo", "Play": True, "HotseatPersonBoard": True},
+            "a hotseat game that did not ask": self.TABLE,
+            "a key that is not true": dict(asked, HotseatPersonBoard="yes"),
+            "a table with nobody at it": dict(asked, HotseatHumanSeats=[]),
+            "a hotseat game with no CIVVIS seat": dict(asked, HotseatSeats=[]),
+            "the person-facing install (--manual-lobby)": dict(asked, RequireHarness=True,
+                                                                HarnessRun="hotseat-w"),
+        }
+
+    def test_only_a_harness_run_game_a_person_plays_that_asked_wants_it(self) -> None:
+        asked = dict(self.TABLE, HotseatPersonBoard=True)
+        self.assertTrue(install.hotseat_person_board_wanted(asked))
+        for name, config in self.others(asked).items():
+            with self.subTest(name):
+                self.assertFalse(install.hotseat_person_board_wanted(config))
+
+    def test_the_board_is_written_under_a_run_no_seat_reader_takes_for_a_seat(self) -> None:
+        self.assertEqual(install.hotseat_person_tag("hotseat-w", 0), "hotseat-w-own0")
+        # The same words in the game (`CivvisPersonBoard.run`).
+        source = (install.MOD_SOURCE / "CivvisPersonBoard.lua").read_text()
+        self.assertIn('return GAME_RUN .. "-own" .. tostring(pid);', source)
+        # A CIVVIS seat's run is `<tag>-p<seat>`, and its readers find a game's
+        # seats by that name (`people_elo`, `hotseat_wait`): never this one.
+        tag = install.hotseat_person_tag("hotseat-w", 0)
+        self.assertFalse(Path(tag).match("hotseat-w-p*"))
+        self.assertNotIn(tag, {install.hotseat_seat_tag("hotseat-w", seat) for seat in range(64)})
+
+    def test_the_script_is_in_an_install_that_asked_and_no_other(self) -> None:
+        import xml.etree.ElementTree as ET
+
+        asked = dict(self.TABLE, HotseatPersonBoard=True)
+        for name, config in self.others(asked).items():
+            with self.subTest(name):
+                out = self.install(config)
+                for file in self.FILES:
+                    self.assertFalse((out / file).exists(), file)
+                self.assertNotIn("CivvisPersonBoard", (out / "CivvisControl.modinfo").read_text())
+        out = self.install(asked)
+        tree = ET.parse(out / "CivvisControl.modinfo").getroot()
+        listed = {f.text for f in tree.find("./Files")}
+        for file in self.FILES:
+            self.assertTrue((out / file).is_file(), file)
+            self.assertIn(file, listed)
+        actions = tree.findall("./InGameActions/AddUserInterfaces[@id='CivvisPersonBoardUI']")
+        self.assertEqual(len(actions), 1)
+        self.assertEqual(actions[0].findtext("./Properties/Context"), "InGame")
+        self.assertEqual([f.text for f in actions[0].findall("File")], ["CivvisPersonBoard.xml"])
+        # Every file an action names is listed, or the game drops the action.
+        for action in tree.find("./InGameActions"):
+            for named in action.findall("File"):
+                self.assertIn(named.text, listed)
+        # The seat agents' own contexts are still there beside it, and the
+        # person's seat still has none: nothing plays it.
+        contexts = {f.text for f in tree.findall("./InGameActions/AddUserInterfaces/File")}
+        self.assertTrue({"CivvisControlAgentSeat1.xml", "CivvisControlAgentSeat2.xml"} <= contexts)
+        self.assertNotIn("CivvisControlAgentSeat0.xml", contexts)
+        self.assertFalse((out / "CivvisControlAgentSeat0.lua").exists())
+
+    def test_the_installed_script_reads_the_runs_settings(self) -> None:
+        import xml.etree.ElementTree as ET
+
+        asked = dict(self.TABLE, HotseatPersonBoard=True)
+        out = self.install(asked)
+        source = (install.MOD_SOURCE / "CivvisPersonBoard.lua").read_text()
+        script = (out / "CivvisPersonBoard.lua").read_text()
+        self.assertEqual(script, install.prelude(asked) + install.installed_lua(source))
+        head = script.split("}\n", 1)[0]
+        for line in ("HotseatPersonBoard = true,", "Hotseat = true,", 'RunTag = "hotseat-w",',
+                     f"HotseatHumanSeats = {install.lua_value([0])},"):
+            self.assertIn(line, head)
+        self.assertIn("local cfg = CivvisControlConfig or {};", source)
+        xml = (out / "CivvisPersonBoard.xml").read_text()
+        self.assertEqual(xml, (install.MOD_SOURCE / "CivvisPersonBoard.xml").read_text())
+        self.assertEqual(ET.fromstring(xml).tag, "Context")
+
+    def test_the_script_holds_no_call_that_plays(self) -> None:
+        # What it may call is in mod/person_board_test.lua (it is handed
+        # nothing else); this names what must never be written into it.
+        source = "\n".join(line for line in (install.MOD_SOURCE / "CivvisPersonBoard.lua")
+                           .read_text().splitlines() if not line.lstrip().startswith("--"))
+        for call in ("UnitManager", "RequestOperation", "RequestCommand", "RequestAction",
+                     "RequestPolicyChanges", "SetInputHandler", "LookAtPlot", "SetInterfaceMode",
+                     "EndTurn", "DB.Query", "ExposedMembers", "LuaEvents", "Network."):
+            self.assertNotIn(call, source)

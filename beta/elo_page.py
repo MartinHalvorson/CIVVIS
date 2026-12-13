@@ -220,8 +220,8 @@ have testable strategies in the elo rankings"). An official game seats the
 live decider on a victory lane or on none, and that seat is rated as the
 roster agent that plays it (`TWINS`, `ADAPTIVE`): MoonshotMaven, TouristTrap,
 HolyRoller, SwingVote, SiegeTheDay and JackOfAllTrades. Those are the
-strategies every Elo table lists (`TESTABLE`, `listed`): Home's scoreboard,
-the one table of Tournaments and ELO Rankings, and the graph. The roster's
+strategies every Elo table lists (`TESTABLE`, `listed`): the scoreboard of
+Home and Tournaments, the one table of ELO Rankings, and the graph. The roster's
 others (ForwardSettle, ByTheBook, OldGuard, TrainingWheels) are genomes of
 the simulator alone. No game in Civilization VI seats one, so nothing can
 rate it against the Firaxis AI, and it has no row and no line, in Firaxis
