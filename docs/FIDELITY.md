@@ -51,16 +51,6 @@ Seven **content** sources, against a threshold of 20
 All six are modelled, and the congress injection matches the shipped
 `InjectionOnly="true" EarliestEra="ERA_MODERN"`.
 
-Gathering Storm requires a direction, target and at least one vote on each
-regular resolution before advancing (`WorldCongressPopup.lua`,
-`CanMoveToNextPhase`). The first vote on each is free. In `gene_screen`,
-each major participates even when assigned a different victory goal or
-when Diplomatic Victory is disabled. Those assigned to another goal use
-the same choice policy and cast one free vote. Adaptive and Diplomatic
-players keep their existing spending decisions. Emergency proposals have
-their own membership checks. The live bridge and separate single-objective
-evaluations retain their own voting policies.
-
 ⚠ **The last two are not in `techs.json` or `civics.json`.** They are in
 `tree_effects.json`, the overlay `Rules::load` folds in with `add_effects`.
 Looking only at the first two files makes them appear missing, and *adding*
@@ -213,6 +203,21 @@ evidence either way and they favour the inclusive reading.
 appears nowhere in the shipped data. The two lower bands are still not paid,
 because where a 25% cut falls among five or six scoring empires is a rounding
 rule the data does not state.
+
+### Regular ballots in tournament games
+
+Gathering Storm requires a direction, target and at least one vote on each
+regular resolution before advancing (`WorldCongressPopup.lua`,
+`CanMoveToNextPhase`). In `gene_screen` each major participates even
+when Diplomatic Victory is disabled. A player pursuing a different
+explicit goal uses its usual choice policy and casts one free vote.
+Adaptive and Diplomatic players keep their spending policies, including
+players who switch to Diplomacy during the game.
+
+A player can run out of replans before its orders reach Congress. Before
+ending the turn it checks for missing regular votes and casts only the
+free ones, using a fresh view with rivals' ballots hidden. Emergency
+eligibility, live games and single-objective evaluations are unchanged.
 
 ### The target, with the number that was missing
 

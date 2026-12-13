@@ -26,6 +26,58 @@ impl AdvancedAi {
         self.tournament_ballots = true;
     }
 
+    /// A refusal can exhaust the turn's planning frames before Diplomacy
+    /// runs. Check only our own missing regular ballots on the board, then
+    /// choose on a fresh view that hides other players' votes.
+    pub(in crate::ai) fn finish_tournament_ballots(&self, board: &mut Game, pid: usize) {
+        let missing = |r: &CongressResolution| {
+            !r.ballots.contains_key(&pid)
+                && !r.choices.is_empty()
+                && !r.id.starts_with("emergency:")
+        };
+        if !self.tournament_ballots
+            || !board
+                .congress
+                .as_ref()
+                .is_some_and(|s| board.turn < s.closes && s.resolutions.iter().any(missing))
+            || !board.host_observed.is_empty()
+            || board.is_arena()
+            || !board.players[pid].alive
+            || board.players[pid].is_minor
+            || board.players[pid].is_barbarian
+            || board
+                .cities
+                .values()
+                .any(|c| c.owner == pid && c.captured_from.is_some())
+        {
+            return;
+        }
+        let view = board.player_decision_view(pid);
+        let Some(session) = &view.congress else {
+            return;
+        };
+        // The usual journal stamp lives in ordinary planning, which this
+        // seat may never have reached.
+        self.journal().begin_turn(board.turn, pid);
+        let strategy = self
+            .current_plan()
+            .map_or(GrandStrategy::Expansion, |p| p.strategy);
+        for resolution in session.resolutions.iter().filter(|r| missing(r)) {
+            if let Some(choice) = self.congress_choice(&view, pid, resolution, strategy) {
+                let action = Action::CongressVote {
+                    resolution: Name::new(&resolution.id),
+                    choice: choice.clone(),
+                    votes: 1,
+                };
+                if board.apply(pid, &action).is_ok() {
+                    think!(self.journal(), Diplomacy, Decision,
+                           "Voting {} on {}", plain(&choice), plain(&resolution.id);
+                           "casting the free vote before ending the turn");
+                }
+            }
+        }
+    }
+
     fn timed_war_launch_ready(
         &self,
         g: &Game,

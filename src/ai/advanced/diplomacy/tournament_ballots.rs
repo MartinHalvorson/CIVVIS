@@ -134,3 +134,85 @@ fn the_adaptive_and_diplomatic_spending_policies_still_agree_with_the_original()
         assert!(screen.players[0].diplomatic_favor < 360.0);
     }
 }
+
+#[test]
+fn end_of_turn_fills_only_blank_regular_ballots_on_an_observed_board() {
+    let mut game = session();
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Diplomacy);
+    ai.enable_tournament_ballots();
+    let regular = &mut game.congress.as_mut().unwrap().resolutions;
+    regular[0]
+        .ballots
+        .insert(0, ("A:carbon_recapture".into(), 4));
+    regular.push(CongressResolution {
+        id: "emergency:7".into(),
+        title: "Special session".into(),
+        choices: vec!["A:support".into(), "B:oppose".into()],
+        ballots: Default::default(),
+    });
+    regular.push(CongressResolution {
+        id: "empty".into(),
+        title: "No eligible targets".into(),
+        choices: vec![],
+        ballots: Default::default(),
+    });
+    let mut expected = game.clone();
+    ai.finish_tournament_ballots(&mut expected, 0);
+    let chosen = &expected.congress.as_ref().unwrap().resolutions[1].ballots[&0];
+    assert_eq!(chosen.1, 1);
+    let other = game.congress.as_ref().unwrap().resolutions[1]
+        .choices
+        .iter()
+        .find(|s| *s != &chosen.0)
+        .unwrap()
+        .clone();
+    game.congress.as_mut().unwrap().resolutions[1]
+        .ballots
+        .insert(1, (other, 500));
+    ai.finish_tournament_ballots(&mut game, 0);
+    let result = game.congress.clone().unwrap();
+    assert_eq!(result.resolutions[0].ballots[&0].1, 4);
+    assert_eq!(&result.resolutions[1].ballots[&0], chosen);
+    assert_eq!(result.resolutions[1].ballots[&1].1, 500);
+    assert!(result.resolutions[2..].iter().all(|r| r.ballots.is_empty()));
+    ai.finish_tournament_ballots(&mut game, 0);
+    assert_eq!(game.congress, Some(result));
+    assert_eq!(game.players[0].diplomatic_favor, 360.0);
+}
+
+#[test]
+fn the_last_free_vote_waits_for_a_city_decision_and_respects_session_bounds() {
+    let mut game = session();
+    let mut ai = AdvancedAi::new();
+    let empty = game.congress.clone();
+    ai.finish_tournament_ballots(&mut game, 0);
+    assert_eq!(game.congress, empty);
+    ai.enable_tournament_ballots();
+    let mut live = game.clone();
+    live.host_observed = Arc::new(BTreeSet::from([(0, 0)]));
+    ai.finish_tournament_ballots(&mut live, 0);
+    assert_eq!(live.congress, empty);
+    let mut late = game.clone();
+    late.turn = late.congress.as_ref().unwrap().closes;
+    ai.finish_tournament_ballots(&mut late, 0);
+    assert_eq!(late.congress, empty);
+    let unit = game
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|u| game.units[u].kind == "settler" && game.can_found_city(*u))
+        .unwrap();
+    game.apply(0, &Action::FoundCity { unit }).unwrap();
+    let city = game.player_city_ids(0)[0];
+    game.cities.get_mut(&city).unwrap().captured_from = Some(1);
+    ai.finish_tournament_ballots(&mut game, 0);
+    assert_eq!(game.congress, empty);
+    game.apply(0, &Action::KeepCity { city }).unwrap();
+    ai.finish_tournament_ballots(&mut game, 0);
+    assert!(game
+        .congress
+        .as_ref()
+        .unwrap()
+        .resolutions
+        .iter()
+        .all(|r| r.ballots[&0].1 == 1));
+}
