@@ -1,0 +1,17 @@
+# Science · six-player Continents with Diplomatic and Religious victories off.
+# Optional alternative for --trial focused. The recommended Science
+# strategy uses deployment defaults alone. See the 2026-12-13 Elo round.
+science-heads-keep-their-queue
+science-ladder-reads-the-clock
+science-ladder-takes-the-merchant-republic
+science-lane-outlasts-the-futile-counter
+science-power-buys-fuel
+science-seat-allies
+science-specializes-earlier
+chemistry-before-the-rocket
+chop-feeds-the-space-race
+rocketry-before-the-landing
+satellite-holds-the-pad
+space-city-leans-on-production
+space-people-call-the-projects
+trade-production-to-launch

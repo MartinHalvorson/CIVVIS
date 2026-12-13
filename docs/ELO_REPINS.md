@@ -2516,6 +2516,51 @@ decisions / `0x60d7_e1cf_30b1_23fc`** to **17,084 decisions /
 five anchor profiles are unchanged. This re-pin records a rules boundary
 and does not establish stronger play.
 
+## v71 (2026-12-13) — Different origins can serve the same destination
+
+On v70, only seed 424242 changes. At the start of turn 115 the Aztecs
+have routes from city 109 to 38 (ending this turn) and from 38 to 45
+(ending on turn 132). The first changed decision is action 6,806. Trader
+276 in city 109 chooses 45 in place of 38. Both 38 → 45 and 109 → 45
+are active at the start of turn 116. These are distinct city pairs, as in
+the Firaxis offers and active routes for Lisbon and Porto to Funchal in
+`civvis-t11-20261211T062319Z` on turn 111.
+
+That profile runs for 7,306 decisions in place of 7,308. The four other
+action streams are unchanged. The legacy configuration stays fixed.
+The five profiles move from **17,234 decisions / `0x4357_da98_95f1_e3d1`**
+to **17,232 decisions / `0xef1a_df45_278e_7e72`**.
+
+## v70 (2026-12-13) — Whole points from Eurekas and Inspirations
+
+In the stock games, Scientific Theory at 372 pays 146 Science
+(`civvis-t11-20261206T134125Z`, t129). Write its base award of 148
+as 101/256 of the price, then drop the fraction after applying any
+recipient bonuses. The host preserves fractional progress already
+earned. Its prices are whole points after speed and era adjustments.
+
+The five Standard-speed profiles keep their prices. Smaller boost
+awards can move a completion by a turn. The first action changes are
+
+* 73, action 772. Egypt enters t60 with 99.07 Culture on Drama and
+  Poetry, down from 102.07. It chooses Free Inquiry without first
+  selecting Theology.
+* 31337, action 341. Foreign Trade pays 15 Culture instead of 16.
+  Rome has 39.4 of 40 on t17 and fortifies unit 40 before taking
+  Early Empire.
+* 95000000, action 334. The same gap leaves Rome at 39.4 of 40 on
+  t16. Unit 2 moves before the next civic choice.
+* 424242, action 631. China's Sailing boost pays 24 instead of 25.
+  It enters t19 with 46 on Sailing and queues a Builder before
+  choosing Animal Husbandry.
+* 8675309, action 359. After a smaller Sailing grant, China has 16
+  on Pottery entering t19, down from 17. Unit 8 moves before
+  Irrigation is chosen.
+
+The legacy planner and profiles are unchanged. The ordered logs go from
+**17,373 decisions / `0xbe73_3602_3511_e73d`** to
+**17,234 decisions / `0x4357_da98_95f1_e3d1`**.
+
 ## v69 (2026-12-13) — A Settler can leave and its city regrow in one turn
 
 The host in `civvis-t11-20261212T012206Z` leaves its capital at

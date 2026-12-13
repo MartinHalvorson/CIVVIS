@@ -282,10 +282,13 @@ impl Game {
         {
             return Err("destination out of range".into());
         }
+        // TradeRouteChooser.lua:227 asks CanStartRoute for a directed
+        // city pair. Firaxis offers a destination already served from a
+        // different city, including our own capital.
         if self
             .routes
             .iter()
-            .any(|route| route.owner == pid && route.dest == dest)
+            .any(|route| route.owner == pid && route.origin == origin && route.dest == dest)
         {
             return Err("route already active".into());
         }

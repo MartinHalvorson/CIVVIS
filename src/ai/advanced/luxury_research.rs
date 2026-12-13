@@ -45,28 +45,7 @@ impl AdvancedAi {
     }
 
     fn luxury_research_cost(g: &Game, pid: usize, path: &BTreeSet<Name>) -> f64 {
-        let player = &g.players[pid];
-        path.iter()
-            .map(|tech| {
-                let cost = g.tech_cost(tech.as_str());
-                // Active progress already includes the Eureka credited by
-                // Game::begin_research, so do not subtract it twice.
-                if player.research.as_deref() == Some(tech.as_str()) {
-                    return (cost - player.research_progress).max(0.0);
-                }
-                let boost = if player.boosted_techs.contains(tech) {
-                    Self::boost_frac(g, tech.as_str(), true)
-                        + if g.has_ability(pid, "dynastic_cycle") {
-                            0.1
-                        } else {
-                            0.0
-                        }
-                } else {
-                    0.0
-                };
-                (cost * (1.0 - boost)).max(0.0)
-            })
-            .sum()
+        path.iter().map(|&tech| g.science_left(pid, tech)).sum()
     }
 
     pub(super) fn useful_luxury_tech(&self, g: &Game, pid: usize) -> Option<&'static str> {

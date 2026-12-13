@@ -46,14 +46,13 @@ fn military_infrastructure_builds_discounted_formations_with_real_strength() {
     };
     assert!(game.can_produce(0, city, &corps));
     assert!(game.can_produce(0, city, &army));
-    // UNIT_CORPS_COST_MODIFIER 1.5 and UNIT_ARMY_COST_MODIFIER 2.0 against
-    // a Warrior's 40, so 60 and 80 -- not the 90 a compounded Corps rate
-    // would charge.
+    // Nominal unit value stays separate from the training bill.
     assert_eq!(game.item_cost(&corps), 60.0);
     assert_eq!(game.item_cost(&army), 80.0);
-    // Ikanda alone authorizes direct formations and its 25% discount is
-    // an effective +33⅓% Production multiplier.
-    assert!((game.item_prod_mult(0, city, Some(&corps)) - 1.3333333333333333).abs() < 1e-9);
+    // Ikanda alone authorizes training and discounts all members by 25%.
+    assert_eq!(game.item_cost_for_city(0, city, &corps), 60.0);
+    assert_eq!(game.item_cost_for_city(0, city, &army), 90.0);
+    assert_eq!(game.item_prod_mult(0, city, Some(&corps)), 1.0);
 
     let before: BTreeSet<u32> = game.player_unit_ids(0).into_iter().collect();
     assert!(game.complete_item(0, city, &army));
