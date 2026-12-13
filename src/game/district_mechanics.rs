@@ -1068,7 +1068,7 @@ fn district_completion_applies_government_envoy_and_culture_bomb_effects() {
 }
 
 #[test]
-fn gaul_specialty_districts_culture_bomb_from_nonadjacent_sites() {
+fn a_gaulish_campus_does_not_claim_neighboring_tiles() {
     let mut game = Game::new_full(1, 20, 14, 5154, 100, 0, false);
     let settler = game
         .player_unit_ids(0)
@@ -1115,8 +1115,91 @@ fn gaul_specialty_districts_culture_bomb_from_nonadjacent_sites() {
             pos: site,
         },
     ));
-    assert_eq!(game.map.tiles[&claim].owner_city, Some(city));
-    assert!(game.cities[&city].owned_tiles.contains(&claim));
+    assert_eq!(game.map.tiles[&claim].owner_city, None);
+    assert!(!game.cities[&city].owned_tiles.contains(&claim));
+}
+
+#[test]
+fn a_new_gaulish_mine_claims_only_neutral_neighbors_in_its_own_citys_three_rings() {
+    let mut game = Game::new_full(2, 24, 16, 5155, 100, 0, false);
+    game.players[0].civ = "Gaul".into();
+    game.players[1].civ = "Rome".into();
+    game.players[0].techs.insert(crate::name!("mining"));
+    let city = game.found_city_for(0, (8, 7), None);
+    let closer = game.found_city_for(0, (12, 8), None);
+    let foreign = game.found_city_for(1, (12, 4), None);
+    let mine = (11, 7);
+    let inside = (10, 8);
+    let outside = (12, 6);
+    let rival = (11, 6);
+    for (pos, owner) in [(mine, city), (rival, foreign)] {
+        game.map.tiles.get_mut(&pos).unwrap().owner_city = Some(owner);
+        game.cities.get_mut(&owner).unwrap().owned_tiles.push(pos);
+    }
+    let tile = game.map.tiles.get_mut(&mine).unwrap();
+    tile.terrain = crate::name!("plains");
+    tile.hills = true;
+    tile.feature = None;
+    tile.resource = None;
+    assert_eq!(game.wdist(inside, game.cities[&city].pos), 3);
+    assert_eq!(game.wdist(outside, game.cities[&city].pos), 4);
+    assert_eq!(game.wdist(mine, game.cities[&closer].pos), 2);
+    assert_eq!(game.wdist(outside, game.cities[&closer].pos), 2);
+    assert_eq!(game.map.tiles[&inside].owner_city, None);
+    assert_eq!(game.map.tiles[&outside].owner_city, None);
+
+    let unit = game.spawn_test_unit("builder", 0, mine);
+    let build = Action::Improve {
+        unit,
+        improvement: crate::name!("mine"),
+    };
+    game.units.get_mut(&unit).unwrap().moves_left = 0.0;
+    assert!(game.apply(0, &build).is_err());
+    assert_eq!(game.map.tiles[&inside].owner_city, None);
+    game.units.get_mut(&unit).unwrap().moves_left = 2.0;
+    game.apply(0, &build).unwrap();
+    for pos in [inside, (10, 7)] {
+        assert_eq!(game.map.tiles[&pos].owner_city, Some(city));
+        assert!(game.cities[&city].owned_tiles.contains(&pos));
+    }
+    assert_eq!(game.map.tiles[&outside].owner_city, None);
+    assert_eq!(game.map.tiles[&rival].owner_city, Some(foreign));
+    assert_eq!(game.map.tiles[&(12, 7)].owner_city, Some(closer));
+    for pos in [outside, rival, (12, 7)] {
+        assert!(!game.cities[&city].owned_tiles.contains(&pos));
+    }
+}
+
+#[test]
+fn an_ordinary_mine_and_a_gaulish_repair_both_leave_borders_intact() {
+    let mut game = Game::new_full(1, 20, 14, 5156, 100, 0, false);
+    game.players[0].civ = "Rome".into();
+    game.players[0].techs.insert(crate::name!("mining"));
+    let city = game.found_city_for(0, (7, 6), None);
+    let mine = (8, 6);
+    let neighbor = (9, 6);
+    let tile = game.map.tiles.get_mut(&mine).unwrap();
+    tile.terrain = crate::name!("plains");
+    tile.hills = true;
+    tile.feature = None;
+    tile.resource = None;
+    let unit = game.spawn_test_unit("builder", 0, mine);
+    game.apply(
+        0,
+        &Action::Improve {
+            unit,
+            improvement: crate::name!("mine"),
+        },
+    )
+    .unwrap();
+    assert_eq!(game.map.tiles[&neighbor].owner_city, None);
+    game.players[0].civ = "Gaul".into();
+    game.map.tiles.get_mut(&mine).unwrap().pillaged = true;
+    game.units.get_mut(&unit).unwrap().moves_left = 2.0;
+    game.apply(0, &Action::RepairImprovement { unit }).unwrap();
+    assert!(!game.map.tiles[&mine].pillaged);
+    assert_eq!(game.map.tiles[&neighbor].owner_city, None);
+    assert!(!game.cities[&city].owned_tiles.contains(&neighbor));
 }
 
 #[test]

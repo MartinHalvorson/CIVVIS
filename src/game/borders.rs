@@ -4,33 +4,44 @@
 //! growing its borders by one tile (`expand_borders`), and the culture
 //! bomb that claims the ring around a new district or improvement
 //! (`culture_bomb`).
-//!
-//! Moved verbatim out of the main `impl Game` block in `game.rs`
-//! (2026-11-05). Methods the rest of `game` calls are `pub(super)`; public
-//! methods stay public; the code is otherwise unchanged.
 
 use super::*;
 use crate::shared_sort::SharedSort;
 
 impl Game {
     pub(super) fn culture_bomb(&mut self, cid: u32, center: Pos) {
-        let claims: Vec<Pos> = self
-            .nbrs(center)
-            .into_iter()
-            .filter(|position| {
-                self.map
-                    .get(*position)
-                    .is_some_and(|tile| tile.owner_city.is_none())
-            })
-            .collect();
-        for position in claims {
-            self.map.tiles.get_mut(&position).unwrap().owner_city = Some(cid);
-            if !self.cities[&cid].owned_tiles.contains(&position) {
-                self.cities
-                    .get_mut(&cid)
-                    .unwrap()
-                    .owned_tiles
-                    .push(position);
+        self.claim_neutral_neighbors(cid, center, None);
+    }
+
+    /// GAUL_MINE_CULTURE_BOMB has CaptureOwnedTerritory=0. The three-ring
+    /// limit is relative to the Mine's city, even between two of our cities.
+    pub(super) fn gaul_mine_culture_bomb(&mut self, pid: usize, mine: Pos) {
+        if !self.owns_civ_unique(pid, "Gaul") {
+            return;
+        }
+        let Some(cid) = self.map.tiles[&mine].owner_city else {
+            return;
+        };
+        if let Some(city) = self.cities.get(&cid).filter(|city| city.owner == pid) {
+            self.claim_neutral_neighbors(cid, mine, Some(city.pos));
+        }
+    }
+
+    fn claim_neutral_neighbors(&mut self, cid: u32, center: Pos, workable_from: Option<Pos>) {
+        for position in self.nbrs(center) {
+            if workable_from.is_some_and(|origin| self.wdist(origin, position) > 3) {
+                continue;
+            }
+            let Some(tile) = self.map.tiles.get_mut(&position) else {
+                continue;
+            };
+            if tile.owner_city.is_some() {
+                continue;
+            }
+            tile.owner_city = Some(cid);
+            let owned = &mut self.cities.get_mut(&cid).unwrap().owned_tiles;
+            if !owned.contains(&position) {
+                owned.push(position);
             }
         }
     }
