@@ -1,4 +1,3 @@
-//! Stateful, hierarchical AI for major civilizations.
 //!
 //! `BasicAi` deliberately remains the small deterministic baseline.  This
 //! agent adds a shared strategic model so research, production, diplomacy,
