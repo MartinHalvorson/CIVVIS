@@ -29,29 +29,27 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Third run. The first two found that a one-line edit costs a 135 to 289
-  # second rebuild at opt-level 3 and 59 to 77 at opt-level 0, where the
-  # heaviest tests then run five times slower. One thing was the same in both:
-  # the `ci` profile's sixteen codegen units. The incremental cache reuses
-  # whole units, so with sixteen of them an edit recompiles a sixteenth of a
-  # million-line crate. This run asks what 256 units (the compiler's own
-  # default for an incremental build) do to the rebuild and to the tests'
-  # speed, at each optimization level, beside sixteen at opt-level 3.
-  loop:
+  # Fourth run. The third found that 256 codegen units, in place of the `ci`
+  # profile's sixteen, cut the rebuild after an edit of a module's tests from
+  # about 190 seconds to about 70 with the incremental cache, and left the
+  # tests as fast. The profile is also the gate's, which builds from nothing
+  # with no cache. So before the profile is given more units: what do they do
+  # to the gate's own build, its memory and its test run? Runners differ by a
+  # sixth between jobs, so each job builds both ways on one runner, and each
+  # pair is run in both orders.
+  gate:
     runs-on: ubuntu-latest
     timeout-minutes: 100
     strategy:
       fail-fast: false
       matrix:
-        setting: ["3 256", "1 256", "0 256", "3 16", "3 1024"]
+        order: ["16 256", "256 16", "16 1024", "1024 16"]
     env:
-      CARGO_INCREMENTAL: 1
+      CARGO_INCREMENTAL: 0
       CARGO_PROFILE_CI_LTO: "off"
       CARGO_TERM_COLOR: never
       RUSTFLAGS: -C link-arg=-fuse-ld=lld
-      SETTING: ${{ matrix.setting }}
-      GENE: defend_force_holds_the_city
-      LIGHT: acropolis_before_the_deterrent
+      ORDER: ${{ matrix.order }}
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/rust-gate-toolchain
@@ -61,79 +59,31 @@ jobs:
       - name: Measure
         run: |
           set -uo pipefail
-          export CARGO_INCREMENTAL=1
-          export CARGO_PROFILE_CI_OPT_LEVEL="${SETTING% *}" CARGO_PROFILE_CI_CODEGEN_UNITS="${SETTING#* }"
           : > "$RUNNER_TEMP/results.txt"
-          say() { echo "RESULT opt-level ${SETTING% *}, ${SETTING#* } units: $*" | tee -a "$RUNNER_TEMP/results.txt"; }
-
-          # How long a build took and how much memory its largest process held.
-          build() {
-            python3 - "$1" > "$RUNNER_TEMP/build-line.txt" <<'PY'
-          import os, resource, subprocess, sys, time
+          for units in $ORDER; do
+            export CARGO_PROFILE_CI_CODEGEN_UNITS="$units" CARGO_TARGET_DIR="$PWD/target-$units"
+            say() { echo "RESULT order $ORDER, $units units: $*" | tee -a "$RUNNER_TEMP/results.txt"; }
+            python3 - > "$RUNNER_TEMP/build-line.txt" <<'PY'
+          import os, resource, subprocess, time
           start = time.time()
           with open(os.environ["RUNNER_TEMP"] + "/build.txt", "w") as log:
               status = subprocess.run(
                   ["cargo", "nextest", "run", "--cargo-profile", "ci", "--locked", "--lib", "--no-run"],
                   stdout=log, stderr=subprocess.STDOUT).returncode
           largest = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss / 1048576
-          print(f"{sys.argv[1]}: {time.time() - start:.0f} s (exit {status}), largest process {largest:.1f} GB")
-          sys.exit(status)
+          print(f"the gate's build from nothing: {time.time() - start:.0f} s (exit {status}), largest process {largest:.1f} GB")
           PY
-            local status=$?
             say "$(cat "$RUNNER_TEMP/build-line.txt")"
-            if [ "$status" -ne 0 ]; then tail -30 "$RUNNER_TEMP/build.txt"; fi
-          }
-          tests() {
-            local label="$1" limit="$2" start status; shift 2
-            start=$(date +%s)
-            timeout "$limit" cargo nextest run --cargo-profile ci --locked --lib --no-fail-fast "$@" > "$RUNNER_TEMP/run.txt" 2>&1
-            status=$?
-            say "$label: $(( $(date +%s) - start )) s (exit $status); $(grep -E 'Summary \[' "$RUNNER_TEMP/run.txt" | tail -1 | sed 's/^ *//')"
-          }
-          edit() {
-            python3 - "$1" "$2" <<'PY'
-          import pathlib, re, sys
-          path = pathlib.Path(sys.argv[1])
-          text = path.read_text(encoding="utf-8")
-          match = re.search(sys.argv[2], text)
-          assert match, f"no function to edit in {path}"
-          path.write_text(text[: match.end()] + "        std::hint::black_box(0u8);\n" + text[match.end():],
-                          encoding="utf-8")
-          print("edited", path, "after:", match.group(0).strip().splitlines()[-1][:100])
-          PY
-          }
-
-          echo "== from nothing"
-          build "build from nothing"
-          say "build directory $(du -sm target | cut -f1) MB, of which the incremental cache $(du -sm target/ci/incremental 2>/dev/null | cut -f1) MB"
-          build "build again, nothing changed"
-
-          echo "== two modules' tests"
-          tests "run $LIGHT (a light module)" 1200 "$LIGHT"
-          tests "run $GENE (holds the suite's slowest test)" 2400 "$GENE"
-
-          if [ "${SETTING% *}" != "0" ]; then
-            echo "== everything"
-            tests "run every unit test" 3000
-          fi
-
-          echo "== one line in a gene module's own code"
-          edit "src/ai/advanced/$GENE.rs" '\n(pub(\([a-z]+\))? )?fn \w+\([^)]*\)[^{;]*\{\n'
-          build "rebuild after a one-line edit of the gene module"
-
-          echo "== one line in that module's tests"
-          edit "src/ai/advanced/$GENE/tests.rs" '#\[test\]\n\s*fn \w+\(\) \{\n'
-          build "rebuild after a one-line edit of its tests"
-
-          echo "== a second line in that module's tests"
-          edit "src/ai/advanced/$GENE/tests.rs" '#\[test\]\n\s*fn \w+\(\) \{\n'
-          build "rebuild after a second edit of its tests"
-
-          echo "== one line in src/game.rs"
-          edit "src/game.rs" '\n    pub fn \w+\(&self[^)\n]*\) -> \w+ \{\n'
-          build "rebuild after a one-line edit of src/game.rs"
-          say "build directory now $(du -sm target | cut -f1) MB, of which the incremental cache $(du -sm target/ci/incremental 2>/dev/null | cut -f1) MB"
-
+            grep -E "Finished|error" "$RUNNER_TEMP/build.txt" | tail -3
+            say "the test program is $(( $(stat -c %s "$CARGO_TARGET_DIR"/ci/deps/civvis-* 2>/dev/null | sort -n | tail -1) / 1048576 )) MB; the build directory $(du -sm "$CARGO_TARGET_DIR" | cut -f1) MB"
+            for round in first second; do
+              start=$(date +%s)
+              cargo nextest run --cargo-profile ci --locked --lib --no-fail-fast > "$RUNNER_TEMP/run.txt" 2>&1
+              status=$?
+              say "run every unit test, $round time: $(( $(date +%s) - start )) s (exit $status); $(grep -E 'Summary \[' "$RUNNER_TEMP/run.txt" | tail -1 | sed 's/^ *//')"
+            done
+            rm -rf "$CARGO_TARGET_DIR"
+          done
           echo
           echo "======== results"
           cat "$RUNNER_TEMP/results.txt"
