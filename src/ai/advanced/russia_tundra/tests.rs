@@ -108,10 +108,9 @@ fn a_tundra_ring_raises_the_forecast_and_the_prefilter() {
     assert!(shortlist > 0.0, "prefilter lift {shortlist}");
 }
 
-/// The founding plot takes no credit: what a City Center keeps of the
-/// modifier has not been read from the host.
+/// Kazan at (48,39) kept both bonuses after the Woods disappeared.
 #[test]
-fn the_founding_plot_itself_earns_no_credit() {
+fn the_founding_plot_earns_both_bonuses_after_the_city_minimum() {
     let mut g = board("Russia");
     let pos = inland_plot(&g);
     let ring: Vec<Pos> = g.nbrs(pos).into_iter().collect();
@@ -121,8 +120,12 @@ fn the_founding_plot_itself_earns_no_credit() {
     let before = on.settlement_static_value_uncached(&g, 0, pos)
         - off.settlement_static_value_uncached(&g, 0, pos);
     paint(&mut g, &[pos], "tundra");
+    g.map.tiles.get_mut(&pos).unwrap().feature = Some(Name::new("forest"));
     let after = on.settlement_static_value_uncached(&g, 0, pos)
         - off.settlement_static_value_uncached(&g, 0, pos);
     assert_eq!(before, 0.0);
-    assert_eq!(after, 0.0, "only the worked ring is credited");
+    assert!(after > 0.0);
+    let shortlist = on.settlement_prefilter_score_for(&g, 0, pos)
+        - off.settlement_prefilter_score_for(&g, 0, pos);
+    assert!((shortlist - 1.5 * (2.2 + 0.4)).abs() < 1e-9);
 }
