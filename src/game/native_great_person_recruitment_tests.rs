@@ -47,6 +47,47 @@ fn native_gp_unknown_merchant_does_not_pay_crassus_gold() {
 }
 
 #[test]
+fn native_gp_keeps_a_shared_award_or_a_larger_remainder_but_no_second_offer() {
+    for (surplus, expected) in [(-7.0, 50.0), (-7.25, 50.75), (4.5, 50.0), (95.0, 95.0)] {
+        let mut game = native_offer("engineer", "gustave_eiffel");
+        let id = game.current_great_person("engineer").unwrap().0.to_string();
+        game.great_person_offer_costs.insert(id, 210.0);
+        for class in [
+            "admiral",
+            "artist",
+            "comandante_general",
+            "general",
+            "merchant",
+            "musician",
+            "prophet",
+            "scientist",
+            "writer",
+        ] {
+            game.players[0].gpp.insert(class.into(), 50.0);
+        }
+        game.players[0]
+            .gpp
+            .insert("engineer".into(), 210.0 + surplus);
+        game.players[0].faith = 1_000.0;
+        game.claim_great_person(0, "engineer", (surplus < 0.0).then_some("faith"))
+            .unwrap();
+        assert_eq!(game.players[0].gpp["engineer"], expected);
+        assert!(!game.great_person_class_offered_now(0, "engineer"));
+    }
+}
+
+#[test]
+fn native_gp_does_not_infer_a_shared_award_from_a_partial_observation() {
+    let mut game = native_offer("merchant", "sarah_breedlove");
+    game.players[0]
+        .gpp
+        .insert("comandante_general".into(), 50.0);
+    *game.players[0].gpp.get_mut("merchant").unwrap() += 2.5;
+    recruit(&mut game, "merchant").unwrap();
+    assert_eq!(game.players[0].gpp["merchant"], 2.5);
+}
+
+#[test]
 fn native_gp_matching_named_merchant_still_requires_activation() {
     let mut game = native_offer("merchant", "marcus_licinius_crassus");
     recruit(&mut game, "merchant").unwrap();

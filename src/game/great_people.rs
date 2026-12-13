@@ -849,7 +849,29 @@ impl Game {
             Some(_) => return Err("patronage currency must be gold or faith".into()),
             None => {}
         }
-        self.players[pid].gpp.insert(kind.to_string(), 0.0);
+        // A shared award survives recruitment. When present in all ten
+        // live classes, its value is visible on the Comandante General,
+        // which earns no ordinary points. Never infer it from a partial bank.
+        let player = &self.players[pid];
+        let floor = if player.live_great_person_offers.is_some() && player.gpp.len() == 10 {
+            player
+                .gpp
+                .get("comandante_general")
+                .copied()
+                .filter(|&value| value > 0.0 && player.gpp.values().all(|&v| v >= value))
+                .unwrap_or(0.0)
+        } else {
+            0.0
+        };
+        let remaining = if patronage.is_some() {
+            // The host spends whole earned points and sells the shortfall
+            // rounded up. Buying Sagan on 105845Z t169 left 50.8046875.
+            floor + (missing.ceil() - missing)
+        } else {
+            // Two Scientists in succession on 041050Z t114–115.
+            (points - cost).max(floor)
+        };
+        self.players[pid].gpp.insert(kind.to_string(), remaining);
         if let Some(offers) = self.players[pid].live_great_person_offers.as_mut() {
             // Native recruitment creates a physical unit. Its separate
             // activation (and any recruitment bonuses) must come from the
