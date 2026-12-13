@@ -3189,6 +3189,44 @@ class BatchRefreshSecondsTests(unittest.TestCase):
                           if word not in ("--deal-session-quarantine", "1:150", "5:164")],
                          base)
 
+    def test_a_continuation_carries_the_shorter_peace_hold(self):
+        """`--deal-session-peace-quarantine PLAYER:TURN` once per held rival,
+        beside the game-long hold; without one the command line is today's."""
+        base = climb.play_command(self._play_args(), "t-cont1", Path("orders.sqlite"),
+                                  Path("civvis_orders"), quarantine={3: 1037})
+        self.assertNotIn("--deal-session-peace-quarantine", base)
+        self.assertEqual(
+            climb.play_command(self._play_args(), "t-cont1", Path("orders.sqlite"),
+                               Path("civvis_orders"), quarantine={3: 1037},
+                               peace_hold={}), base)
+        held = climb.play_command(self._play_args(), "t-cont1", Path("orders.sqlite"),
+                                  Path("civvis_orders"), quarantine={3: 1037},
+                                  peace_hold={5: 60, 3: 47})
+        words = [held[i + 1] for i, word in enumerate(held)
+                 if word == "--deal-session-peace-quarantine"]
+        self.assertEqual(words, ["3:47", "5:60"])
+        self.assertIn("3:1037", held)
+
+    def test_a_rival_that_hung_once_is_asked_for_peace_again(self):
+        """Live civvis-t12-20261213T042944Z: the t37 peace ask hung the
+        Ottomans' turn, and the game-long hold sent none of the 13 peace asks
+        after it until the seat was eliminated at t134. One hang holds peace
+        ten turns; a second hang of the same rival holds it for the game."""
+        quarantine, peace, hangs = {}, {}, {}
+        last = 37 + climb.HUNG_RIVAL_QUARANTINE_TURNS
+        climb.hold_hung_rival(quarantine, peace, hangs, 3, last)
+        self.assertEqual(quarantine, {3: last}, "every other ask: the rest of the game")
+        self.assertEqual(peace, {3: 37 + climb.HUNG_RIVAL_PEACE_HOLD_TURNS})
+        self.assertLess(peace[3], quarantine[3])
+        climb.hold_hung_rival(quarantine, peace, hangs, 5, 52 + climb.HUNG_RIVAL_QUARANTINE_TURNS)
+        self.assertEqual(peace[3], 37 + climb.HUNG_RIVAL_PEACE_HOLD_TURNS,
+                         "another rival leaves the first one's hold alone")
+        again = 58 + climb.HUNG_RIVAL_QUARANTINE_TURNS
+        climb.hold_hung_rival(quarantine, peace, hangs, 3, again)
+        self.assertEqual(peace[3], again, "a second hang holds peace for the game")
+        self.assertEqual(quarantine[3], again)
+        self.assertEqual(hangs, {3: 2, 5: 1})
+
     def test_the_hung_rival_is_read_from_the_frozen_runs_own_events(self):
         """Live civvis-20261113T171033Z-cont3: a peace session with player 5
         at t149 closed `counter_not_sent`, then `ai_phase_stall` with

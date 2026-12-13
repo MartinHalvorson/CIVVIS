@@ -8873,7 +8873,7 @@ end
 -- rival's Campus once it has seen the tile, and never the host's odds: live
 -- 080206Z lost both of its late Steal Tech Boosts (t159, t164) in the leader's
 -- cities. `names` keeps the old shape (sorted OperationType strings); each
--- `targets` row is { op, x, y, success?, fail? } for the first target plot (the
+-- `targets` row is { op, x, y, turns?, success?, fail? } for the first target plot (the
 -- city plot when the host names none). nil when nothing is offered. A global
 -- table, not a top-level local: the main chunk is near Lua's register ceiling.
 CivvisSpyMenu = {
@@ -8901,6 +8901,14 @@ CivvisSpyMenu = {
 						target = Map.GetPlotByIndex(plots[1]) or cityPlot;
 					end
 					local row = { op = operation.OperationType, x = target:GetX(), y = target:GetY() };
+					-- EspionagePopup.lua:72 displays the operation Index here.
+					-- No duration reading must cost the Spy its menu or odds.
+					local turns = try(function()
+						return UnitManager.GetTimeToComplete(operation.Index, unit);
+					end, nil);
+					if type(turns) == "number" and turns > 0 and turns % 1 == 0 then
+						row.turns = turns;
+					end
 					local odds = try(function()
 						return UnitManager.GetResultProbability(operation.Index, unit, target);
 					end, nil);
@@ -10083,6 +10091,18 @@ local function exportState(player, pid, turn, frame, eventKind)
 		local fortifyTurns = try(function() return unit:GetFortifyTurns(); end, nil);
 		local embarked = try(function() return unit:IsEmbarked(); end, nil);
 		local cityColumn = garrisonCityPlots[unitX];
+		-- The production replan can see a new city before Members() drops
+		-- its founder. In civvis-t11-20261206T060847Z t1 the second frame
+		-- sent the consumed Settler walking (unit_gone) and the escort back
+		-- to its start. A request alone proves nothing. Match the owner's
+		-- city, the site and the very Settler still executing this operation.
+		if name == "UNIT_SETTLER" and activity == "operation"
+				and cityColumn and cityColumn[unitY] then
+			local founders = CivvisFrames.founders;
+			local site = founders and founders.turn == turn and founders.owner == pid
+				and founders.sites[unitId];
+			if site and site.x == unitX and site.y == unitY then return; end
+		end
 		CivvisLedger.kinds[tostring(unitId)] = name;
 		if unitId >= 0 and unitX >= 0 and unitY >= 0 then
 			CivvisLedger.positions[tostring(unitId)] = { x = unitX, y = unitY };
@@ -12494,12 +12514,74 @@ end
 -- changed plots, as a `tiles` chunk stamped `delta = true`, every turn and on every
 -- mid-turn frame. The Rust side merges chunks cumulatively already; the
 -- stamp only keeps a delta from being mistaken for a fresh sweep. The full
--- sweep keeps its cadence (resources, improvements and pillage refresh there)
+-- sweep keeps its cadence (including changes outside our delta signature)
 -- and re-primes `known`. `TileDelta = false` withholds the deltas.
 -- One bare global table (200-local ceiling).
 CivvisTiles = { known = {}, districtPillage = {}, districtHealth = {}, currentHealth = {}, districtParent = {} };
 CivvisTiles.improvementOwners = {};
 CivvisTiles.archaeologicalSites = {};
+
+-- Research can change the map without changing a single plot scalar.
+-- Keep only the database rows still waiting on this seat's techs and
+-- civics. No plot or hidden deposit is stored in this list.
+CivvisTiles.pendingResearch = {};
+function CivvisTiles.researchChanges(player, pid, full)
+	if GameInfo == nil then return nil; end
+	local pending = CivvisTiles.pendingResearch[pid];
+	if not pending then
+		pending = {};
+		local function watch(row, resource, improvement)
+			if row.PrereqTech == nil and row.PrereqCivic == nil then return; end
+			local tech = row.PrereqTech and GameInfo.Technologies and GameInfo.Technologies[row.PrereqTech];
+			local civic = row.PrereqCivic and GameInfo.Civics and GameInfo.Civics[row.PrereqCivic];
+			if (row.PrereqTech and not tech) or (row.PrereqCivic and not civic) then return; end
+			pending[#pending + 1] = {
+				tech = tech and tech.Index, civic = civic and civic.Index,
+				resource = resource, improvement = improvement,
+			};
+		end
+		if GameInfo.Resources then
+			for row in GameInfo.Resources() do watch(row, row, nil); end
+		end
+		-- A ruleset without the bonus table can still reveal Horses.
+		if cfg.TileYields ~= false and GameInfo.Improvements then
+			try(function()
+				if not GameInfo.Improvement_BonusYieldChanges then return; end
+				for row in GameInfo.Improvement_BonusYieldChanges() do
+					local improvement = GameInfo.Improvements[row.ImprovementType];
+					if improvement then watch(row, nil, improvement.Index); end
+				end
+			end);
+		end
+		CivvisTiles.pendingResearch[pid] = pending;
+	end
+	if #pending == 0 then return nil; end
+	local techs = try(function() return player:GetTechs(); end);
+	local culture = try(function() return player:GetCulture(); end);
+	local resources = try(function() return player:GetResources(); end);
+	local changes;
+	for i = #pending, 1, -1 do
+		local gate = pending[i];
+		-- A failed native read stays pending and cannot drop another unlock.
+		if try(function()
+			return (not gate.tech or (techs and techs:HasTech(gate.tech)))
+				and (not gate.civic or (culture and culture:HasCivic(gate.civic)))
+				and (not gate.resource or (resources and resources:IsResourceVisible(gate.resource.Hash)));
+		end, false) then
+			table.remove(pending, i);
+			if not full then
+				changes = changes or { improvements = {} };
+				if gate.resource then
+					changes.resources = changes.resources or {};
+					changes.resources[gate.resource.ResourceType] = true;
+				else
+					changes.improvements[gate.improvement] = true;
+				end
+			end
+		end
+	end
+	return changes;
+end
 
 -- Gathering Storm CityBannerManager.lua:2800 asks GetImprovementOwner, not
 -- GetOwner: an Airstrip can stand outside any city's territory. Refresh only
@@ -12838,6 +12920,7 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 	end
 
 	local known = CivvisTiles.known;
+	local research = try(function() return CivvisTiles.researchChanges(player, pid, full); end);
 	local sites = CivvisTiles.archaeologicalSites[pid] or {};
 	CivvisTiles.archaeologicalSites[pid] = sites;
 	-- One scratch record per sweep, refilled for every revealed plot.
@@ -12925,13 +13008,25 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 				local spentSite = mark ~= nil and knownSite ~= nil and shared.visible
 					and try(function() return plot:GetResourceType() == -1; end, false);
 				local changed = mark ~= nil and (full or known[key] ~= mark or spentSite);
+				local resource;
+				-- Xi'an worked Plains (19,34) at 1/1 on turn 8 and 2/2 on
+				-- turn 9. Without this check the Horses first arrived on turn
+				-- 12. Only a reveal calls for looking up an unchanged plot's
+				-- resource. A Pasture upgrade uses the existing scalar read.
+				if not changed and research and mark and shared.visible then
+					changed = shared.owner == pid and not shared.pillaged
+						and research.improvements[shared.improvement];
+					if not changed and research.resources and not knownSite then
+						resource = visibleResourceName(player, plot);
+						changed = resource and research.resources[resource];
+					end
+				end
 				local refreshLand = shortfalls and mark ~= nil and not changed
 					and shared.owner == pid and shared.visible and shortfalls[shared.city]
 					and try(function() return plot:IsWater() == false; end, false);
 				if changed or refreshLand then
 					known[key] = mark;
-					local resource;
-					if not spentSite then resource = knownSite or visibleResourceName(player, plot); end
+					if not spentSite then resource = resource or knownSite or visibleResourceName(player, plot); end
 					if resource == "RESOURCE_ANTIQUITY_SITE" or resource == "RESOURCE_SHIPWRECK" then
 						sites[key] = resource;
 					elseif knownSite ~= nil then
@@ -13942,18 +14037,33 @@ end;
 -- alliance proposals was answered either ("0 of 636" above, the same
 -- finding). Reloading the autosave played the same board into the same send,
 -- so one hang became three. Sending nothing gives up nothing.
-CivvisTrade.quarantinedUntil = function(subject)
-	local spec = cfg.DealSessionQuarantine;
+CivvisTrade.quarantineFrom = function(spec, slot, subject)
 	if type(spec) ~= "string" or spec == "" then return nil; end
-	local cache = CivvisTrade.quarantine;
+	local cache = CivvisTrade[slot];
 	if cache == nil or cache.spec ~= spec then
 		cache = { spec = spec, last = {} };
 		for player, last in string.gmatch(spec, "(%d+):(%d+)") do
 			cache.last[tonumber(player)] = tonumber(last);
 		end
-		CivvisTrade.quarantine = cache;
+		CivvisTrade[slot] = cache;
 	end
 	return cache.last[subject];
+end;
+CivvisTrade.quarantinedUntil = function(subject)
+	return CivvisTrade.quarantineFrom(cfg.DealSessionQuarantine, "quarantine", subject);
+end;
+-- ★★★ A PEACE ASK HAS ITS OWN, SHORTER HOLD. The game-long hold above was a
+-- war to the end: 126 of the 146 wars with a major that ended in peace over
+-- the 2026-12-11..13 live games ended within three turns of a peace ask we
+-- submitted, and `civvis-t12-20261213T042944Z` was eliminated at t134 after
+-- its t37 peace ask hung the Ottomans' turn and 13 later asks went unsent.
+-- The climb names here the last turn of the peace hold for each held rival
+-- (`hold_hung_rival` in civ6_civvis_climb.py: ten turns past the first hang,
+-- the rest of the game after a second), baked as
+-- `DealSessionPeaceQuarantine = "3:47"`. A rival not named keeps the hold
+-- above for its peace asks too, so an older climb changes nothing.
+CivvisTrade.peaceQuarantinedUntil = function(subject)
+	return CivvisTrade.quarantineFrom(cfg.DealSessionPeaceQuarantine, "peaceQuarantine", subject);
 end;
 -- ★★ A ROCK BAND DOES NOT PLAY BEHIND A DEAL SESSION. A concert raises
 -- `RockBandMoviePopup`, which takes an engine event lock for its cinematic
@@ -14000,6 +14110,8 @@ end;
 CivvisTrade.ask = function(pid, subject, action, kind, turn)
 	local trade = CivvisTrade;
 	local lastQuarantined = CivvisTrade.quarantinedUntil(subject);
+	local peaceLast = kind == "peace" and CivvisTrade.peaceQuarantinedUntil(subject) or nil;
+	if peaceLast ~= nil then lastQuarantined = peaceLast; end
 	local quarantined = lastQuarantined ~= nil and type(turn) == "number"
 		and turn <= lastQuarantined;
 	if quarantined then
@@ -20646,6 +20758,14 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 				-- loop a wrong conclusion, stated twice.
 				--
 				emit("found", { turn = turn, unit = subject, x = atX, y = atY });
+				if cfg.CivvisDecides == true and cfg.Hotseat ~= true then
+					local founders = CivvisFrames.founders;
+					if not founders or founders.turn ~= turn or founders.owner ~= pid then
+						founders = { turn = turn, owner = pid, sites = {} };
+						CivvisFrames.founders = founders;
+					end
+					founders.sites[subject] = { x = atX, y = atY };
+				end
 				CivvisFrames.noteFounding(player, turn, true);
 			end
 			return placed, "found";
@@ -21614,6 +21734,22 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 			-- The operation itself opens the selection prompt; the blocker handler
 			-- above supplies the selected belief only after that native state exists.
 			local started = operate(unit, OP["UNITOPERATION_EVANGELIZE_BELIEF"], {});
+			-- ★ A BELIEF PROMPT LEFT STANDING. An evangelize whose ADD_BELIEF never
+			-- landed is dropped the next turn (`religion_enhancement_failed`), but
+			-- the selection it opened stays open, and while it does the host will
+			-- start no further evangelize. `civvis-t12-20261213T035308Z` (Deity):
+			-- Holy Order failed at t96, ENDTURN_BLOCKING_BELIEF then stood on every
+			-- turn to t167, and 200 `cannot_evangelize_BELIEF_MOSQUE` refusals
+			-- left the religion without a worship belief until Maya's launch.
+			-- `civvis-t12-20261211T230945Z-cont1` (Immortal) lost t112-198 the same
+			-- way. The prompt is asking for a belief, so this choice answers it:
+			-- the pending record below lets `answerBlocker` supply ADD_BELIEF.
+			if not started and blockerName(currentBlocker(pid)) == "ENDTURN_BLOCKING_BELIEF" then
+				emit("evangelize_standing_prompt", {
+					turn = turn, unit = subject, belief = resolved,
+				});
+				started = true;
+			end
 			if not started then return false, "cannot_evangelize_" .. resolved; end
 			pendingReligionChoice = {
 				mode = "evangelize",
@@ -31285,7 +31421,8 @@ CivvisQueue.checkAiPhaseStall = function()
 	-- lock still held, with the context and turn that took it.
 	local held, overflow = {}, nil;
 	CivvisK.guard(function()
-		local ledger = ExposedMembers.CivvisEventLocks;
+		local ledger = ExposedMembers and ExposedMembers.CivvisEventLocks;
+		if type(ledger) ~= "table" or type(ledger.held) ~= "table" then return; end
 		for id, entry in pairs(ledger.held) do
 			held[#held + 1] = { id = id, ctx = entry.ctx, turn = entry.turn, at = entry.at };
 		end

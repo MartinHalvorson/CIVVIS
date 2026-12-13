@@ -205,6 +205,24 @@ impl Game {
             ));
         }
         if self.world_era <= 5 {
+            // The Online ballot offers the MinorCivBonuses roster in
+            // database order, including types with no known city-state.
+            // Preserve the established draw pool at other speeds.
+            if self.game_speed == GameSpeed::Online {
+                push(Self::congress_resolution(
+                    "sovereignty",
+                    "Sovereignty",
+                    [
+                        "scientific",
+                        "religious",
+                        "trade",
+                        "cultural",
+                        "militaristic",
+                        "industrial",
+                    ]
+                    .map(str::to_string),
+                ));
+            }
             let mut districts: BTreeSet<String> = self
                 .rules
                 .districts
@@ -606,7 +624,11 @@ impl Game {
             let index = self.rng.below(candidates.len());
             resolutions.push(candidates.swap_remove(index));
         }
-        if self.world_era >= 5 {
+        // WC_RES_DIPLOVICTORY is injected after the two ordinary draws.
+        // Disabling this victory leaves the pool and draw order intact.
+        if self.world_era >= 5
+            && (self.game_speed != GameSpeed::Online || self.victory_conditions.diplomatic)
+        {
             let players = self
                 .players
                 .iter()

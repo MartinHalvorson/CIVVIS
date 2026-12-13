@@ -273,6 +273,328 @@ class EveryScriptParses(unittest.TestCase):
 
 
 @unittest.skipUnless(NODE, "no node on this host")
+class HorseTileYields(unittest.TestCase):
+    def test_map_pips_and_hover_agree_on_horses_and_pastures(self):
+        app = (ASSETS / "app.js").read_text(encoding="utf-8")
+
+        def between(first, following):
+            start = app.index(first)
+            return app[start:app.index(following, start)]
+
+        catalog = {}
+        for table, keys in (("terrains", ["grassland", "plains"]),
+                            ("resources", ["horses"]), ("improvements", ["pasture"])):
+            rows = json.loads((REPO / "data" / (table + ".json")).read_text(encoding="utf-8"))
+            catalog[table] = {key: rows[key] for key in keys}
+        code = (
+            'const assert = require("node:assert/strict");\n'
+            'const S = 40, state = {turn: 181}, RULES = ' + json.dumps(catalog) + ';\n'
+            + between("const YIELD_PLATE_PAD =", "function strategicYieldCenterY(")
+            + between("function fmtYield(", "function yieldStr(")
+            + between("function titleCase(", "\n") + "\n"
+            + between("function engineTileYields(", "const SOFT_FEATURES")
+            + between("function ruleSpec(", "function tileImpassable(")
+            + between("function tileImprovementYields(", "function civPossessive(")
+            + between("function emptyTileYields(", "function tileBuiltTipLines(")
+            + r"""
+function check(tile, food, production) {
+  const total = {...emptyTileYields(), food, production};
+  assert.deepEqual(tileTotalYields(tile), total);
+  const signs = yieldPipLayout(tileYieldFull(tile), 4.4).flatMap(row => row.clusters);
+  assert.deepEqual(signs.map(c => [c.kind, Number(c.signs[0].label) || c.signs.length]),
+                   [["food", food], ["production", production]].filter(([,n]) => n));
+}
+const grass = {terrain: "grassland", resource: "horses"};
+check({...grass, resource: null}, 2, 0);
+check(grass, 3, 1);
+const inactive = {...grass, owner: 0, resource_inactive: true,
+  yields: {...emptyTileYields(), food: 2}};
+check(inactive, 2, 0);
+assert.match(tileBaseYieldLines(inactive).join(" "), /Resource yields: none until the owner discovers it/);
+assert.doesNotMatch(tileBaseYieldLines(inactive).join(" "), /Other tile yields/);
+check({...inactive, yields: null}, 2, 0);
+check({...inactive, resource_inactive: false, yields: null}, 3, 1);
+check({...grass, terrain: "plains"}, 2, 2);
+const pasture = {...grass, improvement: "pasture"};
+check(pasture, 3, 2);
+check({...pasture, pillaged: true}, 3, 1);
+const upgraded = {...pasture,
+  yields: {...emptyTileYields(), food: 5, production: 3},
+  improvement_yields: {food: 2, production: 2}};
+check(upgraded, 5, 3);
+assert.match(improvementTipLines(upgraded).join(" "), /Improvement yields: 2 food 2 production/);
+assert.doesNotMatch(tileBaseYieldLines(upgraded).join(" "), /Other tile yields/);
+const pillaged = {...upgraded, pillaged: true, yields: {...emptyTileYields(), food: 3, production: 1}};
+check(pillaged, 3, 1);
+assert.match(improvementTipLines(pillaged).join(" "), /Pasture \(pillaged\).*Improvement yields: none/);
+assert.doesNotMatch(tileBaseYieldLines(pillaged).join(" "), /Other tile yields/);
+const corrected = {...upgraded, yields: {...upgraded.yields, food: 6}};
+check(corrected, 6, 3);
+assert.match(tileBaseYieldLines(corrected).join(" "), /Other tile yields: 1 food/);
+check({...pasture, flooded: true}, 0, 0);
+assert.match(improvementTipLines({...pasture, flooded: true}).join(" "), /Improvement yields: none/);
+""")
+        result = subprocess.run([NODE, "-e", code], text=True, capture_output=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+
+@unittest.skipUnless(NODE, "no node on this host")
+class UnitsBetweenTurns(unittest.TestCase):
+    def test_other_empires_keep_the_same_ink_as_movement_resets(self):
+        app = (ASSETS / "app.js").read_text(encoding="utf-8")
+        # Run the actual opacity assignment on the flat command map.
+        start = app.index("    cx.globalAlpha = unitAlpha *", app.index("function drawPlanetMap("))
+        paint = app[start:app.index("    const style = civ6UnitFlagStyle(u);", start)]
+        seat = app[app.index("function arrangementSeat()"):].split("\n}", 1)[0] + "\n}"
+        code = seat + """
+const assert = require("node:assert/strict");
+let SPEC = false, state = {player:0, current:1};
+function alpha(owner, moves_left, unitAlpha = 1) {
+  const u = {owner, moves_left}, cx = {};
+""" + paint + """
+  return cx.globalAlpha;
+}
+for (const current of [1, 2, 0]) {
+  state.current = current;
+  assert.deepEqual([0, 2, 1, 0].map(m => alpha(1, m)), [1, 1, 1, 1]);
+  assert.equal(alpha(1, 0, .45), .45);
+  assert.equal(alpha(0, 0), .62);
+  assert.equal(alpha(0, 1), 1);
+}
+SPEC = true;
+state.view_player = null;
+assert.equal(alpha(0, 0), 1);
+state.view_player = 2;
+assert.equal(alpha(0, 0), 1);
+assert.equal(alpha(2, 0), .62);
+"""
+        result = subprocess.run([NODE, "-e", code], text=True, capture_output=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    @staticmethod
+    def movement_script(app):
+        code = """
+const assert = require("node:assert/strict");
+let clock = 50, SHOW_RESOURCES = true;
+const performance = {now:() => clock}, TMAP = new Map(), mapLens = null;
+const SHOW_ARTIFACT_SITES = false, ARTIFACT_RESOURCES = new Set(), districtLensDistrict = () => null;
+const anim = {moves:new Map(), slotMoves:new Map(), floats:[], sparks:[], deaths:[]};
+const key = p => p.join(","), worldXY = p => p;
+const queueSkyLaunches = () => {}, detonate = () => {}, territoryChanges = () => [];
+const unitMapPoint = ([x, y]) => ({x,y,lift:0}), cam = {x:0,y:0,scale:1};
+let pendingStrike = null;
+"""
+        code += app[app.index("const CAPTURE_ONLY_CIVILIAN_UNITS"):app.index("// The command map uses")]
+        code += app[app.index("function shouldDrawResourceBadges("):app.index("// Flat-map wrapping")]
+        camera = (ASSETS / "app_camera.js").read_text(encoding="utf-8")
+        code += camera[camera.index("function sampleUnitMove("):camera.index("function animatedUnitMapPoint(")]
+        code += app[app.index("function unitMoveDuration("):app.index("// Everything in flight:")]
+        code += app[app.index("function ledgerRouteBetween("):app.index("\nconst cam = { x:")]
+        code += app[app.index("const STRATEGIC_UNIT_ZOOM_OUT"):app.index("// The command counter is")]
+        return code
+
+    def test_moves_ease_into_resource_clearance_on_both_maps(self):
+        app = (ASSETS / "app.js").read_text(encoding="utf-8")
+        code = self.movement_script(app)
+        code += app[app.index("function planetUnitWalk("):app.index("function planetStrikeLunge(")]
+        code += """
+const cells = new Map();
+for (const x of [1, 2, 3]) {
+  const tile = {resource:x === 2 ? null : "horses"};
+  cells.set(x + ",1", {tile, center:{x,y:1,z:1}});
+  TMAP.set(x + ",1", tile);
+}
+const frame = x => ({units:[{id:3,pos:[x,1],owner:1,type:"scout",hp:100}],map:{tiles:[]}});
+const standing = {x:0,y:0,r:10};
+function offset(x, at) {
+  const u = frame(x).units[0], move = anim.moves.get(u.id);
+  const tile = TMAP.get(key(u.pos));
+  const sample = move && sampleUnitMove(move, at);
+  const flat = strategicResourceUnitPlacement(tile, standing, 20, sample);
+  const walk = planetUnitWalk(u, cells, null, at);
+  assert.deepEqual(strategicResourceUnitPlacement(tile, standing, 20, walk), flat);
+  return [flat.y, flat.r].map(n => +n.toFixed(4));
+}
+assert.deepEqual(offset(1, clock), [-7,7.8]);
+animateDiff(frame(1), frame(2));
+const duration = anim.moves.get(3).dur;
+assert.deepEqual(offset(2, clock), [-7,7.8]);
+clock += duration/2;
+assert.deepEqual(offset(2, clock), [-3.5,8.9]);
+animateDiff(frame(2), frame(3));
+assert.deepEqual(offset(3, clock), [-3.5,8.9], "new move continues from the drawn size");
+assert.deepEqual(offset(3, clock + duration), [-7,7.8]);
+clock += duration;
+animateDiff(frame(3), frame(2));
+assert.deepEqual(offset(2, clock + duration), [0,10]);
+clock += duration;
+anim.moves.clear();
+animateDiff(frame(1), {...frame(3), movement_paths:{3:[[1,1],[2,1],[3,1]]}});
+clock += anim.moves.get(3).dur/2;
+assert.deepEqual(offset(3, clock), [-7,7.8], "no pulse over a bare intermediate tile");
+SHOW_RESOURCES = false;
+assert.deepEqual(offset(3, clock), [0,10], "hiding the overlay applies mid-step");
+anim.moves.clear();
+animateDiff(frame(2), frame(1));
+assert.deepEqual(offset(1, clock + duration/2), [0,10]);
+SHOW_RESOURCES = true;
+assert.deepEqual(offset(1, clock + duration/2), [-3.5,8.9]);
+"""
+        result = subprocess.run([NODE, "-e", code], text=True, capture_output=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_stacked_flags_share_the_arrival_and_departure(self):
+        app = (ASSETS / "app.js").read_text(encoding="utf-8")
+        code = self.movement_script(app)
+        retire = app.index("function retirePlanetEffects(")
+        code += app[retire:app.index("\n}", retire)+2]
+        flat = app[app.index("  const strategicUnitStacks = "):].split(";", 1)[0]
+        globe = app[app.index("  const planetUnitStacks = "):].split(";", 1)[0]
+        code += """
+const SQ3 = Math.sqrt(3);
+const board = x => ({units:[{id:19,pos:[8,21]}, {id:1178,pos:[8,x]}],map:{tiles:[]}});
+const split = board(20), pair = board(21);
+function flags(drawnUnits, showEffects = true) {
+  const now = clock, visibleUnits = drawnUnits;
+""" + flat + ";\n" + globe + """;
+  if (showEffects) assert.deepEqual(strategicUnitStacks, planetUnitStacks);
+  return drawnUnits.map(u => {
+    const p = strategicUnitStackPlacement(planetUnitStacks, u, 20, 1.2);
+    return [p.x,p.y,p.r].map(v => +v.toFixed(5));
+  });
+}
+const alone = flags(split.units), together = flags(pair.units);
+assert(together[0][0] < 0 && together[1][0] > 0 && together[1][2] < alone[1][2]);
+animateDiff(split, pair);
+const duration = anim.moves.get(1178).dur;
+assert.deepEqual(flags(pair.units), alone);
+assert.deepEqual(flags(pair.units, false), together);
+clock += duration/2;
+const halfway = flags(pair.units);
+halfway.forEach((p, i) => p.forEach((v, j) =>
+  assert(Math.abs(2*v - alone[i][j] - together[i][j]) < .00003)));
+animateDiff(pair, split);
+assert.deepEqual(flags(split.units), halfway, "a second order preserves both offsets");
+clock += duration;
+assert.deepEqual(flags(split.units), alone);
+animateDiff(split, pair);
+clock += duration;
+assert.deepEqual(flags(pair.units), together);
+animateDiff(pair, split);
+assert.deepEqual(flags(split.units), together);
+clock += duration;
+assert.deepEqual(flags(split.units), alone);
+
+// A partner can drop out of sight in the middle of a step. Its marker
+// goes immediately. The visible unit must finish settling without a jump.
+const single = {...pair, units:pair.units.slice(0,1)};
+animateDiff(split, pair);
+clock += duration/2;
+assert.deepEqual(flags(pair.units), halfway);
+animateDiff(pair, single);
+assert.equal(anim.moves.size, 0);
+assert.equal(anim.slotMoves.has(1178), false);
+assert.deepEqual(flags(single.units)[0], halfway[0]);
+clock += duration;
+assert.deepEqual(flags(single.units)[0], alone[0]);
+assert.equal(anim.slotMoves.size, 0);
+animateDiff(single, pair);
+assert.deepEqual(flags(pair.units)[0], alone[0]);
+clock += duration;
+assert.deepEqual(flags(pair.units), together);
+animateDiff(pair, single);
+assert.deepEqual(flags(single.units)[0], together[0]);
+clock += duration/2;
+assert.deepEqual(flags(single.units)[0], halfway[0]);
+clock += duration/2;
+assert.deepEqual(flags(single.units)[0], alone[0]);
+// The globe can suppress effects for an entire move. Unpainted offsets
+// still expire so the map can go idle.
+animateDiff(single, pair);
+anim.claims = [];
+assert.equal(anim.moves.size, 0);
+assert.equal(anim.slotMoves.size, 1);
+retirePlanetEffects(clock + duration);
+assert.equal(anim.slotMoves.size, 0);
+"""
+        result = subprocess.run([NODE, "-e", code], text=True, capture_output=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_an_interrupted_walk_starts_where_the_flag_was_drawn(self):
+        app = (ASSETS / "app.js").read_text(encoding="utf-8")
+        code = self.movement_script(app)
+        code += app[app.index("function planetUnitWalk("):app.index("function planetStrikeLunge(")]
+        code += """
+const cells = new Map();
+const points = [[0,0], [1,0], [1,1], [2,1]];
+const board = pos => ({units:[{id:80,pos,owner:1,type:"scout",hp:100}],map:{tiles:[]}});
+for (const [x,y] of points) {
+  cells.set(key([x,y]), {center:{x:30*x, y:30*y, z:1}});
+  TMAP.set(key([x,y]), {});
+}
+const at = () => {
+  const unit = {id:80}, flat = sampleUnitMove(anim.moves.get(80), clock);
+  const walk = planetUnitWalk(unit, cells, null, clock);
+  return [walk.x,walk.y,flat.x,flat.y].map(v=>+v.toFixed(6));
+};
+const [a,b,c,d] = points.map(board);
+animateDiff(a,b);
+const duration = anim.moves.get(80).dur;
+clock += duration/2;
+const first = at();
+assert.deepEqual(first, [15,-2.4,.5,0]);
+animateDiff(b,c);
+assert.deepEqual(at(), first, "turning preserves the flag centre and hop");
+clock += duration/2;
+const second = at();
+assert(second[0] > first[0] && second[0] < 30 && second[1] > 0);
+animateDiff(c,d);
+assert.deepEqual(at(), second);
+for (const {center} of cells.values()) { center.x += 11; center.y -= 5; }
+const shifted = at();
+assert.equal(shifted[0], second[0]+11);
+assert(Math.abs(shifted[1]-second[1]+5)<.00001, "a camera pan moves the whole path");
+clock += duration;
+assert.equal(planetUnitWalk(d.units[0], cells, null, clock), null);
+retireUnitMoves(clock);
+assert.equal(anim.moves.size, 0, "a walk hidden under a lens can finish offscreen");
+"""
+        result = subprocess.run([NODE, "-e", code], text=True, capture_output=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_fog_ends_a_move_without_a_false_casualty(self):
+        code = self.movement_script((ASSETS / "app.js").read_text(encoding="utf-8"))
+        code += """
+const unit = {id:41, pos:[1, 1], owner:1, hp:24, type:"scout"};
+const turn = units => ({units, view_player:0, player:0, current:1, map:{tiles:[]}});
+const a = turn([unit]), b = turn([{...unit, pos:[2,1]}]), fog = turn([]);
+animateDiff(a, b);
+assert(anim.moves.has(41));
+animateDiff(b, fog);
+assert.equal(anim.moves.size, 0);
+assert.equal(anim.slotMoves.size, 0);
+assert.equal(anim.deaths.length, 0);
+assert.equal(anim.floats.length, 0);
+animateDiff(fog, a);
+assert.equal(anim.moves.size, 0);
+const own = frame => ({...frame, view_player:1, player:1});
+animateDiff(own(a), own(fog));
+assert.equal(anim.deaths.length, 1, "the player's own losses remain visible");
+const watch = (frame, view_player) => ({...frame, view_player, spectate:true});
+animateDiff(watch(a, 2), watch(fog, 2));
+assert.equal(anim.deaths.length, 1, "watching a seat respects its fog");
+animateDiff(watch(a, null), watch(fog, null));
+assert.equal(anim.deaths.length, 2, "a full spectator sees casualties");
+const attacker = {id:9, owner:0, type:"warrior", pos:[0,1], hp:60};
+pendingStrike = {id:9, to:unit.pos};
+animateDiff(turn([unit, attacker]), turn([attacker]));
+assert.equal(anim.deaths.length, 3, "a direct strike still shows the result");
+"""
+        result = subprocess.run([NODE, "-e", code], text=True, capture_output=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+
+@unittest.skipUnless(NODE, "no node on this host")
 class StandingsUpdates(unittest.TestCase):
     """Run the page's own standings code on a table whose boxes count reads."""
 
@@ -809,9 +1131,12 @@ class AMobiusStripIsDrawnThroughItsSeam(unittest.TestCase):
 
     def test_the_renderer_asks_the_strip(self):
         app = (ASSETS / "app.js").read_text(encoding="utf-8")
+        camera = (ASSETS / "app_camera.js").read_text(encoding="utf-8")
+        self.assertIn("mobiusFollowCut(subject);", camera)
+        self.assertIn("mobiusUnitMapPoint(p, nearX, nearY,", camera)
         for call in ("mobiusSheetTiles(state.map.tiles)", "mobiusWithGhosts(state.cities)",
                      "mobiusWithGhosts(drawnUnits)", "if (mobiusDrawMain()) return;", "mobiusDrawMini()",
-                     "mobiusVeilSeams();", "mobiusCameraCut(pos);", "mobiusFollowCut(subject);",
+                     "mobiusVeilSeams();", "mobiusCameraCut(pos);",
                      "mobiusSwap() ||", "mobiusPanCut(dragState);", "mobiusPanCut();",
                      "mobiusStripDragEnd(released);", "mobiusStripDrag(dragState, dx, dy)"):
             self.assertIn(call, app)

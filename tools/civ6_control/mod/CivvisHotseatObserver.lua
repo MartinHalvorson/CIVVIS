@@ -77,7 +77,11 @@
 -- And it is the wait's: nothing is marked while the held seat itself plays.
 local held = nil;
 local kept = { count = 0, last = "" };
-local stale = false;     -- a unit is drawn that the held seat does not see
+-- A publish may already contain the corrective hide for a visibility
+-- report. Keep outstanding units separate so one hide cannot clear another
+-- unit's refresh. A new model (UnitAddedToMap) always needs its refresh.
+local pending, outstanding = {}, 0;
+local retelling = false;
 local playing = nil;     -- the last seat that played and is not the held one
 local refreshed = { count = 0, marks = 0, echoes = 0, capped = 0 };
 local told = {};         -- "owner:unit" -> the plot it stood on when it last marked
@@ -100,13 +104,13 @@ local function keep(moment)
 	kept.count = kept.count + 1;
 	kept.last = tostring(moment);
 	-- (The change itself tells the screen afresh.)
-	stale = false;
+	pending, outstanding = {}, 0;
 	told = {};
 	return true;
 end
 local function hold(pid)
 	held = pid;
-	stale = false;
+	pending, outstanding = {}, 0;
 	told = {};
 	if pid == nil then return true; end
 	if playing == pid then playing = nil; end
@@ -114,12 +118,23 @@ local function hold(pid)
 	return get() == pid;
 end
 -- A unit of another seat's came into view (`state` VISIBLE) or onto the map
--- (`state` nil): on a plot the held seat sees it is theirs to see too.
-local VISIBLE = 2;
-pcall(function() if RevealedState.VISIBLE ~= nil then VISIBLE = RevealedState.VISIBLE; end end);
+-- (`state` nil). A submarine may still be concealed on a visible plot.
+local HIDDEN, REVEALED, VISIBLE = 0, 1, 2;
+pcall(function()
+	HIDDEN = RevealedState.HIDDEN or HIDDEN;
+	REVEALED = RevealedState.REVEALED or REVEALED;
+	VISIBLE = RevealedState.VISIBLE or VISIBLE;
+end);
 local function shown(owner, unitID, state)
 	if held == nil or owner == held then return false; end
-	if state ~= nil and state ~= VISIBLE then return false; end
+	local key = tostring(owner) .. ":" .. tostring(unitID);
+	if state ~= nil and state ~= VISIBLE then
+		if (state == HIDDEN or state == REVEALED) and pending[key] == "visibility" then
+			pending[key], told[key] = nil, nil;
+			outstanding = outstanding - 1;
+		end
+		return false;
+	end
 	-- The held seat's own turn: what the game shows now it shows to them, and
 	-- nothing holds their camera then (a change of observer moves it; while
 	-- the cover is up the cover puts it back).
@@ -130,17 +145,28 @@ local function shown(owner, unitID, state)
 		local unit = UnitManager.GetUnit(owner, unitID);
 		if unit == nil then return; end
 		at = tostring(unit:GetX()) .. "," .. tostring(unit:GetY());
-		seen = PlayersVisibility[held]:IsVisible(unit:GetX(), unit:GetY()) == true;
+		local vis = PlayersVisibility[held];
+		seen = vis:IsVisible(unit:GetX(), unit:GetY()) == true;
+		if seen and type(vis.IsUnitVisible) == "function" then
+			seen = vis:IsUnitVisible(unit) == true;
+		end
 	end);
-	local key = tostring(owner) .. ":" .. tostring(unitID);
 	if seen then told[key] = nil; return false; end
-	-- Where it stood when it last marked: a refresh's own echo (`told`).
-	if at ~= nil and told[key] == at then
+	if state == nil and pending[key] then pending[key] = "added"; end
+	-- The temporary observer can report its entire army synchronously,
+	-- including units we have yet to hear about. The return to the held
+	-- seat below already covers them. Keep real additions and changed
+	-- positions, and the usual plot check for delayed reports.
+	if at ~= nil and (told[key] == at or (retelling and state == VISIBLE and told[key] == nil)) then
+		told[key] = at;
 		refreshed.echoes = refreshed.echoes + 1;
 		return false;
 	end
 	told[key] = at;
-	stale = true;
+	if not pending[key] then
+		pending[key] = state == nil and "added" or "visibility";
+		outstanding = outstanding + 1;
+	end
 	refreshed.marks = refreshed.marks + 1;
 	return true;
 end
@@ -157,20 +183,23 @@ local function refresh()
 	local observer, player = get();
 	if type(player) == "number" and player >= 0 and player ~= held then playing = player; end
 	if spent.seat ~= player then spent.seat, spent.count = player, 0; end
-	if held == nil or not stale then return false; end
+	if held == nil or outstanding == 0 or retelling then return false; end
 	if observer ~= held or playing == nil then
 		-- (A picture left stale as the held seat's own turn begins has this
 		-- one publish, before their hand-over is pressed: not a later one.)
-		if player == held then stale = false; end
+		if player == held then pending, outstanding = {}, 0; end
 		return false;
 	end
-	stale = false;
+	pending, outstanding = {}, 0;
 	if spent.count >= REFRESH_CAP then
 		refreshed.capped = refreshed.capped + 1;
 		return false;
 	end
 	spent.count = spent.count + 1;
-	if not set(playing) then return false; end
+	retelling = true;
+	local changed = set(playing);
+	retelling = false;
+	if not changed then return false; end
 	set(held);
 	refreshed.count = refreshed.count + 1;
 	return true;
