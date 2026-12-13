@@ -217,6 +217,8 @@ fn a_revealed_branch_needs_one_missing_parent_and_both_permission_and_progress()
     );
     g.players[0].techs.remove(&extra);
     assert_eq!(ai.revealed_launch_research_switch(&g, 0), None);
+    ai.advanced_research(&mut g, 0, &plan);
+    assert_eq!(g.players[0].research.as_deref(), Some("advanced_ai"));
     for case in 0..6 {
         let (mut g, ai, mut plan) = last_branch(&[cells]);
         match case {
