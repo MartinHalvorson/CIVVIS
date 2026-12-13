@@ -6550,6 +6550,13 @@ pub const GENES: &[Gene] = &[
     // raided the Maya at 2.1 times their power and 0.73 times their score
     // and ended eliminated. See `advanced/edge_raid_spares_a_richer_neighbour.rs`.
     Gene { tag: "edge-raid-spares-a-richer-neighbour", field: "edge_raid_spares_a_richer_neighbour", kind: Kind::OptIn, enable: AdvancedAi::enable_edge_raid_spares_a_richer_neighbour, disable: AdvancedAi::disable_edge_raid_spares_a_richer_neighbour },
+    // `fuel-units-wait-for-the-income` (2026-12-12): a unit whose fuel
+    // stockpile is empty does not heal on the host (13 of 1,167 turns against
+    // 360 of 552). 47 of the 73 live games of 12-11/12 that fielded a burner
+    // ran a fuel below 1 for ten turns or more, in every lane, and 73% of
+    // those unit-turns were an army burning more than the empire produced.
+    // See `advanced/fuel_units_wait_for_the_income.rs`.
+    Gene { tag: "fuel-units-wait-for-the-income", field: "fuel_units_wait_for_the_income", kind: Kind::OptIn, enable: AdvancedAi::enable_fuel_units_wait_for_the_income, disable: AdvancedAi::disable_fuel_units_wait_for_the_income },
     // ---- append: g-k ------------------------------------------------
     // `heritage-tourism-takes-the-held-art`: a Culture seat housing Art and
     // Artifacts worth 8+ Tourism a turn puts Heritage Tourism first, and the
@@ -6897,6 +6904,13 @@ pub const GENES: &[Gene] = &[
     // our power, research takes the standing army's upgrade. Opt-in; see
     // `advanced/outgunned_peace_learns_the_upgrade.rs`.
     Gene { tag: "outgunned-peace-learns-the-upgrade", field: "outgunned_peace_learns_the_upgrade", kind: Kind::OptIn, enable: AdvancedAi::enable_outgunned_peace_learns_the_upgrade, disable: AdvancedAi::disable_outgunned_peace_learns_the_upgrade },
+    // `outgunned-peace-learns-the-upgrade-2` (2026-12-13): live Immortal Science
+    // seat civvis-t12-20261213T004108Z: after Rocketry (t152) version 1 held the
+    // research slot for Siege Tactics through Composites (t155-t180) while Nubia,
+    // landing projects from t141, launched its Exoplanet; Advanced Flight came at
+    // t185. Version 2 yields on a Science seat once a rival has landed a space
+    // project. See `advanced/outgunned_peace_learns_the_upgrade_2.rs`.
+    Gene { tag: "outgunned-peace-learns-the-upgrade-2", field: "outgunned_peace_learns_the_upgrade_2", kind: Kind::OptIn, enable: AdvancedAi::enable_outgunned_peace_learns_the_upgrade_2, disable: AdvancedAi::disable_outgunned_peace_learns_the_upgrade_2 },
     // ---- append: p-r ------------------------------------------------
     // Live T11/T12 2026-12-05/06: in 42 games the Science Plaza's tier claim
     // (the Ancestral Hall, then the Intelligence Agency) went back over the

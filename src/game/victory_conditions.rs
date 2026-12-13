@@ -1255,8 +1255,9 @@ fn the_expedition_goes_where_the_survey_reached() {
 }
 
 #[test]
-fn spaceport_projects_model_the_missing_late_game_production_stack() {
-    let g = game_with_capitals(2, 410, 300);
+fn standard_speed_keeps_the_legacy_spaceport_production_estimate() {
+    let mut g = game_with_capitals(2, 410, 300);
+    g.game_speed = GameSpeed::Standard;
     let cid = g.player_city_ids(0)[0];
     let launch = Item::Project {
         project: crate::name!("launch_earth_satellite"),
@@ -1271,6 +1272,77 @@ fn spaceport_projects_model_the_missing_late_game_production_stack() {
         1.0,
         "the production stack applies only to Spaceport projects"
     );
+}
+
+#[test]
+fn online_spaceport_projects_pay_the_speed_scaled_cost_once() {
+    let mut g = game_with_capitals(2, 410, 250);
+    g.game_speed = GameSpeed::Online;
+    let cid = g.player_city_ids(0)[0];
+    for (project, cost) in [
+        (crate::name!("launch_earth_satellite"), 450.0),
+        (crate::name!("launch_moon_landing"), 750.0),
+        (crate::name!("launch_mars_colony"), 900.0),
+        (crate::name!("exoplanet_expedition"), 1050.0),
+        (crate::name!("lagrange_laser_station"), 300.0),
+        (crate::name!("terrestrial_laser_station"), 300.0),
+        (crate::name!("train_astronauts"), 100.0),
+    ] {
+        let item = Item::Project { project };
+        assert_eq!(g.item_cost_for_city(0, cid, &item), cost, "{project}");
+        assert_eq!(g.item_prod_mult(0, cid, Some(&item)), 1.0, "{project}");
+    }
+}
+
+#[test]
+fn online_space_race_bonuses_cover_the_launches_and_lasers() {
+    let mut g = game_with_capitals(2, 410, 250);
+    g.game_speed = GameSpeed::Online;
+    let cid = g.player_city_ids(0)[0];
+    g.turn = 10;
+    g.players[0].governor_roster.insert(
+        "pingala".into(),
+        GovernorState {
+            city: Some(cid),
+            assigned_turn: 0,
+            disabled_until: 0,
+            promotions: ["librarian", "grants", "space_initiative"]
+                .into_iter()
+                .map(String::from)
+                .collect(),
+        },
+    );
+    g.sync_governor_cities(0);
+    assert!(g.governor_established(0, "pingala"));
+    g.players[0].policies.extend([
+        crate::name!("automated_workforce"),
+        crate::name!("integrated_space_cell"),
+    ]);
+    let rate = |game: &Game, project| game.item_prod_mult(0, cid, Some(&Item::Project { project }));
+    // The general project bonus and Pingala apply. Integrated Space Cell
+    // needs a Seaport or Military Academy in this same city.
+    assert!((rate(&g, crate::name!("launch_earth_satellite")) - 1.50).abs() < 1e-9);
+    g.cities
+        .get_mut(&cid)
+        .unwrap()
+        .buildings
+        .push(crate::name!("seaport"));
+    for project in [
+        crate::name!("launch_earth_satellite"),
+        crate::name!("launch_moon_landing"),
+        crate::name!("launch_mars_colony"),
+        crate::name!("exoplanet_expedition"),
+        crate::name!("lagrange_laser_station"),
+        crate::name!("terrestrial_laser_station"),
+    ] {
+        assert!((rate(&g, project) - 1.65).abs() < 1e-9, "{project}");
+    }
+    for project in [
+        crate::name!("train_astronauts"),
+        crate::name!("repair_outer_defenses"),
+    ] {
+        assert!((rate(&g, project) - 1.20).abs() < 1e-9, "{project}");
+    }
 }
 
 #[test]
@@ -2864,6 +2936,61 @@ fn enacted_congress_rules_change_core_economy_combat_and_diplomacy() {
 }
 
 #[test]
+fn sovereignty_offers_all_city_state_types_through_the_modern_era() {
+    let mut g = game_with_capitals(2, 4_138, 300);
+    g.world_era = 2;
+    g.game_speed = GameSpeed::Standard;
+    assert!(!g
+        .regular_congress_candidates()
+        .iter()
+        .any(|r| r.id == "sovereignty"));
+    g.game_speed = GameSpeed::Online;
+    g.victory_conditions.diplomatic = false;
+    for era in 2..=8 {
+        g.world_era = era;
+        let pool = g.regular_congress_candidates();
+        let mut matched = pool.into_iter().filter(|r| r.id == "sovereignty");
+        if era > 5 {
+            assert!(matched.next().is_none());
+            continue;
+        }
+        let proposal = matched.next().unwrap();
+        assert!(matched.next().is_none());
+        assert_eq!(
+            proposal.choices,
+            [
+                "A:scientific",
+                "A:religious",
+                "A:trade",
+                "A:cultural",
+                "A:militaristic",
+                "A:industrial",
+                "B:scientific",
+                "B:religious",
+                "B:trade",
+                "B:cultural",
+                "B:militaristic",
+                "B:industrial",
+            ]
+        );
+        g.congress = Some(CongressSession {
+            convened: g.turn,
+            closes: g.turn + 1,
+            resolutions: vec![proposal],
+        });
+        assert!(g.do_congress_vote(0, "sovereignty", "B:0", 1).is_err());
+        let side = if era % 2 == 0 { "A" } else { "B" };
+        g.do_congress_vote(0, "sovereignty", &format!("{side}:trade"), 1)
+            .unwrap();
+        g.turn += 1;
+        g.resolve_congress();
+        assert!(g.congress_effect_active("sovereignty", side, "trade"));
+        assert!(!g.congress_effect_active("sovereignty", side, "scientific"));
+        g.active_congress_effects.clear();
+    }
+}
+
+#[test]
 fn remaining_stock_congress_candidates_obey_their_era_windows() {
     let mut g = game_with_capitals(2, 4_133, 300);
     for player in g.players.iter_mut().take(2) {
@@ -3964,6 +4091,67 @@ fn every_shipped_source_of_a_diplomatic_victory_point_is_modelled() {
 
 /// A native competition seats itself, scores, and pays its winner.
 ///
+#[test]
+fn space_station_counts_each_completed_campus_replacement_even_when_pillaged() {
+    const ISS: &str = "EMERGENCY_SPACE_STATION";
+    for district in [
+        crate::name!("campus"),
+        crate::name!("seowon"),
+        crate::name!("observatory"),
+    ] {
+        let mut game = game_with_capitals(3, 61_000, 400);
+        game.native_competitions = true;
+        game.world_era = 8;
+        let city = game.player_city_ids(0)[0];
+        let sites = game.nbrs(game.cities[&city].pos);
+        let site = sites[0];
+        let pad = sites[1];
+        let tile = game.map.tiles.get_mut(&site).unwrap();
+        tile.owner_city = Some(city);
+        tile.district_foundation = Some(crate::world::DistrictFoundation {
+            district,
+            cost: 60.0,
+        });
+        assert!(!game.can_score_competition(0, ISS));
+
+        let tile = game.map.tiles.get_mut(&site).unwrap();
+        tile.district_foundation = None;
+        tile.district = Some(district);
+        game.cities
+            .get_mut(&city)
+            .unwrap()
+            .districts
+            .insert(district, site);
+        assert!(game.can_score_competition(0, ISS), "{district}");
+        assert!(!game.can_score_competition(1, ISS));
+        game.open_native_competition();
+        assert_eq!(game.competition.as_ref().unwrap().kind, ISS);
+        game.score_competition_holdings(0);
+        game.score_competition_holdings(1);
+        assert_eq!(game.host_competition(0, ISS).unwrap().ours, 1.0);
+        assert_eq!(game.host_competition(1, ISS).unwrap().ours, 0.0);
+
+        game.turn += 1;
+        game.map.tiles.get_mut(&site).unwrap().pillaged = true;
+        assert!(game.can_score_competition(0, ISS));
+        game.score_competition_holdings(0);
+        assert_eq!(game.host_competition(0, ISS).unwrap().ours, 2.0);
+
+        game.turn += 1;
+        let spaceport = crate::name!("spaceport");
+        let tile = game.map.tiles.get_mut(&pad).unwrap();
+        tile.owner_city = Some(city);
+        tile.district = Some(spaceport);
+        game.cities
+            .get_mut(&city)
+            .unwrap()
+            .districts
+            .insert(spaceport, pad);
+        game.score_competition_holdings(0);
+        assert_eq!(game.host_competition(0, ISS).unwrap().ours, 8.0);
+    }
+}
+
 /// ★★★★★ THE LANE'S MISSING ENGINE. Gathering Storm pays a Diplomatic Victory
 /// Point to the first-place finisher of a scored competition, and CIVVIS had no
 /// way to run one until now; #2167 recorded the gap and this closes it. Off by default,
@@ -3973,8 +4161,8 @@ fn a_native_competition_pays_its_winner_a_diplomatic_victory_point() {
     let mut game = game_with_capitals(3, 61_000, 400);
     game.native_competitions = true;
     game.world_era = 8;
-    // The Space Station competition needs someone holding a Spaceport, which is
-    // what makes it offerable at all.
+    // A Spaceport lets this player score both through holdings and by
+    // training astronauts.
     let city = *game.cities.keys().next().expect("the fixture has a city");
     let pos = game.cities[&city].pos;
     game.cities

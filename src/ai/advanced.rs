@@ -8466,6 +8466,11 @@ pub struct AdvancedAi {
     /// on a neighbour whose score is over 4/3 of ours. See
     /// `advanced/edge_raid_spares_a_richer_neighbour.rs`. Opt-in.
     edge_raid_spares_a_richer_neighbour: bool,
+    /// `fuel-units-wait-for-the-income`: a unit that burns a fuel each turn
+    /// is trained, or upgraded into, only while that fuel's income carries
+    /// it for ten turns above the healing floor. See
+    /// `advanced/fuel_units_wait_for_the_income.rs`. Opt-in.
+    fuel_units_wait_for_the_income: bool,
     // ---- append: g-k ------------------------------------------------
     /// Opt-in gene `heritage-tourism-takes-the-held-art`: a Culture seat that
     /// houses Art and Artifacts worth 8 or more Tourism a turn puts Heritage
@@ -9753,6 +9758,10 @@ pub struct AdvancedAi {
     /// takes the standing army's upgrade the wartime modernization would. See
     /// `advanced/outgunned_peace_learns_the_upgrade.rs`. Opt-in.
     outgunned_peace_learns_the_upgrade: bool,
+    /// `outgunned-peace-learns-the-upgrade-2`: version 1's peace arm, which
+    /// yields on a Science seat once a rival has landed a space project. See
+    /// `advanced/outgunned_peace_learns_the_upgrade_2.rs`. Opt-in.
+    outgunned_peace_learns_the_upgrade_2: bool,
     // ---- append: p-r ------------------------------------------------
     /// `plaza-waits-for-the-backlog-builder`: the Science Plaza's claims leave
     /// a city's queue to the worked backlog's held Builder. See
@@ -13273,6 +13282,9 @@ mod outgrown_army_holds_the_claims_2;
 /// `outgunned-peace-learns-the-upgrade`: see
 /// `advanced/outgunned_peace_learns_the_upgrade.rs`.
 mod outgunned_peace_learns_the_upgrade;
+/// `outgunned-peace-learns-the-upgrade-2`: see
+/// `advanced/outgunned_peace_learns_the_upgrade_2.rs`.
+mod outgunned_peace_learns_the_upgrade_2;
 /// `outmatched-war-prices-the-army`: see
 /// `advanced/outmatched_war_prices_the_army.rs`.
 mod outmatched_war_prices_the_army;
@@ -14251,6 +14263,7 @@ mod forward_airfield_project;
 /// `four-faces-bars-the-surprise`: see `advanced/four_faces_bars_the_surprise.rs`.
 mod four_faces_bars_the_surprise;
 mod frontier_walls_before_the_surprise;
+mod fuel_units_wait_for_the_income;
 /// `mobilization-hears-the-declaration`: the surprise mobilization's window
 /// opens on a declaration the host announced. See
 /// `advanced/mobilization_hears_the_declaration.rs`.
@@ -23060,6 +23073,9 @@ impl AdvancedAi {
         self.note_upkeep_wait_state(g, pid);
         // `guns-keep-the-oil`: see `advanced/guns_keep_the_oil.rs`.
         self.note_guns_keep_the_oil(g, pid);
+        // `fuel-units-wait-for-the-income`: see
+        // `advanced/fuel_units_wait_for_the_income.rs`.
+        self.note_fuel_units_wait(g, pid);
         // `settler-brake-counts-the-wanderer`: the empire's Settler clock. See
         // `advanced/settler_brake_counts_the_wanderer.rs`.
         self.note_settlers_out(g, pid);
@@ -25442,6 +25458,11 @@ impl AdvancedAi {
         }
         // `guns-keep-the-oil`: see `advanced/guns_keep_the_oil.rs`.
         if !self.guns_keep_the_oil_item(g, pid, cid, item) {
+            return -10_000.0;
+        }
+        // `fuel-units-wait-for-the-income`: see
+        // `advanced/fuel_units_wait_for_the_income.rs`.
+        if !self.fuel_income_item(g, pid, cid, item, plan) {
             return -10_000.0;
         }
         // The undermanned-war exception permits defenders, not another Spy
