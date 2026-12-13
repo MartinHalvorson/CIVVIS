@@ -175,6 +175,11 @@ def elo_record(ledger: bool = True) -> dict:
     # Home's scoreboard, every player a row, from that reading and the
     # self-play fits beside it (`elo_page.scoreboard`).
     record["scoreboard"] = elo_page.scoreboard(record["verified"], ROSTER, record["setups"])
+    # The roster's strategies no table lists, the simulator's own
+    # (`elo_page.TESTABLE`). The record without the ledger stands for one
+    # written before they were named.
+    if ledger:
+        record["unlisted"] = ["ForwardSettle", "ByTheBook", "OldGuard", "TrainingWheels"]
     return record
 
 
@@ -668,6 +673,13 @@ class Drawn(unittest.TestCase):
         self.assertIn("A CIVVIS AI in Civilization VI (HolyRoller, MoonshotMaven, JackOfAllTrades): the same games, those its victory "
                       "lane played, each against the classic Firaxis AI at the level’s figure in that column, five of it at six "
                       "players and one in a duel.", drawn["note"])
+        # Which strategies are listed, and who is left out (operator
+        # 2026-12-12: "remove the civvis ai strats we cannot properly test
+        # for. we should only have testable strategies in the elo rankings"),
+        # under "How it is counted": the line over the table is at the most
+        # words a page keeps in the open (`page_words_test.py`).
+        self.assertIn("A CIVVIS AI strategy is listed when a seat in Civilization VI can play it, so the Firaxis AI can test it; "
+                      "ForwardSettle, ByTheBook, OldGuard and TrainingWheels play in the simulator alone and are left out.", drawn["note"])
         self.assertFalse(drawn["wide"])
         # Any head sorts the table: Science puts those rated there first, and
         # the rest in the Diplo off ranking.
@@ -919,7 +931,8 @@ class Drawn(unittest.TestCase):
             "6P Continents, Diplomatic and Religious victories off: CIVVIS self-play, 480 simulator tables of 6 players, read at the "
             "6P Continents, Diplomatic victory off fit, the nearest one played. Rank by this column",
             "2P Pangaea duel, Domination or Score only: no CIVVIS self-play fit yet"])
-        self.assertEqual(read["sub"], "From CIVVIS self-play in the simulator alone (960 tables), no game in Civilization VI. Each Firaxis AI "
+        self.assertEqual(read["sub"], "From CIVVIS self-play in the simulator alone (960 tables), no game in Civilization VI. Only the "
+                                      "strategies that can also be tested in Civilization VI are listed. Each Firaxis AI "
                                       "level is the simulator’s stand-in for it, our agent with that level’s handicap; Lv 4 Prince’s is 1000 "
                                       "on every scale, and every other figure is measured from it. 6P Continents · No Diplo or Religion is "
                                       "read at the 6P Continents, Diplomatic victory off fit, the nearest one played. ± is the 95% margin of "
@@ -1048,6 +1061,10 @@ class Drawn(unittest.TestCase):
         self.assertTrue(all(row[3:7] == [dash] * 4 for row in drawn["rows"]))
         self.assertEqual(drawn["rows"][3][7:], [dash] * 9 + ["1940", "1955", dash, dash])
         self.assertNotIn("A CIVVIS AI in Civilization VI", drawn["note"])
+        # A record that names no strategy it left out still says the rule.
+        self.assertIn("A CIVVIS AI strategy is listed when a seat in Civilization VI can play it, so the Firaxis AI can test it. "
+                      "A star on the Scale of Cheating", drawn["note"])
+        self.assertNotIn("left out", drawn["note"])
         self.assertEqual(self.dev.console, [])
 
     def test_on_a_phone_the_columns_scroll_under_the_players_names(self):

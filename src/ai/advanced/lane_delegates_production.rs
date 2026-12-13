@@ -116,7 +116,10 @@ mod tests {
 
     fn played_with(target: Option<VictoryTarget>, version: Option<u8>) -> String {
         let seed = crate::rng::fixture_seed("LANEDELEGATES", 92_416);
-        let mut game = Game::new_with(GameOptions::new(3, 32, 20, seed, 40, 1));
+        // After hidden deposits stopped paying early, the first 20 turns
+        // of this opening had identical queues under both managers. Give
+        // expansion time to reach a contested production choice.
+        let mut game = Game::new_with(GameOptions::new(3, 32, 20, seed, 80, 1));
         let mut ais: Vec<AdvancedAi> = game
             .players
             .iter()
@@ -154,7 +157,7 @@ mod tests {
         );
     }
 
-    /// The 40-turn clock specializes at turn 20, where version one hands the
+    /// The 80-turn clock specializes at turn 40, where version one hands the
     /// cities back and version two does not.
     #[test]
     fn version_two_keeps_delegating_after_the_clock() {

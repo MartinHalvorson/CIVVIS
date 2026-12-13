@@ -504,6 +504,11 @@ impl AdvancedAi {
         /// Opt-in gene `doomed-capture-reads-the-host`; see
         /// `advanced/doomed_capture_reads_the_host.rs`.
         doomed_capture_reads_the_host => enable_doomed_capture_reads_the_host, disable_doomed_capture_reads_the_host;
+        /// Opt-in gene `duel-war-learns-the-castle-2`: the live duel capital's
+        /// next wall tier at peace once the rival fields at least our power and
+        /// its engines or a war party stand near; see
+        /// `advanced/duel_war_learns_the_castle_2.rs`.
+        duel_war_learns_the_castle_2 => enable_duel_war_learns_the_castle_2, disable_duel_war_learns_the_castle_2;
         // ---- append: e-f --------------------------------------------
         /// Opt-in `faith-strike-wipes-the-spreaders`; see
         /// `AdvancedAi::faith_strike_wipes_the_spreaders`.
@@ -1002,6 +1007,9 @@ impl AdvancedAi {
         /// Opt-in gene `rear-cities-industrialize-through-the-war`; see
         /// `advanced/rear_cities_industrialize_through_the_war.rs`.
         rear_cities_industrialize_through_the_war => enable_rear_cities_industrialize_through_the_war, disable_rear_cities_industrialize_through_the_war;
+        /// Opt-in gene `religion-seat-builds-the-worship-house`; see
+        /// `advanced/religion_seat_builds_the_worship_house.rs`.
+        religion_seat_builds_the_worship_house => enable_religion_seat_builds_the_worship_house, disable_religion_seat_builds_the_worship_house;
         // ---- append: s-s --------------------------------------------
         /// Opt-in gene `space-person-is-worth-the-wait`; see
         /// `advanced/space_person_is_worth_the_wait.rs`.
@@ -1316,6 +1324,10 @@ impl AdvancedAi {
         /// Opt-in gene `war-in-hand-buys-the-gun-resource`; see
         /// `advanced/war_in_hand_buys_the_gun_resource.rs`.
         war_in_hand_buys_the_gun_resource => enable_war_in_hand_buys_the_gun_resource, disable_war_in_hand_buys_the_gun_resource;
+        /// Opt-in gene `trade-district-spares-the-claimed-zone`: the trade
+        /// district claims leave a held Industrial Zone or Workshop in its
+        /// queue; see `advanced/trade_district_spares_the_claimed_zone.rs`.
+        trade_district_spares_the_claimed_zone => enable_trade_district_spares_the_claimed_zone, disable_trade_district_spares_the_claimed_zone;
     }
 
     toggles! {

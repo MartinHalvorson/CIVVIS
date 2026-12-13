@@ -213,6 +213,22 @@ VI's cost ratio, the engine's `GameSpeed::cost_percent`): Standard's turn
 another turn is another centaur. Home's scoreboard lists the centaurs under
 its third check, "Include centaur games", off when the page opens; they are
 placed as a person is, so listing them moves no other figure.
+
+**Only the strategies Civilization VI can test** (operator 2026-12-12:
+"remove the civvis ai strats we cannot properly test for. we should only
+have testable strategies in the elo rankings"). An official game seats the
+live decider on a victory lane or on none, and that seat is rated as the
+roster agent that plays it (`TWINS`, `ADAPTIVE`): MoonshotMaven, TouristTrap,
+HolyRoller, SwingVote, SiegeTheDay and JackOfAllTrades. Those are the
+strategies every Elo table lists (`TESTABLE`, `listed`): Home's scoreboard,
+the one table of Tournaments and ELO Rankings, and the graph. The roster's
+others (ForwardSettle, ByTheBook, OldGuard, TrainingWheels) are genomes of
+the simulator alone. No game in Civilization VI seats one, so nothing can
+rate it against the Firaxis AI, and it has no row and no line, in Firaxis
+play or in self-play; the record names them under `unlisted`, for the
+table's note. `strategy_elo` still rates all of them in the simulator
+(`data/strategy_elo.json`, `docs/ELO.md`), where the game picks its agents
+from: only the site's rankings leave them out.
 """
 
 from __future__ import annotations
@@ -293,6 +309,24 @@ TWINS = {
 }
 #: The twin of a seat with no lane, or a lane no agent plays.
 ADAPTIVE = "jack"
+#: The strategies the Elo tables list (operator 2026-12-12: "remove the
+#: civvis ai strats we cannot properly test for. we should only have testable
+#: strategies in the elo rankings"): the ones a seat in Civilization VI is
+#: rated as, a lane's twin each and the seat with no lane. Any other
+#: strategy of the roster plays in the simulator alone, where no official
+#: game against the Firaxis AI can test its Elo.
+TESTABLE = frozenset({*TWINS.values(), ADAPTIVE})
+
+
+def listed(strategies: dict | None) -> dict | None:
+    """A published fit's Player strategies ranking (`ranks.strategies`) with
+    the agents the Elo tables list, the testable ones (`TESTABLE`), and
+    every rung: the others' rows are left out, and nothing else changes."""
+    if not strategies:
+        return strategies
+    return {**strategies, "rows": [row for row in strategies.get("rows") or []
+                                   if row.get("kind") != "agent" or row.get("id") in TESTABLE]}
+
 
 #: The Firaxis AIs at a six-player benchmark table, the count a game whose
 #: result line names no player count is read with. A game's own table holds
@@ -1352,10 +1386,13 @@ def scoreboard(fits: dict | None, names: dict[str, dict[str, str]] | None = None
     none), which the page's two checks filter on. The rows, each with a
     figure only where its games in that category lead to Prince's:
 
-    - every CIVVIS AI strategy of the roster (`names`), whether it has
-      played in Civilization VI yet or not ("we want all civvis ai
-      strategies, eventually all tested 0-4 cheat level"), with no bonus;
-      and one given AI bonuses, a row for each step it has been rated at;
+    - every CIVVIS AI strategy of the roster (`names`) that Civilization
+      VI can test (`TESTABLE`; operator 2026-12-12: "we should only have
+      testable strategies in the elo rankings"), whether it has played
+      there yet or not ("we want all civvis ai strategies, eventually all
+      tested 0-4 cheat level"), with no bonus; and one given AI bonuses, a
+      row for each step it has been rated at. A strategy of the simulator
+      alone has no row, in either play;
     - Civilization VI's own AI, Lv 4 Prince to Lv 8 Deity ("the firaxis ai
       effectively prince-deity is cheat lv 0-4");
     - the AI on each mod at each level: the listed mods (`MODS_LISTED`) at
@@ -1392,7 +1429,8 @@ def scoreboard(fits: dict | None, names: dict[str, dict[str, str]] | None = None
         return {name: rated[name] for name in ("elo", "margin", "bound", "games", "wins")}
 
     for agent in names or {}:
-        row(("agent", agent, 0), kind="agent", id=agent, name=named(agent)["name"], note=named(agent)["tilt"], cheat=0)
+        if agent in TESTABLE:
+            row(("agent", agent, 0), kind="agent", id=agent, name=named(agent)["name"], note=named(agent)["tilt"], cheat=0)
     for level in LEVELS:
         row(("level", level), kind="level", level=level, name="Firaxis AI", note=level_name(level),
             cheat=level - BASELINE_LEVEL)
@@ -1412,7 +1450,7 @@ def scoreboard(fits: dict | None, names: dict[str, dict[str, str]] | None = None
                         "self": {"fit": near, "tables": tables.get("tables") or 0, "players": tables.get("players"),
                                  "turns": tables.get("turns")} if near else None})
         for agent in tables.get("rows") or []:
-            if agent.get("kind") == "agent":
+            if agent.get("kind") == "agent" and agent.get("id") in TESTABLE:
                 row(("agent", agent["id"], 0), kind="agent", id=agent["id"], name=named(agent["id"])["name"],
                     note=named(agent["id"])["tilt"], cheat=0)["self"][key] = figure(agent)
         for stand in played.get("simulator") or []:
@@ -1446,12 +1484,13 @@ def scoreboard(fits: dict | None, names: dict[str, dict[str, str]] | None = None
 
 
 def agents(source: pathlib.Path, points: list[dict]) -> list[dict]:
-    """The top agents by the newest fit, each with its rating at every fit."""
+    """The top agents by the newest fit, each with its rating at every fit:
+    of the agents the Elo tables list, the testable ones (`TESTABLE`)."""
     if not points:
         return []
     names = ranks.roster(source)
     newest = points[-1].get("ratings") or {}
-    ids = [key for key in newest if not key.startswith("civ6:")]
+    ids = [key for key in newest if key in TESTABLE]
     ids.sort(key=lambda key: -newest[key][0])
     out = []
     for key in ids[:TOP_AGENTS]:
@@ -1493,7 +1532,7 @@ def reading(source: pathlib.Path, points: list[dict], published: pathlib.Path, g
     games played that way (`played`)."""
     return {
         "people": people(played or [], points),
-        "strategies": ranks.strategies(source, published),
+        "strategies": listed(ranks.strategies(source, published)),
         "agents": agents(source, points),
         "simulator": simulator(points),
         "fits": len(points),
@@ -1570,6 +1609,9 @@ def record(source: pathlib.Path) -> dict | None:
     # Home's scoreboard: every player a row, from that one reading and
     # beside it the self-play fits, for its switch.
     out["scoreboard"] = scoreboard(out["verified"], names, out["setups"])
+    # The roster's strategies no table lists, by name, for the table's note:
+    # the ones Civilization VI cannot test.
+    out["unlisted"] = [shown["name"] for agent, shown in names.items() if agent not in TESTABLE]
     return out
 
 
