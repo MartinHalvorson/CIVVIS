@@ -36,6 +36,7 @@ fn domestic_tourists_never_go_negative() {
 fn feudalism_inspiration_counts_before_the_civic_is_selected_and_only_once() {
     let mut g = two_majors();
     g.game_speed = crate::setup::GameSpeed::Online;
+    g.world_era = g.rules.civics["feudalism"].era;
     g.players[0].civ = "Rome".to_string();
     g.players[0].culture_lifetime = 1_550.0;
     g.players[0].civics.extend(

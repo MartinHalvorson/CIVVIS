@@ -741,16 +741,24 @@ class TheCheckAlwaysReportsAVerdict(unittest.TestCase):
         trigger = self.body.split("jobs:")[0]
         self.assertNotIn("paths:", trigger)
 
-    def test_marking_a_pull_request_ready_produces_a_run(self):
-        """Every task PR here opens as a draft and `ship` marks it ready. One
-        that was already open with a settled head when this workflow changed
-        would otherwise carry no `paired-cost` run at all — and a required
-        check with no run reads as pending until `ship` times out."""
+    def test_marking_a_pull_request_ready_does_not_measure_it_again(self):
+        """Every task PR here opens as a draft and `ship` marks it ready,
+        seconds after it pushes. While that transition started this workflow
+        too, the push's run was cancelled and begun again (39 of the 60 pull
+        requests merged before 2026-12-13), and a head already measured was
+        measured a second time, which `ship` waited for.
+
+        Every push starts a run, so no head is left without one: the pull
+        request "already open with a settled head when this workflow
+        changed", which the transition was added for, has long since merged.
+        """
         trigger = self.body.split("jobs:")[0]
-        self.assertIn("ready_for_review", trigger)
-        for default in ("opened", "synchronize", "reopened"):
-            self.assertIn(default, trigger,
-                          "naming any type drops the defaults; name them all")
+        self.assertNotIn("ready_for_review", trigger)
+        types = re.search(r"pull_request:\n\s+types: \[([^\]]*)\]", trigger)
+        self.assertIsNotNone(types, "the types are named, in one list")
+        self.assertEqual(sorted(name.strip() for name in types.group(1).split(",")),
+                         ["opened", "reopened", "synchronize"],
+                         "naming any type drops the defaults; name them all")
         self.assertNotIn("edited", trigger,
                          "a ten-minute job on every body edit is how "
                          "overwrite-guard ends up cancelled half the time")
@@ -801,7 +809,7 @@ class TheCheckAlwaysReportsAVerdict(unittest.TestCase):
                 self.assertNotIn("\n    name:", "\n" + job)
                 self.assertIn("cargo build --profile ci --bin civvis --locked", job)
                 self.assertIn("ref: ${{ github.sha }}", job)
-        self.assertIn('git checkout --detach "$CIVVIS_BASE_SHA"', baseline)
+        self.assertIn('git checkout --detach "$BASELINE"', baseline)
         self.assertNotIn("git checkout --detach", candidate)
         order = [candidate.index(marker) for marker in (
             "- name: Build the candidate",
@@ -829,6 +837,7 @@ class TheCheckAlwaysReportsAVerdict(unittest.TestCase):
             re.MULTILINE)
         measures = ["src/ai/advanced.rs", "data/units.json", "Cargo.toml",
                     "Cargo.lock", "tools/speed_ab.py",
+                    "tools/ci_merged_base.py",
                     ".github/workflows/speed.yml",
                     ".github/actions/paired-cost-scope/action.yml"]
         skips = ["docs/GENE_SCREEN.md", "docs/speed_ledger.json", "README.md",

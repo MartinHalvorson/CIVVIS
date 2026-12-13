@@ -1875,7 +1875,7 @@ fn every_issued_unit_verb_is_checked_or_declared_unverifiable() {
     let after = frame(2);
     let repair_evidence = [serde_json::json!({
         "kind": "repair_result", "unit": 1, "turn": 1, "frame": 0,
-        "submitted": false, "why": "cannot_REPAIR"
+        "x": 9, "y": 9, "submitted": false, "why": "cannot_REPAIR"
     })];
     for verb in issued {
         let verb = verb.as_str();

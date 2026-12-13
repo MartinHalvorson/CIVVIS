@@ -868,7 +868,7 @@ impl Game {
             Action::LinkUnits { unit, with } => self.do_link_units(pid, *unit, *with),
             Action::UnlinkUnits { unit } => self.do_unlink_units(pid, *unit),
             Action::Government { government } => self.do_government(pid, government),
-            Action::SlotPolicy { policy } => self.do_slot_policy(pid, policy),
+            Action::SlotPolicy { policy } => self.do_slot_policy(pid, *policy),
             Action::UnslotPolicy { policy } => self.do_unslot_policy(pid, policy),
             Action::TradeRoute { unit, city } => self.do_trade_route(pid, *unit, *city),
             Action::SendEnvoy { player } => self.do_send_envoy(pid, *player),
@@ -4609,15 +4609,22 @@ impl Game {
         if !self.available_civics(pid).iter().any(|c| c == civic) {
             return Err("civic unavailable".into());
         }
-        let cost = self.civic_cost(civic);
+        let node = Name::new(civic);
+        let progress = if self.players[pid].boosted_civics.contains(&node) {
+            // A save or export from before exact progress carried just the flag.
+            self.players[pid]
+                .banked_inspirations
+                .get(&node)
+                .copied()
+                .unwrap_or_else(|| self.civic_cost(civic) * self.node_boost_frac(pid, civic, false))
+        } else {
+            0.0
+        };
         let p = &mut self.players[pid];
+        p.banked_inspirations.remove(&node);
         p.civic = Some(civic.to_string());
-        p.civic_progress = p.civic_overflow;
+        p.civic_progress = p.civic_overflow + progress;
         p.civic_overflow = 0.0;
-        let f = self.node_boost_frac(pid, civic, false);
-        if self.players[pid].boosted_civics.contains(&Name::new(civic)) {
-            self.players[pid].civic_progress += f * cost;
-        }
         Ok(())
     }
 
@@ -4960,17 +4967,15 @@ impl Game {
         }
     }
 
-    pub(super) fn do_slot_policy(&mut self, pid: usize, policy: &str) -> Result<(), String> {
-        if !self.available_policies(pid).iter().any(|c| c == policy) {
+    pub(super) fn do_slot_policy(&mut self, pid: usize, policy: Name) -> Result<(), String> {
+        if !self.policy_available(pid, policy) {
             return Err("policy unavailable".into());
         }
-        if self.host_policy_change_blocked(pid)
-            && !self.players[pid].policies.contains(&Name::new(policy))
-        {
+        if self.host_policy_change_blocked(pid) {
             return Err("host policy change window closed".into());
         }
         let mut next = self.players[pid].policies.clone();
-        next.insert(Name::new(policy));
+        next.insert(policy);
         if !self.policies_fit(pid, &next) {
             return Err("no free slot for that card".into());
         }

@@ -396,14 +396,17 @@ pub struct TilesChunk {
     pub plots: Vec<Plot>,
 }
 
-/// The one stamp a between-sweeps `tiles` delta carries (`CivvisTiles.sweep`:
-/// only the plots revealed or changed hands since the last board went out).
+/// The kind of update and its board within the turn (`CivvisTiles.sweep`).
 /// Read beside [`TilesChunk`] rather than on it so the chunk's many literal
 /// constructions stay as they are.
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
 struct TilesDeltaStamp {
     #[serde(default)]
     delta: bool,
+    // Old sweeps have no frame. A malformed frame also cannot establish
+    // a later observation, but it must never turn a delta into a sweep.
+    #[serde(default)]
+    frame: serde_json::Value,
 }
 
 /// Which board a `tiles` line belongs to, read beside [`TilesChunk`] for the
@@ -426,14 +429,14 @@ pub struct Snapshot {
     pub width: i32,
     pub height: i32,
     revealed: BTreeMap<(i32, i32), Plot>,
-    /// The turn each plot's record was written. `revealed` accumulates and
+    /// The turn and frame each plot's record was written. `revealed` accumulates and
     /// never forgets, so a plot last exported forty turns ago still sits in it
     /// looking exactly like one exported this turn — fine for terrain, which
     /// does not change, and wrong for anything read as the host's CURRENT
     /// answer. [`apply_observed_plot_yields`] uses this to refuse a stale
     /// reading rather than pay a tile what it paid before the sweep that
     /// dropped it.
-    stamped: BTreeMap<(i32, i32), u32>,
+    stamped: BTreeMap<(i32, i32), (u32, u32)>,
     settlement_loyalty: Option<settlement_loyalty::Observation>,
     band_concerts: Vec<band_concert_history::Played>,
 }
@@ -469,11 +472,15 @@ impl Snapshot {
     /// improvements — letting it stand for a sweep would drop every
     /// improvement finished since the real one.
     pub fn merge_delta(&mut self, chunk: &TilesChunk) {
+        self.merge_plots(chunk, 0);
+    }
+
+    fn merge_plots(&mut self, chunk: &TilesChunk, frame: u32) {
         self.width = self.width.max(chunk.width);
         self.height = self.height.max(chunk.height);
         for plot in &chunk.plots {
             self.revealed.insert((plot.x, plot.y), plot.clone());
-            self.stamped.insert((plot.x, plot.y), chunk.turn);
+            self.stamped.insert((plot.x, plot.y), (chunk.turn, frame));
         }
     }
 
@@ -484,7 +491,7 @@ impl Snapshot {
     pub fn is_current(&self, pos: (i32, i32)) -> bool {
         self.stamped
             .get(&pos)
-            .is_some_and(|stamp| *stamp >= self.turn)
+            .is_some_and(|&(turn, _)| turn >= self.turn)
     }
 
     pub fn plot(&self, pos: (i32, i32)) -> Option<&Plot> {
@@ -496,8 +503,19 @@ impl Snapshot {
     pub fn plot_observed_since(&self, pos: (i32, i32), turn: u32) -> Option<&Plot> {
         self.stamped
             .get(&pos)
-            .filter(|stamp| **stamp >= turn)
+            .filter(|&&(observed, _)| observed >= turn)
             .and_then(|_| self.plot(pos))
+    }
+
+    /// Only a later board of this same turn can witness a change before
+    /// rollover. An unstamped opening sweep always has frame zero.
+    pub fn plot_later_in_turn(&self, pos: (i32, i32), turn: u32, frame: u32) -> Option<&Plot> {
+        let &(observed, board) = self.stamped.get(&pos)?;
+        if observed == turn && board > frame {
+            self.plot(pos)
+        } else {
+            None
+        }
     }
 
     /// Record a finished improvement (an `improved` event) on an already revealed
@@ -508,6 +526,11 @@ impl Snapshot {
             Some(plot) => {
                 if plot.im.as_deref() != Some(im) {
                     plot.io = None;
+                    // This completion rewrites the type, without a matching
+                    // observation of that improvement's pillage state.
+                    if let Some(stamp) = self.stamped.get_mut(&pos) {
+                        stamp.1 = 0;
+                    }
                 }
                 plot.im = Some(im.to_string());
                 // ⚠ AND THE PLOT'S YIELD READING GOES WITH IT. The tuple was
@@ -709,12 +732,16 @@ struct SnapshotPrefix {
 
 /// Merge one parsed `tiles` chunk as a sweep, or as a delta when its line says so.
 fn merge_chunk(snapshot: &mut Snapshot, line: &str, chunk: &TilesChunk) {
-    let is_delta = serde_json::from_str::<TilesDeltaStamp>(line).is_ok_and(|stamp| stamp.delta);
-    if is_delta {
-        snapshot.merge_delta(chunk);
-    } else {
-        snapshot.merge_sweep(chunk);
+    let stamp = serde_json::from_str::<TilesDeltaStamp>(line).unwrap_or_default();
+    let frame = stamp
+        .frame
+        .as_u64()
+        .and_then(|f| u32::try_from(f).ok())
+        .unwrap_or(0);
+    if !stamp.delta {
+        snapshot.turn = snapshot.turn.max(chunk.turn);
     }
+    snapshot.merge_plots(chunk, frame);
 }
 
 // The live reader requests one turn, but late-game logs contain hundreds of
@@ -3198,7 +3225,7 @@ fn state_schema_gaps(value: &serde_json::Value) -> Vec<String> {
         // not buried under `schema:state.t` and `schema:state.utc` noise.
         "kind", "event", "run", "ctx", "turn", "frame", "t", "utc", "techs", "civics", "research",
         "science_projects", "science_victory_points", "science_victory_points_per_turn",
-        "science_victory_points_needed", "boosted_techs", "boosted_civics",
+        "science_victory_points_needed", "boosted_techs", "boosted_civics", "inspiration_progress",
         "research_progress", "research_quotes", "research_tree", "civic", "civic_progress", "government", "used_governments",
         "pantheon",
         "founded_religion", "founded_religions", "religion_beliefs",
@@ -3762,6 +3789,28 @@ fn apply_host_research(
         .map(|name| crate::name::Name::new(&name))
         .filter(|name| !player.civics.contains(name))
         .collect();
+    // GetCulturalProgress includes the Inspiration. Keep only outstanding
+    // amounts for this seat and snapshot, even when refreshing an old save.
+    player.banked_inspirations.clear();
+    if let Some(progress) = &state.inspiration_progress {
+        let active = state
+            .civic
+            .as_deref()
+            .and_then(|id| civvis_node_name(&game.rules.civics, id, "CIVIC_"));
+        for (id, &amount) in progress {
+            let Some(key) = civvis_node_name(&game.rules.civics, id, "CIVIC_") else {
+                continue;
+            };
+            let name = crate::name::Name::new(&key);
+            if active.as_deref() != Some(name.as_str())
+                && player.boosted_civics.contains(&name)
+                && amount.is_finite()
+                && amount >= 0.0
+            {
+                player.banked_inspirations.insert(name, amount);
+            }
+        }
+    }
     apply_research_quotes(game, state, unmapped);
     research_tree::apply(game, state, unmapped);
 }

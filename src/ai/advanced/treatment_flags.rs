@@ -509,6 +509,10 @@ impl AdvancedAi {
         /// its engines or a war party stand near; see
         /// `advanced/duel_war_learns_the_castle_2.rs`.
         duel_war_learns_the_castle_2 => enable_duel_war_learns_the_castle_2, disable_duel_war_learns_the_castle_2;
+        /// Opt-in gene `delegated-settler-asks-the-walker`: the delegated city
+        /// governor starts a Settler only from a city the site gate admits
+        /// one from; see `advanced/delegated_settler_asks_the_walker.rs`.
+        delegated_settler_asks_the_walker => enable_delegated_settler_asks_the_walker, disable_delegated_settler_asks_the_walker;
         // ---- append: e-f --------------------------------------------
         /// Opt-in `faith-strike-wipes-the-spreaders`; see
         /// `AdvancedAi::faith_strike_wipes_the_spreaders`.
@@ -597,6 +601,10 @@ impl AdvancedAi {
         /// for a unit that moved this turn; see
         /// `advanced/fortify_waits_a_turn.rs`.
         fortify_waits_a_turn => enable_fortify_waits_a_turn, disable_fortify_waits_a_turn;
+        /// Opt-in gene `frame-steps-past-a-refusal`: the turn's last frame
+        /// skips a refused order and runs the rest; see
+        /// `advanced/frame_steps_past_a_refusal.rs`.
+        frame_steps_past_a_refusal => enable_frame_steps_past_a_refusal, disable_frame_steps_past_a_refusal;
         /// Opt-in gene `founding-voyage-3`: version two's voyage holds one
         /// heading, follows the coast and sails for land once it was seen;
         /// see `advanced/maori_founds_from_the_sea.rs`.
@@ -1418,6 +1426,10 @@ impl AdvancedAi {
         /// district claims leave a held Industrial Zone or Workshop in its
         /// queue; see `advanced/trade_district_spares_the_claimed_zone.rs`.
         trade_district_spares_the_claimed_zone => enable_trade_district_spares_the_claimed_zone, disable_trade_district_spares_the_claimed_zone;
+        /// Opt-in gene `unique-improvement-closes-the-dark-age`: the first
+        /// unique improvement closes a near-miss Dark Age; see
+        /// `advanced/unique_improvement_closes_the_age.rs`.
+        unique_improvement_closes_the_dark_age => enable_unique_improvement_closes_the_dark_age, disable_unique_improvement_closes_the_dark_age;
     }
 
     toggles! {

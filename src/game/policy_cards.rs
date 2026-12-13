@@ -11,6 +11,7 @@
 //! the current deck. The player chooses how to refill the vacant slots.
 
 use super::*;
+use crate::rules::PolicySpec;
 
 impl Game {
     /// Gathering Storm's ObsoletePolicies applies when the successor
@@ -180,6 +181,51 @@ impl Game {
         overflow + w <= slots.wildcard
     }
 
+    /// Gates shared by the full menu and a single-card query. The caller
+    /// checks the civic separately because even a hidden, occupied or
+    /// exhausted successor can retire another card.
+    fn unlocked_card_offered(
+        &self,
+        pid: usize,
+        card: Name,
+        spec: &PolicySpec,
+        menu: Option<&BTreeSet<Name>>,
+    ) -> bool {
+        let p = &self.players[pid];
+        // The host's menu records the earned legacy even on a fresh mirror
+        // without earlier governments or buildings. The menu filter below
+        // still has to admit the card, and it cannot stack with its source.
+        !p.policies.contains(&card)
+            && !self.blocked_policies.contains(&card)
+            && menu.is_none_or(|choices| choices.contains(&card))
+            && (card != crate::name!("gov_classical_republic")
+                || (p.government.as_deref() != Some("classical_republic")
+                    && (menu.is_some()
+                        || (p.tier_one_legacy_unlocked
+                            && p.tier_one_government.as_deref() == Some("classical_republic")))))
+            && spec.offered(&p.age, self.world_era)
+            && (menu.is_some()
+                || spec
+                    .requires_great_person
+                    .is_none_or(|kind| self.great_person_class_earnable(pid, kind.as_str())))
+    }
+
+    /// Membership in `available_policies` for one requested card. Usually
+    /// only one successor (if any) needs a civic check.
+    pub(crate) fn policy_available(&self, pid: usize, card: Name) -> bool {
+        let p = &self.players[pid];
+        let Some(spec) = self.rules.policies.get(card) else {
+            return false;
+        };
+        !p.is_minor
+            && spec.civic.is_none_or(|c| p.civics.contains(&c))
+            && self.unlocked_card_offered(pid, card, spec, self.host_policy_choices.get(&pid))
+            && !self.rules.policies.values().any(|successor| {
+                successor.replaces.contains(&card)
+                    && successor.civic.is_none_or(|c| p.civics.contains(&c))
+            })
+    }
+
     /// Cards the player has unlocked and may slot (not yet slotted, civic
     /// met, not obsoleted by an unlocked successor card).
     pub fn available_policies(&self, pid: usize) -> Vec<Name> {
@@ -187,51 +233,22 @@ impl Game {
         if p.is_minor {
             return vec![];
         }
-        // The host's menu records the earned legacy even on a fresh mirror
-        // without earlier governments or buildings. The menu filter below
-        // still has to admit the card, and it cannot stack with its source.
         let menu = self.host_policy_choices.get(&pid);
-        let republican_legacy = p.government.as_deref() != Some("classical_republic")
-            && (menu.is_some()
-                || (p.tier_one_legacy_unlocked
-                    && p.tier_one_government.as_deref() == Some("classical_republic")));
-        // A card is retired by ANY unlocked successor, and one successor can retire
-        // several — Public Works kills both Bastions and Serfdom — so this flattens
-        // rather than taking one name per card.
-        let obsolete: BTreeSet<Name> = self
-            .rules
-            .policies
-            .values()
-            .filter(|s| {
-                s.civic
-                    .as_ref()
-                    .map(|c| p.civics.contains(c))
-                    .unwrap_or(true)
-            })
-            .flat_map(|s| s.replaces.iter().copied())
-            .collect();
-        self.rules
-            .policies
-            .iter()
-            .filter(|(name, s)| {
-                !p.policies.contains(*name)
-                    && !obsolete.contains(*name)
-                    // A card the HOST ruleset has retired, learned from its own
-                    // refusals. Empty in an ordinary game; see `blocked_policies`.
-                    && !self.blocked_policies.contains(*name)
-                    && menu.is_none_or(|choices| choices.contains(*name))
-                    && (name.as_str() != "gov_classical_republic" || republican_legacy)
-                    && s.offered(&p.age, self.world_era)
-                    && s.civic
-                        .as_ref()
-                        .map(|c| p.civics.contains(c))
-                        .unwrap_or(true)
-                    && (menu.is_some() || s.requires_great_person.is_none_or(|kind| {
-                        self.great_person_class_earnable(pid, kind.as_str())
-                    }))
-            })
-            .map(|(name, _)| *name)
-            .collect()
+        let mut obsolete = crate::fast_map::FastSet::<Name>::default();
+        let mut offered = Vec::new();
+        for (&card, spec) in self.rules.policies.iter() {
+            if spec.civic.is_some_and(|c| !p.civics.contains(&c)) {
+                continue;
+            }
+            // Walk unlocked cards once. Public Works can retire both
+            // Bastions and Serfdom, on either side of it in menu order.
+            obsolete.extend(spec.replaces.iter().copied());
+            if self.unlocked_card_offered(pid, card, spec, menu) {
+                offered.push(card);
+            }
+        }
+        offered.retain(|card| !obsolete.contains(card));
+        offered
     }
 }
 
@@ -241,6 +258,9 @@ mod leader_policy_slots_tests;
 
 #[cfg(test)]
 mod retirement_tests;
+
+#[cfg(test)]
+mod single_card_tests;
 
 #[cfg(test)]
 mod tests;

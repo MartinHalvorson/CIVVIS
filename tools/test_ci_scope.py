@@ -53,8 +53,10 @@ class CiScopeTests(unittest.TestCase):
         action = (
             root / ".github/actions/rust-gate-scope/action.yml"
         ).read_text(encoding="utf-8")
+        # Against the `main` the pull request is merged with, which
+        # `tools/ci_merged_base.py` names (`tools/test_ci_merged_base.py`).
         self.assertIn(
-            'git diff --no-renames --name-only -z "$BASE_SHA..HEAD"', action
+            'git diff --no-renames --name-only -z "$base..HEAD"', action
         )
         # Both jobs that ask the question ask it through that one action.
         workflow = (root / ".github/workflows/tests.yml").read_text(encoding="utf-8")
