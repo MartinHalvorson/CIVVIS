@@ -719,7 +719,13 @@ impl Game {
         }
         for route in self.routes.iter().filter(|r| r.origin == cid) {
             if let Some(dest) = self.cities.get(&route.dest) {
-                food += self.route_yields(route.dest, dest.owner == city.owner).food;
+                food += self
+                    .observed_route_yields
+                    .get(&(cid, route.dest))
+                    .map_or_else(
+                        || self.route_yields(route.dest, dest.owner == city.owner).food,
+                        |observed| observed.food,
+                    );
             }
         }
         if !self.players[city.owner].is_minor {
