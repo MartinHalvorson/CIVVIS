@@ -214,3 +214,124 @@ fn a_kept_charge_can_finish_an_earlier_fully_counted_majority() {
     assert!(!g.units.contains_key(&uid));
     assert_eq!(g.city_religion(&g.cities[&target]), Some(FAITH));
 }
+
+fn sidon() -> (Game, AdvancedAi, u32, u32) {
+    let (mut g, mut ai, apostle, target) = fixture();
+    g.remove_unit(apostle);
+    ai.enable_last_charge_joins_the_army();
+    Arc::make_mut(&mut g.observed_majority_religion).insert(2, "Islam".into());
+    let city = g.cities.get_mut(&target).unwrap();
+    city.pop = 7;
+    city.pressure.clear();
+    let center = city.pos;
+    let pos = g.nbrs(center)[0];
+    let uid = g.spawn_test_unit("missionary", 0, pos);
+    let scout = g.units.get_mut(&uid).unwrap();
+    scout.religion = Some(FAITH.into());
+    scout.charges = 1;
+    scout.moves_left = 4.0;
+    scout.host_embarked = Some((pos, false));
+    // Sidon had 212 pressure for our faith and 400 for no religion.
+    // Its seven Citizens split 2/5 before the charge and 4/3 after it.
+    let rows = Arc::make_mut(&mut g.observed_city_faiths)
+        .get_mut(&target)
+        .unwrap();
+    rows.retain(|row| row.religion.as_deref() != Some("Islam"));
+    rows[0].pressure = 400.0;
+    rows[0].followers = 5;
+    rows[1].pressure = 212.0;
+    rows[1].followers = 2;
+
+    let remote: Vec<_> = g
+        .map
+        .tiles
+        .keys()
+        .copied()
+        .filter(|other| g.wdist(*other, pos) > 3 && g.city_at(*other).is_none())
+        .take(4)
+        .collect();
+    for (i, other) in remote.into_iter().enumerate() {
+        let cid = g.place_city(HOLDOUT, other, None);
+        pressure(&mut g, cid, if i < 3 { 100.0 } else { 3_000.0 });
+        if i < 3 {
+            g.cities
+                .get_mut(&cid)
+                .unwrap()
+                .pressure
+                .insert(FAITH.into(), 500.0);
+        }
+    }
+    Arc::make_mut(&mut g.observed_public_empire_stats).insert(
+        HOLDOUT,
+        crate::game::ObservedPublicEmpireStats {
+            city_count: Some(7),
+            ..Default::default()
+        },
+    );
+    (g, ai, uid, target)
+}
+
+#[test]
+fn a_scout_spends_the_deciding_charge_even_with_two_unknown_cities() {
+    let (mut g, ai, uid, target) = sidon();
+    assert!(ai.keeps_its_last_charge(&g, 0, uid));
+    assert_eq!(
+        ai.religion_seat_adjacent_holdout_flip(&g, 0, uid, true),
+        Some(target)
+    );
+    assert!(ai.advanced_missionary_step(&mut g, 0, uid, true));
+    assert!(!g.units.contains_key(&uid));
+}
+
+#[test]
+fn a_scout_needs_a_consistent_public_total_and_a_deciding_charge() {
+    let (mut g, ai, uid, _) = sidon();
+    // Even the last rival does not justify spending a scout on a partial win.
+    Arc::make_mut(&mut g.observed_majority_religion).insert(2, FAITH.into());
+    for count in [Some(8), Some(4), None] {
+        Arc::make_mut(&mut g.observed_public_empire_stats)
+            .get_mut(&HOLDOUT)
+            .unwrap()
+            .city_count = count;
+        assert_eq!(
+            ai.religion_seat_adjacent_holdout_flip(&g, 0, uid, true),
+            None,
+            "public count {count:?}"
+        );
+    }
+}
+
+#[test]
+fn no_scout_override_at_sea_when_wounded_or_without_the_pressure_rows() {
+    let (mut g, ai, uid, target) = sidon();
+    let flip = |g: &Game| ai.religion_seat_adjacent_holdout_flip(g, 0, uid, true);
+    let pos = g.units[&uid].pos;
+    g.units.get_mut(&uid).unwrap().host_embarked = Some((pos, true));
+    assert_eq!(flip(&g), None);
+    let scout = g.units.get_mut(&uid).unwrap();
+    scout.host_embarked = Some((pos, false));
+    scout.hp = 90;
+    assert_eq!(flip(&g), None, "392 pressure does not overtake 400");
+    g.units.get_mut(&uid).unwrap().hp = 100;
+    assert_eq!(flip(&g), Some(target));
+    Arc::make_mut(&mut g.observed_city_faiths).remove(&target);
+    assert_eq!(flip(&g), None);
+}
+
+#[test]
+fn a_nearby_home_emergency_still_releases_the_scout_for_defence() {
+    let (mut g, ai, uid, _) = sidon();
+    let pos = g.units[&uid].pos;
+    let near = g
+        .wdisk(pos, 5)
+        .into_iter()
+        .find(|&p| g.wdist(pos, p) == 5 && g.city_at(p).is_none())
+        .unwrap();
+    let home = g.place_city(0, near, None);
+    g.cities.get_mut(&home).unwrap().pressure.clear();
+    assert!(!ai.keeps_its_last_charge(&g, 0, uid));
+    assert_eq!(
+        ai.religion_seat_adjacent_holdout_flip(&g, 0, uid, true),
+        None
+    );
+}
