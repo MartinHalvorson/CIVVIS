@@ -1,0 +1,80 @@
+# Experiment, not for merge. tests.yml's three Rust jobs `needs: scope`, and
+# on a push to main `scope` has nothing to do but still waits for a runner,
+# so the three are queued one wait later than `cargo-test`. Question: if
+# `scope` is skipped on a push, does a job that needs it run when its `if`
+# says so, and what does it see? Asked for a push and for a pull request in
+# one go: this file's own commit is both.
+name: exp-skipped-needs
+
+on:
+  push:
+    branches: ["agent/m4-air/claude-fable-ci/exp-skipped-needs-*"]
+  pull_request:
+    paths:
+      - ".github/workflows/exp-skipped-needs.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  scope:
+    if: github.event_name == 'pull_request' && github.event.pull_request.changed_files > 0
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      rust_gate: ${{ github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true' }}
+    steps:
+      - id: scope
+        run: echo "rust_gate=true" >> "$GITHUB_OUTPUT"
+  # The condition proposed for the three Rust jobs.
+  proposed:
+    needs: scope
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.scope.outputs.rust_gate == 'true') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: echo "RESULT proposed ran on ${{ github.event_name }}; scope concluded '${{ needs.scope.result }}' and said '${{ needs.scope.outputs.rust_gate }}'"
+  # Today's condition, for comparison.
+  today:
+    needs: scope
+    if: needs.scope.outputs.rust_gate == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: echo "RESULT today's condition ran on ${{ github.event_name }}"
+
+  # A pull request the scope says needs no Rust: the proposed job must skip.
+  scope-says-no:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      rust_gate: ${{ github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true' }}
+    steps:
+      - id: scope
+        run: echo "rust_gate=false" >> "$GITHUB_OUTPUT"
+  proposed-after-no:
+    needs: scope-says-no
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.scope-says-no.outputs.rust_gate == 'true') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: echo "RESULT proposed-after-no ran on ${{ github.event_name }}; scope said '${{ needs.scope-says-no.outputs.rust_gate }}'"
+
+  # A scope that fails on a pull request: the proposed job must not run.
+  scope-fails:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      rust_gate: ${{ github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true' }}
+    steps:
+      - id: scope
+        run: exit 1
+  proposed-after-failure:
+    needs: scope-fails
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.scope-fails.outputs.rust_gate == 'true') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: echo "RESULT proposed-after-failure ran on ${{ github.event_name }}; scope concluded '${{ needs.scope-fails.result }}' and said '${{ needs.scope-fails.outputs.rust_gate }}'"
