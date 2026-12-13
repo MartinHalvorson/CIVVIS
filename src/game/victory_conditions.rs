@@ -2702,6 +2702,10 @@ fn online_congress_respects_the_diplomatic_switch_when_it_sets_the_agenda() {
         enabled.victory_conditions.diplomatic = true;
         let mut disabled = enabled.clone();
         disabled.victory_conditions.diplomatic = false;
+        assert_eq!(
+            enabled.regular_congress_candidates(),
+            disabled.regular_congress_candidates()
+        );
         enabled.convene_congress();
         disabled.convene_congress();
 

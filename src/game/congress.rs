@@ -281,12 +281,7 @@ impl Game {
                 player_targets(),
             ));
         }
-        // WC_RES_DIPLOVICTORY is an extra proposal (InjectionOnly), chosen
-        // when the agenda opens. Online games with the victory switched
-        // off still draw the same two ordinary resolutions.
-        if self.world_era >= 5
-            && (self.game_speed != GameSpeed::Online || self.victory_conditions.diplomatic)
-        {
+        if self.world_era >= 5 {
             push(Self::congress_resolution(
                 "heritage_organization",
                 "Heritage Organization",
@@ -605,7 +600,11 @@ impl Game {
             let index = self.rng.below(candidates.len());
             resolutions.push(candidates.swap_remove(index));
         }
-        if self.world_era >= 5 {
+        // WC_RES_DIPLOVICTORY is injected after the two ordinary draws.
+        // Disabling this victory leaves the pool and draw order intact.
+        if self.world_era >= 5
+            && (self.game_speed != GameSpeed::Online || self.victory_conditions.diplomatic)
+        {
             let players = self
                 .players
                 .iter()
