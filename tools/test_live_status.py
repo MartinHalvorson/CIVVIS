@@ -380,7 +380,7 @@ class FromALedgerTree(unittest.TestCase):
                     "seat": {"victories": {"diplomatic": value}}}))
                 (directory / "events.jsonl.gz").write_bytes(b"unneeded")
             output = io.StringIO()
-            with patch.object(live_status, "seat_victories", side_effect=AssertionError("read log")), \
+            with patch.object(live_status, "seat_event", side_effect=AssertionError("read log")), \
                     patch.object(live_status, "diplomatic_settings", wraps=live_status.diplomatic_settings) as read, \
                     contextlib.redirect_stdout(output):
                 live_status.main(["--ledger", str(ledger), "--runs", str(folder), "--raw-summaries", "0",
@@ -391,6 +391,66 @@ class FromALedgerTree(unittest.TestCase):
             self.assertEqual(focus["diplomatic"]["unknown"], 2)
             self.assertEqual([key for call in read.call_args_list for key in call.args[3]],
                              [ROWS[3]["tag"], ROWS[4]["tag"]])
+
+    def test_only_a_recorded_empty_mod_list_confirms_the_stock_field(self):
+        for value in (None, {}, "", 0, False, [False], [" "], ["ai-mod", None]):
+            self.assertIsNone(live_status.opponent_kind({"rival_mods": value}))
+        self.assertIsNone(live_status.opponent_kind({}))
+        self.assertEqual(live_status.opponent_kind({"rival_mods": []}), "stock")
+        self.assertEqual(live_status.opponent_kind({"rival_mods": ["ai-mod"]}), "modded")
+
+    def test_opponent_and_switch_are_read_together_and_reconcile_to_the_site(self):
+        with tempfile.TemporaryDirectory() as root:
+            folder = Path(root)
+            selected = ROWS[:5]
+            for row, mods, switch in ((ROWS[1], [], False), (ROWS[2], ["mod"], False),
+                                      (ROWS[3], [], None), (ROWS[4], None, True)):
+                path = folder / row["tag"]
+                path.mkdir()
+                seat = {"kind": "seat", "victories": {"diplomatic": switch}}
+                if mods is not None:
+                    seat["rival_mods"] = mods
+                if row is ROWS[2]:
+                    blob = json.dumps({"kind": "turn", "rival_mods": []}) + "\n" + json.dumps(seat) + "\n"
+                    (path / "events.jsonl.gz").write_bytes(gzip.compress(blob.encode()))
+                else:
+                    # The requested mods at the top level are never evidence.
+                    (path / "summary.json").write_text(json.dumps({"rival_mods": [], "seat": seat}))
+            ledger = folder / "results.jsonl"
+            ledger.write_text("".join(json.dumps(r) + "\n" for r in selected))
+            args = ["--ledger", str(ledger), "--runs", str(folder), "--raw-summaries", "0", "--no-genes",
+                    "--victory-settings", "--json"]
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                self.assertEqual(live_status.main(args), 0)
+            state = json.loads(output.getvalue())
+            focus = state["focus"]
+            cells = {(r["opponents"], r["diplomatic"]): r for r in focus["by_opponent"]}
+            self.assertEqual(sum(r["games"] for r in cells.values()), focus["record"]["games"])
+            self.assertEqual(sum(r["wins"] for r in cells.values()), focus["record"]["wins"])
+            self.assertEqual(cells["stock", "off"]["wins"], 1)
+            self.assertEqual(cells["modded", "off"]["rival_science"], 1)
+            self.assertEqual(cells["stock", "unknown"]["eliminated"], 1)
+            self.assertEqual(cells["unknown", "on"]["games"], 1)
+            self.assertIn("stock    Diplomatic off", live_status.text(state))
+            self.assertIn("| modded | off | 0 / 1 |", live_status.markdown(state))
+
+    def test_opponent_is_the_counted_segments_own_readback(self):
+        with tempfile.TemporaryDirectory() as root:
+            folder = Path(root)
+            (folder / "first").mkdir()
+            (folder / "first" / "summary.json").write_text(json.dumps({
+                "seat": {"rival_mods": ["mod"], "victories": {"diplomatic": False}}}))
+            rows = [run("first", "win", utc="2026-11-26T03:00:00Z"),
+                    run("first-cont1", "defeat", utc="2026-11-26T04:00:00Z")]
+            later = {"first": {"seat": {"rival_mods": [], "victories": {"diplomatic": True}}}}
+            read = live_status.game_settings
+            observed = read(folder, None, folder, live_status.games(rows), later, include_opponents=True)
+            self.assertEqual(observed.opponents, {"first": "modded"})
+            rows[0]["outcome"] = "unfinished"
+            resumed = read(folder, None, folder, live_status.games(rows), {}, include_opponents=True)
+            self.assertEqual(resumed.diplomatic, {"first": False})
+            self.assertEqual(resumed.opponents, {})
 
     def test_unknown_switch_is_never_off_and_a_later_loss_cannot_change_a_win(self):
         with tempfile.TemporaryDirectory() as root:
