@@ -2711,6 +2711,19 @@ const LUXURY_SWAP_2_MIN_DEFICIT: f64 = 1.0;
 const LUXURY_SWAP_SECOND_COPY_SPARES: f64 = 4.0;
 const LUXURY_SWAP_DENOUNCE_TURNS: i64 = 30;
 
+/// The native deal screen limits a payment to this partner. Keep the
+/// planner's own limits when the host did not supply a catalogue.
+fn luxury_payment_limit(rival: &civvis::mirror::StateRival, resource: &str) -> u32 {
+    let Some(stock) = &rival.our_tradeable_resources else {
+        return u32::MAX;
+    };
+    stock
+        .get(resource)
+        .copied()
+        .unwrap_or(0)
+        .clamp(0, i64::from(u32::MAX)) as u32
+}
+
 /// The swap's fit test: whether the seller's seat holds none of a luxury
 /// (`None` when the board cannot read it). `luxury-swap-asks-2` only.
 type LuxuryLacks<'a> = Option<&'a dyn Fn(i64, &str) -> Option<bool>>;
@@ -2771,7 +2784,7 @@ fn luxury_swap_order(
         .flat_map(|verb| verb.split([',', ';']))
         .filter_map(|part| part.split_once('=').map(|(name, _)| name))
         .collect();
-    let mut spares: Vec<(&str, f64)> = counts
+    let spares: Vec<(&str, f64)> = counts
         .iter()
         .filter(|(name, _)| !selling.contains(name.as_str()) && !stale(name.as_str()))
         .map(|(name, count)| (name.as_str(), (count.floor() - 1.0).max(0.0)))
@@ -2780,27 +2793,6 @@ fn luxury_swap_order(
     if spares.is_empty() {
         return Some("luxury_swap_hold:no_spare");
     }
-    spares.sort_by(|left, right| {
-        right
-            .1
-            .partial_cmp(&left.1)
-            .unwrap_or(std::cmp::Ordering::Equal)
-            .then_with(|| left.0.cmp(right.0))
-    });
-    let held: f64 = spares.iter().map(|(_, spare)| spare).sum();
-    // One copy of the first spare offered; two copies once four or more are
-    // held: one each of the first two, or two of a lone type that has them.
-    let give = |offered: &[(&str, f64)]| {
-        if held < LUXURY_SWAP_SECOND_COPY_SPARES {
-            format!("{}=1", offered[0].0)
-        } else if offered.len() > 1 {
-            format!("{}=1,{}=1", offered[0].0, offered[1].0)
-        } else if offered[0].1 >= 2.0 {
-            format!("{}=2", offered[0].0)
-        } else {
-            format!("{}=1", offered[0].0)
-        }
-    };
     let recent = |turn: Option<i64>| {
         turn.is_some_and(|at| at >= 0 && i64::from(state.turn) - at < LUXURY_SWAP_DENOUNCE_TURNS)
     };
@@ -2827,38 +2819,45 @@ fn luxury_swap_order(
     }
     partners.sort_by_key(|rival| rival.player);
     let week = (state.turn / LUXURY_BUY_CADENCE) as usize;
-    let (partner, given) = match lacks {
-        None => (partners[week % partners.len()], give(&spares)),
-        Some(lacks) => {
-            // Each partner with the spares its board holds none of, a known
-            // lack before one the board cannot read, most copies first.
-            let fitted: Vec<(&civvis::mirror::StateRival, Vec<(&str, f64)>)> = partners
-                .iter()
-                .filter_map(|rival| {
-                    let mut fit: Vec<(&str, f64, bool)> = spares
-                        .iter()
-                        .filter_map(|(name, spare)| match lacks(rival.player as i64, name) {
-                            Some(false) => None,
-                            known => Some((*name, *spare, known.is_some())),
-                        })
-                        .collect();
-                    fit.sort_by_key(|(_, _, known)| !*known);
-                    (!fit.is_empty()).then(|| {
-                        (
-                            *rival,
-                            fit.into_iter()
-                                .map(|(name, spare, _)| (name, spare))
-                                .collect(),
-                        )
-                    })
-                })
-                .collect();
-            if fitted.is_empty() {
-                return Some("luxury_swap_hold:no_fit");
+    // Count only copies we can offer this particular partner. The board
+    // still decides which of those types it needs. Unknown needs rank last.
+    let mut fitted = Vec::new();
+    for rival in partners {
+        let mut held = 0.0;
+        let mut fit = Vec::new();
+        for &(name, spare) in &spares {
+            let count = spare.min(f64::from(luxury_payment_limit(rival, name)));
+            if count < 1.0 {
+                continue;
             }
-            let (partner, fit) = &fitted[week % fitted.len()];
-            (*partner, give(fit))
+            held += count;
+            let needed = lacks.and_then(|check| check(rival.player as i64, name));
+            if needed != Some(false) {
+                fit.push((name, count, needed.is_some()));
+            }
         }
+        if !fit.is_empty() {
+            fitted.push((rival, held, fit));
+        }
+    }
+    if fitted.is_empty() {
+        return Some("luxury_swap_hold:no_fit");
+    }
+    let index = week % fitted.len();
+    let (partner, held, mut fit) = fitted.swap_remove(index);
+    fit.sort_by(|a, b| {
+        b.2.cmp(&a.2)
+            .then_with(|| b.1.total_cmp(&a.1))
+            .then_with(|| a.0.cmp(b.0))
+    });
+    let given = if held < LUXURY_SWAP_SECOND_COPY_SPARES {
+        format!("{}=1", fit[0].0)
+    } else if fit.len() > 1 {
+        format!("{}=1,{}=1", fit[0].0, fit[1].0)
+    } else if fit[0].1 >= 2.0 {
+        format!("{}=2", fit[0].0)
+    } else {
+        format!("{}=1", fit[0].0)
     };
     let income = state
         .gold_per_turn
@@ -2982,13 +2981,6 @@ fn luxury_strategic_ask(
         .filter(|spare| !spare.luxury && spare.amount > 0)
         .filter(|spare| !selling.contains(spare.resource.as_str()))
         .collect();
-    if horses_last
-        && payable
-            .iter()
-            .any(|spare| spare.resource != "RESOURCE_HORSES")
-    {
-        payable.retain(|spare| spare.resource != "RESOURCE_HORSES");
-    }
     if payable.is_empty() {
         return Some("luxury_strategic_hold:no_strategic");
     }
@@ -3015,6 +3007,19 @@ fn luxury_strategic_ask(
         })
         .filter(|rival| !skip(rival.player as i64))
         .collect();
+    // Keep Horses in reserve only when some seller can take another spare.
+    let accepts = |rival: &civvis::mirror::StateRival, spare: &civvis::ai::BarterSpare| {
+        luxury_payment_limit(rival, &spare.resource) > 0
+    };
+    if horses_last
+        && payable.iter().any(|spare| {
+            spare.resource != "RESOURCE_HORSES"
+                && partners.iter().any(|rival| accepts(rival, spare))
+        })
+    {
+        payable.retain(|spare| spare.resource != "RESOURCE_HORSES");
+    }
+    partners.retain(|rival| payable.iter().any(|spare| accepts(rival, spare)));
     if partners.is_empty() {
         return Some("luxury_strategic_hold:no_partner");
     }
@@ -3029,32 +3034,38 @@ fn luxury_strategic_ask(
     );
     // (lot, its worth to the seller) for each spare: the smallest lot that
     // meets a copy's worth, else the whole spare; unpriced, a fixed lot.
-    let lot = |spare: &civvis::ai::BarterSpare| -> (u32, f64) {
-        if give_worth(seller, &spare.resource_id, spare.amount) <= 0.0 {
-            return (spare.amount.min(LUXURY_STRATEGIC_ASK_UNPRICED_LOT), 0.0);
+    let lot = |spare: &civvis::ai::BarterSpare| -> Option<(u32, f64)> {
+        let available = spare
+            .amount
+            .min(luxury_payment_limit(partner, &spare.resource));
+        if available == 0 {
+            return None;
         }
-        (1..=spare.amount)
+        let full_value = give_worth(seller, &spare.resource_id, available);
+        if full_value <= 0.0 {
+            return Some((available.min(LUXURY_STRATEGIC_ASK_UNPRICED_LOT), 0.0));
+        }
+        (1..available)
             .map(|count| (count, give_worth(seller, &spare.resource_id, count)))
             .find(|(_, value)| *value >= worth)
-            .unwrap_or_else(|| {
-                (
-                    spare.amount,
-                    give_worth(seller, &spare.resource_id, spare.amount),
-                )
-            })
+            .or(Some((available, full_value)))
     };
     // The spare whose lot covers most of a copy, then the smaller lot, then
     // the name: a priced lot that meets the worth beats one that does not.
-    let Some((spare, (count, _))) = payable.iter().map(|spare| (*spare, lot(spare))).max_by(
-        |(left, (left_count, left_value)), (right, (right_count, right_value))| {
-            left_value
-                .min(worth)
-                .partial_cmp(&right_value.min(worth))
-                .unwrap_or(std::cmp::Ordering::Equal)
-                .then_with(|| right_count.cmp(left_count))
-                .then_with(|| right.resource.cmp(&left.resource))
-        },
-    ) else {
+    let Some((spare, (count, _))) = payable
+        .into_iter()
+        .filter_map(|spare| lot(spare).map(|price| (spare, price)))
+        .max_by(
+            |(left, (left_count, left_value)), (right, (right_count, right_value))| {
+                left_value
+                    .min(worth)
+                    .partial_cmp(&right_value.min(worth))
+                    .unwrap_or(std::cmp::Ordering::Equal)
+                    .then_with(|| right_count.cmp(left_count))
+                    .then_with(|| right.resource.cmp(&left.resource))
+            },
+        )
+    else {
         return Some("luxury_strategic_hold:no_strategic");
     };
     let income = state
