@@ -2516,6 +2516,28 @@ decisions / `0x60d7_e1cf_30b1_23fc`** to **17,084 decisions /
 five anchor profiles are unchanged. This re-pin records a rules boundary
 and does not establish stronger play.
 
+## v68 (2026-12-13) — Happiness and city growth bonuses add before Housing
+
+The city's Food bank uses the host's growth increments of 1/256.
+At turn 27 of `civvis-t11-20261212T002226Z`, Fertility Rites and
+Displeased Happiness yield (256 + 25 − 38) / 256 before Housing and
+Loyalty. Six surplus Food add 5.6953125 to the bank. The old product
+of the bonuses paid 5.61. This shared rule changes two of the five
+Standard-speed legacy action logs.
+
+* On 95000000, Chengdu reaches population 3 on turn 49 with 0.03125
+  Food left. The old bank was just shy of 24 until turn 50. The extra
+  1.2 Production lets Chengdu finish its Theater Square one turn earlier.
+  At action 2,099 it requests a Warrior before Luoyang.
+* On 424242, Memphis grows on turn 95 with 0.16015625 Food left,
+  where the old bank held 43.81 of 44. The extra half Science brings
+  Horseback Riding home a turn earlier. At action 5,232 Egypt starts
+  Currency before moving unit 175.
+
+The other three ordered logs are identical. With the same planner and
+profiles, **17,123 decisions / `0x349c_4164_fbad_2f23`** become
+**17,166 decisions / `0x449d_3cbe_9cd5_2de1`**.
+
 ## v67 (2026-12-13) — Traders cost more as the empire advances
 
 The Gathering Storm Units rows for the Trader and Nihang specify

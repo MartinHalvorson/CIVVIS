@@ -147,6 +147,85 @@ impl Game {
     /// Calculate one city's complete per-turn Loyalty change. Keeping this
     /// read-only makes the exact value available to clients and AI without
     /// duplicating (and eventually drifting from) the turn processor.
+    /// What one Citizen of `owner`'s cities weighs in Loyalty pressure for
+    /// the empire's age: half in a Dark Age, half again in a Golden or Heroic
+    /// one.
+    pub(super) fn citizen_age_factor(&self, owner: usize) -> f64 {
+        match self.players[owner].age.as_str() {
+            "golden" | "heroic" => 1.5,
+            "dark" => 0.5,
+            _ => 1.0,
+        }
+    }
+
+    /// The domestic and foreign Citizen pressure on a city of `pid` at `cpos`
+    /// from every city within nine tiles, and the foreign pressure by
+    /// civilization. `own` is the city itself, whose own Citizens count even
+    /// when it is a minor's; `None` asks for a city not yet founded.
+    pub(super) fn citizen_pressures(
+        &self,
+        pid: usize,
+        cpos: Pos,
+        own: Option<u32>,
+    ) -> (f64, f64, BTreeMap<usize, f64>) {
+        let mut domestic_pressure = 0.0;
+        let mut foreign_pressure = 0.0;
+        let mut pressure_by_civ: BTreeMap<usize, f64> = BTreeMap::new();
+        for source in self.cities.values() {
+            let owner = &self.players[source.owner];
+            // A true barbarian speaks for nobody. The Free Cities seat carries
+            // the same hostile flag so that everyone is at war with it, so it
+            // has to be named apart from them here.
+            if owner.is_barbarian && !owner.is_free_city {
+                continue;
+            }
+            // A minor civilization projects no pressure onto its neighbours:
+            // the shipped population tooltip drops the "also applies to other
+            // cities within 9 tiles" clause for minors. Its own Citizens still
+            // speak for the city they live in, and that is the whole domestic
+            // side of a city-state's or Free City's own balance. Skipping them
+            // outright left every city-state comparing 0 against its
+            // neighbours and reading a permanent -20.
+            if (owner.is_minor || owner.is_free_city) && Some(source.id) != own {
+                continue;
+            }
+            let distance = self.wdist_capped(source.pos, cpos, 9);
+            if distance > 9 {
+                continue;
+            }
+            // "Each Citizen exerts a base pressure of 1, but it can be
+            // modified. For example, Citizens in a Capital city exert an
+            // additional 1 pressure." Every per-citizen modifier stacks onto
+            // that base before the distance falloff is applied to the total.
+            let mut pressure_per_citizen = self.citizen_age_factor(source.owner)
+                + self.city_active_project_effect(source, "citizen_loyalty_pressure");
+            if self
+                .observed_city_palaces
+                .get(&source.id)
+                .copied()
+                .unwrap_or(source.is_capital && source.original_owner == source.owner)
+            {
+                pressure_per_citizen += 1.0;
+            }
+            let pressure = source.pop as f64 * (10.0 - distance as f64) * pressure_per_citizen;
+            if source.owner == pid {
+                domestic_pressure += pressure;
+            } else if self.same_team(pid, source.owner) {
+                // Team cities are neutral rather than one population-pressure
+                // empire, matching their permanent-alliance semantics.
+                continue;
+            } else if !self
+                .alliance_with(pid, source.owner)
+                .is_some_and(|alliance| alliance.kind == "cultural")
+            {
+                foreign_pressure += pressure;
+                *pressure_by_civ.entry(source.owner).or_insert(0.0) += pressure;
+            }
+        }
+
+        (domestic_pressure, foreign_pressure, pressure_by_civ)
+    }
+
     pub(super) fn loyalty_change_for_city(&self, pid: usize, cid: u32) -> LoyaltyChange {
         self.loyalty_change_for_city_with_pressure(pid, cid, None)
     }
@@ -181,65 +260,8 @@ impl Game {
             };
         }
 
-        let age_factor = |owner: usize| match self.players[owner].age.as_str() {
-            "golden" | "heroic" => 1.5,
-            "dark" => 0.5,
-            _ => 1.0,
-        };
-        let mut domestic_pressure = 0.0;
-        let mut foreign_pressure = 0.0;
-        let mut pressure_by_civ: BTreeMap<usize, f64> = BTreeMap::new();
-        for source in self.cities.values() {
-            let owner = &self.players[source.owner];
-            // A true barbarian speaks for nobody. The Free Cities seat carries
-            // the same hostile flag so that everyone is at war with it, so it
-            // has to be named apart from them here.
-            if owner.is_barbarian && !owner.is_free_city {
-                continue;
-            }
-            // A minor civilization projects no pressure onto its neighbours:
-            // the shipped population tooltip drops the "also applies to other
-            // cities within 9 tiles" clause for minors. Its own Citizens still
-            // speak for the city they live in, and that is the whole domestic
-            // side of a city-state's or Free City's own balance. Skipping them
-            // outright left every city-state comparing 0 against its
-            // neighbours and reading a permanent -20.
-            if (owner.is_minor || owner.is_free_city) && source.id != cid {
-                continue;
-            }
-            let distance = self.wdist_capped(source.pos, cpos, 9);
-            if distance > 9 {
-                continue;
-            }
-            // "Each Citizen exerts a base pressure of 1, but it can be
-            // modified. For example, Citizens in a Capital city exert an
-            // additional 1 pressure." Every per-citizen modifier stacks onto
-            // that base before the distance falloff is applied to the total.
-            let mut pressure_per_citizen = age_factor(source.owner)
-                + self.city_active_project_effect(source, "citizen_loyalty_pressure");
-            if self
-                .observed_city_palaces
-                .get(&source.id)
-                .copied()
-                .unwrap_or(source.is_capital && source.original_owner == source.owner)
-            {
-                pressure_per_citizen += 1.0;
-            }
-            let pressure = source.pop as f64 * (10.0 - distance as f64) * pressure_per_citizen;
-            if source.owner == pid {
-                domestic_pressure += pressure;
-            } else if self.same_team(pid, source.owner) {
-                // Team cities are neutral rather than one population-pressure
-                // empire, matching their permanent-alliance semantics.
-                continue;
-            } else if !self
-                .alliance_with(pid, source.owner)
-                .is_some_and(|alliance| alliance.kind == "cultural")
-            {
-                foreign_pressure += pressure;
-                *pressure_by_civ.entry(source.owner).or_insert(0.0) += pressure;
-            }
-        }
+        let (domestic_pressure, foreign_pressure, pressure_by_civ) =
+            self.citizen_pressures(pid, cpos, Some(cid));
 
         let mut delta = population_pressure.unwrap_or(
             (10.0 * (domestic_pressure - foreign_pressure)

@@ -61,7 +61,7 @@ fn a_stranded_settler_lifts_the_fog_veto() {
 
     let mut on = seat(true);
     on.settler_walk_started.insert(settler, game.turn - 30);
-    assert!(on.fog_veto_yields(&game, 0));
+    assert!(on.fog_veto_yields(&game, 0, site));
     assert!(!fog_refusal(
         on.settle_site_frontier_loyalty_verdict(&game, 0, site)
     ));
@@ -75,7 +75,7 @@ fn a_stranded_settler_lifts_the_fog_veto() {
 
     let mut fresh = seat(true);
     fresh.settler_walk_started.insert(settler, game.turn - 2);
-    assert!(!fresh.fog_veto_yields(&game, 0));
+    assert!(!fresh.fog_veto_yields(&game, 0, site));
     assert!(fog_refusal(
         fresh.settle_site_frontier_loyalty_verdict(&game, 0, site)
     ));
@@ -85,9 +85,47 @@ fn a_stranded_settler_lifts_the_fog_veto() {
 /// nothing.
 #[test]
 fn only_a_living_settler_counts() {
-    let (mut game, settler, _) = fogged_frontier();
+    let (mut game, settler, site) = fogged_frontier();
     let mut ai = seat(true);
     ai.settler_walk_started.insert(settler, game.turn - 30);
     game.remove_unit(settler);
-    assert!(!ai.fog_veto_yields(&game, 0));
+    assert!(!ai.fog_veto_yields(&game, 0, site));
+}
+
+#[test]
+fn fog_yields_to_a_stranded_settler_2_ships_off_and_is_registered() {
+    crate::ai::advanced::test_support::opt_in_off_in_both_controllers(
+        "fog-yields-to-a-stranded-settler-2",
+        |ai| ai.fog_yields_to_a_stranded_settler_2,
+    );
+}
+
+/// Version two yields only for a site beside a stranded Settler: the same
+/// walk taken at home lifts nothing for a site beyond reach, and a stranded
+/// Settler standing at the site lifts the clause there.
+#[test]
+fn version_two_yields_only_beside_the_stranded_settler() {
+    let (mut game, settler, site) = fogged_frontier();
+    let mut ai = AdvancedAi::new();
+    ai.frontier_loyalty = true;
+    ai.enable_fog_yields_to_a_stranded_settler_2();
+    ai.settler_walk_started.insert(settler, game.turn - 30);
+    assert!(
+        game.wdist(game.units[&settler].pos, site) > STRANDED_SITE_REACH,
+        "fixture: the stranded Settler stands at home, far from the site"
+    );
+    assert!(!ai.fog_veto_yields(&game, 0, site));
+    assert!(fog_refusal(
+        ai.settle_site_frontier_loyalty_verdict(&game, 0, site)
+    ));
+
+    let explored = game.players[0].explored.clone();
+    let beside = game.spawn_unit("settler", 0, site);
+    game.players[0].explored = explored;
+    ai.settler_walk_started.insert(beside, game.turn - 30);
+    assert!(ai.fog_veto_yields(&game, 0, site));
+    assert!(!fog_refusal(
+        ai.settle_site_frontier_loyalty_verdict(&game, 0, site)
+    ));
+    assert!(ai.fog_yield_before_founding(&game, 0, site));
 }

@@ -64,6 +64,9 @@ mod native_capital_workshop_commitment;
 /// `purchases-and-founds-go-once-a-turn`: see
 /// `advanced/purchases_and_founds_go_once_a_turn.rs`.
 mod purchases_and_founds_go_once_a_turn;
+/// `sim-seat-reads-the-settler-lens`: see
+/// `advanced/sim_seat_reads_the_settler_lens.rs`.
+mod sim_seat_reads_the_settler_lens;
 
 /// The diplomatic turn: deals, alliances, war openings, the World Congress,
 /// envoys and spies. See `advanced/diplomacy.rs`.
@@ -7559,6 +7562,10 @@ pub struct AdvancedAi {
     /// yields once a Settler has walked fifteen turns. See
     /// `advanced/fog_yields_stranded.rs`. Off by default.
     fog_yields_to_a_stranded_settler: bool,
+    /// `fog-yields-to-a-stranded-settler-2`: version one's yield, for the
+    /// sites around the stranded Settler only. See
+    /// `advanced/fog_yields_stranded.rs`. Off by default.
+    fog_yields_to_a_stranded_settler_2: bool,
     /// `early-route-feeds-production`: within about 100 Online turns a
     /// route's Production outbids the foreign-Gold premium. See
     /// `advanced/early_route_production.rs`. Off by default.
@@ -10713,6 +10720,11 @@ pub struct AdvancedAi {
     /// `advanced/religion_seat_builds_the_worship_house.rs`. Opt-in.
     religion_seat_builds_the_worship_house: bool,
     // ---- append: s-s ------------------------------------------------
+    /// `sim-seat-reads-the-settler-lens`: the observed seat's view reads the
+    /// board's settler lens while it holds a Settler, as the live seat reads
+    /// Civilization VI's. See `advanced/sim_seat_reads_the_settler_lens.rs`.
+    /// Off by default.
+    sim_seat_reads_the_settler_lens: bool,
     /// Opt-in gene `space-person-is-worth-the-wait`: a Science seat passes on
     /// a non-space Atomic or Information era Engineer or Scientist while a
     /// space-race person of the class is still to come. See
@@ -12448,6 +12460,10 @@ pub struct AdvancedAi {
     /// queue. See `advanced/trade_district_spares_the_claimed_zone.rs`.
     /// Opt-in.
     trade_district_spares_the_claimed_zone: bool,
+    /// `winning-capital-calls-every-taker`: the city whose capture wins by
+    /// Domination calls takers from any distance once its walls are down. See
+    /// `advanced/falling_city_takers.rs`. Opt-in.
+    winning_capital_calls_every_taker: bool,
     /// `diplomatic-lead-takes-the-lane` has handed this seat the Diplomatic
     /// lane. Set on the retarget and never cleared, like the retarget;
     /// read only by `handed-lane-keeps-the-competition`.
@@ -15116,6 +15132,7 @@ impl AdvancedAi {
             queue_claim_turns: BTreeMap::new(),
             reserve_garrisons_the_short_cities: false,
             // ---- append: s-s ----------------------------------------
+            sim_seat_reads_the_settler_lens: false,
             science_seat_builds_the_statue: false,
             science_seat_races_the_congress: false,
             science_seat_allies_2: false,
@@ -27144,7 +27161,7 @@ impl AdvancedAi {
         // turns lifts this clause. See `advanced/fog_yields_stranded.rs`.
         if self.frontier_loyalty
             && Self::beyond_loyalty_reach(g, pid, site)
-            && !self.fog_veto_yields(g, pid)
+            && !self.fog_veto_yields(g, pid, site)
         {
             return Some(
                 "it lies beyond the empire's Loyalty reach on ground the seat has not \
