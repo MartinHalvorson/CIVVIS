@@ -1434,6 +1434,17 @@ impl Game {
         self.found_city_for(pid, pos, name)
     }
 
+    /// The City Center replaces improvements and clears removable features
+    /// (GameplayDB.Features.Removable). Floodplains, fissures, volcanic soil,
+    /// hills and resources stay. Site forecasts use the same rule on a copy.
+    pub(crate) fn prepare_city_center(tile: &mut Tile) {
+        if matches!(tile.feature.as_deref(), Some("forest" | "jungle" | "marsh")) {
+            tile.feature = None;
+        }
+        tile.improvement = None;
+        tile.improvement_owner = None;
+    }
+
     pub(crate) fn found_city_for(&mut self, pid: usize, pos: Pos, name: Option<String>) -> u32 {
         let p_civ = self.players[pid].civ.clone();
         let is_minor = self.players[pid].is_minor;
@@ -1514,11 +1525,7 @@ impl Game {
                 city.pressure.insert(religion, 1000.0);
             }
         }
-        {
-            let center = self.map.tiles.get_mut(&pos).unwrap();
-            center.feature = None;
-            center.improvement = None;
-        }
+        Self::prepare_city_center(self.map.tiles.get_mut(&pos).unwrap());
         // Every city opens owning its centre and the whole first ring, a
         // city-state included. `CivilizationLevels.StartingTilesForCity` is 6
         // for a full civilization and 5 for a city-state — calibrated by
@@ -2489,6 +2496,10 @@ impl Game {
             "harbor" if effect("rock_surf_venue") > 0.0 => {
                 (500.0 + building_tourism, effect("rock_surf_levels"))
             }
+            // Building_TourismBombs_XP2 gives Universities (and replacements)
+            // and Shipyards a concert of their own. Only the district bonus
+            // and extra performance level above require Space or Surf Rock.
+            "campus" | "harbor" if building_tourism > 0.0 => (building_tourism, 0.0),
             _ => return None,
         };
         Some((base, level_bonus as i32, city.id))
@@ -7337,6 +7348,9 @@ mod found_city_movement_tests;
 
 #[cfg(test)]
 mod native_formation_actor_tests;
+
+#[cfg(test)]
+mod ordinary_concert_tests;
 
 /// The fold kept in `cell` when it was taken at `stamp`, else `fold()`, kept
 /// at `stamp` for the next ask (see [`Game::ordinary_move_watch`]).

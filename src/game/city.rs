@@ -55,9 +55,8 @@ impl Game {
             return false;
         }
         let t = &self.map.tiles[&u.pos];
-        // Founding clears the centre tile's feature, so a Settler standing on
-        // a natural wonder would erase it. Oasis likewise ships
-        // `Settlement=false`; Civ VI blocks both sites outright. So do the four
+        // Natural wonders and Oasis block settlement outright
+        // (`Features.Settlement=false`). So do the four
         // fire features (`GranColombia_Maya_Expansion2.xml`, `Features`): no
         // city on burning or burnt ground until it has regrown.
         if self.rules.is_water(t)
