@@ -1334,7 +1334,7 @@ impl Game {
     // Eureka can be earned only once, even with Rocketry already in progress.
     fn grant_rocketry_eureka(&mut self, pid: usize) {
         let node = crate::name!("rocketry");
-        if !self.rules.techs.contains_key(&node)
+        if !self.rules.techs.contains_key(node)
             || self.players[pid].techs.contains(&node)
             || !self.players[pid].boosted_techs.insert(node)
         {
