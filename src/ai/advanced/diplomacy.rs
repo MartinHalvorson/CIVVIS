@@ -16,8 +16,68 @@ use super::*;
 mod closing_ballot;
 mod home_front_truce;
 mod match_point;
+#[cfg(test)]
+mod tournament_ballots;
 
 impl AdvancedAi {
+    /// Called by the tournament for every major. Outside the tournament
+    /// a single-objective evaluation can still isolate its chosen finish.
+    pub fn enable_tournament_ballots(&mut self) {
+        self.tournament_ballots = true;
+    }
+
+    /// A refusal can exhaust the turn's planning frames before Diplomacy
+    /// runs. Check only our own missing regular ballots on the board, then
+    /// choose on a fresh view that hides other players' votes.
+    pub(in crate::ai) fn finish_tournament_ballots(&self, board: &mut Game, pid: usize) {
+        let missing = |r: &CongressResolution| {
+            !r.ballots.contains_key(&pid)
+                && !r.choices.is_empty()
+                && !r.id.starts_with("emergency:")
+        };
+        if !self.tournament_ballots
+            || !board
+                .congress
+                .as_ref()
+                .is_some_and(|s| board.turn < s.closes && s.resolutions.iter().any(missing))
+            || !board.host_observed.is_empty()
+            || board.is_arena()
+            || !board.players[pid].alive
+            || board.players[pid].is_minor
+            || board.players[pid].is_barbarian
+            || board
+                .cities
+                .values()
+                .any(|c| c.owner == pid && c.captured_from.is_some())
+        {
+            return;
+        }
+        let view = board.player_decision_view(pid);
+        let Some(session) = &view.congress else {
+            return;
+        };
+        // The usual journal stamp lives in ordinary planning, which this
+        // seat may never have reached.
+        self.journal().begin_turn(board.turn, pid);
+        let strategy = self
+            .current_plan()
+            .map_or(GrandStrategy::Expansion, |p| p.strategy);
+        for resolution in session.resolutions.iter().filter(|r| missing(r)) {
+            if let Some(choice) = self.congress_choice(&view, pid, resolution, strategy) {
+                let action = Action::CongressVote {
+                    resolution: Name::new(&resolution.id),
+                    choice: choice.clone(),
+                    votes: 1,
+                };
+                if board.apply(pid, &action).is_ok() {
+                    think!(self.journal(), Diplomacy, Decision,
+                           "Voting {} on {}", plain(&choice), plain(&resolution.id);
+                           "casting the free vote before ending the turn");
+                }
+            }
+        }
+    }
+
     fn timed_war_launch_ready(
         &self,
         g: &Game,
@@ -1627,6 +1687,49 @@ impl AdvancedAi {
             .min_by_key(|(minor, needed)| (*needed, *minor))
     }
 
+    fn vote_in_congress(&self, g: &mut Game, pid: usize, strategy: GrandStrategy) {
+        self.cast_modeled_match_point_veto(g, pid);
+        if let Some(session) = g.congress.clone() {
+            let resolved_closing_ballot = self.fund_modeled_closing_ballot(g, pid, &session);
+            for resolution in session.resolutions {
+                if resolution.ballots.contains_key(&pid)
+                    || (resolved_closing_ballot && resolution.id == "world_leader")
+                {
+                    continue;
+                }
+                // A dedicated evaluation may reserve the finish for a
+                // specific victory. In a tournament every major must
+                // predict a result, even when pursuing another victory.
+                let free_vote = self.victory_target.is_some()
+                    && self.victory_target != Some(VictoryTarget::Diplomacy)
+                    && g.emergency_proposal_for_resolution(&resolution.id)
+                        .is_none();
+                if free_vote && (!self.tournament_ballots || !g.host_observed.is_empty()) {
+                    continue;
+                }
+                if let Some(choice) = self.congress_choice(g, pid, &resolution, strategy) {
+                    let votes = if free_vote {
+                        1
+                    } else {
+                        self.congress_ballot_size(g, pid, strategy)
+                    };
+                    think!(self.journal(), Diplomacy, Decision,
+                           "Voting {} on {}", plain(&choice), plain(&resolution.id);
+                           "{votes} vote{} behind it, on the {} plan",
+                           if votes == 1 { "" } else { "s" }, strategy.as_str());
+                    let _ = g.apply(
+                        pid,
+                        &Action::CongressVote {
+                            resolution: Name::new(&resolution.id),
+                            choice,
+                            votes,
+                        },
+                    );
+                }
+            }
+        }
+    }
+
     pub(super) fn advanced_diplomacy(&mut self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
         // `recovery-peace-waits`: the current Recovery spell. See
         // `one_war::recovery_peace_ready`.
@@ -1747,45 +1850,7 @@ impl AdvancedAi {
                 self.major_war_since = None;
             }
         }
-        self.cast_modeled_match_point_veto(g, pid);
-        if let Some(session) = g.congress.clone() {
-            let resolved_closing_ballot = self.fund_modeled_closing_ballot(g, pid, &session);
-            for resolution in session.resolutions {
-                if resolution.ballots.contains_key(&pid)
-                    || (resolved_closing_ballot && resolution.id == "world_leader")
-                {
-                    continue;
-                }
-                // In an explicit victory evaluation every major shares the
-                // same objective. Civ VI awards a Diplomatic Victory Point for
-                // predicting any winning resolution, including International
-                // Aid, so repeated participation can end a healthy science or
-                // culture race with the wrong victory. Explicit non-diplomatic
-                // targets abstain; adaptive agents still participate normally.
-                if self.victory_target.is_some()
-                    && self.victory_target != Some(VictoryTarget::Diplomacy)
-                    && g.emergency_proposal_for_resolution(&resolution.id)
-                        .is_none()
-                {
-                    continue;
-                }
-                if let Some(choice) = self.congress_choice(g, pid, &resolution, plan.strategy) {
-                    let votes = self.congress_ballot_size(g, pid, plan.strategy);
-                    think!(self.journal(), Diplomacy, Decision,
-                           "Voting {} on {}", plain(&choice), plain(&resolution.id);
-                           "{votes} vote{} behind it, on the {} plan",
-                           if votes == 1 { "" } else { "s" }, plan.strategy.as_str());
-                    let _ = g.apply(
-                        pid,
-                        &Action::CongressVote {
-                            resolution: Name::new(&resolution.id),
-                            choice,
-                            votes,
-                        },
-                    );
-                }
-            }
-        }
+        self.vote_in_congress(g, pid, plan.strategy);
         let denied_partner = plan.target_player.filter(|target| {
             plan.strategy == GrandStrategy::Conquest
                 || g.is_at_war(pid, *target)
