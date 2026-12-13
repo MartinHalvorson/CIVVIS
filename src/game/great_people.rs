@@ -65,20 +65,24 @@ impl Game {
     /// civilization, including players with no points in the class.
     pub(super) fn retire_great_person(&mut self, id: String, kind: &str) {
         self.retired_great_people.insert(id);
-        if self.current_great_person(kind).is_some() {
-            return;
+        if self.current_great_person(kind).is_none() {
+            self.retire_class_policies(kind);
         }
-        for player in &mut self.players {
-            // A native seat knows its own remaining roster. A shorter
-            // simulated queue cannot retire a card on its behalf.
-            if player
-                .live_great_person_exhausted
-                .as_ref()
-                .is_some_and(|done| !done.contains(kind))
-            {
+    }
+
+    /// Revelation can close for its owner before the last religion
+    /// slot fills. Stonehenge and a normal recruitment use the same cap.
+    pub(super) fn receive_great_prophet(&mut self, pid: usize) {
+        self.players[pid].prophet_pending = true;
+        self.retire_class_policies("prophet");
+    }
+
+    fn retire_class_policies(&mut self, kind: &str) {
+        for pid in 0..self.players.len() {
+            if self.great_person_class_earnable(pid, kind) {
                 continue;
             }
-            player.policies.retain(|card| {
+            self.players[pid].policies.retain(|card| {
                 self.rules
                     .policies
                     .get(card)
@@ -1333,7 +1337,7 @@ impl Game {
                                 && city.wonders.contains_key(&crate::name!("stonehenge"))
                         }));
                 if can_found {
-                    self.players[pid].prophet_pending = true;
+                    self.receive_great_prophet(pid);
                 } else {
                     self.players[pid].faith += 100.0;
                 }

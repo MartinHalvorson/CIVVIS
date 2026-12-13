@@ -60,7 +60,7 @@ impl Game {
             && !self.players[pid].prophet_pending
             && self.religions_founded() < self.max_religions()
         {
-            self.players[pid].prophet_pending = true;
+            self.receive_great_prophet(pid);
             self.add_historic_moment(pid, "MOMENT_GREAT_PERSON_CREATED_GAME_ERA");
             self.dedication_trigger(pid, "great_person", 1);
             bump(&mut self.players[pid], "great_people");

@@ -1268,7 +1268,7 @@ pub struct PolicySpec {
     #[serde(default, deserialize_with = "one_or_many_names")]
     pub replaces: Vec<Name>,
     /// ObsoletePolicies.RequiresAvailableGreatPersonClass. These cards
-    /// retire when the named class runs out, with no successor policy.
+    /// retire when the named class runs out, even without a successor.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub requires_great_person: Option<Name>,
     #[serde(default)]

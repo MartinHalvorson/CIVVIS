@@ -67,6 +67,27 @@ fn the_hosts_roster_has_priority_and_laissez_faire_follows_merchants() {
 }
 
 #[test]
+fn revelation_follows_each_seats_prophet_and_its_successor_civic() {
+    let mut g = board();
+    let card = crate::name!("revelation");
+    assert!(g.max_religions() >= 2);
+    for pid in [0, 1] {
+        g.players[pid].civics.insert(crate::name!("mysticism"));
+        assert!(g.available_policies(pid).contains(&card));
+        g.players[pid].policies.insert(card);
+    }
+    let mut later = g.clone();
+    g.receive_great_prophet(0);
+    assert!(!g.players[0].policies.contains(&card));
+    assert!(!g.available_policies(0).contains(&card));
+    assert!(g.players[1].policies.contains(&card));
+    unlock(&mut later, "humanism");
+    assert!(later.great_person_class_earnable(0, "prophet"));
+    assert!(!later.players[0].policies.contains(&card));
+    assert!(!later.available_policies(0).contains(&card));
+}
+
+#[test]
 fn ideology_retires_both_adjacency_cards_before_five_year_plan_is_slotted() {
     let mut g = board();
     let philosophy = crate::name!("natural_philosophy");
