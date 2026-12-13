@@ -197,6 +197,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | `retainers-leads-an-amenity-crisis` | off (unmeasured) | Opt-in gene `retainers-leads-an-amenity-crisis`; see `advanced/retainers_leads_an_amenity_crisis.rs`. | 1 \| 1 |
 | `spared-soldiers-come-to-every-city-2` | off (unmeasured) | Opt-in gene `spared-soldiers-come-to-every-city-2`; see `advanced/spared_soldiers_come_to_the_capital.rs`. | 1 \| 2 |
 | `surge-arm-yields-to-the-capture` | off (unmeasured) | `surge-arm-yields-to-the-capture`: an arming air surge yields the war to a ground capture that reads Go. | 1 \| 1 |
+| `trade-district-spares-the-claimed-zone` | off (unmeasured) | Opt-in gene `trade-district-spares-the-claimed-zone`: the trade district claims leave a held Industrial Zone or Workshop in its queue; see `advanced/trade_district_spares_the_claimed_zone.rs`. | 1 \| 1 |
 
 ## Removed from the code
 

@@ -12294,6 +12294,11 @@ pub struct AdvancedAi {
     /// any victory target, not only Domination. See
     /// `advanced/war_in_hand_buys_the_gun_resource.rs`. Opt-in.
     war_in_hand_buys_the_gun_resource: bool,
+    /// `trade-district-spares-the-claimed-zone`: the trade district claims
+    /// leave an Industrial Zone or Workshop the producer claim holds in its
+    /// queue. See `advanced/trade_district_spares_the_claimed_zone.rs`.
+    /// Opt-in.
+    trade_district_spares_the_claimed_zone: bool,
 }
 
 /// Science weight floor at the start of a game, and at its very end.
@@ -13918,6 +13923,9 @@ mod sweden_builds_open_air_museums;
 /// `trade-district-follows-the-campus`: see
 /// `advanced/trade_district_follows_the_campus.rs`.
 mod trade_district_follows_the_campus;
+/// `trade-district-spares-the-claimed-zone`: see
+/// `advanced/trade_district_spares_the_claimed_zone.rs`.
+mod trade_district_spares_the_claimed_zone;
 /// `trader-braves-the-far-raid`: see the module.
 mod trader_braves_the_far_raid;
 #[cfg(test)]
