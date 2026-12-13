@@ -491,8 +491,10 @@ impl AdvancedAi {
                 && !g.is_at_war(pid, rival.id)
                 // The target loop cannot use these scores. In the winning
                 // Saladin t167 board, this skips 14 of 17 city forecasts.
+                // `thin-majority-keeps-the-corps`: a majority no more than
+                // half plus one keeps its forecasts. Version one's verdict off.
                 && !(self.religion_finishes_majorities
-                    && Self::religion_campaign_has_converted_civ(g, rival.id, religion))
+                    && self.religion_campaign_releases_civ(g, rival.id, religion))
         }) {
             let cities: Vec<&crate::game::City> = g
                 .cities

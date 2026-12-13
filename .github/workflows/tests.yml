@@ -76,17 +76,34 @@ jobs:
   # rest: such a job has no check run until they finish, so during a re-run
   # the required name would still be showing the previous attempt's verdict.
   scope:
-    # Starts the three Rust jobs, or none of them when the change cannot
-    # affect the Rust artifact. Same zero-diff guard as cargo-test.
-    if: github.event_name != 'pull_request' || github.event.pull_request.changed_files > 0
+    # Starts the three Rust jobs of a pull request, or none of them when the
+    # change cannot affect the Rust artifact. Same zero-diff guard as
+    # cargo-test.
+    #
+    # ★ NOT ON A PUSH. A push to `main` always runs the suite, so this job
+    # had nothing to decide there and no step of it ran. But a job with no
+    # steps still waits for a runner, and the three Rust jobs wait for this
+    # job (`needs:`), so on a push they joined the queue one wait behind
+    # `cargo-test`. When runners are short that wait is long, `cargo-test`
+    # finishes first, and its last step then holds a runner, doing nothing,
+    # until the three are done. Measured 2026-12-13 over five hours: 23 of
+    # the 60 `cargo-test` jobs on `main` waited more than a minute there, up
+    # to 29 minutes each and 5.7 runner-hours in all (a third of those jobs'
+    # whole time), nearly all of it in the two hours when the account's forty
+    # runners were all taken and as many jobs again were queued. On pull
+    # requests, where this job has work to do, it was 0.9 runner-hours over
+    # 114 jobs. Skipped, the job needs no runner, and the three are queued
+    # with the run (#7486: a job whose needed job was skipped does run, given
+    # the condition they carry below).
+    if: github.event_name == 'pull_request' && github.event.pull_request.changed_files > 0
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
       rust_gate: ${{ github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true' }}
     steps:
       # The decision reads two trees and two tools, so check out only the
-      # tools and the action. A push to `main` always runs the suite and needs
-      # neither.
+      # tools and the action. (Each step still says it is a pull request's,
+      # as it did when a push started this job too.)
       - uses: actions/checkout@v4
         if: github.event_name == 'pull_request'
         with:
@@ -194,17 +211,30 @@ jobs:
       # serialising the backend over a 100k-line crate is what made this the
       # slowest step in the merge path.
       #
-      # nextest instead of `cargo test` for the run phase, for two measured
-      # reasons. `cargo test` runs the nine test binaries one after another,
-      # so the lib binary's wall-clock tail — the spectator tests that sleep
-      # on real sockets — sets the phase's floor on this 4-core runner;
-      # nextest schedules every test from every binary in one worker pool.
-      # And it prints per-test times, so the next 19-second sleeper shows up
-      # in this log instead of hiding inside a two-minute total. Compilation
-      # is identical (`--cargo-profile ci`); doc-tests do not run under
-      # nextest, so `rust-target-tests` runs them separately. Research tables
-      # need `text` fences: an indented table otherwise becomes a failing Rust
-      # example.
+      # ★ ONE PROCESS FOR ALL THE UNIT TESTS, NOT ONE EACH. This step ran
+      # them under nextest, which starts the test binary once for every test.
+      # Measured on one runner on 2026-12-13, the same binary both ways, twice
+      # (#7457): 184 and 186 s under nextest, 122 and 123 s as `cargo test`
+      # runs them, with all 10,968 passing each time. Two things are paid per
+      # process. The kernel starts an executable of well over 100 MB eleven
+      # thousand times (113 s of kernel time against 3). And the first game a
+      # process builds parses the whole ruleset, which a process shares among
+      # every test in it: of the 152 million instructions of a typical gene
+      # test, 85 million are that, 53 million draw its map and about two
+      # million are the test.
+      #
+      # nextest was chosen here for two reasons, and neither holds for this
+      # step now. `cargo test` runs the test binaries one after another, and
+      # this step has run one binary since the others moved to
+      # `rust-target-tests` (which still uses nextest, for that reason). And
+      # nextest prints each test's time, so the next 19-second sleeper shows
+      # up in the log: the step after the memory report still runs them that
+      # way on one `main` commit in sixteen, where nothing waits for it. That
+      # run is also the one that would notice a test that passes only beside
+      # the others. Compilation is identical either way. Doc-tests do not run
+      # under nextest, so `rust-target-tests` runs them separately. Research
+      # tables need `text` fences: an indented table otherwise becomes a
+      # failing Rust example.
       #
       # `--lib` here: the library's unit tests are by far the largest build
       # of the gate and nothing else has to be compiled to run them (a test
@@ -214,7 +244,9 @@ jobs:
       # compiled once and alone rather than beside this one on four cores.
       #
       # `--no-fail-fast`, here and on every other test command of this gate: a
-      # red run names every failing test, not the first. Left to itself
+      # red run names every failing test, not the first. (The harness always
+      # runs every test of the one binary it is given; the flag is what keeps
+      # that true if this step is ever given a second.) Left to itself
       # nextest stops handing out tests at the first failure, and of the 118
       # runs this step failed on a test between 2026-12-03 and 12-13 every one
       # stopped that way, with 64% of the tests run at the median and 108
@@ -224,9 +256,37 @@ jobs:
       # to learn what one run could have said. A failing run now takes as long
       # as a passing one, a minute or two more than it did.
       - uses: taiki-e/install-action@nextest
+        if: github.event_name != 'pull_request' && endsWith(github.sha, '0')
+      # The build below is one compiler process that held 10.3 GB of this
+      # runner's 15.6 GB when it was first measured (2026-12-13), and it grows
+      # with the crate. The watch reads `/proc` every two seconds to the end
+      # of the job; the step after the build says the most it saw, and warns
+      # when that comes close to what the runner has. Neither can fail the
+      # job: `tools/ci_peak_memory.py` has the story.
+      - name: Watch how much memory the build uses
         if: github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true'
+        run: nohup python3 tools/ci_peak_memory.py watch "$RUNNER_TEMP/peak-memory.json" > /dev/null 2>&1 &
       - name: Run the library's unit tests
         if: github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true'
+        run: cargo test --profile ci --locked --lib --no-fail-fast
+      - name: Say how much memory the build used
+        if: always() && (github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true')
+        run: python3 tools/ci_peak_memory.py report "$RUNNER_TEMP/peak-memory.json"
+      # On `main` only, where no pull request waits for it: the same binary
+      # again, a process to each test. It is what prints each test's time,
+      # and what fails when a test has come to depend on another's leavings.
+      #
+      # ★ ON ONE COMMIT IN SIXTEEN (those whose id ends in 0), NOT EVERY ONE.
+      # Nothing waits for this step, but it holds a runner for three to five
+      # minutes, and the account runs forty jobs at a time. Measured
+      # 2026-12-13 at 22:06 UTC: forty running, thirty-eight waiting, and
+      # `main`'s own jobs had waited twenty to thirty minutes for a runner. A
+      # hundred merges a day would spend about seven runner-hours here to
+      # print the same times a hundred times over. Both of its uses are met by
+      # a sample: half a dozen sets of times a day, and a test that has come
+      # to need its neighbours found within a few hours and not in one push.
+      - name: Run them again a process to each, for each test's time
+        if: github.event_name != 'pull_request' && endsWith(github.sha, '0')
         run: cargo nextest run --cargo-profile ci --locked --lib --no-fail-fast
 
       # The other jobs' verdicts become this job's. Named here are the jobs
@@ -240,6 +300,7 @@ jobs:
           python3 tools/ci_gate.py \
             --rust-gate "${{ github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true' }}" \
             --needs repository-ratchets \
+            --pull-request-only scope \
             --rust-lane rust-target-tests \
             --rust-lane rust-tool-tests \
             --rust-lane rust-warnings \
@@ -328,6 +389,15 @@ jobs:
       # in the data doing nothing.
       - name: Rules data has no effect key the engine ignores
         run: python3 tools/civvis_inert.py --max 0
+      # `src/rules/tests.rs` pins the fingerprint of the shipped rules data,
+      # and a change to `data/` has to move it. The assertion itself runs at
+      # the end of the unit-test build, ten minutes in; this computes the same
+      # value from the files in a tenth of a second and says what to run
+      # (`python3 tools/rules_fingerprint.py --write`), so nobody builds the
+      # engine to learn a hash. Both run on every change: if this is red while
+      # the assertion passes, it is the tool that has drifted.
+      - name: The rules fingerprint pinned in the tests is the data's
+        run: python3 tools/rules_fingerprint.py
       # The same ratchet, one layer up: a gene the screen cannot make fire.
       # `docs/GENE_SCREEN.md` records the signature — a Δ of exactly zero with a
       # zero-width interval is not a null, it is two arms that played
@@ -372,7 +442,13 @@ jobs:
   # `scope`. Each compiles with the environment `cargo-test` compiles with.
   rust-target-tests:
     needs: scope
-    if: needs.scope.outputs.rust_gate == 'true'
+    # On a pull request, what `scope` decided. On a push, always: `scope` is
+    # skipped there, and a job whose needed job was skipped runs only if its
+    # own condition calls a status function, which is all `!cancelled()` is
+    # here for. Where `scope` fails, its output is empty and this job does
+    # not run; `cargo-test` then fails on both counts. The same line is on
+    # the other two Rust jobs.
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.scope.outputs.rust_gate == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -393,7 +469,7 @@ jobs:
 
   rust-tool-tests:
     needs: scope
-    if: needs.scope.outputs.rust_gate == 'true'
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.scope.outputs.rust_gate == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -408,7 +484,7 @@ jobs:
 
   rust-warnings:
     needs: scope
-    if: needs.scope.outputs.rust_gate == 'true'
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.scope.outputs.rust_gate == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:

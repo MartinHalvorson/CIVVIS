@@ -2,6 +2,8 @@
 
 ⚠ `ai_eval` was removed in #2351 (2026-08-23): the paired evaluator and its arm registry were retired in favour of the gene screen (`docs/GENE_SCREEN.md`). Every `ai_eval` command in this document is kept as the record of how a result was measured — it does not run against this tree.
 
+⚠ `fog_census` was removed in #7455 (2026-12-13) with the other closed experiment executables, which no workflow ran or tested. Every `fog_census` command in this document is kept as the record of how a result was measured — it does not run against this tree. The source is in the history at `4d4eb48c81` (`docs/closed/README.md`).
+
 `fog_census` is a fast, headless differential test for the question that a
 normal replay cannot answer: *did a controller use a fact that its seated
 player could not observe?*

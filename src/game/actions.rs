@@ -1349,6 +1349,14 @@ impl Game {
                 affected_owners.insert(old);
                 if mover_is_barbarian {
                     bump(&mut self.players[old], "civilians_lost_to_barbarians");
+                    // `lost_to_barbarians:settler` / `:builder`: the live
+                    // ladder's `settlers_captured` column, counted natively,
+                    // so a screen can be set beside the live seat's 0.61
+                    // settlers a Deity game (2026-12).
+                    bump(
+                        &mut self.players[old],
+                        &format!("lost_to_barbarians:{kind}"),
+                    );
                 }
                 // `captured:settler` / `captured:builder`: how many of each
                 // this seat has taken from a rival by entering their tile;
@@ -4627,16 +4635,7 @@ impl Game {
             return Err("civic unavailable".into());
         }
         let node = Name::new(civic);
-        let progress = if self.players[pid].boosted_civics.contains(&node) {
-            // A save or export from before exact progress carried just the flag.
-            self.players[pid]
-                .banked_inspirations
-                .get(&node)
-                .copied()
-                .unwrap_or_else(|| self.civic_cost(civic) * self.node_boost_frac(pid, civic, false))
-        } else {
-            0.0
-        };
+        let progress = self.inspiration_progress(pid, node);
         let p = &mut self.players[pid];
         p.banked_inspirations.remove(&node);
         p.civic = Some(civic.to_string());

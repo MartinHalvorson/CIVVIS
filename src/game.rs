@@ -1339,12 +1339,12 @@ impl Game {
     }
     pub fn tech_cost(&self, technology: &str) -> f64 {
         let spec = &self.rules.techs[technology];
-        self.game_speed.scale(spec.cost) * self.era_cost_factor(spec.era)
+        self.tree_cost(spec.cost, spec.era)
     }
 
     pub fn civic_cost(&self, civic: &str) -> f64 {
         let spec = &self.rules.civics[civic];
-        self.game_speed.scale(spec.cost) * self.era_cost_factor(spec.era)
+        self.tree_cost(spec.cost, spec.era)
     }
 
     /// Gathering Storm prices a technology or civic from an era before the
@@ -1353,21 +1353,21 @@ impl Game {
     /// `TECH_COST_PERCENT_CHANGE_BEFORE_GAME_ERA` -20 and `..._AFTER_GAME_ERA`
     /// +20 (lines 244/246), and the same `CIVIC_` pair (48/50).
     ///
-    /// Live quotes agree to the unit. In 1,035,949 `research_quotes` rows of 53
-    /// ladder games (2026-11-22..28), every technology outside the Future era
-    /// cost exactly 0.800, 1.000 or 1.200 of its speed-scaled base as its era was
-    /// before, at or after the frame's `world_era`, from one era away to seven.
+    /// Round down once, after both multipliers. In 83 stock Deity games
+    /// (T11, Online, Diplomatic victory off), that matches all 1,621,223
+    /// non-Future research quotes. Rounding before the era adjustment misses
+    /// 97,333 of them, and leaving a fractional price misses 17,090.
     /// Future technologies were quoted at 1320 and 1380 before the Future world
     /// era and at 1100 and 1150 in it. Civics, which the frames quote only
     /// through progress: of 1,461 unboosted completions from an era behind the
     /// world, 86% fall inside the live bound at 80% against 10% at the base cost.
-    fn era_cost_factor(&self, era: usize) -> f64 {
+    fn tree_cost(&self, cost: f64, era: usize) -> f64 {
         let percent = match era.cmp(&self.world_era) {
             std::cmp::Ordering::Less => ERA_COST_PERCENT_BEFORE_WORLD_ERA,
             std::cmp::Ordering::Equal => 0.0,
             std::cmp::Ordering::Greater => ERA_COST_PERCENT_AFTER_WORLD_ERA,
         };
-        1.0 + percent / 100.0
+        (cost * f64::from(self.game_speed.cost_percent()) * (100.0 + percent) / 10_000.0).floor()
     }
 
     pub fn growth_cost(&self, population: i32) -> f64 {
@@ -2166,6 +2166,9 @@ impl ThreatReachStamp {
 #[derive(Default)]
 pub struct QueryCache {
     yields: std::cell::RefCell<Option<crate::fast_map::FastMap<u32, Yields>>>,
+    // Mali alone can change its city Production by switching between units
+    // and other items. A menu sweep prices many items in the same city.
+    alternate_production: std::cell::Cell<Option<(u32, f64)>>,
     // Appeal is read far more often than anything else in this cache: the
     // settle and district planners sweep whole regions of the map, and every
     // sweep asks the same tiles again. Measured over a 150-turn six-player
@@ -2684,6 +2687,7 @@ impl Drop for QueryMemo<'_> {
     fn drop(&mut self) {
         if self.outermost {
             *self.game.query_memo.yields.borrow_mut() = None;
+            self.game.query_memo.alternate_production.set(None);
             *self.game.query_memo.appeal.borrow_mut() = None;
             *self.game.query_memo.tile_yields.borrow_mut() = None;
             *self.game.query_memo.district_yields.borrow_mut() = None;
@@ -3156,12 +3160,20 @@ enum MovesCap {
 /// is a ruleset lookup and a handful of string comparisons, and the flood was
 /// paying for it once per neighbour.
 #[derive(Clone, Copy)]
-struct ZocTest {
+struct ZocTest<'a> {
     /// The moving unit, unless it ignores zone of control.
-    mover: Option<u32>,
+    mover: Option<ZocMover<'a>>,
     /// Its linked peer, when this unit leads the pair and the peer does not
     /// ignore zone of control.
-    peer: Option<u32>,
+    peer: Option<ZocMover<'a>>,
+}
+
+/// Once exemptions are settled, only the owner and the faith of a
+/// religious unit affect which neighbours can stop it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct ZocMover<'a> {
+    owner: usize,
+    religion: Option<&'a str>,
 }
 
 #[derive(Default)]
@@ -13030,18 +13042,8 @@ impl Game {
                         .pantheon_effect(pid, crate::name!("early_military_production_pct"))
                         / 100.0;
                 }
-                if matches!(item, Some(Item::Formation { .. })) {
-                    let effect = if spec.domain.as_deref() == Some("sea") {
-                        "fleet_armada_production_pct"
-                    } else {
-                        "corps_army_production_pct"
-                    };
-                    bonus += self.city_building_effect(&self.cities[&cid], effect) / 100.0;
-                    let discount = self
-                        .city_district_effect(&self.cities[&cid], "corps_army_discount_pct")
-                        .clamp(0.0, 99.0);
-                    bonus += discount / (100.0 - discount);
-                }
+                // Training a formation discounts the queue price itself
+                // (item_cost_for_city), including in a live menu quote.
             }
             Some(Item::Building { building }) => {
                 let spec = &self.rules.buildings[building];
@@ -13234,9 +13236,11 @@ impl Game {
             }
             _ => {}
         }
-        // A civilization whose signature ability speeds one kind of build
-        // declares the percentage in civs.json rather than earning a branch of
-        // its own here.
+        // Civilization percentages are declared in civs.json. Mali's
+        // TRAIT_LESS_BUILDING_PRODUCTION scales the rate with item bonuses.
+        // Under Limes a Castle at 12 Production earned 17 progress at t140
+        // of civvis-t11-20261208T215049Z (12 x 2 x 0.7, rounded).
+        let mut building_rate = 1.0;
         bonus += match item {
             Some(Item::Unit { unit }) | Some(Item::Formation { unit, .. }) => {
                 let mut pct = self.civ_effect(pid, crate::name!("unit_production_pct"));
@@ -13246,7 +13250,13 @@ impl Game {
                 pct
             }
             Some(Item::Building { .. }) => {
-                self.civ_effect(pid, crate::name!("building_production_pct"))
+                let pct = self.civ_effect(pid, crate::name!("building_production_pct"));
+                if pct != 0.0 && self.owns_civ_unique(pid, "Mali") {
+                    building_rate += pct / 100.0;
+                    0.0
+                } else {
+                    pct
+                }
             }
             Some(Item::District { .. }) => {
                 self.civ_effect(pid, crate::name!("district_production_pct"))
@@ -13266,7 +13276,7 @@ impl Game {
         if let Some(kind) = kilwa_kind {
             bonus += self.kilwa_type_bonus_pct(pid, &self.cities[&cid], kind) / 100.0;
         }
-        1.0 + bonus
+        (1.0 + bonus) * building_rate
     }
 
     pub fn unit_strength(&self, u: &Unit, defending: bool) -> f64 {
@@ -14890,6 +14900,7 @@ impl Game {
         let previous_world_era = self.world_era;
         let era = self.world_era + 1;
         self.world_era = era;
+        self.extend_trade_routes_for_era(previous_world_era);
         self.world_era_since = self.turn;
         self.world_era_countdown_end = None;
         let majors: Vec<usize> = self

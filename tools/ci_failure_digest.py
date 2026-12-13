@@ -11,13 +11,16 @@ that stop a plain search for `FAIL [` from matching. The failure itself is a
 handful of lines: which tests, where each panicked, and what it said.
 
 `digest` takes a job's log as GitHub serves it and returns those lines. It
-reads four things, because the gate's jobs fail in four ways:
+reads five things, because the gate's jobs fail in five ways:
 
-- tests that failed under `cargo nextest`, each with the place it panicked
-  and the message;
+- tests that failed under `cargo nextest` or under `cargo test`, each with
+  the place it panicked and the message;
 - tests that failed under Python's `unittest`, each with the last frame in
   this repository and the exception;
 - compiler errors, each with its place in the source;
+- a compiler the kernel killed, which is how a build that has outgrown its
+  runner's memory ends: cargo says so in the last twenty-five characters of
+  a line three thousand long;
 - an annotation a step wrote on purpose (`##[error]changed path is not
   claimed: ...`): the policy check's own refusals.
 
@@ -78,6 +81,24 @@ NEXTEST_FRAME = re.compile(
     r"^\s*(?:(?:stdout|stderr|output) ───|running \d+ tests?$|test \S+ \.\.\. FAILED$"
     r"|failures:$|test result: )"
 )
+#: What the test harness prints when cargo runs it directly (`cargo test`:
+#: one process for every test of a binary). A failed test's captured output
+#: comes after the run, under a line that names it; the tests that failed are
+#: listed again under `failures:`; and the last line counts them.
+LIBTEST_OUTPUT = re.compile(r"^---- (\S+) stdout ----\s*$")
+LIBTEST_FAILED = re.compile(r"^test (\S+) \.\.\. FAILED\s*$")
+LIBTEST_ENDS = re.compile(r"^(?:failures:|test result: |error: test failed)")
+LIBTEST_SUMMARY = re.compile(r"^test result: FAILED\. (.*\S)\s*$")
+#: What cargo and the harness print while a run goes on: which binary, how
+#: many tests, and a line for each test.
+LIBTEST_PROGRESS = re.compile(
+    r"^(?:\s+(?:Compiling|Finished|Running) .*|running \d+ tests?"
+    r"|test \S+.* (?:\.\.\. \w+|has been running for over \d+ seconds))\s*$"
+)
+#: What cargo says first when the process that failed was running tests.
+TEST_PROCESS_FAILED = "error: test failed"
+#: Cargo's account of a process that a signal ended.
+DIED = re.compile(r"process didn't exit successfully: `[^`]*` \(signal: \d+, (SIG[A-Z0-9]+)")
 PANICKED = re.compile(r"panicked at (.+?):\s*$")
 PANIC_ENDS = re.compile(r"^\s*(?:note: run with `RUST_BACKTRACE|stack backtrace:|$)")
 
@@ -89,6 +110,13 @@ COMPILER_ERROR = re.compile(r"^(error(?:\[E\d+\])?): (.*\S)\s*$")
 COMPILER_PLACE = re.compile(r"^\s*(?:-->|:::) (\S+)")
 #: What cargo says after the errors, which names no cause.
 COMPILER_AFTERMATH = ("could not compile", "test run failed", "command `", "aborting due to")
+#: Cargo's account of a process it started that was killed outright: the whole
+#: command line in backticks, then the signal. Nothing sends a compiler that
+#: signal on a gate runner but the kernel, when memory has run out.
+KILLED = re.compile(
+    r"process didn't exit successfully: `(?:\S*/)?([^/\s`]+)[^`]*` \(signal: 9, SIGKILL: kill\)\s*$"
+)
+COULD_NOT_COMPILE = re.compile(r"^error: could not compile (`[^`]+`(?: \([^)]*\))?)")
 
 
 def cut(line: str) -> str:
@@ -175,26 +203,29 @@ def nextest_failures(step: Sequence[str]) -> List[Tuple[str, str, str, List[str]
             if NEXTEST_STATUS.match(following) or NEXTEST_ENDS.match(following):
                 break
             output.append(following)
-        place, message = "", []
-        for at, text in enumerate(output):
-            panic = PANICKED.search(text)
-            if not panic:
-                continue
-            place = panic.group(1)
-            for said in output[at + 1 :]:
-                if PANIC_ENDS.match(said):
-                    break
-                message.append(said.strip())
-            break
-        if not place:
-            # No panic: a timeout, a signal, or a test that printed and
-            # exited. Its last words are the best account there is.
-            message = [
-                text.strip() for text in output
-                if text.strip() and not NEXTEST_FRAME.match(text)
-            ][-3:]
+        place, message = panic_in(output)
         found.append((verdict, test, place, message))
     return found
+
+
+def panic_in(output: Sequence[str]) -> Tuple[str, List[str]]:
+    """Where a failed test's output says it panicked, and with what."""
+    for at, text in enumerate(output):
+        panic = PANICKED.search(text)
+        if not panic:
+            continue
+        message = []
+        for said in output[at + 1 :]:
+            if PANIC_ENDS.match(said):
+                break
+            message.append(said.strip())
+        return panic.group(1), message
+    # No panic: a timeout, a signal, or a test that printed and exited. Its
+    # last words are the best account there is.
+    return "", [
+        text.strip() for text in output
+        if text.strip() and not NEXTEST_FRAME.match(text)
+    ][-3:]
 
 
 def nextest_summary(step: Sequence[str]) -> Optional[str]:
@@ -203,6 +234,77 @@ def nextest_summary(step: Sequence[str]) -> Optional[str]:
         if match:
             return match.group(1)
     return None
+
+
+def libtest_failures(step: Sequence[str]) -> List[Tuple[str, str, str, List[str]]]:
+    """Each test the harness failed when cargo ran it directly, in the order
+    the harness reports them: the test, where it panicked and what it said.
+
+    ⚠ Only for a step nextest did not run. Under nextest every failed test's
+    own output is a whole harness run of that one test, with these same
+    lines in it, so reading both would name each failure twice: `digest`
+    asks here only when `nextest_failures` found nothing.
+
+    A test the harness marks FAILED and shows no output for (it printed
+    nothing, or output was not being captured) is still named.
+    """
+    found: List[Tuple[str, str, str, List[str]]] = []
+    seen = set()
+    for index, line in enumerate(step):
+        match = LIBTEST_OUTPUT.match(line)
+        if not match or match.group(1) in seen:
+            continue
+        test = match.group(1)
+        seen.add(test)
+        output: List[str] = []
+        for following in step[index + 1 :]:
+            if LIBTEST_OUTPUT.match(following) or LIBTEST_ENDS.match(following):
+                break
+            output.append(following)
+        place, message = panic_in(output)
+        found.append(("FAIL", test, place, message))
+    for line in step:
+        match = LIBTEST_FAILED.match(line)
+        if match and match.group(1) not in seen:
+            seen.add(match.group(1))
+            found.append(("FAIL", match.group(1), "", []))
+    return found
+
+
+def harness_death(step: Sequence[str]) -> List[str]:
+    """What a test process said as it died, when a signal ended it.
+
+    One process runs every test, so a stack overflow or an abort in one of
+    them ends the run: the harness prints no output for the tests that had
+    failed and no count, and the tests still to run are not run. What is
+    left is whatever the dying thread wrote, and Rust names a test's thread
+    after the test. A process that was not running tests (a compiler that
+    crashed, or one killed for memory: `killed_for_memory`) is not this:
+    cargo says "test failed" first when it was.
+    """
+    for index, line in enumerate(step):
+        match = DIED.search(line)
+        if not match:
+            continue
+        if not any(text.startswith(TEST_PROCESS_FAILED) for text in step[:index]):
+            return []
+        words = [
+            text.strip() for text in step[:index]
+            if text.strip() and not LIBTEST_PROGRESS.match(text)
+            and not text.startswith((TEST_PROCESS_FAILED, "Caused by:"))
+        ][-3:]
+        if not words:
+            return [f"{match.group(1)} ended the test process before it finished, and it said nothing first"]
+        return [f"{match.group(1)} ended the test process before it finished; the last it said:",
+                *("    " + cut(text) for text in words)]
+    return []
+
+
+def libtest_summary(step: Sequence[str]) -> Optional[str]:
+    """The harness's count of a run that failed. One line for each test
+    binary that failed; a step that runs one binary has one."""
+    counts = [match.group(1) for match in map(LIBTEST_SUMMARY.match, step) if match]
+    return "; then ".join(counts) if counts else None
 
 
 def unittest_failures(step: Sequence[str]) -> List[Tuple[str, str, str, List[str]]]:
@@ -281,6 +383,38 @@ def compiler_errors(step: Sequence[str]) -> List[Tuple[str, str]]:
     return found
 
 
+def killed_for_memory(step: Sequence[str]) -> List[str]:
+    """What to make of a compiler that was killed, or nothing.
+
+    Said in words because the log's own are cut off: the signal is the end of
+    a line that starts with the compiler's whole command line, and `cut` stops
+    long before it. Whoever reads the digest is about to look for the fault in
+    their change, and it is rarely there: the build's memory follows the size
+    of the whole crate (`tools/ci_peak_memory.py`).
+    """
+    for index, line in enumerate(step):
+        match = KILLED.search(line)
+        if not match:
+            continue
+        if any(text.startswith(TEST_PROCESS_FAILED) for text in step[:index]):
+            return []  # the tests' own process, built and running: `harness_death`
+        what = ""
+        for earlier in reversed(step[max(0, index - 6) : index]):
+            named = COULD_NOT_COMPILE.match(earlier)
+            if named:
+                what = f" while it built {named.group(1)}"
+                break
+        return [
+            f"{match.group(1)} was killed{what} (signal: 9, SIGKILL): "
+            "the build ran out of its runner's memory",
+            "    That is rarely the change's own doing, and no test ran. The build's memory "
+            "follows the size of the whole crate;",
+            "    the job's step \"Say how much memory the build used\" has the figure, "
+            "and tools/ci_peak_memory.py what it means.",
+        ]
+    return []
+
+
 def tail(step: Sequence[str]) -> List[str]:
     """The last things a step printed before it ended."""
     body = [line.rstrip() for line in step if line.strip() and not line.startswith("##[")]
@@ -299,7 +433,11 @@ def digest(log: str) -> List[str]:
     command, step = failed_step_parts(clean(log))
     out: List[str] = []
 
-    tests = nextest_failures(step) + unittest_failures(step)
+    rust_tests = nextest_failures(step)
+    under_nextest = bool(rust_tests) or nextest_summary(step) is not None
+    if not under_nextest:
+        rust_tests = libtest_failures(step)
+    tests = rust_tests + unittest_failures(step)
     if not tests:
         # Annotations speak only when no test runner did: a failing test
         # file's fixtures print `::error` lines of their own, and they are
@@ -313,15 +451,17 @@ def digest(log: str) -> List[str]:
     if len(tests) > MOST_FAILURES:
         out.append(f"and {len(tests) - MOST_FAILURES} more failing tests:")
         out.extend(f"    {test}" for _, test, _, _ in tests[MOST_FAILURES:])
-    summary = nextest_summary(step)
+    summary = nextest_summary(step) if under_nextest else libtest_summary(step)
     if summary:
         out.append(f"Summary: {summary}")
+    out.extend(harness_death(step))
 
     errors = compiler_errors(step)
     for error, place in errors[:MOST_FAILURES]:
         out.append(cut(f"{error} ({place})"))
     if len(errors) > MOST_FAILURES:
         out.append(f"and {len(errors) - MOST_FAILURES} more compiler errors")
+    out.extend(killed_for_memory(step))
 
     if not out:
         out.extend(cut(line) for line in tail(step))

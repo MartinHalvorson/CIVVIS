@@ -7,7 +7,21 @@ use civvis::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 
-pub(super) fn apply(
+/// Count held orders and origin changes, in that order. A spent Trader
+/// cannot change cities or reserve a market ahead of one that can move.
+pub(super) fn prepare(
+    ai: &AdvancedAi,
+    game: &Game,
+    native_units: &BTreeMap<i64, u32>,
+    busy: &BTreeSet<i64>,
+    orders: &mut Vec<Order>,
+    state: &civvis::mirror::StateSnapshot,
+) -> (usize, usize) {
+    let held = super::spent_traders::hold_routes(orders, state);
+    (held, apply(ai, game, native_units, busy, orders))
+}
+
+fn apply(
     ai: &AdvancedAi,
     game: &Game,
     native_units: &BTreeMap<i64, u32>,

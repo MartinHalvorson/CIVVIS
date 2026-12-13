@@ -1,15 +1,8 @@
 use super::*;
-use crate::ai::advanced::test_support::opt_in_off_in_both_controllers;
-
-#[test]
-fn frame_steps_past_a_refusal_ships_off_and_is_registered() {
-    opt_in_off_in_both_controllers("frame-steps-past-a-refusal", |ai| {
-        ai.frame_steps_past_a_refusal_on()
-    });
-}
 
 /// A frame whose first ordinary order the board refuses drops the orders
-/// behind it: the executor stops at the refusal, as the gene's off path does.
+/// behind it: the executor stops at the refusal, as every frame before the
+/// last does.
 #[test]
 fn a_refusal_first_stops_the_frame_before_the_orders_behind_it() {
     let mut game = Game::new_full(2, 24, 16, 41, 20, 0, false);
@@ -33,7 +26,7 @@ fn a_refusal_first_stops_the_frame_before_the_orders_behind_it() {
     assert_eq!(game.players[0].counters["player:refused"], 1);
 }
 
-/// With the gene on, the last frame runs each order alone, so the order
+/// The last frame runs each order alone, so the order
 /// behind a refusal still lands, and only the refusal is counted.
 #[test]
 fn the_last_frame_runs_the_order_behind_a_refusal() {
@@ -55,7 +48,7 @@ fn the_last_frame_runs_the_order_behind_a_refusal() {
     assert_eq!(game.players[0].counters["player:refused"], 1);
 }
 
-/// The gene journals only refusals that stop a frame: the per-order step
+/// The last frame journals only refusals that stop a frame: the per-order step
 /// answers `None` for a refused unit order and `Some(true)` for a refused
 /// economic order such as a plot purchase, which never stopped one.
 #[test]

@@ -140,8 +140,16 @@ line in the PR ownership block so it survives the squash:
 ```
 
 `Machine ID` in that block stays as it is — `check-pr` compares it to the branch
-name literally and fails on anything else. `Computer` is an extra line the
-checker ignores.
+name literally and fails on anything else. `Computer` is an extra line, and its
+value is the machine ID again, never the device's own name.
+
+`check-pr` refuses a title or a description that names somebody: a person, a
+computer called after one, a personal mailbox, an address that carries the
+owner's name, a home directory (the things `tools/test_no_personal_information.py`
+refuses in a tracked file). A description is as public as a file, and what it
+said stays readable in its edit history. The answer says which line, by its
+number and its label, never the words. It asks branches stamped 2026-12-13 or
+later; edit the description and the check runs again by itself.
 
 ## Start a task
 
@@ -305,7 +313,7 @@ hold:
 - everything local is pushed and GitHub reports no conflict;
 - the head's newest `cargo-test` run is green or still running, and no other
   required check has failed on that head or is missing from it;
-- that run tested a `main` at most six commits behind the current one. The
+- that run tested a `main` at most 50 commits behind the current one. The
   run says which: its `scope` job pins a notice titled `tested-main` to
   itself, naming the commit the run's checkouts are merged with;
 - none of those commits touches a file the task changes.
@@ -314,10 +322,10 @@ hold:
 checks that the transition starts again (`collaboration-policy` and
 `overwrite-guard`, about two minutes) instead of for the gate. Anything else,
 including a run that does not say what it tested, is the old path.
-`ship --merge-main` takes the old path regardless. Why six, and what was
+`ship --merge-main` takes the old path regardless. Why 50, and what was
 measured, is written on `keepable_gate` in `tools/civvis_collab.py`; in short,
-`main` already takes that many commits while a gate runs, and the squash still
-runs the whole gate on `main`.
+of 95 gate runs in nine days that re-tested such a merge, none failed for what
+the merge joined, and the squash still runs the whole gate on `main`.
 
 Resolve conflicts by intent. Review all three sides with the `zdiff3` context,
 run focused tests, and inspect the final diff. Never accept an entire large file
@@ -461,6 +469,35 @@ may refuse safe local deletion with `git branch -d`. After verifying that the
 PR is merged and the remote branch was deleted, remove the remaining local ref
 with `git branch -D <exact-task-branch>`.
 
+### The run ledger comes without its run logs
+
+The `ledger` branch holds every published run, and its run logs are 34 GB. A
+plain `git fetch origin` takes every branch, the ledger with them. The tools
+that fetch everything (`civvis_collab.py` when it refreshes a clone,
+`tools/civvis_sync.sh`, the worktree audit, `tools/live_status.py`) therefore
+fetch the ledger first, through a remote of its own (`origin-ledger`: the same
+URL, no refspec, `skipFetchAll`) and with `--filter=blob:none`, so the branch
+arrives as commits and listings and the fetch of everything finds it already
+there. A log the clone lacks is read on demand through that remote. What is
+not a log (the results table, each run's summary) still comes with the branch
+for a clone that held those files before.
+
+On 2026-12-13 the logs from before 2026-12-12 were written again (each carried
+one line naming a home directory) and the branch was replaced by the same runs
+on a new history. A clone that holds the old logs and runs a plain fetch of
+everything before any of the tools above have run is sent all 34 GB. If a
+`git fetch origin` or a `git pull` with no branch named hangs on a computer
+that was off that day, stop it and run this once from the main checkout, then
+fetch again:
+
+```sh
+git config remote.origin-ledger.url "$(git config --get remote.origin.url)"
+git config remote.origin-ledger.skipFetchAll true
+git fetch --filter=blob:none origin-ledger '+refs/heads/ledger:refs/remotes/origin/ledger'
+```
+
+`git pull --ff-only origin main` names its branch and is never affected.
+
 ## GitHub repository settings
 
 The repository owner should enforce the workflow on `main` with a branch
@@ -508,7 +545,10 @@ jobs of the same run and fails unless each passed, so a red sibling is a red
 failure to read is the sibling job it names. A red run of the Rust tests
 names every failing test, not the first one (`--no-fail-fast`): read the
 whole list and fix all of it before pushing again, and pass the same flag to
-`cargo nextest run` locally for the same reason.
+`cargo test` locally for the same reason. The unit tests run there as they do
+locally, every test in one process (a process to each took half as long
+again); one `main` commit in sixteen also runs them a process each, which is
+where each test's time is printed.
 
 That list is not something to go and find in the log, which for a failed
 `cargo-test` is about a megabyte with colour codes that defeat a plain

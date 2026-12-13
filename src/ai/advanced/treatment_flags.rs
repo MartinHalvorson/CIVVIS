@@ -212,6 +212,11 @@ impl AdvancedAi {
         /// Opt-in gene `air-surge-needs-the-edge`; see
         /// `advanced/air_surge_needs_the_edge.rs`.
         air_surge_needs_the_edge => enable_air_surge_needs_the_edge, disable_air_surge_needs_the_edge;
+        /// Opt-in gene `pressed-site-sends-the-governor`: a settle site whose
+        /// Loyalty forecast fails only by a Governor's 8 is held by the
+        /// Governor we can send, and it goes at once; see
+        /// `ai/pressed_site_sends_the_governor.rs`.
+        base.pressed_site_sends_the_governor => enable_pressed_site_sends_the_governor, disable_pressed_site_sends_the_governor;
         // ---- append: c-d --------------------------------------------
         /// Opt-in gene `city-rings-hold-the-one-blow`; see
         /// `advanced/city_rings_hold_the_one_blow.rs`.
@@ -608,10 +613,6 @@ impl AdvancedAi {
         /// for a unit that moved this turn; see
         /// `advanced/fortify_waits_a_turn.rs`.
         fortify_waits_a_turn => enable_fortify_waits_a_turn, disable_fortify_waits_a_turn;
-        /// Opt-in gene `frame-steps-past-a-refusal`: the turn's last frame
-        /// skips a refused order and runs the rest; see
-        /// `advanced/frame_steps_past_a_refusal.rs`.
-        frame_steps_past_a_refusal => enable_frame_steps_past_a_refusal, disable_frame_steps_past_a_refusal;
         /// Opt-in gene `founding-voyage-3`: version two's voyage holds one
         /// heading, follows the coast and sails for land once it was seen;
         /// see `advanced/maori_founds_from_the_sea.rs`.
@@ -1129,10 +1130,6 @@ impl AdvancedAi {
         /// `advanced/religion_seat_enhances_before_the_inquisition.rs`.
         religion_seat_enhances_before_the_inquisition => enable_religion_seat_enhances_before_the_inquisition, disable_religion_seat_enhances_before_the_inquisition;
         // ---- append: s-s --------------------------------------------
-        /// Opt-in gene `sim-seat-reads-the-settler-lens`: the observed seat's
-        /// view reads the board's settler lens while it holds a Settler; see
-        /// `advanced/sim_seat_reads_the_settler_lens.rs`.
-        sim_seat_reads_the_settler_lens => enable_sim_seat_reads_the_settler_lens, disable_sim_seat_reads_the_settler_lens;
         /// Opt-in gene `space-person-is-worth-the-wait`; see
         /// `advanced/space_person_is_worth_the_wait.rs`.
         space_person_is_worth_the_wait => enable_space_person_is_worth_the_wait, disable_space_person_is_worth_the_wait;
@@ -1457,6 +1454,10 @@ impl AdvancedAi {
         /// unique improvement closes a near-miss Dark Age; see
         /// `advanced/unique_improvement_closes_the_age.rs`.
         unique_improvement_closes_the_dark_age => enable_unique_improvement_closes_the_dark_age, disable_unique_improvement_closes_the_dark_age;
+        /// Opt-in gene `thin-majority-keeps-the-corps`: a converted major at
+        /// half plus one keeps the corps; see
+        /// `advanced/religion_majorities.rs`.
+        thin_majority_keeps_the_corps => enable_thin_majority_keeps_the_corps, disable_thin_majority_keeps_the_corps;
         /// Opt-in gene `winning-capital-calls-every-taker`: the city whose
         /// capture wins calls takers from any distance once its walls are
         /// down; see `advanced/falling_city_takers.rs`.
@@ -1465,6 +1466,11 @@ impl AdvancedAi {
         /// opens a strategic deposit the army lacks keeps the untreated travel
         /// price; see `advanced/wanted_deposit_outruns_the_near_job.rs`.
         wanted_deposit_outruns_the_near_job => enable_wanted_deposit_outruns_the_near_job, disable_wanted_deposit_outruns_the_near_job;
+        /// Opt-in gene `upkeep-spares-the-amenity-repair`: an Amenity
+        /// building or district goes through the upkeep wait while a
+        /// widespread Amenity crisis holds; see
+        /// `advanced/upkeep_spares_the_amenity_repair.rs`.
+        upkeep_spares_the_amenity_repair => enable_upkeep_spares_the_amenity_repair, disable_upkeep_spares_the_amenity_repair;
     }
 
     toggles! {

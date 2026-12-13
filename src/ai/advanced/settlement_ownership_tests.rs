@@ -39,7 +39,8 @@ fn settlement_scans_reject_claims_without_a_known_friendly_city() {
         for stop_at_first in [false, true] {
             // Hold scoring above the acceptance floor so this exercises the
             // real candidate filter in both ranking and existence searches.
-            let mut scores = BTreeMap::from([(site, 100.0)]);
+            let mut scores = SettlementScores::default();
+            scores.insert(site, 100.0);
             let sites = ai.settle_sites_scanning(
                 &game,
                 0,

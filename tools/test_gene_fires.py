@@ -193,18 +193,23 @@ class CapturedActionPairs(unittest.TestCase):
         return {"complete": True, "reads": [{"complete": True, "bytes": 123,
                 "sha256": "a" * 64, "arms": [off, on]}]}
 
-    def evidence(self, record, artifact_change=None, corrupt=False):
+    def evidence(self, record, artifact_change=None, corrupt=False, then=()):
+        """What the screens say of `record`, and of the records `then` that
+        the same screen names after it."""
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             archive = root / "raw.tar.xz"
-            raw = json.dumps(record).encode()
+            records = {"result.json": record}
+            records.update((f"then-{place}.json", later) for place, later in enumerate(then))
             with tarfile.open(archive, "w:xz") as tar:
-                info = tarfile.TarInfo("result.json")
-                info.size = len(raw)
-                tar.addfile(info, io.BytesIO(raw))
+                for name, each in records.items():
+                    raw = json.dumps(each).encode()
+                    info = tarfile.TarInfo(name)
+                    info.size = len(raw)
+                    tar.addfile(info, io.BytesIO(raw))
             artifact = {"kind": "captured_native_action_pairs_v1", "tag": "new",
                         "archive": {"path": "raw.tar.xz", "sha256": hashlib.sha256(archive.read_bytes()).hexdigest()},
-                        "members": ["result.json"]}
+                        "members": list(records)}
             if artifact_change:
                 artifact_change(artifact)
             screens = root / "screens"
@@ -253,6 +258,199 @@ class CapturedActionPairs(unittest.TestCase):
     def test_missing_member_fails_closed(self):
         with self.assertRaises(SystemExit):
             self.evidence(self.record(), lambda a: a.update(members=["missing.json"]))
+
+    def unchanged(self):
+        record = self.record()
+        record["reads"][0]["arms"][1]["payload"] = copy.deepcopy(record["reads"][0]["arms"][0]["payload"])
+        return record
+
+    def test_every_member_the_screen_names_is_judged_and_not_the_first_alone(self):
+        self.assertNotIn("new", self.evidence(self.unchanged(), then=[self.unchanged()])[0])
+        self.assertIn("new", self.evidence(self.unchanged(), then=[self.unchanged(), self.record()])[0])
+
+    def test_bad_controls_in_a_later_member_fail_closed_too(self):
+        bad = self.record()
+        bad["reads"][0]["arms"][1].update(exit=1)
+        with self.assertRaises(SystemExit):
+            self.evidence(self.record(), then=[self.record(), bad])
+
+
+class TheArchiveIsReadOnce(unittest.TestCase):
+    """`archive_members`: the members a screen names, from one walk of the
+    archive, and the same ones `getmember` would have given."""
+
+    def archive(self, *members, mode="w:xz"):
+        """A tar archive of `(name, content)` in this order. Content that is
+        one of `NOT_FILES` makes a member of that kind and not a regular file."""
+        made = io.BytesIO()
+        with tarfile.open(fileobj=made, mode=mode) as tar:
+            for name, content in members:
+                info = tarfile.TarInfo(name)
+                if content in self.NOT_FILES:
+                    info.type = content
+                    tar.addfile(info)
+                else:
+                    info.size = len(content)
+                    tar.addfile(info, io.BytesIO(content))
+        return made.getvalue()
+
+    NOT_FILES = (tarfile.DIRTYPE, tarfile.SYMTYPE, tarfile.FIFOTYPE)
+
+    FILLER = ("big.bin", b"\0" * 300_000)
+
+    def test_the_named_members_come_back_under_their_names(self):
+        raw = self.archive(("a.json", b"A"), self.FILLER, ("b.json", b"B"), ("c.json", b"C"))
+        self.assertEqual(gene_fires.archive_members(raw, ["a.json", "c.json"]),
+                         {"a.json": b"A", "c.json": b"C"})
+
+    def test_the_order_asked_for_is_the_order_given_whatever_the_archives(self):
+        raw = self.archive(("a.json", b"A"), self.FILLER, ("b.json", b"B"), ("c.json", b"C"))
+        self.assertEqual(list(gene_fires.archive_members(raw, ["c.json", "a.json", "b.json"])),
+                         ["c.json", "a.json", "b.json"])
+
+    def test_every_compression_the_archives_use_is_read(self):
+        for mode in ("w:xz", "w:gz", "w:bz2", "w:"):
+            with self.subTest(mode=mode):
+                raw = self.archive(self.FILLER, ("a.json", b"A"), mode=mode)
+                self.assertEqual(gene_fires.archive_members(raw, ["a.json"]), {"a.json": b"A"})
+
+    def test_the_last_member_of_a_name_is_the_one_as_getmember_had_it(self):
+        raw = self.archive(("a.json", b"first"), self.FILLER, ("a.json", b"last"))
+        with tarfile.open(fileobj=io.BytesIO(raw), mode="r:*") as tar:
+            before = tar.extractfile(tar.getmember("a.json")).read()
+        self.assertEqual(before, b"last")
+        self.assertEqual(gene_fires.archive_members(raw, ["a.json"]), {"a.json": b"last"})
+
+    def test_a_name_the_archive_does_not_hold_is_a_missing_key(self):
+        raw = self.archive(("a.json", b"A"))
+        with self.assertRaisesRegex(KeyError, "filename 'b.json' not found"):
+            gene_fires.archive_members(raw, ["a.json", "b.json"])
+
+    def test_a_member_that_is_not_a_regular_file_is_refused(self):
+        for kind in self.NOT_FILES:
+            with self.subTest(kind=kind):
+                raw = self.archive(("a.json", kind))
+                with self.assertRaises(ValueError):
+                    gene_fires.archive_members(raw, ["a.json"])
+
+    def test_it_is_the_last_member_of_the_name_that_must_be_a_file(self):
+        raw = self.archive(("a.json", tarfile.DIRTYPE), ("a.json", b"a file after all"))
+        self.assertEqual(gene_fires.archive_members(raw, ["a.json"]), {"a.json": b"a file after all"})
+        raw = self.archive(("a.json", b"a file at first"), ("a.json", tarfile.DIRTYPE))
+        with self.assertRaises(ValueError):
+            gene_fires.archive_members(raw, ["a.json"])
+
+    def test_a_member_over_the_limit_is_refused_and_one_at_it_is_read(self):
+        self.assertEqual(gene_fires.MEMBER_LIMIT, 16 * 1024 * 1024)
+        raw = self.archive(("a.json", b"12345678"))
+        with mock.patch.object(gene_fires, "MEMBER_LIMIT", 8):
+            self.assertEqual(gene_fires.archive_members(raw, ["a.json"]), {"a.json": b"12345678"})
+        with mock.patch.object(gene_fires, "MEMBER_LIMIT", 7), self.assertRaises(ValueError):
+            gene_fires.archive_members(raw, ["a.json"])
+
+    def test_a_member_over_the_limit_is_never_read(self):
+        raw = self.archive(("a.json", b"12345678"))
+        with mock.patch.object(gene_fires, "MEMBER_LIMIT", 7), \
+                mock.patch.object(tarfile.TarFile, "extractfile") as read, \
+                self.assertRaises(ValueError):
+            gene_fires.archive_members(raw, ["a.json"])
+        read.assert_not_called()
+
+    def test_a_member_nobody_asked_for_is_never_read(self):
+        raw = self.archive(self.FILLER, ("a.json", b"A"))
+        real = tarfile.TarFile.extractfile
+        read = []
+
+        def extractfile(tar, member):
+            read.append(member.name)
+            return real(tar, member)
+
+        with mock.patch.object(tarfile.TarFile, "extractfile", extractfile):
+            gene_fires.archive_members(raw, ["a.json"])
+        self.assertEqual(read, ["a.json"])
+
+    def test_the_archive_is_walked_and_not_asked_for_members_by_name(self):
+        """`getmember` lists the whole archive first, which leaves every
+        member behind the place the decompressor has reached."""
+        raw = self.archive(("a.json", b"A"), self.FILLER, ("b.json", b"B"))
+        with mock.patch.object(tarfile.TarFile, "getmember", side_effect=AssertionError("by name")), \
+                mock.patch.object(tarfile.TarFile, "getmembers", side_effect=AssertionError("listed")), \
+                mock.patch.object(tarfile.TarFile, "getnames", side_effect=AssertionError("listed")):
+            self.assertEqual(gene_fires.archive_members(raw, ["b.json", "a.json"]),
+                             {"b.json": b"B", "a.json": b"A"})
+
+    def test_the_decompressor_is_never_sent_back_to_the_start(self):
+        """The whole point. A member asked for out of the archive's order is
+        still read in the one walk."""
+        import lzma
+
+        raw = self.archive(("a.json", b"A"), self.FILLER, ("b.json", b"B"), self.FILLER, ("c.json", b"C"))
+        real = lzma.LZMAFile.seek
+        rewinds = []
+
+        def seek(stream, offset, whence=io.SEEK_SET):
+            if whence == io.SEEK_SET and offset < stream.tell():
+                rewinds.append((stream.tell(), offset))
+            return real(stream, offset, whence)
+
+        with mock.patch.object(lzma.LZMAFile, "seek", seek):
+            gene_fires.archive_members(raw, ["c.json", "a.json", "b.json"])
+        self.assertEqual(rewinds, [])
+        # And the reading it replaces did rewind, so the spy sees what it is for.
+        with mock.patch.object(lzma.LZMAFile, "seek", seek), \
+                tarfile.open(fileobj=io.BytesIO(raw), mode="r:*") as tar:
+            for name in ("c.json", "a.json", "b.json"):
+                tar.extractfile(tar.getmember(name)).read()
+        self.assertTrue(rewinds)
+
+    def test_it_is_not_the_mode_that_passes_over_members_in_python(self):
+        """`r|*` reads one pass too, and took 36 CPU seconds over an archive
+        this reads in one: see `archive_members`."""
+        raw = self.archive(("a.json", b"A"))
+        with mock.patch.object(tarfile, "open", wraps=tarfile.open) as opened:
+            gene_fires.archive_members(raw, ["a.json"])
+        self.assertEqual(opened.call_args.kwargs["mode"], "r:*")
+
+    def test_a_damaged_archive_is_invalid_evidence_and_not_a_traceback(self):
+        """One byte wrong, anywhere, under a screen whose hash agrees with it.
+        The decompressor's own error is not one of tarfile's, and it is the
+        error most of an archive's bytes give."""
+        import lzma
+
+        whole = self.archive(("big.bin", bytes(range(256)) * 2000), ("result.json", b"{}"))
+        errors = set()
+        for at in range(len(whole)):
+            damaged = bytearray(whole)
+            damaged[at] ^= 0xFF
+            damaged = bytes(damaged)
+            try:
+                gene_fires.archive_members(damaged, ["result.json"])
+            except Exception as error:  # noqa: BLE001 - which ones is the question
+                errors.add(type(error))
+            with TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                (root / "raw.tar.xz").write_bytes(damaged)
+                artifact = {"kind": "captured_native_action_pairs_v1", "tag": "new",
+                            "archive": {"path": "raw.tar.xz", "sha256": hashlib.sha256(damaged).hexdigest()},
+                            "members": ["result.json"]}
+                with mock.patch.object(gene_fires, "ROOT", root), \
+                        self.assertRaisesRegex(SystemExit, "invalid captured action-pair evidence"):
+                    gene_fires.captured_action_pair_fired(artifact)
+        self.assertIn(lzma.LZMAError, errors, "no byte of the archive reached the decompressor damaged")
+
+    def test_a_truncated_archive_is_invalid_evidence_and_not_a_traceback(self):
+        whole = self.archive(self.FILLER, ("result.json", b"{}"))
+        for cut in (len(whole) // 2, len(whole) - 8, 40):
+            with self.subTest(cut=cut), TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                (root / "raw.tar.xz").write_bytes(whole[:cut])
+                artifact = {"kind": "captured_native_action_pairs_v1", "tag": "new",
+                            "archive": {"path": "raw.tar.xz",
+                                        "sha256": hashlib.sha256(whole[:cut]).hexdigest()},
+                            "members": ["result.json"]}
+                with mock.patch.object(gene_fires, "ROOT", root), \
+                        self.assertRaisesRegex(SystemExit, "invalid captured action-pair evidence"):
+                    gene_fires.captured_action_pair_fired(artifact)
 
 
 class Waivers(unittest.TestCase):
