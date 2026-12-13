@@ -70,6 +70,19 @@ run_is_live_in() {
 
 say "--- checking ---"
 
+# The run ledger first, without its run logs, through its own remote: the fetch
+# of every branch below would otherwise bring them, and since 2026-12-13 (the
+# logs written again) that is 34 GB for a clone that holds the old ones.
+# `fetch_ledger_without_logs` in tools/civvis_collab.py is the same step and says
+# why. A failure here is left to the fetch below.
+if ! git -C $REPO config --get remote.origin-ledger.url >/dev/null; then
+  git -C $REPO config remote.origin-ledger.url "$(git -C $REPO config --get remote.origin.url)"
+  git -C $REPO config remote.origin-ledger.skipFetchAll true
+fi
+git -C $REPO -c gc.auto=0 fetch -q --no-tags --filter=blob:none origin-ledger \
+  '+refs/heads/ledger:refs/remotes/origin/ledger' 2>>$LOG \
+  || say "ledger fetch without its logs failed; the fetch of everything may be slow"
+
 # One fetch for the shared object store; every worktree reads the same refs.
 # gc.auto=0 so a fetch can never fork the maintenance process that segfaults here.
 if ! git -C $REPO -c gc.auto=0 fetch -q --prune origin 2>>$LOG; then

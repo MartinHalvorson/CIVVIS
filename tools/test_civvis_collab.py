@@ -654,6 +654,91 @@ class FreshnessTests(unittest.TestCase):
                              [("-c", "core.bigFileThreshold=1m", "fetch", "--prune", "origin")])
             self.assertEqual(collab.partial_clone_fetch_options(clone), ("-c", "core.bigFileThreshold=1m"))
 
+    def ledger_commit(self, seed, branch, log: bytes):
+        """An orphan `branch` in `seed` holding one run: a summary and a log."""
+        self.git(seed, "checkout", "-q", "--orphan", branch)
+        self.git(seed, "rm", "-rq", "--cached", ".")
+        run = Path(seed, "runs", "civvis-1")
+        run.mkdir(parents=True, exist_ok=True)
+        (run / "summary.json").write_text("{}\n", encoding="utf-8")
+        (run / "events.jsonl.gz").write_bytes(log)
+        self.git(seed, "add", "runs")
+        self.git(seed, "commit", "-q", "-m", "ledger: civvis-1")
+        tip = self.git(seed, "rev-parse", "HEAD")
+        blob = self.git(seed, "rev-parse", "HEAD:runs/civvis-1/events.jsonl.gz")
+        self.git(seed, "checkout", "-q", "-f", "main")
+        return tip, blob
+
+    def missing(self, repo, rev):
+        listing = self.git(repo, "rev-list", "--objects", "--missing=print", rev)
+        return {line[1:].split()[0] for line in listing.splitlines() if line.startswith("?")}
+
+    @mock.patch.dict(os.environ, GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_COUNT="0")
+    def test_a_refresh_follows_a_ledger_whose_logs_were_rewritten_without_fetching_them(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary).resolve()
+            remote = base / "remote.git"
+            seed, clone = self.guarded_clone(base, "v1")
+            self.git(remote, "config", "uploadpack.allowFilter", "true")
+            self.git(remote, "config", "uploadpack.allowAnySHA1InWant", "true")
+            old_tip, old_log = self.ledger_commit(seed, "ledger", os.urandom(4000))
+            self.git(seed, "push", "-q", "origin", "ledger")
+            # The clone holds the ledger whole, as a fetch of everything brings it.
+            self.git(clone, "fetch", "-q", "origin")
+            self.assertEqual(self.git(clone, "rev-parse", "refs/remotes/origin/ledger"), old_tip)
+            self.assertEqual(self.missing(clone, old_tip), set())
+            # The branch is replaced: the same run, its log written again, on a
+            # history that shares nothing with the old one.
+            new_tip, new_log = self.ledger_commit(seed, "rewritten", os.urandom(4000))
+            self.git(seed, "push", "-q", "--force", "origin", "rewritten:ledger")
+            self.publish_guard(seed, "v2")
+
+            report = collab.refresh_repository(clone)
+
+            self.assertEqual(report["origin_main"], self.git(seed, "rev-parse", "main"))
+            self.assertEqual(self.git(clone, "rev-parse", "refs/remotes/origin/ledger"), new_tip)
+            # The rewritten log stayed behind; the old one is still here.
+            self.assertEqual(self.missing(clone, new_tip), {new_log})
+            self.assertEqual(self.git(clone, "cat-file", "-t", old_log), "blob")
+            # ...and is read on demand, through the ledger's own remote.
+            self.assertEqual(self.git(clone, "cat-file", "-s", new_log), "4000")
+            name = "origin" + collab.LEDGER_REMOTE_SUFFIX
+            self.assertEqual(self.git(clone, "config", "--get", f"remote.{name}.skipFetchAll"), "true")
+            self.assertEqual(self.git(clone, "config", "--get", f"remote.{name}.url"),
+                             self.git(clone, "config", "--get", "remote.origin.url"))
+            # `origin` itself is not filtered: main still comes whole.
+            listing = self.git(clone, "config", "--list", "--local")
+            self.assertNotIn("remote.origin.promisor", listing)
+            self.assertNotIn("remote.origin.partialclonefilter", listing)
+            self.assertEqual(self.missing(clone, "refs/remotes/origin/main"), set())
+            # A second refresh is the same answer and the same configuration.
+            collab.refresh_repository(clone)
+            self.assertEqual(self.git(clone, "config", "--list", "--local"), listing)
+
+    @mock.patch.dict(os.environ, GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_COUNT="0")
+    def test_a_remote_with_no_ledger_is_left_with_no_ledger_remote(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary).resolve()
+            _, clone = self.guarded_clone(base, "v1")
+            def remotes():
+                return [line for line in self.git(clone, "config", "--list", "--local").splitlines()
+                        if line.startswith("remote.")]
+
+            before = remotes()
+            self.assertFalse(collab.fetch_ledger_without_logs(clone))
+            self.assertEqual(remotes(), before)
+            collab.refresh_repository(clone)
+            self.assertEqual(remotes(), before)
+
+    def test_the_ledger_remote_is_the_one_the_ladder_fetches_through(self):
+        ladder = Path(collab.__file__).with_name("civ6_ladder.py").read_text(encoding="utf-8")
+        self.assertIn(f'LEDGER_PROMISOR_SUFFIX = "{collab.LEDGER_REMOTE_SUFFIX}"', ladder)
+        sync = Path(collab.__file__).with_name("civvis_sync.sh").read_text(encoding="utf-8")
+        self.assertIn(f"remote.origin{collab.LEDGER_REMOTE_SUFFIX}.url", sync)
+        self.assertIn(f"--filter=blob:none origin{collab.LEDGER_REMOTE_SUFFIX}", sync)
+        self.assertLess(sync.index(f"--filter=blob:none origin{collab.LEDGER_REMOTE_SUFFIX}"),
+                        sync.index("fetch -q --prune origin"))
+
     def test_refresh_updates_main_without_changing_a_development_worktree(self):
         with tempfile.TemporaryDirectory() as temporary:
             base = Path(temporary)

@@ -3961,6 +3961,59 @@ def partial_clone_fetch_options(repo: Path) -> Tuple[str, ...]:
     return ("-c", "core.bigFileThreshold=1m")
 
 
+#: The run ledger's branch, and what its own remote is called after the remote
+#: it copies (`tools/civ6_ladder.py`, `LEDGER_PROMISOR_SUFFIX`: a test holds the
+#: two spellings together).
+LEDGER_BRANCH = "ledger"
+LEDGER_REMOTE_SUFFIX = "-ledger"
+
+
+def fetch_ledger_without_logs(root: Path, remote: str = "origin", *, timeout: Optional[float] = None) -> bool:
+    """Bring the run ledger's branch up to date WITHOUT its run logs, ahead of
+    a fetch of everything. True when the branch came.
+
+    `git fetch origin` takes every branch, the ledger with them, and the
+    ledger's run logs are 34 GB. While the branch only grows that costs a
+    clone one run's log per run. It stops being true the day the logs are
+    written again (2026-12-13: the logs from before 2026-12-12 each carried
+    one line naming a home directory, and the branch was replaced by the same
+    runs with that line rewritten): a clone that holds the old logs is then
+    sent every rewritten one, all 34 GB, by the first fetch of everything it
+    runs, and on a slow line that fetch never ends.
+
+    So the ledger comes first, through its own remote (the same URL, no
+    refspec of its own, `skipFetchAll`) and with `--filter=blob:none`: the
+    commits and the listings, a few megabytes. The fetch of everything that
+    follows finds the branch where it already is. What the clone holds stays,
+    and a log it lacks is read on demand through that remote. A clone that
+    never fetched the ledger is spared the 34 GB the same way.
+
+    A failure is the caller's to ignore: a remote with no ledger (a fork, a
+    test) is left with no ledger remote, exactly as it was.
+    """
+    name = f"{remote}{LEDGER_REMOTE_SUFFIX}"
+    made = False
+    if not git(root, "config", "--get", f"remote.{name}.url", check=False):
+        url = git(root, "config", "--get", f"remote.{remote}.url", check=False)
+        if not url:
+            return False
+        git(root, "config", f"remote.{name}.url", url)
+        git(root, "config", f"remote.{name}.skipFetchAll", "true")
+        made = True
+    tracking = f"refs/remotes/{remote}/{LEDGER_BRANCH}"
+    try:
+        came = subprocess.run(
+            ("git", "-C", str(root), "-c", "gc.auto=0", "fetch", "--quiet", "--no-tags", "--filter=blob:none",
+             name, f"+refs/heads/{LEDGER_BRANCH}:{tracking}"),
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=timeout, check=False,
+            env={**os.environ, "GIT_TERMINAL_PROMPT": "0"}).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        came = False
+    if not came and made and not git(root, "rev-parse", "--verify", "--quiet", tracking, check=False):
+        run(("git", "-C", str(root), "config", "--remove-section", f"remote.{name}"), check=False)
+    return came
+
+
 def refresh_repository(repo: Path, *, wait_seconds: float = 0.0) -> Dict[str, Any]:
     root = repo_root(repo)
     with FreshnessLock(root, wait_seconds=wait_seconds) as acquired:
@@ -3974,6 +4027,7 @@ def refresh_repository(repo: Path, *, wait_seconds: float = 0.0) -> Dict[str, An
             "attempted_at": utc_now(),
         }
         try:
+            fetch_ledger_without_logs(root)
             git(root, *partial_clone_fetch_options(root), "fetch", "--prune", "origin")
             origin_main = git(root, "rev-parse", f"origin/{DEFAULT_BRANCH}")
             report["fetched_at"] = utc_now()
