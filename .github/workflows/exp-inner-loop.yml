@@ -29,17 +29,29 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Second run of this experiment. The first (three jobs, one per level)
-  # measured builds, rebuilds and two modules; its results are on the pull
-  # request. Left to answer: does the whole suite pass at opt-level 0, how
-  # long does it take there, and how much memory does each build need?
-  whole-suite:
+  # Third run. The first two found that a one-line edit costs a 135 to 289
+  # second rebuild at opt-level 3 and 59 to 77 at opt-level 0, where the
+  # heaviest tests then run five times slower. One thing was the same in both:
+  # the `ci` profile's sixteen codegen units. The incremental cache reuses
+  # whole units, so with sixteen of them an edit recompiles a sixteenth of a
+  # million-line crate. This run asks what 256 units (the compiler's own
+  # default for an incremental build) do to the rebuild and to the tests'
+  # speed, at each optimization level, beside sixteen at opt-level 3.
+  loop:
     runs-on: ubuntu-latest
-    timeout-minutes: 110
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      matrix:
+        setting: ["3 256", "1 256", "0 256", "3 16", "3 1024"]
     env:
+      CARGO_INCREMENTAL: 1
       CARGO_PROFILE_CI_LTO: "off"
       CARGO_TERM_COLOR: never
       RUSTFLAGS: -C link-arg=-fuse-ld=lld
+      SETTING: ${{ matrix.setting }}
+      GENE: defend_force_holds_the_city
+      LIGHT: acropolis_before_the_deterrent
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/rust-gate-toolchain
@@ -49,41 +61,79 @@ jobs:
       - name: Measure
         run: |
           set -uo pipefail
-          say() { echo "RESULT $*"; }
-          say "this runner: $(grep MemTotal /proc/meminfo | awk '{printf "%.1f GB of memory", $2 / 1048576}'), $(grep SwapTotal /proc/meminfo | awk '{printf "%.1f GB of swap", $2 / 1048576}'), $(nproc) cores; /usr/bin/time is $( [ -x /usr/bin/time ] && echo present || echo absent )"
+          export CARGO_INCREMENTAL=1
+          export CARGO_PROFILE_CI_OPT_LEVEL="${SETTING% *}" CARGO_PROFILE_CI_CODEGEN_UNITS="${SETTING#* }"
+          : > "$RUNNER_TEMP/results.txt"
+          say() { echo "RESULT opt-level ${SETTING% *}, ${SETTING#* } units: $*" | tee -a "$RUNNER_TEMP/results.txt"; }
 
-          # peak <label> <command...>: run it, then say how long it took and
-          # how much memory its largest process used (the compiler, in a build).
-          peak() {
-            local label="$1"; shift
-            python3 - "$label" "$@" <<'PY'
-          import resource, subprocess, sys, time
-          label, command = sys.argv[1], sys.argv[2:]
+          # How long a build took and how much memory its largest process held.
+          build() {
+            python3 - "$1" > "$RUNNER_TEMP/build-line.txt" <<'PY'
+          import os, resource, subprocess, sys, time
           start = time.time()
-          status = subprocess.run(command).returncode
+          with open(os.environ["RUNNER_TEMP"] + "/build.txt", "w") as log:
+              status = subprocess.run(
+                  ["cargo", "nextest", "run", "--cargo-profile", "ci", "--locked", "--lib", "--no-run"],
+                  stdout=log, stderr=subprocess.STDOUT).returncode
           largest = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss / 1048576
-          print(f"RESULT {label}: {time.time() - start:.0f} s (exit {status}), largest process {largest:.1f} GB", flush=True)
+          print(f"{sys.argv[1]}: {time.time() - start:.0f} s (exit {status}), largest process {largest:.1f} GB")
           sys.exit(status)
+          PY
+            local status=$?
+            say "$(cat "$RUNNER_TEMP/build-line.txt")"
+            if [ "$status" -ne 0 ]; then tail -30 "$RUNNER_TEMP/build.txt"; fi
+          }
+          tests() {
+            local label="$1" limit="$2" start status; shift 2
+            start=$(date +%s)
+            timeout "$limit" cargo nextest run --cargo-profile ci --locked --lib --no-fail-fast "$@" > "$RUNNER_TEMP/run.txt" 2>&1
+            status=$?
+            say "$label: $(( $(date +%s) - start )) s (exit $status); $(grep -E 'Summary \[' "$RUNNER_TEMP/run.txt" | tail -1 | sed 's/^ *//')"
+          }
+          edit() {
+            python3 - "$1" "$2" <<'PY'
+          import pathlib, re, sys
+          path = pathlib.Path(sys.argv[1])
+          text = path.read_text(encoding="utf-8")
+          match = re.search(sys.argv[2], text)
+          assert match, f"no function to edit in {path}"
+          path.write_text(text[: match.end()] + "        std::hint::black_box(0u8);\n" + text[match.end():],
+                          encoding="utf-8")
+          print("edited", path, "after:", match.group(0).strip().splitlines()[-1][:100])
           PY
           }
 
-          echo "== the gate's build: opt-level 3, no incremental cache"
-          export CARGO_INCREMENTAL=0 CARGO_TARGET_DIR="$RUNNER_TEMP/target-gate"
-          peak "gate build (opt-level 3, no cache)" cargo nextest run --cargo-profile ci --locked --lib --no-run > "$RUNNER_TEMP/gate-build.txt" 2>&1
-          tail -1 "$RUNNER_TEMP/gate-build.txt"
-          rm -rf "$CARGO_TARGET_DIR"
+          echo "== from nothing"
+          build "build from nothing"
+          say "build directory $(du -sm target | cut -f1) MB, of which the incremental cache $(du -sm target/ci/incremental 2>/dev/null | cut -f1) MB"
+          build "build again, nothing changed"
 
-          echo "== opt-level 0 with the incremental cache"
-          export CARGO_INCREMENTAL=1 CARGO_PROFILE_CI_OPT_LEVEL=0 CARGO_TARGET_DIR="$RUNNER_TEMP/target-zero"
-          peak "opt-level 0 build from nothing (cache on)" cargo nextest run --cargo-profile ci --locked --lib --no-run > "$RUNNER_TEMP/zero-build.txt" 2>&1
-          tail -1 "$RUNNER_TEMP/zero-build.txt"
-          start=$(date +%s)
-          cargo nextest run --cargo-profile ci --locked --lib --no-fail-fast > "$RUNNER_TEMP/zero-run.txt" 2>&1
-          status=$?
-          say "opt-level 0, every unit test: $(( $(date +%s) - start )) s (exit $status); $(grep -E 'Summary \[' "$RUNNER_TEMP/zero-run.txt" | tail -1 | sed 's/^ *//')"
-          echo "---- tests that did not pass at opt-level 0"
-          grep -E '^\s+(FAIL|TIMEOUT|SIGSEGV|SIGABRT|LEAK|FLAKY)' "$RUNNER_TEMP/zero-run.txt" | sed 's/^ */RESULT not-passed /' | sort -u | head -80
-          echo "---- the slowest at opt-level 0"
-          grep -E '^\s+(PASS|FAIL) \[' "$RUNNER_TEMP/zero-run.txt" | sed -E 's/^ *(PASS|FAIL) \[ *([0-9.]+)s\] *(.*)$/\2 \3/' | sort -rn | head -15 | sed 's/^/RESULT slow /'
-          echo "---- what the first few failures said"
-          grep -n -A 12 -E '^--- STDERR:' "$RUNNER_TEMP/zero-run.txt" | head -120
+          echo "== two modules' tests"
+          tests "run $LIGHT (a light module)" 1200 "$LIGHT"
+          tests "run $GENE (holds the suite's slowest test)" 2400 "$GENE"
+
+          if [ "${SETTING% *}" != "0" ]; then
+            echo "== everything"
+            tests "run every unit test" 3000
+          fi
+
+          echo "== one line in a gene module's own code"
+          edit "src/ai/advanced/$GENE.rs" '\n(pub(\([a-z]+\))? )?fn \w+\([^)]*\)[^{;]*\{\n'
+          build "rebuild after a one-line edit of the gene module"
+
+          echo "== one line in that module's tests"
+          edit "src/ai/advanced/$GENE/tests.rs" '#\[test\]\n\s*fn \w+\(\) \{\n'
+          build "rebuild after a one-line edit of its tests"
+
+          echo "== a second line in that module's tests"
+          edit "src/ai/advanced/$GENE/tests.rs" '#\[test\]\n\s*fn \w+\(\) \{\n'
+          build "rebuild after a second edit of its tests"
+
+          echo "== one line in src/game.rs"
+          edit "src/game.rs" '\n    pub fn \w+\(&self[^)\n]*\) -> \w+ \{\n'
+          build "rebuild after a one-line edit of src/game.rs"
+          say "build directory now $(du -sm target | cut -f1) MB, of which the incremental cache $(du -sm target/ci/incremental 2>/dev/null | cut -f1) MB"
+
+          echo
+          echo "======== results"
+          cat "$RUNNER_TEMP/results.txt"
