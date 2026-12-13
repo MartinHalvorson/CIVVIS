@@ -116,6 +116,22 @@ counts; `EmergencyRewards` joined to `ModifierArguments` for the award.
 | Send Aid | none | the aid project (200) | 2 points, 100 Favor |
 | Send Military Aid | none | the aid project (200) | 2 points, 100 Favor |
 
+**International Space Station and flight speed.** First place attaches
+`ISS_FIRST_PLACE_SPACESHIP_SPEED`. Its `Amount` is 3 light-years per turn.
+`ISS_SPACESHIP_SPEED_REQUIREMENTS` requires the Exoplanet Expedition, so
+winning before launch still helps the eventual flight. The model stores
+the first award turn and applies one bonus. The validation games contained
+no repeat awards from which to measure stacking.
+
+On ledger `7d682d80`, 84 held-out games had final standings. Of 50 visible
+leaders already in flight, 41 gained exactly three points of speed at
+settlement. Seven gained more and two had no change. None of the other 83
+visible flights gained exactly three. Distance advanced at the old rate
+in 49 of 50 cases and at the accelerated rate immediately in none. All
+40 readable following legs matched the new rate. All 13 visible leaders
+who launched later within 25 turns started at four or more.
+These checks use public standings, which can still change before resolution.
+
 ⚠ **The Nobel prizes need Sweden.** `NOBEL_PRIZE_TARGET_REQUIREMENTS` tests
 `REQUIREMENT_GAME_HAS_CIVILIZATION_OR_LEADER_TRAIT` for
 `TRAIT_CIVILIZATION_NOBEL_PRIZE`, and `CivilizationTraits` gives that trait to
