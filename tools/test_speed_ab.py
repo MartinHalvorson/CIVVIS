@@ -801,7 +801,7 @@ class TheCheckAlwaysReportsAVerdict(unittest.TestCase):
                 self.assertNotIn("\n    name:", "\n" + job)
                 self.assertIn("cargo build --profile ci --bin civvis --locked", job)
                 self.assertIn("ref: ${{ github.sha }}", job)
-        self.assertIn('git checkout --detach "$CIVVIS_BASE_SHA"', baseline)
+        self.assertIn('git checkout --detach "$BASELINE"', baseline)
         self.assertNotIn("git checkout --detach", candidate)
         order = [candidate.index(marker) for marker in (
             "- name: Build the candidate",
@@ -829,6 +829,7 @@ class TheCheckAlwaysReportsAVerdict(unittest.TestCase):
             re.MULTILINE)
         measures = ["src/ai/advanced.rs", "data/units.json", "Cargo.toml",
                     "Cargo.lock", "tools/speed_ab.py",
+                    "tools/ci_merged_base.py",
                     ".github/workflows/speed.yml",
                     ".github/actions/paired-cost-scope/action.yml"]
         skips = ["docs/GENE_SCREEN.md", "docs/speed_ledger.json", "README.md",

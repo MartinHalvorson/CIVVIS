@@ -58,7 +58,7 @@ jobs:
   # 16.7 at worst, as long as `cargo-test` now takes.
   #
   # The two builds share nothing but the dependency crates (well under a
-  # minute of either), so `paired-cost-baseline` now builds the base commit on
+  # minute of either), so `paired-cost-baseline` now builds the baseline on
   # a runner of its own and hands the binary over as an artifact. Both arms
   # are still MEASURED on one machine, this one, interleaved as before: only
   # the compiling moved. Both jobs install the same toolchain and build with
@@ -77,7 +77,6 @@ jobs:
       actions: read
     env:
       CARGO_INCREMENTAL: 0
-      CIVVIS_BASE_SHA: ${{ github.event.pull_request.base.sha }}
     steps:
       # Build the same two pinned trees without downloading the repository's
       # full history (17 GB on the verification host). Fetching the baseline
@@ -95,6 +94,7 @@ jobs:
         uses: ./.github/actions/paired-cost-scope
         with:
           base-sha: ${{ github.event.pull_request.base.sha }}
+          head-sha: ${{ github.event.pull_request.head.sha }}
 
       - uses: dtolnay/rust-toolchain@stable
         if: steps.scope.outputs.measure == 'true'
@@ -188,7 +188,7 @@ jobs:
       # intended cost, the same escape hatch `overwrite-guard: allow` is. The
       # body arrives through `env:` rather than through the command line, which
       # is the documented safe way to hand untrusted text to a step.
-      - name: Paired cost against the base commit
+      - name: Paired cost against the main this pull request is merged with
         if: steps.scope.outputs.measure == 'true'
         env:
           PR_BODY: ${{ github.event.pull_request.body }}
@@ -204,7 +204,7 @@ jobs:
             --acknowledge-env PR_BODY \
             --budget 8
 
-  # The base commit's binary, built while `paired-cost` builds the
+  # The baseline's binary, built while `paired-cost` builds the
   # candidate. Not a check anybody waits on by name: `paired-cost` fails
   # unless this passed (`FOLDED_CHECKS` in `tools/civvis_collab.py`).
   paired-cost-baseline:
@@ -212,9 +212,8 @@ jobs:
     timeout-minutes: 45
     env:
       CARGO_INCREMENTAL: 0
-      CIVVIS_BASE_SHA: ${{ github.event.pull_request.base.sha }}
     steps:
-      # The candidate's checkout, then the base commit fetched into it, as
+      # The candidate's checkout, then the baseline fetched into it, as
       # `paired-cost` does: the scope action is read from the candidate.
       - uses: actions/checkout@v4
         with:
@@ -226,6 +225,7 @@ jobs:
         uses: ./.github/actions/paired-cost-scope
         with:
           base-sha: ${{ github.event.pull_request.base.sha }}
+          head-sha: ${{ github.event.pull_request.head.sha }}
 
       - uses: dtolnay/rust-toolchain@stable
         if: steps.scope.outputs.measure == 'true'
@@ -240,10 +240,15 @@ jobs:
           restore-keys: |
             cargo-ci-deps-${{ runner.os }}-
 
-      - name: Build the baseline (the pull request's base commit)
+      # The baseline is the `main` this pull request is merged with, which
+      # the scope step found: not the event's base, which can be an older
+      # commit (see `.github/actions/paired-cost-scope`).
+      - name: Build the baseline (the main this pull request is merged with)
         if: steps.scope.outputs.measure == 'true'
+        env:
+          BASELINE: ${{ steps.scope.outputs.base }}
         run: |
-          git checkout --detach "$CIVVIS_BASE_SHA"
+          git checkout --detach "$BASELINE"
           cargo build --profile ci --bin civvis --locked
           rustc -Vv > target/ci/civvis.rustc
       # `overwrite`: a re-run of this job uploads under the same name again.

@@ -17,7 +17,13 @@ description: >-
 
 inputs:
   base-sha:
-    description: The pull request's base commit, from the event payload.
+    description: >-
+      The pull request's base commit, from the event payload. Compared
+      against only when the checked-out commit is not GitHub's merge of the
+      pull request (`tools/ci_merged_base.py`).
+    required: true
+  head-sha:
+    description: The pull request's head commit, from the event payload.
     required: true
 
 outputs:
@@ -32,16 +38,24 @@ runs:
       shell: bash
       env:
         BASE_SHA: ${{ inputs.base-sha }}
+        HEAD_SHA: ${{ inputs.head-sha }}
       run: |
         set -euo pipefail
-        # actions/checkout is intentionally shallow. Fetch just the event's
-        # base commit so the comparison is exact even while main advances.
-        # HEAD is GitHub's synthetic pull-request merge result, so compare
-        # its tree directly with the base tree; `...` would need a merge-base
+        # HEAD is GitHub's synthetic merge of the pull request into `main`.
+        # Compare it with the `main` it was merged with, its first parent,
+        # which is not always the event's `base.sha`: the payload lags when
+        # `main` has just moved, and comparing with its commit then counts
+        # what other pull requests merged as this one's changes. A change to
+        # documentation ran the whole Rust suite that way whenever somebody
+        # else's Rust had landed a minute earlier.
+        base="$(python3 tools/ci_merged_base.py \
+          --event-base "$BASE_SHA" --event-head "$HEAD_SHA")"
+        # actions/checkout is intentionally shallow. Fetch just that commit
+        # and compare the two trees directly; `...` would need a merge-base
         # traversal that a depth-one checkout intentionally does not have.
-        git fetch --no-tags --depth=1 origin "$BASE_SHA"
+        git fetch --no-tags --depth=1 origin "$base"
         # Do not allow Git's optional rename detection to hide a Rust-file
         # deletion behind an allowlisted destination path.
-        git diff --no-renames --name-only -z "$BASE_SHA..HEAD" \
+        git diff --no-renames --name-only -z "$base..HEAD" \
           | python3 tools/ci_scope.py --paths0 \
           | tee -a "$GITHUB_OUTPUT"
