@@ -81,8 +81,9 @@ The recommendation uses the highest win count on the first 32 maps for
 each target. In the additional sample, Science gained 12 maps and lost
 one relative to the repository list, a gain of 13.8 percentage points
 (95% interval +6.2 to +22.5). Culture gained nine and lost three,
-+7.5 points (−1.3 to +16.3). Two-sided exact paired tests give p-values of 0.0034 and 0.146 respectively when treating each map-level pair as
-independent. The intervals instead group the five results from one map.
++7.5 points (−1.3 to +16.3). Two-sided exact paired tests give
+p-values of 0.0034 and 0.146 respectively when treating each map-level
+pair as independent. The intervals instead group the five results from one map.
 
 All 48 maps per level together give the following descriptive counts.
 The first two pairs of columns include every win. The final columns
@@ -100,8 +101,8 @@ count only victories by the recommended strategy's assigned route.
 The two controls and two recommended seats were also rated together
 against the five fields with `elo_page.fit_tables`, weighting the field
 as five seats. That separate simulation fit gives Science 1861 → 2031 and
-Culture 1710 → 1867. The agents won 191 of 192 games at Prince. This leaves the
-anchor very weak. Use these differences only inside the matched experiment.
+Culture 1710 → 1867. The agents won 191 of 192 games at Prince.
+This leaves the anchor very weak. Use these differences only inside the matched experiment.
 
 The biggest measurable change was an earlier economy. Relative to the
 control on the 48 maps, mean turn-100 Production rose 36.6 on Science
@@ -114,6 +115,28 @@ The timing comparison excludes every reversal.
 Science eliminations stayed at two. Culture eliminations rose from
 zero to five. Two of those were on the additional maps.
 
+### Additional Deity and survival checks
+
+Another 64 maps starting at seed 613586001 tested just Deity, with
+the same opponents, binary, first-victory rule and settings as above.
+These 384 games are separate from the balanced ladder.
+
+| Target | Repository live | Deployment | Smaller package |
+| --- | ---: | ---: | ---: |
+| Science | 10 / 64 | 10 / 64 | 15 / 64 |
+| Culture | 0 / 64 | 5 / 64 | 7 / 64 |
+
+All wins were on target. Against the repository list, the smaller
+Science package gained ten maps and lost five (+7.8 points, 95%
+interval −3.1 to +18.8). The smaller Culture package gained seven
+and lost none (+10.9, +4.7 to +18.8). The smaller Science list is
+worth another Deity test. Its lead on these maps is too uncertain to
+choose a different default by difficulty.
+
+Restoring 11 defense and peace rules to the smaller Culture list
+(hash `cdd9c4ffc1ed1ade`) on the original 48 maps per level left
+eliminations at five and lowered wins from 150 to 145 (−2.1 points,
+95% interval −6.2 to +2.5). It stayed out of the selected strategy.
 
 ### Other changes tested
 
