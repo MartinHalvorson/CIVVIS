@@ -163,7 +163,12 @@ fn a_same_resource_upgrade_spends_gold_without_rebuying_the_material() {
     // A unique predecessor may have a smaller training bill.
     for formation in 0..=2 {
         let (_, iron) = game
-            .unit_upgrade_price_in_formation(0, "tagma", "cuirassier", formation)
+            .unit_upgrade_price_in_formation(
+                0,
+                crate::name!("tagma"),
+                crate::name!("cuirassier"),
+                formation,
+            )
             .unwrap();
         assert_eq!(iron, 0.0);
     }
@@ -175,14 +180,24 @@ fn a_new_resource_is_charged_for_each_member_before_the_policy_discount() {
     game.game_speed = GameSpeed::Online;
     for (formation, niter) in [(0, 10.0), (1, 20.0), (2, 30.0)] {
         let quote = game
-            .unit_upgrade_price_in_formation(0, "man_at_arms", "musketman", formation)
+            .unit_upgrade_price_in_formation(
+                0,
+                crate::name!("man_at_arms"),
+                crate::name!("musketman"),
+                formation,
+            )
             .unwrap();
         assert_eq!(quote.1, niter);
     }
     game.players[0].policies.insert(crate::name!("retinues"));
     for (formation, oil) in [(0, 1.0), (1, 1.0), (2, 2.0)] {
         let quote = game
-            .unit_upgrade_price_in_formation(0, "ironclad", "destroyer", formation)
+            .unit_upgrade_price_in_formation(
+                0,
+                crate::name!("ironclad"),
+                crate::name!("destroyer"),
+                formation,
+            )
             .unwrap();
         assert_eq!(quote.1, oil);
     }
