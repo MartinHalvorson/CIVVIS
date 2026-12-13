@@ -2,8 +2,8 @@
 //!
 //! Whether a boost's trigger is met (`boost_met`) and how far along it is
 //! (`boost_progress`); the turn's `check_boosts`; sharing a technology
-//! boost with a team; the fraction a boost is worth for a node
-//! (`node_boost_frac`); granting random boosts and completing
+//! boost with a team; the credit a boost is worth for a node
+//! (`node_boost_credit`); granting random boosts and completing
 //! random nodes; and finishing a tree node (`apply_tree_completion`).
 //!
 
@@ -11,6 +11,8 @@ use super::*;
 
 #[cfg(test)]
 mod eureka_tests;
+#[cfg(test)]
+mod inspiration_tests;
 
 impl Game {
     /// Pay a Eureka at the price in force when the trigger fires.
@@ -21,7 +23,7 @@ impl Game {
         if player.techs.contains(&tech) || !player.boosted_techs.insert(tech) {
             return;
         }
-        let credit = self.tech_cost(tech.as_str()) * self.node_boost_frac(pid, tech.as_str(), true);
+        let credit = self.node_boost_credit(pid, tech, true);
         if self.players[pid].research.as_deref() == Some(tech.as_str()) {
             self.players[pid].research_progress += credit;
         } else if !self.add_to_host_research_bank(pid, tech, credit) {
@@ -39,32 +41,104 @@ impl Game {
             .banked_eurekas
             .get(&tech)
             .copied()
-            .unwrap_or_else(|| {
-                self.tech_cost(tech.as_str()) * self.node_boost_frac(pid, tech.as_str(), true)
-            })
+            .unwrap_or_else(|| self.node_boost_credit(pid, tech, true))
+    }
+
+    pub(super) fn inspiration_progress(&self, pid: usize, civic: Name) -> f64 {
+        let player = &self.players[pid];
+        if !player.boosted_civics.contains(&civic) {
+            return 0.0;
+        }
+        player
+            .banked_inspirations
+            .get(&civic)
+            .copied()
+            .unwrap_or_else(|| self.node_boost_credit(pid, civic, false))
+    }
+
+    /// Unpaid Science on one missing node. A path spends unassigned overflow
+    /// only once. The active bank already includes boosts and any past overflow.
+    pub(crate) fn science_left(&self, pid: usize, tech: Name) -> f64 {
+        let player = &self.players[pid];
+        let active = player.research.as_deref() == Some(tech.as_str());
+        if let Some(quote) = self
+            .host_research_quotes
+            .get(&pid)
+            .and_then(|q| q.get(&tech))
+        {
+            if let (Some(remaining), Some(cost)) = (quote.remaining(), quote.cost) {
+                if !active {
+                    return remaining;
+                }
+                // A local rollout may have advanced beyond the snapshot.
+                return (cost - player.research_progress).max(0.0);
+            }
+        }
+        let progress = if active {
+            player.research_progress
+        } else {
+            self.eureka_progress(pid, tech)
+        };
+        (self.tech_cost(tech.as_str()) - progress).max(0.0)
+    }
+
+    /// Unpaid Culture, with the same grant the Civic action will consume.
+    pub(crate) fn culture_left(&self, pid: usize, civic: Name) -> f64 {
+        let player = &self.players[pid];
+        let progress = if player.civic.as_deref() == Some(civic.as_str()) {
+            player.civic_progress
+        } else {
+            self.inspiration_progress(pid, civic)
+        };
+        (self.civic_cost(civic.as_str()) - progress).max(0.0)
     }
 
     /// Price a boost for its recipient, including grants from huts and
     /// Great People on nodes with no ordinary boost row.
-    pub(super) fn node_boost_frac(&self, pid: usize, name: &str, techs: bool) -> f64 {
-        let tree = if techs {
-            &self.rules.techs
+    pub(crate) fn node_boost_credit(&self, pid: usize, node: Name, techs: bool) -> f64 {
+        let spec = if techs {
+            &self.rules.techs[&node]
         } else {
-            &self.rules.civics
+            &self.rules.civics[&node]
         };
-        let mut percent = tree
-            .get(name)
-            .and_then(|spec| spec.boost.as_ref()?.percent)
-            .unwrap_or(40.0);
+        // The live Future tree can assign a different price to the same
+        // technology. Use its full cost, even when it is partially researched.
+        let quoted = if techs {
+            self.host_research_quotes
+                .get(&pid)
+                .and_then(|quotes| quotes.get(&node))
+                .filter(|quote| quote.remaining().is_some())
+                .and_then(|quote| quote.cost)
+        } else {
+            None
+        };
+        let cost = quoted.unwrap_or_else(|| self.tree_cost(spec.cost, spec.era));
+        if cost <= 0.0 {
+            return 0.0;
+        }
+        // TechTree.GetResearchProgress and CivicsTree.GetCulturalProgress:
+        // the base grant is whole points, expressed in 256ths of this cost.
+        // Scientific Theory at 372 Science pays 148 -> 101/256 -> 146
+        // (civvis-t11-20261206T134125Z t129). Keep any earlier fraction.
+        let percent = spec.boost.as_ref().and_then(|b| b.percent).unwrap_or(40.0);
+        let base = (cost * percent / 100.0).floor();
+        let units = (base * 256.0 / cost).floor();
+        let mut bonus = 0.0;
         if self.has_ability(pid, "dynastic_cycle") {
-            percent += 10.0;
+            bonus += 10.0;
         }
-        // COMMEMORATION_SCIENTIFIC_GA_BOOSTS adds ten points when the
-        // Eureka fires. Selecting it in a later age keeps the earned grant.
-        if techs && self.dedication_active(pid, "free_inquiry") {
-            percent += 10.0;
+        // COMMEMORATION_SCIENTIFIC_GA_BOOSTS and its CULTURAL counterpart
+        // add ten percentage points in the age when the boost is earned.
+        let dedication = if techs {
+            "free_inquiry"
+        } else {
+            "pen_brush_and_voice"
+        };
+        if self.dedication_active(pid, dedication) {
+            bonus += 10.0;
         }
-        percent / 100.0
+        // Add the percentage-point bonuses after quantizing the base.
+        (cost * (units * 100.0 + bonus * 256.0) / 25_600.0).floor()
     }
 
     /// Eureka (techs) or Inspiration (civics) boosts on `n` random
@@ -99,30 +173,32 @@ impl Game {
             if techs {
                 self.grant_eureka(pid, name);
             } else {
-                let cost = self.game_speed.scale(self.rules.civics[name.as_str()].cost);
-                let f = self.node_boost_frac(pid, &name, false);
-                self.grant_civic_inspiration(pid, name, f * cost);
+                self.grant_civic_inspiration(pid, name);
             }
         }
     }
 
     /// An Inspiration adds to the civilization's lifetime Culture when it is
-    /// awarded, even before that civic is selected. Bank ordinary tree
-    /// progress only on the active civic; a stored Inspiration still reduces
-    /// its eventual price through `do_civic`, without adding Culture again.
-    pub(super) fn grant_civic_inspiration(&mut self, pid: usize, node: Name, credit: f64) {
+    /// awarded, even before that civic is selected. Store the same credit
+    /// for selection so a change of era cannot reprice past Culture.
+    pub(super) fn grant_civic_inspiration(&mut self, pid: usize, node: Name) {
+        if self.players[pid].civics.contains(&node)
+            || !self.players[pid].boosted_civics.insert(node)
+        {
+            return;
+        }
+        let credit = self.node_boost_credit(pid, node, false);
         // Battlefield uses a fixed tactical economy with no lifetime Culture.
         // Incidental boost bookkeeping must not create a Culture economy there.
         let earns_lifetime_culture = !self.is_arena();
         let player = &mut self.players[pid];
-        if player.civics.contains(&node) || !player.boosted_civics.insert(node) {
-            return;
-        }
         if earns_lifetime_culture {
             player.culture_lifetime += credit;
         }
         if player.civic.as_deref() == Some(node.as_str()) {
             player.civic_progress += credit;
+        } else {
+            player.banked_inspirations.insert(node, credit);
         }
     }
 
@@ -172,6 +248,9 @@ impl Game {
             self.players[pid].banked_eurekas.remove(&Name::new(node));
             self.rules.techs[node].effects.clone()
         } else {
+            self.players[pid]
+                .banked_inspirations
+                .remove(&Name::new(node));
             self.rules.civics[node].effects.clone()
         };
         *self.players[pid]
@@ -193,6 +272,9 @@ impl Game {
             }
         }
         if first {
+            if !technology {
+                self.retire_civic_policies(pid, node);
+            }
             self.players[pid].envoys_free +=
                 effects.get("free_envoys").copied().unwrap_or(0.0) as i64;
             *self.players[pid]
@@ -252,9 +334,7 @@ impl Game {
                 continue;
             }
             if self.boost_met(pid, boost) {
-                let credit = self.node_boost_frac(pid, name.as_str(), false)
-                    * self.game_speed.scale(spec.cost);
-                self.grant_civic_inspiration(pid, name, credit);
+                self.grant_civic_inspiration(pid, name);
                 self.dedication_trigger(pid, "inspiration", 1);
             }
         }

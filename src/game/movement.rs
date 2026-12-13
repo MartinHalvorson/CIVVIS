@@ -264,8 +264,8 @@ impl Game {
             return terms;
         }
         let terms = NavalMoveTerms {
-            naval_movement_tree: self.tree_effect(unit.owner, "naval_movement"),
-            embarked_movement_tree: self.tree_effect(unit.owner, "embarked_movement"),
+            naval_movement_tree: self.tree_effect(unit.owner, crate::name!("naval_movement")),
+            embarked_movement_tree: self.tree_effect(unit.owner, crate::name!("embarked_movement")),
             mana: self.has_ability(unit.owner, "mana"),
             naval_movement_wonder: self
                 .empire_wonder_effect(unit.owner, crate::name!("naval_movement")),
@@ -280,13 +280,13 @@ impl Game {
     /// and civic it owns plus two improvement unlocks, and a route search
     /// asks for it once per tile it examines — hence the memo above.
     fn traversal_class_for(&self, unit: &Unit, sea: bool) -> TraversalClass {
-        let wading_giant = unit.kind == "giant_death_robot";
         // Cartography is the stock gate for every naval and embarked unit.
         // Knarr substitutes Shipbuilding for Norway; Mana lets Māori cross
         // Ocean from the opening turn.
-        let ocean = wading_giant
-            || self.has_ability(unit.owner, "mana")
-            || self.tree_effect(unit.owner, "ocean_navigation") > 0.0
+        let crosses_without_research =
+            unit.kind == "giant_death_robot" || self.has_ability(unit.owner, "mana");
+        let ocean = crosses_without_research
+            || self.tree_effect(unit.owner, crate::name!("ocean_navigation")) > 0.0
             || (sea
                 && self.has_ability(unit.owner, "knarr")
                 && self.players[unit.owner]
@@ -294,7 +294,9 @@ impl Game {
                     .contains(&crate::name!("shipbuilding")));
         TraversalClass {
             sea,
-            embark: !sea && (wading_giant || self.has_embarkation(unit.owner, &unit.kind)),
+            embark: !sea
+                && (crosses_without_research
+                    || self.embarkation_from_research(unit.owner, &unit.kind)),
             ocean,
             mountain: (unit.kind == "builder"
                 && !self.observed_builders_avoid_mountains
@@ -528,28 +530,34 @@ impl Game {
         !self.rules.is_water(a) && !self.rules.is_water(b) && self.map.has_river_edge(a.pos, b.pos)
     }
 
-    pub(super) fn crosses_cliff(&self, from: Pos, to: Pos) -> bool {
-        let Some(a) = self.map.get(from) else {
-            return false;
-        };
-        let Some(b) = self.map.get(to) else {
-            return false;
-        };
-        self.rules.is_water(a) != self.rules.is_water(b) && self.map.has_cliff_edge(from, to)
+    fn crosses_cliff(&self, from: &Tile, to: &Tile) -> bool {
+        // has_cliff_edge requires a flag at both ends. Most origins have
+        // none, so avoid testing both terrains on every outgoing step.
+        from.cliff_edges != [false; 6]
+            && to.cliff_edges != [false; 6]
+            && self.rules.is_water(from) != self.rules.is_water(to)
+            && self.map.has_cliff_edge(from.pos, to.pos)
     }
 
     pub(super) fn unit_can_cross_cliff(&self, uid: u32, from: Pos, to: Pos) -> bool {
+        let (Some(a), Some(b)) = (self.map.get(from), self.map.get(to)) else {
+            return true;
+        };
+        self.unit_can_cross_cliff_between(uid, a, b)
+    }
+
+    pub(super) fn unit_can_cross_cliff_between(&self, uid: u32, from: &Tile, to: &Tile) -> bool {
         if !self.crosses_cliff(from, to) {
             return true;
         }
         let unit = &self.units[&uid];
-        let water_side = if self.rules.is_water(&self.map.tiles[&from]) {
-            from
+        let water_side = if self.rules.is_water(from) {
+            from.pos
         } else {
-            to
+            to.pos
         };
-        self.map.tiles[&from].wonder.as_deref() == Some("golden_gate_bridge")
-            || self.map.tiles[&to].wonder.as_deref() == Some("golden_gate_bridge")
+        from.wonder.as_deref() == Some("golden_gate_bridge")
+            || to.wonder.as_deref() == Some("golden_gate_bridge")
             || self.promotion_effect(unit, crate::name!("scale_cliffs")) > 0.0
             || self.embarkation_facility_at(water_side)
     }
@@ -616,7 +624,7 @@ impl Game {
                 .empire_wonder_effect(u.owner, crate::name!("guru_adjacent_religious_movement"));
         }
         if u.kind == "giant_death_robot" {
-            moves += self.tree_effect(u.owner, "gdr_movement");
+            moves += self.tree_effect(u.owner, crate::name!("gdr_movement"));
         }
         if spec.clear_terrain_start_movement > 0.0
             && self.map.get(u.pos).is_some_and(|tile| {

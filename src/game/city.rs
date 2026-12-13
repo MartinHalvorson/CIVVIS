@@ -98,7 +98,7 @@ impl Game {
             return (*max).max(0);
         }
         let built = self.city_built_wall_hp(city);
-        if self.tree_effect(city.owner, "urban_defenses") > 0.0 {
+        if self.tree_effect(city.owner, crate::name!("urban_defenses")) > 0.0 {
             built.max(400)
         } else {
             built
@@ -375,8 +375,8 @@ impl Game {
     }
 
     fn add_pasture_research(&self, pid: usize, yields: &mut Yields) {
-        yields.food += self.tree_effect(pid, "pasture_food");
-        yields.production += self.tree_effect(pid, "pasture_production");
+        yields.food += self.tree_effect(pid, crate::name!("pasture_food"));
+        yields.production += self.tree_effect(pid, crate::name!("pasture_production"));
     }
 
     /// The line attributed to a Pasture in a live tile's breakdown. Keep
@@ -437,10 +437,12 @@ impl Game {
         match tile.improvement.as_deref() {
             Some("mine") => yields.add(self.mine_yield_changes(pid)),
             Some("pasture") => self.add_pasture_research(pid, &mut yields),
-            Some("quarry") => yields.production += self.tree_effect(pid, "quarry_production"),
+            Some("quarry") => {
+                yields.production += self.tree_effect(pid, crate::name!("quarry_production"))
+            }
             Some("plantation") => {
-                yields.food += self.tree_effect(pid, "plantation_food");
-                yields.gold += self.tree_effect(pid, "plantation_gold");
+                yields.food += self.tree_effect(pid, crate::name!("plantation_food"));
+                yields.gold += self.tree_effect(pid, crate::name!("plantation_gold"));
                 let hacienda_name = crate::name!("hacienda");
                 let adjacent_haciendas = self
                     .nbrs(pos)
@@ -471,17 +473,18 @@ impl Game {
                 }
             }
             Some("camp") => {
-                yields.food += self.tree_effect(pid, "camp_food");
-                yields.production += self.tree_effect(pid, "camp_production");
-                yields.gold += self.tree_effect(pid, "camp_gold");
+                yields.food += self.tree_effect(pid, crate::name!("camp_food"));
+                yields.production += self.tree_effect(pid, crate::name!("camp_production"));
+                yields.gold += self.tree_effect(pid, crate::name!("camp_gold"));
             }
             Some("fishing_boats") => {
-                yields.food += self.tree_effect(pid, "fishing_boats_food");
-                yields.gold += self.tree_effect(pid, "fishing_boats_gold");
+                yields.food += self.tree_effect(pid, crate::name!("fishing_boats_food"));
+                yields.gold += self.tree_effect(pid, crate::name!("fishing_boats_gold"));
                 // Colonialism's +1 Production (Improvement_BonusYieldChanges,
                 // the row a duplicate Id hid from the audit — see
                 // civ6_fidelity.py TABLE_KEYS).
-                yields.production += self.tree_effect(pid, "fishing_boats_production");
+                yields.production +=
+                    self.tree_effect(pid, crate::name!("fishing_boats_production"));
                 // Each adjacent Seastead lifts its neighbouring Fishing Boats.
                 let seastead_name = crate::name!("seastead");
                 let adjacent_seasteads = self
@@ -525,10 +528,11 @@ impl Game {
                     adjacent_reefs * effects.get("adjacent_reef_culture").copied().unwrap_or(0.0);
             }
             Some("lumber_mill") => {
-                yields.production += self.tree_effect(pid, "lumber_mill_production");
+                yields.production += self.tree_effect(pid, crate::name!("lumber_mill_production"));
             }
             Some("oil_well" | "offshore_oil_rig") => {
-                yields.production += self.tree_effect(pid, "oil_improvement_production");
+                yields.production +=
+                    self.tree_effect(pid, crate::name!("oil_improvement_production"));
             }
             Some("farm") => {
                 let adjacent_farms = self
@@ -544,12 +548,12 @@ impl Game {
                 // TECH_REPLACEABLE_PARTS; Farms_MechanizedAdjacency then pays
                 // +1 per Farm. The second replaces the first rather than
                 // stacking with it, exactly as Stirrups does to the Kurgan.
-                let mechanized = self.tree_effect(pid, "farm_adjacency_food");
+                let mechanized = self.tree_effect(pid, crate::name!("farm_adjacency_food"));
                 if mechanized > 0.0 {
                     yields.food += adjacent_farms * mechanized;
                 } else {
                     yields.food += (adjacent_farms / 2.0).floor()
-                        * self.tree_effect(pid, "farm_pair_adjacency_food");
+                        * self.tree_effect(pid, crate::name!("farm_pair_adjacency_food"));
                 }
             }
             Some("pairidaeza") => {
@@ -594,7 +598,7 @@ impl Game {
             }
             Some("sphinx") => {
                 let effects = &self.rules.improvements["sphinx"].effects;
-                yields.culture += self.tree_effect(pid, "sphinx_culture");
+                yields.culture += self.tree_effect(pid, crate::name!("sphinx_culture"));
                 if matches!(
                     tile.feature.as_deref(),
                     Some("floodplains" | "grassland_floodplains" | "plains_floodplains")
@@ -917,7 +921,7 @@ impl Game {
                         .unwrap_or(0.0);
             }
             Some("ziggurat") => {
-                yields.culture += self.tree_effect(pid, "ziggurat_culture");
+                yields.culture += self.tree_effect(pid, crate::name!("ziggurat_culture"));
                 if tile.has_river() {
                     yields.culture += self.rules.improvements["ziggurat"]
                         .effects
@@ -935,7 +939,8 @@ impl Game {
                             && !self.map.tiles[neighbor].pillaged
                     })
                     .count() as f64;
-                yields.culture += adjacent * self.tree_effect(pid, "great_wall_culture_adjacency");
+                yields.culture +=
+                    adjacent * self.tree_effect(pid, crate::name!("great_wall_culture_adjacency"));
                 yields.gold += adjacent
                     * self.rules.improvements["great_wall"]
                         .effects
@@ -3358,7 +3363,7 @@ impl Game {
         let park = crate::name!("national_park");
         let special_site = |name| {
             if name == park {
-                self.tree_effect(pid, "national_parks") > 0.0
+                self.tree_effect(pid, crate::name!("national_parks")) > 0.0
                     && self.national_park_site_at(pid, pos).is_some()
             } else {
                 name == industry && !natural_wonder && self.can_establish_industry(pid, pos)
@@ -3474,7 +3479,7 @@ impl Game {
                     && t.hills
                     && !seaside_volcanic
                     && !(*name == crate::name!("farm")
-                        && self.tree_effect(pid, "hill_farms") > 0.0))
+                        && self.tree_effect(pid, crate::name!("hill_farms")) > 0.0))
                 || (spec.removes_feature
                     && !feature_route
                     && t.feature

@@ -1,7 +1,7 @@
 //! Embarkation: whether a unit is embarked, can embark, and what it fights
 //! with when it is.
 //!
-//! `is_embarked`, `unit_is_embarked_at`, `has_embarkation`,
+//! `is_embarked`, `unit_is_embarked_at`, `embarkation_from_research`,
 //! `embarkation_facility_at` and `unit_unembarked_strength`.
 //!
 //! Moved verbatim out of the main `impl Game` block in `game.rs`
@@ -70,17 +70,12 @@ impl Game {
     /// Whether this unit type has learned how to embark onto Coast tiles.
     /// Sailing unlocks Builders, Celestial Navigation unlocks Traders, and
     /// Shipbuilding unlocks every remaining land unit (Gathering Storm).
-    /// Māori Mana starts with the complete embarkation package even though
-    /// this compact ruleset does not inject its two free technologies into the
-    /// player's research ledger.
-    pub(super) fn has_embarkation(&self, owner: usize, kind: &str) -> bool {
-        if self.has_ability(owner, "mana") {
-            return true;
-        }
+    /// The traversal class checks Mana once for both embarkation and Ocean.
+    pub(super) fn embarkation_from_research(&self, owner: usize, kind: &str) -> bool {
         match kind {
-            "builder" => self.tree_effect(owner, "builder_embark") > 0.0,
-            "trader" => self.tree_effect(owner, "trader_embark") > 0.0,
-            _ => self.tree_effect(owner, "land_unit_embark") > 0.0,
+            "builder" => self.tree_effect(owner, crate::name!("builder_embark")) > 0.0,
+            "trader" => self.tree_effect(owner, crate::name!("trader_embark")) > 0.0,
+            _ => self.tree_effect(owner, crate::name!("land_unit_embark")) > 0.0,
         }
     }
 
