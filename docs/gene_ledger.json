@@ -8779,7 +8779,8 @@
         "ships": null,
         "versions": {
           "captives-come-home": null,
-          "captives-come-home-2": null
+          "captives-come-home-2": null,
+          "captives-come-home-3": null
         }
       },
       "capture-go-or-stand-down": {
@@ -9181,6 +9182,15 @@
           "first-luxury-first-2": null
         }
       },
+      "fog-yields-to-a-stranded-settler": {
+        "rule_on": [],
+        "head": null,
+        "ships": null,
+        "versions": {
+          "fog-yields-to-a-stranded-settler": null,
+          "fog-yields-to-a-stranded-settler-2": null
+        }
+      },
       "founding-voyage": {
         "rule_on": [],
         "head": null,
@@ -9429,7 +9439,8 @@
         "ships": null,
         "versions": {
           "outgunned-peace-learns-the-upgrade": null,
-          "outgunned-peace-learns-the-upgrade-2": null
+          "outgunned-peace-learns-the-upgrade-2": null,
+          "outgunned-peace-learns-the-upgrade-3": null
         }
       },
       "parity-upgrades-before-it-buys": {

@@ -4707,6 +4707,15 @@ pub const GENES: &[Gene] = &[
     // fired. Once a Settler has walked fifteen turns the fog clause yields.
     // See `advanced/fog_yields_stranded.rs`.
     Gene { tag: "fog-yields-to-a-stranded-settler", field: "fog_yields_to_a_stranded_settler", kind: Kind::OptIn, enable: AdvancedAi::enable_fog_yields_to_a_stranded_settler, disable: AdvancedAi::disable_fog_yields_to_a_stranded_settler },
+    // `fog-yields-to-a-stranded-settler-2` (2026-12-13): version one lifts
+    // the fog clause for EVERY site every Settler weighs while any one Settler
+    // is stranded. In the live Lv 8 kind of self-play (49,464 seats over
+    // batches 243f, dfdf and 2eae) version one raised Loyalty revolts by
+    // +0.055 a seat (z+7.9), the most of any live force-on extra; on the Deity
+    // proxy the force-on extras lost +0.68 cities a game to revolts (z+4.2).
+    // Version two yields only for sites within three tiles of the stranded
+    // Settler itself. See `advanced/fog_yields_stranded.rs`.
+    Gene { tag: "fog-yields-to-a-stranded-settler-2", field: "fog_yields_to_a_stranded_settler_2", kind: Kind::OptIn, enable: AdvancedAi::enable_fog_yields_to_a_stranded_settler_2, disable: AdvancedAi::disable_fog_yields_to_a_stranded_settler_2 },
     // Live Emperor 2026-10-31/11-01: one game in three that began a Spaceport
     // left it for other builds. Once a claim borrows the queue, the placed
     // foundation reads as a second pad (-10,000) and the first-pad rung has
@@ -6246,6 +6255,14 @@ pub const GENES: &[Gene] = &[
     // watch, for Castles and Siege Tactics, and claims the capital's walls.
     // Live-duel profile only. See `advanced/duel_war_learns_the_castle_2.rs`.
     Gene { tag: "duel-war-learns-the-castle-2", field: "duel_war_learns_the_castle_2", kind: Kind::OptIn, enable: AdvancedAi::enable_duel_war_learns_the_castle_2, disable: AdvancedAi::disable_duel_war_learns_the_castle_2 },
+    // `captives-come-home-3`: version 2 of `captives-come-home` (which it
+    // carries), and while a rival races to space the ransom ceiling also
+    // counts Gold a turn. Live Emperor-Deity 12-11..13: 196 asks for our
+    // captured Spies in 38 games, 5 closed; the captors named a median 990
+    // in the race (95 Gold and 36 a turn) against the 200 cap, and their
+    // captives held the Spy slots for the rest of the game. See
+    // `advanced/captives_come_home.rs`.
+    Gene { tag: "captives-come-home-3", field: "captives_come_home_3", kind: Kind::OptIn, enable: AdvancedAi::enable_captives_come_home_3, disable: AdvancedAi::disable_captives_come_home_3 },
     // `delegated-settler-asks-the-walker` (2026-12-13): 166 of the 172 live
     // Settlers started from t60 on (12-12..13) came from the delegated city
     // governor, whose only site test is any legal tile within eight steps, or
@@ -6689,6 +6706,14 @@ pub const GENES: &[Gene] = &[
     // against the leaders' 11-14 from t63 to t102). Opt-in; see
     // `advanced/holdable_land_outwaits_the_queue.rs`.
     Gene { tag: "holdable-land-outwaits-the-queue", field: "holdable_land_outwaits_the_queue", kind: Kind::OptIn, enable: AdvancedAi::enable_holdable_land_outwaits_the_queue, disable: AdvancedAi::disable_holdable_land_outwaits_the_queue },
+    // Live 2026-12-11..13: 18 games had the diplomatic-lead-takes-the-lane
+    // handover; 11 claimed competitions before it and none after it, because
+    // the retarget hands the claim to the Diplomatic seat's gene, which is
+    // off. Four were lost to Science on 16-19 points (072004Z on 19). With
+    // the gene and racer-seat-claims-the-competition on, a handed seat keeps
+    // the racer's claim (a competition it trails and can still win). Opt-in;
+    // see `advanced/diplo_competition_claim.rs`.
+    Gene { tag: "handed-lane-keeps-the-competition", field: "handed_lane_keeps_the_competition", kind: Kind::OptIn, enable: AdvancedAi::enable_handed_lane_keeps_the_competition, disable: AdvancedAi::disable_handed_lane_keeps_the_competition },
     // ---- append: l-o ------------------------------------------------
     // `opening-builder-keeps-the-defender-gold`: the opening Builder purchase
     // ignored the watched capital's defender reserve; in the T11 Deity duel
@@ -6943,6 +6968,15 @@ pub const GENES: &[Gene] = &[
     // t185. Version 2 yields on a Science seat once a rival has landed a space
     // project. See `advanced/outgunned_peace_learns_the_upgrade_2.rs`.
     Gene { tag: "outgunned-peace-learns-the-upgrade-2", field: "outgunned_peace_learns_the_upgrade_2", kind: Kind::OptIn, enable: AdvancedAi::enable_outgunned_peace_learns_the_upgrade_2, disable: AdvancedAi::disable_outgunned_peace_learns_the_upgrade_2 },
+    // `outgunned-peace-learns-the-upgrade-3` (2026-12-13): live Immortal duel
+    // civvis-t12-20261213T000445Z: Georgia fielded 1.07 to 1.93 times our power,
+    // under version 1's bar, while leading 47 technologies to 37; it declared at
+    // t143 with a Tank against our Crossbowmen and took the capital, and the game,
+    // at t144. Over 65 high-difficulty wars a rival five technologies ahead at
+    // under twice our power took a city in 15 of 27, against 3 of 16 for a
+    // smaller lead. The peace arm also reads that lead, off a Science race. See
+    // `advanced/outgunned_peace_learns_the_upgrade_3.rs`.
+    Gene { tag: "outgunned-peace-learns-the-upgrade-3", field: "outgunned_peace_learns_the_upgrade_3", kind: Kind::OptIn, enable: AdvancedAi::enable_outgunned_peace_learns_the_upgrade_3, disable: AdvancedAi::disable_outgunned_peace_learns_the_upgrade_3 },
     // Napoleon's maxim LVI (operator 2026-12-12): a policy card's production
     // counts 1.5x in the choice of cards. See `advanced/napoleon_campaign.rs`.
     Gene { tag: "napoleon-a-well-organised-system", field: "napoleon_a_well_organised_system", kind: Kind::OptIn, enable: AdvancedAi::enable_napoleon_a_well_organised_system, disable: AdvancedAi::disable_napoleon_a_well_organised_system },
@@ -7394,6 +7428,15 @@ pub const GENES: &[Gene] = &[
     // spent the bank, and our rules let no queue build one. Bought before
     // the corps here. See `advanced/religion_seat_builds_the_worship_house.rs`.
     Gene { tag: "religion-seat-builds-the-worship-house", field: "religion_seat_builds_the_worship_house", kind: Kind::OptIn, enable: AdvancedAi::enable_religion_seat_builds_the_worship_house, disable: AdvancedAi::disable_religion_seat_builds_the_worship_house },
+    // Live 2026-12-11..13, Small Religious seats at Emperor and above: the
+    // wins enhanced the religion (Holy Order, then the Mosque) 7-12 turns
+    // after their first Apostle, six of seven losses 17-36 turns after it
+    // (060135Z t69 to t101), because the first Apostle launches the
+    // defensive Inquisition and the Faith then buys its Inquisitor. Every
+    // city already followed our faith in 12 of 13 games. With the gene, while
+    // no rival faith holds a city of ours, the Apostle evangelizes first.
+    // Opt-in; see `advanced/religion_seat_enhances_before_the_inquisition.rs`.
+    Gene { tag: "religion-seat-enhances-before-the-inquisition", field: "religion_seat_enhances_before_the_inquisition", kind: Kind::OptIn, enable: AdvancedAi::enable_religion_seat_enhances_before_the_inquisition, disable: AdvancedAi::disable_religion_seat_enhances_before_the_inquisition },
     // ---- append: s-s ------------------------------------------------
     // `space-person-is-worth-the-wait`: the four space-race people were offered
     // 104 times in T11/T12 2026-12-05..08 and we took 31; holding their cost
@@ -8077,6 +8120,14 @@ pub const GENES: &[Gene] = &[
     // Builder prices that tile 120 above its yields. Opt-in; see
     // `advanced/unique_improvement_closes_the_age.rs`.
     Gene { tag: "unique-improvement-closes-the-dark-age", field: "unique_improvement_closes_the_dark_age", kind: Kind::OptIn, enable: AdvancedAi::enable_unique_improvement_closes_the_dark_age, disable: AdvancedAi::disable_unique_improvement_closes_the_dark_age },
+    // Live Emperor duel 2026-12-13 (081847Z): strikes held Mali's original
+    // capital Niani at 20 to 60 health behind fallen walls for the last 26
+    // turns, a capture that would have won by Conquest, while our takers
+    // stood 14 or more tiles off, beyond the falling-city reach of 8; lost on
+    // Score. The city whose capture wins now calls up to three takers from
+    // any distance their road covers in eight turns. Opt-in; see
+    // `advanced/falling_city_takers.rs`.
+    Gene { tag: "winning-capital-calls-every-taker", field: "winning_capital_calls_every_taker", kind: Kind::OptIn, enable: AdvancedAi::enable_winning_capital_calls_every_taker, disable: AdvancedAi::disable_winning_capital_calls_every_taker },
 ];
 
 // ═══ GENERATED BY tools/genes.py — THE VERDICTS. Do not edit below: `python3 tools/genes.py write` ═══

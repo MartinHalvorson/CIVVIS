@@ -91,8 +91,15 @@ impl AdvancedAi {
 
     /// The standing army's upgrade while [`Self::outgunned_peace_rival`]
     /// reads a neighbour. `None` with the gene off.
+    ///
+    /// `outgunned-peace-learns-the-upgrade-3` also reads a neighbour's
+    /// technology lead. See `advanced/outgunned_peace_learns_the_upgrade_3.rs`.
     pub(super) fn outgunned_peace_upgrade_tech(&self, g: &Game, pid: usize) -> Option<Name> {
-        self.outgunned_peace_rival(g, pid)?;
+        if self.outgunned_peace_rival(g, pid).is_none()
+            && self.tech_lead_peace_rival(g, pid).is_none()
+        {
+            return None;
+        }
         self.standing_army_upgrade_tech(g, pid)
     }
 
@@ -104,7 +111,9 @@ impl AdvancedAi {
         step: &str,
         goal: &str,
     ) -> Option<String> {
-        let (rival, ratio) = self.outgunned_peace_rival(g, pid)?;
+        let Some((rival, ratio)) = self.outgunned_peace_rival(g, pid) else {
+            return self.tech_lead_peace_upgrade_reason(g, pid, step, goal);
+        };
         Some(format!(
             "outgunned-peace-learns-the-upgrade: the {step} step toward {goal}, the standing army's upgrade; {} fields {ratio:.1}x our power within {DETERRENCE_NEAR_TILES} tiles at peace",
             g.players[rival].civ
