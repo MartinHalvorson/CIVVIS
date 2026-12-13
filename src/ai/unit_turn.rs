@@ -476,7 +476,8 @@ impl BasicAi {
                 .filter(|until| g.turn < *until)
                 .and(memory.danger)
         });
-        let envelopes = self.enemy_attack_envelopes(g, pid);
+        let holding_tile = (remembered.is_none() && hp > 0).then_some(here);
+        let envelopes = self.envelopes_for_position(g, pid, holding_tile)?;
         // ★★★★ MOST UNITS ARE OUT OF EVERY ENVELOPE AND WERE PAYING A FULL
         // EVACUATION PRICE TO FIND OUT. `retreat_step` runs for every military
         // unit of every seat every turn — 87% of that bill is on city-states

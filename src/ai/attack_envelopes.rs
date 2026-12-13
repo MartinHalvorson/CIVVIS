@@ -46,6 +46,19 @@ impl BasicAi {
         g: &Game,
         pid: usize,
     ) -> std::sync::Arc<AttackEnvelopes> {
+        self.envelopes_for_position(g, pid, None)
+            .expect("an unrestricted query always gets the full attack table")
+    }
+
+    /// With a holding tile the caller can stop if nothing can reach it.
+    /// A threatened unit may still need to compare destinations anywhere
+    /// on the board. Only a complete answer may escape or enter the cache.
+    pub(super) fn envelopes_for_position(
+        &self,
+        g: &Game,
+        pid: usize,
+        holding: Option<Pos>,
+    ) -> Option<std::sync::Arc<AttackEnvelopes>> {
         // The evaluator deliberately uses an incomplete key, so preserve its
         // old hit path. Production's key is complete and can double as the
         // raw-reach key on a miss instead of hashing every unit a second time.
@@ -83,7 +96,7 @@ impl BasicAi {
                         }
                     }
                 }
-                return std::sync::Arc::clone(&cache.envelopes);
+                return Some(std::sync::Arc::clone(&cache.envelopes));
             }
         }
         drop(slot);
@@ -110,7 +123,22 @@ impl BasicAi {
             .unwrap_or_else(|| (g.turn, Self::attack_envelope_fingerprint(g, None)));
         let envelopes = std::sync::Arc::new({
             let _memo = g.query_memo();
-            self.compute_enemy_attack_envelopes(g, pid, reach_key)
+            // Preserve the evaluator's deliberately stale cache, including
+            // exactly which position first filled it.
+            let holding = holding
+                .filter(|_| !self.envelope_cache_across_own_moves && Self::can_bound_movement(g));
+            let (rows, deferred) = self.compute_enemy_attack_envelopes(g, pid, reach_key, holding);
+            if let Some(pos) = holding.filter(|_| deferred) {
+                if !Self::anything_can_reach(g, pid, pos, &rows) {
+                    return None;
+                }
+                // Include the distant rows too, in roster order. The
+                // per-unit cache already contains the nearby searches.
+                self.compute_enemy_attack_envelopes(g, pid, reach_key, None)
+                    .0
+            } else {
+                rows
+            }
         });
         let mut slot = self
             .attack_envelope_cache
@@ -120,7 +148,7 @@ impl BasicAi {
             key,
             envelopes: std::sync::Arc::clone(&envelopes),
         }));
-        envelopes
+        Some(envelopes)
     }
 
     /// Everything `attack_reach` reads: every unit's identity, owner, place,
@@ -571,12 +599,13 @@ impl BasicAi {
         g.cities.location_stamp()
     }
 
-    pub(super) fn compute_enemy_attack_envelopes(
+    fn compute_enemy_attack_envelopes(
         &self,
         g: &Game,
         pid: usize,
         reach_key: (u32, u64),
-    ) -> AttackEnvelopes {
+        holding: Option<Pos>,
+    ) -> (AttackEnvelopes, bool) {
         let mut store = self
             .enemy_envelope_cache
             .lock()
@@ -611,7 +640,9 @@ impl BasicAi {
             });
         }
         let mut war = crate::ai::WarMemo::new(g, pid);
-        g.units
+        let mut deferred = false;
+        let rows = g
+            .units
             .values()
             .filter(|unit| {
                 if unit.owner == pid || !war.at_war_with(unit.owner) {
@@ -658,6 +689,20 @@ impl BasicAi {
                 // ⚠ `attack_reach_from_flood` already returns these ascending
                 // and distinct; re-collecting them into a second set was
                 // building the same answer twice.
+                if let Some(pos) = holding {
+                    if air.is_none() && Self::beyond_fresh_move(g, unit, pos) {
+                        if Self::envelope_audit_enabled() {
+                            assert!(
+                                !g.attack_reach(unit.id).contains(&pos),
+                                "deferred unit {} reaches {pos:?} on turn {}",
+                                unit.id,
+                                g.turn
+                            );
+                        }
+                        deferred = true;
+                        return None;
+                    }
+                }
                 let cached = g.cached_attack_reach_from_flood(reach_key, unit.id);
                 let reach: std::sync::Arc<EnvelopeReach> =
                     std::sync::Arc::new(EnvelopeReach::from_shared_tiles(cached.shared_targets()));
@@ -685,7 +730,35 @@ impl BasicAi {
                 }
                 (!reach.is_empty()).then_some((unit.id, reach))
             })
-            .collect()
+            .collect();
+        (rows, deferred)
+    }
+
+    // The bound is cheaper than a movement search on a flat map. Leave
+    // other topologies and rules with cheaper terrain on the full search.
+    fn can_bound_movement(g: &Game) -> bool {
+        matches!(
+            g.map.topology,
+            crate::world::Topology::Cylinder | crate::world::Topology::Rectangle
+        ) && g.rules.terrains.values().all(|t| t.move_cost >= 1.0)
+            && g.rules.features.values().all(|f| f.move_cost >= 0.0)
+    }
+
+    /// Game::price_step charges at least one point off a route and a
+    /// quarter on the fastest railway. A route needs both endpoints.
+    /// Even an unaffordable first step leaves zero movement, and
+    /// attack_reach_from_flood can attack only from a positive balance.
+    fn beyond_fresh_move(g: &Game, unit: &crate::game::Unit, target: Pos) -> bool {
+        let steps = g.wdist(unit.pos, target) - g.unit_attack_range(unit.id).max(1);
+        if steps <= 0 {
+            return false;
+        }
+        let first = if g.map.tiles[&unit.pos].road > 0 {
+            0.25
+        } else {
+            1.0
+        };
+        first + 0.25 * f64::from(steps - 1) >= g.unit_max_moves(unit.id)
     }
 }
 
@@ -695,5 +768,7 @@ mod air_reach_tests;
 mod exactness_tests;
 #[cfg(test)]
 mod own_inert_units_tests;
+#[cfg(test)]
+mod retreat_tests;
 #[cfg(test)]
 mod roster_tests;
