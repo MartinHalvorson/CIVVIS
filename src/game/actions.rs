@@ -736,14 +736,20 @@ impl Game {
         if blocked_unit {
             return Err("non-combat unit cannot act after entering zone of control".into());
         }
-        // Take the position before executing: spending the last charge can
-        // remove the Builder, and the live queue may not follow the plan's walk.
-        let builder_work_site = if self.log.tracks_builder_work_sites() {
+        // Take the position before spending a last charge or playing a
+        // concert that breaks up the band. Only successful actions keep it.
+        let work_site = if self.log.tracks_work_sites() {
             match action {
+                Action::PerformConcert { unit } => self.units.get(unit).map(|unit| unit.pos),
                 Action::Improve { unit, .. } | Action::RepairImprovement { unit } => self
                     .units
                     .get(unit)
-                    .filter(|unit| unit.kind == "builder")
+                    .filter(|unit| {
+                        matches!(
+                            unit.kind.as_str(),
+                            "builder" | "archaeologist" | "naturalist"
+                        )
+                    })
                     .map(|unit| unit.pos),
                 _ => None,
             }
@@ -1009,8 +1015,8 @@ impl Game {
             if !discarded_close {
                 self.defer_or_refresh_visibility(pid, matches!(action, Action::EndTurn));
             }
-            if let Some(position) = builder_work_site {
-                self.log.record_builder_work_site(position);
+            if let Some(position) = work_site {
+                self.log.record_work_site(position);
             }
             self.log.push(pid, action.clone());
         }
@@ -6709,8 +6715,8 @@ impl Game {
             return Err("invalid trade terms".into());
         }
         if (offer.open_borders || request.open_borders)
-            && (self.tree_effect(from, "open_borders") <= 0.0
-                || self.tree_effect(to, "open_borders") <= 0.0)
+            && (self.tree_effect(from, crate::name!("open_borders")) <= 0.0
+                || self.tree_effect(to, crate::name!("open_borders")) <= 0.0)
         {
             return Err("Open Borders requires Early Empire for both civilizations".into());
         }
@@ -7173,8 +7179,8 @@ impl Game {
                 deals.push(deal);
             }
         }
-        if self.tree_effect(viewer, "open_borders") > 0.0
-            && self.tree_effect(target, "open_borders") > 0.0
+        if self.tree_effect(viewer, crate::name!("open_borders")) > 0.0
+            && self.tree_effect(target, crate::name!("open_borders")) > 0.0
             && !self.has_open_borders(target, viewer)
         {
             let borders = DealItems {
@@ -7288,7 +7294,7 @@ impl Game {
         self.players
             .get(pid)
             .and_then(|player| player.borders_enforced)
-            .unwrap_or_else(|| self.tree_effect(pid, "open_borders") > 0.0)
+            .unwrap_or_else(|| self.tree_effect(pid, crate::name!("open_borders")) > 0.0)
     }
 
     /// Whether `mover` may enter `territory_owner`'s peaceful territory.

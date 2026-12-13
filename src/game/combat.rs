@@ -894,8 +894,8 @@ impl Game {
             return false;
         };
         let standard = match formation {
-            1 => self.tree_effect(pid, "corps_fleets") > 0.0,
-            2 => self.tree_effect(pid, "armies_armadas") > 0.0,
+            1 => self.tree_effect(pid, crate::name!("corps_fleets")) > 0.0,
+            2 => self.tree_effect(pid, crate::name!("armies_armadas")) > 0.0,
             _ => false,
         };
         if standard {

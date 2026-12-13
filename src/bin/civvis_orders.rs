@@ -5372,7 +5372,7 @@ fn decide(
     if let Some((deadline, late)) = &late_first_pads {
         ai.native_plan_skips_late_first_pads(&mut planned_game, *deadline, late);
     }
-    planned_game.log.track_builder_work_sites();
+    planned_game.log.track_work_sites();
     ai.observe_air_surge_city_owners(&mirror_state.game);
     // `phantom-capture-keeps-the-siege`: the host's cities as this frame opens.
     ai.observe_frame_cities(&mirror_state.game);
@@ -5669,7 +5669,7 @@ fn decide(
         let order = translate(action, mirror_state, state);
         match order {
             Some(mut value) => {
-                if let Some(site) = planned_game.log.builder_work_site(index) {
+                if let Some(site) = planned_game.log.work_site(index) {
                     bound_work.bind(&mut value, site);
                 }
                 // Remember what WE asked each city for, so next turn's override can
