@@ -1,5 +1,29 @@
 # Science and Culture after the November gene cuts
 
+## Decision
+
+**Keep the current lists.** Restoring every missing November host
+policy produced four more Science wins and 29 fewer Culture wins
+on 2,560 paired maps per lane. Neither of the two individual changes
+cleared the win threshold set before opening those results. Leave
+the existing Holy Site policy on. The most promising further test
+is to **withhold** one already restored Campus priority in Science
+alone. No live settings change with this study.
+
+| Question | Finding |
+|---|---|
+| Did Science regress? | The [rated win rate](#the-science-drop-across-difficulties) fell from 16.49% to 7.48%. At Emperor or harder it was 7.69% and 7.48%. Losing the Prince and King assignments explains the apparent fall. Recent Deity finishes are still poor. |
+| Why are fewer games ending in Culture? | In [self-play](#how-much-of-the-drop-can-scoring-reproduce), changing only contact and Inspiration accounting took Culture endings from 58 to 32 on 192 fixed maps. Removing a further automatic Tourism payment took that to 27. [Live wins](#what-happened-against-firaxis) are too rare to identify a change of similar origin. |
+| Which cut matters? | The first review left 67 of 68 names playing. Of the later host losses, only 14 of 231 Science and 19 of 237 Culture fields were still absent at [integration](#which-fields-are-still-missing). Some older versions would displace newer ones. |
+| What can still help? | [Withholding the Campus priority](#independent-results) freed early Production, improved survival and saved 4.91 turns. The Cold War policy improved visitor progress. Both left substantial uncertainty about wins. The [live Science flights](#the-december-losing-streak) also point to reaching Offworld Mission with time and resources for acceleration. |
+
+The [evidence archive](2026-12-12-victory-gene-recovery.evidence.tar.xz)
+includes the protocols, inputs, projections, code and replay instructions.
+The analysis below uses six-player Deity simulations for the policy tests
+and reports actual Firaxis games separately. Start with the
+[independent results](#independent-results) or
+[repeat the analysis](#repeat-the-analysis).
+
 ## Which switches actually changed?
 
 The starting control is main at `342f7659d859f774d910b0930709efd7103586d5`, the build
@@ -296,6 +320,17 @@ report uses calendar dates starting December 6 and its own setup filter.
 The dashboard restricts to rated tournaments, reads the opponents and
 victory settings, and counts back 168 hours from the latest start.
 The next comparison fixes more of the game settings.
+
+**A later live check still shows a weak finish.** At ledger
+`2583244390451581d663b11738a0a72259de2a89` through December 13 at
+04:29 UTC, `tools/live_status.py --no-genes --victory-settings` with
+that `--ref` reports 20/158 on Deity from December 7. Fourteen of
+the 15 victories in 93 Science assignments were Diplomatic. With
+Diplomatic off, Science had one win in 64 and Culture had none in
+20. Culture also lost all 22 with Diplomatic enabled. All 158
+settings were available. The window lost a full day when UTC rolled
+over. These counts overlap the earlier check and give no estimate of
+a treatment effect.
 
 ## What happened against Firaxis
 
@@ -756,6 +791,25 @@ No difference in effects between those games and the all-open games
 passed the same correction. Victory availability and a seat's own
 assignment are separate. The tables give effects across all assigned
 lanes within each setting.
+
+### The two finalists in later tournaments
+
+Two more batches with rotating victories supplied 18,804 games on
+disjoint seeds. #7187 appeared before the two challengers were
+selected. #7230 appeared afterward. Compare the named version with
+the whole family off. Use any victory on any assignment and combine
+by inverse variance. A negative number favors switching the rule off.
+
+| Rule on versus off, percentage points | #7187, 9,142 games | #7230, 9,662 games | Pooled (SE) |
+|---|---:|---:|---:|
+| `campus-claims-the-free-slot-2` | −0.54 | −1.17 | −0.87 (0.33) |
+| `culture-cold-war-window` | +0.39 | −0.03 | +0.18 (0.26) |
+
+Both batches favor withholding the Campus rule in that population.
+The civic window has little support in the second batch. A live
+Science seat already has several complementary district policies.
+The paired tests below check the marginal effect on the specific
+seat with all those policies in place.
 
 ### Which victories ended the tournaments?
 
@@ -1661,3 +1715,190 @@ paired decisions). Two gains and zero losses give p = 0.50. Given
 that it was picked for having the strongest win result among dozens
 of deletions, this is weak evidence for restoring it. Its Science
 estimate points the other way.
+
+## Independent results
+
+**No individual change cleared the assigned-win threshold.** Each
+comparison uses all 2,560 maps, including early losses. The three
+lists in each lane share maps and civilizations, with 15,360 completed
+plays in all. Only the first two rows have a prespecified decision rule,
+two-sided exact p < 0.025 each. The two group returns answer the
+broader question about the cuts. They share the same controls.
+
+| Change on `6de84ad3c1` | Assigned wins | Gained | Lost | Difference in points [conservative 95% interval] | Exact p |
+|---|---:|---:|---:|---:|---:|
+| Science, withhold free-slot Campus 2 | 240 → 261 | 160 | 139 | +0.82 [−1.30, +2.94] | 0.247 |
+| Culture, restore Cold War window | 123 → 129 | 49 | 43 | +0.23 [−0.99, +1.45] | 0.602 |
+| Science, restore 15 fields | 240 → 244 | 154 | 150 | +0.16 [−1.98, +2.29] | 0.863 |
+| Culture, restore 20 fields | 123 → 94 | 68 | 97 | −1.13 [−2.73, +0.47] | 0.029 |
+
+Science won only by Science. The Culture control had 124 wins by any
+route, the window 129 and the group return 96. The primary gains are
+small compared with the number of maps that change winners. Withholding
+the Campus priority helps in 160 places where the current choice loses,
+yet reverses 139 existing wins. Removing any one map leaves a net
+gain between 0.78 and 0.86 points. That rules out a single lucky map
+explaining the result. Sampling uncertainty over many maps remains.
+
+### The Campus choice costs expansion
+
+| Science, paired observations | Control | Withhold free-slot Campus 2 |
+|---|---:|---:|
+| Cities at t100, 2,534 pairs | 7.93 | 8.69 |
+| Population at t100 | 47.82 | 54.13 |
+| Campuses at t100 | 6.17 | 5.64 |
+| Production per turn at t100 | 120.51 | 139.88 |
+| Science per turn at t100 | 97.77 | 100.36 |
+| Chemistry by t140, all 2,560 | 1,836 | 1,992 |
+| Rocketry by t150 | 1,493 | 1,689 |
+| Alive when the game was decided or ended | 2,483 | 2,527 |
+| Mean landing, cap 251 | 222.38 | 217.47 |
+| Science wins by t188 | 33 | 55 |
+| Science wins by t200 | 127 | 154 |
+
+Fewer Campuses coincided with **more** Science at t100. The seat
+had 6.31 more population [5.96, 6.67] and 19.37 more Production per
+turn [18.30, 20.45]. It gained 63 survivors and lost 19. The net
+survival gain was 1.72 points [0.60, 2.83]. The recorded orders give
+a plausible mechanism for this advantage. The freed queue can build
+a Granary or Builder. The test changes the queue priority, so it
+cannot assign the benefit to a particular replacement.
+
+A landing came 4.91 turns earlier on average [4.42, 5.39]. Only
+0.47 turns of the gain accrued by t200. Of the 12,560 turns saved
+in total, 10,474 came on maps that neither seat won by Science.
+Of 406 landings by t200 with the priority off, 252 were already too
+late. Even the control had 159 late landings among 286. Raising the
+chance of an early finish is more valuable than shortening a flight
+that ends after a rival has won.
+
+The full restoration saved 0.31 turns [−0.22, 0.84] and lost five
+survivors on balance. It left the free-slot Campus rule on.
+
+### The civic window helps more seats start touring
+
+| Culture, paired observations | Control | Restore Cold War window |
+|---|---:|---:|
+| Cold War by t145, all 2,560 | 962 | 915 |
+| Targeted Tourism by t155 | 1,056 | 1,191 |
+| Alive when the game was decided or ended | 2,461 | 2,466 |
+| Faith per turn at t150, 2,465 pairs | 107.34 | 109.41 |
+| Tourism per turn at t150 | 155.12 | 177.86 |
+| Mean share of visitor target at decision, 2,518 pairs | 27.89% | 30.28% |
+| Reached at least half of target at decision | 437 | 492 |
+| Reached at least three quarters | 227 | 237 |
+
+As in discovery, fewer seats reached Cold War by t145, yet 135 more
+produced targeted Tourism by t155. The window gained 2.39 points of
+progress [1.62, 3.17]. Of this, 2.15 came from the visitor count and
+0.25 from a change in the target, subject to rounding. The improvement
+falls away near the winning threshold. The two lists had identical
+game records on 747 maps. Count all of them in the win comparison.
+
+Restoring the whole group took progress down by 1.61 points
+[−2.68, −0.53] on 2,500 common decisions. Seats at three quarters
+of target fell from 227 to 177. That agrees with the direction of
+the loss in wins. The p-value of 0.029 for the group is exploratory
+and does not justify attributing the harm to any individual policy.
+
+### Time and computing cost
+
+Pair the same blocks of 32 maps with equal worker counts. All 80
+blocks matched in each comparison. The table gives geometric means
+of trial divided by control, expressed as percentage changes. Measure
+process CPU time over the whole simulation. Turn counts include
+Science play after the first victory.
+
+| Change | CPU per game | CPU per simulated turn | Median change per turn |
+|---|---:|---:|---:|
+| Science, withhold free-slot Campus 2 | +0.56% | +2.26% | +1.79% |
+| Culture, restore Cold War window | +1.06% | +1.15% | +0.88% |
+| Science, restore 15 fields | +0.12% | +0.23% | −0.07% |
+| Culture, restore 20 fields | −0.24% | −0.39% | +0.20% |
+
+The Science seat with the rule off manages a larger empire and
+finishes sooner. Both can affect these numbers. Contention and a
+pause make elapsed time especially unreliable. These measurements
+include the cost of playing different positions and all five rivals.
+
+### Do the results travel across builds?
+
+Only the **same first 288 maps** of the independent sample appear
+below. Each entry counts assigned first victories. The single change
+is always withholding the Campus priority or returning the civic
+window. The group restores the missing fields on each build.
+
+| Build | Science control | Single | Group | Culture control | Single | Group |
+|---|---:|---:|---:|---:|---:|---:|
+| Earlier, `52c42b5353` | 29 | 35 | 25 | 26 | 25 | 14 |
+| Primary, `6de84ad3c1` | 29 | 32 | 22 | 17 | 15 | 9 |
+| Standard mode, `b85bbe9d4c` | 19 | 29 | 32 | 17 | 14 | 6 |
+
+The Science single change saved 3.34, 4.26 and 4.93 turns on these
+maps. Its win estimate stayed positive. The whole Science group
+went from seven fewer wins to 13 more in the last comparison.
+That change of 6.94 points [1.55, 12.34] deserves attention. The
+last build also lost ten control wins and changed the group itself.
+It shows how sensitive the result is to deployment and game rules.
+Restoring the group on that build saved only 0.01 turns, and 25
+of its 32 landings by t200 happened after a rival won. Repeated
+maps and many exploratory comparisons make the 23 gains against
+10 losses (p = 0.035) weak grounds for deploying that group.
+
+The Culture group lost wins on all three builds. The individual
+window also lost one to three wins on these particular maps, despite
+its small positive estimate over all 2,560. Pooling the repeats would
+give these maps extra weight.
+
+### What to optimize against Firaxis
+
+The restored T11 games with the same victory settings put a rival
+Science win at median t188 on Science assignments and t186 on Culture
+assignments. The primary simulator controls give t186 and t185.
+The closeness of these deadlines hides an important difference.
+At t100 the Science controls averaged 120 Production against 86
+in the live cohort. Culture controls averaged 37 Faith per turn
+against nine. The largest known rival by city count averaged under
+six cities in both simulations and nearly nine in the live games.
+These differences limit how well a win estimate transfers.
+
+* **Science** has the better individual lead. Test freeing the
+  Campus slot only on this assignment, tracking t100 Production,
+  Rocketry by t150, time from launch to the first acceleration and
+  first Science victories. Count any-route victories and survival
+  alongside them. Removing the line from
+  [the Science list](../../deploy/lane-force-on/science.txt) alone
+  would leave the rule on through the
+  [shared list](../../deploy/live-force-on.txt). Removing it globally
+  would change other seats, including Culture.
+* **Culture** should retain the existing Holy Site priority. Track
+  first concerts, the visitor gap to the leading defender and how
+  often a seat already halfway there closes the gap. The window
+  helped the middle of the race. There is little evidence yet for
+  making it the default. Keep the broad group out.
+
+The simulation pins precede later changes including Space Race
+project accounting (#7264) and concert venues (#7126). This study
+makes no claim of a win gain on those builds or in a live game.
+
+## Repeat the analysis
+
+From a checkout containing the [archive](2026-12-12-victory-gene-recovery.evidence.tar.xz),
+run the following with Python 3.11 or later.
+
+```sh
+tmp=$(mktemp -d)
+tar -xJf docs/eval/2026-12-12-victory-gene-recovery.evidence.tar.xz -C "$tmp"
+E="$tmp/victory-gene-recovery"
+export PYTHONPATH="$PWD/tools:$E"
+python3 -B "$E/audit.py"
+python3 -B tools/victory_gene_recovery.py compare \
+  "$E/paired/confirm/science/base.jsonl" \
+  "$E/paired/confirm/science/no_campus-claims-the-free-slot-2.jsonl"
+```
+
+Read `$E/README.md` for source verification and replay instructions.
+`$E/design.md` records the sequence of choices and the distinct map
+sets. `$E/paired/confirm/comparisons.csv` gives the four main rows.
+The archive SHA-256 is
+`e593f68a57c9ec002432f32f6377010a2c6a710440b3febddf50fe9ceb65acf6`.
