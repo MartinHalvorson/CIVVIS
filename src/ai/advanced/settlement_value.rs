@@ -599,12 +599,14 @@ impl AdvancedAi {
             if !atlas.matches(g, inputs, explored) {
                 atlas.restart(g, inputs, explored);
                 if settlement_atlas_audit() {
-                    let kept: Vec<(Pos, f64)> = atlas
+                    let mut kept: Vec<(Pos, f64)> = atlas
                         .values
                         .iter()
                         .map(|(&pos, &value)| (pos, value))
                         .collect();
                     drop(atlas);
+                    // Keep the same diagnostic order as the ordered map.
+                    kept.sort_unstable_by_key_shared(|&(pos, _)| pos);
                     self.audit_settlement_atlas(g, pid, &kept);
                     atlas = self.settlement_atlas.borrow_mut();
                 }
@@ -1427,7 +1429,7 @@ impl AdvancedAi {
         from: Pos,
         radius: i32,
         prefilter_limit: Option<usize>,
-        score_cache: Option<&mut BTreeMap<Pos, f64>>,
+        score_cache: Option<&mut SettlementScores>,
     ) -> Vec<(Pos, f64)> {
         self.settle_sites_scanning(
             g,
@@ -1472,7 +1474,7 @@ impl AdvancedAi {
         from: Pos,
         radius: i32,
         prefilter_limit: Option<usize>,
-        score_cache: Option<&mut BTreeMap<Pos, f64>>,
+        score_cache: Option<&mut SettlementScores>,
         stop_at_first: bool,
         include_emergency: bool,
     ) -> Vec<(Pos, f64)> {

@@ -76,17 +76,34 @@ jobs:
   # rest: such a job has no check run until they finish, so during a re-run
   # the required name would still be showing the previous attempt's verdict.
   scope:
-    # Starts the three Rust jobs, or none of them when the change cannot
-    # affect the Rust artifact. Same zero-diff guard as cargo-test.
-    if: github.event_name != 'pull_request' || github.event.pull_request.changed_files > 0
+    # Starts the three Rust jobs of a pull request, or none of them when the
+    # change cannot affect the Rust artifact. Same zero-diff guard as
+    # cargo-test.
+    #
+    # ★ NOT ON A PUSH. A push to `main` always runs the suite, so this job
+    # had nothing to decide there and no step of it ran. But a job with no
+    # steps still waits for a runner, and the three Rust jobs wait for this
+    # job (`needs:`), so on a push they joined the queue one wait behind
+    # `cargo-test`. When runners are short that wait is long, `cargo-test`
+    # finishes first, and its last step then holds a runner, doing nothing,
+    # until the three are done. Measured 2026-12-13 over five hours: 23 of
+    # the 60 `cargo-test` jobs on `main` waited more than a minute there, up
+    # to 29 minutes each and 5.7 runner-hours in all (a third of those jobs'
+    # whole time), nearly all of it in the two hours when the account's forty
+    # runners were all taken and as many jobs again were queued. On pull
+    # requests, where this job has work to do, it was 0.9 runner-hours over
+    # 114 jobs. Skipped, the job needs no runner, and the three are queued
+    # with the run (#7486: a job whose needed job was skipped does run, given
+    # the condition they carry below).
+    if: github.event_name == 'pull_request' && github.event.pull_request.changed_files > 0
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
       rust_gate: ${{ github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true' }}
     steps:
       # The decision reads two trees and two tools, so check out only the
-      # tools and the action. A push to `main` always runs the suite and needs
-      # neither.
+      # tools and the action. (Each step still says it is a pull request's,
+      # as it did when a push started this job too.)
       - uses: actions/checkout@v4
         if: github.event_name == 'pull_request'
         with:
@@ -283,6 +300,7 @@ jobs:
           python3 tools/ci_gate.py \
             --rust-gate "${{ github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true' }}" \
             --needs repository-ratchets \
+            --pull-request-only scope \
             --rust-lane rust-target-tests \
             --rust-lane rust-tool-tests \
             --rust-lane rust-warnings \
@@ -424,7 +442,13 @@ jobs:
   # `scope`. Each compiles with the environment `cargo-test` compiles with.
   rust-target-tests:
     needs: scope
-    if: needs.scope.outputs.rust_gate == 'true'
+    # On a pull request, what `scope` decided. On a push, always: `scope` is
+    # skipped there, and a job whose needed job was skipped runs only if its
+    # own condition calls a status function, which is all `!cancelled()` is
+    # here for. Where `scope` fails, its output is empty and this job does
+    # not run; `cargo-test` then fails on both counts. The same line is on
+    # the other two Rust jobs.
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.scope.outputs.rust_gate == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -445,7 +469,7 @@ jobs:
 
   rust-tool-tests:
     needs: scope
-    if: needs.scope.outputs.rust_gate == 'true'
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.scope.outputs.rust_gate == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -460,7 +484,7 @@ jobs:
 
   rust-warnings:
     needs: scope
-    if: needs.scope.outputs.rust_gate == 'true'
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.scope.outputs.rust_gate == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
