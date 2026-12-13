@@ -9222,6 +9222,15 @@
           "outgrown-army-holds-the-claims-2": null
         }
       },
+      "outgunned-peace-learns-the-upgrade": {
+        "rule_on": [],
+        "head": null,
+        "ships": null,
+        "versions": {
+          "outgunned-peace-learns-the-upgrade": null,
+          "outgunned-peace-learns-the-upgrade-2": null
+        }
+      },
       "parity-upgrades-before-it-buys": {
         "rule_on": [
           "parity-upgrades-before-it-buys-2"
@@ -9465,6 +9474,15 @@
         "versions": {
           "siege-tier-yields-to-the-bombers": null,
           "siege-tier-yields-to-the-bombers-2": null
+        }
+      },
+      "spared-soldiers-come-to-every-city": {
+        "rule_on": [],
+        "head": null,
+        "ships": null,
+        "versions": {
+          "spared-soldiers-come-to-every-city": null,
+          "spared-soldiers-come-to-every-city-2": null
         }
       },
       "spreaders-spread-before-they-chart": {

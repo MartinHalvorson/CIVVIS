@@ -5628,6 +5628,15 @@ pub const GENES: &[Gene] = &[
     // barbarian boards and met its first major at t100. See
     // `advanced/barbarian_front_keeps_the_settlers.rs`.
     Gene { tag: "barbarian-front-keeps-the-settlers", field: "barbarian_front_keeps_the_settlers", kind: Kind::OptIn, enable: AdvancedAi::enable_barbarian_front_keeps_the_settlers, disable: AdvancedAi::disable_barbarian_front_keeps_the_settlers },
+    // `air-surge-needs-the-edge` (2026-12-12): the surge's Strike phase
+    // declared through the ungated opening, asking only for a capture. All
+    // seven surge declarations in the 12-11/12 live Domination duels came in
+    // lost games, at 0.18-1.04 times the rival's military and 0.16-0.89 times
+    // its Production (civvis-t12-20261212T213548Z declared at 0.45 and 0.32
+    // with no bomber in range, was nuclear-struck from t208 and refused peace
+    // nine times to t248); the two of the won six-player game came at 3.0 and
+    // 1.7. See `advanced/air_surge_needs_the_edge.rs`.
+    Gene { tag: "air-surge-needs-the-edge", field: "air_surge_needs_the_edge", kind: Kind::OptIn, enable: AdvancedAi::enable_air_surge_needs_the_edge, disable: AdvancedAi::disable_air_surge_needs_the_edge },
     // ---- append: c-d ------------------------------------------------
     // `diplo-wonder-takes-skyscrapers`: while a city builds a wonder worth
     // Diplomatic Victory points, Skyscrapers leads the strategic policy pass.
@@ -6541,6 +6550,13 @@ pub const GENES: &[Gene] = &[
     // raided the Maya at 2.1 times their power and 0.73 times their score
     // and ended eliminated. See `advanced/edge_raid_spares_a_richer_neighbour.rs`.
     Gene { tag: "edge-raid-spares-a-richer-neighbour", field: "edge_raid_spares_a_richer_neighbour", kind: Kind::OptIn, enable: AdvancedAi::enable_edge_raid_spares_a_richer_neighbour, disable: AdvancedAi::disable_edge_raid_spares_a_richer_neighbour },
+    // `fuel-units-wait-for-the-income` (2026-12-12): a unit whose fuel
+    // stockpile is empty does not heal on the host (13 of 1,167 turns against
+    // 360 of 552). 47 of the 73 live games of 12-11/12 that fielded a burner
+    // ran a fuel below 1 for ten turns or more, in every lane, and 73% of
+    // those unit-turns were an army burning more than the empire produced.
+    // See `advanced/fuel_units_wait_for_the_income.rs`.
+    Gene { tag: "fuel-units-wait-for-the-income", field: "fuel_units_wait_for_the_income", kind: Kind::OptIn, enable: AdvancedAi::enable_fuel_units_wait_for_the_income, disable: AdvancedAi::disable_fuel_units_wait_for_the_income },
     // ---- append: g-k ------------------------------------------------
     // `heritage-tourism-takes-the-held-art`: a Culture seat housing Art and
     // Artifacts worth 8+ Tourism a turn puts Heritage Tourism first, and the
@@ -6888,6 +6904,13 @@ pub const GENES: &[Gene] = &[
     // our power, research takes the standing army's upgrade. Opt-in; see
     // `advanced/outgunned_peace_learns_the_upgrade.rs`.
     Gene { tag: "outgunned-peace-learns-the-upgrade", field: "outgunned_peace_learns_the_upgrade", kind: Kind::OptIn, enable: AdvancedAi::enable_outgunned_peace_learns_the_upgrade, disable: AdvancedAi::disable_outgunned_peace_learns_the_upgrade },
+    // `outgunned-peace-learns-the-upgrade-2` (2026-12-13): live Immortal Science
+    // seat civvis-t12-20261213T004108Z: after Rocketry (t152) version 1 held the
+    // research slot for Siege Tactics through Composites (t155-t180) while Nubia,
+    // landing projects from t141, launched its Exoplanet; Advanced Flight came at
+    // t185. Version 2 yields on a Science seat once a rival has landed a space
+    // project. See `advanced/outgunned_peace_learns_the_upgrade_2.rs`.
+    Gene { tag: "outgunned-peace-learns-the-upgrade-2", field: "outgunned_peace_learns_the_upgrade_2", kind: Kind::OptIn, enable: AdvancedAi::enable_outgunned_peace_learns_the_upgrade_2, disable: AdvancedAi::disable_outgunned_peace_learns_the_upgrade_2 },
     // ---- append: p-r ------------------------------------------------
     // Live T11/T12 2026-12-05/06: in 42 games the Science Plaza's tier claim
     // (the Ancestral Hall, then the Intelligence Agency) went back over the
@@ -7243,6 +7266,14 @@ pub const GENES: &[Gene] = &[
     // "Slotted total war over retainers" at t155; all 12 cities short by
     // t200. See `advanced/retainers_leads_an_amenity_crisis.rs`.
     Gene { tag: "retainers-leads-an-amenity-crisis", field: "retainers_leads_an_amenity_crisis", kind: Kind::OptIn, enable: AdvancedAi::enable_retainers_leads_an_amenity_crisis, disable: AdvancedAi::disable_retainers_leads_an_amenity_crisis },
+    // `rear-cities-industrialize-through-the-war` (2026-12-12): in 15 lost
+    // live Domination games of 12-11/12, 51% of the city-turns with an
+    // Industrial Zone, a Workshop and Industrialization had no Factory (22%
+    // in the 6 won), and 42% of those trained a soldier: at war with a major
+    // a soldier keeps its queue against both industry claims, and the war
+    // hold (29% of turns from t100) stops them in every city. See
+    // `advanced/rear_cities_industrialize_through_the_war.rs`.
+    Gene { tag: "rear-cities-industrialize-through-the-war", field: "rear_cities_industrialize_through_the_war", kind: Kind::OptIn, enable: AdvancedAi::enable_rear_cities_industrialize_through_the_war, disable: AdvancedAi::disable_rear_cities_industrialize_through_the_war },
     // ---- append: s-s ------------------------------------------------
     // `space-person-is-worth-the-wait`: the four space-race people were offered
     // 104 times in T11/T12 2026-12-05..08 and we took 31; holding their cost
@@ -7405,6 +7436,16 @@ pub const GENES: &[Gene] = &[
     // The capital's two-tile limit, at every city of ours. See
     // `advanced/spared_soldiers_come_to_the_capital.rs`.
     Gene { tag: "spared-soldiers-come-to-every-city", field: "spared_soldiers_come_to_every_city", kind: Kind::OptIn, enable: AdvancedAi::enable_spared_soldiers_come_to_every_city, disable: AdvancedAi::disable_spared_soldiers_come_to_every_city },
+    // `spared-soldiers-come-to-every-city-2` (2026-12-12): self-play batches
+    // e8e4 and a9ce (9,142 and ~9,200 games, clustered by game) read
+    // `spared-soldiers-come-to-every-city` at +1.2 points of wins (z +2.3)
+    // with `anvil-spares-the-one-blow` on and the Anvil gene at +1.28 (z +2.5)
+    // with it on against -0.27 (z -0.9) without: the pair helps, each alone
+    // does not. Each is drawn on about a quarter of seats, so each gene's own
+    // average reads near zero (+0.07, +0.12) and the curator can never turn
+    // the pair on. Version 2 carries the rewrite itself. See
+    // `advanced/spared_soldiers_come_to_the_capital.rs`.
+    Gene { tag: "spared-soldiers-come-to-every-city-2", field: "spared_soldiers_come_to_every_city_2", kind: Kind::OptIn, enable: AdvancedAi::enable_spared_soldiers_come_to_every_city_2, disable: AdvancedAi::disable_spared_soldiers_come_to_every_city_2 },
     // Live Emperor Rome Score civvis-20261116T005841Z, turn limit 180: led at
     // t170 (1,043 against 1,037) and lost the tally 1,086 to 1,136. Turns
     // 161-180 put 2,346 of 8,169 Production on projects, 621 on a Spaceport

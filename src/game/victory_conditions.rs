@@ -1255,8 +1255,9 @@ fn the_expedition_goes_where_the_survey_reached() {
 }
 
 #[test]
-fn spaceport_projects_model_the_missing_late_game_production_stack() {
-    let g = game_with_capitals(2, 410, 300);
+fn standard_speed_keeps_the_legacy_spaceport_production_estimate() {
+    let mut g = game_with_capitals(2, 410, 300);
+    g.game_speed = GameSpeed::Standard;
     let cid = g.player_city_ids(0)[0];
     let launch = Item::Project {
         project: crate::name!("launch_earth_satellite"),
@@ -1271,6 +1272,77 @@ fn spaceport_projects_model_the_missing_late_game_production_stack() {
         1.0,
         "the production stack applies only to Spaceport projects"
     );
+}
+
+#[test]
+fn online_spaceport_projects_pay_the_speed_scaled_cost_once() {
+    let mut g = game_with_capitals(2, 410, 250);
+    g.game_speed = GameSpeed::Online;
+    let cid = g.player_city_ids(0)[0];
+    for (project, cost) in [
+        (crate::name!("launch_earth_satellite"), 450.0),
+        (crate::name!("launch_moon_landing"), 750.0),
+        (crate::name!("launch_mars_colony"), 900.0),
+        (crate::name!("exoplanet_expedition"), 1050.0),
+        (crate::name!("lagrange_laser_station"), 300.0),
+        (crate::name!("terrestrial_laser_station"), 300.0),
+        (crate::name!("train_astronauts"), 100.0),
+    ] {
+        let item = Item::Project { project };
+        assert_eq!(g.item_cost_for_city(0, cid, &item), cost, "{project}");
+        assert_eq!(g.item_prod_mult(0, cid, Some(&item)), 1.0, "{project}");
+    }
+}
+
+#[test]
+fn online_space_race_bonuses_cover_the_launches_and_lasers() {
+    let mut g = game_with_capitals(2, 410, 250);
+    g.game_speed = GameSpeed::Online;
+    let cid = g.player_city_ids(0)[0];
+    g.turn = 10;
+    g.players[0].governor_roster.insert(
+        "pingala".into(),
+        GovernorState {
+            city: Some(cid),
+            assigned_turn: 0,
+            disabled_until: 0,
+            promotions: ["librarian", "grants", "space_initiative"]
+                .into_iter()
+                .map(String::from)
+                .collect(),
+        },
+    );
+    g.sync_governor_cities(0);
+    assert!(g.governor_established(0, "pingala"));
+    g.players[0].policies.extend([
+        crate::name!("automated_workforce"),
+        crate::name!("integrated_space_cell"),
+    ]);
+    let rate = |game: &Game, project| game.item_prod_mult(0, cid, Some(&Item::Project { project }));
+    // The general project bonus and Pingala apply. Integrated Space Cell
+    // needs a Seaport or Military Academy in this same city.
+    assert!((rate(&g, crate::name!("launch_earth_satellite")) - 1.50).abs() < 1e-9);
+    g.cities
+        .get_mut(&cid)
+        .unwrap()
+        .buildings
+        .push(crate::name!("seaport"));
+    for project in [
+        crate::name!("launch_earth_satellite"),
+        crate::name!("launch_moon_landing"),
+        crate::name!("launch_mars_colony"),
+        crate::name!("exoplanet_expedition"),
+        crate::name!("lagrange_laser_station"),
+        crate::name!("terrestrial_laser_station"),
+    ] {
+        assert!((rate(&g, project) - 1.65).abs() < 1e-9, "{project}");
+    }
+    for project in [
+        crate::name!("train_astronauts"),
+        crate::name!("repair_outer_defenses"),
+    ] {
+        assert!((rate(&g, project) - 1.20).abs() < 1e-9, "{project}");
+    }
 }
 
 #[test]
@@ -2693,6 +2765,43 @@ fn online_congress_uses_the_host_cost_curve_for_actions_and_refunds() {
 }
 
 #[test]
+fn online_congress_respects_the_diplomatic_switch_when_it_sets_the_agenda() {
+    let mut start = game_with_capitals(3, 4_134, 300);
+    start.game_speed = GameSpeed::Online;
+    for era in 2..=8 {
+        let mut enabled = start.clone();
+        enabled.world_era = era;
+        enabled.victory_conditions.diplomatic = true;
+        let mut disabled = enabled.clone();
+        disabled.victory_conditions.diplomatic = false;
+        assert_eq!(
+            enabled.regular_congress_candidates(),
+            disabled.regular_congress_candidates()
+        );
+        enabled.convene_congress();
+        disabled.convene_congress();
+
+        let ordinary = &disabled.congress.as_ref().unwrap().resolutions;
+        let agenda = &enabled.congress.as_ref().unwrap().resolutions;
+        assert_eq!(ordinary.len(), 2);
+        assert!(ordinary.iter().all(|r| r.id != "world_leader"));
+        assert_eq!(ordinary, &agenda[..2]);
+        if era < 5 {
+            assert_eq!(agenda.len(), 2);
+        } else {
+            assert_eq!(agenda.len(), 3);
+            assert_eq!(agenda[2].id, "world_leader");
+        }
+        let id = ordinary[0].id.clone();
+        let choice = ordinary[0].choices[0].clone();
+        assert!(disabled
+            .do_congress_vote(0, "world_leader", "A:0", 1)
+            .is_err());
+        disabled.do_congress_vote(0, &id, &choice, 1).unwrap();
+    }
+}
+
+#[test]
 fn congress_generates_two_stock_outcome_target_proposals_by_era() {
     let mut g = game_with_capitals(3, 4_131, 300);
     g.world_era = 2;
@@ -2824,6 +2933,61 @@ fn enacted_congress_rules_change_core_economy_combat_and_diplomacy() {
     let restored: Game = serde_json::from_str(&serde_json::to_string(&g).unwrap()).unwrap();
     assert_eq!(restored.active_congress_effects, g.active_congress_effects);
     assert!(restored.congress_effect_active("trade_policy", "A", "1"));
+}
+
+#[test]
+fn sovereignty_offers_all_city_state_types_through_the_modern_era() {
+    let mut g = game_with_capitals(2, 4_138, 300);
+    g.world_era = 2;
+    g.game_speed = GameSpeed::Standard;
+    assert!(!g
+        .regular_congress_candidates()
+        .iter()
+        .any(|r| r.id == "sovereignty"));
+    g.game_speed = GameSpeed::Online;
+    g.victory_conditions.diplomatic = false;
+    for era in 2..=8 {
+        g.world_era = era;
+        let pool = g.regular_congress_candidates();
+        let mut matched = pool.into_iter().filter(|r| r.id == "sovereignty");
+        if era > 5 {
+            assert!(matched.next().is_none());
+            continue;
+        }
+        let proposal = matched.next().unwrap();
+        assert!(matched.next().is_none());
+        assert_eq!(
+            proposal.choices,
+            [
+                "A:scientific",
+                "A:religious",
+                "A:trade",
+                "A:cultural",
+                "A:militaristic",
+                "A:industrial",
+                "B:scientific",
+                "B:religious",
+                "B:trade",
+                "B:cultural",
+                "B:militaristic",
+                "B:industrial",
+            ]
+        );
+        g.congress = Some(CongressSession {
+            convened: g.turn,
+            closes: g.turn + 1,
+            resolutions: vec![proposal],
+        });
+        assert!(g.do_congress_vote(0, "sovereignty", "B:0", 1).is_err());
+        let side = if era % 2 == 0 { "A" } else { "B" };
+        g.do_congress_vote(0, "sovereignty", &format!("{side}:trade"), 1)
+            .unwrap();
+        g.turn += 1;
+        g.resolve_congress();
+        assert!(g.congress_effect_active("sovereignty", side, "trade"));
+        assert!(!g.congress_effect_active("sovereignty", side, "scientific"));
+        g.active_congress_effects.clear();
+    }
 }
 
 #[test]
@@ -3927,6 +4091,67 @@ fn every_shipped_source_of_a_diplomatic_victory_point_is_modelled() {
 
 /// A native competition seats itself, scores, and pays its winner.
 ///
+#[test]
+fn space_station_counts_each_completed_campus_replacement_even_when_pillaged() {
+    const ISS: &str = "EMERGENCY_SPACE_STATION";
+    for district in [
+        crate::name!("campus"),
+        crate::name!("seowon"),
+        crate::name!("observatory"),
+    ] {
+        let mut game = game_with_capitals(3, 61_000, 400);
+        game.native_competitions = true;
+        game.world_era = 8;
+        let city = game.player_city_ids(0)[0];
+        let sites = game.nbrs(game.cities[&city].pos);
+        let site = sites[0];
+        let pad = sites[1];
+        let tile = game.map.tiles.get_mut(&site).unwrap();
+        tile.owner_city = Some(city);
+        tile.district_foundation = Some(crate::world::DistrictFoundation {
+            district,
+            cost: 60.0,
+        });
+        assert!(!game.can_score_competition(0, ISS));
+
+        let tile = game.map.tiles.get_mut(&site).unwrap();
+        tile.district_foundation = None;
+        tile.district = Some(district);
+        game.cities
+            .get_mut(&city)
+            .unwrap()
+            .districts
+            .insert(district, site);
+        assert!(game.can_score_competition(0, ISS), "{district}");
+        assert!(!game.can_score_competition(1, ISS));
+        game.open_native_competition();
+        assert_eq!(game.competition.as_ref().unwrap().kind, ISS);
+        game.score_competition_holdings(0);
+        game.score_competition_holdings(1);
+        assert_eq!(game.host_competition(0, ISS).unwrap().ours, 1.0);
+        assert_eq!(game.host_competition(1, ISS).unwrap().ours, 0.0);
+
+        game.turn += 1;
+        game.map.tiles.get_mut(&site).unwrap().pillaged = true;
+        assert!(game.can_score_competition(0, ISS));
+        game.score_competition_holdings(0);
+        assert_eq!(game.host_competition(0, ISS).unwrap().ours, 2.0);
+
+        game.turn += 1;
+        let spaceport = crate::name!("spaceport");
+        let tile = game.map.tiles.get_mut(&pad).unwrap();
+        tile.owner_city = Some(city);
+        tile.district = Some(spaceport);
+        game.cities
+            .get_mut(&city)
+            .unwrap()
+            .districts
+            .insert(spaceport, pad);
+        game.score_competition_holdings(0);
+        assert_eq!(game.host_competition(0, ISS).unwrap().ours, 8.0);
+    }
+}
+
 /// ★★★★★ THE LANE'S MISSING ENGINE. Gathering Storm pays a Diplomatic Victory
 /// Point to the first-place finisher of a scored competition, and CIVVIS had no
 /// way to run one until now; #2167 recorded the gap and this closes it. Off by default,
@@ -3936,8 +4161,8 @@ fn a_native_competition_pays_its_winner_a_diplomatic_victory_point() {
     let mut game = game_with_capitals(3, 61_000, 400);
     game.native_competitions = true;
     game.world_era = 8;
-    // The Space Station competition needs someone holding a Spaceport, which is
-    // what makes it offerable at all.
+    // A Spaceport lets this player score both through holdings and by
+    // training astronauts.
     let city = *game.cities.keys().next().expect("the fixture has a city");
     let pos = game.cities[&city].pos;
     game.cities
@@ -4150,7 +4375,7 @@ fn a_competition_is_offered_only_where_its_project_could_be_built() {
 /// [ICON_GREATPERSON] Great People Points Per Turn". A 29-turn competition
 /// therefore scores in the hundreds rather than in ones and twos, which is what
 /// makes it produce a first place at all: on a count of recruits, two empires
-/// claiming one person each is a tie, and a tie pays nobody.
+/// claiming one person each would give both empires the same score.
 #[test]
 fn the_worlds_fair_scores_the_great_person_points_an_empire_generates() {
     let mut game = game_with_capitals(3, 63_000, 400);
@@ -4377,16 +4602,8 @@ fn the_nobel_peace_prize_needs_sweden_and_scores_the_favor_an_empire_generates()
     );
 }
 
-/// A tie pays nobody.
-///
-/// ⚠ `SCORED_COMPETITION_FIRST_PLACE_REQUIREMENTS` is a single requirement,
-/// `REQUIREMENT_PLAYER_GOT_FIRST_PLACE_IN_EMERGENCY`, and nothing in the
-/// shipped data says how the engine breaks a tie for it. Paying both, paying
-/// the lower player id, or paying whoever scored first would each be a rule
-/// this repository invented — the #2049 mistake — so a tie pays nobody and
-/// spends the lockout.
 #[test]
-fn a_tied_competition_pays_nobody_and_still_spends_its_lockout() {
+fn a_positive_tie_pays_both_leaders_and_still_spends_the_lockout() {
     let mut game = game_with_capitals(3, 64_001, 400);
     game.native_competitions = true;
     game.world_era = 5;
@@ -4407,14 +4624,13 @@ fn a_tied_competition_pays_nobody_and_still_spends_its_lockout() {
 
     game.turn = game.competition.as_ref().unwrap().ends;
     game.close_native_competition();
+    game.close_native_competition();
     for player in &game.players {
+        let winner = player.id < 2;
+        assert_eq!(player.dvp, dvp[player.id] + i64::from(winner));
         assert_eq!(
-            player.dvp, dvp[player.id],
-            "a tie has no first place, so nobody is paid a Diplomatic Victory Point"
-        );
-        assert_eq!(
-            player.diplomatic_favor, favor[player.id],
-            "and nobody is paid the Favor either"
+            player.diplomatic_favor,
+            favor[player.id] + if winner { 50.0 } else { 0.0 }
         );
     }
     assert!(
@@ -4439,7 +4655,8 @@ fn a_tied_competition_pays_nobody_and_still_spends_its_lockout() {
         "a seat that is not in the victory race cannot score a competition"
     );
 
-    // One clear leader is paid.
+    // A new contest has one clear leader.
+    let dvp: Vec<_> = game.players.iter().map(|player| player.dvp).collect();
     game.competition_lockout_until.clear();
     game.turn += 1;
     game.open_native_competition();
@@ -4453,6 +4670,64 @@ fn a_tied_competition_pays_nobody_and_still_spends_its_lockout() {
         "a single highest score is a first place"
     );
     assert_eq!(game.players[1].dvp, dvp[1]);
+}
+
+#[test]
+fn competition_tiers_count_only_positive_scores_and_split_lower_ties_by_player_id() {
+    let mut game = Game::new_full(6, 48, 32, 64_002, 400, 0, false);
+    for (scores, expected_points, expected_favor) in [
+        ([0, 0, -1, 0, 0, 0], [0; 6], [0; 6]),
+        // Two positive scores put the runner-up in Bronze. Four silent
+        // players do not move that score up to Silver.
+        (
+            [0, 8, 0, 0, 1, 0],
+            [0, 2, 0, 0, 0, 0],
+            [0, 100, 0, 0, 50, 0],
+        ),
+        // Equal scores straddling both lower boundaries.
+        (
+            [2, 4, 4, 1, 2, 5],
+            [0, 0, 0, 0, 0, 2],
+            [50, 100, 50, 0, 0, 100],
+        ),
+        // More tied leaders than places in either lower tier.
+        ([6, 6, 6, 6, 6, 6], [2; 6], [100; 6]),
+        (
+            [4, 7, 6, 5, 0, 0],
+            [0, 2, 0, 0, 0, 0],
+            [0, 100, 100, 50, 0, 0],
+        ),
+    ] {
+        let before: Vec<_> = game
+            .players
+            .iter()
+            .map(|p| (p.dvp, p.diplomatic_favor))
+            .collect();
+        game.competition = Some(Competition {
+            kind: "EMERGENCY_CLIMATE_ACCORDS".to_owned(),
+            ends: game.turn + 1,
+            target: None,
+            scores: scores.into_iter().map(f64::from).enumerate().collect(),
+        });
+        game.close_native_competition();
+        assert!(game.competition.is_some());
+        game.turn += 1;
+        game.close_native_competition();
+        assert!(game.competition.is_none());
+        for pid in 0..6 {
+            let p = &game.players[pid];
+            assert_eq!(
+                p.dvp - before[pid].0,
+                expected_points[pid],
+                "{scores:?} seat {pid}"
+            );
+            assert_eq!(
+                p.diplomatic_favor - before[pid].1,
+                f64::from(expected_favor[pid]),
+                "{scores:?} seat {pid}"
+            );
+        }
+    }
 }
 
 /// Nothing is paid on the mirrored path.
@@ -4538,13 +4813,14 @@ fn a_mirrored_competition_pays_nothing_natively() {
 /// flat 25 shipped here until #2379 and appears in no shipped table.
 #[test]
 fn every_competition_that_pays_a_diplomatic_victory_point_is_seated_natively() {
-    let table: Vec<(&str, i64, f64)> = Game::NATIVE_COMPETITIONS
+    let table: Vec<(&str, i64, f64, f64)> = Game::NATIVE_COMPETITIONS
         .iter()
         .map(|competition| {
             (
                 competition.kind,
                 competition.diplomatic_victory_points,
-                competition.first_place_favor,
+                competition.top_tier_favor,
+                competition.bottom_tier_favor,
             )
         })
         .collect();
@@ -4553,18 +4829,18 @@ fn every_competition_that_pays_a_diplomatic_victory_point_is_seated_natively() {
     assert_eq!(
         sorted,
         vec![
-            ("EMERGENCY_CLIMATE_ACCORDS", 2, 100.0),
-            ("EMERGENCY_NOBEL_PRIZE_PEACE", 1, 0.0),
-            ("EMERGENCY_SEND_AID", 2, 100.0),
-            ("EMERGENCY_SEND_MILITARY_AID", 2, 100.0),
-            ("EMERGENCY_SPACE_STATION", 1, 50.0),
-            ("EMERGENCY_WORLDS_FAIR", 1, 50.0),
-            ("EMERGENCY_WORLD_GAMES", 1, 50.0),
+            ("EMERGENCY_CLIMATE_ACCORDS", 2, 100.0, 50.0),
+            ("EMERGENCY_NOBEL_PRIZE_PEACE", 1, 0.0, 0.0),
+            ("EMERGENCY_SEND_AID", 2, 100.0, 50.0),
+            ("EMERGENCY_SEND_MILITARY_AID", 2, 100.0, 50.0),
+            ("EMERGENCY_SPACE_STATION", 1, 50.0, 0.0),
+            ("EMERGENCY_WORLDS_FAIR", 1, 50.0, 0.0),
+            ("EMERGENCY_WORLD_GAMES", 1, 50.0, 0.0),
         ],
         "a competition added or dropped here, or an award changed, is a change \
          to how a Diplomatic victory is won"
     );
-    for (kind, points, _) in &table {
+    for (kind, points, _, _) in &table {
         assert_eq!(
             Game::competition_victory_points(kind),
             *points,

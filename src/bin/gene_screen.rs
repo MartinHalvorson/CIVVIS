@@ -3202,8 +3202,20 @@ fn play_game(
     seed: u64,
     genomes: &[Vec<bool>],
 ) -> Vec<Row> {
+    play_game_with_target(profile, genes, game, seed, genomes, None)
+}
+
+fn play_game_with_target(
+    profile: &Profile,
+    genes: &[Gene],
+    game: usize,
+    seed: u64,
+    genomes: &[Vec<bool>],
+    change: Option<&replay::Target>,
+) -> Vec<Row> {
     let started = Instant::now();
     let cpu_started = thread_cpu_seconds();
+    let request = |index| replay::target_for(seed, index, &profile.target_mix, change);
     // ⭐ THE MASK IS PER GAME, FROM THE SEED: the batch-level set minus the
     // lanes this game's mask closes, score always on.
     let closed: Vec<String> = profile
@@ -3308,9 +3320,7 @@ fn play_game(
                         if profile.seat_pace {
                             ai.set_seat_city_pace();
                         }
-                        if let Some(target) =
-                            civvis::ai::player::target_for(seed, index, &profile.target_mix)
-                        {
+                        if let Some(target) = request(index) {
                             ai.retarget(target);
                         }
                         ai
@@ -3611,8 +3621,8 @@ fn play_game(
             row.claim_crossings = claims.map();
             row.unit_turns = Some(claims.unit_turns);
             row.unordered_unit_turns = Some(claims.unordered_unit_turns);
-            row.player_target = civvis::ai::player::target_for(seed, index, &profile.target_mix)
-                .map_or("civvis", |target| target.as_str())
+            row.player_target = request(index)
+                .map_or("civvis", VictoryTarget::as_str)
                 .to_string();
             row.difficulty = difficulty.clone();
             row.techs_150 = Some(
@@ -8348,6 +8358,8 @@ fn usage() -> ! {
          Pass its original setup flags. Writes one diagnostic JSON document to a new --out path.\n       \
          [--replay-flip SEAT:TAG] toggles one gene outside a version family on one measured seat \
          after the original draw. Requires --replay-game. Seats start at zero.\n       \
+         [--replay-target SEAT:LANE] replaces one measured seat's request with an enabled victory \
+         or civvis after the draw. Requires --replay-game and excludes --replay-flip.\n       \
          the same games the slow way: [--no-kept-yields] derives every city yield a planning view is asked \
          for instead of keeping it between the plan's passes; [--audit-kept-yields] keeps them, derives every \
          reused one again and panics on a difference; neither changes a row\n       \
@@ -8384,8 +8396,10 @@ fn main() {
         std::process::exit(2);
     }
     let games_to_play = number(&args, "--games", 200).max(1) as usize;
-    let replay_game =
-        (present(&args, "--replay-game") || present(&args, "--replay-flip")).then(|| {
+    let replay_game = ["--replay-game", "--replay-flip", "--replay-target"]
+        .iter()
+        .any(|flag| present(&args, flag))
+        .then(|| {
             replay::index(&args, games_to_play).unwrap_or_else(|error| {
                 eprintln!("gene_screen: {error}");
                 std::process::exit(2);
@@ -9054,23 +9068,39 @@ fn main() {
 
     // Validate before opening the output. Both the field and the rivals
     // rotate with the original worker index.
-    let replay_flip = replay_game.and_then(|game| {
-        text(&args, "--replay-flip").map(|value| {
-            let pinned = pinned_seats(players, game, &field);
-            replay::Flip::parse(&value, &tags, &families, |seat| {
-                seat < players
-                    && pinned[seat].is_none()
-                    && !(rivals && rival_offset(players, game, rival_chairs, seat).is_some())
-            })
-            .unwrap_or_else(|error| {
+    let (replay_flip, replay_target) = replay_game.map_or((None, None), |game| {
+        let pinned = pinned_seats(players, game, &field);
+        let measured = |seat: usize| {
+            seat < players
+                && pinned[seat].is_none()
+                && !(rivals && rival_offset(players, game, rival_chairs, seat).is_some())
+        };
+        let flip = text(&args, "--replay-flip").map(|value| {
+            replay::Flip::parse(&value, &tags, &families, measured).unwrap_or_else(|error| {
                 eprintln!("gene_screen: {error}");
                 std::process::exit(2);
             })
-        })
+        });
+        let target = text(&args, "--replay-target").map(|value| {
+            let seed = start_seed + game as u64;
+            let enabled = victory_mask
+                .as_ref()
+                .map_or(victories, |mask| mask.apply(seed, victories));
+            replay::Target::parse(&value, seed, &target_mix, enabled, measured).unwrap_or_else(
+                |error| {
+                    eprintln!("gene_screen: {error}");
+                    std::process::exit(2);
+                },
+            )
+        });
+        (flip, target)
     });
     let out_path = text(&args, "--out").unwrap_or_else(|| match replay_game {
         Some(game) if replay_flip.is_some() => {
             format!("gene_screen-replay-{start_seed}-{game}-flip.json")
+        }
+        Some(game) if replay_target.is_some() => {
+            format!("gene_screen-replay-{start_seed}-{game}-target.json")
         }
         Some(game) => format!("gene_screen-replay-{start_seed}-{game}.json"),
         None => format!("gene_screen-{start_seed}.jsonl"),
@@ -9335,8 +9365,24 @@ fn main() {
         println!("replaying game {game} of {games_to_play}, seed {seed}");
         let mut genomes = draw(game);
         let change = replay_flip.map(|flip| flip.apply(&mut genomes));
-        let rows = play_game(&profile, &genes, game, seed, &genomes);
-        replay::write(&mut out, &header, games_to_play, game, &rows, change).expect("write replay");
+        let rows = play_game_with_target(
+            &profile,
+            &genes,
+            game,
+            seed,
+            &genomes,
+            replay_target.as_ref(),
+        );
+        replay::write(
+            &mut out,
+            &header,
+            games_to_play,
+            game,
+            &rows,
+            change,
+            replay_target.as_ref(),
+        )
+        .expect("write replay");
         out.flush().expect("flush replay");
         println!("diagnostic replay written to {out_path}");
         return;
@@ -9874,10 +9920,11 @@ mod tests {
         let mut row = test_row(17, 0, "1", true);
         row.seed = header.start_seed + 17;
         let mut bytes = Vec::new();
-        replay::write(&mut bytes, &header, 625, 17, &[row], None).unwrap();
+        replay::write(&mut bytes, &header, 625, 17, &[row], None, None).unwrap();
         let doc: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
         assert_eq!(doc["kind"], "gene_screen_replay");
         assert!(doc.get("flip").is_none());
+        assert!(doc.get("target").is_none());
         assert_eq!(doc["batch_games"], 625);
         assert_eq!(doc["game"], 17);
         assert_eq!(doc["seed"], doc["rows"][0]["seed"]);
@@ -9902,9 +9949,10 @@ mod tests {
             let mut row = test_row(17, 1, &genome_string(&genomes[1]), true);
             row.seed = header.start_seed + 17;
             let mut bytes = Vec::new();
-            replay::write(&mut bytes, &header, 625, 17, &[row], Some(change)).unwrap();
+            replay::write(&mut bytes, &header, 625, 17, &[row], Some(change), None).unwrap();
             let doc: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
             assert_eq!(doc["kind"], "gene_screen_replay_flip");
+            assert!(doc.get("target").is_none());
             assert_eq!(
                 doc["flip"],
                 serde_json::json!({
@@ -9916,6 +9964,33 @@ mod tests {
             assert!(serde_json::from_slice::<Header>(&bytes).is_err());
         }
         assert_eq!(genomes, original);
+    }
+
+    #[test]
+    fn a_replay_target_records_the_draw_and_canonical_request_outside_screen_rows() {
+        let header = test_header(&["sample"]);
+        let mut row = test_row(17, 0, "1", true);
+        row.seed = header.start_seed + 17;
+        let target = replay::Target::parse(
+            "0:diplomacy",
+            row.seed,
+            &[None],
+            civvis::game::VictoryConditions::default(),
+            |seat| seat == 0,
+        )
+        .unwrap();
+        let mut bytes = Vec::new();
+        replay::write(&mut bytes, &header, 625, 17, &[row], None, Some(&target)).unwrap();
+        let doc: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(doc["kind"], "gene_screen_replay_target");
+        assert!(doc.get("flip").is_none());
+        assert_eq!(
+            doc["target"],
+            serde_json::json!({"seat": 0, "before": "civvis", "after": "diplomatic"})
+        );
+        assert_eq!(doc["rows"][0]["genome"], "1");
+        assert!(serde_json::from_slice::<Row>(&bytes).is_err());
+        assert!(serde_json::from_slice::<Header>(&bytes).is_err());
     }
 
     /// A synthetic screen: `games` games of three seats over `k` genes, every

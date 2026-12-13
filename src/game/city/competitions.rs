@@ -9,12 +9,48 @@
 //! (`score_*_competition`); and the diplomatic victory points a result
 //! awards.
 //!
-//! Moved verbatim out of the `impl Game` block in `game/city.rs`
-//! (2026-11-05). Methods the rest of `city` calls are `pub(super)`;
-//! methods that were `pub(super)` (all of `game`) are
-//! `pub(in crate::game)`, the same reach; the code is otherwise unchanged.
+//! The native award tiers follow the recorded host standings in
+//! `docs/FIDELITY.md`. A host competition carries its own results.
 
 use super::*;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CompetitionTier {
+    Gold,
+    Silver,
+    Bronze,
+}
+
+/// Only positive scores count toward the cutoffs. Every co-leader takes
+/// Gold. For the lower tiers the host counts places from zero, breaking
+/// ties at a boundary in player ID order.
+fn competition_tiers(
+    scores: &BTreeMap<usize, f64>,
+) -> impl Iterator<Item = (usize, CompetitionTier)> {
+    let mut order: Vec<_> = scores
+        .iter()
+        .filter(|(_, score)| **score > 0.0)
+        .map(|(&player, &score)| (player, score))
+        .collect();
+    order.sort_by_shared(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    let count = order.len();
+    let best = order.first().map_or(0.0, |entry| entry.1);
+    order
+        .into_iter()
+        .enumerate()
+        .map_while(move |(index, (player, score))| {
+            let tier = if score == best {
+                CompetitionTier::Gold
+            } else if index <= count / 4 {
+                CompetitionTier::Silver
+            } else if index <= count / 2 {
+                CompetitionTier::Bronze
+            } else {
+                return None;
+            };
+            Some((player, tier))
+        })
+}
 
 impl Game {
     /// Replace the current live-host competition snapshot. The production
@@ -100,7 +136,8 @@ impl Game {
         NativeCompetitionSpec {
             kind: "EMERGENCY_SPACE_STATION",
             diplomatic_victory_points: 1,
-            first_place_favor: 50.0,
+            top_tier_favor: 50.0,
+            bottom_tier_favor: 0.0,
             scoring: &[
                 CompetitionScoreSource::Project,
                 CompetitionScoreSource::DistrictPerTurn {
@@ -122,7 +159,8 @@ impl Game {
         NativeCompetitionSpec {
             kind: "EMERGENCY_CLIMATE_ACCORDS",
             diplomatic_victory_points: 2,
-            first_place_favor: 100.0,
+            top_tier_favor: 100.0,
+            bottom_tier_favor: 50.0,
             scoring: &[CompetitionScoreSource::Project],
             trigger: NativeCompetitionTrigger::Congress,
             duration: 29,
@@ -134,7 +172,8 @@ impl Game {
         NativeCompetitionSpec {
             kind: "EMERGENCY_WORLD_GAMES",
             diplomatic_victory_points: 1,
-            first_place_favor: 50.0,
+            top_tier_favor: 50.0,
+            bottom_tier_favor: 0.0,
             scoring: &[
                 CompetitionScoreSource::Project,
                 CompetitionScoreSource::BuildingPerTurn {
@@ -156,7 +195,8 @@ impl Game {
         NativeCompetitionSpec {
             kind: "EMERGENCY_WORLDS_FAIR",
             diplomatic_victory_points: 1,
-            first_place_favor: 50.0,
+            top_tier_favor: 50.0,
+            bottom_tier_favor: 0.0,
             scoring: &[CompetitionScoreSource::GreatPersonPointsPerTurn],
             trigger: NativeCompetitionTrigger::Congress,
             duration: 29,
@@ -173,7 +213,8 @@ impl Game {
         NativeCompetitionSpec {
             kind: "EMERGENCY_NOBEL_PRIZE_PEACE",
             diplomatic_victory_points: 1,
-            first_place_favor: 0.0,
+            top_tier_favor: 0.0,
+            bottom_tier_favor: 0.0,
             scoring: &[CompetitionScoreSource::DiplomaticFavorPerTurn],
             trigger: NativeCompetitionTrigger::Congress,
             duration: 29,
@@ -185,7 +226,8 @@ impl Game {
         NativeCompetitionSpec {
             kind: "EMERGENCY_SEND_AID",
             diplomatic_victory_points: 2,
-            first_place_favor: 100.0,
+            top_tier_favor: 100.0,
+            bottom_tier_favor: 50.0,
             scoring: &[
                 CompetitionScoreSource::Project,
                 CompetitionScoreSource::GoldGift,
@@ -200,7 +242,8 @@ impl Game {
         NativeCompetitionSpec {
             kind: "EMERGENCY_SEND_MILITARY_AID",
             diplomatic_victory_points: 2,
-            first_place_favor: 100.0,
+            top_tier_favor: 100.0,
+            bottom_tier_favor: 50.0,
             scoring: &[
                 CompetitionScoreSource::Project,
                 CompetitionScoreSource::GoldGift,
@@ -305,7 +348,7 @@ impl Game {
                 let district = Name::new(district);
                 self.cities
                     .values()
-                    .any(|city| city.owner == pid && city.districts.contains_key(district))
+                    .any(|city| city.owner == pid && self.city_has_district_family(city, district))
             }
             CompetitionScoreSource::BuildingPerTurn { building, .. } => {
                 let building = Name::new(building);
@@ -377,7 +420,7 @@ impl Game {
     /// Turn". Counting recruits instead — which is what CIVVIS did until this
     /// change — reads the same table two orders of magnitude too small, and
     /// leaves a 29-turn competition to be decided by whether two empires each
-    /// happened to claim one person, which is a tie, and a tie pays nobody.
+    /// happened to claim one person, which would put them both in first.
     pub(in crate::game) fn score_great_person_point_competition(
         &mut self,
         pid: usize,
@@ -407,11 +450,13 @@ impl Game {
     /// The `FromDistrict` and `FromBuilding` rows, which pay for *maintaining*
     /// what they name and therefore accrue every turn the competition runs.
     ///
-    /// The International Space Station counts Spaceports at 5 and Campuses at
-    /// 1; the World Games counts Stadiums and Aquatics Centers at 1. Without
-    /// them a competition seated over ground nobody chooses to spend production
-    /// on closes with an empty score table and pays nobody, which is exactly
-    /// what the first native trace recorded.
+    /// The International Space Station awards five points per Spaceport
+    /// and one per Campus each turn. A completed Seowon or Observatory is a
+    /// Campus for this purpose. Pillaged districts still score on the live
+    /// board. A foundation has yet to earn its first point.
+    ///
+    /// The World Games awards one point per Stadium or Aquatics Center.
+    /// These holdings can earn a prize even when nobody trains athletes.
     pub(in crate::game) fn score_competition_holdings(&mut self, pid: usize) {
         // ⚠ Majors only. `begin_turn` runs for every seat, and a city-state
         // holds Campuses like anyone else — but an emergency's members are the
@@ -437,7 +482,9 @@ impl Game {
                     let cities = self
                         .cities
                         .values()
-                        .filter(|city| city.owner == pid && city.districts.contains_key(district))
+                        .filter(|city| {
+                            city.owner == pid && self.city_has_district_family(city, district)
+                        })
                         .count();
                     amount * cities as f64
                 }
@@ -460,12 +507,8 @@ impl Game {
         }
     }
 
-    /// Close a finished competition, paying its winner what Gathering Storm
-    /// pays: the Diplomatic Victory Point, and the Favor beside it.
-    ///
-    /// ⚠ First place only, and ties pay nobody — a tie has no first place, and
-    /// inventing a tiebreak here would be inventing a rule. Nothing is paid on
-    /// the mirrored path either: a host has already counted its own.
+    /// Pay the finished native competition once. A mirrored competition
+    /// lives in `host_competitions` and the host has already paid it.
     pub(in crate::game) fn close_native_competition(&mut self) {
         let Some(running) = self.competition.as_ref() else {
             return;
@@ -474,26 +517,20 @@ impl Game {
             return;
         }
         let spec = Self::native_competition(&running.kind).copied();
-        let award = spec
-            .map(|competition| competition.diplomatic_victory_points)
-            .unwrap_or(0);
         let kind = running.kind.clone();
         let until = self.turn
             + self.standard_duration(spec.map(|competition| competition.lockout).unwrap_or(60));
-        let best = running.scores.values().copied().fold(0.0, f64::max);
-        let winners: Vec<usize> = running
-            .scores
-            .iter()
-            .filter(|(_, score)| **score >= best && best > 0.0)
-            .map(|(pid, _)| *pid)
-            .collect();
-        let favor = spec
-            .map(|competition| competition.first_place_favor)
-            .unwrap_or(0.0);
-        if let [winner] = winners[..] {
-            self.players[winner].dvp += award;
-            self.players[winner].diplomatic_favor += favor;
-            self.add_historic_moment(winner, "MOMENT_PLAYER_EARNED_DIPLOMATIC_VICTORY_POINT");
+        if let Some(spec) = spec {
+            for (pid, tier) in competition_tiers(&running.scores) {
+                self.players[pid].diplomatic_favor += match tier {
+                    CompetitionTier::Gold | CompetitionTier::Silver => spec.top_tier_favor,
+                    CompetitionTier::Bronze => spec.bottom_tier_favor,
+                };
+                if tier == CompetitionTier::Gold {
+                    self.players[pid].dvp += spec.diplomatic_victory_points;
+                    self.add_historic_moment(pid, "MOMENT_PLAYER_EARNED_DIPLOMATIC_VICTORY_POINT");
+                }
+            }
         }
         self.competition = None;
         self.competition_lockout_until.insert(kind, until);
