@@ -132,9 +132,9 @@ pub(crate) const SCIENCE_THREAT_TECH_LEAD_TURN: u32 = 120;
 pub(crate) const DENIAL_SPY_ASSIGN_PRIORITY: i32 = 340;
 
 /// Added to a `disrupt_rocketry` mission run against a threat. The stock
-/// Science table values Tech Boost at 320 and Rocketry disruption at 290,
-/// and the disruption's base success chance is 0.20 against the boost's 0.35,
-/// so nothing under a doubling of the gap ever selects it. This clears it.
+/// Science table values Tech Boost at 320 and Rocketry disruption at 290.
+/// Disruption also needs one higher roll at the same effective level.
+/// The bonus must clear both gaps after weighting by the success chance.
 pub(crate) const DENIAL_SPY_MISSION_PRIORITY: f64 = 700.0;
 
 /// `science-denial-spy-reads-the-leader`: added, on top of

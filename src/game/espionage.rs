@@ -14,6 +14,8 @@
 
 use super::*;
 
+mod operation_odds;
+
 impl Game {
     /// Production, duration, offensive level, defensive level, stolen-boost
     /// bonus, and unrestricted-promotion flag for the espionage layer.
@@ -227,15 +229,17 @@ impl Game {
             .collect()
     }
 
-    pub(super) fn spy_mission_spec(kind: &str) -> Option<(u32, f64)> {
+    /// Gathering Storm UnitOperations.(Turns, BaseProbability). Zero is
+    /// the sentinel for operations with no success roll.
+    fn spy_mission_spec(kind: &str) -> Option<(u32, i64)> {
         match kind {
-            "gain_sources" | "listening_post" => Some((8, 1.0)),
-            "counterspy" => Some((16, 1.0)),
-            "fabricate_scandal" => Some((16, 0.56)),
-            "siphon_funds" | "foment_unrest" => Some((8, 0.56)),
-            "steal_tech_boost" | "sabotage_production" | "neutralize_governor" => Some((8, 0.35)),
-            "great_work_heist" | "disrupt_rocketry" | "breach_dam" => Some((8, 0.20)),
-            "recruit_partisans" => Some((8, 0.10)),
+            "gain_sources" | "listening_post" => Some((8, 0)),
+            "counterspy" => Some((16, 0)),
+            "fabricate_scandal" => Some((16, 13)),
+            "siphon_funds" | "foment_unrest" => Some((8, 13)),
+            "steal_tech_boost" | "sabotage_production" | "neutralize_governor" => Some((8, 14)),
+            "great_work_heist" | "disrupt_rocketry" | "breach_dam" => Some((8, 15)),
+            "recruit_partisans" => Some((8, 16)),
             _ => None,
         }
     }
@@ -571,13 +575,13 @@ impl Game {
     }
 
     pub(crate) fn spy_success_chance(&self, spy_id: u32, mission: &SpyMission) -> f64 {
-        let base = Self::spy_mission_spec(&mission.kind)
-            .map(|(_, chance)| chance)
-            .unwrap_or(0.0);
-        if base >= 1.0 {
-            return 1.0;
+        match Self::spy_mission_spec(&mission.kind) {
+            None => 0.0,
+            Some((_, 0)) => 1.0,
+            Some((_, base)) => {
+                operation_odds::success(base, self.spy_effective_level(spy_id, mission))
+            }
         }
-        (base + 0.10 * self.spy_effective_level(spy_id, mission) as f64).clamp(0.05, 0.95)
     }
 
     fn level_up_spy(&mut self, spy_id: u32) {
