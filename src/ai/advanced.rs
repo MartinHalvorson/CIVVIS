@@ -2056,6 +2056,10 @@ struct SettlementPrefilterMemo {
     scores: crate::fast_map::FastMap<Pos, f64>,
 }
 
+/// Look up a value by plot. Candidate lists, never the buckets here,
+/// determine the visit order and break ties.
+type SettlementScores = crate::fast_map::FastMap<Pos, f64>;
+
 /// The part of a settlement score that does not depend on the settler's
 /// origin or on live unit positions. It is safe to reuse for every city and
 /// settler while the map and city layout remain unchanged. Threat, support,
@@ -2073,7 +2077,7 @@ struct SettlementAtlas {
     /// Changes each time the atlas accepts a new view. A scan borrowing
     /// one immutable board can reuse its validation until the next restart.
     revision: u64,
-    values: BTreeMap<Pos, f64>,
+    values: SettlementScores,
     /// The ground the values were derived on, and every city as
     /// `(id, position, owner)`, as they stood at the last restart.
     ground: Option<SettlementGround>,
@@ -12460,6 +12464,11 @@ pub struct AdvancedAi {
     /// by no more than half its cities plus one keeps its holdouts as campaign
     /// targets. See `advanced/religion_majorities.rs`. Opt-in.
     thin_majority_keeps_the_corps: bool,
+    /// `upkeep-spares-the-amenity-repair`: an Amenity building or district
+    /// goes through `upkeep-waits-for-the-income` while a widespread Amenity
+    /// crisis holds. See `advanced/upkeep_spares_the_amenity_repair.rs`.
+    /// Opt-in.
+    upkeep_spares_the_amenity_repair: bool,
 }
 
 /// Science weight floor at the start of a game, and at its very end.
@@ -13089,6 +13098,8 @@ mod disrupt_waits_for_the_sources;
 /// `unchosen-war-takes-the-first-peace`: see `advanced/unchosen_war_peace.rs`.
 mod unchosen_war_peace;
 
+/// `upkeep-spares-the-amenity-repair`: see `advanced/upkeep_spares_the_amenity_repair.rs`.
+mod upkeep_spares_the_amenity_repair;
 /// `upkeep-waits-for-the-income`: see `advanced/upkeep_waits_for_the_income.rs`.
 mod upkeep_waits_for_the_income;
 

@@ -429,7 +429,7 @@ impl AdvancedAi {
         let unseated = walkers.saturating_sub(claimed.len());
         let rival_cities = Self::holdable_land_threats(g, pid).rival_cities;
         let mut worth_at: BTreeMap<Pos, f64> = BTreeMap::new();
-        let mut score_cache = BTreeMap::new();
+        let mut score_cache = SettlementScores::default();
         let mut shared = SettlementScanShared::default();
         for origin in origins {
             for (site, worth) in self.settle_sites_scanning_shared(
