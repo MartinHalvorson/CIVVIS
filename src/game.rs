@@ -8669,6 +8669,9 @@ pub struct HostMirror {
     /// list — the positive gate beside the refusal cooldown — and
     /// [`Game::item_cost_for_city`] prices from it.
     pub host_buildable: Arc<BTreeMap<u32, BTreeMap<String, HostMenuEntry>>>,
+    /// Spaceport cities where completed Terrestrial Laser Stations need
+    /// more Power than the host reports outside an active project.
+    pub host_laser_power_shortfalls: BTreeSet<u32>,
     /// The HOST's saved work per city on PAUSED units, buildings and projects
     /// (`StateCity::buildable[].pr`, from `BuildQueue:GetUnitProgress`,
     /// `GetBuildingProgress` and `GetProjectProgress`), keyed like
@@ -9847,6 +9850,7 @@ impl From<GameSer> for Game {
                 blocked_production: Arc::new(BTreeMap::new()),
                 blocked_purchases: Arc::new(BTreeMap::new()),
                 host_buildable: Arc::new(BTreeMap::new()),
+                host_laser_power_shortfalls: BTreeSet::new(),
                 host_saved_work: Arc::new(BTreeMap::new()),
                 host_research_quotes: Arc::new(BTreeMap::new()),
                 host_research_base_rules: None,
@@ -10674,6 +10678,7 @@ impl Game {
                 blocked_production: Arc::new(BTreeMap::new()),
                 blocked_purchases: Arc::new(BTreeMap::new()),
                 host_buildable: Arc::new(BTreeMap::new()),
+                host_laser_power_shortfalls: BTreeSet::new(),
                 host_saved_work: Arc::new(BTreeMap::new()),
                 host_research_quotes: Arc::new(BTreeMap::new()),
                 host_research_base_rules: None,

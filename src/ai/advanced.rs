@@ -7509,6 +7509,10 @@ pub struct AdvancedAi {
     /// near the capital. See `advanced/duel_war_learns_the_castle_2.rs`.
     /// Opt-in.
     duel_war_learns_the_castle_2: bool,
+    /// `delegated-settler-asks-the-walker`: the delegated city governor
+    /// starts a Settler only from a city the site gate would admit one from.
+    /// Opt-in gene; see `advanced/delegated_settler_asks_the_walker.rs`.
+    delegated_settler_asks_the_walker: bool,
     // ---- append: e-f ------------------------------------------------
     /// `faith-strike-wipes-the-spreaders`: declare on a rival faith on the
     /// turn several of its spreaders can be condemned at once. See
@@ -12260,6 +12264,11 @@ pub struct AdvancedAi {
     /// friendship. See `advanced/tribute_buys_the_friendship.rs`. Off by
     /// default.
     tribute_buys_the_friendship: bool,
+    /// `unique-improvement-closes-the-dark-age`: a seat one to four Era
+    /// Score short of a Normal Age near the era's close prices its first
+    /// unique improvement above the Builder's other jobs. See
+    /// `advanced/unique_improvement_closes_the_age.rs`. Opt-in.
+    unique_improvement_closes_the_dark_age: bool,
     /// `unique-unit-closes-the-dark-age`: a seat one to four Era Score short
     /// of a Normal Age researches and trains or buys its first unique unit
     /// before the era closes. See `advanced/unique_unit_closes_the_age.rs`.
@@ -13459,6 +13468,7 @@ mod guns_stay_out_of_reach;
 mod guru_walks_to_the_wounded;
 /// `risk-is-priced`: see `advanced/priced_risk.rs`.
 pub(super) mod priced_risk;
+mod unique_improvement_closes_the_age;
 mod unique_unit_closes_the_age;
 /// `one-owner-per-unit`: which claim owns each military unit, the crossings
 /// census, and the gene that refuses them. See `advanced/unit_owner.rs`.
@@ -14172,6 +14182,9 @@ mod hint_runs_the_claims;
 /// `advanced/early_city_distance.rs`.
 mod early_city_distance;
 
+/// `delegated-settler-asks-the-walker`: the delegated governor's Settlers
+/// pass the same gate. See `advanced/delegated_settler_asks_the_walker.rs`.
+mod delegated_settler_asks_the_walker;
 /// `early-archers`: an Archer for every city, the frontier city first, while
 /// the world is Ancient and Classical, and Archery chased until a city can
 /// train one. One opt-in gene; see `advanced/early_archers.rs`.
@@ -17991,7 +18004,10 @@ impl AdvancedAi {
             self.base.lent_military_floor_base = Some(restore_military);
         }
         if !self.plan_city_target && !self.rapid_city_expansion_2 {
+            // `delegated-settler-asks-the-walker`: `None` with it off.
+            self.base.settler_seat_caps = self.delegated_settler_seat_caps(g, pid);
             self.culture_budgeted_base_cities(g, pid);
+            self.base.settler_seat_caps = None;
             self.base.delegated_wanderer_hold = restore_wanderer_hold;
             self.base.reserve_floor = restore_reserve_floor;
             self.base.prefers_priced_melee = restore_priced_melee;
@@ -18033,7 +18049,10 @@ impl AdvancedAi {
         if self.production_builder_floor {
             self.base.w.builder_per_city = restore_builders.max(PRODUCTION_BUILDERS_PER_CITY);
         }
+        // `delegated-settler-asks-the-walker`: `None` with it off.
+        self.base.settler_seat_caps = self.delegated_settler_seat_caps(g, pid);
         self.culture_budgeted_base_cities(g, pid);
+        self.base.settler_seat_caps = None;
         self.base.delegated_wanderer_hold = restore_wanderer_hold;
         self.base.reserve_floor = restore_reserve_floor;
         self.base.prefers_priced_melee = restore_priced_melee;
@@ -23380,7 +23399,7 @@ impl AdvancedAi {
             });
             let science_endgame_commitment = committed.as_ref().is_some_and(|(_, item)| {
                 Self::production_commitment_is_legal(g, pid, cid, item)
-                    && self.science_endgame_queue_authoritative(g, pid, item)
+                    && self.science_endgame_queue_authoritative(g, pid, cid, item)
             });
             // The physical-person planner runs before this governor. Its
             // fresh district has no banked production yet and can score far
@@ -24597,7 +24616,8 @@ impl AdvancedAi {
         }
         preview.reapply_confirmed_defense_queue(&mut board, pid, breach_defender.as_ref());
         preview.resite_bulldozing_districts(&mut board, pid);
-        board.cities.get(&city)?.queue.first().cloned()
+        let choice = board.cities.get(&city)?.queue.first()?;
+        Some(preview.powered_laser_hint(&board, pid, city, choice))
     }
 
     /// The army target, raised while a war is running to account for the enemy
@@ -29288,6 +29308,9 @@ impl AdvancedAi {
             for action in actions {
                 let _ = g.apply(pid, &action);
             }
+            // `defend-force-holds-the-city`: the hold drew its posts on the
+            // proposal; a soldier whose orders were held back never took its post.
+            self.drop_unheld_posts(&proposed, g);
         } else {
             g.with_deferred_visibility_pool(pool.as_deref(), |g| self.take_turn_inner(g, pid));
         }

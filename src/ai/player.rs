@@ -322,6 +322,9 @@ pub fn take_turn(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
             &mut ai.refused_city_sites,
         );
         ai.reconcile_observed_movement(game, movement_memory, &executed_movement);
+        // The hold drew its posts on the view; a post whose orders the
+        // executor did not carry to the board is not held.
+        ai.drop_unheld_posts(&view, game);
         // `refusals-alone-reopen-the-turn`: ground the orders explored, a unit
         // or city they created and a strike's rolled outcome no longer each
         // buy a fresh view and a second plan of the whole turn; an order the

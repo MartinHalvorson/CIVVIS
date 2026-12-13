@@ -439,15 +439,27 @@ developer tools' tests; `rust-warnings` holds the crate at zero compiler
 warnings. The last step of `cargo-test` (`tools/ci_gate.py`) reads the other
 jobs of the same run and fails unless each passed, so a red sibling is a red
 `cargo-test`. When a pull request's `cargo-test` fails on its last step, the
-failure to read is the sibling job it names. A new job added to `tests.yml`
+failure to read is the sibling job it names. The repository's ratchets (the
+gene ledger, the fires gate, the rules and trajectory fidelity checks and the
+rest) are one of those jobs, `repository-ratchets`: it compiles nothing, runs
+on every change and answers in about a minute. A new job added to `tests.yml`
 is held to a pass by that step unless the step names it advisory, and
 `tools/test_ci_gate.py` fails until `FOLDED_CHECKS` or `ADVISORY_CHECKS` in
 `tools/civvis_collab.py` says which it is.
 
-`paired-cost` is built the same way. `paired-cost-baseline` compiles the pull
-request's base commit while `paired-cost` compiles the candidate, and
-`paired-cost` reads that job, downloads its binary and measures both on its
-own runner. A red `paired-cost-baseline` is a red `paired-cost`.
+`paired-cost` is built the same way. `paired-cost-baseline` compiles the
+baseline while `paired-cost` compiles the candidate, and `paired-cost` reads
+that job, downloads its binary and measures both on its own runner. A red
+`paired-cost-baseline` is a red `paired-cost`.
+
+Both gates compare a pull request with the `main` it is merged with: the
+first parent of the merge commit GitHub checks out, which
+`tools/ci_merged_base.py` reads. That is the baseline `paired-cost` races
+against and the commit the Rust-scope decision takes its changed paths from.
+It is not always the base commit the event names. That one lags when `main`
+has just moved (28 of 150 runs on 2026-12-13), and comparing with it counted
+what other pull requests had merged as this one's: a cost or a saving that
+was somebody else's, and the whole Rust suite for a change to documentation.
 
 For about an hour on 2026-07-25 this ran on two self-hosted runners instead.
 That was a workaround for the repository being *private* with unpaid metered
