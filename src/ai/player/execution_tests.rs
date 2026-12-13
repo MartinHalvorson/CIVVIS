@@ -281,7 +281,7 @@ fn a_refused_production_order_is_blocked_in_the_next_frames_view() {
         pos: home,
     };
     assert!(!game.can_produce(0, city, &item));
-    let mut refused = Vec::new();
+    let mut refused = TurnRefusals::default();
     let refresh = execute_observed_action_recorded(
         &mut game,
         0,
@@ -298,13 +298,15 @@ fn a_refused_production_order_is_blocked_in_the_next_frames_view() {
         Some(true),
         "an economic refusal keeps the batch going"
     );
-    assert_eq!(refused, vec![(city, item.clone())]);
+    assert_eq!(refused.production, vec![(city, item.clone())]);
+    assert!(refused.offers.is_empty());
     let mut view = game.player_decision_view(0);
     assert!(view
         .blocked_production
         .get(&city)
         .is_none_or(|blocked| blocked.is_empty()));
-    block_refused_production(&mut view, &refused);
+    view.set_planning_role(crate::game::PlanningRole::Seat);
+    refused.inform(&mut view, 0);
     assert!(view.blocked_production[&city].contains(&Game::production_block_key(&item)));
     assert!(
         game.blocked_production.get(&city).is_none(),
@@ -355,7 +357,7 @@ fn a_refused_city_site_is_blocked_in_every_later_view() {
         0,
         &Action::FoundCity { unit: settler },
         &mut Vec::new(),
-        &mut Vec::new(),
+        &mut TurnRefusals::default(),
         &mut sites,
     );
     assert_eq!(refresh, None, "a refused founding still ends the frame");
@@ -388,7 +390,7 @@ fn a_founding_refused_for_another_reason_blocks_no_site() {
         0,
         &Action::FoundCity { unit: warrior },
         &mut Vec::new(),
-        &mut Vec::new(),
+        &mut TurnRefusals::default(),
         &mut sites,
     );
     assert_eq!(game.players[0].counters["player:refused"], 1);

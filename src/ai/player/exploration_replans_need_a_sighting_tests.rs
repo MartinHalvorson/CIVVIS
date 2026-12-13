@@ -41,7 +41,7 @@ fn reopens(mut game: Game, unit: u32, to: Pos, on: bool) -> Option<bool> {
         0,
         &Action::Move { unit, to },
         &mut Vec::new(),
-        &mut Vec::new(),
+        &mut TurnRefusals::default(),
         &mut BTreeSet::new(),
     );
     assert!(

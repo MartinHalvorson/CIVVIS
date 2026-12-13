@@ -8182,6 +8182,14 @@ pub enum PlanningRole {
     Seat,
 }
 
+/// What a seat has already tried on the real board. Only the terms it
+/// proposed are carried back into planning, never the reason for refusal.
+struct DeclinedOffers {
+    player: usize,
+    turn: u32,
+    terms: Vec<Action>,
+}
+
 /// One host combat simulation, as the mod's `preview` event reports it:
 /// `CombatManager.SimulateAttackInto`'s `COMBAT_STRENGTH` and `DAMAGE_TO` for
 /// both sides, and the defender's `DEFENSE_DAMAGE_TO` (wall damage).
@@ -8933,6 +8941,9 @@ pub struct Game {
     /// reach an authoritative byte; see the `do_end_turn` branches.
     #[serde(skip)]
     planning_role: PlanningRole,
+    /// Private to a discarded seat view and its search branches.
+    #[serde(skip)]
+    declined_offers: Option<Arc<DeclinedOffers>>,
     /// AI turns apply many actions synchronously, with no observer able to
     /// read the half-finished position. Coalesce their full-empire visibility
     /// refreshes and publish the same final observation once at the boundary.
@@ -9649,6 +9660,7 @@ impl From<GameSer> for Game {
             track_fog_memory: true,
             track_war_ledger: true,
             planning_role: PlanningRole::Off,
+            declined_offers: None,
             visibility_batch: VisibilityBatch::default(),
             visibility_suppressed: false,
             rng: s.rng,
@@ -10492,6 +10504,7 @@ impl Game {
             track_fog_memory: true,
             track_war_ledger: true,
             planning_role: PlanningRole::Off,
+            declined_offers: None,
             visibility_batch: VisibilityBatch::default(),
             visibility_suppressed: false,
             rng,
@@ -13891,7 +13904,21 @@ impl Game {
     /// and only on worlds it will discard; a committed game never carries a
     /// role. See [`PlanningRole`] for what each role elides.
     pub fn set_planning_role(&mut self, role: PlanningRole) {
+        if role != PlanningRole::Seat {
+            self.declined_offers = None;
+        }
         self.planning_role = role;
+    }
+
+    pub(crate) fn remember_declined_offers(&mut self, player: usize, terms: &[Action]) {
+        assert_eq!(self.planning_role, PlanningRole::Seat);
+        self.declined_offers = (!terms.is_empty()).then(|| {
+            Arc::new(DeclinedOffers {
+                player,
+                turn: self.turn,
+                terms: terms.to_vec(),
+            })
+        });
     }
 
     /// A standing Encampment remains a combat target at zero HP until a

@@ -195,6 +195,21 @@ impl PaceSample {
     }
 }
 
+/// Refusals observed by this player since the start of its current turn.
+/// A new turn may bring a new price, supplier or treasury.
+#[derive(Default)]
+struct TurnRefusals {
+    production: Vec<(u32, Item)>,
+    offers: Vec<Action>,
+}
+
+impl TurnRefusals {
+    fn inform(&self, view: &mut Game, pid: usize) {
+        block_refused_production(view, &self.production);
+        view.remember_declined_offers(pid, &self.offers);
+    }
+}
+
 pub fn take_turn(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
     // Production orders the authoritative board refused this turn. A view
     // can offer what the board will not build — a wonder site on a strategic
@@ -203,11 +218,11 @@ pub fn take_turn(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
     // so the city ended its turn with an empty queue and its Production was
     // lost. Carried as the same per-city block the live bridge fills from
     // host refusals, for this turn's remaining frames only.
-    let mut refused: Vec<(u32, Item)> = Vec::new();
+    let mut refused = TurnRefusals::default();
     // Re-observe after discovery, combat, or a rejected hypothesis. Never
     // execute the tail of a plan whose actor IDs or tactical facts went stale.
     game.exploration_replans_need_a_sighting = ai.exploration_replans_need_a_sighting_on();
-    let open_view = |ai: &AdvancedAi, game: &Game, refused: &[(u32, Item)]| {
+    let open_view = |ai: &AdvancedAi, game: &Game, refused: &TurnRefusals| {
         let mut view = game.player_decision_view(pid);
         // The view is this seat's private planning world: it is dropped at
         // the end of the frame, and what outlives it is read below — the
@@ -223,7 +238,7 @@ pub fn take_turn(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
         // Measured on `civvis site-bench` at 150-200 turns, seeds 7, 11, 13
         // and 17: 1.6-2.0% of all instructions, every checkpoint identical.
         view.set_planning_role(crate::game::PlanningRole::Seat);
-        block_refused_production(&mut view, refused);
+        refused.inform(&mut view, pid);
         block_refused_city_sites(&mut view, &ai.refused_city_sites);
         // From here to the end of the frame only the plan writes the view,
         // and it writes it through the routes that drop a kept yield. See
@@ -453,7 +468,7 @@ fn execute_frame<'a>(
         finishing,
         ordinary,
         &mut Vec::new(),
-        &mut Vec::new(),
+        &mut TurnRefusals::default(),
         &mut BTreeSet::new(),
     )
 }
@@ -498,7 +513,7 @@ fn execute_frame_recorded<'a>(
     finishing: &super::finishing::WarFinishingVolley,
     ordinary: impl Iterator<Item = &'a (usize, Action)>,
     movement: &mut Vec<(u32, crate::Pos, crate::Pos)>,
-    refused: &mut Vec<(u32, Item)>,
+    refused: &mut TurnRefusals,
     refused_sites: &mut BTreeSet<Pos>,
 ) -> bool {
     let mut changed = false;
@@ -552,7 +567,7 @@ fn execute_observed_action(game: &mut Game, pid: usize, action: &Action) -> Opti
         pid,
         action,
         &mut Vec::new(),
-        &mut Vec::new(),
+        &mut TurnRefusals::default(),
         &mut BTreeSet::new(),
     )
 }
@@ -562,7 +577,7 @@ fn execute_observed_action_recorded(
     pid: usize,
     action: &Action,
     movement: &mut Vec<(u32, crate::Pos, crate::Pos)>,
-    refused: &mut Vec<(u32, Item)>,
+    refused: &mut TurnRefusals,
     refused_sites: &mut BTreeSet<Pos>,
 ) -> Option<bool> {
     if game.current != pid || game.winner.is_some() {
@@ -590,8 +605,14 @@ fn execute_observed_action_recorded(
             .counters
             .entry("player:refused".into())
             .or_default() += 1;
-        if let Action::Produce { city, item } = action {
-            refused.push((*city, item.clone()));
+        match action {
+            Action::Produce { city, item } => refused.production.push((*city, item.clone())),
+            Action::Trade { .. } | Action::ProposeDeal { .. }
+                if !refused.offers.contains(action) =>
+            {
+                refused.offers.push(action.clone());
+            }
+            _ => {}
         }
         // Only the site itself is condemned: the Settler's own tile, read
         // before the order and checked against the board's own founding
@@ -680,6 +701,9 @@ mod tests;
 
 #[cfg(test)]
 mod execution_tests;
+
+#[cfg(test)]
+mod offer_tests;
 
 #[cfg(test)]
 mod plot_refusal_tests;
