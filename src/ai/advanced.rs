@@ -12448,6 +12448,10 @@ pub struct AdvancedAi {
     /// queue. See `advanced/trade_district_spares_the_claimed_zone.rs`.
     /// Opt-in.
     trade_district_spares_the_claimed_zone: bool,
+    /// `winning-capital-calls-every-taker`: the city whose capture wins by
+    /// Domination calls takers from any distance once its walls are down. See
+    /// `advanced/falling_city_takers.rs`. Opt-in.
+    winning_capital_calls_every_taker: bool,
     /// `diplomatic-lead-takes-the-lane` has handed this seat the Diplomatic
     /// lane. Set on the retarget and never cleared, like the retarget;
     /// read only by `handed-lane-keeps-the-competition`.
