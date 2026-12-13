@@ -17,6 +17,9 @@
 use super::*;
 use crate::shared_sort::SharedSort;
 
+#[cfg(test)]
+mod building_quote_tests;
+
 impl Game {
     /// Captured-city decisions are mandatory and exclusive, so callers that
     /// only need to resolve one should not generate the rest of the turn's
@@ -559,7 +562,18 @@ impl Game {
         // district first only to discard those entries was duplicate work on
         // every city. District purchases are the one exception: preserve the
         // stock district-site ordering when a Governor actually enables them.
-        for building in self.rules.buildings.keys() {
+        // A host quote takes precedence even for an item locked in the
+        // model. Without a host menu the Gold quote rejects wonders and
+        // requires can_produce, including the building's unlocks.
+        let host_menu = self.host_purchasable.contains_key(&cid);
+        for (building, spec) in &self.rules.buildings {
+            if !host_menu
+                && (spec.wonder
+                    || spec.purchase_only
+                    || !self.unlocked(pid, &spec.tech, &spec.civic))
+            {
+                continue;
+            }
             if self
                 .building_gold_purchase_cost(pid, cid, building)
                 .is_some_and(|cost| p.gold + f64::EPSILON >= cost)
@@ -696,22 +710,47 @@ impl Game {
                     });
                 }
             }
-            for building in self.rules.buildings.keys() {
-                if self
-                    .building_faith_purchase_cost(pid, cid, building)
-                    .is_some_and(|cost| p.faith + f64::EPSILON >= cost)
-                {
-                    empire.push(Action::BuyBuilding {
-                        city: cid,
-                        building: *building,
-                        currency: "faith".to_string(),
-                    });
-                }
-            }
+            self.push_faith_building_purchases(pid, cid, &mut empire);
         }
         purchases.retain(|action| !self.purchase_action_is_blocked(action));
         empire.retain(|action| !self.purchase_action_is_blocked(action));
         (purchases, empire)
+    }
+
+    /// Narrow the catalogue once per city. The original quote still decides
+    /// eligibility, prerequisites and price in both action menus.
+    fn push_faith_building_purchases(&self, pid: usize, cid: u32, acts: &mut Vec<Action>) {
+        // The host and Valletta can offer buildings without a majority
+        // religion. Otherwise only Jesuit Education and Worship can pay.
+        let worship_only = if self.host_purchasable.contains_key(&cid)
+            || self.grants_city_state_unique_bonus(pid, "Valletta")
+        {
+            false
+        } else {
+            let Some(religion) = self.cities.get(&cid).and_then(|c| self.city_religion(c)) else {
+                return;
+            };
+            self.religion_belief_effect(
+                religion,
+                crate::name!("faith_purchase_science_culture_buildings"),
+            ) <= 0.0
+        };
+        let faith = self.players[pid].faith;
+        for (building, spec) in &self.rules.buildings {
+            if worship_only && spec.worship_belief.is_none() {
+                continue;
+            }
+            if self
+                .building_faith_purchase_cost(pid, cid, building)
+                .is_some_and(|cost| faith + f64::EPSILON >= cost)
+            {
+                acts.push(Action::BuyBuilding {
+                    city: cid,
+                    building: *building,
+                    currency: "faith".to_string(),
+                });
+            }
+        }
     }
 
     /// Purchase-only projection of
@@ -1801,18 +1840,7 @@ impl Game {
                     });
                 }
             }
-            for building in self.rules.buildings.keys() {
-                if self
-                    .building_faith_purchase_cost(pid, cid, building)
-                    .is_some_and(|cost| p.faith + f64::EPSILON >= cost)
-                {
-                    acts.push(Action::BuyBuilding {
-                        city: cid,
-                        building: *building,
-                        currency: "faith".to_string(),
-                    });
-                }
-            }
+            self.push_faith_building_purchases(pid, cid, acts);
         }
     }
 

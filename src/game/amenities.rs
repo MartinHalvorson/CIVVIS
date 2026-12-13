@@ -391,24 +391,20 @@ impl Game {
                 }
             }
         }
+        let local = &self.rules.effect_index.local_amenity_buildings;
         for b in &city.buildings {
+            if !local.contains_name(*b)
+                || city.pillaged_buildings.contains(b)
+                || !self.building_district_is_active(city, b)
+            {
+                continue;
+            }
             let spec = &self.rules.buildings[b];
-            if spec.regional_range > 0 {
-                continue;
-            }
-            // Only a potential local source needs its district checked.
-            let powered = spec.effects.get_name(crate::name!("powered_amenity"));
-            if spec.amenity == 0.0 && powered.is_none() && b != "stadium" {
-                continue;
-            }
-            if city.pillaged_buildings.contains(b) || !self.building_district_is_active(city, b) {
-                continue;
-            }
             supply += spec.amenity;
             if b == "stadium" {
                 supply += self.policy_effect(city.owner, crate::name!("stadium_amenity"));
             }
-            if let Some(powered_amenity) = powered {
+            if let Some(powered_amenity) = spec.effects.get_name(crate::name!("powered_amenity")) {
                 if self.city_is_powered(city) {
                     supply += powered_amenity;
                 }
