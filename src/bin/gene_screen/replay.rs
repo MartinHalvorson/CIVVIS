@@ -272,7 +272,7 @@ mod tests {
         let mask = super::super::VictoryMask::parse("cycle:none,diplomatic").unwrap();
         let enabled = mask.apply(1, VictoryConditions::default());
         assert!(!enabled.diplomatic);
-        let parse = |value| Target::parse(value, 1, &mix, enabled, |seat| seat == 2);
+        let parse = |value: &str| Target::parse(value, 1, &mix, enabled, |seat| seat == 2);
         for bad in [
             "1:culture",
             "2",
