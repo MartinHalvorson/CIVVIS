@@ -84,4 +84,48 @@ assert(source:find("research_quotes = research_quotes,", 1, true), "quote list i
 techs = nil
 completed, boosted, quotes = export()
 assert(#completed == 0 and #boosted == 0 and #quotes == 0)
+
+-- CivicsTree.lua:1288-1289. Ask for progress only on earned, unfinished
+-- Inspirations. A failed progress read must not lose the boost itself.
+local culture_block = assert(source:match("(local inspiration_progress;.-)\n\tlocal civic, civic_progress;"))
+local civic_export = assert(loadstring(
+ "local civics, boosted_civics = {}, {};\n" .. culture_block ..
+ "\nreturn civics, boosted_civics, inspiration_progress"))
+local culture_rows = {
+ { Index = 1, CivicType = "CIVIC_CODE_OF_LAWS" },
+ { Index = 2, CivicType = "CIVIC_MYSTICISM" },
+ { Index = 3, CivicType = "CIVIC_DIGITAL_DEMOCRACY" },
+ { Index = 4, CivicType = "CIVIC_FEUDALISM" },
+ { Index = 5, CivicType = "CIVIC_RECORDED_HISTORY" },
+}
+local reads = {}
+local culture = {
+ HasCivic = function(_, i) return i == 1 end,
+ HasBoostBeenTriggered = function(_, i) return i ~= 2 end,
+ GetCulturalProgress = function(_, i)
+  reads[#reads + 1] = i
+  if i == 4 then error("progress unavailable") end
+  return i == 3 and 717 or 0
+ end,
+}
+env.player.GetCulture = function() return culture end
+env.GameInfo.Civics = function()
+ local i = 0; return function() i = i + 1; return culture_rows[i] end
+end
+setfenv(civic_export, env)
+local civics, inspired, bank = civic_export()
+assert(#civics == 1 and civics[1] == "CIVIC_CODE_OF_LAWS")
+assert(#inspired == 3 and inspired[2] == "CIVIC_FEUDALISM")
+assert(table.concat(reads, ",") == "3,4,5")
+assert(bank.CIVIC_DIGITAL_DEMOCRACY == 717 and bank.CIVIC_RECORDED_HISTORY == 0)
+assert(bank.CIVIC_FEUDALISM == nil)
+assert(source:find("inspiration_progress = inspiration_progress,", 1, true))
+for _, bad in ipairs({ -1, 0/0, math.huge, "unknown" }) do
+ culture.GetCulturalProgress = function() return bad end
+ civics, inspired, bank = civic_export()
+ assert(#inspired == 3 and bank == nil)
+end
+culture = nil
+civics, inspired, bank = civic_export()
+assert(#civics == 0 and #inspired == 0 and bank == nil)
 print("native research quote export checks passed")

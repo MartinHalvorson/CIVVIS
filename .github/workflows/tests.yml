@@ -198,11 +198,22 @@ jobs:
       # own tests and the integration tests link the plain library instead,
       # so they are built in `rust-target-tests`, where that library is
       # compiled once and alone rather than beside this one on four cores.
+      #
+      # `--no-fail-fast`, here and on every other test command of this gate: a
+      # red run names every failing test, not the first. Left to itself
+      # nextest stops handing out tests at the first failure, and of the 118
+      # runs this step failed on a test between 2026-12-03 and 12-13 every one
+      # stopped that way, with 64% of the tests run at the median and 108
+      # naming a single test. On 19 of the 76 branches behind them a later run
+      # then failed on a test the first had never reached (typically a pin
+      # elsewhere that the same change moved): 25 more trips through this gate
+      # to learn what one run could have said. A failing run now takes as long
+      # as a passing one, a minute or two more than it did.
       - uses: taiki-e/install-action@nextest
         if: github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true'
       - name: Run the library's unit tests
         if: github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true'
-        run: cargo nextest run --cargo-profile ci --locked --lib
+        run: cargo nextest run --cargo-profile ci --locked --lib --no-fail-fast
 
       # The other jobs' verdicts become this job's. Named here are the jobs
       # that are allowed to be skipped or ignored, and the one that must be
@@ -362,9 +373,9 @@ jobs:
       # unit tests: the test harness of each binary and every integration
       # test under `tests/`.
       - name: Run the binaries' own tests and the integration tests
-        run: cargo nextest run --cargo-profile ci --locked --bins --test '*'
+        run: cargo nextest run --cargo-profile ci --locked --bins --test '*' --no-fail-fast
       - name: Validate Rust documentation examples
-        run: cargo test --doc --profile ci --locked
+        run: cargo test --doc --profile ci --locked --no-fail-fast
 
   rust-tool-tests:
     needs: scope
@@ -379,7 +390,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/rust-gate-toolchain
       - name: Tournament settings, provenance, and isolated live-action regressions
-        run: cargo test --profile ci --locked --features developer-tools --bin gene_screen --bin live_divergence --bin victory_eval --bin science_race
+        run: cargo test --profile ci --locked --no-fail-fast --features developer-tools --bin gene_screen --bin live_divergence --bin victory_eval --bin science_race
 
   rust-warnings:
     needs: scope
