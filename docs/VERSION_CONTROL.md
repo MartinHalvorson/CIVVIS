@@ -478,6 +478,14 @@ is held to a pass by that step unless the step names it advisory, and
 `tools/test_ci_gate.py` fails until `FOLDED_CHECKS` or `ADVISORY_CHECKS` in
 `tools/civvis_collab.py` says which it is.
 
+`ship` does not wait for that last step to announce what one of those jobs
+has already settled. From the moment a job that `cargo-test` or `paired-cost`
+reads has failed, the check is certain to fail, and `ship` stops there and
+names the job, instead of printing `waiting on: cargo-test` until the unit
+tests are done (4 of the 11 red runs after the gate was split had such a job
+fail first, 3.9 to 11.6 minutes before `cargo-test` said so). A job that was
+cancelled or timed out is not a verdict and is waited through as before.
+
 One rule of the crate is answered before the build: shipping code may not
 call std's comparator sorts (`.sort_by(` and its three siblings; use the
 `_shared` methods of `crate::shared_sort::SharedSort`). The rule is a unit
