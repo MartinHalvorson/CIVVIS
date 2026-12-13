@@ -476,7 +476,25 @@ impl Game {
         tribe: BarbarianTribe,
         role: BarbarianRole,
     ) -> Vec<Name> {
-        let known = self.barbarian_known_techs();
+        // TEMP-SCRATCH (never committed): the old rule behind an env switch, to diff the anchor.
+        let known: BTreeSet<&'static str> = if std::env::var_os("CIVVIS_OLD_BARB_RULE").is_some() {
+            let leader_techs = self
+                .players
+                .iter()
+                .filter(|p| !p.is_minor)
+                .map(|p| p.techs.len())
+                .max()
+                .unwrap_or(0);
+            let mut ranked: Vec<(&Name, &crate::rules::TechSpec)> = self.rules.techs.iter().collect();
+            ranked.sort_by(|a, b| (a.1.era, a.1.cost as i64, a.0).cmp(&(b.1.era, b.1.cost as i64, b.0)));
+            ranked
+                .iter()
+                .take(leader_techs * 50 / 100)
+                .map(|(name, _)| name.as_str())
+                .collect()
+        } else {
+            self.barbarian_known_techs()
+        };
         self.rules
             .units
             .iter()
