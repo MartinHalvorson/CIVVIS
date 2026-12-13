@@ -766,7 +766,8 @@ impl Game {
     }
 
     /// Final Gathering Storm growth bands: Ecstatic +20%, Happy +10%,
-    /// Displeased -15%, Unhappy -30%, no growth from Unrest down.
+    /// Displeased -15%, Unhappy -30%, Unrest and Revolt -100%. These are
+    /// the Happiness contribution before adding other growth bonuses.
     pub(super) fn amenity_growth_mult(surplus: i64) -> f64 {
         if surplus >= 5 {
             1.20
