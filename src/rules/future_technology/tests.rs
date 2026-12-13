@@ -102,7 +102,8 @@ fn no_free_gateway_skipped_layer_cycle_or_bypass_of_offworld_mission() {
         ("advanced_ai", vec![]),
     ] {
         let mut layout = branching();
-        layout.techs.get_mut(key).unwrap().requires = bad.iter().map(|s| Name::new(s)).collect();
+        layout.techs.get_mut(&Name::new(key)).unwrap().requires =
+            bad.iter().map(|s| Name::new(s)).collect();
         let mut techs = rules.techs.clone();
         assert!(
             apply_tree_layout("technology", &mut techs, &layout.techs).is_err(),
