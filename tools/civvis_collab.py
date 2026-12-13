@@ -23,6 +23,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 import time
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 import urllib.error
@@ -499,14 +500,25 @@ def run(
     check: bool = True,
     capture: bool = True,
 ) -> subprocess.CompletedProcess[str]:
-    result = subprocess.run(
-        list(args),
-        cwd=str(cwd) if cwd else None,
-        text=True,
-        stdout=subprocess.PIPE if capture else None,
-        stderr=subprocess.PIPE if capture else None,
-        check=False,
-    )
+    try:
+        result = subprocess.run(
+            list(args),
+            cwd=str(cwd) if cwd else None,
+            text=True,
+            stdout=subprocess.PIPE if capture else None,
+            stderr=subprocess.PIPE if capture else None,
+            check=False,
+        )
+    except FileNotFoundError as missing:
+        # A program this machine does not have is an answer, not a crash: said
+        # in one line like every other failed command, so that callers that
+        # tolerate a failure (`check=False` does not cover this one) and the
+        # person reading both get the name of what is missing.
+        if cwd is not None and not Path(cwd).is_dir():
+            raise CommandError(f"{' '.join(args)} failed: no directory {cwd}") from missing
+        raise CommandError(
+            f"{' '.join(args)} failed: `{args[0]}` is not installed, or not on this shell's PATH"
+        ) from missing
     if check and result.returncode:
         rendered = " ".join(args)
         detail = (result.stderr or result.stdout or "").strip()
@@ -844,15 +856,101 @@ def patch_base_ranges(patch: str) -> List[Tuple[int, int]]:
     return ranges
 
 
+#: The file that pins the fingerprint of the shipped rules data, and what the
+#: pinned value looks like on a line of its own.
+#:
+#: ★ EVERY CHANGE TO `data/` MOVES THAT ONE LINE, SO EVERY TWO OF THEM COLLIDED.
+#: The fingerprint binds a rated game to the rules it was played under, and a
+#: change to the data has to re-pin it and say above the assertion what moved.
+#: Two open pull requests that both change the data therefore rewrite the same
+#: line by construction, and the policy check refused the second for it: five
+#: runs on four branches in the day to 2026-12-13, each answered by adding the
+#: other's number to `Coordinated with:` and learning nothing. It is the story
+#: of `SOURCE_CONTRACT_PIN` below over again, for data instead of source.
+#:
+#: The collision carries no decision. What each side adds is its own entry
+#: and a value that `tools/rules_fingerprint.py` computes from the merged data
+#: in a tenth of a second, and `ship` settles the merge itself
+#: (`settled_rules_pin`). So a hunk that does nothing but re-pin is left out
+#: of the ranges two pull requests are compared on. Anything else in the file,
+#: and any re-pin that also rewrites an older entry, is compared as before.
+RULES_PIN_FILE = "src/rules/tests.rs"
+RULES_PIN_ASSERTED = "Rules::shipped().source_fingerprint(),"
+RULES_PIN_VALUE = re.compile(r'"fnv1a64:[0-9a-f]{16}"')
+
+
+def is_rules_pin_hunk(body: Sequence[str]) -> bool:
+    """Whether one hunk of a patch only re-pins the rules fingerprint.
+
+    It replaces the pinned value, adds comment lines (the entry that says
+    what moved the data) and touches nothing else; and it is the pinned
+    assertion it does that to, which the unchanged lines around it show.
+    """
+    removed = [line[1:].strip() for line in body if line.startswith("-")]
+    added = [line[1:].strip() for line in body if line.startswith("+")]
+    values = [line for line in added if RULES_PIN_VALUE.fullmatch(line)]
+    return (
+        len(removed) == 1
+        and RULES_PIN_VALUE.fullmatch(removed[0]) is not None
+        and len(values) == 1
+        and all(line.startswith("//") for line in added if line not in values)
+        and any(line[1:].strip() == RULES_PIN_ASSERTED for line in body if line.startswith(" "))
+    )
+
+
+def without_rules_pin_hunks(patch: str) -> str:
+    """A patch of `RULES_PIN_FILE` less the hunks that only re-pin."""
+    kept: List[str] = []
+    hunk: List[str] = []
+
+    def close() -> None:
+        if hunk and not is_rules_pin_hunk(hunk[1:]):
+            kept.extend(hunk)
+        hunk.clear()
+
+    for line in (patch or "").splitlines():
+        if HUNK_RE.match(line):
+            close()
+            hunk.append(line)
+        elif hunk:
+            hunk.append(line)
+        else:
+            kept.append(line)
+    close()
+    return "\n".join(kept) if len(kept) != len((patch or "").splitlines()) else (patch or "")
+
+
+#: A range that holds no line, which `ranges_touch` passes over. It is what a
+#: patch that only re-pins is compared on: a list of no ranges at all already
+#: means "could not be read" to `file_edits_collide`, and collides with
+#: everything.
+NO_LINES = (0, -1)
+
+
+def file_base_ranges(path: str, patch: str) -> List[Tuple[int, int]]:
+    """The base-side ranges of one file's patch that another's can collide with."""
+    if path != RULES_PIN_FILE:
+        return patch_base_ranges(patch)
+    rest = without_rules_pin_hunks(patch)
+    if rest == (patch or ""):
+        return patch_base_ranges(patch)
+    return patch_base_ranges(rest) or [NO_LINES]
+
+
 def ranges_touch(
     left: Sequence[Tuple[int, int]],
     right: Sequence[Tuple[int, int]],
     *,
     context: int = MERGE_CONTEXT_LINES,
 ) -> bool:
-    """Return whether any two line ranges overlap or sit within ``context``."""
+    """Return whether any two line ranges overlap or sit within ``context``.
+
+    A range that holds no line (`NO_LINES`) touches nothing.
+    """
     for left_start, left_end in left:
         for right_start, right_end in right:
+            if left_end < left_start or right_end < right_start:
+                continue
             if left_start - context <= right_end and right_start - context <= left_end:
                 return True
     return False
@@ -1231,7 +1329,7 @@ def pr_file_ranges(
     for row in rows:
         patch = row.get("patch")
         name = str(row["filename"])
-        ranges[name] = patch_base_ranges(str(patch)) if patch else None
+        ranges[name] = file_base_ranges(name, str(patch)) if patch else None
     return ranges
 
 
@@ -1449,7 +1547,8 @@ def gh_pr_file_ranges(
     ranges: Dict[str, Optional[List[Tuple[int, int]]]] = {}
     for row in rows or []:
         patch = row.get("patch")
-        ranges[str(row["filename"])] = patch_base_ranges(str(patch)) if patch else None
+        name = str(row["filename"])
+        ranges[name] = file_base_ranges(name, str(patch)) if patch else None
     return ranges
 
 
@@ -1919,9 +2018,9 @@ def settleable_conflicts(repo: Path) -> List[str]:
     """The conflicted paths this tool is allowed to settle itself.
 
     Empty when nothing is conflicted, and empty when *anything* conflicted is
-    neither a generated document nor a set of names: a partial automatic
-    resolution is worse than none, because it hands the author a half-merged
-    tree that looks resolved.
+    not a generated document, a set of names or the file that pins the rules
+    fingerprint: a partial automatic resolution is worse than none, because
+    it hands the author a half-merged tree that looks resolved.
     """
     unmerged = [
         line.strip()
@@ -1929,7 +2028,9 @@ def settleable_conflicts(repo: Path) -> List[str]:
         if line.strip()
     ]
     if any(
-        name not in REGENERATED_ON_MERGE and name not in MERGED_AS_NAME_SETS
+        name not in REGENERATED_ON_MERGE
+        and name not in MERGED_AS_NAME_SETS
+        and name != RULES_PIN_FILE
         for name in unmerged
     ):
         return []
@@ -1987,6 +2088,142 @@ def name_set_merges(repo: Path, conflicted: Sequence[str]) -> Optional[Dict[str,
             return None
         merges[name] = merged
     return merges
+
+
+#: What stands in for the entries and for the pinned value while the rest of
+#: `RULES_PIN_FILE` is merged. Neither is a line a Rust file can hold.
+RULES_PIN_ENTRIES_HERE = "<<the entries above the rules fingerprint>>"
+RULES_PIN_VALUE_HERE = "<<the rules fingerprint>>"
+
+
+def rules_pin_parts(text: str) -> Optional[Tuple[List[str], int, int, int]]:
+    """The lines of a version of `RULES_PIN_FILE`, with where the entries
+    above the pinned assertion start and end and which line is the value.
+
+    None when the text is not shaped as the file is: one assertion on
+    `Rules::shipped().source_fingerprint()`, opened by `assert_eq!(` on the
+    line before it and holding the value on the line after, under a run of
+    comment lines.
+    """
+    lines = text.split("\n")
+    asserted = [index for index, line in enumerate(lines) if line.strip() == RULES_PIN_ASSERTED]
+    if len(asserted) != 1:
+        return None
+    at = asserted[0]
+    if (
+        at < 1
+        or at + 1 >= len(lines)
+        or lines[at - 1].strip() != "assert_eq!("
+        or not RULES_PIN_VALUE.fullmatch(lines[at + 1].strip())
+    ):
+        return None
+    start = at - 1
+    while start > 0 and lines[start - 1].strip().startswith("//"):
+        start -= 1
+    return lines, start, at - 1, at + 1
+
+
+def three_way_merge(base: str, ours: str, theirs: str, *, keep_both: bool = False) -> Optional[str]:
+    """Git's merge of two texts over their common ancestor, or None if they
+    conflict (or Git could not be asked).
+
+    With `keep_both`, lines the two sides put at the same place do not
+    conflict: both are kept, `ours` first.
+    """
+    with tempfile.TemporaryDirectory(prefix="civvis-merge-") as directory:
+        names = []
+        for name, text in (("ours", ours), ("base", base), ("theirs", theirs)):
+            path = Path(directory) / name
+            path.write_text(text, encoding="utf-8")
+            names.append(str(path))
+        try:
+            merged = run(
+                ("git", "merge-file", "-p", *(("--union",) if keep_both else ()), *names),
+                check=False,
+            )
+        except CommandError:
+            return None
+    return merged.stdout if merged.returncode == 0 else None
+
+
+def only_adds_lines(before: Sequence[str], after: Sequence[str]) -> bool:
+    """Whether `after` is `before` with lines put in and none changed or taken out."""
+    rest = iter(after)
+    return all(line in rest for line in before)
+
+
+def merged_rules_pin_file(base: str, ours: str, theirs: str) -> Optional[str]:
+    """`RULES_PIN_FILE` with both sides' entries, the value left to be pinned.
+
+    ★ TWO CHANGES TO THE RULES DATA ALWAYS CONFLICT HERE, AND THE ANSWER IS
+    ALWAYS THE SAME. Each adds its entry under the last one and replaces the
+    value, so Git sees two edits of the same lines. Whoever merged second
+    resolved it by hand: keep both entries, then build the unit tests to
+    learn the value for the two changes together. Neither step is a decision.
+
+    It is settled only when it is exactly that. Each side's entries must be
+    the ancestor's with lines added and none changed or removed: a side that
+    rewrote an older entry is saying something about the history, and that is
+    the author's to merge. (Added, not appended: an entry merged by hand has
+    sometimes landed above the last one.) With the entries and the value set
+    aside, the rest of the file must merge without a conflict of its own.
+    Where both added at the same place, `main`'s entry comes first, since it
+    landed first.
+    """
+    parts = [rules_pin_parts(text) for text in (base, ours, theirs)]
+    if any(part is None for part in parts):
+        return None
+    entries = [lines[start:end] for lines, start, end, _ in parts]  # type: ignore[misc]
+    if not only_adds_lines(entries[0], entries[1]) or not only_adds_lines(entries[0], entries[2]):
+        return None
+    # One line of text each, so that Git merges them as lines; `main`'s side
+    # is given as the current one, which is the side `keep_both` puts first.
+    together = three_way_merge(
+        *("".join(line + "\n" for line in block) for block in (entries[0], entries[2], entries[1])),
+        keep_both=True,
+    )
+    if together is None:
+        return None
+
+    def rest(part: Tuple[List[str], int, int, int]) -> str:
+        lines, start, end, value = part
+        return "\n".join(
+            [*lines[:start], RULES_PIN_ENTRIES_HERE, *lines[end:value],
+             RULES_PIN_VALUE.sub(RULES_PIN_VALUE_HERE, lines[value]), *lines[value + 1:]]
+        )
+
+    merged = three_way_merge(*(rest(part) for part in parts))  # type: ignore[arg-type]
+    if (
+        merged is None
+        or merged.count(RULES_PIN_ENTRIES_HERE) != 1
+        or merged.count(RULES_PIN_VALUE_HERE) != 1
+    ):
+        return None
+    return merged.replace(RULES_PIN_ENTRIES_HERE, together.rstrip("\n"))
+
+
+def settled_rules_pin(repo: Path) -> Optional[Tuple[str, str]]:
+    """The settled text of a conflicted `RULES_PIN_FILE` and the value it
+    pins, or None when the conflict is not one this tool may settle.
+
+    The value is computed from the merged tree (`tools/rules_fingerprint.py`):
+    `settleable_conflicts` has already established that no data file and
+    nothing else the fingerprint reads is itself in conflict.
+    """
+    import rules_fingerprint
+
+    sides = [
+        run(("git", "-C", str(repo), "show", f":{stage}:{RULES_PIN_FILE}"), check=False).stdout
+        for stage in ("1", "2", "3")
+    ]
+    merged = merged_rules_pin_file(*sides)
+    if merged is None:
+        return None
+    try:
+        value, _ = rules_fingerprint.fingerprint(repo)
+    except rules_fingerprint.Unreadable:
+        return None
+    return merged.replace(RULES_PIN_VALUE_HERE, f'"{value}"'), value
 
 
 def resolve_by_regenerating(repo: Path, conflicted: List[str]) -> None:
@@ -2057,24 +2294,35 @@ def resolve_by_regenerating(repo: Path, conflicted: List[str]) -> None:
 def settle_merge_conflict(repo: Path, detail: str) -> None:
     """Finish a conflicted merge, or hand it back to the author.
 
-    A conflict confined to generated documents and sets of names is
-    arithmetic, not a decision: merge the sets, rebuild the documents from the
-    merged source, and commit. Anything else raises, with git's own message,
-    exactly as it did before. See `resolve_by_regenerating` and
-    `merged_name_set`.
+    A conflict confined to generated documents, sets of names and the rules
+    fingerprint is arithmetic, not a decision: merge the sets, keep both
+    entries above the fingerprint and pin it again, rebuild the documents from
+    the merged source, and commit. Anything else raises, with git's own
+    message, exactly as it did before. See `resolve_by_regenerating`,
+    `merged_name_set` and `merged_rules_pin_file`.
     """
     conflicted = settleable_conflicts(repo)
     sets = [name for name in conflicted if name in MERGED_AS_NAME_SETS]
-    generated = [name for name in conflicted if name not in MERGED_AS_NAME_SETS]
-    # Worked out before anything is written, so a set that cannot be merged
-    # hands back the tree git left, not one this tool has half settled.
+    generated = [name for name in conflicted if name in REGENERATED_ON_MERGE]
+    # Worked out before anything is written, so a set or a pin that cannot be
+    # settled hands back the tree git left, not one this tool has half settled.
     merges = name_set_merges(repo, sets) if conflicted else None
-    if merges is None:
+    pin = settled_rules_pin(repo) if merges is not None and RULES_PIN_FILE in conflicted else None
+    if merges is None or (RULES_PIN_FILE in conflicted and pin is None):
         raise CommandError(
             "latest main did not merge cleanly; resolve this task worktree, "
             f"revalidate it, and run ship again: {detail or 'merge conflict'}"
         )
     did: List[str] = []
+    if pin:
+        text, value = pin
+        print(
+            f"main advanced into a conflict on the rules fingerprint; keeping both entries "
+            f"in {RULES_PIN_FILE} and pinning {value}"
+        )
+        (repo / RULES_PIN_FILE).write_text(text, encoding="utf-8")
+        git(repo, "add", "--", RULES_PIN_FILE)
+        did.append(f"kept both entries in {RULES_PIN_FILE} and pinned {value}")
     if merges:
         print(
             "main advanced into a conflict in a set of names; merging "
@@ -2295,6 +2543,14 @@ def merge_current_main(repo: Path) -> bool:
     is asked of `tools/ci_scope.py`, the classifier the hosted gate uses to
     skip Rust for the same changes, so the two cannot disagree about which
     paths those are.
+
+    ★ It is skipped, and says so, on a machine with no `cargo` to run. On
+    2026-12-13 a `ship` from a shell without one on its PATH merged `main`,
+    then died in a traceback (`FileNotFoundError: 'cargo'`) with the merge
+    commit made and not pushed. The second `ship` went through, because by
+    then the branch held `main` and this function had nothing to do: the
+    check had never been needed to ship, only to learn of a type error a few
+    minutes before the gate's own build of the same tree reports it.
     """
     fetch_main(repo)
     if ref_contains(repo, "origin/main"):
@@ -2307,17 +2563,22 @@ def merge_current_main(repo: Path) -> bool:
     if merged.returncode:
         settle_merge_conflict(repo, (merged.stderr or merged.stdout or "").strip())
     git(repo, "diff", "--check", "origin/main...")
-    if task_changes_rust_inputs(repo):
+    if not task_changes_rust_inputs(repo):
+        print(
+            "nothing this task changes can reach the Rust build "
+            "(tools/ci_scope.py); no type-check needed"
+        )
+    elif shutil.which("cargo") is None:
+        print(
+            "no `cargo` on this shell's PATH to type-check the merged result with; "
+            "the gate's build of it is the check"
+        )
+    else:
         print("type-checking the merged result")
         run(
             ("cargo", "check", "--locked"),
             cwd=repo,
             capture=False,
-        )
-    else:
-        print(
-            "nothing this task changes can reach the Rust build "
-            "(tools/ci_scope.py); no type-check needed"
         )
     return True
 
@@ -3937,6 +4198,108 @@ def partial_clone_fetch_options(repo: Path) -> Tuple[str, ...]:
     return ("-c", "core.bigFileThreshold=1m")
 
 
+#: The run ledger's branch, and what its own remote is called after the remote
+#: it copies (`tools/civ6_ladder.py`, `LEDGER_PROMISOR_SUFFIX`: a test holds the
+#: two spellings together).
+LEDGER_BRANCH = "ledger"
+LEDGER_REMOTE_SUFFIX = "-ledger"
+#: A run's log on the ledger: the one kind of file that stays behind.
+LEDGER_LOG_SUFFIX = "events.jsonl.gz"
+#: The most small files `fetch_ledger_without_logs` brings in one go. A clone
+#: that lacks more than this never held the ledger (it has 6,900 run summaries,
+#: 320 MB) and goes on reading them on demand.
+LEDGER_TOP_UP_LIMIT = 500
+
+
+def fetch_ledger_without_logs(root: Path, remote: str = "origin", *, timeout: Optional[float] = None) -> bool:
+    """Bring the run ledger's branch up to date WITHOUT its run logs, ahead of
+    a fetch of everything. True when the branch came.
+
+    `git fetch origin` takes every branch, the ledger with them, and the
+    ledger's run logs are 34 GB. While the branch only grows that costs a
+    clone one run's log per run. It stops being true the day the logs are
+    written again (2026-12-13: the logs from before 2026-12-12 each carried
+    one line naming a home directory, and the branch was replaced by the same
+    runs with that line rewritten): a clone that holds the old logs is then
+    sent every rewritten one, all 34 GB, by the first fetch of everything it
+    runs, and on a slow line that fetch never ends.
+
+    So the ledger comes first, through its own remote (the same URL, no
+    refspec of its own, `skipFetchAll`) and with `--filter=blob:none`: the
+    commits and the listings, a few megabytes. The fetch of everything that
+    follows finds the branch where it already is. What the clone holds stays,
+    and a log it lacks is read on demand through that remote. A clone that
+    never fetched the ledger is spared the 34 GB the same way.
+
+    Everything that is NOT a log still comes with the branch, as it did when
+    the fetch of everything brought it: the results table and each run's
+    summary are small, and `tools/live_status.py` reads them without asking
+    the network (`ledger_small_files_missing`). Only for a clone that held
+    them before: one that lacks more than `LEDGER_TOP_UP_LIMIT` is left to
+    read on demand.
+
+    A failure is the caller's to ignore: a remote with no ledger (a fork, a
+    test) is left with no ledger remote, exactly as it was.
+    """
+    name = f"{remote}{LEDGER_REMOTE_SUFFIX}"
+    made = False
+    if not git(root, "config", "--get", f"remote.{name}.url", check=False):
+        url = git(root, "config", "--get", f"remote.{remote}.url", check=False)
+        if not url:
+            return False
+        git(root, "config", f"remote.{name}.url", url)
+        git(root, "config", f"remote.{name}.skipFetchAll", "true")
+        made = True
+    tracking = f"refs/remotes/{remote}/{LEDGER_BRANCH}"
+    try:
+        came = subprocess.run(
+            ("git", "-C", str(root), "-c", "gc.auto=0", "fetch", "--quiet", "--no-tags", "--filter=blob:none",
+             name, f"+refs/heads/{LEDGER_BRANCH}:{tracking}"),
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=timeout, check=False,
+            env={**os.environ, "GIT_TERMINAL_PROMPT": "0"}).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        came = False
+    if not came and made and not git(root, "rev-parse", "--verify", "--quiet", tracking, check=False):
+        run(("git", "-C", str(root), "config", "--remove-section", f"remote.{name}"), check=False)
+    if came:
+        try:
+            lacking = ledger_small_files_missing(root, tracking)
+            if 0 < len(lacking) <= LEDGER_TOP_UP_LIMIT:
+                # One request for all of them, the way git asks for what a partial clone lacks.
+                subprocess.run(
+                    ("git", "-C", str(root), "-c", "gc.auto=0", "-c", "fetch.negotiationAlgorithm=noop", "fetch",
+                     "--quiet", name, "--no-tags", "--no-write-fetch-head", "--recurse-submodules=no",
+                     "--filter=blob:none", "--stdin"),
+                    input="\n".join(lacking) + "\n", text=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                    timeout=timeout, check=False, env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
+        except (OSError, subprocess.SubprocessError):
+            pass
+    return came
+
+
+def ledger_small_files_missing(root: Path, tracking: str) -> List[str]:
+    """The files at the ledger's tip that are not run logs and that this
+    clone does not hold, asked without fetching any of them."""
+    offline = {**os.environ, "GIT_NO_LAZY_FETCH": "1"}
+    listing = subprocess.run(("git", "-C", str(root), "ls-tree", "-r", tracking), text=True, check=False,
+                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=offline)
+    if listing.returncode != 0:
+        return []
+    wanted = []
+    for line in listing.stdout.splitlines():
+        meta, _, path = line.partition("\t")
+        fields = meta.split()
+        if len(fields) == 3 and fields[1] == "blob" and not path.endswith(LEDGER_LOG_SUFFIX):
+            wanted.append(fields[2])
+    wanted = sorted(set(wanted))
+    if not wanted:
+        return []
+    held = subprocess.run(("git", "-C", str(root), "cat-file", "--batch-check=%(objectname) %(objecttype)"),
+                          input="\n".join(wanted) + "\n", text=True, check=False,
+                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=offline)
+    return [line.split()[0] for line in held.stdout.splitlines() if line.endswith(" missing")]
+
+
 def refresh_repository(repo: Path, *, wait_seconds: float = 0.0) -> Dict[str, Any]:
     root = repo_root(repo)
     with FreshnessLock(root, wait_seconds=wait_seconds) as acquired:
@@ -3950,6 +4313,7 @@ def refresh_repository(repo: Path, *, wait_seconds: float = 0.0) -> Dict[str, An
             "attempted_at": utc_now(),
         }
         try:
+            fetch_ledger_without_logs(root)
             git(root, *partial_clone_fetch_options(root), "fetch", "--prune", "origin")
             origin_main = git(root, "rev-parse", f"origin/{DEFAULT_BRANCH}")
             report["fetched_at"] = utc_now()

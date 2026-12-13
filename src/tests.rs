@@ -2516,7 +2516,8 @@ fn leaders_present_and_uniques_gated() {
     .unwrap();
     let slots = g.gov_slots(greece);
     assert_eq!(slots.wildcard, 1); // chiefdom normally has none
-                                   // China: Dynastic Cycle boosts give 50%, builders +1 charge
+
+    // China adds ten points to the base boost percentage.
     let china = 3;
     assert!(g.has_ability(china, "dynastic_cycle"));
     g.players[china]
@@ -2533,8 +2534,8 @@ fn leaders_present_and_uniques_gated() {
         },
     )
     .unwrap();
-    let cost = g.rules.techs["pottery"].cost;
-    assert!((g.players[china].research_progress - 0.5 * cost).abs() < 1e-9);
+    assert_eq!(g.tech_cost("pottery"), 25.0);
+    assert_eq!(g.players[china].research_progress, 12.0);
     // Rome: founded cities start with a free monument
     let rome = 0;
     let s = g

@@ -64,27 +64,7 @@ impl HousingUnlock {
 
 impl AdvancedAi {
     fn housing_research_path_cost(g: &Game, pid: usize, missing: &BTreeSet<Name>) -> f64 {
-        let mut cost = 0.0;
-        for tech in missing {
-            let active = g.players[pid].research.as_deref() == Some(tech.as_str());
-            // A boost on active research is already in research_progress.
-            let boost = if !active && Self::boost_in_hand(g, pid, tech.as_str(), true) {
-                let china = if g.has_ability(pid, "dynastic_cycle") {
-                    0.1
-                } else {
-                    0.0
-                };
-                (Self::boost_frac(g, tech.as_str(), true) + china).clamp(0.0, 1.0)
-            } else {
-                0.0
-            };
-            let progress = if active {
-                g.players[pid].research_progress
-            } else {
-                0.0
-            };
-            cost += (g.tech_cost(tech.as_str()) * (1.0 - boost) - progress).max(0.0);
-        }
+        let cost: f64 = missing.iter().map(|&tech| g.science_left(pid, tech)).sum();
         // Overflow is a shared research bank, not a discount for every node.
         (cost - g.players[pid].research_overflow).max(0.0)
     }
