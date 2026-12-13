@@ -19,6 +19,7 @@ mod duel_land_tech;
 mod duel_ranged_defense;
 mod host_offer;
 mod native_three_seat_defender;
+mod tourism;
 mod walls_interrupt;
 
 /// `spies-steal-the-lead`: the civic value Diplomatic Service (Spy capacity)
@@ -903,9 +904,7 @@ impl AdvancedAi {
                     Self::science_victory_tech_goal(g, pid, GrandStrategy::Science)
                 }
                 GrandStrategy::Culture if self.phase_specialization_active(g) => {
-                    ["printing", "radio", "computers"]
-                        .into_iter()
-                        .find(|tech| !g.players[pid].techs.contains(&Name::new(tech)))
+                    self.tourism_research_goal(g, pid, &mut available)
                 }
                 GrandStrategy::Diplomacy
                     if self.phase_specialization_active(g)
