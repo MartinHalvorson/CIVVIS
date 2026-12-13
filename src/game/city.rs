@@ -400,6 +400,23 @@ impl Game {
         if self.tile_pays_nothing(tile) {
             return Yields::default();
         }
+        // A citizen in Xi’an worked the same Plains for 1/1 on turns 7–8
+        // and 2/2 on turn 9 when Animal Husbandry revealed Horses. Project
+        // the owner's knowledge before applying resource-dependent bonuses
+        // or drought. The deposit and any existing improvement stay put.
+        let ground;
+        let tile = if tile
+            .resource
+            .is_some_and(|resource| !self.resource_visible_to(pid, resource.as_str()))
+        {
+            ground = crate::world::Tile {
+                resource: None,
+                ..*tile
+            };
+            &ground
+        } else {
+            tile
+        };
         // Count the player's active Nazca Lines while reading the ground.
         // Apply each bonus after the improvement in the original yield order.
         let nazca_line = crate::name!("nazca_line");
@@ -2233,12 +2250,23 @@ impl Game {
         center.food = center.food.max(2.0);
         center.production = center.production.max(1.0);
         ys.add(center);
-        let citizen_plan = self.city_citizen_plan_weighted(cid, weights);
-        let employed = citizen_plan.worked_tiles.len() + citizen_plan.specialists.len();
+        // A public rival city has just its free center in owned_tiles and
+        // no buildings to offer specialist slots. No choice of weights can
+        // employ anyone there. A recorded assignment still takes precedence.
+        let (worked_tiles, specialists) = if city.owned_tiles.as_slice() == [city.pos]
+            && city.buildings.is_empty()
+            && !self.observed_city_worked_tiles.contains_key(&cid)
+        {
+            (Vec::new(), Vec::new())
+        } else {
+            let plan = self.city_citizen_plan_weighted(cid, weights);
+            (plan.worked_tiles, plan.specialists)
+        };
+        let employed = worked_tiles.len() + specialists.len();
         // Collectivism's COLLECTIVISM_FARM_FOOD_MODIFIER is a plot yield on
         // Farm plots, so it is paid where a citizen works one.
         let farm_food = self.policy_effect(city.owner, crate::name!("farm_food"));
-        for pos in citizen_plan.worked_tiles {
+        for pos in worked_tiles {
             ys.add(self.workable_tile_yields(pos));
             if farm_food != 0.0 {
                 let tile = &self.map.tiles[&pos];
@@ -2247,9 +2275,9 @@ impl Game {
                 }
             }
         }
-        if !citizen_plan.specialists.is_empty() {
+        if !specialists.is_empty() {
             let specialist_jobs = self.city_specialist_jobs(city);
-            for family in citizen_plan.specialists {
+            for family in specialists {
                 if let Some((_, specialist_yields)) = specialist_jobs
                     .iter()
                     .find(|(district, _)| district == &family)
@@ -3945,6 +3973,9 @@ mod tests;
 
 #[cfg(test)]
 mod hidden_resource_improvement_tests;
+
+#[cfg(test)]
+mod hidden_resource_yield_tests;
 
 #[cfg(test)]
 mod hidden_resource_district_tests;

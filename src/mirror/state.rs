@@ -1625,6 +1625,11 @@ pub struct StateRival {
     /// six-turn purchase window.
     #[serde(default)]
     pub tradeable_luxuries: Option<Vec<String>>,
+    /// Our side of this rival's deal when shopping for luxuries. Imported
+    /// copies can count as owned without being available as payment.
+    /// Missing means unknown. An empty Lua table means nothing is offered.
+    #[serde(default, deserialize_with = "map_or_empty_sequence")]
+    pub our_tradeable_resources: Option<BTreeMap<String, i64>>,
     /// Strategic quantities offered on this met rival's public trade screen.
     /// These are current available offers, not total stockpiles or income.
     /// Unknown API/deal data is `None`; a queried empty catalogue is `Some({})`.
@@ -1929,6 +1934,10 @@ pub struct StateSnapshot {
     pub boosted_techs: Vec<String>,
     #[serde(default)]
     pub boosted_civics: Vec<String>,
+    /// GetCulturalProgress on inspired, unfinished civics. A missing reading
+    /// leaves the boost known with its exact earned amount unknown.
+    #[serde(default, deserialize_with = "map_or_empty_sequence")]
+    pub inspiration_progress: Option<BTreeMap<String, f64>>,
     /// The active Civilization VI technology and the accumulated beakers on it.
     /// Completed technologies alone do not tell the planner whether changing
     /// course discards a nearly finished choice.

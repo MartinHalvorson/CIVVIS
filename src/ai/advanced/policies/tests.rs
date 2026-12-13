@@ -80,3 +80,34 @@ fn liberalism_cannot_push_out_an_earned_republican_legacy() {
     AdvancedAi::new().strategic_policies(&mut g, 0, GrandStrategy::Recovery);
     assert_eq!(g.players[0].policies, before);
 }
+
+#[test]
+fn a_displaced_republican_legacy_can_still_upgrade_liberalism() {
+    let legacy = crate::name!("gov_classical_republic");
+    let market = crate::name!("market_economy");
+    for offered in [true, false] {
+        let mut g = monarchy("liberalism", ["civil_prestige", "gov_classical_republic"]);
+        g.players[0].civics.insert(crate::name!("capitalism"));
+        let mut menu = BTreeSet::from([market]);
+        if offered {
+            menu.insert(legacy);
+        }
+        std::sync::Arc::make_mut(&mut g.host)
+            .host_policy_choices
+            .insert(0, menu);
+        assert!(!g.available_policies(0).contains(&legacy));
+
+        // Recovery keeps Liberalism and Civil Prestige ahead of Market Economy.
+        // The legacy must give way first. It can return in Liberalism's place
+        // only when the host still offers it after that swap.
+        let mut expected = g.players[0].policies.clone();
+        expected.remove(&if offered {
+            crate::name!("liberalism")
+        } else {
+            legacy
+        });
+        expected.insert(market);
+        AdvancedAi::new().strategic_policies(&mut g, 0, GrandStrategy::Recovery);
+        assert_eq!(g.players[0].policies, expected, "legacy offered: {offered}");
+    }
+}

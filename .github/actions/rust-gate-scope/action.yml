@@ -1,0 +1,61 @@
+name: Decide whether a pull request needs Rust validation
+description: >-
+  Classify the pull request's changed paths with tools/ci_scope.py and say
+  whether the Rust suite has to run for them.
+
+# The full Rust suite is the merge path's longest step, but recent CIVVIS work
+# includes documentation, Python tooling, and the Civ VI Lua bridge. None can
+# change the Rust artifact, while collaboration-policy.yml and the gate's own
+# ratchets still validate their contracts. The allowlist lives in a tested
+# tool, and every unknown path goes through the full suite rather than
+# growing a fragile list of paths to exclude.
+#
+# An action rather than a step, because two jobs of `tests.yml` ask this
+# question (`scope`, which starts the Rust jobs, and `cargo-test`, which
+# cannot wait for another job) and two copies of a merge-gate decision are
+# one edit away from two answers.
+
+inputs:
+  base-sha:
+    description: >-
+      The pull request's base commit, from the event payload. Compared
+      against only when the checked-out commit is not GitHub's merge of the
+      pull request (`tools/ci_merged_base.py`).
+    required: true
+  head-sha:
+    description: The pull request's head commit, from the event payload.
+    required: true
+
+outputs:
+  rust_gate:
+    description: "'true' when a changed path can affect the Rust artifact."
+    value: ${{ steps.scope.outputs.rust_gate }}
+
+runs:
+  using: composite
+  steps:
+    - id: scope
+      shell: bash
+      env:
+        BASE_SHA: ${{ inputs.base-sha }}
+        HEAD_SHA: ${{ inputs.head-sha }}
+      run: |
+        set -euo pipefail
+        # HEAD is GitHub's synthetic merge of the pull request into `main`.
+        # Compare it with the `main` it was merged with, its first parent,
+        # which is not always the event's `base.sha`: the payload lags when
+        # `main` has just moved, and comparing with its commit then counts
+        # what other pull requests merged as this one's changes. A change to
+        # documentation ran the whole Rust suite that way whenever somebody
+        # else's Rust had landed a minute earlier.
+        base="$(python3 tools/ci_merged_base.py \
+          --event-base "$BASE_SHA" --event-head "$HEAD_SHA")"
+        # actions/checkout is intentionally shallow. Fetch just that commit
+        # and compare the two trees directly; `...` would need a merge-base
+        # traversal that a depth-one checkout intentionally does not have.
+        git fetch --no-tags --depth=1 origin "$base"
+        # Do not allow Git's optional rename detection to hide a Rust-file
+        # deletion behind an allowlisted destination path.
+        git diff --no-renames --name-only -z "$base..HEAD" \
+          | python3 tools/ci_scope.py --paths0 \
+          | tee -a "$GITHUB_OUTPUT"

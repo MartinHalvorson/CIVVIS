@@ -60,6 +60,38 @@ impl Game {
             .map(|(id, spec)| (id.as_str(), spec))
     }
 
+    /// A class can run out through recruitment or the Great Merchant
+    /// spent on a Corporation. That retires its cards for every
+    /// civilization, including players with no points in the class.
+    pub(super) fn retire_great_person(&mut self, id: String, kind: &str) {
+        self.retired_great_people.insert(id);
+        if self.current_great_person(kind).is_none() {
+            self.retire_class_policies(kind);
+        }
+    }
+
+    /// Revelation can close for its owner before the last religion
+    /// slot fills. Stonehenge and a normal recruitment use the same cap.
+    pub(super) fn receive_great_prophet(&mut self, pid: usize) {
+        self.players[pid].prophet_pending = true;
+        self.retire_class_policies("prophet");
+    }
+
+    fn retire_class_policies(&mut self, kind: &str) {
+        for pid in 0..self.players.len() {
+            if self.great_person_class_earnable(pid, kind) {
+                continue;
+            }
+            self.players[pid].policies.retain(|card| {
+                self.rules
+                    .policies
+                    .get(card)
+                    .and_then(|policy| policy.requires_great_person)
+                    .is_none_or(|required| required != kind)
+            });
+        }
+    }
+
     /// Standard-speed base price plus the stock ahead-of-era surcharge. Art
     /// people and Prophets use their listed price without that surcharge.
     fn great_person_market_cost(&self, person: &crate::rules::GreatPersonSpec) -> f64 {
@@ -841,7 +873,7 @@ impl Game {
             );
             return Ok(());
         }
-        self.retired_great_people.insert(id.clone());
+        self.retire_great_person(id.clone(), kind);
         self.note(pid, "People", format!("recruited {}", spec.name), None);
         self.players[pid].great_people.push(id);
         *self.players[pid]
@@ -1305,7 +1337,7 @@ impl Game {
                                 && city.wonders.contains_key(&crate::name!("stonehenge"))
                         }));
                 if can_found {
-                    self.players[pid].prophet_pending = true;
+                    self.receive_great_prophet(pid);
                 } else {
                     self.players[pid].faith += 100.0;
                 }
@@ -1334,9 +1366,8 @@ impl Game {
         minimum_era: usize,
         maximum_era: usize,
     ) {
-        let game_speed = self.game_speed;
         for _ in 0..n {
-            let candidates: Vec<(Name, f64)> = self
+            let candidates: Vec<Name> = self
                 .rules
                 .techs
                 .iter()
@@ -1345,18 +1376,13 @@ impl Game {
                         && !self.players[pid].techs.contains(*name)
                         && !self.players[pid].boosted_techs.contains(*name)
                 })
-                .map(|(name, tech)| (*name, game_speed.scale(tech.cost)))
+                .map(|(name, _)| *name)
                 .collect();
             if candidates.is_empty() {
                 return;
             }
-            let (name, cost) = candidates[self.rng.below(candidates.len())];
-            let fraction = self.node_boost_frac(pid, &name, true);
-            let player = &mut self.players[pid];
-            player.boosted_techs.insert(Name::new(&name));
-            if player.research.as_deref() == Some(name.as_str()) {
-                player.research_progress += fraction * cost;
-            }
+            let name = candidates[self.rng.below(candidates.len())];
+            self.grant_eureka(pid, name);
         }
     }
 
