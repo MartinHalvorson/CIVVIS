@@ -2511,8 +2511,8 @@ it, `AdvancedAi::legacy()` included, once a founder's religion holds a
 Worship belief.
 
 The five profiles with the same legacy planner move from **17,085
-decisions / `0x60d7_e1cf_30b1_23fc`** to **PLACEHOLDER_DECISIONS decisions /
-`PLACEHOLDER_FNV`**. The legacy planning configuration and the
+decisions / `0x60d7_e1cf_30b1_23fc`** to **17,084 decisions /
+`0x1917_804f_e6f1_d8d1`**. The legacy planning configuration and the
 five anchor profiles are unchanged. This re-pin records a rules boundary
 and does not establish stronger play.
 
