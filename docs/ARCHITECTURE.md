@@ -58,8 +58,8 @@ CLI / HTTP server / browser / WASM / evaluation tools
   is the order of a turn; `python3 tools/codemap.py --turn` prints it from the
   source. A new test goes in `src/ai/advanced/tests.rs`, a file under
   `src/ai/advanced/tests/`, or a `#[cfg(test)]` module beside its code.
-  `src/strategic.rs` is a rollout-search experiment and `src/oracle.rs` is a
-  diagnostic wrapper; neither is a seat the live game plays.
+  `src/strategic.rs` is a rollout-search experiment, not a seat the live game
+  plays.
 - **Evaluation and training** — `src/elo.rs` (Elo arithmetic and the built-in
   agent registry), `src/evolve.rs`, `src/action_space.rs`, and the binaries
   under `src/bin/`. The strategy league (`src/league.rs`), the rating layer
@@ -209,13 +209,13 @@ to any built-in agent by name. (Rated league seating was removed on
 The runtime and training representations are intentionally distinct:
 
 - `evolve::features` — 25 full-state empire aggregates used by the scalar MLP;
-- `decision_features` — 34 action-sensitive scalar terms for offline policy
-  experiments;
 - `obs_tensor` — 25 fog-honest spatial planes plus public/global values;
-- `action_space` — stable action-kind IDs and contextual/destination features.
+- `action_space` — stable action-kind names.
 
-`selfplay` and counterfactual/Q exporters write training corpora. Python tools
-train scalar or spatial models. A spatial checkpoint currently has no Rust
+The `selfplay` and counterfactual/Q exporters that wrote training corpora, the
+34-term `decision_features` vector and the contextual action encoder were
+removed with the closed experiments in #7455 (`docs/closed/README.md`). Python
+tools train scalar or spatial models. A spatial checkpoint currently has no Rust
 consumer, and no learned model file is committed, so these are development
 surfaces rather than claims about the live agent.
 

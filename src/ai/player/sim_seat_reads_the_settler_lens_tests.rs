@@ -1,12 +1,4 @@
 use super::*;
-use crate::ai::advanced::test_support::opt_in_off_in_both_controllers;
-
-#[test]
-fn sim_seat_reads_the_settler_lens_ships_off_and_is_registered() {
-    opt_in_off_in_both_controllers("sim-seat-reads-the-settler-lens", |ai| {
-        ai.sim_seat_reads_the_settler_lens_on()
-    });
-}
 
 /// Two majors on a board cleared of cities: a rival city of ten at `rival`,
 /// our capital at least ten tiles from both it and `site`, four tiles from the

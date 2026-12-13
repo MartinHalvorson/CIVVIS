@@ -463,6 +463,9 @@ mod opening_builder;
 mod policy_deck;
 #[cfg(test)]
 mod policy_growth_tests;
+/// `pressed-site-sends-the-governor`: a pressed settle site counts the
+/// Governor that will hold it. See `ai/pressed_site_sends_the_governor.rs`.
+mod pressed_site_sends_the_governor;
 /// `prod-tiles-call-the-builders`: the worked-backlog Builder quota counts
 /// production ground in full. See `ai/prod_tiles_call_the_builders.rs`.
 mod prod_tiles_call_the_builders;
@@ -3128,6 +3131,11 @@ pub struct BasicAi {
     /// off and [`Self::loyalty_emergency`] reads the Loyalty LEVEL instead.
     /// Set by the Advanced gene; false (off) by default.
     pub(crate) pingala_runway_reads_the_rate: bool,
+    /// `pressed-site-sends-the-governor`: the settle-site Loyalty forecast
+    /// counts the Governor the empire can send a pressed colony, and that
+    /// Governor goes to it at once. See `ai/pressed_site_sends_the_governor.rs`.
+    /// False (off) by default.
+    pub(crate) pressed_site_sends_the_governor: bool,
     /// `religion-seat-takes-the-faith-beliefs`: the founding tries the
     /// Faith-scaling founder beliefs first. Set each turn by the Advanced
     /// gene for a Religion-target seat; off by default.
@@ -4662,6 +4670,7 @@ impl BasicAi {
             dig_museums_wanted: 0,
             curator_keeps_his_seat: false,
             pingala_runway_reads_the_rate: false,
+            pressed_site_sends_the_governor: false,
             founder_takes_the_faith_beliefs: false,
             preserve_culture_resort_sites: false,
             deck_prices_growth: false,
@@ -6868,24 +6877,29 @@ impl BasicAi {
         (spec.strength.max(spec.ranged_attack_strength()) / best).clamp(0.2, 1.0)
     }
 
-    /// Destinations not already served by this empire that at least one of
-    /// its cities can legally reach. Routes are unique by owner/destination,
-    /// so each entry is one concrete job for one available or queued Trader.
-    fn open_trade_destinations(g: &Game, pid: usize) -> usize {
-        let origins = g.player_city_ids(pid);
-        g.cities
-            .keys()
-            .filter(|destination| {
-                origins
-                    .iter()
-                    .any(|origin| g.can_establish_trade_route(pid, *origin, **destination))
-            })
-            .count()
+    /// One Trader can take each directed city pair. Stop once we have
+    /// enough jobs to answer the purchase or production question.
+    fn open_trade_pairs(g: &Game, pid: usize, limit: usize) -> usize {
+        if limit == 0 {
+            return 0;
+        }
+        let mut count = 0;
+        for origin in g.cities.values().filter(|c| c.owner == pid) {
+            for &dest in g.cities.keys() {
+                if g.can_establish_trade_route(pid, origin.id, dest) {
+                    count += 1;
+                    if count == limit {
+                        return count;
+                    }
+                }
+            }
+        }
+        count
     }
 
     fn should_add_trader(g: &Game, pid: usize, traders: usize) -> bool {
         g.active_routes(pid) + (traders as i64) < g.trade_capacity(pid)
-            && traders < Self::open_trade_destinations(g, pid)
+            && traders < Self::open_trade_pairs(g, pid, traders + 1)
     }
 
     #[cfg(test)]

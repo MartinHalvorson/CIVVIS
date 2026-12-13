@@ -279,8 +279,8 @@ impl AdvancedAi {
         }
     }
 
-    /// The fraction of a node's cost its boost pays, read the way
-    /// `Game::node_boost_frac` reads it: the row's own percentage, or the
+    /// Nominal fraction before recipient bonuses and rounding in
+    /// `Game::node_boost_credit`. Use the row's own percentage, or the
     /// shipped 40 for a node with no boost row that was granted one anyway (a
     /// goody hut, a Great Scientist, a stolen boost).
     pub(super) fn boost_frac(g: &Game, node: &str, techs: bool) -> f64 {

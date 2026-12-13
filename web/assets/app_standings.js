@@ -242,7 +242,8 @@ function showLiveStandings() {
 }
 
 // ── The masthead's height, in whole rows ─────────────────────────────────
-// (carved out of app.js with the four-row default, operator 2026-12-06).
+// (carved out of app.js with the four-row default, operator 2026-12-06; six
+// rows since 2026-12-13).
 
 function playerHudRowPitch() {
   const hud = document.getElementById("playerhud");
@@ -253,7 +254,7 @@ function playerHudRowPitch() {
     (Number.isFinite(gap) ? gap : PLAYER_HUD_ROW_GAP);
 }
 
-// The height the seats take by default: a row each up to four, in whole rows
+// The height the seats take by default: a row each up to six, in whole rows
 // no taller than the map's share.
 function playerHudSeatHeight(seats, mapHeight) {
   const room = Math.floor((mapHeight * PLAYER_HUD_DEFAULT_MAP_SHARE - playerHudChrome) /
@@ -272,7 +273,7 @@ function playerHudContentHeight(rows) {
 
 // The turn box's turn count is the height's floor: a short roster's table can
 // end above it. The list under the count (Mode, POV, the civilizations and
-// city-states left) no longer makes the masthead taller than four rows
+// city-states left) no longer makes the masthead taller than its rows
 // (operator 2026-12-06, above); it is covered until the box is pulled taller,
 // as Edge of Tomorrow's minimized masthead first did (operator 2026-11-26).
 // Read after each draw into `turnPlateNeed` (app.js). A folded box asks

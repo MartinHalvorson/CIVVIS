@@ -140,8 +140,16 @@ line in the PR ownership block so it survives the squash:
 ```
 
 `Machine ID` in that block stays as it is — `check-pr` compares it to the branch
-name literally and fails on anything else. `Computer` is an extra line the
-checker ignores.
+name literally and fails on anything else. `Computer` is an extra line, and its
+value is the machine ID again, never the device's own name.
+
+`check-pr` refuses a title or a description that names somebody: a person, a
+computer called after one, a personal mailbox, an address that carries the
+owner's name, a home directory (the things `tools/test_no_personal_information.py`
+refuses in a tracked file). A description is as public as a file, and what it
+said stays readable in its edit history. The answer says which line, by its
+number and its label, never the words. It asks branches stamped 2026-12-13 or
+later; edit the description and the check runs again by itself.
 
 ## Start a task
 
@@ -305,7 +313,7 @@ hold:
 - everything local is pushed and GitHub reports no conflict;
 - the head's newest `cargo-test` run is green or still running, and no other
   required check has failed on that head or is missing from it;
-- that run tested a `main` at most six commits behind the current one. The
+- that run tested a `main` at most 50 commits behind the current one. The
   run says which: its `scope` job pins a notice titled `tested-main` to
   itself, naming the commit the run's checkouts are merged with;
 - none of those commits touches a file the task changes.
@@ -314,10 +322,10 @@ hold:
 checks that the transition starts again (`collaboration-policy` and
 `overwrite-guard`, about two minutes) instead of for the gate. Anything else,
 including a run that does not say what it tested, is the old path.
-`ship --merge-main` takes the old path regardless. Why six, and what was
+`ship --merge-main` takes the old path regardless. Why 50, and what was
 measured, is written on `keepable_gate` in `tools/civvis_collab.py`; in short,
-`main` already takes that many commits while a gate runs, and the squash still
-runs the whole gate on `main`.
+of 95 gate runs in nine days that re-tested such a merge, none failed for what
+the merge joined, and the squash still runs the whole gate on `main`.
 
 Resolve conflicts by intent. Review all three sides with the `zdiff3` context,
 run focused tests, and inspect the final diff. Never accept an entire large file

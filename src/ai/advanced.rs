@@ -57,16 +57,14 @@ mod defender_gold_outlasts_the_full_garrison_tests;
 mod defensive_apostle;
 /// `fortify-waits-a-turn`: see `advanced/fortify_waits_a_turn.rs`.
 mod fortify_waits_a_turn;
-/// `frame-steps-past-a-refusal`: see `advanced/frame_steps_past_a_refusal.rs`.
+/// The simulated seat's last frame steps past a refused order: see
+/// `advanced/frame_steps_past_a_refusal.rs`.
 mod frame_steps_past_a_refusal;
 mod native_capital_air_cover;
 mod native_capital_workshop_commitment;
 /// `purchases-and-founds-go-once-a-turn`: see
 /// `advanced/purchases_and_founds_go_once_a_turn.rs`.
 mod purchases_and_founds_go_once_a_turn;
-/// `sim-seat-reads-the-settler-lens`: see
-/// `advanced/sim_seat_reads_the_settler_lens.rs`.
-mod sim_seat_reads_the_settler_lens;
 
 /// The diplomatic turn: deals, alliances, war openings, the World Congress,
 /// envoys and spies. See `advanced/diplomacy.rs`.
@@ -7524,11 +7522,6 @@ pub struct AdvancedAi {
     /// Opt-in gene; see `advanced/delegated_settler_asks_the_walker.rs`.
     delegated_settler_asks_the_walker: bool,
     // ---- append: e-f ------------------------------------------------
-    /// `frame-steps-past-a-refusal`: on the turn's last frame a refused
-    /// ordinary order is skipped and the rest of the frame runs, instead of
-    /// the refusal dropping every order behind it. See
-    /// `advanced/frame_steps_past_a_refusal.rs`. Off by default.
-    frame_steps_past_a_refusal: bool,
     /// `faith-strike-wipes-the-spreaders`: declare on a rival faith on the
     /// turn several of its spreaders can be condemned at once. See
     /// `advanced/faith_strike.rs`. Opt-in.
@@ -10720,11 +10713,6 @@ pub struct AdvancedAi {
     /// `advanced/religion_seat_builds_the_worship_house.rs`. Opt-in.
     religion_seat_builds_the_worship_house: bool,
     // ---- append: s-s ------------------------------------------------
-    /// `sim-seat-reads-the-settler-lens`: the observed seat's view reads the
-    /// board's settler lens while it holds a Settler, as the live seat reads
-    /// Civilization VI's. See `advanced/sim_seat_reads_the_settler_lens.rs`.
-    /// Off by default.
-    sim_seat_reads_the_settler_lens: bool,
     /// Opt-in gene `space-person-is-worth-the-wait`: a Science seat passes on
     /// a non-space Atomic or Information era Engineer or Scientist while a
     /// space-race person of the class is still to come. See
@@ -12468,6 +12456,10 @@ pub struct AdvancedAi {
     /// lane. Set on the retarget and never cleared, like the retarget;
     /// read only by `handed-lane-keeps-the-competition`.
     took_the_diplomatic_lane: bool,
+    /// `thin-majority-keeps-the-corps`: a rival major that follows our faith
+    /// by no more than half its cities plus one keeps its holdouts as campaign
+    /// targets. See `advanced/religion_majorities.rs`. Opt-in.
+    thin_majority_keeps_the_corps: bool,
 }
 
 /// Science weight floor at the start of a game, and at its very end.
@@ -15106,7 +15098,6 @@ impl AdvancedAi {
             disrupt_from_the_first_landing: false,
             defender_gold_outlasts_the_full_garrison: false,
             // ---- append: e-f ----------------------------------------
-            frame_steps_past_a_refusal: false,
             early_cities_keep_their_distance: false,
             field_reads_the_tile_it_leaves: false,
             exalted_goddess_buys_the_coastal_guard: false,
@@ -15132,7 +15123,6 @@ impl AdvancedAi {
             queue_claim_turns: BTreeMap::new(),
             reserve_garrisons_the_short_cities: false,
             // ---- append: s-s ----------------------------------------
-            sim_seat_reads_the_settler_lens: false,
             science_seat_builds_the_statue: false,
             science_seat_races_the_congress: false,
             science_seat_allies_2: false,
@@ -26026,7 +26016,7 @@ impl AdvancedAi {
                     .trade_capacity(pid)
                     .saturating_sub(g.active_routes(pid))
                     .max(0) as usize;
-                let usable_capacity = open_capacity.min(self.trade_route_opportunity_count(g, pid));
+                let usable_capacity = BasicAi::open_trade_pairs(g, pid, open_capacity);
                 if counts.traders < usable_capacity && barbarian_trade_safe {
                     let opportunity = self
                         .best_trade_route_origin(g, pid, city.pos, plan.strategy)
@@ -27150,7 +27140,7 @@ impl AdvancedAi {
         // rate behind `loyalty-rate-alarm`. Honor it on the ordinary live path
         // even when no rival city is visible, including move-and-found batches.
         if g.native_settlement_pressure(pid, site).is_some() {
-            if let Some((per_turn, turns)) = Self::site_forecast_revolt(g, pid, site, forecast) {
+            if let Some((per_turn, turns)) = self.unheld_site_revolt(g, pid, site, forecast) {
                 return Some(format!(
                     "the native nearby-city pressure would leave the city losing {:.1} Loyalty a turn and revolting in about {:.0} turns",
                     -per_turn, turns.ceil()
@@ -27196,7 +27186,7 @@ impl AdvancedAi {
         // radius used for an unresolved major border.
         if self.frontier_loyalty && Self::visible_major_city_near(g, pid, site) {
             if let Some((loyalty_per_turn, turns_to_flip)) =
-                Self::site_forecast_revolt(g, pid, site, forecast)
+                self.unheld_site_revolt(g, pid, site, forecast)
             {
                 return Some(format!(
                     "it is within five tiles of a visible rival city and would lose \
@@ -27234,6 +27224,27 @@ impl AdvancedAi {
         forecast: &SiteForecast,
     ) -> Option<(f64, f64)> {
         *forecast.get_or_init(|| Self::settle_site_forecast_revolt(g, pid, site))
+    }
+
+    /// [`Self::site_forecast_revolt`], less a revolt the Governor the empire
+    /// can send would stop (`pressed-site-sends-the-governor`, see
+    /// `ai/pressed_site_sends_the_governor.rs`). Exactly the forecast with the
+    /// gene off.
+    pub(super) fn unheld_site_revolt(
+        &self,
+        g: &Game,
+        pid: usize,
+        site: Pos,
+        forecast: &SiteForecast,
+    ) -> Option<(f64, f64)> {
+        Self::site_forecast_revolt(g, pid, site, forecast)
+            .filter(|(rate, _)| !self.base.pressed_site_held_by_a_governor(g, pid, *rate))
+    }
+
+    /// Whether `pressed-site-sends-the-governor` is on for this seat.
+    #[cfg(test)]
+    pub(crate) fn pressed_site_sends_the_governor_on(&self) -> bool {
+        self.base.pressed_site_sends_the_governor
     }
 
     /// The live mirror's prospective Loyalty result for a city founded at
@@ -27405,20 +27416,6 @@ impl AdvancedAi {
                     .total_cmp(&right.0)
                     .then_with(|| right.1.cmp(&left.1))
             })
-    }
-
-    /// Count destinations, not origin/destination pairs: final-patch Civ VI
-    /// permits only one active route to a destination per empire.
-    fn trade_route_opportunity_count(&self, g: &Game, pid: usize) -> usize {
-        let origins = g.player_city_ids(pid);
-        g.cities
-            .values()
-            .filter(|destination| {
-                origins
-                    .iter()
-                    .any(|origin| g.can_establish_trade_route(pid, *origin, destination.id))
-            })
-            .count()
     }
 
     /// Best city in which an idle or newly completed Trader can begin a
