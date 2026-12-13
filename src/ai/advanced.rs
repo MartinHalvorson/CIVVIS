@@ -26026,7 +26026,7 @@ impl AdvancedAi {
                     .trade_capacity(pid)
                     .saturating_sub(g.active_routes(pid))
                     .max(0) as usize;
-                let usable_capacity = open_capacity.min(self.trade_route_opportunity_count(g, pid));
+                let usable_capacity = BasicAi::open_trade_pairs(g, pid, open_capacity);
                 if counts.traders < usable_capacity && barbarian_trade_safe {
                     let opportunity = self
                         .best_trade_route_origin(g, pid, city.pos, plan.strategy)
@@ -27405,20 +27405,6 @@ impl AdvancedAi {
                     .total_cmp(&right.0)
                     .then_with(|| right.1.cmp(&left.1))
             })
-    }
-
-    /// Count destinations, not origin/destination pairs: final-patch Civ VI
-    /// permits only one active route to a destination per empire.
-    fn trade_route_opportunity_count(&self, g: &Game, pid: usize) -> usize {
-        let origins = g.player_city_ids(pid);
-        g.cities
-            .values()
-            .filter(|destination| {
-                origins
-                    .iter()
-                    .any(|origin| g.can_establish_trade_route(pid, *origin, destination.id))
-            })
-            .count()
     }
 
     /// Best city in which an idle or newly completed Trader can begin a
