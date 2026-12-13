@@ -209,6 +209,9 @@ impl AdvancedAi {
         /// Opt-in gene `barbarian-front-keeps-the-settlers`; see
         /// `advanced/barbarian_front_keeps_the_settlers.rs`.
         barbarian_front_keeps_the_settlers => enable_barbarian_front_keeps_the_settlers, disable_barbarian_front_keeps_the_settlers;
+        /// Opt-in gene `air-surge-needs-the-edge`; see
+        /// `advanced/air_surge_needs_the_edge.rs`.
+        air_surge_needs_the_edge => enable_air_surge_needs_the_edge, disable_air_surge_needs_the_edge;
         // ---- append: c-d --------------------------------------------
         /// Opt-in gene `city-rings-hold-the-one-blow`; see
         /// `advanced/city_rings_hold_the_one_blow.rs`.

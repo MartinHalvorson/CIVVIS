@@ -5628,6 +5628,15 @@ pub const GENES: &[Gene] = &[
     // barbarian boards and met its first major at t100. See
     // `advanced/barbarian_front_keeps_the_settlers.rs`.
     Gene { tag: "barbarian-front-keeps-the-settlers", field: "barbarian_front_keeps_the_settlers", kind: Kind::OptIn, enable: AdvancedAi::enable_barbarian_front_keeps_the_settlers, disable: AdvancedAi::disable_barbarian_front_keeps_the_settlers },
+    // `air-surge-needs-the-edge` (2026-12-12): the surge's Strike phase
+    // declared through the ungated opening, asking only for a capture. All
+    // seven surge declarations in the 12-11/12 live Domination duels came in
+    // lost games, at 0.18-1.04 times the rival's military and 0.16-0.89 times
+    // its Production (civvis-t12-20261212T213548Z declared at 0.45 and 0.32
+    // with no bomber in range, was nuclear-struck from t208 and refused peace
+    // nine times to t248); the two of the won six-player game came at 3.0 and
+    // 1.7. See `advanced/air_surge_needs_the_edge.rs`.
+    Gene { tag: "air-surge-needs-the-edge", field: "air_surge_needs_the_edge", kind: Kind::OptIn, enable: AdvancedAi::enable_air_surge_needs_the_edge, disable: AdvancedAi::disable_air_surge_needs_the_edge },
     // ---- append: c-d ------------------------------------------------
     // `diplo-wonder-takes-skyscrapers`: while a city builds a wonder worth
     // Diplomatic Victory points, Skyscrapers leads the strategic policy pass.
