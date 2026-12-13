@@ -118,3 +118,5 @@ civvis-t12-20261213T161910Z -> diplomatic c6nd DIFFICULTY_IMMORTAL ai-plus
 civvis-t12-20261213T163356Z -> civvis c6ndr DIFFICULTY_DEITY ai-plus
 civvis-t12-20261213T165414Z -> diplomatic c6nd DIFFICULTY_KING ai-plus
 civvis-t12-20261213T171502Z -> science duel DIFFICULTY_EMPEROR ai-plus
+civvis-t12-20261213T173129Z -> civvis c6ndr DIFFICULTY_DEITY rhai
+civvis-t12-20261213T174217Z -> diplomatic duel DIFFICULTY_IMMORTAL ai-plus
