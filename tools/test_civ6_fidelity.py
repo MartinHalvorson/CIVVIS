@@ -116,6 +116,34 @@ class TheReferenceIsChecked(unittest.TestCase):
 
 
 class ManifestLoadOrderIsHonored(unittest.TestCase):
+    def test_the_rise_and_fall_core_is_inactive_in_gathering_storm(self):
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            data = root / "Data"
+            data.mkdir()
+            for name in ("Policies", "Units", "Civics", "Expansion2"):
+                (data / f"Expansion1_{name}.xml").write_text("<GameInfo/>", encoding="utf-8")
+            (root / "Expansion1.modinfo").write_text(
+                "<Mod><ActionCriteria>"
+                "<Criteria id='old'><GameCoreInUse>Expansion1</GameCoreInUse></Criteria>"
+                "<Criteria id='both' any='1'><GameCoreInUse>Expansion1</GameCoreInUse>"
+                "<RuleSetInUse>RULESET_EXPANSION_1,RULESET_EXPANSION_2</RuleSetInUse>"
+                "</Criteria></ActionCriteria><InGameActions>"
+                "<UpdateDatabase criteria='old'><File>Data/Expansion1_Policies.xml</File>"
+                "<File>Data/Expansion1_Units.xml</File></UpdateDatabase>"
+                "<UpdateDatabase criteria='both'><File>Data/Expansion1_Expansion2.xml</File>"
+                "<File>Data/Expansion1_Units.xml</File></UpdateDatabase>"
+                "</InGameActions></Mod>",
+                encoding="utf-8",
+            )
+            # A shared file loads once and an unlisted file still falls back.
+            self.assertEqual(
+                [path.name for path in civ6_fidelity.core_database_files(root)],
+                ["Expansion1_Expansion2.xml", "Expansion1_Units.xml", "Expansion1_Civics.xml"],
+            )
+
     def test_a_content_pack_overlay_follows_its_base_rows(self):
         """Lexical order would apply the update before the row it edits."""
         import tempfile
@@ -340,6 +368,100 @@ class ImprovementPlacementAlternativesAreAudited(unittest.TestCase):
 
 
 class PolicyRosterIsStrict(unittest.TestCase):
+    def test_gathering_storm_overlay_deletes_just_the_named_retirement(self):
+        import tempfile
+
+        db = civ6_fidelity.Database()
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "Gameplay.xml"
+            path.write_text(
+                """<GameInfo>
+                <Units><Row UnitType="UNIT_SUPPLY_CONVOY" DOMAIN="DOMAIN_LAND"/></Units>
+                <ObsoletePolicies>
+                    <Row PolicyType="POLICY_CORVEE" ObsoletePolicy="POLICY_GOTHIC_ARCHITECTURE"/>
+                    <Row PolicyType="POLICY_CORVEE" ObsoletePolicy="POLICY_SKYSCRAPERS"/>
+                    <Row PolicyType="POLICY_NOBEL_PRIZE" ObsoletePolicy="POLICY_OTHER"/>
+                    <Row PolicyType="POLICY_INSPIRATION" ObsoletePolicy="POLICY_NOBEL_PRIZE"/>
+                    <Row PolicyType="POLICY_URBAN_PLANNING" ObsoletePolicy="POLICY_COLONIAL_OFFICES"/>
+                    <Update>
+                        <Where PolicyType="POLICY_URBAN_PLANNING" ObsoletePolicy="POLICY_COLONIAL_OFFICES"/>
+                        <Set><ObsoletePolicy>POLICY_RATIONALISM</ObsoletePolicy></Set>
+                    </Update>
+                    <Delete><PolicyType>POLICY_NOBEL_PRIZE</PolicyType></Delete>
+                </ObsoletePolicies>
+                </GameInfo>""",
+                encoding="utf-8",
+            )
+            db.apply_file(path)
+        self.assertEqual(db.rows("Units"), [{"UnitType": "UNIT_SUPPLY_CONVOY", "Domain": "DOMAIN_LAND"}])
+        self.assertCountEqual(db.rows("ObsoletePolicies"), [
+            {"PolicyType": "POLICY_CORVEE", "ObsoletePolicy": "POLICY_GOTHIC_ARCHITECTURE"},
+            {"PolicyType": "POLICY_CORVEE", "ObsoletePolicy": "POLICY_SKYSCRAPERS"},
+            {"PolicyType": "POLICY_INSPIRATION", "ObsoletePolicy": "POLICY_NOBEL_PRIZE"},
+            {"PolicyType": "POLICY_URBAN_PLANNING", "ObsoletePolicy": "POLICY_RATIONALISM"},
+        ])
+
+    def test_both_predecessors_belong_to_the_successor(self):
+        import unittest.mock as mock
+
+        db = database_with({
+            "Policies": [
+                {"PolicyType": "POLICY_" + name, "GovernmentSlotType": "SLOT_ECONOMIC"}
+                for name in ("NATURAL_PHILOSOPHY", "FIVE_YEAR_PLAN", "RATIONALISM")
+            ],
+            "ObsoletePolicies": [
+                {"PolicyType": "POLICY_NATURAL_PHILOSOPHY", "ObsoletePolicy": "POLICY_FIVE_YEAR_PLAN"},
+                {"PolicyType": "POLICY_CRAFTSMEN", "ObsoletePolicy": "POLICY_FIVE_YEAR_PLAN"},
+                {"PolicyType": "POLICY_URBAN_PLANNING", "ObsoletePolicy": "POLICY_RATIONALISM"},
+                {"PolicyType": "POLICY_INSPIRATION", "RequiresAvailableGreatPersonClass": "GREAT_PERSON_CLASS_SCIENTIST"},
+            ],
+        })
+        reference = civ6_fidelity.project_policies(db)
+        self.assertEqual(reference["five_year_plan"]["replaces"], ["craftsmen", "natural_philosophy"])
+        self.assertEqual(reference["natural_philosophy"]["replaces"], [])
+        ours = {
+            "natural_philosophy": {"slot": "economic"},
+            "five_year_plan": {"slot": "economic", "replaces": ["natural_philosophy", "craftsmen"]},
+            "rationalism": {"slot": "economic", "replaces": "urban_planning"},
+        }
+        with mock.patch.object(civ6_fidelity, "load_ours", return_value=ours):
+            def differences():
+                result = civ6_fidelity.compare("Policies", civ6_fidelity.ours_policies(), reference)
+                return [(d["entry"], d["field"]) for d in result["divergences"]]
+
+            self.assertEqual(differences(), [])
+            ours["five_year_plan"]["replaces"] = "craftsmen"
+            ours["natural_philosophy"]["replaces"] = "five_year_plan"
+            del ours["rationalism"]["replaces"]
+            self.assertEqual(differences(), [
+                ("five_year_plan", "replaces"),
+                ("natural_philosophy", "replaces"),
+                ("rationalism", "replaces"),
+            ])
+
+    def test_a_card_tied_to_a_great_person_class_has_no_successor(self):
+        import unittest.mock as mock
+
+        db = database_with({
+            "Policies": [{"PolicyType": "POLICY_INVENTION", "GovernmentSlotType": "SLOT_GREAT_PERSON"}],
+            "ObsoletePolicies": [{
+                "PolicyType": "POLICY_INVENTION",
+                "RequiresAvailableGreatPersonClass": "GREAT_PERSON_CLASS_ENGINEER",
+            }],
+        })
+        projected = civ6_fidelity.project_policies(db)
+        self.assertEqual(projected["invention"], {
+            "slot": "wildcard", "requires_great_person": "engineer", "replaces": [],
+        })
+        ours = {"invention": {"slot": "wildcard", "requires_great_person": "scientist"}}
+        with mock.patch.object(civ6_fidelity, "load_ours", return_value=ours):
+            result = civ6_fidelity.compare("Policies", civ6_fidelity.ours_policies(), projected)
+            self.assertEqual([d["field"] for d in result["divergences"]], ["requires_great_person"])
+
+    def test_missing_retirement_table_is_unmeasured(self):
+        db = database_with({"Policies": [{"PolicyType": "POLICY_FIVE_YEAR_PLAN"}]})
+        self.assertNotIn("replaces", civ6_fidelity.project_policies(db)["five_year_plan"])
+
     def test_a_policy_only_civvis_offers_is_a_divergence(self):
         result = civ6_fidelity.compare(
             "Policies",

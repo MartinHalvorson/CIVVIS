@@ -1,0 +1,79 @@
+name: Is there anything for paired-cost to measure?
+description: >-
+  Fetch the pull request's pinned base commit and say whether anything that
+  can change simulator cost differs between it and the candidate.
+
+# An action rather than two steps of `speed.yml`, because both of that
+# workflow's jobs ask the question: `paired-cost` builds the candidate and
+# `paired-cost-baseline` builds the base commit beside it, and each has to
+# know whether there is anything to build. One copy cannot give two answers.
+
+inputs:
+  base-sha:
+    description: >-
+      The pull request's base commit, from the event payload. The baseline
+      only when the checked-out commit is not GitHub's merge of the pull
+      request (`tools/ci_merged_base.py`).
+    required: true
+  head-sha:
+    description: The pull request's head commit, from the event payload.
+    required: true
+
+outputs:
+  measure:
+    description: "'true' when simulator cost can have moved."
+    value: ${{ steps.scope.outputs.measure }}
+  base:
+    description: The commit the baseline is built from.
+    value: ${{ steps.base.outputs.sha }}
+
+runs:
+  using: composite
+  steps:
+    # `bash -e {0}` is what a workflow's own `run:` uses. A composite action's
+    # `shell: bash` adds `pipefail`, and under it `grep -q` leaving early can
+    # turn a match below into "nothing to measure".
+    #
+    # ⚠ THE BASELINE IS THE `main` THIS PULL REQUEST IS MERGED WITH: the first
+    # parent of the merge commit that was checked out, which is the candidate.
+    # It used to be the event's `base.sha`, on the assumption that the two
+    # are one commit. They are not always: the payload lags, so when `main`
+    # moves shortly before a push the merge is built on the new tip while the
+    # payload still names the old one. Over 150 runs on 2026-12-13 they
+    # differed in 28, and all 28 measured. The check was then racing "old
+    # main" against "new main plus this pull request": what another pull
+    # request cost or saved was read as this one's, and a change to
+    # documentation was measured because somebody else's Rust had landed.
+    - name: Fetch pinned paired-cost baseline
+      id: base
+      shell: bash -e {0}
+      env:
+        CIVVIS_BASE_SHA: ${{ inputs.base-sha }}
+        CIVVIS_HEAD_SHA: ${{ inputs.head-sha }}
+      run: |
+        candidate="$(git rev-parse HEAD)"
+        baseline="$(python3 tools/ci_merged_base.py \
+          --event-base "$CIVVIS_BASE_SHA" --event-head "$CIVVIS_HEAD_SHA")"
+        git fetch --no-tags --depth=1 origin "$baseline"
+        test "$(git rev-parse --verify 'FETCH_HEAD^{commit}')" = "$baseline"
+        test "$(git rev-parse HEAD)" = "$candidate"
+        echo "sha=$baseline" >> "$GITHUB_OUTPUT"
+
+    # Nothing that can change simulator cost? Then say so and finish green.
+    # The empty claim commit that opens every task PR lands here too: its
+    # diff is zero bytes, so the file list is empty and nothing matches.
+    - name: Is there anything to measure?
+      id: scope
+      shell: bash -e {0}
+      env:
+        BASELINE: ${{ steps.base.outputs.sha }}
+      run: |
+        # Compare the actual build inputs, not an ancestry query across a
+        # deliberately shallow boundary. The paired builds use these trees.
+        changed="$(git diff --name-only "$BASELINE" HEAD)"
+        if printf '%s\n' "$changed" | grep -qE '^(src/|data/|Cargo\.toml$|Cargo\.lock$|tools/speed_ab\.py$|tools/ci_merged_base\.py$|\.github/workflows/speed\.yml$|\.github/actions/paired-cost-scope/)'; then
+          echo "measure=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "measure=false" >> "$GITHUB_OUTPUT"
+          echo "No src/, data/, Cargo or harness change: simulator cost cannot have moved."
+        fi

@@ -144,6 +144,23 @@ REGENERATED_ON_MERGE: Dict[str, Tuple[str, ...]] = {
     for name in _eval_manifest_outputs()
 }
 
+#: Jobs whose verdict reaches a merge through another check, mapped to that
+#: check. They are the other compile jobs of the Rust gate: the last step of
+#: `cargo-test` reads each of them and fails unless it passed
+#: (`tools/ci_gate.py`), so they bind without being waited on by name. Naming
+#: them in `REQUIRED_CHECKS` as well would have `ship` re-dispatch one
+#: cancelled run once for every name. `tools/test_ci_gate.py` holds the
+#: workflow to this list. `paired-cost-baseline` is the same arrangement in
+#: `speed.yml`, held by `tools/test_speed_ab.py`.
+FOLDED_CHECKS = {
+    "paired-cost-baseline": "paired-cost",
+    "repository-ratchets": "cargo-test",
+    "rust-target-tests": "cargo-test",
+    "rust-tool-tests": "cargo-test",
+    "rust-warnings": "cargo-test",
+    "scope": "cargo-test",
+}
+
 #: Every other check a pull request gets, with the reason it is NOT required.
 #: `test_civvis_collab.py` discovers the checks the workflows actually produce
 #: and fails when one is in neither place — so a new gate is a deliberate
@@ -1443,6 +1460,57 @@ def required_check_state(
     return "success", []
 
 
+def doomed_checks(rows: Sequence[Dict[str, Any]]) -> List[str]:
+    """Required checks that can no longer pass, each with the job that says so.
+
+    ★ `ship` USED TO WAIT OUT A VERDICT THAT WAS ALREADY IN. A required check
+    of the gate reads the other jobs of its run as its last step and fails
+    unless each passed (`FOLDED_CHECKS`, `tools/ci_gate.py`). So from the
+    moment one of those jobs fails, the required check is certain to fail;
+    but it says so only when its own work is done, and `ship` printed
+    "waiting on: cargo-test" until then. Of the 11 pull-request runs the gate
+    failed between its split on 2026-12-13 and this note, 4 had such a job
+    fail first, 3.9, 7.4, 11.2 and 11.6 minutes before `cargo-test` reported
+    it: integration tests, the ratchets (which take a minute), a compiler
+    warning.
+
+    Only a verdict counts. The job must be the newest of its name, belong to
+    the same workflow run as the newest run of the check that reads it, and
+    have concluded `failure`: a cancelled or timed-out job is not a verdict
+    (`RETRYABLE_CHECK_CONCLUSIONS`), and a job of an older run says nothing
+    about this one. A check that has already concluded is left to
+    `required_check_state`, which reports what it said.
+    """
+    def name_of(row: Dict[str, Any]) -> str:
+        return str(row.get("name") or row.get("context") or "")
+
+    def started(row: Dict[str, Any]) -> str:
+        return str(row.get("startedAt") or row.get("started_at") or "")
+
+    newest: Dict[str, Dict[str, Any]] = {}
+    for row in rows:
+        name = name_of(row)
+        if name not in newest or started(row) > started(newest[name]):
+            newest[name] = row
+    doomed: List[str] = []
+    for job, check in sorted(FOLDED_CHECKS.items()):
+        failed, reader = newest.get(job), newest.get(check)
+        if failed is None or reader is None:
+            continue
+        if str(reader.get("status") or "").lower() == "completed":
+            continue
+        run_id = check_run_id(failed)
+        if run_id is None or run_id != check_run_id(reader):
+            continue
+        if (str(failed.get("status") or "").lower() == "completed"
+                and str(failed.get("conclusion") or "").lower() == "failure"):
+            doomed.append(
+                f"{check} (the {job} job of its run has failed, and {check} "
+                "fails with it when its own work is done)"
+            )
+    return doomed
+
+
 def check_run_id(row: Dict[str, Any]) -> Optional[str]:
     """The Actions run id behind a check rollup row, if it has one.
 
@@ -1746,6 +1814,181 @@ def settle_merge_conflict(repo: Path, detail: str) -> None:
     git(repo, "commit", "--no-edit")
 
 
+#: The check whose run `ship` may keep: the gate's one required name, which
+#: reads every other job of its run before it concludes.
+GATE_RUN_CHECK = "cargo-test"
+
+#: The title of the notice in which that run names the `main` it was merged
+#: with (`tools/ci_merged_base.py --notice`), and the job of the run that
+#: pins it.
+TESTED_MAIN_NOTICE = "tested-main"
+TESTED_MAIN_JOB = "scope"
+
+#: How many commits `main` may have taken since a head's gate run began for
+#: `ship` to keep that run rather than merge `main` and start another. See
+#: `keepable_gate` for where six comes from.
+GATE_KEEP_LIMIT = 6
+
+
+def gate_tested_main(
+    rollup: Sequence[Dict[str, Any]], gate: Dict[str, Any]
+) -> Optional[str]:
+    """The `main` a gate run says it was merged with, or ``None``.
+
+    Read from the run and not worked out from the clock. A pull request is
+    tested as GitHub's merge of its head into `main`, and which `main` that
+    was is recorded nowhere in the pull request or the run that an API
+    returns; a job is the one place that knows, so one pins a notice to
+    itself and this reads the notice back.
+
+    The job that pins it is `scope`, not the gate's own. GitHub attaches a
+    job's notices to its check run when the job ends, and `scope` ends within
+    seconds of the run starting, so a gate that is still running can be read
+    too. Every job of a workflow run checks out the same commit, so ``gate``
+    is matched to its `scope` by the run in both addresses
+    (`.../actions/runs/<run>/job/<job>`); a job's number is its check run's.
+
+    Anything short of exactly one well-formed answer is ``None``: no
+    address, no `scope` job in that run, a request that failed, a run from
+    before the notice existed, two notices. ``None`` sends `ship` down the
+    path it always took.
+    """
+    def address(row: Dict[str, Any]) -> str:
+        return str(row.get("detailsUrl") or row.get("details_url") or "")
+
+    run_id = check_run_id(gate)
+    if not run_id:
+        return None
+    jobs = {
+        match.group(1)
+        for row in rollup
+        if str(row.get("name") or "") == TESTED_MAIN_JOB
+        and check_run_id(row) == run_id
+        and (match := re.search(r"/job/(\d+)", address(row)))
+    }
+    if len(jobs) != 1:
+        return None
+    (job,) = jobs
+    result = run(
+        ("gh", "api",
+         f"repos/{REPOSITORY}/check-runs/{job}/annotations?per_page=100"),
+        check=False,
+    )
+    if result.returncode:
+        return None
+    try:
+        notices = json.loads(result.stdout or "null")
+    except ValueError:
+        return None
+    if not isinstance(notices, list):
+        return None
+    named = [
+        str(notice.get("message") or "").strip()
+        for notice in notices
+        if isinstance(notice, dict) and notice.get("title") == TESTED_MAIN_NOTICE
+    ]
+    if len(named) != 1 or not re.fullmatch(r"[0-9a-f]{40}", named[0]):
+        return None
+    return named[0]
+
+
+def keepable_gate(repo: Path, pr: Dict[str, Any], local_head: str) -> Optional[str]:
+    """Why `ship` may keep the gate run this head already has, or ``None``.
+
+    ★ `ship` USED TO PAY FOR THE GATE TWICE. Its first act was to merge `main`
+    and push, and a push starts the gate from nothing, whatever the head
+    before it had already passed. Of 60 pull requests shipped up to
+    2026-12-13, 42 had a gate run on the head they arrived with. 35 were
+    green, and from that merge of `main` to the squash they waited a median
+    25.9 minutes for a second verdict on nearly the same tree (most of them
+    under the gate of that week, 24.6 minutes; it is about twelve now); 6
+    were still running, and the push cancelled them; one had failed.
+
+    What the second run bought is a tree tested against a newer `main`. It is
+    never the newest: `main` moves while the gate runs, and nothing waits for
+    it (`base_staleness` explains why `strict` is off). Between `ship`'s merge
+    and the squash, `main` took a median 3 commits over those 60 ships, 5 at
+    the third quartile, 7 at the ninth decile and 10 at most. That is the
+    distance this repository already merges at, and in the 700 pushes to
+    `main` from 2026-12-04 to 12-13 the Rust gate failed on `main` once, on
+    an apt mirror. No pair of changes that each passed alone failed together.
+
+    So a run is kept when the tree it tested is no further from `main` than
+    that, and by a narrower rule than the gate itself applies:
+
+    - everything local is pushed, and GitHub sees no conflict;
+    - the head's newest gate run is green or still running, and no other
+      required check has failed on this head or is missing from it;
+    - the run says which `main` it tested (`gate_tested_main`), that commit
+      is on `main`, and `main` has taken at most `GATE_KEEP_LIMIT` commits
+      since. Six, with what `main` takes while the policy check runs again,
+      is the ninth decile of the distance above;
+    - none of those commits touches a file this task changes. The gate has
+      no such rule; it is here because two changes to one file are where a
+      combination nobody tested is likeliest to matter.
+
+    Replayed over the 60 ships with the run's start taken five minutes early,
+    13 qualify (10 green, 3 running). A kept green run turns the wait for
+    the gate, about twelve minutes on the Rust lane, into the wait for the
+    policy check, about two.
+
+    A kept run costs nothing in what is checked afterwards: the squash still
+    runs the whole gate on `main`, and `collaboration-policy` and
+    `overwrite-guard` still run again when the pull request is marked ready.
+    `ship --merge-main` takes the old path regardless.
+    """
+    if str(pr.get("headRefOid") or "") != local_head:
+        return None
+    if str(pr.get("mergeStateStatus") or "").upper() == "DIRTY":
+        return None
+    rollup = pr.get("statusCheckRollup") or []
+
+    def started(row: Dict[str, Any]) -> str:
+        return str(row.get("startedAt") or row.get("started_at") or "")
+
+    # The policy check is left out: marking ready starts it again, and `ship`
+    # waits for that run whatever the draft's said.
+    others = [name for name in REQUIRED_CHECKS if name != "collaboration-policy"]
+    present = {str(row.get("name") or row.get("context") or "") for row in rollup}
+    if any(name not in present for name in others):
+        # A check with no run on this head never gets one unless something
+        # is pushed, and `ship` would wait for it until it timed out.
+        return None
+    state, _ = required_check_state(rollup, required=others)
+    if state not in {"success", "pending"}:
+        return None
+    runs = [row for row in rollup if str(row.get("name") or "") == GATE_RUN_CHECK]
+    if not runs:
+        return None
+    tested = gate_tested_main(rollup, max(runs, key=started))
+    if not tested or not ref_contains(repo, tested, "origin/main"):
+        return None
+    try:
+        taken = int(git(repo, "rev-list", "--count", f"{tested}..origin/main"))
+        behind = int(git(repo, "rev-list", "--count", "HEAD..origin/main"))
+    except (CommandError, ValueError):
+        return None
+    if taken > GATE_KEEP_LIMIT or behind >= STALE_BASE_LIMIT:
+        return None
+    if taken:
+        try:
+            theirs = set(git(repo, "diff", "--no-renames", "--name-only",
+                             tested, "origin/main").splitlines())
+            ours = set(git(repo, "diff", "--no-renames", "--name-only",
+                           "origin/main...HEAD").splitlines())
+        except CommandError:
+            return None
+        if not ours or not theirs or theirs & ours:
+            return None
+    verdict = "passed" if state == "success" else "is running"
+    if not taken:
+        return f"its gate {verdict} against the main that is still current"
+    return (
+        f"its gate {verdict} against main {taken} commit"
+        f"{'' if taken == 1 else 's'} ago, none of which touches this task's files"
+    )
+
+
 def merge_current_main(repo: Path) -> bool:
     """Integrate a newly advanced main and type-check the merged result.
 
@@ -1758,11 +2001,20 @@ def merge_current_main(repo: Path) -> bool:
     diff, and `cargo check` catches that whole class in a fraction of the
     time. A conflicted merge never reaches this path — it raises above, and
     resolving plus revalidating it is on the author.
+
+    The type-check is skipped when nothing the task changes can reach the Rust
+    build. The merged tree then compiles exactly what `main` compiles, which
+    `main`'s own gate checks, and `cargo check` here was a cold build of the
+    whole crate (in a task worktree that never built it, on a laptop, several
+    minutes and about a gigabyte of `target/`) to learn nothing. The question
+    is asked of `tools/ci_scope.py`, the classifier the hosted gate uses to
+    skip Rust for the same changes, so the two cannot disagree about which
+    paths those are.
     """
     fetch_main(repo)
     if ref_contains(repo, "origin/main"):
         return False
-    print("main advanced; merging it and type-checking the result")
+    print("main advanced; merging it")
     merged = run(
         ("git", "-C", str(repo), "merge", "--no-edit", "origin/main"),
         check=False,
@@ -1770,12 +2022,45 @@ def merge_current_main(repo: Path) -> bool:
     if merged.returncode:
         settle_merge_conflict(repo, (merged.stderr or merged.stdout or "").strip())
     git(repo, "diff", "--check", "origin/main...")
-    run(
-        ("cargo", "check", "--locked"),
-        cwd=repo,
-        capture=False,
-    )
+    if task_changes_rust_inputs(repo):
+        print("type-checking the merged result")
+        run(
+            ("cargo", "check", "--locked"),
+            cwd=repo,
+            capture=False,
+        )
+    else:
+        print(
+            "nothing this task changes can reach the Rust build "
+            "(tools/ci_scope.py); no type-check needed"
+        )
     return True
+
+
+def task_changes_rust_inputs(repo: Path) -> bool:
+    """Whether the task's changes against `main` can affect the Rust build.
+
+    Compares the two trees, as the hosted gate does: once `main` is merged
+    in, `origin/main..HEAD` is exactly what the task adds to it. Renames are
+    not detected, so a Rust file moved under `docs/` still reports the path
+    it left. Anything unreadable or empty answers yes.
+    """
+    # A sibling in tools/. Not at module level: see the note below the imports.
+    try:
+        import ci_scope
+    except ImportError:
+        return True
+
+    listed = run(
+        ("git", "-C", str(repo), "diff", "--no-renames", "--name-only", "-z",
+         "origin/main", "HEAD"),
+        check=False,
+    )
+    if listed.returncode:
+        return True
+    return ci_scope.requires_rust_gate(
+        [path for path in (listed.stdout or "").split("\0") if path]
+    )
 
 
 def local_deploy_root(repo: Path) -> Optional[Path]:
@@ -2106,6 +2391,7 @@ def ship_task(args: argparse.Namespace) -> int:
             return finished
 
         local_head = git(root, "rev-parse", "HEAD")
+        first_pass = resume_ready_head
         resume = (resume_ready_head and pr.get("isDraft") is False
                   and str(pr.get("headRefOid") or "") == local_head)
         # A fresh invocation after a network failure must rejoin the ready
@@ -2114,8 +2400,15 @@ def ship_task(args: argparse.Namespace) -> int:
         # this exception once: real conflicts and excessive staleness still
         # return from the inner loop to the normal integration path below.
         resume_ready_head = False
+        # The same once, and for the same reason, for a head (a draft's,
+        # usually) whose gate run is still worth having: see `keepable_gate`.
+        kept = (keepable_gate(root, pr, local_head)
+                if first_pass and not resume
+                and not getattr(args, "merge_main", False) else None)
         if resume:
             print(f"resuming ready PR #{pr['number']} on its existing head")
+        elif kept:
+            print(f"keeping the gate run PR #{pr['number']}'s head already has: {kept}")
         else:
             merged_main = merge_current_main(root)
             if merged_main and git(root, "status", "--porcelain"):
@@ -2269,6 +2562,11 @@ def ship_task(args: argparse.Namespace) -> int:
             )
             if state == "failed":
                 raise CommandError("required checks failed: " + ", ".join(names))
+            # A job the gate reads has failed while the gate is still at
+            # work: the verdict is in, eleven minutes before it is announced.
+            doomed = doomed_checks(rollup)
+            if doomed:
+                raise CommandError("required checks failed: " + ", ".join(doomed))
             retryable_since = {
                 key: since for key, since in retryable_since.items()
                 if state == "retryable" and key[0] == local_head and key[1] in names
@@ -2524,7 +2822,7 @@ Draft claim; implementation is in progress.
 
 - [ ] Branch started from current `origin/main`
 - [ ] Ownership/overlap is coordinated above
-- [ ] Latest `origin/main` merged before ready
+- [ ] Latest `origin/main` merged, or left to `ship` (which merges it or keeps a fresh gate run)
 - [ ] `git diff --check origin/main...`
 - [ ] `cargo test --profile ci --locked`
 - [ ] Relevant focused tests
@@ -4591,6 +4889,12 @@ def build_parser() -> argparse.ArgumentParser:
         default=os.environ.get(
             "CIVVIS_LIVE_STATUS_URL", "http://127.0.0.1:8766/status"
         ),
+    )
+    ship.add_argument(
+        "--merge-main",
+        action="store_true",
+        help="merge main and start a new gate run even when the pushed head "
+             "already has one worth keeping",
     )
     ship.set_defaults(func=ship_task)
 

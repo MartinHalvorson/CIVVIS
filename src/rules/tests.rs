@@ -377,9 +377,14 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // and gives Merchant Republic no unconditional Trade Route capacity.
     // Gathering Storm's ObsoletePolicies retires Ilkum at Serfdom and
     // both Serfdom and Bastions at Public Works.
+    // The nine worship buildings drop purchase_only: no shipped
+    // Buildings.xml row sets MustPurchase on one, so a city may build them
+    // with Production as well as buy them with Faith.
+    // The remaining civic successors and Great Person class limits now
+    // match the Gathering Storm menu, including the New Deal succession.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:ba2da7248622a8e5"
+        "fnv1a64:5e21a49fbcb4ee38"
     );
 }
 
