@@ -8191,6 +8191,14 @@ pub struct AdvancedAi {
     /// Settler's home anchor stable after another Settler founds a city while
     /// it is still walking. Unit-keyed and remapped with the live bridge.
     early_settler_homes: BTreeMap<u32, Pos>,
+    /// Settlers `stranded-settler-leaves-the-corridor` released from their
+    /// early corridor. `remember_early_settler_home` anchors any Settler that
+    /// stands in the one-city capital and has no home yet, so without this the
+    /// release was undone the next turn for a Settler released IN the capital:
+    /// live Immortal civvis-t1*-20261212T171044Z logged the release at the
+    /// capital (46,18) on every turn from 25 to 55 and held one city at turn 50.
+    /// Unit-keyed and remapped with the live bridge; filled only by that gene.
+    early_settler_released: BTreeSet<u32>,
     /// `first-granary-reserve-3`: version one's rule (population within one
     /// of housing, no Granary) reaches the delegated city governor too, and an
     /// Aqueduct follows the Granary while the city is still housing-bound. See
@@ -14759,6 +14767,7 @@ impl AdvancedAi {
         self.settler_dead_sites.clear();
         self.settler_last_seen.clear();
         self.early_settler_homes.clear();
+        self.early_settler_released.clear();
         self.hostile_last_seen.clear();
         self.settler_vanished.clear();
         self.forget_taken_civilians();
@@ -14843,6 +14852,11 @@ impl AdvancedAi {
         // longer carries waits for the next reading. Empty with the gene off.
         self.remap_taken_civilian_watch(map);
         self.early_settler_homes = remap(&self.early_settler_homes);
+        self.early_settler_released = self
+            .early_settler_released
+            .iter()
+            .filter_map(|uid| map.get(uid).copied())
+            .collect();
         self.summoned_guard_turn = self
             .summoned_guard_turn
             .iter()
