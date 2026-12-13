@@ -45,6 +45,3 @@ runs:
         git diff --no-renames --name-only -z "$BASE_SHA..HEAD" \
           | python3 tools/ci_scope.py --paths0 \
           | tee -a "$GITHUB_OUTPUT"
-        # TEMPORARY, one run only: answer "no Rust needed" so the fast lane
-        # of the split gate is exercised before this is ready.
-        echo "rust_gate=false" | tee -a "$GITHUB_OUTPUT"
