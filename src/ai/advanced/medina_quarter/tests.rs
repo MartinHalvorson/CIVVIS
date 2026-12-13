@@ -242,10 +242,11 @@ fn on_a_city_with_housing_room_does_not_qualify() {
 #[test]
 fn on_only_production_cards_to_spare_it_waits() {
     let (mut game, mut ai) = empire(2, 2);
+    game.players[0].civics.insert(crate::name!("early_empire"));
     for card in [
         "urban_planning",
         "serfdom",
-        "ilkum",
+        "colonization",
         "charismatic_leader",
         "discipline",
         "survey",

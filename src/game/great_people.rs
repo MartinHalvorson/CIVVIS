@@ -148,6 +148,9 @@ impl Game {
     }
 
     fn has_foundable_corporation(&self, pid: usize) -> bool {
+        if !self.game_mode("monopolies") {
+            return false;
+        }
         self.cities
             .values()
             .filter(|city| city.owner == pid)
@@ -221,7 +224,10 @@ impl Game {
             let mut cultural_alliance_route: Option<bool> = None;
             for position in &c.owned_tiles {
                 let tile = &self.map.tiles[position];
-                if !tile.pillaged && tile.improvement.as_deref() == Some("industry") {
+                if !tile.pillaged
+                    && tile.improvement.as_deref() == Some("industry")
+                    && self.game_mode("monopolies")
+                {
                     *city_earn.entry("merchant".to_string()).or_insert(0.0) +=
                         self.rules.improvements["industry"]
                             .effects
@@ -660,6 +666,21 @@ impl Game {
         {
             return Err("this Great Engineer requires an active Industrial Zone".into());
         }
+        if !live_named_offer && kind == "merchant" {
+            for (effect, family, district) in [
+                ("campus_tourism", crate::name!("campus"), "Campus"),
+                (
+                    "industrial_zone_tourism",
+                    crate::name!("industrial_zone"),
+                    "Industrial Zone",
+                ),
+            ] {
+                if spec.effects.contains_key(effect) && !self.has_great_person_district(pid, family)
+                {
+                    return Err(format!("this Great Merchant requires an active {district}"));
+                }
+            }
+        }
         if kind == "prophet" {
             let claimed = self.religions_founded()
                 + self
@@ -961,6 +982,11 @@ impl Game {
             }
         }
         for (effect, counter) in [
+            ("campus_tourism", "great_person:campus_tourism"),
+            (
+                "industrial_zone_tourism",
+                "great_person:industrial_zone_tourism",
+            ),
             ("oil_per_turn", "great_person:oil_per_turn"),
             (
                 "strategic_destination_trade_gold",

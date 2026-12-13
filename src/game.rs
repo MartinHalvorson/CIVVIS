@@ -12,7 +12,7 @@ pub use host_policy_windows::HostPolicyWindow;
 pub use native_settlement_loyalty::NativeSettlementPressure;
 use serde::{Deserialize, Serialize};
 use std::cmp::Reverse;
-use std::collections::{BTreeMap, BTreeSet, BinaryHeap, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
 use crate::idmap::IdMap;
@@ -510,6 +510,7 @@ mod growth;
 mod policy_ledger;
 mod research_quotes;
 mod route_avoidance;
+mod route_frontier;
 pub(crate) use route_avoidance::RouteReach;
 
 /// Amenities: luxuries, required and local amenities, war weariness. See
@@ -767,7 +768,7 @@ pub const DIPLOMATIC_VICTORY_POINTS: i64 = 20;
 
 /// The New Frontier game modes CIVVIS models. Each is a lobby checkbox that
 /// is off in a stock Gathering Storm game and in every tournament lobby.
-pub const GAME_MODES: [&str; 2] = ["apocalypse", "secret_societies"];
+pub const GAME_MODES: [&str; 3] = ["apocalypse", "secret_societies", "monopolies"];
 
 /// The Exoplanet Expedition's trip on Standard speed, in light-years:
 /// `SCIENCE_VICTORY_POINTS_REQUIRED` in Expansion2_GlobalParameters.xml.
@@ -1671,6 +1672,10 @@ impl HeightField {
 /// Mix a few numbers into one, for cache keys that must change whenever any
 /// of their parts does.
 fn vision_key(parts: &[u64]) -> u64 {
+    vision_key_iter(parts.iter().copied())
+}
+
+fn vision_key_iter(parts: impl IntoIterator<Item = u64>) -> u64 {
     const SEED: u64 = 0x9E37_79B9_7F4A_7C15;
     let mut key = SEED;
     for part in parts {
@@ -2312,6 +2317,13 @@ pub struct QueryCache {
     /// Every route search is its own memo scope, and on a 250-seat world each
     /// one walked every unit in the game to learn that nobody is patrolling.
     air_patrols_stable: std::cell::RefCell<Option<(u64, AirPatrols)>>,
+    /// [`Game::ordinary_move_watch`]'s folds of the unit roster and the city
+    /// roster, each with the unit epoch or city generation it was taken at.
+    /// An ordinary move reads both folds before and after it; the next move's
+    /// "before" is almost always taken on the rosters the last move's "after"
+    /// read.
+    move_watch_units: std::cell::Cell<Option<(u64, u64)>>,
+    move_watch_cities: std::cell::Cell<Option<(u64, u64)>>,
     /// `suzerain_of` per city-state from the last moment nothing it reads
     /// changed. Most scopes follow an action that touched neither envoys nor
     /// cities, and the answer walks every major.
@@ -3150,15 +3162,9 @@ struct ZocTest {
     peer: Option<u32>,
 }
 
-/// One `route_step` frontier entry: `(estimate, Reverse(traveled), pos,
-/// index)` packed into one integer that orders the same way, so the heap
-/// compares one number rather than a four-field tuple (the pops and pushes
-/// were 2.6% of a gene-screen game). See [`Game::astar_key`].
-type AStarEntry = Reverse<u128>;
-
 #[derive(Default)]
 struct RouteScratch {
-    astar_frontier: BinaryHeap<AStarEntry>,
+    astar_frontier: route_frontier::RouteFrontier,
     bfs_frontier: VecDeque<(Pos, usize)>,
     path: Vec<Pos>,
     parent: Vec<u32>,
@@ -4175,9 +4181,9 @@ mod city_roster {
         /// of the roster for the reason `vision` is one: it travels with the
         /// cities it describes through any assignment or swap.
         memory: std::cell::Cell<Option<u64>>,
-        /// City identity, owner and location for the AI's reach queries.
+        /// City identity, owner and location for fog memory and AI reach.
         /// Lives with the roster so even a whole-roster swap is safe.
-        envelope: std::cell::Cell<Option<u64>>,
+        locations: std::cell::Cell<Option<u64>>,
         /// Bumped alongside every `invalidate()`, so a caller outside this
         /// module can tell "some city was exposed mutably since I last
         /// looked" without paying for a content fold. `Game::suzerain_of`
@@ -4194,7 +4200,7 @@ mod city_roster {
         fn invalidate(&mut self) {
             *self.vision.get_mut() = None;
             *self.memory.get_mut() = None;
-            *self.envelope.get_mut() = None;
+            *self.locations.get_mut() = None;
             self.generation = self.generation.wrapping_add(1);
         }
 
@@ -4234,13 +4240,25 @@ mod city_roster {
         /// One fold until any city can change, including through a mutable
         /// iterator. A speculative branch starts with its parent's answer.
         #[inline]
-        pub(crate) fn envelope_stamp(&self, fold: impl FnOnce() -> u64) -> u64 {
-            if let Some(stamp) = self.envelope.get() {
+        pub(crate) fn location_stamp(&self) -> u64 {
+            if let Some(stamp) = self.locations.get() {
                 return stamp;
             }
-            let stamp = fold();
-            self.envelope.set(Some(stamp));
+            let stamp = super::vision_key_iter(self.map.values().flat_map(|city| {
+                [
+                    u64::from(city.id),
+                    city.owner as u64,
+                    city.pos.0 as u64,
+                    city.pos.1 as u64,
+                ]
+            }));
+            self.locations.set(Some(stamp));
             stamp
+        }
+
+        #[cfg(test)]
+        pub(crate) fn cached_location_stamp(&self) -> Option<u64> {
+            self.locations.get()
         }
 
         /// Whether the folded sight inputs are currently installed. Only the
@@ -4303,7 +4321,7 @@ mod city_roster {
                 map: Arc::clone(&self.map),
                 vision: std::cell::RefCell::new(self.vision.borrow().clone()),
                 memory: std::cell::Cell::new(self.memory.get()),
-                envelope: std::cell::Cell::new(self.envelope.get()),
+                locations: std::cell::Cell::new(self.locations.get()),
                 generation: self.generation,
             }
         }
@@ -4332,7 +4350,7 @@ mod city_roster {
                 map: Arc::new(items.into_iter().collect()),
                 vision: std::cell::RefCell::new(None),
                 memory: std::cell::Cell::new(None),
-                envelope: std::cell::Cell::new(None),
+                locations: std::cell::Cell::new(None),
                 generation: 0,
             }
         }
@@ -4552,6 +4570,13 @@ pub struct HostUnitFacts {
 #[derive(Clone, Copy, Serialize, Deserialize, PartialEq, Debug, Default)]
 pub struct HostSpyTarget {
     pub pos: Pos,
+    /// The turn this offer was observed. A simulated future turn must
+    /// price the operation again even if the mirror still holds the menu.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub observed_turn: Option<u32>,
+    /// Turns to complete, including speed and discounts (EspionagePopup.lua:72).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turns: Option<u32>,
     #[serde(default)]
     pub success: Option<f64>,
     #[serde(default)]
@@ -5449,23 +5474,9 @@ enum NativeCompetitionTrigger {
 struct NativeCompetitionSpec {
     kind: &'static str,
     diplomatic_victory_points: i64,
-    /// The Diplomatic Favor first place takes beside the point.
-    ///
-    /// ⚠ This is the emergency's **top tier** award, not a separate first-place
-    /// one, and first place is read as being in that tier: the shipped strings
-    /// name the bands "Gold Tier Rewards (for highest score)", "Silver Tier
-    /// Rewards (for the top 25% of scores)" and "Bronze Tier Rewards (for the
-    /// next 25% of scores)", and `LOC_SCORED_COMPETITION_SILVER_TIER_CHILD`
-    /// exists to say "All Silver Tier Rewards". The highest score is in the top
-    /// 25% of scores, so the winner takes both.
-    ///
-    /// ⚠ That is a **reading**: the three band predicates
-    /// (`REQUIREMENT_PLAYER_GOT_FIRST_PLACE_IN_EMERGENCY`, `..._HIGH_TIER_...`,
-    /// `..._LOW_TIER_...`) are compiled into the engine, and the child string is
-    /// referenced by no shipped Lua. The two lower bands are not paid at all,
-    /// because where a 25% cut falls among five or six scoring empires is a
-    /// rounding rule the data does not state.
-    first_place_favor: f64,
+    /// EmergencyRewards.TopTier pays Gold and Silver. BottomTier pays Bronze.
+    top_tier_favor: f64,
+    bottom_tier_favor: f64,
     scoring: &'static [CompetitionScoreSource],
     trigger: NativeCompetitionTrigger,
     duration: u32,
@@ -6646,6 +6657,12 @@ pub struct Player {
     /// back to one of them costs Anarchy.
     #[serde(default)]
     pub past_governments: BTreeSet<String>,
+    /// The most recent Tier 1 government, fixed once the first tier of the
+    /// Government Plaza is built. The building can finish under a later tier.
+    #[serde(default)]
+    pub tier_one_government: Option<Name>,
+    #[serde(default)]
+    pub tier_one_legacy_unlocked: bool,
     /// The government that takes power when Anarchy ends.
     #[serde(default)]
     pub pending_government: Option<String>,
@@ -6898,6 +6915,8 @@ impl Player {
             is_free_city: false,
             government: None,
             past_governments: BTreeSet::new(),
+            tier_one_government: None,
+            tier_one_legacy_unlocked: false,
             pending_government: None,
             anarchy_turns: 0,
             policies: BTreeSet::new(),
@@ -11239,6 +11258,16 @@ impl Game {
         )
     }
 
+    /// Projects.SpaceRace includes the four launches and both laser stations.
+    /// Train Astronauts uses the same district but has SpaceRace = 0.
+    pub(crate) fn is_space_race_project(project: &str) -> bool {
+        Self::is_space_project(project)
+            || matches!(
+                project,
+                "lagrange_laser_station" | "terrestrial_laser_station"
+            )
+    }
+
     /// A handicapped AI major: the seats the calibration knobs reach.
     fn calibrated_rival_seat(&self, pid: usize) -> bool {
         self.players
@@ -13094,17 +13123,19 @@ impl Game {
                 }
             }
             Some(Item::Project { project }) => {
-                // Model the late-game factory, power and specialist stack that
-                // the compact city layer does not represent explicitly.
-                if self
-                    .rules
-                    .projects
-                    .get(project)
-                    .and_then(|spec| spec.district)
-                    == Some(crate::name!("spaceport"))
-                {
-                    bonus += 1.0;
-                }
+                // Online already prices the project at its speed-scaled cost.
+                // A Spaceport alone grants no production multiplier. Retain
+                // the older late-game production estimate at other speeds.
+                let space_race = if self.game_speed == GameSpeed::Online {
+                    Self::is_space_race_project(project.as_str())
+                } else {
+                    let spaceport =
+                        self.rules.projects[project].district == Some(crate::name!("spaceport"));
+                    if spaceport {
+                        bonus += 1.0;
+                    }
+                    spaceport
+                };
                 bonus += self.gov_effects(pid).project_production_pct / 100.0;
                 if self.grants_city_state_unique_bonus(pid, "Hong Kong") {
                     bonus += 0.20;
@@ -13138,22 +13169,22 @@ impl Game {
                 } else if self.congress_effect_active("public_works_program", "B", project) {
                     bonus -= 0.5;
                 }
-                if self.rules.projects[project].district == Some(crate::name!("spaceport")) {
+                if space_race {
                     bonus += self.governor_effect(
                         pid,
                         cid,
                         crate::name!("space_project_production_pct"),
                     ) / 100.0;
-                }
-                if self.rules.projects[project].district == Some(crate::name!("spaceport"))
-                    && (self.city_has_building_family(
+                    if self.city_has_building_family(
                         &self.cities[&cid],
                         crate::name!("military_academy"),
                     ) || self
-                        .city_has_building_family(&self.cities[&cid], crate::name!("seaport")))
-                {
-                    bonus += self.policy_effect(pid, crate::name!("space_project_production_pct"))
-                        / 100.0;
+                        .city_has_building_family(&self.cities[&cid], crate::name!("seaport"))
+                    {
+                        bonus += self
+                            .policy_effect(pid, crate::name!("space_project_production_pct"))
+                            / 100.0;
+                    }
                 }
                 let completions = self.players[pid]
                     .counters
@@ -14777,26 +14808,48 @@ impl Game {
         14 + if era == 0 { -3 } else { 0 } + cities - 5 * past_dark + 5 * past_golden
     }
 
+    /// Date a new warning can announce. The Online host halves both
+    /// Eras_XP1 bounds and still counts 9 through 0 for the full ten turns.
+    /// The first playable turn is 1 even though a fresh world stores 0 in
+    /// world_era_since. Keep the existing scaling for the other speeds.
+    fn era_warning_end(&self) -> Option<u32> {
+        let speed = self.game_speed;
+        let online = speed == GameSpeed::Online;
+        let (start, minimum, maximum, warning) = if online {
+            (
+                self.world_era_since.max(1),
+                ERA_MINIMUM_TURNS * speed.cost_percent() / 100,
+                ERA_MAXIMUM_TURNS * speed.cost_percent() / 100,
+                NEXT_ERA_COUNTDOWN_TURNS,
+            )
+        } else {
+            (
+                self.world_era_since,
+                speed.scale_turns(ERA_MINIMUM_TURNS),
+                speed.scale_turns(ERA_MAXIMUM_TURNS),
+                speed.scale_turns(NEXT_ERA_COUNTDOWN_TURNS),
+            )
+        };
+        let earliest = start.saturating_add(minimum);
+        let latest = start.saturating_add(maximum);
+        let end = self.turn.saturating_add(warning);
+        if end >= latest {
+            return Some(latest);
+        }
+        if online && end < earliest {
+            return None;
+        }
+        (self.era_from_progress() > self.world_era).then_some(end.max(earliest))
+    }
+
     fn process_eras(&mut self) {
         if self.world_era + 1 >= ERA_NAMES.len() {
             return;
         }
-        let progress_era = self.era_from_progress();
-        let minimum = self.game_speed.scale_turns(ERA_MINIMUM_TURNS);
-        let maximum = self.game_speed.scale_turns(ERA_MAXIMUM_TURNS);
-        let countdown = self.game_speed.scale_turns(NEXT_ERA_COUNTDOWN_TURNS);
+        // Preserve a running warning, including a countdown supplied by
+        // the host. Only a world still waiting for a warning needs a poll.
         if self.world_era_countdown_end.is_none() {
-            let minimum_end = self.world_era_since.saturating_add(minimum);
-            let maximum_end = self.world_era_since.saturating_add(maximum);
-            if progress_era > self.world_era {
-                self.world_era_countdown_end = Some(
-                    self.turn
-                        .saturating_add(countdown)
-                        .clamp(minimum_end, maximum_end),
-                );
-            } else if self.turn.saturating_add(countdown) >= maximum_end {
-                self.world_era_countdown_end = Some(maximum_end);
-            }
+            self.world_era_countdown_end = self.era_warning_end();
         }
         let Some(end) = self.world_era_countdown_end else {
             return;
@@ -15011,10 +15064,9 @@ impl Game {
             })
     }
 
-    /// The native simulator's laser-station model. It remains separate from
-    /// the host reading below because advancing a speculative game must never
-    /// mutate it using a snapshot's real-world measurement.
-    fn modeled_exoplanet_speed(&self, pid: usize) -> f64 {
+    /// Native flight speed for the interval starting on this turn. Speculative
+    /// play uses the model even if the host supplied a speed for the rankings.
+    fn modeled_exoplanet_speed(&self, pid: usize, interval_start: u32) -> f64 {
         let p = &self.players[pid];
         if !p.science_projects.contains("exoplanet_expedition") {
             return 0.0;
@@ -15028,6 +15080,7 @@ impl Game {
                 .get("project:terrestrial_laser_station")
                 .copied()
                 .unwrap_or(0) as f64
+            + self.station_flight_bonus(pid, interval_start)
     }
 
     fn advance_exoplanet(&mut self, pid: usize) {
@@ -15039,9 +15092,11 @@ impl Game {
             return;
         }
         let destination = self.science_victory_points_needed(pid);
-        self.players[pid].exoplanet_distance = (self.players[pid].exoplanet_distance
-            + self.modeled_exoplanet_speed(pid))
-        .min(destination);
+        // Congress has settled this turn's competitions already. A prize
+        // just announced affects the flight ahead, after this elapsed leg.
+        let speed = self.modeled_exoplanet_speed(pid, self.turn.saturating_sub(1));
+        self.players[pid].exoplanet_distance =
+            (self.players[pid].exoplanet_distance + speed).min(destination);
         if self.players[pid].exoplanet_distance >= destination {
             self.set_winner(pid, "science");
         }

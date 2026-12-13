@@ -206,6 +206,12 @@ impl AdvancedAi {
         /// Opt-in gene `builders-dodge-the-war-reach`; see
         /// `advanced/builders_dodge_the_war_reach.rs`.
         builders_dodge_the_war_reach => enable_builders_dodge_the_war_reach, disable_builders_dodge_the_war_reach;
+        /// Opt-in gene `barbarian-front-keeps-the-settlers`; see
+        /// `advanced/barbarian_front_keeps_the_settlers.rs`.
+        barbarian_front_keeps_the_settlers => enable_barbarian_front_keeps_the_settlers, disable_barbarian_front_keeps_the_settlers;
+        /// Opt-in gene `air-surge-needs-the-edge`; see
+        /// `advanced/air_surge_needs_the_edge.rs`.
+        air_surge_needs_the_edge => enable_air_surge_needs_the_edge, disable_air_surge_needs_the_edge;
         // ---- append: c-d --------------------------------------------
         /// Opt-in gene `city-rings-hold-the-one-blow`; see
         /// `advanced/city_rings_hold_the_one_blow.rs`.
@@ -498,6 +504,11 @@ impl AdvancedAi {
         /// Opt-in gene `doomed-capture-reads-the-host`; see
         /// `advanced/doomed_capture_reads_the_host.rs`.
         doomed_capture_reads_the_host => enable_doomed_capture_reads_the_host, disable_doomed_capture_reads_the_host;
+        /// Opt-in gene `duel-war-learns-the-castle-2`: the live duel capital's
+        /// next wall tier at peace once the rival fields at least our power and
+        /// its engines or a war party stand near; see
+        /// `advanced/duel_war_learns_the_castle_2.rs`.
+        duel_war_learns_the_castle_2 => enable_duel_war_learns_the_castle_2, disable_duel_war_learns_the_castle_2;
         // ---- append: e-f --------------------------------------------
         /// Opt-in `faith-strike-wipes-the-spreaders`; see
         /// `AdvancedAi::faith_strike_wipes_the_spreaders`.
@@ -627,6 +638,9 @@ impl AdvancedAi {
         /// Opt-in gene `edge-raid-spares-a-richer-neighbour`; see
         /// `advanced/edge_raid_spares_a_richer_neighbour.rs`.
         edge_raid_spares_a_richer_neighbour => enable_edge_raid_spares_a_richer_neighbour, disable_edge_raid_spares_a_richer_neighbour;
+        /// Opt-in gene `fuel-units-wait-for-the-income`; see
+        /// `advanced/fuel_units_wait_for_the_income.rs`.
+        fuel_units_wait_for_the_income => enable_fuel_units_wait_for_the_income, disable_fuel_units_wait_for_the_income;
         // ---- append: g-k --------------------------------------------
         /// Opt-in gene `heritage-tourism-takes-the-held-art`; see
         /// `advanced/heritage_tourism_takes_the_held_art.rs`.
@@ -673,6 +687,10 @@ impl AdvancedAi {
         /// Domination seat whose offensive reads hopeless past mid-game plays
         /// Score; see `advanced/hopeless_duel_plays_for_score.rs`.
         hopeless_duel_plays_for_score => enable_hopeless_duel_plays_for_score, disable_hopeless_duel_plays_for_score;
+        /// A holdable-land Settler claim refused by queue holds for five
+        /// Online turns at peace takes the next safe queue; see
+        /// `advanced/holdable_land_outwaits_the_queue.rs`.
+        holdable_land_outwaits_the_queue => enable_holdable_land_outwaits_the_queue, disable_holdable_land_outwaits_the_queue;
         // ---- append: l-o --------------------------------------------
         /// Opt-in gene `opening-builder-keeps-the-defender-gold`; see
         /// `advanced/opening_builder_keeps_the_defender_gold.rs`.
@@ -794,6 +812,14 @@ impl AdvancedAi {
         /// space racer whose pad our soldiers reach skips the capture gate.
         /// Opt-in; see `advanced/launcher_war/raids_without_a_capture.rs`.
         launcher_war_raids_without_a_capture => enable_launcher_war_raids_without_a_capture, disable_launcher_war_raids_without_a_capture;
+        /// `outgunned-peace-learns-the-upgrade`: research takes the standing
+        /// army's upgrade at peace beside a neighbour of twice our power.
+        /// Opt-in; see `advanced/outgunned_peace_learns_the_upgrade.rs`.
+        outgunned_peace_learns_the_upgrade => enable_outgunned_peace_learns_the_upgrade, disable_outgunned_peace_learns_the_upgrade;
+        /// Opt-in gene `outgunned-peace-learns-the-upgrade-2`: version 1's
+        /// peace arm, yielding on a Science seat once a rival has landed a
+        /// space project; see `advanced/outgunned_peace_learns_the_upgrade_2.rs`.
+        outgunned_peace_learns_the_upgrade_2 => enable_outgunned_peace_learns_the_upgrade_2, disable_outgunned_peace_learns_the_upgrade_2;
         // ---- append: p-r --------------------------------------------
         /// Opt-in gene `plaza-waits-for-the-backlog-builder`; see
         /// `advanced/plaza_waits_for_the_backlog_builder.rs`.
@@ -978,6 +1004,9 @@ impl AdvancedAi {
         /// Opt-in gene `retainers-leads-an-amenity-crisis`; see
         /// `advanced/retainers_leads_an_amenity_crisis.rs`.
         retainers_leads_an_amenity_crisis => enable_retainers_leads_an_amenity_crisis, disable_retainers_leads_an_amenity_crisis;
+        /// Opt-in gene `rear-cities-industrialize-through-the-war`; see
+        /// `advanced/rear_cities_industrialize_through_the_war.rs`.
+        rear_cities_industrialize_through_the_war => enable_rear_cities_industrialize_through_the_war, disable_rear_cities_industrialize_through_the_war;
         // ---- append: s-s --------------------------------------------
         /// Opt-in gene `space-person-is-worth-the-wait`; see
         /// `advanced/space_person_is_worth_the_wait.rs`.
@@ -1063,6 +1092,9 @@ impl AdvancedAi {
         /// Opt-in gene `spared-soldiers-come-to-every-city`; see
         /// `advanced/spared_soldiers_come_to_the_capital.rs`.
         spared_soldiers_come_to_every_city => enable_spared_soldiers_come_to_every_city, disable_spared_soldiers_come_to_every_city;
+        /// Opt-in gene `spared-soldiers-come-to-every-city-2`; see
+        /// `advanced/spared_soldiers_come_to_the_capital.rs`.
+        spared_soldiers_come_to_every_city_2 => enable_spared_soldiers_come_to_every_city_2, disable_spared_soldiers_come_to_every_city_2;
         /// Opt-in gene `score-seat-sprints-to-the-tally`; see
         /// `advanced/score_sprints_to_the_tally.rs`.
         score_seat_sprints_to_the_tally => enable_score_seat_sprints_to_the_tally, disable_score_seat_sprints_to_the_tally;
@@ -1204,6 +1236,10 @@ impl AdvancedAi {
         /// Opt-in gene `stalled-surge-takes-the-peace`; see
         /// `advanced/stalled_surge_takes_the_peace.rs`.
         stalled_surge_takes_the_peace => enable_stalled_surge_takes_the_peace, disable_stalled_surge_takes_the_peace;
+        /// `surge-arm-yields-to-the-capture`: an arming air surge yields the
+        /// war to a ground capture that reads Go. Opt-in; see
+        /// `advanced/surge_arm_yields_to_the_capture.rs`.
+        surge_arm_yields_to_the_capture => enable_surge_arm_yields_to_the_capture, disable_surge_arm_yields_to_the_capture;
         // ---- append: t-z --------------------------------------------
         /// Opt-in gene `trader-braves-the-far-raid`; see
         /// `advanced/trader_braves_the_far_raid.rs`.
@@ -1285,6 +1321,10 @@ impl AdvancedAi {
         /// Opt-in gene `war-in-hand-buys-the-gun-resource`; see
         /// `advanced/war_in_hand_buys_the_gun_resource.rs`.
         war_in_hand_buys_the_gun_resource => enable_war_in_hand_buys_the_gun_resource, disable_war_in_hand_buys_the_gun_resource;
+        /// Opt-in gene `trade-district-spares-the-claimed-zone`: the trade
+        /// district claims leave a held Industrial Zone or Workshop in its
+        /// queue; see `advanced/trade_district_spares_the_claimed_zone.rs`.
+        trade_district_spares_the_claimed_zone => enable_trade_district_spares_the_claimed_zone, disable_trade_district_spares_the_claimed_zone;
     }
 
     toggles! {

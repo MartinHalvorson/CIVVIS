@@ -160,6 +160,15 @@ impl AdvancedAi {
             if let Some(acted) = self.reinforce_fragile_majority_before_scout(g, pid, uid) {
                 return acted;
             }
+            // Apostles have already checked after adjacent combat. A scout
+            // can take the deciding city before it leaves to chart the map.
+            let unit = &g.units[&uid];
+            if unit.kind == "missionary"
+                && unit.charges == 1
+                && self.take_adjacent_holdout_flip(g, pid, uid, offensive)
+            {
+                return true;
+            }
         }
         // `last-charge-joins-the-army`: the kept charge hunts or scouts and
         // never reaches the spread below.
@@ -518,13 +527,8 @@ impl AdvancedAi {
             return false;
         }
 
-        if let Some(city) = self.religion_seat_adjacent_holdout_flip(g, pid, uid, offensive) {
-            if g.apply(pid, &Action::Spread { unit: uid }).is_ok() {
-                think!(self.journal(), Faith, Decision,
-                    "Apostle takes the adjacent conversion in {}", g.cities[&city].name;
-                    "the host's observed pressure puts the city one charge away, and the conversion matters to the world majority race");
-                return true;
-            }
+        if self.take_adjacent_holdout_flip(g, pid, uid, offensive) {
+            return true;
         }
 
         // `last-charge-joins-the-army`: an Apostle on its kept charge, or a

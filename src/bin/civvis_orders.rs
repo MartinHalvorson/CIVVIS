@@ -135,6 +135,8 @@ mod palace_makes_room_for_the_music;
 mod purchases_and_founds_once_a_turn;
 #[path = "civvis_orders/rear_trade_route.rs"]
 mod rear_trade_route;
+#[path = "civvis_orders/renewable_surplus.rs"]
+mod renewable_surplus;
 /// `space-person-is-worth-the-wait`: a Science seat passes on a non-space
 /// Atomic or Information era Engineer or Scientist while a space-race person
 /// of the class is still to come.
@@ -5334,6 +5336,7 @@ fn decide(
     // board shown to the next decision is never a mixture of one real game and one
     // speculative CIVVIS turn.
     let mut planned_game = mirror_state.game.clone();
+    ai.native_plan_for_space_people(&mut planned_game, state);
     if let Some((deadline, late)) = &late_first_pads {
         ai.native_plan_skips_late_first_pads(&mut planned_game, *deadline, late);
     }
@@ -6298,6 +6301,9 @@ fn decide(
             }
             Some("no_need") => {}
             Some(why) => note_bits.push(format!("army_material_buy_hold:{why}")),
+        }
+        if let Some(resource) = renewable_surplus::price_sale(state, &spares, &mut orders) {
+            note_bits.push(format!("renewable_surplus={resource}"));
         }
     }
     let sales = orders.iter().filter(|order| order.kind == "sell").count();
@@ -8933,9 +8939,6 @@ fn ledger_evidence_and_states(
     // are the same ones the old `contains` test kept, in file order; a record
     // that spells only other integer turns cannot pass the `as_u64` check below.
     let mut lines = civvis::mirror::line_ranges_containing(&raw, "\"state\"");
-    // State events omit identity; retain the preceding seat even though its
-    // metadata event has no requested turn. Do not parse unrelated state rows.
-    lines.extend(civvis::mirror::line_ranges_containing(&raw, "\"seat\""));
     for kind in EVIDENCE_KINDS
         .iter()
         .chain(host_move_postconditions::ARRIVAL_KINDS)
@@ -8952,13 +8955,14 @@ fn ledger_evidence_and_states(
             &format!("\"{kind}\""),
         ));
     }
+    civvis::mirror::retain_possible_turns(&raw, &mut lines, turns);
+    // State events omit identity. Add every seat line after filtering so
+    // even a seat stamped with an older turn still supplies that identity.
+    lines.extend(civvis::mirror::line_ranges_containing(&raw, "\"seat\""));
     lines.sort_unstable();
     lines.dedup();
     for (start, end) in lines {
         let line = &raw[start..end];
-        if !civvis::mirror::turn_may_be_any(line, turns) && !line.contains("\"seat\"") {
-            continue;
-        }
         let Ok(event) = serde_json::from_str::<serde_json::Value>(line) else {
             continue;
         };
@@ -11100,6 +11104,9 @@ mod army_upgrade_materials_tests;
 #[cfg(test)]
 #[path = "civvis_orders/repair_postconditions_tests.rs"]
 mod repair_postconditions_tests;
+#[cfg(test)]
+#[path = "civvis_orders/verification_turns_tests.rs"]
+mod verification_turns_tests;
 
 #[cfg(test)]
 #[path = "civvis_orders/culture_war_materials_tests.rs"]

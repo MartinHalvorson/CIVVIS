@@ -2040,6 +2040,8 @@ struct TileDoc<'a> {
     flooded: bool,
     hills: bool,
     improvement: Option<Name>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    improvement_yields: Option<Box<crate::rules::Yields>>,
     owner: Option<usize>,
     owner_city: Option<u32>,
     owner_city_name: Option<&'a str>,
@@ -2047,6 +2049,8 @@ struct TileDoc<'a> {
     planned_district: Option<PlannedDoc<'a>>,
     pos: [i32; 2],
     resource: Option<&'a str>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    resource_inactive: bool,
     river: bool,
     river_edges: [bool; 6],
     road: u8,
@@ -2128,6 +2132,10 @@ fn tile_doc<'a>(
         flooded: tile.flooded,
         hills: tile.hills,
         improvement: tile.improvement,
+        // Only a live Pasture needs a research-aware override. Do not send
+        // a current owner's research through a remembered tile.
+        improvement_yields: (live && tile.improvement == Some(crate::name!("pasture")))
+            .then(|| Box::new(g.pasture_yields(tile, owner))),
         owner,
         owner_city: tile.owner_city,
         owner_city_name,
@@ -2135,6 +2143,14 @@ fn tile_doc<'a>(
         planned_district,
         pos: [tile.pos.0, tile.pos.1],
         resource,
+        // The world map can name a deposit as soon as one major knows
+        // it. Only the owner can unlock the payment. Never infer a rival's
+        // missing research from an incomplete host roster or a fog memory.
+        resource_inactive: live
+            && g.observed_leader_types.is_empty()
+            && resource
+                .zip(owner)
+                .is_some_and(|(name, pid)| !g.resource_visible_to(pid, name)),
         river: tile.has_river(),
         river_edges: tile.river_edges,
         road: tile.road,
@@ -2143,8 +2159,13 @@ fn tile_doc<'a>(
         terrain: tile.terrain,
         tourism: live.then(|| round1(tourism_by_tile.get(&tile.pos).copied().unwrap_or(0.0))),
         wonder: tile.wonder,
-        yields: (live && g.map.tiles.contains_key(&tile.pos))
-            .then(|| g.workable_tile_yields(tile.pos)),
+        yields: (live && g.map.tiles.contains_key(&tile.pos)).then(|| {
+            if tile.resource.is_some() && resource.is_none() {
+                g.unrevealed_tile_yields(tile)
+            } else {
+                g.workable_tile_yields(tile.pos)
+            }
+        }),
     }
 }
 

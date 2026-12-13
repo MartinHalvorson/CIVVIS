@@ -39,20 +39,28 @@ impl Game {
     }
 
     pub(super) fn unit_is_embarked_at(&self, unit: &Unit, pos: Pos) -> bool {
-        // The host's flag is the fact while the unit stands where it was read; the
-        // tile rule below is the model, and the two disagree exactly when the
-        // mirrored tile is behind the unit (the tile export runs every fourth turn).
-        if let Some((observed_at, embarked)) = unit.host_embarked {
-            if observed_at == pos {
-                return embarked;
-            }
-        }
+        self.embarkation_test(unit)(pos, self.map.get(pos))
+    }
+
+    /// A single unit can visit many tiles in one search. Its domain stays
+    /// fixed. The observed flag wins at the observed position only, even
+    /// when the host's tile export is missing or several turns old.
+    pub(super) fn embarkation_test(&self, unit: &Unit) -> impl Fn(Pos, Option<&Tile>) -> bool + '_ {
+        let observed = unit.host_embarked;
         let domain = self.rules.units[unit.kind].domain.as_deref();
-        !matches!(domain, Some("sea" | "air"))
-            && unit.kind != "giant_death_robot"
-            && self.map.get(pos).is_some_and(|tile| {
-                self.rules.is_water(tile) && tile.wonder.as_deref() != Some("golden_gate_bridge")
-            })
+        let embarks = !matches!(domain, Some("sea" | "air")) && unit.kind != "giant_death_robot";
+        move |pos, tile| {
+            if let Some((observed_at, embarked)) = observed {
+                if observed_at == pos {
+                    return embarked;
+                }
+            }
+            embarks
+                && tile.is_some_and(|tile| {
+                    self.rules.is_water(tile)
+                        && tile.wonder.as_deref() != Some("golden_gate_bridge")
+                })
+        }
     }
 
     pub fn is_embarked(&self, unit: &Unit) -> bool {

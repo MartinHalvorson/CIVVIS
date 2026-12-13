@@ -1,55 +1,36 @@
-# CIVVIS
+# [CIVVIS.ai](https://www.civvis.ai/home/) (CIV VI Simulator)
 
-On a quest to fix Civ 6 AI.
+On a quest to fix Civ 6 AI
 
+All for fun. Everything is free, open source, and runs locally. Only ask is that you don't use AI against other players in multiplayer online.
 
-
-**Latest: CIVVIS has won on Deity (Lv 8) on all six victory types:** Science, Culture, Religious, Diplomatic, Domination (2P), and score (2P). [Lv 8 Wins Playlist](#deity-wins).
-
-[Playable today](#battle-civvis-ai-in-civ-6)
-
-Design & watch Civ 6 AI simulations yourself at [civvis.ai](https://civvis.ai). Or try the [AI Debugger](https://civvis.ai/debugger) to walk forward and backwards through time to study the AI decision-making and explore alternative paths. The sim debugger is still a WIP.
-
-All for fun. Everything is free, open source, and runs locally. Only ask is don't use AI against other players in multiplayer online.
-
-| Level | Won / played | Rate |
-|---|---:|---:|
-| Lv 4 Prince | 50 / 50 | 100% |
-| Lv 5 King | 36 / 49 | 73% |
-| Lv 6 Emperor | 35 / 66 | 53% |
-| Lv 7 Immortal | 16 / 63 | 25% |
-| Lv 8 Deity | 60 / 441 | 14% |
-
-| Victory | Turn | Game | Video |
-|---|---:|---|---|
-| Science | 206 | Korea, 6 players, Continents | [watch](https://www.youtube.com/watch?v=Gu5cxEIGTuE) |
-| Diplomatic | 173 | Greece, 6 players, Continents | [watch](https://www.youtube.com/watch?v=CQQM2uk4AkA) |
-| Religious | 167 | Russia, 6 players, Continents | [watch](https://youtu.be/a12Fevo-0DM) |
-| Culture | 179 | Greece, 6 players, Continents | [watch](https://youtu.be/uMxb-OPSKy8) |
-| Domination | 211 | Gran Colombia, 1 v 1, Pangaea | [watch](https://youtu.be/v60gdJSQfCg) |
-| Score | 250 | Sumeria, 1 v 1, Pangaea: ahead on score at the turn limit | [watch](https://youtu.be/pnwhpIOEkrQ) |
-
-Progress videos go on the YouTube channel [CIVVIS](https://www.youtube.com/@civvis): the [Lv 8 wins playlist](https://www.youtube.com/playlist?list=PLWcKlP8e8iy4) and the [self-play performance demos](https://www.youtube.com/playlist?list=PLPI7k77hCAR4). Video production is all automated; I just stamp the ones that go to the channel. Most videos don't have audio and are simply screen recordings of games with Civ 6 and CIVVIS side-by-side.
+Latest: CIVVIS has won on Deity (Lv 8) on all six victory types - [Lv 8 Wins Playlist](https://www.youtube.com/playlist?list=PLWcKlP8e8iy4). 6P Continents Online for Science, Culture, Religion, Diplo and 2P Pangaea Online for Domination and Score.
 
 <a id="play-against-civvis-in-your-own-civ-6"></a>
 <a id="play-against-civvisai-agents-in-civ-6"></a>
 
 ## Battle CIVVIS AI in Civ 6
 
-You play the first seat of a Hot Seat game in your own Civ 6; CIVVIS agents play the rest. It's brand new, so expect rough edges.
+SOTA Civ 6 AI is [playable now(!)](https://civvis.ai/battle-civvis-ai-in-civ-6/) with a bit of technical grit (probably the most fun right now for Lv 6 Emperor - Lv 7 Immortal players)
 
-**Setup: [civvis.ai/battle-civvis-ai-in-civ-6](https://civvis.ai/battle-civvis-ai-in-civ-6/)** (the setup steps live there only). In short: get Civ 6 and Gathering Storm on Steam, download CIVVIS, press Play. Mac (Apple silicon) is tested; Windows is built but not yet played. On Linux, CIVVIS itself runs (civvis.ai, or the engine from source) and Civ 6 has a Linux version, but the download that plays inside Civ 6 doesn't yet.
+It's not a polished process yet but roughly:
+1. Buy or make sure you already own Civ 6 (good to support the original team)
+2. Ask opus 5.5 xhigh or a better model to clone https://civvis.ai/github and setup the game of your choice as a hotseat game. You can play as Player 1 and request your preferred Civ/Leader and request your desired combination of CIVVIS AIs and the original Firaxis AIs. Fill in the details as you want and the LLM should be able to set up the game. Probably takes 5-10 minutes the first run through.
 
-The downloads are on the [`hotseat` release](https://civvis.ai/github/releases/tag/hotseat). What has and hasn't been tested, and how it works: [the full guide](docs/CIV6_HOTSEAT_RELEASE.md).
+An example that worked for me:
 
-## Watch
+Video of the game above:
 
-Quick real-time demos of CIVVIS.ai: a full match in 14 seconds from the single player POV, then a self-play game in 14 seconds that ends in a Phoenicia culture win (4K on YouTube: [single player POV](https://www.youtube.com/watch?v=9c8m87e3rCg&list=PLPI7k77hCAR4), [self-play](https://www.youtube.com/watch?v=2K2mHKYZ9Rg&list=PLPI7k77hCAR4), or click the clip):
+That all said, I'm one dev, this is still a WIP, and I haven't tested this on every combination of hardware and software yet so there may be bugs :) Today's LLMs can probably work through any bugs you encounter but please let me know of anything I can help clean up by opening an issue.
 
-[![CIVVIS.ai — a full Civ 6 match from the single player point of view, from a lone settler to an England culture victory on turn 154, then a four-civilization self-play game on a planet world that ends in a Phoenicia culture victory on turn 143](https://civvis.ai/github/releases/download/media-exhibition/singleplayer-selfplay.avif)](https://www.youtube.com/watch?v=9c8m87e3rCg&list=PLPI7k77hCAR4)
+## CIVVIS (CIV VI Simulator)
 
-## Licence and trademarks
+Watch & design Civ 6 AI simulations yourself at [civvis.ai](https://civvis.ai).
 
-CIVVIS's own code and docs are under the [MIT License](LICENSE). Work by others that the repository carries or its programs compile in keeps its own licence, listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md): Stockfish in Wizard Chess is GPL-3.0, for one.
+Or try the [AI Debugger](https://civvis.ai/debugger) to walk forward and backwards through time, study the AI decision-making and explore alternative paths.
 
-CIVVIS is a fan project, not affiliated with or endorsed by Firaxis Games, 2K or Take-Two Interactive. Sid Meier's Civilization and Civilization VI are their trademarks. You need your own copy of the game to play against it.
+Additionally, the site has some thought exercises / minigames to play around with to explore some of the new possibilities unlocked by faster and stronger Civ AI.
+
+## License and trademarks
+
+CIVVIS's own code and docs are under the [MIT License](LICENSE). Work by others that the repository carries or its programs compile in keeps its own licence, listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). CIVVIS is a fan project, not affiliated with or endorsed by Firaxis Games, 2K or Take-Two Interactive. Sid Meier's Civilization and Civilization VI are their trademarks. You need your own copy of the game to play against it.

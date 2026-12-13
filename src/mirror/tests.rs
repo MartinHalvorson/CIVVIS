@@ -2491,6 +2491,7 @@ fn a_spy_on_a_host_operation_is_not_retasked_and_the_hosts_menu_bounds_the_board
             op: "UNITOPERATION_SPY_LISTENING_POST".to_string(),
             x: 5,
             y: 5,
+            turns: Some(1.5),
             success: Some(1.5),
             fail: None,
         },
@@ -2498,11 +2499,13 @@ fn a_spy_on_a_host_operation_is_not_retasked_and_the_hosts_menu_bounds_the_board
             op: "UNITOPERATION_SPY_STEAL_TECH_BOOST".to_string(),
             x: 6,
             y: 5,
+            turns: Some(2.0),
             success: Some(0.62),
             fail: Some(0.2),
         },
     ]);
-    mirror.sync(&snapshot, &state(121, vec![aimed]), 0);
+    let observed = state(121, vec![aimed]);
+    mirror.sync(&snapshot, &observed, 0);
     let uid = mirror.uid_of[&78];
     let targets = mirror.game.host_unit_facts[&uid]
         .spy_targets
@@ -2515,6 +2518,29 @@ fn a_spy_on_a_host_operation_is_not_retasked_and_the_hosts_menu_bounds_the_board
     assert_eq!(targets["steal_tech_boost"].success, Some(0.62));
     assert_eq!(targets["steal_tech_boost"].fail, Some(0.2));
     assert_eq!(targets["listening_post"].success, None, "1.5 is no reading");
+    assert_eq!(targets["listening_post"].turns, None);
+    assert_eq!(targets["listening_post"].observed_turn, Some(121));
+    assert_eq!(targets["steal_tech_boost"].turns, Some(2));
+    assert_eq!(targets["steal_tech_boost"].observed_turn, Some(121));
+    let duration = |game: &crate::game::Game, spy: u32| {
+        game.spy_mission_duration(&game.spies[&spy], "steal_tech_boost")
+    };
+    assert_eq!(duration(&mirror.game, uid), Some(2));
+    let mut fresh = rebuild_from_state(&snapshot, &observed, 2, 1, 250, 0);
+    let fresh_id = *fresh.game.spies.keys().next().unwrap();
+    assert_eq!(duration(&fresh.game, fresh_id), Some(2));
+    fresh.game.turn += 1;
+    let fallback = duration(&fresh.game, fresh_id).unwrap();
+    assert_ne!(fallback, 2);
+    fresh.game.turn -= 1;
+    Arc::make_mut(&mut fresh.game.host_unit_facts)
+        .get_mut(&fresh_id)
+        .unwrap()
+        .spy_missions
+        .as_mut()
+        .unwrap()
+        .remove("steal_tech_boost");
+    assert_eq!(duration(&fresh.game, fresh_id), Some(fallback));
 
     // On an operation: the mission is seated and nothing is offered, on
     // both paths.
@@ -4017,6 +4043,19 @@ fn a_levelled_live_spy_promotes_from_the_host_menu() {
     );
 }
 
+#[test]
+fn the_monopolies_switch_crosses_even_when_victories_are_absent() {
+    let mut game = crate::game::Game::new(2, 8, 8, 42, 250, 0);
+    let seat: Seat = serde_json::from_str(r#"{"modes":["GAMEMODE_MONOPOLIES"]}"#).unwrap();
+    apply_seat_rules(&mut game, &seat);
+    assert!(game.game_mode("monopolies"));
+    for raw in [r#"{"modes":["GAMEMODE_HEROES"]}"#, r#"{"modes":[]}"#, "{}"] {
+        let seat: Seat = serde_json::from_str(raw).unwrap();
+        apply_seat_rules(&mut game, &seat);
+        assert!(!game.game_mode("monopolies"), "{raw}");
+    }
+}
+
 /// The host's victory checkboxes have crossed the wire in the seat event
 /// all along and were dropped: a live board always played the all-six
 /// default, so `victory_strategy_enabled` could authorise a lane the
@@ -4039,7 +4078,7 @@ fn the_seat_victory_checkboxes_reach_the_mirrored_game() {
         victories: Some(victories),
         ..Seat::default()
     };
-    apply_seat_victories(&mut game, &seat);
+    apply_seat_rules(&mut game, &seat);
     assert!(!game.victory_conditions.domination, "conquest off crosses");
     assert!(!game.victory_conditions.culture);
     assert!(
@@ -4055,7 +4094,7 @@ fn the_seat_victory_checkboxes_reach_the_mirrored_game() {
 
     // An older mod sends no `victories` at all: the default stands whole.
     let mut untouched = crate::game::Game::new(2, 8, 8, 42, 250, 0);
-    apply_seat_victories(&mut untouched, &Seat::default());
+    apply_seat_rules(&mut untouched, &Seat::default());
     assert!(untouched.victory_conditions.domination);
 }
 
@@ -13968,7 +14007,7 @@ fn host_state_step_list_is_the_recorded_order() {
 /// The whole divergence between the two passes, named in one place.
 ///
 /// The only `apply_*` helper one pass calls and the other does not is
-/// `apply_seat_victories`, here as `seat_victories`: the host's enabled
+/// `apply_seat_rules`, here as `seat_victories`: the host's enabled
 /// victory conditions cannot change mid-game, so a sync never re-reads them.
 /// Everything else on these two lists is board setup the rebuild does once
 /// (`game_speed`, `difficulty`, `human_seat`, `map_script`, `max_turns`, the

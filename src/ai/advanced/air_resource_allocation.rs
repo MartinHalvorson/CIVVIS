@@ -173,6 +173,11 @@ impl AdvancedAi {
         if !self.guns_keep_the_oil_allows(g, pid, target, cost, extra) {
             return false;
         }
+        // `fuel-units-wait-for-the-income`: nor past what the fuel's income
+        // carries. See `advanced/fuel_units_wait_for_the_income.rs`.
+        if !self.fuel_income_allows(g, pid, target, cost, extra, None) {
+            return false;
+        }
         self.air_resource_spending_preserves_wing(g, pid, resource, extra, cost)
     }
 
