@@ -33,8 +33,6 @@
 
 use super::*;
 
-mod apprenticeship;
-
 /// The top third's Production per improved tile over the bottom third's at
 /// turn 100 (2.11 / 1.43): a worked tile's Production point is priced this
 /// many times the lane's Production weight again, on top of its printed value.
@@ -109,7 +107,7 @@ impl AdvancedAi {
         if surplus <= WORKED_FOOD_SURPLUS_FLOOR && g.city_housing_headroom(city) > 1.0 {
             return 0.0;
         }
-        let worked = self.yield_value(
+        self.yield_value(
             Yields {
                 production,
                 ..Yields::default()
@@ -118,7 +116,6 @@ impl AdvancedAi {
         ) * WORKED_PRODUCTION_PREMIUM
             * (1.0
                 + self.city_production_foundation_shortfall(g, pid, cid)
-                    * PRODUCTION_FOUNDATION_IMPROVEMENT_MULTIPLIER);
-        worked + self.worked_mine_head_start(g, pid, pos, improvement)
+                    * PRODUCTION_FOUNDATION_IMPROVEMENT_MULTIPLIER)
     }
 }
