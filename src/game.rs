@@ -575,6 +575,8 @@ mod healing;
 /// Housing: a city's housing, its sources, and its effect on growth. See
 /// `game/housing.rs`.
 mod housing;
+mod known_research;
+use known_research::KnownResearch;
 /// Loyalty: city loyalty, its pressures and effects, and Free Cities. See
 /// `game/loyalty.rs`.
 mod loyalty;
@@ -13561,26 +13563,24 @@ impl Game {
     }
 
     pub fn available_techs(&self, pid: usize) -> Vec<Name> {
-        let p = &self.players[pid];
+        let known = KnownResearch::new(&self.players[pid].techs);
         self.rules
             .techs
             .iter()
             .filter(|(t, s)| {
-                (!p.techs.contains(*t) || s.repeatable)
-                    && s.requires.iter().all(|r| p.techs.contains(&Name::new(r)))
+                (!known.contains(t) || s.repeatable) && s.requires.iter().all(|r| known.contains(r))
             })
             .map(|(t, _)| *t)
             .collect()
     }
 
     pub fn available_civics(&self, pid: usize) -> Vec<Name> {
-        let p = &self.players[pid];
+        let known = KnownResearch::new(&self.players[pid].civics);
         self.rules
             .civics
             .iter()
             .filter(|(c, s)| {
-                (!p.civics.contains(*c) || s.repeatable)
-                    && s.requires.iter().all(|r| p.civics.contains(&Name::new(r)))
+                (!known.contains(c) || s.repeatable) && s.requires.iter().all(|r| known.contains(r))
             })
             .map(|(c, _)| *c)
             .collect()

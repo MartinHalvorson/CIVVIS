@@ -234,10 +234,11 @@ impl Game {
             return vec![];
         }
         let menu = self.host_policy_choices.get(&pid);
+        let known = KnownResearch::new(&p.civics);
         let mut obsolete = crate::fast_map::FastSet::<Name>::default();
         let mut offered = Vec::new();
         for (&card, spec) in self.rules.policies.iter() {
-            if spec.civic.is_some_and(|c| !p.civics.contains(&c)) {
+            if spec.civic.is_some_and(|c| !known.contains(&c)) {
                 continue;
             }
             // Walk unlocked cards once. Public Works can retire both

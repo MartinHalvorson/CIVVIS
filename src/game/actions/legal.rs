@@ -566,11 +566,13 @@ impl Game {
         // model. Without a host menu the Gold quote rejects wonders and
         // requires can_produce, including the building's unlocks.
         let host_menu = self.host_purchasable.contains_key(&cid);
+        let techs = KnownResearch::new(&p.techs);
+        let civics = KnownResearch::new(&p.civics);
+        let unlocked = |tech: Option<Name>, civic: Option<Name>| {
+            tech.is_none_or(|t| techs.contains(&t)) && civic.is_none_or(|c| civics.contains(&c))
+        };
         for (building, spec) in &self.rules.buildings {
-            if !host_menu
-                && (spec.wonder
-                    || spec.purchase_only
-                    || !self.unlocked(pid, &spec.tech, &spec.civic))
+            if !host_menu && (spec.wonder || spec.purchase_only || !unlocked(spec.tech, spec.civic))
             {
                 continue;
             }
@@ -656,7 +658,7 @@ impl Game {
                     )
                 });
                 if !host_priced {
-                    if !self.unlocked(pid, &spec.tech, &spec.civic) {
+                    if !unlocked(spec.tech, spec.civic) {
                         continue;
                     }
                     // The ordinary branch refuses a kind this city cannot
@@ -1431,16 +1433,12 @@ impl Game {
         }
         if p.research.is_none() && !self.is_arena() {
             for t in self.available_techs(pid) {
-                acts.push(Action::Research {
-                    tech: Name::new(&t),
-                });
+                acts.push(Action::Research { tech: t });
             }
         }
         if p.civic.is_none() && !self.is_arena() {
             for c in self.available_civics(pid) {
-                acts.push(Action::Civic {
-                    civic: Name::new(&c),
-                });
+                acts.push(Action::Civic { civic: c });
             }
         }
         for uid in self.player_unit_ids(pid) {
@@ -1530,25 +1528,19 @@ impl Game {
             // A second change has to wait out the Anarchy the first one
             // caused.
             if ok && p.government.as_deref() != Some(g.as_str()) && p.anarchy_turns == 0 {
-                acts.push(Action::Government {
-                    government: Name::new(g),
-                });
+                acts.push(Action::Government { government: *g });
             }
         }
         if !self.host_policy_change_blocked(pid) {
             for card in self.available_policies(pid) {
                 let mut next = p.policies.clone();
-                next.insert(Name::new(&card));
+                next.insert(card);
                 if self.policies_fit(pid, &next) {
-                    acts.push(Action::SlotPolicy {
-                        policy: Name::new(&card),
-                    });
+                    acts.push(Action::SlotPolicy { policy: card });
                 }
             }
             for card in &p.policies {
-                acts.push(Action::UnslotPolicy {
-                    policy: Name::new(card),
-                });
+                acts.push(Action::UnslotPolicy { policy: *card });
             }
         }
         if self.active_routes(pid) < self.trade_capacity(pid) {
