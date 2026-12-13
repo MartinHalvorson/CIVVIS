@@ -135,6 +135,18 @@ fn a_food_bonus_on_the_worked_tile_can_erase_the_gain() {
 }
 
 #[test]
+fn a_housing_bound_city_can_still_trade_food_for_production() {
+    let (mut game, city, hill, _) = observed_hill_choice();
+    let ai = armed();
+    let plan = ai.assess(&game, 0);
+    let room = game.city_housing_headroom(&game.cities[&city]);
+    Arc::make_mut(&mut game.observed_city_housing_adjustments).insert(city, 1.0 - room);
+    assert_eq!(ai.production_tile_choice(&game, 0, &plan), None);
+    Arc::make_mut(&mut game.observed_city_housing_adjustments).insert(city, -room);
+    assert_eq!(ai.production_tile_choice(&game, 0, &plan).unwrap().2, hill);
+}
+
+#[test]
 fn a_third_production_is_worth_the_food_trade() {
     let (mut game, _, hill, first) = observed_hill_choice();
     game.map.tiles.get_mut(&hill).unwrap().feature = Some(crate::name!("forest"));
