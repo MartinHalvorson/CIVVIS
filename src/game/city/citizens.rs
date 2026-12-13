@@ -710,7 +710,7 @@ impl Game {
         // nutrition before citizens are pulled off more valuable jobs. This is
         // important for granary/harbor cities: food infrastructure should let
         // their population work production or specialty yields.
-        let mut food = center.food;
+        let mut food = center.food + self.desert_center_yields(city.owner, city.pos).food;
         for (name, pos) in &city.districts {
             food += self.district_yields(name, *pos).food;
         }

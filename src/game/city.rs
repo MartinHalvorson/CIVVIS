@@ -23,6 +23,7 @@ mod district_sites;
 /// Districts: families, yields, housing and amenity, and adjacency. See
 /// `game/city/districts.rs`.
 mod districts;
+mod mining_civilizations;
 /// Appeal and national parks. See `game/city/parks.rs`.
 mod parks;
 /// The production catalogue: what a city may produce, its costs, and what
@@ -434,7 +435,7 @@ impl Game {
             }
         });
         match tile.improvement.as_deref() {
-            Some("mine") => yields.production += self.tree_effect(pid, "mine_production"),
+            Some("mine") => yields.add(self.mine_yield_changes(pid)),
             Some("pasture") => self.add_pasture_research(pid, &mut yields),
             Some("quarry") => yields.production += self.tree_effect(pid, "quarry_production"),
             Some("plantation") => {
@@ -2250,6 +2251,7 @@ impl Game {
         center.food = center.food.max(2.0);
         center.production = center.production.max(1.0);
         ys.add(center);
+        ys.add(self.desert_center_yields(city.owner, city.pos));
         // A public rival city has just its free center in owned_tiles and
         // no buildings to offer specialist slots. No choice of weights can
         // employ anyone there. A recorded assignment still takes precedence.
