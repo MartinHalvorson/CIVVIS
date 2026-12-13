@@ -65,7 +65,7 @@
 //! `campus-and-library-before-the-claims` plays for the seat as it does for a
 //! Domination seat ([`AdvancedAi::campus_and_library_seat_reach`]), with its
 //! reach capped at [`ScienceFirstReach::Economy`]: the first Campus that
-//! `campus-claims-the-free-slot` (or `-2`) would claim but for a hold goes
+//! `campus-claims-the-free-slot` would claim but for a hold goes
 //! ahead of a Builder (the backlog claims' included), a Granary, an
 //! Aqueduct, an Industrial Zone, a Commercial Hub or its Market and a Holy
 //! Site or Shrine with nothing paid outside the Prophet race's site city; a
@@ -78,6 +78,11 @@
 //! rule would put first (within ten Online turns) passes those heads too,
 //! and `science-universities-pass-the-claims`'s own passes stay open beside
 //! it.
+//!
+//! With `campus-claims-the-free-slot-2`, the pass in every eligible city
+//! applies to a placed Campus or a unique replacement. A new ordinary Campus
+//! competes for the queue in normal scoring. Libraries, Universities and
+//! protection for a running Campus retain the same rules.
 //!
 //! **What keeps its queue.** Every soldier, at peace or at war: the reach is
 //! never [`ScienceFirstReach::EconomyAndArmy`], so the near-rival deterrent,

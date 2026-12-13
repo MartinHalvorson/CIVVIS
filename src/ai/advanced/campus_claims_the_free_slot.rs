@@ -63,10 +63,10 @@
 //! rush and threatened plans retain the Settler. The six-city floor remains;
 //! the brief Campus commitment is protected through zero-progress replans.
 //!
-//! With Science's economy override, reserve a new ordinary Campus only
-//! within eight Online turns. Slower ones can still win ordinary production
-//! scoring. Existing foundations retain their locked cost and claim, as do
-//! the dedicated openings for replacement districts.
+//! When Science can reserve every city's slot AND pass its economic
+//! commitments, let a new ordinary Campus compete in normal scoring. An
+//! existing foundation keeps its locked cost and claim. Replacement
+//! districts keep their dedicated openings.
 
 use super::*;
 
@@ -336,25 +336,22 @@ impl AdvancedAi {
             cid,
             self.free_slot_campus_turn_budget(g),
         )?;
-        let turns = g.host_production_turns(cid, &item).unwrap_or_else(|| {
-            g.item_cost_for(pid, &item) / g.city_yields(cid).production.max(0.5)
-        });
-        // Combining the two claims lets every small city put a fifteen-turn
-        // district ahead of its Builder, Granary or next Settler. Spend that
-        // priority only on a short build. A foundation may be paused even
-        // with zero paid production. Never make a city abandon that work.
+        // Together the two claims can displace a Builder, Granary or Settler
+        // in every eligible city on the same turn. Keep this priority for
+        // placed Campuses, including paused foundations with zero payment.
+        // The hold on a running queue is separate (free_slot_campus_holds).
         if self.campus_claims_the_free_slot_2
             && self.science_campus_and_library_pass_the_claims
             && self.active_victory_target(g) == Some(VictoryTarget::Science)
-            && turns
-                > 8.0 * g.game_speed.cost_percent() as f64
-                    / crate::setup::GameSpeed::Online.cost_percent() as f64
             && matches!(&item, Item::District { district, pos }
                 if *district == "campus"
                     && g.map.tiles[pos].district_foundation.is_none())
         {
             return None;
         }
+        let turns = g.host_production_turns(cid, &item).unwrap_or_else(|| {
+            g.item_cost_for(pid, &item) / g.city_yields(cid).production.max(0.5)
+        });
         Some((item, turns))
     }
 

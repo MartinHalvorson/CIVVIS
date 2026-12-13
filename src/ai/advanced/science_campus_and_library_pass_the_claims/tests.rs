@@ -79,6 +79,7 @@ fn journalled(
 /// on) and this gene ON; `near-done-work-finishes` is off.
 fn science_board() -> (Game, AdvancedAi, u32, StrategicPlan, Item) {
     let mut g = Game::new_full(2, 36, 20, 95_345, 250, 0, false);
+    g.players[0].civ = "Rome".into(); // An ordinary Campus, on either claim.
     g.units.clear();
     for tile in g.map.tiles.values_mut() {
         tile.terrain = crate::name!("grassland");
@@ -121,7 +122,9 @@ fn science_board() -> (Game, AdvancedAi, u32, StrategicPlan, Item) {
     quote(&mut g, cid, &granary(), 6.0, 65.0);
     assert!(g.victory_conditions.science, "fixture: Science victory on");
     let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
-    ai.enable_campus_claims_the_free_slot_2();
+    // The single-city claim still passes an economic hold. Exercise the
+    // all-cities version separately on the same board below.
+    ai.enable_campus_claims_the_free_slot();
     ai.enable_campus_and_library_before_the_claims();
     ai.disable_near_done_work_finishes();
     ai.enable_science_campus_and_library_pass_the_claims();
@@ -193,7 +196,7 @@ fn ships_off() {
 fn a_science_seats_first_campus_passes_the_granary_only_with_the_gene() {
     let (g, mut ai, cid, plan, campus) = science_board();
 
-    // The live Science list today: the Domination gene armed, this one off.
+    // Control with only the Domination override.
     let mut off = ai.clone();
     off.disable_science_campus_and_library_pass_the_claims();
     let mut control = g.clone();
@@ -222,6 +225,21 @@ fn a_science_seats_first_campus_passes_the_granary_only_with_the_gene() {
     );
     // The Granary and Builder writers then leave it alone.
     assert!(ai.campus_and_library_holds(&on, 0, cid, &plan, &campus));
+}
+
+#[test]
+fn the_all_cities_claim_keeps_the_granary_and_builder_ahead_of_a_new_campus() {
+    let (base, mut ai, cid, plan, campus) = science_board();
+    ai.disable_campus_claims_the_free_slot();
+    ai.enable_campus_claims_the_free_slot_2();
+    for kept in [granary(), unit("builder")] {
+        let mut g = base.clone();
+        g.cities.get_mut(&cid).unwrap().queue = vec![kept.clone()];
+        quote(&mut g, cid, &kept, 6.0, 65.0);
+        ai.claim_free_slot_campus(&mut g, 0, &plan);
+        assert_eq!(head(&g, cid), Some(kept));
+        assert_eq!(BasicAi::first_campus_item(&g, 0, cid), Some(campus.clone()));
+    }
 }
 
 #[test]

@@ -359,7 +359,7 @@ fn quote_campus(game: &mut Game, cid: u32, campus: &Item, turns: f64) {
 }
 
 #[test]
-fn only_the_combined_science_claim_releases_a_slow_new_campus() {
+fn only_the_combined_science_claim_releases_an_unplaced_campus() {
     let (mut game, cities) = campus_less_empire(95_108, 1);
     let cid = cities[0];
     game.players[0].civ = "Rome".into();
@@ -377,19 +377,17 @@ fn only_the_combined_science_claim_releases_a_slow_new_campus() {
         BasicAi::first_campus_item(&game, 0, cid),
         Some(campus.clone())
     );
-    quote_campus(&mut game, cid, &campus, 8.0);
-    assert!(claims(&ai, &game));
-    quote_campus(&mut game, cid, &campus, 13.0);
+    quote_campus(&mut game, cid, &campus, 1.0);
     assert!(!claims(&ai, &game));
     game.game_speed = GameSpeed::Standard;
-    assert!(claims(&ai, &game));
+    assert!(!claims(&ai, &game));
     game.game_speed = GameSpeed::Online;
     ai.victory_target = Some(VictoryTarget::Domination);
     assert!(claims(&ai, &game));
 }
 
 #[test]
-fn slow_placed_campuses_and_unique_replacements_keep_their_claim() {
+fn placed_campuses_and_unique_replacements_keep_their_claim() {
     let (mut game, cities) = campus_less_empire(95_108, 1);
     let cid = cities[0];
     game.players[0].civ = "Rome".into();
