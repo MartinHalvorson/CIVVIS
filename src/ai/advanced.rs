@@ -7511,6 +7511,11 @@ pub struct AdvancedAi {
     /// near the capital. See `advanced/duel_war_learns_the_castle_2.rs`.
     /// Opt-in.
     duel_war_learns_the_castle_2: bool,
+    /// `captives-come-home-3`: version 3 of the family, carrying versions 1
+    /// and 2. While a rival races to space, the ransom ceiling counts half our
+    /// net Gold a turn at the mod's 25-turn book. See
+    /// `advanced/captives_come_home.rs`. Off by default.
+    captives_come_home_3: bool,
     /// `delegated-settler-asks-the-walker`: the delegated city governor
     /// starts a Settler only from a city the site gate would admit one from.
     /// Opt-in gene; see `advanced/delegated_settler_asks_the_walker.rs`.

@@ -509,6 +509,10 @@ impl AdvancedAi {
         /// its engines or a war party stand near; see
         /// `advanced/duel_war_learns_the_castle_2.rs`.
         duel_war_learns_the_castle_2 => enable_duel_war_learns_the_castle_2, disable_duel_war_learns_the_castle_2;
+        /// Opt-in gene `captives-come-home-3` (version 3, carrying versions
+        /// 1 and 2): the ransom counts Gold a turn while a rival races to
+        /// space; see `advanced/captives_come_home.rs`.
+        captives_come_home_3 => enable_captives_come_home_3, disable_captives_come_home_3;
         /// Opt-in gene `delegated-settler-asks-the-walker`: the delegated city
         /// governor starts a Settler only from a city the site gate admits
         /// one from; see `advanced/delegated_settler_asks_the_walker.rs`.
