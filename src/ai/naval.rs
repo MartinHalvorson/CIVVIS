@@ -835,17 +835,17 @@ impl BasicAi {
 /// remembered with its three totals, so another start inside it reads them
 /// back instead of walking; distinct components add. A walk still stops the
 /// moment the running union satisfies the predicate (a prefix of the union is
-/// a subset of it), and such a partial walk is not remembered. The tables are
-/// only valid for the `&Game` they were built against, so a `WaterwayCharts`
-/// lives for one question and is dropped with it.
+/// a subset of it). Keep a prefix only when it proves the component can
+/// chart on its own. The tables live for one question on one board.
 /// `naval_recon_early_exit_agrees_with_the_full_walk` asserts the agreement.
 pub(super) struct WaterwayCharts {
     pid: usize,
     can_cross_ocean: bool,
     /// Per map tile: 1 + the remembered component it belongs to, or 0.
     component_of: Vec<u32>,
-    /// Per map tile: the walk that last queued it.
-    queued_by: Vec<u32>,
+    /// Per tile, the last walk to check it as a neighbor.
+    checked_by: Vec<u32>,
+    members: Vec<usize>,
     walks: u32,
     components: Vec<WaterwayTotals>,
 }
@@ -879,18 +879,17 @@ impl WaterwayCharts {
             pid,
             can_cross_ocean: BasicAi::naval_recon_can_cross_ocean(g, pid),
             component_of: Vec::new(),
-            queued_by: Vec::new(),
+            checked_by: Vec::new(),
+            members: Vec::new(),
             walks: 0,
             components: Vec::new(),
         }
     }
 
-    fn navigable_water(&self, g: &Game, pos: Pos) -> bool {
-        g.map.get(pos).is_some_and(|tile| {
-            g.rules.is_passable(tile)
-                && g.rules.is_water(tile)
-                && (tile.terrain != "ocean" || self.can_cross_ocean)
-        })
+    fn navigable_water(&self, g: &Game, tile: &crate::world::Tile) -> bool {
+        g.rules.is_water(tile)
+            && g.rules.is_passable(tile)
+            && (tile.terrain != "ocean" || self.can_cross_ocean)
     }
 
     /// `BasicAi::naval_recon_can_chart_from(g, self.pid, starts)`.
@@ -900,19 +899,20 @@ impl WaterwayCharts {
     {
         if self.component_of.len() != g.map.tiles.len() {
             self.component_of = vec![0; g.map.tiles.len()];
-            self.queued_by = vec![0; g.map.tiles.len()];
+            self.checked_by = vec![0; g.map.tiles.len()];
         }
         let mut union = WaterwayTotals::default();
         let mut counted: Vec<u32> = Vec::new();
+        let tiles = g.map.tiles.values().as_slice();
         for start in starts {
-            if !self.navigable_water(g, start) {
-                continue;
-            }
             let Some(index) = g.map.tiles.index_of(start) else {
                 continue;
             };
+            if !self.navigable_water(g, &tiles[index]) {
+                continue;
+            }
             let id = match self.component_of[index] {
-                0 => match self.walk(g, start, index, union) {
+                0 => match self.walk(g, index, union) {
                     Some(id) => id,
                     None => return true,
                 },
@@ -926,94 +926,71 @@ impl WaterwayCharts {
         union.can_chart()
     }
 
-    /// Walk the component holding `start`, which no remembered component
-    /// holds. `None` when `before` plus a prefix of the walk already charts
-    /// (the component is then not remembered); otherwise the new component's
-    /// id.
-    fn walk(&mut self, g: &Game, start: Pos, index: usize, before: WaterwayTotals) -> Option<u32> {
+    /// Return the component id, or None when the accumulated water already
+    /// suffices. The queue also holds every member we'll mark on success.
+    fn walk(&mut self, g: &Game, start: usize, before: WaterwayTotals) -> Option<u32> {
         self.walks += 1;
         let walk = self.walks;
         let explored = &g.players[self.pid].explored;
+        let tiles = g.map.tiles.values().as_slice();
         let mut totals = WaterwayTotals::default();
-        let mut members = Vec::new();
-        let mut frontier = VecDeque::new();
-        self.queued_by[index] = walk;
-        frontier.push_back((start, index));
-        while let Some((pos, index)) = frontier.pop_front() {
-            members.push(index);
+        self.members.clear();
+        self.members.push(start);
+        'walk: while let Some(&index) = self.members.get(totals.tiles) {
+            let tile = &tiles[index];
             totals.tiles += 1;
             if !totals.reaches_open_water {
-                totals.reaches_open_water = g
-                    .map
-                    .get(pos)
-                    .is_some_and(|tile| matches!(tile.terrain.as_str(), "coast" | "ocean"));
+                totals.reaches_open_water = matches!(tile.terrain.as_str(), "coast" | "ocean");
             }
             if !totals.charts_something {
-                totals.charts_something = !explored.contains(&pos)
-                    || g.nbrs(pos).into_iter().any(|neighbor| {
-                        g.map
-                            .get(neighbor)
-                            .is_some_and(|tile| BasicAi::is_sea_frontier(g, tile))
-                    });
+                totals.charts_something = !explored.contains(&tile.pos);
             }
             if before.with(totals).can_chart() {
-                // ★★ REMEMBER A WATERWAY THAT CAN CHART ON ITS OWN. The walk
-                // stops at the first tile that proves it, so nothing used to
-                // be kept, and the next hull in the same ocean walked it all
-                // again. Totals only grow as a walk widens, so the part seen
-                // so far already licenses the whole component: mark what was
-                // reached (visited and queued) as one chartable component.
-                if totals.can_chart() {
-                    self.mark_chartable(totals, members, frontier.into_iter().map(|(_, i)| i));
-                }
-                return None;
+                break;
             }
-            for neighbor in g.nbrs(pos) {
-                if !self.navigable_water(g, neighbor) {
+
+            for &neighbor in g.map.neighbor_indices(index).as_slice() {
+                let next = neighbor as usize;
+                // Test each neighbor once, including land and impassable
+                // boundaries shared by several water tiles. A fog tile can
+                // reveal something even if we cannot sail onto it.
+                if self.checked_by[next] == walk {
                     continue;
                 }
-                if let Some(next) = g.map.tiles.index_of(neighbor) {
-                    // A finished component holds every navigable tile beside
-                    // it, so the only marked tile a fresh walk can reach is a
-                    // chartable part kept above: this water is that water.
-                    let known = self.component_of[next];
-                    if known != 0 && self.components[known as usize - 1].can_chart() {
-                        let known = known - 1;
-                        for index in members
-                            .into_iter()
-                            .chain(frontier.into_iter().map(|(_, i)| i))
-                        {
-                            self.component_of[index] = known + 1;
-                        }
-                        return None;
-                    }
-                    if self.queued_by[next] != walk {
-                        self.queued_by[next] = walk;
-                        frontier.push_back((neighbor, next));
+                self.checked_by[next] = walk;
+                let tile = &tiles[next];
+                if !totals.charts_something && BasicAi::is_sea_frontier(g, tile) {
+                    totals.charts_something = true;
+                    if before.with(totals).can_chart() {
+                        break 'walk;
                     }
                 }
+                if next == start || !self.navigable_water(g, tile) {
+                    continue;
+                }
+                let known = self.component_of[next];
+                if known != 0 && self.components[known as usize - 1].can_chart() {
+                    // We reached a prefix already sufficient on its own.
+                    for &member in &self.members {
+                        self.component_of[member] = known;
+                    }
+                    return None;
+                }
+                self.members.push(next);
             }
         }
+        // A prefix proves the component can chart only if it suffices on
+        // its own. Otherwise another start may need the unexplored suffix.
+        let enough = before.with(totals).can_chart();
+        if enough && !totals.can_chart() {
+            return None;
+        }
         let id = self.components.len() as u32;
         self.components.push(totals);
-        for member in members {
+        for &member in &self.members {
             self.component_of[member] = id + 1;
         }
-        Some(id)
-    }
-
-    /// Keep a partly walked waterway whose `totals` can already chart.
-    fn mark_chartable(
-        &mut self,
-        totals: WaterwayTotals,
-        members: Vec<usize>,
-        queued: impl Iterator<Item = usize>,
-    ) {
-        let id = self.components.len() as u32;
-        self.components.push(totals);
-        for index in members.into_iter().chain(queued) {
-            self.component_of[index] = id + 1;
-        }
+        (!enough).then_some(id)
     }
 }
 
