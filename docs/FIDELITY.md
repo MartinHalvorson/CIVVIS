@@ -572,21 +572,35 @@ free Tank; Ferdinand Magellan pays his 300 Gold but not the luxury under his
 feet; Alfred Nobel grants his Modern/Atomic Eureka but not his 100 Great
 Person points.
 
-Two approximations are deliberate and apply to whole groups:
+### How a Great Scientist picks Eurekas
 
-- **Eureka era windows are not modelled.** Eight Scientists carry
-  `tech_boosts: N`, which grants N random un-boosted Eurekas from anywhere in
-  the tree; the shipped action is N Eurekas drawn from a named era window
-  (Aryabhata's three are Classical–Medieval, Emilie du Chatelet's three
-  Renaissance–Industrial). The count is exact; the window is not.
-  `Game::grant_random_tech_boosts_in_eras` is the primitive that would close it
-  — only `modern_tech_boosts` (5–5) and `modern_atomic_tech_boosts` (5–6) are
-  reachable from data today, and Alfred Nobel uses the second exactly.
-- **A specific tech's Eureka becomes a random one**, and is counted in the same
-  `tech_boosts` total: Euclid's Mathematics, Mendeleev's Chemistry, Turing's
-  Computers, and all three of Zhang Heng's — whose shipped modifier also grants
-  the technology outright when its Eureka is already earned, which nothing here
-  reproduces.
+The simulator reads `boost_targets` in `data/great_people.json`. Each named
+technology uses one of the Scientist's `tech_boosts` even when the player has
+already learned or boosted that technology. The remaining draws sample
+unlearned, unboosted technologies without replacement within the inclusive
+era window. An exhausted window ends the draw. Older rulesets without
+`boost_targets` keep their unrestricted draws.
+
+The Gathering Storm actions in `GreatPersonIndividualActionModifiers` and
+`ModifierArguments` give these targets.
+
+| Scientist | Named Eurekas | Random draws |
+| --- | --- | --- |
+| Aryabhata | — | 3 Classical–Medieval |
+| Euclid | Mathematics | 1 Medieval |
+| Zhang Heng | Celestial Navigation, Engineering, Mathematics | — |
+| Abu al-Qasim al-Zahrawi | — | 1 Medieval–Renaissance |
+| Omar Khayyam | — | 2 Medieval–Renaissance and 1 Inspiration in those eras |
+| Émilie du Châtelet | — | 3 Renaissance–Industrial |
+| Dmitri Mendeleev | Chemistry | 1 Industrial |
+| James Young | — | 2 Industrial–Modern |
+| Alan Turing | Computers | 1 Modern |
+| Erwin Schrödinger | — | 3 Atomic–Information |
+
+Zhang Heng's three modifiers set `GrantTechIfBoosted`. Each previously
+boosted target completes outright, including current research. Firaxis
+chooses the actual draws in live games. The simulator models eligibility
+and counts using its own random stream.
 
 ### Two Information Era merchants grant Tourism
 
