@@ -49,10 +49,10 @@ impl Drop for Entry {
 pub struct ActionLog {
     last: Option<Arc<Entry>>,
     len: usize,
-    /// Coordinates for successful in-place Builder work, keyed by the action
-    /// index. Only the disposable native plan collects them. This evidence
-    /// does not belong in the replay log or the standalone simulator.
-    builder_work_sites: Option<Arc<BTreeMap<usize, Pos>>>,
+    /// Where a Builder, Archaeologist, Naturalist or Rock Band performed a
+    /// successful action, keyed by its log index. Only the disposable native
+    /// plan collects these coordinates. They stay out of saved games.
+    work_sites: Option<Arc<BTreeMap<usize, Pos>>>,
 }
 
 impl ActionLog {
@@ -76,22 +76,31 @@ impl ActionLog {
         self.len += 1;
     }
 
-    pub fn track_builder_work_sites(&mut self) {
-        self.builder_work_sites = Some(Arc::new(BTreeMap::new()));
+    pub fn track_work_sites(&mut self) {
+        self.work_sites = Some(Arc::new(BTreeMap::new()));
     }
 
-    pub(crate) fn tracks_builder_work_sites(&self) -> bool {
-        self.builder_work_sites.is_some()
+    pub(crate) fn tracks_work_sites(&self) -> bool {
+        self.work_sites.is_some()
     }
 
-    pub(crate) fn record_builder_work_site(&mut self, position: Pos) {
-        if let Some(sites) = &mut self.builder_work_sites {
+    pub(crate) fn record_work_site(&mut self, position: Pos) {
+        if let Some(sites) = &mut self.work_sites {
             Arc::make_mut(sites).insert(self.len, position);
         }
     }
 
+    pub fn work_site(&self, index: usize) -> Option<Pos> {
+        self.work_sites.as_ref()?.get(&index).copied()
+    }
+
+    // Keep the original public names for native planners using the Builder API.
+    pub fn track_builder_work_sites(&mut self) {
+        self.track_work_sites();
+    }
+
     pub fn builder_work_site(&self, index: usize) -> Option<Pos> {
-        self.builder_work_sites.as_ref()?.get(&index).copied()
+        self.work_site(index)
     }
 
     pub fn last(&self) -> Option<&(usize, Action)> {
@@ -224,17 +233,21 @@ mod tests {
     fn builder_work_sites_are_copied_on_write_and_not_persisted_as_actions() {
         let mut first = ActionLog::new();
         first.push(0, Action::EndTurn);
-        assert!(!first.tracks_builder_work_sites());
+        assert!(!first.tracks_work_sites());
         first.track_builder_work_sites();
         let mut branch = first.clone();
-        branch.record_builder_work_site((4, 6));
+        branch.record_work_site((4, 6));
         branch.push(0, Action::RepairImprovement { unit: 1 });
         assert_eq!(first.builder_work_site(1), None);
         assert_eq!(branch.builder_work_site(1), Some((4, 6)));
+        branch.record_work_site((8, 3));
+        branch.push(0, Action::PerformConcert { unit: 2 });
+        assert_eq!(branch.work_site(2), Some((8, 3)));
+        assert_eq!(first.work_site(2), None);
         let saved = serde_json::to_string(&branch).unwrap();
         let restored: ActionLog = serde_json::from_str(&saved).unwrap();
         assert_eq!(branch, restored);
-        assert!(!restored.tracks_builder_work_sites());
+        assert!(!restored.tracks_work_sites());
     }
 
     fn end(seat: usize) -> (usize, Action) {

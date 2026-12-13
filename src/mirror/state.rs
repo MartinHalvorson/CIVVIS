@@ -694,6 +694,14 @@ pub struct StateCity {
     /// Preferences set elsewhere are observed but never claimed as ours.
     #[serde(default)]
     pub food_focus_managed: Option<bool>,
+    /// The control mod is still settling a release, or already observed that
+    /// releasing this allocation would starve the city. Unknown on older mods.
+    #[serde(default)]
+    pub food_focus_release_blocked: Option<bool>,
+    /// Turn on which the bridge requested Food to avert a population loss.
+    /// Absent for ordinary growth preferences and after a completed release.
+    #[serde(default)]
+    pub food_focus_rescue_turn: Option<u32>,
     /// The same readings for a Production preference
     /// (`settler-pump-leans-on-production`). `None` from a mod that takes no
     /// Production focus, which is every mod before that half lands.
@@ -1617,6 +1625,11 @@ pub struct StateRival {
     /// six-turn purchase window.
     #[serde(default)]
     pub tradeable_luxuries: Option<Vec<String>>,
+    /// Our side of this rival's deal when shopping for luxuries. Imported
+    /// copies can count as owned without being available as payment.
+    /// Missing means unknown. An empty Lua table means nothing is offered.
+    #[serde(default, deserialize_with = "map_or_empty_sequence")]
+    pub our_tradeable_resources: Option<BTreeMap<String, i64>>,
     /// Strategic quantities offered on this met rival's public trade screen.
     /// These are current available offers, not total stockpiles or income.
     /// Unknown API/deal data is `None`; a queried empty catalogue is `Some({})`.
@@ -1921,6 +1934,10 @@ pub struct StateSnapshot {
     pub boosted_techs: Vec<String>,
     #[serde(default)]
     pub boosted_civics: Vec<String>,
+    /// GetCulturalProgress on inspired, unfinished civics. A missing reading
+    /// leaves the boost known with its exact earned amount unknown.
+    #[serde(default, deserialize_with = "map_or_empty_sequence")]
+    pub inspiration_progress: Option<BTreeMap<String, f64>>,
     /// The active Civilization VI technology and the accumulated beakers on it.
     /// Completed technologies alone do not tell the planner whether changing
     /// course discards a nearly finished choice.
@@ -2418,6 +2435,14 @@ pub struct StateSnapshot {
     pub rivals: Vec<StateRival>,
     #[serde(default)]
     pub minors: Vec<StateMinor>,
+    /// City-states this seat met that have since been destroyed
+    /// (`CivvisGoneCityStates.count`). `minors` carries only alive, met
+    /// city-states while the board reserves a seat for every configured one
+    /// (`seat.city_states`), so without this count a met city-state that dies
+    /// leaves its seat alive and unmet for the rest of the game. Zero when an
+    /// older mod does not send it. See `retire_gone_city_state_seats`.
+    #[serde(default)]
+    pub city_states_gone: usize,
     /// Who this seat actually is, from the run's `seat` event.
     ///
     /// ⚠ Not part of the `state` event — [`state_from_events`] merges it in, so

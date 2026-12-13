@@ -1,6 +1,83 @@
 use super::*;
 
 #[test]
+fn tile_memory_walk_matches_direct_reads_with_gaps_repeats_and_a_second_pass() {
+    let positions: Vec<Pos> = (-7..=8)
+        .flat_map(|q| (-4..=5).map(move |r| (q, r)))
+        .collect();
+    for step in [1, 3, 19, 200] {
+        let memory: BTreeMap<_, _> = positions
+            .iter()
+            .copied()
+            .enumerate()
+            .filter(|(i, _)| (i + 1) % step == 0)
+            .map(|(i, pos)| (pos, i))
+            .collect();
+        let mut read = tile_memory_reader(&memory);
+        for pos in positions
+            .iter()
+            .step_by(2)
+            .chain(positions.iter().rev().step_by(3))
+            .chain(&positions)
+            .chain([&(99, 99)])
+            .chain(&positions)
+        {
+            assert_eq!(read(pos), memory.get(pos));
+            assert_eq!(read(pos), memory.get(pos));
+        }
+    }
+}
+
+#[test]
+fn remembered_terrain_uses_the_latest_sighting_and_the_later_viewer_on_ties() {
+    let mut game = Game::new_full(2, 30, 20, 91_706, 120, 0, false);
+    game.turn = 2;
+    game.players[0].team = Some(7);
+    game.players[1].team = Some(7);
+    assert_eq!(game.visibility_viewers(0), BTreeSet::from([0, 1]));
+    let hidden: Vec<_> = game
+        .map
+        .tiles
+        .keys()
+        .copied()
+        .filter(|&pos| !game.player_can_see(0, pos))
+        .take(4)
+        .collect();
+    assert_eq!(hidden.len(), 4);
+    for player in [0, 1] {
+        game.players[player].remembered_tiles.forget_all();
+        for &pos in &hidden[..3] {
+            let mut tile = Tile::new(pos);
+            tile.terrain = if player == 0 {
+                crate::name!("plains")
+            } else {
+                crate::name!("grassland")
+            };
+            let memory = RememberedTile {
+                tile,
+                owner: None,
+                seen_turn: 1,
+            };
+            game.players[player]
+                .remembered_tiles
+                .remember(pos, memory, 1);
+            game.players[player].explored.insert(pos);
+        }
+    }
+    game.players[0].remembered_tiles.mark_seen(hidden[0], 2);
+    game.players[1].remembered_tiles.mark_seen(hidden[1], 2);
+    for pid in [0, 1] {
+        let view = game.player_decision_view(pid);
+        for (&pos, expected) in hidden
+            .iter()
+            .zip(["plains", "grassland", "grassland", "unknown"])
+        {
+            assert_eq!(view.map.tiles[&pos].terrain.as_str(), expected);
+        }
+    }
+}
+
+#[test]
 fn decision_views_share_one_ruleset_until_the_ruleset_changes() {
     let mut game = Game::new_full(2, 30, 20, 918, 40, 0, false);
     let first = game.player_decision_view(0);

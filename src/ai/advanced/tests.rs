@@ -10974,6 +10974,14 @@ fn explicit_targets_replace_early_cards_with_victory_policies() {
 #[test]
 fn future_policy_reassessment_replaces_ancient_fillers() {
     let mut game = Game::new(2, 24, 16, 79_100, 250, 0);
+    // Give the future Science portfolio a reason to want Rationalism.
+    let cid = game.found_city_for(0, (6, 8), None);
+    install_ai_test_district(&mut game, cid, "campus");
+    let city = game.cities.get_mut(&cid).unwrap();
+    city.pop = 15;
+    city.buildings.push(crate::name!("library"));
+    game.board_written();
+    assert!(game.city_qualifies_for_rationalism(&game.cities[&cid]));
     let civics: Vec<Name> = game.rules.civics.keys().cloned().collect();
     game.players[0].civics.extend(civics);
     game.players[0].government = Some("synthetic_technocracy".to_string());
@@ -11285,7 +11293,7 @@ fn advanced_trade_routes_value_named_great_person_destination_gold() {
 }
 
 #[test]
-fn advanced_trader_uses_an_unreserved_destination_empire_wide() {
+fn advanced_traders_share_a_market_but_never_duplicate_a_city_pair() {
     let mut game = Game::new_full(1, 30, 18, 79_003, 200, 0, false);
     let settler = game
         .player_unit_ids(0)
@@ -11300,13 +11308,38 @@ fn advanced_trader_uses_an_unreserved_destination_empire_wide() {
     game.players[0].civics.insert(crate::name!("foreign_trade"));
     game.players[0]
         .counters
-        .insert("great_person_trade_capacity".to_string(), 1);
+        .insert("great_person_trade_capacity".to_string(), 2);
     game.routes.push(crate::game::TradeRoute {
         origin: second,
         dest: first,
         owner: 0,
         ends: game.turn + 30,
     });
+    // Lisbon and Porto both served Funchal at t111 of
+    // civvis-t11-20261211T062319Z. Keep both choices in the menu for
+    // the second decision so the stale offer has to be checked again.
+    let offers = std::sync::Arc::make_mut(&mut game.observed_route_options);
+    for (dest, amount) in [(first, 4.0), (second, 1.0)] {
+        offers.insert(
+            (third, dest),
+            Yields {
+                production: amount,
+                ..Default::default()
+            },
+        );
+    }
+    let first_trader = game.spawn_test_unit("trader", 0, game.cities[&third].pos);
+    assert!(AdvancedAi::new().advanced_trader_step(
+        &mut game,
+        0,
+        first_trader,
+        GrandStrategy::Expansion
+    ));
+    assert!(!game.units.contains_key(&first_trader));
+    assert!(game
+        .routes
+        .iter()
+        .any(|route| route.origin == third && route.dest == first));
     let trader = game.spawn_test_unit("trader", 0, game.cities[&third].pos);
 
     assert!(AdvancedAi::new().advanced_trader_step(&mut game, 0, trader, GrandStrategy::Expansion,));
@@ -27620,6 +27653,155 @@ fn a_campus_or_industrial_zone_keeps_its_farm_site_under_the_gene() {
         queued_district_site(&game, city),
         Some(farm),
         "the Campus stays"
+    );
+}
+
+fn native_worked_mill(district: Name) -> (Game, u32, Pos, Pos) {
+    use std::sync::Arc;
+    let (mut game, city, center) = planning_capital();
+    game.players[0].techs.insert(crate::name!("mining"));
+    game.players[0].techs.insert(crate::name!("writing"));
+    game.players[0].techs.insert(crate::name!("apprenticeship"));
+    let mill = game.nbrs(center)[0];
+    let spare = game.nbrs(center)[3];
+    let tile = game.map.tiles.get_mut(&mill).unwrap();
+    tile.terrain = crate::name!("grassland");
+    tile.hills = true;
+    tile.feature = Some(crate::name!("forest"));
+    tile.improvement = Some(crate::name!("lumber_mill"));
+    game.map.tiles.get_mut(&spare).unwrap().coastal_lowland = 0;
+    Arc::make_mut(&mut game.host_observed).extend([mill, spare]);
+    Arc::make_mut(&mut game.observed_city_worked_tiles).insert(city, vec![mill]);
+    Arc::make_mut(&mut game.host_district_plots)
+        .entry(city)
+        .or_default()
+        .insert(district, [mill, spare].into_iter().collect());
+    assert_eq!(
+        game.district_yields(district, mill),
+        game.district_yields(district, spare)
+    );
+    (game, city, mill, spare)
+}
+
+#[test]
+fn a_native_worked_mill_tie_keeps_the_improvement_and_leaves_the_board_alone() {
+    for district in [crate::name!("campus"), crate::name!("industrial_zone")] {
+        let mut ai = AdvancedAi::new();
+        let (game, city, mill, spare) = native_worked_mill(district);
+        let choice =
+            |ai: &AdvancedAi| ai.native_worked_improvement_site(&game, 0, city, district, mill);
+        assert_eq!(choice(&ai), None);
+        ai.enable_districts_price_the_improvement();
+        assert_eq!(choice(&ai), Some(spare));
+        assert!(game.cities[&city].queue.is_empty());
+        assert_eq!(
+            game.map.tiles[&mill].improvement,
+            Some(crate::name!("lumber_mill"))
+        );
+        assert!(game.map.tiles[&spare].district_foundation.is_none());
+    }
+}
+
+#[test]
+fn a_native_worked_mill_needs_an_observed_dry_idle_offer_from_this_city() {
+    use std::sync::Arc;
+    let mut ai = AdvancedAi::new();
+    ai.enable_districts_price_the_improvement();
+    let campus = crate::name!("campus");
+    let (mut game, city, mill, spare) = native_worked_mill(campus);
+    let choice = |g: &Game| ai.native_worked_improvement_site(g, 0, city, campus, mill);
+    assert_eq!(choice(&game), Some(spare));
+    game.map.tiles.get_mut(&spare).unwrap().coastal_lowland = 1;
+    assert_eq!(choice(&game), None);
+    game.map.tiles.get_mut(&spare).unwrap().coastal_lowland = 0;
+    Arc::make_mut(&mut game.observed_city_worked_tiles).insert(city, vec![mill, spare]);
+    assert_eq!(choice(&game), None);
+    Arc::make_mut(&mut game.observed_city_worked_tiles).remove(&city);
+    assert_eq!(choice(&game), None);
+    Arc::make_mut(&mut game.observed_city_worked_tiles).insert(city, vec![mill]);
+    Arc::make_mut(&mut game.host_observed).remove(&spare);
+    assert_eq!(choice(&game), None);
+    Arc::make_mut(&mut game.host_observed).insert(spare);
+    Arc::make_mut(&mut game.host_district_plots).remove(&city);
+    assert_eq!(choice(&game), None);
+}
+
+#[test]
+fn a_native_worked_mill_never_costs_science_invested_work_or_planned_production() {
+    let mut ai = AdvancedAi::new();
+    ai.enable_districts_price_the_improvement();
+    let campus = crate::name!("campus");
+    let (mut game, city, mill, _) = native_worked_mill(campus);
+    let item = Item::District {
+        district: campus,
+        pos: mill,
+    };
+    let progress = Game::item_progress_key(&item);
+    game.cities
+        .get_mut(&city)
+        .unwrap()
+        .production_progress
+        .insert(progress, 0.5);
+    assert_eq!(
+        ai.native_worked_improvement_site(&game, 0, city, campus, mill),
+        None
+    );
+    game.cities
+        .get_mut(&city)
+        .unwrap()
+        .production_progress
+        .clear();
+    let center = game.cities[&city].pos;
+    assert_eq!(
+        raise_mountains_beside(&mut game, mill, 3, |_, p| p != center),
+        3
+    );
+    assert_eq!(
+        ai.native_worked_improvement_site(&game, 0, city, campus, mill),
+        None
+    );
+
+    let zone = crate::name!("industrial_zone");
+    let (mut game, city, mill, spare) = native_worked_mill(zone);
+    let aqueduct = game.nbrs(game.cities[&city].pos)[1];
+    game.map
+        .tiles
+        .get_mut(&aqueduct)
+        .unwrap()
+        .district_foundation = Some(crate::world::DistrictFoundation {
+        district: crate::name!("aqueduct"),
+        cost: 36.0,
+    });
+    assert_eq!(
+        game.district_yields(zone, mill),
+        game.district_yields(zone, spare)
+    );
+    assert_eq!(
+        ai.native_worked_improvement_site(&game, 0, city, zone, mill),
+        None
+    );
+}
+
+#[test]
+fn a_native_worked_mill_tie_preserves_a_neighboring_campus_bonus() {
+    let mut ai = AdvancedAi::new();
+    ai.enable_districts_price_the_improvement();
+    let zone = crate::name!("industrial_zone");
+    let (mut game, city, mill, spare) = native_worked_mill(zone);
+    let campus = game.nbrs(game.cities[&city].pos)[1];
+    game.map.tiles.get_mut(&campus).unwrap().district = Some(crate::name!("campus"));
+    // An existing Campus beside the center earns +1 from a second district.
+    // Both Zone sites still pay the same Production.
+    let center = game.cities[&city].pos;
+    let other = game.nbrs(center)[4];
+    game.map.tiles.get_mut(&other).unwrap().district = Some(crate::name!("commercial_hub"));
+    assert_eq!(
+        game.district_yields(zone, mill),
+        game.district_yields(zone, spare)
+    );
+    assert_eq!(
+        ai.native_worked_improvement_site(&game, 0, city, zone, mill),
+        None
     );
 }
 

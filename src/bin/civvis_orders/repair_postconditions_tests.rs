@@ -125,6 +125,109 @@ fn builder_repair_requires_the_submitted_improvement_to_clear() {
 }
 
 #[test]
+fn a_replay_asking_for_another_farm_cannot_inherit_the_native_repair() {
+    // T11 002226Z, turn 144. The replay chose (22,32) for the same
+    // Builder whose original operation targeted (21,32).
+    let tiles = Snapshot::default();
+    let check = |x, submitted| {
+        let receipt = serde_json::json!({
+            "kind":"repair_result", "turn":144, "frame":0, "unit":4915221,
+            "x":21, "y":32, "improvement":"IMPROVEMENT_FARM", "pillaged_before":true,
+            "submitted":submitted, "repaired":submitted, "why":"cannot_REPAIR"
+        });
+        verify_builder_repair(144, 0, 4915221, Some((x, 32)), &tiles, &[receipt])
+    };
+    assert_eq!(check(21, true), Verdict::Verified);
+    assert_eq!(check(21, false), Verdict::Failed("cannot_REPAIR".into()));
+    assert_eq!(check(22, true), Verdict::Unverifiable);
+    assert_eq!(check(22, false), Verdict::Unverifiable);
+    // A site-bound probe also needs a location on the receipt itself.
+    let missing_site = serde_json::json!({
+        "kind":"repair_result", "turn":144, "frame":0, "unit":4915221,
+        "submitted":false, "why":"cannot_REPAIR"
+    });
+    assert_eq!(
+        verify_builder_repair(144, 0, 4915221, Some((21, 32)), &tiles, &[missing_site]),
+        Verdict::Unverifiable
+    );
+}
+
+#[test]
+fn a_later_plot_delta_can_verify_only_one_submitted_repair() {
+    let path =
+        std::env::temp_dir().join(format!("civvis-repair-delta-{}.jsonl", std::process::id()));
+    let result = serde_json::json!({
+        "kind":"repair_result", "turn":144, "frame":1, "unit":7995414,
+        "x":14, "y":9, "improvement":"IMPROVEMENT_MINE", "pillaged_before":true,
+        "submitted":true, "repaired":false
+    });
+    let later = serde_json::json!({
+        "kind":"repair_result", "turn":144, "frame":2, "unit":7995414,
+        "x":14, "y":9, "improvement":"IMPROVEMENT_MINE", "pillaged_before":false,
+        "submitted":false, "why":"cannot_REPAIR"
+    });
+    let read = |frame: serde_json::Value, pillaged: bool, visible: bool, improvement: &str| {
+        let chunk = serde_json::json!({
+            "kind":"tiles", "turn":144, "frame":frame, "width":44, "height":32,
+            "delta":true, "chunk":1, "plots":[{"x":14,"y":9,"t":"TERRAIN_PLAINS",
+            "im":improvement,"vis":visible,"p":pillaged}]
+        });
+        let state = serde_json::json!({"kind":"state","turn":145,"frame":0});
+        std::fs::write(&path, format!("{result}\n{later}\n{chunk}\n{state}\n")).unwrap();
+        let tiles = civvis::mirror::snapshot_from_events(&path).unwrap();
+        assert_eq!(tiles.turn, 0, "the delta must not advance the sweep");
+        tiles
+    };
+    let verdict = |tiles: &Snapshot| repair_attempt(tiles, std::slice::from_ref(&result));
+    let mine = "IMPROVEMENT_MINE";
+    let mut tiles = read(3.into(), false, true, mine);
+    assert_eq!(verdict(&tiles), Verdict::Verified);
+    let check = |site| {
+        verify_builder_repair(
+            144,
+            1,
+            7995414,
+            Some(site),
+            &tiles,
+            std::slice::from_ref(&result),
+        )
+    };
+    assert_eq!(check((14, 9)), Verdict::Verified);
+    assert_eq!(check((14, 8)), Verdict::Unverifiable);
+    let mut receipts = vec![result.clone(), later.clone()];
+    assert_eq!(repair_attempt(&tiles, &receipts), Verdict::Verified);
+    receipts[1]["submitted"] = true.into();
+    receipts[1]["pillaged_before"] = true.into();
+    assert_eq!(repair_attempt(&tiles, &receipts), Verdict::Unverifiable);
+    receipts[1]["unit"] = 7995415.into();
+    assert_eq!(repair_attempt(&tiles, &receipts), Verdict::Unverifiable);
+    receipts[1]["x"] = 15.into();
+    assert_eq!(repair_attempt(&tiles, &receipts), Verdict::Verified);
+    for frame in [0.into(), 1.into(), "unknown".into()] {
+        assert_eq!(
+            verdict(&read(frame, false, true, mine)),
+            Verdict::Unverifiable
+        );
+    }
+    assert_eq!(
+        verdict(&read(2.into(), true, true, mine)),
+        Verdict::Unverifiable
+    );
+    assert_eq!(
+        verdict(&read(2.into(), false, false, mine)),
+        Verdict::Unverifiable
+    );
+    assert_eq!(
+        verdict(&read(2.into(), false, true, "IMPROVEMENT_FARM")),
+        Verdict::Unverifiable
+    );
+    tiles.set_improvement((14, 9), "IMPROVEMENT_FARM");
+    tiles.set_improvement((14, 9), mine);
+    assert_eq!(verdict(&tiles), Verdict::Unverifiable);
+    let _ = std::fs::remove_file(path);
+}
+
+#[test]
 fn a_refused_builder_tile_does_not_put_other_repairs_on_cooldown() {
     let order = builder_repair_order();
     let next_repair = Order {

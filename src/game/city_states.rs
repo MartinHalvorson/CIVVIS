@@ -136,29 +136,23 @@ impl Game {
         }
     }
 
-    /// How many living city-states of type `kind` have `pid` as Suzerain.
-    ///
-    /// ★ THE CHEAP QUESTION IS ASKED FIRST. A city-state's type is found by
-    /// reading the ruleset's roster of every city-state there is, 182 names,
-    /// until one matches (`cs_type`); who its Suzerain is has been answered
-    /// already and is kept (`suzerain_of`). Every city's yields ask this four
-    /// times, once a yield type, of every city-state on the board, and the
-    /// type was read first: on the screen's nine city-states a seat that is
-    /// Suzerain of nobody read the roster thirty-six times a city to learn
-    /// that, 1.1% of a gene-screen game (`docs/SIMULATOR_PERFORMANCE.md`,
-    /// 2026-11-15). Both tests only read the board, so their order is free,
-    /// and the Suzerain test fails for most city-states.
-    pub(super) fn suzerain_type_count(&self, pid: usize, kind: &str) -> usize {
+    /// Each living city-state of which this player is Suzerain. Test the
+    /// memoized Suzerain first so that a player with none skips all roster
+    /// lookups (see `docs/SIMULATOR_PERFORMANCE.md`, 2026-11-15).
+    fn suzerain_types(&self, pid: usize) -> impl Iterator<Item = &str> {
         self.players
             .iter()
-            .filter(|minor| {
+            .filter(move |minor| {
                 minor.alive
                     && minor.is_minor
                     && !minor.is_barbarian
                     && self.suzerain_of(minor.id) == Some(pid)
-                    && self.cs_type(&minor.civ) == kind
             })
-            .count()
+            .map(|minor| self.cs_type(&minor.civ))
+    }
+
+    pub(super) fn suzerain_type_count(&self, pid: usize, kind: &str) -> usize {
+        self.suzerain_types(pid).filter(|&ty| ty == kind).count()
     }
 
     /// [`Self::suzerain_type_count`] as it was written first, the type read
@@ -191,7 +185,17 @@ impl Game {
         if count == 0 {
             return 0.0;
         }
-        let local = if city.wonders.contains_key(&crate::name!("kilwa_kisiwani")) {
+        let local = self.kilwa_city_pct(city);
+        let empire = if count >= 2 {
+            self.empire_wonder_effect(pid, crate::name!("suzerain_type_empire_bonus_pct"))
+        } else {
+            0.0
+        };
+        local + empire
+    }
+
+    fn kilwa_city_pct(&self, city: &City) -> f64 {
+        if city.wonders.contains_key(&crate::name!("kilwa_kisiwani")) {
             self.rules.wonders["kilwa_kisiwani"]
                 .effects
                 .get("suzerain_type_city_bonus_pct")
@@ -199,13 +203,38 @@ impl Game {
                 .unwrap_or(0.0)
         } else {
             0.0
+        }
+    }
+
+    /// Most cities have neither modifier. When one does apply, count the
+    /// four yield types in one walk. Item production still asks separately
+    /// for just its own category in `kilwa_type_bonus_pct`.
+    pub(super) fn add_kilwa_yield_pct(&self, city: &City, pct: &mut Yields) {
+        let local = self.kilwa_city_pct(city);
+        let empire =
+            self.empire_wonder_effect(city.owner, crate::name!("suzerain_type_empire_bonus_pct"));
+        if local == 0.0 && empire == 0.0 {
+            return;
+        }
+        let (mut science, mut culture, mut trade, mut religious) = (0, 0, 0, 0);
+        for kind in self.suzerain_types(city.owner) {
+            match kind {
+                "scientific" => science += 1,
+                "cultural" => culture += 1,
+                "trade" => trade += 1,
+                "religious" => religious += 1,
+                _ => {}
+            }
+        }
+        let bonus = |n| match n {
+            0 => 0.0,
+            1 => local,
+            _ => local + empire,
         };
-        let empire = if count >= 2 {
-            self.empire_wonder_effect(pid, crate::name!("suzerain_type_empire_bonus_pct"))
-        } else {
-            0.0
-        };
-        local + empire
+        pct.science += bonus(science);
+        pct.culture += bonus(culture);
+        pct.gold += bonus(trade);
+        pct.faith += bonus(religious);
     }
 
     pub(super) fn raw_envoys_at(&self, pid: usize, minor: usize) -> i64 {

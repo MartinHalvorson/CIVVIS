@@ -54,3 +54,54 @@ fn the_palace_counts_its_housed_writing_once_and_preserves_the_host_reading() {
     assert_eq!(game.tourism_per_turn_model(0), 4.0);
     assert_eq!(game.tourism_by_tile(0), BTreeMap::from([(pos, 4.0)]));
 }
+
+#[test]
+fn wonder_tourism_counts_personal_eras_from_each_unlock() {
+    let (mut game, city) = capital();
+    let ring = game.nbrs(game.cities[&city].pos);
+    let (oracle, petra) = (ring[0], ring[1]);
+    let wonders = &mut game.cities.get_mut(&city).unwrap().wonders;
+    wonders.insert(crate::name!("oracle"), oracle);
+    wonders.insert(crate::name!("petra"), petra);
+    game.players[0].civics.insert(crate::name!("mysticism"));
+    game.players[0].techs.insert(crate::name!("mathematics"));
+    // The Oracle unlocks in the Ancient Era and Petra in the Classical.
+    // A late build and a rival's progress leave those eras unchanged.
+    game.world_era = 5;
+    game.players[1].techs.insert(crate::name!("flight"));
+    let check = |game: &Game, ancient: f64, classical: f64| {
+        assert_eq!(
+            game.tourism_by_tile(0),
+            BTreeMap::from([(oracle, ancient), (petra, classical)])
+        );
+        assert_eq!(game.tourism_per_turn_model(0), ancient + classical);
+    };
+    check(&game, 3.0, 2.0);
+    game.players[0].civics.insert(crate::name!("feudalism"));
+    check(&game, 4.0, 3.0);
+    game.players[0].techs.insert(crate::name!("printing"));
+    check(&game, 5.0, 4.0);
+    assert_eq!(game.tourism_per_turn_model(1), 0.0);
+}
+
+#[test]
+fn acquired_wonders_keep_the_base_and_use_the_new_owners_starting_era_floor() {
+    let (mut game, city) = capital();
+    let ring = game.nbrs(game.cities[&city].pos);
+    let (oracle, taj_mahal) = (ring[0], ring[1]);
+    let wonders = &mut game.cities.get_mut(&city).unwrap().wonders;
+    wonders.insert(crate::name!("oracle"), oracle);
+    wonders.insert(crate::name!("taj_mahal"), taj_mahal);
+    game.start_era = 2;
+    game.players[0]
+        .civics
+        .insert(crate::name!("natural_history"));
+    assert_eq!(game.tourism_per_turn_model(0), 9.0);
+    game.cities.get_mut(&city).unwrap().owner = 1;
+    assert_eq!(game.tourism_per_turn_model(0), 0.0);
+    assert_eq!(game.tourism_per_turn_model(1), 6.0);
+    assert_eq!(
+        game.tourism_by_tile(1),
+        BTreeMap::from([(oracle, 4.0), (taj_mahal, 2.0)])
+    );
+}

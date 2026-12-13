@@ -264,6 +264,9 @@ impl AdvancedAi {
                         // `domination-seat-raises-its-culture`: its Monument
                         // goes first.
                         || self.domination_monument_holds(g, pid, cid, plan, item)
+                        // `monument-first`: so does the Monument the city
+                        // opened on.
+                        || self.opening_monument_holds(g, pid, cid, plan, item)
                         || !Self::bound_granary_may_defer(g, pid, cid, item, at_major_war)
                     {
                         continue;

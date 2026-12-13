@@ -17,6 +17,29 @@
 //!
 //! A city behind fallen walls cannot strike, so the approach costs only the
 //! danger of the units around it, which the step reads.
+//!
+//! ## `winning-capital-calls-every-taker`
+//!
+//! **Why (live Emperor duel `civvis-t1*-20261213T081847Z`, Aztec against
+//! Mali, Conquest and Score on).** Our strikes broke Niani's walls by t225
+//! and held the city at 20 to 60 health of 200 for the rest of the game, 26
+//! turns. Niani was Mali's original capital, so its capture would have won by
+//! Conquest at once. Our takers, two or three Modern AT and a Giant Death
+//! Robot at full health, were never nearer than 14 tiles, beyond this rule's
+//! [`TAKER_CALL_REACH`] of 8, and the city's health swung across its 50 line.
+//! The campaign named Niani as its first objective while the army held at
+//! home, and we lost on Score at t251, 1094 to 1959. The nine other original
+//! capitals breached for three turns or more in 2026-12-11..13 each had a
+//! taker within 1 to 6 tiles.
+//!
+//! **What the gene does.** A city whose capture completes Domination
+//! ([`AdvancedAi::capture_completes_domination`]) calls takers once its walls
+//! are down and its health is at most [`WINNING_CAPITAL_CALL_HP`], from any
+//! distance whose road reaches it within [`WINNING_CAPITAL_CALL_TURNS`] of
+//! the body's own movement, up to [`WINNING_CAPITAL_CALL_PER_CITY`] a turn.
+//! It is served before any other falling city. Bodies the turn has already
+//! claimed, such as garrisons and breach keepers, stay where they are, and
+//! each step still passes the danger check. Off, nothing changes.
 
 use super::{AdvancedAi, StrategicPlan};
 use crate::game::Game;
@@ -38,17 +61,33 @@ pub(super) const TAKER_CALL_CITIES: usize = 2;
 /// The health a called body must have: fit to fight
 /// (`battle_planner::ROTATE_HP`).
 pub(super) const TAKER_CALL_MIN_HP: i32 = super::battle_planner::ROTATE_HP;
+/// `winning-capital-calls-every-taker`: the city whose capture wins calls
+/// takers at or under this health (half a city's 200).
+pub(super) const WINNING_CAPITAL_CALL_HP: i32 = 100;
+/// `winning-capital-calls-every-taker`: turns of its own movement within
+/// which a called taker's road must reach the winning city.
+pub(super) const WINNING_CAPITAL_CALL_TURNS: f64 = 8.0;
+/// `winning-capital-calls-every-taker`: bodies called to the winning city on
+/// one turn.
+pub(super) const WINNING_CAPITAL_CALL_PER_CITY: usize = 3;
 
 impl AdvancedAi {
-    /// The falling cities this turn, plan target and capitals first, then the
-    /// weakest. Empty with the gene off.
+    /// `winning-capital-calls-every-taker`: whether taking the city at `cid`
+    /// wins the game by Domination. False with the gene off.
+    pub(super) fn falling_city_wins_the_game(&self, g: &Game, pid: usize, cid: u32) -> bool {
+        self.winning_capital_calls_every_taker && Self::capture_completes_domination(g, pid, cid)
+    }
+
+    /// The falling cities this turn: the city whose capture wins first, then
+    /// the plan target and capitals, then the weakest. Empty with both genes
+    /// off.
     pub(super) fn falling_cities_calling(
         &self,
         g: &Game,
         pid: usize,
         plan: &StrategicPlan,
     ) -> Vec<u32> {
-        if !self.falling_city_calls_the_takers {
+        if !self.falling_city_calls_the_takers && !self.winning_capital_calls_every_taker {
             return Vec::new();
         }
         let mut falling: Vec<u32> = g
@@ -58,7 +97,9 @@ impl AdvancedAi {
                 city.owner != pid
                     && g.is_at_war(pid, city.owner)
                     && city.wall_hp <= 0
-                    && city.hp <= TAKER_CALL_CITY_HP
+                    && ((self.falling_city_calls_the_takers && city.hp <= TAKER_CALL_CITY_HP)
+                        || (city.hp <= WINNING_CAPITAL_CALL_HP
+                            && self.falling_city_wins_the_game(g, pid, city.id)))
                     && self.air_assault_target_visible(g, pid, city.pos)
             })
             .map(|city| city.id)
@@ -66,6 +107,7 @@ impl AdvancedAi {
         falling.sort_by_key_shared(|cid| {
             let city = &g.cities[cid];
             (
+                !self.falling_city_wins_the_game(g, pid, *cid),
                 Some(*cid) != plan.target_city,
                 !city.is_capital,
                 city.hp,
@@ -77,7 +119,8 @@ impl AdvancedAi {
     }
 
     /// Our land melee bodies with movement left that could take or close on
-    /// the city at `cid`: unspent, unlinked, not already claimed this turn.
+    /// the city at `cid`: unspent, unlinked, not already claimed this turn,
+    /// within `reach` tiles.
     fn falling_city_bodies(
         &self,
         g: &Game,
@@ -85,6 +128,7 @@ impl AdvancedAi {
         cid: u32,
         claimed: &BTreeSet<u32>,
         min_hp: i32,
+        reach: i32,
     ) -> Vec<u32> {
         let target = g.cities[&cid].pos;
         g.player_unit_ids(pid)
@@ -101,7 +145,7 @@ impl AdvancedAi {
                     && unit.moves_left > 0.0
                     && !unit.acted
                     && unit.linked_to.is_none()
-                    && g.wdist(unit.pos, target) <= TAKER_CALL_REACH
+                    && g.wdist(unit.pos, target) <= reach
             })
             .collect()
     }
@@ -139,6 +183,7 @@ impl AdvancedAi {
                     cid,
                     &taken,
                     super::air_city_assault::AIR_ASSAULT_BREACH_TAKER_HP,
+                    TAKER_CALL_REACH,
                 )
                 .into_iter()
                 .filter(|uid| {
@@ -177,22 +222,37 @@ impl AdvancedAi {
                 }
             }
             // Nobody takes it this turn: call the nearest fit bodies in.
+            // `winning-capital-calls-every-taker`: the city whose capture
+            // wins calls from any distance its road covers in
+            // `WINNING_CAPITAL_CALL_TURNS`. The old reach with the gene off.
+            let wins = self.falling_city_wins_the_game(g, pid, cid);
+            let (reach, call_turns, per_city) = if wins {
+                (
+                    i32::MAX,
+                    WINNING_CAPITAL_CALL_TURNS,
+                    WINNING_CAPITAL_CALL_PER_CITY,
+                )
+            } else if self.falling_city_calls_the_takers && health <= TAKER_CALL_CITY_HP {
+                (TAKER_CALL_REACH, TAKER_CALL_TURNS, TAKER_CALL_PER_CITY)
+            } else {
+                continue;
+            };
             taken = claimed.union(&reserved).copied().collect();
             let mut callers: Vec<(usize, u32)> = self
-                .falling_city_bodies(g, pid, cid, &taken, TAKER_CALL_MIN_HP)
+                .falling_city_bodies(g, pid, cid, &taken, TAKER_CALL_MIN_HP, reach)
                 .into_iter()
                 .filter(|uid| g.wdist(g.units[uid].pos, target) >= 2)
                 .filter_map(|uid| {
                     let moves = g.rules.units[g.units[&uid].kind].moves.max(1.0);
                     g.route_distance(uid, target, 1)
-                        .filter(|steps| *steps as f64 <= TAKER_CALL_TURNS * moves)
+                        .filter(|steps| *steps as f64 <= call_turns * moves)
                         .map(|steps| (steps, uid))
                 })
                 .collect();
             callers.sort();
             let mut called = 0;
             for (steps, uid) in callers {
-                if called >= TAKER_CALL_PER_CITY {
+                if called >= per_city {
                     break;
                 }
                 let from = g.wdist(g.units[&uid].pos, target);
@@ -208,8 +268,9 @@ impl AdvancedAi {
                 called += 1;
                 crate::think!(self.journal(), Military, Decision,
                     "The {} closes on the falling city of {}", crate::reasoning::plain(g.units[&uid].kind.as_str()), name;
-                    "{} health behind fallen walls; from {} tiles to {} ({} road steps out)",
-                    health, from, g.wdist(g.units[&uid].pos, target), steps;
+                    "{} health behind fallen walls; from {} tiles to {} ({} road steps out){}",
+                    health, from, g.wdist(g.units[&uid].pos, target), steps,
+                    if wins { "; winning-capital-calls-every-taker: its capture wins the game" } else { "" };
                     target);
             }
         }

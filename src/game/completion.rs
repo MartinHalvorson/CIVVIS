@@ -24,7 +24,6 @@ impl Game {
         spec: &crate::rules::WonderSpec,
     ) {
         let effect = |name: &str| spec.effects.get(name).copied().unwrap_or(0.0);
-        let game_speed = self.game_speed;
         self.players[pid].envoys_free += effect("envoys") as i64;
         self.players[pid].dvp += effect("diplomatic_victory_points") as i64;
         *self.players[pid]
@@ -60,13 +59,13 @@ impl Game {
             && !self.players[pid].prophet_pending
             && self.religions_founded() < self.max_religions()
         {
-            self.players[pid].prophet_pending = true;
+            self.receive_great_prophet(pid);
             self.add_historic_moment(pid, "MOMENT_GREAT_PERSON_CREATED_GAME_ERA");
             self.dedication_trigger(pid, "great_person", 1);
             bump(&mut self.players[pid], "great_people");
         }
         if effect("ancient_classical_tech_boosts") > 0.0 {
-            let boosts: Vec<(Name, f64)> = self
+            let boosts: Vec<Name> = self
                 .rules
                 .techs
                 .iter()
@@ -75,20 +74,16 @@ impl Game {
                         && !self.players[pid].techs.contains(*node)
                         && !self.players[pid].boosted_techs.contains(*node)
                 })
-                .map(|(node, tech)| (*node, game_speed.scale(tech.cost)))
+                .map(|(node, _)| *node)
                 .collect();
-            for (node, cost) in boosts {
-                let fraction = self.node_boost_frac(pid, &node, true);
-                self.players[pid].boosted_techs.insert(Name::new(&node));
-                if self.players[pid].research.as_deref() == Some(node.as_str()) {
-                    self.players[pid].research_progress += fraction * cost;
-                }
+            for node in boosts {
+                self.grant_eureka(pid, node);
             }
         }
         self.complete_random_nodes(pid, effect("free_random_techs") as usize, true);
         self.complete_random_nodes(pid, effect("free_random_civics") as usize, false);
         if effect("free_atomic_civic_boosts") > 0.0 {
-            let candidates: Vec<(Name, f64)> = self
+            let candidates: Vec<Name> = self
                 .rules
                 .civics
                 .iter()
@@ -97,12 +92,11 @@ impl Game {
                         && !self.players[pid].civics.contains(*node)
                         && !self.players[pid].boosted_civics.contains(*node)
                 })
-                .map(|(node, civic)| (*node, game_speed.scale(civic.cost)))
+                .map(|(node, _)| *node)
                 .collect();
             if !candidates.is_empty() {
-                let (node, cost) = candidates[self.rng.below(candidates.len())];
-                let fraction = self.node_boost_frac(pid, &node, false);
-                self.grant_civic_inspiration(pid, node, fraction * cost);
+                let node = candidates[self.rng.below(candidates.len())];
+                self.grant_civic_inspiration(pid, node);
             }
         }
 
@@ -258,6 +252,47 @@ impl Game {
                 || self.rules.units[&unit].promotion_class == "light_cavalry")
     }
 
+    /// A loss frees a slot but does not reset the production price. On an
+    /// older save or a board without a lifetime count, surviving agents
+    /// give a lower bound. An exported city price still takes precedence.
+    pub(super) fn previous_spies(&self, pid: usize) -> i64 {
+        self.players[pid]
+            .counters
+            .get("trained:spy")
+            .copied()
+            .unwrap_or_else(|| {
+                if self.host_observed.is_empty() {
+                    self.spies.values().filter(|spy| spy.owner == pid).count() as i64
+                } else {
+                    self.spy_agents(pid) as i64
+                }
+            })
+    }
+
+    fn grant_spy(&mut self, pid: usize, cid: u32) {
+        let copies = self.previous_spies(pid) + 1;
+        self.players[pid]
+            .counters
+            .insert("trained:spy".into(), copies);
+        let id = self.next_id;
+        self.next_id += 1;
+        self.spies.insert(
+            id,
+            Spy {
+                id,
+                owner: pid,
+                level: 0,
+                promotions: BTreeSet::new(),
+                city: Some(cid),
+                ready_turn: self.turn,
+                mission: None,
+                sources_city: None,
+                sources_until: 0,
+                captured_by: None,
+            },
+        );
+    }
+
     pub(super) fn complete_item(&mut self, pid: usize, cid: u32, item: &Item) -> bool {
         match item {
             Item::Formation { unit, formation } => {
@@ -299,23 +334,7 @@ impl Game {
                     return false;
                 }
                 if unit == "spy" {
-                    let id = self.next_id;
-                    self.next_id += 1;
-                    self.spies.insert(
-                        id,
-                        Spy {
-                            id,
-                            owner: pid,
-                            level: 0,
-                            promotions: BTreeSet::new(),
-                            city: Some(cid),
-                            ready_turn: self.turn,
-                            mission: None,
-                            sources_city: None,
-                            sources_until: 0,
-                            captured_by: None,
-                        },
-                    );
+                    self.grant_spy(pid, cid);
                     return true;
                 }
                 let pos = self.cities[&cid].pos;
@@ -392,9 +411,20 @@ impl Game {
                 }
                 self.note_dedicated_building(pid, building, &spec);
                 self.note_building_completed_moments(pid, building);
+                // GOV_ADD_SPY_UNIT is a one-time grant in the completing
+                // city, separate from GOV_GRANT_SPY's capacity effect.
+                if building == "intelligence_agency" {
+                    self.grant_spy(pid, cid);
+                }
                 if spec.district.is_some_and(|district| {
                     self.district_is_family(district, crate::name!("government_plaza"))
                 }) {
+                    if matches!(
+                        building.as_str(),
+                        "ancestral_hall" | "audience_chamber" | "warlords_throne"
+                    ) {
+                        self.players[pid].tier_one_legacy_unlocked = true;
+                    }
                     *self.players[pid]
                         .counters
                         .entry("district_governor_titles".to_string())

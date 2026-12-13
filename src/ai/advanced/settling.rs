@@ -998,9 +998,13 @@ impl AdvancedAi {
     /// carried in the same remapped ledger as the target and capture memory.
     /// A later founding must not silently make the second Settler's home
     /// become whichever new city is nearest.
+    ///
+    /// A Settler `stranded-settler-leaves-the-corridor` has released is not
+    /// anchored again, wherever it stands.
     pub(super) fn remember_early_settler_home(&mut self, g: &Game, pid: usize, uid: u32) {
         if !self.live_settler_capture_lessons
             || self.early_settler_homes.contains_key(&uid)
+            || self.early_settler_released.contains(&uid)
             || !g.units.get(&uid).is_some_and(|unit| {
                 unit.owner == pid
                     && unit.kind == "settler"
@@ -2281,7 +2285,10 @@ impl AdvancedAi {
         if self.settler_walk_clock_runs_all_game {
             self.note_settler_walk(g, pid, uid);
         }
-        if self.settle_sooner || self.fog_yields_to_a_stranded_settler {
+        if self.settle_sooner
+            || self.fog_yields_to_a_stranded_settler
+            || self.fog_yields_to_a_stranded_settler_2
+        {
             // The walk clock starts the first turn the Settler is stepped,
             // whichever branch below steps it. See `settle_sooner` and
             // `advanced/fog_yields_stranded.rs`.

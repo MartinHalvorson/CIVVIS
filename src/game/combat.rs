@@ -24,7 +24,35 @@ use super::*;
 use crate::shared_sort::SharedSort;
 
 #[cfg(test)]
+mod attack_target_tests;
+#[cfg(test)]
 mod gaesatae_tests;
+#[cfg(test)]
+mod strike_boundary_tests;
+
+/// A step that spends the remaining movement on terrain can neither
+/// expand nor attack. Its price reads the two endpoints. The envelope
+/// already watches every neighbor of the source for unit changes and
+/// extends the map watch by at least one tile. A faster route to the
+/// same destination still enters the flood.
+///
+/// Apply the cutoff *before* zones of control. A ZOC stop with movement
+/// to spare can still strike in the stricter approach flood. Keeping that
+/// zero score here watches the adjacent unit responsible for the stop.
+#[derive(Default)]
+struct AttackFootprint(Vec<(Pos, f64)>);
+
+impl MovementFloodOutput<f64> for AttackFootprint {
+    const NEEDS_MOVEMENT_LEFT: bool = true;
+
+    fn reserve_reached(&mut self, count: usize) {
+        self.0.reserve(count);
+    }
+
+    fn push_reached(&mut self, pos: Pos, remaining: f64) {
+        self.0.push((pos, remaining));
+    }
+}
 
 impl Game {
     /// The Gaesatae's matchup compares the printed melee strength of the
@@ -157,13 +185,25 @@ impl Game {
         let Some(tile) = self.map.get(target) else {
             return false;
         };
-        let sea_unit = self.rules.units[unit.kind].domain.as_deref() == Some("sea");
-        if sea_unit || unit.kind == "giant_death_robot" {
-            self.unit_can_traverse(uid, target)
+        self.melee_target_domain(unit)(tile)
+    }
+
+    fn melee_target_domain<'a>(&'a self, unit: &Unit) -> impl Fn(&Tile) -> bool + 'a {
+        let land_only = self.rules.units[unit.kind].domain.as_deref() != Some("sea")
+            && unit.kind != "giant_death_robot";
+        let traversal = if land_only {
+            None
         } else {
+            self.unit_traversal(unit.id)
+        };
+        move |tile| {
             // Land units may disembark into a melee attack, but may never
             // initiate one into a water tile.
-            !self.rules.is_water(tile)
+            if land_only {
+                !self.rules.is_water(tile)
+            } else {
+                traversal.is_some_and(|class| self.class_can_traverse(class, tile))
+            }
         }
     }
 
@@ -527,7 +567,7 @@ impl Game {
         if let Some(reach) = cache.reaches.get(&uid) {
             return Arc::clone(reach);
         }
-        let (targets, flood) = self.attack_reach_from_flood(uid);
+        let (targets, flood) = self.attack_reach_with_footprint(uid, true);
         let reach = Arc::new(AttackReachFromFlood {
             targets: Arc::from(targets),
             flood,
@@ -550,6 +590,10 @@ impl Game {
 
     /// `attack_reach`, and the tiles the unit walked to get there.
     pub(crate) fn attack_reach_from_flood(&self, uid: u32) -> (Vec<Pos>, Vec<Pos>) {
+        self.attack_reach_with_footprint(uid, false)
+    }
+
+    fn attack_reach_with_footprint(&self, uid: u32, for_cache: bool) -> (Vec<Pos>, Vec<Pos>) {
         let Some(unit) = self.units.get(&uid) else {
             return (vec![], vec![]);
         };
@@ -579,7 +623,13 @@ impl Game {
         // `flow_past`. Keep this one flood in its already-dense discovery order
         // rather than allocating an intermediate `BTreeMap<Pos, f64>` merely to
         // immediately walk it again.
-        let positions = self.flow_past_unordered(uid, start, max_moves, true);
+        let positions = if for_cache {
+            let mut footprint = AttackFootprint::default();
+            self.flow_past_into(uid, start, max_moves, true, &mut footprint);
+            footprint.0
+        } else {
+            self.flow_past_unordered(uid, start, max_moves, true)
+        };
         let flood: Vec<Pos> = positions.iter().map(|(position, _)| *position).collect();
         if positions.is_empty() {
             return (Vec::new(), flood);
@@ -589,6 +639,16 @@ impl Game {
         // one position never rules it out from another. TileGrid indices
         // already have the ascending Pos order the envelope promises.
         let mut shot = TileBits::with_capacity(self.map.tiles.len());
+        // Each melee edge is priced for the same unit on the same board.
+        // Share its movement terms and attack domain across the whole flood.
+        let melee = spec.is_melee_capable().then(|| {
+            (
+                self.melee_target_domain(unit),
+                self.step_terms(unit),
+                self.step_on_tile(unit),
+            )
+        });
+        let tiles = self.map.tiles.values().as_slice();
         for (from, remaining) in positions {
             if remaining <= 0.0 {
                 continue;
@@ -610,23 +670,25 @@ impl Game {
                 });
             }
 
-            if spec.is_melee_capable() {
+            if let Some((domain, terms, step)) = &melee {
+                let i = self.map.tiles.index_of(from).expect("flood origin on map");
+                let origin = &tiles[i];
+                let source = step(origin);
+                let fresh = from == start && remaining >= max_moves;
                 // The answer is the union over every stride, so a tile some
                 // earlier stride already reaches is in it whatever this one
                 // finds: skip its domain, cliff and step-cost tests. A melee
                 // unit sees most tiles of its flood from several strides.
-                for target in self.nbrs(from) {
-                    let Some(index) = self.map.tiles.index_of(target) else {
-                        continue;
-                    };
+                for &index in self.map.neighbor_indices(i).as_slice() {
+                    let index = index as usize;
+                    let tile = &tiles[index];
                     if shot.contains(index)
-                        || !self.unit_can_melee_target_domain(uid, target)
-                        || !self.unit_can_cross_cliff(uid, from, target)
+                        || !domain(tile)
+                        || !self.unit_can_cross_cliff_between(uid, origin, tile)
                     {
                         continue;
                     }
-                    let fresh = from == start && remaining >= max_moves;
-                    if fresh || remaining >= self.unit_step_cost(uid, from, target) {
+                    if fresh || remaining >= self.price_step(unit, terms, source, step(tile)) {
                         shot.insert(index);
                     }
                 }
@@ -858,8 +920,8 @@ impl Game {
             return false;
         };
         let standard = match formation {
-            1 => self.tree_effect(pid, "corps_fleets") > 0.0,
-            2 => self.tree_effect(pid, "armies_armadas") > 0.0,
+            1 => self.tree_effect(pid, crate::name!("corps_fleets")) > 0.0,
+            2 => self.tree_effect(pid, crate::name!("armies_armadas")) > 0.0,
             _ => false,
         };
         if standard {

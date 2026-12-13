@@ -1904,6 +1904,30 @@ fn memory_world_stamp_follows_a_city_write() {
     );
 }
 
+#[test]
+fn a_capture_updates_remembered_ownership_without_a_map_write() {
+    let (mut game, center) = controlled_game(63_301);
+    game.track_fog_memory = true;
+    let city = game.place_city(0, center, None);
+    game.reveal(0, center, 0);
+    game.reveal(1, center, 0);
+    let owners = |g: &Game| [0, 1].map(|p| g.players[p].remembered_tiles[&center].owner);
+    assert_eq!(owners(&game), [Some(0), Some(0)]);
+    let before = game.cities.location_stamp();
+    let mut captured = game.clone();
+    captured.cities.get_mut(&city).unwrap().owner = 1;
+    captured.reveal(1, center, 0);
+    assert_eq!(owners(&captured), [Some(0), Some(1)]);
+    assert_ne!(captured.cities.location_stamp(), before);
+    captured.reveal(0, center, 0);
+    assert_eq!(owners(&captured), [Some(1), Some(1)]);
+    assert_eq!(owners(&game), [Some(0), Some(0)]);
+    std::mem::swap(&mut captured.cities, &mut game.cities);
+    captured.reveal(0, center, 0);
+    assert_eq!(owners(&captured), [Some(0), Some(1)]);
+    assert_eq!(captured.cities.location_stamp(), before);
+}
+
 /// The per-unit ray cache is keyed by sight geometry (`Game::height_field`).
 /// A unit that has not moved keeps its ray across a turn and a road anywhere,
 /// and a change to what a ray reads still casts it again, to the answer an
@@ -2010,7 +2034,7 @@ fn a_moved_units_sight_reads_the_ray_its_reveal_cast() {
         let cache = game.vision.borrow();
         let slot = cache.entries.units.binary_search(&scout).unwrap();
         assert!(
-            Arc::ptr_eq(&cache.entries.seen[slot], &revealed),
+            Arc::ptr_eq(cache.entries.seen[slot].bits(), &revealed),
             "the scout's sight is the ray its reveal cast, not a second cast"
         );
     }

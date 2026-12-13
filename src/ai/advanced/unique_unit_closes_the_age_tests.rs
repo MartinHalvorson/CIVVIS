@@ -28,7 +28,7 @@ fn board(short: i64) -> (Game, u32) {
         },
     );
     // One turn more than the build needs: inside the closers' window.
-    let turns = AdvancedAi::unique_unit_turns(&g, 0, city, &hoplite());
+    let turns = seat(true).production_build_turns(&g, 0, city, &hoplite());
     g.world_era_countdown_end = Some(g.turn + turns.ceil() as u32 + 1);
     (g, city)
 }
@@ -95,7 +95,7 @@ fn research_takes_bronze_working_when_it_is_missing() {
 fn a_unit_finished_on_the_eras_last_turn_is_not_claimed() {
     for (spare, expected) in [(0, false), (1, true)] {
         let (mut g, city) = board(3);
-        let turns = AdvancedAi::unique_unit_turns(&g, 0, city, &hoplite());
+        let turns = seat(true).production_build_turns(&g, 0, city, &hoplite());
         g.world_era_countdown_end = Some(g.turn + turns.ceil() as u32 + spare);
         g.players[0].gold = 0.0;
         assert_eq!(
@@ -107,13 +107,30 @@ fn a_unit_finished_on_the_eras_last_turn_is_not_claimed() {
     }
 }
 
+#[test]
+fn the_host_can_finish_in_time_even_when_base_production_cannot() {
+    let (mut g, city) = board(3);
+    g.players[0].gold = 0.0;
+    Arc::make_mut(&mut g.observed_city_yield_adjustments).remove(&city);
+    g.world_era_countdown_end = Some(g.turn + 2);
+    assert!(seat(true).production_build_turns(&g, 0, city, &hoplite()) > 1.0);
+    Arc::make_mut(&mut g.host_buildable)
+        .entry(city)
+        .or_default()
+        .entry(Game::production_block_key(&hoplite()))
+        .or_default()
+        .turns = Some(1.0);
+    assert!(seat(true).claim_unique_unit_for_the_age(&mut g, 0));
+    assert_eq!(g.cities[&city].queue.first(), Some(&hoplite()));
+}
+
 /// Too early: with turns in hand the seat is left to earn the points itself.
 /// Live Maya `civvis-t7-20261122T080226Z` took the capital's second Settler for
 /// a Hul'che at t14 with 16 turns left in the era.
 #[test]
 fn an_era_with_turns_in_hand_is_left_alone() {
     let (mut g, city) = board(3);
-    let turns = AdvancedAi::unique_unit_turns(&g, 0, city, &hoplite());
+    let turns = seat(true).production_build_turns(&g, 0, city, &hoplite());
     g.world_era_countdown_end = Some(g.turn + turns.ceil() as u32 + 4);
     assert!(!seat(true).claim_unique_unit_for_the_age(&mut g, 0));
     assert_ne!(g.cities[&city].queue.first(), Some(&hoplite()));

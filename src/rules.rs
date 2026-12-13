@@ -782,10 +782,15 @@ pub struct BuildingSpec {
     /// plain yields (production modifiers, combat strength, tourism, etc.).
     #[serde(default)]
     pub effects: crate::effect_map::EffectMap,
-    /// Worship buildings are selected by this religion belief and purchased
-    /// with Faith rather than constructed with Production.
+    /// Worship buildings are unlocked by this religion belief. Civilization VI
+    /// sells them for Faith and builds them with Production alike: no shipped
+    /// worship building sets `MustPurchase`, and the host's production menu
+    /// offers the Mosque at its 190 Production. Faith-only worship buildings
+    /// were the Civilization V rule.
     #[serde(default)]
     pub worship_belief: Option<Name>,
+    /// The game's `MustPurchase`: bought, never produced. No building this
+    /// ruleset ships sets it.
     #[serde(default)]
     pub purchase_only: bool,
 }
@@ -1260,15 +1265,17 @@ pub struct PolicySpec {
     pub civic: Option<Name>,
     /// Cards this one retires when it unlocks.
     ///
-    /// ⚠ ONE CARD CAN RETIRE SEVERAL. Civilization VI's `ObsoletePolicies` is keyed
-    /// by the *predecessor*, so a successor appears once per card it kills, and three
-    /// of them kill two: Public Works (Bastions + Serfdom), Lightning Warfare (Limes
-    /// + Maneuver) and Native Conquest (Discipline + Survey). A single `Option` could
-    ///   only ever carry one of each pair, which is why this reads as a list.
+    /// Gathering Storm keys `ObsoletePolicies` by predecessor and successor.
+    /// Five-Year Plan retires both Craftsmen and Natural Philosophy. In the
+    /// other direction, either Gothic Architecture or Skyscrapers retires Corvée.
     ///
     /// A bare string is still accepted, so entries naming one card stay one line.
     #[serde(default, deserialize_with = "one_or_many_names")]
     pub replaces: Vec<Name>,
+    /// ObsoletePolicies.RequiresAvailableGreatPersonClass. These cards
+    /// retire when the named class runs out, even without a successor.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub requires_great_person: Option<Name>,
     #[serde(default)]
     pub note: String,
     /// Numeric, data-driven policy primitives consumed by the game engine.
@@ -1926,6 +1933,10 @@ pub struct EffectIndex {
     pub building_yield_selectors: SpecMap<()>,
     pub unit_purchase_selectors: SpecMap<()>,
     pub granted_abilities: SpecMap<()>,
+    /// Building names that can contribute to the city's own supply. These
+    /// are candidates only. Power, damage and location can change each turn.
+    pub local_amenity_buildings: SpecMap<()>,
+    pub housing_buildings: SpecMap<()>,
 }
 
 impl EffectIndex {
@@ -3285,6 +3296,23 @@ impl Rules {
             &self.beliefs.enhancer,
             &self.beliefs.worship,
         ];
+        let mut local_amenity_buildings = SpecMap::new();
+        let mut housing_buildings = SpecMap::new();
+        for (name, spec) in &self.buildings {
+            if spec.regional_range <= 0
+                && (spec.amenity != 0.0
+                    || spec.effects.contains_key("powered_amenity")
+                    || name == "stadium")
+            {
+                local_amenity_buildings.insert(name.to_string(), ());
+            }
+            if spec.housing != 0.0
+                || spec.effects.contains_key("coastal_city_housing")
+                || spec.effects.contains_key("governor_city_housing")
+            {
+                housing_buildings.insert(name.to_string(), ());
+            }
+        }
         let index = EffectIndex {
             policies: effect_key_set(self.policies.values().flat_map(|spec| spec.effects.keys())),
             civs: effect_key_set(self.civs.values().flat_map(|spec| spec.effects.keys())),
@@ -3314,6 +3342,8 @@ impl Rules {
             building_yield_selectors: SpecMap::new(),
             unit_purchase_selectors: SpecMap::new(),
             granted_abilities: SpecMap::new(),
+            local_amenity_buildings,
+            housing_buildings,
         };
         // The union has to include the trees, which are indexed by effect
         // already, even though no caller asks about them on their own.

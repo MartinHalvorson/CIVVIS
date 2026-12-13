@@ -1013,9 +1013,9 @@ fn advanced_settlers_refuse_a_city_that_will_flip_within_its_growth_horizon() {
 /// immediately read −22 Loyalty a turn and the undamaged city flipped at t70;
 /// the forecast had passed it because the nearer German city was not on the
 /// board. See `UNRESOLVED_MAJOR_BORDER_RADIUS` and
-/// `Game::unseen_major_borders`: the live seat refuses a site within five
-/// tiles of a fully unseen or fifth-ring-ambiguous major border. Six tiles
-/// out, an empty set, stock and the withheld arm judge by the forecast alone.
+/// `Game::unseen_major_borders`. The five-tile veto has a separate exception
+/// for a site under enough of our own pressure. Test both settings regardless
+/// of which one the latest tournament selected for the live seat.
 #[test]
 fn a_site_beside_an_unresolved_majors_border_is_doomed_before_the_walk() {
     let (mut game, capital, home) = empire_with_a_capital(71_121);
@@ -1037,6 +1037,17 @@ fn a_site_beside_an_unresolved_majors_border_is_doomed_before_the_walk() {
 
     game.unseen_major_borders.insert(border);
     assert!(AdvancedAi::beside_unresolved_major_border(&game, site));
+    assert_eq!(AdvancedAi::own_loyalty_pressure(&game, 0, site), 24);
+    live.enable_hidden_border_yields_to_our_pressure();
+    assert!(live.settle_site_loyalty_verdict(&game, 0, site).is_none());
+    game.cities.get_mut(&capital).unwrap().pop = 3;
+    assert_eq!(AdvancedAi::own_loyalty_pressure(&game, 0, site), 18);
+    assert!(live
+        .settle_site_loyalty_verdict(&game, 0, site)
+        .is_some_and(|why| why.contains("border whose city may be hidden")));
+
+    game.cities.get_mut(&capital).unwrap().pop = 4;
+    live.disable_hidden_border_yields_to_our_pressure();
     let why = live
         .settle_site_loyalty_verdict(&game, 0, site)
         .expect("the live seat dooms a site five tiles from an unresolved major border");
@@ -1054,6 +1065,7 @@ fn a_site_beside_an_unresolved_majors_border_is_doomed_before_the_walk() {
     assert!(stock.settle_site_loyalty_verdict(&game, 0, site).is_none());
     let mut withheld = AdvancedAi::new();
     withheld.enable_live_bridge();
+    withheld.disable_hidden_border_yields_to_our_pressure();
     withheld.disable_frontier_loyalty();
     assert!(withheld
         .settle_site_loyalty_verdict(&game, 0, site)
@@ -4440,6 +4452,34 @@ fn the_deadline_pick_is_the_best_legal_site_within_reach() {
         Some(picked.0),
         "a reserved site is skipped"
     );
+}
+
+#[test]
+fn a_deadline_finishes_the_last_step_only_while_the_city_remains_legal() {
+    let (mut game, settler) = walk_deadline_board(93_204);
+    let mut ai = AdvancedAi::new();
+    ai.enable_settler_walk_deadline();
+    let here = game.units[&settler].pos;
+    let choose = |ai: &AdvancedAi, game: &Game| {
+        ai.settler_walk_deadline_site(game, 0, settler)
+            .map(|(site, _)| site)
+    };
+    let best = choose(&ai, &game).unwrap();
+    let (near, _) = ai
+        .settler_walk_deadline_candidates(&game, 0, settler)
+        .into_iter()
+        .find(|(site, worth)| {
+            *site != best
+                && game.wdist(*site, here) == 1
+                && *worth > SETTLER_WALK_DEADLINE_STEP_MARGIN
+        })
+        .expect("a second legal site on the last step");
+    ai.settler_targets.insert(settler, near);
+    assert_eq!(choose(&ai, &game), Some(best), "ordinary plan");
+    ai.settler_relaxed_targets.insert(settler, near);
+    assert_eq!(choose(&ai, &game), Some(near), "finish the approach");
+    std::sync::Arc::make_mut(&mut game.blocked_city_sites).insert(near);
+    assert_eq!(choose(&ai, &game), Some(best), "host refused the site");
 }
 
 #[test]
