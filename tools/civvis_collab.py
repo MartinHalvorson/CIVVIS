@@ -23,6 +23,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 import time
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 import urllib.error
@@ -855,15 +856,101 @@ def patch_base_ranges(patch: str) -> List[Tuple[int, int]]:
     return ranges
 
 
+#: The file that pins the fingerprint of the shipped rules data, and what the
+#: pinned value looks like on a line of its own.
+#:
+#: ★ EVERY CHANGE TO `data/` MOVES THAT ONE LINE, SO EVERY TWO OF THEM COLLIDED.
+#: The fingerprint binds a rated game to the rules it was played under, and a
+#: change to the data has to re-pin it and say above the assertion what moved.
+#: Two open pull requests that both change the data therefore rewrite the same
+#: line by construction, and the policy check refused the second for it: five
+#: runs on four branches in the day to 2026-12-13, each answered by adding the
+#: other's number to `Coordinated with:` and learning nothing. It is the story
+#: of `SOURCE_CONTRACT_PIN` below over again, for data instead of source.
+#:
+#: The collision carries no decision. What each side adds is its own entry
+#: and a value that `tools/rules_fingerprint.py` computes from the merged data
+#: in a tenth of a second, and `ship` settles the merge itself
+#: (`settled_rules_pin`). So a hunk that does nothing but re-pin is left out
+#: of the ranges two pull requests are compared on. Anything else in the file,
+#: and any re-pin that also rewrites an older entry, is compared as before.
+RULES_PIN_FILE = "src/rules/tests.rs"
+RULES_PIN_ASSERTED = "Rules::shipped().source_fingerprint(),"
+RULES_PIN_VALUE = re.compile(r'"fnv1a64:[0-9a-f]{16}"')
+
+
+def is_rules_pin_hunk(body: Sequence[str]) -> bool:
+    """Whether one hunk of a patch only re-pins the rules fingerprint.
+
+    It replaces the pinned value, adds comment lines (the entry that says
+    what moved the data) and touches nothing else; and it is the pinned
+    assertion it does that to, which the unchanged lines around it show.
+    """
+    removed = [line[1:].strip() for line in body if line.startswith("-")]
+    added = [line[1:].strip() for line in body if line.startswith("+")]
+    values = [line for line in added if RULES_PIN_VALUE.fullmatch(line)]
+    return (
+        len(removed) == 1
+        and RULES_PIN_VALUE.fullmatch(removed[0]) is not None
+        and len(values) == 1
+        and all(line.startswith("//") for line in added if line not in values)
+        and any(line[1:].strip() == RULES_PIN_ASSERTED for line in body if line.startswith(" "))
+    )
+
+
+def without_rules_pin_hunks(patch: str) -> str:
+    """A patch of `RULES_PIN_FILE` less the hunks that only re-pin."""
+    kept: List[str] = []
+    hunk: List[str] = []
+
+    def close() -> None:
+        if hunk and not is_rules_pin_hunk(hunk[1:]):
+            kept.extend(hunk)
+        hunk.clear()
+
+    for line in (patch or "").splitlines():
+        if HUNK_RE.match(line):
+            close()
+            hunk.append(line)
+        elif hunk:
+            hunk.append(line)
+        else:
+            kept.append(line)
+    close()
+    return "\n".join(kept) if len(kept) != len((patch or "").splitlines()) else (patch or "")
+
+
+#: A range that holds no line, which `ranges_touch` passes over. It is what a
+#: patch that only re-pins is compared on: a list of no ranges at all already
+#: means "could not be read" to `file_edits_collide`, and collides with
+#: everything.
+NO_LINES = (0, -1)
+
+
+def file_base_ranges(path: str, patch: str) -> List[Tuple[int, int]]:
+    """The base-side ranges of one file's patch that another's can collide with."""
+    if path != RULES_PIN_FILE:
+        return patch_base_ranges(patch)
+    rest = without_rules_pin_hunks(patch)
+    if rest == (patch or ""):
+        return patch_base_ranges(patch)
+    return patch_base_ranges(rest) or [NO_LINES]
+
+
 def ranges_touch(
     left: Sequence[Tuple[int, int]],
     right: Sequence[Tuple[int, int]],
     *,
     context: int = MERGE_CONTEXT_LINES,
 ) -> bool:
-    """Return whether any two line ranges overlap or sit within ``context``."""
+    """Return whether any two line ranges overlap or sit within ``context``.
+
+    A range that holds no line (`NO_LINES`) touches nothing.
+    """
     for left_start, left_end in left:
         for right_start, right_end in right:
+            if left_end < left_start or right_end < right_start:
+                continue
             if left_start - context <= right_end and right_start - context <= left_end:
                 return True
     return False
@@ -1242,7 +1329,7 @@ def pr_file_ranges(
     for row in rows:
         patch = row.get("patch")
         name = str(row["filename"])
-        ranges[name] = patch_base_ranges(str(patch)) if patch else None
+        ranges[name] = file_base_ranges(name, str(patch)) if patch else None
     return ranges
 
 
@@ -1460,7 +1547,8 @@ def gh_pr_file_ranges(
     ranges: Dict[str, Optional[List[Tuple[int, int]]]] = {}
     for row in rows or []:
         patch = row.get("patch")
-        ranges[str(row["filename"])] = patch_base_ranges(str(patch)) if patch else None
+        name = str(row["filename"])
+        ranges[name] = file_base_ranges(name, str(patch)) if patch else None
     return ranges
 
 
@@ -1930,9 +2018,9 @@ def settleable_conflicts(repo: Path) -> List[str]:
     """The conflicted paths this tool is allowed to settle itself.
 
     Empty when nothing is conflicted, and empty when *anything* conflicted is
-    neither a generated document nor a set of names: a partial automatic
-    resolution is worse than none, because it hands the author a half-merged
-    tree that looks resolved.
+    not a generated document, a set of names or the file that pins the rules
+    fingerprint: a partial automatic resolution is worse than none, because
+    it hands the author a half-merged tree that looks resolved.
     """
     unmerged = [
         line.strip()
@@ -1940,7 +2028,9 @@ def settleable_conflicts(repo: Path) -> List[str]:
         if line.strip()
     ]
     if any(
-        name not in REGENERATED_ON_MERGE and name not in MERGED_AS_NAME_SETS
+        name not in REGENERATED_ON_MERGE
+        and name not in MERGED_AS_NAME_SETS
+        and name != RULES_PIN_FILE
         for name in unmerged
     ):
         return []
@@ -1998,6 +2088,142 @@ def name_set_merges(repo: Path, conflicted: Sequence[str]) -> Optional[Dict[str,
             return None
         merges[name] = merged
     return merges
+
+
+#: What stands in for the entries and for the pinned value while the rest of
+#: `RULES_PIN_FILE` is merged. Neither is a line a Rust file can hold.
+RULES_PIN_ENTRIES_HERE = "<<the entries above the rules fingerprint>>"
+RULES_PIN_VALUE_HERE = "<<the rules fingerprint>>"
+
+
+def rules_pin_parts(text: str) -> Optional[Tuple[List[str], int, int, int]]:
+    """The lines of a version of `RULES_PIN_FILE`, with where the entries
+    above the pinned assertion start and end and which line is the value.
+
+    None when the text is not shaped as the file is: one assertion on
+    `Rules::shipped().source_fingerprint()`, opened by `assert_eq!(` on the
+    line before it and holding the value on the line after, under a run of
+    comment lines.
+    """
+    lines = text.split("\n")
+    asserted = [index for index, line in enumerate(lines) if line.strip() == RULES_PIN_ASSERTED]
+    if len(asserted) != 1:
+        return None
+    at = asserted[0]
+    if (
+        at < 1
+        or at + 1 >= len(lines)
+        or lines[at - 1].strip() != "assert_eq!("
+        or not RULES_PIN_VALUE.fullmatch(lines[at + 1].strip())
+    ):
+        return None
+    start = at - 1
+    while start > 0 and lines[start - 1].strip().startswith("//"):
+        start -= 1
+    return lines, start, at - 1, at + 1
+
+
+def three_way_merge(base: str, ours: str, theirs: str, *, keep_both: bool = False) -> Optional[str]:
+    """Git's merge of two texts over their common ancestor, or None if they
+    conflict (or Git could not be asked).
+
+    With `keep_both`, lines the two sides put at the same place do not
+    conflict: both are kept, `ours` first.
+    """
+    with tempfile.TemporaryDirectory(prefix="civvis-merge-") as directory:
+        names = []
+        for name, text in (("ours", ours), ("base", base), ("theirs", theirs)):
+            path = Path(directory) / name
+            path.write_text(text, encoding="utf-8")
+            names.append(str(path))
+        try:
+            merged = run(
+                ("git", "merge-file", "-p", *(("--union",) if keep_both else ()), *names),
+                check=False,
+            )
+        except CommandError:
+            return None
+    return merged.stdout if merged.returncode == 0 else None
+
+
+def only_adds_lines(before: Sequence[str], after: Sequence[str]) -> bool:
+    """Whether `after` is `before` with lines put in and none changed or taken out."""
+    rest = iter(after)
+    return all(line in rest for line in before)
+
+
+def merged_rules_pin_file(base: str, ours: str, theirs: str) -> Optional[str]:
+    """`RULES_PIN_FILE` with both sides' entries, the value left to be pinned.
+
+    ★ TWO CHANGES TO THE RULES DATA ALWAYS CONFLICT HERE, AND THE ANSWER IS
+    ALWAYS THE SAME. Each adds its entry under the last one and replaces the
+    value, so Git sees two edits of the same lines. Whoever merged second
+    resolved it by hand: keep both entries, then build the unit tests to
+    learn the value for the two changes together. Neither step is a decision.
+
+    It is settled only when it is exactly that. Each side's entries must be
+    the ancestor's with lines added and none changed or removed: a side that
+    rewrote an older entry is saying something about the history, and that is
+    the author's to merge. (Added, not appended: an entry merged by hand has
+    sometimes landed above the last one.) With the entries and the value set
+    aside, the rest of the file must merge without a conflict of its own.
+    Where both added at the same place, `main`'s entry comes first, since it
+    landed first.
+    """
+    parts = [rules_pin_parts(text) for text in (base, ours, theirs)]
+    if any(part is None for part in parts):
+        return None
+    entries = [lines[start:end] for lines, start, end, _ in parts]  # type: ignore[misc]
+    if not only_adds_lines(entries[0], entries[1]) or not only_adds_lines(entries[0], entries[2]):
+        return None
+    # One line of text each, so that Git merges them as lines; `main`'s side
+    # is given as the current one, which is the side `keep_both` puts first.
+    together = three_way_merge(
+        *("".join(line + "\n" for line in block) for block in (entries[0], entries[2], entries[1])),
+        keep_both=True,
+    )
+    if together is None:
+        return None
+
+    def rest(part: Tuple[List[str], int, int, int]) -> str:
+        lines, start, end, value = part
+        return "\n".join(
+            [*lines[:start], RULES_PIN_ENTRIES_HERE, *lines[end:value],
+             RULES_PIN_VALUE.sub(RULES_PIN_VALUE_HERE, lines[value]), *lines[value + 1:]]
+        )
+
+    merged = three_way_merge(*(rest(part) for part in parts))  # type: ignore[arg-type]
+    if (
+        merged is None
+        or merged.count(RULES_PIN_ENTRIES_HERE) != 1
+        or merged.count(RULES_PIN_VALUE_HERE) != 1
+    ):
+        return None
+    return merged.replace(RULES_PIN_ENTRIES_HERE, together.rstrip("\n"))
+
+
+def settled_rules_pin(repo: Path) -> Optional[Tuple[str, str]]:
+    """The settled text of a conflicted `RULES_PIN_FILE` and the value it
+    pins, or None when the conflict is not one this tool may settle.
+
+    The value is computed from the merged tree (`tools/rules_fingerprint.py`):
+    `settleable_conflicts` has already established that no data file and
+    nothing else the fingerprint reads is itself in conflict.
+    """
+    import rules_fingerprint
+
+    sides = [
+        run(("git", "-C", str(repo), "show", f":{stage}:{RULES_PIN_FILE}"), check=False).stdout
+        for stage in ("1", "2", "3")
+    ]
+    merged = merged_rules_pin_file(*sides)
+    if merged is None:
+        return None
+    try:
+        value, _ = rules_fingerprint.fingerprint(repo)
+    except rules_fingerprint.Unreadable:
+        return None
+    return merged.replace(RULES_PIN_VALUE_HERE, f'"{value}"'), value
 
 
 def resolve_by_regenerating(repo: Path, conflicted: List[str]) -> None:
@@ -2068,24 +2294,35 @@ def resolve_by_regenerating(repo: Path, conflicted: List[str]) -> None:
 def settle_merge_conflict(repo: Path, detail: str) -> None:
     """Finish a conflicted merge, or hand it back to the author.
 
-    A conflict confined to generated documents and sets of names is
-    arithmetic, not a decision: merge the sets, rebuild the documents from the
-    merged source, and commit. Anything else raises, with git's own message,
-    exactly as it did before. See `resolve_by_regenerating` and
-    `merged_name_set`.
+    A conflict confined to generated documents, sets of names and the rules
+    fingerprint is arithmetic, not a decision: merge the sets, keep both
+    entries above the fingerprint and pin it again, rebuild the documents from
+    the merged source, and commit. Anything else raises, with git's own
+    message, exactly as it did before. See `resolve_by_regenerating`,
+    `merged_name_set` and `merged_rules_pin_file`.
     """
     conflicted = settleable_conflicts(repo)
     sets = [name for name in conflicted if name in MERGED_AS_NAME_SETS]
-    generated = [name for name in conflicted if name not in MERGED_AS_NAME_SETS]
-    # Worked out before anything is written, so a set that cannot be merged
-    # hands back the tree git left, not one this tool has half settled.
+    generated = [name for name in conflicted if name in REGENERATED_ON_MERGE]
+    # Worked out before anything is written, so a set or a pin that cannot be
+    # settled hands back the tree git left, not one this tool has half settled.
     merges = name_set_merges(repo, sets) if conflicted else None
-    if merges is None:
+    pin = settled_rules_pin(repo) if merges is not None and RULES_PIN_FILE in conflicted else None
+    if merges is None or (RULES_PIN_FILE in conflicted and pin is None):
         raise CommandError(
             "latest main did not merge cleanly; resolve this task worktree, "
             f"revalidate it, and run ship again: {detail or 'merge conflict'}"
         )
     did: List[str] = []
+    if pin:
+        text, value = pin
+        print(
+            f"main advanced into a conflict on the rules fingerprint; keeping both entries "
+            f"in {RULES_PIN_FILE} and pinning {value}"
+        )
+        (repo / RULES_PIN_FILE).write_text(text, encoding="utf-8")
+        git(repo, "add", "--", RULES_PIN_FILE)
+        did.append(f"kept both entries in {RULES_PIN_FILE} and pinned {value}")
     if merges:
         print(
             "main advanced into a conflict in a set of names; merging "
