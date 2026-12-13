@@ -868,7 +868,7 @@ impl Game {
             Action::LinkUnits { unit, with } => self.do_link_units(pid, *unit, *with),
             Action::UnlinkUnits { unit } => self.do_unlink_units(pid, *unit),
             Action::Government { government } => self.do_government(pid, government),
-            Action::SlotPolicy { policy } => self.do_slot_policy(pid, policy),
+            Action::SlotPolicy { policy } => self.do_slot_policy(pid, *policy),
             Action::UnslotPolicy { policy } => self.do_unslot_policy(pid, policy),
             Action::TradeRoute { unit, city } => self.do_trade_route(pid, *unit, *city),
             Action::SendEnvoy { player } => self.do_send_envoy(pid, *player),
@@ -4960,17 +4960,15 @@ impl Game {
         }
     }
 
-    pub(super) fn do_slot_policy(&mut self, pid: usize, policy: &str) -> Result<(), String> {
-        if !self.available_policies(pid).iter().any(|c| c == policy) {
+    pub(super) fn do_slot_policy(&mut self, pid: usize, policy: Name) -> Result<(), String> {
+        if !self.policy_available(pid, policy) {
             return Err("policy unavailable".into());
         }
-        if self.host_policy_change_blocked(pid)
-            && !self.players[pid].policies.contains(&Name::new(policy))
-        {
+        if self.host_policy_change_blocked(pid) {
             return Err("host policy change window closed".into());
         }
         let mut next = self.players[pid].policies.clone();
-        next.insert(Name::new(policy));
+        next.insert(policy);
         if !self.policies_fit(pid, &next) {
             return Err("no free slot for that card".into());
         }
