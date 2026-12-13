@@ -27242,6 +27242,7 @@ impl AdvancedAi {
     }
 
     /// Whether `pressed-site-sends-the-governor` is on for this seat.
+    #[cfg(test)]
     pub(crate) fn pressed_site_sends_the_governor_on(&self) -> bool {
         self.base.pressed_site_sends_the_governor
     }
