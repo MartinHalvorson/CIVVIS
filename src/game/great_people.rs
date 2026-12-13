@@ -666,6 +666,21 @@ impl Game {
         {
             return Err("this Great Engineer requires an active Industrial Zone".into());
         }
+        if !live_named_offer && kind == "merchant" {
+            for (effect, family, district) in [
+                ("campus_tourism", crate::name!("campus"), "Campus"),
+                (
+                    "industrial_zone_tourism",
+                    crate::name!("industrial_zone"),
+                    "Industrial Zone",
+                ),
+            ] {
+                if spec.effects.contains_key(effect) && !self.has_great_person_district(pid, family)
+                {
+                    return Err(format!("this Great Merchant requires an active {district}"));
+                }
+            }
+        }
         if kind == "prophet" {
             let claimed = self.religions_founded()
                 + self
@@ -967,6 +982,11 @@ impl Game {
             }
         }
         for (effect, counter) in [
+            ("campus_tourism", "great_person:campus_tourism"),
+            (
+                "industrial_zone_tourism",
+                "great_person:industrial_zone_tourism",
+            ),
             ("oil_per_turn", "great_person:oil_per_turn"),
             (
                 "strategic_destination_trade_gold",

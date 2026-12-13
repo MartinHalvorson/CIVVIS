@@ -863,6 +863,7 @@ class LobbyTest(unittest.TestCase):
 CHILD = textwrap.dedent(r"""
     import json, os, signal, subprocess, sys, time
     from pathlib import Path
+    from types import SimpleNamespace
     tools, tmp, scenario = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3]
     sys.path.insert(0, str(tools))
     sys.argv = ["civ6_hotseat.py", "--manual-lobby"]
@@ -983,25 +984,28 @@ CHILD = textwrap.dedent(r"""
     # never ends on its own is stopped after 10 minutes of its clock.
     clock = [10.0]
     due = [10.0 + hotseat.PASS_S]
-    time.monotonic = lambda: clock[0]
+    # Give the harness its own clock. subprocess.wait may poll a real Git
+    # child with time.sleep during checkout_revision. Charging each poll
+    # to the game could spend all ten simulated minutes before the lobby.
+    hotseat.time = SimpleNamespace(**vars(time))
+    hotseat.time.monotonic = lambda: clock[0]
     def fake_sleep(seconds):
         clock[0] += seconds
         if clock[0] > 610.0:
             raise SystemExit("the run never ended")
         if counts["pumps"] == 0:
-            # Preflight subprocess polling also sleeps. Keep the game closed
-            # until the harness has printed the launch instructions and begun
-            # relaying the logs. A slow install is not a turn in the game.
+            # Keep the game closed until the harness has printed the
+            # launch instructions and begun relaying the logs.
             due[0] = clock[0] + hotseat.PASS_S
             return
         if clock[0] + 1e-9 >= due[0]:
             due[0] += hotseat.PASS_S
             if steps:
                 steps.pop(0)()
-    time.sleep = fake_sleep
+    hotseat.time.sleep = fake_sleep
     real_live_genome = hotseat.live_genome
     def delayed_live_genome(*args, **kwargs):
-        time.sleep(hotseat.PASS_S)  # deterministic preflight sleep regression
+        hotseat.time.sleep(hotseat.PASS_S)  # deterministic preflight sleep regression
         return real_live_genome(*args, **kwargs)
     hotseat.live_genome = delayed_live_genome
     binary = tmp / "civvis_orders"; binary.write_text("#!/bin/sh\n"); binary.chmod(0o755)
