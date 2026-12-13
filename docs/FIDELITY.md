@@ -23,6 +23,28 @@ plain read-only SQLite database with the whole ruleset in it — `LoyaltyLevels`
 `Happinesses`, `GlobalParameters`, `Units`, and 400-odd more tables. Query it
 directly before changing any number.
 
+## Online Congress calendar
+
+Gathering Storm sets the first World Congress in the Medieval era. Its
+30-turn regular interval on Standard becomes 20 turns on Online in
+`GameSpeed_Durations`. The Online simulation opens the vote on Medieval entry.
+Each player has one full round to submit a ballot. The result takes effect
+on the next turn and remains in force through the next regular vote.
+
+In the held-out Online Deity records, 1,528 of 1,528 observed Medieval
+entries showed zero turns left and then 19. Of 9,362 regular reviews,
+9,355 had a recorded submission on the previous turn. The other seven
+lacked that record. Both laws remained active across 7,901 complete
+20-turn intervals. In 231 of 232 complete one-turn delays, a Special
+Session occupied the scheduled result turn. All 223 delays with both
+effects observable on both days retained both laws.
+
+An Online city capture can queue a Special Session for the next round.
+A session that actually opens can delay the regular vote. A stale request
+has no effect on the calendar. Saving preserves the next regular opening.
+The interval between special sessions and voting windows on other game
+speeds are unchanged.
+
 ## Diplomatic Victory Points
 
 The lane that steals most of our live games is the one whose sources are

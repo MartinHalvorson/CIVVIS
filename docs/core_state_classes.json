@@ -218,6 +218,7 @@
 "players[*].alliances": "core",
 "players[*].anarchy_turns": "presumed core",
 "players[*].attached_modifiers": "presumed core",
+"players[*].banked_eurekas": "core",
 "players[*].bankruptcy_amenity_penalty": "core",
 "players[*].boosted_civics": "core",
 "players[*].boosted_techs": "core",
