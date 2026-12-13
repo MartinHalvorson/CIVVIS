@@ -144,6 +144,20 @@ REGENERATED_ON_MERGE: Dict[str, Tuple[str, ...]] = {
     for name in _eval_manifest_outputs()
 }
 
+#: Jobs whose verdict reaches a merge through another check, mapped to that
+#: check. They are the other compile jobs of the Rust gate: the last step of
+#: `cargo-test` reads each of them and fails unless it passed
+#: (`tools/ci_gate.py`), so they bind without being waited on by name. Naming
+#: them in `REQUIRED_CHECKS` as well would have `ship` re-dispatch one
+#: cancelled run once for every name. `tools/test_ci_gate.py` holds the
+#: workflow to this list.
+FOLDED_CHECKS = {
+    "rust-target-tests": "cargo-test",
+    "rust-tool-tests": "cargo-test",
+    "rust-warnings": "cargo-test",
+    "scope": "cargo-test",
+}
+
 #: Every other check a pull request gets, with the reason it is NOT required.
 #: `test_civvis_collab.py` discovers the checks the workflows actually produce
 #: and fails when one is in neither place — so a new gate is a deliberate
@@ -633,6 +647,40 @@ def retired_machine(machine: str) -> Optional[str]:
     return RETIRED_MACHINE_IDS.get(hashlib.sha256(machine.encode("utf-8")).hexdigest()[:16])
 
 
+#: A branch stamped from here on may not carry a retired ID. `start` has
+#: swapped a retired ID for its canonical one since 2026-12-11, so a branch
+#: that still carries one was started by a launcher older than that: a
+#: checkout nobody has updated, on a machine that will go on putting a
+#: person's name into a public branch name with every task. `check-pr` runs
+#: from `main`, which makes it the one place such a checkout can be told
+#: (2026-12-13: a laptop's did exactly this, two days after the retirement).
+#: Branches stamped earlier keep passing: they were started before every
+#: checkout could have had the swap.
+RETIRED_MACHINE_CUTOFF = "20261213T000000Z"
+
+
+def retired_machine_error(branch: str) -> Optional[str]:
+    """Why `branch` may not be merged, when it was started after the cutoff
+    under a retired machine ID; None otherwise. The ID is not repeated: this
+    is printed into a public log."""
+    match = BRANCH_RE.fullmatch(branch)
+    if not match or match.group("stamp") < RETIRED_MACHINE_CUTOFF:
+        return None
+    canonical = retired_machine(match.group("machine"))
+    if canonical is None:
+        return None
+    use = f"'{canonical}'" if canonical else "this computer's ID from docs/MACHINES.md"
+    return (
+        "this branch was started under a machine ID that was retired on "
+        "2026-12-11 because it was built from a person's name, and a branch "
+        "name is public. The launcher that started it is out of date: update "
+        "the checkout tasks are started from (git pull --ff-only origin main), "
+        f"start the task again (the launcher then uses {use}), bring the "
+        "commits over with git cherry-pick, and close this pull request. "
+        "Do not rename this branch."
+    )
+
+
 def public_identifier(value: str) -> str:
     """`value` as a branch name may spell it.
 
@@ -874,6 +922,9 @@ def validate_pr(
             "do not rename this branch, start a new task with: "
             "python3 tools/civvis_collab.py start <task-slug> --path <path>"
         )
+    retired = retired_machine_error(branch)
+    if retired:
+        errors.append(retired)
 
     claims, shadowed, has_ownership_heading = scan_claims(body)
     notes = advisories if advisories is not None else []

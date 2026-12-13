@@ -2251,6 +2251,9 @@ pub struct AdvancedAi {
     peace_asks_city: BTreeSet<usize>,
     victory_planning: bool,
     victory_target: Option<VictoryTarget>,
+    /// The tournament awards any enabled victory. Assigned strategies there
+    /// still cast the free vote on each regular Congress resolution.
+    tournament_ballots: bool,
     forced_target_player: Option<usize>,
     force_groups: Vec<ForceGroup>,
     force_groups_dirty: bool,
@@ -7500,6 +7503,12 @@ pub struct AdvancedAi {
     /// razed under any plan and at any size. See
     /// `advanced/doomed_capture_reads_the_host.rs`. Opt-in.
     doomed_capture_reads_the_host: bool,
+    /// `duel-war-learns-the-castle-2`: in the live duel, the capital's next
+    /// wall tier asks for its technology and its walls at peace too, once the
+    /// rival fields at least our power and its engines or a war party stand
+    /// near the capital. See `advanced/duel_war_learns_the_castle_2.rs`.
+    /// Opt-in.
+    duel_war_learns_the_castle_2: bool,
     // ---- append: e-f ------------------------------------------------
     /// `faith-strike-wipes-the-spreaders`: declare on a rival faith on the
     /// turn several of its spreaders can be condemned at once. See
@@ -10567,6 +10576,11 @@ pub struct AdvancedAi {
     /// The rear cities the industry claims may take during one idle-queue
     /// pass under the war hold. `None` outside such a pass.
     rear_industry_open_under_the_hold: Option<BTreeSet<u32>>,
+    /// `religion-seat-builds-the-worship-house`: a Religion-target founder
+    /// buys its religion's worship building before the corps spends the
+    /// turn's Faith, first in the corps' purchase city. See
+    /// `advanced/religion_seat_builds_the_worship_house.rs`. Opt-in.
+    religion_seat_builds_the_worship_house: bool,
     // ---- append: s-s ------------------------------------------------
     /// Opt-in gene `space-person-is-worth-the-wait`: a Science seat passes on
     /// a non-space Atomic or Information era Engineer or Scientist while a
@@ -12288,6 +12302,11 @@ pub struct AdvancedAi {
     /// any victory target, not only Domination. See
     /// `advanced/war_in_hand_buys_the_gun_resource.rs`. Opt-in.
     war_in_hand_buys_the_gun_resource: bool,
+    /// `trade-district-spares-the-claimed-zone`: the trade district claims
+    /// leave an Industrial Zone or Workshop the producer claim holds in its
+    /// queue. See `advanced/trade_district_spares_the_claimed_zone.rs`.
+    /// Opt-in.
+    trade_district_spares_the_claimed_zone: bool,
 }
 
 /// Science weight floor at the start of a game, and at its very end.
@@ -12805,6 +12824,9 @@ mod racer_chart_buys_the_passage;
 mod rear_cities_industrialize_through_the_war;
 /// `religion-race-keeps-expanding`: see `advanced/religion_race_expands.rs`.
 mod religion_race_expands;
+/// `religion-seat-builds-the-worship-house`: see
+/// `advanced/religion_seat_builds_the_worship_house.rs`.
+mod religion_seat_builds_the_worship_house;
 /// `religious-seat-dedicates-to-the-evangelists`: see
 /// `advanced/religious_seat_dedicates_to_the_evangelists.rs`.
 mod religious_seat_dedicates_to_the_evangelists;
@@ -13075,6 +13097,8 @@ mod duel_lead_keeps_the_offensive;
 mod duel_scout_charts_the_rival;
 /// `duel-war-learns-the-castle`: see `advanced/duel_war_learns_the_castle.rs`.
 mod duel_war_learns_the_castle;
+/// `duel-war-learns-the-castle-2`: see `advanced/duel_war_learns_the_castle_2.rs`.
+mod duel_war_learns_the_castle_2;
 /// `recon-replacement`'s reach: the land eye it rebuilds keeps its queue, and
 /// an empire with none takes one from a working queue. No gene of its own; see
 /// `advanced/land_eye_keeps_its_queue.rs`.
@@ -13473,6 +13497,7 @@ pub mod victory_portfolio;
 /// inside `gold-buys-the-opening-builder`: see
 /// `advanced/banked_work_finishes_first.rs`.
 mod banked_work_finishes_first;
+mod campus_policy;
 /// `each-civ-draws-its-width`: a drawn city width past the shared ten. See
 /// `advanced/each_civ_draws_its_width.rs`.
 mod each_civ_draws_its_width;
@@ -13910,6 +13935,9 @@ mod sweden_builds_open_air_museums;
 /// `trade-district-follows-the-campus`: see
 /// `advanced/trade_district_follows_the_campus.rs`.
 mod trade_district_follows_the_campus;
+/// `trade-district-spares-the-claimed-zone`: see
+/// `advanced/trade_district_spares_the_claimed_zone.rs`.
+mod trade_district_spares_the_claimed_zone;
 /// `trader-braves-the-far-raid`: see the module.
 mod trader_braves_the_far_raid;
 #[cfg(test)]
@@ -29203,6 +29231,7 @@ impl AdvancedAi {
         self.retire_defeated_majors(g, pid);
         self.turn_start_policies = g.players[pid].policies.clone();
         let upkeep_review = self.host_upkeep_review(g, pid);
+        let campus_review = self.host_campus_review(g, pid);
         // See `founder_faith` (`founder-spreads-only-its-faith`).
         self.record_turn_start_faith(g, pid);
         self.air_city_assault = None;
@@ -29697,6 +29726,10 @@ impl AdvancedAi {
         // `religion-seat-fields-apostles`: a positive saving decision below
         // reaches the later city governor, and expires before the next pass.
         self.base.bank_faith_for_apostle = false;
+        // `religion-seat-builds-the-worship-house`: the worship building in
+        // the corps' purchase city before the corps spends the bank. Exact
+        // no-op with the gene off.
+        self.religion_seat_buys_the_worship_house(g, pid, &plan);
         if self.victory_planning && g.victory_conditions.religious {
             let committed =
                 plan.strategy == GrandStrategy::Religion || self.religion_lane_spreads(g, pid);
@@ -30451,6 +30484,9 @@ impl AdvancedAi {
         self.claim_screened_first_campus(g, pid, &plan, screened_first_campus);
         if let Some(review) = upkeep_review {
             self.finish_host_upkeep_review(g, pid, review);
+        }
+        if let Some(review) = campus_review {
+            self.finish_host_campus_review(g, pid, review);
         }
         // `fresh-war-holds-the-home`: the majors at peace with us once our
         // own declarations are made. Exact no-op with the gene off.
