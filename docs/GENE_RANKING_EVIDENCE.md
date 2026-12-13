@@ -205,6 +205,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | `napoleon-studies-the-great-captains` | off (unmeasured) | Napoleon's maxim LXXVIII: a policy card's science counts 1.5x in the choice of cards. | 1 \| 1 |
 | `napoleon-sustains-the-offensive` | off (unmeasured) | Napoleon's maxim VI: with 1.3x the hostile strength in the field, or the power of the plan's target, the offensive does not pause to muster. | 1 \| 1 |
 | `napoleon-turns-to-the-attack-with-care` | off (unmeasured) | Napoleon's maxim XIX: for 16 Standard turns after a city was threatened, the wounded heal and the army gathers before it attacks, and no major is declared on. | 1 \| 1 |
+| `thin-majority-keeps-the-corps` | off (unmeasured) | Opt-in gene `thin-majority-keeps-the-corps`: a converted major at half plus one keeps the corps; see `advanced/religion_majorities.rs`. | 1 \| 1 |
 | `unique-improvement-closes-the-dark-age` | off (unmeasured) | Opt-in gene `unique-improvement-closes-the-dark-age`: the first unique improvement closes a near-miss Dark Age; see `advanced/unique_improvement_closes_the_age.rs`. | 1 \| 1 |
 
 ## Removed from the code

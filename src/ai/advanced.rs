@@ -12406,6 +12406,10 @@ pub struct AdvancedAi {
     /// queue. See `advanced/trade_district_spares_the_claimed_zone.rs`.
     /// Opt-in.
     trade_district_spares_the_claimed_zone: bool,
+    /// `thin-majority-keeps-the-corps`: a rival major that follows our faith
+    /// by no more than half its cities plus one keeps its holdouts as campaign
+    /// targets. See `advanced/religion_majorities.rs`. Opt-in.
+    thin_majority_keeps_the_corps: bool,
 }
 
 /// Science weight floor at the start of a game, and at its very end.
