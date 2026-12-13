@@ -355,6 +355,54 @@ fn the_native_randomized_price_can_rule_out_a_sibling_column() {
     }
 }
 
+/// civvis-t11-20261207T083934Z. Nanotechnology had exposed two
+/// technologies at the higher price. All six shared that column.
+#[test]
+fn one_occupied_column_at_the_higher_price() {
+    use HiddenGoalOpening::{FirstColumn, Gateway};
+    for (known, last_price, opening) in [
+        (false, Some(1380.0), Gateway),
+        (true, Some(1380.0), Gateway),
+        (false, Some(1320.0), FirstColumn),
+        (false, Some(1350.0), FirstColumn),
+        (false, None, FirstColumn),
+    ] {
+        let (mut g, ai, plan) = seat(if known { &["advanced_ai"] } else { &[] });
+        show(
+            &mut g,
+            &[
+                ("advanced_ai", &["nanotechnology"]),
+                ("predictive_systems", &["nanotechnology"]),
+            ],
+        );
+        let quote = |cost| HostResearchQuote {
+            cost,
+            progress: Some(0.0),
+        };
+        let mut quotes = BTreeMap::from([(crate::name!("offworld_mission"), quote(Some(1500.0)))]);
+        for (tech, node) in g.rules.techs.iter() {
+            if node.random_costs.len() == 2 && !g.players[0].techs.contains(tech) {
+                let cost = if *tech == crate::name!("seasteads") {
+                    last_price
+                } else {
+                    Some(1380.0)
+                };
+                quotes.insert(*tech, quote(cost));
+            }
+        }
+        g.host_research_quotes = Arc::new(BTreeMap::from([(0, quotes)]));
+        let (choice, _, kind, _) = step(&ai, &g, "smart_materials").unwrap();
+        assert_eq!(kind, opening, "{known} {last_price:?}");
+        if kind == Gateway {
+            assert_eq!(choice, "advanced_ballistics");
+        }
+        // Those same ready siblings can still reveal Offworld Mission.
+        assert_eq!(step(&ai, &g, "offworld_mission").unwrap().2, FirstColumn);
+        ai.advanced_research(&mut g, 0, &plan);
+        assert_eq!(g.players[0].research.as_deref(), Some(choice.as_str()));
+    }
+}
+
 /// The host's remaining cost orders the roads, so a boost in hand counts.
 #[test]
 fn the_cheaper_road_by_the_hosts_quote_wins() {

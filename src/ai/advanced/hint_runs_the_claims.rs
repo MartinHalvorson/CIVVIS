@@ -235,11 +235,18 @@ impl AdvancedAi {
         if statue_claims_early == Some(true) {
             self.claim_statue_harbor(g, pid, plan);
         }
+        // `rear-cities-industrialize-through-the-war`: under the war's hold
+        // (not the outgrown army's, which has no front) the two industry
+        // claims below still run, for the rear cities only. Exact no-op
+        // while the gene is off. See
+        // `advanced/rear_cities_industrialize_through_the_war.rs`.
+        let rear_industry =
+            war_holds && !outgrown && self.open_rear_industry_under_the_war_hold(g, pid, plan);
         // `industrial-zone-claims-the-producer-queue`: the producer step's
         // Industrial Zone or Workshop, after the Aqueduct and ahead of the
         // Prophet race and the routine claims. Exact no-op while the gene
         // is off. See `advanced/industrial_zone_claims_the_producer_queue.rs`.
-        if !war_holds {
+        if !war_holds || rear_industry {
             self.claim_producer_zone(g, pid, plan);
         }
         // `industrial-zone-claims-the-factory`: the Factory that reaches
@@ -247,9 +254,10 @@ impl AdvancedAi {
         // after the Industrial Zone and ahead of the Campus building claim.
         // Exact no-op while the gene is off. See
         // `advanced/industrial_zone_claims_the_factory.rs`.
-        if !war_holds {
+        if !war_holds || rear_industry {
             self.claim_factory(g, pid, plan);
         }
+        self.close_rear_industry_under_the_war_hold();
         // `campus-building-claims-the-queue`: a standing Campus's next
         // building, after the Industrial Zone and ahead of the Prophet race
         // and the routine claims. Exact no-op while the gene is off. See

@@ -176,6 +176,9 @@ impl AdvancedAi {
     fn exhaustion_site_revolt(&self, g: &Game, pid: usize, site: Pos) -> Option<(f64, f64)> {
         Self::settle_site_forecast_revolt(g, pid, site)
             .filter(|(_, turns)| self.science_targeted(g) || *turns < STRANDED_SITE_MIN_HOLD_TURNS)
+            // `pressed-site-sends-the-governor`: less a revolt the Governor we
+            // can send would stop. Unchanged with the gene off.
+            .filter(|(rate, _)| !self.base.pressed_site_held_by_a_governor(g, pid, *rate))
     }
 
     /// The countdown case belongs to every fallback (including nearest-legal),
@@ -566,10 +569,14 @@ impl AdvancedAi {
         // 29 to 66, twelve turns of them walking back into the corridor, and
         // the empire held two cities at turn 60. A stranded Settler is the
         // exhausted state, so the corridor drops here and the next turn's
-        // search runs as any Settler's.
+        // search runs as any Settler's. The release is remembered: a Settler
+        // released while it stands in the one-city capital would otherwise be
+        // anchored again by `remember_early_settler_home` on the next turn
+        // (live Immortal civvis-t1*-20261212T171044Z, turns 25 to 55).
         if self.stranded_settler_leaves_the_corridor
             && self.early_settler_homes.remove(&uid).is_some()
         {
+            self.early_settler_released.insert(uid);
             think!(self.journal(), Expansion, Decision, "Settler leaves its early corridor at {here:?}";
                    "no legal site is reachable within {EARLY_SETTLER_HOME_RADIUS} tiles of its \
                     capital and none here; it searches as any Settler from next turn"; here);
@@ -627,6 +634,18 @@ impl AdvancedAi {
         };
         let reach = self.barbarian_reach(g, pid, current, REACH_SCAN_RADIUS);
         if !self.watchdog_tile_is_safe(g, pid, uid, next, &reach) {
+            if let Some((end, guard)) = self.stranded_inland_walk(g, pid, uid, &goals, &reach) {
+                // Both walks were priced on the same board. Different
+                // stacking layers can share the whole path.
+                if self.base.path_walk_to(g, pid, uid, end) {
+                    if let Some(guard) = guard {
+                        self.base.path_walk_to(g, pid, guard, end);
+                    }
+                    think!(self.journal(), Expansion, Detail, "Stranded Settler steps inland";
+                           "the frontier step at {next:?} is unsafe. The whole walk to {end:?} fits this turn"; end);
+                    return true;
+                }
+            }
             think!(self.journal(), Expansion, Detail,
                    "Settler holds before exploring the frontier";
                    "the nearest unexplored land is unsafe to enter this turn; it keeps its \
@@ -640,6 +659,88 @@ impl AdvancedAi {
                "no legal city site was reachable, so it steps toward unseen land at {next:?} \
                 and will re-price sites after the next board reveal"; next);
         true
+    }
+
+    // A Settler can already be inside a Galley's reach with its first
+    // frontier step on the water. A one-step retreat along the shore may
+    // leave it just as exposed. Ask for a legal walk ending inland this
+    // turn. A coastal intermediate tile is never the destination.
+    fn stranded_inland_walk(
+        &self,
+        g: &Game,
+        pid: usize,
+        uid: u32,
+        goals: &HashSet<Pos>,
+        reach: &BarbarianReach,
+    ) -> Option<(Pos, Option<u32>)> {
+        let unit = &g.units[&uid];
+        let here = unit.pos;
+        if g.host_observed.is_empty()
+            || !self.settler_routing_recovery_on()
+            || unit.kind != "settler"
+            || unit.linked_to.is_some()
+            || self.settler_targets.contains_key(&uid)
+            || Self::at_war_with_a_major(g, pid)
+            || !reach.ships_only()
+            || !reach.covers(g, here)
+            || g.city_at(here).is_some()
+            || g.map.get(here).is_none_or(|tile| g.rules.is_water(tile))
+        {
+            return None;
+        }
+        let guard = self.settler_guards.get(&uid).copied();
+        if let Some(id) = guard {
+            let escort = g.units.get(&id)?;
+            if escort.owner != pid || escort.pos != here || escort.linked_to.is_some() {
+                return None;
+            }
+        }
+        let visible = self.battlefront_visibility(g, pid);
+        let clean = |pos: Pos| {
+            g.players[pid].explored.contains(&pos)
+                && g.map.get(pos).is_some_and(|tile| !g.rules.is_water(tile))
+                && !g.barb_camps.contains_key(&pos)
+                && !self.settler_capture_scars.contains_key(&pos)
+                && BasicAi::movement_hazard_damage(g, pid, pos) == 0.0
+                && [Some(uid), guard].into_iter().flatten().all(|id| {
+                    (!self.base.move_refusal_blocked(g, id)
+                        || self.base.move_refusal_blocks[&id].0 != pos)
+                        && self.base.path_step_allowed(g, id, here, pos, false)
+                })
+        };
+        g.paths_to(uid)
+            .into_iter()
+            .filter(|(end, path)| {
+                !path.is_empty()
+                    && path.iter().copied().all(clean)
+                    && !reach.covers(g, *end)
+                    && self.watchdog_tile_is_safe(g, pid, uid, *end, reach)
+                    && !g
+                        .nbrs(*end)
+                        .iter()
+                        .any(|p| g.map.get(*p).is_some_and(|tile| g.rules.is_water(tile)))
+                    && self.settlement_tile_risk_with_support(
+                        g,
+                        pid,
+                        Some(uid),
+                        *end,
+                        &visible,
+                        false,
+                    ) <= SETTLER_STEP_RISK_LIMIT
+                    && guard.is_none_or(|id| {
+                        g.path_to(id, *end).as_ref() == Some(path)
+                            && !self.guard_outmatched_at(g, pid, &g.units[&id], *end, &visible)
+                    })
+            })
+            // With equal protection prefer the closest dry frontier.
+            .min_by_key(|(end, path)| {
+                (
+                    goals.iter().map(|goal| g.wdist(*end, *goal)).min(),
+                    path.len(),
+                    *end,
+                )
+            })
+            .map(|(end, _)| (end, guard))
     }
 
     /// The watchdog's one rule: a tile is safe to end the turn on when no
@@ -885,6 +986,9 @@ impl AdvancedAi {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod frontier_tests;
 
 #[cfg(test)]
 mod walk_price_tests;

@@ -348,6 +348,28 @@ impl NeighborIndices {
     }
 }
 
+/// A sequence of indexed writes on an exclusive grid. The two Arc
+/// allocations only need their copy-on-write check when the walk begins.
+pub(crate) struct IndexedTileEdits<'a> {
+    tiles: &'a mut [Tile],
+    epoch: &'a mut u64,
+    chain: &'a mut u64,
+    log: &'a mut Vec<(u64, Option<Pos>)>,
+}
+
+impl IndexedTileEdits<'_> {
+    pub(crate) fn tiles(&self) -> &[Tile] {
+        self.tiles
+    }
+
+    #[inline]
+    pub(crate) fn open(&mut self, index: usize) -> &mut Tile {
+        let tile = &mut self.tiles[index];
+        TileGrid::record_write(self.epoch, self.chain, self.log, Some(tile.pos));
+        tile
+    }
+}
+
 impl TileGrid {
     pub fn new(width: i32, height: i32) -> TileGrid {
         let mut tiles = Vec::with_capacity((width.max(0) * height.max(0)) as usize);
@@ -431,23 +453,37 @@ impl TileGrid {
         self.epoch
     }
 
-    /// Every route that can write to a tile comes through here: it moves the
-    /// epoch, extends the chain and logs the tile (`None`: the whole map).
     #[inline]
     fn note_write(&mut self, at: Option<Pos>) {
+        Self::record_write(
+            &mut self.epoch,
+            &mut self.write_chain,
+            std::sync::Arc::make_mut(&mut self.writes),
+            at,
+        );
+    }
+
+    /// Every route that can write to a tile comes through here. Advance the
+    /// epoch, extend the chain and log the tile (`None` opens the whole map).
+    #[inline]
+    fn record_write(
+        epoch: &mut u64,
+        write_chain: &mut u64,
+        log: &mut Vec<(u64, Option<Pos>)>,
+        at: Option<Pos>,
+    ) {
         const SEED: u64 = 0x9E37_79B9_7F4A_7C15;
-        self.epoch += 1;
+        *epoch += 1;
         let tile = at.map_or(u64::MAX, |(q, r)| {
             (u64::from(q as u32) << 32) | u64::from(r as u32)
         });
-        let mut chain = (self.write_chain ^ self.epoch).wrapping_mul(SEED);
+        let mut chain = (*write_chain ^ *epoch).wrapping_mul(SEED);
         chain = (chain ^ tile).wrapping_mul(SEED);
-        self.write_chain = chain ^ (chain >> 29);
-        let log = std::sync::Arc::make_mut(&mut self.writes);
+        *write_chain = chain ^ (chain >> 29);
         if log.len() >= WRITE_LOG {
             log.drain(..WRITE_LOG / 2);
         }
-        log.push((self.write_chain, at));
+        log.push((*write_chain, at));
     }
 
     /// Where the grid's history stands. Pass it to [`Self::writes_since`]
@@ -617,8 +653,38 @@ mod disk_tests;
 mod mobius_tests;
 
 #[cfg(test)]
+mod edge_lookup_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_shared_ray_adds_exactly_the_same_tiles_as_the_full_set() {
+        // Empty rays and receivers, a partial last word, a wrap across
+        // the map seam, holes between marks and the padding of a full set.
+        for tiles in [0, 1, 63, 64, 65, 74 * 46] {
+            for mut bits in [TileBits::with_capacity(tiles), TileBits::all(tiles)] {
+                for marks in [vec![], vec![127, 128, 130], vec![3, 64, 3403]] {
+                    for i in marks {
+                        bits.insert(i);
+                    }
+                    let ray = SharedSight::new(std::sync::Arc::new(bits.clone()));
+                    for capacity in [0, 64, tiles, 8000] {
+                        let mut expected = TileBits::with_capacity(capacity);
+                        if capacity > 0 {
+                            expected.insert(capacity - 1);
+                        }
+                        let mut actual = expected.clone();
+                        expected.union_with(&bits);
+                        ray.add_to(&mut actual);
+                        ray.add_to(&mut actual);
+                        assert!(expected == actual);
+                    }
+                }
+            }
+        }
+    }
 
     /// `disk` skips its sort when no cell wrapped, and reads a disk with more
     /// cells than the map has tiles off the tiles instead; on a wrapping and
@@ -942,6 +1008,31 @@ impl From<WorldMap> for WorldMapSer {
 }
 
 impl WorldMap {
+    /// Match the neighbor table to the grid before using tile indices for
+    /// writes. A hand-edited map can change its topology, swap its grid or
+    /// even keep a tile outside the coordinate index.
+    pub(crate) fn indexed_edits(&mut self) -> Option<(&[NeighborIndices], IndexedTileEdits<'_>)> {
+        let grid = &mut self.tiles;
+        if self.adjacency_topology != self.topology
+            || !std::sync::Arc::ptr_eq(&self.adjacency_slot, &grid.slot)
+            || grid
+                .values()
+                .enumerate()
+                .any(|(i, tile)| grid.index_of(tile.pos) != Some(i))
+        {
+            return None;
+        }
+        Some((
+            &self.adjacency_indices,
+            IndexedTileEdits {
+                tiles: std::sync::Arc::make_mut(&mut grid.tiles).as_mut_slice(),
+                epoch: &mut grid.epoch,
+                chain: &mut grid.write_chain,
+                log: std::sync::Arc::make_mut(&mut grid.writes),
+            },
+        ))
+    }
+
     pub fn new(width: i32, height: i32) -> WorldMap {
         WorldMap::from_parts(TileGrid::new(width, height), Topology::Cylinder, None)
     }
@@ -1328,16 +1419,16 @@ impl WorldMap {
 
     /// Whether any tile of [`Self::disk`] satisfies `wanted`, stopping at the
     /// first that does. A yes-or-no answer cannot depend on the order the
-    /// tiles are asked in, or on asking one twice, so on a flat map the cells
-    /// are walked where they lie: no `Vec`, no sort.
+    /// tiles are asked in, or on asking one twice. Walk the flat cells where
+    /// they lie or the globe's rings as they are discovered.
     pub(crate) fn disk_any(
         &self,
         center: Pos,
         radius: i32,
         wanted: impl FnMut(Pos) -> bool,
     ) -> bool {
-        if self.sphere().is_some() {
-            return self.disk(center, radius).into_iter().any(wanted);
+        if let Some(sphere) = self.sphere() {
+            return sphere.disk_any(center, radius, wanted);
         }
         self.flat_disk_any(center, radius, wanted)
     }
@@ -1368,17 +1459,17 @@ impl WorldMap {
 
     /// How many tiles of [`Self::disk`] satisfy `wanted`. A count does not
     /// depend on the order either. It would count a tile twice if two cells
-    /// folded onto it, which needs a disk at least half the world wide; such
-    /// a disk, and any globe, is counted off [`Self::disk`] itself.
+    /// folded onto it. A flat disk wide enough to wrap onto itself uses
+    /// [`Self::disk`] for deduplication. Globe rings already visit each tile once.
     pub(crate) fn disk_count(
         &self,
         center: Pos,
         radius: i32,
         mut wanted: impl FnMut(Pos) -> bool,
     ) -> usize {
-        if self.sphere().is_some()
-            || (self.topology.wraps_east_west() && 2 * radius >= self.width)
-            || (self.topology == Topology::Mobius && 2 * radius >= self.width)
+        if self.sphere().is_none()
+            && (self.topology.wraps_east_west() || self.topology == Topology::Mobius)
+            && 2 * radius >= self.width
         {
             return self
                 .disk(center, radius)
@@ -1387,7 +1478,10 @@ impl WorldMap {
                 .count();
         }
         let mut count = 0;
-        self.for_each_disk(center, radius, |pos| count += usize::from(wanted(pos)));
+        self.disk_any(center, radius, |pos| {
+            count += usize::from(wanted(pos));
+            false
+        });
         count
     }
 
@@ -1505,6 +1599,14 @@ impl WorldMap {
         if let Some(sphere) = self.sphere() {
             return sphere.direction_to(from, to);
         }
+        // A step changes the offset column by at most one. Away from
+        // the seam, every neighbour is already in its own column. Keep
+        // the folded walk at either edge, including on narrow maps where
+        // several directions can lead to the same tile.
+        let (col, _) = hex::axial_to_offset(from.0, from.1);
+        if self.topology == Topology::Rectangle || (col > 0 && col < self.width - 1) {
+            return hex::neighbors(from).into_iter().position(|p| p == to);
+        }
         hex::neighbors(from)
             .into_iter()
             .map(|p| self.fold(p))
@@ -1529,9 +1631,13 @@ impl WorldMap {
 
     /// Whether the shared boundary between two adjacent tiles carries a river.
     pub fn has_river_edge(&self, a: Pos, b: Pos) -> bool {
-        self.direction_to(a, b)
-            .and_then(|direction| self.tiles.get(&a).map(|t| t.river_edges[direction]))
-            .unwrap_or(false)
+        let Some(tile) = self.tiles.get(&a) else {
+            return false;
+        };
+        // Read the actual edges. An observed tile's riverside flag alone
+        // cannot tell us which boundary, if any, carries a known river.
+        tile.river_edges != [false; 6]
+            && self.direction_to(a, b).is_some_and(|d| tile.river_edges[d])
     }
 
     /// Add or remove a coastal cliff on the shared edge between two tiles.
@@ -1563,15 +1669,18 @@ impl WorldMap {
     }
 
     pub fn has_cliff_edge(&self, a: Pos, b: Pos) -> bool {
-        let (Some(there), Some(back)) = (self.direction_to(a, b), self.direction_to(b, a)) else {
-            return false;
-        };
         let (Some(a_tile), Some(b_tile)) = (self.tiles.get(&a), self.tiles.get(&b)) else {
             return false;
         };
-        Self::is_cliff_shore(a_tile, b_tile)
-            && a_tile.cliff_edges[there]
-            && b_tile.cliff_edges[back]
+        a_tile.cliff_edges != [false; 6]
+            && b_tile.cliff_edges != [false; 6]
+            && Self::is_cliff_shore(a_tile, b_tile)
+            && self
+                .direction_to(a, b)
+                .is_some_and(|d| a_tile.cliff_edges[d])
+            && self
+                .direction_to(b, a)
+                .is_some_and(|d| b_tile.cliff_edges[d])
     }
 
     pub fn clear_rivers(&mut self) {
@@ -1598,6 +1707,42 @@ impl Tile {
 #[derive(Clone, Default, PartialEq)]
 pub struct TileBits {
     words: Vec<u64>,
+}
+
+/// A unit's immutable sight set and the range of words it occupies.
+/// A typical source sees a few columns. The span comes from the actual
+/// bits, so a ray across a seam or on a globe can still span the map.
+#[derive(Clone)]
+pub(crate) struct SharedSight {
+    bits: std::sync::Arc<TileBits>,
+    span: std::ops::Range<usize>,
+}
+
+impl SharedSight {
+    pub(crate) fn new(bits: std::sync::Arc<TileBits>) -> Self {
+        let words = &bits.words;
+        let span = match words.iter().position(|&word| word != 0) {
+            Some(first) => first..words.iter().rposition(|&word| word != 0).unwrap() + 1,
+            None => 0..0,
+        };
+        Self { bits, span }
+    }
+
+    pub(crate) fn bits(&self) -> &std::sync::Arc<TileBits> {
+        &self.bits
+    }
+
+    #[inline]
+    pub(crate) fn add_to(&self, into: &mut TileBits) {
+        let words = &self.bits.words;
+        if into.words.len() < words.len() {
+            into.words.resize(words.len(), 0);
+        }
+        let target = &mut into.words[self.span.clone()];
+        for (word, from) in target.iter_mut().zip(&words[self.span.clone()]) {
+            *word |= *from;
+        }
+    }
 }
 
 impl TileBits {

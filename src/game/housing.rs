@@ -246,8 +246,10 @@ impl Game {
         // Whether a governor sits in this city, asked once: the building loop
         // asked it for every building.
         let governor_active = self.city_governor_active(city.owner, city.id);
+        let sources = &self.rules.effect_index.housing_buildings;
         for b in city.buildings.iter().filter(|building| {
-            !city.pillaged_buildings.contains(*building)
+            sources.contains_name(**building)
+                && !city.pillaged_buildings.contains(*building)
                 && self.building_district_is_active(city, building)
         }) {
             let building = &self.rules.buildings[b];
@@ -337,13 +339,14 @@ impl Game {
     /// Housing left (Housing minus Population) throttles growth at the three
     /// shipped steps: `CITY_HOUSING_LEFT_50PCT_GROWTH` 1,
     /// `CITY_HOUSING_LEFT_25PCT_GROWTH` 0 and `CITY_HOUSING_LEFT_ZERO_GROWTH`
-    /// -4. Growth stops *at* -4, not one short of -5.
+    /// -4. GetHousingGrowthModifier still pays a quarter at -4 and stops
+    /// below it (population 17, Housing 13 in civvis-t11-20261212T002226Z).
     pub(crate) fn housing_growth_mult(headroom: f64) -> f64 {
         if headroom >= 2.0 {
             1.0
         } else if headroom >= 1.0 {
             0.5
-        } else if headroom > -4.0 {
+        } else if headroom >= -4.0 {
             0.25
         } else {
             0.0

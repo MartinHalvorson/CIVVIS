@@ -8884,6 +8884,143 @@ fn luxury_swaps_offer_a_spare_for_a_type_we_lack() {
     assert_eq!(held[0].subject, Some(4));
 }
 
+#[test]
+fn luxury_payment_uses_our_column_for_each_partner() {
+    // Turn 88: a newly imported Gypsum counted twice in stock. It could
+    // not be offered with Marble, so the entire order died at barter_short.
+    let seller = |player: usize, stock: serde_json::Value| -> StateRival {
+        serde_json::from_value(serde_json::json!({
+            "player": player, "tradeable_luxuries": ["RESOURCE_SILK"],
+            "our_tradeable_resources": stock
+        }))
+        .unwrap()
+    };
+    let mut state = StateSnapshot {
+        turn: 94,
+        cities: vec![StateCity {
+            amenities: 2.0,
+            amenities_needed: 4.0,
+            ..Default::default()
+        }],
+        luxury_counts: Some(
+            [
+                ("RESOURCE_MARBLE".to_string(), 4.0),
+                ("RESOURCE_GYPSUM".to_string(), 2.0),
+                ("RESOURCE_PEARLS".to_string(), 1.0),
+            ]
+            .into_iter()
+            .collect(),
+        ),
+        rivals: vec![
+            seller(
+                2,
+                serde_json::json!({"RESOURCE_MARBLE":1,"RESOURCE_PEARLS":1}),
+            ),
+            seller(5, serde_json::json!([])),
+        ],
+        ..StateSnapshot::default()
+    };
+    let lacks = |_: i64, _: &str| Some(true);
+    for fit in [None, Some(&lacks as &dyn Fn(i64, &str) -> Option<bool>)] {
+        let mut orders = vec![];
+        assert_eq!(append_luxury_swap_order(&state, &mut orders, fit), None);
+        assert_eq!(orders[0].subject, Some(2));
+        assert_eq!(
+            orders[0].verb.as_deref(),
+            Some("LUXURY_ANY;RESOURCE_MARBLE=1")
+        );
+    }
+    // At four spares the existing swap offers two copies. Another
+    // resource being unavailable must not shrink a legal two-copy lot.
+    state.rivals[0] = seller(2, serde_json::json!({"RESOURCE_MARBLE":2}));
+    let mut orders = vec![];
+    assert_eq!(
+        append_luxury_swap_order(&state, &mut orders, Some(&lacks)),
+        None
+    );
+    assert_eq!(
+        orders[0].verb.as_deref(),
+        Some("LUXURY_ANY;RESOURCE_MARBLE=2")
+    );
+
+    // Week 15 starts at seller 2 (15 % 3). An unavailable third seller
+    // should not redirect an already payable offer to seller 5.
+    state.rivals[1] = seller(5, serde_json::json!({"RESOURCE_MARBLE":1}));
+    state.rivals.push(seller(6, serde_json::json!([])));
+    let mut orders = vec![];
+    assert_eq!(
+        append_luxury_swap_order(&state, &mut orders, Some(&lacks)),
+        None
+    );
+    assert_eq!(orders[0].subject, Some(2));
+    state.rivals.truncate(1);
+
+    // Our single Pearl still stays home. Only the strategic arm can pay.
+    state.rivals[0] = seller(
+        2,
+        serde_json::json!({"RESOURCE_PEARLS":1,"RESOURCE_NITER":2}),
+    );
+    let mut orders = vec![];
+    assert_eq!(
+        append_luxury_swap_order(&state, &mut orders, Some(&lacks)),
+        Some("luxury_swap_hold:no_fit")
+    );
+    assert!(orders.is_empty());
+}
+
+#[test]
+fn luxury_payment_prices_only_available_strategic_lots() {
+    let mut state = StateSnapshot {
+        turn: 94,
+        cities: vec![StateCity { amenities: 2.0, amenities_needed: 4.0, ..Default::default() }],
+        luxury_counts: Some(Default::default()),
+        rivals: serde_json::from_value(serde_json::json!([
+            {"player":2,"tradeable_luxuries":["RESOURCE_SILK"],"our_tradeable_resources":{"RESOURCE_NITER":2}},
+            {"player":5,"tradeable_luxuries":["RESOURCE_WINE"],"our_tradeable_resources":[]}
+        ])).unwrap(),
+        ..StateSnapshot::default()
+    };
+    let spare = |id: &str| civvis::ai::BarterSpare {
+        resource: format!("RESOURCE_{}", id.to_ascii_uppercase()),
+        resource_id: id.into(),
+        amount: 10,
+        luxury: false,
+    };
+    let book = |_: i64, id: &str, n: u32| f64::from(n) * if id == "horses" { 40.0 } else { 20.0 };
+    let spares = [spare("horses"), spare("niter")];
+    let mut orders = vec![];
+    assert_eq!(
+        append_luxury_strategic_ask(&state, &mut orders, &spares, &book),
+        None
+    );
+    assert_eq!(orders[0].subject, Some(2));
+    assert_eq!(
+        orders[0].verb.as_deref(),
+        Some("LUXURY_ANY;RESOURCE_NITER=2")
+    );
+    let mut held = vec![];
+    assert_eq!(
+        append_luxury_strategic_ask(&state, &mut held, &spares[..1], &book),
+        Some("luxury_strategic_hold:no_partner")
+    );
+    assert!(held.is_empty());
+
+    // The second version prefers Niter across sellers until it really
+    // is unavailable. Horses can then cover the lot, up to the host cap.
+    state.rivals[1].our_tradeable_resources = Some([("RESOURCE_HORSES".into(), 1)].into());
+    for (seller, payment) in [(2, "RESOURCE_NITER=2"), (5, "RESOURCE_HORSES=1")] {
+        let mut ask = vec![];
+        let skipped = Default::default();
+        assert_eq!(
+            append_luxury_strategic_ask_2(&state, &mut ask, &spares, &book, &skipped),
+            None
+        );
+        assert_eq!(ask[0].subject, Some(seller));
+        assert_eq!(ask[0].verb, Some(format!("LUXURY_ANY;{payment}")));
+        state.rivals[0].our_tradeable_resources = Some(Default::default());
+    }
+}
+
 /// `luxury-swap-asks-2`: asked from one Amenity short, and only of a
 /// partner whose board holds none of a spare we put up, that spare
 /// first; a partner the board cannot read comes after a known lack.
@@ -11554,6 +11691,74 @@ fn captive_ransom_offers_favor_beside_the_gold() {
         append_captive_ransom_order(&state, &mut orders, None),
         Some("ransom_hold:treasury")
     );
+}
+
+/// `captives-come-home-3`: during a space race the ceiling adds half our net
+/// Gold a turn at the 25-turn book, capped; off the race, or with no income
+/// read, it is version 2's.
+#[test]
+fn captive_ransom_prices_gold_a_turn_during_a_space_race() {
+    let mut state = StateSnapshot {
+        turn: 12,
+        gold: 420,
+        gold_per_turn: Some(60.0),
+        rivals: vec![StateRival {
+            player: 7,
+            captives_of_ours: Some(1),
+            ..StateRival::default()
+        }],
+        ..StateSnapshot::default()
+    };
+    let ask = |state: &StateSnapshot, favor: Option<u32>, race: bool| {
+        let mut orders = Vec::new();
+        let why = append_captive_ransom_order_priced(state, &mut orders, favor, race);
+        (why, orders.first().and_then(|order| order.pos))
+    };
+    // 200 banked over the reserve, plus 30 a turn at the 25-turn book.
+    assert_eq!(
+        ask(&state, None, true),
+        (None, Some((RANSOM_CEILING_MAX + 30 * 25, 0)))
+    );
+    assert_eq!(
+        ask(&state, None, false),
+        (None, Some((RANSOM_CEILING_MAX, 0))),
+        "off the race the ceiling is version 2's"
+    );
+
+    // A rich income is capped.
+    state.gold_per_turn = Some(400.0);
+    assert_eq!(
+        ask(&state, None, true),
+        (None, Some((RANSOM_RACE_CEILING_MAX as i32, 0)))
+    );
+
+    // A short treasury still asks on the income; with neither, it holds.
+    state.gold = RANSOM_GOLD_RESERVE - 10;
+    state.gold_per_turn = Some(9.0);
+    assert_eq!(ask(&state, None, true), (None, Some((4 * 25, 0))));
+    state.gold_per_turn = Some(2.0);
+    assert_eq!(ask(&state, None, true).0, Some("ransom_hold:treasury"));
+
+    // An unread, negative or broken income adds nothing.
+    state.gold = 420;
+    for income in [None, Some(-25.0), Some(f64::NAN)] {
+        state.gold_per_turn = income;
+        assert_eq!(
+            ask(&state, None, true),
+            (None, Some((RANSOM_CEILING_MAX, 0))),
+            "{income:?}"
+        );
+    }
+
+    // Favor still rides beside it.
+    state.gold_per_turn = Some(60.0);
+    let mut orders = Vec::new();
+    assert_eq!(
+        append_captive_ransom_order_priced(&state, &mut orders, Some(90), true),
+        None
+    );
+    assert_eq!(orders[0].verb.as_deref(), Some("CAPTIVE;FAVOR=90"));
+    assert_eq!(orders[0].pos, Some((RANSOM_CEILING_MAX + 30 * 25, 0)));
 }
 
 /// `tribute-buys-the-friendship`: the strongest neighbour at peace, stronger

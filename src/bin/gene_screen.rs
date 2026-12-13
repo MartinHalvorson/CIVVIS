@@ -140,6 +140,9 @@ mod edge_ledger_tests;
 #[path = "gene_screen/edge_unit_takes_the_soft_city_tests.rs"]
 mod edge_unit_takes_the_soft_city_tests;
 #[cfg(test)]
+#[path = "gene_screen/host_only_tests.rs"]
+mod host_only_tests;
+#[cfg(test)]
 #[path = "gene_screen/host_tactics_tests.rs"]
 mod host_tactics_tests;
 #[cfg(test)]
@@ -167,6 +170,45 @@ mod war_gate_tests;
 /// drop what it must. A process-wide switch rather than a leg of the
 /// profile, because it is not one: no row can tell which mode wrote it.
 static VIEW_YIELDS: std::sync::OnceLock<ViewYields> = std::sync::OnceLock::new();
+
+/// ⭐ `--host-only-p P` (2026-12-13): PRICE THE HOST-ONLY GENES.
+///
+/// A `Kind::HostOnly` gene is on in every seat, live and native alike
+/// (`enable_engine_repairs_universe` is `enable_live_bridge_universe`), and is
+/// kept out of the screen genome, so none of the 35 had ever been priced. Some
+/// read host state a native board lacks and do nothing here, but many are
+/// strategy: `land-grab`, `parallel-settlers`, `era-paced-expansion`,
+/// `opening-settler-waits`, `expansion-pantheon`, `no-elective-war`.
+///
+/// With the flag every measured seat keeps each one with probability P and
+/// switches the rest off, writing the withheld tags on its row
+/// (`host_only_off`): the native counterpart of `civvis_orders --without`, so
+/// a Deity probe can say which of them a live seat should withhold. Rival
+/// chairs and field seats keep every one. Without the flag nothing changes.
+static HOST_ONLY_KEEP: std::sync::OnceLock<f64> = std::sync::OnceLock::new();
+
+/// Switch off the host-only genes one measured seat withholds under
+/// `--host-only-p` and return their tags. The draw is the seat's own, from the
+/// game's seed and the seat's major index, apart from its genome draw.
+fn withhold_host_only(keep: f64, seed: u64, index: usize, ai: &mut AdvancedAi) -> Vec<String> {
+    let mut rng = Rng::new(
+        seed.wrapping_mul(0xD1B5_4A32_D192_ED03)
+            .wrapping_add(index as u64)
+            .wrapping_add(0x4057_0417),
+    );
+    let mut withheld = Vec::new();
+    for tag in civvis::ai::host_only_tags() {
+        if rng.chance(keep) {
+            continue;
+        }
+        if let Some(gene) = civvis::ai::gene(tag) {
+            (gene.disable)(ai);
+            withheld.push(tag.to_string());
+        }
+    }
+    withheld
+}
+
 /// City yields the batch's planning views answered from what they kept, and
 /// derived while keeping, summed over every seat of every game.
 static VIEW_YIELD_READS: [std::sync::atomic::AtomicU64; 2] = [
@@ -1562,6 +1604,10 @@ struct Row {
     /// in older batches means unmeasured, never a zero-valued trajectory.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     trajectory: Vec<civvis::ai::player::PaceSample>,
+    /// ⭐ `--host-only-p`: the host-only genes this measured seat withheld
+    /// ([`HOST_ONLY_KEEP`]). Empty, and so absent, without the flag.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    host_only_off: Vec<String>,
     /// ⭐ `--trace`: this seat's economy at every [`TRACE_TURNS`] mark it
     /// lived to, rival chairs included. Empty — and so absent from the row —
     /// without the flag.
@@ -1873,6 +1919,18 @@ struct Row {
     siege_wall_promotions: i64,
     #[serde(default)]
     settlers_captured: i64,
+    /// Settlers this seat lost to a barbarian capture: the live ladder's
+    /// `settlers_captured` column (`tools/civ6_settler_captures.py`), which
+    /// counts the other way round from `settlers_captured` here. In 251 live
+    /// Deity small-map runs since 2026-12-01 the live seat lost 0.61 a game,
+    /// 99 runs at least one, mostly between turns 20 and 60; runs losing two
+    /// or more won 6.4% against 17.6% with none (since 2026-11-15). Absent
+    /// in older files.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    settlers_lost_to_barbarians: Option<i64>,
+    /// Builders this seat lost to a barbarian capture. As above.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    builders_lost_to_barbarians: Option<i64>,
     #[serde(default)]
     builders_captured: i64,
     /// Religious units of this seat condemned by the barbarian seat
@@ -3202,8 +3260,20 @@ fn play_game(
     seed: u64,
     genomes: &[Vec<bool>],
 ) -> Vec<Row> {
+    play_game_with_target(profile, genes, game, seed, genomes, None)
+}
+
+fn play_game_with_target(
+    profile: &Profile,
+    genes: &[Gene],
+    game: usize,
+    seed: u64,
+    genomes: &[Vec<bool>],
+    change: Option<&replay::Target>,
+) -> Vec<Row> {
     let started = Instant::now();
     let cpu_started = thread_cpu_seconds();
+    let request = |index| replay::target_for(seed, index, &profile.target_mix, change);
     // ⭐ THE MASK IS PER GAME, FROM THE SEED: the batch-level set minus the
     // lanes this game's mask closes, score always on.
     let closed: Vec<String> = profile
@@ -3286,6 +3356,7 @@ fn play_game(
     let pinned = pinned_seats(profile.players, game, &profile.field);
     let kind = batch_rival_mode_kind(profile.faithful, profile.oldguard, seed);
     let mut majors = Vec::new();
+    let mut host_only_off: Vec<Vec<String>> = vec![Vec::new(); world.players.len()];
     let mut ais: Vec<AdvancedAi> = (0..world.players.len())
         .map(|pid| {
             if world.players[pid].is_minor || world.players[pid].is_barbarian {
@@ -3305,12 +3376,13 @@ fn play_game(
                     }
                     (None, None) => {
                         let mut ai = seat_with_genome(genes, &genomes[index]);
+                        if let Some(&keep) = HOST_ONLY_KEEP.get() {
+                            host_only_off[pid] = withhold_host_only(keep, seed, index, &mut ai);
+                        }
                         if profile.seat_pace {
                             ai.set_seat_city_pace();
                         }
-                        if let Some(target) =
-                            civvis::ai::player::target_for(seed, index, &profile.target_mix)
-                        {
+                        if let Some(target) = request(index) {
                             ai.retarget(target);
                         }
                         ai
@@ -3319,6 +3391,11 @@ fn play_game(
             }
         })
         .collect();
+    // A target guides this player's strategy. Every major still takes
+    // part in the regular World Congress, including field and rival seats.
+    for &pid in &majors {
+        ais[pid].enable_tournament_ballots();
+    }
     // ⭐ `--no-kept-yields` / `--audit-kept-yields`: see `VIEW_YIELDS`.
     if let Some(&mode) = VIEW_YIELDS.get() {
         for ai in &mut ais {
@@ -3588,6 +3665,7 @@ fn play_game(
             row.cpu_secs = cpu_secs;
             row.victories_off = closed.clone();
             row.trajectory = trajectories[seat].clone();
+            row.host_only_off = std::mem::take(&mut host_only_off[seat]);
             row.trace = std::mem::take(&mut traces[seat]);
             row.edge_marks = std::mem::take(&mut edge_marks[seat]);
             row.project_turns = std::mem::take(&mut project_turns[seat]);
@@ -3606,8 +3684,8 @@ fn play_game(
             row.claim_crossings = claims.map();
             row.unit_turns = Some(claims.unit_turns);
             row.unordered_unit_turns = Some(claims.unordered_unit_turns);
-            row.player_target = civvis::ai::player::target_for(seed, index, &profile.target_mix)
-                .map_or("civvis", |target| target.as_str())
+            row.player_target = request(index)
+                .map_or("civvis", VictoryTarget::as_str)
                 .to_string();
             row.difficulty = difficulty.clone();
             row.techs_150 = Some(
@@ -3753,6 +3831,7 @@ fn row_for_seat(
         player_target: String::new(),
         victory_portfolio: None,
         trajectory: Vec::new(),
+        host_only_off: Vec::new(),
         trace: Vec::new(),
         project_turns: BTreeMap::new(),
         rival_war_turns: Vec::new(),
@@ -3815,6 +3894,8 @@ fn row_for_seat(
         siege_wall_promotions: counter("siege-promotions:walls"),
         settlers_captured: counter("captured:settler"),
         builders_captured: counter("captured:builder"),
+        settlers_lost_to_barbarians: Some(counter("lost_to_barbarians:settler")),
+        builders_lost_to_barbarians: Some(counter("lost_to_barbarians:builder")),
         religious_lost: counter("religious_lost_to_barbarians"),
         pillages: counter("pillages"),
         raid_settler_prizes: counter("raid_prize:settler"),
@@ -8343,6 +8424,11 @@ fn usage() -> ! {
          Pass its original setup flags. Writes one diagnostic JSON document to a new --out path.\n       \
          [--replay-flip SEAT:TAG] toggles one gene outside a version family on one measured seat \
          after the original draw. Requires --replay-game. Seats start at zero.\n       \
+         [--replay-target SEAT:LANE] replaces one measured seat's request with an enabled victory \
+         or civvis after the draw. Requires --replay-game.\n       \
+         [--replay-family SEAT:TAG=on|off] selects exactly this version (on) or clears its whole \
+         family (off) on one measured seat after the draw. Requires --replay-game. Choose at most \
+         one of --replay-flip, --replay-target and --replay-family.\n       \
          the same games the slow way: [--no-kept-yields] derives every city yield a planning view is asked \
          for instead of keeping it between the plan's passes; [--audit-kept-yields] keeps them, derives every \
          reused one again and panics on a difference; neither changes a row\n       \
@@ -8353,7 +8439,7 @@ fn usage() -> ! {
          on native scored competitions, the only recurring native route to the {DIPLOMATIC_VICTORY_POINTS} \
          Diplomatic Victory Points that lane needs)\n       \
          the fidelity run, NOT a screen: [--deployment-genome] every measured seat plays the genome the ledger ships, no gene is screened, and the file prices nothing — the shape `civ6_trajectory_fidelity.py` compares against the live seat\n       \
-         [--live-genome FILE] set unscreened genes from why.log, a run summary or a literal tag list. Older live records lack production flags and use this build's production defaults.
+         [--live-genome FILE] set unscreened genes from why.log, a run summary or a literal tag list. Older live records lack production flags and use this build's production defaults. [--host-only-p P] every measured seat keeps each host-only gene (on in every seat, never screened) with probability P and switches the rest off, writing them on the row as `host_only_off`, to price them.
        gene_screen --analyze PATH [PATH ...] [--json OUT] [--interactions] [--denial] [--top N] [--by-civ TAG] [--mask KEY]\n       \
          --mask KEY reads only the games that closed exactly those lanes: none, diplomatic, diplomatic+religious, ...\n       \
          gene_screen --list",
@@ -8379,8 +8465,16 @@ fn main() {
         std::process::exit(2);
     }
     let games_to_play = number(&args, "--games", 200).max(1) as usize;
-    let replay_game =
-        (present(&args, "--replay-game") || present(&args, "--replay-flip")).then(|| {
+    let replay_flags = [
+        "--replay-game",
+        "--replay-flip",
+        "--replay-target",
+        "--replay-family",
+    ];
+    let replay_game = replay_flags
+        .iter()
+        .any(|flag| present(&args, flag))
+        .then(|| {
             replay::index(&args, games_to_play).unwrap_or_else(|error| {
                 eprintln!("gene_screen: {error}");
                 std::process::exit(2);
@@ -8963,6 +9057,22 @@ fn main() {
             }
         }
     }
+    // ⭐ `--host-only-p`: see `HOST_ONLY_KEEP`.
+    if let Some(p) = text(&args, "--host-only-p") {
+        let keep = p
+            .parse::<f64>()
+            .ok()
+            .filter(|keep| *keep > 0.0 && *keep < 1.0)
+            .unwrap_or_else(|| {
+                eprintln!("--host-only-p must be strictly between 0 and 1, got {p}");
+                std::process::exit(2);
+            });
+        eprintln!(
+            "host-only: every measured seat keeps each of {} host-only genes with probability {keep}",
+            civvis::ai::host_only_tags().len()
+        );
+        let _ = HOST_ONLY_KEEP.set(keep);
+    }
     let screened: Vec<bool> = match text(&args, "--genes") {
         _ if deployment_genome => vec![false; genes.len()],
         None => vec![true; genes.len()],
@@ -9049,23 +9159,49 @@ fn main() {
 
     // Validate before opening the output. Both the field and the rivals
     // rotate with the original worker index.
-    let replay_flip = replay_game.and_then(|game| {
-        text(&args, "--replay-flip").map(|value| {
-            let pinned = pinned_seats(players, game, &field);
-            replay::Flip::parse(&value, &tags, &families, |seat| {
-                seat < players
-                    && pinned[seat].is_none()
-                    && !(rivals && rival_offset(players, game, rival_chairs, seat).is_some())
-            })
-            .unwrap_or_else(|error| {
+    let no_changes = (None, None, None);
+    let (replay_flip, replay_target, replay_family) = replay_game.map_or(no_changes, |game| {
+        let pinned = pinned_seats(players, game, &field);
+        let measured = |seat: usize| {
+            seat < players
+                && pinned[seat].is_none()
+                && !(rivals && rival_offset(players, game, rival_chairs, seat).is_some())
+        };
+        let flip = text(&args, "--replay-flip").map(|value| {
+            replay::Flip::parse(&value, &tags, &families, measured).unwrap_or_else(|error| {
                 eprintln!("gene_screen: {error}");
                 std::process::exit(2);
             })
-        })
+        });
+        let target = text(&args, "--replay-target").map(|value| {
+            let seed = start_seed + game as u64;
+            let enabled = victory_mask
+                .as_ref()
+                .map_or(victories, |mask| mask.apply(seed, victories));
+            replay::Target::parse(&value, seed, &target_mix, enabled, measured).unwrap_or_else(
+                |error| {
+                    eprintln!("gene_screen: {error}");
+                    std::process::exit(2);
+                },
+            )
+        });
+        let family = text(&args, "--replay-family").map(|value| {
+            replay::Family::parse(&value, &tags, &families, measured).unwrap_or_else(|error| {
+                eprintln!("gene_screen: {error}");
+                std::process::exit(2);
+            })
+        });
+        (flip, target, family)
     });
     let out_path = text(&args, "--out").unwrap_or_else(|| match replay_game {
         Some(game) if replay_flip.is_some() => {
             format!("gene_screen-replay-{start_seed}-{game}-flip.json")
+        }
+        Some(game) if replay_target.is_some() => {
+            format!("gene_screen-replay-{start_seed}-{game}-target.json")
+        }
+        Some(game) if replay_family.is_some() => {
+            format!("gene_screen-replay-{start_seed}-{game}-family.json")
         }
         Some(game) => format!("gene_screen-replay-{start_seed}-{game}.json"),
         None => format!("gene_screen-{start_seed}.jsonl"),
@@ -9329,9 +9465,27 @@ fn main() {
         let seed = start_seed + game as u64;
         println!("replaying game {game} of {games_to_play}, seed {seed}");
         let mut genomes = draw(game);
-        let change = replay_flip.map(|flip| flip.apply(&mut genomes));
-        let rows = play_game(&profile, &genes, game, seed, &genomes);
-        replay::write(&mut out, &header, games_to_play, game, &rows, change).expect("write replay");
+        let change = replay_flip
+            .map(|flip| flip.apply(&mut genomes))
+            .or_else(|| replay_family.map(|family| family.apply(&mut genomes)));
+        let rows = play_game_with_target(
+            &profile,
+            &genes,
+            game,
+            seed,
+            &genomes,
+            replay_target.as_ref(),
+        );
+        replay::write(
+            &mut out,
+            &header,
+            games_to_play,
+            game,
+            &rows,
+            change,
+            replay_target.as_ref(),
+        )
+        .expect("write replay");
         out.flush().expect("flush replay");
         println!("diagnostic replay written to {out_path}");
         return;
@@ -9762,6 +9916,7 @@ mod tests {
             player_target: String::new(),
             victory_portfolio: None,
             trajectory: Vec::new(),
+            host_only_off: Vec::new(),
             trace: Vec::new(),
             project_turns: BTreeMap::new(),
             rival_war_turns: Vec::new(),
@@ -9833,6 +9988,8 @@ mod tests {
             siege_wall_promotions: 0,
             settlers_captured: 0,
             builders_captured: 0,
+            settlers_lost_to_barbarians: None,
+            builders_lost_to_barbarians: None,
             religious_lost: 0,
             pillages: 0,
             raid_settler_prizes: 0,
@@ -9869,10 +10026,11 @@ mod tests {
         let mut row = test_row(17, 0, "1", true);
         row.seed = header.start_seed + 17;
         let mut bytes = Vec::new();
-        replay::write(&mut bytes, &header, 625, 17, &[row], None).unwrap();
+        replay::write(&mut bytes, &header, 625, 17, &[row], None, None).unwrap();
         let doc: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
         assert_eq!(doc["kind"], "gene_screen_replay");
         assert!(doc.get("flip").is_none());
+        assert!(doc.get("target").is_none());
         assert_eq!(doc["batch_games"], 625);
         assert_eq!(doc["game"], 17);
         assert_eq!(doc["seed"], doc["rows"][0]["seed"]);
@@ -9897,9 +10055,10 @@ mod tests {
             let mut row = test_row(17, 1, &genome_string(&genomes[1]), true);
             row.seed = header.start_seed + 17;
             let mut bytes = Vec::new();
-            replay::write(&mut bytes, &header, 625, 17, &[row], Some(change)).unwrap();
+            replay::write(&mut bytes, &header, 625, 17, &[row], Some(change), None).unwrap();
             let doc: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
             assert_eq!(doc["kind"], "gene_screen_replay_flip");
+            assert!(doc.get("target").is_none());
             assert_eq!(
                 doc["flip"],
                 serde_json::json!({
@@ -9911,6 +10070,67 @@ mod tests {
             assert!(serde_json::from_slice::<Header>(&bytes).is_err());
         }
         assert_eq!(genomes, original);
+    }
+
+    #[test]
+    fn a_replay_family_records_one_choice_outside_screen_rows() {
+        let header = test_header(&["grain", "fruit", "fruit-2"]);
+        let groups = families_of(&header.genes);
+        let mut genomes = [vec![true, true, false]];
+        for (setting, bits, before, after) in [
+            ("on", "101", Some("fruit"), Some("fruit-2")),
+            ("off", "100", Some("fruit-2"), None),
+            ("off", "100", None, None),
+        ] {
+            let value = format!("0:fruit-2={setting}");
+            let family = replay::Family::parse(&value, &header.genes, &groups, |s| s == 0).unwrap();
+            let change = family.apply(&mut genomes);
+            assert_eq!(genome_string(&genomes[0]), bits);
+            let mut row = test_row(17, 0, bits, true);
+            row.seed = header.start_seed + 17;
+            let mut bytes = Vec::new();
+            replay::write(&mut bytes, &header, 625, 17, &[row], Some(change), None).unwrap();
+            let doc: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(doc["kind"], "gene_screen_replay_family");
+            assert!(doc.get("flip").is_none() && doc.get("target").is_none());
+            assert_eq!(
+                doc["family"],
+                serde_json::json!({
+                    "seat": 0, "tag": "fruit-2", "enabled": setting == "on",
+                    "members": ["fruit", "fruit-2"], "before": before, "after": after
+                })
+            );
+            assert_eq!(doc["rows"][0]["genome"], bits);
+            assert!(serde_json::from_slice::<Row>(&bytes).is_err());
+            assert!(serde_json::from_slice::<Header>(&bytes).is_err());
+        }
+    }
+
+    #[test]
+    fn a_replay_target_records_the_draw_and_canonical_request_outside_screen_rows() {
+        let header = test_header(&["sample"]);
+        let mut row = test_row(17, 0, "1", true);
+        row.seed = header.start_seed + 17;
+        let target = replay::Target::parse(
+            "0:diplomacy",
+            row.seed,
+            &[None],
+            civvis::game::VictoryConditions::default(),
+            |seat| seat == 0,
+        )
+        .unwrap();
+        let mut bytes = Vec::new();
+        replay::write(&mut bytes, &header, 625, 17, &[row], None, Some(&target)).unwrap();
+        let doc: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(doc["kind"], "gene_screen_replay_target");
+        assert!(doc.get("flip").is_none());
+        assert_eq!(
+            doc["target"],
+            serde_json::json!({"seat": 0, "before": "civvis", "after": "diplomatic"})
+        );
+        assert_eq!(doc["rows"][0]["genome"], "1");
+        assert!(serde_json::from_slice::<Row>(&bytes).is_err());
+        assert!(serde_json::from_slice::<Header>(&bytes).is_err());
     }
 
     /// A synthetic screen: `games` games of three seats over `k` genes, every
@@ -11673,6 +11893,30 @@ mod tests {
         assert_eq!(game.barbarian_difficulty, "deity");
         assert_eq!(game.difficulty, normal_rung);
         assert!(game.players.iter().any(|player| player.is_barbarian));
+    }
+
+    /// The tournament's Barbarians know what half of a live Deity table's
+    /// AIs know by each turn: no seat here plays Deity, so the rung has to
+    /// bring that field with it (`DifficultySpec::barb_field_techs`). A
+    /// normal game's rung carries no clock.
+    #[test]
+    fn tournament_barbarians_keep_the_deity_fields_clock() {
+        let options = GameOptions::new(2, 12, 10, 42, 5, 0);
+        let normal = Game::new_with(options.clone());
+        assert!(
+            normal.rules.difficulties[normal.barbarian_difficulty.as_str()]
+                .barb_field_techs
+                .is_empty()
+        );
+        let game = Game::new_with(tournament_options(options));
+        let clock = &game.rules.difficulties[SCREEN_BARBARIAN_DIFFICULTY].barb_field_techs;
+        assert!(
+            clock.len() > 60,
+            "the tournament's barbarian rung lost its field clock ({} entries)",
+            clock.len()
+        );
+        assert!(clock.keys().all(|tech| game.rules.techs.contains_key(tech)));
+        assert!(clock.values().all(|turn| (1..=250).contains(turn)));
     }
 
     #[test]

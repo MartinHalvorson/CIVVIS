@@ -3,6 +3,29 @@
 use super::visibility::{GridSight, SightSet};
 use super::*;
 
+/// A grid visits positions in the same order as the map of sightings.
+/// Walk past each earlier coordinate once. The border pass can ask about an
+/// earlier position again, so a backwards query uses the original lookup
+/// and leaves the forward walk in place.
+fn tile_memory_reader<'a, T>(memory: &'a BTreeMap<Pos, T>) -> impl FnMut(&Pos) -> Option<&'a T> {
+    let mut entries = memory.iter();
+    let mut next = entries.next();
+    let mut last = None;
+    move |pos| {
+        if last.is_some_and(|previous| *pos < previous) {
+            return memory.get(pos);
+        }
+        last = Some(*pos);
+        while let Some((key, value)) = next {
+            if key >= pos {
+                return (key == pos).then_some(value);
+            }
+            next = entries.next();
+        }
+        None
+    }
+}
+
 impl Game {
     /// `rules` plus the synthetic unknown terrain the decision view needs.
     /// Every seat builds a view every turn, and adding that one terrain to a
@@ -79,10 +102,12 @@ impl Game {
                 }
                 tiles
             });
-        let known = |pos: &Pos| -> Option<&RememberedTile> {
-            match &merged {
-                Some(tiles) => tiles.get(pos).map(|(_, tile)| *tile),
-                None => self.players[pid].remembered_tiles.get(pos),
+        let mut personal = tile_memory_reader(&self.players[pid].remembered_tiles);
+        let mut shared = merged.as_ref().map(tile_memory_reader);
+        let mut known = |pos: &Pos| -> Option<&RememberedTile> {
+            match &mut shared {
+                Some(read) => read(pos).map(|(_, tile)| *tile),
+                None => personal(pos),
             }
         };
         let mut remembered = BTreeMap::new();
@@ -535,12 +560,9 @@ impl Game {
     /// looked at, twice a call, and that was 2.5% of a gene-screen game
     /// (`docs/SIMULATOR_PERFORMANCE.md`, 2026-11-15).
     ///
-    /// The flood itself is untouched, down to the tile writes it opens: the
-    /// grid's epoch moves once for every `get_mut`, a cache elsewhere may
-    /// compare that number, and the set this replaces decided which
-    /// neighbours got one. `grow_player_frontier_by_ordered_set` is the old
-    /// body, kept for the test that compares the two tile by tile and epoch
-    /// for epoch.
+    /// The indexed walk must preserve even the writes that end up changing
+    /// nothing. A query can depend on the order of those writes as well as
+    /// on the final terrain. The ordered-set test compares both.
     pub fn grow_player_frontier(&mut self, depth: u32) {
         for tile in self
             .map
@@ -551,6 +573,62 @@ impl Game {
             tile.assumed_traversable = false;
             tile.assumed_navigable = false;
         }
+        if depth == 0 {
+            return;
+        }
+        let Some((neighbors, mut edits)) = self.map.indexed_edits() else {
+            return self.grow_frontier_by_position(depth);
+        };
+        let mut land = Vec::new();
+        let mut sea = Vec::new();
+        let mut seen = vec![[false; 2]; edits.tiles().len()];
+        for (index, tile) in edits.tiles().iter().enumerate() {
+            if self.rules.is_unknown(tile) {
+                continue;
+            }
+            if !self.rules.is_water(tile) {
+                seen[index][0] = true;
+                land.push(index);
+            } else if self.rules.is_passable(tile) {
+                seen[index][1] = true;
+                sea.push(index);
+            }
+        }
+        let mut next = Vec::new();
+        for (domain, mut edge) in [land, sea].into_iter().enumerate() {
+            for _ in 0..depth {
+                next.clear();
+                for &index in &edge {
+                    for &neighbor in neighbors[index].as_slice() {
+                        let neighbor = neighbor as usize;
+                        if seen[neighbor][domain] {
+                            continue;
+                        }
+                        // A known tile of the other domain was opened on
+                        // every visit, but was never put on the next edge.
+                        let tile = edits.open(neighbor);
+                        if tile.terrain != crate::name!("unknown") {
+                            continue;
+                        }
+                        if domain == 0 {
+                            tile.assumed_traversable = true;
+                        } else {
+                            tile.assumed_navigable = true;
+                        }
+                        seen[neighbor][domain] = true;
+                        next.push(neighbor);
+                    }
+                }
+                if next.is_empty() {
+                    break;
+                }
+                std::mem::swap(&mut edge, &mut next);
+            }
+        }
+    }
+
+    /// Replaced topology or grid, or a tile with no matching slot.
+    fn grow_frontier_by_position(&mut self, depth: u32) {
         let mut seen = vec![false; self.map.tiles.len()];
         for water in [false, true] {
             seen.fill(false);

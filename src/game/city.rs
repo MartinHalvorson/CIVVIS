@@ -23,6 +23,7 @@ mod district_sites;
 /// Districts: families, yields, housing and amenity, and adjacency. See
 /// `game/city/districts.rs`.
 mod districts;
+mod mining_civilizations;
 /// Appeal and national parks. See `game/city/parks.rs`.
 mod parks;
 /// The production catalogue: what a city may produce, its costs, and what
@@ -55,9 +56,8 @@ impl Game {
             return false;
         }
         let t = &self.map.tiles[&u.pos];
-        // Founding clears the centre tile's feature, so a Settler standing on
-        // a natural wonder would erase it. Oasis likewise ships
-        // `Settlement=false`; Civ VI blocks both sites outright. So do the four
+        // Natural wonders and Oasis block settlement outright
+        // (`Features.Settlement=false`). So do the four
         // fire features (`GranColombia_Maya_Expansion2.xml`, `Features`): no
         // city on burning or burnt ground until it has regrown.
         if self.rules.is_water(t)
@@ -98,7 +98,7 @@ impl Game {
             return (*max).max(0);
         }
         let built = self.city_built_wall_hp(city);
-        if self.tree_effect(city.owner, "urban_defenses") > 0.0 {
+        if self.tree_effect(city.owner, crate::name!("urban_defenses")) > 0.0 {
             built.max(400)
         } else {
             built
@@ -374,6 +374,24 @@ impl Game {
         yields
     }
 
+    fn add_pasture_research(&self, pid: usize, yields: &mut Yields) {
+        yields.food += self.tree_effect(pid, crate::name!("pasture_food"));
+        yields.production += self.tree_effect(pid, crate::name!("pasture_production"));
+    }
+
+    /// The line attributed to a Pasture in a live tile's breakdown. Keep
+    /// host adjustments and unrelated bonuses in the ground total only.
+    pub(crate) fn pasture_yields(&self, tile: &crate::world::Tile, owner: Option<usize>) -> Yields {
+        if tile.pillaged || self.tile_pays_nothing(tile) {
+            return Yields::default();
+        }
+        let mut yields = self.rules.improvements[crate::name!("pasture")].yields;
+        if let Some(pid) = owner {
+            self.add_pasture_research(pid, &mut yields);
+        }
+        yields
+    }
+
     pub(super) fn player_tile_yields(
         &self,
         pid: usize,
@@ -383,6 +401,23 @@ impl Game {
         if self.tile_pays_nothing(tile) {
             return Yields::default();
         }
+        // A citizen in Xi’an worked the same Plains for 1/1 on turns 7–8
+        // and 2/2 on turn 9 when Animal Husbandry revealed Horses. Project
+        // the owner's knowledge before applying resource-dependent bonuses
+        // or drought. The deposit and any existing improvement stay put.
+        let ground;
+        let tile = if tile
+            .resource
+            .is_some_and(|resource| !self.resource_visible_to(pid, resource.as_str()))
+        {
+            ground = crate::world::Tile {
+                resource: None,
+                ..*tile
+            };
+            &ground
+        } else {
+            tile
+        };
         // Count the player's active Nazca Lines while reading the ground.
         // Apply each bonus after the improvement in the original yield order.
         let nazca_line = crate::name!("nazca_line");
@@ -400,15 +435,14 @@ impl Game {
             }
         });
         match tile.improvement.as_deref() {
-            Some("mine") => yields.production += self.tree_effect(pid, "mine_production"),
-            Some("pasture") => {
-                yields.food += self.tree_effect(pid, "pasture_food");
-                yields.production += self.tree_effect(pid, "pasture_production");
+            Some("mine") => yields.add(self.mine_yield_changes(pid)),
+            Some("pasture") => self.add_pasture_research(pid, &mut yields),
+            Some("quarry") => {
+                yields.production += self.tree_effect(pid, crate::name!("quarry_production"))
             }
-            Some("quarry") => yields.production += self.tree_effect(pid, "quarry_production"),
             Some("plantation") => {
-                yields.food += self.tree_effect(pid, "plantation_food");
-                yields.gold += self.tree_effect(pid, "plantation_gold");
+                yields.food += self.tree_effect(pid, crate::name!("plantation_food"));
+                yields.gold += self.tree_effect(pid, crate::name!("plantation_gold"));
                 let hacienda_name = crate::name!("hacienda");
                 let adjacent_haciendas = self
                     .nbrs(pos)
@@ -439,17 +473,18 @@ impl Game {
                 }
             }
             Some("camp") => {
-                yields.food += self.tree_effect(pid, "camp_food");
-                yields.production += self.tree_effect(pid, "camp_production");
-                yields.gold += self.tree_effect(pid, "camp_gold");
+                yields.food += self.tree_effect(pid, crate::name!("camp_food"));
+                yields.production += self.tree_effect(pid, crate::name!("camp_production"));
+                yields.gold += self.tree_effect(pid, crate::name!("camp_gold"));
             }
             Some("fishing_boats") => {
-                yields.food += self.tree_effect(pid, "fishing_boats_food");
-                yields.gold += self.tree_effect(pid, "fishing_boats_gold");
+                yields.food += self.tree_effect(pid, crate::name!("fishing_boats_food"));
+                yields.gold += self.tree_effect(pid, crate::name!("fishing_boats_gold"));
                 // Colonialism's +1 Production (Improvement_BonusYieldChanges,
                 // the row a duplicate Id hid from the audit — see
                 // civ6_fidelity.py TABLE_KEYS).
-                yields.production += self.tree_effect(pid, "fishing_boats_production");
+                yields.production +=
+                    self.tree_effect(pid, crate::name!("fishing_boats_production"));
                 // Each adjacent Seastead lifts its neighbouring Fishing Boats.
                 let seastead_name = crate::name!("seastead");
                 let adjacent_seasteads = self
@@ -493,10 +528,11 @@ impl Game {
                     adjacent_reefs * effects.get("adjacent_reef_culture").copied().unwrap_or(0.0);
             }
             Some("lumber_mill") => {
-                yields.production += self.tree_effect(pid, "lumber_mill_production");
+                yields.production += self.tree_effect(pid, crate::name!("lumber_mill_production"));
             }
             Some("oil_well" | "offshore_oil_rig") => {
-                yields.production += self.tree_effect(pid, "oil_improvement_production");
+                yields.production +=
+                    self.tree_effect(pid, crate::name!("oil_improvement_production"));
             }
             Some("farm") => {
                 let adjacent_farms = self
@@ -512,12 +548,12 @@ impl Game {
                 // TECH_REPLACEABLE_PARTS; Farms_MechanizedAdjacency then pays
                 // +1 per Farm. The second replaces the first rather than
                 // stacking with it, exactly as Stirrups does to the Kurgan.
-                let mechanized = self.tree_effect(pid, "farm_adjacency_food");
+                let mechanized = self.tree_effect(pid, crate::name!("farm_adjacency_food"));
                 if mechanized > 0.0 {
                     yields.food += adjacent_farms * mechanized;
                 } else {
                     yields.food += (adjacent_farms / 2.0).floor()
-                        * self.tree_effect(pid, "farm_pair_adjacency_food");
+                        * self.tree_effect(pid, crate::name!("farm_pair_adjacency_food"));
                 }
             }
             Some("pairidaeza") => {
@@ -562,7 +598,7 @@ impl Game {
             }
             Some("sphinx") => {
                 let effects = &self.rules.improvements["sphinx"].effects;
-                yields.culture += self.tree_effect(pid, "sphinx_culture");
+                yields.culture += self.tree_effect(pid, crate::name!("sphinx_culture"));
                 if matches!(
                     tile.feature.as_deref(),
                     Some("floodplains" | "grassland_floodplains" | "plains_floodplains")
@@ -885,7 +921,7 @@ impl Game {
                         .unwrap_or(0.0);
             }
             Some("ziggurat") => {
-                yields.culture += self.tree_effect(pid, "ziggurat_culture");
+                yields.culture += self.tree_effect(pid, crate::name!("ziggurat_culture"));
                 if tile.has_river() {
                     yields.culture += self.rules.improvements["ziggurat"]
                         .effects
@@ -903,7 +939,8 @@ impl Game {
                             && !self.map.tiles[neighbor].pillaged
                     })
                     .count() as f64;
-                yields.culture += adjacent * self.tree_effect(pid, "great_wall_culture_adjacency");
+                yields.culture +=
+                    adjacent * self.tree_effect(pid, crate::name!("great_wall_culture_adjacency"));
                 yields.gold += adjacent
                     * self.rules.improvements["great_wall"]
                         .effects
@@ -1640,7 +1677,10 @@ impl Game {
     /// and so `civvis-orders --dump-mirror` can print it per plot beside the
     /// host's own reading.
     pub fn workable_tile_yields(&self, pos: Pos) -> Yields {
-        let mut yields = self.modeled_tile_yields(pos);
+        self.corrected_tile_yields(pos, self.modeled_tile_yields(pos))
+    }
+
+    fn corrected_tile_yields(&self, pos: Pos, mut yields: Yields) -> Yields {
         // A mirrored board pays the tile what the host pays it; see
         // `observed_tile_yield_adjustments`. Empty on a native game.
         if let Some(adjustment) = self.observed_tile_yield_adjustments.get(&pos) {
@@ -1681,12 +1721,21 @@ impl Game {
     /// mirror measures the host's per-plot export against.
     pub fn modeled_tile_yields(&self, pos: Pos) -> Yields {
         crate::game::remembered(&self.query_memo.tile_yields, pos, || {
-            self.modeled_tile_yields_uncached(pos)
+            self.modeled_tile_yields_uncached(&self.map.tiles[&pos])
         })
     }
 
-    fn modeled_tile_yields_uncached(&self, pos: Pos) -> Yields {
-        let tile = &self.map.tiles[&pos];
+    /// Project a still-hidden deposit as bare ground before applying drought,
+    /// flooding and other rules. Subtracting a resource from the finished
+    /// total can leave negative yields. Keep this out of the position cache.
+    pub(crate) fn unrevealed_tile_yields(&self, tile: &crate::world::Tile) -> Yields {
+        let mut visible = *tile;
+        visible.resource = None;
+        self.corrected_tile_yields(tile.pos, self.modeled_tile_yields_uncached(&visible))
+    }
+
+    fn modeled_tile_yields_uncached(&self, tile: &crate::world::Tile) -> Yields {
+        let pos = tile.pos;
         let owner = tile
             .owner_city
             .and_then(|city| self.cities.get(&city))
@@ -1701,6 +1750,16 @@ impl Game {
         owner
             .map(|pid| self.player_tile_yields(pid, pos, &unworked))
             .unwrap_or_else(|| self.ground_tile_yields(pos, &unworked))
+    }
+
+    /// An omniscient observation reads yields and appeal across the entire
+    /// map. Reserve the active yield memo once and batch the appeal queries
+    /// that do not need city or player modifiers.
+    pub(crate) fn prepare_map_tile_queries(&self) {
+        if let Some(yields) = self.query_memo.tile_yields.borrow_mut().as_mut() {
+            yields.reserve(self.map.tiles.len().saturating_sub(yields.len()));
+        }
+        self.prepare_unowned_appeal();
     }
 
     /// Open a memo scope for the expensive read-only queries.
@@ -2207,12 +2266,24 @@ impl Game {
         center.food = center.food.max(2.0);
         center.production = center.production.max(1.0);
         ys.add(center);
-        let citizen_plan = self.city_citizen_plan_weighted(cid, weights);
-        let employed = citizen_plan.worked_tiles.len() + citizen_plan.specialists.len();
+        ys.add(self.desert_center_yields(city.owner, city.pos));
+        // A public rival city has just its free center in owned_tiles and
+        // no buildings to offer specialist slots. No choice of weights can
+        // employ anyone there. A recorded assignment still takes precedence.
+        let (worked_tiles, specialists) = if city.owned_tiles.as_slice() == [city.pos]
+            && city.buildings.is_empty()
+            && !self.observed_city_worked_tiles.contains_key(&cid)
+        {
+            (Vec::new(), Vec::new())
+        } else {
+            let plan = self.city_citizen_plan_weighted(cid, weights);
+            (plan.worked_tiles, plan.specialists)
+        };
+        let employed = worked_tiles.len() + specialists.len();
         // Collectivism's COLLECTIVISM_FARM_FOOD_MODIFIER is a plot yield on
         // Farm plots, so it is paid where a citizen works one.
         let farm_food = self.policy_effect(city.owner, crate::name!("farm_food"));
-        for pos in citizen_plan.worked_tiles {
+        for pos in worked_tiles {
             ys.add(self.workable_tile_yields(pos));
             if farm_food != 0.0 {
                 let tile = &self.map.tiles[&pos];
@@ -2221,9 +2292,9 @@ impl Game {
                 }
             }
         }
-        if !citizen_plan.specialists.is_empty() {
+        if !specialists.is_empty() {
             let specialist_jobs = self.city_specialist_jobs(city);
-            for family in citizen_plan.specialists {
+            for family in specialists {
                 if let Some((_, specialist_yields)) = specialist_jobs
                     .iter()
                     .find(|(district, _)| district == &family)
@@ -2336,8 +2407,18 @@ impl Game {
     pub(crate) fn city_yields_from_palace(
         &self,
         cid: u32,
+        ys: Yields,
+        apply_observation: bool,
+    ) -> Yields {
+        self.city_yields_for_training(cid, ys, apply_observation, None)
+    }
+
+    fn city_yields_for_training(
+        &self,
+        cid: u32,
         mut ys: Yields,
         apply_observation: bool,
+        training: Option<bool>,
     ) -> Yields {
         let city = &self.cities[&cid];
         if self.city_has_palace(city) {
@@ -2959,6 +3040,21 @@ impl Game {
         // "+7 from Worked Tiles", total 7, while the model paid it **0**.
         let band = band + (Self::loyalty_yield_mult(city.loyalty) - 1.0) * 100.0;
         pct.production += band;
+        // TRAIT_LESS_UNIT_PRODUCTION is on the city's Production ledger.
+        // At t44 of civvis-t11-20261208T215049Z a Settler earned 11 base
+        // with -10% Amenities and -30% here, giving 6.6. Colonization
+        // then applied to that rate, for 10 progress. The building penalty
+        // instead belongs to item_prod_mult and leaves the ledger alone.
+        if self.owns_civ_unique(city.owner, "Mali")
+            && training.unwrap_or_else(|| {
+                matches!(
+                    city.queue.first(),
+                    Some(Item::Unit { .. } | Item::Formation { .. })
+                )
+            })
+        {
+            pct.production -= 30.0;
+        }
         pct.gold += band;
         pct.science += band;
         pct.culture += band;
@@ -3302,7 +3398,7 @@ impl Game {
         let park = crate::name!("national_park");
         let special_site = |name| {
             if name == park {
-                self.tree_effect(pid, "national_parks") > 0.0
+                self.tree_effect(pid, crate::name!("national_parks")) > 0.0
                     && self.national_park_site_at(pid, pos).is_some()
             } else {
                 name == industry && !natural_wonder && self.can_establish_industry(pid, pos)
@@ -3418,7 +3514,7 @@ impl Game {
                     && t.hills
                     && !seaside_volcanic
                     && !(*name == crate::name!("farm")
-                        && self.tree_effect(pid, "hill_farms") > 0.0))
+                        && self.tree_effect(pid, crate::name!("hill_farms")) > 0.0))
                 || (spec.removes_feature
                     && !feature_route
                     && t.feature
@@ -3919,6 +4015,9 @@ mod tests;
 
 #[cfg(test)]
 mod hidden_resource_improvement_tests;
+
+#[cfg(test)]
+mod hidden_resource_yield_tests;
 
 #[cfg(test)]
 mod hidden_resource_district_tests;

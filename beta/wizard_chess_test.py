@@ -29,6 +29,11 @@ please remove from civvis.ai"): the game is kept in the tree and is not
 published. Everything here reads and serves it from `beta/` itself, so it
 stays checked while it is off the site.
 
+The played game is run where it can have changed: on a pull request that
+touches what the game is made of (`INPUTS` below), on every push to `main`,
+and whenever this file is run by hand. On any other pull request it is
+skipped with a word saying so (`changed_paths.py`). The rest runs always.
+
     python3 beta/wizard_chess_test.py
 """
 
@@ -52,6 +57,7 @@ import urllib.request
 BETA = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(BETA))
 
+from changed_paths import untouched  # noqa: E402
 from verify import Devtools, find_chrome, free_port, fresh_profile, tether  # noqa: E402
 
 PAGE = (BETA / "chess.html").read_text(encoding="utf-8")
@@ -65,6 +71,37 @@ VENDORED = {
     "stockfish-18-lite-single.js": "5243fd9b276cab7dfe3ad1d43ab9ead73568fac76468c614242977a210c4a391",
     "stockfish-18-lite-single.wasm": "a8fbc05ec6920b56d7485826dcb02c5ffd2826bcbf751cf973046f237a9096f1",
 }
+
+
+#: Everything the played game runs on. The page loads its own folder and
+#: nothing else (`Page` below holds it to that, and `changed_paths_test.py`
+#: reads every address it loads), so a pull request that changes none of
+#: these cannot change what `Played` finds, and on such a pull request it
+#: stands down. It is all but a second of this file's six minutes on a
+#: hosted runner, where a browser draws the hall in software. `Rules` and
+#: `Page` take no time and run on every change; `Page` also reads the site
+#: list and `publish.sh`. `main` runs all of it on every push.
+INPUTS = (
+    "beta/chess.html",
+    "beta/chess/",
+    "beta/wizard_chess_test.py",
+    "beta/verify.py",
+    "beta/changed_paths.py",
+    ".github/workflows/tests.yml",
+)
+UNCHANGED = "this pull request changes nothing Wizard Chess is made of; main plays it on every push"
+
+# ★ THE BOARD IS DRAWN A THIRD AS WIDE AND AS TALL AS IT IS LAID OUT. The
+# browser here has no graphics card and draws every pixel in software, and the
+# page gives a frame at most a twentieth of a second of the game's time
+# (`dt` in game.js): where a frame takes half a second, the game runs at a
+# tenth of its speed, and the two played tests were ten minutes of every push
+# to `main` (586 s of that job's 801 s on 2026-12-13; 345 s on a laptop). The
+# page sizes its drawing from the device's pixel ratio, as it does on any
+# screen, so the browser is told the ratio is a third: the window, the layout
+# and every place a click lands are as they were, and a ninth of the pixels
+# are drawn (46 to 62 s on the same laptop). Nothing here reads a pixel.
+DRAWN = 1 / 3
 
 
 class Rules(unittest.TestCase):
@@ -149,6 +186,30 @@ class Page(unittest.TestCase):
         # Its range is read from what the engine says of itself.
         self.assertIn(r"option name UCI_Elo type spin default \d+ min (\d+) max (\d+)", engine)
 
+    def test_no_move_is_awaited_inside_one_call_to_the_browser(self):
+        # An arrow that hands `make`'s promise back to `evaluate` is awaited
+        # there, inside the sixty seconds a call is given, which a move on a
+        # slow runner can outlast (`Played.make` says what that cost).
+        played = pathlib.Path(__file__).read_text(encoding="utf-8").split("\nclass Played(unittest.TestCase):\n", 1)[1]
+        self.assertEqual(re.findall(r"=> *w\.make\(|=> *wizardChess\.make\(", played), [])
+        self.assertEqual(played.count("        self.make("), 2)
+
+    def test_the_played_board_is_drawn_small_and_laid_out_whole(self):
+        # `DRAWN` says why. The window's own size is left alone (0 and 0), the
+        # ratio is set before any page is opened (the page reads it once, as
+        # it starts), and the page still takes its drawing size from it.
+        played = pathlib.Path(__file__).read_text(encoding="utf-8").split("\nclass Played(unittest.TestCase):\n", 1)[1]
+        setting = ('cls.dev.call("Emulation.setDeviceMetricsOverride", '
+                   '{"width": 0, "height": 0, "deviceScaleFactor": DRAWN, "mobile": False})')
+        self.assertEqual(played.count("setDeviceMetricsOverride"), 1)
+        self.assertIn(setting, played)
+        self.assertLess(played.index(setting), played.index('"Page.navigate"'))
+        self.assertLess(played.index(setting), played.index("    def open(self):"))
+        self.assertTrue(0.1 <= DRAWN <= 0.5, DRAWN)
+        self.assertIn("this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));",
+                      (PARTS / "game.js").read_text(encoding="utf-8"))
+        self.assertIn('"--window-size=1440,900"', played)
+
     def test_it_is_set_aside_and_publish_leaves_it_here(self):
         # From 2026-11-23 `publish.sh` set the page at /wizard-chess/ with
         # its parts beside it. Set aside, it copies nothing of the game into
@@ -173,6 +234,8 @@ class Played(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
+        if untouched(*INPUTS):
+            raise unittest.SkipTest(UNCHANGED)
         cls.server = socketserver.TCPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=str(BETA)))
         cls.server.daemon_threads = True
         threading.Thread(target=cls.server.serve_forever, daemon=True).start()
@@ -206,6 +269,8 @@ class Played(unittest.TestCase):
         cls.dev = Devtools(target["webSocketDebuggerUrl"])
         cls.dev.call("Page.enable")
         cls.dev.call("Runtime.enable")
+        # Width and height 0 leave the window as it is: only the ratio changes.
+        cls.dev.call("Emulation.setDeviceMetricsOverride", {"width": 0, "height": 0, "deviceScaleFactor": DRAWN, "mobile": False})
         # A page nobody is looking at is not drawn, and nothing moves on it.
         cls.dev.call("Page.startScreencast", {"format": "jpeg", "quality": 10, "everyNthFrame": 6})
 
@@ -226,6 +291,26 @@ class Played(unittest.TestCase):
                 pass
             time.sleep(0.2)
         self.fail(f"never happened: {what} ({self.dev.console[-5:]})")
+
+    def make(self, uci: str, by: str, seconds: float = 300):
+        """A move played out to its end, however slowly the frames come.
+
+        `make` resolves when the move has been played out on the board, and
+        time on the page is the world's: where frames are slow, so is that.
+        Awaited inside the one call that asked for it, the move had the
+        sixty seconds any call to the browser is given, and on a slow runner
+        it did not always finish in them: `Runtime.evaluate never answered`,
+        the only failure this file had on `main` (9 of 199 runs) and the
+        only reason a gate run was ever run again (5 of 5 in the last 500).
+        So the move is started in one call and its end is waited for the way
+        everything else here is, by asking again. What is waited for is the
+        same promise, and a move that fails still fails here, with its reason.
+        """
+        ev = self.dev.evaluate
+        ev("(w => { window.madeHow = null; w.make(w.moveFromUci(w.game.position, '%s'), '%s')"
+           ".then(() => { window.madeHow = 'made'; }, error => { window.madeHow = String(error); }); })(wizardChess)" % (uci, by))
+        self.until("window.madeHow !== null", f"the move {uci} is played out", seconds=seconds)
+        self.assertEqual(ev("window.madeHow"), "made")
 
     def open(self):
         if not self.chrome:
@@ -266,6 +351,14 @@ class Played(unittest.TestCase):
         self.assertEqual(same[0], same[1])
         self.assertIn('"floor":', same[0])
         self.assertEqual(ev("(at => [at.at.x, at.at.y, at.at.z, at.yaw])(wizardChess.seat.headsetPlace())"), [0, 1.3, 5.8, 0])
+        # Drawn a third as wide and as tall as it is laid out, and laid out
+        # as it always was here: wider and taller than the page's two
+        # narrow-window rules.
+        wide, tall, drawn, ratio = ev("[innerWidth, innerHeight, wizardChess.seat.canvas.width, devicePixelRatio]")
+        self.assertGreater(wide, 860)
+        self.assertGreater(tall, 560)
+        self.assertAlmostEqual(ratio, DRAWN, places=3)
+        self.assertAlmostEqual(drawn / wide, DRAWN, delta=0.01)
         # The board is set, and the seat is White's.
         self.assertEqual(ev("[wizardChess.world.pieces.size, wizardChess.game.side, wizardChess.game.position.turn]"), [32, "w", "w"])
         # The engine wakes, and the slider is the range it gave.
@@ -499,7 +592,7 @@ class Played(unittest.TestCase):
         cost = ev("wizardChess.frameCost(5)")
         self.assertTrue(cost["ms"] > 0 and cost["drawnBy"] and cost["seat"] == "ride", cost)
         # Taken: the rider is thrown, and stands at the side of the board.
-        ev("(w => w.make(w.moveFromUci(w.game.position, 'd6e5'), 'b'))(wizardChess)")
+        self.make("d6e5", "b")
         self.until("wizardChess.seat.mode === 'aside'", "the rider is thrown and gets up", seconds=120)
         self.assertIn("thrown clear", ev("document.getElementById('said').textContent"))
         x, y, z = ev("wizardChess.seat.camera.position.toArray()")
@@ -538,7 +631,7 @@ class Played(unittest.TestCase):
         ev("wizardChess.heldMove = wizardChess.opponent.move; wizardChess.opponent.move = () => Promise.resolve(null)")
         ev("wizardChess.opponent.stop(), wizardChess.begin('w', ['a2a4', 'b7b5', 'a4b5', 'a7a6', 'b5a6', 'c8b7', 'a6b7', 'b8c6']), wizardChess.game.turn++")
         self.assertTrue(ev("wizardChess.rideSquare(49)"))
-        ev("(w => w.make(w.moveFromUci(w.game.position, 'b7a8q'), 'w'))(wizardChess)")
+        self.make("b7a8q", "w")
         self.until("wizardChess.game.played.length >= 9 && !wizardChess.game.busy", "the pawn crowns", seconds=120)
         self.assertEqual(ev("[wizardChess.world.ridden.userData.kind, wizardChess.seat.mode, wizardChess.seat.mounted === wizardChess.world.ridden, wizardChess.game.mount]"),
                          ["q", "ride", True, 8])

@@ -92,6 +92,72 @@ struct SpacePersonCall {
 }
 
 impl AdvancedAi {
+    /// The Great People screen separates recruitment from activation. Each
+    /// space specialist needs a completed Spaceport to *act*. In the native
+    /// 092403Z game we had 825 of Sagan's 660 points on t152, lost his offer
+    /// on t153 and opened our Spaceport on t157. Bank the person on the way
+    /// to the pad. Allow a paid bid only once we know Rocketry, when this
+    /// strategy also starts spending Production on the race.
+    ///
+    /// On the planning copy alone, lift a sole Spaceport requirement for the
+    /// same named offer. The ordinary recruit and patronage paths still check
+    /// the cost and reserves. The host checks the actual claim and retains
+    /// every activation requirement on the resulting unit.
+    pub fn native_plan_for_space_people(
+        &self,
+        planned: &mut Game,
+        state: &crate::mirror::StateSnapshot,
+    ) {
+        let pid = crate::game::MIRRORED_SEAT;
+        if !self.space_people_call_the_projects
+            || !planned.victory_conditions.science
+            || self.raced_target() != Some(VictoryTarget::Science)
+            || self.lane_lost
+            || state.turn != planned.turn
+        {
+            return;
+        }
+        let rocketry = planned.players[pid]
+            .techs
+            .contains(&crate::name!("rocketry"));
+        if !rocketry && !planned.players[pid].techs.contains(&crate::name!("flight")) {
+            return;
+        }
+        let (Some(offers), Some(costs)) = (&state.great_person_offers, &state.great_person_costs)
+        else {
+            return;
+        };
+        for &(kind, individual, _) in &SPACE_PEOPLE {
+            if planned.live_great_person_offer_blocker(pid, kind).is_none()
+                || planned.live_great_person_offer_individual(pid, kind) != Some(individual)
+                || !planned.great_person_class_offered_now(pid, kind)
+            {
+                continue;
+            }
+            let class = format!("GREAT_PERSON_CLASS_{}", kind.to_ascii_uppercase());
+            let (Some(offer), Some(&cost)) = (offers.get(&class), costs.get(&class)) else {
+                continue;
+            };
+            let named = offer
+                .individual
+                .as_deref()
+                .and_then(|name| name.strip_prefix("GREAT_PERSON_INDIVIDUAL_"));
+            if !named.is_some_and(|name| name.eq_ignore_ascii_case(individual))
+                || offer.required_district.as_deref() != Some("DISTRICT_SPACEPORT")
+                || offer.required_missing_building.is_some()
+                || offer.required_great_work.is_some()
+                || cost <= 0.0
+                || cost != planned.gp_cost(pid, kind)
+            {
+                continue;
+            }
+            let player = &mut planned.players[pid];
+            if rocketry || player.gpp.get(kind).is_some_and(|points| *points >= cost) {
+                player.live_great_person_offer_blockers.remove(kind);
+            }
+        }
+    }
+
     /// The space-race person this seat should earn now, if any. See the module.
     fn space_person_called(
         &self,

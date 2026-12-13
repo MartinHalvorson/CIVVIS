@@ -509,7 +509,7 @@ impl RecentRows {
     }
 }
 
-/// Consecutive sorted breadth-first rings from one globe tile.
+/// Consecutive breadth-first rings from one globe tile.
 ///
 /// The local table handles the common small radii. A caller that walks farther
 /// outward keeps this search's frontier and visited table, instead of
@@ -941,14 +941,24 @@ impl Sphere {
             return vec![center];
         }
         if radius <= RING_RADIUS {
-            // The ring is already in map order, so the disk comes out sorted
-            // without a pass over it.
-            return self
-                .ring_within(from, radius)
-                .iter()
-                .filter(|(_, distance)| *distance as i32 <= radius)
-                .map(|(pos, _)| *pos)
-                .collect();
+            let ring = self.ring_within(from, radius);
+            // At either table's outer edge every entry belongs. Keep the
+            // exact iterator length so collect can allocate the result once.
+            if radius == NEAR_RADIUS || radius == RING_RADIUS {
+                return ring.iter().map(|&(pos, _)| pos).collect();
+            }
+            // A filter hides the length. Reserve the centre and the 6k
+            // tiles of each flat hex ring k, capped at the table we read.
+            // Corners can leave room unused. Membership and map order still
+            // come entirely from the stored distances and positions.
+            let r = radius as usize;
+            let mut out = Vec::with_capacity(ring.len().min(1 + 3 * r * (r + 1)));
+            for &(pos, distance) in ring {
+                if distance as i32 <= radius {
+                    out.push(pos);
+                }
+            }
+            return out;
         }
         self.wide_disk(from, radius)
     }
@@ -1002,6 +1012,46 @@ impl Sphere {
         for pos in self.search_disk(from, radius) {
             visit(pos);
         }
+    }
+
+    /// Test the cached disk first. Beyond it, a membership test can take
+    /// each additional ring in discovery order and stop at the first hit.
+    /// As in [`Self::disk`], every cell belongs to at most one ring.
+    pub(crate) fn disk_any(
+        &self,
+        center: Pos,
+        radius: i32,
+        mut wanted: impl FnMut(Pos) -> bool,
+    ) -> bool {
+        let Some(from) = self.index_of(center) else {
+            return false;
+        };
+        if radius <= 0 {
+            return wanted(center);
+        }
+        for &(pos, distance) in self.ring_within(from, radius.min(RING_RADIUS)) {
+            if distance as i32 <= radius && wanted(pos) {
+                return true;
+            }
+        }
+        if radius <= RING_RADIUS {
+            return false;
+        }
+        let mut wide = self.wide_ring_search(from);
+        for _ in RING_RADIUS..radius {
+            if wide.frontier.is_empty() {
+                break;
+            }
+            wide.advance(self);
+            if wide
+                .frontier
+                .iter()
+                .any(|&cell| wanted(self.pos[cell as usize]))
+            {
+                return true;
+            }
+        }
+        false
     }
 
     /// [`Sphere::for_each_disk`], also handing each tile's distance from the
@@ -1270,37 +1320,33 @@ impl Sphere {
 }
 
 impl SphereRingSearch<'_> {
-    /// The next radius's tiles, sorted, or an empty vector after the globe's
-    /// diameter has been reached.
-    pub(crate) fn next_ring(&mut self) -> Vec<Pos> {
+    /// Visit each tile at the next radius once, in unspecified order. Return
+    /// the number visited, including any rejected by the caller. The ordered
+    /// single-radius query remains [`Sphere::ring`].
+    pub(crate) fn visit_next_ring(&mut self, mut visit: impl FnMut(Pos)) -> usize {
         if self.done {
-            return Vec::new();
+            return 0;
         }
         self.radius += 1;
         if self.radius <= RING_RADIUS {
-            return self
-                .sphere
-                .ring_within(self.from, self.radius)
-                .iter()
-                .filter(|(_, distance)| *distance as i32 == self.radius)
-                .map(|(pos, _)| *pos)
-                .collect();
+            let mut count = 0;
+            for &(pos, distance) in self.sphere.ring_within(self.from, self.radius) {
+                if i32::from(distance) == self.radius {
+                    visit(pos);
+                    count += 1;
+                }
+            }
+            return count;
         }
         let wide = self
             .wide
             .get_or_insert_with(|| self.sphere.wide_ring_search(self.from));
         wide.advance(self.sphere);
-        let frontier = &wide.frontier;
-        if frontier.is_empty() {
-            self.done = true;
-            return Vec::new();
+        self.done = wide.frontier.is_empty();
+        for &cell in &wide.frontier {
+            visit(self.sphere.pos[cell as usize]);
         }
-        let mut out: Vec<Pos> = frontier
-            .iter()
-            .map(|cell| self.sphere.pos[*cell as usize])
-            .collect();
-        out.sort_unstable();
-        out
+        wide.frontier.len()
     }
 }
 
@@ -2182,6 +2228,26 @@ mod tests {
     }
 
     #[test]
+    fn local_disks_match_the_sorted_walk_at_every_table_radius() {
+        for solid in [Solid::Icosahedron, Solid::Tetrahedron] {
+            for frequency in [1, 4, 8] {
+                let world = lattice(solid, frequency);
+                for (source, &from) in world.pos.iter().enumerate() {
+                    for radius in 0..=RING_RADIUS {
+                        let mut walked = world.search_disk(source as u32, radius);
+                        walked.sort_unstable();
+                        assert_eq!(
+                            world.disk(from, radius),
+                            walked,
+                            "{solid:?}, frequency {frequency}, source {source}, radius {radius}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn wide_disks_match_the_sorted_walk_across_words_and_poles() {
         for solid in [Solid::Icosahedron, Solid::Tetrahedron] {
             for frequency in [1, 5, 18] {
@@ -2229,8 +2295,13 @@ mod tests {
                     .filter_map(|(pos, steps)| (i32::from(*steps) == radius).then_some(pos))
                     .collect();
                 expected.sort_unstable();
-                assert_eq!(search.next_ring(), expected, "{from:?}, radius {radius}");
+                let mut visited = Vec::new();
+                let count = search.visit_next_ring(|pos| visited.push(pos));
+                assert_eq!(count, expected.len());
+                visited.sort_unstable();
+                assert_eq!(visited, expected, "{from:?}, radius {radius}");
             }
+            assert_eq!(search.visit_next_ring(|_| panic!("walk restarted")), 0);
         }
     }
 

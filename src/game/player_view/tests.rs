@@ -1,6 +1,83 @@
 use super::*;
 
 #[test]
+fn tile_memory_walk_matches_direct_reads_with_gaps_repeats_and_a_second_pass() {
+    let positions: Vec<Pos> = (-7..=8)
+        .flat_map(|q| (-4..=5).map(move |r| (q, r)))
+        .collect();
+    for step in [1, 3, 19, 200] {
+        let memory: BTreeMap<_, _> = positions
+            .iter()
+            .copied()
+            .enumerate()
+            .filter(|(i, _)| (i + 1) % step == 0)
+            .map(|(i, pos)| (pos, i))
+            .collect();
+        let mut read = tile_memory_reader(&memory);
+        for pos in positions
+            .iter()
+            .step_by(2)
+            .chain(positions.iter().rev().step_by(3))
+            .chain(&positions)
+            .chain([&(99, 99)])
+            .chain(&positions)
+        {
+            assert_eq!(read(pos), memory.get(pos));
+            assert_eq!(read(pos), memory.get(pos));
+        }
+    }
+}
+
+#[test]
+fn remembered_terrain_uses_the_latest_sighting_and_the_later_viewer_on_ties() {
+    let mut game = Game::new_full(2, 30, 20, 91_706, 120, 0, false);
+    game.turn = 2;
+    game.players[0].team = Some(7);
+    game.players[1].team = Some(7);
+    assert_eq!(game.visibility_viewers(0), BTreeSet::from([0, 1]));
+    let hidden: Vec<_> = game
+        .map
+        .tiles
+        .keys()
+        .copied()
+        .filter(|&pos| !game.player_can_see(0, pos))
+        .take(4)
+        .collect();
+    assert_eq!(hidden.len(), 4);
+    for player in [0, 1] {
+        game.players[player].remembered_tiles.forget_all();
+        for &pos in &hidden[..3] {
+            let mut tile = Tile::new(pos);
+            tile.terrain = if player == 0 {
+                crate::name!("plains")
+            } else {
+                crate::name!("grassland")
+            };
+            let memory = RememberedTile {
+                tile,
+                owner: None,
+                seen_turn: 1,
+            };
+            game.players[player]
+                .remembered_tiles
+                .remember(pos, memory, 1);
+            game.players[player].explored.insert(pos);
+        }
+    }
+    game.players[0].remembered_tiles.mark_seen(hidden[0], 2);
+    game.players[1].remembered_tiles.mark_seen(hidden[1], 2);
+    for pid in [0, 1] {
+        let view = game.player_decision_view(pid);
+        for (&pos, expected) in hidden
+            .iter()
+            .zip(["plains", "grassland", "grassland", "unknown"])
+        {
+            assert_eq!(view.map.tiles[&pos].terrain.as_str(), expected);
+        }
+    }
+}
+
+#[test]
 fn decision_views_share_one_ruleset_until_the_ruleset_changes() {
     let mut game = Game::new_full(2, 30, 20, 918, 40, 0, false);
     let first = game.player_decision_view(0);
@@ -348,6 +425,84 @@ fn frontier_reading(view: &Game) -> (Vec<(Pos, bool, bool)>, u64, u64) {
         view.map.tiles.epoch(),
         view.map.tiles.write_chain(),
     )
+}
+
+#[test]
+fn frontier_visits_match_the_coordinate_walk_across_seams_and_replaced_maps() {
+    use crate::world::{Topology, WorldMap};
+    let game = Game::new_full(2, 30, 20, 918, 40, 0, false);
+    let mut view = game.player_decision_view(0);
+    let mut changed = WorldMap::arena(11, 10);
+    changed.topology = Topology::Cylinder;
+    let mut replaced = WorldMap::new(11, 10);
+    replaced.tiles = WorldMap::arena(11, 10).tiles;
+    for (n, map) in [
+        WorldMap::new(1, 11),
+        WorldMap::new(11, 10),
+        WorldMap::mobius(9, 8),
+        WorldMap::arena(13, 9),
+        WorldMap::globe(3),
+        WorldMap::solid(crate::sphere::Solid::Tetrahedron, 5),
+        changed,
+        replaced,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        view.map = map;
+        assert_eq!(view.map.indexed_edits().is_some(), n < 6);
+        for (i, tile) in view.map.tiles.values_mut().enumerate() {
+            tile.terrain = match i % 9 {
+                0 | 5 => crate::name!("grassland"),
+                2 | 8 => crate::name!("coast"),
+                _ => crate::name!("unknown"),
+            };
+            tile.feature = (i % 9 == 8).then_some(crate::name!("ice"));
+            tile.assumed_traversable = i % 2 == 0;
+            tile.assumed_navigable = i % 2 == 1;
+        }
+        let original = frontier_reading(&view);
+        for depth in [0, 1, 2, 6, 60] {
+            let mut actual = view.clone();
+            let mut reference = view.clone();
+            actual.grow_player_frontier(depth);
+            reference.grow_player_frontier_by_ordered_set(depth);
+            assert_eq!(
+                frontier_reading(&actual),
+                frontier_reading(&reference),
+                "map {n}, depth {depth}"
+            );
+            assert_eq!(frontier_reading(&view), original);
+        }
+    }
+}
+
+#[test]
+fn indexed_tile_writes_keep_the_exact_history_including_repeats_and_log_wraps() {
+    let mut map = crate::world::WorldMap::new(17, 15);
+    let mut other = map.clone();
+    let positions: Vec<_> = map.tiles.keys().copied().collect();
+    let mut checkpoints = vec![map.tiles.write_chain()];
+    for block in 0..16 {
+        let (_, mut edits) = map.indexed_edits().unwrap();
+        for offset in 0..80 {
+            let index = (13 * block + offset * 5 / 6) % positions.len();
+            edits.open(index).assumed_traversable = true;
+            other
+                .tiles
+                .get_mut(&positions[index])
+                .unwrap()
+                .assumed_traversable = true;
+        }
+        assert_eq!(map.tiles.epoch(), other.tiles.epoch());
+        assert_eq!(map.tiles.write_chain(), other.tiles.write_chain());
+        for &at in &checkpoints {
+            assert_eq!(map.tiles.writes_since(at), other.tiles.writes_since(at));
+        }
+        checkpoints.push(map.tiles.write_chain());
+    }
+    assert!(map.tiles.writes_since(checkpoints[0]).is_none());
+    assert_eq!(map.tiles.writes_since(checkpoints[15]).unwrap().len(), 80);
 }
 
 /// The frontier flood keeps what it has reached in a table in the map's own

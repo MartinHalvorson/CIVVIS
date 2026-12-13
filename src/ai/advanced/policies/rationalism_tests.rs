@@ -27,14 +27,17 @@ fn research_city() -> (Game, u32, Pos) {
     city.buildings.push(crate::name!("library"));
     g.players[0].government = Some("monarchy".into());
     g.players[0].civics.extend([
+        crate::name!("guilds"),
         crate::name!("recorded_history"),
         crate::name!("the_enlightenment"),
     ]);
+    // The Enlightenment retires Urban Planning. Use an Economic card
+    // that can still occupy this slot while Rationalism is on the menu.
     g.players[0].policies = [
         "discipline",
         "limes",
         "merchant_confederation",
-        "urban_planning",
+        "town_charters",
         "natural_philosophy",
         "liberalism",
     ]
@@ -85,10 +88,9 @@ fn rationalism_needs_the_building_and_the_threshold_in_the_same_active_city() {
 #[test]
 fn an_unpaid_rationalism_does_not_leave_a_vacancy_after_the_base_deck() {
     let (mut g, _, _) = research_city();
-    let planning = crate::name!("urban_planning");
+    let fallback = crate::name!("town_charters");
     let rationalism = crate::name!("rationalism");
-    g.players[0].policies.remove(&planning);
-    g.players[0].civics.insert(crate::name!("code_of_laws"));
+    g.players[0].policies.remove(&fallback);
     let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
     ai.research_economy = true;
 
@@ -97,9 +99,9 @@ fn an_unpaid_rationalism_does_not_leave_a_vacancy_after_the_base_deck() {
         .host_policy_choices
         .get_mut(&0)
         .unwrap()
-        .insert(planning);
+        .insert(fallback);
     ai.strategic_policies(&mut choice, 0, VictoryTarget::Science.strategy());
-    assert!(choice.players[0].policies.contains(&planning));
+    assert!(choice.players[0].policies.contains(&fallback));
     assert!(!choice.players[0].policies.contains(&rationalism));
     assert_eq!(choice.players[0].policies.len(), 6);
 

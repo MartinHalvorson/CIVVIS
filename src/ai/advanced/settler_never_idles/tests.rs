@@ -1061,6 +1061,19 @@ fn a_stranded_early_settler_leaves_its_corridor_only_under_the_gene() {
                 .starts_with("Settler leaves its early corridor")
         });
         assert_eq!(named, gene);
+        // The Settler still stands in the one-city capital. Next turn's
+        // anchoring must not undo the release: live Immortal
+        // 20261212T171044Z logged it at the capital every turn from 25 to 55.
+        ai.remember_early_settler_home(&g, 0, settler);
+        assert_eq!(
+            ai.early_settler_home(settler).is_none(),
+            gene,
+            "a released Settler standing in the capital is not anchored again"
+        );
+        // The release follows the Settler through a live board rebuild.
+        let renumbered = settler + 1_000;
+        ai.remap_unit_memory(&std::collections::BTreeMap::from([(settler, renumbered)]));
+        assert_eq!(ai.early_settler_released.contains(&renumbered), gene);
     }
 }
 

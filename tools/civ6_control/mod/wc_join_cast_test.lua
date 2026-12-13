@@ -297,6 +297,95 @@ check("armed: what the ballot asked for is the join", row2.requested.selection, 
 local none = run(false)
 check("armed, no review: the ballot votes as before", none.option .. "/" .. none.selection, "1/0")
 
+-- T11 20261206T151653Z, t93. A carries. We have six votes from one
+-- rival, player 5 has eight. The second vote ties, the third wins.
+local cast = { UNCAST, sel(1, 1, "4", 5), sel(2, 1, "0", 6), sel(3, 2, "4", 1),
+	sel(4, 1, "5", 8), sel(5, 2, "3", 1) }
+local alive = { 0, 1, 2, 3, 4, 5 }
+local q = { rtype = "WC_RES_TRADE_TREATY", option = 1, selection = 1, votes = 1, favor = 20,
+	targets = { 0, 1, 2, 3, 5 }, review = review("WC_RES_TRADE_TREATY", cast), finalMajors = alive,
+	costs = hostCosts(20), config = { WcJoinCast = true, WcCarryOffered = true } }
+local function choice()
+	local _, _, _, r = choose(q)
+	return r.choice
+end
+local enabled
+Game.IsVictoryEnabled = function(k) if k == "VICTORY_DIPLOMATIC" then return enabled end end
+local traders, capacity = {}, 2
+Players[0].GetTrade = function() return { GetOutgoingRouteCapacity = function() return capacity end } end
+GameInfo.Units = { UNIT_TRADER = { Index = 7 } }
+Players[0].GetUnits = function() return { Members = function() return ipairs(traders) end } end
+local trader = { GetUnitType = function() return 7 end }
+traders = { trader, trader }
+check("unknown victory settings keep the join", choice(), "join")
+enabled = true
+check("Diplomatic victory enabled keeps the join", choice(), "join")
+enabled = false
+q.config.WcCarryOffered = false
+check("without the purchase policy the join stands", choice(), "join")
+q.config.WcCarryOffered = true
+q.finalMajors = nil
+check("another resolution still needs its budget", choice(), "join")
+q.finalMajors = { 0, 1, 2, 3, 4, 6 }
+check("a missing rival invalidates a seemingly complete tally", choice(), "join")
+q.finalMajors = alive
+traders = { { GetUnitType = function() return 3 end } }
+check("no Traders leaves the bank alone", choice(), "join")
+traders, capacity = { trader }, 3
+check("two unused slots leave the bank alone", choice(), "join")
+capacity = 2
+check("one unused slot can still expand", choice(), "seat")
+traders = { trader, trader }
+q.config.WcCarryOfferedMaxFavor = 8
+check("a lower configured ceiling still binds", choice(), "join")
+q.config.WcCarryOfferedMaxFavor = nil
+q.favor = 11
+check("cannot buy a tie", choice(), "join")
+q.favor = 12
+q.costs.MaxVotes = 2
+check("a third vote outside the host limit is unavailable", choice(), "join")
+q.costs.MaxVotes = 3
+o, s, n, rec = choose(q)
+check("three votes carry A for this seat", o .. "/" .. s .. "/" .. n, "1/1/3")
+check("the host prices the third vote", rec.seat_price, 12)
+check("the choice is visible", rec.choice, "seat")
+q.option, q.selection = 2, 2
+check("the route cannot replace a counter vote", choice() == "seat", false)
+
+-- The real submitter uses zero-based selection, debits Favor once and
+-- emits the same quote the review will verify.
+bank, config.WcCarryOffered, config.ScienceCongressRacer = 20, true, false
+Players[5] = Players[4]
+PlayerManager.GetAliveMajorIDs = function() return alive end
+wc.GetResolutions = function()
+	return { Stage = 2147483647, { Type = q.rtype, TargetType = "PlayerType", PossibleTargets = q.targets } }
+end
+liveReview = { Resolutions = { { Type = q.rtype, PlayerSelections = cast } } }
+requests, contexts = {}, {}
+local _, price = vote(0)
+check("one request", #requests, 1)
+check("vote for our route", requests[1].selection, 0)
+check("vote count", requests[1].votes, 3)
+check("Favor debit", price, 12)
+check("remaining bank", contexts[1].requested.favor_after_allocations, 8)
+check("recorded outcome sought", contexts[1].wc_cast_join.winner, "0")
+
+-- World Ideology uses the active government's host name. No inference
+-- from a previous age, from a rival's votes or from its order in the list.
+local ours, theirs = "LOC_GOVERNMENT_MONARCHY_NAME", "LOC_GOVERNMENT_FASCISM_NAME"
+Players[0].GetCulture = function() return { GetCurrentGovernment = function() return 8 end } end
+GameInfo.Governments = {}
+q.rtype, q.option, q.selection, q.targets = "WC_RES_WORLD_IDEOLOGY", 1, 1, { theirs, ours }
+q.review = review(q.rtype, { UNCAST, sel(1, 1, theirs, 1), sel(2, 1, theirs, 2),
+	sel(3, 1, ours, 1), sel(4, 1, ours, 1), sel(5, 2, ours, 1) })
+check("no government row leaves the vote alone", choice(), nil)
+GameInfo.Governments[8] = { Name = ours }
+o, s, n, rec = choose(q)
+check("one extra vote secures the wildcard", o .. "/" .. s .. "/" .. n, "1/2/2")
+check("price for the slot", rec.seat_price, 4)
+q.targets = { theirs }
+check("government absent from the menu leaves the vote alone", choice(), nil)
+
 if failures > 0 then
 	print(failures .. " failure(s)")
 	os.exit(1)

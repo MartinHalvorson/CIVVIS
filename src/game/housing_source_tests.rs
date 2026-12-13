@@ -12,6 +12,81 @@
 use super::*;
 use crate::ai::{Ai, BasicAi};
 
+#[test]
+fn local_building_sources_include_conditional_and_mod_added_effects() {
+    let shipped = Rules::shipped();
+    let mut files = Rules::shipped_values();
+    let buildings = files.get_mut("buildings").unwrap();
+    buildings["market"]["effects"]["powered_amenity"] = serde_json::json!(1);
+    buildings["library"]["effects"]["coastal_city_housing"] = serde_json::json!(1);
+    buildings["bank"]["effects"]["governor_city_housing"] = serde_json::json!(2);
+    buildings["stadium"]["regional_range"] = serde_json::json!(0);
+    buildings["stadium"]["amenity"] = serde_json::json!(0);
+    buildings["stadium"]["effects"] = serde_json::json!({});
+    let modified = Rules::from_values(files).unwrap();
+    for rules in [&shipped, &modified] {
+        let index = &rules.effect_index;
+        for (name, b) in &rules.buildings {
+            let powered = b.effects.get_name(crate::name!("powered_amenity"));
+            let local = b.regional_range <= 0
+                && (b.amenity != 0.0 || powered.is_some() || name == "stadium");
+            assert_eq!(
+                index.local_amenity_buildings.contains_name(*name),
+                local,
+                "{name}"
+            );
+            let housing = b.housing != 0.0
+                || b.effects.get("coastal_city_housing").is_some()
+                || b.effects.get("governor_city_housing").is_some();
+            assert_eq!(
+                index.housing_buildings.contains_name(*name),
+                housing,
+                "{name}"
+            );
+        }
+    }
+}
+
+#[test]
+fn local_building_sources_follow_the_projected_roster_and_damage() {
+    let mut files = Rules::shipped_values();
+    let buildings = files.get_mut("buildings").unwrap();
+    buildings["library"]["effects"]["powered_amenity"] = serde_json::json!(3);
+    buildings["library"]["housing"] = serde_json::json!(2);
+    let mut g = Game::new_full(2, 26, 16, 86_132, 100, 0, false);
+    g.rules = std::sync::Arc::new(Rules::from_values(files).unwrap());
+    let settler = g
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|u| g.units[u].kind == "settler")
+        .unwrap();
+    let id = g.found_city_for(0, g.units[&settler].pos, None);
+    let campus = install_test_district(&mut g, id, "campus");
+    let mut city = g.cities[&id].clone();
+    let library = crate::name!("library");
+    let check = |game: &Game, projected: &City, copies: i64| {
+        let stored = &game.cities[&id];
+        assert_eq!(
+            game.city_local_amenities_uncached(projected),
+            game.city_local_amenities_uncached(stored) + 3 * copies
+        );
+        assert_eq!(
+            game.city_housing_sources(projected).buildings,
+            game.city_housing_sources(stored).buildings + 2.0 * copies as f64
+        );
+    };
+    city.buildings.push(library);
+    assert!(g.city_is_powered(&city));
+    check(&g, &city, 1);
+    city.buildings.push(library);
+    check(&g, &city, 2);
+    city.pillaged_buildings.insert(library);
+    check(&g, &city, 0);
+    city.pillaged_buildings.remove(&library);
+    g.map.tiles.get_mut(&campus).unwrap().pillaged = true;
+    check(&g, &city, 0);
+}
+
 /// A real game played far enough that cities have districts, buildings and
 /// improvements — the terms the split had to reattribute.
 fn played(turns: u32, seed: u64) -> Game {

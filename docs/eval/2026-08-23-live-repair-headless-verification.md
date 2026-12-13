@@ -1,5 +1,7 @@
 # Three merged live repairs, checked against the recorded corpus
 
+⚠ `tools/live_repair_census.py` was removed in #7459 (2026-12-13): it checked three repairs merged on 2026-08-22, and this note is its answer. Every `live_repair_census` command below is kept as the record of how the result was measured — it does not run against this tree. The source is in the history at `be014cb153`.
+
 _2026-08-23 · `tools/live_repair_census.py` over 560 recorded runs in
 `~/civvis-civ6-runs/control`, plus three paired `civvis_orders` replays of 768
 recorded turns each_

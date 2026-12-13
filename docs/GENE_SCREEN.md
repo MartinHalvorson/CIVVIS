@@ -264,7 +264,7 @@ gene is on and when gene is off."*
 | lanes | **all six**; no restricted-lane regime |
 | civs | shuffled per map |
 | majors' rung | **Prince** in every published batch. This row named `--difficulty emperor` as the documented invocation from 2026-08-25, but the continuous batch passes no `--difficulty`, so it plays the code's Prince default, and every source in `docs/gene_ledger.json` records `prince` or nothing (*What the screen measures*, above). ⚠ Provenance, not an enforced leg: the header records the rung and the ledger would pool another one, so read `difficulty` on a source before comparing two |
-| barbarians | Deity, their own tournament rung whatever the majors play |
+| barbarians | Deity, their own tournament rung whatever the majors play: the high raid band (three melee and two ranged) and, since 2026-12-13, a live Deity table's technology clock (`barb_field_techs`, [DEITY_FIELD.md](DEITY_FIELD.md)), because the Barbarians know what half the majors know and no major here plays Deity |
 
 `gene_screen --games N --out rows.jsonl` *is* the screen, at Prince, as the
 continuous batch runs it (`--difficulty emperor` was the documented form from
@@ -636,6 +636,8 @@ pairs collided, all of them on that line.
 | `--games N` | the batch size; `--target-games N` declares the whole screen when it is split over `--append` sessions |
 | `--replay-game I` | play only zero-based index `I` from that worker's batch and write one diagnostic JSON file |
 | `--replay-flip SEAT:TAG` | with `--replay-game`, toggle one independent gene on one measured seat after drawing all genomes |
+| `--replay-family SEAT:TAG=on` or `=off` | with `--replay-game`, select one version or clear the whole family on one measured seat |
+| `--replay-target SEAT:LANE` | with `--replay-game`, request an enabled victory or adaptive `civvis` play for one measured seat |
 | `--genes a,b,c` | screen only these; the rest are held at the deployment default. This is the single-gene run that confirms a flag |
 | `--p-on`, `--p-default-on` | the draw: ¼ and 0.75 by default (a default-off gene turns on one time in four, a default-on gene turns off one time in four), both strictly inside (0, 1) so every gene keeps both arms |
 | `--victories a,b,…` | **all six, and a batch that changes them is a probe.** The lanes decide which genes can act at all |
@@ -687,6 +689,43 @@ opponents can respond differently as play unfolds. For a paired estimate,
 choose games by their starting conditions before looking at results, orient
 each pair by the recorded on and off values, and count the game once. Keep
 both files out of the ledger.
+
+### Test one version of a strategy on the same draw
+
+Pick a measured seat and reproduce the original game first. Keep the worker's
+flags and use a fresh output path for each replay. Use only one of
+`--replay-family`, `--replay-flip` and `--replay-target` per replay.
+
+For example, `--replay-family 2:campus-claims-the-free-slot-2=on` selects
+version two on seat 2 and turns off its siblings. Using `=off` clears
+the **entire family** on that seat, including the original version.
+The edit happens after drawing every genome. It leaves the other seats,
+the original draw probabilities and all unrelated bits alone.
+
+The diagnostic document has kind `gene_screen_replay_family`. Its `family`
+object lists the seat, requested tag, Boolean `enabled`, all `members`,
+and the active tag `before` and `after`. A null tag means no version was
+active. To compare version two with no version, use one of those two
+states on each side. A draw that began with version one requires two edited
+replays for that comparison. Selecting the current state makes a useful
+control. Keep these documents separate from screen rows.
+
+### Test one requested victory on the same draw
+
+Keep the original batch flags, including its target mix. Changing that mix
+can also change the draw probabilities for expensive genes. First reproduce
+the original game. Then pass `--replay-target 2:science` with a fresh output
+path to ask seat 2 to pursue Science, or use `2:civvis` to let that seat choose.
+Use the zero-based seat on the row. Only measured seats can change. A named
+victory must be open under this seed's mask. A request matching the original
+is useful as a control. Test gene flips in separate replays.
+
+The diagnostic document has kind `gene_screen_replay_target`. Its `target`
+records the seat and the canonical requests `before` and `after`. The header
+keeps the batch mix and priors. Check that every genome, civilization and
+victory mask matches the original and that only the selected row can have a
+different `player_target`. Count each paired map once, even if several seats
+change their play in response. Keep these diagnostics out of the ledger.
 
 ### Compare flipped seats with a tournament archive
 
@@ -3030,6 +3069,22 @@ games still use their explicit Deity setting. New headers record
 recorded barbarian rungs. Historical headers without that field remain
 explicitly unrecorded, not retroactively labeled Deity. Keep existing
 Immortal batches separate from new Emperor-default batches.
+
+**What the Deity rung means changed on 2026-12-13.** Until then it set the
+raid band and the spawn rate, and the Barbarians fought with the first half of
+the leading seat's technology count: on a board of six Prince seats, whose
+leader knows 30 technologies at Online turn 100, that is Ancient and early
+Classical units where a live Deity table's camps raise Musketmen and Line
+Infantry. The rule is now the shipped one, a technology is
+theirs once half the majors know it, and the Deity rung adds the clock of a
+live Deity table (`barb_field_techs` in `data/difficulties.json`), because no
+major on a tournament board plays Deity. On the same 24 seeds a seat's units
+lost to Barbarians went from 3.1 to 8.6 a game and its Science at turn 150
+from 151 to 131; a live Deity game costs the seat 7.2
+([DEITY_FIELD.md](DEITY_FIELD.md)). The header's `barbarian_difficulty` reads
+`deity` on both sides of the change, so a gene whose value depends on the
+Barbarians (`builders-work-through-raiders`, for one) is compared across that
+date by the header's `build`, not by the rung.
 
 The majors' flags remain independent:
 

@@ -27,13 +27,17 @@ impl CityIndex {
     #[inline]
     pub(crate) fn get(&self, grid: &crate::world::TileGrid, pos: crate::Pos) -> Option<u32> {
         match grid.index_of(pos) {
-            Some(index) => self
-                .slots
-                .get(index)
-                .copied()
-                .filter(|city| *city != Self::NONE),
+            Some(index) => self.get_index(index),
             None => self.off_grid.get(&pos).copied(),
         }
+    }
+
+    #[inline]
+    pub(super) fn get_index(&self, index: usize) -> Option<u32> {
+        self.slots
+            .get(index)
+            .copied()
+            .filter(|city| *city != Self::NONE)
     }
 
     pub(crate) fn insert(&mut self, grid: &crate::world::TileGrid, pos: crate::Pos, city: u32) {
@@ -86,6 +90,23 @@ impl CityIndex {
     }
 }
 
+impl super::Game {
+    /// City positions in tile order. A tile can have its coordinates
+    /// edited in place. Return a missing position for that slot so the
+    /// caller can fall back to looking up the map's current keys.
+    pub(crate) fn indexed_city_positions(&self) -> impl Iterator<Item = Option<crate::Pos>> + '_ {
+        self.city_by_pos
+            .slots()
+            .iter()
+            .zip(self.map.tiles.values().as_slice())
+            .enumerate()
+            .filter(|(_, (slot, _))| CityIndex::names_a_city(Some(slot)))
+            .map(|(i, (_, tile))| {
+                (self.map.tiles.index_of(tile.pos) == Some(i)).then_some(tile.pos)
+            })
+    }
+}
+
 /// The units standing on each tile, in the order they arrived, read through
 /// the tile grid's own index.
 ///
@@ -108,9 +129,14 @@ impl UnitIndex {
     #[inline]
     pub(crate) fn get(&self, grid: &crate::world::TileGrid, pos: crate::Pos) -> &[u32] {
         match grid.index_of(pos) {
-            Some(index) => self.slots.get(index).map_or(&[], Vec::as_slice),
+            Some(index) => self.get_index(index),
             None => self.off_grid.get(&pos).map_or(&[], Vec::as_slice),
         }
+    }
+
+    #[inline]
+    pub(super) fn get_index(&self, index: usize) -> &[u32] {
+        self.slots.get(index).map_or(&[], Vec::as_slice)
     }
 
     /// Put `unit` on `pos`, after any unit already there.

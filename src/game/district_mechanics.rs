@@ -1247,7 +1247,7 @@ fn underbuilt_specialty_districts_receive_the_stock_discount() {
     let scaled = (54.0 * (1.0 + 9.0 * progress)).floor();
     assert_eq!(
         game.item_cost_for_city(0, city, &holy_site),
-        (scaled * 0.6).floor()
+        (32.0 * (1.0 + 9.0 * progress)).floor()
     );
     assert_eq!(
         game.district_cost_for_placement(0, "holy_site", true),

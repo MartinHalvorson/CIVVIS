@@ -542,7 +542,14 @@
      one Elo table, the scoreboard, since 2026-12-10 ("drop the second elo
      table from home/"). */
   .home-elo { margin: 0 0 26px; }
-  /* The scoreboard (operator, 2026-12-08: "we should have a noncheating elo
+  /* fair-elo: begin
+     The scoreboard, a block of three parts that Home and Tournaments carry
+     byte for byte: these rules, the markup under the section's head and
+     the script that fills it (`beta/elo_table_test.py` holds the copies to
+     one another). It is Home's one Elo table, and from 2026-12-13
+     Tournaments' too (operator: "change the elo table in tournaments to be
+     a copy of the elo table on home/"). (Operator, 2026-12-08: "we should
+     have a noncheating elo
      section on home as teh default and user can check cheating to include
      the cheating as well (they can uncheck noncheating if they want) ... 4
      cols"): one table, a row a player, a column each of the four kinds of
@@ -553,7 +560,7 @@
      tinted by what its player is, as on ELO Rankings; a mod's and a
      person's have tints of their own. On a narrow screen the columns
      scroll under the players' names. */
-  .fair-elo { display: grid; gap: 8px; min-width: 0; }
+  .fair-elo { display: grid; gap: 8px; min-width: 0; container: fair-elo / inline-size; }
   .fair-elo[hidden] { display: none; }
   .fair-elo-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px; margin: 4px 2px 0; }
   /* Under the heading, which play rates the table and who is listed. */
@@ -573,7 +580,9 @@
   .fair-elo-checks label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
   .fair-elo-checks input { width: 15px; height: 15px; margin: 0; accent-color: var(--accent); cursor: pointer; }
   .fair-elo-sub { margin: 0 2px; color: var(--faint); font-size: 12px; line-height: 1.45; }
-  .fair-elo-card { display: flex; flex-direction: column; gap: 6px; padding: 6px 8px 8px; }
+  /* The table's card. It is no wider than the block whatever the page
+     gives it to stand in, so a table wider than it scrolls inside it. */
+  .fair-elo-card { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 6px 8px 8px; }
   .fair-elo-scroll { min-width: 0; overflow-x: auto; }
   .fair-elo-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; font-variant-numeric: tabular-nums; }
   .fair-elo-table th, .fair-elo-table td { padding: 0 8px; white-space: nowrap; }
@@ -599,18 +608,46 @@
   .fair-elo-table .is-cheat { width: 1%; color: var(--muted); text-align: left; }
   .fair-elo-table thead th.is-cheat { width: 5.4em; min-width: 5.4em; white-space: normal; }
   .fair-elo-table td.is-cheat.is-on { color: #f0a59f; font-weight: 700; letter-spacing: 0.5px; white-space: nowrap; }
+  /* A player given no bonus says so, a little faint (operator 2026-12-13:
+     "add a somewhat faint (none) to the scale of cheating col for strategies
+     that don't cheat"). */
+  .fair-elo-table td.is-cheat.is-fair { color: color-mix(in srgb, var(--muted) 72%, transparent); font-size: 12px; white-space: nowrap; }
   .fair-elo-table td.is-value { color: #fff; font-weight: 700; text-align: right; }
   .fair-elo-table td.is-value small { display: inline-block; min-width: 2.9em; margin-left: 3px; color: var(--muted); font-size: 10.5px; font-weight: 400; text-align: left; }
-  /* A margin of error that rests on more than 200 games is white, as its
-     figure is (operator 2026-12-10: "we should highlight elo margins of
-     error over 200 games in white too"); one on fewer stays grey. */
-  .fair-elo-table td.is-value small.is-firm { color: #fff; }
+  /* A margin of error over 200 is white, as its figure is: the figures
+     still uncertain are the ones marked (operator 2026-12-10: "we should
+     highlight elo margins of error over 200 games in white too", and
+     2026-12-13, of the margins on many games that were white until then:
+     "right now we highlight the +- score uncertainty when under the limit,
+     we should highlight the over"); one of 200 or under stays grey. */
+  .fair-elo-table td.is-value small.is-unsure { color: #fff; }
   .fair-elo-table td.is-none { color: var(--faint); font-weight: 400; text-align: right; }
   .fair-elo-table td.is-none::after { content: ""; display: inline-block; width: calc(2.9em + 3px); }
   .fair-elo-table td.is-sorted, .fair-elo-table th.is-sorted { background-image: linear-gradient(color-mix(in srgb, #fff 4%, transparent), color-mix(in srgb, #fff 4%, transparent)); }
   .fair-elo-table tbody tr:hover td { box-shadow: inset 0 0 0 999px color-mix(in srgb, #fff 7%, transparent); }
   .fair-elo-empty { margin: 10px 8px; color: var(--muted); font-size: 13px; }
   .fair-elo-empty[hidden] { display: none; }
+  /* A card with less room than the table's one line takes, the left column
+     of Tournaments or a tablet, lets a column's name take more lines and
+     its cells a little less padding, and a card under 774px a little less
+     again, so the four kinds of game stand side by side with nothing to
+     scroll wherever the card is 600px or more: Tournaments' on a 1280px
+     laptop is 690px. A name keeps the width of the figures under it, so it
+     never falls to a word a line. Home's page at its full width has the
+     room, and draws a name on one line. On a phone the names stay on one
+     line and the columns scroll under the players' names, as they always
+     did. */
+  @container fair-elo (min-width: 600px) and (max-width: 1055px) {
+    .fair-elo-table th, .fair-elo-table td { padding: 0 6px; }
+    .fair-elo-table thead th button { min-width: 8.5em; }
+    .fair-elo-table thead th button b, .fair-elo-table thead th button small { white-space: normal; text-wrap: balance; }
+  }
+  @container fair-elo (min-width: 600px) and (max-width: 773px) {
+    .fair-elo-table th, .fair-elo-table td { padding: 0 4px; }
+    .fair-elo-table thead th button { min-width: 7em; }
+    .fair-elo-table td.is-value small { min-width: 2.6em; margin-left: 2px; }
+  }
+  /* fair-elo: end */
 
   /* Under it the page is six videos, two by two by two (operator,
      2026-11-22, four of them; 2026-11-24, six): a single player's view of a game upper
@@ -823,8 +860,10 @@
          its head, the title and at the right the page with the ratings over
          time, and under it the scoreboard, Home's one Elo table. ELO
          Rankings' one table stood under it until 2026-12-10 ("drop the
-         second elo table from home/"); it is still on Tournaments and ELO
-         Rankings. The title says who is listed (2026-12-10: "change elo
+         second elo table from home/"); it is still on ELO Rankings, and
+         Tournaments carries this scoreboard in its place (2026-12-13:
+         "change the elo table in tournaments to be a copy of the elo table
+         on home/"). The title says who is listed (2026-12-10: "change elo
          rankings to ELO Leaderboard: Civ 6 no-cheat AI (and swaps to ...Civ
          6 AI)"): the non-cheating players alone, or with the Cheating check
          the Firaxis AI's handicapped levels too. The section stays hidden on
@@ -837,16 +876,28 @@
         </div>
         <p class="home-bench-more"><a href="../charts/elo-rankings/">Elo over time</a></p>
       </header>
-      <!-- The scoreboard, Home's one Elo table (operator, 2026-12-08: "we
+      <!-- fair-elo: begin
+           The scoreboard, the same on Home and Tournaments: the rules in
+           this page's style and the script after the `elo-data` slot are
+           this block's, and `beta/elo_table_test.py` holds the two copies
+           to one another. Home's one Elo table, and from 2026-12-13
+           Tournaments' (operator: "change the elo table in tournaments to
+           be a copy of the elo table on home/"). (Operator, 2026-12-08: "we
            should have a noncheating elo section on home as teh default and
            user can check cheating to include the cheating as well (they
            can uncheck noncheating if they want).. lv 4 prince is 1000 for
            all elo scales. 4 cols: 6P continenst (all (often diplo), no
            diplo (often religion), no diplo or religion (often science or
            culture)), and 2P domination or score only"). A row a player:
-           every CIVVIS AI strategy, the Firaxis AI at each level, the AI
-           mods at each level, Dev, and the centaurs, Dev with a strategy
-           closing the game out; a column each kind of game. The first two
+           every CIVVIS AI strategy that Civilization VI can test, the
+           Firaxis AI at each level, the AI mods at each level, Dev, and the
+           centaurs, Dev with a strategy closing the game out; a column each
+           kind of game. The strategies are the ones a seat in Civilization
+           VI is rated as, a victory lane's each and the seat with no lane
+           (operator, 2026-12-12: "remove the civvis ai strats we cannot
+           properly test for. we should only have testable strategies in the
+           elo rankings"): the simulator's other strategies, which no
+           official game seats, have no row in either play. The first two
            checks say which rows are listed by the Scale of Cheating: the
            players at 0 ("Non-cheating", checked when the page opens) and
            those above it ("Cheating"). The third, "Include centaur games"
@@ -885,7 +936,7 @@
         <p class="fair-elo-sub" data-fair-sub>Official games in Civilization VI against the Firaxis AI. Lv 4 Prince is 1000 on every scale.</p>
         <div class="res-section fair-elo-card">
           <div class="fair-elo-scroll">
-            <table class="fair-elo-table" aria-labelledby="home-elo-title">
+            <table class="fair-elo-table">
               <thead>
                 <tr>
                   <th class="is-n" scope="col"><span aria-label="Place">#</span></th>
@@ -903,6 +954,7 @@
           <p class="fair-elo-empty" data-fair-empty hidden>Check Non-cheating, Cheating or Include centaur games to list players.</p>
         </div>
       </div>
+      <!-- fair-elo: end -->
     </section>
 
     <!-- The Firaxis Civ 6 AI benchmark, over the videos (operator,
@@ -1259,7 +1311,10 @@
        `scoreboard` the script below draws. -->
   <script type="application/json" id="elo-data">null</script>
   <script>
-  // The scoreboard (`.fair-elo`, Home's own), its one Elo table (operator
+  // fair-elo: begin
+  // The scoreboard (`.fair-elo`), the same on Home and Tournaments: Home's
+  // one Elo table, and from 2026-12-13 Tournaments' ("change the elo table
+  // in tournaments to be a copy of the elo table on home/"). (Operator
   // 2026-12-08: "we should have a noncheating elo section on home as teh
   // default and user can check cheating to include the cheating as well
   // (they can uncheck noncheating if they want)"). The record's
@@ -1293,13 +1348,25 @@
   // column read at its self-play fit (`elo_page.self_fit`), a level by its
   // stand-in, our agent with that level's handicap, Prince's at 1000. It
   // opens on Firaxis play unless nothing is rated there. A margin of error
-  // that rests on more than 200 games is white, as its figure is ("we
-  // should highlight elo margins of error over 200 games in white too").
+  // over 200 is white, as its figure is: the uncertain figures are the ones
+  // marked ("we should highlight elo margins of error over 200 games in
+  // white too"; 2026-12-13: "right now we highlight the +- score
+  // uncertainty when under the limit, we should highlight the over").
   // A column's name ranks the
   // table by it; a player with no figure in that column follows those with
-  // one, by its best figure elsewhere. A player not rated yet keeps its row
+  // one, by its best figure elsewhere. The page opens ranked by 6P
+  // Continents with the Diplomatic victory off (operator 2026-12-13: "lets
+  // make 6p continents no diplo the default col to sort the elo table by"),
+  // and by the first column with a figure where that one has none. A player
+  // given no bonus says "(none)" on the Scale of Cheating, a little faint
+  // ("add a somewhat faint (none) to the scale of cheating col for
+  // strategies that don't cheat"). A player not rated yet keeps its row
   // ("we want all civvis ai strategies, eventually all tested 0-4 cheat
-  // level"), its figures dashes. Every figure arrives through textContent.
+  // level"), its figures dashes: of the strategies, the ones Civilization
+  // VI can test, and no other is in the record (operator 2026-12-12: "we
+  // should only have testable strategies in the elo rankings";
+  // `elo_page.TESTABLE`), so self-play lists the same strategies, and says
+  // so. Every figure arrives through textContent.
   (() => {
     let data = null;
     try { data = JSON.parse(document.getElementById("elo-data").textContent); } catch (_) { return; }
@@ -1307,6 +1374,9 @@
     const board = data && typeof data === "object" ? data.scoreboard : null;
     if (!block || !board || !Array.isArray(board.rows) || !Array.isArray(board.columns)) return;
     const section = block.closest("section") || document;
+    // The table is named by its section's title, whichever page it stands on.
+    const title = section.querySelector("[data-fair-title]");
+    if (title && title.id) block.querySelector("table").setAttribute("aria-labelledby", title.id);
     const make = (tag, cls, text) => {
       const node = document.createElement(tag);
       if (cls) node.className = cls;
@@ -1320,10 +1390,16 @@
       pangaea2_domination: "2P Pangaea duel, Domination or Score only" };
     // A self-play fit a column is read at when it has none of its own.
     const FITS = { ...SAYS, pangaea2_no_religion: "2P Pangaea, Religious victory off" };
-    const FIRM = 200;
+    // A margin of error over this is a figure still uncertain: white.
+    const UNSURE = 200;
+    const unsure = (x) => Number(x.margin) > UNSURE;
     // A place on the Scale of Cheating in stars, a star a step (operator
-    // 2026-12-10: "lets use stars to denote cheat level"). None is no star.
+    // 2026-12-10: "lets use stars to denote cheat level"). None is no star,
+    // and the cell says so: "(none)".
     const stars = (n) => "★".repeat(Math.max(0, Number(n) || 0));
+    const NONE = "(none)";
+    // The column the page opens ranked by: 6P Continents, Diplomatic victory off.
+    const OPEN = "continents6_no_diplo";
     const KINDS = { agent: "CIVVIS AI strategy", level: "Firaxis AI", mod: "AI mod", person: "Person",
       centaur: "Centaur: a person opens, a CIVVIS AI strategy closes the game out" };
     const ORDER = ["agent", "centaur", "person", "mod", "level"];
@@ -1333,7 +1409,7 @@
     const nameOf = (key) => { const head = block.querySelector('[data-fair-col="' + key + '"] b'); return head ? head.textContent : key; };
     // A row's figures in a play: the official games' (`elo`) or self-play's (`self`).
     const ratedIn = (play, r, key) => ((play === "self" ? r.self : r.elo) || {})[key] || null;
-    const opening = (play) => columns.find((key) => board.rows.some((r) => ratedIn(play, r, key))) || null;
+    const opening = (play) => [OPEN, ...columns].find((key) => columns.includes(key) && board.rows.some((r) => ratedIn(play, r, key))) || null;
     const play = opening("firaxis") || !opening("self") ? "firaxis" : "self";
     const state = { play, fair: true, cheat: false, centaur: false, sort: opening(play) || columns[0] };
     const rated = (r, key) => ratedIn(state.play, r, key);
@@ -1389,10 +1465,11 @@
     const total = board.columns.reduce((sum, c) => sum + (c.rated || 0), 0);
     const fitted = [...new Map(board.columns.filter((c) => c.self && c.self.fit).map((c) => [c.self.fit, c.self])).values()];
     const tables = fitted.reduce((sum, f) => sum + (f.tables || 0), 0);
-    const MARGIN = "± is the 95% margin of error, white where it rests on more than " + FIRM + " games; a dash is a player not rated there yet. "
+    const MARGIN = "± is the 95% margin of error, white where it is over " + UNSURE + ", a figure still uncertain; a dash is a player not rated there yet. "
       + "A star on the Scale of Cheating is a step of the AI bonuses a player is given: none at Prince, " + stars(4) + " at Deity.";
     const sub = () => (state.play === "self"
-      ? "From CIVVIS self-play in the simulator alone (" + count(tables) + " tables), no game in Civilization VI. Each Firaxis AI level is the simulator’s "
+      ? "From CIVVIS self-play in the simulator alone (" + count(tables) + " tables), no game in Civilization VI. Only the strategies that can also be "
+        + "tested in Civilization VI are listed. Each Firaxis AI level is the simulator’s "
         + "stand-in for it, our agent with that level’s handicap; Lv 4 Prince’s is 1000 on every scale, and every other figure is measured from it. "
         + board.columns.filter((c) => c.self && c.self.fit && c.self.fit !== c.key)
           .map((c) => nameOf(c.key) + " is read at the " + (FITS[c.self.fit] || c.self.fit) + " fit, the nearest one played. ").join("")
@@ -1421,15 +1498,16 @@
           + (r.cheat > 0 ? ": plays with " + r.cheat + (r.cheat === 1 ? " step" : " steps") + " of the AI bonuses Civilization VI hands its own AI over Prince"
             : ": plays with no bonus") + handed(r);
         row.append(name);
-        // Its place on the scale in stars, a star a step: none is no star.
-        // The cell says the number to a reader who is read the page.
-        const cheat = make("td", "is-cheat" + (r.cheat > 0 ? " is-on" : ""), stars(r.cheat));
+        // Its place on the scale in stars, a star a step: none is no star,
+        // and "(none)", a little faint. The cell says the number to a reader
+        // who is read the page.
+        const cheat = make("td", "is-cheat" + (r.cheat > 0 ? " is-on" : " is-fair"), r.cheat > 0 ? stars(r.cheat) : NONE);
         cheat.setAttribute("aria-label", String(r.cheat));
         row.append(cheat);
         for (const key of columns) {
           const x = rated(r, key);
           const cell = make("td", (x ? "is-value" : "is-none") + (key === state.sort ? " is-sorted" : ""), x ? figure(x) : "–");
-          if (x) cell.append(make("small", !x.baseline && Number(x.games) > FIRM ? "is-firm" : "", x.baseline ? "base" : x.margin ? "±" + Math.round(x.margin) : ""));
+          if (x) cell.append(make("small", !x.baseline && unsure(x) ? "is-unsure" : "", x.baseline ? "base" : x.margin ? "±" + Math.round(x.margin) : ""));
           cell.title = said(r, key);
           row.append(cell);
         }
@@ -1444,7 +1522,7 @@
       for (const button of block.querySelectorAll("[data-fair-play]")) button.setAttribute("aria-pressed", String(button.dataset.fairPlay === state.play));
       block.querySelector("[data-fair-empty]").hidden = listed.length > 0;
       block.querySelector(".fair-elo-scroll").hidden = listed.length === 0;
-      section.querySelector("[data-fair-title]").textContent = "ELO Leaderboard: " + (state.cheat ? "Civ 6 AI" : "Civ 6 no-cheat AI");
+      title.textContent = "ELO Leaderboard: " + (state.cheat ? "Civ 6 AI" : "Civ 6 no-cheat AI");
       section.querySelector("[data-fair-scale]").textContent = [state.play === "self" ? "CIVVIS self-play" : "Firaxis play",
         state.fair && !state.cheat ? "Scale of Cheating: no stars" : state.cheat && !state.fair ? "Scale of Cheating: " + stars(1) + " and up" : state.cheat ? "non-cheating and cheating" : "",
         state.centaur ? "centaur games included" : ""].filter(Boolean).join(" · ");
@@ -1471,6 +1549,7 @@
     block.hidden = false;
     section.hidden = false;
   })();
+  // fair-elo: end
   </script>
   <script>
   // The video tiles. A tile's video is its `data-video`, and the fastest
