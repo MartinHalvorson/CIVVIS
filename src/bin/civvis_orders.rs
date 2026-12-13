@@ -5434,6 +5434,7 @@ fn decide(
     // The clone can release a queue the last reply did not ask for. A short
     // frontier wall still yields to faster paid work confirmed by the host.
     ai.observe_native_frontier_wall_production(&mirror_state.game, 0);
+    ai.observe_native_builder_queue(&mirror_state.game, 0, state.frame);
     // If the requested wall did not become the host's queue, trust the
     // observed paid unit instead of turning the city's clone into an idle
     // slot for a Builder or Trader. Do not adopt other unrelated host queues.
