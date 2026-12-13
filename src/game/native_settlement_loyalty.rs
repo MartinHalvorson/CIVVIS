@@ -2,6 +2,7 @@
 //! while the engine still prices governors, amenities and other local effects.
 
 use super::{City, Game};
+use crate::shared_sort::SharedSort;
 use crate::Pos;
 use serde::{Deserialize, Serialize};
 
@@ -57,7 +58,7 @@ impl Game {
                 (tile.pos, pressure)
             })
             .collect();
-        plots.sort_by_key(|(pos, _)| *pos);
+        plots.sort_by_key_shared(|(pos, _)| *pos);
         NativeSettlementPressure {
             player: pid,
             turn: self.turn,
