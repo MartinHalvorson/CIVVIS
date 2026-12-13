@@ -1919,6 +1919,18 @@ struct Row {
     siege_wall_promotions: i64,
     #[serde(default)]
     settlers_captured: i64,
+    /// Settlers this seat lost to a barbarian capture: the live ladder's
+    /// `settlers_captured` column (`tools/civ6_settler_captures.py`), which
+    /// counts the other way round from `settlers_captured` here. In 251 live
+    /// Deity small-map runs since 2026-12-01 the live seat lost 0.61 a game,
+    /// 99 runs at least one, mostly between turns 20 and 60; runs losing two
+    /// or more won 6.4% against 17.6% with none (since 2026-11-15). Absent
+    /// in older files.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    settlers_lost_to_barbarians: Option<i64>,
+    /// Builders this seat lost to a barbarian capture. As above.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    builders_lost_to_barbarians: Option<i64>,
     #[serde(default)]
     builders_captured: i64,
     /// Religious units of this seat condemned by the barbarian seat
@@ -3882,6 +3894,8 @@ fn row_for_seat(
         siege_wall_promotions: counter("siege-promotions:walls"),
         settlers_captured: counter("captured:settler"),
         builders_captured: counter("captured:builder"),
+        settlers_lost_to_barbarians: Some(counter("lost_to_barbarians:settler")),
+        builders_lost_to_barbarians: Some(counter("lost_to_barbarians:builder")),
         religious_lost: counter("religious_lost_to_barbarians"),
         pillages: counter("pillages"),
         raid_settler_prizes: counter("raid_prize:settler"),
@@ -9974,6 +9988,8 @@ mod tests {
             siege_wall_promotions: 0,
             settlers_captured: 0,
             builders_captured: 0,
+            settlers_lost_to_barbarians: None,
+            builders_lost_to_barbarians: None,
             religious_lost: 0,
             pillages: 0,
             raid_settler_prizes: 0,
