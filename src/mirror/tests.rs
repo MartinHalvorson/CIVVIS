@@ -244,6 +244,7 @@ fn snapshot_stops_at_the_selected_state_before_a_later_mid_turn_delta() {
         Some("FEATURE_FOREST"),
         "the selected state must not be paired with a later frame delta",
     );
+    assert!(snapshot.plot_later_in_turn((1, 1), 5, 0).is_none());
     let _ = std::fs::remove_file(path);
     let _ = std::fs::remove_dir(dir);
 }
@@ -282,6 +283,10 @@ fn a_tiles_delta_merges_new_ground_without_standing_for_a_sweep() {
         Some("TERRAIN_PLAINS")
     );
     assert_eq!(snapshot.turn, 1, "the sweep turn is the last FULL sweep's");
+    assert!(snapshot.plot_later_in_turn((2, 1), 5, 0).is_some());
+    assert!(snapshot.plot_later_in_turn((2, 1), 5, 1).is_none());
+    assert!(snapshot.plot_later_in_turn((2, 1), 4, 0).is_none());
+    assert!(snapshot.plot_later_in_turn((1, 1), 5, 0).is_none());
     assert_eq!(
         snapshot.plot((1, 1)).and_then(|plot| plot.im.as_deref()),
         Some("IMPROVEMENT_FARM"),

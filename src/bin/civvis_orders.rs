@@ -9746,16 +9746,40 @@ fn verify_builder_repair(
                     let y = i32::try_from(result["y"].as_i64()?).ok()?;
                     Some((x, y))
                 };
-                // Earlier same-turn tile chunks can predate the request.
-                if let Some(plot) = coordinates()
-                    .and_then(|pos| tiles.plot_observed_since(pos, turn.saturating_add(1)))
-                {
-                    if plot.vis && plot.im.as_deref() == Some(improvement) {
-                        if !plot.p {
-                            return Verdict::Verified;
-                        }
+                let Some(pos) = coordinates() else { continue };
+                // A delta can be the only readback. In T11 002226Z the
+                // Farm cleared in t144/f2 and was absent from t145's tiles.
+                // An uncleared plot early in the same turn can still be
+                // waiting on the queue. Only a later turn can prove failure.
+                let next = turn
+                    .checked_add(1)
+                    .and_then(|t| tiles.plot_observed_since(pos, t));
+                let Some(plot) = next.or_else(|| tiles.plot_later_in_turn(pos, turn, frame)) else {
+                    continue;
+                };
+                if !plot.vis || plot.im.as_deref() != Some(improvement) {
+                    continue;
+                }
+                if plot.p {
+                    if next.is_some() {
                         unsettled = failed("not_repaired");
                     }
+                    continue;
+                }
+                // A refusal on a replan belongs to its own frame. Multiple
+                // submissions at this site cannot share one success witness.
+                let submissions = evidence
+                    .iter()
+                    .filter(|event| {
+                        event["kind"] == "repair_result"
+                            && event["turn"] == result["turn"]
+                            && event["x"] == result["x"]
+                            && event["y"] == result["y"]
+                            && event["submitted"].as_bool() == Some(true)
+                    })
+                    .count();
+                if submissions == 1 {
+                    return Verdict::Verified;
                 }
             }
             _ => {}
