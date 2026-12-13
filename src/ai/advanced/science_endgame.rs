@@ -138,12 +138,11 @@ impl AdvancedAi {
         if head == Some(&item) {
             return true;
         }
-        // Preserve an orbital station or any unrelated commitment. Use the
-        // city's own offer and the ordinary production and refusal checks.
-        if head.is_some()
-            && !matches!(head, Some(Item::Project { project }) if project == LASERS[1])
-        {
-            return false;
+        // The mirror has already checked the native commitment. A bid
+        // for an idle city would otherwise be replaced by a new unpowered
+        // station below. Preserve a newly assigned orbital station too.
+        if matches!(head, Some(Item::Project { project }) if project == LASERS[0]) {
+            return true;
         }
         g.host_production_turns(city, &item).is_some()
             && g.can_produce(pid, city, &item)

@@ -312,6 +312,17 @@ fn project_power_for_a_finished_station_leaves_the_other_pad_free_to_accelerate(
 }
 
 #[test]
+fn a_proposal_in_an_idle_pad_does_not_hide_the_native_power_loss() {
+    let (mut g, city, _) = board();
+    short_of_power(&mut g, city);
+    g.cities.get_mut(&city).unwrap().queue = vec![Item::Unit {
+        unit: crate::name!("trader"),
+    }];
+    AdvancedAi::targeting(VictoryTarget::Science).science_production(&mut g, 0);
+    assert_eq!(g.cities[&city].queue.first(), Some(&project(LOGISTICS)));
+}
+
+#[test]
 fn powering_a_station_requires_the_offer_and_preserves_an_orbital_project() {
     let (mut g, a, b) = board();
     short_of_power(&mut g, a);

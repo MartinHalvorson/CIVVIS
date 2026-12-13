@@ -11,6 +11,14 @@ pub(super) fn needs_project(city: &StateCity, rules: &Rules) -> bool {
     let Some(power) = city.power.as_ref() else {
         return false;
     };
+    // Inspect the native queue before the planner can propose work in an
+    // empty city. Leave an orbital station or unrelated investment alone.
+    if !matches!(
+        city.producing.as_deref(),
+        None | Some("PROJECT_TERRESTRIAL_LASER" | "PROJECT_ENHANCE_DISTRICT_INDUSTRIAL_ZONE")
+    ) {
+        return false;
+    }
     let (Some(required), Some(free), Some(temporary)) =
         (power.required, power.free, power.temporary)
     else {
@@ -39,11 +47,14 @@ pub(super) fn needs_project(city: &StateCity, rules: &Rules) -> bool {
     }
     let mut buildings = 0.0;
     for id in &city.buildings {
-        let Some(name) = civvis_node_name(&rules.buildings, id, "BUILDING_") else {
+        if let Some(name) = civvis_node_name(&rules.buildings, id, "BUILDING_") {
+            buildings += rules.buildings[name.as_str()].power;
+        } else if civvis_node_name(&rules.wonders, id, "BUILDING_").is_none() {
+            // The host also lists Wonders here. All 53 IsWonder entries
+            // have zero RequiredPower in the Gathering Storm database.
             // An unknown load must not be mistaken for a station.
             return false;
-        };
-        buildings += rules.buildings[name.as_str()].power;
+        }
     }
     required >= buildings + 5.0
 }
@@ -75,6 +86,25 @@ mod tests {
             assert_eq!(needs_project(&city, &rules), needs);
         }
         city.buildings.push("BUILDING_UNKNOWN".into());
+        assert!(!needs_project(&city, &rules));
+    }
+
+    #[test]
+    fn the_host_lists_wonders_beside_buildings_and_keeps_its_committed_work() {
+        let rules = Rules::shared();
+        let mut city = capital();
+        city.buildings.push("BUILDING_CHICHEN_ITZA".into());
+        city.buildings.push("BUILDING_APADANA".into());
+        assert!(needs_project(&city, &rules));
+        city.power.as_mut().unwrap().required = Some(13.0);
+        assert!(!needs_project(&city, &rules));
+        city.power.as_mut().unwrap().required = Some(14.0);
+        for head in ["PROJECT_ORBITAL_LASER", "UNIT_TRADER", "BUILDING_LIBRARY"] {
+            city.producing = Some(head.into());
+            assert!(!needs_project(&city, &rules));
+        }
+        city.producing = None;
+        city.buildings.push("BUILDING_MODDED".into());
         assert!(!needs_project(&city, &rules));
     }
 
