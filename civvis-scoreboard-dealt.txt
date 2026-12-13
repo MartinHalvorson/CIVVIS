@@ -107,3 +107,6 @@ civvis-t12-20261213T134300Z -> diplomatic c6ndr DIFFICULTY_DEITY ai-plus
 civvis-t12-20261213T135938Z -> culture duel DIFFICULTY_IMMORTAL ai-plus
 civvis-t12-20261213T141326Z -> religious c6ndr DIFFICULTY_KING ai-plus
 civvis-t12-20261213T142440Z -> religious duel DIFFICULTY_DEITY ai-plus
+civvis-t12-20261213T144426Z -> culture duel DIFFICULTY_PRINCE ai-plus
+civvis-t12-20261213T145755Z -> religious c6ndr DIFFICULTY_EMPEROR ai-plus
+civvis-t12-20261213T150811Z -> religious c6ndr DIFFICULTY_DEITY ai-plus
