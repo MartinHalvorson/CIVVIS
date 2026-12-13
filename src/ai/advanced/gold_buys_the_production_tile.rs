@@ -27,6 +27,13 @@
 //! that gene on the Builder it has still to buy keeps its price in the bank
 //! (`opening_builder_reserve`): first refusal alone let a tile of 35-40 Gold
 //! spend every bank short of the Builder's 100. Off, nothing runs.
+//!
+//! In an observed city the host assigns the workers. Of 191 plain 1 Food,
+//! 2 Production purchases that offered no gain in combined Food and Production
+//! over a lower-production job, 148 went unworked for the next ten turns
+//! (Deity Science, Dec 6–12). Check this marginal purchase against the actual
+//! assignments where the city has room to grow. Keep richer tiles and
+//! visible resources eligible.
 
 use super::*;
 
@@ -41,6 +48,39 @@ const PRODUCTION_TILE_ATTACK_MEMORY: u32 = 4;
 
 /// One candidate: (production, food, cheaper-first price, city, tile).
 type Candidate = (i64, i64, i64, u32, Pos);
+
+/// An observed city may keep the citizen on the better Food tile. Only
+/// screen the bare minimum purchase. A richer tile or a resource can pay
+/// for the land even if the governor waits to assign a worker.
+fn plain_tile_lacks_upgrade(g: &Game, pid: usize, cid: u32, pos: Pos) -> bool {
+    let Some(worked) = g.observed_city_worked_tiles.get(&cid) else {
+        return false;
+    };
+    let tile = g.workable_tile_yields(pos);
+    if tile.food >= 2.0
+        || tile.production > PRODUCTION_TILE_MIN_PRODUCTION
+        || tile.gold > 0.0
+        || tile.science > 0.0
+        || tile.culture > 0.0
+        || tile.faith > 0.0
+        || g.map.tiles[&pos]
+            .resource
+            .as_deref()
+            .is_some_and(|res| g.resource_visible_to(pid, res))
+    {
+        return false;
+    }
+    // With less than one Housing left, growth runs at a quarter rate
+    // or slower. Trading Food for Production can be worth it there.
+    if g.city_housing_headroom(&g.cities[&cid]) < 1.0 {
+        return false;
+    }
+    !worked.iter().any(|&old| {
+        let prior = g.workable_tile_yields(old);
+        tile.production >= prior.production + 1.0
+            && tile.food + tile.production > prior.food + prior.production
+    })
+}
 
 impl AdvancedAi {
     /// See the module. True when a tile was bought. Exact no-op with the gene
@@ -59,7 +99,7 @@ impl AdvancedAi {
             return false;
         }
         if self.journal().wants(crate::reasoning::Level::Decision) {
-            let yields = g.modeled_tile_yields(pos);
+            let yields = g.workable_tile_yields(pos);
             think!(self.journal(), Economy, Decision,
                 "{} buys the tile at {:?}", g.cities[&city].name, pos;
                 "gold-buys-the-production-tile: {:.0} Gold for a tile of {:.0} Production and {:.0} Food beside a citizen working less; {:.0} Gold left",
@@ -136,6 +176,7 @@ impl AdvancedAi {
                 if yields.production < PRODUCTION_TILE_MIN_PRODUCTION
                     || yields.food < 1.0
                     || yields.production < poorest + 1.0
+                    || plain_tile_lacks_upgrade(g, pid, cid, pos)
                 {
                     continue;
                 }

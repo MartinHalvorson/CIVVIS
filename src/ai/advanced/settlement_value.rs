@@ -873,6 +873,10 @@ impl AdvancedAi {
         // return 0.0 with their gene off. See `advanced/chokepoints.rs`.
         value += self.chokepoint_site_bonus(g, pid, pos);
         value += self.canal_city_bonus(g, pid, pos);
+        // `napoleon-camps-protect-each-other` and
+        // `napoleon-camps-away-from-the-enemy`: zero with both off. See
+        // `advanced/napoleon_campaign.rs`.
+        value += self.napoleon_site_credit(g, pid, pos);
         value + Self::menelik_hill_site_credit(g, pid, pos)
     }
 

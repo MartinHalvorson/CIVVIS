@@ -6865,6 +6865,10 @@ pub struct Player {
     pub quests: BTreeMap<usize, crate::game::quests::CityStateQuest>,
     #[serde(default)]
     pub boosted_techs: BTreeSet<Name>,
+    /// Science already awarded on technologies still waiting to be
+    /// selected. Old saves only recorded the set of Eurekas above.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub banked_eurekas: BTreeMap<Name, f64>,
     #[serde(default)]
     pub boosted_civics: BTreeSet<Name>,
     /// What this seat has seen, what it has done and what a host reported
@@ -6980,6 +6984,7 @@ impl Player {
             great_work_pieces: Vec::new(),
             quests: BTreeMap::new(),
             boosted_techs: BTreeSet::new(),
+            banked_eurekas: BTreeMap::new(),
             boosted_civics: BTreeSet::new(),
         }
     }
@@ -8659,6 +8664,9 @@ pub struct HostMirror {
     /// list — the positive gate beside the refusal cooldown — and
     /// [`Game::item_cost_for_city`] prices from it.
     pub host_buildable: Arc<BTreeMap<u32, BTreeMap<String, HostMenuEntry>>>,
+    /// Spaceport cities where completed Terrestrial Laser Stations need
+    /// more Power than the host reports outside an active project.
+    pub host_laser_power_shortfalls: BTreeSet<u32>,
     /// The HOST's saved work per city on PAUSED units, buildings and projects
     /// (`StateCity::buildable[].pr`, from `BuildQueue:GetUnitProgress`,
     /// `GetBuildingProgress` and `GetProjectProgress`), keyed like
@@ -9170,6 +9178,9 @@ pub struct Game {
     pub active_trade_deals: Vec<ActiveTradeDeal>,
     pub next_deal_id: u32,
     pub congress: Option<CongressSession>,
+    /// Next opening of a regular Online session. A Special Session can
+    /// move it away from both Medieval entry and a calendar multiple.
+    next_regular_congress: Option<u32>,
     pub active_congress_effects: Vec<CongressEffect>,
     /// The scored competition CIVVIS is running itself, if any. Off unless
     /// `native_competitions` is set. See [`Competition`].
@@ -9580,6 +9591,8 @@ struct GameSer {
     next_deal_id: u32,
     #[serde(default)]
     congress: Option<CongressSession>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    next_regular_congress: Option<u32>,
     #[serde(default)]
     active_congress_effects: Vec<CongressEffect>,
     #[serde(default)]
@@ -9734,6 +9747,7 @@ impl From<GameSer> for Game {
             active_trade_deals: s.active_trade_deals,
             next_deal_id: s.next_deal_id,
             congress: s.congress,
+            next_regular_congress: s.next_regular_congress,
             active_congress_effects: s.active_congress_effects,
             competition: s.competition,
             competition_lockout_until: s.competition_lockout_until,
@@ -9831,6 +9845,7 @@ impl From<GameSer> for Game {
                 blocked_production: Arc::new(BTreeMap::new()),
                 blocked_purchases: Arc::new(BTreeMap::new()),
                 host_buildable: Arc::new(BTreeMap::new()),
+                host_laser_power_shortfalls: BTreeSet::new(),
                 host_saved_work: Arc::new(BTreeMap::new()),
                 host_research_quotes: Arc::new(BTreeMap::new()),
                 host_research_base_rules: None,
@@ -10100,6 +10115,7 @@ impl From<Game> for GameSer {
             active_trade_deals: g.active_trade_deals,
             next_deal_id: g.next_deal_id,
             congress: g.congress,
+            next_regular_congress: g.next_regular_congress,
             active_congress_effects: g.active_congress_effects,
             host_competitions: Arc::unwrap_or_clone(host.host_competitions),
             competition: g.competition,
@@ -10569,6 +10585,7 @@ impl Game {
             active_trade_deals: Vec::new(),
             next_deal_id: 1,
             congress: None,
+            next_regular_congress: None,
             active_congress_effects: Vec::new(),
             competition: None,
             competition_lockout_until: BTreeMap::new(),
@@ -10656,6 +10673,7 @@ impl Game {
                 blocked_production: Arc::new(BTreeMap::new()),
                 blocked_purchases: Arc::new(BTreeMap::new()),
                 host_buildable: Arc::new(BTreeMap::new()),
+                host_laser_power_shortfalls: BTreeSet::new(),
                 host_saved_work: Arc::new(BTreeMap::new()),
                 host_research_quotes: Arc::new(BTreeMap::new()),
                 host_research_base_rules: None,
@@ -14438,7 +14456,7 @@ impl Game {
             };
             self.congress = Some(CongressSession {
                 convened: self.turn,
-                closes: self.turn + self.standard_duration(5),
+                closes: self.congress_vote_deadline(),
                 resolutions: vec![CongressResolution {
                     id: Self::emergency_resolution_id(proposal.id),
                     title: title.to_string(),
@@ -14514,7 +14532,9 @@ impl Game {
             eligible,
             requested: self.turn,
         });
-        if self.congress.is_none() {
+        // A one-round ballot has to start before the first player acts.
+        // Earlier players would miss a session opened during this capture.
+        if !self.online_congress() && self.congress.is_none() {
             self.convene_pending_emergency();
         }
     }

@@ -60,13 +60,13 @@ impl Game {
             && !self.players[pid].prophet_pending
             && self.religions_founded() < self.max_religions()
         {
-            self.players[pid].prophet_pending = true;
+            self.receive_great_prophet(pid);
             self.add_historic_moment(pid, "MOMENT_GREAT_PERSON_CREATED_GAME_ERA");
             self.dedication_trigger(pid, "great_person", 1);
             bump(&mut self.players[pid], "great_people");
         }
         if effect("ancient_classical_tech_boosts") > 0.0 {
-            let boosts: Vec<(Name, f64)> = self
+            let boosts: Vec<Name> = self
                 .rules
                 .techs
                 .iter()
@@ -75,14 +75,10 @@ impl Game {
                         && !self.players[pid].techs.contains(*node)
                         && !self.players[pid].boosted_techs.contains(*node)
                 })
-                .map(|(node, tech)| (*node, game_speed.scale(tech.cost)))
+                .map(|(node, _)| *node)
                 .collect();
-            for (node, cost) in boosts {
-                let fraction = self.node_boost_frac(pid, &node, true);
-                self.players[pid].boosted_techs.insert(Name::new(&node));
-                if self.players[pid].research.as_deref() == Some(node.as_str()) {
-                    self.players[pid].research_progress += fraction * cost;
-                }
+            for node in boosts {
+                self.grant_eureka(pid, node);
             }
         }
         self.complete_random_nodes(pid, effect("free_random_techs") as usize, true);
