@@ -9170,6 +9170,9 @@ pub struct Game {
     pub active_trade_deals: Vec<ActiveTradeDeal>,
     pub next_deal_id: u32,
     pub congress: Option<CongressSession>,
+    /// Next opening of a regular Online session. A Special Session can
+    /// move it away from both Medieval entry and a calendar multiple.
+    next_regular_congress: Option<u32>,
     pub active_congress_effects: Vec<CongressEffect>,
     /// The scored competition CIVVIS is running itself, if any. Off unless
     /// `native_competitions` is set. See [`Competition`].
@@ -9580,6 +9583,8 @@ struct GameSer {
     next_deal_id: u32,
     #[serde(default)]
     congress: Option<CongressSession>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    next_regular_congress: Option<u32>,
     #[serde(default)]
     active_congress_effects: Vec<CongressEffect>,
     #[serde(default)]
@@ -9734,6 +9739,7 @@ impl From<GameSer> for Game {
             active_trade_deals: s.active_trade_deals,
             next_deal_id: s.next_deal_id,
             congress: s.congress,
+            next_regular_congress: s.next_regular_congress,
             active_congress_effects: s.active_congress_effects,
             competition: s.competition,
             competition_lockout_until: s.competition_lockout_until,
@@ -10100,6 +10106,7 @@ impl From<Game> for GameSer {
             active_trade_deals: g.active_trade_deals,
             next_deal_id: g.next_deal_id,
             congress: g.congress,
+            next_regular_congress: g.next_regular_congress,
             active_congress_effects: g.active_congress_effects,
             host_competitions: Arc::unwrap_or_clone(host.host_competitions),
             competition: g.competition,
@@ -10569,6 +10576,7 @@ impl Game {
             active_trade_deals: Vec::new(),
             next_deal_id: 1,
             congress: None,
+            next_regular_congress: None,
             active_congress_effects: Vec::new(),
             competition: None,
             competition_lockout_until: BTreeMap::new(),
@@ -14438,7 +14446,7 @@ impl Game {
             };
             self.congress = Some(CongressSession {
                 convened: self.turn,
-                closes: self.turn + self.standard_duration(5),
+                closes: self.congress_vote_deadline(),
                 resolutions: vec![CongressResolution {
                     id: Self::emergency_resolution_id(proposal.id),
                     title: title.to_string(),
@@ -14514,7 +14522,9 @@ impl Game {
             eligible,
             requested: self.turn,
         });
-        if self.congress.is_none() {
+        // A one-round ballot has to start before the first player acts.
+        // Earlier players would miss a session opened during this capture.
+        if !self.online_congress() && self.congress.is_none() {
             self.convene_pending_emergency();
         }
     }
