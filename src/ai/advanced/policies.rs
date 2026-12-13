@@ -153,7 +153,7 @@ impl AdvancedAi {
         let card = crate::name!("merchant_confederation");
         let spec = g.rules.policies.get(&card)?;
         let held = g.players[pid].policies.contains(&card);
-        if !held && !g.available_policies(pid).contains(&card) {
+        if !held && !g.policy_available(pid, card) {
             return None;
         }
         if g.gov_slots(pid).diplomatic < 1 {
@@ -226,9 +226,7 @@ impl AdvancedAi {
         let _memo = g.query_memo();
         let planning = Name::new("urban_planning");
         let colonization = Name::new("colonization");
-        if !g.available_policies(pid).contains(&planning)
-            && !g.players[pid].policies.contains(&planning)
-        {
+        if !g.policy_available(pid, planning) && !g.players[pid].policies.contains(&planning) {
             return false;
         }
         let pct = |card: &Name, effect: &str| {
@@ -263,9 +261,8 @@ impl AdvancedAi {
         // One memo for the whole sweep; see `Game::query_memo`.
         let _memo = g.query_memo();
         let planning = Name::new("urban_planning");
-        let held_or_offered = |card: &Name| {
-            g.players[pid].policies.contains(card) || g.available_policies(pid).contains(card)
-        };
+        let held_or_offered =
+            |card: &Name| g.players[pid].policies.contains(card) || g.policy_available(pid, *card);
         if !held_or_offered(&planning)
             || ["serfdom", "public_works"]
                 .iter()
@@ -1065,7 +1062,7 @@ impl AdvancedAi {
         let urban_planning_tail =
             self.urban_planning_fills_the_slot && !desired.contains(&"urban_planning") && {
                 let card = crate::name!("urban_planning");
-                g.players[pid].policies.contains(&card) || g.available_policies(pid).contains(&card)
+                g.players[pid].policies.contains(&card) || g.policy_available(pid, card)
             };
         if urban_planning_tail {
             desired.push("urban_planning");
@@ -1202,12 +1199,14 @@ impl AdvancedAi {
         // yields. Give it one more chance after the strategic priorities, only
         // in a free wildcard or in place of a strictly narrower benefit.
         let available: HashSet<Name> = g.available_policies(pid).into_iter().collect();
-        if available.contains(&crate::name!("gov_classical_republic"))
-            && city_ids
+        let legacy = crate::name!("gov_classical_republic");
+        let earns_legacy = || {
+            city_ids
                 .iter()
                 .any(|cid| g.city_earns_republican_legacy(&g.cities[cid]))
-        {
-            desired.push("gov_classical_republic");
+        };
+        if available.contains(&legacy) && earns_legacy() {
+            desired.push(legacy.as_str());
         }
 
         // The portfolio itself is a decision, and the order is the whole of
@@ -1231,7 +1230,6 @@ impl AdvancedAi {
             });
         }
 
-        let wanted = desired.len();
         // `solvent-or-hold`: each card kept this pass, and the first card it
         // kept out; journalled once after the pass.
         let mut solvency_kept: BTreeMap<Name, &str> = BTreeMap::new();
@@ -1246,20 +1244,26 @@ impl AdvancedAi {
             let last = passes.remove(at);
             passes.push(last);
         }
+        // The menu omits held cards. Let a displaced legacy try again at
+        // the end, without adding it to the priorities that guide earlier
+        // swaps for spies and wonders.
+        if g.players[pid].policies.contains(&legacy) && earns_legacy() {
+            passes.push((passes.len(), legacy.as_str()));
+        }
+        let wanted = passes.len();
         for (rank, card) in passes {
-            if g.players[pid].policies.contains(&Name::new(card))
-                || !available.contains(&Name::new(card))
+            let policy = Name::new(card);
+            if g.players[pid].policies.contains(&policy) {
+                continue;
+            }
+            // Recheck a displaced legacy before unslotting any donor. The
+            // host may no longer offer it even though we started with it.
+            if !available.contains(&policy)
+                && (policy != legacy || !g.available_policies(pid).contains(&legacy))
             {
                 continue;
             }
-            if g.apply(
-                pid,
-                &Action::SlotPolicy {
-                    policy: Name::new(card),
-                },
-            )
-            .is_ok()
-            {
+            if g.apply(pid, &Action::SlotPolicy { policy }).is_ok() {
                 if let (true, Some(qualifying)) = (card == "medina_quarter", medina_quarter) {
                     think!(self.journal(), Policies, Decision, "Slotted medina quarter";
                            "{qualifying} housing-limited cities with 3 or more specialty \
@@ -1616,14 +1620,7 @@ impl AdvancedAi {
             }
             for current in replaceable {
                 let _ = g.apply(pid, &Action::UnslotPolicy { policy: current });
-                if g.apply(
-                    pid,
-                    &Action::SlotPolicy {
-                        policy: Name::new(card),
-                    },
-                )
-                .is_ok()
-                {
+                if g.apply(pid, &Action::SlotPolicy { policy }).is_ok() {
                     if drain_cards.iter().any(|(gold_card, _)| *gold_card == card)
                         || religion_upkeep.is_some_and(|(relief, _)| relief == card)
                     {

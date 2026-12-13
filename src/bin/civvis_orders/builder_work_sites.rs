@@ -1,4 +1,4 @@
-//! Keep planned Builder work attached to its plot when host walks are held or shortened.
+//! Keep in-place operations on their chosen plots when host walks are held or shortened.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -20,7 +20,13 @@ impl BoundSites {
         if !(verb.starts_with("IMPROVE:")
             || matches!(
                 verb,
-                "REPAIR" | "REMOVE_FEATURE" | "HARVEST_RESOURCE" | "PLANT_FOREST"
+                "REPAIR"
+                    | "REMOVE_FEATURE"
+                    | "HARVEST_RESOURCE"
+                    | "PLANT_FOREST"
+                    | "EXCAVATE"
+                    | "DESIGNATE_PARK"
+                    | "TOURISM_BOMB"
             ))
         {
             return;
@@ -34,8 +40,8 @@ impl BoundSites {
     }
 
     /// Run after the last path rewrite. If its walk was coalesced, held, cut
-    /// short, or removed, a work order cannot quietly fall back to the plot
-    /// the host Builder still occupies. Keep walks that really lead to work.
+    /// short, or removed, the operation cannot quietly fall back to the plot
+    /// the unit still occupies. Keep walks that really lead to work.
     pub(super) fn defer_unreached(&self, orders: &mut Vec<Order>, state: &StateSnapshot) -> usize {
         if self.0.is_empty() {
             return 0;
@@ -115,6 +121,38 @@ mod tests {
         let mut real_walk = vec![order("MOVE_TO", Some((17, 4))), work];
         assert_eq!(bound.defer_unreached(&mut real_walk, &observed()), 0);
         assert_eq!(real_walk.len(), 2);
+    }
+
+    #[test]
+    fn only_the_units_own_walk_can_deliver_a_culture_operation() {
+        // civvis-t11-20261211T003041Z t172. With the walk to the Campus
+        // removed, four replans tried to play on a plantation at (57,20).
+        let band = 6881293;
+        let mut state = observed();
+        state.units[0].id = band;
+        state.units[0].x = 57;
+        state.units[0].y = 20;
+        for verb in ["TOURISM_BOMB", "EXCAVATE", "DESIGNATE_PARK"] {
+            let mut bound = BoundSites::default();
+            let band_order = |verb, pos| {
+                let mut row = order(verb, pos);
+                row.subject = Some(band);
+                row
+            };
+            let mut row = band_order(verb, None);
+            bound.bind(&mut row, offset_to_axial(59, 22));
+            let site = Some((59, 22));
+            assert_eq!(row.pos, site);
+            assert_eq!(bound.defer_unreached(&mut vec![row], &state), 1);
+            let mut wrong_walk = vec![order("MOVE_TO", site), band_order(verb, site)];
+            assert_eq!(bound.defer_unreached(&mut wrong_walk, &state), 1);
+            assert_eq!(wrong_walk.len(), 1);
+            let mut right_walk = vec![band_order("MOVE_TO", site), band_order(verb, site)];
+            assert_eq!(bound.defer_unreached(&mut right_walk, &state), 0);
+            let mut here = band_order(verb, None);
+            bound.bind(&mut here, offset_to_axial(57, 20));
+            assert_eq!(bound.defer_unreached(&mut vec![here], &state), 0);
+        }
     }
 
     #[test]
