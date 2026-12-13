@@ -14,6 +14,8 @@
 
 use super::*;
 
+mod station;
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum CompetitionTier {
     Gold,
@@ -528,6 +530,9 @@ impl Game {
                 };
                 if tier == CompetitionTier::Gold {
                     self.players[pid].dvp += spec.diplomatic_victory_points;
+                    if kind == "EMERGENCY_SPACE_STATION" {
+                        self.award_station_flight(pid);
+                    }
                     self.add_historic_moment(pid, "MOMENT_PLAYER_EARNED_DIPLOMATIC_VICTORY_POINT");
                 }
             }
