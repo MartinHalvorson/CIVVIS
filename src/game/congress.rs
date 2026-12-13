@@ -281,7 +281,12 @@ impl Game {
                 player_targets(),
             ));
         }
-        if self.world_era >= 5 {
+        // WC_RES_DIPLOVICTORY is an extra proposal (InjectionOnly), chosen
+        // when the agenda opens. Online games with the victory switched
+        // off still draw the same two ordinary resolutions.
+        if self.world_era >= 5
+            && (self.game_speed != GameSpeed::Online || self.victory_conditions.diplomatic)
+        {
             push(Self::congress_resolution(
                 "heritage_organization",
                 "Heritage Organization",
