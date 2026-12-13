@@ -2170,6 +2170,115 @@ class ShipTests(unittest.TestCase):
         )
 
 
+class MergeTypeCheckTests(unittest.TestCase):
+    """`ship` type-checks a merged `main` only when the task can reach Rust.
+
+    A task that changes only documentation or tooling leaves the merged tree
+    compiling exactly what `main` compiles, and `cargo check` in a worktree
+    that never built the crate is minutes and a gigabyte to confirm it.
+    """
+
+    def merge(self, changed, *, listing_fails=False, advanced=True):
+        import contextlib
+        import io
+
+        ran = []
+
+        def run_result(args, **kwargs):
+            ran.append((tuple(args), kwargs))
+            if "--name-only" in args:
+                return subprocess.CompletedProcess(
+                    args, 1 if listing_fails else 0,
+                    "".join(path + "\0" for path in changed), "")
+            return subprocess.CompletedProcess(args, 0, "", "")
+
+        with mock.patch.multiple(
+            collab,
+            fetch_main=mock.Mock(),
+            ref_contains=mock.Mock(return_value=not advanced),
+            git=mock.Mock(return_value=""),
+            run=mock.Mock(side_effect=run_result),
+        ), contextlib.redirect_stdout(io.StringIO()) as said:
+            merged = collab.merge_current_main(Path("/repo"))
+        checks = [kwargs for args, kwargs in ran if args[:2] == ("cargo", "check")]
+        return merged, checks, ran, said.getvalue()
+
+    def test_a_task_of_documents_and_tooling_is_not_type_checked(self):
+        merged, checks, ran, said = self.merge(
+            ["docs/ROADMAP.md", "tools/live_status.py", "README.md"])
+        self.assertTrue(merged)
+        self.assertEqual(checks, [])
+        # It still merged, and it says why it did not build.
+        self.assertIn(("git", "-C", "/repo", "merge", "--no-edit", "origin/main"),
+                      [args for args, _ in ran])
+        self.assertIn("no type-check needed", said)
+
+    def test_a_task_that_can_reach_rust_is_type_checked(self):
+        for changed in (
+            ["src/game.rs"],
+            ["docs/ROADMAP.md", "Cargo.lock"],
+            # Embedded into the binary, so not Rust source and still an input.
+            ["web/assets/app.js"],
+            ["data/units.json"],
+            [".github/workflows/tests.yml"],
+        ):
+            with self.subTest(changed=changed):
+                merged, checks, _, _ = self.merge(changed)
+                self.assertTrue(merged)
+                self.assertEqual(len(checks), 1)
+                self.assertEqual(checks[0]["cwd"], Path("/repo"))
+
+    def test_an_unreadable_or_empty_change_list_is_type_checked(self):
+        for kwargs in ({"changed": []}, {"changed": ["docs/a.md"], "listing_fails": True}):
+            with self.subTest(**kwargs):
+                _, checks, _, _ = self.merge(**kwargs)
+                self.assertEqual(len(checks), 1)
+
+    def test_a_missing_classifier_is_type_checked(self):
+        with mock.patch.dict(sys.modules, {"ci_scope": None}):
+            _, checks, _, _ = self.merge(["docs/a.md"])
+        self.assertEqual(len(checks), 1)
+
+    def test_a_branch_that_already_holds_main_does_nothing(self):
+        merged, checks, ran, _ = self.merge(["src/game.rs"], advanced=False)
+        self.assertFalse(merged)
+        self.assertEqual((checks, ran), ([], []))
+
+    def test_the_change_list_is_the_one_the_hosted_gate_reads(self):
+        """Same trees, same flags and same classifier as `tests.yml`, read
+        from a real repository: a Rust file moved under `docs/` is still a
+        change to `src/`."""
+        import ci_scope
+
+        with tempfile.TemporaryDirectory() as directory:
+            repo = Path(directory).resolve()
+
+            def git(*args):
+                subprocess.run(["git", "-C", str(repo), *args], check=True,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+            git("init", "-q", "-b", "main")
+            git("config", "user.name", "Fixture")
+            git("config", "user.email", "fixture@example.invalid")
+            (repo / "src").mkdir()
+            (repo / "docs").mkdir()
+            (repo / "src" / "old.rs").write_text("fn moved() {}\n" * 40)
+            (repo / "docs" / "a.md").write_text("a\n")
+            git("add", ".")
+            git("commit", "-q", "-m", "main")
+            git("update-ref", "refs/remotes/origin/main", "HEAD")
+
+            (repo / "docs" / "a.md").write_text("b\n")
+            git("commit", "-q", "-am", "a document")
+            self.assertFalse(collab.task_changes_rust_inputs(repo))
+
+            git("mv", "src/old.rs", "docs/old.rs")
+            git("commit", "-q", "-m", "a Rust file leaves src/")
+            self.assertTrue(collab.task_changes_rust_inputs(repo))
+            self.assertTrue(ci_scope.requires_rust_gate(["src/old.rs", "docs/old.rs"]))
+            self.assertFalse(ci_scope.requires_rust_gate(["docs/old.rs"]))
+
+
 class BaseStalenessTests(unittest.TestCase):
     def test_a_current_branch_is_left_alone(self):
         self.assertIsNone(collab.base_staleness("ahead", 0))

@@ -1758,11 +1758,20 @@ def merge_current_main(repo: Path) -> bool:
     diff, and `cargo check` catches that whole class in a fraction of the
     time. A conflicted merge never reaches this path — it raises above, and
     resolving plus revalidating it is on the author.
+
+    The type-check is skipped when nothing the task changes can reach the Rust
+    build. The merged tree then compiles exactly what `main` compiles, which
+    `main`'s own gate checks, and `cargo check` here was a cold build of the
+    whole crate (in a task worktree that never built it, on a laptop, several
+    minutes and about a gigabyte of `target/`) to learn nothing. The question
+    is asked of `tools/ci_scope.py`, the classifier the hosted gate uses to
+    skip Rust for the same changes, so the two cannot disagree about which
+    paths those are.
     """
     fetch_main(repo)
     if ref_contains(repo, "origin/main"):
         return False
-    print("main advanced; merging it and type-checking the result")
+    print("main advanced; merging it")
     merged = run(
         ("git", "-C", str(repo), "merge", "--no-edit", "origin/main"),
         check=False,
@@ -1770,12 +1779,45 @@ def merge_current_main(repo: Path) -> bool:
     if merged.returncode:
         settle_merge_conflict(repo, (merged.stderr or merged.stdout or "").strip())
     git(repo, "diff", "--check", "origin/main...")
-    run(
-        ("cargo", "check", "--locked"),
-        cwd=repo,
-        capture=False,
-    )
+    if task_changes_rust_inputs(repo):
+        print("type-checking the merged result")
+        run(
+            ("cargo", "check", "--locked"),
+            cwd=repo,
+            capture=False,
+        )
+    else:
+        print(
+            "nothing this task changes can reach the Rust build "
+            "(tools/ci_scope.py); no type-check needed"
+        )
     return True
+
+
+def task_changes_rust_inputs(repo: Path) -> bool:
+    """Whether the task's changes against `main` can affect the Rust build.
+
+    Compares the two trees, as the hosted gate does: once `main` is merged
+    in, `origin/main..HEAD` is exactly what the task adds to it. Renames are
+    not detected, so a Rust file moved under `docs/` still reports the path
+    it left. Anything unreadable or empty answers yes.
+    """
+    # A sibling in tools/. Not at module level: see the note below the imports.
+    try:
+        import ci_scope
+    except ImportError:
+        return True
+
+    listed = run(
+        ("git", "-C", str(repo), "diff", "--no-renames", "--name-only", "-z",
+         "origin/main", "HEAD"),
+        check=False,
+    )
+    if listed.returncode:
+        return True
+    return ci_scope.requires_rust_gate(
+        [path for path in (listed.stdout or "").split("\0") if path]
+    )
 
 
 def local_deploy_root(repo: Path) -> Optional[Path]:
