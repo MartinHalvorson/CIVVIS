@@ -17,6 +17,9 @@
 
 use super::*;
 
+#[cfg(test)]
+mod policy_sources_tests;
+
 impl Game {
     pub fn gov_effects(&self, pid: usize) -> crate::rules::GovEffects {
         match &self.players[pid].government {
@@ -174,13 +177,8 @@ impl Game {
         // index only settles this for a seat carrying no attachments.
         // The index names the effect as well as ruling it out, so each card
         // below is asked by interned name rather than by text.
-        let named = self
-            .rules
-            .effect_index
-            .policies
-            .get_key_value(effect)
-            .map(|(name, ())| *name);
-        let granted = named.is_some();
+        let sources = self.rules.effect_index.policy_sources.get_key_value(effect);
+        let granted = sources.is_some();
         if granted {
             // A key no card in the ruleset grants cannot be a card's key, so
             // a trace loses nothing by recording only the ones that are.
@@ -204,10 +202,11 @@ impl Game {
             + self.players[pid]
                 .policies
                 .iter()
+                .filter(|card| sources.is_none_or(|(_, cards)| cards.may_grant(**card)))
                 .filter_map(|name| {
                     let effects = &self.rules.policies.get_interned(*name)?.effects;
-                    match named {
-                        Some(named) => effects.get_name(named),
+                    match sources {
+                        Some((&named, _)) => effects.get_name(named),
                         // Only a seat with attachments gets here, for a key
                         // no card in the ruleset grants.
                         None => effect.in_effects(effects),
@@ -330,6 +329,7 @@ impl Game {
         if self.in_anarchy(pid) {
             return attached;
         }
+        let sources = self.rules.effect_index.policy_sources.get_key_value(effect);
         let era = self.unit_era(unit);
         let class = self
             .rules
@@ -340,6 +340,7 @@ impl Game {
             + self.players[pid]
                 .policies
                 .iter()
+                .filter(|card| sources.is_none_or(|(_, cards)| cards.may_grant(**card)))
                 .filter_map(|name| self.rules.policies.get_interned(*name))
                 .filter(|spec| spec.unit_eras.is_empty() || spec.unit_eras.contains(&era))
                 .filter(|spec| {
@@ -348,7 +349,10 @@ impl Game {
                         .get(class)
                         .is_some_and(|eras| eras.contains(&era))
                 })
-                .filter_map(|spec| spec.effects.get(effect))
+                .filter_map(|spec| match sources {
+                    Some((&name, _)) => spec.effects.get_name(name),
+                    None => spec.effects.get(effect).copied(),
+                })
                 .sum::<f64>()
     }
 }

@@ -1881,6 +1881,23 @@ pub enum AdjacencyCount {
     Nothing,
 }
 
+/// A cheap negative test for whether a slotted card could grant an effect.
+/// A collision only asks the card's spec an extra question. Neither the
+/// mask nor the name IDs it uses leave this process or order the sum.
+#[derive(Clone, Copy, Default)]
+pub struct PolicySources(u64);
+
+impl PolicySources {
+    fn add(&mut self, card: Name) {
+        self.0 |= 1u64.rotate_left(card.id());
+    }
+
+    #[inline]
+    pub(crate) fn may_grant(self, card: Name) -> bool {
+        self.0 & 1u64.rotate_left(card.id()) != 0
+    }
+}
+
 /// The effect keys each family of specs actually grants something towards.
 ///
 /// Every path that collects a numeric modifier ends in `spec.effects.get(key)`
@@ -1896,6 +1913,8 @@ pub enum AdjacencyCount {
 #[derive(Clone, Default)]
 pub struct EffectIndex {
     pub policies: SpecMap<()>,
+    /// The same keys with a filter for the cards to read in deck order.
+    pub policy_sources: SpecMap<PolicySources>,
     pub civs: SpecMap<()>,
     pub buildings: SpecMap<()>,
     /// Effects with exactly one possible building in the loaded rules.
@@ -3280,6 +3299,12 @@ impl Rules {
     /// Index which effect keys each family of specs declares. See
     /// [`EffectIndex`] for why the collection paths ask this first.
     fn build_effect_index(&self) -> EffectIndex {
+        let mut policy_sources = BTreeMap::<Name, PolicySources>::new();
+        for (&card, spec) in &self.policies {
+            for (key, _) in spec.effects.iter_named() {
+                policy_sources.entry(key).or_default().add(card);
+            }
+        }
         let mut sources = BTreeMap::new();
         for (building, spec) in &self.buildings {
             for (key, _) in spec.effects.iter_named() {
@@ -3314,7 +3339,14 @@ impl Rules {
             }
         }
         let index = EffectIndex {
-            policies: effect_key_set(self.policies.values().flat_map(|spec| spec.effects.keys())),
+            policies: policy_sources
+                .keys()
+                .map(|key| (key.to_string(), ()))
+                .collect(),
+            policy_sources: policy_sources
+                .into_iter()
+                .map(|(key, cards)| (key.to_string(), cards))
+                .collect(),
             civs: effect_key_set(self.civs.values().flat_map(|spec| spec.effects.keys())),
             buildings: effect_key_set(self.buildings.values().flat_map(|spec| spec.effects.keys())),
             sole_building: sources
