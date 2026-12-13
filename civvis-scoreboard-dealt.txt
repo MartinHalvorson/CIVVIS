@@ -130,3 +130,5 @@ civvis-t12-20261213T195442Z -> culture duel DIFFICULTY_PRINCE real-strategy
 civvis-t12-20261213T200428Z -> diplomatic c6ndr DIFFICULTY_DEITY real-strategy
 civvis-t12-20261213T201212Z -> domination c6 DIFFICULTY_IMMORTAL ai-plus
 civvis-t12-20261213T202818Z -> culture c6nd DIFFICULTY_IMMORTAL ai-plus
+civvis-t12-20261213T204745Z -> domination c6ndr DIFFICULTY_DEITY ai-plus
+civvis-t12-20261213T210426Z -> culture c6 DIFFICULTY_DEITY ai-plus
