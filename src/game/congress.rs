@@ -600,7 +600,11 @@ impl Game {
             let index = self.rng.below(candidates.len());
             resolutions.push(candidates.swap_remove(index));
         }
-        if self.world_era >= 5 {
+        // WC_RES_DIPLOVICTORY is injected after the two ordinary draws.
+        // Disabling this victory leaves the pool and draw order intact.
+        if self.world_era >= 5
+            && (self.game_speed != GameSpeed::Online || self.victory_conditions.diplomatic)
+        {
             let players = self
                 .players
                 .iter()

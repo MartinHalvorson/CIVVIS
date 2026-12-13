@@ -214,7 +214,7 @@ impl AdvancedAi {
         improvement: &str,
         strategy: super::GrandStrategy,
     ) -> f64 {
-        self.improvement_value(g, pos, improvement, strategy)
+        self.improvement_value(g, pid, pos, improvement, strategy)
             + self.first_luxury_premium(g, pid, pos, improvement)
             // `growth-prices-the-farm`: zero with the gene off. See
             // `advanced/growth_farm.rs`.

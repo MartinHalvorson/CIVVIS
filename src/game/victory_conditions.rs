@@ -2693,6 +2693,43 @@ fn online_congress_uses_the_host_cost_curve_for_actions_and_refunds() {
 }
 
 #[test]
+fn online_congress_respects_the_diplomatic_switch_when_it_sets_the_agenda() {
+    let mut start = game_with_capitals(3, 4_134, 300);
+    start.game_speed = GameSpeed::Online;
+    for era in 2..=8 {
+        let mut enabled = start.clone();
+        enabled.world_era = era;
+        enabled.victory_conditions.diplomatic = true;
+        let mut disabled = enabled.clone();
+        disabled.victory_conditions.diplomatic = false;
+        assert_eq!(
+            enabled.regular_congress_candidates(),
+            disabled.regular_congress_candidates()
+        );
+        enabled.convene_congress();
+        disabled.convene_congress();
+
+        let ordinary = &disabled.congress.as_ref().unwrap().resolutions;
+        let agenda = &enabled.congress.as_ref().unwrap().resolutions;
+        assert_eq!(ordinary.len(), 2);
+        assert!(ordinary.iter().all(|r| r.id != "world_leader"));
+        assert_eq!(ordinary, &agenda[..2]);
+        if era < 5 {
+            assert_eq!(agenda.len(), 2);
+        } else {
+            assert_eq!(agenda.len(), 3);
+            assert_eq!(agenda[2].id, "world_leader");
+        }
+        let id = ordinary[0].id.clone();
+        let choice = ordinary[0].choices[0].clone();
+        assert!(disabled
+            .do_congress_vote(0, "world_leader", "A:0", 1)
+            .is_err());
+        disabled.do_congress_vote(0, &id, &choice, 1).unwrap();
+    }
+}
+
+#[test]
 fn congress_generates_two_stock_outcome_target_proposals_by_era() {
     let mut g = game_with_capitals(3, 4_131, 300);
     g.world_era = 2;
@@ -4150,7 +4187,7 @@ fn a_competition_is_offered_only_where_its_project_could_be_built() {
 /// [ICON_GREATPERSON] Great People Points Per Turn". A 29-turn competition
 /// therefore scores in the hundreds rather than in ones and twos, which is what
 /// makes it produce a first place at all: on a count of recruits, two empires
-/// claiming one person each is a tie, and a tie pays nobody.
+/// claiming one person each would give both empires the same score.
 #[test]
 fn the_worlds_fair_scores_the_great_person_points_an_empire_generates() {
     let mut game = game_with_capitals(3, 63_000, 400);
@@ -4377,16 +4414,8 @@ fn the_nobel_peace_prize_needs_sweden_and_scores_the_favor_an_empire_generates()
     );
 }
 
-/// A tie pays nobody.
-///
-/// ⚠ `SCORED_COMPETITION_FIRST_PLACE_REQUIREMENTS` is a single requirement,
-/// `REQUIREMENT_PLAYER_GOT_FIRST_PLACE_IN_EMERGENCY`, and nothing in the
-/// shipped data says how the engine breaks a tie for it. Paying both, paying
-/// the lower player id, or paying whoever scored first would each be a rule
-/// this repository invented — the #2049 mistake — so a tie pays nobody and
-/// spends the lockout.
 #[test]
-fn a_tied_competition_pays_nobody_and_still_spends_its_lockout() {
+fn a_positive_tie_pays_both_leaders_and_still_spends_the_lockout() {
     let mut game = game_with_capitals(3, 64_001, 400);
     game.native_competitions = true;
     game.world_era = 5;
@@ -4407,14 +4436,13 @@ fn a_tied_competition_pays_nobody_and_still_spends_its_lockout() {
 
     game.turn = game.competition.as_ref().unwrap().ends;
     game.close_native_competition();
+    game.close_native_competition();
     for player in &game.players {
+        let winner = player.id < 2;
+        assert_eq!(player.dvp, dvp[player.id] + i64::from(winner));
         assert_eq!(
-            player.dvp, dvp[player.id],
-            "a tie has no first place, so nobody is paid a Diplomatic Victory Point"
-        );
-        assert_eq!(
-            player.diplomatic_favor, favor[player.id],
-            "and nobody is paid the Favor either"
+            player.diplomatic_favor,
+            favor[player.id] + if winner { 50.0 } else { 0.0 }
         );
     }
     assert!(
@@ -4439,7 +4467,8 @@ fn a_tied_competition_pays_nobody_and_still_spends_its_lockout() {
         "a seat that is not in the victory race cannot score a competition"
     );
 
-    // One clear leader is paid.
+    // A new contest has one clear leader.
+    let dvp: Vec<_> = game.players.iter().map(|player| player.dvp).collect();
     game.competition_lockout_until.clear();
     game.turn += 1;
     game.open_native_competition();
@@ -4453,6 +4482,64 @@ fn a_tied_competition_pays_nobody_and_still_spends_its_lockout() {
         "a single highest score is a first place"
     );
     assert_eq!(game.players[1].dvp, dvp[1]);
+}
+
+#[test]
+fn competition_tiers_count_only_positive_scores_and_split_lower_ties_by_player_id() {
+    let mut game = Game::new_full(6, 48, 32, 64_002, 400, 0, false);
+    for (scores, expected_points, expected_favor) in [
+        ([0, 0, -1, 0, 0, 0], [0; 6], [0; 6]),
+        // Two positive scores put the runner-up in Bronze. Four silent
+        // players do not move that score up to Silver.
+        (
+            [0, 8, 0, 0, 1, 0],
+            [0, 2, 0, 0, 0, 0],
+            [0, 100, 0, 0, 50, 0],
+        ),
+        // Equal scores straddling both lower boundaries.
+        (
+            [2, 4, 4, 1, 2, 5],
+            [0, 0, 0, 0, 0, 2],
+            [50, 100, 50, 0, 0, 100],
+        ),
+        // More tied leaders than places in either lower tier.
+        ([6, 6, 6, 6, 6, 6], [2; 6], [100; 6]),
+        (
+            [4, 7, 6, 5, 0, 0],
+            [0, 2, 0, 0, 0, 0],
+            [0, 100, 100, 50, 0, 0],
+        ),
+    ] {
+        let before: Vec<_> = game
+            .players
+            .iter()
+            .map(|p| (p.dvp, p.diplomatic_favor))
+            .collect();
+        game.competition = Some(Competition {
+            kind: "EMERGENCY_CLIMATE_ACCORDS".to_owned(),
+            ends: game.turn + 1,
+            target: None,
+            scores: scores.into_iter().map(f64::from).enumerate().collect(),
+        });
+        game.close_native_competition();
+        assert!(game.competition.is_some());
+        game.turn += 1;
+        game.close_native_competition();
+        assert!(game.competition.is_none());
+        for pid in 0..6 {
+            let p = &game.players[pid];
+            assert_eq!(
+                p.dvp - before[pid].0,
+                expected_points[pid],
+                "{scores:?} seat {pid}"
+            );
+            assert_eq!(
+                p.diplomatic_favor - before[pid].1,
+                f64::from(expected_favor[pid]),
+                "{scores:?} seat {pid}"
+            );
+        }
+    }
 }
 
 /// Nothing is paid on the mirrored path.
@@ -4538,13 +4625,14 @@ fn a_mirrored_competition_pays_nothing_natively() {
 /// flat 25 shipped here until #2379 and appears in no shipped table.
 #[test]
 fn every_competition_that_pays_a_diplomatic_victory_point_is_seated_natively() {
-    let table: Vec<(&str, i64, f64)> = Game::NATIVE_COMPETITIONS
+    let table: Vec<(&str, i64, f64, f64)> = Game::NATIVE_COMPETITIONS
         .iter()
         .map(|competition| {
             (
                 competition.kind,
                 competition.diplomatic_victory_points,
-                competition.first_place_favor,
+                competition.top_tier_favor,
+                competition.bottom_tier_favor,
             )
         })
         .collect();
@@ -4553,18 +4641,18 @@ fn every_competition_that_pays_a_diplomatic_victory_point_is_seated_natively() {
     assert_eq!(
         sorted,
         vec![
-            ("EMERGENCY_CLIMATE_ACCORDS", 2, 100.0),
-            ("EMERGENCY_NOBEL_PRIZE_PEACE", 1, 0.0),
-            ("EMERGENCY_SEND_AID", 2, 100.0),
-            ("EMERGENCY_SEND_MILITARY_AID", 2, 100.0),
-            ("EMERGENCY_SPACE_STATION", 1, 50.0),
-            ("EMERGENCY_WORLDS_FAIR", 1, 50.0),
-            ("EMERGENCY_WORLD_GAMES", 1, 50.0),
+            ("EMERGENCY_CLIMATE_ACCORDS", 2, 100.0, 50.0),
+            ("EMERGENCY_NOBEL_PRIZE_PEACE", 1, 0.0, 0.0),
+            ("EMERGENCY_SEND_AID", 2, 100.0, 50.0),
+            ("EMERGENCY_SEND_MILITARY_AID", 2, 100.0, 50.0),
+            ("EMERGENCY_SPACE_STATION", 1, 50.0, 0.0),
+            ("EMERGENCY_WORLDS_FAIR", 1, 50.0, 0.0),
+            ("EMERGENCY_WORLD_GAMES", 1, 50.0, 0.0),
         ],
         "a competition added or dropped here, or an award changed, is a change \
          to how a Diplomatic victory is won"
     );
-    for (kind, points, _) in &table {
+    for (kind, points, _, _) in &table {
         assert_eq!(
             Game::competition_victory_points(kind),
             *points,
