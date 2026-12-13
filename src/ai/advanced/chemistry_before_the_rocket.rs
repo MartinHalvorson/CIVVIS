@@ -89,7 +89,7 @@ impl AdvancedAi {
         let civic = g
             .rules
             .techs
-            .get(&pick)?
+            .get(pick)?
             .boost
             .as_ref()?
             .trigger
