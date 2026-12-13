@@ -12260,6 +12260,11 @@ pub struct AdvancedAi {
     /// friendship. See `advanced/tribute_buys_the_friendship.rs`. Off by
     /// default.
     tribute_buys_the_friendship: bool,
+    /// `unique-improvement-closes-the-dark-age`: a seat one to four Era
+    /// Score short of a Normal Age near the era's close prices its first
+    /// unique improvement above the Builder's other jobs. See
+    /// `advanced/unique_improvement_closes_the_age.rs`. Opt-in.
+    unique_improvement_closes_the_dark_age: bool,
     /// `unique-unit-closes-the-dark-age`: a seat one to four Era Score short
     /// of a Normal Age researches and trains or buys its first unique unit
     /// before the era closes. See `advanced/unique_unit_closes_the_age.rs`.
@@ -13459,6 +13464,7 @@ mod guns_stay_out_of_reach;
 mod guru_walks_to_the_wounded;
 /// `risk-is-priced`: see `advanced/priced_risk.rs`.
 pub(super) mod priced_risk;
+mod unique_improvement_closes_the_age;
 mod unique_unit_closes_the_age;
 /// `one-owner-per-unit`: which claim owns each military unit, the crossings
 /// census, and the gene that refuses them. See `advanced/unit_owner.rs`.
