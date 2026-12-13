@@ -3822,11 +3822,21 @@ class SeededBuildDirectoryTests(unittest.TestCase):
         target = self.built("civvis-a", self.NOW - 500)
         self.built("civvis-a", self.NOW - 400, profile="ci")
         self.assertFalse(collab.being_built(target))
-        with open(target / "ci" / ".cargo-lock", "rb") as held:
+        for name in (".cargo-lock", ".cargo-build-lock", ".cargo-artifact-lock"):
+            with self.subTest(lock=name):
+                (target / "ci" / name).touch()
+                with open(target / "ci" / name, "rb") as held:
+                    fcntl.flock(held, fcntl.LOCK_EX)
+                    self.assertTrue(collab.being_built(target))
+                    fcntl.flock(held, fcntl.LOCK_UN)
+                self.assertFalse(collab.being_built(target))
+        with open(target / "debug" / ".cargo-lock", "rb") as held:      # every profile's, not the first's
             fcntl.flock(held, fcntl.LOCK_EX)
             self.assertTrue(collab.being_built(target))
-            fcntl.flock(held, fcntl.LOCK_UN)
-        self.assertFalse(collab.being_built(target))
+        (target / "ci" / "Cargo.lock").touch()            # not Cargo's build lock: never asked
+        with open(target / "ci" / "Cargo.lock", "rb") as held:
+            fcntl.flock(held, fcntl.LOCK_EX)
+            self.assertFalse(collab.being_built(target))
         self.assertFalse(collab.being_built(self.built("civvis-b", self.NOW - 500, lock=False)))
 
     def test_candidates_are_every_other_worktree_that_built_it_newest_first(self):

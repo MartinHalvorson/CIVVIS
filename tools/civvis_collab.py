@@ -3665,14 +3665,18 @@ def built_at(target: Path) -> Optional[float]:
 def being_built(target: Path) -> bool:
     """Whether a Cargo is at work in `target` right now.
 
-    Cargo holds an exclusive `flock` on `<profile>/.cargo-lock` while it
-    builds. A shared lock that cannot be had at once means somebody holds
+    Cargo holds an exclusive `flock` on a file of `<profile>/` while it
+    builds: `.cargo-lock`, and since it learned to keep build files apart
+    from what is built (1.91) `.cargo-build-lock` and `.cargo-artifact-lock`
+    beside it. A shared lock that cannot be had at once means somebody holds
     that one; it is asked for without waiting and given back as the file
-    closes.
+    closes. Cargo lets go when the compiling is done, so a `cargo test` that
+    is running its tests does not count, and need not: what it built is
+    whole.
     """
     import fcntl  # here: no such module on Windows, where nothing is seeded
 
-    for lock in target.glob("*/.cargo-lock"):
+    for lock in target.glob("*/.cargo*lock"):
         try:
             with open(lock, "rb") as held:
                 try:
