@@ -13,6 +13,7 @@ const LAUNCHES: [&str; 4] = [
     "exoplanet_expedition",
 ];
 const LASERS: [&str; 2] = ["lagrange_laser_station", "terrestrial_laser_station"];
+const LOGISTICS: &str = "industrial_zone_logistics";
 
 impl AdvancedAi {
     /// A Culture target does not start a space program for an idle person.
@@ -103,14 +104,75 @@ impl AdvancedAi {
         &self,
         g: &Game,
         pid: usize,
+        city: u32,
         item: &Item,
     ) -> bool {
         self.science_endgame_lane_committed(g, pid)
             && matches!(
                 item,
                 Item::Project { project }
-                    if LAUNCHES.contains(&project.as_str()) || LASERS.contains(&project.as_str())
+                    if LAUNCHES.contains(&project.as_str())
+                        || LASERS.contains(&project.as_str())
+                        || (project == LOGISTICS
+                            && g.host_laser_power_shortfalls.contains(&city)
+                            && g.players[pid].science_projects.contains("exoplanet_expedition"))
             )
+    }
+
+    /// A completed Terrestrial Laser Station adds one light-year per turn
+    /// only while its city is fully powered. Industrial Zone Logistics gives
+    /// the city full Power while active (Projects_XP2). An additional station
+    /// would increase the shortfall by five and leave the flight unchanged.
+    fn power_terrestrial_stations(
+        g: &mut Game,
+        pid: usize,
+        city: u32,
+        head: Option<&Item>,
+    ) -> bool {
+        if !g.host_laser_power_shortfalls.contains(&city) {
+            return false;
+        }
+        // The mirror has already checked the native commitment. A bid
+        // for an idle city would otherwise be replaced by a new unpowered
+        // station below. Preserve Logistics and any new orbital station.
+        if matches!(head, Some(Item::Project { project }) if project == LOGISTICS || project == LASERS[0])
+        {
+            return true;
+        }
+        Self::offered_logistics(g, pid, city)
+            .is_some_and(|item| g.apply(pid, &Action::Produce { city, item }).is_ok())
+    }
+
+    fn offered_logistics(g: &Game, pid: usize, city: u32) -> Option<Item> {
+        let item = Item::Project {
+            project: Name::new(LOGISTICS),
+        };
+        g.host_production_turns(city, &item)?;
+        g.can_produce(pid, city, &item).then_some(item)
+    }
+
+    /// The deferred production prompt can arrive after Logistics expires,
+    /// before another turn of planning. Avoid restarting the unpowered laser
+    /// there too. A defender or an orbital station keeps its priority.
+    pub(super) fn powered_laser_hint(
+        &self,
+        g: &Game,
+        pid: usize,
+        city: u32,
+        choice: &Item,
+    ) -> Item {
+        if matches!(choice, Item::Project { project } if project == LASERS[1])
+            && g.host_laser_power_shortfalls.contains(&city)
+            && g.players[pid]
+                .science_projects
+                .contains("exoplanet_expedition")
+            && self.science_endgame_lane_committed(g, pid)
+        {
+            if let Some(item) = Self::offered_logistics(g, pid, city) {
+                return item;
+            }
+        }
+        choice.clone()
     }
 
     /// Once the serial launch chain has reached its late research rungs, the
@@ -282,6 +344,9 @@ impl AdvancedAi {
             let mut lagrange_started = false;
             for city in cities {
                 let head = g.cities[&city].queue.first().cloned();
+                if Self::power_terrestrial_stations(g, pid, city, head.as_ref()) {
+                    continue;
+                }
                 let mut offered: Vec<Item> = LASERS
                     .into_iter()
                     .map(|project| Item::Project {

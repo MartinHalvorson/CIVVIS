@@ -1,0 +1,54 @@
+name: Is there anything for paired-cost to measure?
+description: >-
+  Fetch the pull request's pinned base commit and say whether anything that
+  can change simulator cost differs between it and the candidate.
+
+# An action rather than two steps of `speed.yml`, because both of that
+# workflow's jobs ask the question: `paired-cost` builds the candidate and
+# `paired-cost-baseline` builds the base commit beside it, and each has to
+# know whether there is anything to build. One copy cannot give two answers.
+
+inputs:
+  base-sha:
+    description: The pull request's base commit, from the event payload.
+    required: true
+
+outputs:
+  measure:
+    description: "'true' when simulator cost can have moved."
+    value: ${{ steps.scope.outputs.measure }}
+
+runs:
+  using: composite
+  steps:
+    # `bash -e {0}` is what a workflow's own `run:` uses. A composite action's
+    # `shell: bash` adds `pipefail`, and under it `grep -q` leaving early can
+    # turn a match below into "nothing to measure".
+    - name: Fetch pinned paired-cost baseline
+      shell: bash -e {0}
+      env:
+        CIVVIS_BASE_SHA: ${{ inputs.base-sha }}
+      run: |
+        candidate="$(git rev-parse HEAD)"
+        git fetch --no-tags --depth=1 origin "$CIVVIS_BASE_SHA"
+        test "$(git rev-parse --verify 'FETCH_HEAD^{commit}')" = "$CIVVIS_BASE_SHA"
+        test "$(git rev-parse HEAD)" = "$candidate"
+
+    # Nothing that can change simulator cost? Then say so and finish green.
+    # The empty claim commit that opens every task PR lands here too: its
+    # diff is zero bytes, so the file list is empty and nothing matches.
+    - name: Is there anything to measure?
+      id: scope
+      shell: bash -e {0}
+      env:
+        CIVVIS_BASE_SHA: ${{ inputs.base-sha }}
+      run: |
+        # Compare the actual build inputs, not an ancestry query across a
+        # deliberately shallow boundary. The paired builds use these trees.
+        changed="$(git diff --name-only "$CIVVIS_BASE_SHA" HEAD)"
+        if printf '%s\n' "$changed" | grep -qE '^(src/|data/|Cargo\.toml$|Cargo\.lock$|tools/speed_ab\.py$|\.github/workflows/speed\.yml$|\.github/actions/paired-cost-scope/)'; then
+          echo "measure=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "measure=false" >> "$GITHUB_OUTPUT"
+          echo "No src/, data/, Cargo or harness change: simulator cost cannot have moved."
+        fi

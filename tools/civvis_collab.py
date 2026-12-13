@@ -150,8 +150,11 @@ REGENERATED_ON_MERGE: Dict[str, Tuple[str, ...]] = {
 #: (`tools/ci_gate.py`), so they bind without being waited on by name. Naming
 #: them in `REQUIRED_CHECKS` as well would have `ship` re-dispatch one
 #: cancelled run once for every name. `tools/test_ci_gate.py` holds the
-#: workflow to this list.
+#: workflow to this list. `paired-cost-baseline` is the same arrangement in
+#: `speed.yml`, held by `tools/test_speed_ab.py`.
 FOLDED_CHECKS = {
+    "paired-cost-baseline": "paired-cost",
+    "repository-ratchets": "cargo-test",
     "rust-target-tests": "cargo-test",
     "rust-tool-tests": "cargo-test",
     "rust-warnings": "cargo-test",
