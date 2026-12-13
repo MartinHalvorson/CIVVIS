@@ -123,6 +123,12 @@ named after its owner: those names went onto `main` with every squash merge. A
 commit message is public and permanent, so the trailer says what the box is and
 nothing about whose it is.
 
+`start` swaps a retired ID for the canonical one, so a branch that still carries
+a retired ID was started from a checkout older than 2026-12-11. `check-pr`
+refuses such a branch when it is stamped 2026-12-13 or later: update the
+checkout tasks are started from, start the task again, bring the commits over
+and close the old pull request.
+
 The trailer does **not** reach `main` on its own. This repository squash-merges
 with `squash_merge_commit_message = PR_BODY`, so the commit that lands on `main`
 is titled by the PR title and bodied by the PR description; the branch's own
