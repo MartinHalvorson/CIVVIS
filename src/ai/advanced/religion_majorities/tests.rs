@@ -235,3 +235,102 @@ fn no_reinforcement_from_an_incomplete_roster_or_stable_pressure() {
         .is_none());
     assert_eq!(g.log.len(), before, "normal scouting keeps its turn");
 }
+
+#[test]
+fn thin_majority_is_opt_in() {
+    opt_in_off_in_both_controllers("thin-majority-keeps-the-corps", |ai| {
+        ai.thin_majority_keeps_the_corps
+    });
+}
+
+/// `campaign()` with player 1 holding `total` cities, the first `followers`
+/// of the others following Taoism and the rest, with `nearby`, Orthodox.
+fn majority_of(followers: usize, total: usize) -> (Game, AdvancedAi, u32, u32) {
+    let (mut g, mut ai, nearby, uid) = campaign();
+    ai.enable_religion_finishes_majorities();
+    let spots = [(14, 15), (21, 15), (28, 16), (7, 17), (35, 12)];
+    let mut cities = vec![nearby];
+    for pos in spots.iter().take(total - 1) {
+        cities.push(g.found_city_for(1, *pos, None));
+    }
+    assert_eq!(g.player_city_ids(1).len(), total);
+    for (i, id) in cities.iter().enumerate() {
+        let faith = if i > 0 && i <= followers {
+            "Taoism"
+        } else {
+            "Orthodoxy"
+        };
+        let city = g.cities.get_mut(id).unwrap();
+        city.atheist_pressure = 0.0;
+        city.pressure.clear();
+        city.pressure.insert(faith.into(), 1000.0);
+    }
+    (g, ai, nearby, uid)
+}
+
+#[test]
+fn a_native_majority_at_half_plus_one_keeps_its_holdouts() {
+    // Two of three: version one releases the corps, version two keeps the
+    // Orthodox holdout a target.
+    let (g, mut ai, nearby, _) = majority_of(2, 3);
+    assert!(g.civ_follows_religion(1, "Taoism"));
+    assert!(!ai.religion_campaign_needs_city(&g, 0, &g.cities[&nearby], "Taoism"));
+    assert!(ai.religion_campaign_releases_civ(&g, 1, "Taoism"));
+    ai.enable_thin_majority_keeps_the_corps();
+    assert_eq!(ai.thin_majority_reading(&g, 1, "Taoism"), Some((2, 3)));
+    assert!(ai.religion_campaign_needs_city(&g, 0, &g.cities[&nearby], "Taoism"));
+    assert!(!ai.religion_campaign_releases_civ(&g, 1, "Taoism"));
+
+    // Four of five is two above half: released either way.
+    let (g, mut ai, nearby, _) = majority_of(4, 5);
+    ai.enable_thin_majority_keeps_the_corps();
+    assert_eq!(ai.thin_majority_reading(&g, 1, "Taoism"), None);
+    assert!(!ai.religion_campaign_needs_city(&g, 0, &g.cities[&nearby], "Taoism"));
+
+    // No majority yet: version one already keeps the city; no reading.
+    let (g, mut ai, nearby, _) = majority_of(1, 3);
+    ai.enable_thin_majority_keeps_the_corps();
+    assert_eq!(ai.thin_majority_reading(&g, 1, "Taoism"), None);
+    assert!(ai.religion_campaign_needs_city(&g, 0, &g.cities[&nearby], "Taoism"));
+}
+
+#[test]
+fn unseen_cities_count_against_the_host_majority() {
+    let (mut g, mut ai, nearby, _) = majority_of(4, 5);
+    ai.enable_thin_majority_keeps_the_corps();
+    Arc::make_mut(&mut g.observed_majority_religion).insert(1, "Taoism".into());
+    let stats = |g: &mut Game, count| {
+        Arc::make_mut(&mut g.observed_public_empire_stats)
+            .entry(1)
+            .or_default()
+            .city_count = Some(count);
+    };
+    // Every city seen: four of five is wide enough.
+    stats(&mut g, 5);
+    assert_eq!(ai.thin_majority_reading(&g, 1, "Taoism"), None);
+    assert!(!ai.religion_campaign_needs_city(&g, 0, &g.cities[&nearby], "Taoism"));
+    // Two cities we have never seen: four of seven is half plus one.
+    stats(&mut g, 7);
+    assert_eq!(ai.thin_majority_reading(&g, 1, "Taoism"), Some((4, 7)));
+    assert!(ai.religion_campaign_needs_city(&g, 0, &g.cities[&nearby], "Taoism"));
+    // The host says another faith holds the majority: version one's target,
+    // and no reading.
+    Arc::make_mut(&mut g.observed_majority_religion).insert(1, "Orthodoxy".into());
+    assert_eq!(ai.thin_majority_reading(&g, 1, "Taoism"), None);
+    assert!(ai.religion_campaign_needs_city(&g, 0, &g.cities[&nearby], "Taoism"));
+}
+
+// The consumer: beside the thin majority's holdout, version one keeps the
+// charge for the unconverted major; version two spends it on the holdout.
+#[test]
+fn the_spreader_shores_up_the_thin_majority() {
+    let (mut g, mut ai, _, uid) = majority_of(2, 3);
+    let charges = g.units[&uid].charges;
+    let mut off = g.clone();
+    assert!(ai.advanced_missionary_step(&mut off, 0, uid, true));
+    assert_eq!(off.units[&uid].charges, charges, "version one passes it by");
+
+    ai.enable_thin_majority_keeps_the_corps();
+    assert!(ai.advanced_missionary_step(&mut g, 0, uid, true));
+    assert_eq!(g.units[&uid].charges, charges - 1, "the holdout takes it");
+}

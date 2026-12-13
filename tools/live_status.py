@@ -239,6 +239,14 @@ def load(args) -> tuple[list[dict], dict]:
         return parse_rows(blob.decode("utf-8", "replace")), {"source": f"{args.ref} {commit[:8]}", "ref": commit}
     notes = []
     try:
+        # The branch first, without its run logs (`fetch_ledger_without_logs`
+        # says when the fetch below would otherwise be 34 GB); the fetch below
+        # then brings only what a new run added.
+        try:
+            import civvis_collab
+            civvis_collab.fetch_ledger_without_logs(repo, timeout=args.fetch_timeout)
+        except Exception:  # noqa: BLE001 - the fetch below still answers
+            pass
         fetched = _git(repo, "fetch", "--quiet", "origin", LEDGER_BRANCH, timeout=args.fetch_timeout)
         commit = resolve(repo, "FETCH_HEAD") if fetched.returncode == 0 else None
         if commit:

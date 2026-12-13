@@ -6492,16 +6492,6 @@ pub const GENES: &[Gene] = &[
     // fortifies standing still on a later turn. Opt-in, live bridge only;
     // see `advanced/fortify_waits_a_turn.rs`.
     Gene { tag: "fortify-waits-a-turn", field: "fortify_waits_a_turn", kind: Kind::OptIn, enable: AdvancedAi::enable_fortify_waits_a_turn, disable: AdvancedAi::disable_fortify_waits_a_turn },
-    // `frame-steps-past-a-refusal` (2026-12-13): Deity-proxy replays (seeds
-    // 2026121290007, …017, …262) froze most of our army for runs of 5-10
-    // war turns: …007 t121-128 left 19-22 of 27-28 soldiers where they
-    // stood, every turn. Each frame stopped at its first refused ordinary
-    // order (a TradeRoute for a trader the board refused, or a MoveTo or
-    // UpgradeUnit); the replans re-issued the same order first, so all three
-    // frames stopped there and every move behind it was dropped. On the last
-    // frame there is no replan to wait for: skip the refused order and run
-    // the rest. See `advanced/frame_steps_past_a_refusal.rs`.
-    Gene { tag: "frame-steps-past-a-refusal", field: "frame_steps_past_a_refusal", kind: Kind::OptIn, enable: AdvancedAi::enable_frame_steps_past_a_refusal, disable: AdvancedAi::disable_frame_steps_past_a_refusal },
     // Hotseat check game fast1-A-0802Z seat p1 (Kupe, 2026-11-28): with
     // version two armed the Settler sailed fifteen turns, saw 243 water plots
     // and no land, and held no city: its goal, the known sea's edge nearest
@@ -8120,6 +8110,13 @@ pub const GENES: &[Gene] = &[
     // Builder prices that tile 120 above its yields. Opt-in; see
     // `advanced/unique_improvement_closes_the_age.rs`.
     Gene { tag: "unique-improvement-closes-the-dark-age", field: "unique_improvement_closes_the_dark_age", kind: Kind::OptIn, enable: AdvancedAi::enable_unique_improvement_closes_the_dark_age, disable: AdvancedAi::disable_unique_improvement_closes_the_dark_age },
+    // Live Religious-target games 2026-12-11..13: our faith took a rival
+    // major's majority 192 times and lost it 106 times, every loss from at
+    // most half the civilization's cities plus one; version one released the
+    // corps at that margin. A converted major at half plus one keeps its
+    // holdouts as campaign targets. Opt-in; see
+    // `advanced/religion_majorities.rs`.
+    Gene { tag: "thin-majority-keeps-the-corps", field: "thin_majority_keeps_the_corps", kind: Kind::OptIn, enable: AdvancedAi::enable_thin_majority_keeps_the_corps, disable: AdvancedAi::disable_thin_majority_keeps_the_corps },
     // Live Emperor duel 2026-12-13 (081847Z): strikes held Mali's original
     // capital Niani at 20 to 60 health behind fallen walls for the last 26
     // turns, a capture that would have won by Conquest, while our takers

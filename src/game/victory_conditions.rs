@@ -3779,7 +3779,8 @@ fn housing_uses_palace_aqueduct_lighthouse_and_exact_growth_bands() {
         (1.0, 0.5),
         (0.0, 0.25),
         (-3.5, 0.25),
-        (-4.0, 0.0),
+        (-4.0, 0.25),
+        (-4.5, 0.0),
         (-5.0, 0.0),
     ];
     for (headroom, growth) in cases {
