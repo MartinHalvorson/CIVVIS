@@ -163,10 +163,9 @@ an open PR, the launcher refuses to start until coordination is recorded; after
 coordinating in the older PR, rerun with `--coordinate <PR-number>`.
 
 The new worktree shares its big unchanged files with the base checkout as
-copy-on-write clones (about 1.2 GB that is not written again; git checks each
-one and writes the rest), and a task that can reach the Rust build starts
-with a clone of the most recently built `target/` on the machine. Both print
-a line. `--plain` asks for git's own checkout and no `target/`.
+copy-on-write clones: about 1.2 GB that is not written again. Git checks each
+one and writes the rest, so the result is its own checkout; `--plain` asks
+for exactly that.
 
 The manual equivalent is documented below for recovery and inspection.
 

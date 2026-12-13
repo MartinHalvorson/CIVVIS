@@ -3758,284 +3758,6 @@ class GeneratedDocumentMergeTests(unittest.TestCase):
             self.assertIn("src/game.rs", str(raised.exception))
 
 
-class SeededBuildDirectoryTests(unittest.TestCase):
-    """A new task worktree is given the most recently built `target/`."""
-
-    NOW = 1_800_000_000.0
-
-    def setUp(self):
-        folder = tempfile.TemporaryDirectory()
-        self.addCleanup(folder.cleanup)
-        self.base = Path(folder.name).resolve()
-        self.root = self.base / "clone"
-        self.root.mkdir()
-        self.new = self.base / "civvis-new-task-0001"
-        self.new.mkdir()
-        self.homes = [self.root, self.new]
-
-    def built(self, name, at, *, profile="debug", crate="civvis-0123abcd", lock=True):
-        """A worktree whose `target/` last finished a build of `crate` at
-        `at`, as Cargo leaves one."""
-        home = self.base / name if name != "clone" else self.root
-        prints = home / "target" / profile / ".fingerprint" / crate
-        prints.mkdir(parents=True, exist_ok=True)
-        for stamp, age in (("invoked.timestamp", 30.0), ("lib-civvis", 0.0), ("dep-lib-civvis", 0.0)):
-            (prints / stamp).write_text(name, encoding="utf-8")
-            os.utime(prints / stamp, (at - age, at - age))
-        if lock:
-            (home / "target" / profile / ".cargo-lock").touch()
-        deps = home / "target" / profile / "deps"
-        deps.mkdir(exist_ok=True)
-        (deps / "libcivvis-0123abcd.rlib").write_bytes(b"built in " + name.encode())
-        os.utime(deps / "libcivvis-0123abcd.rlib", (at, at))
-        if home not in self.homes:
-            self.homes.append(home)
-        return home / "target"
-
-    def listing(self, *args, **kwargs):
-        return "".join(f"worktree {home}\nHEAD 0123\nbranch refs/heads/x\n\n" for home in self.homes)
-
-    def warm(self, before=None):
-        with patch.object(collab, "git", side_effect=self.listing):
-            return collab.warm_build_directories(self.root, self.new, before=before or self.NOW)
-
-    def seed(self, *, before=None, command=("cp", "-Rp")):
-        with patch.object(collab, "git", side_effect=self.listing), \
-                patch.object(collab, "clone_command", return_value=command):
-            return collab.seed_build_directory(self.root, self.new, before_checkout=before or self.NOW)
-
-    def test_the_build_time_is_the_crates_own_newest_fingerprint(self):
-        target = self.built("civvis-a", self.NOW - 500)
-        self.assertEqual(collab.built_at(target), self.NOW - 500)
-        # Another profile built later, and a dependency later still: only
-        # this crate's builds count.
-        self.built("civvis-a", self.NOW - 100, profile="ci")
-        self.built("civvis-a", self.NOW - 5, crate="serde-99ff")
-        self.assertEqual(collab.built_at(target), self.NOW - 100)
-        self.assertIsNone(collab.built_at(self.base / "nowhere"))
-        (self.base / "empty" / "target" / "debug").mkdir(parents=True)
-        self.assertIsNone(collab.built_at(self.base / "empty" / "target"))
-
-    def test_a_cargo_at_work_is_seen_by_its_lock(self):
-        import fcntl
-
-        target = self.built("civvis-a", self.NOW - 500)
-        self.built("civvis-a", self.NOW - 400, profile="ci")
-        self.assertFalse(collab.being_built(target))
-        for name in (".cargo-lock", ".cargo-build-lock", ".cargo-artifact-lock"):
-            with self.subTest(lock=name):
-                (target / "ci" / name).touch()
-                with open(target / "ci" / name, "rb") as held:
-                    fcntl.flock(held, fcntl.LOCK_EX)
-                    self.assertTrue(collab.being_built(target))
-                    fcntl.flock(held, fcntl.LOCK_UN)
-                self.assertFalse(collab.being_built(target))
-        with open(target / "debug" / ".cargo-lock", "rb") as held:      # every profile's, not the first's
-            fcntl.flock(held, fcntl.LOCK_EX)
-            self.assertTrue(collab.being_built(target))
-        (target / "ci" / "Cargo.lock").touch()            # not Cargo's build lock: never asked
-        with open(target / "ci" / "Cargo.lock", "rb") as held:
-            fcntl.flock(held, fcntl.LOCK_EX)
-            self.assertFalse(collab.being_built(target))
-        self.assertFalse(collab.being_built(self.built("civvis-b", self.NOW - 500, lock=False)))
-
-    def test_candidates_are_every_other_worktree_that_built_it_newest_first(self):
-        older = self.built("civvis-older", self.NOW - 900)
-        newest = self.built("civvis-newest", self.NOW - 60)
-        in_clone = self.built("clone", self.NOW - 300)
-        self.assertEqual(self.warm(), [newest, in_clone, older])
-        # The new worktree's own, were it to have one, is not a source.
-        self.built(self.new.name, self.NOW - 1)
-        self.assertEqual(self.warm(), [newest, in_clone, older])
-
-    def test_a_candidate_is_left_out_for_each_reason_it_cannot_be_trusted(self):
-        import fcntl
-
-        good = self.built("civvis-good", self.NOW - 900)
-        (self.base / "civvis-never-built" / "target" / "debug" / "deps").mkdir(parents=True)
-        self.homes.append(self.base / "civvis-never-built")
-        self.homes.append(self.base / "civvis-no-target")
-        (self.base / "civvis-no-target").mkdir()
-        linked = self.base / "civvis-linked"
-        linked.mkdir()
-        (linked / "target").symlink_to(good)
-        self.homes.append(linked)
-        self.built("civvis-built-since", self.NOW + 1)
-        busy = self.built("civvis-busy", self.NOW - 30)
-        with open(busy / "debug" / ".cargo-lock", "rb") as held:
-            fcntl.flock(held, fcntl.LOCK_EX)
-            self.assertEqual(self.warm(), [good])
-            fcntl.flock(held, fcntl.LOCK_UN)
-        self.assertEqual(self.warm(), [busy, good])
-        # Exactly at the limit is in; a moment after is out.
-        edge = self.built("civvis-edge", self.NOW)
-        self.assertEqual(self.warm()[0], edge)
-        self.assertNotIn(edge, self.warm(before=self.NOW - 0.5))
-        with patch.object(collab, "same_volume", side_effect=lambda one, other: one != good):
-            self.assertEqual(self.warm(), [edge, busy])
-
-    def test_two_paths_on_one_filesystem_are_one_volume(self):
-        self.assertTrue(collab.same_volume(self.root, self.new))
-        self.assertFalse(collab.same_volume(self.root, Path("/dev")))
-        self.assertFalse(collab.same_volume(self.root, self.base / "nowhere"))
-
-    def test_the_new_worktree_gets_the_newest_build_with_every_time_kept(self):
-        self.built("civvis-older", self.NOW - 900)
-        newest = self.built("civvis-newest", self.NOW - 60)
-        line = self.seed()
-        self.assertRegex(line, r"^build:    target/ seeded from civvis-newest as a copy-on-write clone "
-                               r"\(\d+\.\d s, no disk until it changes\); the first build here is an incremental one$")
-        seeded = self.new / "target"
-        self.assertEqual((seeded / "debug" / "deps" / "libcivvis-0123abcd.rlib").read_bytes(),
-                         b"built in civvis-newest")
-        # The times are the build's, not the copy's: this is what makes
-        # Cargo see every file of the new checkout as newer than the seed.
-        self.assertEqual(collab.built_at(seeded), collab.built_at(newest))
-        self.assertEqual(collab.built_at(seeded), self.NOW - 60)
-        self.assertEqual((seeded / "debug" / "deps" / "libcivvis-0123abcd.rlib").stat().st_mtime, self.NOW - 60)
-
-    def test_only_a_build_safely_older_than_the_checkout_is_taken(self):
-        """A build that ended within the margin of the checkout could look
-        simultaneous with it on a filesystem that keeps whole seconds."""
-        older = self.built("civvis-older", self.NOW - 900)
-        self.built("civvis-just-built", self.NOW - collab.SEED_MARGIN_SECONDS + 0.5)
-        self.assertIn("seeded from civvis-older ", self.seed())
-        self.assertEqual(collab.built_at(self.new / "target"), collab.built_at(older))
-        self.assertGreaterEqual(collab.SEED_MARGIN_SECONDS, 2.0)
-
-    def test_a_build_that_ended_while_the_seed_was_taken_is_thrown_away(self):
-        self.built("civvis-older", self.NOW - 900)
-        self.built("civvis-newest", self.NOW - 60)
-        real_run = collab.run
-
-        def finishing(argv, **kwargs):
-            done = real_run(argv, **kwargs)
-            if "civvis-newest" in argv[-2]:
-                stamp = self.new / "target" / "debug" / ".fingerprint" / "civvis-0123abcd" / "lib-civvis"
-                os.utime(stamp, (self.NOW + 5, self.NOW + 5))
-            return done
-
-        with patch.object(collab, "run", side_effect=finishing):
-            line = self.seed()
-        self.assertIn("seeded from civvis-older ", line)
-        self.assertEqual((self.new / "target" / "debug" / "deps" / "libcivvis-0123abcd.rlib").read_bytes(),
-                         b"built in civvis-older")
-
-    def test_nothing_is_seeded_and_nothing_is_left_when_it_cannot_be_done(self):
-        self.assertIsNone(self.seed())                       # nothing built anywhere
-        self.built("civvis-newest", self.NOW - 60)
-        self.assertIsNone(self.seed(command=None))           # no way to clone on this system
-        self.assertIsNone(self.seed(command=("false",)))     # the filesystem cannot clone
-        self.assertFalse((self.new / "target").exists())
-        # A clone that failed half way leaves no half of a build directory,
-        # and what failed for one source is not tried on the next.
-        self.built("civvis-older", self.NOW - 900)
-        tried = self.base / "tried"
-        half = ("sh", "-c", f'echo "$1" >> "{tried}"; mkdir -p "$2/debug"; exit 1', "half")
-        self.assertIsNone(self.seed(command=half))
-        self.assertFalse((self.new / "target").exists())
-        self.assertEqual(tried.read_text(encoding="utf-8").splitlines(),
-                         [str(self.base / "civvis-newest" / "target")])
-        for error in (collab.CommandError("git failed"), OSError("gone")):
-            with self.subTest(error=error), patch.object(collab, "warm_build_directories", side_effect=error):
-                self.assertIsNone(self.seed())
-        self.assertFalse((self.new / "target").exists())
-
-    def test_a_build_directory_already_there_is_never_replaced(self):
-        self.built("civvis-newest", self.NOW - 60)
-        mine = self.new / "target"
-        mine.mkdir()
-        (mine / "kept").write_text("mine", encoding="utf-8")
-        self.assertIsNone(self.seed())
-        self.assertEqual([path.name for path in mine.iterdir()], ["kept"])
-
-    def test_the_clone_is_the_systems_own_and_keeps_times(self):
-        for platform, command in (("darwin", ("cp", "-cRp")), ("linux", ("cp", "-a", "--reflink=always")),
-                                  ("win32", None), ("freebsd14", None)):
-            with self.subTest(platform=platform), patch.object(collab.sys, "platform", platform):
-                self.assertEqual(collab.clone_command(), command)
-
-    @unittest.skipUnless(sys.platform == "darwin", "APFS clones are a macOS matter")
-    def test_on_this_mac_the_real_clone_seeds_a_worktree(self):
-        newest = self.built("civvis-newest", self.NOW - 60)
-        self.assertIn("seeded from civvis-newest ", self.seed(command=collab.clone_command()))
-        self.assertEqual(collab.built_at(self.new / "target"), collab.built_at(newest))
-
-    def test_a_task_that_cannot_reach_the_build_is_not_seeded(self):
-        self.assertFalse(collab.claims_reach_rust(["docs/a.md"]))
-        self.assertFalse(collab.claims_reach_rust(["tools/x.py", "docs/**", "AGENTS.md"]))
-        self.assertTrue(collab.claims_reach_rust(["src/game.rs"]))
-        self.assertTrue(collab.claims_reach_rust(["docs/a.md", "src/ai/**"]))
-        self.assertTrue(collab.claims_reach_rust(["Cargo.toml"]))
-        self.assertTrue(collab.claims_reach_rust([]))
-
-    def start(self, *argv):
-        """`start` with everything that leaves this process stubbed out;
-        returns the calls in order and what was printed."""
-        order = []
-
-        def git(repo, *args, **kwargs):
-            order.append(args[0] if args[0] != "worktree" else " ".join(args[:3]))
-            return "machine"
-
-        def populate(root, worktree):
-            order.append("populate")
-            self.assertEqual((root, worktree.parent), (self.root, self.base))
-            return "disk:     shared"
-
-        def seed(root, worktree, *, before_checkout):
-            order.append("seed")
-            self.assertLessEqual(before_checkout, time.time())
-            self.assertGreater(before_checkout, time.time() - 60)
-            self.assertEqual(root, self.root)
-            self.assertEqual(worktree.parent, self.base)
-            return "build:    target/ seeded"
-
-        created = subprocess.CompletedProcess((), 0, stdout="https://github.test/pull/9\n", stderr="")
-        out = io.StringIO()
-        with mock.patch.object(collab, "repo_root", return_value=self.root), \
-                mock.patch.object(collab.shutil, "which", return_value="gh"), \
-                mock.patch.object(collab, "run", return_value=created), \
-                mock.patch.object(collab, "git", side_effect=git), \
-                mock.patch.object(collab, "existing_pr_claims", return_value=[]), \
-                mock.patch.object(collab, "configure_clone"), \
-                mock.patch.object(collab, "impersonal_identity", return_value=False), \
-                mock.patch.object(collab, "install_push_guard"), \
-                mock.patch.object(collab, "install_managed_services"), \
-                mock.patch.object(collab, "refresh_repository", return_value={}), \
-                mock.patch.object(collab, "red_on_main", return_value=["note: main is red"]), \
-                mock.patch.object(collab, "populate_worktree", side_effect=populate), \
-                mock.patch.object(collab, "seed_build_directory", side_effect=seed) as seeded, \
-                contextlib.redirect_stdout(out):
-            code = collab.main(["start", "seed-it", "--machine", "machine", "--agent", "tester",
-                                "--parent", str(self.base), *argv])
-        self.assertEqual(code, 0, out.getvalue())
-        return order, out.getvalue().splitlines(), seeded
-
-    def test_start_shares_the_checkout_then_seeds_and_says_both_with_the_rest(self):
-        order, lines, seeded = self.start("--path", "src/game.rs")
-        seeded.assert_called_once()
-        made = order.index("worktree add --no-checkout")
-        self.assertEqual(order[made:made + 4], ["worktree add --no-checkout", "populate", "seed", "commit"])
-        self.assertEqual([line.split(":")[0] for line in lines],
-                         ["worktree", "branch", "draft PR", "disk", "build", "note"])
-
-    def test_a_task_of_documents_shares_the_checkout_and_is_not_seeded(self):
-        order, lines, seeded = self.start("--path", "docs/a.md", "--path", "tools/x.py")
-        seeded.assert_not_called()
-        made = order.index("worktree add --no-checkout")
-        self.assertEqual(order[made:made + 3], ["worktree add --no-checkout", "populate", "commit"])
-        self.assertEqual([line.split(":")[0] for line in lines], ["worktree", "branch", "draft PR", "disk", "note"])
-
-    def test_plain_is_gits_own_checkout_and_no_build_directory(self):
-        order, lines, seeded = self.start("--path", "src/game.rs", "--plain")
-        seeded.assert_not_called()
-        made = order.index("worktree add -b")
-        self.assertEqual(order[made:made + 2], ["worktree add -b", "commit"])
-        self.assertNotIn("populate", order)
-        self.assertEqual([line.split(":")[0] for line in lines], ["worktree", "branch", "draft PR", "note"])
-
-
 class SharedCheckoutTests(unittest.TestCase):
     """A new worktree's big unchanged files are this clone's own bytes."""
 
@@ -4113,6 +3835,10 @@ class SharedCheckoutTests(unittest.TestCase):
         self.assertEqual({path: (self.new / path).stat().st_ino for path in self.cloned}, self.inodes)
         self.assertEqual(self.git(self.new, "rev-parse", "HEAD"), self.git(self.root, "rev-parse", "HEAD"))
         self.assertEqual(self.git(self.new, "symbolic-ref", "--short", "HEAD"), "task")
+        # The claim commit `start` makes next is made from this index: it
+        # must hold the whole commit, or that commit would delete the rest.
+        self.git(self.new, "commit", "--quiet", "--allow-empty", "-m", "claim")
+        self.assertEqual(self.git(self.new, "rev-parse", "HEAD^{tree}"), self.git(self.root, "rev-parse", "HEAD^{tree}"))
 
     def test_sharing_asks_git_for_listings_and_never_for_a_blob(self):
         """A clone that fetches blobs on demand would fetch one for every
@@ -4223,8 +3949,8 @@ class SharedCheckoutTests(unittest.TestCase):
 
     def test_every_file_is_as_new_as_one_git_had_just_written(self):
         """A shared file must not carry this clone's old time into the new
-        worktree: a seeded build directory is trusted only because every
-        source there is newer than it."""
+        worktree: a build tool that compares times would take the new
+        worktree's sources for old ones."""
         old = time.time() - 86_400
         for path in ("docs/eval/big.json", "docs/eval/bigger.json", "tools/run.sh", "src/small.rs"):
             os.utime(self.root / path, (old, old))
@@ -4488,6 +4214,76 @@ class WhyTests(unittest.TestCase):
         for said in ("main", "https://github.test/o/r/pull/7382", "12a"):
             with self.subTest(said=said), self.assertRaisesRegex(collab.CommandError, "not a run id"):
                 self.command("--run", said)
+
+
+class StartSharesTheCheckoutTests(unittest.TestCase):
+    """`start` makes the worktree empty and has it filled, unless told `--plain`."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.base = Path(folder.name).resolve()
+        self.root = self.base / "clone"
+        self.root.mkdir()
+
+    def start(self, *argv):
+        """`start` with everything that leaves this process stubbed out;
+        returns the calls in order and what was printed."""
+        order = []
+
+        def git(repo, *args, **kwargs):
+            order.append(args[0] if args[0] != "worktree" else " ".join(args[:3]))
+            return "machine"
+
+        def populate(root, worktree):
+            order.append("populate")
+            self.assertEqual((root, worktree.parent), (self.root, self.base))
+            return self.shared
+
+        created = subprocess.CompletedProcess((), 0, stdout="https://github.test/pull/9\n", stderr="")
+        out = io.StringIO()
+        with mock.patch.object(collab, "repo_root", return_value=self.root), \
+                mock.patch.object(collab.shutil, "which", return_value="gh"), \
+                mock.patch.object(collab, "run", return_value=created), \
+                mock.patch.object(collab, "git", side_effect=git), \
+                mock.patch.object(collab, "existing_pr_claims", return_value=[]), \
+                mock.patch.object(collab, "configure_clone"), \
+                mock.patch.object(collab, "impersonal_identity", return_value=False), \
+                mock.patch.object(collab, "install_push_guard"), \
+                mock.patch.object(collab, "install_managed_services"), \
+                mock.patch.object(collab, "refresh_repository", return_value={}), \
+                mock.patch.object(collab, "red_on_main", return_value=["note: main is red"]), \
+                mock.patch.object(collab, "populate_worktree", side_effect=populate), \
+                contextlib.redirect_stdout(out):
+            code = collab.main(["start", "share-it", "--machine", "machine", "--agent", "tester",
+                                "--parent", str(self.base), *argv])
+        self.assertEqual(code, 0, out.getvalue())
+        return order, out.getvalue().splitlines()
+
+    shared = "disk:     shared"
+
+    def test_start_fills_an_empty_worktree_and_says_so_with_the_rest(self):
+        for paths in (("--path", "src/game.rs"), ("--path", "docs/a.md", "--path", "tools/x.py")):
+            with self.subTest(paths=paths):
+                order, lines = self.start(*paths)
+                made = order.index("worktree add --no-checkout")
+                self.assertEqual(order[made:made + 3], ["worktree add --no-checkout", "populate", "commit"])
+                self.assertEqual([line.split(":")[0] for line in lines],
+                                 ["worktree", "branch", "draft PR", "disk", "note"])
+                self.assertEqual(lines[3], "disk:     shared")
+
+    def test_nothing_shared_is_nothing_said(self):
+        self.shared = None
+        order, lines = self.start("--path", "src/game.rs")
+        self.assertIn("populate", order)
+        self.assertEqual([line.split(":")[0] for line in lines], ["worktree", "branch", "draft PR", "note"])
+
+    def test_plain_is_gits_own_checkout(self):
+        order, lines = self.start("--path", "src/game.rs", "--plain")
+        made = order.index("worktree add -b")
+        self.assertEqual(order[made:made + 2], ["worktree add -b", "commit"])
+        self.assertNotIn("populate", order)
+        self.assertEqual([line.split(":")[0] for line in lines], ["worktree", "branch", "draft PR", "note"])
 
 
 class RedOnMainTests(unittest.TestCase):
