@@ -989,6 +989,9 @@ impl AdvancedAi {
         /// Opt-in gene `retainers-leads-an-amenity-crisis`; see
         /// `advanced/retainers_leads_an_amenity_crisis.rs`.
         retainers_leads_an_amenity_crisis => enable_retainers_leads_an_amenity_crisis, disable_retainers_leads_an_amenity_crisis;
+        /// Opt-in gene `rear-cities-industrialize-through-the-war`; see
+        /// `advanced/rear_cities_industrialize_through_the_war.rs`.
+        rear_cities_industrialize_through_the_war => enable_rear_cities_industrialize_through_the_war, disable_rear_cities_industrialize_through_the_war;
         // ---- append: s-s --------------------------------------------
         /// Opt-in gene `space-person-is-worth-the-wait`; see
         /// `advanced/space_person_is_worth_the_wait.rs`.
