@@ -1,0 +1,328 @@
+"""The gates compare a pull request with the `main` it is merged with.
+
+Every case here is played out in real Git repositories, cloned one commit
+deep the way the gates check out, because the whole question is what Git
+will still say in a shallow clone.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import io
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import ci_merged_base  # noqa: E402
+import ci_scope  # noqa: E402
+
+REPO = Path(__file__).resolve().parents[1]
+RUST_SCOPE = REPO / ".github/actions/rust-gate-scope/action.yml"
+COST_SCOPE = REPO / ".github/actions/paired-cost-scope/action.yml"
+TESTS = REPO / ".github/workflows/tests.yml"
+SPEED = REPO / ".github/workflows/speed.yml"
+
+
+def script_of(action: Path, step_id: str) -> str:
+    """The shell a composite action's step runs, as the runner would see it."""
+    text = action.read_text(encoding="utf-8")
+    step = re.split(r"\n    - ", text.split("\n  steps:\n", 1)[1])
+    (wanted,) = [part for part in step if f"id: {step_id}\n" in part]
+    body = wanted.split("      run: |\n", 1)[1]
+    return "\n".join(
+        line[8:] for line in body.splitlines() if line.startswith("        ")
+    )
+
+
+class Fixture(unittest.TestCase):
+    """`main` moves between the event's base and the merge GitHub builds.
+
+        old main ── newer main (somebody else's Rust) ── merge   <- HEAD
+              \\                                        /
+               └── the pull request (documentation) ──┘
+    """
+
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.root = Path(self.temporary.name)
+        self.full = self.root / "full"
+        self.full.mkdir()
+        self.git(self.full, "init", "-b", "main")
+        self.git(self.full, "config", "user.name", "Fixture")
+        self.git(self.full, "config", "user.email", "fixture@example.invalid")
+        (self.full / "src").mkdir()
+        (self.full / "docs").mkdir()
+        (self.full / "src/lib.rs").write_text("old\n")
+        (self.full / "docs/a.md").write_text("old\n")
+        self.old_main = self.commit("old main")
+        (self.full / "src/lib.rs").write_text("somebody else's Rust\n")
+        self.new_main = self.commit("newer main")
+        self.git(self.full, "checkout", "-b", "feature", self.old_main)
+        (self.full / "docs/a.md").write_text("this pull request\n")
+        self.head = self.commit("the pull request")
+        self.git(self.full, "checkout", "--detach", self.new_main)
+        self.git(self.full, "merge", "--no-ff", self.head, "-m",
+                 f"Merge {self.head} into {self.new_main}")
+        self.merge = self.git(self.full, "rev-parse", "HEAD")
+        self.git(self.full, "branch", "pull-merge", self.merge)
+
+    def git(self, cwd, *args):
+        return subprocess.run(["git", *args], cwd=cwd, check=True,
+                              text=True, capture_output=True).stdout.strip()
+
+    def commit(self, message):
+        self.git(self.full, "add", "--all")
+        self.git(self.full, "commit", "-m", message)
+        return self.git(self.full, "rev-parse", "HEAD")
+
+    def shallow(self, revision, name="limited"):
+        """A clone one commit deep at `revision`, as actions/checkout makes."""
+        remote = self.root / f"{name}.git"
+        self.git(self.root, "clone", "--bare", str(self.full), str(remote))
+        self.git(remote, "update-ref", "refs/heads/checked-out", revision)
+        limited = self.root / name
+        # file:// is required: a plain local clone ignores --depth.
+        self.git(self.root, "clone", "--depth=1", "--no-tags",
+                 "--branch", "checked-out", remote.as_uri(), str(limited))
+        self.assertEqual(
+            self.git(limited, "rev-parse", "--is-shallow-repository"), "true")
+        return limited
+
+    def answer(self, repo, event_base, event_head):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = ci_merged_base.main([
+                "--repo", str(repo),
+                "--event-base", event_base, "--event-head", event_head])
+        self.assertEqual(code, 0)
+        return out.getvalue().strip(), err.getvalue()
+
+
+class TheBaseIsTheMainThatWasMergedWith(Fixture):
+    def test_a_lagging_event_base_is_replaced_by_the_merge_parent(self):
+        limited = self.shallow(self.merge)
+        base, said = self.answer(limited, self.old_main, self.head)
+        self.assertEqual(base, self.new_main)
+        # The log says why the two differ, with both commits.
+        self.assertIn(self.old_main, said)
+        self.assertIn(self.new_main, said)
+
+    def test_an_event_base_that_is_current_is_kept_and_nothing_is_said(self):
+        limited = self.shallow(self.merge)
+        base, said = self.answer(limited, self.new_main, self.head)
+        self.assertEqual(base, self.new_main)
+        self.assertEqual(said, "")
+
+    def test_a_shallow_clone_cannot_answer_by_ancestry(self):
+        """Why the parents are read from the commit object."""
+        limited = self.shallow(self.merge)
+        asked = subprocess.run(["git", "rev-parse", "--verify", "HEAD^1"],
+                               cwd=limited, capture_output=True)
+        self.assertNotEqual(asked.returncode, 0)
+        self.assertEqual(ci_merged_base.parents(limited),
+                         [self.new_main, self.head])
+
+    def test_the_pull_requests_own_merge_of_main_is_not_mistaken_for_it(self):
+        """A workflow that checked out the head must not read its parents.
+
+        The head is often the routine "merge origin/main before ready"
+        commit. Its first parent is the branch, and what separates the two
+        is `main`'s changes, not the pull request's: reading it as the base
+        would let a pull request that changes Rust skip the Rust suite.
+        """
+        self.git(self.full, "checkout", "feature")
+        self.git(self.full, "merge", "--no-ff", self.new_main, "-m",
+                 "Merge origin/main")
+        ready = self.git(self.full, "rev-parse", "HEAD")
+        self.assertEqual(len(ci_merged_base.parents(self.full, ready)), 2)
+        limited = self.shallow(ready, "headonly")
+        base, _ = self.answer(limited, self.old_main, ready)
+        self.assertEqual(base, self.old_main)
+
+    def test_a_commit_that_is_no_merge_keeps_the_event_base(self):
+        limited = self.shallow(self.head, "plain")
+        base, _ = self.answer(limited, self.old_main, self.head)
+        self.assertEqual(base, self.old_main)
+
+    def test_a_merge_of_some_other_head_keeps_the_event_base(self):
+        limited = self.shallow(self.merge)
+        base, _ = self.answer(limited, self.old_main, "f" * 40)
+        self.assertEqual(base, self.old_main)
+
+    def test_three_parents_keep_the_event_base(self):
+        self.assertEqual(
+            ci_merged_base.merged_base(["a" * 40, "b" * 40, "c" * 40],
+                                       "d" * 40, "b" * 40),
+            "d" * 40)
+
+    def test_only_headers_are_read_as_parents(self):
+        commit = (
+            b"tree " + b"1" * 40 + b"\n"
+            b"parent " + b"2" * 40 + b"\n"
+            b"parent " + b"3" * 40 + b"\n"
+            b"author A <a@example.invalid> 1 +0000\n"
+            b"gpgsig -----BEGIN-----\n"
+            b" parent " + b"4" * 40 + b"\n"
+            b" -----END-----\n"
+            b"\n"
+            b"parent " + b"5" * 40 + b"\n"
+        )
+        self.assertEqual(ci_merged_base.parents_in(commit),
+                         ["2" * 40, "3" * 40])
+
+    def test_a_short_or_missing_commit_id_is_refused(self):
+        for base, head in (("", self.head), (self.old_main, "abc123"),
+                           ("main", self.head)):
+            with self.subTest(base=base, head=head):
+                with contextlib.redirect_stderr(io.StringIO()):
+                    with self.assertRaises(SystemExit) as stopped:
+                        ci_merged_base.main(["--repo", str(self.full),
+                                             "--event-base", base,
+                                             "--event-head", head])
+                self.assertNotEqual(stopped.exception.code, 0)
+
+
+class TheRustGateAsksAboutThisPullRequestOnly(Fixture):
+    """The scope action's own script, run in the shallow clone."""
+
+    def decide(self, limited, event_base, event_head):
+        (limited / "tools").mkdir(exist_ok=True)
+        for tool in ("ci_merged_base.py", "ci_scope.py"):
+            (limited / "tools" / tool).write_text(
+                (REPO / "tools" / tool).read_text(encoding="utf-8"),
+                encoding="utf-8")
+        output = self.root / "github-output"
+        output.write_text("")
+        ran = subprocess.run(
+            ["bash", "-c", script_of(RUST_SCOPE, "scope")], cwd=limited,
+            env=dict(os.environ, BASE_SHA=event_base, HEAD_SHA=event_head,
+                     GITHUB_OUTPUT=str(output)),
+            text=True, capture_output=True)
+        self.assertEqual(ran.returncode, 0, ran.stderr)
+        return output.read_text().strip()
+
+    def test_somebody_elses_rust_does_not_send_documentation_through_the_suite(self):
+        # The premise: against the lagging base the difference includes Rust.
+        self.assertTrue(ci_scope.requires_rust_gate(
+            self.git(self.full, "diff", "--name-only",
+                     self.old_main, self.merge).splitlines()))
+        limited = self.shallow(self.merge)
+        self.assertEqual(self.decide(limited, self.old_main, self.head),
+                         "rust_gate=false")
+
+    def test_this_pull_requests_rust_still_runs_the_suite(self):
+        self.git(self.full, "checkout", "feature")
+        (self.full / "src/new.rs").write_text("mine\n")
+        head = self.commit("the pull request changes Rust")
+        self.git(self.full, "checkout", "--detach", self.new_main)
+        self.git(self.full, "merge", "--no-ff", head, "-m", "merge")
+        merge = self.git(self.full, "rev-parse", "HEAD")
+        limited = self.shallow(merge, "rust")
+        self.assertEqual(self.decide(limited, self.old_main, head),
+                         "rust_gate=true")
+
+    def test_a_head_checkout_falls_back_to_the_wider_comparison(self):
+        """Not GitHub's merge: compare with the event's base, as before."""
+        self.git(self.full, "checkout", "feature")
+        (self.full / "src/new.rs").write_text("mine\n")
+        self.commit("the pull request changes Rust")
+        self.git(self.full, "merge", "--no-ff", self.new_main, "-m",
+                 "Merge origin/main")
+        ready = self.git(self.full, "rev-parse", "HEAD")
+        limited = self.shallow(ready, "ready")
+        self.assertEqual(self.decide(limited, self.old_main, ready),
+                         "rust_gate=true")
+
+
+class BothGatesAskThroughTheTool(unittest.TestCase):
+    def test_each_scope_action_compares_with_the_tools_answer(self):
+        rust = script_of(RUST_SCOPE, "scope")
+        self.assertIn('base="$(python3 tools/ci_merged_base.py', rust)
+        self.assertIn('git fetch --no-tags --depth=1 origin "$base"', rust)
+        self.assertIn('git diff --no-renames --name-only -z "$base..HEAD"', rust)
+        self.assertNotIn('"$BASE_SHA..HEAD"', rust)
+
+        cost = script_of(COST_SCOPE, "base")
+        self.assertIn('baseline="$(python3 tools/ci_merged_base.py', cost)
+        self.assertIn('git fetch --no-tags --depth=1 origin "$baseline"', cost)
+        self.assertIn('echo "sha=$baseline" >> "$GITHUB_OUTPUT"', cost)
+        measure = script_of(COST_SCOPE, "scope")
+        self.assertIn('git diff --name-only "$BASELINE" HEAD', measure)
+        self.assertNotIn("CIVVIS_BASE_SHA", measure)
+        self.assertIn("BASELINE: ${{ steps.base.outputs.sha }}",
+                      COST_SCOPE.read_text(encoding="utf-8"))
+
+    def test_a_failed_lookup_stops_the_step(self):
+        """`base="$(...)"` must not carry on with an empty base.
+
+        Played in a repository whose checkout lacks the tool, so the lookup
+        is the first thing that can fail and `git fetch` the next thing that
+        would speak.
+        """
+        for action, step, shell in ((RUST_SCOPE, "scope", ["bash", "-c"]),
+                                    (COST_SCOPE, "base", ["bash", "-e", "-c"])):
+            with self.subTest(action=action.parent.name):
+                with tempfile.TemporaryDirectory() as bare:
+                    def git(*args):
+                        subprocess.run(["git", *args], cwd=bare, check=True,
+                                       capture_output=True)
+                    git("init", "-b", "main")
+                    git("-c", "user.name=Fixture",
+                        "-c", "user.email=fixture@example.invalid",
+                        "commit", "--allow-empty", "-m", "only")
+                    ran = subprocess.run(
+                        [*shell, script_of(action, step)], cwd=bare,
+                        env=dict(os.environ, BASE_SHA="a" * 40,
+                                 HEAD_SHA="b" * 40, CIVVIS_BASE_SHA="a" * 40,
+                                 CIVVIS_HEAD_SHA="b" * 40,
+                                 GITHUB_OUTPUT=os.devnull),
+                        text=True, capture_output=True)
+                self.assertNotEqual(ran.returncode, 0)
+                self.assertIn("ci_merged_base.py", ran.stderr)
+                self.assertNotIn("origin", ran.stderr)
+
+    def test_every_caller_passes_both_commits_of_the_event(self):
+        for workflow, action in ((TESTS, "rust-gate-scope"),
+                                 (SPEED, "paired-cost-scope")):
+            text = workflow.read_text(encoding="utf-8")
+            calls = text.split(f"uses: ./.github/actions/{action}\n")[1:]
+            self.assertEqual(len(calls), 2, workflow.name)
+            for call in calls:
+                call = call.split("\n\n", 1)[0].split("\n      - ", 1)[0]
+                self.assertIn(
+                    "base-sha: ${{ github.event.pull_request.base.sha }}", call)
+                self.assertIn(
+                    "head-sha: ${{ github.event.pull_request.head.sha }}", call)
+
+    def test_the_sparse_scope_checkout_brings_the_tool(self):
+        text = TESTS.read_text(encoding="utf-8")
+        sparse = text.split("sparse-checkout: |\n", 1)[1]
+        sparse = sparse.split("sparse-checkout-cone-mode", 1)[0]
+        self.assertEqual(
+            sorted(line.strip() for line in sparse.splitlines() if line.strip()),
+            [".github/actions", "tools/ci_merged_base.py", "tools/ci_scope.py"])
+
+    def test_the_baseline_is_built_from_the_scope_steps_commit(self):
+        text = SPEED.read_text(encoding="utf-8")
+        baseline = text.split("\n  paired-cost-baseline:\n", 1)[1]
+        self.assertIn("BASELINE: ${{ steps.scope.outputs.base }}", baseline)
+        self.assertIn('git checkout --detach "$BASELINE"', baseline)
+        # Nothing in the workflow reads the event's base any other way.
+        self.assertNotIn("CIVVIS_BASE_SHA", text)
+        self.assertEqual(text.count("github.event.pull_request.base.sha"), 2)
+
+    def test_a_change_to_the_tool_is_measured(self):
+        """It picks the baseline, so it is part of the harness."""
+        self.assertIn(r"tools/ci_merged_base\.py$",
+                      script_of(COST_SCOPE, "scope"))
+
+
+if __name__ == "__main__":
+    unittest.main()
