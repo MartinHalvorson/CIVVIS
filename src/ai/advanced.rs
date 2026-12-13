@@ -13497,6 +13497,7 @@ pub mod victory_portfolio;
 /// inside `gold-buys-the-opening-builder`: see
 /// `advanced/banked_work_finishes_first.rs`.
 mod banked_work_finishes_first;
+mod campus_policy;
 /// `each-civ-draws-its-width`: a drawn city width past the shared ten. See
 /// `advanced/each_civ_draws_its_width.rs`.
 mod each_civ_draws_its_width;
@@ -29230,6 +29231,7 @@ impl AdvancedAi {
         self.retire_defeated_majors(g, pid);
         self.turn_start_policies = g.players[pid].policies.clone();
         let upkeep_review = self.host_upkeep_review(g, pid);
+        let campus_review = self.host_campus_review(g, pid);
         // See `founder_faith` (`founder-spreads-only-its-faith`).
         self.record_turn_start_faith(g, pid);
         self.air_city_assault = None;
@@ -30482,6 +30484,9 @@ impl AdvancedAi {
         self.claim_screened_first_campus(g, pid, &plan, screened_first_campus);
         if let Some(review) = upkeep_review {
             self.finish_host_upkeep_review(g, pid, review);
+        }
+        if let Some(review) = campus_review {
+            self.finish_host_campus_review(g, pid, review);
         }
         // `fresh-war-holds-the-home`: the majors at peace with us once our
         // own declarations are made. Exact no-op with the gene off.
