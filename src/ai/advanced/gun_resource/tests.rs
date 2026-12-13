@@ -297,6 +297,84 @@ fn barter_spares_keep_the_last_copy_and_the_units_needs() {
     );
 }
 
+fn spare(g: &Game, resource: &str) -> u32 {
+    AdvancedAi::barter_spares(g, 0, &BTreeSet::new())
+        .into_iter()
+        .find(|s| s.resource_id == resource)
+        .map_or(0, |s| s.amount)
+}
+
+#[test]
+fn keep_the_real_upgrade_reserve_including_a_blocked_host_offer() {
+    use crate::game::{HostUnitFacts, HostUnitUpgrade, HostUnitUpgradeResource};
+    let (mut g, _, home, _) = niter_case(50.0);
+    g.game_speed = crate::setup::GameSpeed::Online;
+    g.players[0].civ = "Egypt".into();
+    g.players[0].techs.insert(crate::name!("castles"));
+    let niter = crate::name!("niter");
+    g.players[0].strategic_resources.insert(niter, 25.0);
+    g.players[0]
+        .strategic_resources
+        .insert(crate::name!("horses"), 25.0);
+    let pos = g.cities[&home].pos;
+    let horseman = g.spawn_test_unit("horseman", 0, pos);
+    assert_eq!(
+        g.unit_upgrade_resource_price(0, horseman, crate::name!("courser")),
+        Some(0.0)
+    );
+    assert_eq!(spare(&g, "horses"), 15);
+    g.remove_unit(horseman);
+    let uid = g.spawn_test_unit("trebuchet", 0, pos);
+    assert_eq!(spare(&g, "niter"), 5);
+    g.units.get_mut(&uid).unwrap().formation = 2;
+    assert_eq!(spare(&g, "niter"), 0);
+    g.remove_unit(uid);
+
+    // A native upgrade may skip the intermediate unit in the local tree.
+    let warrior = g.spawn_test_unit("warrior", 0, pos);
+    for (price, expected) in [(12.0, 3), (0.0, 15)] {
+        std::sync::Arc::make_mut(&mut g.host_unit_facts).insert(
+            warrior,
+            HostUnitFacts {
+                upgrade: Some(HostUnitUpgrade {
+                    to: Some(crate::name!("musketman")),
+                    resources: Some(HostUnitUpgradeResource {
+                        resource: Some(niter),
+                        cost: price,
+                    }),
+                    blocked: Some("Not in friendly territory".into()),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            },
+        );
+        assert_eq!(spare(&g, "niter"), expected);
+    }
+}
+
+#[test]
+fn reserve_the_city_bill_for_each_unpaid_queue_entry() {
+    let (mut g, _, home, _) = niter_case(50.0);
+    g.game_speed = crate::setup::GameSpeed::Online;
+    g.players[0]
+        .strategic_resources
+        .insert(crate::name!("niter"), 25.0);
+    let unit = crate::name!("bombard");
+    let army = Item::Formation { unit, formation: 2 };
+    g.cities.get_mut(&home).unwrap().queue = vec![army.clone()];
+    assert_eq!(spare(&g, "niter"), 0);
+    g.replace_host_unit_resource_prices(
+        [(home, [(Game::production_block_key(&army), 7.0)].into())].into(),
+    );
+    assert_eq!(spare(&g, "niter"), 8);
+    let city = g.cities.get_mut(&home).unwrap();
+    city.strategic_resource_commitments
+        .insert(Game::item_progress_key(&army), 7.0);
+    assert_eq!(spare(&g, "niter"), 15);
+    g.cities.get_mut(&home).unwrap().queue.push(army);
+    assert_eq!(spare(&g, "niter"), 8);
+}
+
 /// Two cities of ours at peace with Advanced Flight held and no Aluminum: the
 /// Domination air readiness wants its launch wing (the readiness fixture's
 /// board, without its Aluminum).
