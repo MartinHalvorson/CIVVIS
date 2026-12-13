@@ -971,6 +971,7 @@ fn setup(check: &mut Check) {
     let difficulties = check.rules.difficulties.clone();
     let units = check.rules.units.clone();
     let buildings = check.rules.buildings.clone();
+    let techs = check.rules.techs.clone();
     let mut orders: Vec<usize> = difficulties.values().map(|spec| spec.order).collect();
     orders.sort_unstable();
     if orders != (0..difficulties.len()).collect::<Vec<_>>() {
@@ -1024,6 +1025,14 @@ fn setup(check: &mut Check) {
         }
         if spec.barb_spawn_scale <= 0.0 {
             check.error(&subject, "stops barbarian camps spawning entirely");
+        }
+        for tech in spec.barb_field_techs.keys() {
+            if !techs.contains_key(tech) {
+                check.error(
+                    &subject,
+                    format!("clocks the barbarian field on {tech:?}, which is not a known technology"),
+                );
+            }
         }
     }
 
