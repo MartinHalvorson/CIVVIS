@@ -212,9 +212,9 @@ jobs:
       # `rust-target-tests` (which still uses nextest, for that reason). And
       # nextest prints each test's time, so the next 19-second sleeper shows
       # up in the log: the step after the memory report still runs them that
-      # way on every push to `main`, where nothing waits for it. That run is
-      # also the one that would notice a test that passes only beside the
-      # others. Compilation is identical either way. Doc-tests do not run
+      # way on one `main` commit in sixteen, where nothing waits for it. That
+      # run is also the one that would notice a test that passes only beside
+      # the others. Compilation is identical either way. Doc-tests do not run
       # under nextest, so `rust-target-tests` runs them separately. Research
       # tables need `text` fences: an indented table otherwise becomes a
       # failing Rust example.
@@ -239,7 +239,7 @@ jobs:
       # to learn what one run could have said. A failing run now takes as long
       # as a passing one, a minute or two more than it did.
       - uses: taiki-e/install-action@nextest
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && endsWith(github.sha, '0')
       # The build below is one compiler process that held 10.3 GB of this
       # runner's 15.6 GB when it was first measured (2026-12-13), and it grows
       # with the crate. The watch reads `/proc` every two seconds to the end
@@ -258,8 +258,18 @@ jobs:
       # On `main` only, where no pull request waits for it: the same binary
       # again, a process to each test. It is what prints each test's time,
       # and what fails when a test has come to depend on another's leavings.
+      #
+      # ★ ON ONE COMMIT IN SIXTEEN (those whose id ends in 0), NOT EVERY ONE.
+      # Nothing waits for this step, but it holds a runner for three to five
+      # minutes, and the account runs forty jobs at a time. Measured
+      # 2026-12-13 at 22:06 UTC: forty running, thirty-eight waiting, and
+      # `main`'s own jobs had waited twenty to thirty minutes for a runner. A
+      # hundred merges a day would spend about seven runner-hours here to
+      # print the same times a hundred times over. Both of its uses are met by
+      # a sample: half a dozen sets of times a day, and a test that has come
+      # to need its neighbours found within a few hours and not in one push.
       - name: Run them again a process to each, for each test's time
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && endsWith(github.sha, '0')
         run: cargo nextest run --cargo-profile ci --locked --lib --no-fail-fast
 
       # The other jobs' verdicts become this job's. Named here are the jobs

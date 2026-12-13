@@ -392,6 +392,10 @@ class TheWorkflowKeepsTheBargain(unittest.TestCase):
         self.assertEqual(command, "cargo test --profile ci --locked --lib --no-fail-fast")
         self.assertEqual(condition, "github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true'")
 
+    # One `main` commit in sixteen: a commit's id is as good as a die, and
+    # unlike a die it gives the same answer when the run is run again.
+    SAMPLED = "github.event_name != 'pull_request' && endsWith(github.sha, '0')"
+
     def test_a_process_to_each_test_is_run_on_main_only_and_after_the_verdict(self):
         """It is what prints each test's time and what a test that leans on
         another's leavings fails under. No pull request waits for it: the
@@ -399,9 +403,9 @@ class TheWorkflowKeepsTheBargain(unittest.TestCase):
         for a push."""
         steps = self.steps_of("cargo-test")
         again = "Run them again a process to each, for each test's time"
-        self.assertEqual(steps[again], ("github.event_name != 'pull_request'",
+        self.assertEqual(steps[again], (self.SAMPLED,
                                         "cargo nextest run --cargo-profile ci --locked --lib --no-fail-fast"))
-        self.assertEqual(steps["taiki-e/install-action@nextest"][0], "github.event_name != 'pull_request'")
+        self.assertEqual(steps["taiki-e/install-action@nextest"][0], self.SAMPLED)
         order = list(steps)
         self.assertLess(order.index("taiki-e/install-action@nextest"), order.index(again))
         self.assertLess(order.index("Run the library's unit tests"), order.index(again))
@@ -413,6 +417,25 @@ class TheWorkflowKeepsTheBargain(unittest.TestCase):
         # where it was not installed.
         uses = [name for name, (_, command) in steps.items() if command and "nextest" in command]
         self.assertEqual(uses, [again])
+
+    def test_the_second_run_is_of_a_sample_of_mains_commits(self):
+        """★ It holds a runner for minutes and the account has forty: on
+        every push it was seven runner-hours a day for the same list of
+        times. The sample must still be of `main` only, must be the same
+        sample for the step that installs nextest and the step that runs it
+        (or the run fails for want of the tool), and must be a real one: an
+        id always ends in one of sixteen characters."""
+        steps = self.steps_of("cargo-test")
+        again = "Run them again a process to each, for each test's time"
+        self.assertEqual(steps[again][0], steps["taiki-e/install-action@nextest"][0])
+        on_main, _, sampled = steps[again][0].partition(" && ")
+        self.assertEqual(on_main, "github.event_name != 'pull_request'")
+        ending = re.fullmatch(r"endsWith\(github\.sha, '([0-9a-f])'\)", sampled)
+        self.assertIsNotNone(ending, sampled)
+        # The verdict is never sampled: every commit's tests run once.
+        self.assertNotIn("endsWith", steps["Run the library's unit tests"][0])
+        uncommented = "\n".join(workflow_jobs().values())
+        self.assertEqual(uncommented.count("endsWith(github.sha"), 2)
 
     def test_the_two_test_jobs_take_every_test_target(self):
         """`--lib` and `--bins --test '*'` are everything nextest selects by
