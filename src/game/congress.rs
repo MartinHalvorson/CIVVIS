@@ -12,6 +12,8 @@
 
 use super::*;
 
+mod online;
+
 impl Game {
     pub(super) fn trim_policies_to_slots(&mut self, pid: usize) {
         let mut cards = self.players[pid].policies.clone();
@@ -578,7 +580,11 @@ impl Game {
                 resolution: resolution.id,
                 outcome: winning_outcome,
                 target: winning_target,
-                expires: session.convened + self.standard_duration(30),
+                // Online laws take effect at the result, one turn after
+                // opening. They still apply on the next voting turn.
+                expires: session.convened
+                    + self.standard_duration(30)
+                    + u32::from(self.online_congress()),
             });
             if let Some(government) = world_ideology_target {
                 let affected: Vec<usize> = self
@@ -636,17 +642,19 @@ impl Game {
         }
         self.congress = Some(CongressSession {
             convened: self.turn,
-            closes: self.turn + self.standard_duration(5),
+            closes: self.congress_vote_deadline(),
             resolutions,
         });
+        if self.online_congress() {
+            self.next_regular_congress = Some(self.turn + self.standard_duration(30));
+        }
         // Gathering Storm seats a scored competition from the congress
         // (`EMERGENCY_TRIGGER_WORLD_CONGRESS`), not on its own clock.
         self.open_native_competition();
     }
 
-    /// From the Medieval era, regular sessions open every 30 turns. Voting
-    /// remains live for five complete rounds so every sequential player can
-    /// spend Favor, after which deterministic majority/tie rules resolve it.
+    /// Process the results before opening another vote. Online uses one
+    /// full player round. Other speeds keep the scaled five-turn window.
     pub(super) fn process_congress(&mut self) {
         if self.is_finished() {
             return;
@@ -659,6 +667,9 @@ impl Game {
             return;
         }
         self.close_native_competition();
+        if self.online_congress() {
+            self.initialize_online_congress();
+        }
         self.active_congress_effects
             .retain(|effect| effect.expires > self.turn);
         if self
@@ -667,6 +678,9 @@ impl Game {
             .is_some_and(|session| self.turn >= session.closes)
         {
             self.resolve_congress();
+            if self.online_congress() && self.is_finished() {
+                return;
+            }
         }
         if self.congress.is_none() && !self.pending_emergencies.is_empty() {
             self.convene_pending_emergency();
@@ -677,7 +691,9 @@ impl Game {
         // queue that emptied without seating anybody has displaced nothing.
         // Testing the queue instead cost the world its Congress for a full
         // thirty turns over an emergency that never happened.
-        if self.congress.is_none()
+        if self.online_congress() {
+            self.open_online_congress_if_due();
+        } else if self.congress.is_none()
             && self.world_era >= 2
             && self.turn.is_multiple_of(self.standard_duration(30))
         {

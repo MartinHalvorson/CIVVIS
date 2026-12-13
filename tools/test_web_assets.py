@@ -307,6 +307,13 @@ function check(tile, food, production) {
 const grass = {terrain: "grassland", resource: "horses"};
 check({...grass, resource: null}, 2, 0);
 check(grass, 3, 1);
+const inactive = {...grass, owner: 0, resource_inactive: true,
+  yields: {...emptyTileYields(), food: 2}};
+check(inactive, 2, 0);
+assert.match(tileBaseYieldLines(inactive).join(" "), /Resource yields: none until the owner discovers it/);
+assert.doesNotMatch(tileBaseYieldLines(inactive).join(" "), /Other tile yields/);
+check({...inactive, yields: null}, 2, 0);
+check({...inactive, resource_inactive: false, yields: null}, 3, 1);
 check({...grass, terrain: "plains"}, 2, 2);
 const pasture = {...grass, improvement: "pasture"};
 check(pasture, 3, 2);

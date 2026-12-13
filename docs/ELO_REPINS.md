@@ -2467,6 +2467,92 @@ The same five profiles and frozen planner go from **17,773 decisions /
 `0x97c4_ddd5_53b2_7ed1`** to **17,773 decisions /
 `0x4425_764e_5417_62f1`**.
 
+## v62 (2026-12-12) — a resource starts paying on discovery
+
+A citizen in Xi’an worked the same Plains tile for 1 Food and 1 Production
+on turns 7 and 8, then 2 of each when Animal Husbandry revealed Horses on
+turn 9. The city now prices the ground using its owner's discoveries. An
+observer who already sees the deposit cannot make the city earn it sooner.
+
+The five profiles with the same legacy planner move from **17,773
+decisions / `0x4425_764e_5417_62f1`** to **17,031 decisions /
+`0x4249_0366_10f8_2d8c`**. The first different actions on seeds 73,
+31337, 95000000, 424242 and 8675309 are respectively 196, 178, 163,
+324 and 131. The same build with the earlier Builder policy rules produced
+the same 17,031 actions. This change comes from city income and citizen
+assignments.
+
+## v63 (2026-12-12) — a Eureka keeps the Science earned at the time
+
+In `civvis-t11-20261212T012206Z`, Nanotechnology had 515 Science banked
+on turn 150 at a cost of 1,293 and still had 515 on turn 174 at a cost
+of 862. The engine now prices the grant in the world era when it fires
+and keeps that amount through later changes of price.
+
+On seed 31337 Egypt earns 32 Science toward Bronze Working by turn 41
+at a cost of 80. On turn 67 that technology costs 64. Keeping the 32
+instead of recomputing 25.6 brings Archery forward at action 2,002.
+On 95000000 and 424242 the same repricing affected Iron Working and
+Masonry. Their first different actions are 2,373 and 2,743. On 8675309
+China's mid-research Shipbuilding Eureka pays half of 240 instead of
+half of the base 200. Masonry opens at action 865. Seed 73 is unchanged.
+
+The same five profiles and frozen planner move from **17,031 decisions /
+`0x4249_0366_10f8_2d8c`** to **17,085 decisions / `0x60d7_e1cf_30b1_23fc`**.
+
+## v64 (2026-12-13) — worship buildings are built with Production
+
+Our rules marked all nine worship buildings `purchase_only`, the
+Civilization V rule. Civilization VI sets `MustPurchase` on none of them,
+and the host's production menu offers the Mosque at 190 Production. A city
+can now build its religion's worship building with Production as well as
+buy it with Faith. Every controller's generic production choice reaches
+it, `AdvancedAi::legacy()` included, once a founder's religion holds a
+Worship belief.
+
+The five profiles with the same legacy planner move from **17,085
+decisions / `0x60d7_e1cf_30b1_23fc`** to **17,084 decisions /
+`0x1917_804f_e6f1_d8d1`**. The legacy planning configuration and the
+five anchor profiles are unchanged. This re-pin records a rules boundary
+and does not establish stronger play.
+
+## v66 (2026-12-13) — An Inspiration keeps its earned Culture
+
+Gathering Storm reprices a civic as the world advances
+(`Expansion2_GlobalParameters.xml`). Its existing progress survives.
+In `civvis-t11-20261207T003440Z`, Digital Democracy was boosted on turn
+144 in world era 6. When selected on turn 184 in era 8, the host showed
+717 Culture. Pricing the boost at selection would give 480. Pricing it
+when earned gives 720. The live mirror now uses the reported progress
+when available and the simulator keeps the grant until selection.
+
+On four profiles Craftsmanship cost 40 when inspired and 32 by the time
+it was chosen. Rome and Sumeria keep 16 Culture and China keeps 20.
+Repricing the grants would have reduced them to 12.8 and 16. The first
+changed action in each game is choosing State Workforce one turn sooner.
+Rome does so at action 2,033 on 31337 and 1,901 on 95000000, Sumeria
+at 3,006 on 424242 and China at 2,300 on 8675309. All 796 actions on
+seed 73 are unchanged.
+
+The same five profiles and planner move from **17,356 decisions /
+`0x0d56_0ed8_b26b_549d`** to **17,362 decisions / `0x6c75_e65b_e5dc_65c2`**.
+
+## v65 (2026-12-13) — Revelation retires when Greece earns its Prophet
+
+The Gathering Storm `ObsoletePolicies` row for Revelation names the Great
+Prophet class. A player who has earned a Prophet cannot earn another.
+The engine now removes that player's Revelation when the Prophet arrives.
+Other classes retire their cards when the last person is taken. Civic
+successors also retire old cards as soon as the civic is completed.
+
+The first changed decision on three profiles is Greece filling the newly
+vacant wildcard with Colonization just before founding a religion. It
+happens at action 2,010 on 31337, 3,187 on 424242 and 1,935 on 8675309.
+Seeds 73 and 95000000 play the same actions throughout.
+
+The same five profiles and frozen planner move from **17,084 decisions /
+`0x1917_804f_e6f1_d8d1`** to **17,356 decisions / `0x0d56_0ed8_b26b_549d`**.
+
 ## v53 (2026-11-10) — volcanoes, fissures, seams, lakes and Woods follow the shipped map scripts
 
 A rules correction in map generation (`src/mapgen.rs`, `src/mapgen/lakes.rs`),

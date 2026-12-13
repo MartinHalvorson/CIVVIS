@@ -35100,7 +35100,7 @@ function catalogTileYields(t) {
   add(RULES.terrains && RULES.terrains[t.terrain]);
   if (t.hills) y.production += 1;
   if (t.feature && RULES.features) add(RULES.features[t.feature]);
-  if (t.resource && RULES.resources) add(RULES.resources[t.resource]);
+  addTileYields(y, tileResourceYields(t));
   addTileYields(y, tileImprovementYields(t));
   addTileYields(y, tileDisasterYields(t));
   if (t.drought) y.food = Math.max(0, y.food - 1);
@@ -37772,12 +37772,15 @@ function addTileYields(total, source) {
   for (const kind of TILE_TIP_YIELD_ORDER) total[kind] += Number(source?.[kind] || 0);
   return total;
 }
+function tileResourceYields(t) {
+  return t.resource_inactive ? null : ruleSpec("resources", t.resource)?.yields;
+}
 function tileBaseYields(t) {
   const total = emptyTileYields();
   addTileYields(total, ruleSpec("terrains", t.terrain)?.yields);
   if (t.hills) total.production += 1;
   addTileYields(total, ruleSpec("features", t.feature)?.yields);
-  addTileYields(total, ruleSpec("resources", t.resource)?.yields);
+  addTileYields(total, tileResourceYields(t));
   return total;
 }
 function tileBaseYieldLines(t) {
@@ -37789,7 +37792,9 @@ function tileBaseYieldLines(t) {
   source("Terrain", ruleSpec("terrains", t.terrain)?.yields);
   if (t.hills) lines.push(`<span class="tip-breakdown">Hills yields: +1 production</span>`);
   source("Feature", ruleSpec("features", t.feature)?.yields);
-  source("Resource", ruleSpec("resources", t.resource)?.yields);
+  if (t.resource_inactive)
+    lines.push(`<span class="tip-breakdown">Resource yields: none until the owner discovers it</span>`);
+  else source("Resource", tileResourceYields(t));
   // Named rather than folded silently into the total: a tile that has been
   // flooded or buried in ash twice reads richer than the row it is filed under,
   // and the reason is worth one line.
