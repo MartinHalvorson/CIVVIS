@@ -12506,12 +12506,74 @@ end
 -- changed plots, as a `tiles` chunk stamped `delta = true`, every turn and on every
 -- mid-turn frame. The Rust side merges chunks cumulatively already; the
 -- stamp only keeps a delta from being mistaken for a fresh sweep. The full
--- sweep keeps its cadence (resources, improvements and pillage refresh there)
+-- sweep keeps its cadence (including changes outside our delta signature)
 -- and re-primes `known`. `TileDelta = false` withholds the deltas.
 -- One bare global table (200-local ceiling).
 CivvisTiles = { known = {}, districtPillage = {}, districtHealth = {}, currentHealth = {}, districtParent = {} };
 CivvisTiles.improvementOwners = {};
 CivvisTiles.archaeologicalSites = {};
+
+-- Research can change the map without changing a single plot scalar.
+-- Keep only the database rows still waiting on this seat's techs and
+-- civics. No plot or hidden deposit is stored in this list.
+CivvisTiles.pendingResearch = {};
+function CivvisTiles.researchChanges(player, pid, full)
+	if GameInfo == nil then return nil; end
+	local pending = CivvisTiles.pendingResearch[pid];
+	if not pending then
+		pending = {};
+		local function watch(row, resource, improvement)
+			if row.PrereqTech == nil and row.PrereqCivic == nil then return; end
+			local tech = row.PrereqTech and GameInfo.Technologies and GameInfo.Technologies[row.PrereqTech];
+			local civic = row.PrereqCivic and GameInfo.Civics and GameInfo.Civics[row.PrereqCivic];
+			if (row.PrereqTech and not tech) or (row.PrereqCivic and not civic) then return; end
+			pending[#pending + 1] = {
+				tech = tech and tech.Index, civic = civic and civic.Index,
+				resource = resource, improvement = improvement,
+			};
+		end
+		if GameInfo.Resources then
+			for row in GameInfo.Resources() do watch(row, row, nil); end
+		end
+		-- A ruleset without the bonus table can still reveal Horses.
+		if cfg.TileYields ~= false and GameInfo.Improvements then
+			try(function()
+				if not GameInfo.Improvement_BonusYieldChanges then return; end
+				for row in GameInfo.Improvement_BonusYieldChanges() do
+					local improvement = GameInfo.Improvements[row.ImprovementType];
+					if improvement then watch(row, nil, improvement.Index); end
+				end
+			end);
+		end
+		CivvisTiles.pendingResearch[pid] = pending;
+	end
+	if #pending == 0 then return nil; end
+	local techs = try(function() return player:GetTechs(); end);
+	local culture = try(function() return player:GetCulture(); end);
+	local resources = try(function() return player:GetResources(); end);
+	local changes;
+	for i = #pending, 1, -1 do
+		local gate = pending[i];
+		-- A failed native read stays pending and cannot drop another unlock.
+		if try(function()
+			return (not gate.tech or (techs and techs:HasTech(gate.tech)))
+				and (not gate.civic or (culture and culture:HasCivic(gate.civic)))
+				and (not gate.resource or (resources and resources:IsResourceVisible(gate.resource.Hash)));
+		end, false) then
+			table.remove(pending, i);
+			if not full then
+				changes = changes or { improvements = {} };
+				if gate.resource then
+					changes.resources = changes.resources or {};
+					changes.resources[gate.resource.ResourceType] = true;
+				else
+					changes.improvements[gate.improvement] = true;
+				end
+			end
+		end
+	end
+	return changes;
+end
 
 -- Gathering Storm CityBannerManager.lua:2800 asks GetImprovementOwner, not
 -- GetOwner: an Airstrip can stand outside any city's territory. Refresh only
@@ -12850,6 +12912,7 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 	end
 
 	local known = CivvisTiles.known;
+	local research = try(function() return CivvisTiles.researchChanges(player, pid, full); end);
 	local sites = CivvisTiles.archaeologicalSites[pid] or {};
 	CivvisTiles.archaeologicalSites[pid] = sites;
 	-- One scratch record per sweep, refilled for every revealed plot.
@@ -12937,13 +13000,25 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 				local spentSite = mark ~= nil and knownSite ~= nil and shared.visible
 					and try(function() return plot:GetResourceType() == -1; end, false);
 				local changed = mark ~= nil and (full or known[key] ~= mark or spentSite);
+				local resource;
+				-- Xi'an worked Plains (19,34) at 1/1 on turn 8 and 2/2 on
+				-- turn 9. Without this check the Horses first arrived on turn
+				-- 12. Only a reveal calls for looking up an unchanged plot's
+				-- resource. A Pasture upgrade uses the existing scalar read.
+				if not changed and research and mark and shared.visible then
+					changed = shared.owner == pid and not shared.pillaged
+						and research.improvements[shared.improvement];
+					if not changed and research.resources and not knownSite then
+						resource = visibleResourceName(player, plot);
+						changed = resource and research.resources[resource];
+					end
+				end
 				local refreshLand = shortfalls and mark ~= nil and not changed
 					and shared.owner == pid and shared.visible and shortfalls[shared.city]
 					and try(function() return plot:IsWater() == false; end, false);
 				if changed or refreshLand then
 					known[key] = mark;
-					local resource;
-					if not spentSite then resource = knownSite or visibleResourceName(player, plot); end
+					if not spentSite then resource = resource or knownSite or visibleResourceName(player, plot); end
 					if resource == "RESOURCE_ANTIQUITY_SITE" or resource == "RESOURCE_SHIPWRECK" then
 						sites[key] = resource;
 					elseif knownSite ~= nil then
