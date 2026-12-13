@@ -171,72 +171,44 @@ mod war_gate_tests;
 /// profile, because it is not one: no row can tell which mode wrote it.
 static VIEW_YIELDS: std::sync::OnceLock<ViewYields> = std::sync::OnceLock::new();
 
-/// ⭐ THE LIVE SEAT'S HOST-ONLY GENES, ON THE MEASURED SEATS OF A FIDELITY
-/// RUN (2026-12-13).
+/// ⭐ `--host-only-p P` (2026-12-13): PRICE THE HOST-ONLY GENES.
 ///
-/// A `Kind::HostOnly` gene is on in every live seat
-/// (`enable_live_bridge_universe`) and is kept out of the screen genome, so
-/// no simulated seat had ever played one. The live genome named all 35 and
-/// this screen dropped them ("35 named tag(s) this build does not carry").
-/// Some do read host state a native board lacks and stay inert here, but many
-/// are strategy: `land-grab`, `parallel-settlers`, `era-paced-expansion`,
-/// `opening-settler-waits`, `expansion-pantheon`, `no-elective-war`. A run
-/// that prices the live seat (`--live-genome`, `--deployment-genome`) played a
-/// seat the live game never fields, in its opening above all.
+/// A `Kind::HostOnly` gene is on in every seat, live and native alike
+/// (`enable_engine_repairs_universe` is `enable_live_bridge_universe`), and is
+/// kept out of the screen genome, so none of the 35 had ever been priced. Some
+/// read host state a native board lacks and do nothing here, but many are
+/// strategy: `land-grab`, `parallel-settlers`, `era-paced-expansion`,
+/// `opening-settler-waits`, `expansion-pantheon`, `no-elective-war`.
 ///
-/// So under either flag every measured seat switches on the host-only genes
-/// the live seat plays: those `--live-genome` names, or every one under
-/// `--deployment-genome` alone, as the live bridge ships them. Rival chairs,
-/// field seats and the ordinary screen are untouched. `--host-only-p P` keeps
-/// each one on a measured seat with probability P and writes the withheld
-/// tags on its row (`host_only_off`), so a Deity probe can price them; it is
-/// the native counterpart of `civvis_orders --without`.
-static HOST_ONLY: std::sync::OnceLock<HostOnlyGenes> = std::sync::OnceLock::new();
+/// With the flag every measured seat keeps each one with probability P and
+/// switches the rest off, writing the withheld tags on its row
+/// (`host_only_off`): the native counterpart of `civvis_orders --without`, so
+/// a Deity probe can say which of them a live seat should withhold. Rival
+/// chairs and field seats keep every one. Without the flag nothing changes.
+static HOST_ONLY_KEEP: std::sync::OnceLock<f64> = std::sync::OnceLock::new();
 
-/// See [`HOST_ONLY`].
-#[derive(Clone, Debug, Default, PartialEq)]
-struct HostOnlyGenes {
-    /// The host-only tags a measured seat plays, in registry order.
-    tags: Vec<&'static str>,
-    /// `--host-only-p`: the chance each one stays on, `None` for always.
-    keep: Option<f64>,
-}
-
-/// The host-only genes among `named`, in registry order.
-fn host_only_named<'a>(named: impl IntoIterator<Item = &'a str>) -> Vec<&'static str> {
-    let named: BTreeSet<&str> = named.into_iter().collect();
-    civvis::ai::host_only_tags()
-        .into_iter()
-        .filter(|tag| named.contains(tag))
-        .collect()
-}
-
-/// Switch `host`'s genes on for one measured seat and return the tags it
-/// withholds under `--host-only-p`. The draw is the seat's own, from the
+/// Switch off the host-only genes one measured seat withholds under
+/// `--host-only-p` and return their tags. The draw is the seat's own, from the
 /// game's seed and the seat's major index, apart from its genome draw.
-fn host_only_for_seat(
-    host: &HostOnlyGenes,
-    seed: u64,
-    index: usize,
-    ai: &mut AdvancedAi,
-) -> Vec<String> {
+fn withhold_host_only(keep: f64, seed: u64, index: usize, ai: &mut AdvancedAi) -> Vec<String> {
     let mut rng = Rng::new(
         seed.wrapping_mul(0xD1B5_4A32_D192_ED03)
             .wrapping_add(index as u64)
             .wrapping_add(0x4057_0417),
     );
     let mut withheld = Vec::new();
-    for &tag in &host.tags {
-        if host.keep.is_some_and(|keep| !rng.chance(keep)) {
-            withheld.push(tag.to_string());
+    for tag in civvis::ai::host_only_tags() {
+        if rng.chance(keep) {
             continue;
         }
         if let Some(gene) = civvis::ai::gene(tag) {
-            (gene.enable)(ai);
+            (gene.disable)(ai);
+            withheld.push(tag.to_string());
         }
     }
     withheld
 }
+
 /// City yields the batch's planning views answered from what they kept, and
 /// derived while keeping, summed over every seat of every game.
 static VIEW_YIELD_READS: [std::sync::atomic::AtomicU64; 2] = [
@@ -1632,8 +1604,8 @@ struct Row {
     /// in older batches means unmeasured, never a zero-valued trajectory.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     trajectory: Vec<civvis::ai::player::PaceSample>,
-    /// ⭐ `--host-only-p`: the live seat's host-only genes this measured seat
-    /// withheld ([`HOST_ONLY`]). Empty, and so absent, without the flag.
+    /// ⭐ `--host-only-p`: the host-only genes this measured seat withheld
+    /// ([`HOST_ONLY_KEEP`]). Empty, and so absent, without the flag.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     host_only_off: Vec<String>,
     /// ⭐ `--trace`: this seat's economy at every [`TRACE_TURNS`] mark it
@@ -3392,8 +3364,8 @@ fn play_game_with_target(
                     }
                     (None, None) => {
                         let mut ai = seat_with_genome(genes, &genomes[index]);
-                        if let Some(host) = HOST_ONLY.get() {
-                            host_only_off[pid] = host_only_for_seat(host, seed, index, &mut ai);
+                        if let Some(&keep) = HOST_ONLY_KEEP.get() {
+                            host_only_off[pid] = withhold_host_only(keep, seed, index, &mut ai);
                         }
                         if profile.seat_pace {
                             ai.set_seat_city_pace();
@@ -8453,7 +8425,7 @@ fn usage() -> ! {
          on native scored competitions, the only recurring native route to the {DIPLOMATIC_VICTORY_POINTS} \
          Diplomatic Victory Points that lane needs)\n       \
          the fidelity run, NOT a screen: [--deployment-genome] every measured seat plays the genome the ledger ships, no gene is screened, and the file prices nothing — the shape `civ6_trajectory_fidelity.py` compares against the live seat\n       \
-         [--live-genome FILE] set unscreened genes from why.log, a run summary or a literal tag list. Older live records lack production flags and use this build's production defaults. Under --live-genome or --deployment-genome every measured seat also plays the live seat's host-only genes (those the file names, or all of them); [--host-only-p P] keeps each with probability P and writes the withheld ones on the row as `host_only_off`.
+         [--live-genome FILE] set unscreened genes from why.log, a run summary or a literal tag list. Older live records lack production flags and use this build's production defaults. [--host-only-p P] every measured seat keeps each host-only gene (on in every seat, never screened) with probability P and switches the rest off, writing them on the row as `host_only_off`, to price them.
        gene_screen --analyze PATH [PATH ...] [--json OUT] [--interactions] [--denial] [--top N] [--by-civ TAG] [--mask KEY]\n       \
          --mask KEY reads only the games that closed exactly those lanes: none, diplomatic, diplomatic+religious, ...\n       \
          gene_screen --list",
@@ -8495,8 +8467,6 @@ fn main() {
             })
         });
     let mut genes = gene_table();
-    // The host-only genes a measured seat plays: see `HOST_ONLY`.
-    let mut host_only_tags: Option<Vec<&'static str>> = None;
     // `--live-genome`: price genes against the genome the live seat plays.
     // The live seat forces some 300 tags beside the ledger's defaults, and a
     // gene that only matters beside a forced one (a faith war only opens
@@ -8518,7 +8488,6 @@ fn main() {
                 eprintln!("--live-genome {path}: {error}");
                 std::process::exit(2);
             });
-        host_only_tags = Some(host_only_named(on.keys().map(String::as_str)));
         let unknown = apply_live_genome(&mut genes, &on);
         eprintln!(
             "live genome: {} of {} genes on from {path}; {} named tag(s) this build does not carry",
@@ -9074,42 +9043,21 @@ fn main() {
             }
         }
     }
-    // ⭐ `HOST_ONLY`: a run that prices the live seat plays its host-only
-    // genes on every measured seat — those the live genome names, or all of
-    // them under `--deployment-genome` alone.
-    let host_only_tags =
-        host_only_tags.or_else(|| deployment_genome.then(civvis::ai::host_only_tags));
-    let host_only_keep = text(&args, "--host-only-p").map(|p| {
-        p.parse::<f64>()
+    // ⭐ `--host-only-p`: see `HOST_ONLY_KEEP`.
+    if let Some(p) = text(&args, "--host-only-p") {
+        let keep = p
+            .parse::<f64>()
             .ok()
             .filter(|keep| *keep > 0.0 && *keep < 1.0)
             .unwrap_or_else(|| {
                 eprintln!("--host-only-p must be strictly between 0 and 1, got {p}");
                 std::process::exit(2);
-            })
-    });
-    match host_only_tags {
-        Some(tags) if !tags.is_empty() => {
-            eprintln!(
-                "host-only: {} live-seat gene(s) on every measured seat{}",
-                tags.len(),
-                host_only_keep
-                    .map(|keep| format!(", each kept with probability {keep}"))
-                    .unwrap_or_default()
-            );
-            let _ = HOST_ONLY.set(HostOnlyGenes {
-                tags,
-                keep: host_only_keep,
             });
-        }
-        _ if host_only_keep.is_some() => {
-            eprintln!(
-                "--host-only-p needs --live-genome or --deployment-genome: without one no \
-                 measured seat plays a host-only gene"
-            );
-            std::process::exit(2);
-        }
-        _ => {}
+        eprintln!(
+            "host-only: every measured seat keeps each of {} host-only genes with probability {keep}",
+            civvis::ai::host_only_tags().len()
+        );
+        let _ = HOST_ONLY_KEEP.set(keep);
     }
     let screened: Vec<bool> = match text(&args, "--genes") {
         _ if deployment_genome => vec![false; genes.len()],
