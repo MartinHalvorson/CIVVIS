@@ -2829,6 +2829,12 @@ fn enacted_congress_rules_change_core_economy_combat_and_diplomacy() {
 #[test]
 fn sovereignty_offers_all_city_state_types_through_the_modern_era() {
     let mut g = game_with_capitals(2, 4_138, 300);
+    g.world_era = 2;
+    g.game_speed = GameSpeed::Standard;
+    assert!(!g
+        .regular_congress_candidates()
+        .iter()
+        .any(|r| r.id == "sovereignty"));
     g.game_speed = GameSpeed::Online;
     g.victory_conditions.diplomatic = false;
     for era in 2..=8 {
