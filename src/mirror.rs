@@ -757,28 +757,34 @@ fn state_line_can_match_turn_in_log(raw: &str, range: (usize, usize), turn: Opti
     let Some(want) = turn else {
         return true;
     };
-    let wanted = want.to_string();
     let possible = EVENTS_READ.with(|cell| {
         let mut slot = cell.borrow_mut();
-        let read = slot.as_mut()?;
-        if !std::ptr::eq(read.text.as_ptr(), raw.as_ptr()) || read.text.len() != raw.len() {
-            return None;
-        }
-        let hints = read
-            .turn_hints
-            .entry(range)
-            .or_insert_with(|| integer_turn_ranges(&raw[range.0..range.1], range.0));
-        Some(
-            hints.is_empty()
-                || hints
-                    .iter()
-                    .any(|&(start, end)| &raw.as_bytes()[start..end] == wanted.as_bytes()),
-        )
+        let read = slot.as_mut().filter(|r| r.is_current_text(raw))?;
+        Some(read.possible_turn(range, &[want.to_string()]))
     });
     if possible == Some(false) {
         return false;
     }
     state_line_can_match_turn(&raw[range.0..range.1], turn)
+}
+
+/// Apply [`turn_may_be_any`] to ranges from [`line_ranges_containing`].
+/// The order verifier revisits the same state and receipt lines on each
+/// turn. Reuse the digit offsets already found in this log, including by
+/// the board reader. A different or older buffer gets the ordinary scan.
+/// The caller still checks the parsed top-level turn.
+pub fn retain_possible_turns(raw: &str, lines: &mut Vec<(usize, usize)>, turns: &[u32]) {
+    EVENTS_READ.with(|cell| {
+        let mut slot = cell.borrow_mut();
+        if let Some(read) = slot.as_mut().filter(|r| r.is_current_text(raw)) {
+            let mut wanted: Vec<_> = turns.iter().map(u32::to_string).collect();
+            wanted.sort_unstable();
+            wanted.dedup();
+            lines.retain(|&range| read.possible_turn(range, &wanted));
+        } else {
+            lines.retain(|&(start, end)| turn_may_be_any(&raw[start..end], turns));
+        }
+    });
 }
 
 /// The digit ranges the existing turn_may_be_any scan treats as integer
@@ -903,7 +909,7 @@ struct EventsRead {
     /// Per needle: the byte ranges of the lines that contain it, and how far
     /// into `text` they were looked for. Kept while the log only grows.
     hits: std::collections::HashMap<String, NeedleHits>,
-    /// Lexical digit offsets, keyed by the enclosing state-line range.
+    /// Lexical digit offsets, keyed by the enclosing event's line range.
     /// Prefix offsets survive append-only growth; a full read discards them.
     turn_hints: std::collections::HashMap<(usize, usize), Vec<(usize, usize)>>,
     /// Exact combat-kind predicate per line; follows the same retained prefix.
@@ -923,6 +929,18 @@ struct RequestedStateDecode {
 }
 
 impl EventsRead {
+    fn possible_turn(&mut self, range: (usize, usize), wanted: &[String]) -> bool {
+        let raw = &self.text;
+        let hints = self
+            .turn_hints
+            .entry(range)
+            .or_insert_with(|| integer_turn_ranges(&raw[range.0..range.1], range.0));
+        hints.is_empty()
+            || hints
+                .iter()
+                .any(|&(start, end)| wanted.iter().any(|want| &raw[start..end] == want))
+    }
+
     fn is_current_text(&self, raw: &str) -> bool {
         std::ptr::eq(self.text.as_ptr(), raw.as_ptr()) && self.text.len() == raw.len()
     }
@@ -1298,6 +1316,43 @@ mod log_scan_prefilter_tests {
             assert_eq!(got, want, "{needle}");
         }
         assert_eq!(lines_containing("", "x").count(), 0);
+    }
+
+    #[test]
+    fn receipt_turn_filter_matches_a_scan_across_appends_and_replacements() {
+        use super::{line_ranges_containing, read_events, retain_possible_turns, turn_may_be_any};
+        let file =
+            std::env::temp_dir().join(format!("civvis-turn-filter-{}.jsonl", std::process::id()));
+        let first = concat!(
+            "{\"kind\":\"state\",\"turn\":7}\r\n",
+            "{\"kind\":\"state\",\"turn\":70}\n",
+            "{\"kind\":\"state\",\"nested\":{\"turn\":2},\"turn\":8}\n",
+            "{\"kind\":\"state\",\"turn\":4,\"turn\":7}\n",
+            "{\"kind\":\"state\",\"turn\":7.0}\n",
+            "{\"kind\":\"state\",\"tu\\u0072n\":7}\n",
+            "{\"kind\":\"state\",\"turn\":18446744073709551616}\n",
+            "{\"kind\":\"state\"}\n",
+        );
+        let check = |raw: &str| {
+            for turns in [&[7, 8, 7][..], &[2], &[70], &[], &[1, 3]] {
+                let mut lines = line_ranges_containing(raw, "\"state\"");
+                let mut expected = lines.clone();
+                expected.retain(|&(lo, hi)| turn_may_be_any(&raw[lo..hi], turns));
+                retain_possible_turns(raw, &mut lines, turns);
+                assert_eq!(lines, expected, "{turns:?}");
+            }
+        };
+        std::fs::write(&file, first).unwrap();
+        let older = read_events(&file).unwrap();
+        check(&older);
+        std::fs::write(&file, format!("{first}{{\"kind\":\"state\",\"turn\":8}}\n")).unwrap();
+        check(&read_events(&file).unwrap());
+        check(&older);
+        // Reuse the very same byte ranges with different turns.
+        std::fs::write(&file, first.replace('7', "1")).unwrap();
+        check(&read_events(&file).unwrap());
+        check(&older);
+        std::fs::remove_file(&file).unwrap();
     }
 
     #[test]
