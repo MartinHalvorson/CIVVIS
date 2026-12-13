@@ -1,0 +1,34 @@
+## Ownership claim
+
+- Machine ID: `mbp-m5-max-128`
+- Computer: `mbp-m5-max-128`
+- Agent/session ID: `codex-race12`
+- Task: victory gene recovery
+- Claimed paths: `docs/eval/2026-12-12-victory-gene-recovery.md`, `docs/eval/2026-12-12-victory-gene-recovery.evidence.tar.xz`, `tools/victory_gene_recovery.py`, `tools/test_victory_gene_recovery.py`, `src/bin/science_race.rs`, `deploy/lane-force-on/science.txt`, `deploy/lane-force-on/culture.txt`
+- Coordinated with: #7009
+- Related issue/request: operator request
+
+## What changed
+
+Keep the deployed Science and Culture lists unchanged. Reconstruct both November reductions, check which fields the decider actually plays and test whether putting them back helps win. Add an offline planner and paired comparison tool. Record Culture targets, actual first wins, survival, research, touring and the reported treatments in the developer race runner.
+
+[Study and reproduction instructions](docs/eval/2026-12-12-victory-gene-recovery.md) and [compact evidence](docs/eval/2026-12-12-victory-gene-recovery.evidence.tar.xz) include the actual live settings, policy inputs, independent protocol, model checks, paired observations, timing and replay scripts.
+
+- Across 872 rated games the Science drop largely tracks the difficulty mix. On 192 fixed self-play maps the Culture scoring changes reproduce a large fall in Culture endings. Actual Firaxis Culture wins are too sparse to identify the cause.
+- On 2,560 independent Deity maps per lane at `6de84ad3c1`, withholding `campus-claims-the-free-slot-2` gave 261 Science wins against 240 (exact p = 0.247). Restoring `culture-cold-war-window` gave 129 Culture wins against 123 (p = 0.602). Both missed the prespecified 0.025 threshold. The secondary group returns gave 244 and 94 wins respectively.
+- The Campus decision is the strongest lead for a Science-only trial. Average capped arrival improved by 4.91 turns on those maps, but most turns saved were on losses. No deployment, lane or game logic changes.
+
+## Validation
+
+- [x] Branch started from current `origin/main` at `342f7659d8`.
+- [x] Ownership and overlap coordinated above.
+- [x] Integrated main at `a32eef8559` for local tests. The ship command integrates any further changes before ready.
+- [x] `git diff --check origin/main...`, changed-line Rust quality, Ruff and the evaluation manifest check passed.
+- [x] `cargo test --profile ci --locked` passed locally with 11,242 passed and 68 ignored. The developer-tools race target passed nine tests.
+- [x] 56 focused Python tests passed. `python3 -m unittest discover -s tools -p 'test_*.py'` passed (6,407 run, five skipped) on the integrated branch after simulation load subsided. Both draft CI README failures passed separately on the merge tree with #7277.
+- [x] No engine changes requiring an engine soak. Verified all 15,360 independent simulations, 405 historical boards, three build checks and a separate deterministic replay from each of the six independent lists.
+- [x] Extracted and reran the archived analysis. Verified pinned ledger and tournament sources, deleted policy history, input trees and the privacy scan. No unrelated generated files or runtime logs.
+
+## Notes for integration
+
+Offline measurements only. No new policy or force-list change. Squash merge and remove the task branch.
