@@ -4019,6 +4019,67 @@ fn every_shipped_source_of_a_diplomatic_victory_point_is_modelled() {
 
 /// A native competition seats itself, scores, and pays its winner.
 ///
+#[test]
+fn space_station_counts_each_completed_campus_replacement_even_when_pillaged() {
+    const ISS: &str = "EMERGENCY_SPACE_STATION";
+    for district in [
+        crate::name!("campus"),
+        crate::name!("seowon"),
+        crate::name!("observatory"),
+    ] {
+        let mut game = game_with_capitals(3, 61_000, 400);
+        game.native_competitions = true;
+        game.world_era = 8;
+        let city = game.player_city_ids(0)[0];
+        let sites = game.nbrs(game.cities[&city].pos);
+        let site = sites[0];
+        let pad = sites[1];
+        let tile = game.map.tiles.get_mut(&site).unwrap();
+        tile.owner_city = Some(city);
+        tile.district_foundation = Some(crate::world::DistrictFoundation {
+            district,
+            cost: 60.0,
+        });
+        assert!(!game.can_score_competition(0, ISS));
+
+        let tile = game.map.tiles.get_mut(&site).unwrap();
+        tile.district_foundation = None;
+        tile.district = Some(district);
+        game.cities
+            .get_mut(&city)
+            .unwrap()
+            .districts
+            .insert(district, site);
+        assert!(game.can_score_competition(0, ISS), "{district}");
+        assert!(!game.can_score_competition(1, ISS));
+        game.open_native_competition();
+        assert_eq!(game.competition.as_ref().unwrap().kind, ISS);
+        game.score_competition_holdings(0);
+        game.score_competition_holdings(1);
+        assert_eq!(game.host_competition(0, ISS).unwrap().ours, 1.0);
+        assert_eq!(game.host_competition(1, ISS).unwrap().ours, 0.0);
+
+        game.turn += 1;
+        game.map.tiles.get_mut(&site).unwrap().pillaged = true;
+        assert!(game.can_score_competition(0, ISS));
+        game.score_competition_holdings(0);
+        assert_eq!(game.host_competition(0, ISS).unwrap().ours, 2.0);
+
+        game.turn += 1;
+        let spaceport = crate::name!("spaceport");
+        let tile = game.map.tiles.get_mut(&pad).unwrap();
+        tile.owner_city = Some(city);
+        tile.district = Some(spaceport);
+        game.cities
+            .get_mut(&city)
+            .unwrap()
+            .districts
+            .insert(spaceport, pad);
+        game.score_competition_holdings(0);
+        assert_eq!(game.host_competition(0, ISS).unwrap().ours, 8.0);
+    }
+}
+
 /// ★★★★★ THE LANE'S MISSING ENGINE. Gathering Storm pays a Diplomatic Victory
 /// Point to the first-place finisher of a scored competition, and CIVVIS had no
 /// way to run one until now; #2167 recorded the gap and this closes it. Off by default,
@@ -4028,8 +4089,8 @@ fn a_native_competition_pays_its_winner_a_diplomatic_victory_point() {
     let mut game = game_with_capitals(3, 61_000, 400);
     game.native_competitions = true;
     game.world_era = 8;
-    // The Space Station competition needs someone holding a Spaceport, which is
-    // what makes it offerable at all.
+    // A Spaceport lets this player score both through holdings and by
+    // training astronauts.
     let city = *game.cities.keys().next().expect("the fixture has a city");
     let pos = game.cities[&city].pos;
     game.cities
