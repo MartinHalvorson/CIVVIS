@@ -389,7 +389,7 @@ Before marking the PR ready:
 
 ```bash
 git diff --check origin/main...
-CARGO_PROFILE_CI_LTO=off cargo test --profile ci --locked
+CARGO_PROFILE_CI_LTO=off CARGO_PROFILE_CI_CODEGEN_UNITS=256 cargo test --profile ci --locked
 ```
 
 `CARGO_PROFILE_CI_LTO=off` is how the gate's test jobs build. Without it the
@@ -398,6 +398,20 @@ speed needs and the tests do not: on a gate runner the test binaries took
 16.9 minutes to build with it and 11.4 without, and the whole run is about a
 quarter shorter although the unit tests then run an eighth slower (#7327,
 #7409). Leave it out when building a simulator to measure.
+
+`CARGO_PROFILE_CI_CODEGEN_UNITS=256` is for the build after the first, and the
+gate does not set it. A local build keeps the compiler's incremental cache,
+which reuses a codegen unit whole or not at all, and the profile's 16 units
+are each a sixteenth of the crate. Measured on one gate runner with the cache
+on, the two settings one after the other (#7410): after each of four edits,
+two of a gene's module and two of its tests, building and running that gene's
+tests took 118 to 201 s with 256 units and 212 to 518 s with 16. The first
+build was the same (705 and 710 s), and the whole suite runs in the same
+time. The gate builds from nothing, where more units do not help (#7327),
+and the profile also builds the simulators that are measured and played, so
+the setting is on this command and nowhere else. Use the one command for the
+whole of a task, with a test filter after it while iterating: a build with a
+different setting is a second build from nothing.
 
 Also run the soak validation required by `CONTRIBUTING.md` for engine changes.
 Record exact commands and results in the PR. CI is a required independent gate,
