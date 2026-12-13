@@ -175,7 +175,18 @@ def fetch(repo: str) -> bool:
     pull refs matter just as much: a CLOSED PR keeps its content at
     `refs/pull/N/head` forever, so a worktree whose PR was closed is NOT stranded
     and must not be reported as such.
+
+    The run ledger comes first, without its run logs: the fetch of every
+    branch below would otherwise bring them (`fetch_ledger_without_logs`
+    in `civvis_collab.py` says when that is 34 GB).
     """
+    try:
+        import pathlib
+
+        import civvis_collab
+        civvis_collab.fetch_ledger_without_logs(pathlib.Path(repo))
+    except Exception:  # the audit's own fetch below still decides whether it can run
+        pass
     ok = subprocess.run(
         ["git", "-C", repo, "-c", "gc.auto=0", "fetch", "-q", "--prune", "origin"],
         capture_output=True, text=True).returncode == 0

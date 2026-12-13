@@ -95,6 +95,20 @@ jobs:
             tools/ci_scope.py
             tools/ci_merged_base.py
           sparse-checkout-cone-mode: false
+      # `ship` reads this back. The notice names the `main` this run's
+      # checkout is merged with, and `civvis_collab.py ship` keeps the gate
+      # run a head already has, instead of merging `main` and starting
+      # another, only while `main` is within a few commits of the one named
+      # here and has changed none of the task's files since (`keepable_gate`
+      # there). Every job of a run checks out the same commit, and this is
+      # the job that says so because it is over in seconds: GitHub attaches a
+      # job's notices when the job ends, and a notice on `cargo-test` could
+      # not be read until the gate had finished.
+      - name: Say which main this run tests
+        if: github.event_name == 'pull_request'
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: python3 tools/ci_merged_base.py --notice --event-head "$HEAD_SHA"
       - name: Decide whether this pull request needs Rust validation
         id: scope
         if: github.event_name == 'pull_request'
@@ -211,9 +225,21 @@ jobs:
       # as a passing one, a minute or two more than it did.
       - uses: taiki-e/install-action@nextest
         if: github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true'
+      # The build below is one compiler process that held 10.3 GB of this
+      # runner's 15.6 GB when it was first measured (2026-12-13), and it grows
+      # with the crate. The watch reads `/proc` every two seconds to the end
+      # of the job; the step after the build says the most it saw, and warns
+      # when that comes close to what the runner has. Neither can fail the
+      # job: `tools/ci_peak_memory.py` has the story.
+      - name: Watch how much memory the build uses
+        if: github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true'
+        run: nohup python3 tools/ci_peak_memory.py watch "$RUNNER_TEMP/peak-memory.json" > /dev/null 2>&1 &
       - name: Run the library's unit tests
         if: github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true'
         run: cargo nextest run --cargo-profile ci --locked --lib --no-fail-fast
+      - name: Say how much memory the build used
+        if: always() && (github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true')
+        run: python3 tools/ci_peak_memory.py report "$RUNNER_TEMP/peak-memory.json"
 
       # The other jobs' verdicts become this job's. Named here are the jobs
       # that are allowed to be skipped or ignored, and the one that must be

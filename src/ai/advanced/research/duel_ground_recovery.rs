@@ -258,25 +258,36 @@ mod tests {
 
     #[test]
     fn a_funded_courser_line_gets_the_direct_native_unlock() {
-        let (g, ai, plan, _) = board();
+        let (mut g, ai, plan, _) = board();
         assert_eq!(
             AdvancedAi::war_remaining_research_cost(&g, 0, crate::name!("industrialization")),
             809.0
         );
         assert_eq!(g.host_remaining_research_cost(0, science()), Some(372.0));
         assert_eq!(choose(&g, &ai, &plan), Some(science()));
+        // Both the Courser and Cavalry use Horses. The line needs
+        // upgrade Gold even when it consumes no more of the stockpile.
+        let (gold, horses) = g
+            .unit_upgrade_price_to(0, crate::name!("courser"), crate::name!("cavalry"))
+            .unwrap();
+        assert!(gold > 0.0);
+        assert_eq!(horses, 0.0);
+        g.players[0].strategic_resources.clear();
+        g.players[0].gold = gold;
+        assert_eq!(choose(&g, &ai, &plan), Some(science()));
+        g.players[0].gold -= 1.0;
+        assert_eq!(choose(&g, &ai, &plan), None);
     }
 
     #[test]
     fn a_runner_without_a_funded_friendly_upgrade_does_not_take_the_slot() {
         let (g, ai, plan, units) = board();
-        for case in 0..5 {
+        for case in 0..4 {
             let mut game = g.clone();
             match case {
                 0 => game.players[0].gold = 1.0,
-                1 => game.players[0].strategic_resources.clear(),
-                2 => game.units.get_mut(&units[0]).unwrap().pos = NEUTRAL,
-                3 => game.units.get_mut(&units[1]).unwrap().hp = 15,
+                1 => game.units.get_mut(&units[0]).unwrap().pos = NEUTRAL,
+                2 => game.units.get_mut(&units[1]).unwrap().hp = 15,
                 _ => {
                     game.remove_unit(units[1]);
                 }

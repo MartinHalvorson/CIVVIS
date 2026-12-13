@@ -2,11 +2,14 @@ from pathlib import Path
 from unittest import mock
 import concurrent.futures
 import ast
+import contextlib
+import io
 import plistlib
 import re
 import json
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -131,7 +134,8 @@ class ShipResumeTests(unittest.TestCase):
                  stale=False, gate_state=None, rollups=None, expected_error=None,
                  rerun_ok=False, timeout_seconds=3600,
                  server_omits_local_gate=False, gate_name="cargo-test",
-                 registry_turns=None, armed_auto_merge=False, disable_result=None):
+                 registry_turns=None, armed_auto_merge=False, disable_result=None,
+                 keepable=None, merge_main=False):
         branch = "agent/render-win-02/codex-47/resume-20260921T230000Z-abcd"
         ready = pr(branch, body() + "\n## What changed\nPreserve ready CI.\n",
                    draft=draft)
@@ -189,6 +193,7 @@ class ShipResumeTests(unittest.TestCase):
             "rerun_required_check": mock.Mock(return_value=rerun_ok),
             "merge_pr_or_observe_auto_merge": mock.Mock(return_value="merged-head"),
             "finish_ship": mock.Mock(return_value=0),
+            "explain_failed_checks": mock.Mock(),
         }
         if server_omits_local_gate:
             patches["current_pr"] = mock.Mock(
@@ -198,8 +203,11 @@ class ShipResumeTests(unittest.TestCase):
                 return_value=(gate_state, [gate_name]))
         if registry_turns is not None:
             patches["registry_turn_blocker"] = mock.Mock(side_effect=registry_turns)
+        if keepable is not None:
+            patches["keepable_gate"] = mock.Mock(return_value=keepable or None)
         args = collab.build_parser().parse_args(
-            ["ship", "--poll-seconds", "20", "--timeout-seconds", str(timeout_seconds)])
+            ["ship", "--poll-seconds", "20", "--timeout-seconds", str(timeout_seconds)]
+            + (["--merge-main"] if merge_main else []))
         if gate_state == "failed":
             expected_error = "required checks failed"
 
@@ -219,6 +227,10 @@ class ShipResumeTests(unittest.TestCase):
             patches["finish_ship"].assert_not_called()
         else:
             patches["finish_ship"].assert_called_once()
+        # The reason is printed exactly when the gate is said to have failed,
+        # and never on the way to anything else.
+        self.assertEqual(patches["explain_failed_checks"].call_count,
+                         int("required checks failed" in (expected_error or "")))
         patches["elapsed"] = clock[0]
         return patches
 
@@ -298,6 +310,63 @@ class ShipResumeTests(unittest.TestCase):
         self.assertTrue(any(c.args[1:2] == ("push",)
                             for c in calls["git"].call_args_list))
 
+    KEPT = "its gate passed against main 2 commits ago"
+
+    def pushes(self, calls):
+        return [c for c in calls["git"].call_args_list if c.args[1:2] == ("push",)]
+
+    def marked_ready(self, calls):
+        return [c for c in calls["run"].call_args_list
+                if c.args[0][:3] == ("gh", "pr", "ready")]
+
+    def test_a_draft_whose_gate_is_worth_keeping_is_marked_ready_as_it_stands(self):
+        calls = self.run_ship(draft=True, gate_state="pending", keepable=self.KEPT)
+        calls["merge_current_main"].assert_not_called()
+        self.assertEqual(self.pushes(calls), [])
+        self.assertEqual(len(self.marked_ready(calls)), 1)
+        # The policy run its own ready transition starts is still waited for.
+        waited = calls["required_check_state"].call_args.kwargs["minimum_started"]
+        self.assertIn("collaboration-policy", waited)
+        (asked,) = calls["keepable_gate"].call_args_list
+        self.assertEqual(asked.args[2], "local-head")
+
+    def test_a_draft_whose_gate_is_not_worth_keeping_takes_the_old_path(self):
+        calls = self.run_ship(draft=True, gate_state="pending", keepable="")
+        calls["keepable_gate"].assert_called_once()
+        calls["merge_current_main"].assert_called_once()
+        self.assertEqual(len(self.pushes(calls)), 1)
+        self.assertEqual(len(self.marked_ready(calls)), 1)
+
+    def test_merge_main_is_the_old_path_whatever_the_gate_says(self):
+        calls = self.run_ship(draft=True, gate_state="pending", keepable=self.KEPT,
+                              merge_main=True)
+        calls["keepable_gate"].assert_not_called()
+        calls["merge_current_main"].assert_called_once()
+        self.assertEqual(len(self.pushes(calls)), 1)
+
+    def test_a_ready_head_resumes_without_the_question_being_asked(self):
+        calls = self.run_ship(gate_state="pending", keepable=self.KEPT)
+        calls["keepable_gate"].assert_not_called()
+        calls["merge_current_main"].assert_not_called()
+
+    def test_a_gate_is_kept_once_and_a_conflict_after_that_is_merged(self):
+        calls = self.run_ship(draft=True, conflict=True, keepable=self.KEPT)
+        calls["keepable_gate"].assert_called_once()
+        calls["merge_current_main"].assert_called_once()
+        self.assertEqual(calls["wait_for_pr_head"].call_count, 2)
+        self.assertEqual(len(self.pushes(calls)), 1)
+
+    def test_a_kept_gate_that_fails_stops_the_ship(self):
+        calls = self.run_ship(draft=True, gate_state="failed", keepable=self.KEPT)
+        calls["merge_current_main"].assert_not_called()
+        self.assertEqual(self.pushes(calls), [])
+
+    def test_a_ready_pull_request_with_an_unpushed_commit_is_asked_and_answered_no(self):
+        """The rule itself, not a stand-in: nothing unpushed is ever kept."""
+        calls = self.run_ship(remote_head="older-remote-head")
+        calls["merge_current_main"].assert_called_once()
+        self.assertEqual(len(self.pushes(calls)), 1)
+
     def test_unpushed_local_commit_still_integrates_and_pushes(self):
         calls = self.run_ship(remote_head="older-remote-head")
         calls["merge_current_main"].assert_called_once()
@@ -366,11 +435,55 @@ class ShipResumeTests(unittest.TestCase):
         calls["rerun_required_check"].assert_not_called()
         self.assertEqual(calls["elapsed"], 0)
 
+    RUN = "https://github.test/o/r/actions/runs/{}/job/{}"
+
+    def gate_at_work(self, job, conclusion, *, run=5):
+        """Every required check green but a `cargo-test` still running, and
+        one more job of some run of the gate."""
+        rows = self.policy_rows("SUCCESS")
+        cargo = next(row for row in rows if row["name"] == "cargo-test")
+        cargo.update(status="IN_PROGRESS", conclusion="", detailsUrl=self.RUN.format(5, 1))
+        rows.append({"name": job, "status": "COMPLETED", "conclusion": conclusion,
+                     "startedAt": "2026-09-22T01:18:14Z",
+                     "detailsUrl": self.RUN.format(run, 2)})
+        return rows
+
+    def test_a_failed_job_the_gate_reads_stops_the_ship_at_once(self):
+        rows = self.gate_at_work("rust-warnings", "FAILURE")
+        calls = self.run_ship(
+            rollups=[rows] * 3,
+            expected_error=r"required checks failed: cargo-test \(the rust-warnings job "
+                           r"of its run has failed")
+        self.assertEqual(calls["elapsed"], 0)
+        calls["explain_failed_checks"].assert_called_once_with(rows)
+        calls["rerun_required_check"].assert_not_called()
+        self.assertFalse(any("--auto" in call.args[0]
+                             for call in calls["run"].call_args_list))
+
+    def test_a_job_that_reached_no_verdict_or_is_another_runs_is_waited_through(self):
+        done = self.policy_rows("SUCCESS")
+        for rows in (self.gate_at_work("rust-warnings", "CANCELLED"),
+                     self.gate_at_work("rust-warnings", "FAILURE", run=4),
+                     self.gate_at_work("published-build", "FAILURE")):
+            with self.subTest(job=rows[-1]):
+                calls = self.run_ship(rollups=[rows, done])
+                calls["merge_pr_or_observe_auto_merge"].assert_called_once()
+                self.assertEqual(calls["elapsed"], 20)
+
     def test_replacement_failure_is_not_retried(self):
-        calls = self.run_ship(rollups=[self.policy_rows(), self.policy_rows(replacement="FAILURE")],
+        failed = self.policy_rows(replacement="FAILURE")
+        calls = self.run_ship(rollups=[self.policy_rows(), failed],
             expected_error="required checks failed: collaboration-policy")
         calls["rerun_required_check"].assert_not_called()
         self.assertEqual(calls["elapsed"], 20)
+        calls["explain_failed_checks"].assert_called_once_with(failed)
+
+    def test_a_failure_seen_as_the_wait_runs_out_is_explained_too(self):
+        waiting = self.gate_at_work("rust-warnings", "SUCCESS")
+        failed = self.policy_rows("FAILURE")
+        calls = self.run_ship(rollups=[waiting, failed], timeout_seconds=10,
+            expected_error="required checks failed: collaboration-policy")
+        calls["explain_failed_checks"].assert_called_once_with(failed)
 
     def test_observation_timeout_does_not_dispatch_a_retry(self):
         calls = self.run_ship(rollups=[self.policy_rows()] * 2, timeout_seconds=10,
@@ -540,6 +653,91 @@ class FreshnessTests(unittest.TestCase):
                               if "core.bigFileThreshold=1m" in call.args],
                              [("-c", "core.bigFileThreshold=1m", "fetch", "--prune", "origin")])
             self.assertEqual(collab.partial_clone_fetch_options(clone), ("-c", "core.bigFileThreshold=1m"))
+
+    def ledger_commit(self, seed, branch, log: bytes):
+        """An orphan `branch` in `seed` holding one run: a summary and a log."""
+        self.git(seed, "checkout", "-q", "--orphan", branch)
+        self.git(seed, "rm", "-rq", "--cached", ".")
+        run = Path(seed, "runs", "civvis-1")
+        run.mkdir(parents=True, exist_ok=True)
+        (run / "summary.json").write_text("{}\n", encoding="utf-8")
+        (run / "events.jsonl.gz").write_bytes(log)
+        self.git(seed, "add", "runs")
+        self.git(seed, "commit", "-q", "-m", "ledger: civvis-1")
+        tip = self.git(seed, "rev-parse", "HEAD")
+        blob = self.git(seed, "rev-parse", "HEAD:runs/civvis-1/events.jsonl.gz")
+        self.git(seed, "checkout", "-q", "-f", "main")
+        return tip, blob
+
+    def missing(self, repo, rev):
+        listing = self.git(repo, "rev-list", "--objects", "--missing=print", rev)
+        return {line[1:].split()[0] for line in listing.splitlines() if line.startswith("?")}
+
+    @mock.patch.dict(os.environ, GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_COUNT="0")
+    def test_a_refresh_follows_a_ledger_whose_logs_were_rewritten_without_fetching_them(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary).resolve()
+            remote = base / "remote.git"
+            seed, clone = self.guarded_clone(base, "v1")
+            self.git(remote, "config", "uploadpack.allowFilter", "true")
+            self.git(remote, "config", "uploadpack.allowAnySHA1InWant", "true")
+            old_tip, old_log = self.ledger_commit(seed, "ledger", os.urandom(4000))
+            self.git(seed, "push", "-q", "origin", "ledger")
+            # The clone holds the ledger whole, as a fetch of everything brings it.
+            self.git(clone, "fetch", "-q", "origin")
+            self.assertEqual(self.git(clone, "rev-parse", "refs/remotes/origin/ledger"), old_tip)
+            self.assertEqual(self.missing(clone, old_tip), set())
+            # The branch is replaced: the same run, its log written again, on a
+            # history that shares nothing with the old one.
+            new_tip, new_log = self.ledger_commit(seed, "rewritten", os.urandom(4000))
+            self.git(seed, "push", "-q", "--force", "origin", "rewritten:ledger")
+            self.publish_guard(seed, "v2")
+
+            report = collab.refresh_repository(clone)
+
+            self.assertEqual(report["origin_main"], self.git(seed, "rev-parse", "main"))
+            self.assertEqual(self.git(clone, "rev-parse", "refs/remotes/origin/ledger"), new_tip)
+            # The rewritten log stayed behind; the old one is still here.
+            self.assertEqual(self.missing(clone, new_tip), {new_log})
+            self.assertEqual(self.git(clone, "cat-file", "-t", old_log), "blob")
+            # ...and is read on demand, through the ledger's own remote.
+            self.assertEqual(self.git(clone, "cat-file", "-s", new_log), "4000")
+            name = "origin" + collab.LEDGER_REMOTE_SUFFIX
+            self.assertEqual(self.git(clone, "config", "--get", f"remote.{name}.skipFetchAll"), "true")
+            self.assertEqual(self.git(clone, "config", "--get", f"remote.{name}.url"),
+                             self.git(clone, "config", "--get", "remote.origin.url"))
+            # `origin` itself is not filtered: main still comes whole.
+            listing = self.git(clone, "config", "--list", "--local")
+            self.assertNotIn("remote.origin.promisor", listing)
+            self.assertNotIn("remote.origin.partialclonefilter", listing)
+            self.assertEqual(self.missing(clone, "refs/remotes/origin/main"), set())
+            # A second refresh is the same answer and the same configuration.
+            collab.refresh_repository(clone)
+            self.assertEqual(self.git(clone, "config", "--list", "--local"), listing)
+
+    @mock.patch.dict(os.environ, GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_COUNT="0")
+    def test_a_remote_with_no_ledger_is_left_with_no_ledger_remote(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary).resolve()
+            _, clone = self.guarded_clone(base, "v1")
+            def remotes():
+                return [line for line in self.git(clone, "config", "--list", "--local").splitlines()
+                        if line.startswith("remote.")]
+
+            before = remotes()
+            self.assertFalse(collab.fetch_ledger_without_logs(clone))
+            self.assertEqual(remotes(), before)
+            collab.refresh_repository(clone)
+            self.assertEqual(remotes(), before)
+
+    def test_the_ledger_remote_is_the_one_the_ladder_fetches_through(self):
+        ladder = Path(collab.__file__).with_name("civ6_ladder.py").read_text(encoding="utf-8")
+        self.assertIn(f'LEDGER_PROMISOR_SUFFIX = "{collab.LEDGER_REMOTE_SUFFIX}"', ladder)
+        sync = Path(collab.__file__).with_name("civvis_sync.sh").read_text(encoding="utf-8")
+        self.assertIn(f"remote.origin{collab.LEDGER_REMOTE_SUFFIX}.url", sync)
+        self.assertIn(f"--filter=blob:none origin{collab.LEDGER_REMOTE_SUFFIX}", sync)
+        self.assertLess(sync.index(f"--filter=blob:none origin{collab.LEDGER_REMOTE_SUFFIX}"),
+                        sync.index("fetch -q --prune origin"))
 
     def test_refresh_updates_main_without_changing_a_development_worktree(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -2170,6 +2368,50 @@ class ShipTests(unittest.TestCase):
         )
 
 
+class AProgramThisMachineLacksTests(unittest.TestCase):
+    """`run` answers a missing program as it answers a failed one."""
+
+    ABSENT = "civvis-no-such-program-b757"
+
+    def test_it_is_a_command_error_that_names_the_program(self):
+        with self.assertRaises(collab.CommandError) as raised:
+            collab.run((self.ABSENT, "check", "--locked"))
+        self.assertEqual(
+            str(raised.exception),
+            f"{self.ABSENT} check --locked failed: `{self.ABSENT}` is not installed, "
+            "or not on this shell's PATH",
+        )
+
+    def test_it_is_one_even_where_a_failure_would_be_tolerated(self):
+        """`check=False` means "tell me the exit code"; there is none."""
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaises(collab.CommandError) as raised:
+                collab.run((self.ABSENT,), cwd=Path(directory), check=False, capture=False)
+        self.assertIn(f"`{self.ABSENT}` is not installed", str(raised.exception))
+
+    def test_a_directory_that_is_not_there_is_not_blamed_on_the_program(self):
+        with tempfile.TemporaryDirectory() as directory:
+            gone = Path(directory) / "gone"
+            with self.assertRaises(collab.CommandError) as raised:
+                collab.run(("git", "status"), cwd=gone)
+        self.assertEqual(str(raised.exception), f"git status failed: no directory {gone}")
+
+    def test_the_tool_ends_with_one_line_and_no_traceback(self):
+        def lacks(args):
+            return collab.run((self.ABSENT, "pr", "view"))
+
+        parsed = collab.argparse.Namespace(command="ship", func=lacks)
+        with mock.patch.object(collab.argparse.ArgumentParser, "parse_args", return_value=parsed), \
+                contextlib.redirect_stderr(io.StringIO()) as said:
+            verdict = collab.main([])
+        self.assertNotEqual(verdict, 0)
+        self.assertEqual(
+            said.getvalue(),
+            f"ERROR: {self.ABSENT} pr view failed: `{self.ABSENT}` is not installed, "
+            "or not on this shell's PATH\n",
+        )
+
+
 class MergeTypeCheckTests(unittest.TestCase):
     """`ship` type-checks a merged `main` only when the task can reach Rust.
 
@@ -2178,7 +2420,7 @@ class MergeTypeCheckTests(unittest.TestCase):
     that never built the crate is minutes and a gigabyte to confirm it.
     """
 
-    def merge(self, changed, *, listing_fails=False, advanced=True):
+    def merge(self, changed, *, listing_fails=False, advanced=True, cargo="/usr/local/bin/cargo"):
         import contextlib
         import io
 
@@ -2198,10 +2440,32 @@ class MergeTypeCheckTests(unittest.TestCase):
             ref_contains=mock.Mock(return_value=not advanced),
             git=mock.Mock(return_value=""),
             run=mock.Mock(side_effect=run_result),
+        ), mock.patch.object(
+            collab.shutil, "which", side_effect=lambda program: cargo if program == "cargo" else None
         ), contextlib.redirect_stdout(io.StringIO()) as said:
             merged = collab.merge_current_main(Path("/repo"))
         checks = [kwargs for args, kwargs in ran if args[:2] == ("cargo", "check")]
         return merged, checks, ran, said.getvalue()
+
+    def test_a_machine_without_cargo_merges_says_so_and_goes_on(self):
+        merged, checks, ran, said = self.merge(["src/game.rs"], cargo=None)
+        self.assertTrue(merged)
+        self.assertEqual(checks, [])
+        self.assertIn(("git", "-C", "/repo", "merge", "--no-edit", "origin/main"),
+                      [args for args, _ in ran])
+        self.assertIn("no `cargo` on this shell's PATH", said)
+        self.assertNotIn("type-checking", said)
+
+    def test_with_cargo_it_says_it_is_type_checking(self):
+        _, checks, _, said = self.merge(["src/game.rs"])
+        self.assertEqual(len(checks), 1)
+        self.assertEqual(said.splitlines()[-1], "type-checking the merged result")
+
+    def test_a_task_that_cannot_reach_rust_does_not_look_for_cargo(self):
+        _, checks, _, said = self.merge(["docs/ROADMAP.md"], cargo=None)
+        self.assertEqual(checks, [])
+        self.assertIn("no type-check needed", said)
+        self.assertNotIn("PATH", said)
 
     def test_a_task_of_documents_and_tooling_is_not_type_checked(self):
         merged, checks, ran, said = self.merge(
@@ -2277,6 +2541,425 @@ class MergeTypeCheckTests(unittest.TestCase):
             self.assertTrue(collab.task_changes_rust_inputs(repo))
             self.assertTrue(ci_scope.requires_rust_gate(["src/old.rs", "docs/old.rs"]))
             self.assertFalse(ci_scope.requires_rust_gate(["docs/old.rs"]))
+
+
+class DoomedChecksTests(unittest.TestCase):
+    """`doomed_checks`: a required check that reads a failed job of its own
+    run is known to be red before it says so."""
+
+    RUN = "https://github.test/o/r/actions/runs/{}/job/{}"
+
+    def row(self, name, conclusion="SUCCESS", *, status="COMPLETED", run=5, job=1,
+            started="2026-12-13T12:00:00Z"):
+        return {"name": name, "status": status, "conclusion": conclusion,
+                "startedAt": started, "detailsUrl": self.RUN.format(run, job)}
+
+    def running(self, name="cargo-test", **more):
+        return self.row(name, "", status="IN_PROGRESS", **more)
+
+    def test_each_job_a_required_check_reads_dooms_that_check(self):
+        for job, check in collab.FOLDED_CHECKS.items():
+            with self.subTest(job=job):
+                rows = [self.running(check), self.row(job, "FAILURE", job=2)]
+                (said,) = collab.doomed_checks(rows)
+                self.assertTrue(said.startswith(f"{check} (the {job} job of its run has failed"))
+        # What is doomed is always something `ship` is waiting on.
+        self.assertLessEqual(set(collab.FOLDED_CHECKS.values()), set(collab.REQUIRED_CHECKS))
+
+    def test_the_gate_and_the_cost_check_are_told_apart(self):
+        rows = [self.running("cargo-test"), self.running("paired-cost", run=6),
+                self.row("paired-cost-baseline", "FAILURE", run=6, job=2),
+                self.row("rust-tool-tests", "SUCCESS", job=3)]
+        (said,) = collab.doomed_checks(rows)
+        self.assertTrue(said.startswith("paired-cost (the paired-cost-baseline job"))
+
+    def test_two_failed_jobs_are_both_named(self):
+        rows = [self.running(), self.row("rust-warnings", "FAILURE", job=2),
+                self.row("repository-ratchets", "FAILURE", job=3)]
+        said = collab.doomed_checks(rows)
+        self.assertEqual(len(said), 2)
+        self.assertIn("repository-ratchets", said[0])
+        self.assertIn("rust-warnings", said[1])
+
+    def test_only_a_verdict_counts(self):
+        for conclusion, status in (("CANCELLED", "COMPLETED"), ("TIMED_OUT", "COMPLETED"),
+                                   ("STALE", "COMPLETED"), ("SKIPPED", "COMPLETED"),
+                                   ("SUCCESS", "COMPLETED"), ("", "IN_PROGRESS"),
+                                   ("", "QUEUED"), ("FAILURE", "IN_PROGRESS")):
+            with self.subTest(conclusion=conclusion, status=status):
+                rows = [self.running(),
+                        self.row("rust-warnings", conclusion, status=status, job=2)]
+                self.assertEqual(collab.doomed_checks(rows), [])
+
+    def test_a_job_of_another_run_says_nothing_about_this_one(self):
+        """An older push's run on the same head, a run before a re-open."""
+        rows = [self.running(run=5), self.row("rust-warnings", "FAILURE", run=4, job=2)]
+        self.assertEqual(collab.doomed_checks(rows), [])
+        for missing in ("detailsUrl",):
+            bare = self.row("rust-warnings", "FAILURE", job=2)
+            del bare[missing]
+            self.assertEqual(collab.doomed_checks([self.running(), bare]), [])
+        gate = self.running()
+        del gate["detailsUrl"]
+        self.assertEqual(
+            collab.doomed_checks([gate, self.row("rust-warnings", "FAILURE", job=2)]), [])
+        # Neither row saying which run it belongs to is not the same run.
+        self.assertEqual(collab.doomed_checks([gate, bare]), [])
+
+    def test_the_newest_row_of_each_name_is_the_one_read(self):
+        old_red = self.row("rust-warnings", "FAILURE", job=2, started="2026-12-13T12:00:10Z")
+        rerun = self.running("rust-warnings", job=7, started="2026-12-13T12:20:00Z")
+        self.assertEqual(collab.doomed_checks([self.running(), old_red, rerun]), [])
+        self.assertEqual(collab.doomed_checks([self.running(), rerun, old_red]), [])
+        old_green = self.row("rust-warnings", "SUCCESS", job=2, started="2026-12-13T12:00:10Z")
+        new_red = self.row("rust-warnings", "FAILURE", job=7, started="2026-12-13T12:20:00Z")
+        self.assertEqual(len(collab.doomed_checks([self.running(), old_green, new_red])), 1)
+        # The gate's newest run, too: a failed job of the run it replaced is
+        # history.
+        old_gate = self.row("cargo-test", "FAILURE", run=4, started="2026-12-13T11:00:00Z")
+        old_job = self.row("rust-warnings", "FAILURE", run=4, job=2,
+                           started="2026-12-13T11:00:05Z")
+        self.assertEqual(collab.doomed_checks(
+            [old_gate, old_job, self.running(run=5, started="2026-12-13T12:00:00Z")]), [])
+
+    def test_a_check_that_has_spoken_is_left_to_say_it(self):
+        for conclusion in ("FAILURE", "SUCCESS", "CANCELLED"):
+            with self.subTest(conclusion=conclusion):
+                rows = [self.row("cargo-test", conclusion),
+                        self.row("rust-warnings", "FAILURE", job=2)]
+                self.assertEqual(collab.doomed_checks(rows), [])
+
+    def test_jobs_the_gate_does_not_read_doom_nothing(self):
+        for job in ("published-build", "control-mod", "overwrite-guard",
+                    "collaboration-policy", "rust-quality"):
+            with self.subTest(job=job):
+                self.assertNotIn(job, collab.FOLDED_CHECKS)
+                self.assertEqual(
+                    collab.doomed_checks([self.running(), self.row(job, "FAILURE", job=2)]),
+                    [])
+
+    def test_nothing_to_read_dooms_nothing(self):
+        self.assertEqual(collab.doomed_checks([]), [])
+        self.assertEqual(collab.doomed_checks([self.row("rust-warnings", "FAILURE")]), [])
+        self.assertEqual(collab.doomed_checks([self.running()]), [])
+
+    def test_rest_field_names_are_read_too(self):
+        rows = [{"name": "cargo-test", "status": "in_progress", "conclusion": None,
+                 "started_at": "2026-12-13T12:00:00Z", "details_url": self.RUN.format(5, 1)},
+                {"name": "rust-warnings", "status": "completed", "conclusion": "failure",
+                 "started_at": "2026-12-13T12:00:05Z", "details_url": self.RUN.format(5, 2)}]
+        self.assertEqual(len(collab.doomed_checks(rows)), 1)
+
+
+class KeepableGateTests(unittest.TestCase):
+    """`keepable_gate`, asked of a real repository.
+
+        c0 ── c1 (b.txt) ── c2 (c.txt) ── ... ── c8        <- origin/main
+          \\
+           └── the task (a.txt)                             <- HEAD, pushed
+    """
+
+    JOB = "https://github.test/o/r/actions/runs/11/job/{}"
+
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.repo = Path(self.temporary.name)
+        self.git("init", "--quiet", "-b", "main")
+        self.git("config", "user.name", "Fixture")
+        self.git("config", "user.email", "fixture@example.invalid")
+        for name in ("a.txt", "b.txt", "c.txt", "d.txt"):
+            (self.repo / name).write_text("old\n")
+        self.main = [self.commit("c0")]
+        self.git("checkout", "--quiet", "-b", "task")
+        (self.repo / "a.txt").write_text("the task\n")
+        self.head = self.commit("the task")
+        self.git("checkout", "--quiet", "main")
+        for index, name in enumerate(["b.txt", "c.txt"] + ["d.txt"] * 6, start=1):
+            (self.repo / name).write_text(f"main {index}\n")
+            self.main.append(self.commit(f"c{index}"))
+        self.git("checkout", "--quiet", "task")
+        self.origin_main(self.main[-1])
+
+    def git(self, *args):
+        return subprocess.run(("git", "-C", str(self.repo), *args), check=True,
+                              text=True, capture_output=True).stdout.strip()
+
+    def commit(self, message):
+        self.git("add", "--all")
+        self.git("commit", "--quiet", "-m", message)
+        return self.git("rev-parse", "HEAD")
+
+    def origin_main(self, commit):
+        self.git("update-ref", "refs/remotes/origin/main", commit)
+
+    def row(self, name, conclusion="SUCCESS", *, status="COMPLETED",
+            started="2026-12-13T12:00:00Z", job=1):
+        return {"name": name, "status": status, "conclusion": conclusion,
+                "startedAt": started, "detailsUrl": self.JOB.format(job)}
+
+    def rollup(self, **overrides):
+        rows = {name: self.row(name) for name in collab.REQUIRED_CHECKS}
+        for name, value in overrides.items():
+            name = name.replace("_", "-")
+            if value is None:
+                del rows[name]
+            else:
+                rows[name] = value
+        return list(rows.values())
+
+    def ask(self, tested, *, rollup=None, head=None, merge_state="CLEAN"):
+        """What `keepable_gate` says when the gate run names `tested`."""
+        request = {"headRefOid": head or self.head, "mergeStateStatus": merge_state,
+                   "statusCheckRollup": self.rollup() if rollup is None else rollup}
+        with mock.patch.object(collab, "gate_tested_main",
+                               return_value=tested) as self.asked:
+            return collab.keepable_gate(self.repo, request, self.head)
+
+    def back(self, commits):
+        """The `main` that was current `commits` commits ago."""
+        return self.main[-1 - commits]
+
+    def test_a_gate_that_tested_the_current_main_is_kept(self):
+        why = self.ask(self.back(0))
+        self.assertEqual(why, "its gate passed against the main that is still current")
+
+    def test_a_gate_a_few_commits_old_is_kept_and_says_how_old(self):
+        self.assertEqual(
+            self.ask(self.back(1)),
+            "its gate passed against main 1 commit ago, none of which touches "
+            "this task's files")
+        self.assertIn("main 3 commits ago", self.ask(self.back(3)))
+
+    def test_the_limit_is_the_last_distance_kept(self):
+        self.assertEqual(collab.GATE_KEEP_LIMIT, 6)
+        self.assertIn("main 6 commits ago", self.ask(self.back(6)))
+        self.assertIsNone(self.ask(self.back(7)))
+
+    def test_main_touching_a_file_of_the_task_is_not_kept(self):
+        self.git("checkout", "--quiet", "main")
+        (self.repo / "a.txt").write_text("somebody else\n")
+        self.main.append(self.commit("c9 changes the task's file"))
+        self.git("checkout", "--quiet", "task")
+        self.origin_main(self.main[-1])
+        self.assertIsNone(self.ask(self.back(1)))
+        # ...and is, once the run is known to have tested that commit too.
+        self.assertIsNotNone(self.ask(self.back(0)))
+
+    def test_what_the_task_changes_is_read_past_its_own_merge_of_main(self):
+        """A branch that merged `main` earlier changes what it changes, and
+        not also what that merge brought in."""
+        self.git("merge", "--quiet", "--no-edit", self.back(1))   # brings d.txt
+        merged_head = self.git("rev-parse", "HEAD")
+        self.assertIn("d.txt", self.git("diff", "--name-only", self.main[0], "HEAD"))
+        request = {"headRefOid": merged_head, "mergeStateStatus": "CLEAN",
+                   "statusCheckRollup": self.rollup()}
+        # Since the run began main changed d.txt once more, and nothing else.
+        self.assertEqual(self.git("diff", "--name-only", self.back(1), self.back(0)),
+                         "d.txt")
+        with mock.patch.object(collab, "gate_tested_main", return_value=self.back(1)):
+            self.assertIn("main 1 commit ago",
+                          collab.keepable_gate(self.repo, request, merged_head))
+
+    def test_a_gate_still_running_is_kept_and_said_to_be_running(self):
+        running = self.row("cargo-test", "", status="IN_PROGRESS")
+        why = self.ask(self.back(2), rollup=self.rollup(cargo_test=running))
+        self.assertIn("its gate is running against main 2 commits ago", why)
+
+    def test_a_gate_that_failed_or_was_cancelled_is_not_kept(self):
+        for conclusion in ("FAILURE", "CANCELLED", "TIMED_OUT", "SKIPPED"):
+            with self.subTest(conclusion=conclusion):
+                failed = self.row("cargo-test", conclusion)
+                self.assertIsNone(self.ask(self.back(0),
+                                           rollup=self.rollup(cargo_test=failed)))
+
+    def test_the_newest_run_of_the_gate_is_the_one_read(self):
+        old = self.row("cargo-test", "FAILURE", started="2026-12-13T11:00:00Z", job=1)
+        new = self.row("cargo-test", "SUCCESS", started="2026-12-13T12:30:00Z", job=2)
+        rows = self.rollup(cargo_test=None) + [new, old]
+        self.assertIsNotNone(self.ask(self.back(0), rollup=rows))
+        self.asked.assert_called_once_with(rows, new)
+        rows = self.rollup(cargo_test=None) + [
+            dict(old, conclusion="SUCCESS"), dict(new, conclusion="FAILURE")]
+        self.assertIsNone(self.ask(self.back(0), rollup=rows))
+
+    def test_another_required_check_failing_or_missing_is_not_kept(self):
+        for name in ("paired-cost", "rust-quality"):
+            key = name.replace("-", "_")
+            with self.subTest(name=name, case="failed"):
+                rows = self.rollup(**{key: self.row(name, "FAILURE")})
+                self.assertIsNone(self.ask(self.back(0), rollup=rows))
+            with self.subTest(name=name, case="cancelled"):
+                rows = self.rollup(**{key: self.row(name, "CANCELLED")})
+                self.assertIsNone(self.ask(self.back(0), rollup=rows))
+            with self.subTest(name=name, case="missing"):
+                self.assertIsNone(self.ask(self.back(0),
+                                           rollup=self.rollup(**{key: None})))
+            with self.subTest(name=name, case="running"):
+                rows = self.rollup(**{key: self.row(name, "", status="QUEUED")})
+                self.assertIn("is running", self.ask(self.back(0), rollup=rows))
+
+    def test_the_drafts_policy_verdict_does_not_decide(self):
+        """Marking ready runs the policy check again, and `ship` waits for
+        that run; a draft's red or absent one says nothing about it."""
+        red = self.rollup(collaboration_policy=self.row("collaboration-policy", "FAILURE"))
+        self.assertIsNotNone(self.ask(self.back(0), rollup=red))
+        self.assertIsNotNone(self.ask(self.back(0),
+                                      rollup=self.rollup(collaboration_policy=None)))
+
+    def test_nothing_unpushed_is_kept(self):
+        self.assertIsNone(self.ask(self.back(0), head="f" * 40))
+        self.asked.assert_not_called()
+
+    def test_a_conflict_is_not_kept(self):
+        self.assertIsNone(self.ask(self.back(0), merge_state="DIRTY"))
+        self.assertIsNone(self.ask(self.back(0), merge_state="dirty"))
+
+    def test_a_run_that_does_not_say_what_it_tested_is_not_kept(self):
+        self.assertIsNone(self.ask(None))
+        self.assertIsNone(self.ask(""))
+
+    def test_a_tested_commit_that_is_not_on_main_is_not_kept(self):
+        self.assertIsNone(self.ask(self.head))          # the task's own commit
+        self.assertIsNone(self.ask("0123456789" * 4))   # no such object here
+        # One commit past main's tip, on nobody's main: nothing on main is
+        # missing from it, so by distance alone it would read as current.
+        self.git("checkout", "--quiet", "--detach", self.main[-1])
+        (self.repo / "d.txt").write_text("not on main\n")
+        beside = self.commit("beside main")
+        self.git("checkout", "--quiet", "task")
+        self.assertEqual(
+            self.git("rev-list", "--count", f"{beside}..refs/remotes/origin/main"), "0")
+        self.assertIsNone(self.ask(beside))
+
+    def test_a_branch_past_the_staleness_limit_is_merged_whatever_the_gate_tested(self):
+        """`collaboration-policy` refuses such a branch outright; keeping its
+        gate would walk it into that refusal."""
+        with mock.patch.object(collab, "STALE_BASE_LIMIT", 9):
+            self.assertIsNotNone(self.ask(self.back(0)))   # 8 behind
+        with mock.patch.object(collab, "STALE_BASE_LIMIT", 8):
+            self.assertIsNone(self.ask(self.back(0)))
+
+    def test_no_checks_at_all_is_not_kept(self):
+        self.assertIsNone(self.ask(self.back(0), rollup=[]))
+        self.asked.assert_not_called()
+
+
+class GateTestedMainTests(unittest.TestCase):
+    """Reading back the notice in which a gate run names the `main` it tested."""
+
+    SHA = "0123456789abcdef0123456789abcdef01234567"
+    RUN = "https://github.test/o/r/actions/runs/49100000001/job/{}"
+    GATE = {"name": "cargo-test", "detailsUrl": RUN.format(145700000002)}
+    SCOPE = {"name": "scope", "detailsUrl": RUN.format(145700000009)}
+
+    def read(self, annotations, *, gate=None, rollup=None, returncode=0, stdout=None):
+        answer = subprocess.CompletedProcess(
+            (), returncode,
+            stdout=json.dumps(annotations) if stdout is None else stdout, stderr="")
+        gate = self.GATE if gate is None else gate
+        rollup = [gate, self.SCOPE] if rollup is None else rollup
+        with mock.patch.object(collab, "run", return_value=answer) as self.run:
+            return collab.gate_tested_main(rollup, gate)
+
+    def notice(self, message=None, title=None):
+        return {"annotation_level": "notice", "path": ".github",
+                "title": collab.TESTED_MAIN_NOTICE if title is None else title,
+                "message": self.SHA if message is None else message}
+
+    def test_the_notice_is_read_from_the_scope_job_of_the_gates_own_run(self):
+        self.assertEqual(self.read([self.notice()]), self.SHA)
+        (call,) = self.run.call_args_list
+        self.assertEqual(
+            call.args[0],
+            ("gh", "api", f"repos/{collab.REPOSITORY}/check-runs/145700000009"
+                          "/annotations?per_page=100"))
+        # A request that fails is an answer of "unknown", not an error.
+        self.assertIs(call.kwargs["check"], False)
+
+    def test_the_job_writes_the_title_this_reads_and_is_the_job_this_reads(self):
+        import ci_merged_base
+        self.assertEqual(ci_merged_base.NOTICE, collab.TESTED_MAIN_NOTICE)
+        self.assertEqual(
+            ci_merged_base.notice(["a" * 40, "b" * 40], "b" * 40),
+            f"::notice title={collab.TESTED_MAIN_NOTICE}::{'a' * 40}")
+        workflow = (Path(collab.__file__).resolve().parents[1]
+                    / ".github/workflows/tests.yml").read_text(encoding="utf-8")
+        job = workflow.split(f"\n  {collab.TESTED_MAIN_JOB}:\n", 1)[1]
+        job = job.split(f"\n  {collab.GATE_RUN_CHECK}:\n", 1)[0]
+        self.assertIn("tools/ci_merged_base.py --notice", job)
+
+    def test_a_scope_job_of_another_run_says_nothing_about_this_one(self):
+        """An older push's run, a re-opened pull request's: each run names
+        the `main` its own checkouts were merged with."""
+        other = {"name": "scope",
+                 "detailsUrl": "https://github.test/o/r/actions/runs/49100000777/job/5"}
+        self.assertIsNone(self.read([self.notice()], rollup=[self.GATE, other]))
+        self.run.assert_not_called()
+        self.assertEqual(self.read([self.notice()],
+                                   rollup=[other, self.GATE, self.SCOPE]), self.SHA)
+        self.assertIn("145700000009", self.run.call_args.args[0][2])
+
+    def test_no_scope_job_or_two_of_them_is_unknown(self):
+        for name, rollup in (
+            ("none", [self.GATE]),
+            ("only the gate's own job, under another name",
+             [self.GATE, dict(self.SCOPE, name="rust-warnings")]),
+            ("two in one run", [self.GATE, self.SCOPE,
+                                dict(self.SCOPE, detailsUrl=self.RUN.format(7))]),
+            ("one with no job in its address",
+             [self.GATE, dict(self.SCOPE, detailsUrl=self.RUN.format("")[:-5])]),
+        ):
+            with self.subTest(name):
+                self.assertIsNone(self.read([self.notice()], rollup=rollup))
+                self.run.assert_not_called()
+
+    def test_the_same_scope_job_listed_twice_is_one_job(self):
+        self.assertEqual(
+            self.read([self.notice()], rollup=[self.GATE, self.SCOPE, dict(self.SCOPE)]),
+            self.SHA)
+
+    def test_other_annotations_of_the_job_are_passed_over(self):
+        noise = [{"annotation_level": "warning", "title": "", "message": self.SHA},
+                 self.notice(title="Node.js 20 actions are deprecated"),
+                 None, "text"]
+        self.assertEqual(self.read(noise + [self.notice()]), self.SHA)
+        self.assertEqual(self.read([self.notice(self.SHA + "\n")]), self.SHA)
+
+    def test_anything_short_of_one_well_formed_answer_is_unknown(self):
+        for name, annotations in (
+            ("no notice", []),
+            ("another title only", [self.notice(title="tested")]),
+            ("two notices", [self.notice(), self.notice("f" * 40)]),
+            ("the same notice twice", [self.notice(), self.notice()]),
+            ("a short id", [self.notice(self.SHA[:12])]),
+            ("an upper-case id", [self.notice(self.SHA.upper())]),
+            ("words", [self.notice("main")]),
+            ("no message", [{"title": collab.TESTED_MAIN_NOTICE}]),
+            ("an object, not a list", {"message": "Not Found"}),
+            ("null", None),
+        ):
+            with self.subTest(name):
+                self.assertIsNone(self.read(annotations))
+
+    def test_a_failed_or_empty_reply_is_unknown(self):
+        self.assertIsNone(self.read([self.notice()], returncode=1))
+        self.assertIsNone(self.read(None, stdout=""))
+        self.assertIsNone(self.read(None, stdout="<html>502</html>"))
+
+    def test_a_gate_row_with_no_run_behind_it_is_not_asked_about(self):
+        for gate in ({"name": "cargo-test"}, {"name": "cargo-test", "detailsUrl": ""},
+                     {"name": "cargo-test", "detailsUrl": "https://ci.example/build/9"}):
+            with self.subTest(gate=gate):
+                self.assertIsNone(self.read([self.notice()], gate=gate,
+                                            rollup=[gate, self.SCOPE]))
+                self.run.assert_not_called()
+
+    def test_rest_field_names_are_read_too(self):
+        gate = {"name": "cargo-test", "details_url": self.GATE["detailsUrl"]}
+        scope = {"name": "scope", "details_url": self.SCOPE["detailsUrl"]}
+        self.assertEqual(self.read([self.notice()], gate=gate, rollup=[gate, scope]),
+                         self.SHA)
 
 
 class BaseStalenessTests(unittest.TestCase):
@@ -2962,7 +3645,7 @@ class GeneratedDocumentMergeTests(unittest.TestCase):
             )
             self.assertNotEqual(merged.returncode, 0, "the fixture must actually conflict")
             with patch.dict(collab.REGENERATED_ON_MERGE, self.registry(), clear=True):
-                conflicted = collab.regenerable_conflicts(root)
+                conflicted = collab.settleable_conflicts(root)
                 self.assertEqual(conflicted, ["docs/generated.txt"])
                 collab.resolve_by_regenerating(root, conflicted)
             self.git(root, "commit", "--no-edit")
@@ -3002,7 +3685,7 @@ class GeneratedDocumentMergeTests(unittest.TestCase):
             self.assertIn("tools/gen.py", unmerged)
             with patch.dict(collab.REGENERATED_ON_MERGE, self.registry(), clear=True):
                 self.assertEqual(
-                    collab.regenerable_conflicts(root),
+                    collab.settleable_conflicts(root),
                     [],
                     "a source conflict must disable the automatic resolution entirely",
                 )
@@ -3012,7 +3695,7 @@ class GeneratedDocumentMergeTests(unittest.TestCase):
             root = Path(temporary) / "repo"
             self.repo_with_generator(root)
             with patch.dict(collab.REGENERATED_ON_MERGE, self.registry(), clear=True):
-                self.assertEqual(collab.regenerable_conflicts(root), [])
+                self.assertEqual(collab.settleable_conflicts(root), [])
 
     def test_the_registry_covers_every_artifact_the_generator_owns(self):
         """Discovered, not listed: a third artifact cannot be added to
@@ -3021,10 +3704,179 @@ class GeneratedDocumentMergeTests(unittest.TestCase):
         import eval_manifest
 
         self.assertEqual(
-            sorted(collab.REGENERATED_ON_MERGE),
+            sorted(name for name, command in collab.REGENERATED_ON_MERGE.items()
+                   if command[0] == "tools/eval_manifest.py"),
             sorted(eval_manifest.GENERATED_OUTPUTS),
         )
         self.assertTrue(eval_manifest.GENERATED_OUTPUTS)
+
+    def test_the_gene_ledger_entry_names_what_its_writer_writes(self):
+        """The five paths are the writers' own constants, read here, so a
+        sixth output added to `genes.py write` fails this test instead of
+        stopping every settled merge on a path nobody listed."""
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import genes
+        import genome_cost
+
+        root = Path(__file__).resolve().parent.parent
+        written = {
+            str(path.relative_to(root))
+            for path in (genes.LEDGER_JSON, genes.REGISTRY_PATH, genes.RANKING_MD,
+                         genes.EVIDENCE_MD, genome_cost.RECORD_JSON)
+        }
+        self.assertEqual(set(collab.REGENERATION_ALSO_WRITES[collab.GENE_LEDGER_WRITE]), written)
+        settled = {name for name, command in collab.REGENERATED_ON_MERGE.items()
+                   if command == collab.GENE_LEDGER_WRITE}
+        self.assertEqual(settled, {"GENE_HEURISTIC_RANKING.md", "docs/GENE_RANKING_EVIDENCE.md"})
+        self.assertLess(settled, written)
+        # What `write` reads is a source: a conflict in it is never settled
+        # by running `write`.
+        for source in (genes.LEDGER_JSON, genes.REGISTRY_PATH):
+            self.assertNotIn(str(source.relative_to(root)), collab.REGENERATED_ON_MERGE)
+        # The two commands exist under the names this tool runs them by.
+        tool = (root / "tools" / "genes.py").read_text(encoding="utf-8")
+        self.assertEqual(collab.GENE_LEDGER_WRITE, ("tools/genes.py", "write"))
+        self.assertEqual(collab.REGENERATION_CHECKS[collab.GENE_LEDGER_WRITE],
+                         ("tools/genes.py", "check"))
+        for command in ("write", "check"):
+            self.assertIn(f'sub.add_parser("{command}"', tool)
+
+    def test_every_generator_with_a_check_of_its_own_is_one_that_settles(self):
+        commands = set(collab.REGENERATED_ON_MERGE.values())
+        self.assertLessEqual(set(collab.REGENERATION_CHECKS), commands)
+        self.assertLessEqual(set(collab.REGENERATION_ALSO_WRITES), commands)
+        self.assertFalse(set(collab.REGENERATED_ON_MERGE) & set(collab.MERGED_AS_NAME_SETS))
+
+    def repo_with_a_ledger(self, root):
+        """A generator shaped like the gene ledger's: `write` and `check`
+        subcommands, and a second file (`docs/count.txt`, the number of arms)
+        that both branches change to the same bytes. It merges cleanly and is
+        wrong afterwards, which is what the ledger beside a conflicted
+        ranking is."""
+        self.repo_with_generator(root)
+        (root / "tools" / "ledger.py").write_text(
+            "import sys\n"
+            "from pathlib import Path\n"
+            "root = Path(__file__).resolve().parent.parent\n"
+            "arms = sorted(p.name for p in (root / 'arms').iterdir())\n"
+            "if 'broken' in arms:\n"
+            "    print('table of everything')\n"
+            "    print('ledger: reading the sources', file=sys.stderr)\n"
+            "    sys.exit('ledger: the arm named broken cannot be priced')\n"
+            "want = {'docs/generated.txt': ''.join(a + '\\n' for a in arms),\n"
+            "        'docs/count.txt': str(len(arms)) + '\\n'}\n"
+            "if 'stray' in arms:\n"
+            "    want['docs/stray.txt'] = 'x\\n'\n"
+            "if sys.argv[1] == 'check':\n"
+            "    if 'unpriced' in arms:\n"
+            "        sys.exit('ledger: the rule removes unpriced; cut it first')\n"
+            "    sys.exit(0 if all((root / n).read_text() == t for n, t in want.items()) else 1)\n"
+            "assert sys.argv[1] == 'write'\n"
+            "for n, t in want.items():\n"
+            "    (root / n).write_text(t)\n",
+            encoding="utf-8",
+        )
+        (root / "docs" / "count.txt").write_text("1\n", encoding="utf-8")
+        (root / "docs" / "stray.txt").write_text("\n", encoding="utf-8")
+        self.git(root, "add", "-A")
+        self.git(root, "commit", "-m", "ledger")
+
+    WRITE = ("tools/ledger.py", "write")
+
+    def ledger(self, *, also=("docs/count.txt",)):
+        """The three registries patched to the fixture's generator."""
+        stack = contextlib.ExitStack()
+        stack.enter_context(patch.dict(
+            collab.REGENERATED_ON_MERGE, {"docs/generated.txt": self.WRITE}, clear=True))
+        stack.enter_context(patch.dict(
+            collab.REGENERATION_CHECKS, {self.WRITE: ("tools/ledger.py", "check")}, clear=True))
+        stack.enter_context(patch.dict(
+            collab.REGENERATION_ALSO_WRITES, {self.WRITE: tuple(also)}, clear=True))
+        return stack
+
+    def diverge_with_a_ledger(self, root, mine="mine", theirs="theirs"):
+        for branch, arm in (("task", mine), ("main", theirs)):
+            self.git(root, "checkout", "-b" if branch == "task" else "-q", branch)
+            (root / "arms" / arm).write_text("", encoding="utf-8")
+            (root / "docs" / "generated.txt").write_text(f"base\n{arm}\n", encoding="utf-8")
+            (root / "docs" / "count.txt").write_text("2\n", encoding="utf-8")
+            self.git(root, "add", "-A")
+            self.git(root, "commit", "-m", arm)
+        self.git(root, "checkout", "task")
+        merged = subprocess.run(("git", "-C", str(root), "merge", "--no-edit", "main"),
+                                capture_output=True, text=True)
+        self.assertNotEqual(merged.returncode, 0, "the fixture must actually conflict")
+        self.assertEqual(self.git(root, "diff", "--name-only", "--diff-filter=U"),
+                         "docs/generated.txt", "and only in the generated document")
+
+    def test_what_the_generator_rewrites_beside_the_conflict_is_committed_too(self):
+        """The file that merged cleanly said 2 on both sides; three arms make
+        it 3. Staging only the conflicted document would commit a count its
+        own generator calls stale."""
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "repo"
+            self.repo_with_a_ledger(root)
+            self.diverge_with_a_ledger(root)
+            self.assertEqual((root / "docs" / "count.txt").read_text(), "2\n")
+            with self.ledger(), contextlib.redirect_stdout(io.StringIO()) as said:
+                collab.settle_merge_conflict(root, "CONFLICT in docs/generated.txt")
+            self.assertIn("regenerating docs/generated.txt", said.getvalue())
+            self.assertEqual((root / "docs" / "generated.txt").read_text(),
+                             "base\nmine\ntheirs\n")
+            self.assertEqual((root / "docs" / "count.txt").read_text(), "3\n")
+            self.assertEqual(self.git(root, "status", "--porcelain"), "")
+            self.assertEqual(self.git(root, "show", "HEAD:docs/count.txt"), "3")
+            self.assertEqual(self.git(root, "log", "-1", "--format=%B").splitlines()[-1],
+                             "Settled by ship: regenerated docs/generated.txt")
+            self.assertEqual(len(self.git(root, "rev-list", "--parents", "-1", "HEAD").split()), 3)
+            # Its own check, by its own name: `ledger.py --check` would have
+            # died on the assert.
+            done = subprocess.run((sys.executable, str(root / "tools" / "ledger.py"), "check"))
+            self.assertEqual(done.returncode, 0)
+
+    def test_a_path_the_generator_is_not_known_to_write_stops_the_merge(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "repo"
+            self.repo_with_a_ledger(root)
+            self.diverge_with_a_ledger(root)
+            with self.ledger(also=()):
+                with self.assertRaises(collab.CommandError) as raised:
+                    with contextlib.redirect_stdout(io.StringIO()):
+                        collab.settle_merge_conflict(root, "CONFLICT in docs/generated.txt")
+            self.assertIn("also changed docs/count.txt", str(raised.exception))
+            self.assertIn("the merge is open", str(raised.exception))
+            # Nothing was committed: the merge is still the author's to finish.
+            self.assertTrue((root / ".git" / "MERGE_HEAD").exists())
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "repo"
+            self.repo_with_a_ledger(root)
+            self.diverge_with_a_ledger(root, mine="stray")
+            with self.ledger():
+                with self.assertRaises(collab.CommandError) as raised:
+                    with contextlib.redirect_stdout(io.StringIO()):
+                        collab.settle_merge_conflict(root, "CONFLICT in docs/generated.txt")
+            self.assertIn("also changed docs/stray.txt", str(raised.exception))
+            self.assertNotIn("count.txt", str(raised.exception))
+
+    def test_a_generator_that_cannot_write_or_does_not_pass_its_check_stops_the_merge(self):
+        for arm, command, reason in (
+                ("broken", "write", "the arm named broken cannot be priced"),
+                ("unpriced", "check", "the rule removes unpriced; cut it first")):
+            with self.subTest(arm=arm), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary) / "repo"
+                self.repo_with_a_ledger(root)
+                self.diverge_with_a_ledger(root, mine=arm)
+                with self.ledger():
+                    with self.assertRaises(collab.CommandError) as raised:
+                        with contextlib.redirect_stdout(io.StringIO()):
+                            collab.settle_merge_conflict(root, "CONFLICT")
+                said = str(raised.exception)
+                self.assertIn(f"`python3 tools/ledger.py {command}` could not settle", said)
+                self.assertIn(reason, said)
+                self.assertNotIn("table of everything", said)
+                self.assertNotIn("reading the sources", said, "its last line is the reason")
+                self.assertIn("finish it by hand", said)
+                self.assertTrue((root / ".git" / "MERGE_HEAD").exists())
 
     def test_settle_finishes_a_generated_only_conflict(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -3055,6 +3907,801 @@ class GeneratedDocumentMergeTests(unittest.TestCase):
                     collab.settle_merge_conflict(root, "CONFLICT in src/game.rs")
             self.assertIn("resolve this task worktree", str(raised.exception))
             self.assertIn("src/game.rs", str(raised.exception))
+
+
+class SharedCheckoutTests(unittest.TestCase):
+    """A new worktree's big unchanged files are this clone's own bytes."""
+
+    BIG = collab.SHARE_AT_LEAST_BYTES
+
+    def git(self, repo, *args):
+        return subprocess.run(("git", "-C", str(repo), *args), check=True, capture_output=True,
+                              text=True).stdout.strip()
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.base = Path(folder.name).resolve()
+        self.root = self.base / "clone"
+        self.git(self.base, "init", "--quiet", "--initial-branch=main", str(self.root))
+        self.git(self.root, "config", "user.email", "share@example.invalid")
+        self.git(self.root, "config", "user.name", "Share Test")
+        self.write("docs/eval/big.json", "a" * self.BIG)
+        self.write("docs/eval/bigger.json", "b" * (3 * self.BIG))
+        self.write("docs/eval/just-under.json", "c" * (self.BIG - 1))
+        self.write("src/small.rs", "fn main() {}\n")
+        self.write("tools/run.sh", "#!/bin/sh\n" + "# padding\n" * self.BIG)
+        (self.root / "tools" / "run.sh").chmod(0o755)
+        (self.root / "docs" / "link.json").symlink_to("eval/bigger.json")
+        self.git(self.root, "add", "-A")
+        self.git(self.root, "commit", "--quiet", "-m", "one")
+        self.new = self.base / "civvis-new-task-0001"
+        self.cloned = []
+        self.inodes = {}
+
+    def write(self, path, text):
+        target = self.root / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text, encoding="utf-8")
+
+    def add_worktree(self, commit="HEAD"):
+        self.git(self.root, "worktree", "add", "--quiet", "--no-checkout", "-b", "task", str(self.new), commit)
+
+    def copying(self, source, destination):
+        """A stand-in for the clone that every filesystem has: a real copy,
+        made the way a clone is (the destination must not exist)."""
+        if os.path.exists(destination):
+            return False
+        shutil.copy2(source, destination)
+        self.cloned.append(str(Path(destination).relative_to(self.new)))
+        self.inodes[self.cloned[-1]] = os.stat(destination).st_ino
+        return True
+
+    def populate(self, clone=None):
+        with patch.object(collab, "clone_file", side_effect=clone or self.copying):
+            return collab.populate_worktree(self.root, self.new)
+
+    def files(self, home):
+        """Every file of a worktree with its bytes and whether it may be run."""
+        found = {}
+        for path in sorted(home.rglob("*")):
+            if ".git" in path.relative_to(home).parts or path.is_dir():
+                continue
+            name = str(path.relative_to(home))
+            found[name] = (os.readlink(path) if path.is_symlink()
+                           else (path.read_bytes(), os.access(path, os.X_OK)))
+        return found
+
+    def test_the_worktree_is_the_commit_and_its_big_files_are_the_clones(self):
+        self.add_worktree()
+        line = self.populate()
+        self.assertEqual(sorted(self.cloned), ["docs/eval/big.json", "docs/eval/bigger.json", "tools/run.sh"])
+        self.assertRegex(line, r"^disk:     \d[\d,]* MB in 3 unchanged files shared with this clone "
+                               r"\(copy-on-write: no disk until one changes\)$")
+        self.assertEqual(self.files(self.new), self.files(self.root))
+        self.assertTrue(os.access(self.new / "tools" / "run.sh", os.X_OK))
+        self.assertEqual(self.git(self.new, "status", "--porcelain"), "")
+        # Git found the shared files right and left them be: had it written
+        # them again, each would be a new file and nothing would be shared.
+        self.assertEqual({path: (self.new / path).stat().st_ino for path in self.cloned}, self.inodes)
+        self.assertEqual(self.git(self.new, "rev-parse", "HEAD"), self.git(self.root, "rev-parse", "HEAD"))
+        self.assertEqual(self.git(self.new, "symbolic-ref", "--short", "HEAD"), "task")
+        # The claim commit `start` makes next is made from this index: it
+        # must hold the whole commit, or that commit would delete the rest.
+        self.git(self.new, "commit", "--quiet", "--allow-empty", "-m", "claim")
+        self.assertEqual(self.git(self.new, "rev-parse", "HEAD^{tree}"), self.git(self.root, "rev-parse", "HEAD^{tree}"))
+
+    def test_sharing_asks_git_for_listings_and_never_for_a_blob(self):
+        """A clone that fetches blobs on demand would fetch one for every
+        size it was asked: the sizes come from the files."""
+        real_run, asked = collab.run, []
+
+        def recording(argv, **kwargs):
+            asked.append(tuple(argv))
+            return real_run(argv, **kwargs)
+
+        self.add_worktree()
+        with patch.object(collab, "run", side_effect=recording), \
+                patch.object(collab, "clone_file", side_effect=self.copying):
+            self.assertEqual(collab.share_unchanged_files(self.root, self.new)[0], 3)
+        self.assertEqual([argv[3:] for argv in asked], [
+            ("ls-tree", "-r", "-z", "HEAD"), ("ls-files", "-s", "-z"), ("diff-files", "--name-only", "-z")])
+        self.assertEqual([argv[2] for argv in asked], [str(self.new), str(self.root), str(self.root)])
+
+    def test_a_file_changed_here_and_not_committed_is_not_shared(self):
+        self.write("docs/eval/big.json", "X" * self.BIG)   # this clone's own unfinished edit
+        self.add_worktree()
+        self.populate()
+        self.assertNotIn("docs/eval/big.json", self.cloned)
+        self.assertEqual((self.new / "docs/eval/big.json").read_text(encoding="utf-8"), "a" * self.BIG)
+        self.assertEqual(self.git(self.new, "status", "--porcelain"), "")
+
+    def test_a_file_the_new_commit_has_differently_comes_from_git(self):
+        self.git(self.root, "checkout", "--quiet", "-b", "ahead")
+        self.write("docs/eval/big.json", "n" * self.BIG)
+        self.write("docs/eval/new.json", "m" * self.BIG)
+        self.git(self.root, "add", "-A")
+        self.git(self.root, "commit", "--quiet", "-m", "two")
+        self.git(self.root, "checkout", "--quiet", "main")     # this clone stays a commit behind
+        self.add_worktree("ahead")
+        self.populate()
+        self.assertEqual(sorted(self.cloned), ["docs/eval/bigger.json", "tools/run.sh"])
+        self.assertEqual((self.new / "docs/eval/big.json").read_text(encoding="utf-8"), "n" * self.BIG)
+        self.assertEqual((self.new / "docs/eval/new.json").read_text(encoding="utf-8"), "m" * self.BIG)
+        self.assertEqual(self.git(self.new, "status", "--porcelain"), "")
+
+    def test_a_file_missing_here_comes_from_git(self):
+        (self.root / "docs/eval/bigger.json").unlink()
+        self.git(self.root, "update-index", "--skip-worktree", "docs/eval/bigger.json")   # a slimmed clone
+        self.add_worktree()
+        self.populate()
+        self.assertEqual(sorted(self.cloned), ["docs/eval/big.json", "tools/run.sh"])
+        self.assertEqual((self.new / "docs/eval/bigger.json").read_text(encoding="utf-8"), "b" * (3 * self.BIG))
+
+    def test_a_clone_that_came_out_wrong_is_put_right_by_git(self):
+        """The safety net: whatever sharing does, git checks every shared
+        file against the commit and rewrites one that differs."""
+        def wrong(source, destination):
+            self.copying(source, destination)
+            if destination.endswith("big.json"):
+                Path(destination).write_text("Z" * self.BIG, encoding="utf-8")
+            return True
+
+        self.add_worktree()
+        self.populate(wrong)
+        self.assertEqual(self.files(self.new), self.files(self.root))
+        self.assertEqual(self.git(self.new, "status", "--porcelain"), "")
+
+    def test_where_nothing_can_be_cloned_git_checks_everything_out(self):
+        asked = []
+
+        def refuses(source, destination):
+            asked.append(destination)
+            return False
+
+        self.more_big_files()
+        self.add_worktree()
+        self.assertIsNone(self.populate(refuses))
+        self.assertEqual(len(asked), 3, "it stops asking a filesystem that makes no clones")
+        self.assertEqual(self.files(self.new), self.files(self.root))
+        self.assertEqual(self.git(self.new, "status", "--porcelain"), "")
+
+    def more_big_files(self):
+        for name in "defgh":
+            self.write(f"docs/eval/more-{name}.json", name * self.BIG)
+        self.git(self.root, "add", "-A")
+        self.git(self.root, "commit", "--quiet", "-m", "more")
+
+    def test_refusals_among_clones_are_only_those_files(self):
+        """Once one file has been cloned the filesystem can do it, so three
+        that could not be are three files and not a verdict."""
+        def refuses_three(source, destination):
+            if destination.endswith(("more-d.json", "more-e.json", "more-f.json")):
+                return False
+            return self.copying(source, destination)
+
+        self.more_big_files()
+        self.add_worktree()
+        self.assertIn(" in 5 unchanged files ", self.populate(refuses_three))
+        self.assertEqual(sorted(self.cloned), ["docs/eval/big.json", "docs/eval/bigger.json",
+                                               "docs/eval/more-g.json", "docs/eval/more-h.json", "tools/run.sh"])
+        self.assertEqual(self.files(self.new), self.files(self.root))
+
+    def test_an_error_while_sharing_still_ends_in_a_full_checkout(self):
+        for error in (OSError("disk"), ValueError("a listing it could not read"), collab.CommandError("git")):
+            with self.subTest(error=error):
+                def breaks(source, destination, error=error):
+                    raise error
+
+                self.new = self.base / f"civvis-{type(error).__name__}"
+                self.git(self.root, "worktree", "add", "--quiet", "--no-checkout", "--detach", str(self.new))
+                self.assertIsNone(self.populate(breaks))
+                self.assertEqual(self.files(self.new), self.files(self.root))
+
+    def test_every_file_is_as_new_as_one_git_had_just_written(self):
+        """A shared file must not carry this clone's old time into the new
+        worktree: a build tool that compares times would take the new
+        worktree's sources for old ones."""
+        old = time.time() - 86_400
+        for path in ("docs/eval/big.json", "docs/eval/bigger.json", "tools/run.sh", "src/small.rs"):
+            os.utime(self.root / path, (old, old))
+        self.git(self.root, "update-index", "--refresh")
+        before = time.time() - 2
+        self.add_worktree()
+        self.populate()
+        self.assertEqual(len(self.cloned), 3)
+        for path in self.files(self.new):
+            if not (self.new / path).is_symlink():
+                self.assertGreaterEqual((self.new / path).stat().st_mtime, before, path)
+
+    def test_the_real_clone_on_this_system_is_a_whole_copy_or_nothing(self):
+        source, clone = self.root / "docs/eval/bigger.json", self.base / "clone-of-bigger.json"
+        made = collab.clone_file(str(source), str(clone))
+        if sys.platform == "darwin":
+            self.assertTrue(made, "the fleet's laptops clone on APFS")
+        if made:
+            self.assertEqual(clone.read_bytes(), source.read_bytes())
+            self.assertEqual(clone.stat().st_mode, source.stat().st_mode)
+            clone.write_text("changed", encoding="utf-8")       # the two are separate files
+            self.assertEqual(source.read_text(encoding="utf-8"), "b" * (3 * self.BIG))
+        else:
+            self.assertFalse(clone.exists())
+        # Never over something that is there.
+        clone.write_text("mine", encoding="utf-8")
+        self.assertFalse(collab.clone_file(str(source), str(clone)))
+        self.assertEqual(clone.read_text(encoding="utf-8"), "mine")
+        self.assertFalse(collab.clone_file(str(self.base / "nowhere"), str(self.base / "nothing")))
+        self.assertFalse((self.base / "nothing").exists())
+
+    def test_the_linux_clone_is_a_whole_copy_or_nothing_too(self):
+        """Run here whatever this system is, with the kernel's answer stood
+        in: Linux has no clone on the filesystem its runners use."""
+        source, clone = self.root / "tools/run.sh", self.base / "clone-of-run.sh"
+        with patch.object(collab.sys, "platform", "linux"):
+            with patch("fcntl.ioctl", side_effect=OSError("not supported")) as asked:
+                self.assertFalse(collab.clone_file(str(source), str(clone)))
+                self.assertFalse(clone.exists(), "a refused clone leaves no empty file behind")
+                self.assertEqual(asked.call_args.args[1], collab.LINUX_CLONE_REQUEST)
+            with patch("fcntl.ioctl", return_value=0):
+                self.assertTrue(collab.clone_file(str(source), str(clone)))
+                self.assertEqual(stat.S_IMODE(clone.stat().st_mode), stat.S_IMODE(source.stat().st_mode))
+                clone.write_text("mine", encoding="utf-8")
+                self.assertFalse(collab.clone_file(str(source), str(clone)))
+                self.assertEqual(clone.read_text(encoding="utf-8"), "mine")
+        self.assertEqual(collab.LINUX_CLONE_REQUEST, 0x40049409)
+
+    def test_other_systems_make_no_clones(self):
+        with patch.object(collab.sys, "platform", "win32"):
+            self.assertFalse(collab.clone_file(str(self.root / "src/small.rs"), str(self.base / "x")))
+        self.assertFalse((self.base / "x").exists())
+
+
+class WhyTests(unittest.TestCase):
+    """A red check is answered with what its log said."""
+
+    JOB = "https://github.test/o/r/actions/runs/{}/job/{}"
+
+    def row(self, name, conclusion="FAILURE", *, job=1, run=5, status="COMPLETED",
+            started="2026-12-13T03:00:00Z"):
+        return {"name": name, "status": status, "conclusion": conclusion, "startedAt": started,
+                "detailsUrl": self.JOB.format(run, job)}
+
+    def test_only_a_verdict_of_the_newest_run_of_each_name_is_a_failed_job(self):
+        rows = [
+            self.row("cargo-test", job=1),
+            self.row("rust-warnings", "CANCELLED", job=2),
+            self.row("rust-tool-tests", "TIMED_OUT", job=3),
+            self.row("rust-target-tests", "", job=4, status="IN_PROGRESS"),
+            self.row("paired-cost", "SUCCESS", job=5),
+            # An older failure a newer run has replaced, and an older pass a
+            # newer run has failed.
+            self.row("collaboration-policy", job=6, started="2026-12-13T02:00:00Z"),
+            self.row("collaboration-policy", "SUCCESS", job=7, started="2026-12-13T03:30:00Z"),
+            self.row("repository-ratchets", "SUCCESS", job=8, started="2026-12-13T02:00:00Z"),
+            self.row("repository-ratchets", job=9, started="2026-12-13T03:30:00Z"),
+            # A status from outside Actions has no job and so no log.
+            {"context": "GitGuardian", "state": "FAILURE", "status": "COMPLETED", "conclusion": "FAILURE",
+             "detailsUrl": "https://dashboard.test/incident/1"},
+            self.row("published-build", job=10),
+        ]
+        self.assertEqual(collab.failed_jobs(rows), [
+            {"name": "published-build", "job": "10", "url": self.JOB.format(5, 10)},
+            {"name": "repository-ratchets", "job": "9", "url": self.JOB.format(5, 9)},
+            {"name": "cargo-test", "job": "1", "url": self.JOB.format(5, 1)},
+        ])
+        self.assertEqual(collab.failed_jobs([]), [])
+
+    def test_a_job_comes_before_the_check_that_only_reports_it(self):
+        for job, check in collab.FOLDED_CHECKS.items():
+            with self.subTest(job=job):
+                names = [found["name"] for found in collab.failed_jobs([self.row(check, job=1), self.row(job, job=2)])]
+                self.assertEqual(names, [job, check])
+
+    def test_rows_as_the_rest_api_spells_them_are_read_the_same(self):
+        rows = [{"name": "cargo-test", "status": "completed", "conclusion": "failure",
+                 "started_at": "2026-12-13T03:00:00Z", "details_url": self.JOB.format(5, 1)}]
+        self.assertEqual(collab.failed_jobs(rows), [{"name": "cargo-test", "job": "1", "url": self.JOB.format(5, 1)}])
+
+    def test_the_failed_jobs_of_a_run_are_listed_the_same_way(self):
+        listed = {"jobs": [
+            {"name": "cargo-test", "id": 11, "conclusion": "failure", "html_url": self.JOB.format(5, 11)},
+            {"name": "scope", "id": 12, "conclusion": "success", "html_url": self.JOB.format(5, 12)},
+            {"name": "rust-warnings", "id": 13, "conclusion": "failure", "html_url": self.JOB.format(5, 13)},
+            {"name": "published-build", "id": 14, "conclusion": "cancelled", "html_url": self.JOB.format(5, 14)},
+        ]}
+        with patch.object(collab, "gh_api_optional", return_value=(0, listed)) as api:
+            self.assertEqual(collab.failed_jobs_of_run("5"), [
+                {"name": "rust-warnings", "job": "13", "url": self.JOB.format(5, 13)},
+                {"name": "cargo-test", "job": "11", "url": self.JOB.format(5, 11)},
+            ])
+        api.assert_called_once_with(f"repos/{collab.REPOSITORY}/actions/runs/5/jobs?per_page=100")
+        with patch.object(collab, "gh_api_optional", return_value=(1, None)), \
+                self.assertRaisesRegex(collab.CommandError, "would not list the jobs of run 5"):
+            collab.failed_jobs_of_run("5")
+
+    LOG = ("2026-12-13T03:30:00.0000001Z ##[group]Run cargo nextest run\n"
+           "2026-12-13T03:30:00.0000002Z ##[endgroup]\n"
+           "2026-12-13T03:30:00.0000003Z         \x1b[31;1mFAIL\x1b[0m [   0.052s] ( 1/2) civvis tests::it_broke\n"
+           "2026-12-13T03:30:00.0000004Z     thread 'tests::it_broke' (1) panicked at src/t.rs:9:5:\n"
+           "2026-12-13T03:30:00.0000005Z     it said why\n"
+           "2026-12-13T03:30:00.0000006Z \n"
+           "2026-12-13T03:30:00.0000007Z ##[error]Process completed with exit code 100.\n")
+
+    def why(self, jobs, *, steps=("Run the library's unit tests",), log=LOG, detail_status=0):
+        detail = {"steps": [{"name": "Set up job", "conclusion": "success"},
+                            {"name": "Only on main", "conclusion": "skipped"}]
+                  + [{"name": name, "conclusion": "failure"} for name in steps]
+                  + [{"name": "Post", "conclusion": "skipped"}]}
+        with patch.object(collab, "gh_api_optional", return_value=(detail_status, detail if not detail_status else None)) as api, \
+                patch.object(collab, "job_log", return_value=log) as fetched:
+            lines = collab.why_failed(jobs)
+        return lines, api, fetched
+
+    def test_a_failed_job_is_answered_with_the_step_and_what_its_log_said(self):
+        job = {"name": "cargo-test", "job": "11", "url": self.JOB.format(5, 11)}
+        lines, api, fetched = self.why([job])
+        self.assertEqual(lines, [
+            f'why cargo-test failed, at "Run the library\'s unit tests" ({self.JOB.format(5, 11)}):',
+            "  FAIL tests::it_broke",
+            "      at src/t.rs:9:5",
+            "      it said why",
+        ])
+        api.assert_called_once_with(f"repos/{collab.REPOSITORY}/actions/jobs/11")
+        fetched.assert_called_once_with("11")
+
+    def test_the_first_failed_step_is_named_and_an_advisory_job_is_called_one(self):
+        job = {"name": "published-build", "job": "14", "url": self.JOB.format(5, 14)}
+        self.assertIn("published-build", collab.ADVISORY_CHECKS)
+        lines, _, _ = self.why([job], steps=("The publish pipeline's own tests", "Upload"))
+        self.assertEqual(lines[0], 'why published-build failed, at "The publish pipeline\'s own tests" '
+                                   f"(advisory: it holds nothing back) ({self.JOB.format(5, 14)}):")
+
+    def test_what_cannot_be_read_is_said_in_a_line(self):
+        job = {"name": "cargo-test", "job": "11", "url": self.JOB.format(5, 11)}
+        lines, _, _ = self.why([job], log=None)
+        self.assertEqual(lines, ['why cargo-test failed, at "Run the library\'s unit tests": '
+                                 f"its log could not be read ({self.JOB.format(5, 11)})"])
+        lines, _, _ = self.why([job], detail_status=1)
+        self.assertEqual(lines[0], f"why cargo-test failed ({self.JOB.format(5, 11)}):")
+        self.assertEqual(len(lines), 4)
+        lines, _, _ = self.why([job], log="")
+        self.assertEqual(lines[1:], ["  its log names no failure"])
+        self.assertEqual(self.why([])[0], [])
+
+    def test_each_job_gets_its_own_answer_in_the_order_given(self):
+        jobs = [{"name": "rust-warnings", "job": "13", "url": "u13"}, {"name": "cargo-test", "job": "11", "url": "u11"}]
+        lines, api, fetched = self.why(jobs)
+        self.assertEqual([line for line in lines if line.startswith("why ")],
+                         ['why rust-warnings failed, at "Run the library\'s unit tests" (u13):',
+                          'why cargo-test failed, at "Run the library\'s unit tests" (u11):'])
+        self.assertEqual([call.args[0] for call in fetched.call_args_list], ["13", "11"])
+
+    def test_a_jobs_log_is_fetched_as_bytes_and_decoded_leniently(self):
+        done = subprocess.CompletedProcess([], 0, stdout=b"a stray \xff byte\n", stderr=None)
+        with patch.object(collab.subprocess, "run", return_value=done) as ran:
+            self.assertEqual(collab.job_log("11"), "a stray \ufffd byte\n")
+        self.assertEqual(ran.call_args.args[0], ["gh", "api", f"repos/{collab.REPOSITORY}/actions/jobs/11/logs"])
+        self.assertNotIn("text", ran.call_args.kwargs)
+        refused = subprocess.CompletedProcess([], 1, stdout=b"Not Found", stderr=None)
+        with patch.object(collab.subprocess, "run", return_value=refused):
+            self.assertIsNone(collab.job_log("11"))
+
+    def printed(self, function, *args):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            result = function(*args)
+        return result, out.getvalue().splitlines()
+
+    def test_ship_explains_only_what_binds(self):
+        rows = [self.row("published-build", job=10), self.row("rust-warnings", job=13), self.row("cargo-test", job=11)]
+        with patch.object(collab, "why_failed", return_value=["why …", "  FAIL x"]) as why:
+            _, lines = self.printed(collab.explain_failed_checks, rows)
+        self.assertEqual(lines, ["why …", "  FAIL x"])
+        self.assertEqual([job["name"] for job in why.call_args.args[0]], ["rust-warnings", "cargo-test"])
+        for name in (*collab.REQUIRED_CHECKS, *collab.FOLDED_CHECKS):
+            with self.subTest(name=name), patch.object(collab, "why_failed", return_value=[]) as why:
+                collab.explain_failed_checks([self.row(name)])
+                self.assertEqual([job["name"] for job in why.call_args.args[0]], [name])
+
+    def test_a_reason_that_cannot_be_read_never_hides_the_verdict(self):
+        """`ship` is about to say the gate failed; nothing here may raise
+        in its place."""
+        for error in (collab.CommandError("gh failed"), json.JSONDecodeError("bad", "", 0),
+                      OSError("no gh"), KeyError("job")):
+            with self.subTest(error=error), patch.object(collab, "why_failed", side_effect=error):
+                _, lines = self.printed(collab.explain_failed_checks, [self.row("cargo-test")])
+                self.assertEqual(len(lines), 1)
+                self.assertTrue(lines[0].startswith("note: the reason could not be read ("), lines)
+                self.assertIn("python3 tools/civvis_collab.py why", lines[0])
+
+    def command(self, *argv, pr=None, run_jobs=None):
+        args = collab.build_parser().parse_args(["why", *argv])
+        self.assertIs(args.func, collab.why_command)
+        patches = {
+            "gh_json": mock.Mock(return_value=pr),
+            "current_pr": mock.Mock(return_value=pr),
+            "repo_root": mock.Mock(return_value=Path("/repo")),
+            "failed_jobs_of_run": mock.Mock(return_value=run_jobs or []),
+            "why_failed": mock.Mock(side_effect=lambda jobs: [f"why {job['name']} failed" for job in jobs]),
+        }
+        with mock.patch.multiple(collab, **patches):
+            code, lines = self.printed(args.func, args)
+        self.assertEqual(code, 0)
+        return lines, patches
+
+    def test_why_reads_this_tasks_pull_request_unless_told_another(self):
+        pr = {"number": 7, "statusCheckRollup": [self.row("cargo-test"), self.row("scope", "SUCCESS", job=2)]}
+        lines, calls = self.command(pr=pr)
+        self.assertEqual(lines, ["why cargo-test failed"])
+        calls["current_pr"].assert_called_once_with(Path("/repo"))
+        calls["gh_json"].assert_not_called()
+        lines, calls = self.command("--pr", "7", pr=pr)
+        self.assertEqual(lines, ["why cargo-test failed"])
+        calls["current_pr"].assert_not_called()
+        self.assertEqual(calls["gh_json"].call_args.args[0][:3], ("pr", "view", "7"))
+        self.assertIn("statusCheckRollup", calls["gh_json"].call_args.args[0][-1])
+
+    def test_why_says_so_when_nothing_has_failed(self):
+        green = {"number": 7, "statusCheckRollup": [self.row("cargo-test", "SUCCESS")]}
+        self.assertEqual(self.command(pr=green)[0], ["no check of PR #7 has failed"])
+        waiting = {"number": 7, "statusCheckRollup": [
+            self.row("cargo-test", "", status="IN_PROGRESS"), self.row("scope", "", job=2, status="QUEUED"),
+            self.row("paired-cost", "SUCCESS", job=3)]}
+        self.assertEqual(self.command(pr=waiting)[0], ["no check of PR #7 has failed (2 still at work)"])
+        self.assertEqual(self.command(pr={"number": 7})[0], ["no check of PR #7 has failed"])
+        self.assertEqual(self.command("--run", "5")[0], ["no check of run 5 has failed"])
+
+    def test_why_reads_a_run_by_its_id_or_its_address(self):
+        jobs = [{"name": "published-build", "job": "14", "url": "u"}]
+        for said in ("49105045112", " 49105045112 ",
+                     "https://github.test/o/r/actions/runs/49105045112",
+                     "https://github.test/o/r/actions/runs/49105045112/job/151051661130",
+                     "https://github.test/o/r/actions/runs/49105045112/attempts/2"):
+            with self.subTest(said=said):
+                lines, calls = self.command("--run", said, run_jobs=jobs)
+                self.assertEqual(lines, ["why published-build failed"])
+                calls["failed_jobs_of_run"].assert_called_once_with("49105045112")
+                calls["current_pr"].assert_not_called()
+        for said in ("main", "https://github.test/o/r/pull/7382", "12a"):
+            with self.subTest(said=said), self.assertRaisesRegex(collab.CommandError, "not a run id"):
+                self.command("--run", said)
+
+
+class StartSharesTheCheckoutTests(unittest.TestCase):
+    """`start` makes the worktree empty and has it filled, unless told `--plain`."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.base = Path(folder.name).resolve()
+        self.root = self.base / "clone"
+        self.root.mkdir()
+
+    def start(self, *argv):
+        """`start` with everything that leaves this process stubbed out;
+        returns the calls in order and what was printed."""
+        order = []
+
+        def git(repo, *args, **kwargs):
+            order.append(args[0] if args[0] != "worktree" else " ".join(args[:3]))
+            return "machine"
+
+        def populate(root, worktree):
+            order.append("populate")
+            self.assertEqual((root, worktree.parent), (self.root, self.base))
+            return self.shared
+
+        created = subprocess.CompletedProcess((), 0, stdout="https://github.test/pull/9\n", stderr="")
+        out = io.StringIO()
+        with mock.patch.object(collab, "repo_root", return_value=self.root), \
+                mock.patch.object(collab.shutil, "which", return_value="gh"), \
+                mock.patch.object(collab, "run", return_value=created), \
+                mock.patch.object(collab, "git", side_effect=git), \
+                mock.patch.object(collab, "existing_pr_claims", return_value=[]), \
+                mock.patch.object(collab, "configure_clone"), \
+                mock.patch.object(collab, "impersonal_identity", return_value=False), \
+                mock.patch.object(collab, "install_push_guard"), \
+                mock.patch.object(collab, "install_managed_services"), \
+                mock.patch.object(collab, "refresh_repository", return_value={}), \
+                mock.patch.object(collab, "red_on_main", return_value=["note: main is red"]), \
+                mock.patch.object(collab, "populate_worktree", side_effect=populate), \
+                contextlib.redirect_stdout(out):
+            code = collab.main(["start", "share-it", "--machine", "machine", "--agent", "tester",
+                                "--parent", str(self.base), *argv])
+        self.assertEqual(code, 0, out.getvalue())
+        return order, out.getvalue().splitlines()
+
+    shared = "disk:     shared"
+
+    def test_start_fills_an_empty_worktree_and_says_so_with_the_rest(self):
+        for paths in (("--path", "src/game.rs"), ("--path", "docs/a.md", "--path", "tools/x.py")):
+            with self.subTest(paths=paths):
+                order, lines = self.start(*paths)
+                made = order.index("worktree add --no-checkout")
+                self.assertEqual(order[made:made + 3], ["worktree add --no-checkout", "populate", "commit"])
+                self.assertEqual([line.split(":")[0] for line in lines],
+                                 ["worktree", "branch", "draft PR", "disk", "note"])
+                self.assertEqual(lines[3], "disk:     shared")
+
+    def test_nothing_shared_is_nothing_said(self):
+        self.shared = None
+        order, lines = self.start("--path", "src/game.rs")
+        self.assertIn("populate", order)
+        self.assertEqual([line.split(":")[0] for line in lines], ["worktree", "branch", "draft PR", "note"])
+
+    def test_plain_is_gits_own_checkout(self):
+        order, lines = self.start("--path", "src/game.rs", "--plain")
+        made = order.index("worktree add -b")
+        self.assertEqual(order[made:made + 2], ["worktree add -b", "commit"])
+        self.assertNotIn("populate", order)
+        self.assertEqual([line.split(":")[0] for line in lines], ["worktree", "branch", "draft PR", "note"])
+
+
+class RedOnMainTests(unittest.TestCase):
+    """`start` says when `main`'s own run is red."""
+
+    RUN = {"id": 77, "conclusion": "failure", "head_sha": "0123456789abcdef",
+           "html_url": "https://github.test/o/r/actions/runs/77"}
+    JOBS = {"jobs": [
+        {"name": "scope", "conclusion": "success", "steps": []},
+        {"name": "collaboration-policy", "conclusion": "failure", "steps": [
+            {"name": "Run actions/checkout@v4", "conclusion": "success"},
+            {"name": "Test the repository tooling", "conclusion": "failure"},
+            {"name": "Validate branch, ownership, overlap, and commits", "conclusion": "skipped"},
+            {"name": "Post Run actions/checkout@v4", "conclusion": "failure"}]},
+    ]}
+
+    def ask(self, answers):
+        """`red_on_main` against a GitHub that answers each path from `answers`
+        (a prefix of the path -> (status, body))."""
+        asked = []
+
+        def api(path):
+            asked.append(path)
+            for prefix, answer in answers.items():
+                if prefix in path:
+                    return answer
+            return 1, None
+
+        with patch.object(collab, "gh_api_optional", side_effect=api):
+            return collab.red_on_main(), asked
+
+    def test_a_green_main_says_nothing_and_asks_once_a_workflow(self):
+        green = (0, {"workflow_runs": [{**self.RUN, "conclusion": "success"}]})
+        lines, asked = self.ask({"/workflows/": green})
+        self.assertEqual(lines, [])
+        self.assertEqual(len(asked), len(collab.MAIN_WORKFLOWS))
+        for path, workflow in zip(asked, collab.MAIN_WORKFLOWS):
+            self.assertIn(f"/actions/workflows/{workflow}/runs?", path)
+            # The newest finished run of a push to main: one still running is
+            # no verdict, and a pull request's run is not main's.
+            for said in ("branch=main", "event=push", "status=completed", "per_page=1"):
+                self.assertIn(said, path)
+
+    def test_a_red_run_is_named_with_the_job_and_step_that_failed(self):
+        lines, asked = self.ask({
+            "/workflows/collaboration-policy.yml/": (0, {"workflow_runs": [self.RUN]}),
+            "/workflows/tests.yml/": (0, {"workflow_runs": [{**self.RUN, "conclusion": "success"}]}),
+            "/runs/77/jobs": (0, self.JOBS)})
+        (line,) = lines
+        self.assertTrue(line.startswith(
+            'note: main is red: collaboration-policy at "Test the repository tooling" '
+            "failed on 012345678 (https://github.test/o/r/actions/runs/77). "), line)
+        self.assertIn("that repair is worth a task of its own", line)
+        self.assertIn("`python3 tools/civvis_collab.py why --run 77` says what failed. ", line)
+        self.assertNotIn("scope", line)
+        self.assertEqual(len(asked), 3)
+
+    def test_both_workflows_red_are_both_said(self):
+        red = (0, {"workflow_runs": [self.RUN]})
+        lines, _ = self.ask({"/workflows/": red, "/runs/77/jobs": (0, self.JOBS)})
+        self.assertEqual(len(lines), 2)
+
+    def test_a_run_whose_jobs_cannot_be_read_is_still_said(self):
+        lines, _ = self.ask({"/workflows/collaboration-policy.yml/": (0, {"workflow_runs": [self.RUN]}),
+                             "/workflows/tests.yml/": (0, {"workflow_runs": []})})
+        (line,) = lines
+        self.assertIn("main is red: collaboration-policy.yml failed on 012345678", line)
+
+    def test_only_a_failure_counts_and_an_unanswered_question_is_silence(self):
+        for conclusion in ("success", "cancelled", "skipped", "timed_out", None):
+            with self.subTest(conclusion=conclusion):
+                lines, _ = self.ask({"/workflows/": (0, {"workflow_runs": [{**self.RUN, "conclusion": conclusion}]})})
+                self.assertEqual(lines, [])
+        for answer in ((1, None), (0, None), (0, {}), (0, {"workflow_runs": []}),
+                       (1, {"workflow_runs": [self.RUN]})):
+            with self.subTest(answer=answer):
+                lines, _ = self.ask({"/workflows/": answer})
+                self.assertEqual(lines, [])
+
+    def test_start_says_it_after_the_claim_is_made(self):
+        """Read from the source: `start` creates a worktree and a pull
+        request, which a unit test should not."""
+        source = Path(collab.__file__).read_text(encoding="utf-8")
+        start = source[source.index("def start_task("):source.index("\n\n\n", source.index("def start_task("))]
+        self.assertIn("    for line in red_on_main():\n"
+                      "        print(line)\n"
+                      "    return 0", start)
+        self.assertLess(start.index('    print(f"draft PR: {result.stdout.strip()}")\n'),
+                        start.index("    for line in red_on_main():\n"))
+
+
+class NameSetMergeTests(unittest.TestCase):
+    """`ship` merges a one-line set of names as a set."""
+
+    LIST = "deploy/live-force-on.txt"
+
+    def test_a_name_either_side_added_is_kept_and_one_either_side_removed_is_gone(self):
+        merge = collab.merged_name_set
+        self.assertEqual(merge("a,b\n", "a,b,c\n", "a,b,d\n"), "a,b,c,d\n")
+        self.assertEqual(merge("a,b\n", "a,b,c\n", "a,b,c\n"), "a,b,c\n", "the same name twice")
+        self.assertEqual(merge("a,b,c\n", "a,c\n", "a,b,c,d\n"), "a,c,d\n", "removed on one side")
+        self.assertEqual(merge("a,b,c\n", "a,c\n", "a,c\n"), "a,c\n", "removed on both")
+        self.assertEqual(merge("a,b,c\n", "a,b\n", "b,c\n"), "b\n", "one removal a side")
+        self.assertEqual(merge("a,b\n", "a,b-2\n", "a,b,c\n"), "a,b-2,c\n", "a version replaced")
+        self.assertEqual(merge("a\n", "a\n", "a,b\n"), "a,b\n", "one side unchanged")
+        self.assertEqual(merge("b\n", "a,b\n", "b,z\n"), "a,b,z\n", "sorted where they land")
+        # Neither side's order of events matters.
+        self.assertEqual(merge("a,b\n", "a,b,d\n", "a,b,c\n"), merge("a,b\n", "a,b,c\n", "a,b,d\n"))
+
+    def test_any_other_form_is_refused(self):
+        merge = collab.merged_name_set
+        good = "a,b\n"
+        self.assertEqual(merge(good, good, good), good)
+        for name, bad in (("two lines", "a\nb\n"), ("no newline at the end", "a,b"),
+                          ("a blank line after", "a,b\n\n"), ("unsorted", "b,a\n"),
+                          ("a name twice", "a,a,b\n"), ("a space", "a, b\n"),
+                          ("a comment", "# armed\n"), ("an upper-case name", "A,b\n"),
+                          ("an empty name", "a,,b\n"), ("a trailing comma", "a,b,\n"),
+                          ("a carriage return", "a,b\r\n"), ("an empty file", ""),
+                          ("an empty line", "\n"), ("conflict markers", "<<<<<<< HEAD\n")):
+            for at in range(3):
+                sides = [good, good, good]
+                sides[at] = bad
+                with self.subTest(form=name, side=at):
+                    self.assertIsNone(merge(*sides))
+        # A merge that would leave nothing is not one this tool writes.
+        self.assertIsNone(merge("a,b\n", "a\n", "b\n"))
+
+    def test_the_live_list_is_in_the_form_the_merge_writes(self):
+        """If this fails the file has changed shape: either restore one sorted
+        line of unique names, or take it out of `MERGED_AS_NAME_SETS` and
+        teach its readers and this merge the new form together."""
+        root = Path(__file__).resolve().parent.parent
+        self.assertEqual(collab.MERGED_AS_NAME_SETS, (self.LIST,))
+        for name in collab.MERGED_AS_NAME_SETS:
+            text = (root / name).read_text(encoding="utf-8")
+            self.assertEqual(collab.merged_name_set(text, text, text), text, name)
+            self.assertGreater(text.count(","), 100, "the list every live seat is armed from")
+
+    def git(self, repo, *args):
+        return subprocess.run(("git", "-C", str(repo), *args), check=True,
+                              capture_output=True, text=True).stdout.strip()
+
+    def repo(self, root, mine, theirs, *, base="alpha,gamma\n", source=None):
+        """A task branch and a main that each rewrite the list (None deletes
+        it); `source` is a second file both rewrite differently."""
+        self.git(root.parent, "init", "--initial-branch=main", str(root))
+        self.git(root, "config", "user.email", "merge@example.invalid")
+        self.git(root, "config", "user.name", "Merge Test")
+        (root / "deploy").mkdir()
+        (root / "src").mkdir()
+        (root / self.LIST).write_text(base, encoding="utf-8")
+        (root / "src" / "game.rs").write_text("base\n", encoding="utf-8")
+        self.git(root, "add", "-A")
+        self.git(root, "commit", "-m", "seed")
+        for branch, text in (("task", mine), ("main", theirs)):
+            self.git(root, "checkout", "-b" if branch == "task" else "-q", branch)
+            if text is None:
+                (root / self.LIST).unlink()
+            else:
+                (root / self.LIST).write_text(text, encoding="utf-8")
+            if source:
+                (root / "src" / "game.rs").write_text(f"{branch}\n", encoding="utf-8")
+            self.git(root, "add", "-A")
+            self.git(root, "commit", "-m", branch)
+        self.git(root, "checkout", "task")
+        merged = subprocess.run(("git", "-C", str(root), "merge", "--no-edit", "main"),
+                                capture_output=True, text=True)
+        self.assertNotEqual(merged.returncode, 0, "the fixture must actually conflict")
+
+    def settle(self, root):
+        with contextlib.redirect_stdout(io.StringIO()) as said:
+            collab.settle_merge_conflict(root, "CONFLICT in the fixture")
+        return said.getvalue()
+
+    def test_two_branches_that_each_arm_a_gene_merge_without_the_author(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "repo"
+            self.repo(root, "alpha,beta,gamma\n", "alpha,delta\n")
+            self.assertEqual(collab.settleable_conflicts(root), [self.LIST])
+            said = self.settle(root)
+            self.assertIn(f"merging {self.LIST} as a set", said)
+            # beta and delta were added; gamma was removed on main.
+            self.assertEqual((root / self.LIST).read_text(), "alpha,beta,delta\n")
+            self.assertEqual(self.git(root, "status", "--porcelain"), "")
+            self.assertEqual(len(self.git(root, "rev-list", "--parents", "-1", "HEAD").split()), 3)
+
+    def test_a_list_that_cannot_be_merged_as_a_set_is_handed_back_as_git_left_it(self):
+        for name, mine, theirs in (("a second line", "alpha,beta,gamma\n# why\n", "alpha,delta\n"),
+                                   ("unsorted", "alpha,gamma,beta\n", "alpha,delta,gamma\n"),
+                                   ("deleted on one side", None, "alpha,delta,gamma\n")):
+            with self.subTest(case=name), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary) / "repo"
+                self.repo(root, mine, theirs)
+                before = self.git(root, "status", "--porcelain")
+                left = (root / self.LIST).read_bytes() if (root / self.LIST).exists() else None
+                with self.assertRaises(collab.CommandError) as raised:
+                    self.settle(root)
+                self.assertIn("resolve this task worktree", str(raised.exception))
+                self.assertEqual(self.git(root, "status", "--porcelain"), before)
+                self.assertEqual(
+                    (root / self.LIST).read_bytes() if (root / self.LIST).exists() else None, left)
+                self.assertTrue((root / ".git" / "MERGE_HEAD").exists())
+
+    def test_a_source_conflict_beside_the_list_leaves_the_list_alone_too(self):
+        """All or nothing: a half-settled tree looks resolved."""
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "repo"
+            self.repo(root, "alpha,beta,gamma\n", "alpha,delta,gamma\n", source=True)
+            self.assertEqual(collab.settleable_conflicts(root), [])
+            left = (root / self.LIST).read_text()
+            self.assertIn("<<<<<<<", left)
+            with self.assertRaises(collab.CommandError):
+                self.settle(root)
+            self.assertEqual((root / self.LIST).read_text(), left)
+            self.assertIn(self.LIST, self.git(root, "diff", "--name-only", "--diff-filter=U"))
+
+    def test_a_list_and_a_generated_document_are_settled_in_one_merge(self):
+        """Six of the ten recorded conflicts in the live list came with one
+        in the gene ranking's evidence beside it."""
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "repo"
+            self.git(root.parent, "init", "--initial-branch=main", str(root))
+            self.git(root, "config", "user.email", "merge@example.invalid")
+            self.git(root, "config", "user.name", "Merge Test")
+            for folder in ("deploy", "docs", "tools", "arms"):
+                (root / folder).mkdir()
+            (root / "tools" / "gen.py").write_text(
+                "import sys\n"
+                "from pathlib import Path\n"
+                "root = Path(__file__).resolve().parent.parent\n"
+                "want = ''.join(sorted(p.name + '\\n' for p in (root / 'arms').iterdir()))\n"
+                "out = root / 'docs' / 'generated.txt'\n"
+                "if '--check' in sys.argv:\n"
+                "    sys.exit(0 if out.read_text() == want else 1)\n"
+                "out.write_text(want)\n", encoding="utf-8")
+            (root / "arms" / "base").write_text("", encoding="utf-8")
+            (root / "docs" / "generated.txt").write_text("base\n", encoding="utf-8")
+            (root / self.LIST).write_text("alpha\n", encoding="utf-8")
+            self.git(root, "add", "-A")
+            self.git(root, "commit", "-m", "seed")
+            for branch, arm in (("task", "mine"), ("main", "theirs")):
+                self.git(root, "checkout", "-b" if branch == "task" else "-q", branch)
+                (root / "arms" / arm).write_text("", encoding="utf-8")
+                (root / "docs" / "generated.txt").write_text(f"base\n{arm}\n", encoding="utf-8")
+                (root / self.LIST).write_text(",".join(sorted(["alpha", arm])) + "\n",
+                                              encoding="utf-8")
+                self.git(root, "add", "-A")
+                self.git(root, "commit", "-m", arm)
+            self.git(root, "checkout", "task")
+            subprocess.run(("git", "-C", str(root), "merge", "--no-edit", "main"),
+                           capture_output=True, text=True)
+            with patch.dict(collab.REGENERATED_ON_MERGE,
+                            {"docs/generated.txt": ("tools/gen.py", "--write")}, clear=True):
+                self.assertEqual(collab.settleable_conflicts(root),
+                                 [self.LIST, "docs/generated.txt"])
+                said = self.settle(root)
+            self.assertLess(said.index("as a set"), said.index("regenerating"),
+                            "the set is merged before anything is generated from the tree")
+            # The merge commit keeps git's own message and says who settled it.
+            message = self.git(root, "log", "-1", "--format=%B")
+            self.assertTrue(message.startswith("Merge branch 'main' into task"), message)
+            self.assertIn(f"Settled by ship: merged {self.LIST} as a set; "
+                          "regenerated docs/generated.txt", message.splitlines())
+            self.assertEqual((root / self.LIST).read_text(), "alpha,mine,theirs\n")
+            self.assertEqual((root / "docs" / "generated.txt").read_text(), "base\nmine\ntheirs\n")
+            self.assertEqual(self.git(root, "status", "--porcelain"), "")
 
 
 # --- Writing about the ownership gate must not switch it off ----------------
@@ -3268,6 +4915,40 @@ class ValidationSectionTests(QuotationFixture):
     def test_an_unticked_box_still_refuses_a_ready_pr(self):
         self.assertTrue(any("must complete every validation checkbox" in e
                             for e in self.ready(body(checked=False))))
+
+    def test_the_two_templates_ask_for_the_same_validation(self):
+        """`start` writes one and GitHub's form offers the other; a task
+        reads whichever it meets. Nothing held them together."""
+        def checklist(text):
+            return [line for line in text.splitlines() if line.startswith("- [ ] ")]
+
+        written = collab.format_claim_body(
+            machine="m", agent="a", task="t", paths=["p"], coordinated=())
+        offered = (Path(collab.__file__).resolve().parents[1] / ".github" / "pull_request_template.md").read_text(encoding="utf-8")
+        self.assertEqual(checklist(offered), checklist(written))
+        self.assertGreater(len(checklist(written)), 1)
+
+    def test_the_test_command_it_asks_for_builds_as_the_gate_builds(self):
+        """The checklist's test command carries every `CARGO_PROFILE_CI_*`
+        setting the gate's unit-test job builds with, and no other.
+
+        ⚠ It carried none while the gate set `CARGO_PROFILE_CI_LTO=off`
+        (#7332), so every local run of the suite built with the profile's
+        thin-local LTO: the same tests, on nearly twice the build.
+        """
+        workflow = (Path(collab.__file__).resolve().parents[1] / ".github" / "workflows" / "tests.yml").read_text(encoding="utf-8")
+        job = workflow[workflow.index("\n  cargo-test:\n"):]
+        job = job[:re.search(r"\n  [a-z][a-z-]*:\n", job[1:]).start() + 1]
+        gate = dict(re.findall(r"^      (CARGO_PROFILE_CI_[A-Z_]+): \"?([^\"\n]+)\"?$", job, re.MULTILINE))
+        self.assertEqual(gate, {"CARGO_PROFILE_CI_LTO": "off"},
+                         "the gate's settings changed: change the checklist's command with them")
+        written = collab.format_claim_body(
+            machine="m", agent="a", task="t", paths=["p"], coordinated=())
+        commands = [line for line in written.splitlines() if "cargo test" in line]
+        self.assertEqual(len(commands), 1, commands)
+        asked = dict(re.findall(r"(CARGO_PROFILE_CI_[A-Z_]+)=(\S+)", commands[0]))
+        self.assertEqual(asked, gate)
+        self.assertIn(" cargo test --profile ci --locked`", commands[0])
 
     def test_the_required_count_follows_the_template(self):
         template = collab.format_claim_body(

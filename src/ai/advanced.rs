@@ -57,11 +57,16 @@ mod defender_gold_outlasts_the_full_garrison_tests;
 mod defensive_apostle;
 /// `fortify-waits-a-turn`: see `advanced/fortify_waits_a_turn.rs`.
 mod fortify_waits_a_turn;
+/// `frame-steps-past-a-refusal`: see `advanced/frame_steps_past_a_refusal.rs`.
+mod frame_steps_past_a_refusal;
 mod native_capital_air_cover;
 mod native_capital_workshop_commitment;
 /// `purchases-and-founds-go-once-a-turn`: see
 /// `advanced/purchases_and_founds_go_once_a_turn.rs`.
 mod purchases_and_founds_go_once_a_turn;
+/// `sim-seat-reads-the-settler-lens`: see
+/// `advanced/sim_seat_reads_the_settler_lens.rs`.
+mod sim_seat_reads_the_settler_lens;
 
 /// The diplomatic turn: deals, alliances, war openings, the World Congress,
 /// envoys and spies. See `advanced/diplomacy.rs`.
@@ -7509,11 +7514,21 @@ pub struct AdvancedAi {
     /// near the capital. See `advanced/duel_war_learns_the_castle_2.rs`.
     /// Opt-in.
     duel_war_learns_the_castle_2: bool,
+    /// `captives-come-home-3`: version 3 of the family, carrying versions 1
+    /// and 2. While a rival races to space, the ransom ceiling counts half our
+    /// net Gold a turn at the mod's 25-turn book. See
+    /// `advanced/captives_come_home.rs`. Off by default.
+    captives_come_home_3: bool,
     /// `delegated-settler-asks-the-walker`: the delegated city governor
     /// starts a Settler only from a city the site gate would admit one from.
     /// Opt-in gene; see `advanced/delegated_settler_asks_the_walker.rs`.
     delegated_settler_asks_the_walker: bool,
     // ---- append: e-f ------------------------------------------------
+    /// `frame-steps-past-a-refusal`: on the turn's last frame a refused
+    /// ordinary order is skipped and the rest of the frame runs, instead of
+    /// the refusal dropping every order behind it. See
+    /// `advanced/frame_steps_past_a_refusal.rs`. Off by default.
+    frame_steps_past_a_refusal: bool,
     /// `faith-strike-wipes-the-spreaders`: declare on a rival faith on the
     /// turn several of its spreaders can be condemned at once. See
     /// `advanced/faith_strike.rs`. Opt-in.
@@ -7547,6 +7562,10 @@ pub struct AdvancedAi {
     /// yields once a Settler has walked fifteen turns. See
     /// `advanced/fog_yields_stranded.rs`. Off by default.
     fog_yields_to_a_stranded_settler: bool,
+    /// `fog-yields-to-a-stranded-settler-2`: version one's yield, for the
+    /// sites around the stranded Settler only. See
+    /// `advanced/fog_yields_stranded.rs`. Off by default.
+    fog_yields_to_a_stranded_settler_2: bool,
     /// `early-route-feeds-production`: within about 100 Online turns a
     /// route's Production outbids the foreign-Gold premium. See
     /// `advanced/early_route_production.rs`. Off by default.
@@ -8184,6 +8203,14 @@ pub struct AdvancedAi {
     /// Settler's home anchor stable after another Settler founds a city while
     /// it is still walking. Unit-keyed and remapped with the live bridge.
     early_settler_homes: BTreeMap<u32, Pos>,
+    /// Settlers `stranded-settler-leaves-the-corridor` released from their
+    /// early corridor. `remember_early_settler_home` anchors any Settler that
+    /// stands in the one-city capital and has no home yet, so without this the
+    /// release was undone the next turn for a Settler released IN the capital:
+    /// live Immortal civvis-t1*-20261212T171044Z logged the release at the
+    /// capital (46,18) on every turn from 25 to 55 and held one city at turn 50.
+    /// Unit-keyed and remapped with the live bridge; filled only by that gene.
+    early_settler_released: BTreeSet<u32>,
     /// `first-granary-reserve-3`: version one's rule (population within one
     /// of housing, no Granary) reaches the delegated city governor too, and an
     /// Aqueduct follows the Granary while the city is still housing-bound. See
@@ -8901,6 +8928,10 @@ pub struct AdvancedAi {
     /// `holdable-land-outwaits-the-queue`: the turn the claim's current run
     /// of queue-held refusals began. Kept only with the gene on.
     holdable_land_queue_wait: std::cell::Cell<Option<u32>>,
+    /// `handed-lane-keeps-the-competition`: a seat handed the Diplomatic
+    /// lane keeps the racer's competition claim. See
+    /// `advanced/diplo_competition_claim.rs`. Opt-in.
+    handed_lane_keeps_the_competition: bool,
     // ---- append: l-o ------------------------------------------------
     /// `opening-builder-keeps-the-defender-gold`: the opening Builder purchase
     /// leaves the watched capital's defender Gold in the bank. See
@@ -8912,6 +8943,9 @@ pub struct AdvancedAi {
     /// Paid native queues before the adapter releases foreign production.
     /// City IDs are valid only on this frame's planning clone.
     native_frontier_production_observation: Option<(u32, BTreeMap<u32, f64>)>,
+    /// Opening queues before the native adapter releases foreign production.
+    /// Consumed by this frame's Builder policy check.
+    native_builder_review: Option<builder_policy::BuilderReview>,
     /// Original capital's host queue before any production is paused on the
     /// planning clone. The interceptor only claims a genuinely open slot.
     native_capital_ground_queue_observation: Option<(u32, u32, bool)>,
@@ -9865,6 +9899,11 @@ pub struct AdvancedAi {
     /// The campaign maxims' state between turns: lent weights, the strategy in
     /// force, the wars' ages. See `advanced/napoleon_campaign.rs`.
     napoleon_campaign: napoleon_campaign::CampaignState,
+    /// `outgunned-peace-learns-the-upgrade-3`: version 1's peace arm, also
+    /// read for a neighbour whose public technology count leads ours by five,
+    /// off a Science race. See
+    /// `advanced/outgunned_peace_learns_the_upgrade_3.rs`. Opt-in.
+    outgunned_peace_learns_the_upgrade_3: bool,
     // ---- append: p-r ------------------------------------------------
     /// `plaza-waits-for-the-backlog-builder`: the Science Plaza's claims leave
     /// a city's queue to the worked backlog's held Builder. See
@@ -10428,6 +10467,11 @@ pub struct AdvancedAi {
     /// spreaders kept home, and (faithless) the homeland pass. See
     /// `AdvancedAi::religion_seat_or_domination`. Off by default.
     religion_seat_defends_its_faith: bool,
+    /// `religion-seat-enhances-before-the-inquisition`: a Religion seat's
+    /// Apostle evangelizes the missing beliefs before the defensive
+    /// Inquisition while no rival faith holds a city of ours. See
+    /// `advanced/religion_seat_enhances_before_the_inquisition.rs`. Opt-in.
+    religion_seat_enhances_before_the_inquisition: bool,
     /// `retainers-garrison-the-short-cities`: with Retainers slotted, an idle
     /// soldier garrisons each Amenity-short city. The behaviour lives on
     /// `BasicAi::retainers_garrison_the_short_cities`. Off by default.
@@ -10676,6 +10720,11 @@ pub struct AdvancedAi {
     /// `advanced/religion_seat_builds_the_worship_house.rs`. Opt-in.
     religion_seat_builds_the_worship_house: bool,
     // ---- append: s-s ------------------------------------------------
+    /// `sim-seat-reads-the-settler-lens`: the observed seat's view reads the
+    /// board's settler lens while it holds a Settler, as the live seat reads
+    /// Civilization VI's. See `advanced/sim_seat_reads_the_settler_lens.rs`.
+    /// Off by default.
+    sim_seat_reads_the_settler_lens: bool,
     /// Opt-in gene `space-person-is-worth-the-wait`: a Science seat passes on
     /// a non-space Atomic or Information era Engineer or Scientist while a
     /// space-race person of the class is still to come. See
@@ -11852,6 +11901,11 @@ pub struct AdvancedAi {
     /// ground corps forecasts a capture. See
     /// `advanced/surge_arm_yields_to_the_capture.rs`. Opt-in.
     surge_arm_yields_to_the_capture: bool,
+    /// `statue-claim-counts-to-twenty`: every seat the wonder claim serves
+    /// starts the Statue of Liberty past the 30-turn bar when its four
+    /// points, with the Congress's before it lands, make twenty. See
+    /// `advanced/statue_claim_counts_to_twenty.rs`. Off by default.
+    statue_claim_counts_to_twenty: bool,
     // ---- append: t-z ------------------------------------------------
     /// `unbreachable-capital-yields-the-front`: a finishing capital at full
     /// health behind full walls our land guns cannot breach yields the
@@ -12406,6 +12460,14 @@ pub struct AdvancedAi {
     /// queue. See `advanced/trade_district_spares_the_claimed_zone.rs`.
     /// Opt-in.
     trade_district_spares_the_claimed_zone: bool,
+    /// `winning-capital-calls-every-taker`: the city whose capture wins by
+    /// Domination calls takers from any distance once its walls are down. See
+    /// `advanced/falling_city_takers.rs`. Opt-in.
+    winning_capital_calls_every_taker: bool,
+    /// `diplomatic-lead-takes-the-lane` has handed this seat the Diplomatic
+    /// lane. Set on the retarget and never cleared, like the retarget;
+    /// read only by `handed-lane-keeps-the-competition`.
+    took_the_diplomatic_lane: bool,
     /// `thin-majority-keeps-the-corps`: a rival major that follows our faith
     /// by no more than half its cities plus one keeps its holdouts as campaign
     /// targets. See `advanced/religion_majorities.rs`. Opt-in.
@@ -13280,6 +13342,7 @@ mod chemistry_before_the_rocket;
 /// table and at most three committed side objectives. Opt-in gene
 /// `boost-planner`; see `advanced/boost_planner.rs`.
 mod boost_planner;
+mod builder_policy;
 /// `builder-prices-travel-in-turns`: a Builder prices a walk in the turns it
 /// costs, not in hexes. See `advanced/builder_travel_turns.rs`.
 mod builder_travel_turns;
@@ -13415,6 +13478,9 @@ mod outgunned_peace_learns_the_upgrade;
 /// `outgunned-peace-learns-the-upgrade-2`: see
 /// `advanced/outgunned_peace_learns_the_upgrade_2.rs`.
 mod outgunned_peace_learns_the_upgrade_2;
+/// `outgunned-peace-learns-the-upgrade-3`: see
+/// `advanced/outgunned_peace_learns_the_upgrade_3.rs`.
+mod outgunned_peace_learns_the_upgrade_3;
 /// `outmatched-war-prices-the-army`: see
 /// `advanced/outmatched_war_prices_the_army.rs`.
 mod outmatched_war_prices_the_army;
@@ -14027,6 +14093,9 @@ mod spy_targets;
 mod stacked_shooter_steps_out;
 /// `stacked-soldiers-step-apart`: see `advanced/stacked_soldiers_step_apart.rs`.
 mod stacked_soldiers_step_apart;
+/// `statue-claim-counts-to-twenty`: see
+/// `advanced/statue_claim_counts_to_twenty.rs`.
+mod statue_claim_counts_to_twenty;
 /// `statue-claim-outlasts-the-army-hold`: see
 /// `advanced/statue_claim_outlasts_the_army_hold.rs`.
 mod statue_claim_outlasts_the_army_hold;
@@ -14748,6 +14817,7 @@ impl AdvancedAi {
         self.settler_dead_sites.clear();
         self.settler_last_seen.clear();
         self.early_settler_homes.clear();
+        self.early_settler_released.clear();
         self.hostile_last_seen.clear();
         self.settler_vanished.clear();
         self.forget_taken_civilians();
@@ -14832,6 +14902,11 @@ impl AdvancedAi {
         // longer carries waits for the next reading. Empty with the gene off.
         self.remap_taken_civilian_watch(map);
         self.early_settler_homes = remap(&self.early_settler_homes);
+        self.early_settler_released = self
+            .early_settler_released
+            .iter()
+            .filter_map(|uid| map.get(uid).copied())
+            .collect();
         self.summoned_guard_turn = self
             .summoned_guard_turn
             .iter()
@@ -15035,6 +15110,7 @@ impl AdvancedAi {
             disrupt_from_the_first_landing: false,
             defender_gold_outlasts_the_full_garrison: false,
             // ---- append: e-f ----------------------------------------
+            frame_steps_past_a_refusal: false,
             early_cities_keep_their_distance: false,
             field_reads_the_tile_it_leaves: false,
             exalted_goddess_buys_the_coastal_guard: false,
@@ -15060,6 +15136,7 @@ impl AdvancedAi {
             queue_claim_turns: BTreeMap::new(),
             reserve_garrisons_the_short_cities: false,
             // ---- append: s-s ----------------------------------------
+            sim_seat_reads_the_settler_lens: false,
             science_seat_builds_the_statue: false,
             science_seat_races_the_congress: false,
             science_seat_allies_2: false,
@@ -27088,7 +27165,7 @@ impl AdvancedAi {
         // turns lifts this clause. See `advanced/fog_yields_stranded.rs`.
         if self.frontier_loyalty
             && Self::beyond_loyalty_reach(g, pid, site)
-            && !self.fog_veto_yields(g, pid)
+            && !self.fog_veto_yields(g, pid, site)
         {
             return Some(
                 "it lies beyond the empire's Loyalty reach on ground the seat has not \
@@ -29351,6 +29428,7 @@ impl AdvancedAi {
         // any living-majors reading of this turn.
         self.retire_defeated_majors(g, pid);
         self.turn_start_policies = g.players[pid].policies.clone();
+        let builder_review = self.native_builder_review.take();
         let upkeep_review = self.host_upkeep_review(g, pid);
         let campus_review = self.host_campus_review(g, pid);
         // See `founder_faith` (`founder-spreads-only-its-faith`).
@@ -30609,6 +30687,9 @@ impl AdvancedAi {
         // objective. The final queue and the projected post-movement screen
         // still have to qualify, so the claim cannot displace a defender.
         self.claim_screened_first_campus(g, pid, &plan, screened_first_campus);
+        if let Some(review) = builder_review {
+            self.finish_host_builder_review(g, pid, review);
+        }
         if let Some(review) = upkeep_review {
             self.finish_host_upkeep_review(g, pid, review);
         }
@@ -30796,6 +30877,9 @@ mod religion_seat_charts_the_rivals;
 mod religion_seat_counts_the_pressure;
 /// A drained founder uses upkeep relief before losing its standing army.
 mod religion_seat_cuts_the_upkeep;
+/// `religion-seat-enhances-before-the-inquisition`: see
+/// `advanced/religion_seat_enhances_before_the_inquisition.rs`.
+mod religion_seat_enhances_before_the_inquisition;
 /// `religion-seat-fields-apostles` and `religion-seat-takes-the-faith-beliefs`:
 /// see `advanced/religion_seat_fields_apostles.rs`.
 mod religion_seat_fields_apostles;

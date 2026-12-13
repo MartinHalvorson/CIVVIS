@@ -24,6 +24,12 @@ clock) can fail side by side and pass apart. So a file that fails is run
 again with nothing beside it, and that second verdict is the one that counts:
 red twice is a failure, red then green is reported as a warning that names
 the file and does not fail the run. A file that passes is never run twice.
+
+A passing file's output is not printed, with one exception: a line that is a
+warning or a notice to the workflow (`::warning ...::`, `::notice ...::`).
+A test that lets a pull request through a fault that is on `main` says so
+that way (`test_third_party_notices.py`), and a pass that swallowed the line
+would leave nobody told.
 """
 
 from __future__ import annotations
@@ -177,6 +183,16 @@ def run_all(
     return [results[name] for name in names], only_alone
 
 
+def workflow_messages(output: str) -> list[str]:
+    """The lines of a file's output that speak to the workflow: a warning or
+    a notice, each given once, in the order they were printed."""
+    seen: list[str] = []
+    for line in output.splitlines():
+        if line.startswith(("::warning", "::notice")) and line not in seen:
+            seen.append(line)
+    return seen
+
+
 def report(results: Sequence[Result], only_alone: Sequence[str], *,
            wall: float, jobs: int, say: Callable[[str], None] = print) -> bool:
     """Print the verdict; True when every file passed."""
@@ -186,6 +202,10 @@ def report(results: Sequence[Result], only_alone: Sequence[str], *,
         say(f"===== {result.name} failed (exit {result.returncode}) =====")
         say(result.output.rstrip())
     in_actions = bool(os.environ.get("GITHUB_ACTIONS"))
+    for result in results:
+        if result.passed:
+            for line in workflow_messages(result.output):
+                say(line)
     for name in only_alone:
         note = (f"{name} failed beside the other test files and passed by "
                 "itself: it shares something with another file (a path, a "

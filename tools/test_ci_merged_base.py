@@ -189,6 +189,98 @@ class TheBaseIsTheMainThatWasMergedWith(Fixture):
                 self.assertNotEqual(stopped.exception.code, 0)
 
 
+class TheRunSaysWhichMainItTested(Fixture):
+    """`--notice`: the record `civvis_collab.py ship` reads back."""
+
+    def say(self, repo, event_head, *extra):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = ci_merged_base.main(
+                ["--repo", str(repo), "--notice", "--event-head", event_head, *extra])
+        self.assertEqual(code, 0)
+        self.assertEqual(err.getvalue(), "")
+        return out.getvalue()
+
+    def test_the_gates_checkout_names_the_main_it_is_merged_with(self):
+        limited = self.shallow(self.merge)
+        self.assertEqual(self.say(limited, self.head),
+                         f"::notice title=tested-main::{self.new_main}\n")
+        # The event's base plays no part in it, lagging or not.
+        self.assertEqual(self.say(limited, self.head, "--event-base", self.old_main),
+                         f"::notice title=tested-main::{self.new_main}\n")
+
+    def test_a_checkout_that_is_not_that_merge_records_nothing(self):
+        """Nothing, not a guess: `ship` reads no record as "test again"."""
+        for name, revision, head in (
+            ("the head itself", self.head, self.head),
+            ("main", self.new_main, self.head),
+            ("a merge of some other head", self.merge, self.old_main),
+        ):
+            with self.subTest(name):
+                said = self.say(self.shallow(revision, name.replace(" ", "-")), head)
+                self.assertNotIn("::", said)
+                self.assertIn("nothing to record", said)
+
+    def test_the_pull_requests_own_merge_of_main_records_nothing(self):
+        """A head that is itself "merge `origin/main` before ready" has two
+        parents too, and its first is the branch."""
+        self.git(self.full, "checkout", "feature")
+        self.git(self.full, "merge", "--no-ff", self.new_main, "-m", "Merge main")
+        routine = self.git(self.full, "rev-parse", "HEAD")
+        said = self.say(self.shallow(routine, "routine"), routine)
+        self.assertNotIn("::", said)
+
+    def test_the_base_is_still_required_when_a_base_is_what_is_asked_for(self):
+        with contextlib.redirect_stderr(io.StringIO()) as said:
+            with self.assertRaises(SystemExit) as stopped:
+                ci_merged_base.main(["--repo", str(self.full),
+                                     "--event-head", self.head])
+        self.assertNotEqual(stopped.exception.code, 0)
+        self.assertIn("--event-base is required", said.getvalue())
+
+    def test_a_malformed_head_is_refused_in_this_mode_too(self):
+        with contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit) as stopped:
+                ci_merged_base.main(["--repo", str(self.full), "--notice",
+                                     "--event-head", "HEAD"])
+        self.assertNotEqual(stopped.exception.code, 0)
+
+    def scope_steps(self):
+        job = TESTS.read_text(encoding="utf-8").split("\n  scope:\n", 1)[1]
+        job = job.split("\n  cargo-test:\n", 1)[0]
+        steps = re.split(r"(?m)^      - ", job.split("\n    steps:\n", 1)[1])
+        code = ["\n".join(line for line in step.splitlines()
+                          if not line.lstrip().startswith("#")) for step in steps]
+        # What stands before the first step is the job's own comment.
+        return [step for step in code if step.strip()]
+
+    def test_the_scope_job_says_it_and_only_on_a_pull_request(self):
+        """`scope`, because it is over in seconds: GitHub attaches a job's
+        notices when the job ends, and `ship` has to be able to read one
+        while the gate is still running."""
+        checkout, said = self.scope_steps()[:2]
+        self.assertIn("uses: actions/checkout@v4", checkout)
+        self.assertIn("name: Say which main this run tests", said)
+        self.assertIn("if: github.event_name == 'pull_request'", said)
+        self.assertIn("HEAD_SHA: ${{ github.event.pull_request.head.sha }}", said)
+        self.assertIn(
+            'run: python3 tools/ci_merged_base.py --notice --event-head "$HEAD_SHA"',
+            said)
+        self.assertEqual(TESTS.read_text(encoding="utf-8").count("--notice"), 1,
+                         "one job speaks for the run: the one `ship` reads")
+        self.assertEqual(SPEED.read_text(encoding="utf-8").count("--notice"), 0)
+
+    def test_the_scope_job_checks_out_the_merge_with_the_tool_in_it(self):
+        """The notice is read from the commit the job checked out, so the job
+        must check out GitHub's merge of the pull request: no `ref:`."""
+        checkout = self.scope_steps()[0]
+        self.assertNotIn("ref:", checkout)
+        self.assertIn("tools/ci_merged_base.py", checkout)
+        self.assertNotIn("fetch-depth", checkout,
+                         "one commit deep is enough: the parents are read "
+                         "from the commit object")
+
+
 class TheRustGateAsksAboutThisPullRequestOnly(Fixture):
     """The scope action's own script, run in the shallow clone."""
 

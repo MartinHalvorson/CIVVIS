@@ -225,13 +225,26 @@ pub fn take_turn(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
         view.set_planning_role(crate::game::PlanningRole::Seat);
         block_refused_production(&mut view, refused);
         block_refused_city_sites(&mut view, &ai.refused_city_sites);
+        // `sim-seat-reads-the-settler-lens`: the live seat reads Civilization
+        // VI's settler lens while it holds a Settler; this seat reads the
+        // board's. See `advanced/sim_seat_reads_the_settler_lens.rs`.
+        if ai.sim_seat_reads_the_settler_lens_on()
+            && view.observed_settlement_loyalty.is_none()
+            && game
+                .player_unit_ids(pid)
+                .iter()
+                .any(|uid| game.units[uid].kind == "settler")
+        {
+            view.observed_settlement_loyalty = Some(Arc::new(game.board_settler_lens(pid)));
+        }
         // From here to the end of the frame only the plan writes the view,
         // and it writes it through the routes that drop a kept yield. See
         // `ViewYields`.
         ai.view_yields.begin(&mut view);
         view
     };
-    for _frame in 0..=replan_frames(ai) {
+    let last_frame = replan_frames(ai);
+    for frame in 0..=last_frame {
         if game.current != pid || game.winner.is_some() {
             return;
         }
@@ -312,15 +325,61 @@ pub fn take_turn(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
         } else {
             view.log.since(ordinary_begin).collect()
         };
-        let changed = execute_frame_recorded(
-            game,
-            pid,
-            &finishing,
-            ordinary.into_iter(),
-            &mut executed_movement,
-            &mut refused,
-            &mut ai.refused_city_sites,
-        );
+        // `frame-steps-past-a-refusal`: on the last frame no replan follows,
+        // so a refused order is skipped and the orders behind it still run.
+        // Each runs through the same executor, one at a time; off, or before
+        // the last frame, the frame stops at its first refusal as before.
+        let changed = if frame == last_frame && ai.frame_steps_past_a_refusal_on() {
+            let mut changed = execute_frame_recorded(
+                game,
+                pid,
+                &finishing,
+                std::iter::empty(),
+                &mut executed_movement,
+                &mut refused,
+                &mut ai.refused_city_sites,
+            );
+            // Each order goes through the executor's own per-order step, as
+            // `execute_frame_recorded` sends it. Only a refusal that would
+            // have stopped the frame (`None`) is stepped past and journalled:
+            // a refused deal or economic order never stopped one.
+            let mut stepped = Vec::new();
+            for (seat, action) in ordinary {
+                if game.current != pid || game.winner.is_some() {
+                    break;
+                }
+                if *seat != pid || matches!(action, Action::EndTurn) {
+                    continue;
+                }
+                match execute_observed_action_recorded(
+                    game,
+                    pid,
+                    action,
+                    &mut executed_movement,
+                    &mut refused,
+                    &mut ai.refused_city_sites,
+                ) {
+                    Some(refresh) => changed |= refresh,
+                    None if game.current == pid && game.winner.is_none() => {
+                        changed = true;
+                        stepped.push(action);
+                    }
+                    None => break,
+                }
+            }
+            ai.note_frame_steps_past_a_refusal(game, pid, &stepped);
+            changed
+        } else {
+            execute_frame_recorded(
+                game,
+                pid,
+                &finishing,
+                ordinary.into_iter(),
+                &mut executed_movement,
+                &mut refused,
+                &mut ai.refused_city_sites,
+            )
+        };
         ai.reconcile_observed_movement(game, movement_memory, &executed_movement);
         // The hold drew its posts on the view; a post whose orders the
         // executor did not carry to the board is not held.
@@ -698,6 +757,12 @@ mod refusals_alone_reopen_tests;
 
 #[cfg(test)]
 mod one_replan_per_turn_tests;
+
+#[cfg(test)]
+mod frame_steps_past_a_refusal_tests;
+
+#[cfg(test)]
+mod sim_seat_reads_the_settler_lens_tests;
 
 #[cfg(test)]
 mod exploration_replans_need_a_sighting_tests;
