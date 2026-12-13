@@ -1,0 +1,83 @@
+# Experiment, not for merge. One question: what does `cargo test --profile ci
+# --locked`, the command the pull request template asks every task to run,
+# cost on a developer's machine compared with what the merge gate runs?
+#
+# The two differ by one setting. `[profile.ci]` says `lto = false`, which
+# Cargo reads as thin LTO across the crate's own codegen units. The gate's
+# test jobs turn that off with `CARGO_PROFILE_CI_LTO=off` (#7332), because it
+# nearly doubles the build and the tests gain little from it. Nothing tells a
+# task worktree to do the same, so a local run builds with it on.
+#
+# Measured here on one runner, each way round so that neither order is
+# favoured: the unit-test build and the unit-test run, with the setting as a
+# task worktree has it and as the gate has it.
+name: exp-lto-local
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/exp-lto-local.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: exp-lto-local-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
+    strategy:
+      fail-fast: false
+      matrix:
+        order: ["local gate", "gate local"]
+    env:
+      CARGO_INCREMENTAL: 0
+      CARGO_TERM_COLOR: never
+      RUSTFLAGS: -C link-arg=-fuse-ld=lld
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/rust-gate-toolchain
+      - uses: taiki-e/install-action@nextest
+      - name: Fetch the dependencies, so no build below waits on the network
+        run: cargo fetch --locked
+      - name: Measure
+        run: |
+          set -uo pipefail
+          : > "$RUNNER_TEMP/results.txt"
+          say() { echo "RESULT $*" | tee -a "$RUNNER_TEMP/results.txt"; }
+
+          # one <name>: a build from nothing and a run of the library's unit
+          # tests, in a build directory of its own.
+          one() {
+            local name="$1" start built status
+            export CARGO_TARGET_DIR="$RUNNER_TEMP/target-$name"
+            if [ "$name" = gate ]; then export CARGO_PROFILE_CI_LTO=off; else unset CARGO_PROFILE_CI_LTO; fi
+            start=$(date +%s)
+            cargo nextest run --cargo-profile ci --locked --lib --no-run > "$RUNNER_TEMP/build-$name.txt" 2>&1
+            status=$?
+            built=$(date +%s)
+            say "$name: build $(( built - start )) s (exit $status)"
+            cargo nextest run --cargo-profile ci --locked --lib --no-fail-fast > "$RUNNER_TEMP/run-$name.txt" 2>&1
+            status=$?
+            say "$name: run $(( $(date +%s) - built )) s (exit $status); $(grep -E 'Summary \[' "$RUNNER_TEMP/run-$name.txt" | tail -1 | sed 's/^ *//')"
+            say "$name: build directory $(du -sm "$CARGO_TARGET_DIR" | cut -f1) MB"
+            rm -rf "$CARGO_TARGET_DIR"
+          }
+
+          for name in ${{ matrix.order }}; do
+            echo "== $name"
+            one "$name"
+          done
+
+          echo
+          echo "======== results, order: ${{ matrix.order }}"
+          cat "$RUNNER_TEMP/results.txt"
+          {
+            echo '### Unit tests, order: ${{ matrix.order }}'
+            echo '```'
+            cat "$RUNNER_TEMP/results.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
