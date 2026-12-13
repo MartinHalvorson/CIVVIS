@@ -1,0 +1,82 @@
+name: gate-build-experiment
+
+# An experiment, not a gate, and not for merge. Each job builds one of the Rust
+# gate's nextest targets under one candidate setting and then runs it, and
+# reports the two times, so the choice of what the gate compiles with is made
+# on the hosted runners it runs on rather than on a laptop.
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/gate-build-experiment.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gate-build-experiment-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The library's unit tests: the gate's longest job.
+          - {label: lib-x86-o3,            runner: ubuntu-latest,    select: "--lib", opt: "3", lto: "false", cgu: "16"}
+          - {label: lib-x86-o3-nolto,      runner: ubuntu-latest,    select: "--lib", opt: "3", lto: "off",   cgu: "16"}
+          - {label: lib-x86-o2-nolto,      runner: ubuntu-latest,    select: "--lib", opt: "2", lto: "off",   cgu: "16"}
+          - {label: lib-x86-o1-nolto,      runner: ubuntu-latest,    select: "--lib", opt: "1", lto: "off",   cgu: "16"}
+          - {label: lib-x86-o1,            runner: ubuntu-latest,    select: "--lib", opt: "1", lto: "false", cgu: "16"}
+          - {label: lib-x86-o3-nolto-c64,  runner: ubuntu-latest,    select: "--lib", opt: "3", lto: "off",   cgu: "64"}
+          - {label: lib-arm-o3,            runner: ubuntu-24.04-arm, select: "--lib", opt: "3", lto: "false", cgu: "16"}
+          - {label: lib-arm-o3-nolto,      runner: ubuntu-24.04-arm, select: "--lib", opt: "3", lto: "off",   cgu: "16"}
+          - {label: lib-arm-o1-nolto,      runner: ubuntu-24.04-arm, select: "--lib", opt: "1", lto: "off",   cgu: "16"}
+          # Every other test target: the second longest.
+          - {label: targets-x86-o3,        runner: ubuntu-latest,    select: "--bins --test '*'", opt: "3", lto: "false", cgu: "16"}
+          - {label: targets-x86-o3-nolto,  runner: ubuntu-latest,    select: "--bins --test '*'", opt: "3", lto: "off",   cgu: "16"}
+          - {label: targets-arm-o3,        runner: ubuntu-24.04-arm, select: "--bins --test '*'", opt: "3", lto: "false", cgu: "16"}
+    name: ${{ matrix.label }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    env:
+      CARGO_INCREMENTAL: 0
+      RUSTFLAGS: -C link-arg=-fuse-ld=lld
+      CARGO_PROFILE_CI_OPT_LEVEL: ${{ matrix.opt }}
+      CARGO_PROFILE_CI_LTO: ${{ matrix.lto }}
+      CARGO_PROFILE_CI_CODEGEN_UNITS: ${{ matrix.cgu }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install lld with a resilient Ubuntu mirror
+        run: bash .github/scripts/install-apt-packages.sh lld
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: cargo-ci-deps-${{ runner.os }}-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: |
+            cargo-ci-deps-${{ runner.os }}-
+      - uses: taiki-e/install-action@nextest
+      - name: The runner
+        run: |
+          nproc
+          grep -m1 -E 'model name|CPU part' /proc/cpuinfo || true
+          free -g | sed -n 2p
+      - name: Build
+        run: |
+          start=$(date +%s)
+          cargo nextest run --cargo-profile ci --locked ${{ matrix.select }} --no-run
+          echo "BUILD_SECONDS=$(( $(date +%s) - start ))" >> "$GITHUB_ENV"
+      - name: Run
+        run: |
+          start=$(date +%s)
+          cargo nextest run --cargo-profile ci --locked ${{ matrix.select }} --no-fail-fast 2>&1 | tail -40
+          echo "RUN_SECONDS=$(( $(date +%s) - start ))" >> "$GITHUB_ENV"
+      - name: Report
+        if: always()
+        run: |
+          echo "RESULT ${{ matrix.label }} build=${BUILD_SECONDS:-?}s run=${RUN_SECONDS:-?}s" | tee -a "$GITHUB_STEP_SUMMARY"
