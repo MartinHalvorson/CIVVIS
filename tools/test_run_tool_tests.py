@@ -173,6 +173,62 @@ class ARedFileIsARedRun(unittest.TestCase):
         self.assertFalse(result("test_x.py", runner.NO_TESTS_RAN, tests=4).passed)
 
 
+class APassStillSaysWhatItWasAskedToSay(unittest.TestCase):
+    """A warning a passing test gives the workflow is not swallowed with the
+    rest of its output."""
+
+    WARNS = """
+        import unittest
+        class T(unittest.TestCase):
+            def test_lets_it_through(self):
+                print("chatter nobody needs")
+                print("::warning title=main is broken::README.md on main ends with `## Play`")
+                print("::warning title=main is broken::README.md on main ends with `## Play`")
+                print("  ::warning::indented, so not a command")
+                self.skipTest("main is at fault")
+            def test_notes(self):
+                print("::notice title=tested-main::abc")
+                print("::error::a passing file does not get to fail the run this way")
+    """
+
+    def run_tree(self, files: dict):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        tools = tree(Path(directory.name), files)
+        lines: list[str] = []
+        results, only_alone = runner.run_all(
+            runner.test_files(tools), jobs=2, say=lines.append,
+            run=lambda name: runner.run_one(name, tools=tools))
+        passed = runner.report(results, only_alone, wall=1.0, jobs=2, say=lines.append)
+        return passed, lines
+
+    def test_a_warning_from_a_passing_file_is_printed_once_and_nothing_else_of_it_is(self):
+        passed, lines = self.run_tree({"test_a.py": PASSING, "test_w.py": self.WARNS})
+        self.assertTrue(passed)
+        self.assertEqual(
+            [line for line in lines if "::" in line],
+            ["::warning title=main is broken::README.md on main ends with `## Play`",
+             "::notice title=tested-main::abc"])
+        self.assertFalse(any("chatter" in line for line in lines))
+        self.assertEqual(lines[-1], "OK")
+
+    def test_a_failing_file_prints_everything_as_before_and_no_line_twice(self):
+        both = self.WARNS.rstrip() + "\n            def test_bad(self): self.fail('the reason')\n"
+        passed, lines = self.run_tree({"test_w.py": both})
+        self.assertFalse(passed)
+        said = "\n".join(lines)
+        self.assertIn("chatter nobody needs", said)
+        self.assertEqual(said.count("::notice title=tested-main::abc"), 1)
+
+    def test_only_whole_lines_that_begin_a_command_count(self):
+        messages = runner.workflow_messages
+        self.assertEqual(messages(""), [])
+        self.assertEqual(messages("ok\n.\nRan 1 test\n"), [])
+        self.assertEqual(messages("a\n::warning::x\nb\n::notice::y\n::warning::x\n"),
+                         ["::warning::x", "::notice::y"])
+        self.assertEqual(messages("say ::warning::x\n ::warning::x\n::error::x\n::debug::x\n"), [])
+
+
 class AFailureIsSettledAlone(unittest.TestCase):
     def settle(self, verdicts: dict):
         """`verdicts` maps a name to its exit statuses, in the order run."""

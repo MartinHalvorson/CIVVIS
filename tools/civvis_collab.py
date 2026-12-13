@@ -3326,7 +3326,58 @@ def start_task(args: argparse.Namespace) -> int:
     print(f"worktree: {worktree}")
     print(f"branch:   {branch}")
     print(f"draft PR: {result.stdout.strip()}")
+    for line in red_on_main():
+        print(line)
     return 0
+
+
+#: The workflows whose runs on a push to `main` say whether `main` itself is
+#: sound.
+MAIN_WORKFLOWS = ("collaboration-policy.yml", "tests.yml")
+
+
+def red_on_main() -> List[str]:
+    """One line for each of `main`'s own runs that failed, newest run only.
+
+    ★ A FAULT THAT ONLY `main` HAS NEEDS SOMEBODY TO BE TOLD. The README is
+    edited on `main` directly, and the checks that read it hold a pull request
+    to it only when the pull request changes it
+    (`tools/test_third_party_notices.py`, `beta/battle_page_test.py`): one
+    such edit used to fail the required check of every open pull request
+    (48 failures on about 30 branches on 2026-12-13), which stopped the fleet
+    and was also the only way anybody learned of it. Now `main`'s own run
+    goes red and pull requests pass, so the start of a task says so instead.
+
+    Empty when all is well and empty when GitHub could not be asked: this is
+    a word at the start of a task, never a reason to refuse one.
+    """
+    lines: List[str] = []
+    for workflow in MAIN_WORKFLOWS:
+        status, listed = gh_api_optional(
+            f"repos/{REPOSITORY}/actions/workflows/{workflow}/runs"
+            f"?branch={DEFAULT_BRANCH}&event=push&status=completed&per_page=1"
+        )
+        runs = [] if status else (listed or {}).get("workflow_runs") or []
+        if not runs or runs[0].get("conclusion") != "failure":
+            continue
+        newest = runs[0]
+        status, listed = gh_api_optional(
+            f"repos/{REPOSITORY}/actions/runs/{newest.get('id')}/jobs?per_page=100"
+        )
+        failed = []
+        for job in ([] if status else (listed or {}).get("jobs") or []):
+            if job.get("conclusion") != "failure":
+                continue
+            steps = [step.get("name") for step in job.get("steps") or []
+                     if step.get("conclusion") == "failure"]
+            failed.append(f"{job.get('name')} at \"{steps[0]}\"" if steps else str(job.get("name")))
+        lines.append(
+            f"note: {DEFAULT_BRANCH} is red: "
+            + (", ".join(failed) or workflow)
+            + f" failed on {str(newest.get('head_sha') or '')[:9]} ({newest.get('html_url')}). "
+            "If no open pull request repairs it, that repair is worth a task of its own."
+        )
+    return lines
 
 
 def parse_worktrees(raw: str) -> List[Dict[str, str]]:
