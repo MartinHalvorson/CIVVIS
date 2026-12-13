@@ -219,9 +219,15 @@ pub fn take_turn(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
         let (finishing, ordinary_begin) = plan_frame(ai, &mut view, pid, &mapped);
         ai.view_yields.count(&view);
         // Governor preferences are player decisions, not predicted resources.
-        game.players[pid].citizen_food_bias = view.players[pid].citizen_food_bias;
-        game.players[pid].city_directives = view.players[pid].city_directives.clone();
-        game.board_written();
+        // Guard against unchanged values so we neither COW-clone `Player` nor
+        // wipe kept yields when the plan left governor preferences untouched.
+        if game.players[pid].citizen_food_bias != view.players[pid].citizen_food_bias
+            || game.players[pid].city_directives != view.players[pid].city_directives
+        {
+            game.players[pid].citizen_food_bias = view.players[pid].citizen_food_bias;
+            game.players[pid].city_directives = view.players[pid].city_directives.clone();
+            game.board_written();
+        }
         let mut executed_movement = Vec::new();
         let refusals_before = refusal_count(game, pid);
         // `districts-price-the-improvement`: like the live bridge, which sends
@@ -492,9 +498,39 @@ fn execute_observed_action_recorded(
     };
     let explored = game.players[pid].explored.len();
     // `exploration-replans-need-a-sighting`: what the seat sees of others
-    // before the order, read only when the gene asks.
-    let sightings = game
-        .exploration_replans_need_a_sighting
+    // before the order, read only when the gene asks AND the action can
+    // actually expand `players[pid].explored` (otherwise `explored.len()`
+    // cannot change and `sightings` is never inspected).
+    let action_cannot_explore = matches!(
+        action,
+        Action::Produce { .. }
+            | Action::Research { .. }
+            | Action::Civic { .. }
+            | Action::Government { .. }
+            | Action::SlotPolicy { .. }
+            | Action::UnslotPolicy { .. }
+            | Action::Fortify { .. }
+            | Action::Promote { .. }
+            | Action::Upgrade { .. }
+            | Action::UpgradeUnit { .. }
+            | Action::ProposeDeal { .. }
+            | Action::RejectDeal { .. }
+            | Action::Denounce { .. }
+            | Action::SendDelegation { .. }
+            | Action::SendEmbassy { .. }
+            | Action::ChooseDedication { .. }
+            | Action::MoveProduct { .. }
+            | Action::Improve { .. }
+            | Action::RepairImprovement { .. }
+            | Action::Spread { .. }
+            | Action::HealReligious { .. }
+            | Action::RemoveHeresy { .. }
+            | Action::Ranged { .. }
+            | Action::CityStrike { .. }
+            | Action::EncampmentStrike { .. }
+            | Action::DistrictStrike { .. }
+    );
+    let sightings = (game.exploration_replans_need_a_sighting && !action_cannot_explore)
         .then(|| foreign_in_sight(game, pid));
     let allocator = game.next_id;
     let moved_unit = match action {

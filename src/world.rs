@@ -422,6 +422,23 @@ impl TileGrid {
         self.index_of(*pos).map(|index| &self.tiles[index])
     }
 
+    /// Build a fresh tile vector in the grid's exact existing slot order
+    /// without cloning the shared source `Vec<Tile>` first. Every returned
+    /// tile must keep its original `pos`, so `self.slot` stays shared.
+    pub fn remap_in_place(&mut self, mut map: impl FnMut(&Tile) -> Tile) {
+        self.note_write(None);
+        let mapped: Vec<Tile> = self
+            .tiles
+            .iter()
+            .map(|tile| {
+                let out = map(tile);
+                debug_assert_eq!(out.pos, tile.pos);
+                out
+            })
+            .collect();
+        self.tiles = std::sync::Arc::new(mapped);
+    }
+
     #[inline]
     pub fn get_mut(&mut self, pos: &Pos) -> Option<&mut Tile> {
         self.note_write(Some(*pos));
@@ -649,6 +666,34 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn remap_in_place_rebuilds_detached_grid_keeping_slot_order_and_advancing_epoch() {
+        let original = WorldMap::new(5, 4);
+        let mut remapped = original.clone();
+        assert!(remapped.tiles.shares_tiles_with(&original.tiles));
+        let epoch_before = remapped.tiles.epoch();
+        remapped.tiles.remap_in_place(|tile| {
+            let mut out = *tile;
+            if tile.pos == (2, 1) {
+                out.terrain = crate::name!("plains");
+            }
+            out
+        });
+        assert!(!remapped.tiles.shares_tiles_with(&original.tiles));
+        assert!(remapped.tiles.epoch() > epoch_before);
+        let orig_positions: Vec<Pos> = original.tiles.keys().copied().collect();
+        let new_positions: Vec<Pos> = remapped.tiles.keys().copied().collect();
+        assert_eq!(orig_positions, new_positions);
+        assert_eq!(
+            remapped.tiles.get(&(2, 1)).unwrap().terrain.as_str(),
+            "plains"
+        );
+        assert_ne!(
+            original.tiles.get(&(2, 1)).unwrap().terrain.as_str(),
+            "plains"
+        );
     }
 
     /// `ring` generates its cells in ascending order and sorts only after a
