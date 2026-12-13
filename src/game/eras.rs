@@ -432,6 +432,20 @@ impl Game {
         }
         self.players[pid].dedications.insert(dedication.to_string());
         self.players[pid].dedication_choices -= 1;
+        if dedication == "sky_and_stars" && self.dedication_active(pid, dedication) {
+            // COMMEMORATION_AERONAUTICAL_GA_* uses REQUIREMENT_GAME_ERA_IS,
+            // even if this player's research is ahead of or behind the world.
+            let grants = match self.world_era {
+                7 => ["satellites", "nanotechnology", "nuclear_fusion"],
+                8 => ["smart_materials", "offworld_mission", "predictive_systems"],
+                _ => return Ok(()),
+            };
+            for tech in grants {
+                if self.rules.techs.contains_key(tech) {
+                    self.grant_eureka(pid, Name::new(tech));
+                }
+            }
+        }
         Ok(())
     }
 
