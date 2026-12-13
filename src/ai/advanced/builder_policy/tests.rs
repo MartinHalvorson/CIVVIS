@@ -56,7 +56,7 @@ fn board(card: &str, turns: Option<f64>) -> (Game, u32, AdvancedAi) {
 }
 
 fn review(g: &mut Game, ai: &AdvancedAi) {
-    let review = ai.host_builder_review(g, 0).unwrap();
+    let review = ai.host_builder_review(g, 0, 0).unwrap();
     ai.finish_host_builder_review(g, 0, review);
 }
 
@@ -64,7 +64,7 @@ fn review(g: &mut Game, ai: &AdvancedAi) {
 fn a_new_builder_uses_the_idle_slot_and_leaves_the_other_cards_alone() {
     let (mut g, cid, ai) = board("ilkum", Some(4.0));
     g.cities.get_mut(&cid).unwrap().queue.clear();
-    let review = ai.host_builder_review(&g, 0).unwrap();
+    let review = ai.host_builder_review(&g, 0, 0).unwrap();
     let builder = unit("builder");
     g.cities.get_mut(&cid).unwrap().queue.push(builder.clone());
     g.board_written();
@@ -99,12 +99,44 @@ fn charge_cards_help_on_the_last_turn_while_ilkum_is_too_late() {
 #[test]
 fn either_queue_can_keep_colonization_even_for_a_later_settler() {
     let (mut g, cid, ai) = board("serfdom", Some(1.0));
-    let start = ai.host_builder_review(&g, 0).unwrap();
+    let start = ai.host_builder_review(&g, 0, 0).unwrap();
     g.cities.get_mut(&cid).unwrap().queue.push(unit("settler"));
     g.board_written();
-    assert!(ai.host_builder_review(&g, 0).is_none());
+    assert!(ai.host_builder_review(&g, 0, 0).is_none());
     ai.finish_host_builder_review(&mut g, 0, start);
     assert!(g.has_policy(0, "colonization"));
+}
+
+#[test]
+fn pausing_a_host_settler_cannot_free_the_slot_on_the_clone() {
+    let (mut g, cid, mut ai) = board("serfdom", Some(1.0));
+    ai.observe_native_builder_queue(&g, 0, 0);
+    assert!(ai.native_builder_review.is_some());
+    g.cities.get_mut(&cid).unwrap().queue = vec![unit("settler")];
+    g.board_written();
+    ai.observe_native_builder_queue(&g, 0, 1);
+    assert!(g.pause_city_production(cid));
+    g.cities.get_mut(&cid).unwrap().queue.push(unit("builder"));
+    g.board_written();
+    assert!(ai.native_builder_review.is_none());
+}
+
+#[test]
+fn repeated_plans_need_a_confirmed_builder_in_that_city() {
+    let (g, cid, mut ai) = board("serfdom", Some(1.0));
+    for (frame, confirmed, want) in [(0, false, true), (1, false, false), (1, true, true)] {
+        let mut g = g.clone();
+        if !confirmed {
+            g.cities.get_mut(&cid).unwrap().queue.clear();
+            g.board_written();
+        }
+        ai.observe_native_builder_queue(&g, 0, frame);
+        let review = ai.native_builder_review.take().unwrap();
+        g.cities.get_mut(&cid).unwrap().queue = vec![unit("builder")];
+        g.board_written();
+        ai.finish_host_builder_review(&mut g, 0, review);
+        assert_eq!(g.has_policy(0, "serfdom"), want);
+    }
 }
 
 #[test]
@@ -121,7 +153,7 @@ fn an_unconfirmed_or_cancelled_build_does_not_displace_a_card() {
         assert!(g.has_policy(0, "colonization"));
     }
     let (mut g, cid, ai) = board("ilkum", Some(3.0));
-    let start = ai.host_builder_review(&g, 0).unwrap();
+    let start = ai.host_builder_review(&g, 0, 0).unwrap();
     g.cities.get_mut(&cid).unwrap().queue = vec![unit("warrior"), unit("builder")];
     g.board_written();
     ai.finish_host_builder_review(&mut g, 0, start);
@@ -133,7 +165,7 @@ fn the_free_window_and_government_must_still_match() {
     let (g, _, mut ai) = board("ilkum", Some(4.0));
     for kind in 0..7 {
         let mut g = g.clone();
-        let start = ai.host_builder_review(&g, 0).unwrap();
+        let start = ai.host_builder_review(&g, 0, 0).unwrap();
         match kind {
             0 => g.host_policy_windows.get_mut(&0).unwrap().open = false,
             1 => g.host_policy_windows.get_mut(&0).unwrap().turn += 1,
@@ -153,7 +185,7 @@ fn the_free_window_and_government_must_still_match() {
         assert_eq!(g.players[0].policies, before);
     }
     ai.colonization_earns_its_slot_2 = false;
-    assert!(ai.host_builder_review(&g, 0).is_none());
+    assert!(ai.host_builder_review(&g, 0, 0).is_none());
 }
 
 #[test]

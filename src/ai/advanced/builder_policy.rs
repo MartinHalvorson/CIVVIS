@@ -7,8 +7,12 @@
 
 use super::*;
 
+#[derive(Clone)]
 pub(super) struct BuilderReview {
+    turn: u32,
+    pid: usize,
     government: String,
+    confirmed_only: Option<Vec<u32>>,
 }
 
 fn settler_queued(g: &Game, pid: usize) -> bool {
@@ -32,7 +36,13 @@ fn confirmed_government(g: &Game, pid: usize) -> Option<&str> {
 }
 
 impl AdvancedAi {
-    pub(super) fn host_builder_review(&self, g: &Game, pid: usize) -> Option<BuilderReview> {
+    /// Read the authoritative queues before release_foreign_production can
+    /// pause a Settler on the planning clone. Each frame replaces the last.
+    pub fn observe_native_builder_queue(&mut self, g: &Game, pid: usize, frame: u32) {
+        self.native_builder_review = self.host_builder_review(g, pid, frame);
+    }
+
+    fn host_builder_review(&self, g: &Game, pid: usize, frame: u32) -> Option<BuilderReview> {
         if !self.colonization_earns_its_slot_2 {
             return None;
         }
@@ -41,8 +51,21 @@ impl AdvancedAi {
         if settler_queued(g, pid) {
             return None;
         }
+        // On a replan an earlier production order may have been refused
+        // or withheld. Only credit Builders the host has actually started.
+        let confirmed_only = (frame > 0).then(|| {
+            g.player_city_ids(pid)
+                .into_iter()
+                .filter(|cid| {
+                    matches!(g.cities[cid].queue.first(), Some(Item::Unit { unit }) if unit == "builder")
+                })
+                .collect()
+        });
         Some(BuilderReview {
+            turn: g.turn,
+            pid,
             government: government.to_owned(),
+            confirmed_only,
         })
     }
 
@@ -59,7 +82,10 @@ impl AdvancedAi {
             crate::name!("serfdom"),
             crate::name!("ilkum"),
         ];
-        if !cards.contains(&old)
+        if review.turn != g.turn
+            || review.pid != pid
+            || !self.colonization_earns_its_slot_2
+            || !cards.contains(&old)
             || builder_cards.iter().any(|card| cards.contains(card))
             || confirmed_government(g, pid) != Some(review.government.as_str())
             || settler_queued(g, pid)
@@ -85,7 +111,12 @@ impl AdvancedAi {
             let item @ Item::Unit { unit } = g.cities[&cid].queue.first()? else {
                 return None;
             };
-            if unit != "builder" {
+            if unit != "builder"
+                || review
+                    .confirmed_only
+                    .as_ref()
+                    .is_some_and(|ids| !ids.contains(&cid))
+            {
                 return None;
             }
             let turns = g.host_production_turns(cid, item)?;
