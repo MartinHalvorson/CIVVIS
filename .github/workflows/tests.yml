@@ -225,9 +225,21 @@ jobs:
       # as a passing one, a minute or two more than it did.
       - uses: taiki-e/install-action@nextest
         if: github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true'
+      # The build below is one compiler process that held 11.8 GB of this
+      # runner's 15.6 GB when it was measured (#7405), and it grows with the
+      # crate. The watch reads `/proc` every two seconds from here to the end
+      # of the job; the step after the build says the most it saw, and warns
+      # when that comes close to what the runner has. Neither can fail the
+      # job: `tools/ci_peak_memory.py` has the story.
+      - name: Watch how much memory the build uses
+        if: github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true'
+        run: nohup python3 tools/ci_peak_memory.py watch "$RUNNER_TEMP/peak-memory.json" > /dev/null 2>&1 &
       - name: Run the library's unit tests
         if: github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true'
         run: cargo nextest run --cargo-profile ci --locked --lib --no-fail-fast
+      - name: Say how much memory the build used
+        if: always() && (github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true')
+        run: python3 tools/ci_peak_memory.py report "$RUNNER_TEMP/peak-memory.json"
 
       # The other jobs' verdicts become this job's. Named here are the jobs
       # that are allowed to be skipped or ignored, and the one that must be
