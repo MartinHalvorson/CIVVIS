@@ -599,9 +599,11 @@ impl Game {
         match Self::spy_mission_spec(&mission.kind) {
             None => 0.0,
             Some((_, 0)) => 1.0,
-            Some((_, base)) => self.offered_spy_success(spy_id, mission).unwrap_or_else(|| {
-                operation_odds::success(base, self.spy_effective_level(spy_id, mission))
-            }),
+            Some((_, base)) => self
+                .offered_spy_success(spy_id, mission)
+                .unwrap_or_else(|| {
+                    operation_odds::success(base, self.spy_effective_level(spy_id, mission))
+                }),
         }
     }
 
