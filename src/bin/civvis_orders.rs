@@ -9703,12 +9703,14 @@ struct LaterFrames<'a> {
 }
 
 /// A repair spends no charge and can be queued behind a walk. Use the tile
-/// Civ VI actually tried to repair, not the Builder's planning location or
-/// its next-turn survival. Older native mods still give explicit refusals.
+/// Civ VI actually tried to repair. A site-bound order also needs agreement
+/// with that tile, since a replay can send the same Builder somewhere else.
+/// Older orders without a site still use the native receipt.
 fn verify_builder_repair(
     turn: u32,
     frame: u32,
     id: i64,
+    site: Option<(i32, i32)>,
     tiles: &civvis::mirror::Snapshot,
     evidence: &[serde_json::Value],
 ) -> Verdict {
@@ -9716,6 +9718,10 @@ fn verify_builder_repair(
         event["turn"].as_u64() == Some(u64::from(turn))
             && event["frame"].as_u64() == Some(u64::from(frame))
             && event["unit"].as_i64() == Some(id)
+            && site.is_none_or(|(x, y)| {
+                event["x"].as_i64() == Some(i64::from(x))
+                    && event["y"].as_i64() == Some(i64::from(y))
+            })
     };
     let failed = |reason: &str| Verdict::Failed(reason.to_string());
     let mut unsettled = Verdict::Unverifiable;
@@ -9746,16 +9752,40 @@ fn verify_builder_repair(
                     let y = i32::try_from(result["y"].as_i64()?).ok()?;
                     Some((x, y))
                 };
-                // Earlier same-turn tile chunks can predate the request.
-                if let Some(plot) = coordinates()
-                    .and_then(|pos| tiles.plot_observed_since(pos, turn.saturating_add(1)))
-                {
-                    if plot.vis && plot.im.as_deref() == Some(improvement) {
-                        if !plot.p {
-                            return Verdict::Verified;
-                        }
+                let Some(pos) = coordinates() else { continue };
+                // A delta can be the only readback. In T11 002226Z the
+                // Farm cleared in t144/f2 and was absent from t145's tiles.
+                // An uncleared plot early in the same turn can still be
+                // waiting on the queue. Only a later turn can prove failure.
+                let next = turn
+                    .checked_add(1)
+                    .and_then(|t| tiles.plot_observed_since(pos, t));
+                let Some(plot) = next.or_else(|| tiles.plot_later_in_turn(pos, turn, frame)) else {
+                    continue;
+                };
+                if !plot.vis || plot.im.as_deref() != Some(improvement) {
+                    continue;
+                }
+                if plot.p {
+                    if next.is_some() {
                         unsettled = failed("not_repaired");
                     }
+                    continue;
+                }
+                // A refusal on a replan belongs to its own frame. Multiple
+                // submissions at this site cannot share one success witness.
+                let submissions = evidence
+                    .iter()
+                    .filter(|event| {
+                        event["kind"] == "repair_result"
+                            && event["turn"] == result["turn"]
+                            && event["x"] == result["x"]
+                            && event["y"] == result["y"]
+                            && event["submitted"].as_bool() == Some(true)
+                    })
+                    .count();
+                if submissions == 1 {
+                    return Verdict::Verified;
                 }
             }
             _ => {}
@@ -9799,7 +9829,7 @@ fn verify_unit_order(
     let now = own_unit(after, id);
     let gone = || Verdict::Failed("unit_gone".to_string());
     match op {
-        "REPAIR" => verify_builder_repair(turn, before.frame, id, tiles, evidence),
+        "REPAIR" => verify_builder_repair(turn, before.frame, id, order.pos, tiles, evidence),
         "MOVE_TO" => {
             let Some(want) = order.pos else {
                 return Verdict::Failed("no_destination".to_string());

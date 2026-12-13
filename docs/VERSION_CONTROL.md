@@ -278,13 +278,41 @@ active.
 
 ## Update and integrate
 
-Do not continually merge `main` into every task. Update once when upstream is
-needed or just before the PR becomes ready:
+Do not continually merge `main` into every task. Update when upstream is
+needed or conflicts with the task:
 
 ```bash
 git fetch origin main
 git merge --no-edit origin/main
 ```
+
+Do not merge as a last step before `ship`. Bringing the branch up to `main`
+when the PR becomes ready is `ship`'s step, and a merge pushed just before it
+starts the whole gate again on a head that may already have passed it: of 60
+pull requests shipped up to 2026-12-13, 35 arrived with a green gate and then
+waited for a second one, about twelve minutes on the Rust lane as the gate
+stands now.
+
+`ship` merges `origin/main` and pushes, as it always did, unless the head you
+pushed already has a gate run worth keeping. It has one when all of these
+hold:
+
+- everything local is pushed and GitHub reports no conflict;
+- the head's newest `cargo-test` run is green or still running, and no other
+  required check has failed on that head or is missing from it;
+- that run tested a `main` at most six commits behind the current one. The
+  run says which: its `scope` job pins a notice titled `tested-main` to
+  itself, naming the commit the run's checkouts are merged with;
+- none of those commits touches a file the task changes.
+
+`ship` then marks the pull request ready as it stands, and waits for the two
+checks that the transition starts again (`collaboration-policy` and
+`overwrite-guard`, about two minutes) instead of for the gate. Anything else,
+including a run that does not say what it tested, is the old path.
+`ship --merge-main` takes the old path regardless. Why six, and what was
+measured, is written on `keepable_gate` in `tools/civvis_collab.py`; in short,
+`main` already takes that many commits while a gate runs, and the squash still
+runs the whole gate on `main`.
 
 Resolve conflicts by intent. Review all three sides with the `zdiff3` context,
 run focused tests, and inspect the final diff. Never accept an entire large file
@@ -431,6 +459,60 @@ ever hits, and the 10 GB quota evicts itself. If a run looks slow, check the
 cache actually hit before blaming anything else; the `Cache restored from key:`
 line is in the job log.
 
+The Rust gate is several jobs of `tests.yml` that compile side by side, and
+`cargo-test` is still the only name `main` requires for them. `cargo-test`
+runs the library's unit tests; `rust-target-tests` runs the binaries' own
+tests, the integration tests and the doc-tests; `rust-tool-tests` runs the
+developer tools' tests; `rust-warnings` holds the crate at zero compiler
+warnings. The last step of `cargo-test` (`tools/ci_gate.py`) reads the other
+jobs of the same run and fails unless each passed, so a red sibling is a red
+`cargo-test`. When a pull request's `cargo-test` fails on its last step, the
+failure to read is the sibling job it names. A red run of the Rust tests
+names every failing test, not the first one (`--no-fail-fast`): read the
+whole list and fix all of it before pushing again, and pass the same flag to
+`cargo nextest run` locally for the same reason. The repository's ratchets (the
+gene ledger, the fires gate, the rules and trajectory fidelity checks and the
+rest) are one of those jobs, `repository-ratchets`: it compiles nothing, runs
+on every change and answers in about a minute. A new job added to `tests.yml`
+is held to a pass by that step unless the step names it advisory, and
+`tools/test_ci_gate.py` fails until `FOLDED_CHECKS` or `ADVISORY_CHECKS` in
+`tools/civvis_collab.py` says which it is.
+
+One rule of the crate is answered before the build: shipping code may not
+call std's comparator sorts (`.sort_by(` and its three siblings; use the
+`_shared` methods of `crate::shared_sort::SharedSort`). The rule is a unit
+test and that test is the authority, but it was also the test the gate failed
+on most, 11 branches in ten days, each learning of it at the end of the
+build. `python3 tools/shared_sort_lint.py` reads the same source by the same
+steps in a second, and `tools/test_shared_sort_lint.py` holds the tree to it,
+so `collaboration-policy` and `python3 tools/run_tool_tests.py` say so first.
+
+`paired-cost` is built the same way. `paired-cost-baseline` compiles the
+baseline while `paired-cost` compiles the candidate, and `paired-cost` reads
+that job, downloads its binary and measures both on its own runner. A red
+`paired-cost-baseline` is a red `paired-cost`. It runs when a head is pushed
+and not again when the pull request is marked ready: a head is measured once.
+
+Both gates compare a pull request with the `main` it is merged with: the
+first parent of the merge commit GitHub checks out, which
+`tools/ci_merged_base.py` reads. That is the baseline `paired-cost` races
+against and the commit the Rust-scope decision takes its changed paths from.
+It is not always the base commit the event names. That one lags when `main`
+has just moved (28 of 150 runs on 2026-12-13), and comparing with it counted
+what other pull requests had merged as this one's: a cost or a saving that
+was somebody else's, and the whole Rust suite for a change to documentation.
+
+`published-build` hands the tests in `beta/` the list of paths a pull request
+changes (`CIVVIS_CHANGED_PATHS`). A test that plays one self-contained page
+through in a browser may ask `beta/changed_paths.py` whether the pull request
+touches anything the page is made of, and skip when it is known not to. A
+push to `main` has no such list and runs everything. Today that is the played
+half of `beta/wizard_chess_test.py`, which was six of the job's ten minutes
+on every push for a page that is set aside. Give a test this only where a
+static test holds the page to the inputs it names, as
+`beta/changed_paths_test.py` does for that one: a skip is sound only while
+nothing outside the list can change the answer.
+
 For about an hour on 2026-07-25 this ran on two self-hosted runners instead.
 That was a workaround for the repository being *private* with unpaid metered
 minutes, when every hosted job died in three seconds on *"recent account
@@ -485,6 +567,20 @@ locally at any time:
 ```bash
 python3 tools/civvis_collab.py audit
 ```
+
+`collaboration-policy` also runs every test file under `tools/`. Run the same
+suite locally before you push a tooling change; it uses every core, and takes
+file names or globs when you want only part of it:
+
+```bash
+python3 tools/run_tool_tests.py
+python3 tools/run_tool_tests.py test_civvis_collab 'test_ci_*'
+```
+
+It runs each file through `unittest discover`, as CI always has, one process
+to a file. A file that fails is run once more by itself: red both times is a
+failure, and red then green is a warning that the file shares a path, a port
+or a clock with another one.
 
 After authenticating the repository-owner account, the desired GitHub settings
 can be applied and verified without clicking through the UI:

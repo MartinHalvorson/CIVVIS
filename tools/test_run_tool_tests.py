@@ -1,0 +1,261 @@
+"""The parallel runner runs what discovery ran, and a red file stays red.
+
+`tools/run_tool_tests.py` replaced `python3 -m unittest discover -s tools -p
+'test_*.py'` in `collaboration-policy`. Three things have to hold for that to
+be a speed-up and nothing else: it finds the files discovery finds, a failure
+anywhere fails the run, and the workflow runs it over everything.
+"""
+
+from __future__ import annotations
+
+import re
+import subprocess
+import sys
+import tempfile
+import textwrap
+import unittest
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO / "tools"))
+
+import run_tool_tests as runner  # noqa: E402
+
+WORKFLOW = REPO / ".github" / "workflows" / "collaboration-policy.yml"
+
+PASSING = """
+    import unittest
+    class T(unittest.TestCase):
+        def test_one(self): pass
+        def test_two(self): pass
+"""
+FAILING = """
+    import unittest
+    class T(unittest.TestCase):
+        def test_ok(self): pass
+        def test_bad(self): self.fail("the reason is printed")
+"""
+SKIPPING = """
+    import unittest
+    class T(unittest.TestCase):
+        def test_ok(self): pass
+        @unittest.skip("not here")
+        def test_skipped(self): pass
+"""
+
+
+def tree(root: Path, files: dict) -> Path:
+    tools = root / "tools"
+    for name, body in files.items():
+        path = tools / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(textwrap.dedent(body), encoding="utf-8")
+    return tools
+
+
+def result(name: str, returncode: int = 0, tests: int = 3) -> runner.Result:
+    return runner.Result(name=name, returncode=returncode, tests=tests,
+                         skipped=0, seconds=1.0, output=f"output of {name}")
+
+
+class ItFindsWhatDiscoveryFinds(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.tools = tree(self.root, {
+            "test_top.py": PASSING,
+            "helper.py": "VALUE = 1\n",
+            "package/__init__.py": "",
+            "package/test_inside.py": PASSING,
+            "package/deeper/__init__.py": "",
+            "package/deeper/test_deep.py": SKIPPING,
+            "package/deeper/test_top.py": PASSING,
+            "loose/test_never_collected.py": FAILING,
+        })
+
+    def discovery(self) -> int:
+        """How many tests the command this replaced runs on the same tree."""
+        finished = subprocess.run(
+            [sys.executable, "-m", "unittest", "discover", "-s", "tools",
+             "-p", runner.PATTERN],
+            cwd=self.root, text=True, capture_output=True)
+        self.assertEqual(finished.returncode, 0, finished.stderr)
+        return int(re.search(r"Ran (\d+) tests", finished.stderr).group(1))
+
+    def test_packages_are_entered_and_plain_directories_are_not(self):
+        self.assertEqual(runner.test_files(self.tools),
+                         ["test_deep.py", "test_inside.py", "test_top.py"])
+
+    def test_it_runs_exactly_the_tests_discovery_runs(self):
+        names = runner.test_files(self.tools)
+        results, only_alone = runner.run_all(
+            names, jobs=3, say=lambda line: None,
+            run=lambda name: runner.run_one(name, tools=self.tools))
+        self.assertEqual(only_alone, [])
+        self.assertTrue(all(found.passed for found in results))
+        # Two files share the name `test_top.py`; both are run.
+        self.assertEqual(sum(found.tests for found in results), self.discovery())
+        self.assertEqual(sum(found.tests for found in results), 8)
+        self.assertEqual(sum(found.skipped for found in results), 1)
+
+    def test_the_real_tree_has_the_nested_suites(self):
+        names = runner.test_files()
+        self.assertIn("test_run_tool_tests.py", names)
+        nested = {path.name for path in (REPO / "tools").glob("*/test_*.py")
+                  if (path.parent / "__init__.py").is_file()}
+        self.assertTrue(nested, "tools/ has had test files in packages since "
+                                "civ6_control; if that changed, drop this")
+        self.assertLessEqual(nested, set(names))
+        self.assertEqual(len(names), len(set(names)))
+
+    def test_the_slow_files_named_first_still_exist(self):
+        names = set(runner.test_files())
+        self.assertEqual([name for name in runner.START_FIRST if name not in names], [])
+        ordered = runner.start_order(sorted(names))
+        self.assertEqual(ordered[:len(runner.START_FIRST)], list(runner.START_FIRST))
+        self.assertEqual(sorted(ordered), sorted(names))
+
+
+class ARedFileIsARedRun(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+
+    def run_tree(self, files: dict):
+        tools = tree(self.root, files)
+        lines: list[str] = []
+        results, only_alone = runner.run_all(
+            runner.test_files(tools), jobs=2, say=lines.append,
+            run=lambda name: runner.run_one(name, tools=tools))
+        passed = runner.report(results, only_alone, wall=1.0, jobs=2,
+                               say=lines.append)
+        return passed, "\n".join(lines)
+
+    def test_a_failing_test_fails_the_run_and_its_output_is_shown(self):
+        passed, said = self.run_tree({"test_a.py": PASSING, "test_b.py": FAILING})
+        self.assertFalse(passed)
+        self.assertIn("the reason is printed", said)
+        self.assertIn("FAILED: test_b.py", said)
+        self.assertIn("running test_b.py again, by itself", said)
+
+    def test_a_file_that_cannot_be_imported_fails_the_run(self):
+        passed, said = self.run_tree(
+            {"test_a.py": PASSING, "test_broken.py": "import no_such_module\n"})
+        self.assertFalse(passed)
+        self.assertIn("no_such_module", said)
+
+    def test_a_file_with_no_tests_is_named_and_does_not_fail(self):
+        """Discovery passed over such a file without a word."""
+        passed, said = self.run_tree(
+            {"test_a.py": PASSING, "test_empty.py": "VALUE = 1\n"})
+        self.assertTrue(passed, said)
+        self.assertIn("no tests in: test_empty.py", said)
+        self.assertIn("Ran 2 tests", said)
+
+    def test_a_file_that_never_finishes_is_stopped_and_fails(self):
+        tools = tree(self.root, {"test_stuck.py": """
+            import time, unittest
+            class T(unittest.TestCase):
+                def test_forever(self): time.sleep(60)
+        """})
+        found = runner.run_one("test_stuck.py", tools=tools, timeout=1.0)
+        self.assertFalse(found.passed)
+        self.assertIn("no verdict after 1 s", found.output)
+
+    def test_every_exit_status_but_success_is_a_failure(self):
+        for returncode in (1, 2, 124, -9):
+            with self.subTest(returncode=returncode):
+                self.assertFalse(result("test_x.py", returncode).passed)
+        # "No tests ran" passes only when none did.
+        self.assertTrue(result("test_x.py", runner.NO_TESTS_RAN, tests=0).passed)
+        self.assertFalse(result("test_x.py", runner.NO_TESTS_RAN, tests=4).passed)
+
+
+class AFailureIsSettledAlone(unittest.TestCase):
+    def settle(self, verdicts: dict):
+        """`verdicts` maps a name to its exit statuses, in the order run."""
+        calls: list[str] = []
+
+        def run(name):
+            calls.append(name)
+            return result(name, verdicts[name].pop(0))
+
+        lines: list[str] = []
+        results, only_alone = runner.run_all(
+            sorted(verdicts), jobs=2, run=run, say=lines.append)
+        passed = runner.report(results, only_alone, wall=1.0, jobs=2,
+                               say=lines.append)
+        return passed, only_alone, calls, "\n".join(lines)
+
+    def test_red_twice_is_a_failure(self):
+        passed, only_alone, calls, said = self.settle(
+            {"test_a.py": [0], "test_b.py": [1, 1]})
+        self.assertFalse(passed)
+        self.assertEqual(only_alone, [])
+        self.assertEqual(calls.count("test_b.py"), 2)
+        self.assertIn("output of test_b.py", said)
+
+    def test_red_beside_the_others_and_green_alone_is_a_warning(self):
+        passed, only_alone, calls, said = self.settle(
+            {"test_a.py": [0], "test_b.py": [1, 0]})
+        self.assertTrue(passed)
+        self.assertEqual(only_alone, ["test_b.py"])
+        self.assertIn("test_b.py failed beside the other test files", said)
+        self.assertIn("\nOK", said)
+
+    def test_a_passing_file_is_never_run_twice(self):
+        _, _, calls, _ = self.settle({"test_a.py": [0], "test_b.py": [0]})
+        self.assertEqual(sorted(calls), ["test_a.py", "test_b.py"])
+
+    def test_the_second_runs_wait_for_every_first_run(self):
+        """`by itself` has to mean it: nothing else is still running."""
+        order: list[str] = []
+        verdicts = {"test_a.py": [1, 0], "test_b.py": [0], "test_c.py": [1, 1]}
+
+        def run(name):
+            order.append(name)
+            return result(name, verdicts[name].pop(0))
+
+        runner.run_all(sorted(verdicts), jobs=3, run=run, say=lambda line: None)
+        self.assertEqual(sorted(order[:3]), sorted(verdicts))
+        self.assertEqual(order[3:], ["test_a.py", "test_c.py"])
+
+
+class ChoosingFiles(unittest.TestCase):
+    NAMES = ["test_ci_gate.py", "test_ci_scope.py", "test_genes.py"]
+
+    def test_no_argument_is_everything(self):
+        self.assertEqual(runner.select(self.NAMES, []), self.NAMES)
+
+    def test_names_globs_and_paths_all_work(self):
+        self.assertEqual(runner.select(self.NAMES, ["test_genes"]), ["test_genes.py"])
+        self.assertEqual(runner.select(self.NAMES, ["tools/test_genes.py"]),
+                         ["test_genes.py"])
+        self.assertEqual(runner.select(self.NAMES, ["test_ci_*", "test_ci_gate.py"]),
+                         ["test_ci_gate.py", "test_ci_scope.py"])
+
+    def test_a_name_that_matches_nothing_is_an_error_not_an_empty_pass(self):
+        with self.assertRaises(SystemExit):
+            runner.select(self.NAMES, ["test_gene.py"])
+
+
+class TheWorkflowRunsAllOfIt(unittest.TestCase):
+    def steps(self) -> str:
+        return "\n".join(line.partition("#")[0]
+                         for line in WORKFLOW.read_text(encoding="utf-8").splitlines())
+
+    def test_the_step_runs_the_runner_with_nothing_narrowing_it(self):
+        found = re.findall(r"run: (python3 tools/run_tool_tests\.py[^\n]*)", self.steps())
+        self.assertEqual([line.strip() for line in found],
+                         ["python3 tools/run_tool_tests.py"],
+                         "a file name or glob here is a suite nobody runs")
+
+    def test_the_runner_collects_what_the_old_command_collected(self):
+        self.assertEqual(runner.PATTERN, "test_*.py")
+        self.assertNotIn("unittest discover -s tools -p 'test_*.py'", self.steps())
+
+
+if __name__ == "__main__":
+    unittest.main()

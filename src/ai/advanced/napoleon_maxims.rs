@@ -303,7 +303,7 @@ impl AdvancedAi {
         incoming.total >= f64::from(unit.hp)
     }
 
-    fn napoleon_land_soldier(g: &Game, unit: &crate::game::Unit) -> bool {
+    pub(crate) fn napoleon_land_soldier(g: &Game, unit: &crate::game::Unit) -> bool {
         let spec = &g.rules.units[unit.kind];
         spec.class == "military"
             && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
@@ -481,9 +481,15 @@ impl AdvancedAi {
     /// `napoleon-cool-head` read it this turn, else the raw one.
     pub(crate) fn planned_threatened_city(&self, g: &Game, pid: usize) -> Option<u32> {
         if self.napoleon_cool_head && self.napoleon_cool_head_state.turn == g.turn {
-            return self.napoleon_cool_head_state.held;
+            return self
+                .napoleon_cool_head_state
+                .held
+                .filter(|city| !self.napoleon_meets_the_threat(g, pid, *city));
         }
+        // `napoleon-marches-to-meet-it`: not a threat the soldiers there
+        // already outweigh. See `advanced/napoleon_campaign.rs`.
         self.threatened_city(g, pid)
+            .filter(|city| !self.napoleon_meets_the_threat(g, pid, *city))
     }
 
     /// V `napoleon-war-needs-its-objective`: whether a declaration of war on

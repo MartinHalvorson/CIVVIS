@@ -231,7 +231,8 @@ pub fn take_turn(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
         ai.view_yields.begin(&mut view);
         view
     };
-    for _frame in 0..=replan_frames(ai) {
+    let last_frame = replan_frames(ai);
+    for frame in 0..=last_frame {
         if game.current != pid || game.winner.is_some() {
             return;
         }
@@ -312,16 +313,57 @@ pub fn take_turn(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
         } else {
             view.log.since(ordinary_begin).collect()
         };
-        let changed = execute_frame_recorded(
-            game,
-            pid,
-            &finishing,
-            ordinary.into_iter(),
-            &mut executed_movement,
-            &mut refused,
-            &mut ai.refused_city_sites,
-        );
+        // `frame-steps-past-a-refusal`: on the last frame no replan follows,
+        // so a refused order is skipped and the orders behind it still run.
+        // Each runs through the same executor, one at a time; off, or before
+        // the last frame, the frame stops at its first refusal as before.
+        let changed = if frame == last_frame && ai.frame_steps_past_a_refusal_on() {
+            let mut changed = execute_frame_recorded(
+                game,
+                pid,
+                &finishing,
+                std::iter::empty(),
+                &mut executed_movement,
+                &mut refused,
+                &mut ai.refused_city_sites,
+            );
+            let mut stepped = Vec::new();
+            let alone = Default::default();
+            for order in ordinary {
+                if game.current != pid || game.winner.is_some() {
+                    break;
+                }
+                let before = refusal_count(game, pid);
+                changed |= execute_frame_recorded(
+                    game,
+                    pid,
+                    &alone,
+                    std::iter::once(order),
+                    &mut executed_movement,
+                    &mut refused,
+                    &mut ai.refused_city_sites,
+                );
+                if refusal_count(game, pid) != before {
+                    stepped.push(&order.1);
+                }
+            }
+            ai.note_frame_steps_past_a_refusal(game, pid, &stepped);
+            changed
+        } else {
+            execute_frame_recorded(
+                game,
+                pid,
+                &finishing,
+                ordinary.into_iter(),
+                &mut executed_movement,
+                &mut refused,
+                &mut ai.refused_city_sites,
+            )
+        };
         ai.reconcile_observed_movement(game, movement_memory, &executed_movement);
+        // The hold drew its posts on the view; a post whose orders the
+        // executor did not carry to the board is not held.
+        ai.drop_unheld_posts(&view, game);
         // `refusals-alone-reopen-the-turn`: ground the orders explored, a unit
         // or city they created and a strike's rolled outcome no longer each
         // buy a fresh view and a second plan of the whole turn; an order the
@@ -695,6 +737,9 @@ mod refusals_alone_reopen_tests;
 
 #[cfg(test)]
 mod one_replan_per_turn_tests;
+
+#[cfg(test)]
+mod frame_steps_past_a_refusal_tests;
 
 #[cfg(test)]
 mod exploration_replans_need_a_sighting_tests;

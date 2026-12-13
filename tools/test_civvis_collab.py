@@ -131,7 +131,8 @@ class ShipResumeTests(unittest.TestCase):
                  stale=False, gate_state=None, rollups=None, expected_error=None,
                  rerun_ok=False, timeout_seconds=3600,
                  server_omits_local_gate=False, gate_name="cargo-test",
-                 registry_turns=None, armed_auto_merge=False, disable_result=None):
+                 registry_turns=None, armed_auto_merge=False, disable_result=None,
+                 keepable=None, merge_main=False):
         branch = "agent/render-win-02/codex-47/resume-20260921T230000Z-abcd"
         ready = pr(branch, body() + "\n## What changed\nPreserve ready CI.\n",
                    draft=draft)
@@ -198,8 +199,11 @@ class ShipResumeTests(unittest.TestCase):
                 return_value=(gate_state, [gate_name]))
         if registry_turns is not None:
             patches["registry_turn_blocker"] = mock.Mock(side_effect=registry_turns)
+        if keepable is not None:
+            patches["keepable_gate"] = mock.Mock(return_value=keepable or None)
         args = collab.build_parser().parse_args(
-            ["ship", "--poll-seconds", "20", "--timeout-seconds", str(timeout_seconds)])
+            ["ship", "--poll-seconds", "20", "--timeout-seconds", str(timeout_seconds)]
+            + (["--merge-main"] if merge_main else []))
         if gate_state == "failed":
             expected_error = "required checks failed"
 
@@ -297,6 +301,63 @@ class ShipResumeTests(unittest.TestCase):
         calls["merge_current_main"].assert_called_once()
         self.assertTrue(any(c.args[1:2] == ("push",)
                             for c in calls["git"].call_args_list))
+
+    KEPT = "its gate passed against main 2 commits ago"
+
+    def pushes(self, calls):
+        return [c for c in calls["git"].call_args_list if c.args[1:2] == ("push",)]
+
+    def marked_ready(self, calls):
+        return [c for c in calls["run"].call_args_list
+                if c.args[0][:3] == ("gh", "pr", "ready")]
+
+    def test_a_draft_whose_gate_is_worth_keeping_is_marked_ready_as_it_stands(self):
+        calls = self.run_ship(draft=True, gate_state="pending", keepable=self.KEPT)
+        calls["merge_current_main"].assert_not_called()
+        self.assertEqual(self.pushes(calls), [])
+        self.assertEqual(len(self.marked_ready(calls)), 1)
+        # The policy run its own ready transition starts is still waited for.
+        waited = calls["required_check_state"].call_args.kwargs["minimum_started"]
+        self.assertIn("collaboration-policy", waited)
+        (asked,) = calls["keepable_gate"].call_args_list
+        self.assertEqual(asked.args[2], "local-head")
+
+    def test_a_draft_whose_gate_is_not_worth_keeping_takes_the_old_path(self):
+        calls = self.run_ship(draft=True, gate_state="pending", keepable="")
+        calls["keepable_gate"].assert_called_once()
+        calls["merge_current_main"].assert_called_once()
+        self.assertEqual(len(self.pushes(calls)), 1)
+        self.assertEqual(len(self.marked_ready(calls)), 1)
+
+    def test_merge_main_is_the_old_path_whatever_the_gate_says(self):
+        calls = self.run_ship(draft=True, gate_state="pending", keepable=self.KEPT,
+                              merge_main=True)
+        calls["keepable_gate"].assert_not_called()
+        calls["merge_current_main"].assert_called_once()
+        self.assertEqual(len(self.pushes(calls)), 1)
+
+    def test_a_ready_head_resumes_without_the_question_being_asked(self):
+        calls = self.run_ship(gate_state="pending", keepable=self.KEPT)
+        calls["keepable_gate"].assert_not_called()
+        calls["merge_current_main"].assert_not_called()
+
+    def test_a_gate_is_kept_once_and_a_conflict_after_that_is_merged(self):
+        calls = self.run_ship(draft=True, conflict=True, keepable=self.KEPT)
+        calls["keepable_gate"].assert_called_once()
+        calls["merge_current_main"].assert_called_once()
+        self.assertEqual(calls["wait_for_pr_head"].call_count, 2)
+        self.assertEqual(len(self.pushes(calls)), 1)
+
+    def test_a_kept_gate_that_fails_stops_the_ship(self):
+        calls = self.run_ship(draft=True, gate_state="failed", keepable=self.KEPT)
+        calls["merge_current_main"].assert_not_called()
+        self.assertEqual(self.pushes(calls), [])
+
+    def test_a_ready_pull_request_with_an_unpushed_commit_is_asked_and_answered_no(self):
+        """The rule itself, not a stand-in: nothing unpushed is ever kept."""
+        calls = self.run_ship(remote_head="older-remote-head")
+        calls["merge_current_main"].assert_called_once()
+        self.assertEqual(len(self.pushes(calls)), 1)
 
     def test_unpushed_local_commit_still_integrates_and_pushes(self):
         calls = self.run_ship(remote_head="older-remote-head")
@@ -2170,6 +2231,426 @@ class ShipTests(unittest.TestCase):
         )
 
 
+class MergeTypeCheckTests(unittest.TestCase):
+    """`ship` type-checks a merged `main` only when the task can reach Rust.
+
+    A task that changes only documentation or tooling leaves the merged tree
+    compiling exactly what `main` compiles, and `cargo check` in a worktree
+    that never built the crate is minutes and a gigabyte to confirm it.
+    """
+
+    def merge(self, changed, *, listing_fails=False, advanced=True):
+        import contextlib
+        import io
+
+        ran = []
+
+        def run_result(args, **kwargs):
+            ran.append((tuple(args), kwargs))
+            if "--name-only" in args:
+                return subprocess.CompletedProcess(
+                    args, 1 if listing_fails else 0,
+                    "".join(path + "\0" for path in changed), "")
+            return subprocess.CompletedProcess(args, 0, "", "")
+
+        with mock.patch.multiple(
+            collab,
+            fetch_main=mock.Mock(),
+            ref_contains=mock.Mock(return_value=not advanced),
+            git=mock.Mock(return_value=""),
+            run=mock.Mock(side_effect=run_result),
+        ), contextlib.redirect_stdout(io.StringIO()) as said:
+            merged = collab.merge_current_main(Path("/repo"))
+        checks = [kwargs for args, kwargs in ran if args[:2] == ("cargo", "check")]
+        return merged, checks, ran, said.getvalue()
+
+    def test_a_task_of_documents_and_tooling_is_not_type_checked(self):
+        merged, checks, ran, said = self.merge(
+            ["docs/ROADMAP.md", "tools/live_status.py", "README.md"])
+        self.assertTrue(merged)
+        self.assertEqual(checks, [])
+        # It still merged, and it says why it did not build.
+        self.assertIn(("git", "-C", "/repo", "merge", "--no-edit", "origin/main"),
+                      [args for args, _ in ran])
+        self.assertIn("no type-check needed", said)
+
+    def test_a_task_that_can_reach_rust_is_type_checked(self):
+        for changed in (
+            ["src/game.rs"],
+            ["docs/ROADMAP.md", "Cargo.lock"],
+            # Embedded into the binary, so not Rust source and still an input.
+            ["web/assets/app.js"],
+            ["data/units.json"],
+            [".github/workflows/tests.yml"],
+        ):
+            with self.subTest(changed=changed):
+                merged, checks, _, _ = self.merge(changed)
+                self.assertTrue(merged)
+                self.assertEqual(len(checks), 1)
+                self.assertEqual(checks[0]["cwd"], Path("/repo"))
+
+    def test_an_unreadable_or_empty_change_list_is_type_checked(self):
+        for kwargs in ({"changed": []}, {"changed": ["docs/a.md"], "listing_fails": True}):
+            with self.subTest(**kwargs):
+                _, checks, _, _ = self.merge(**kwargs)
+                self.assertEqual(len(checks), 1)
+
+    def test_a_missing_classifier_is_type_checked(self):
+        with mock.patch.dict(sys.modules, {"ci_scope": None}):
+            _, checks, _, _ = self.merge(["docs/a.md"])
+        self.assertEqual(len(checks), 1)
+
+    def test_a_branch_that_already_holds_main_does_nothing(self):
+        merged, checks, ran, _ = self.merge(["src/game.rs"], advanced=False)
+        self.assertFalse(merged)
+        self.assertEqual((checks, ran), ([], []))
+
+    def test_the_change_list_is_the_one_the_hosted_gate_reads(self):
+        """Same trees, same flags and same classifier as `tests.yml`, read
+        from a real repository: a Rust file moved under `docs/` is still a
+        change to `src/`."""
+        import ci_scope
+
+        with tempfile.TemporaryDirectory() as directory:
+            repo = Path(directory).resolve()
+
+            def git(*args):
+                subprocess.run(["git", "-C", str(repo), *args], check=True,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+            git("init", "-q", "-b", "main")
+            git("config", "user.name", "Fixture")
+            git("config", "user.email", "fixture@example.invalid")
+            (repo / "src").mkdir()
+            (repo / "docs").mkdir()
+            (repo / "src" / "old.rs").write_text("fn moved() {}\n" * 40)
+            (repo / "docs" / "a.md").write_text("a\n")
+            git("add", ".")
+            git("commit", "-q", "-m", "main")
+            git("update-ref", "refs/remotes/origin/main", "HEAD")
+
+            (repo / "docs" / "a.md").write_text("b\n")
+            git("commit", "-q", "-am", "a document")
+            self.assertFalse(collab.task_changes_rust_inputs(repo))
+
+            git("mv", "src/old.rs", "docs/old.rs")
+            git("commit", "-q", "-m", "a Rust file leaves src/")
+            self.assertTrue(collab.task_changes_rust_inputs(repo))
+            self.assertTrue(ci_scope.requires_rust_gate(["src/old.rs", "docs/old.rs"]))
+            self.assertFalse(ci_scope.requires_rust_gate(["docs/old.rs"]))
+
+
+class KeepableGateTests(unittest.TestCase):
+    """`keepable_gate`, asked of a real repository.
+
+        c0 ── c1 (b.txt) ── c2 (c.txt) ── ... ── c8        <- origin/main
+          \\
+           └── the task (a.txt)                             <- HEAD, pushed
+    """
+
+    JOB = "https://github.test/o/r/actions/runs/11/job/{}"
+
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.repo = Path(self.temporary.name)
+        self.git("init", "--quiet", "-b", "main")
+        self.git("config", "user.name", "Fixture")
+        self.git("config", "user.email", "fixture@example.invalid")
+        for name in ("a.txt", "b.txt", "c.txt", "d.txt"):
+            (self.repo / name).write_text("old\n")
+        self.main = [self.commit("c0")]
+        self.git("checkout", "--quiet", "-b", "task")
+        (self.repo / "a.txt").write_text("the task\n")
+        self.head = self.commit("the task")
+        self.git("checkout", "--quiet", "main")
+        for index, name in enumerate(["b.txt", "c.txt"] + ["d.txt"] * 6, start=1):
+            (self.repo / name).write_text(f"main {index}\n")
+            self.main.append(self.commit(f"c{index}"))
+        self.git("checkout", "--quiet", "task")
+        self.origin_main(self.main[-1])
+
+    def git(self, *args):
+        return subprocess.run(("git", "-C", str(self.repo), *args), check=True,
+                              text=True, capture_output=True).stdout.strip()
+
+    def commit(self, message):
+        self.git("add", "--all")
+        self.git("commit", "--quiet", "-m", message)
+        return self.git("rev-parse", "HEAD")
+
+    def origin_main(self, commit):
+        self.git("update-ref", "refs/remotes/origin/main", commit)
+
+    def row(self, name, conclusion="SUCCESS", *, status="COMPLETED",
+            started="2026-12-13T12:00:00Z", job=1):
+        return {"name": name, "status": status, "conclusion": conclusion,
+                "startedAt": started, "detailsUrl": self.JOB.format(job)}
+
+    def rollup(self, **overrides):
+        rows = {name: self.row(name) for name in collab.REQUIRED_CHECKS}
+        for name, value in overrides.items():
+            name = name.replace("_", "-")
+            if value is None:
+                del rows[name]
+            else:
+                rows[name] = value
+        return list(rows.values())
+
+    def ask(self, tested, *, rollup=None, head=None, merge_state="CLEAN"):
+        """What `keepable_gate` says when the gate run names `tested`."""
+        request = {"headRefOid": head or self.head, "mergeStateStatus": merge_state,
+                   "statusCheckRollup": self.rollup() if rollup is None else rollup}
+        with mock.patch.object(collab, "gate_tested_main",
+                               return_value=tested) as self.asked:
+            return collab.keepable_gate(self.repo, request, self.head)
+
+    def back(self, commits):
+        """The `main` that was current `commits` commits ago."""
+        return self.main[-1 - commits]
+
+    def test_a_gate_that_tested_the_current_main_is_kept(self):
+        why = self.ask(self.back(0))
+        self.assertEqual(why, "its gate passed against the main that is still current")
+
+    def test_a_gate_a_few_commits_old_is_kept_and_says_how_old(self):
+        self.assertEqual(
+            self.ask(self.back(1)),
+            "its gate passed against main 1 commit ago, none of which touches "
+            "this task's files")
+        self.assertIn("main 3 commits ago", self.ask(self.back(3)))
+
+    def test_the_limit_is_the_last_distance_kept(self):
+        self.assertEqual(collab.GATE_KEEP_LIMIT, 6)
+        self.assertIn("main 6 commits ago", self.ask(self.back(6)))
+        self.assertIsNone(self.ask(self.back(7)))
+
+    def test_main_touching_a_file_of_the_task_is_not_kept(self):
+        self.git("checkout", "--quiet", "main")
+        (self.repo / "a.txt").write_text("somebody else\n")
+        self.main.append(self.commit("c9 changes the task's file"))
+        self.git("checkout", "--quiet", "task")
+        self.origin_main(self.main[-1])
+        self.assertIsNone(self.ask(self.back(1)))
+        # ...and is, once the run is known to have tested that commit too.
+        self.assertIsNotNone(self.ask(self.back(0)))
+
+    def test_what_the_task_changes_is_read_past_its_own_merge_of_main(self):
+        """A branch that merged `main` earlier changes what it changes, and
+        not also what that merge brought in."""
+        self.git("merge", "--quiet", "--no-edit", self.back(1))   # brings d.txt
+        merged_head = self.git("rev-parse", "HEAD")
+        self.assertIn("d.txt", self.git("diff", "--name-only", self.main[0], "HEAD"))
+        request = {"headRefOid": merged_head, "mergeStateStatus": "CLEAN",
+                   "statusCheckRollup": self.rollup()}
+        # Since the run began main changed d.txt once more, and nothing else.
+        self.assertEqual(self.git("diff", "--name-only", self.back(1), self.back(0)),
+                         "d.txt")
+        with mock.patch.object(collab, "gate_tested_main", return_value=self.back(1)):
+            self.assertIn("main 1 commit ago",
+                          collab.keepable_gate(self.repo, request, merged_head))
+
+    def test_a_gate_still_running_is_kept_and_said_to_be_running(self):
+        running = self.row("cargo-test", "", status="IN_PROGRESS")
+        why = self.ask(self.back(2), rollup=self.rollup(cargo_test=running))
+        self.assertIn("its gate is running against main 2 commits ago", why)
+
+    def test_a_gate_that_failed_or_was_cancelled_is_not_kept(self):
+        for conclusion in ("FAILURE", "CANCELLED", "TIMED_OUT", "SKIPPED"):
+            with self.subTest(conclusion=conclusion):
+                failed = self.row("cargo-test", conclusion)
+                self.assertIsNone(self.ask(self.back(0),
+                                           rollup=self.rollup(cargo_test=failed)))
+
+    def test_the_newest_run_of_the_gate_is_the_one_read(self):
+        old = self.row("cargo-test", "FAILURE", started="2026-12-13T11:00:00Z", job=1)
+        new = self.row("cargo-test", "SUCCESS", started="2026-12-13T12:30:00Z", job=2)
+        rows = self.rollup(cargo_test=None) + [new, old]
+        self.assertIsNotNone(self.ask(self.back(0), rollup=rows))
+        self.asked.assert_called_once_with(rows, new)
+        rows = self.rollup(cargo_test=None) + [
+            dict(old, conclusion="SUCCESS"), dict(new, conclusion="FAILURE")]
+        self.assertIsNone(self.ask(self.back(0), rollup=rows))
+
+    def test_another_required_check_failing_or_missing_is_not_kept(self):
+        for name in ("paired-cost", "rust-quality"):
+            key = name.replace("-", "_")
+            with self.subTest(name=name, case="failed"):
+                rows = self.rollup(**{key: self.row(name, "FAILURE")})
+                self.assertIsNone(self.ask(self.back(0), rollup=rows))
+            with self.subTest(name=name, case="cancelled"):
+                rows = self.rollup(**{key: self.row(name, "CANCELLED")})
+                self.assertIsNone(self.ask(self.back(0), rollup=rows))
+            with self.subTest(name=name, case="missing"):
+                self.assertIsNone(self.ask(self.back(0),
+                                           rollup=self.rollup(**{key: None})))
+            with self.subTest(name=name, case="running"):
+                rows = self.rollup(**{key: self.row(name, "", status="QUEUED")})
+                self.assertIn("is running", self.ask(self.back(0), rollup=rows))
+
+    def test_the_drafts_policy_verdict_does_not_decide(self):
+        """Marking ready runs the policy check again, and `ship` waits for
+        that run; a draft's red or absent one says nothing about it."""
+        red = self.rollup(collaboration_policy=self.row("collaboration-policy", "FAILURE"))
+        self.assertIsNotNone(self.ask(self.back(0), rollup=red))
+        self.assertIsNotNone(self.ask(self.back(0),
+                                      rollup=self.rollup(collaboration_policy=None)))
+
+    def test_nothing_unpushed_is_kept(self):
+        self.assertIsNone(self.ask(self.back(0), head="f" * 40))
+        self.asked.assert_not_called()
+
+    def test_a_conflict_is_not_kept(self):
+        self.assertIsNone(self.ask(self.back(0), merge_state="DIRTY"))
+        self.assertIsNone(self.ask(self.back(0), merge_state="dirty"))
+
+    def test_a_run_that_does_not_say_what_it_tested_is_not_kept(self):
+        self.assertIsNone(self.ask(None))
+        self.assertIsNone(self.ask(""))
+
+    def test_a_tested_commit_that_is_not_on_main_is_not_kept(self):
+        self.assertIsNone(self.ask(self.head))          # the task's own commit
+        self.assertIsNone(self.ask("0123456789" * 4))   # no such object here
+        # One commit past main's tip, on nobody's main: nothing on main is
+        # missing from it, so by distance alone it would read as current.
+        self.git("checkout", "--quiet", "--detach", self.main[-1])
+        (self.repo / "d.txt").write_text("not on main\n")
+        beside = self.commit("beside main")
+        self.git("checkout", "--quiet", "task")
+        self.assertEqual(
+            self.git("rev-list", "--count", f"{beside}..refs/remotes/origin/main"), "0")
+        self.assertIsNone(self.ask(beside))
+
+    def test_a_branch_past_the_staleness_limit_is_merged_whatever_the_gate_tested(self):
+        """`collaboration-policy` refuses such a branch outright; keeping its
+        gate would walk it into that refusal."""
+        with mock.patch.object(collab, "STALE_BASE_LIMIT", 9):
+            self.assertIsNotNone(self.ask(self.back(0)))   # 8 behind
+        with mock.patch.object(collab, "STALE_BASE_LIMIT", 8):
+            self.assertIsNone(self.ask(self.back(0)))
+
+    def test_no_checks_at_all_is_not_kept(self):
+        self.assertIsNone(self.ask(self.back(0), rollup=[]))
+        self.asked.assert_not_called()
+
+
+class GateTestedMainTests(unittest.TestCase):
+    """Reading back the notice in which a gate run names the `main` it tested."""
+
+    SHA = "0123456789abcdef0123456789abcdef01234567"
+    RUN = "https://github.test/o/r/actions/runs/49100000001/job/{}"
+    GATE = {"name": "cargo-test", "detailsUrl": RUN.format(145700000002)}
+    SCOPE = {"name": "scope", "detailsUrl": RUN.format(145700000009)}
+
+    def read(self, annotations, *, gate=None, rollup=None, returncode=0, stdout=None):
+        answer = subprocess.CompletedProcess(
+            (), returncode,
+            stdout=json.dumps(annotations) if stdout is None else stdout, stderr="")
+        gate = self.GATE if gate is None else gate
+        rollup = [gate, self.SCOPE] if rollup is None else rollup
+        with mock.patch.object(collab, "run", return_value=answer) as self.run:
+            return collab.gate_tested_main(rollup, gate)
+
+    def notice(self, message=None, title=None):
+        return {"annotation_level": "notice", "path": ".github",
+                "title": collab.TESTED_MAIN_NOTICE if title is None else title,
+                "message": self.SHA if message is None else message}
+
+    def test_the_notice_is_read_from_the_scope_job_of_the_gates_own_run(self):
+        self.assertEqual(self.read([self.notice()]), self.SHA)
+        (call,) = self.run.call_args_list
+        self.assertEqual(
+            call.args[0],
+            ("gh", "api", f"repos/{collab.REPOSITORY}/check-runs/145700000009"
+                          "/annotations?per_page=100"))
+        # A request that fails is an answer of "unknown", not an error.
+        self.assertIs(call.kwargs["check"], False)
+
+    def test_the_job_writes_the_title_this_reads_and_is_the_job_this_reads(self):
+        import ci_merged_base
+        self.assertEqual(ci_merged_base.NOTICE, collab.TESTED_MAIN_NOTICE)
+        self.assertEqual(
+            ci_merged_base.notice(["a" * 40, "b" * 40], "b" * 40),
+            f"::notice title={collab.TESTED_MAIN_NOTICE}::{'a' * 40}")
+        workflow = (Path(collab.__file__).resolve().parents[1]
+                    / ".github/workflows/tests.yml").read_text(encoding="utf-8")
+        job = workflow.split(f"\n  {collab.TESTED_MAIN_JOB}:\n", 1)[1]
+        job = job.split(f"\n  {collab.GATE_RUN_CHECK}:\n", 1)[0]
+        self.assertIn("tools/ci_merged_base.py --notice", job)
+
+    def test_a_scope_job_of_another_run_says_nothing_about_this_one(self):
+        """An older push's run, a re-opened pull request's: each run names
+        the `main` its own checkouts were merged with."""
+        other = {"name": "scope",
+                 "detailsUrl": "https://github.test/o/r/actions/runs/49100000777/job/5"}
+        self.assertIsNone(self.read([self.notice()], rollup=[self.GATE, other]))
+        self.run.assert_not_called()
+        self.assertEqual(self.read([self.notice()],
+                                   rollup=[other, self.GATE, self.SCOPE]), self.SHA)
+        self.assertIn("145700000009", self.run.call_args.args[0][2])
+
+    def test_no_scope_job_or_two_of_them_is_unknown(self):
+        for name, rollup in (
+            ("none", [self.GATE]),
+            ("only the gate's own job, under another name",
+             [self.GATE, dict(self.SCOPE, name="rust-warnings")]),
+            ("two in one run", [self.GATE, self.SCOPE,
+                                dict(self.SCOPE, detailsUrl=self.RUN.format(7))]),
+            ("one with no job in its address",
+             [self.GATE, dict(self.SCOPE, detailsUrl=self.RUN.format("")[:-5])]),
+        ):
+            with self.subTest(name):
+                self.assertIsNone(self.read([self.notice()], rollup=rollup))
+                self.run.assert_not_called()
+
+    def test_the_same_scope_job_listed_twice_is_one_job(self):
+        self.assertEqual(
+            self.read([self.notice()], rollup=[self.GATE, self.SCOPE, dict(self.SCOPE)]),
+            self.SHA)
+
+    def test_other_annotations_of_the_job_are_passed_over(self):
+        noise = [{"annotation_level": "warning", "title": "", "message": self.SHA},
+                 self.notice(title="Node.js 20 actions are deprecated"),
+                 None, "text"]
+        self.assertEqual(self.read(noise + [self.notice()]), self.SHA)
+        self.assertEqual(self.read([self.notice(self.SHA + "\n")]), self.SHA)
+
+    def test_anything_short_of_one_well_formed_answer_is_unknown(self):
+        for name, annotations in (
+            ("no notice", []),
+            ("another title only", [self.notice(title="tested")]),
+            ("two notices", [self.notice(), self.notice("f" * 40)]),
+            ("the same notice twice", [self.notice(), self.notice()]),
+            ("a short id", [self.notice(self.SHA[:12])]),
+            ("an upper-case id", [self.notice(self.SHA.upper())]),
+            ("words", [self.notice("main")]),
+            ("no message", [{"title": collab.TESTED_MAIN_NOTICE}]),
+            ("an object, not a list", {"message": "Not Found"}),
+            ("null", None),
+        ):
+            with self.subTest(name):
+                self.assertIsNone(self.read(annotations))
+
+    def test_a_failed_or_empty_reply_is_unknown(self):
+        self.assertIsNone(self.read([self.notice()], returncode=1))
+        self.assertIsNone(self.read(None, stdout=""))
+        self.assertIsNone(self.read(None, stdout="<html>502</html>"))
+
+    def test_a_gate_row_with_no_run_behind_it_is_not_asked_about(self):
+        for gate in ({"name": "cargo-test"}, {"name": "cargo-test", "detailsUrl": ""},
+                     {"name": "cargo-test", "detailsUrl": "https://ci.example/build/9"}):
+            with self.subTest(gate=gate):
+                self.assertIsNone(self.read([self.notice()], gate=gate,
+                                            rollup=[gate, self.SCOPE]))
+                self.run.assert_not_called()
+
+    def test_rest_field_names_are_read_too(self):
+        gate = {"name": "cargo-test", "details_url": self.GATE["detailsUrl"]}
+        scope = {"name": "scope", "details_url": self.SCOPE["detailsUrl"]}
+        self.assertEqual(self.read([self.notice()], gate=gate, rollup=[gate, scope]),
+                         self.SHA)
+
+
 class BaseStalenessTests(unittest.TestCase):
     def test_a_current_branch_is_left_alone(self):
         self.assertIsNone(collab.base_staleness("ahead", 0))
@@ -2675,6 +3156,7 @@ class EveryCheckIsRequiredOrSaysWhyNot(unittest.TestCase):
         unaccounted = sorted(
             self.pull_request_checks()
             - set(collab.REQUIRED_CHECKS)
+            - set(collab.FOLDED_CHECKS)
             - set(collab.ADVISORY_CHECKS))
         self.assertEqual(unaccounted, [], (
             "these checks run on every pull request and nothing says whether "
@@ -2685,6 +3167,19 @@ class EveryCheckIsRequiredOrSaysWhyNot(unittest.TestCase):
     def test_no_check_is_both(self):
         self.assertEqual(
             set(collab.REQUIRED_CHECKS) & set(collab.ADVISORY_CHECKS), set())
+        self.assertEqual(
+            set(collab.FOLDED_CHECKS)
+            & (set(collab.REQUIRED_CHECKS) | set(collab.ADVISORY_CHECKS)), set())
+
+    def test_a_folded_check_binds_through_a_required_one(self):
+        """A job is left out of `REQUIRED_CHECKS` this way only while a
+        required check fails for it; `test_ci_gate.py` holds the workflow to
+        that."""
+        found = self.pull_request_checks()
+        for name, through in collab.FOLDED_CHECKS.items():
+            with self.subTest(check=name):
+                self.assertIn(name, found)
+                self.assertIn(through, collab.REQUIRED_CHECKS)
 
     def test_an_advisory_reason_is_a_reason(self):
         for name, reason in collab.ADVISORY_CHECKS.items():
