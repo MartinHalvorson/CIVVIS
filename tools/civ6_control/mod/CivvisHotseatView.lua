@@ -317,6 +317,79 @@ local function eachUnit(visit)
 		for _, unit in player:GetUnits():Members() do pcall(visit, owner, unit); end
 	end
 end
+-- WorldViewIconsManager.lua:292–305, 365–412 draws newly revealed
+-- resources on research. PlotInfo.lua:525–568 caches yield icons separately
+-- and only changes plots named in PlotYieldChanged. A discovery can arrive
+-- without that event. Use the resource icon as the notification and read
+-- the person's own GetYield amounts after the batch, as PlotToolTip.lua:802
+-- does. Never ask for an amount while the playing seat is somebody else's.
+local function followResources()
+	local draw = SetResourceIcon;
+	if type(draw) ~= "function" then return; end
+	local pending, viewer = {}, nil;
+	-- PlotInfo.lua:21–31 and 472–521. The game draws one stack per yield
+	-- in database order, with numbers above five shown on the fifth icon.
+	local names = { YIELD_FOOD = "Food", YIELD_PRODUCTION = "Production", YIELD_GOLD = "Gold",
+		YIELD_SCIENCE = "Science", YIELD_CULTURE = "Culture", YIELD_FAITH = "Faith" };
+	local function repaint(seat, id, kind)
+		if PlayerVisibilityManager == nil or VisibilityLayerTypes == nil or UILens == nil then return; end
+		local sight = PlayerVisibilityManager.GetPlayerVisibility(seat);
+		if sight == nil or sight:GetState(id) ~= VISIBLE
+				or sight:GetLayerValue(VisibilityLayerTypes.RESOURCES, id) ~= kind then return; end
+		local player, resource = Players[seat], GameInfo.Resources[kind];
+		if player:GetResources():IsResourceVisible(resource.Hash) ~= true then return; end
+		if resource.PrereqTech and
+				player:GetTechs():HasTech(GameInfo.Technologies[resource.PrereqTech].Index) ~= true then return; end
+		if resource.PrereqCivic and
+				player:GetCulture():HasCivic(GameInfo.Civics[resource.PrereqCivic].Index) ~= true then return; end
+		local plot = Map.GetPlotByIndex(id);
+		local district = plot:GetDistrictType();
+		if district ~= -1 and district ~= GameInfo.Districts.DISTRICT_CITY_CENTER.Index then return; end
+		local icons = {};
+		for row in GameInfo.Yields() do
+			local amount = plot:GetYield(row.Index);
+			if amount > 0 then
+				local name = names[row.YieldType];
+				if not name then return; end
+				local key = "Yield_" .. name .. "_" .. (amount > 5 and 5 or amount);
+				local variation = {};
+				if amount > 5 then
+					variation[1] = { "Yield_Variation_" .. (amount > 11 and "Many" or amount), id };
+				end
+				icons[#icons + 1] = { key, variation };
+			end
+		end
+		if type(UILens.SetLayerHexesArea) ~= "function" then return; end
+		local layer = UILens.CreateLensLayerHash("Yield_Icons");
+		local plots = { id };
+		UILens.ClearHexes(layer, plots);
+		for _, icon in ipairs(icons) do
+			UILens.SetLayerHexesArea(layer, seat, plots, icon[2], icon[1]);
+		end
+	end
+	local function note(plot, kind, state)
+		local seat = viewSeat();
+		if seat == nil or state ~= VISIBLE then return; end
+		local resource = GameInfo.Resources[kind];
+		if not resource or (not resource.PrereqTech and not resource.PrereqCivic) then return; end
+		if viewer ~= seat then pending, viewer = {}, seat; end
+		pending[plot:GetIndex()] = kind;
+	end
+	local function flush()
+		if viewer == nil then return; end
+		if viewer ~= viewSeat() then pending, viewer = {}, nil; return; end
+		if viewer ~= realLocal() then return; end
+		local plots, seat = pending, viewer;
+		pending, viewer = {}, nil;
+		for id, kind in pairs(plots) do pcall(repaint, seat, id, kind); end
+	end
+	realEvents.GameCoreEventPublishComplete.Add(flush);
+	realEvents.LocalPlayerTurnBegin.Add(flush);
+	SetResourceIcon = function(instance, plot, kind, state)
+		pcall(note, plot, kind, state);
+		return draw(instance, plot, kind, state);
+	end;
+end
 if NAME == "UnitFlagManager" then
 	CivvisView.reload = function(seat)
 		eachUnit(function(owner, unit)
@@ -355,6 +428,7 @@ elseif NAME == "CityBannerManager" then
 	end;
 elseif NAME == "WorldViewIconsManager" then
 	CivvisView.reload = function() Rebuild(); end;
+	pcall(followResources);
 elseif NAME == "MapPinManager" then
 	CivvisView.reload = function() Refresh(); end;
 end
