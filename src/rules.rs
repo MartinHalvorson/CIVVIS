@@ -1260,9 +1260,9 @@ pub struct PolicySpec {
     pub civic: Option<Name>,
     /// Cards this one retires when it unlocks.
     ///
-    /// ⚠ ONE CARD CAN RETIRE SEVERAL. Civilization VI's `ObsoletePolicies` is keyed
-    /// by the *predecessor*. Public Works retires Bastions and Serfdom,
-    /// Five-Year Plan retires Craftsmen and Natural Philosophy, and so on.
+    /// Gathering Storm keys `ObsoletePolicies` by predecessor and successor.
+    /// Five-Year Plan retires both Craftsmen and Natural Philosophy. In the
+    /// other direction, either Gothic Architecture or Skyscrapers retires Corvée.
     ///
     /// A bare string is still accepted, so entries naming one card stay one line.
     #[serde(default, deserialize_with = "one_or_many_names")]

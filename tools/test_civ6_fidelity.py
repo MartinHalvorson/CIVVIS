@@ -378,6 +378,8 @@ class PolicyRosterIsStrict(unittest.TestCase):
                 """<GameInfo>
                 <Units><Row UnitType="UNIT_SUPPLY_CONVOY" DOMAIN="DOMAIN_LAND"/></Units>
                 <ObsoletePolicies>
+                    <Row PolicyType="POLICY_CORVEE" ObsoletePolicy="POLICY_GOTHIC_ARCHITECTURE"/>
+                    <Row PolicyType="POLICY_CORVEE" ObsoletePolicy="POLICY_SKYSCRAPERS"/>
                     <Row PolicyType="POLICY_NOBEL_PRIZE" ObsoletePolicy="POLICY_OTHER"/>
                     <Row PolicyType="POLICY_INSPIRATION" ObsoletePolicy="POLICY_NOBEL_PRIZE"/>
                     <Row PolicyType="POLICY_URBAN_PLANNING" ObsoletePolicy="POLICY_COLONIAL_OFFICES"/>
@@ -393,6 +395,8 @@ class PolicyRosterIsStrict(unittest.TestCase):
             db.apply_file(path)
         self.assertEqual(db.rows("Units"), [{"UnitType": "UNIT_SUPPLY_CONVOY", "Domain": "DOMAIN_LAND"}])
         self.assertCountEqual(db.rows("ObsoletePolicies"), [
+            {"PolicyType": "POLICY_CORVEE", "ObsoletePolicy": "POLICY_GOTHIC_ARCHITECTURE"},
+            {"PolicyType": "POLICY_CORVEE", "ObsoletePolicy": "POLICY_SKYSCRAPERS"},
             {"PolicyType": "POLICY_INSPIRATION", "ObsoletePolicy": "POLICY_NOBEL_PRIZE"},
             {"PolicyType": "POLICY_URBAN_PLANNING", "ObsoletePolicy": "POLICY_RATIONALISM"},
         ])
