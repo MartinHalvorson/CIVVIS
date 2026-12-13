@@ -669,10 +669,25 @@ impl Game {
         let mut film_studio_bonus = 0.0;
         let housed_works = self.housed_great_works(pid);
         let housed_pieces = self.housed_great_work_pieces(pid);
+        let counters = &self.players[pid].counters;
+        let campus = counters
+            .get("great_person:campus_tourism")
+            .copied()
+            .unwrap_or(0);
+        let industrial = counters
+            .get("great_person:industrial_zone_tourism")
+            .copied()
+            .unwrap_or(0);
+        let mut owner_era = None;
         for city in self.cities.values().filter(|city| city.owner == pid) {
             let city_tourism_start = tourism;
-            for position in city.wonders.values() {
-                Self::add_tourism_source(&mut tourism, &mut by_tile, *position, 2.0);
+            for (wonder, position) in &city.wonders {
+                // TOURISM_BASE_FROM_WONDER plus TOURISM_ADVANCED_ERA_WONDER
+                // for each personal era past the Wonder's unlock. A capture
+                // can give a player a Wonder ahead of their own progress.
+                let era = *owner_era.get_or_insert_with(|| self.player_era(pid));
+                let age = era.saturating_sub(self.wonder_era(wonder.as_str()));
+                Self::add_tourism_source(&mut tourism, &mut by_tile, *position, 2.0 + age as f64);
             }
             Self::add_tourism_source(
                 &mut tourism,
@@ -680,6 +695,19 @@ impl Game {
                 city.pos,
                 self.housed_products(city).len() as f64,
             );
+            // Tata and Ibuka grant permanent player modifiers. Their district
+            // type tests track completed holdings, including later builds,
+            // replacements and pillaged districts. Use the actual source tile.
+            if campus != 0 || industrial != 0 {
+                for (district, &pos) in city.districts.iter() {
+                    let amount = match self.district_family(*district).as_str() {
+                        "campus" => campus,
+                        "industrial_zone" => industrial,
+                        _ => continue,
+                    };
+                    Self::add_tourism_source(&mut tourism, &mut by_tile, pos, amount as f64);
+                }
+            }
             let (_, _, theming_tourism) = self.city_theming(
                 pid,
                 city.id,

@@ -221,6 +221,63 @@ fn the_wonder_cards_stop_at_the_era_their_arguments_name() {
 }
 
 #[test]
+fn founding_fathers_replaces_every_diplomatic_slot_and_pays_for_all_wildcards() {
+    let (mut game, home) = one_city(70_445);
+    game.players[0].civ = "America".to_string();
+    game.players[0].policies.clear();
+    for (government, military, economic, wildcard, favor) in [
+        ("chiefdom", 1, 1, 0, 0.0),
+        ("classical_republic", 0, 2, 2, 3.0),
+        ("monarchy", 2, 1, 3, 5.0),
+        ("merchant_republic", 1, 2, 3, 5.0),
+    ] {
+        game.players[0].government = Some(government.to_string());
+        let slots = game.gov_slots(0);
+        assert_eq!(
+            (
+                slots.military,
+                slots.economic,
+                slots.diplomatic,
+                slots.wildcard
+            ),
+            (military, economic, 0, wildcard),
+            "{government}"
+        );
+        game.players[0].diplomatic_favor = 0.0;
+        game.process_diplomacy(0);
+        assert_eq!(game.players[0].diplomatic_favor, favor, "{government}");
+    }
+    let pos = game.cities[&home].pos;
+    game.cities.get_mut(&home).unwrap().wonders.extend([
+        (crate::name!("potala_palace"), pos),
+        (crate::name!("forbidden_city"), pos),
+    ]);
+    let slots = game.gov_slots(0);
+    assert_eq!((slots.diplomatic, slots.wildcard), (0, 5));
+    game.players[0].diplomatic_favor = 0.0;
+    game.process_diplomacy(0);
+    assert_eq!(game.players[0].diplomatic_favor, 7.0);
+    game.players[0].anarchy_turns = 1;
+    assert_eq!(game.gov_slots(0).wildcard, 0);
+}
+
+#[test]
+fn the_same_deck_can_fit_an_american_government_but_require_a_diplomatic_card_elsewhere() {
+    let (mut game, _) = one_city(70_446);
+    game.players[0].government = Some("classical_republic".to_string());
+    let deck = ["agoge", "discipline", "god_king", "urban_planning"]
+        .map(Name::new)
+        .into_iter()
+        .collect();
+    game.players[0].civ = "America".to_string();
+    assert!(game.policies_fit(0, &deck));
+    game.players[0].civ = "Rome".to_string();
+    assert!(!game.policies_fit(0, &deck));
+    let slots = game.gov_slots(0);
+    assert_eq!((slots.diplomatic, slots.wildcard), (1, 1));
+}
+
+#[test]
 fn monarchy_pays_favor_for_each_walled_city_not_once() {
     let (mut game, home, _) = two_cities(70_441);
     game.players[0].government = Some("monarchy".to_string());

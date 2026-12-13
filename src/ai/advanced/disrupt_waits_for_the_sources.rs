@@ -288,6 +288,8 @@ mod tests {
             (
                 "gain_sources".to_string(),
                 HostSpyTarget {
+                    observed_turn: None,
+                    turns: None,
                     pos,
                     success: Some(sources),
                     fail: Some(0.0),
@@ -296,6 +298,8 @@ mod tests {
             (
                 "disrupt_rocketry".to_string(),
                 HostSpyTarget {
+                    observed_turn: None,
+                    turns: None,
                     pos: pad,
                     success: Some(disrupt),
                     fail: Some(0.335938),
