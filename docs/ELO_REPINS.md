@@ -2500,7 +2500,23 @@ half of the base 200. Masonry opens at action 865. Seed 73 is unchanged.
 The same five profiles and frozen planner move from **17,031 decisions /
 `0x4249_0366_10f8_2d8c`** to **17,085 decisions / `0x60d7_e1cf_30b1_23fc`**.
 
-## v64 (2026-12-13) — Revelation retires when Greece earns its Prophet
+## v64 (2026-12-13) — worship buildings are built with Production
+
+Our rules marked all nine worship buildings `purchase_only`, the
+Civilization V rule. Civilization VI sets `MustPurchase` on none of them,
+and the host's production menu offers the Mosque at 190 Production. A city
+can now build its religion's worship building with Production as well as
+buy it with Faith. Every controller's generic production choice reaches
+it, `AdvancedAi::legacy()` included, once a founder's religion holds a
+Worship belief.
+
+The five profiles with the same legacy planner move from **17,085
+decisions / `0x60d7_e1cf_30b1_23fc`** to **17,084 decisions /
+`0x1917_804f_e6f1_d8d1`**. The legacy planning configuration and the
+five anchor profiles are unchanged. This re-pin records a rules boundary
+and does not establish stronger play.
+
+## v65 (2026-12-13) — Revelation retires when Greece earns its Prophet
 
 The Gathering Storm `ObsoletePolicies` row for Revelation names the Great
 Prophet class. A player who has earned a Prophet cannot earn another.
@@ -2513,8 +2529,8 @@ vacant wildcard with Colonization just before founding a religion. It
 happens at action 2,010 on 31337, 3,187 on 424242 and 1,935 on 8675309.
 Seeds 73 and 95000000 play the same actions throughout.
 
-The same five profiles and frozen planner move from **17,085 decisions /
-`0x60d7_e1cf_30b1_23fc`** to **17,363 decisions / `0x7e6f_7a11_fee8_30ec`**.
+The same five profiles and frozen planner move from **17,084 decisions /
+`0x1917_804f_e6f1_d8d1`** to **17,356 decisions / `0x0d56_0ed8_b26b_549d`**.
 
 ## v53 (2026-11-10) — volcanoes, fissures, seams, lakes and Woods follow the shipped map scripts
 

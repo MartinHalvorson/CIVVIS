@@ -144,6 +144,20 @@ REGENERATED_ON_MERGE: Dict[str, Tuple[str, ...]] = {
     for name in _eval_manifest_outputs()
 }
 
+#: Jobs whose verdict reaches a merge through another check, mapped to that
+#: check. They are the other compile jobs of the Rust gate: the last step of
+#: `cargo-test` reads each of them and fails unless it passed
+#: (`tools/ci_gate.py`), so they bind without being waited on by name. Naming
+#: them in `REQUIRED_CHECKS` as well would have `ship` re-dispatch one
+#: cancelled run once for every name. `tools/test_ci_gate.py` holds the
+#: workflow to this list.
+FOLDED_CHECKS = {
+    "rust-target-tests": "cargo-test",
+    "rust-tool-tests": "cargo-test",
+    "rust-warnings": "cargo-test",
+    "scope": "cargo-test",
+}
+
 #: Every other check a pull request gets, with the reason it is NOT required.
 #: `test_civvis_collab.py` discovers the checks the workflows actually produce
 #: and fails when one is in neither place — so a new gate is a deliberate

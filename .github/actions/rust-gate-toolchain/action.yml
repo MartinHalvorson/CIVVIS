@@ -1,0 +1,39 @@
+name: Rust toolchain for the gate's compile jobs
+description: >-
+  The stable toolchain, lld, and the cached dependency registry, the same in
+  every job of tests.yml that compiles the crate natively.
+
+runs:
+  using: composite
+  steps:
+    - uses: dtolnay/rust-toolchain@stable
+    - name: Install lld with a resilient Ubuntu mirror
+      shell: bash
+      run: bash .github/scripts/install-apt-packages.sh lld
+    # Only the dependency registry is cached. `target` was cached here too,
+    # but against this crate's shape it could not help: the workspace is a
+    # single crate with CARGO_INCREMENTAL pinned to 0, so any source change
+    # re-derives every `civvis` artifact from scratch and the only reusable
+    # bytes are the dozen small dependency crates. Worse, the lockfile-only
+    # key meant the entry hit exactly and was therefore never re-saved
+    # (actions/cache entries are immutable) — a frozen multi-GB `target/`
+    # from whichever commit first populated it, downloaded and unpacked on
+    # every run to contribute nothing. The key stays the lockfile, NOT the
+    # commit SHA: a SHA in the key means every push writes a new entry,
+    # nothing ever hits, and the 10 GB quota evicts itself. `-deps` is a
+    # fresh lineage so the old keys' dead payloads cannot be restored while
+    # they age out.
+    #
+    # Every compile job of the gate restores this one key. On the rare run
+    # that has to save it (the lockfile changed), the first job to finish
+    # writes the entry and the others log that the key is taken, which is
+    # harmless: the payloads are the same registry.
+    - uses: actions/cache@v4
+      with:
+        path: |
+          ~/.cargo/registry/index
+          ~/.cargo/registry/cache
+          ~/.cargo/git/db
+        key: cargo-ci-deps-${{ runner.os }}-${{ hashFiles('**/Cargo.lock') }}
+        restore-keys: |
+          cargo-ci-deps-${{ runner.os }}-
