@@ -3423,7 +3423,15 @@ def start_task(args: argparse.Namespace) -> int:
     # Repairs are quiet — this runs on every task, and a launcher that reports
     # three green services on every start is a launcher nobody reads.
     install_managed_services(root)
-    git(root, "worktree", "add", "-b", branch, str(worktree), "origin/main")
+    before_checkout = time.time()
+    shared = seeded = None
+    if args.plain:
+        git(root, "worktree", "add", "-b", branch, str(worktree), "origin/main")
+    else:
+        git(root, "worktree", "add", "--no-checkout", "-b", branch, str(worktree), "origin/main")
+        shared = populate_worktree(root, worktree)
+        if claims_reach_rust(paths):
+            seeded = seed_build_directory(root, worktree, before_checkout=before_checkout)
     git(worktree, "commit", "--allow-empty", "-m", f"claim: {args.task.replace('-', ' ')}")
     git(worktree, "push", "-u", "origin", branch)
 
@@ -3457,9 +3465,311 @@ def start_task(args: argparse.Namespace) -> int:
     print(f"worktree: {worktree}")
     print(f"branch:   {branch}")
     print(f"draft PR: {result.stdout.strip()}")
+    for line in (shared, seeded):
+        if line:
+            print(line)
     for line in red_on_main():
         print(line)
     return 0
+
+
+#: A tracked file at least this big is shared with the clone's own copy
+#: instead of being written again. The 2,346 files of 16 KB or more are 98%
+#: of the checkout's bytes; the 4,000 smaller ones are left to git.
+SHARE_AT_LEAST_BYTES = 16 * 1024
+
+#: Linux's "make this file a clone of that one" request (`FICLONE`).
+LINUX_CLONE_REQUEST = 0x40049409
+
+
+def clone_file(source: str, destination: str) -> bool:
+    """Make `destination`, which must not exist, a copy-on-write clone of
+    `source`: the same bytes, no disk until one of the two is changed. False
+    where the system or the filesystem has no such thing, with nothing left
+    behind."""
+    if sys.platform == "darwin":
+        import ctypes
+
+        libc = ctypes.CDLL(None, use_errno=True)
+        return libc.clonefile(os.fsencode(source), os.fsencode(destination), 0) == 0
+    if sys.platform.startswith("linux"):
+        import fcntl
+
+        try:
+            with open(source, "rb") as original, open(destination, "xb") as clone:
+                try:
+                    fcntl.ioctl(clone.fileno(), LINUX_CLONE_REQUEST, original.fileno())
+                    os.chmod(destination, stat.S_IMODE(os.fstat(original.fileno()).st_mode))
+                    return True
+                except OSError:
+                    os.unlink(destination)
+        except OSError:
+            pass
+    return False
+
+
+def share_unchanged_files(root: Path, worktree: Path) -> Tuple[int, int]:
+    """Clone into an empty worktree each big file that this clone's own
+    checkout has unchanged. Returns how many files and how many bytes.
+
+    A file is taken only when the new worktree's commit and this clone's
+    index hold the same blob in the same mode for it, git sees no change to
+    it here, and it is a regular file of `SHARE_AT_LEAST_BYTES` or more.
+    Each is given the present time, as a file git had just written would
+    have: a build directory must never look newer than the sources beside it
+    (`seed_build_directory`).
+
+    Nothing here reads a blob, and the sizes are the files' own: in a clone
+    that fetches blobs when they are asked for, asking git for 6,000 sizes
+    would fetch them one at a time. What is taken is checked afterwards by
+    git itself (`populate_worktree`), so this only has to be right nearly
+    always.
+    """
+    def listing(repo: Path, *args: str) -> List[str]:
+        return [row for row in run(("git", "-C", str(repo), *args)).stdout.split("\0") if row]
+
+    wanted: Dict[str, Tuple[str, str]] = {}
+    for row in listing(worktree, "ls-tree", "-r", "-z", "HEAD"):
+        meta, path = row.split("\t", 1)
+        mode, kind, blob = meta.split()
+        if kind == "blob":
+            wanted[path] = (mode, blob)
+    here: Dict[str, Tuple[str, str]] = {}
+    for row in listing(root, "ls-files", "-s", "-z"):
+        meta, path = row.split("\t", 1)
+        mode, blob, stage = meta.split()
+        if stage == "0":
+            here[path] = (mode, blob)
+    changed = set(listing(root, "diff-files", "--name-only", "-z"))
+
+    files = size = refused = 0
+    for path, entry in wanted.items():
+        source = root / path
+        if here.get(path) != entry or path in changed or source.is_symlink() or not source.is_file():
+            continue
+        if source.stat().st_size < SHARE_AT_LEAST_BYTES:
+            continue
+        destination = worktree / path
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        if not clone_file(str(source), str(destination)):
+            refused += 1
+            if refused == 3 and not files:
+                break  # this filesystem makes no clones; git writes them all
+            continue
+        os.utime(destination, None)
+        files += 1
+        size += destination.stat().st_size
+    return files, size
+
+
+def populate_worktree(root: Path, worktree: Path) -> Optional[str]:
+    """Check out a worktree made with `--no-checkout`, sharing with this
+    clone every big file the two have in common. Returns the line to print,
+    or None when nothing could be shared.
+
+    ★ EVERY TASK WROTE THE SAME GIGABYTE AGAIN. A checkout is 1.2 GB, of
+    which 1.04 GB is the evidence under `docs/eval` and `docs/gene_screens`
+    that almost no task changes. Each task worktree got its own copy: on the
+    fleet's 228 GB laptop, 33 worktrees held 32 GB of those two folders
+    alone, with 17 GB free (2026-12-13). On a filesystem that can clone a
+    file, the new worktree's copy can be the clone's own bytes until one of
+    them changes. Measured there on one commit: 1,209 MB and 4.6 s for git's
+    checkout, 36 MB and 6.3 s this way (5.4 s of it git reading the shared
+    files back to check them), with the two trees identical.
+
+    The clones go in first; then git is given the commit's index, told to
+    look at what is there (`update-index --refresh`, which hashes each
+    shared file against the blob it should be), and asked to make the
+    worktree the commit (`reset --hard`), which writes what is missing or
+    differs and leaves alone what it has just found right. So the result is
+    git's own checkout whatever was shared, and when nothing can be shared
+    (another filesystem, another system) those three commands are simply the
+    checkout.
+    """
+    files = size = 0
+    try:
+        files, size = share_unchanged_files(root, worktree)
+    except (OSError, ValueError, CommandError):
+        pass  # whatever got as far as the worktree, git puts right below
+    git(worktree, "read-tree", "HEAD")
+    run(("git", "-C", str(worktree), "update-index", "-q", "--refresh"), check=False)
+    git(worktree, "reset", "--hard", "-q")
+    if not files:
+        return None
+    return (
+        f"disk:     {size / 2 ** 20:,.0f} MB in {files:,} unchanged files shared with this clone "
+        "(copy-on-write: no disk until one changes)"
+    )
+
+
+def claims_reach_rust(paths: Sequence[str]) -> bool:
+    """Whether a task that claims these paths can come to build the crate.
+
+    Asked of `tools/ci_scope.py`, which decides the same for the hosted gate:
+    a task that claims only documents and tools never runs Cargo, and a build
+    directory it never reads is clutter. A glob is judged by its text, which
+    is right for the prefixes that classifier knows; anything it cannot be
+    asked about answers yes.
+    """
+    try:
+        import ci_scope
+    except ImportError:
+        return True
+    return ci_scope.requires_rust_gate(paths)
+
+
+def clone_command() -> Optional[Tuple[str, ...]]:
+    """The command that copies a directory without copying its data, on a
+    system that has one.
+
+    macOS's `cp -c` clones each file on APFS (measured on this fleet's
+    laptop: a 393 MB build directory in 0.04 s, free space unchanged), and
+    GNU `cp --reflink=always` does the same where the filesystem can and
+    fails where it cannot. `-p` and `-a` keep each file's time, which is
+    what keeps a seeded directory honest: see `seed_build_directory`.
+    Anywhere else there is only a real copy, of gigabytes, and none is made.
+    """
+    if sys.platform == "darwin":
+        return ("cp", "-cRp")
+    if sys.platform.startswith("linux"):
+        return ("cp", "-a", "--reflink=always")
+    return None
+
+
+#: How much older than the checkout a build must be to seed it, in seconds.
+#: Cargo compares file times, and a filesystem may keep them to the second
+#: or to two; a build and a checkout inside the same tick would look
+#: simultaneous, which Cargo reads as "not newer".
+SEED_MARGIN_SECONDS = 2.0
+
+
+def built_at(target: Path) -> Optional[float]:
+    """When Cargo last finished building this crate into `target`, in any
+    profile, or None if it never has.
+
+    Read from the crate's own fingerprint files, which Cargo rewrites at the
+    end of each build of it; the directory's time says nothing (a build that
+    changes nothing in it leaves it alone).
+    """
+    newest: Optional[float] = None
+    for stamp in target.glob("*/.fingerprint/civvis-*/*"):
+        try:
+            modified = stamp.stat().st_mtime
+        except OSError:
+            continue
+        if newest is None or modified > newest:
+            newest = modified
+    return newest
+
+
+def being_built(target: Path) -> bool:
+    """Whether a Cargo is at work in `target` right now.
+
+    Cargo holds an exclusive `flock` on `<profile>/.cargo-lock` while it
+    builds. A shared lock that cannot be had at once means somebody holds
+    that one; it is asked for without waiting and given back as the file
+    closes.
+    """
+    import fcntl  # here: no such module on Windows, where nothing is seeded
+
+    for lock in target.glob("*/.cargo-lock"):
+        try:
+            with open(lock, "rb") as held:
+                try:
+                    fcntl.flock(held, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                except OSError:
+                    return True
+        except OSError:
+            continue
+    return False
+
+
+def same_volume(one: Path, other: Path) -> bool:
+    """Whether two paths are on one filesystem, which is where a clone can
+    be made."""
+    try:
+        return one.stat().st_dev == other.stat().st_dev
+    except OSError:
+        return False
+
+
+def warm_build_directories(root: Path, worktree: Path, *, before: float) -> List[Path]:
+    """The build directories a new worktree could be seeded from, the most
+    recently built first.
+
+    Every worktree of this clone is a candidate, the clone itself included.
+    One is left out if it has never built the crate, is on another volume
+    (a clone cannot cross one, and a copy is not wanted), finished a build
+    later than `before`, or is being built right now.
+    """
+    listed = git(root, "worktree", "list", "--porcelain")
+    found: List[Tuple[float, Path]] = []
+    for line in listed.splitlines():
+        if not line.startswith("worktree "):
+            continue
+        home = Path(line[len("worktree "):])
+        target = home / "target"
+        if home.resolve() == worktree.resolve() or target.is_symlink() or not target.is_dir():
+            continue
+        if not same_volume(target, worktree.parent):
+            continue
+        built = built_at(target)
+        if built is None or built > before or being_built(target):
+            continue
+        found.append((built, target))
+    return [target for _, target in sorted(found, reverse=True)]
+
+
+def seed_build_directory(root: Path, worktree: Path, *, before_checkout: float) -> Optional[str]:
+    """Give a new worktree the most recently built `target/` of this clone's
+    other worktrees, as a copy-on-write clone. Returns the line to print, or
+    None when nothing was seeded.
+
+    ★ EVERY TASK'S FIRST BUILD WAS A BUILD OF EVERYTHING. A task worktree
+    starts with no `target/`, so its first `cargo check` or
+    `cargo test --profile ci` compiled every dependency and the whole crate
+    from nothing, while the worktree beside it held all of that already
+    built from nearly the same source. MEASUREMENT_PENDING
+
+    ⚠ What keeps a seeded directory from ever being believed when it should
+    not be: Cargo calls this crate fresh when no source file is newer than
+    its last build. The worktree's files were all written by the checkout,
+    after `before_checkout`; the seed is taken only from a build that
+    finished `SEED_MARGIN_SECONDS` before that, with every file's time kept
+    by the clone, and it is thrown away if a build ended in it later than
+    that after all. So every source file is newer than the seeded build, Cargo
+    runs the compiler, and the compiler's incremental cache (which compares
+    contents, not times) decides what is reused. A seed can make the first
+    build faster; it cannot make it wrong.
+
+    Nothing here may stop a task from starting: any failure leaves the
+    worktree as it always was, with no `target/`.
+    """
+    target = worktree / "target"
+    command = clone_command()
+    latest = before_checkout - SEED_MARGIN_SECONDS
+    try:
+        if command is None or target.exists():
+            return None
+        for source in warm_build_directories(root, worktree, before=latest):
+            began = time.monotonic()
+            cloned = run((*command, str(source), str(target)), check=False)
+            built = built_at(target) if cloned.returncode == 0 else None
+            if built is None or built > latest:
+                # Not a clone (the filesystem has none), or a build ended in
+                # the source while it was being taken.
+                shutil.rmtree(target, ignore_errors=True)
+                if cloned.returncode:
+                    return None
+                continue
+            return (
+                f"build:    target/ seeded from {source.parent.name} as a copy-on-write clone "
+                f"({time.monotonic() - began:.1f} s, no disk until it changes); "
+                "the first build here is an incremental one"
+            )
+    except (OSError, CommandError):
+        shutil.rmtree(target, ignore_errors=True)
+    return None
 
 
 #: The workflows whose runs on a push to `main` say whether `main` itself is
@@ -5210,6 +5520,11 @@ def build_parser() -> argparse.ArgumentParser:
     start.add_argument("--coordinate", type=int, action="append", default=[], help="coordinated PR number")
     start.add_argument("--title", help="draft PR title")
     start.add_argument("--parent", help="directory in which to create the worktree")
+    start.add_argument(
+        "--plain", action="store_true",
+        help="check the worktree out as git does and give it no target/: "
+             "no files shared with this clone, no seeded build directory",
+    )
     start.add_argument("--dry-run", action="store_true")
     start.set_defaults(func=start_task)
 

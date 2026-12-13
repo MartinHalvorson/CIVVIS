@@ -498,20 +498,14 @@ names every failing test, not the first one (`--no-fail-fast`): read the
 whole list and fix all of it before pushing again, and pass the same flag to
 `cargo nextest run` locally for the same reason.
 
-That list is not something to go and find in the log. A failed `cargo-test`
-log is a median 1.1 MB and 5,560 lines (the 18 that failed on pull requests
-merged on 2026-12-13), nearly all `PASS` lines, with colour codes that keep a
-plain search for `FAIL [` from matching; the failure in it is a handful of
-lines. `python3 tools/civvis_collab.py why` fetches the log of each failed
-job of this task's pull request and prints that handful: each failing test
-with the place it panicked and its message, each failing Python test with
-its frame and exception, each compiler error with its place, the policy
-check's refusals, or the last lines of a script that exited badly
-(`tools/ci_failure_digest.py` does the reading, and reads a log on disk
-too). `ship` prints the same for the required checks and the jobs they read
-when it stops on "required checks failed", above that line. `why --pr N`
-answers for another pull request and `why --run ID` for a run that is no
-pull request's, which is what the `note: main is red` line of `start` names.
+That list is not something to go and find in the log, which for a failed
+`cargo-test` is about a megabyte with colour codes that defeat a plain
+search. `python3 tools/civvis_collab.py why` prints, for each failed job of
+this task's pull request, the step that failed and what it said: each failing
+test with the place it panicked and its message, each compiler error with its
+place, the policy check's refusals. `ship` prints the same above "required
+checks failed". `why --pr N` answers for another pull request and
+`why --run ID` for a run on `main`.
 
 The repository's ratchets (the
 gene ledger, the fires gate, the rules and trajectory fidelity checks and the
@@ -788,31 +782,21 @@ each by a different guard.
 ## A fault that only `main` has
 
 `README.md` is edited on `main` directly, with no pull request and so no
-check (28 times between 2026-11-05 and 12-13). Two tests read it: the licence
-and trademark notice it must end with (`tools/test_third_party_notices.py`,
-in the required `collaboration-policy` check) and the setup section with its
-anchors (`beta/battle_page_test.py`, in `published-build`). When such an edit
-drops either, the fault is on `main`, and every pull request merged with
-`main` used to fail for it: on 2026-12-13 the required check failed 48 times
-on about 30 branches, most of an hour twice, until somebody restored the
-text.
-
-A pull request is now held to those two tests only when it changes
-`README.md` or the test's own file. Every other pull request passes, and the
-policy run says in a warning titled `main is broken` what the README lost.
-`main` is held to both on every push, so its own run is red until a pull
-request that changes the README restores it, and
+check. Two tests read it: the licence and trademark notice it must end with
+(`tools/test_third_party_notices.py`, in the required policy check) and the
+setup section's anchors (`beta/battle_page_test.py`, in `published-build`).
+A pull request is held to them only when it changes `README.md` or the
+test's own file; an edit on `main` that dropped either used to fail every
+open pull request (48 times on 2026-12-13). `main` is held to both on every
+push, the policy run of other pull requests warns `main is broken`, and
 `python3 tools/civvis_collab.py start` ends with a `note: main is red` line
 while it is. If you see that line and no open pull request repairs it, the
-repair is a task of its own: run the test it names, restore what it asks
-for and nothing else, and leave the wording of the README as its owner wrote
-it.
+repair is a task of its own: restore what the test asks for and nothing
+else, and leave the wording of the README as its owner wrote it.
 
-The same rule already held for `tools/test_no_personal_information.py`,
-which answers for the files a pull request changes. A test may be scoped
-this way only when the file it reads is one that is changed on `main`
-outside a pull request; everything a pull request alone can change is held
-on every pull request.
+A test may be scoped this way only when the file it reads is changed on
+`main` outside a pull request; `tools/test_no_personal_information.py`,
+which answers for the files a pull request changes, is the other one.
 
 ## Hotspots and conflict reduction
 
