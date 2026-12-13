@@ -1752,6 +1752,16 @@ impl Game {
             .unwrap_or_else(|| self.ground_tile_yields(pos, &unworked))
     }
 
+    /// An omniscient observation reads yields and appeal across the entire
+    /// map. Reserve the active yield memo once and batch the appeal queries
+    /// that do not need city or player modifiers.
+    pub(crate) fn prepare_map_tile_queries(&self) {
+        if let Some(yields) = self.query_memo.tile_yields.borrow_mut().as_mut() {
+            yields.reserve(self.map.tiles.len().saturating_sub(yields.len()));
+        }
+        self.prepare_unowned_appeal();
+    }
+
     /// Open a memo scope for the expensive read-only queries.
     ///
     /// A candidate loop that scores dozens of purchases asks the same handful
