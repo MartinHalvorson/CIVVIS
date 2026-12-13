@@ -254,14 +254,13 @@
   "Mali": {
     "leader": "Mansa Musa",
     "ability": "songs_of_the_jeli",
-    "note": "Songs of the Jeli: +1 gold and +1 faith in every city",
+    "note": "Songs of the Jeli gives City Centers +1 Food and +1 Faith per adjacent Desert or Desert Hills tile. Mines give +4 Gold and -1 Production. Production is reduced by 30% toward units and non-Wonder buildings.",
     "agenda": "trade_caravans",
     "traits": [
       "pursue_diplomatic_victory"
     ],
     "effects": {
-      "city_gold": 1,
-      "city_faith": 1
+      "building_production_pct": -30
     },
     "start_bias": {
       "terrain": [
@@ -335,15 +334,11 @@
   "Gaul": {
     "leader": "Ambiorix",
     "ability": "hallstatt_culture",
-    "note": "Hallstatt Culture: +1 production and +1 culture in every city",
+    "note": "Hallstatt Culture gives Mines +1 Culture.",
     "agenda": "king_of_the_eburones",
     "traits": [
       "aggressive_military"
     ],
-    "effects": {
-      "city_production": 1,
-      "city_culture": 1
-    },
     "start_bias": {
       "resource": [
         "copper",

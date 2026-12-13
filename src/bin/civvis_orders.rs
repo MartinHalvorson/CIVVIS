@@ -6696,20 +6696,19 @@ fn decide(
         note_bits.push(format!("museum_swaps_wait_for_the_art_lock={art_locked}"));
     }
 
-    let relocated_traders = trader_origin_coverage::apply(
+    let (held_trader_routes, relocated_traders) = trader_origin_coverage::prepare(
         ai,
         &mirror_state.game,
         &mirror_state.uid_of,
         &mirror_state.active_trade_route_traders,
         &mut orders,
+        state,
     );
     if relocated_traders > 0 {
         note_bits.push(format!(
             "culture_trade_origin_transfers={relocated_traders}"
         ));
     }
-    // After the origin choice, so a transfer the Trader can still take stands.
-    let held_trader_routes = spent_traders::hold_routes(&mut orders, state);
     if held_trader_routes > 0 {
         note_bits.push(format!(
             "trader_routes_wait_for_movement={held_trader_routes}"

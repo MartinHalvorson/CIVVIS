@@ -78,6 +78,7 @@ research-tier-premium  # a missing University or Research Lab owed more than a m
 # Research: the techs and Eurekas the space race waits on.
 chemistry-before-the-rocket  # with a University and Rocketry next, Chemistry (the Research Lab) first
 hidden-goal-opens-the-future-tree  # while Smart Materials or Offworld Mission is hidden, research opens the future tree toward it (LASERS lane, #6104)
+revealed-launch-tech-takes-the-slot  # leave a superseded path for the revealed milestone or its last prerequisite (#7458)
 spies-steal-the-lead  # the seat's Spies steal Eurekas from the rivals ahead instead of idling
 
 # Reconnaissance while an uncharted rival is still receptive.

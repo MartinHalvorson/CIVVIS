@@ -8226,20 +8226,21 @@ fn browser_orders_controls_interface_setup_and_logs() {
     // needs both offsets, staggered by one row per row held above it.
     assert!(EMBEDDED_INDEX.contains("top: calc(var(--pin-head, 0) * var(--hud-row-pitch));"));
     assert!(EMBEDDED_INDEX.contains("bottom: calc(var(--pin-tail, 0) * var(--hud-row-pitch));"));
-    // The standings grow a row a civilization up to four (operator
-    // 2026-12-06: "default the player hud height to show 4 rows of civs and
-    // no more space if there are just 4 civs in the game"), with a two-seat
+    // The standings grow a row a civilization up to six (operator
+    // 2026-12-13: "show up to 6 players visibly by default in 6p games. with
+    // 7 or more players, lets size the player hud to just show the active
+    // top 6"; four rows before that, from 2026-12-06), with a two-seat
     // floor that keeps the turn counter visible before a world arrives. The
     // default height ends under the last row it shows, with no room kept
     // past it, but a dragged height answers to nothing except the map area
     // itself: the old two-fifths ratio and roster-content ceilings are
     // deliberately absent from the players widget.
-    assert!(EMBEDDED_INDEX.contains("const PLAYER_HUD_DEFAULT_ROWS = 4;"));
+    assert!(EMBEDDED_INDEX.contains("const PLAYER_HUD_DEFAULT_ROWS = 6;"));
     assert!(EMBEDDED_INDEX.contains(
         "return playerHudContentHeight(Math.min(seats, PLAYER_HUD_DEFAULT_ROWS, Math.max(0, room)));"
     ));
     // What the masthead spends besides its rows is read off the drawn table,
-    // so a fourth row ends at the masthead's edge at every type size, and the
+    // so the last row ends at the masthead's edge at every type size, and the
     // horizontal scrollbar, while there is one, gets its room.
     assert!(EMBEDDED_INDEX.contains("let playerHudChrome = PLAYER_HUD_CHROME_HEIGHT;"));
     assert!(EMBEDDED_INDEX.contains("function measurePlayerHudChrome(hud) {"));

@@ -35,14 +35,13 @@ impl AdvancedAi {
         self.improvement_value_with_appeal(g, pid, pos, improvement, strategy, &OnceCell::new())
     }
 
-    /// See `improvement_upgrades_count`: what `pid`'s researched techs and
-    /// civics add to `improvement`, the same tree effects
-    /// `Game::player_tile_yields` pays on a built one.
+    /// See `improvement_upgrades_count`. Share the tree upgrades and the
+    /// owner's Mine adjustments with `Game::player_tile_yields`.
     pub(super) fn improvement_tree_yields(g: &Game, pid: usize, improvement: &str) -> Yields {
         let tree = |effect: &str| g.tree_effect(pid, effect);
         let mut yields = Yields::default();
         match improvement {
-            "mine" => yields.production += tree("mine_production"),
+            "mine" => return g.mine_yield_changes(pid),
             "quarry" => yields.production += tree("quarry_production"),
             "lumber_mill" => yields.production += tree("lumber_mill_production"),
             "pasture" => {

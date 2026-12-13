@@ -140,8 +140,16 @@ line in the PR ownership block so it survives the squash:
 ```
 
 `Machine ID` in that block stays as it is — `check-pr` compares it to the branch
-name literally and fails on anything else. `Computer` is an extra line the
-checker ignores.
+name literally and fails on anything else. `Computer` is an extra line, and its
+value is the machine ID again, never the device's own name.
+
+`check-pr` refuses a title or a description that names somebody: a person, a
+computer called after one, a personal mailbox, an address that carries the
+owner's name, a home directory (the things `tools/test_no_personal_information.py`
+refuses in a tracked file). A description is as public as a file, and what it
+said stays readable in its edit history. The answer says which line, by its
+number and its label, never the words. It asks branches stamped 2026-12-13 or
+later; edit the description and the check runs again by itself.
 
 ## Start a task
 
@@ -537,7 +545,10 @@ jobs of the same run and fails unless each passed, so a red sibling is a red
 failure to read is the sibling job it names. A red run of the Rust tests
 names every failing test, not the first one (`--no-fail-fast`): read the
 whole list and fix all of it before pushing again, and pass the same flag to
-`cargo nextest run` locally for the same reason.
+`cargo test` locally for the same reason. The unit tests run there as they do
+locally, every test in one process (a process to each took half as long
+again); one `main` commit in sixteen also runs them a process each, which is
+where each test's time is printed.
 
 That list is not something to go and find in the log, which for a failed
 `cargo-test` is about a megabyte with colour codes that defeat a plain
