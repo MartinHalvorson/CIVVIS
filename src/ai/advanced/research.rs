@@ -904,7 +904,9 @@ impl AdvancedAi {
                     Self::science_victory_tech_goal(g, pid, GrandStrategy::Science)
                 }
                 GrandStrategy::Culture if self.phase_specialization_active(g) => {
-                    self.tourism_research_goal(g, pid, &mut available)
+                    tourism::GOALS
+                        .into_iter()
+                        .find(|tech| !g.players[pid].techs.contains(&Name::new(tech)))
                 }
                 GrandStrategy::Diplomacy
                     if self.phase_specialization_active(g)
@@ -1084,6 +1086,7 @@ impl AdvancedAi {
                 forced_goal,
                 &mut available,
             );
+            self.admit_tourism_steps(g, pid, forced_goal, &mut available);
             // A research order names only what the live host's tree offers:
             // a future-era node it has not shown can look available in the
             // drawn layout, and the host refuses it. No-op on a board without
