@@ -1477,7 +1477,7 @@ type SuzerainMapCache = std::cell::RefCell<Option<(u64, BTreeMap<usize, Option<u
 /// cities their governors sit in, and the turn their establishment counts
 /// from. Players and cities bump their counters at every mutable access.
 type SuzerainStamp = (u64, u64, u32);
-type SuzerainStable = std::cell::RefCell<Option<(SuzerainStamp, BTreeMap<usize, Option<usize>>)>>;
+type SuzerainStable = std::cell::RefCell<(Option<SuzerainStamp>, city_states::SuzerainAnswers)>;
 /// Per-pid shared-vision viewer sets, beside the diplomacy epoch they were
 /// built from. Indexed by pid; a pid nobody has asked about this epoch keeps
 /// its slot `None` rather than being folded speculatively.
@@ -2272,7 +2272,7 @@ pub struct QueryCache {
     // A city-state's patron, which is a poll of every major's effective envoy
     // count. Deciding whether a step crosses a hostile border asks it, so a
     // route search asks it of the same city-state at every tile it considers.
-    suzerain: std::cell::RefCell<Option<crate::fast_map::FastMap<usize, Option<usize>>>>,
+    suzerain: std::cell::RefCell<Option<city_states::SuzerainAnswers>>,
     /// Names that might be living city-states. Used only to rule out a
     /// unique bonus while the query guard holds the roster immutable.
     city_state_names: std::cell::Cell<Option<u64>>,

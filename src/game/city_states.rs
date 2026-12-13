@@ -15,6 +15,27 @@
 
 use super::*;
 
+/// City-states have dense seat ids. Allocate only on the first poll, and
+/// distinguish an unasked seat from a poll that found no unique leader.
+#[derive(Default)]
+pub(super) struct SuzerainAnswers(Vec<Option<Option<usize>>>);
+
+impl SuzerainAnswers {
+    fn get(&self, minor: usize) -> Option<Option<usize>> {
+        self.0.get(minor).copied().flatten()
+    }
+
+    fn record(&mut self, seats: usize, minor: usize, answer: Option<usize>) {
+        if self.0.len() <= minor {
+            self.0.resize(seats, None);
+        }
+        self.0[minor] = Some(answer);
+    }
+}
+
+#[cfg(test)]
+mod suzerain_cache_tests;
+
 impl Game {
     /// The shipped `MinorCivBonuses` type a city-state pays its 1/3/6 Envoy
     /// thresholds in. Every seat the roster names carries one; a name the
@@ -284,9 +305,20 @@ impl Game {
 
     /// Suzerain: at least 3 envoys and strictly more than every other major.
     pub fn suzerain_of(&self, minor: usize) -> Option<usize> {
-        crate::game::remembered(&self.query_memo.suzerain, minor, || {
-            self.suzerain_of_stable(minor)
-        })
+        // A caller can ask about an envoy entry outside today's roster.
+        // Keep the original poll in that case without sizing a table by it.
+        if minor >= self.players.len() {
+            return self.suzerain_of_uncached(minor);
+        }
+        let scope = &self.query_memo.suzerain;
+        if let Some(answer) = scope.borrow().as_ref().and_then(|memo| memo.get(minor)) {
+            return answer;
+        }
+        let answer = self.suzerain_of_stable(minor);
+        if let Some(memo) = scope.borrow_mut().as_mut() {
+            memo.record(self.players.len(), minor, answer);
+        }
+        answer
     }
 
     /// `suzerain_of_uncached` kept for as long as nothing it reads can have
@@ -297,23 +329,21 @@ impl Game {
         let stamp: SuzerainStamp = (self.players.epoch(), self.cities.generation(), self.turn);
         {
             let stable = self.query_memo.suzerain_stable.borrow();
-            if let Some((held, answers)) = stable.as_ref() {
-                if *held == stamp {
-                    if let Some(suzerain) = answers.get(&minor) {
-                        return *suzerain;
-                    }
+            if stable.0 == Some(stamp) {
+                if let Some(answer) = stable.1.get(minor) {
+                    return answer;
                 }
             }
         }
-        let suzerain = self.suzerain_of_uncached(minor);
+        let answer = self.suzerain_of_uncached(minor);
         let mut stable = self.query_memo.suzerain_stable.borrow_mut();
-        match stable.as_mut() {
-            Some((held, answers)) if *held == stamp => {
-                answers.insert(minor, suzerain);
-            }
-            _ => *stable = Some((stamp, BTreeMap::from([(minor, suzerain)]))),
+        let (held, answers) = &mut *stable;
+        if *held != Some(stamp) {
+            *held = Some(stamp);
+            answers.0.clear();
         }
-        suzerain
+        answers.record(self.players.len(), minor, answer);
+        answer
     }
 
     pub(super) fn suzerain_of_uncached(&self, minor: usize) -> Option<usize> {
