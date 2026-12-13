@@ -188,3 +188,75 @@ fn a_new_native_trader_cannot_promise_roads_for_later_orders_in_the_same_respons
     assert!(modeled.map.tiles[&city].road > 0);
     assert_eq!(modeled.routes[0].dest, destination);
 }
+
+#[test]
+fn online_prices_the_minimum_before_counting_complete_return_trips() {
+    let (mut g, _, _) = distant_route();
+    g.game_speed = GameSpeed::Online;
+    for (era, one_way, turns) in [
+        (0, 4, 16),
+        (1, 5, 20), // First return exactly on the minimum.
+        (1, 6, 12),
+        (2, 4, 16),
+        (3, 20, 40), // One round trip already clears the minimum.
+        (4, 10, 40),
+        (6, 11, 22),
+        (7, 4, 32),
+        (8, 13, 26),
+    ] {
+        assert_eq!(g.trade_route_duration(one_way, era), turns);
+    }
+}
+
+#[test]
+fn a_new_era_extends_a_route_unless_its_trader_is_due_home_today() {
+    // civvis-t11-20261207T025600Z t81. Four steps each way. Still
+    // trading after 16 turns, then home for reassignment after 24.
+    let mut g = Game::new_full(2, 32, 20, 742_401, 250, 0, false);
+    g.game_speed = GameSpeed::Online;
+    g.turn = 81;
+    g.world_era = 3;
+    let origin = g.place_city(0, (10, 10), None);
+    let destination = g.place_city(0, (14, 10), None);
+    g.players[0].civics.insert(crate::name!("foreign_trade"));
+    let trader = g.spawn_unit("trader", 0, g.cities[&origin].pos);
+    g.do_trade_route(0, trader, destination).unwrap();
+    assert_eq!(g.routes[0].ends, 97);
+
+    let mut due = g.clone();
+    due.turn = 97;
+    due.world_era_countdown_end = Some(97);
+    due.process_eras();
+    assert_eq!(due.world_era, 4);
+    assert_eq!(due.routes[0].ends, 97);
+    due.process_routes(0);
+    assert!(due.routes.is_empty());
+
+    g.turn = 91;
+    g.world_era_countdown_end = Some(g.turn);
+    g.process_eras();
+    assert_eq!(g.routes[0].ends, 105);
+    let mut g: Game = serde_json::from_str(&serde_json::to_string(&g).unwrap()).unwrap();
+    g.turn = 97;
+    g.process_routes(0);
+    assert_eq!(g.active_routes(0), 1);
+    g.turn = 105;
+    g.process_routes(0);
+    assert_eq!(g.active_routes(0), 0);
+}
+
+#[test]
+fn an_era_transition_leaves_the_host_route_placeholder_alone() {
+    let (mut g, origin, dest) = distant_route();
+    g.game_speed = GameSpeed::Online;
+    g.world_era = 7;
+    let ends = g.turn + g.max_turns;
+    g.routes.push(TradeRoute {
+        origin,
+        dest,
+        owner: 0,
+        ends,
+    });
+    g.extend_trade_routes_for_era(6);
+    assert_eq!(g.routes[0].ends, ends);
+}

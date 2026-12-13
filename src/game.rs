@@ -14888,6 +14888,7 @@ impl Game {
         let previous_world_era = self.world_era;
         let era = self.world_era + 1;
         self.world_era = era;
+        self.extend_trade_routes_for_era(previous_world_era);
         self.world_era_since = self.turn;
         self.world_era_countdown_end = None;
         let majors: Vec<usize> = self
