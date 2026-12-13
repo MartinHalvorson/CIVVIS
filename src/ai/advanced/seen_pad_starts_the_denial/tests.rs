@@ -637,7 +637,8 @@ fn foundation_spy_fixture(
                 (
                     name.to_owned(),
                     crate::game::HostSpyTarget {
-                        turns_at: None,
+                        observed_turn: None,
+                        turns: None,
                         pos,
                         success: Some(success),
                         fail: Some(0.0),

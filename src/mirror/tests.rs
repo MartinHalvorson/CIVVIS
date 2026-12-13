@@ -2518,8 +2518,10 @@ fn a_spy_on_a_host_operation_is_not_retasked_and_the_hosts_menu_bounds_the_board
     assert_eq!(targets["steal_tech_boost"].success, Some(0.62));
     assert_eq!(targets["steal_tech_boost"].fail, Some(0.2));
     assert_eq!(targets["listening_post"].success, None, "1.5 is no reading");
-    assert_eq!(targets["listening_post"].turns_at, None);
-    assert_eq!(targets["steal_tech_boost"].turns_at, Some((121, 2)));
+    assert_eq!(targets["listening_post"].turns, None);
+    assert_eq!(targets["listening_post"].observed_turn, Some(121));
+    assert_eq!(targets["steal_tech_boost"].turns, Some(2));
+    assert_eq!(targets["steal_tech_boost"].observed_turn, Some(121));
     let duration = |game: &crate::game::Game, spy: u32| {
         game.spy_mission_duration(&game.spies[&spy], "steal_tech_boost")
     };

@@ -225,7 +225,8 @@ fn a_legal_native_heist_uses_the_hosts_named_plot_with_no_mirrored_theater() {
         [(
             "great_work_heist".to_string(),
             crate::game::HostSpyTarget {
-                turns_at: None,
+                observed_turn: None,
+                turns: None,
                 pos: at,
                 success: Some(0.49),
                 fail: None,
@@ -266,7 +267,8 @@ fn clock_spy(turns: f64, success: f64) -> (Game, AdvancedAi, u32) {
         [(
             "great_work_heist".to_string(),
             crate::game::HostSpyTarget {
-                turns_at: None,
+                observed_turn: None,
+                turns: None,
                 pos: at,
                 success: Some(success),
                 fail: None,
@@ -312,12 +314,15 @@ fn a_host_clock_prices_preparation_separately_from_the_heist() {
             .spy_targets
             .as_mut()
             .unwrap();
-        targets.get_mut("great_work_heist").unwrap().turns_at = Some((turn, 3));
+        let heist = targets.get_mut("great_work_heist").unwrap();
+        heist.observed_turn = Some(turn);
+        heist.turns = Some(3);
         targets.insert(
             "gain_sources".into(),
             crate::game::HostSpyTarget {
                 pos,
-                turns_at: Some((turn, train)),
+                observed_turn: Some(turn),
+                turns: Some(train),
                 ..Default::default()
             },
         );

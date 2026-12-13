@@ -667,6 +667,17 @@ impl Game {
         Ok(())
     }
 
+    /// Read only an offer from this Spy's current operation menu. A future
+    /// turn of a rollout can retain facts from an older board.
+    fn current_spy_offer(&self, id: u32, kind: &str) -> Option<&HostSpyTarget> {
+        let facts = self.host_unit_facts.get(&id)?;
+        if !facts.spy_missions.as_ref()?.contains(kind) {
+            return None;
+        }
+        let offer = facts.spy_targets.as_ref()?.get(kind)?;
+        (offer.observed_turn == Some(self.turn)).then_some(offer)
+    }
+
     /// Modeled duration for the exact spy and mission, including Policy,
     /// Linguist and game speed. A planner comparing two operations uses the
     /// same duration as the engine that starts them.
@@ -675,20 +686,12 @@ impl Game {
         // EspionagePopup.lua:72 shows the complete, already discounted
         // duration. Only trust this Spy's current offer. After a turn in a
         // rollout, or with an older export, fall through to the rules.
-        if let Some((observed, turns)) = self
-            .host_unit_facts
-            .get(&spy.id)
-            .filter(|facts| {
-                facts
-                    .spy_missions
-                    .as_ref()
-                    .is_some_and(|menu| menu.contains(kind))
-            })
-            .and_then(|facts| facts.spy_targets.as_ref()?.get(kind)?.turns_at)
+        if let Some(turns) = self
+            .current_spy_offer(spy.id, kind)
+            .and_then(|offer| offer.turns)
+            .filter(|t| (1..=u32::from(u16::MAX)).contains(t))
         {
-            if observed == self.turn && turns > 0 {
-                return Some(turns);
-            }
+            return Some(turns);
         }
         let linguist = 1.0 + self.spy_promotion_effect(spy, "mission_time_pct") / 100.0;
         Some(

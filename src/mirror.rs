@@ -5239,11 +5239,12 @@ fn record_host_unit_facts(game: &mut crate::game::Game, uid: u32, unit: &StateUn
                         civvis_spy_mission_kind(&row.op),
                         crate::game::HostSpyTarget {
                             pos: crate::hex::offset_to_axial(row.x, row.y),
-                            turns_at: finite(row.turns)
+                            observed_turn: Some(game.turn),
+                            turns: finite(row.turns)
                                 .filter(|t| {
                                     t.fract() == 0.0 && (1.0..=f64::from(u16::MAX)).contains(t)
                                 })
-                                .map(|turns| (game.turn, turns as u32)),
+                                .map(|turns| turns as u32),
                             success: odds(row.success),
                             fail: odds(row.fail),
                         },

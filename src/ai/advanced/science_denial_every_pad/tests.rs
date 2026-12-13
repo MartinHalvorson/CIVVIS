@@ -171,7 +171,8 @@ fn native_launched_racer() -> (Game, u32, Pos) {
         .spy_targets = Some(std::collections::BTreeMap::from([(
         "disrupt_rocketry".to_string(),
         crate::game::HostSpyTarget {
-            turns_at: None,
+            observed_turn: None,
+            turns: None,
             pos: pad,
             success: Some(0.625),
             fail: Some(0.277_344),
@@ -215,16 +216,18 @@ fn a_short_host_quote_opens_the_last_safe_disruption_window() {
         .get_mut(&1)
         .unwrap()
         .science_victory_points = Some(21.0);
+    let turn = g.turn;
     for (turns, fits) in [(3, false), (2, true)] {
-        Arc::make_mut(&mut g.host_unit_facts)
+        let offer = Arc::make_mut(&mut g.host_unit_facts)
             .get_mut(&spy)
             .unwrap()
             .spy_targets
             .as_mut()
             .unwrap()
             .get_mut("disrupt_rocketry")
-            .unwrap()
-            .turns_at = Some((g.turn, turns));
+            .unwrap();
+        offer.observed_turn = Some(turn);
+        offer.turns = Some(turns);
         let order = ai.native_active_laser_disruption(&g, 0, spy, &legal);
         assert_eq!(order.is_some(), fits);
         if let Some(order) = order {
@@ -492,7 +495,8 @@ fn confirm_pad_offer(g: &mut Game, spy: u32, pad: Pos) {
         .spy_targets = Some(BTreeMap::from([(
         "disrupt_rocketry".into(),
         crate::game::HostSpyTarget {
-            turns_at: None,
+            observed_turn: None,
+            turns: None,
             pos: pad,
             success: Some(0.625),
             fail: Some(0.277_344),
