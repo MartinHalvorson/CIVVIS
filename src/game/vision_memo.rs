@@ -42,7 +42,7 @@ impl Game {
         vision_key(&[
             self.map.tiles.epoch(),
             self.turn as u64,
-            self.cities.vision_stamps().geometry,
+            self.cities.vision_geometry(),
         ])
     }
 
@@ -175,7 +175,7 @@ impl Game {
             topology,
             self.is_arena() as u64,
             self.tactics.fog as u64,
-            self.cities.vision_stamps().geometry,
+            self.cities.vision_geometry(),
         ]
     }
 

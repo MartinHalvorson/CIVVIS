@@ -282,18 +282,19 @@ impl Game {
         let _memo = self.query_memo();
         let city = &self.cities[&cid];
         let cpos = city.pos;
-        let protected = self
-            .cities
-            .values()
-            .filter(|source| source.owner == pid && !source.wonders.is_empty())
-            .flat_map(|source| source.wonders.iter())
-            .any(|(wonder, position)| {
-                let effects = &self.rules.wonders[wonder].effects;
-                !effects.is_empty()
-                    && effects
-                        .get_name(crate::name!("regional_full_loyalty_range"))
-                        .is_some_and(|range| self.wdist(*position, cpos) <= range as i32)
-            });
+        let protected = self.cities.player_has_any_wonder(pid)
+            && self
+                .cities
+                .values()
+                .filter(|source| source.owner == pid && !source.wonders.is_empty())
+                .flat_map(|source| source.wonders.iter())
+                .any(|(wonder, position)| {
+                    let effects = &self.rules.wonders[wonder].effects;
+                    !effects.is_empty()
+                        && effects
+                            .get_name(crate::name!("regional_full_loyalty_range"))
+                            .is_some_and(|range| self.wdist(*position, cpos) <= range as i32)
+                });
         if protected {
             return LoyaltyChange {
                 delta: 100.0 - city.loyalty,
