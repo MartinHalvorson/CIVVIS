@@ -209,20 +209,35 @@ impl AdvancedAi {
             },
             Item::Building { building } => g.rules.buildings.get(building).is_some_and(|spec| {
                 !spec.wonder
-                    && !matches!(
-                        building.as_str(),
-                        "walls"
-                            | "medieval_walls"
-                            | "renaissance_walls"
-                            | "shrine"
-                            | "temple"
-                            | "granary"
-                            | "water_mill"
-                            | "monument"
-                            | "library"
-                            | "university"
-                            | "amphitheater"
-                    )
+                    && ![
+                        "walls",
+                        "medieval_walls",
+                        "renaissance_walls",
+                        "shrine",
+                        "temple",
+                        "granary",
+                        "water_mill",
+                        "monument",
+                        "library",
+                        "university",
+                        "research_lab",
+                        "amphitheater",
+                        "art_museum",
+                        "archaeological_museum",
+                        "broadcast_center",
+                        "factory",
+                        "coal_power_plant",
+                        "oil_power_plant",
+                        "nuclear_power_plant",
+                        "arena",
+                        "zoo",
+                        "stadium",
+                        "ferris_wheel",
+                        "aquarium",
+                        "aquatics_center",
+                    ]
+                    .iter()
+                    .any(|family| g.building_is_family(*building, Name::new(*family)))
             }),
             Item::District { district, .. } => {
                 let family = g.district_family(*district);
@@ -234,6 +249,9 @@ impl AdvancedAi {
                         crate::name!("theater_square"),
                         crate::name!("government_plaza"),
                         crate::name!("industrial_zone"),
+                        crate::name!("spaceport"),
+                        crate::name!("entertainment_complex"),
+                        crate::name!("water_park"),
                     ]
                     .contains(&family)
             }
