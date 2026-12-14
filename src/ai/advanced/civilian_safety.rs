@@ -1592,15 +1592,30 @@ impl AdvancedAi {
         uid: u32,
         target: Pos,
     ) -> bool {
+        self.builder_step_out_of_reach_with_routed(g, pid, uid, target, None)
+    }
+
+    pub(super) fn builder_step_out_of_reach_with_routed(
+        &self,
+        g: &mut Game,
+        pid: usize,
+        uid: u32,
+        target: Pos,
+        precomputed_routed: Option<Option<Pos>>,
+    ) -> bool {
         let current = g.units[&uid].pos;
         let reach = self.builder_reach(g, pid, current, REACH_SCAN_RADIUS);
         if reach.is_empty() {
-            return self.builder_step_toward_barbarian_safe(g, pid, uid, target);
+            return self.builder_step_toward_barbarian_safe_with_routed(
+                g,
+                pid,
+                uid,
+                target,
+                precomputed_routed,
+            );
         }
-        let Some(next) = g
-            .route_step(uid, target, 0)
-            .filter(|next| g.can_move(uid, *next))
-        else {
+        let routed = precomputed_routed.unwrap_or_else(|| g.route_step(uid, target, 0));
+        let Some(next) = routed.filter(|next| g.can_move(uid, *next)) else {
             think!(self.journal(), Expansion, Detail, "Builder waits outside a barbarian's reach";
                    "no legal route reaches its job while a raider is nearby"; current);
             return false;
