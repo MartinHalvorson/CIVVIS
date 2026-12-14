@@ -151,3 +151,4 @@ civvis-t12-20261214T010701Z -> culture c6 DIFFICULTY_IMMORTAL ai-plus
 civvis-t12-20261214T011810Z -> religious duel DIFFICULTY_DEITY ai-plus
 civvis-t12-20261214T013508Z -> culture c6nd DIFFICULTY_EMPEROR ai-plus
 civvis-t12-20261214T014934Z -> religious c6ndr DIFFICULTY_IMMORTAL ai-plus
+civvis-t12-20261214T020731Z -> diplomatic c6ndr DIFFICULTY_DEITY rhai
