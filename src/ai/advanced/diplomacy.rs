@@ -292,6 +292,21 @@ impl AdvancedAi {
             .victory_target
             .map(VictoryTarget::strategy)
             .unwrap_or(strategy);
+        let trade_turn = g.turn % 6 == pid as u32 % 6;
+        let can_keep_borders_open = objective == GrandStrategy::Culture
+            && (self.culture_keeps_every_border_open || self.culture_keeps_every_border_open_2)
+            && !self.lane_lost;
+        let can_regular_trade = trade_turn
+            && (objective == GrandStrategy::Culture || (!self.base.minor && !self.base.barb));
+        let wants_passage_journal =
+            trade_turn && self.journal().wants(crate::reasoning::Level::Decision);
+        if !can_keep_borders_open
+            && !self.foreign_site_buys_the_open_border
+            && !can_regular_trade
+            && !wants_passage_journal
+        {
+            return;
+        }
         let culture_threats = self.culture_trade_threats(g, pid);
         // `science-threat-denial`: passage and Great Works are the two
         // sales that pay a rival's space race. Empty when the gene is off.
@@ -301,14 +316,18 @@ impl AdvancedAi {
         // seat does not buy this turn, every one in the opening and after it
         // any rival over 1.5x our military. Empty with the gene off. See
         // `advanced/passage_waits_past_the_opening.rs`.
-        let passage_holds = self.passage_holds(g, pid);
-        if !passage_holds.is_empty() && g.turn % 6 == pid as u32 % 6 {
+        let passage_holds = if can_regular_trade || wants_passage_journal {
+            self.passage_holds(g, pid)
+        } else {
+            BTreeMap::new()
+        };
+        if wants_passage_journal && !passage_holds.is_empty() {
             self.journal_withheld_passages(g, pid, excluded_partner, &passage_holds);
         }
         // `culture-keeps-every-border-open`: every rival's passage, every
         // turn, once our tourism is worth multiplying. Exact no-op while the
         // gene is off. See `advanced/culture_open_borders.rs`.
-        if objective == GrandStrategy::Culture
+        if can_keep_borders_open
             && self.keep_every_border_open(
                 g,
                 pid,
@@ -332,8 +351,8 @@ impl AdvancedAi {
         ) {
             return;
         }
-        if objective == GrandStrategy::Culture && g.turn % 6 == pid as u32 % 6 {
-            let best = g
+        if objective == GrandStrategy::Culture && trade_turn {
+            let deals: Vec<_> = g
                 .quick_deals(pid)
                 .into_iter()
                 .filter(|deal| Some(deal.partner) != excluded_partner)
@@ -343,12 +362,11 @@ impl AdvancedAi {
                         && Self::passage_deal_allowed(deal, &passage_holds)
                         && self.military_strategic_deal_allowed(g, pid, deal)
                 })
-                .filter(|deal| {
-                    deal.item == "open_borders"
-                        && deal.direction == "buy"
-                        && deal.my_value >= 2.0
-                        && deal.partner_value >= 2.0
-                })
+                .filter(|deal| deal.my_value >= 2.0 && deal.partner_value >= 2.0)
+                .collect();
+            let best = deals
+                .iter()
+                .filter(|deal| deal.item == "open_borders" && deal.direction == "buy")
                 .max_by(|left, right| {
                     g.domestic_tourists(left.partner)
                         .cmp(&g.domestic_tourists(right.partner))
@@ -359,29 +377,17 @@ impl AdvancedAi {
                                 .unwrap()
                         })
                         .then_with(|| right.partner.cmp(&left.partner))
-                });
+                })
+                .cloned();
             if let Some(deal) = best {
                 if self.base.close_quick_deal(g, pid, deal) {
                     return;
                 }
             }
 
-            let best = g
-                .quick_deals(pid)
-                .into_iter()
-                .filter(|deal| Some(deal.partner) != excluded_partner)
-                .filter(|deal| {
-                    self.culture_deal_allowed(deal, &culture_threats)
-                        && self.science_denial_deal_allowed(deal, &science_threats)
-                        && Self::passage_deal_allowed(deal, &passage_holds)
-                        && self.military_strategic_deal_allowed(g, pid, deal)
-                })
-                .filter(|deal| {
-                    deal.category == "great_work"
-                        && deal.direction == "buy"
-                        && deal.my_value >= 2.0
-                        && deal.partner_value >= 2.0
-                })
+            let best = deals
+                .iter()
+                .filter(|deal| deal.category == "great_work" && deal.direction == "buy")
                 .max_by(|left, right| {
                     (self.base.deal_objective(left) + self.completion_deal_bonus(g, pid, left))
                         .partial_cmp(
@@ -391,7 +397,8 @@ impl AdvancedAi {
                         .unwrap()
                         .then_with(|| right.partner.cmp(&left.partner))
                         .then_with(|| right.item.cmp(&left.item))
-                });
+                })
+                .cloned();
             if let Some(deal) = best {
                 if self.base.close_quick_deal(g, pid, deal) {
                     return;
@@ -402,21 +409,9 @@ impl AdvancedAi {
             // the strategically useful Open Borders direction nor a housed
             // purchase is available, it may still take the best ordinary
             // mutually beneficial quote.
-            let best = g
-                .quick_deals(pid)
+            let best = deals
                 .into_iter()
-                .filter(|deal| Some(deal.partner) != excluded_partner)
-                .filter(|deal| {
-                    self.culture_deal_allowed(deal, &culture_threats)
-                        && self.science_denial_deal_allowed(deal, &science_threats)
-                        && Self::passage_deal_allowed(deal, &passage_holds)
-                        && self.military_strategic_deal_allowed(g, pid, deal)
-                })
-                .filter(|deal| {
-                    !(deal.category == "great_work" && deal.direction == "sell")
-                        && deal.my_value >= 2.0
-                        && deal.partner_value >= 2.0
-                })
+                .filter(|deal| !(deal.category == "great_work" && deal.direction == "sell"))
                 .max_by(|left, right| {
                     self.base
                         .deal_objective(left)
@@ -428,7 +423,7 @@ impl AdvancedAi {
             }
             return;
         }
-        if !self.base.minor && !self.base.barb && g.turn % 6 == pid as u32 % 6 {
+        if !self.base.minor && !self.base.barb && trade_turn {
             let best = g
                 .quick_deals(pid)
                 .into_iter()

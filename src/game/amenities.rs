@@ -961,6 +961,9 @@ impl Game {
     }
 
     fn resource_trade_balance(&self, pid: usize, res: &str) -> i32 {
+        if self.active_trade_deals.is_empty() {
+            return 0;
+        }
         self.active_trade_deals
             .iter()
             .filter(|deal| deal.ends > self.turn)
@@ -1006,6 +1009,38 @@ impl Game {
             .map(|_| 1)
             .unwrap_or(0);
         ordinary.max(shared).max(0)
+    }
+
+    pub(in crate::game) fn luxury_holdings(&self, pid: usize) -> LuxuryHoldings {
+        let clients = self.suzerained_minors(pid);
+        let amani_minor = if self.players[pid].governor_roster.is_empty() {
+            None
+        } else {
+            self.amani_city_state_for_effect(pid, "luxury_resources")
+                .map(|(_, minor)| minor)
+        };
+        LuxuryHoldings {
+            own: self.connected_resource_census(pid),
+            clients: clients
+                .iter()
+                .map(|minor| self.connected_resource_census(*minor))
+                .collect(),
+            amani: amani_minor.map(|minor| self.connected_resource_census(minor)),
+        }
+    }
+
+    pub(in crate::game) fn resource_access_count_with_holdings(
+        &self,
+        pid: usize,
+        res: Name,
+        spec: &crate::rules::ResourceSpec,
+        held: &LuxuryHoldings,
+    ) -> i32 {
+        if spec.class == "strategic" {
+            self.strategic_stockpile(pid, res).floor().max(0.0) as i32
+        } else {
+            self.luxury_access_count(pid, res, spec, held)
+        }
     }
 
     pub fn resource_access_count(&self, pid: usize, res: &str) -> i32 {

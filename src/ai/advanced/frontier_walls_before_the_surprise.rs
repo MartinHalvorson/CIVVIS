@@ -324,7 +324,18 @@ impl AdvancedAi {
             && (spec.is_melee_capable() || spec.has_ranged_attack())
     }
 
+    #[cfg(test)]
     pub(super) fn remember_frontier_watch_sightings(&mut self, g: &Game, pid: usize) {
+        let mut visible = None;
+        self.remember_frontier_watch_sightings_with_vision(g, pid, &mut visible);
+    }
+
+    pub(super) fn remember_frontier_watch_sightings_with_vision(
+        &mut self,
+        g: &Game,
+        pid: usize,
+        visible: &mut Option<std::sync::Arc<TileBits>>,
+    ) {
         self.remember_native_frontier_wall_warning(g, pid);
         if !self.frontier_walls_before_the_surprise {
             return;
@@ -333,19 +344,33 @@ impl AdvancedAi {
         self.frontier_watch_sightings.retain(|(cid, _), seen| {
             Self::frontier_watch_city(g, pid, *cid) && *seen <= g.turn && g.turn - *seen <= window
         });
-        let visible = g.player_vision_frame(pid);
-        for cid in g.player_city_ids(pid) {
-            if !Self::frontier_watch_city(g, pid, cid) {
+        let watched: Vec<(u32, Pos)> = g
+            .cities
+            .values()
+            .filter(|city| city.owner == pid && Self::frontier_watch_city(g, pid, city.id))
+            .map(|city| (city.id, city.pos))
+            .collect();
+        if watched.is_empty() {
+            return;
+        }
+        for unit in g.units.values() {
+            if !Self::frontier_watch_suspect(g, pid, unit.owner)
+                || !Self::frontier_watch_soldier(g, unit)
+            {
                 continue;
             }
-            let at = g.cities[&cid].pos;
-            for unit in g.units.values() {
-                if Self::frontier_watch_suspect(g, pid, unit.owner)
-                    && Self::frontier_watch_soldier(g, unit)
-                    && g.wdist(at, unit.pos) <= FRONTIER_WATCH_TILES
-                    && g.sees(&visible, unit.pos)
-                    && g.unit_visible_to(unit.id, pid)
-                {
+            if !watched
+                .iter()
+                .any(|&(_, at)| g.wdist(at, unit.pos) <= FRONTIER_WATCH_TILES)
+            {
+                continue;
+            }
+            let visible_ref = visible.get_or_insert_with(|| g.player_vision_frame(pid));
+            if !g.sees(visible_ref, unit.pos) || !g.unit_visible_to(unit.id, pid) {
+                continue;
+            }
+            for &(cid, at) in &watched {
+                if g.wdist(at, unit.pos) <= FRONTIER_WATCH_TILES {
                     self.frontier_watch_sightings
                         .insert((cid, unit.owner), g.turn);
                 }
