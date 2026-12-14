@@ -41,19 +41,19 @@ impl Game {
         wall_hp: i32,
     ) -> f64 {
         let city = &self.cities[&cid];
-        let current_best = self
-            .units
-            .values()
-            .filter(|unit| unit.owner == city.owner)
-            .map(|unit| self.rules.units[unit.kind].strength)
-            .fold(20.0, f64::max);
         let strongest_built = self.players[city.owner]
             .counters
             .get("strongest_unit_built")
             .map(|value| *value as f64)
-            .unwrap_or(current_best);
+            .unwrap_or_else(|| {
+                self.units
+                    .values()
+                    .filter(|unit| unit.owner == city.owner)
+                    .map(|unit| self.rules.units[unit.kind].strength)
+                    .fold(20.0, f64::max)
+            });
         let mut strength = (strongest_built - 10.0).max(10.0);
-        if wall_hp > 0 {
+        if wall_hp > 0 && !city.buildings.is_empty() {
             strength += 3.0
                 * city
                     .buildings
@@ -218,22 +218,36 @@ impl Game {
             .sum()
     }
 
+    #[cfg(test)]
     pub(in crate::game) fn district_building_yields(&self, city: &City, building: &str) -> Yields {
-        let Some(family) = self.rules.buildings[building].district else {
+        self.district_building_yields_for_spec(city, &self.rules.buildings[building])
+    }
+
+    pub(in crate::game) fn district_building_yields_for_spec(
+        &self,
+        city: &City,
+        building: &crate::rules::BuildingSpec,
+    ) -> Yields {
+        let Some(family) = building.district else {
             return Yields::default();
         };
-        let Some(position) = self.city_district_family_position(city, family) else {
-            return Yields::default();
-        };
-        let Some((district, _)) = city.districts.iter().find(|(district, candidate)| {
-            **candidate == position && self.district_is_family(district, family)
-        }) else {
-            return Yields::default();
-        };
-        if !self.district_is_active(city, district, position) {
+        if family == crate::name!("city_center") || city.districts.is_empty() {
             return Yields::default();
         }
-        let effects = &self.rules.districts[district].effects;
+        let Some((district, position)) = city
+            .districts
+            .iter()
+            .find(|(district, _)| self.district_is_family(*district, family))
+        else {
+            return Yields::default();
+        };
+        if !self.district_is_active(city, *district, *position) {
+            return Yields::default();
+        }
+        let effects = &self.rules.districts[*district].effects;
+        if effects.is_empty() {
+            return Yields::default();
+        }
         Yields {
             food: effects.get("building_food").copied().unwrap_or(0.0),
             production: effects.get("building_production").copied().unwrap_or(0.0),
@@ -271,7 +285,10 @@ impl Game {
         let river_goddess =
             self.pantheon_river_holy_site(district, position, "river_holy_site_housing");
         let spec = &self.rules.districts[district];
-        let Some(maximum) = spec.effects.get("appeal_housing_max").copied() else {
+        let Some(maximum) = (!spec.effects.is_empty())
+            .then(|| spec.effects.get("appeal_housing_max").copied())
+            .flatten()
+        else {
             return spec.housing + river_goddess;
         };
         let appeal = self.tile_appeal(position);
@@ -298,18 +315,21 @@ impl Game {
         let river_goddess =
             self.pantheon_river_holy_site(district, position, "river_holy_site_amenities");
         let spec = &self.rules.districts[district];
-        let geothermal = spec
-            .effects
-            .get("geothermal_amenity")
-            .copied()
-            .unwrap_or(0.0);
+        let geothermal = if spec.effects.is_empty() {
+            0.0
+        } else {
+            spec.effects
+                .get("geothermal_amenity")
+                .copied()
+                .unwrap_or(0.0)
+        };
         spec.amenity
             + river_goddess
             + if geothermal > 0.0
                 && self.nbrs(position).into_iter().any(|neighbor| {
-                    self.map
-                        .get(neighbor)
-                        .is_some_and(|tile| tile.feature.as_deref() == Some("geothermal_fissure"))
+                    self.map.get(neighbor).is_some_and(|tile| {
+                        tile.feature == Some(crate::name!("geothermal_fissure"))
+                    })
                 })
             {
                 geothermal
@@ -329,26 +349,28 @@ impl Game {
         let spec = &self.rules.districts[dname];
         let mut ys = spec.yields;
         ys.add(self.district_adjacency(dname, dpos, None));
-        if let Some(owner) = self
-            .map
-            .get(dpos)
-            .and_then(|tile| tile.owner_city)
-            .and_then(|city_id| self.cities.get(&city_id))
-            .map(|city| city.owner)
-        {
-            if self.on_foreign_continent(owner, dpos) {
-                ys.gold += spec
-                    .effects
-                    .get("foreign_continent_gold")
-                    .copied()
-                    .unwrap_or(0.0);
-            }
-            let coast_or_lake = matches!(self.map.tiles[&dpos].terrain.as_str(), "coast" | "lake")
-                || self.nbrs(dpos).iter().any(|neighbor| {
-                    matches!(self.map.tiles[neighbor].terrain.as_str(), "coast" | "lake")
-                });
-            if coast_or_lake && self.grants_city_state_unique_bonus(owner, "Nan Madol") {
-                ys.culture += 2.0;
+        if let Some(tile) = self.map.get(dpos) {
+            if let Some(owner) = tile
+                .owner_city
+                .and_then(|city_id| self.cities.get(&city_id))
+                .map(|city| city.owner)
+            {
+                if !spec.effects.is_empty() {
+                    if let Some(&gold) = spec.effects.get("foreign_continent_gold") {
+                        if gold != 0.0 && self.on_foreign_continent(owner, dpos) {
+                            ys.gold += gold;
+                        }
+                    }
+                }
+                if self.grants_city_state_unique_bonus(owner, "Nan Madol") {
+                    let coast_or_lake = matches!(tile.terrain.as_str(), "coast" | "lake")
+                        || self.nbrs(dpos).iter().any(|neighbor| {
+                            matches!(self.map.tiles[neighbor].terrain.as_str(), "coast" | "lake")
+                        });
+                    if coast_or_lake {
+                        ys.culture += 2.0;
+                    }
+                }
             }
         }
         ys
@@ -418,6 +440,25 @@ impl Game {
         )
     }
 
+    /// Base adjacency of a placed district, excluding the final percentage
+    /// doubling/bonus card (`adjacency_bonus`). Avoids allocating
+    /// `Vec<AdjacencySource>` when only the raw total is needed (e.g.
+    /// Rationalism / Free Market / Grand Opera / Simultaneum checks).
+    pub(in crate::game) fn district_base_adjacency(&self, dname: Name, dpos: Pos) -> Yields {
+        let spec = &self.rules.districts[dname];
+        if spec.adjacency.is_empty() {
+            return Yields::default();
+        }
+        let family = self.district_family(dname);
+        let mut neighbors = [None; 6];
+        for (index, pos) in self.nbrs(dpos).into_iter().enumerate() {
+            neighbors[index] = self.map.get(pos);
+        }
+        self.district_adjacency_with_neighbors_inner(
+            dname, dpos, None, None, family, &neighbors, None, false,
+        )
+    }
+
     /// The adjacency count itself, for a caller that already holds the
     /// plot's six neighbouring tiles (in `nbrs` order, `None` off the map)
     /// and the district's `family`. A caller that has already counted the
@@ -429,10 +470,27 @@ impl Game {
         dname: Name,
         dpos: Pos,
         assume: Option<&crate::game::adjacency::PlanAssumption>,
+        detail: Option<&mut Vec<AdjacencySource>>,
+        family: Name,
+        neighbors: &[Option<&crate::world::Tile>; 6],
+        nearby: Option<NeighborDistricts>,
+    ) -> Yields {
+        self.district_adjacency_with_neighbors_inner(
+            dname, dpos, assume, detail, family, neighbors, nearby, true,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn district_adjacency_with_neighbors_inner(
+        &self,
+        dname: Name,
+        dpos: Pos,
+        assume: Option<&crate::game::adjacency::PlanAssumption>,
         mut detail: Option<&mut Vec<AdjacencySource>>,
         family: Name,
         neighbors: &[Option<&crate::world::Tile>; 6],
         nearby: Option<NeighborDistricts>,
+        include_percent_bonus: bool,
     ) -> Yields {
         let spec = &self.rules.districts[dname];
         let mut adj = Yields::default();
@@ -443,60 +501,92 @@ impl Game {
                 .and_then(|city_id| self.cities.get(&city_id));
             let owner = owner_city.map(|city| city.owner);
             let gaul = owner.is_some_and(|pid| self.players[pid].civ == "Gaul");
+            let mountain_name = crate::name!("mountain");
+            let forest_name = crate::name!("forest");
+            let jungle_name = crate::name!("jungle");
+            let reef_name = crate::name!("reef");
+            let gbr_name = crate::name!("great_barrier_reef");
+            let geothermal_name = crate::name!("geothermal_fissure");
+            let pamukkale_name = crate::name!("pamukkale");
+            let mut mountains = 0usize;
+            let mut forests = 0usize;
+            let mut jungles = 0usize;
+            let mut reefs = 0usize;
+            let mut gbrs = 0usize;
+            let mut geothermals = 0usize;
+            let mut pamukkales = 0usize;
+            let mut wonders = 0usize;
+            let mut resources = 0usize;
+            let mut has_feature = false;
+            let mut has_improvement = false;
+            let mut has_district_or_foundation = false;
+            let mut has_owner_city = false;
+            for t in neighbors.iter().flatten() {
+                if t.terrain == mountain_name {
+                    mountains += 1;
+                }
+                if let Some(feature) = t.feature {
+                    has_feature = true;
+                    if feature == forest_name {
+                        forests += 1;
+                    } else if feature == jungle_name {
+                        jungles += 1;
+                    } else if feature == reef_name {
+                        reefs += 1;
+                    } else if feature == gbr_name {
+                        reefs += 1;
+                        gbrs += 1;
+                    } else if feature == geothermal_name {
+                        geothermals += 1;
+                    } else if feature == pamukkale_name {
+                        pamukkales += 1;
+                    }
+                }
+                if t.wonder.is_some() {
+                    wonders += 1;
+                }
+                if t.resource.is_some() {
+                    resources += 1;
+                }
+                if t.improvement.is_some() {
+                    has_improvement = true;
+                }
+                if t.district.is_some() || t.district_foundation.is_some() {
+                    has_district_or_foundation = true;
+                }
+                if t.owner_city.is_some() {
+                    has_owner_city = true;
+                }
+            }
             let count = |kind: AdjacencyCount| -> usize {
                 match kind {
                     AdjacencyCount::Itself => 1,
                     AdjacencyCount::River => usize::from(tile.has_river()),
-                    AdjacencyCount::Mountain => neighbors
-                        .iter()
-                        .flatten()
-                        .filter(|t| t.terrain == crate::name!("mountain"))
-                        .count(),
-                    AdjacencyCount::Forest => neighbors
-                        .iter()
-                        .flatten()
-                        .filter(|t| t.feature == Some(crate::name!("forest")))
-                        .count(),
-                    AdjacencyCount::Jungle => neighbors
-                        .iter()
-                        .flatten()
-                        .filter(|t| t.feature == Some(crate::name!("jungle")))
-                        .count(),
-                    AdjacencyCount::NaturalWonder => neighbors
-                        .iter()
-                        .flatten()
-                        .filter(|t| {
-                            t.feature.as_ref().is_some_and(|feature| {
-                                self.rules
-                                    .features
-                                    .get(feature)
-                                    .is_some_and(|spec| spec.natural_wonder)
-                            })
-                        })
-                        .count(),
-                    AdjacencyCount::Reef => neighbors
-                        .iter()
-                        .flatten()
-                        .filter(|t| {
-                            t.feature == Some(crate::name!("reef"))
-                                || t.feature == Some(crate::name!("great_barrier_reef"))
-                        })
-                        .count(),
-                    AdjacencyCount::GreatBarrierReef => neighbors
-                        .iter()
-                        .flatten()
-                        .filter(|t| t.feature == Some(crate::name!("great_barrier_reef")))
-                        .count(),
-                    AdjacencyCount::GeothermalFissure => neighbors
-                        .iter()
-                        .flatten()
-                        .filter(|t| t.feature == Some(crate::name!("geothermal_fissure")))
-                        .count(),
-                    AdjacencyCount::Pamukkale => neighbors
-                        .iter()
-                        .flatten()
-                        .filter(|t| t.feature == Some(crate::name!("pamukkale")))
-                        .count(),
+                    AdjacencyCount::Mountain => mountains,
+                    AdjacencyCount::Forest => forests,
+                    AdjacencyCount::Jungle => jungles,
+                    AdjacencyCount::NaturalWonder => {
+                        if !has_feature {
+                            0
+                        } else {
+                            neighbors
+                                .iter()
+                                .flatten()
+                                .filter(|t| {
+                                    t.feature.is_some_and(|feature| {
+                                        self.rules
+                                            .features
+                                            .get_interned(feature)
+                                            .is_some_and(|spec| spec.natural_wonder)
+                                    })
+                                })
+                                .count()
+                        }
+                    }
+                    AdjacencyCount::Reef => reefs,
+                    AdjacencyCount::GreatBarrierReef => gbrs,
+                    AdjacencyCount::GeothermalFissure => geothermals,
+                    AdjacencyCount::Pamukkale => pamukkales,
                     // City Centers are districts but are represented by the
                     // city index instead of `Tile::district`.
                     // A PILLAGED district is not adjacent to anything: live
@@ -510,81 +600,111 @@ impl Game {
                             .unwrap_or_else(|| self.neighbor_districts(owner, neighbors, assume))
                             .general
                     }
-                    AdjacencyCount::CityCenter => neighbors
-                        .iter()
-                        .flatten()
-                        .filter(|t| {
-                            t.owner_city
-                                .and_then(|cid| self.cities.get(&cid))
-                                .is_some_and(|city| city.pos == t.pos)
-                                || assume.is_some_and(|plan| plan.treats_as_city_center(t.pos))
-                        })
-                        .count(),
-                    AdjacencyCount::Wonder => neighbors
-                        .iter()
-                        .flatten()
-                        .filter(|t| t.wonder.is_some())
-                        .count(),
-                    AdjacencyCount::SeaResource => neighbors
-                        .iter()
-                        .flatten()
-                        .filter(|t| self.rules.is_water(t) && t.resource.is_some())
-                        .count(),
-                    AdjacencyCount::StrategicResource => neighbors
-                        .iter()
-                        .flatten()
-                        .filter(|t| {
-                            t.resource.as_ref().is_some_and(|resource| {
-                                self.rules
-                                    .resources
-                                    .get(resource)
-                                    .is_some_and(|spec| spec.class == "strategic")
-                            })
-                        })
-                        .count(),
-                    AdjacencyCount::LuxuryResource => neighbors
-                        .iter()
-                        .flatten()
-                        .filter(|t| {
-                            t.resource.as_ref().is_some_and(|resource| {
-                                self.rules
-                                    .resources
-                                    .get(resource)
-                                    .is_some_and(|spec| spec.class == "luxury")
-                            })
-                        })
-                        .count(),
-                    AdjacencyCount::Resource => neighbors
-                        .iter()
-                        .flatten()
-                        .filter(|t| t.resource.is_some())
-                        .count(),
-                    AdjacencyCount::Improvement(improvement) => neighbors
-                        .iter()
-                        .flatten()
-                        .filter(|t| t.improvement == Some(improvement))
-                        .count(),
+                    AdjacencyCount::CityCenter => {
+                        if !has_owner_city && assume.is_none() {
+                            0
+                        } else {
+                            neighbors
+                                .iter()
+                                .flatten()
+                                .filter(|t| {
+                                    t.owner_city
+                                        .and_then(|cid| self.cities.get(&cid))
+                                        .is_some_and(|city| city.pos == t.pos)
+                                        || assume
+                                            .is_some_and(|plan| plan.treats_as_city_center(t.pos))
+                                })
+                                .count()
+                        }
+                    }
+                    AdjacencyCount::Wonder => wonders,
+                    AdjacencyCount::SeaResource => {
+                        if resources == 0 {
+                            0
+                        } else {
+                            neighbors
+                                .iter()
+                                .flatten()
+                                .filter(|t| t.resource.is_some() && self.rules.is_water(t))
+                                .count()
+                        }
+                    }
+                    AdjacencyCount::StrategicResource => {
+                        if resources == 0 {
+                            0
+                        } else {
+                            neighbors
+                                .iter()
+                                .flatten()
+                                .filter(|t| {
+                                    t.resource.is_some_and(|resource| {
+                                        self.rules
+                                            .resources
+                                            .get_interned(resource)
+                                            .is_some_and(|spec| spec.class == "strategic")
+                                    })
+                                })
+                                .count()
+                        }
+                    }
+                    AdjacencyCount::LuxuryResource => {
+                        if resources == 0 {
+                            0
+                        } else {
+                            neighbors
+                                .iter()
+                                .flatten()
+                                .filter(|t| {
+                                    t.resource.is_some_and(|resource| {
+                                        self.rules
+                                            .resources
+                                            .get_interned(resource)
+                                            .is_some_and(|spec| spec.class == "luxury")
+                                    })
+                                })
+                                .count()
+                        }
+                    }
+                    AdjacencyCount::Resource => resources,
+                    AdjacencyCount::Improvement(improvement) => {
+                        if !has_improvement {
+                            0
+                        } else {
+                            neighbors
+                                .iter()
+                                .flatten()
+                                .filter(|t| t.improvement == Some(improvement))
+                                .count()
+                        }
+                    }
                     // A named district can pay even if the general count is
                     // zero (Gaul, or a Government Plaza across a border).
                     AdjacencyCount::Family(_) if nearby.is_some_and(|n| !n.has_named) => 0,
-                    AdjacencyCount::Family(wanted) => neighbors
-                        .iter()
-                        .flatten()
-                        .filter(|t| {
-                            (!t.pillaged
-                                && t.district.is_some_and(|district| {
-                                    self.district_family(district) == wanted
-                                }))
-                                || assume.is_some_and(|plan| {
-                                    plan.foundations
-                                        && t.district_foundation.as_ref().is_some_and(
-                                            |foundation| {
-                                                self.district_family(foundation.district) == wanted
-                                            },
-                                        )
+                    AdjacencyCount::Family(wanted) => {
+                        if !has_district_or_foundation {
+                            0
+                        } else {
+                            neighbors
+                                .iter()
+                                .flatten()
+                                .filter(|t| {
+                                    (!t.pillaged
+                                        && t.district.is_some_and(|district| {
+                                            self.district_family(district) == wanted
+                                        }))
+                                        || assume.is_some_and(|plan| {
+                                            plan.foundations
+                                                && t.district_foundation.as_ref().is_some_and(
+                                                    |foundation| {
+                                                        self.district_family(foundation.district)
+                                                            == wanted
+                                                    },
+                                                )
+                                        })
                                 })
-                        })
-                        .count(),
+                                .count()
+                        }
+                    }
                     AdjacencyCount::Nothing => 0,
                 }
             };
@@ -664,13 +784,18 @@ impl Game {
                     }
                 }
             }
-            if owner.is_some_and(|pid| {
-                self.empire_wonder_effect(
-                    pid,
-                    crate::name!("mountain_commercial_industrial_theater_adjacency"),
-                ) > 0.0
-            }) {
-                let mountains = count(AdjacencyCount::Mountain);
+            if mountains > 0
+                && matches!(
+                    family.as_str(),
+                    "commercial_hub" | "industrial_zone" | "theater_square"
+                )
+                && owner.is_some_and(|pid| {
+                    self.empire_wonder_effect(
+                        pid,
+                        crate::name!("mountain_commercial_industrial_theater_adjacency"),
+                    ) > 0.0
+                })
+            {
                 let mut paid = Yields::default();
                 match family.as_str() {
                     "commercial_hub" => paid.gold = mountains as f64,
@@ -680,7 +805,7 @@ impl Game {
                 }
                 adj.add(paid);
                 if let Some(detail) = detail.as_deref_mut() {
-                    if mountains > 0 && paid != Yields::default() {
+                    if paid != Yields::default() {
                         detail.push(AdjacencySource {
                             source: "wonder_mountain".to_string(),
                             count: mountains,
@@ -737,79 +862,86 @@ impl Game {
                     }
                 }
                 if let Some(city) = owner_city {
-                    let woods = count(AdjacencyCount::Forest);
-                    let paid = Yields {
-                        faith: woods as f64
-                            * self.city_building_effect(
-                                city,
-                                crate::name!("holy_site_woods_adjacency"),
-                            ),
-                        ..Yields::default()
-                    };
-                    adj.add(paid);
-                    if let Some(detail) = detail.as_deref_mut() {
-                        if paid.faith != 0.0 {
-                            detail.push(AdjacencySource {
-                                source: "building_woods".to_string(),
-                                count: woods,
-                                percent: 0.0,
-                                yields: paid,
-                                raw: paid,
-                            });
+                    if forests > 0 && !city.buildings.is_empty() {
+                        let per_wood = self
+                            .city_building_effect(city, crate::name!("holy_site_woods_adjacency"));
+                        if per_wood != 0.0 {
+                            let paid = Yields {
+                                faith: forests as f64 * per_wood,
+                                ..Yields::default()
+                            };
+                            adj.add(paid);
+                            if let Some(detail) = detail.as_deref_mut() {
+                                if paid.faith != 0.0 {
+                                    detail.push(AdjacencySource {
+                                        source: "building_woods".to_string(),
+                                        count: forests,
+                                        percent: 0.0,
+                                        yields: paid,
+                                        raw: paid,
+                                    });
+                                }
+                            }
                         }
                     }
                 }
             }
             // The six adjacency-card families include unique replacements.
-            if let Some(pid) = owner {
-                let mut percent = match family.as_str() {
-                    "campus" => self.policy_effect(pid, crate::name!("campus_adjacency_pct")),
-                    "holy_site" => self.policy_effect(pid, crate::name!("holy_site_adjacency_pct")),
-                    "commercial_hub" => {
-                        self.policy_effect(pid, crate::name!("commercial_hub_adjacency_pct"))
+            if include_percent_bonus {
+                if let Some(pid) = owner {
+                    let mut percent = match family.as_str() {
+                        "campus" => self.policy_effect(pid, crate::name!("campus_adjacency_pct")),
+                        "holy_site" => {
+                            self.policy_effect(pid, crate::name!("holy_site_adjacency_pct"))
+                        }
+                        "commercial_hub" => {
+                            self.policy_effect(pid, crate::name!("commercial_hub_adjacency_pct"))
+                        }
+                        "harbor" => self.policy_effect(pid, crate::name!("harbor_adjacency_pct")),
+                        "theater_square" => {
+                            self.policy_effect(pid, crate::name!("theater_square_adjacency_pct"))
+                        }
+                        "industrial_zone" => {
+                            self.policy_effect(pid, crate::name!("industrial_zone_adjacency_pct"))
+                        }
+                        _ => 0.0,
+                    };
+                    if matches!(family.as_str(), "commercial_hub" | "harbor") {
+                        if let Some(city) = owner_city {
+                            percent += self.governor_effect(
+                                pid,
+                                city.id,
+                                crate::name!("commercial_harbor_adjacency_pct"),
+                            );
+                        }
                     }
-                    "harbor" => self.policy_effect(pid, crate::name!("harbor_adjacency_pct")),
-                    "theater_square" => {
-                        self.policy_effect(pid, crate::name!("theater_square_adjacency_pct"))
+                    if family == crate::name!("theater_square")
+                        && self.grants_city_state_unique_bonus(pid, "Vilnius")
+                    {
+                        percent += 50.0 * self.highest_active_alliance_level(pid) as f64;
                     }
-                    "industrial_zone" => {
-                        self.policy_effect(pid, crate::name!("industrial_zone_adjacency_pct"))
-                    }
-                    _ => 0.0,
-                };
-                if matches!(family.as_str(), "commercial_hub" | "harbor") {
-                    if let Some(city) = owner_city {
-                        percent += self.governor_effect(
-                            pid,
-                            city.id,
-                            crate::name!("commercial_harbor_adjacency_pct"),
-                        );
-                    }
-                }
-                if family == crate::name!("theater_square")
-                    && self.grants_city_state_unique_bonus(pid, "Vilnius")
-                {
-                    percent += 50.0 * self.highest_active_alliance_level(pid) as f64;
-                }
-                let scale = percent / 100.0;
-                let bonus = Yields {
-                    food: adj.food * scale,
-                    production: adj.production * scale,
-                    gold: adj.gold * scale,
-                    science: adj.science * scale,
-                    culture: adj.culture * scale,
-                    faith: adj.faith * scale,
-                };
-                adj.add(bonus);
-                if let Some(detail) = detail.as_mut() {
-                    if bonus != Yields::default() {
-                        detail.push(AdjacencySource {
-                            source: "adjacency_bonus".to_string(),
-                            count: 0,
-                            percent,
-                            yields: bonus,
-                            raw: bonus,
-                        });
+                    if percent != 0.0 {
+                        let scale = percent / 100.0;
+                        let bonus = Yields {
+                            food: adj.food * scale,
+                            production: adj.production * scale,
+                            gold: adj.gold * scale,
+                            science: adj.science * scale,
+                            culture: adj.culture * scale,
+                            faith: adj.faith * scale,
+                        };
+                        adj.add(bonus);
+                        if let Some(detail) = detail.as_mut() {
+                            if bonus != Yields::default() {
+                                detail.push(AdjacencySource {
+                                    source: "adjacency_bonus".to_string(),
+                                    count: 0,
+                                    percent,
+                                    yields: bonus,
+                                    raw: bonus,
+                                });
+                            }
+                        }
                     }
                 }
             }

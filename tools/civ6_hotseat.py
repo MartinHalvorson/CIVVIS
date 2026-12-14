@@ -539,6 +539,24 @@ def record_person_game(run_dir: Path, log, resigned: bool = False) -> None:
             f"`{' '.join(['tools/people_elo.py', *command[2:]])}` tries again")
 
 
+def record_hotseat_testing_game(run_dir: Path, log) -> None:
+    """A finished unattended hotseat table goes on the automated hotseat
+    testing record (`tools/hotseat_testing_ledger.py record`), which the
+    website counts as CIVVIS AI x Firaxis Testing. In its own process so a
+    failed push never blocks cleanup."""
+    command = [sys.executable, str(HERE / "hotseat_testing_ledger.py"), "record", str(run_dir)]
+    try:
+        done = subprocess.run(command, capture_output=True, text=True, check=False, timeout=300)
+    except (OSError, subprocess.SubprocessError) as error:
+        log(f"the game was NOT put on the hotseat testing record: {error}")
+        return
+    for line in (done.stdout + done.stderr).strip().splitlines():
+        log(f"[hotseat-testing] {line}")
+    if done.returncode != 0:
+        log(f"the game was NOT put on the hotseat testing record (exit {done.returncode}); "
+            f"`{' '.join(['tools/hotseat_testing_ledger.py', *command[2:]])}` tries again")
+
+
 def read_people_flags(args: argparse.Namespace) -> str | None:
     """`--name` checked and `--agents` read into roster agents, for a launched
     table and a `--manual-lobby` one alike; what is wrong, if anything. Before
@@ -5540,6 +5558,10 @@ def run(args: argparse.Namespace) -> int:
         elif request.get("resign") and not summary.get("person"):
             log("the game was played under no --name, so the resignation is not put on the "
                 "people's record")
+        elif (monitor is not None and monitor.unattended and summary.get("result")
+              and not summary.get("person") and not summary.get("setup_fault")
+              and not args.auto_human):
+            record_hotseat_testing_game(run_dir, log)
         keep_persons_autosave(run_dir, args.tag, log)
         # An unattended table always closes Civ VI: the next table starts clean.
         quit_game = launched and (bool(request.get("quit_game"))
