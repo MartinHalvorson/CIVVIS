@@ -67,13 +67,26 @@ update_apt_indexes() {
   run_apt update
 }
 
+# ★ THE INSTALL IS THE JUDGE, NOT THE UPDATE. The runner's image lists
+# package repositories this script has nothing to do with, and one of them
+# being down fails `apt-get update` as a whole, relaxed or not, with Ubuntu's
+# own indexes fetched and current. On 2026-12-13 packages.microsoft.com
+# answered 403 for a while; every attempt stopped at the update, `lld` was
+# never asked for, and `main`'s gate went red on a commit that had changed
+# nothing. So a failed update is said and the install is tried anyway:
+# `apt-get install` succeeds only if the package is in the indexes there are
+# and downloads, and if it does not, the next attempt changes the mirror as
+# before.
+
 ubuntu_archives=(archive.ubuntu.com mirrors.edge.kernel.org archive.ubuntu.com)
 
 for ((attempt = 1; attempt <= max_attempts; attempt++)); do
   prefer_ubuntu_archive "${ubuntu_archives[attempt - 1]}"
   echo "APT install attempt ${attempt}/${max_attempts}: $*"
-  if update_apt_indexes && \
-      run_apt install --no-install-recommends -y "$@"; then
+  if ! update_apt_indexes; then
+    echo "APT update failed; trying the install on the indexes there are." >&2
+  fi
+  if run_apt install --no-install-recommends -y "$@"; then
     exit 0
   fi
 
