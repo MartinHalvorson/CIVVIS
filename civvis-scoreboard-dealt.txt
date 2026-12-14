@@ -193,3 +193,5 @@ civvis-t12-20261214T103058Z -> domination c6 DIFFICULTY_EMPEROR rhai
 civvis-t12-20261214T104442Z -> religious c6ndr DIFFICULTY_DEITY ai-plus
 civvis-t12-20261214T105858Z -> culture c6nd DIFFICULTY_PRINCE rhai
 civvis-t12-20261214T111725Z -> diplomatic c6nd DIFFICULTY_IMMORTAL ai-plus
+civvis-t12-20261214T113418Z -> religious c6ndr DIFFICULTY_DEITY rhai
+civvis-t12-20261214T115306Z -> diplomatic c6 DIFFICULTY_DEITY rhai
