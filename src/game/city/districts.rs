@@ -20,11 +20,9 @@ use crate::game::adjacency::{
     AdjacencyNames, CompactAdjacencyRule, NeighborAdjacencySummary, NeighborDistricts,
 };
 use crate::rules::AdjacencyCount;
-use std::cell::RefCell;
-use std::sync::{Arc, OnceLock, Weak};
+use std::sync::{Arc, OnceLock};
 
-struct CachedDistrictAdj {
-    owner: Weak<crate::rules::Rules>,
+pub(crate) struct CachedDistrictAdj {
     district_family: Vec<Option<Name>>,
     rules_by_district: Vec<Option<Box<[CompactAdjacencyRule]>>>,
     multi_yields: Vec<Yields>,
@@ -37,12 +35,7 @@ const RES_STRATEGIC: u8 = 1;
 const RES_LUXURY: u8 = 2;
 
 impl CachedDistrictAdj {
-    #[inline]
-    fn matches(&self, rules: &Arc<crate::rules::Rules>) -> bool {
-        self.owner.strong_count() > 0 && std::ptr::eq(self.owner.as_ptr(), Arc::as_ptr(rules))
-    }
-
-    fn build(rules: &Arc<crate::rules::Rules>) -> Self {
+    fn build(rules: &crate::rules::Rules) -> Self {
         let mut district_family: Vec<Option<Name>> = Vec::new();
         let mut rules_by_district: Vec<Option<Box<[CompactAdjacencyRule]>>> = Vec::new();
         let mut multi_yields: Vec<Yields> = Vec::new();
@@ -118,7 +111,6 @@ impl CachedDistrictAdj {
             }
         }
         Self {
-            owner: Arc::downgrade(rules),
             district_family,
             rules_by_district,
             multi_yields,
@@ -162,10 +154,6 @@ impl CachedDistrictAdj {
     }
 }
 
-thread_local! {
-    static DISTRICT_ADJ_CACHE: RefCell<Option<CachedDistrictAdj>> = const { RefCell::new(None) };
-}
-
 #[inline]
 fn with_district_adj_cache<R>(
     rules: &Arc<crate::rules::Rules>,
@@ -176,16 +164,11 @@ fn with_district_adj_cache<R>(
     if Arc::strong_count(rules) <= 1 {
         return f(None);
     }
-    DISTRICT_ADJ_CACHE.with(|cell| {
-        let guard = cell.borrow();
-        if guard.as_ref().is_some_and(|c| c.matches(rules)) {
-            return f(guard.as_ref());
-        }
-        drop(guard);
-        *cell.borrow_mut() = Some(CachedDistrictAdj::build(rules));
-        let guard = cell.borrow();
-        f(guard.as_ref())
-    })
+    f(Some(
+        rules
+            .district_adj_cache
+            .get_or_init(|| CachedDistrictAdj::build(rules)),
+    ))
 }
 
 #[inline]

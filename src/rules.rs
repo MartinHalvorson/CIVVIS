@@ -1776,6 +1776,31 @@ fn dstandard_turns() -> u32 {
     500
 }
 
+/// Lazily populated derived lookup table stored directly on [`Rules`], shared
+/// across all threads behind `Arc<Rules>` with zero TLS or `RefCell` overhead.
+/// Cloning `Rules` (for instance via `Arc::make_mut` in a test) resets the
+/// cache so mutated rules rebuild their own table cleanly.
+pub(crate) struct DerivedRuleCache<T>(std::sync::OnceLock<T>);
+
+impl<T> Default for DerivedRuleCache<T> {
+    fn default() -> Self {
+        Self(std::sync::OnceLock::new())
+    }
+}
+
+impl<T> Clone for DerivedRuleCache<T> {
+    fn clone(&self) -> Self {
+        Self(std::sync::OnceLock::new())
+    }
+}
+
+impl<T> DerivedRuleCache<T> {
+    #[inline]
+    pub(crate) fn get_or_init(&self, init: impl FnOnce() -> T) -> &T {
+        self.0.get_or_init(init)
+    }
+}
+
 #[derive(Clone)]
 pub struct Rules {
     /// Deterministic fingerprint of the effective source JSON before derived
@@ -1871,6 +1896,12 @@ pub struct Rules {
     /// It walked every Great Person in the ruleset comparing class names,
     /// several times a turn per seat; the classes are fixed at load.
     pub great_people_by_kind: SpecMap<Vec<Name>>,
+    pub(crate) movement_tables: DerivedRuleCache<crate::game::MovementTables>,
+    pub(crate) zoc_tables: DerivedRuleCache<crate::game::ZocTables>,
+    pub(crate) embark_tables: DerivedRuleCache<crate::game::EmbarkUnitTables>,
+    pub(crate) worked_yield_tables: DerivedRuleCache<crate::game::WorkedYieldTables>,
+    pub(crate) district_adj_cache: DerivedRuleCache<crate::game::CachedDistrictAdj>,
+    pub(crate) tech_civic_era_table: DerivedRuleCache<crate::game::TechCivicEraTable>,
 }
 
 /// What a district adjacency key (`DistrictSpec::adjacency`) counts among
@@ -2423,6 +2454,13 @@ pub(crate) fn ancestry(nodes: &SpecMap<TechSpec>) -> SpecMap<BTreeSet<String>> {
 pub struct TreeEffectSources {
     pub techs: Vec<(Name, f64)>,
     pub civics: Vec<(Name, f64)>,
+    /// Bitmasks indexed by `Rules::techs` / `Rules::civics` positions (`< 128`)
+    /// for fast 2-cycle rejection when a player has none of the contributing nodes.
+    pub(crate) tech_mask: u128,
+    pub(crate) civic_mask: u128,
+    pub(crate) tech_bits: Vec<(u8, f64)>,
+    pub(crate) civic_bits: Vec<(u8, f64)>,
+    pub(crate) all_in_mask: bool,
 }
 
 /// Invert both trees while retaining their separate node orders.
@@ -2432,15 +2470,31 @@ fn effect_sources(
 ) -> SpecMap<TreeEffectSources> {
     let mut sources: BTreeMap<String, TreeEffectSources> = BTreeMap::new();
     for (nodes, technology) in [(techs, true), (civics, false)] {
-        for (name, spec) in nodes.iter() {
+        for (idx, (name, spec)) in nodes.iter().enumerate() {
             for (effect, value) in &spec.effects {
-                let entry = sources.entry(effect.clone()).or_default();
-                let list = if technology {
-                    &mut entry.techs
+                let entry = sources
+                    .entry(effect.clone())
+                    .or_insert_with(|| TreeEffectSources {
+                        all_in_mask: true,
+                        ..TreeEffectSources::default()
+                    });
+                if technology {
+                    entry.techs.push((*name, *value));
+                    if idx < 128 {
+                        entry.tech_mask |= 1u128 << idx;
+                        entry.tech_bits.push((idx as u8, *value));
+                    } else {
+                        entry.all_in_mask = false;
+                    }
                 } else {
-                    &mut entry.civics
-                };
-                list.push((*name, *value));
+                    entry.civics.push((*name, *value));
+                    if idx < 128 {
+                        entry.civic_mask |= 1u128 << idx;
+                        entry.civic_bits.push((idx as u8, *value));
+                    } else {
+                        entry.all_in_mask = false;
+                    }
+                }
             }
         }
     }
@@ -3164,6 +3218,12 @@ impl Rules {
             district_adjacency_counts: SpecMap::default(),
             unit_replacements: SpecMap::default(),
             great_people_by_kind: SpecMap::default(),
+            movement_tables: DerivedRuleCache::default(),
+            zoc_tables: DerivedRuleCache::default(),
+            embark_tables: DerivedRuleCache::default(),
+            worked_yield_tables: DerivedRuleCache::default(),
+            district_adj_cache: DerivedRuleCache::default(),
+            tech_civic_era_table: DerivedRuleCache::default(),
         };
         let effects: TreeEffectsData = take(&mut files, "tree_effects")?;
         for (node, values) in effects.techs {

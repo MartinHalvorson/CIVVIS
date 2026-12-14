@@ -492,6 +492,7 @@ pub mod quests;
 
 mod actions;
 mod city;
+pub(crate) use city::{CachedDistrictAdj, WorkedYieldTables};
 /// The World Congress: resolutions, emergencies, votes and favor. See
 /// `game/congress.rs`.
 mod congress;
@@ -563,6 +564,7 @@ pub use black_swan::{BlackSwan, BlackSwanKind};
 /// Embarkation: embarked units and their strength. See
 /// `game/embarkation.rs`.
 mod embarkation;
+pub(crate) use embarkation::EmbarkUnitTables;
 /// Eras: historic moments, era score, dedications and golden ages. See
 /// `game/eras.rs`.
 mod eras;
@@ -589,6 +591,7 @@ mod moon;
 /// Movement: step costs, movement points, traversal, entering and stopping,
 /// and borders. See `game/movement.rs`.
 mod movement;
+pub(crate) use movement::MovementTables;
 /// Pathfinding: unit routes, route steps, movement relaxation, reach and
 /// flow fields. See `game/pathfinding.rs`.
 mod pathfinding;
@@ -635,6 +638,7 @@ mod war_log;
 /// Zones of control for units and escorted formations. See
 /// `game/zone_of_control.rs`.
 mod zone_of_control;
+pub(crate) use zone_of_control::ZocTables;
 
 pub use policy_ledger::{EmpireReading, PolicyLedger, PolicyWorth};
 pub use research_quotes::HostResearchQuote;
@@ -1505,21 +1509,13 @@ struct PlayerFastEntry {
     policy_totals: Option<Vec<(Name, f64)>>,
 }
 
-struct TechCivicEraTable {
-    owner: std::sync::Weak<Rules>,
-    counts: (usize, usize),
+pub(crate) struct TechCivicEraTable {
     tech_era: Vec<u8>,
     civic_era: Vec<u8>,
 }
 
 impl TechCivicEraTable {
-    fn matches(&self, rules: &Arc<Rules>) -> bool {
-        self.owner.strong_count() > 0
-            && std::ptr::eq(self.owner.as_ptr(), Arc::as_ptr(rules))
-            && self.counts == (rules.techs.len(), rules.civics.len())
-    }
-
-    fn build(rules: &Arc<Rules>) -> Self {
+    fn build(rules: &Rules) -> Self {
         let tech_era = rules
             .techs
             .values()
@@ -1531,28 +1527,17 @@ impl TechCivicEraTable {
             .map(|spec| spec.era.min(u8::MAX as usize) as u8)
             .collect();
         Self {
-            owner: Arc::downgrade(rules),
-            counts: (rules.techs.len(), rules.civics.len()),
             tech_era,
             civic_era,
         }
     }
 }
 
-thread_local! {
-    static TECH_CIVIC_ERA_TABLE: std::cell::RefCell<Option<TechCivicEraTable>> =
-        const { std::cell::RefCell::new(None) };
-}
-
 #[inline]
-fn with_tech_civic_era_table<R>(rules: &Arc<Rules>, f: impl FnOnce(&TechCivicEraTable) -> R) -> R {
-    TECH_CIVIC_ERA_TABLE.with(|cell| {
-        let mut slot = cell.borrow_mut();
-        if !slot.as_ref().is_some_and(|cached| cached.matches(rules)) {
-            *slot = Some(TechCivicEraTable::build(rules));
-        }
-        f(slot.as_ref().unwrap())
-    })
+fn with_tech_civic_era_table<R>(rules: &Rules, f: impl FnOnce(&TechCivicEraTable) -> R) -> R {
+    f(rules
+        .tech_civic_era_table
+        .get_or_init(|| TechCivicEraTable::build(rules)))
 }
 /// Per-pid shared-vision viewer sets, beside the diplomacy epoch they were
 /// built from. Indexed by pid; a pid nobody has asked about this epoch keeps
@@ -12622,6 +12607,31 @@ impl Game {
             return -0.0;
         };
         let bits = self.player_tech_civic_bits(pid);
+        if let Some((tb, cb)) = bits {
+            if sources.all_in_mask {
+                let tm = tb & sources.tech_mask;
+                let cm = cb & sources.civic_mask;
+                if tm == 0 && cm == 0 {
+                    return -0.0;
+                }
+                let mut total = -0.0;
+                if tm != 0 {
+                    for &(bit, value) in &sources.tech_bits {
+                        if (tm & (1u128 << bit)) != 0 {
+                            total += value;
+                        }
+                    }
+                }
+                if cm != 0 {
+                    for &(bit, value) in &sources.civic_bits {
+                        if (cm & (1u128 << bit)) != 0 {
+                            total += value;
+                        }
+                    }
+                }
+                return total;
+            }
+        }
         // Node lists are in tree order, so this adds the same values in the
         // same sequence as walking the player's own trees did, starting from
         // `-0.0` to match `Iterator::sum::<f64>()`.

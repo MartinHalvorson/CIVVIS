@@ -10,8 +10,7 @@
 //! (2026-11-05). Methods the rest of `game` calls are `pub(super)`; public
 //! methods stay public; the code is otherwise unchanged.
 
-use std::cell::RefCell;
-use std::sync::{Arc, OnceLock, Weak};
+use std::sync::OnceLock;
 
 use super::*;
 
@@ -19,19 +18,14 @@ const ZOC_U_SEA: u8 = 1;
 const ZOC_U_RELIGIOUS: u8 = 2;
 const ZOC_U_EXERTS: u8 = 4;
 
-struct ZocTables {
-    owner: Weak<Rules>,
+pub(crate) struct ZocTables {
     terrain_water: Vec<bool>,
     unit_flags: Vec<u8>,
     district_zoc: Vec<bool>,
 }
 
 impl ZocTables {
-    fn matches(&self, rules: &Arc<Rules>) -> bool {
-        self.owner.strong_count() > 0 && std::ptr::eq(self.owner.as_ptr(), Arc::as_ptr(rules))
-    }
-
-    fn build(rules: &Arc<Rules>) -> Self {
+    fn build(rules: &Rules) -> Self {
         let mut terrain_water = Vec::new();
         for (&name, spec) in &rules.terrains {
             if spec.water {
@@ -73,7 +67,6 @@ impl ZocTables {
             }
         }
         Self {
-            owner: Arc::downgrade(rules),
             terrain_water,
             unit_flags,
             district_zoc,
@@ -81,19 +74,9 @@ impl ZocTables {
     }
 }
 
-thread_local! {
-    static ZOC_TABLES: RefCell<Option<ZocTables>> = const { RefCell::new(None) };
-}
-
 #[inline]
-fn with_zoc_tables<R>(rules: &Arc<Rules>, f: impl FnOnce(&ZocTables) -> R) -> R {
-    ZOC_TABLES.with(|cell| {
-        let mut slot = cell.borrow_mut();
-        if !slot.as_ref().is_some_and(|cached| cached.matches(rules)) {
-            *slot = Some(ZocTables::build(rules));
-        }
-        f(slot.as_ref().unwrap())
-    })
+fn with_zoc_tables<R>(rules: &Rules, f: impl FnOnce(&ZocTables) -> R) -> R {
+    f(rules.zoc_tables.get_or_init(|| ZocTables::build(rules)))
 }
 
 struct ZocNames {
