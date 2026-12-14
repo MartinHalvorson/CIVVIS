@@ -537,6 +537,7 @@ impl RouteSearch {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn relax_from(
         &mut self,
         g: &Game,
@@ -1209,12 +1210,13 @@ impl<'a> CorpsPoseCache<'a> {
         let mut heal = vec![[0u8; 2]; tiles];
         if let Some(uid) = rep_ours {
             let ours = &self.heal_ours[&uid];
-            for t in 0..tiles {
-                heal[t] = [ours[t], self.heal_theirs[t]];
+            for ((slot, &our_heal), &their_heal) in heal.iter_mut().zip(ours).zip(&self.heal_theirs)
+            {
+                *slot = [our_heal, their_heal];
             }
         } else {
-            for t in 0..tiles {
-                heal[t] = [0, self.heal_theirs[t]];
+            for (slot, &their_heal) in heal.iter_mut().zip(&self.heal_theirs) {
+                *slot = [0, their_heal];
             }
         }
 
