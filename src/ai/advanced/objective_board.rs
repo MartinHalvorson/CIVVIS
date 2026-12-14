@@ -2319,6 +2319,10 @@ impl AdvancedAi {
         if self.capital_keeps_its_defender_2 || self.capital_keeps_its_defender_3 {
             self.early_cities_defend_first(g, pid, &visible, &mut rows);
         }
+        // `safe-capital-yields-the-falling-city`: after the capital's
+        // promotion, before the native screens (which still put a capital
+        // they see threatened first). A no-op with the gene off.
+        self.safe_capital_yields_the_falling_city(g, pid, &mut rows);
         self.native_duel_robot_screen_first(robot_threatened_capital, &mut rows);
         self.native_siege_pair_screen_first(siege_pair, &mut rows);
         // `duel-capital-keeps-the-guard`: last, so the duel's one deciding
