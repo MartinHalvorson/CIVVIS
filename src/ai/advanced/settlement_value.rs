@@ -515,7 +515,48 @@ impl AdvancedAi {
         pos: Pos,
         plots: &mut PlotAdjacencies,
     ) -> f64 {
-        let positions = g.wdisk(pos, 2);
+        let other_cities: Vec<Pos> = g
+            .cities
+            .values()
+            .filter(|c| c.owner != pid && !g.players[c.owner].is_barbarian)
+            .map(|c| c.pos)
+            .collect();
+        let mut disk_buf = Vec::with_capacity(19);
+        self.settlement_static_value_sharing_with(g, pid, pos, plots, &other_cities, &mut disk_buf)
+    }
+
+    fn settlement_static_value_sharing_with(
+        &self,
+        g: &Game,
+        pid: usize,
+        pos: Pos,
+        plots: &mut PlotAdjacencies,
+        other_cities: &[Pos],
+        disk_buf: &mut Vec<Pos>,
+    ) -> f64 {
+        let fallback_disk;
+        let positions: &[Pos] = if g.map.sphere().is_none()
+            && g.map.tiles.is_complete_dense()
+            && g.map.width > 4
+            && g.map.height > 4
+            && g.map.tiles.slot_slice().len() == (g.map.width * g.map.height) as usize
+            && {
+                let (col, row) = crate::hex::axial_to_offset(pos.0, pos.1);
+                col >= 2 && row >= 2 && col < g.map.width - 2 && row < g.map.height - 2
+            } {
+            disk_buf.clear();
+            for dq in -2..=2 {
+                let lo = (-2i32).max(-dq - 2);
+                let hi = 2i32.min(-dq + 2);
+                for dr in lo..=hi {
+                    disk_buf.push((pos.0 + dq, pos.1 + dr));
+                }
+            }
+            disk_buf.as_slice()
+        } else {
+            fallback_disk = g.wdisk(pos, 2);
+            fallback_disk.as_slice()
+        };
         let (fresh, coastal) = g.city_site_water(pid, pos);
         let housing = if fresh {
             5.0
@@ -525,7 +566,7 @@ impl AdvancedAi {
             2.0
         };
         let forecast = self.settlement_growth_forecast_from_positions_with_housing(
-            g, pid, pos, &positions, housing,
+            g, pid, pos, positions, housing,
         );
         let horizon = g.standard_duration(SETTLEMENT_FORECAST_HORIZON) as f64;
         let growth_readiness = forecast.turns_to_four.map_or_else(
@@ -543,8 +584,8 @@ impl AdvancedAi {
             .count() as f64;
         let mut value =
             forecast.score + (housing - 2.0) * 4.0 + growth_readiness + dependable_jobs * 0.75;
-        value += self.settlement_adjacency_value_from_positions(g, pid, pos, &positions, plots);
-        value += self.coastal_city_site_bonus(g, pos, &positions);
+        value += self.settlement_adjacency_value_from_positions(g, pid, pos, positions, plots);
+        value += self.coastal_city_site_bonus(g, pos, positions);
         // Match the shortlist's fresh-water credit beyond base housing.
         if fresh {
             value += self.fresh_water_site_bonus(g, pid, pos);
@@ -552,18 +593,18 @@ impl AdvancedAi {
         // `nusantara-settles-the-shore`: zero with the gene off and for any
         // other civilization. See `advanced/nusantara_settles_the_shore.rs`.
         value += self.nusantara_shore_site_bonus(g, pid, pos);
-        value += self.wonder_footprint_value(g, &positions);
+        value += self.wonder_footprint_value(g, positions);
         value += self.water_science_wonder_site_value(g, pid, pos);
         if !fresh && !coastal {
             value += Self::early_city_water_adjustment(g, pid, pos);
         }
-        let enemy_distance = g
-            .cities
-            .values()
-            .filter(|c| c.owner != pid && !g.players[c.owner].is_barbarian)
-            .map(|c| g.wdist_capped(pos, c.pos, 6))
-            .min()
-            .unwrap_or(20);
+        let mut enemy_distance = 20;
+        for &cpos in other_cities {
+            let d = g.wdist_capped(pos, cpos, 6);
+            if d < enemy_distance {
+                enemy_distance = d;
+            }
+        }
         if enemy_distance < 6 {
             value -= (6 - enemy_distance) as f64 * 6.0;
         }
@@ -580,6 +621,13 @@ impl AdvancedAi {
         pid: usize,
         positions: &[Pos],
     ) -> Vec<(Pos, f64)> {
+        let other_cities: Arc<Vec<Pos>> = Arc::new(
+            g.cities
+                .values()
+                .filter(|c| c.owner != pid && !g.players[c.owner].is_barbarian)
+                .map(|c| c.pos)
+                .collect(),
+        );
         let pool = self
             .work_pool
             .as_ref()
@@ -594,17 +642,25 @@ impl AdvancedAi {
                 .collect::<Vec<_>>();
             let positions = Arc::new(positions.to_vec());
             let worker_positions = Arc::clone(&positions);
+            let worker_cities = Arc::clone(&other_cities);
             let values = pool.map_stateful_limited(
                 positions.len(),
                 SETTLEMENT_SCORE_MAX_WORKERS,
                 states,
                 move |(game, ai), indices| {
                     let mut plots = PlotAdjacencies::default();
+                    let mut disk_buf = Vec::with_capacity(19);
                     indices
                         .map(|index| {
                             let pos = worker_positions[index];
-                            let value =
-                                ai.settlement_static_value_sharing(&game, pid, pos, &mut plots);
+                            let value = ai.settlement_static_value_sharing_with(
+                                &game,
+                                pid,
+                                pos,
+                                &mut plots,
+                                &worker_cities,
+                                &mut disk_buf,
+                            );
                             (index, value)
                         })
                         .collect()
@@ -614,13 +670,21 @@ impl AdvancedAi {
         }
 
         let mut plots = PlotAdjacencies::default();
+        let mut disk_buf = Vec::with_capacity(19);
         positions
             .iter()
             .copied()
             .map(|pos| {
                 (
                     pos,
-                    self.settlement_static_value_sharing(g, pid, pos, &mut plots),
+                    self.settlement_static_value_sharing_with(
+                        g,
+                        pid,
+                        pos,
+                        &mut plots,
+                        &other_cities,
+                        &mut disk_buf,
+                    ),
                 )
             })
             .collect()
@@ -765,9 +829,23 @@ impl AdvancedAi {
     /// `CIVVIS_SETTLEMENT_ATLAS_AUDIT`: every value a restart kept is derived
     /// again on the board it is now asked about, and a difference panics.
     fn audit_settlement_atlas(&self, g: &Game, pid: usize, kept: &[(Pos, f64)]) {
+        let other_cities: Vec<Pos> = g
+            .cities
+            .values()
+            .filter(|c| c.owner != pid && !g.players[c.owner].is_barbarian)
+            .map(|c| c.pos)
+            .collect();
         let mut plots = PlotAdjacencies::default();
+        let mut disk_buf = Vec::with_capacity(19);
         for &(pos, value) in kept {
-            let derived = self.settlement_static_value_sharing(g, pid, pos, &mut plots);
+            let derived = self.settlement_static_value_sharing_with(
+                g,
+                pid,
+                pos,
+                &mut plots,
+                &other_cities,
+                &mut disk_buf,
+            );
             assert!(
                 derived.to_bits() == value.to_bits(),
                 "settlement atlas kept {value} at {pos:?} for seat {pid} on turn {}, \

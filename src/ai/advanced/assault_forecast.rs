@@ -2086,26 +2086,67 @@ fn play_out_inner(
     };
     let mut sim = Sim::new(&posed.board, &posed.state, weights, objective);
     let n = posed.state.units.len();
-    let mut enter = posed.enter.clone();
-    if let Some((i, round)) = extra {
-        enter[i] = round;
-    }
-    let mut on_board = vec![false; n];
-    let mut tally = Tally::default();
     let max_round_u8 = max_round as u8;
+    let mut enter_owned;
+    let enter: &[u8] = if let Some((i, round)) = extra {
+        enter_owned = posed.enter.clone();
+        enter_owned[i] = round;
+        &enter_owned
+    } else {
+        &posed.enter
+    };
+    let mut deferred_ours = 0usize;
+    let mut deferred_theirs = 0usize;
+    for (&at, unit) in enter.iter().zip(&posed.state.units) {
+        if at > 0 && at <= max_round_u8 {
+            if unit.side == OURS {
+                deferred_ours += 1;
+            } else {
+                deferred_theirs += 1;
+            }
+        }
+    }
+    thread_local! {
+        static ON_BOARD_SCRATCH: std::cell::RefCell<Vec<bool>> =
+            const { std::cell::RefCell::new(Vec::new()) };
+    }
+    let mut on_board = ON_BOARD_SCRATCH.with(|cell| std::mem::take(&mut *cell.borrow_mut()));
+    on_board.resize(n, false);
+    let mut tally = Tally::default();
     for run in 0..rollouts {
         sim.reset(
             &posed.state,
             mix(seed ^ u64::from(run + 1).wrapping_mul(0xA24B_AED4_963E_E407)),
         );
+        let mut rem_ours = deferred_ours;
+        let mut rem_theirs = deferred_theirs;
         for (flag, (round, unit)) in on_board
             .iter_mut()
             .zip(enter.iter().zip(&posed.state.units))
         {
             *flag = *round == 0 && unit.alive();
+            if *round == 0 && !unit.alive() {
+                if unit.side == OURS {
+                    rem_ours += 1;
+                } else {
+                    rem_theirs += 1;
+                }
+            }
         }
         if let Some((i, 0)) = extra {
-            on_board[i] = place(&mut sim, posed, i);
+            let was_on = on_board[i];
+            let placed = place(&mut sim, posed, i);
+            on_board[i] = placed;
+            let rem = if posed.state.units[i].side == OURS {
+                &mut rem_ours
+            } else {
+                &mut rem_theirs
+            };
+            if !was_on && placed {
+                *rem = rem.saturating_sub(1);
+            } else if was_on && !placed {
+                *rem += 1;
+            }
         }
         let mut taken = None;
         for round in 1..=max_round_u8 {
@@ -2140,15 +2181,34 @@ fn play_out_inner(
                 taken = Some(round);
                 break;
             }
-            for side in [OURS, THEIRS] {
-                if side == THEIRS {
-                    sim.begin_side(THEIRS);
-                    sim.side_turn(THEIRS, Posture::Press);
+            if rem_ours > 0 {
+                for (i, &at) in enter.iter().enumerate() {
+                    if at <= round && sim.s.units[i].side == OURS && !on_board[i] {
+                        let placed = place(&mut sim, posed, i);
+                        on_board[i] = placed;
+                        if placed {
+                            rem_ours -= 1;
+                            if rem_ours == 0 {
+                                break;
+                            }
+                        }
+                    }
                 }
-                for (i, at) in enter.iter().enumerate() {
+            }
+            sim.begin_side(THEIRS);
+            sim.side_turn(THEIRS, Posture::Press);
+            if rem_theirs > 0 {
+                for (i, &at) in enter.iter().enumerate() {
                     // A unit the board had no room for tries again next turn.
-                    if *at <= round && sim.s.units[i].side == side && !on_board[i] {
-                        on_board[i] = place(&mut sim, posed, i);
+                    if at <= round && sim.s.units[i].side == THEIRS && !on_board[i] {
+                        let placed = place(&mut sim, posed, i);
+                        on_board[i] = placed;
+                        if placed {
+                            rem_theirs -= 1;
+                            if rem_theirs == 0 {
+                                break;
+                            }
+                        }
                     }
                 }
             }
@@ -2186,6 +2246,13 @@ fn play_out_inner(
             }
         }
     }
+    on_board.clear();
+    ON_BOARD_SCRATCH.with(|cell| {
+        let mut slot = cell.borrow_mut();
+        if on_board.capacity() > slot.capacity() {
+            *slot = on_board;
+        }
+    });
     tally
 }
 

@@ -145,7 +145,6 @@ use crate::fast_map::FastMap;
 use crate::game::Game;
 use crate::hex::Neighbors;
 use crate::think;
-use crate::world::TileBits;
 use crate::Pos;
 
 #[cfg(test)]
@@ -367,43 +366,45 @@ impl AdvancedAi {
     /// groups around land a canal.
     fn read_narrows(g: &Game, pid: usize, pos: Pos) -> Narrows {
         let explored = &g.players[pid].explored;
-        let Some(tile) = g.map.get(pos) else {
+        let Some(pos_idx) = g.map.tiles.index_of(pos) else {
             return Narrows::default();
         };
+        let tiles = g.map.tiles.values().as_slice();
+        let tile = &tiles[pos_idx];
         if !g.rules.is_passable(tile) || !explored.contains(&pos) {
             return Narrows::default();
         }
         // ⚠ Fog-honest: unknown ground reads as a wall to both floods below,
         // so a tile whose own ring is not charted would be called a pass by
         // the fog alone. Every edge of the explored map is such a tile.
-        if !g.nbrs(pos).iter().all(|near| explored.contains(near)) {
+        if !g
+            .map
+            .neighbor_indices(pos_idx)
+            .as_slice()
+            .iter()
+            .all(|&nb| explored.contains(&tiles[nb as usize].pos))
+        {
             return Narrows::default();
         }
-        let land = |at: Pos| {
-            explored.contains(&at)
-                && g.map
-                    .get(at)
-                    .is_some_and(|tile| !g.rules.is_water(tile) && g.rules.is_passable(tile))
+        let land = |tile: &crate::world::Tile| {
+            !g.rules.is_water(tile) && g.rules.is_passable(tile) && explored.contains(&tile.pos)
         };
         // ⚠ Water a ship cannot enter is not sea. `data/features.json` marks
         // `ice` impassable and it sits on ocean, so a sea membership that
         // asked only `is_water` would read the polar cap as open water and
         // call every gap in it a strait.
-        let sea = |at: Pos| {
-            explored.contains(&at)
-                && g.map
-                    .get(at)
-                    .is_some_and(|tile| g.rules.is_water(tile) && g.rules.is_passable(tile))
+        let sea = |tile: &crate::world::Tile| {
+            g.rules.is_water(tile) && g.rules.is_passable(tile) && explored.contains(&tile.pos)
         };
         if g.rules.is_water(tile) {
             return Narrows {
-                sea: Self::gate_detour(g, pos, &sea),
+                sea: Self::gate_detour_with_tile(g, pos, sea),
                 ..Narrows::default()
             };
         }
         Narrows {
-            land: Self::gate_detour(g, pos, &land),
-            canal: Self::gate_detour(g, pos, &sea),
+            land: Self::gate_detour_with_tile(g, pos, land),
+            canal: Self::gate_detour_with_tile(g, pos, sea),
             sea: 0.0,
         }
     }
@@ -411,84 +412,130 @@ impl AdvancedAi {
     /// Extra steps the worst-hit pair of sides pays when `pos` is closed to
     /// them, capped at [`CUT_DETOUR`]; zero when the tile is not narrow, when
     /// no pair has two real bodies behind it, or when the way round is short.
+    #[cfg(test)]
     fn gate_detour(g: &Game, pos: Pos, member: &dyn Fn(Pos) -> bool) -> f64 {
-        let sides = Self::arcs_around(g, pos, member);
+        Self::gate_detour_with_tile(g, pos, |tile| member(tile.pos))
+    }
+
+    fn gate_detour_with_tile(
+        g: &Game,
+        pos: Pos,
+        member: impl Fn(&crate::world::Tile) -> bool,
+    ) -> f64 {
+        let sides = Self::arcs_around_with_tile(g, pos, &member);
         if sides.len() < 2 {
             return 0.0;
         }
         // The old pair test read distances from each side to the later
         // sides that reached MIN_BODY. Visit those later sides first so
         // each search has just the destinations that can affect the score.
+        struct GateDetourScratch {
+            seen_gen: Vec<u32>,
+            gen: u32,
+            queue: Vec<(usize, i32)>,
+        }
+        thread_local! {
+            static GATE_DETOUR_SCRATCH: std::cell::RefCell<GateDetourScratch> =
+                const {
+                    std::cell::RefCell::new(GateDetourScratch {
+                        seen_gen: Vec::new(),
+                        gen: 0,
+                        queue: Vec::new(),
+                    })
+                };
+        }
         let mut qualified = Neighbors::new();
-        let mut seen = TileBits::with_capacity(g.map.tiles.len());
-        let mut queue = Vec::with_capacity(MIN_BODY);
         let tiles = g.map.tiles.values().as_slice();
-        let mut worst = 0.0f64;
-        for &side in sides.iter().rev() {
-            let Some(start) = g.map.tiles.index_of(side) else {
-                continue;
-            };
-            seen.clear();
-            seen.insert(start);
-            queue.clear();
-            queue.push((start, 0));
-            let mut head = 0;
-            let mut found = 0;
-            let mut farthest = 0;
-            while head < queue.len() {
-                if queue.len() >= MIN_BODY && found == qualified.len() {
-                    break;
+        GATE_DETOUR_SCRATCH.with(|cell| {
+            let mut scratch = cell.borrow_mut();
+            if scratch.seen_gen.len() < tiles.len() {
+                scratch.seen_gen.resize(tiles.len(), 0);
+            }
+            let mut worst = 0.0f64;
+            for &side in sides.iter().rev() {
+                let Some(start) = g.map.tiles.index_of(side) else {
+                    continue;
+                };
+                scratch.gen = scratch.gen.wrapping_add(1);
+                if scratch.gen == 0 {
+                    scratch.seen_gen.fill(0);
+                    scratch.gen = 1;
                 }
-                let (at, steps) = queue[head];
-                head += 1;
-                for &index in g.map.neighbor_indices(at).as_slice() {
-                    let index = index as usize;
-                    if seen.contains(index) {
-                        continue;
+                let gen = scratch.gen;
+                scratch.seen_gen[start] = gen;
+                scratch.queue.clear();
+                scratch.queue.push((start, 0));
+                let mut head = 0;
+                let mut found = 0;
+                let mut farthest = 0;
+                while head < scratch.queue.len() {
+                    if scratch.queue.len() >= MIN_BODY && found == qualified.len() {
+                        break;
                     }
-                    // Membership and the window depend only on this tile,
-                    // including for a rejected tile reached from many sides.
-                    seen.insert(index);
-                    let next = tiles[index].pos;
-                    if next == pos || g.wdist_capped(next, pos, WINDOW) > WINDOW || !member(next) {
-                        continue;
-                    }
-                    queue.push((index, steps + 1));
-                    if qualified.contains(&next) {
-                        found += 1;
-                        farthest = steps + 1;
+                    let (at, steps) = scratch.queue[head];
+                    head += 1;
+                    for &index in g.map.neighbor_indices(at).as_slice() {
+                        let index = index as usize;
+                        if scratch.seen_gen[index] == gen {
+                            continue;
+                        }
+                        // Membership and the window depend only on this tile,
+                        // including for a rejected tile reached from many sides.
+                        scratch.seen_gen[index] = gen;
+                        let nb_tile = &tiles[index];
+                        let next = nb_tile.pos;
+                        if next == pos
+                            || g.wdist_capped(next, pos, WINDOW) > WINDOW
+                            || !member(nb_tile)
+                        {
+                            continue;
+                        }
+                        scratch.queue.push((index, steps + 1));
+                        if qualified.contains(&next) {
+                            found += 1;
+                            farthest = steps + 1;
+                        }
                     }
                 }
+                if scratch.queue.len() < MIN_BODY {
+                    continue;
+                }
+                // First arrivals in a breadth-first search are shortest paths.
+                // The last destination reached is the farthest. An unreachable
+                // destination already gives the largest possible penalty.
+                if found < qualified.len() || farthest as f64 - 2.0 >= CUT_DETOUR {
+                    return CUT_DETOUR;
+                }
+                worst = worst.max(farthest as f64 - 2.0);
+                qualified.push(side);
             }
-            if queue.len() < MIN_BODY {
-                continue;
+            if worst < MIN_DETOUR {
+                0.0
+            } else {
+                worst
             }
-            // First arrivals in a breadth-first search are shortest paths.
-            // The last destination reached is the farthest. An unreachable
-            // destination already gives the largest possible penalty.
-            if found < qualified.len() || farthest as f64 - 2.0 >= CUT_DETOUR {
-                return CUT_DETOUR;
-            }
-            worst = worst.max(farthest as f64 - 2.0);
-            qualified.push(side);
-        }
-        if worst < MIN_DETOUR {
-            0.0
-        } else {
-            worst
-        }
+        })
     }
 
     /// One representative of each group of `pos`'s neighbours that satisfy
     /// `member` and touch each other. Two or more groups is what "narrow"
     /// means. Grouped by mutual adjacency rather than by ring order, so the
     /// answer is the same on a cylinder, a bounded arena and a globe.
+    #[cfg(test)]
     fn arcs_around(g: &Game, pos: Pos, member: &dyn Fn(Pos) -> bool) -> Neighbors {
+        Self::arcs_around_with_tile(g, pos, &|tile| member(tile.pos))
+    }
+
+    fn arcs_around_with_tile(
+        g: &Game,
+        pos: Pos,
+        member: &impl Fn(&crate::world::Tile) -> bool,
+    ) -> Neighbors {
         let mut ring = g.nbrs(pos);
         ring.sort_unstable();
         let mut left = [false; 6];
         for (i, &at) in ring.iter().enumerate() {
-            left[i] = (i == 0 || ring[i - 1] != at) && member(at);
+            left[i] = (i == 0 || ring[i - 1] != at) && g.map.get(at).is_some_and(member);
         }
         // In position order the first remaining tile is necessarily the
         // smallest in its connected group, even across the wrap seam.

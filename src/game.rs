@@ -1488,6 +1488,11 @@ type SuzerainStable = std::cell::RefCell<Option<(SuzerainStamp, Vec<Option<Optio
 struct PlayerFastEntry {
     epoch: u64,
     rules: Arc<Rules>,
+    civ: String,
+    is_minor: bool,
+    is_barbarian: bool,
+    pantheon: Option<String>,
+    government: Option<String>,
     civ_idx: Option<usize>,
     uses_civ6: bool,
     pantheon_idx: Option<usize>,
@@ -1495,8 +1500,59 @@ struct PlayerFastEntry {
     era: usize,
     tech_bits: u128,
     civic_bits: u128,
+    policies_snapshot: Vec<Name>,
     policy_key_mask: u64,
     policy_totals: Option<Vec<(Name, f64)>>,
+}
+
+struct TechCivicEraTable {
+    owner: std::sync::Weak<Rules>,
+    counts: (usize, usize),
+    tech_era: Vec<u8>,
+    civic_era: Vec<u8>,
+}
+
+impl TechCivicEraTable {
+    fn matches(&self, rules: &Arc<Rules>) -> bool {
+        self.owner.strong_count() > 0
+            && std::ptr::eq(self.owner.as_ptr(), Arc::as_ptr(rules))
+            && self.counts == (rules.techs.len(), rules.civics.len())
+    }
+
+    fn build(rules: &Arc<Rules>) -> Self {
+        let tech_era = rules
+            .techs
+            .values()
+            .map(|spec| spec.era.min(u8::MAX as usize) as u8)
+            .collect();
+        let civic_era = rules
+            .civics
+            .values()
+            .map(|spec| spec.era.min(u8::MAX as usize) as u8)
+            .collect();
+        Self {
+            owner: Arc::downgrade(rules),
+            counts: (rules.techs.len(), rules.civics.len()),
+            tech_era,
+            civic_era,
+        }
+    }
+}
+
+thread_local! {
+    static TECH_CIVIC_ERA_TABLE: std::cell::RefCell<Option<TechCivicEraTable>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+#[inline]
+fn with_tech_civic_era_table<R>(rules: &Arc<Rules>, f: impl FnOnce(&TechCivicEraTable) -> R) -> R {
+    TECH_CIVIC_ERA_TABLE.with(|cell| {
+        let mut slot = cell.borrow_mut();
+        if !slot.as_ref().is_some_and(|cached| cached.matches(rules)) {
+            *slot = Some(TechCivicEraTable::build(rules));
+        }
+        f(slot.as_ref().unwrap())
+    })
 }
 /// Per-pid shared-vision viewer sets, beside the diplomacy epoch they were
 /// built from. Indexed by pid; a pid nobody has asked about this epoch keeps
@@ -12654,6 +12710,35 @@ impl Game {
                 .is_none_or(|leader| leader == "LEADER_BASIL")
     }
 
+    fn compute_tech_civic_bits_and_era(&self, player: &Player) -> (usize, u128, u128) {
+        with_tech_civic_era_table(&self.rules, |eras| {
+            let mut era = 0usize;
+            let mut tech_bits = 0u128;
+            for &tech in &player.techs {
+                if let Some(idx) = self.rules.techs.position_of(tech) {
+                    if let Some(&e) = eras.tech_era.get(idx) {
+                        era = era.max(e as usize);
+                    }
+                    if idx < 128 {
+                        tech_bits |= 1u128 << idx;
+                    }
+                }
+            }
+            let mut civic_bits = 0u128;
+            for &civic in &player.civics {
+                if let Some(idx) = self.rules.civics.position_of(civic) {
+                    if let Some(&e) = eras.civic_era.get(idx) {
+                        era = era.max(e as usize);
+                    }
+                    if idx < 128 {
+                        civic_bits |= 1u128 << idx;
+                    }
+                }
+            }
+            (era, tech_bits, civic_bits)
+        })
+    }
+
     fn build_player_fast_entry(&self, pid: usize, epoch: u64) -> PlayerFastEntry {
         let player = &self.players[pid];
         let civ_idx = self.rules.civs.position_str(player.civ.as_str());
@@ -12668,32 +12753,15 @@ impl Game {
             .government
             .as_deref()
             .and_then(|gov| self.rules.governments.position_str(gov));
-        let mut era = 0usize;
-        let mut tech_bits = 0u128;
-        for &tech in &player.techs {
-            if let Some(idx) = self.rules.techs.position_of(tech) {
-                if let Some(spec) = self.rules.techs.value_at(idx) {
-                    era = era.max(spec.era);
-                }
-                if idx < 128 {
-                    tech_bits |= 1u128 << idx;
-                }
-            }
-        }
-        let mut civic_bits = 0u128;
-        for &civic in &player.civics {
-            if let Some(idx) = self.rules.civics.position_of(civic) {
-                if let Some(spec) = self.rules.civics.value_at(idx) {
-                    era = era.max(spec.era);
-                }
-                if idx < 128 {
-                    civic_bits |= 1u128 << idx;
-                }
-            }
-        }
+        let (era, tech_bits, civic_bits) = self.compute_tech_civic_bits_and_era(player);
         PlayerFastEntry {
             epoch,
             rules: Arc::clone(&self.rules),
+            civ: player.civ.clone(),
+            is_minor: player.is_minor,
+            is_barbarian: player.is_barbarian,
+            pantheon: player.pantheon.clone(),
+            government: player.government.clone(),
             civ_idx,
             uses_civ6,
             pantheon_idx,
@@ -12701,9 +12769,52 @@ impl Game {
             era,
             tech_bits,
             civic_bits,
+            policies_snapshot: Vec::new(),
             policy_key_mask: 0,
             policy_totals: None,
         }
+    }
+
+    fn refresh_player_fast_entry(&self, pid: usize, epoch: u64, entry: &mut PlayerFastEntry) {
+        let player = &self.players[pid];
+        if entry.civ != player.civ
+            || entry.is_minor != player.is_minor
+            || entry.is_barbarian != player.is_barbarian
+        {
+            entry.civ.clone_from(&player.civ);
+            entry.is_minor = player.is_minor;
+            entry.is_barbarian = player.is_barbarian;
+            entry.civ_idx = self.rules.civs.position_str(player.civ.as_str());
+            entry.uses_civ6 = !player.is_minor
+                && !player.is_barbarian
+                && leader_roster::uses_civ6_mechanics(&player.civ);
+        }
+        if entry.pantheon != player.pantheon {
+            entry.pantheon.clone_from(&player.pantheon);
+            entry.pantheon_idx = player
+                .pantheon
+                .as_deref()
+                .and_then(|belief| self.rules.beliefs.pantheon.position_str(belief));
+        }
+        if entry.government != player.government {
+            entry.government.clone_from(&player.government);
+            entry.gov_idx = player
+                .government
+                .as_deref()
+                .and_then(|gov| self.rules.governments.position_str(gov));
+        }
+        if entry.policy_totals.is_some()
+            && (entry.policies_snapshot.len() != player.policies.len()
+                || !entry.policies_snapshot.iter().eq(player.policies.iter()))
+        {
+            entry.policy_totals = None;
+            entry.policy_key_mask = 0;
+        }
+        let (era, tech_bits, civic_bits) = self.compute_tech_civic_bits_and_era(player);
+        entry.era = era;
+        entry.tech_bits = tech_bits;
+        entry.civic_bits = civic_bits;
+        entry.epoch = epoch;
     }
 
     #[inline]
@@ -12721,12 +12832,18 @@ impl Game {
                 }
             }
         }
-        let fresh = self.build_player_fast_entry(pid, epoch);
-        let result = read(&fresh);
         let mut slots = self.query_memo.player_fast.borrow_mut();
         if slots.len() <= pid {
             slots.resize(pid + 1, None);
         }
+        if let Some(entry) = slots[pid].as_mut() {
+            if Arc::ptr_eq(&entry.rules, &self.rules) {
+                self.refresh_player_fast_entry(pid, epoch, entry);
+                return Some(read(entry));
+            }
+        }
+        let fresh = self.build_player_fast_entry(pid, epoch);
+        let result = read(&fresh);
         slots[pid] = Some(fresh);
         Some(result)
     }
@@ -12864,6 +12981,30 @@ impl Game {
                 }
             }
         }
+        let mut slots = self.query_memo.player_fast.borrow_mut();
+        if slots.len() <= pid {
+            slots.resize(pid + 1, None);
+        }
+        if let Some(entry) = slots[pid].as_mut() {
+            if Arc::ptr_eq(&entry.rules, &self.rules) {
+                if entry.epoch != epoch {
+                    self.refresh_player_fast_entry(pid, epoch, entry);
+                }
+                if let Some(totals) = entry.policy_totals.as_ref() {
+                    if (entry.policy_key_mask & (1u64 << (named.id() & 63))) == 0 {
+                        return 0.0;
+                    }
+                    return totals
+                        .iter()
+                        .find_map(|&(key, sum)| (key == named).then_some(sum))
+                        .unwrap_or(0.0);
+                }
+            } else {
+                slots[pid] = Some(self.build_player_fast_entry(pid, epoch));
+            }
+        } else {
+            slots[pid] = Some(self.build_player_fast_entry(pid, epoch));
+        }
         let mut totals: Vec<(Name, f64)> = Vec::new();
         let mut mask = 0u64;
         for &card in &player.policies {
@@ -12886,17 +13027,11 @@ impl Game {
                 .find_map(|&(key, sum)| (key == named).then_some(sum))
                 .unwrap_or(0.0)
         };
-        let mut slots = self.query_memo.player_fast.borrow_mut();
-        if slots.len() <= pid {
-            slots.resize(pid + 1, None);
-        }
-        let valid = slots[pid]
-            .as_ref()
-            .is_some_and(|entry| entry.epoch == epoch && Arc::ptr_eq(&entry.rules, &self.rules));
-        if !valid {
-            slots[pid] = Some(self.build_player_fast_entry(pid, epoch));
-        }
         if let Some(entry) = slots[pid].as_mut() {
+            entry.policies_snapshot.clear();
+            entry
+                .policies_snapshot
+                .extend(player.policies.iter().copied());
             entry.policy_key_mask = mask;
             entry.policy_totals = Some(totals);
         }
