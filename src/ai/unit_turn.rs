@@ -303,19 +303,30 @@ impl BasicAi {
                 }
             });
         }
-        let covered_or_struck =
-            |position: Pos| covered.contains(&position) || struck_tiles.contains(&position);
+        let has_covered = !covered.is_empty();
+        let has_struck = !struck_tiles.is_empty();
+        let covered_or_struck = |position: Pos| {
+            (has_covered && covered.contains(&position))
+                || (has_struck && struck_tiles.contains(&position))
+        };
         let mut cities = crate::fast_map::FastSet::default();
         let mut friendly_tiles = crate::fast_map::FastSet::default();
         let mut neutral_tiles = crate::fast_map::FastSet::default();
         // A planning view includes the entire fogged map. Most of it goes
         // into this set. Route search only tests membership or sorts a copy.
         neutral_tiles.reserve(g.map.tiles.len().saturating_sub(covered.len()));
-        for position in g.map.tiles.keys().copied() {
-            let Some(tile) = g.map.get(position) else {
-                continue;
-            };
-            let city_here = g.city_at(position);
+        let mut city_bits = crate::world::TileBits::with_capacity(g.map.tiles.len());
+        for city in g.cities.values() {
+            if let Some(idx) = g.map.tiles.index_of(city.pos) {
+                city_bits.insert(idx);
+            }
+        }
+        for (index, tile) in g.map.tiles.values().as_slice().iter().enumerate() {
+            let position = tile.pos;
+            let city_here = city_bits
+                .contains(index)
+                .then(|| g.city_at(position))
+                .flatten();
             // Without a territory claim, a city centre or a district, this
             // is neutral ground and cannot shelter a garrison. Avoid asking
             // healing_location and defending_district_at for the same facts.
@@ -1748,7 +1759,12 @@ impl BasicAi {
         };
         let origin = g.units[&uid].pos;
         let opening_wonder_recon = self.garrison_under_fire
-            && g.player_city_ids(pid).len() <= 2
+            && g.cities
+                .values()
+                .filter(|city| city.owner == pid)
+                .take(3)
+                .count()
+                <= 2
             && advanced::AdvancedAi::early_archers_window_open(g, pid);
         // Visible hostiles at war with us: ground around them is not a goal.
         // Live vision only — a threat the seat cannot see does not steer it.
@@ -1878,9 +1894,9 @@ impl BasicAi {
         // the first city — where the unit stands, so the first goal is simply
         // the deepest fog.
         let home = if self.explore_commit {
-            g.player_city_ids(pid)
-                .into_iter()
-                .filter_map(|cid| g.cities.get(&cid))
+            g.cities
+                .values()
+                .filter(|city| city.owner == pid)
                 .min_by_key(|city| (std::cmp::Reverse(g.city_has_palace(city)), city.id))
                 .map(|city| city.pos)
         } else {
@@ -1890,9 +1906,10 @@ impl BasicAi {
         // reaches is a candidate, nearer and outward first. `None` leaves
         // every line below as it was. See `charted_fog_goal.rs`.
         let traversal = g.unit_traversal(uid);
+        let explored = &g.players[pid].explored;
         let open = |pos: &Pos| {
-            !g.players[pid].explored.contains(pos)
-                && !dead.contains(pos)
+            !explored.contains(pos)
+                && (dead.is_empty() || !dead.contains(pos))
                 && traversal.is_some_and(|class| g.class_can_enter(class, *pos))
                 && (!dry_only || g.map.get(*pos).is_some_and(|tile| !g.rules.is_water(tile)))
                 && !reserved
@@ -1900,60 +1917,137 @@ impl BasicAi {
                     .any(|held| g.wdist(*pos, *held) <= EXPLORE_COMMIT_SEPARATION)
                 && !threatened(*pos)
         };
-        let charted = if island_home.is_none() {
-            // With every such tile retired, held by another explorer or
-            // under threat, the old candidates stand.
-            self.charted_fog_frontier(g, pid, uid)
-                .filter(|frontier| frontier.keys().any(&open))
-        } else {
-            None
-        };
         let mut candidates = Vec::new();
         let mut first_candidate_ring = None;
-        let mut radius = 1;
-        let mut examined = 0;
         let _memo = g.query_memo();
-        let mut globe_rings = g
-            .map
-            .sphere()
-            .and_then(|sphere| sphere.outward_ring_search(origin));
-        // Each ranking below breaks ties by position, including the sort
-        // before route probes. Only the radius of the first open tile
-        // matters here, so filter the globe frontier as we walk it.
-        let candidate = |pos: &Pos| {
-            charted
-                .as_ref()
-                .is_none_or(|frontier| frontier.contains_key(pos))
-                && open(pos)
-        };
-        while examined < g.map.tiles.len() {
-            let count = if let Some(search) = &mut globe_rings {
-                search.visit_next_ring(|pos| {
-                    if candidate(&pos) {
-                        candidates.push(pos);
+        let mut charted = None;
+        if island_home.is_none() {
+            if let Some(frontier) = self.charted_fog_frontier(g, pid, uid) {
+                // Every candidate in the charted path belongs to `frontier`,
+                // so scan those tiles directly instead of expanding full map
+                // rings and sorting wrapped coordinates to intersect with it.
+                let mut open_frontier = Vec::with_capacity(frontier.len());
+                let mut min_dist = i32::MAX;
+                for &pos in frontier.keys() {
+                    if open(&pos) {
+                        let dist = g.wdist(origin, pos);
+                        if dist >= 1 {
+                            min_dist = min_dist.min(dist);
+                            open_frontier.push((dist, pos));
+                        }
                     }
-                })
+                }
+                if min_dist < i32::MAX {
+                    first_candidate_ring = Some(min_dist);
+                    let max_dist = if self.explore_commit || island_home.is_some() {
+                        min_dist + lookahead
+                    } else {
+                        min_dist
+                    };
+                    candidates.extend(
+                        open_frontier
+                            .into_iter()
+                            .filter(|&(dist, _)| dist <= max_dist)
+                            .map(|(_, pos)| pos),
+                    );
+                    charted = Some(frontier);
+                }
+            }
+        }
+        if charted.is_none() {
+            let mut radius = 1;
+            let mut examined = 0;
+            let mut globe_rings = g
+                .map
+                .sphere()
+                .and_then(|sphere| sphere.outward_ring_search(origin));
+            let use_flat_ring =
+                globe_rings.is_none() && g.map.topology != crate::world::Topology::Mobius;
+            let mut ring_seen = if use_flat_ring {
+                crate::world::TileBits::with_capacity(g.map.tiles.len())
             } else {
-                let ring = g.wring(origin, radius);
-                let count = ring.len();
-                candidates.extend(ring.into_iter().filter(&candidate));
-                count
+                crate::world::TileBits::default()
             };
-            if count == 0 {
-                break;
-            }
-            examined += count;
-            if !candidates.is_empty() {
-                first_candidate_ring.get_or_insert(radius);
-            }
-            let Some(first) = first_candidate_ring else {
+            // Each ranking below breaks ties by position, including the sort
+            // before route probes. Only the radius of the first open tile
+            // matters here, so walk each ring without sorting wrapped cells.
+            while examined < g.map.tiles.len() {
+                let count = if let Some(search) = &mut globe_rings {
+                    search.visit_next_ring(|pos| {
+                        if open(&pos) {
+                            candidates.push(pos);
+                        }
+                    })
+                } else if use_flat_ring {
+                    let mut count = 0usize;
+                    let map = &g.map;
+                    let row_lo = -origin.1;
+                    let row_hi = map.height - 1 - origin.1;
+                    let wraps = map.topology.wraps_east_west();
+                    if wraps {
+                        ring_seen.clear();
+                    }
+                    let mut visit_cell = |pos: Pos| {
+                        if pos.1 < 0 || pos.1 >= map.height {
+                            return;
+                        }
+                        let canonical = map.folded(pos);
+                        let Some(index) = map.tiles.index_of(canonical) else {
+                            return;
+                        };
+                        if wraps {
+                            if ring_seen.contains(index) {
+                                return;
+                            }
+                            ring_seen.insert(index);
+                        }
+                        count += 1;
+                        if open(&canonical) {
+                            candidates.push(canonical);
+                        }
+                    };
+                    let left_lo = 0_i32.max(row_lo);
+                    let left_hi = radius.min(row_hi);
+                    let q_left = origin.0 - radius;
+                    for dr in left_lo..=left_hi {
+                        visit_cell((q_left, origin.1 + dr));
+                    }
+                    for dq in (-radius + 1)..radius {
+                        let lo = (-radius).max(-dq - radius);
+                        let hi = radius.min(-dq + radius);
+                        let q = origin.0 + dq;
+                        visit_cell((q, origin.1 + lo));
+                        visit_cell((q, origin.1 + hi));
+                    }
+                    let right_lo = (-radius).max(row_lo);
+                    let right_hi = 0_i32.min(row_hi);
+                    let q_right = origin.0 + radius;
+                    for dr in right_lo..=right_hi {
+                        visit_cell((q_right, origin.1 + dr));
+                    }
+                    count
+                } else {
+                    let ring = g.wring(origin, radius);
+                    let count = ring.len();
+                    candidates.extend(ring.into_iter().filter(&open));
+                    count
+                };
+                if count == 0 {
+                    break;
+                }
+                examined += count;
+                if !candidates.is_empty() {
+                    first_candidate_ring.get_or_insert(radius);
+                }
+                let Some(first) = first_candidate_ring else {
+                    radius += 1;
+                    continue;
+                };
+                if !(self.explore_commit || island_home.is_some()) || radius >= first + lookahead {
+                    break;
+                }
                 radius += 1;
-                continue;
-            };
-            if !(self.explore_commit || island_home.is_some()) || radius >= first + lookahead {
-                break;
             }
-            radius += 1;
         }
         let chosen = if contact_sweep {
             // Rank exactly as the committed sweep would, but keep trying the
