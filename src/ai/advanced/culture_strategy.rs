@@ -252,17 +252,19 @@ impl AdvancedAi {
 
     /// Late tourism defense is useful even when someone else holds the
     /// domestic bar. Only consider censorship once a threatening opponent
-    /// can field Rock Bands; its amenity cost is not an opening-game tax.
+    /// can field Rock Bands and is actually near the global victory bar; its
+    /// amenity cost is not a low-pressure or opening-game tax.
     pub(super) fn culture_defense_cards(&self, g: &Game, pid: usize) -> Vec<&'static str> {
         let threats = self.culture_trade_threats(g, pid);
         if threats.is_empty() {
             return Vec::new();
         }
         let mut cards = vec!["future_counter_culture"];
-        if threats
-            .iter()
-            .any(|rival| g.players[*rival].civics.contains(&crate::name!("cold_war")))
-            || Self::culture_visible_band_threat(g, pid, &threats)
+        let pressures = self.rival_culture_pressures(g);
+        if threats.iter().any(|rival| {
+            pressures.get(rival).copied().unwrap_or(0) >= CULTURE_THREAT_PRESSURE
+                && g.players[*rival].civics.contains(&crate::name!("cold_war"))
+        }) || Self::culture_visible_band_threat(g, pid, &threats)
         {
             cards.push("music_censorship");
         }
@@ -271,18 +273,30 @@ impl AdvancedAi {
 
     /// The observed simulator intentionally omits foreign civic names. A
     /// visible band is direct evidence of the threat even on that board.
-    /// Require an advanced public race and an actual sighting before paying
-    /// the card's amenity cost; the passive tourism response is separate.
+    /// Require an advanced public race against the global domestic-tourist
+    /// bar (not merely our own smaller domestic count) and an actual sighting
+    /// before paying the card's amenity cost; the passive tourism response is
+    /// separate.
     fn culture_visible_band_threat(g: &Game, pid: usize, threats: &BTreeSet<usize>) -> bool {
         if !g.players[pid].civics.contains(&crate::name!("space_race")) {
             return false;
         }
-        let domestic = g.domestic_tourists(pid).max(1);
         let mut visibility = None;
         g.units.values().any(|unit| {
-            unit.kind == "rock_band"
-                && threats.contains(&unit.owner)
-                && g.foreign_tourists(unit.owner) * 100 >= domestic * 70
+            if unit.kind != "rock_band" || !threats.contains(&unit.owner) {
+                return false;
+            }
+            let global_bar = g
+                .players
+                .iter()
+                .filter(|other| {
+                    other.alive && !other.is_minor && !other.is_barbarian && other.id != unit.owner
+                })
+                .map(|other| g.domestic_tourists(other.id))
+                .max()
+                .unwrap_or(0)
+                .max(1);
+            g.foreign_tourists(unit.owner) * 100 >= global_bar * 70
                 && visibility
                     .get_or_insert_with(|| g.player_visibility(pid))
                     .contains(&unit.pos)
