@@ -3,10 +3,77 @@
 
 use super::loyalty::{citizen_pressure_at, PressureSide};
 use super::{City, Game};
+use crate::rules::Rules;
 use crate::shared_sort::SharedSort;
 use crate::Pos;
 use serde::{Deserialize, Serialize};
+use std::cell::RefCell;
 use std::sync::{Arc, Weak};
+
+const LENS_T_UNKNOWN: u8 = 1;
+const LENS_T_WATER: u8 = 2;
+const LENS_T_PASSABLE: u8 = 4;
+
+struct CachedLensTerrainFlags {
+    owner: Weak<Rules>,
+    terrain_flags: Vec<u8>,
+    impassable_feature: Vec<bool>,
+}
+
+impl CachedLensTerrainFlags {
+    fn matches(&self, rules: &Arc<Rules>) -> bool {
+        self.owner.strong_count() > 0 && std::ptr::eq(self.owner.as_ptr(), Arc::as_ptr(rules))
+    }
+
+    fn build(rules: &Arc<Rules>) -> Self {
+        let mut terrain_flags: Vec<u8> = Vec::new();
+        for (&name, spec) in &rules.terrains {
+            let id = name.id() as usize;
+            if id >= terrain_flags.len() {
+                terrain_flags.resize(id + 1, 0);
+            }
+            let mut f = 0u8;
+            if spec.unknown {
+                f |= LENS_T_UNKNOWN;
+            }
+            if spec.water {
+                f |= LENS_T_WATER;
+            }
+            if spec.passable {
+                f |= LENS_T_PASSABLE;
+            }
+            terrain_flags[id] = f;
+        }
+        let mut impassable_feature: Vec<bool> = Vec::new();
+        for (&name, spec) in &rules.features {
+            if spec.impassable {
+                let id = name.id() as usize;
+                if id >= impassable_feature.len() {
+                    impassable_feature.resize(id + 1, false);
+                }
+                impassable_feature[id] = true;
+            }
+        }
+        Self {
+            owner: Arc::downgrade(rules),
+            terrain_flags,
+            impassable_feature,
+        }
+    }
+}
+
+#[derive(Default)]
+struct LensScratch {
+    eligible: Vec<bool>,
+    row_has_eligible: Vec<bool>,
+    felt_domestic: Vec<f64>,
+    felt_foreign: Vec<f64>,
+}
+
+thread_local! {
+    static LENS_TERRAIN_FLAGS: RefCell<Option<CachedLensTerrainFlags>> = const { RefCell::new(None) };
+    static LENS_SCRATCH: RefCell<LensScratch> = RefCell::new(LensScratch::default());
+}
 
 /// Threshold below which linear scan over `NativeSettlementPressure::plots`
 /// beats building a full-map lookup index.
@@ -146,83 +213,83 @@ impl Game {
             && map_width > 0
             && map_height > 0
             && self.map.tiles.slot_slice().len() == (map_width * map_height) as usize;
-        let mut eligible = vec![false; tile_count];
-        let mut row_has_eligible = if dense {
-            vec![false; map_height as usize]
-        } else {
-            Vec::new()
-        };
-        const T_UNKNOWN: u8 = 1;
-        const T_WATER: u8 = 2;
-        const T_PASSABLE: u8 = 4;
-        let mut terrain_flags: Vec<u8> = Vec::new();
-        for (&name, spec) in &self.rules.terrains {
-            let id = name.id() as usize;
-            if id >= terrain_flags.len() {
-                terrain_flags.resize(id + 1, 0);
-            }
-            let mut f = 0u8;
-            if spec.unknown {
-                f |= T_UNKNOWN;
-            }
-            if spec.water {
-                f |= T_WATER;
-            }
-            if spec.passable {
-                f |= T_PASSABLE;
-            }
-            terrain_flags[id] = f;
+        let mut scratch = LENS_SCRATCH.with(|cell| cell.take());
+        scratch.eligible.clear();
+        scratch.eligible.resize(tile_count, false);
+        scratch.row_has_eligible.clear();
+        if dense {
+            scratch.row_has_eligible.resize(map_height as usize, false);
         }
-        let mut impassable_feature: Vec<bool> = Vec::new();
-        for (&name, spec) in &self.rules.features {
-            if spec.impassable {
-                let id = name.id() as usize;
-                if id >= impassable_feature.len() {
-                    impassable_feature.resize(id + 1, false);
-                }
-                impassable_feature[id] = true;
-            }
-        }
+        let eligible = &mut scratch.eligible;
+        let row_has_eligible = &mut scratch.row_has_eligible;
+        let mut min_eligible_row = map_height;
+        let mut max_eligible_row = -1i32;
         let mut any_eligible = false;
         let mut has_off_grid = false;
-        for &pos in explored {
-            if let Some(index) = self.map.tiles.index_of(pos) {
-                let tile = &tiles[index];
-                let tf = terrain_flags
-                    .get(tile.terrain.id() as usize)
-                    .copied()
-                    .unwrap_or(0);
-                if tf & T_WATER == 0
-                    && !tile.feature.is_some_and(|f| {
-                        impassable_feature
-                            .get(f.id() as usize)
-                            .copied()
-                            .unwrap_or(false)
-                    })
-                    && if tf & T_UNKNOWN != 0 {
-                        tile.assumed_traversable
-                    } else {
-                        tf & T_PASSABLE != 0
-                    }
-                {
-                    eligible[index] = true;
-                    any_eligible = true;
-                    if dense {
-                        row_has_eligible[pos.1 as usize] = true;
-                    }
-                }
-            } else {
-                has_off_grid = true;
+        LENS_TERRAIN_FLAGS.with(|cell| {
+            let mut slot = cell.borrow_mut();
+            if !slot
+                .as_ref()
+                .is_some_and(|cached| cached.matches(&self.rules))
+            {
+                *slot = Some(CachedLensTerrainFlags::build(&self.rules));
             }
-        }
+            let cached = slot.as_ref().unwrap();
+            let terrain_flags = &cached.terrain_flags;
+            let impassable_feature = &cached.impassable_feature;
+            for &pos in explored {
+                if let Some(index) = self.map.tiles.index_of(pos) {
+                    let tile = &tiles[index];
+                    let tf = terrain_flags
+                        .get(tile.terrain.id() as usize)
+                        .copied()
+                        .unwrap_or(0);
+                    if tf & LENS_T_WATER == 0
+                        && !tile.feature.is_some_and(|f| {
+                            impassable_feature
+                                .get(f.id() as usize)
+                                .copied()
+                                .unwrap_or(false)
+                        })
+                        && if tf & LENS_T_UNKNOWN != 0 {
+                            tile.assumed_traversable
+                        } else {
+                            tf & LENS_T_PASSABLE != 0
+                        }
+                    {
+                        eligible[index] = true;
+                        any_eligible = true;
+                        if dense {
+                            row_has_eligible[pos.1 as usize] = true;
+                            if pos.1 < min_eligible_row {
+                                min_eligible_row = pos.1;
+                            }
+                            if pos.1 > max_eligible_row {
+                                max_eligible_row = pos.1;
+                            }
+                        }
+                    }
+                } else {
+                    has_off_grid = true;
+                }
+            }
+        });
         if !any_eligible && !has_off_grid {
+            LENS_SCRATCH.with(|cell| *cell.borrow_mut() = scratch);
             return NativeSettlementPressure {
                 player: pid,
                 turn: self.turn,
                 plots: Vec::new(),
             };
         }
-        let mut felt = vec![(0.0f64, 0.0f64); tile_count];
+        scratch.felt_domestic.clear();
+        scratch.felt_domestic.resize(tile_count, 0.0);
+        scratch.felt_foreign.clear();
+        scratch.felt_foreign.resize(tile_count, 0.0);
+        let felt_domestic = &mut scratch.felt_domestic;
+        let felt_foreign = &mut scratch.felt_foreign;
+        let eligible = &scratch.eligible;
+        let row_has_eligible = &scratch.row_has_eligible;
         let mut off_grid_felt: crate::fast_map::FastMap<Pos, (f64, f64)> = Default::default();
         let is_sphere = self.map.sphere().is_some();
         // On a cylinder (or flat map) wider than 2 * 9 = 18 tiles, every cell
@@ -233,15 +300,27 @@ impl Game {
             || (is_cylinder && map_width > 18);
         let slots = self.map.tiles.slot_slice();
         for source in self.cities.values() {
+            let dense_direct = flat_direct && dense && self.map.folded(source.pos) == source.pos;
+            if dense_direct
+                && (source.pos.1 + 9 < min_eligible_row || source.pos.1 - 9 > max_eligible_row)
+            {
+                continue;
+            }
             let Some((per_citizen, side)) = self.citizen_pressure_source(pid, source, None) else {
                 continue;
             };
             let by_dist: [f64; 10] =
                 std::array::from_fn(|d| citizen_pressure_at(source.pop, d as i32, per_citizen));
-            if flat_direct && dense && self.map.folded(source.pos) == source.pos {
+            let felt_side = match side {
+                PressureSide::Domestic => &mut *felt_domestic,
+                PressureSide::Foreign => &mut *felt_foreign,
+            };
+            if dense_direct {
                 let center = source.pos;
-                let dr_lo = (-9i32).max(-center.1);
-                let dr_hi = 9i32.min(map_height - 1 - center.1);
+                let dr_lo = (-9i32).max(-center.1).max(min_eligible_row - center.1);
+                let dr_hi = 9i32
+                    .min(map_height - 1 - center.1)
+                    .min(max_eligible_row - center.1);
                 for dr in dr_lo..=dr_hi {
                     let row = (center.1 + dr) as usize;
                     if !row_has_eligible[row] {
@@ -252,28 +331,36 @@ impl Game {
                     let dq_lo = (-9i32).max(-dr - 9);
                     let dq_hi = 9i32.min(-dr + 9);
                     let abs_dr = dr.abs();
-                    for dq in dq_lo..=dq_hi {
-                        let mut col = col_base + dq;
-                        if col < 0 {
-                            if !is_cylinder {
+                    if col_base + dq_lo >= 0 && col_base + dq_hi < map_width {
+                        for dq in dq_lo..=dq_hi {
+                            let col = (col_base + dq) as usize;
+                            let index = slots[row_base + col] as usize;
+                            if !eligible[index] {
                                 continue;
                             }
-                            col += map_width;
-                        } else if col >= map_width {
-                            if !is_cylinder {
+                            let distance = ((dq.abs() + abs_dr + (dq + dr).abs()) >> 1) as usize;
+                            felt_side[index] += by_dist[distance];
+                        }
+                    } else {
+                        for dq in dq_lo..=dq_hi {
+                            let mut col = col_base + dq;
+                            if col < 0 {
+                                if !is_cylinder {
+                                    continue;
+                                }
+                                col += map_width;
+                            } else if col >= map_width {
+                                if !is_cylinder {
+                                    continue;
+                                }
+                                col -= map_width;
+                            }
+                            let index = slots[row_base + col as usize] as usize;
+                            if !eligible[index] {
                                 continue;
                             }
-                            col -= map_width;
-                        }
-                        let index = slots[row_base + col as usize] as usize;
-                        if !eligible[index] {
-                            continue;
-                        }
-                        let distance = ((dq.abs() + abs_dr + (dq + dr).abs()) >> 1) as usize;
-                        let pressure = by_dist[distance];
-                        match side {
-                            PressureSide::Domestic => felt[index].0 += pressure,
-                            PressureSide::Foreign => felt[index].1 += pressure,
+                            let distance = ((dq.abs() + abs_dr + (dq + dr).abs()) >> 1) as usize;
+                            felt_side[index] += by_dist[distance];
                         }
                     }
                 }
@@ -297,11 +384,7 @@ impl Game {
                             continue;
                         }
                         let distance = ((dq.abs() + dr.abs() + (dq + dr).abs()) / 2) as usize;
-                        let pressure = by_dist[distance];
-                        match side {
-                            PressureSide::Domestic => felt[index].0 += pressure,
-                            PressureSide::Foreign => felt[index].1 += pressure,
-                        }
+                        felt_side[index] += by_dist[distance];
                     }
                 }
             } else if is_sphere {
@@ -318,11 +401,7 @@ impl Game {
                         if !(0..=9).contains(&distance) {
                             return;
                         }
-                        let pressure = by_dist[distance as usize];
-                        match side {
-                            PressureSide::Domestic => felt[index].0 += pressure,
-                            PressureSide::Foreign => felt[index].1 += pressure,
-                        }
+                        felt_side[index] += by_dist[distance as usize];
                     });
             } else {
                 for pos in self.wdisk(source.pos, 9) {
@@ -334,11 +413,7 @@ impl Game {
                         if !(0..=9).contains(&distance) {
                             continue;
                         }
-                        let pressure = by_dist[distance as usize];
-                        match side {
-                            PressureSide::Domestic => felt[index].0 += pressure,
-                            PressureSide::Foreign => felt[index].1 += pressure,
-                        }
+                        felt_side[index] += by_dist[distance as usize];
                     } else if has_off_grid && explored.contains(&pos) {
                         let distance = self.wdist_capped(source.pos, pos, 9);
                         if !(0..=9).contains(&distance) {
@@ -362,7 +437,7 @@ impl Game {
                 if !eligible[index] {
                     continue;
                 }
-                let (domestic, foreign) = felt[index];
+                let (domestic, foreign) = (felt_domestic[index], felt_foreign[index]);
                 let domestic = domestic + first_citizen;
                 let pressure = (10.0 * (domestic - foreign) / (domestic.min(foreign) + 0.5))
                     .clamp(-20.0, 20.0);
@@ -374,7 +449,7 @@ impl Game {
                     if !eligible[index] {
                         continue;
                     }
-                    felt[index]
+                    (felt_domestic[index], felt_foreign[index])
                 } else {
                     if !explored.contains(&tile.pos)
                         || self.rules.is_water(tile)
@@ -393,6 +468,7 @@ impl Game {
         if plots.windows(2).any(|w| w[0].0 > w[1].0) {
             plots.sort_by_key_shared(|(pos, _)| *pos);
         }
+        LENS_SCRATCH.with(|cell| *cell.borrow_mut() = scratch);
         NativeSettlementPressure {
             player: pid,
             turn: self.turn,

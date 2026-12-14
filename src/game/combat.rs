@@ -818,25 +818,40 @@ impl Game {
         hash
     }
 
+    #[inline]
     pub(crate) fn promotion_effect(
         &self,
         unit: &Unit,
         effect: impl crate::effect_map::EffectKey,
     ) -> f64 {
-        unit.promotions
-            .iter()
-            .filter_map(|name| effect.in_effects(&self.rules.promotions.get(name)?.effects))
-            .sum()
+        if unit.promotions.is_empty() {
+            return -0.0;
+        }
+        let mut total = -0.0;
+        for &name in &unit.promotions {
+            if let Some(spec) = self.rules.promotions.get_interned(name) {
+                if let Some(value) = effect.in_effects(&spec.effects) {
+                    total += value;
+                }
+            }
+        }
+        total
     }
 
     /// Numeric abilities inherent to the unit type plus earned promotions.
+    #[inline]
     pub(super) fn unit_effect(&self, unit: &Unit, effect: &str) -> f64 {
-        self.rules.units[unit.kind]
-            .effects
-            .get(effect)
-            .copied()
-            .unwrap_or(0.0)
-            + self.promotion_effect(unit, effect)
+        let effects = &self.rules.units[unit.kind].effects;
+        let base = if effects.is_empty() {
+            0.0
+        } else {
+            effects.get(effect).copied().unwrap_or(0.0)
+        };
+        if unit.promotions.is_empty() {
+            base
+        } else {
+            base + self.promotion_effect(unit, effect)
+        }
     }
 
     pub fn available_promotions(&self, uid: u32) -> Vec<Name> {

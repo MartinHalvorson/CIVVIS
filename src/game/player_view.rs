@@ -2,6 +2,75 @@
 //! Keep this inside Game so derived indexes can be rebuilt after redaction.
 use super::visibility::{GridSight, SightSet};
 use super::*;
+use std::cell::RefCell;
+use std::sync::Weak;
+
+const VIEW_T_UNKNOWN: u8 = 1;
+const VIEW_T_WATER: u8 = 2;
+const VIEW_T_PASSABLE: u8 = 4;
+
+struct CachedRulesTerrainFlags {
+    owner: Weak<Rules>,
+    terrain_flags: Vec<u8>,
+    impassable_feature: Vec<bool>,
+}
+
+impl CachedRulesTerrainFlags {
+    fn matches(&self, rules: &Arc<Rules>) -> bool {
+        self.owner.strong_count() > 0 && std::ptr::eq(self.owner.as_ptr(), Arc::as_ptr(rules))
+    }
+
+    fn build(rules: &Arc<Rules>) -> Self {
+        let mut terrain_flags: Vec<u8> = Vec::new();
+        for (&name, spec) in &rules.terrains {
+            let id = name.id() as usize;
+            if id >= terrain_flags.len() {
+                terrain_flags.resize(id + 1, 0);
+            }
+            let mut f = 0u8;
+            if spec.unknown {
+                f |= VIEW_T_UNKNOWN;
+            }
+            if spec.water {
+                f |= VIEW_T_WATER;
+            }
+            if spec.passable {
+                f |= VIEW_T_PASSABLE;
+            }
+            terrain_flags[id] = f;
+        }
+        let mut impassable_feature: Vec<bool> = Vec::new();
+        for (&name, spec) in &rules.features {
+            if spec.impassable {
+                let id = name.id() as usize;
+                if id >= impassable_feature.len() {
+                    impassable_feature.resize(id + 1, false);
+                }
+                impassable_feature[id] = true;
+            }
+        }
+        Self {
+            owner: Arc::downgrade(rules),
+            terrain_flags,
+            impassable_feature,
+        }
+    }
+}
+
+thread_local! {
+    static VIEW_TERRAIN_FLAGS: RefCell<Option<CachedRulesTerrainFlags>> = const { RefCell::new(None) };
+}
+
+fn with_rules_terrain_flags<R>(rules: &Arc<Rules>, f: impl FnOnce(&[u8], &[bool]) -> R) -> R {
+    VIEW_TERRAIN_FLAGS.with(|cell| {
+        let mut slot = cell.borrow_mut();
+        if !slot.as_ref().is_some_and(|cached| cached.matches(rules)) {
+            *slot = Some(CachedRulesTerrainFlags::build(rules));
+        }
+        let cached = slot.as_ref().unwrap();
+        f(&cached.terrain_flags, &cached.impassable_feature)
+    })
+}
 
 /// A grid visits positions in the same order as the map of sightings.
 /// Walk past each earlier coordinate once. The border pass can ask about an
@@ -126,6 +195,7 @@ impl Game {
             }
         };
         let mut hidden_res: Vec<bool> = Vec::new();
+        let mut any_hidden_res = false;
         for (&name, spec) in &self.rules.resources {
             let id = name.id() as usize;
             if id >= hidden_res.len() {
@@ -135,6 +205,8 @@ impl Game {
                 || self.unlocked(pid, &spec.tech, &spec.civic)
             {
                 hidden_res[id] = false;
+            } else {
+                any_hidden_res = true;
             }
         }
         let resource_hidden = |r: Name| hidden_res.get(r.id() as usize).copied().unwrap_or(true);
@@ -188,6 +260,9 @@ impl Game {
         // Redacting a copy preserves its tile order. Read the corresponding
         // sight bit directly, including when a hand-built grid has holes.
         let mut tile_wonders: Vec<Name> = Vec::new();
+        let mut unknown_indices: Vec<usize> = Vec::new();
+        let mut known_indices: Vec<usize> = Vec::new();
+        let mut owned_tiles: Vec<(usize, bool, Option<usize>)> = Vec::new();
         let unknown_terrain = crate::name!("unknown");
         for (index, tile) in view.map.tiles.values_mut().enumerate() {
             if let Some(wonder) = tile.wonder {
@@ -197,21 +272,26 @@ impl Game {
             if visible.sees_index(index, pos) {
                 // Strategic resources below our discovery technology must not
                 // become visible merely because the model knows their type.
-                if let Some(resource) = tile.resource {
-                    if resource_hidden(resource) {
-                        tile.resource = None;
-                    }
+                if any_hidden_res && tile.resource.is_some_and(resource_hidden) {
+                    tile.resource = None;
                 }
+                if tile.owner_city.is_some() {
+                    owned_tiles.push((index, true, None));
+                }
+                known_indices.push(index);
             } else if let Some(known) = known(&pos) {
                 *tile = known.tile;
-                if let Some(resource) = tile.resource {
-                    if resource_hidden(resource) {
-                        tile.resource = None;
-                    }
+                if any_hidden_res && tile.resource.is_some_and(resource_hidden) {
+                    tile.resource = None;
                 }
+                if tile.owner_city.is_some() {
+                    owned_tiles.push((index, false, known.owner));
+                }
+                known_indices.push(index);
             } else {
                 *tile = Tile::new(pos);
                 tile.terrain = unknown_terrain;
+                unknown_indices.push(index);
                 // A probe is an assumption, never knowledge of hidden terrain.
             }
         }
@@ -298,38 +378,44 @@ impl Game {
         let mut foreign_spaceports: Vec<(u32, Pos)> = Vec::new();
         let mut unseen_major_borders: Vec<Pos> = Vec::new();
         let mut closed_borders: Vec<Pos> = Vec::new();
-        for tile in view.map.tiles.values_mut() {
-            let Some(cid) = tile.owner_city else {
-                continue;
-            };
-            if let Some(city) = view.cities.get(&cid) {
-                if city.owner != pid {
-                    if let Some(kind) = tile.district {
-                        if kind == spaceport {
-                            foreign_spaceports.push((cid, tile.pos));
-                        }
-                        if self.district_has_defenses(kind)
-                            && !self.district_is_family(kind, encampment)
-                        {
-                            if let Some(city_mut) = view.cities.get_mut(&cid) {
-                                city_mut.districts.insert(kind, tile.pos);
+        if !owned_tiles.is_empty() {
+            let mut tiles_iter = view.map.tiles.values_mut();
+            let mut cursor = 0usize;
+            for (tile_idx, is_seen, remembered_owner) in owned_tiles {
+                let tile = tiles_iter.nth(tile_idx - cursor).unwrap();
+                cursor = tile_idx + 1;
+                let Some(cid) = tile.owner_city else {
+                    continue;
+                };
+                if let Some(city) = view.cities.get(&cid) {
+                    if city.owner != pid {
+                        if let Some(kind) = tile.district {
+                            if kind == spaceport {
+                                foreign_spaceports.push((cid, tile.pos));
+                            }
+                            if self.district_has_defenses(kind)
+                                && !self.district_is_family(kind, encampment)
+                            {
+                                if let Some(city_mut) = view.cities.get_mut(&cid) {
+                                    city_mut.districts.insert(kind, tile.pos);
+                                }
                             }
                         }
                     }
-                }
-            } else {
-                let owner = if visible.sees_tile(tile.pos) {
-                    self.cities.get(&cid).map(|c| c.owner)
                 } else {
-                    known(&tile.pos).and_then(|remembered| remembered.owner)
-                };
-                tile.owner_city = None;
-                if let Some(owner) = owner.filter(|owner| *owner != pid) {
-                    if !self.players[owner].is_minor && !self.players[owner].is_barbarian {
-                        unseen_major_borders.push(tile.pos);
-                    }
-                    if !self.is_at_war(pid, owner) && !self.has_open_borders(pid, owner) {
-                        closed_borders.push(tile.pos);
+                    let owner = if is_seen {
+                        self.cities.get(&cid).map(|c| c.owner)
+                    } else {
+                        remembered_owner
+                    };
+                    tile.owner_city = None;
+                    if let Some(owner) = owner.filter(|owner| *owner != pid) {
+                        if !self.players[owner].is_minor && !self.players[owner].is_barbarian {
+                            unseen_major_borders.push(tile.pos);
+                        }
+                        if !self.is_at_war(pid, owner) && !self.has_open_borders(pid, owner) {
+                            closed_borders.push(tile.pos);
+                        }
                     }
                 }
             }
@@ -524,10 +610,11 @@ impl Game {
         // Unrevealed resources are hidden even on remembered terrain. Check
         // read-only first so we do not detach `view.players[pid]` and deep-clone
         // its entire `remembered_tiles` BTreeMap when nothing needs redaction.
-        if self.players[pid]
-            .remembered_tiles
-            .values()
-            .any(|tile| tile.tile.resource.is_some_and(resource_hidden))
+        if any_hidden_res
+            && self.players[pid]
+                .remembered_tiles
+                .values()
+                .any(|tile| tile.tile.resource.is_some_and(resource_hidden))
         {
             for tile in view.players[pid].remembered_tiles.values_mut() {
                 if tile.tile.resource.is_some_and(resource_hidden) {
@@ -535,7 +622,7 @@ impl Game {
                 }
             }
         }
-        view.grow_player_frontier_inner(6, false);
+        view.grow_decision_view_frontier(6, &known_indices, &unknown_indices);
         // Own gross strategic income is public (shipped Gathering Storm
         // TopPanel_Expansion2.lua:50-64), even when a source's infrastructure
         // is redacted. Preserve the reading, not foreign owned-tile ledgers.
@@ -699,6 +786,161 @@ impl Game {
         self.grow_player_frontier_inner(depth, true);
     }
 
+    /// Fast frontier flood for freshly redacted decision views.
+    ///
+    /// Every unknown tile starts with `assumed_traversable = false` and
+    /// `assumed_navigable = false`, so we short-circuit when no unknown tiles
+    /// remain, seed step 1 directly from the unknown tiles bordering known
+    /// land/passable-sea (avoiding walking thousands of interior known tiles
+    /// and avoiding no-op write-log entries on known tiles), and only touch
+    /// `unknown` tiles that actually receive a frontier flag.
+    fn grow_decision_view_frontier(
+        &mut self,
+        depth: u32,
+        known_indices: &[usize],
+        unknown_indices: &[usize],
+    ) {
+        if depth == 0 || unknown_indices.is_empty() || known_indices.is_empty() {
+            return;
+        }
+        let unknown = crate::name!("unknown");
+        let rules = Arc::clone(&self.rules);
+        let Some((neighbors, mut edits)) = self.map.indexed_edits() else {
+            return self.grow_frontier_by_position(depth);
+        };
+        let tile_count = edits.tiles().len();
+        let mut seen = vec![0u8; tile_count];
+        let mut land_edge: Vec<usize> = Vec::new();
+        let mut sea_edge: Vec<usize> = Vec::new();
+        with_rules_terrain_flags(&rules, |terrain_flags, impassable_feature| {
+            if unknown_indices.len() <= known_indices.len() {
+                for &u in unknown_indices {
+                    let mut hit_land = false;
+                    let mut hit_sea = false;
+                    let tiles_ro = edits.tiles();
+                    for &nb in neighbors[u].as_slice() {
+                        let tile = &tiles_ro[nb as usize];
+                        let tf = terrain_flags
+                            .get(tile.terrain.id() as usize)
+                            .copied()
+                            .unwrap_or(0);
+                        if tf & VIEW_T_UNKNOWN != 0 {
+                            continue;
+                        }
+                        if tf & VIEW_T_WATER == 0 {
+                            hit_land = true;
+                            if hit_sea {
+                                break;
+                            }
+                        } else if tf & VIEW_T_PASSABLE != 0
+                            && !tile.feature.is_some_and(|f| {
+                                impassable_feature
+                                    .get(f.id() as usize)
+                                    .copied()
+                                    .unwrap_or(false)
+                            })
+                        {
+                            hit_sea = true;
+                            if hit_land {
+                                break;
+                            }
+                        }
+                    }
+                    if hit_land || hit_sea {
+                        let tile = edits.open(u);
+                        if hit_land {
+                            tile.assumed_traversable = true;
+                            seen[u] |= 1;
+                            land_edge.push(u);
+                        }
+                        if hit_sea {
+                            tile.assumed_navigable = true;
+                            seen[u] |= 2;
+                            sea_edge.push(u);
+                        }
+                    }
+                }
+            } else {
+                for &k in known_indices {
+                    let tiles_ro = edits.tiles();
+                    let tile = &tiles_ro[k];
+                    let tf = terrain_flags
+                        .get(tile.terrain.id() as usize)
+                        .copied()
+                        .unwrap_or(0);
+                    if tf & VIEW_T_UNKNOWN != 0 {
+                        continue;
+                    }
+                    let bit = if tf & VIEW_T_WATER == 0 {
+                        1u8
+                    } else if tf & VIEW_T_PASSABLE != 0
+                        && !tile.feature.is_some_and(|f| {
+                            impassable_feature
+                                .get(f.id() as usize)
+                                .copied()
+                                .unwrap_or(false)
+                        })
+                    {
+                        2u8
+                    } else {
+                        continue;
+                    };
+                    for &nb in neighbors[k].as_slice() {
+                        let nb = nb as usize;
+                        if seen[nb] & bit != 0 || edits.tiles()[nb].terrain != unknown {
+                            continue;
+                        }
+                        let u_tile = edits.open(nb);
+                        if bit == 1 {
+                            u_tile.assumed_traversable = true;
+                            land_edge.push(nb);
+                        } else {
+                            u_tile.assumed_navigable = true;
+                            sea_edge.push(nb);
+                        }
+                        seen[nb] |= bit;
+                    }
+                }
+            }
+        });
+        if depth == 1 || (land_edge.is_empty() && sea_edge.is_empty()) {
+            return;
+        }
+        let mut next: Vec<usize> = Vec::new();
+        for (domain, mut edge) in [land_edge, sea_edge].into_iter().enumerate() {
+            if edge.is_empty() {
+                continue;
+            }
+            let bit = 1u8 << domain;
+            for _ in 1..depth {
+                next.clear();
+                for &index in &edge {
+                    for &neighbor in neighbors[index].as_slice() {
+                        let neighbor = neighbor as usize;
+                        if seen[neighbor] & bit != 0 {
+                            continue;
+                        }
+                        if edits.tiles()[neighbor].terrain != unknown {
+                            continue;
+                        }
+                        let tile = edits.open(neighbor);
+                        if domain == 0 {
+                            tile.assumed_traversable = true;
+                        } else {
+                            tile.assumed_navigable = true;
+                        }
+                        seen[neighbor] |= bit;
+                        next.push(neighbor);
+                    }
+                }
+                if next.is_empty() {
+                    break;
+                }
+                std::mem::swap(&mut edge, &mut next);
+            }
+        }
+    }
+
     fn grow_player_frontier_inner(&mut self, depth: u32, reset_unknowns: bool) {
         let unknown = crate::name!("unknown");
         if reset_unknowns {
@@ -710,37 +952,7 @@ impl Game {
         if depth == 0 {
             return;
         }
-        const T_UNKNOWN: u8 = 1;
-        const T_WATER: u8 = 2;
-        const T_PASSABLE: u8 = 4;
-        let mut terrain_flags: Vec<u8> = Vec::new();
-        for (&name, spec) in &self.rules.terrains {
-            let id = name.id() as usize;
-            if id >= terrain_flags.len() {
-                terrain_flags.resize(id + 1, 0);
-            }
-            let mut f = 0u8;
-            if spec.unknown {
-                f |= T_UNKNOWN;
-            }
-            if spec.water {
-                f |= T_WATER;
-            }
-            if spec.passable {
-                f |= T_PASSABLE;
-            }
-            terrain_flags[id] = f;
-        }
-        let mut impassable_feature: Vec<bool> = Vec::new();
-        for (&name, spec) in &self.rules.features {
-            if spec.impassable {
-                let id = name.id() as usize;
-                if id >= impassable_feature.len() {
-                    impassable_feature.resize(id + 1, false);
-                }
-                impassable_feature[id] = true;
-            }
-        }
+        let rules = Arc::clone(&self.rules);
         let Some((neighbors, mut edits)) = self.map.indexed_edits() else {
             return self.grow_frontier_by_position(depth);
         };
@@ -748,29 +960,31 @@ impl Game {
         let mut land = Vec::with_capacity(tile_count / 2);
         let mut sea = Vec::with_capacity(tile_count / 2);
         let mut seen = vec![0u8; tile_count];
-        for (index, tile) in edits.tiles().iter().enumerate() {
-            let tf = terrain_flags
-                .get(tile.terrain.id() as usize)
-                .copied()
-                .unwrap_or(0);
-            if tf & T_UNKNOWN != 0 {
-                continue;
+        with_rules_terrain_flags(&rules, |terrain_flags, impassable_feature| {
+            for (index, tile) in edits.tiles().iter().enumerate() {
+                let tf = terrain_flags
+                    .get(tile.terrain.id() as usize)
+                    .copied()
+                    .unwrap_or(0);
+                if tf & VIEW_T_UNKNOWN != 0 {
+                    continue;
+                }
+                if tf & VIEW_T_WATER == 0 {
+                    seen[index] = 1;
+                    land.push(index);
+                } else if tf & VIEW_T_PASSABLE != 0
+                    && !tile.feature.is_some_and(|f| {
+                        impassable_feature
+                            .get(f.id() as usize)
+                            .copied()
+                            .unwrap_or(false)
+                    })
+                {
+                    seen[index] = 2;
+                    sea.push(index);
+                }
             }
-            if tf & T_WATER == 0 {
-                seen[index] = 1;
-                land.push(index);
-            } else if tf & T_PASSABLE != 0
-                && !tile.feature.is_some_and(|f| {
-                    impassable_feature
-                        .get(f.id() as usize)
-                        .copied()
-                        .unwrap_or(false)
-                })
-            {
-                seen[index] = 2;
-                sea.push(index);
-            }
-        }
+        });
         let mut next = Vec::with_capacity(tile_count / 4);
         for (domain, mut edge) in [land, sea].into_iter().enumerate() {
             let bit = 1u8 << domain;
