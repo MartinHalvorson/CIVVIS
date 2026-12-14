@@ -20,6 +20,7 @@ use std::sync::OnceLock;
 
 struct CitizenNames {
     encampment: Name,
+    farm: Name,
     citizen_food: Name,
     citizen_production: Name,
     citizen_gold: Name,
@@ -36,6 +37,7 @@ fn citizen_names() -> &'static CitizenNames {
     static NAMES: OnceLock<CitizenNames> = OnceLock::new();
     NAMES.get_or_init(|| CitizenNames {
         encampment: Name::new("encampment"),
+        farm: Name::new("farm"),
         citizen_food: Name::new("citizen_food"),
         citizen_production: Name::new("citizen_production"),
         citizen_gold: Name::new("citizen_gold"),
@@ -72,15 +74,19 @@ enum CitizenSlot {
 struct CitizenJob {
     key: CitizenJobKey,
     slot: CitizenSlot,
+    yields: Yields,
     food: f64,
     value: f64,
     fallback_tier: u8,
     selected: bool,
     locked: bool,
+    is_active_farm: bool,
 }
 
 thread_local! {
     static CITIZEN_CANDS: RefCell<Vec<CitizenJob>> = const { RefCell::new(Vec::new()) };
+    static CITIZEN_YIELD_TILES: RefCell<Vec<(Pos, Yields, bool)>> = const { RefCell::new(Vec::new()) };
+    static CITIZEN_YIELD_SPECS: RefCell<Vec<(Name, Yields)>> = const { RefCell::new(Vec::new()) };
 }
 
 #[cfg(test)]
@@ -688,17 +694,131 @@ impl Game {
         plan
     }
 
-    /// Counterfactual weighted citizen assignment for `city_yields_before_palace`
-    /// when policy read tracing is inactive: skips unused default weight and
-    /// focus-string computation and shares the caller's lazy `CityTileYieldContext`.
-    pub(super) fn city_citizen_plan_worked_weighted(
+    /// Add a city's worked-tile (plus farm-food policy bonus) and specialist yields
+    /// directly into `ys`, returning the number of employed citizens.
+    ///
+    /// On fresh derivations this consumes the yields already computed while ranking
+    /// jobs (in exact ascending `Pos` and lexical `Name` order), avoiding a second
+    /// pass over `map.tiles`, `query_memo.tile_yields`, and `city_specialist_jobs`,
+    /// and skipping `Vec<Pos>`/`Vec<String>` allocations whenever no kept plan needs
+    /// to be materialized.
+    pub(super) fn add_citizen_plan_yields(
         &self,
         cid: u32,
-        weights: Yields,
+        center: Yields,
+        weights: Option<Yields>,
+        farm_food: f64,
         city_ctx: &mut Option<CityTileYieldContext>,
-    ) -> (Vec<Pos>, Vec<String>) {
-        let food_target = self.citizen_food_target_for_weighted(cid);
-        self.city_citizen_plan_jobs(cid, weights, food_target, None, city_ctx)
+        ys: &mut Yields,
+    ) -> usize {
+        let city = &self.cities[&cid];
+        let trace_policy_reads = self.query_memo.policy_reads_on.get();
+        let farm_name = citizen_names().farm;
+
+        let apply_existing_plan = |worked_tiles: &[Pos],
+                                   specialists: &[String],
+                                   city_ctx: &mut Option<CityTileYieldContext>,
+                                   ys: &mut Yields|
+         -> usize {
+            for &pos in worked_tiles {
+                let tile = &self.map.tiles[&pos];
+                ys.add(self.workable_tile_yields_for_city_lazy(city, pos, tile, city_ctx));
+                if farm_food != 0.0 && !tile.pillaged && tile.improvement == Some(farm_name) {
+                    ys.food += farm_food;
+                }
+            }
+            if !specialists.is_empty() {
+                let specialist_jobs = self.city_specialist_jobs(city);
+                for family in specialists {
+                    if let Some((_, specialist_yields)) = specialist_jobs
+                        .iter()
+                        .find(|(district, _)| district == family)
+                    {
+                        ys.add(*specialist_yields);
+                    }
+                }
+            }
+            worked_tiles.len() + specialists.len()
+        };
+
+        if weights.is_none() {
+            if let Some(plan) = self.kept_citizen_plan(cid) {
+                return apply_existing_plan(&plan.worked_tiles, &plan.specialists, city_ctx, ys);
+            }
+            if !self.observed_city_worked_tiles.is_empty() {
+                if let Some(worked_tiles) = self.observed_city_worked_tiles.get(&cid) {
+                    let specialists = self
+                        .observed_city_specialists
+                        .get(&cid)
+                        .cloned()
+                        .unwrap_or_default();
+                    if self.kept_derivations_for(city.owner).is_some() {
+                        let strategy = self.citizen_strategy(cid);
+                        let plan = CitizenPlan {
+                            strategy,
+                            worked_tiles: worked_tiles.clone(),
+                            specialists: specialists.clone(),
+                        };
+                        self.keep_citizen_plan(cid, &plan);
+                    }
+                    return apply_existing_plan(worked_tiles, &specialists, city_ctx, ys);
+                }
+            }
+            let keep_plan = self.kept_derivations_for(city.owner).is_some();
+            let (strategy, district_food, building_food) = self.citizen_strategy_with_food(cid);
+            let (employed, maybe_plan) = self.city_citizen_plan_jobs_for_yields(
+                cid,
+                strategy.weights,
+                strategy.food_target,
+                Some(center),
+                Some((district_food, building_food)),
+                city_ctx,
+                keep_plan,
+                farm_food,
+                ys,
+            );
+            if let Some((worked_tiles, specialists)) = maybe_plan {
+                let plan = CitizenPlan {
+                    strategy,
+                    worked_tiles,
+                    specialists,
+                };
+                self.keep_citizen_plan(cid, &plan);
+            }
+            employed
+        } else if let Some(custom_weights) = weights {
+            if !trace_policy_reads {
+                let food_target = self.citizen_food_target_for_weighted(cid);
+                let (employed, _) = self.city_citizen_plan_jobs_for_yields(
+                    cid,
+                    custom_weights,
+                    food_target,
+                    Some(center),
+                    None,
+                    city_ctx,
+                    false,
+                    farm_food,
+                    ys,
+                );
+                employed
+            } else {
+                let (strategy, district_food, building_food) = self.citizen_strategy_with_food(cid);
+                let (employed, _) = self.city_citizen_plan_jobs_for_yields(
+                    cid,
+                    custom_weights,
+                    strategy.food_target,
+                    Some(center),
+                    Some((district_food, building_food)),
+                    city_ctx,
+                    false,
+                    farm_food,
+                    ys,
+                );
+                employed
+            }
+        } else {
+            0
+        }
     }
 
     /// [`Self::city_citizen_plan_weighted`], worked out from the board.
@@ -729,13 +849,18 @@ impl Game {
         if let Some(weights) = weights {
             strategy.weights = weights;
         }
-        let (worked_tiles, specialists) = self.city_citizen_plan_jobs(
+        let (_, maybe_plan) = self.city_citizen_plan_jobs_for_yields(
             cid,
             strategy.weights,
             strategy.food_target,
+            None,
             Some((district_food, building_food)),
             city_ctx,
+            true,
+            0.0,
+            &mut Yields::default(),
         );
+        let (worked_tiles, specialists) = maybe_plan.unwrap_or_default();
         CitizenPlan {
             strategy,
             worked_tiles,
@@ -743,14 +868,19 @@ impl Game {
         }
     }
 
-    fn city_citizen_plan_jobs(
+    #[allow(clippy::too_many_arguments)]
+    fn city_citizen_plan_jobs_for_yields(
         &self,
         cid: u32,
         weights: Yields,
         food_target: f64,
+        precomputed_center: Option<Yields>,
         precomputed_food: Option<(f64, f64)>,
         city_ctx: &mut Option<CityTileYieldContext>,
-    ) -> (Vec<Pos>, Vec<String>) {
+        materialize_plan: bool,
+        farm_food: f64,
+        ys_out: &mut Yields,
+    ) -> (usize, Option<(Vec<Pos>, Vec<String>)>) {
         let city = &self.cities[&cid];
         let trace_policy_reads = self.query_memo.policy_reads_on.get();
         if let Some(memo) = self.query_memo.tile_yields.borrow_mut().as_mut() {
@@ -759,11 +889,17 @@ impl Game {
                 memo.reserve(need);
             }
         }
-        let center_tile = &self.map.tiles[&city.pos];
-        let mut center =
-            self.workable_tile_yields_for_city_lazy(city, city.pos, center_tile, city_ctx);
-        center.food = center.food.max(2.0);
-        center.production = center.production.max(1.0);
+        let center = match precomputed_center {
+            Some(c) => c,
+            None => {
+                let center_tile = &self.map.tiles[&city.pos];
+                let mut c =
+                    self.workable_tile_yields_for_city_lazy(city, city.pos, center_tile, city_ctx);
+                c.food = c.food.max(2.0);
+                c.production = c.production.max(1.0);
+                c
+            }
+        };
 
         const FOOD_TILE_TIER: u8 = 0;
         const USABLE_TILE_TIER: u8 = 1;
@@ -771,6 +907,8 @@ impl Game {
         const BARREN_TILE_TIER: u8 = 3;
 
         let names = citizen_names();
+        let farm_name = names.farm;
+        let tables = super::worked_yield_tables(&self.rules);
 
         // A zero food weight means food is a constraint, not an objective.
         // The Settler budget uses that state: rank every usable job by its
@@ -800,11 +938,10 @@ impl Game {
                         {
                             return None;
                         }
-                        if tile.improvement.is_some_and(|improvement| {
-                            let effects = &self.rules.improvements[improvement].effects;
-                            !effects.is_empty()
-                                && effects.get("unworkable").copied().unwrap_or(0.0) > 0.0
-                        }) {
+                        if tile
+                            .improvement
+                            .is_some_and(|improvement| tables.is_unworkable(improvement))
+                        {
                             return None;
                         }
                         let ys =
@@ -816,14 +953,17 @@ impl Game {
                         } else {
                             BARREN_TILE_TIER
                         };
+                        let is_active_farm = !tile.pillaged && tile.improvement == Some(farm_name);
                         Some(CitizenJob {
                             key: CitizenJobKey::tile(*pos),
                             slot: CitizenSlot::Tile(*pos),
+                            yields: ys,
                             food: ys.food,
                             value: Self::citizen_value(ys, weights),
                             fallback_tier,
                             selected: false,
                             locked: false,
+                            is_active_farm,
                         })
                     }),
             );
@@ -831,33 +971,71 @@ impl Game {
                 cands.push(CitizenJob {
                     key: CitizenJobKey::Specialist(district, index),
                     slot: CitizenSlot::Specialist(district),
+                    yields,
                     food: yields.food,
                     value: Self::citizen_value(yields, weights),
                     fallback_tier: SPECIALIST_TIER,
                     selected: false,
                     locked: false,
+                    is_active_farm: false,
                 });
             }
             let workers = (city.pop.max(0) as usize).min(cands.len());
             if !trace_policy_reads && workers == 0 {
-                return (Vec::new(), Vec::new());
+                return (0, materialize_plan.then(|| (Vec::new(), Vec::new())));
             }
+            let emit_selected = |cands: &[CitizenJob],
+                                 all_selected: bool,
+                                 ys_out: &mut Yields|
+             -> (usize, Option<(Vec<Pos>, Vec<String>)>) {
+                CITIZEN_YIELD_TILES.with(|tile_cell| {
+                    CITIZEN_YIELD_SPECS.with(|spec_cell| {
+                        let mut sel_tiles = tile_cell.borrow_mut();
+                        let mut sel_specs = spec_cell.borrow_mut();
+                        sel_tiles.clear();
+                        sel_specs.clear();
+                        for job in cands.iter() {
+                            if all_selected || job.selected {
+                                match job.slot {
+                                    CitizenSlot::Tile(pos) => {
+                                        sel_tiles.push((pos, job.yields, job.is_active_farm));
+                                    }
+                                    CitizenSlot::Specialist(family) => {
+                                        sel_specs.push((family, job.yields));
+                                    }
+                                }
+                            }
+                        }
+                        if sel_tiles.len() > 1 {
+                            sel_tiles.sort_by_key_shared(|(pos, _, _)| *pos);
+                        }
+                        if sel_specs.len() > 1 {
+                            sel_specs.sort_by_key_shared(|(family, _)| *family);
+                        }
+                        for &(_, tile_ys, is_farm) in sel_tiles.iter() {
+                            ys_out.add(tile_ys);
+                            if farm_food != 0.0 && is_farm {
+                                ys_out.food += farm_food;
+                            }
+                        }
+                        for &(_, spec_ys) in sel_specs.iter() {
+                            ys_out.add(spec_ys);
+                        }
+                        let employed = sel_tiles.len() + sel_specs.len();
+                        let plan = materialize_plan.then(|| {
+                            let worked_tiles = sel_tiles.iter().map(|(pos, _, _)| *pos).collect();
+                            let specialists = sel_specs
+                                .iter()
+                                .map(|(family, _)| family.to_string())
+                                .collect();
+                            (worked_tiles, specialists)
+                        });
+                        (employed, plan)
+                    })
+                })
+            };
             if !trace_policy_reads && workers == cands.len() {
-                let mut worked_tiles = Vec::with_capacity(workers);
-                let mut specialists = Vec::new();
-                for job in cands.iter() {
-                    match job.slot {
-                        CitizenSlot::Tile(pos) => worked_tiles.push(pos),
-                        CitizenSlot::Specialist(family) => specialists.push(family.to_string()),
-                    }
-                }
-                if worked_tiles.len() > 1 {
-                    worked_tiles.sort_unstable();
-                }
-                if specialists.len() > 1 {
-                    specialists.sort_unstable();
-                }
-                return (worked_tiles, specialists);
+                return emit_selected(&cands, true, ys_out);
             }
             cands.sort_by_shared(|a, b| {
                 a.fallback_tier
@@ -1099,21 +1277,7 @@ impl Game {
                 }
             }
 
-            let mut worked_tiles = Vec::with_capacity(workers);
-            let mut specialists = Vec::new();
-            for job in cands.iter().filter(|job| job.selected) {
-                match job.slot {
-                    CitizenSlot::Tile(pos) => worked_tiles.push(pos),
-                    CitizenSlot::Specialist(family) => specialists.push(family.to_string()),
-                }
-            }
-            if worked_tiles.len() > 1 {
-                worked_tiles.sort_unstable();
-            }
-            if specialists.len() > 1 {
-                specialists.sort_unstable();
-            }
-            (worked_tiles, specialists)
+            emit_selected(&cands, false, ys_out)
         })
     }
 }
