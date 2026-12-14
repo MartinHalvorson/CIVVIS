@@ -11912,6 +11912,11 @@ pub struct AdvancedAi {
     /// can ranks ahead of the capital's. See
     /// `advanced/safe_capital_yields_the_falling_city.rs`. Opt-in.
     safe_capital_yields_the_falling_city: bool,
+    /// `settler-claims-ask-the-site-gate`: the early city floor's claim and the
+    /// banked-Settler claim pass over a city whose reach holds no free seat
+    /// the site gate accepts. See
+    /// `advanced/settler_claims_ask_the_site_gate.rs`. Off by default.
+    settler_claims_ask_the_site_gate: bool,
     // ---- append: t-z ------------------------------------------------
     /// `unbreachable-capital-yields-the-front`: a finishing capital at full
     /// health behind full walls our land guns cannot breach yields the
@@ -14062,6 +14067,9 @@ mod settler_brake_counts_the_wanderer;
 /// `settler-brake-counts-the-wanderer-2`: see
 /// `advanced/settler_brake_counts_the_wanderer_2.rs`.
 mod settler_brake_counts_the_wanderer_2;
+/// `settler-claims-ask-the-site-gate`: see
+/// `advanced/settler_claims_ask_the_site_gate.rs`.
+mod settler_claims_ask_the_site_gate;
 mod settler_departure;
 mod settler_path_clear;
 /// `settler-pump-leans-on-production`: see
