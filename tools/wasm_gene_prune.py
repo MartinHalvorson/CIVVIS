@@ -17,7 +17,9 @@ so the analysis keeps any gene it cannot prove off, and fails safe:
 * only `Kind::OptIn` rows are candidates — every other kind can be on;
 * a tag in `DEPLOYMENT_GENOME` or `SITE_EXPERIMENT_GENES`, or named by a
   string literal anywhere else in shipping code or embedded data (roster
-  rows, rated agents), is kept: something may enable it by name;
+  rows, rated agents), is kept: something may enable it by name. The one
+  exception is `OFF_ONLY_ITEMS`: two tables that say which genes a gene
+  switches OFF, where being named turns nothing on;
 * a flag declared on any struct other than `AdvancedAi`/`BasicAi`, written
   with anything but `false` outside its own toggle, borrowed `&mut`, assigned
   through a tuple, initialised to anything but `false`, or whose enable
@@ -165,6 +167,77 @@ class Source:
             self.code[path] = shipping(blank(text))
 
 
+#: Items of shipping code that name genes and can only ever switch one OFF,
+#: by file under `src/`. A literal inside one does not count as naming a gene.
+#:
+#: Both are in the gene ledger, and both are read when a genome that is
+#: already a list of tags is settled: `cleared_treatments("x-2")` answers the
+#: older versions that `x-2` supersedes, and the caller takes them out of the
+#: list; `MUTUALLY_EXCLUSIVE_TREATMENT_FAMILY_BASES` lists families of which a
+#: list may hold one version, and the caller takes the others out. Neither
+#: can add a tag to a list, so neither can turn a gene on, and a gene that
+#: only they name is as unreachable in a browser as one nothing names.
+#:
+#: It matters because of how genes are versioned. Every new version of a gene
+#: gets a row in one of these tables naming it and its predecessors, so before
+#: this every version of every versioned family stayed in the browser engine
+#: for good, deployed or not: 57 genes on 2026-12-14, when the engine had just
+#: outgrown the site's bundle budget (`beta/publish.sh`).
+#:
+#: ⚠ The exception is sound only while both stay off-only.
+#: `tools/test_wasm_gene_prune.py` holds the real crate to that: who calls
+#: them, and that the two callers only take tags out. An item this cannot
+#: find exactly once is simply not excepted, and its genes are kept.
+OFF_ONLY_ITEMS = {
+    "ai/advanced/gene_ledger.rs": (
+        "fn cleared_treatments",
+        "const MUTUALLY_EXCLUSIVE_TREATMENT_FAMILY_BASES",
+    ),
+}
+
+
+def item_span(code: str, head: str) -> tuple[int, int] | None:
+    """Where the item that begins `head` begins and ends, in blanked code.
+
+    A function ends at the brace that closes its body, a constant at its
+    semicolon. ``None`` when the head is not there exactly once or the item
+    does not close: the caller then excepts nothing.
+    """
+    found = list(re.finditer(r"\b" + re.escape(head) + r"\b", code))
+    if len(found) != 1:
+        return None
+    depth, j = 0, found[0].end()
+    while j < len(code):
+        ch = code[j]
+        if ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            depth -= 1
+            if depth < 0:
+                return None
+            if depth == 0 and ch == "}":
+                return found[0].start(), j + 1
+        elif ch == ";" and depth == 0:
+            return found[0].start(), j + 1
+        j += 1
+    return None
+
+
+def off_only_spans(source: "Source") -> dict[pathlib.Path, list[tuple[int, int]]]:
+    """The spans of `OFF_ONLY_ITEMS` that are there to be found."""
+    spans: dict[pathlib.Path, list[tuple[int, int]]] = {}
+    for relative, heads in OFF_ONLY_ITEMS.items():
+        path = source.root / "src" / relative
+        code = source.code.get(path)
+        if code is None:
+            continue
+        for head in heads:
+            span = item_span(code, head)
+            if span is not None:
+                spans.setdefault(path, []).append(span)
+    return spans
+
+
 def registry(root: pathlib.Path) -> list[tuple[str, str, str, str]]:
     """(tag, field, kind, enable fn) for every row of the gene registry."""
     text = (root / "src/ai/advanced/genes.rs").read_text(encoding="utf-8")
@@ -231,13 +304,17 @@ def analyse(root: pathlib.Path) -> dict:
     source = Source(root)
     genes_path = root / "src/ai/advanced/genes.rs"
     named = set()
+    off_only = off_only_spans(source)
     for path, text in source.files.items():
         if path == genes_path:
             continue
         code = source.code[path]
+        spans = off_only.get(path, ())
         # A string literal is blank in `code`; read it from the text at the
         # same offsets so only literals in shipping code count.
         for found in re.finditer(r'"([a-z0-9][a-z0-9-]*)"', text):
+            if any(start <= found.start() < end for start, end in spans):
+                continue  # Named where a gene is switched off: `OFF_ONLY_ITEMS`.
             if code[found.start()] == " " and code[found.end() - 1] == " ":
                 named.add(found.group(1))
     for folder in ("data", "mods"):

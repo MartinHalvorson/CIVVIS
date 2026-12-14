@@ -1208,10 +1208,11 @@ fi
 #
 # So this raise is a stopgap, the one the line above allows, and it does not
 # settle anything: at the engine's pace alone 27 MiB is reached in six to ten
-# days. Before then either weight is found (two places are known: 134 genes
-# the browser engine keeps only because some string names them,
-# tools/wasm_gene_prune.py, and the same data written into several pages) or
-# what the budget counts is decided again. It counts bytes on disk, the
+# days. Before then either weight is found (one place is known: the same
+# data written into several pages. The 57 genes the browser engine kept only
+# for being named where a gene is switched off went the same day, 258 KB of
+# it: `OFF_ONLY_ITEMS` in tools/wasm_gene_prune.py) or what the budget counts
+# is decided again. It counts bytes on disk, the
 # engine whole. What a visitor is sent is `download_bytes` above, 4.7 MB of
 # brotli, and the choices made for the engine since (`-ocimfs=0`, the inline
 # scale) each spent bytes on disk to save bytes on the wire.
