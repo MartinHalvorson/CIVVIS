@@ -2114,10 +2114,75 @@ def ship_policy_errors(repo: Path, pr: Dict[str, Any]) -> List[str]:
     )
 
 
+#: `tools/overwrite_guard.py`'s exit code for a pull request that deletes
+#: recent work without saying so. Any other code that is not zero is the guard
+#: unable to judge, which is its check's to report and not a refusal here.
+OVERWRITE_REFUSED = 1
+
+#: One refusal as the guard prints it for the check's log.
+OVERWRITE_SAID = re.compile(r"^::error title=overwrite-guard::(.+)$", re.MULTILINE)
+
+#: The longest `ship` waits for the guard. It answers in a tenth of a second
+#: on a whole clone; a clone that has to fetch what it blames takes longer.
+OVERWRITE_SECONDS = 120.0
+
+
+def ship_overwrite_errors(repo: Path, pr: Dict[str, Any]) -> List[str]:
+    """What the `overwrite-guard` check would refuse about this branch.
+
+    ★ THE OTHER REQUIRED CHECK THAT ONLY READS WHAT IS ALREADY HERE. The guard
+    refuses a pull request that deletes 25 lines another pull request merged
+    in the last week unless the description says `Supersedes: #N`. It needs
+    the branch, `main` and the description, all of which this worktree has,
+    and it answers in a tenth of a second; `ship` used to mark the pull
+    request ready and let the check say it half a minute later, by which time
+    `ship` was waiting on a pull request that could not merge. From
+    2026-12-13 00:00 UTC to 2026-12-14 05:00, 13 branches met that check red.
+
+    `main`'s copy of the guard is what runs, as in the check's workflow: an
+    old branch may carry an older guard, and no branch chooses its own judge.
+    It is read with `git show` and run from a directory of its own, with the
+    description in a file beside it.
+
+    A guard that cannot be read or cannot judge is no refusal here. Its check
+    still runs, and a `ship` that stopped because the asking failed would be
+    worse than one that did not ask.
+    """
+    source = run(
+        ("git", "-C", str(repo), "show", f"origin/{DEFAULT_BRANCH}:tools/overwrite_guard.py"),
+        check=False,
+    )
+    if source.returncode or not (source.stdout or "").strip():
+        return []
+    with tempfile.TemporaryDirectory(prefix="civvis-ship-guard-") as raw:
+        tool = Path(raw) / "overwrite_guard.py"
+        tool.write_text(source.stdout, encoding="utf-8")
+        described = Path(raw) / "description.txt"
+        described.write_text(str(pr.get("body") or ""), encoding="utf-8")
+        verdict = run(
+            (sys.executable, str(tool), "--base", f"origin/{DEFAULT_BRANCH}",
+             "--head", "HEAD", "--body-file", str(described)),
+            cwd=repo, check=False, timeout=OVERWRITE_SECONDS,
+        )
+    if verdict.returncode != OVERWRITE_REFUSED:
+        if verdict.returncode:
+            print(
+                f"the overwrite guard could not be asked here (exit {verdict.returncode}); "
+                "its check on the pull request will say",
+                file=sys.stderr, flush=True,
+            )
+        return []
+    said = [line.strip() for line in OVERWRITE_SAID.findall(verdict.stdout or "")]
+    if not said:
+        said = ["deletes recent work from another pull request without saying so "
+                "(run `python3 tools/overwrite_guard.py --body-file <description>` to see which)"]
+    return [f"the overwrite guard refuses this: {line}" for line in said]
+
+
 def ship_errors(repo: Path, pr: Dict[str, Any], branch: str) -> List[str]:
     """Every reason `ship` will not take this pull request further, each once."""
     errors = ship_pr_errors(pr, branch)
-    for error in ship_policy_errors(repo, pr):
+    for error in (*ship_policy_errors(repo, pr), *ship_overwrite_errors(repo, pr)):
         if error not in errors:
             errors.append(error)
     return errors
