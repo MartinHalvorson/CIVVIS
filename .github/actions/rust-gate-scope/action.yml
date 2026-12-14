@@ -30,6 +30,11 @@ outputs:
   rust_gate:
     description: "'true' when a changed path can affect the Rust artifact."
     value: ${{ steps.scope.outputs.rust_gate }}
+  merged_main:
+    description: >-
+      The commit of `main` the checked-out merge was built on, which is the
+      commit whose own run says whether a failure here came with `main`.
+    value: ${{ steps.scope.outputs.merged_main }}
 
 runs:
   using: composite
@@ -50,6 +55,7 @@ runs:
         # else's Rust had landed a minute earlier.
         base="$(python3 tools/ci_merged_base.py \
           --event-base "$BASE_SHA" --event-head "$HEAD_SHA")"
+        echo "merged_main=$base" >> "$GITHUB_OUTPUT"
         # actions/checkout is intentionally shallow. Fetch just that commit
         # and compare the two trees directly; `...` would need a merge-base
         # traversal that a depth-one checkout intentionally does not have.

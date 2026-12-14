@@ -4763,6 +4763,7 @@ class EveryCheckIsRequiredOrSaysWhyNot(unittest.TestCase):
             self.pull_request_checks()
             - set(collab.REQUIRED_CHECKS)
             - set(collab.FOLDED_CHECKS)
+            - set(collab.HELD_UNLESS_RED_ON_MAIN)
             - set(collab.ADVISORY_CHECKS))
         self.assertEqual(unaccounted, [], (
             "these checks run on every pull request and nothing says whether "
@@ -4776,6 +4777,23 @@ class EveryCheckIsRequiredOrSaysWhyNot(unittest.TestCase):
         self.assertEqual(
             set(collab.FOLDED_CHECKS)
             & (set(collab.REQUIRED_CHECKS) | set(collab.ADVISORY_CHECKS)), set())
+        self.assertEqual(
+            set(collab.HELD_UNLESS_RED_ON_MAIN)
+            & (set(collab.REQUIRED_CHECKS) | set(collab.ADVISORY_CHECKS)
+               | set(collab.FOLDED_CHECKS)), set())
+
+    def test_a_check_held_unless_main_is_red_binds_through_a_required_one(self):
+        """`published-build` is in neither of the other lists: it is not
+        advisory, and its failure does not doom the check that reads it,
+        which may yet find the same failure on `main`. `test_ci_gate.py`
+        holds the workflow to the list."""
+        self.assertEqual(collab.HELD_UNLESS_RED_ON_MAIN, {"published-build": "cargo-test"})
+        found = self.pull_request_checks()
+        for name, through in collab.HELD_UNLESS_RED_ON_MAIN.items():
+            with self.subTest(check=name):
+                self.assertIn(name, found)
+                self.assertIn(through, collab.REQUIRED_CHECKS)
+                self.assertNotIn(name, collab.ADVISORY_CHECKS)
 
     def test_a_folded_check_binds_through_a_required_one(self):
         """A job is left out of `REQUIRED_CHECKS` this way only while a
@@ -5545,11 +5563,19 @@ class WhyTests(unittest.TestCase):
         fetched.assert_called_once_with("11")
 
     def test_the_first_failed_step_is_named_and_an_advisory_job_is_called_one(self):
+        job = {"name": "control-mod", "job": "14", "url": self.JOB.format(5, 14)}
+        self.assertIn("control-mod", collab.ADVISORY_CHECKS)
+        lines, _, _ = self.why([job], steps=("Compile every mod script under the game's Lua version", "Upload"))
+        self.assertEqual(lines[0], 'why control-mod failed, at "Compile every mod script under the game\'s Lua version" '
+                                   f"(advisory: it holds nothing back) ({self.JOB.format(5, 14)}):")
+
+    def test_the_site_check_is_said_to_hold_unless_main_fails_it_too(self):
         job = {"name": "published-build", "job": "14", "url": self.JOB.format(5, 14)}
-        self.assertIn("published-build", collab.ADVISORY_CHECKS)
+        self.assertNotIn("published-build", collab.ADVISORY_CHECKS)
         lines, _, _ = self.why([job], steps=("The publish pipeline's own tests", "Upload"))
         self.assertEqual(lines[0], 'why published-build failed, at "The publish pipeline\'s own tests" '
-                                   f"(advisory: it holds nothing back) ({self.JOB.format(5, 14)}):")
+                                   "(it holds a pull request unless main's own run fails it too) "
+                                   f"({self.JOB.format(5, 14)}):")
 
     def test_what_cannot_be_read_is_said_in_a_line(self):
         job = {"name": "cargo-test", "job": "11", "url": self.JOB.format(5, 11)}
@@ -5588,12 +5614,16 @@ class WhyTests(unittest.TestCase):
         return result, out.getvalue().splitlines()
 
     def test_ship_explains_only_what_binds(self):
-        rows = [self.row("published-build", job=10), self.row("rust-warnings", job=13), self.row("cargo-test", job=11)]
+        rows = [self.row("control-mod", job=9), self.row("published-build", job=10),
+                self.row("rust-warnings", job=13), self.row("cargo-test", job=11)]
         with patch.object(collab, "why_failed", return_value=["why …", "  FAIL x"]) as why:
             _, lines = self.printed(collab.explain_failed_checks, rows)
         self.assertEqual(lines, ["why …", "  FAIL x"])
-        self.assertEqual([job["name"] for job in why.call_args.args[0]], ["rust-warnings", "cargo-test"])
-        for name in (*collab.REQUIRED_CHECKS, *collab.FOLDED_CHECKS):
+        # The site's check holds a pull request through `cargo-test`, so it
+        # is explained; the Lua check holds nothing and is not.
+        self.assertEqual([job["name"] for job in why.call_args.args[0]],
+                         ["published-build", "rust-warnings", "cargo-test"])
+        for name in (*collab.REQUIRED_CHECKS, *collab.FOLDED_CHECKS, *collab.HELD_UNLESS_RED_ON_MAIN):
             with self.subTest(name=name), patch.object(collab, "why_failed", return_value=[]) as why:
                 collab.explain_failed_checks([self.row(name)])
                 self.assertEqual([job["name"] for job in why.call_args.args[0]], [name])

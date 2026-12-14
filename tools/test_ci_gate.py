@@ -73,13 +73,15 @@ def gate_arguments(flag: str) -> list:
 
 class TheVerdict(unittest.TestCase):
     LANE = ("rust-target-tests", "rust-warnings")
-    ADVISORY = ("published-build", "control-mod")
+    ADVISORY = ("control-mod",)
+    SITE = ("published-build",)
 
-    def judge(self, jobs, rust_gate=True, push=False):
+    def judge(self, jobs, rust_gate=True, push=False, site_gate=False, on_main=None):
         return ci_gate.verdict(
             jobs, own="cargo-test", rust_lane=self.LANE,
             advisory=self.ADVISORY, rust_gate=rust_gate,
-            pull_request_only=("scope",), push=push)
+            pull_request_only=("scope",), push=push,
+            site_lane=self.SITE, site_gate=site_gate, on_main=on_main)
 
     def run_of(self, **overrides):
         jobs = {name: job(name) for name in ("scope", "cargo-test", *self.LANE)}
@@ -205,14 +207,218 @@ class TheVerdict(unittest.TestCase):
         self.assertEqual((state, lines), (ci_gate.FAILED, ["a-new-job: failure"]))
 
     def test_advisory_jobs_are_not_read(self):
-        jobs = self.run_of() + [job("published-build", conclusion="failure"),
-                                job("control-mod", "in_progress", None)]
+        jobs = self.run_of() + [job("control-mod", conclusion="failure")]
+        self.assertEqual(self.judge(jobs), (ci_gate.PASSED, []))
+        jobs = self.run_of() + [job("control-mod", "in_progress", None)]
         self.assertEqual(self.judge(jobs), (ci_gate.PASSED, []))
 
     def test_a_run_that_does_not_list_this_job_is_not_trusted(self):
         state, lines = self.judge([job("scope"), job("cargo-test (1)")])
         self.assertEqual(state, ci_gate.FAILED)
         self.assertIn("cargo-test", lines[0])
+
+
+class TheSiteCheck(unittest.TestCase):
+    """`published-build` holds a pull request, unless the change touches
+    nothing but tooling or the same job failed on the `main` it was tested
+    with."""
+
+    HELD = ("published-build: failure, and it did not fail on the main this was "
+            "tested with: it is this change's, or a flake (read it with "
+            "`python3 tools/civvis_collab.py why`, re-run the failed jobs if it is one)")
+    EXCUSED = ("published-build: failed here and on the main this was tested with, "
+               "so it is not held against this change")
+    WAITING = "published-build: failed here; waiting for the same job on the main this was tested with"
+
+    def judge(self, site, *, site_gate=True, on_main=None, **more):
+        jobs = [job("scope"), job("cargo-test", "in_progress", None),
+                *(job(name) for name in TheVerdict.LANE)]
+        if site is not None:
+            jobs.append(site)
+        return ci_gate.verdict(
+            jobs, own="cargo-test", rust_lane=TheVerdict.LANE, advisory=("control-mod",),
+            pull_request_only=("scope",), site_lane=("published-build",),
+            site_gate=site_gate, on_main=on_main, **more)
+
+    def asked(self, answer):
+        calls = []
+
+        def on_main(name):
+            calls.append(name)
+            return answer
+
+        return on_main, calls
+
+    def test_a_pass_passes_and_main_is_not_asked(self):
+        on_main, calls = self.asked("failure")
+        self.assertEqual(self.judge(job("published-build"), on_main=on_main), (ci_gate.PASSED, []))
+        self.assertEqual(calls, [])
+
+    def test_it_is_waited_for(self):
+        for status in ("queued", "in_progress"):
+            with self.subTest(status=status):
+                self.assertEqual(self.judge(job("published-build", status, None)),
+                                 (ci_gate.PENDING, [f"published-build: {status}"]))
+        # And by name, before the run has listed it.
+        self.assertEqual(self.judge(None), (ci_gate.PENDING, ["published-build: not started"]))
+
+    def test_a_failure_that_main_does_not_have_is_the_changes(self):
+        for there in ("success", "", "cancelled", "skipped", "timed_out", "neutral", "FAILURE", "failed"):
+            with self.subTest(on_main=there):
+                on_main, calls = self.asked(there)
+                self.assertEqual(self.judge(job("published-build", conclusion="failure"), on_main=on_main),
+                                 (ci_gate.FAILED, [self.HELD]))
+                self.assertEqual(calls, ["published-build"])
+        # Nobody to ask is not an excuse either.
+        self.assertEqual(self.judge(job("published-build", conclusion="failure")),
+                         (ci_gate.FAILED, [self.HELD]))
+
+    def test_a_failure_that_main_has_too_is_not_held_against_the_change(self):
+        on_main, calls = self.asked(ci_gate.ON_MAIN_FAILED)
+        self.assertEqual(ci_gate.ON_MAIN_FAILED, "failure")
+        self.assertEqual(self.judge(job("published-build", conclusion="failure"), on_main=on_main),
+                         (ci_gate.PASSED, [self.EXCUSED]))
+        self.assertEqual(calls, ["published-build"])
+
+    def test_it_excuses_that_one_job_and_no_other(self):
+        on_main, _ = self.asked(ci_gate.ON_MAIN_FAILED)
+        jobs = [job("scope"), job("cargo-test", "in_progress", None),
+                job("rust-target-tests"), job("rust-warnings", conclusion="failure"),
+                job("published-build", conclusion="failure")]
+        state, lines = ci_gate.verdict(
+            jobs, own="cargo-test", rust_lane=TheVerdict.LANE, pull_request_only=("scope",),
+            site_lane=("published-build",), on_main=on_main)
+        self.assertEqual((state, lines), (ci_gate.FAILED, ["rust-warnings: failure"]))
+        # Nor a job that is not the site's: `main` is never asked about it.
+        on_main, calls = self.asked(ci_gate.ON_MAIN_FAILED)
+        state, lines = ci_gate.verdict(
+            [job("cargo-test", "in_progress", None), job("scope"), *(job(name) for name in TheVerdict.LANE),
+             job("published-build"), job("a-new-job", conclusion="failure")],
+            own="cargo-test", rust_lane=TheVerdict.LANE, pull_request_only=("scope",),
+            site_lane=("published-build",), on_main=on_main)
+        self.assertEqual((state, lines, calls), (ci_gate.FAILED, ["a-new-job: failure"], []))
+
+    def test_while_mains_own_run_is_unfinished_the_gate_waits(self):
+        on_main, _ = self.asked(ci_gate.ON_MAIN_PENDING)
+        self.assertEqual(ci_gate.ON_MAIN_PENDING, "pending")
+        self.assertEqual(self.judge(job("published-build", conclusion="failure"), on_main=on_main),
+                         (ci_gate.PENDING, [self.WAITING]))
+
+    def test_only_a_failure_can_be_excused(self):
+        """A cancelled, timed-out or skipped job tested nothing: `main`
+        having failed it says nothing about that."""
+        for conclusion in ("cancelled", "timed_out", "skipped", "neutral", "action_required", ""):
+            with self.subTest(conclusion=conclusion):
+                on_main, calls = self.asked(ci_gate.ON_MAIN_FAILED)
+                self.assertEqual(self.judge(job("published-build", conclusion=conclusion), on_main=on_main),
+                                 (ci_gate.FAILED, [f"published-build: {conclusion or 'no conclusion'}"]))
+                self.assertEqual(calls, [])
+
+    def test_a_push_is_not_held_to_it(self):
+        """`--site-gate false`: not read and not waited for, whatever it
+        says, as an advisory job is not."""
+        on_main, calls = self.asked("success")
+        for site in (job("published-build", conclusion="failure"), job("published-build", "in_progress", None),
+                     job("published-build", "queued", None), job("published-build"), None):
+            with self.subTest(site=site):
+                self.assertEqual(self.judge(site, site_gate=False, on_main=on_main), (ci_gate.PASSED, []))
+        self.assertEqual(calls, [])
+
+    def test_naming_it_advisory_as_well_still_means_advisory(self):
+        on_main, calls = self.asked("success")
+        jobs = [job("scope"), job("cargo-test", "in_progress", None), *(job(name) for name in TheVerdict.LANE),
+                job("published-build", conclusion="failure")]
+        self.assertEqual(ci_gate.verdict(
+            jobs, own="cargo-test", rust_lane=TheVerdict.LANE, pull_request_only=("scope",),
+            advisory=("published-build",), site_lane=("published-build",), on_main=on_main),
+            (ci_gate.PASSED, []))
+        self.assertEqual(calls, [])
+
+
+class WhatMainSaidOfTheSameJob(unittest.TestCase):
+    """`conclusion_on_main`: the job's verdict in `main`'s own run at the
+    commit a pull request was tested with."""
+
+    SHA = "a" * 40
+
+    def ask(self, runs, jobs=None, *, job_name="published-build", sha=None, workflow="cargo-test"):
+        asked = []
+
+        def fetch(url, token):
+            asked.append((url, token))
+            if "/jobs?" in url:
+                if isinstance(jobs, Exception):
+                    raise jobs
+                return {"jobs": jobs or []}
+            if isinstance(runs, Exception):
+                raise runs
+            return {"workflow_runs": runs}
+
+        said = ci_gate.conclusion_on_main(
+            job_name, api="https://api.example", repository="an/example", workflow=workflow,
+            sha=self.SHA if sha is None else sha, token="t", fetch=fetch)
+        return said, asked
+
+    @staticmethod
+    def a_run(run_id=7, name="cargo-test", status="completed", created="2026-12-14T05:52:00Z"):
+        return {"id": run_id, "name": name, "status": status, "created_at": created}
+
+    def test_it_asks_for_the_push_run_of_this_workflow_at_that_commit(self):
+        said, asked = self.ask([self.a_run()], [job("published-build", conclusion="failure")])
+        self.assertEqual(said, ci_gate.ON_MAIN_FAILED)
+        self.assertEqual([url for url, _ in asked], [
+            f"https://api.example/repos/an/example/actions/runs?head_sha={self.SHA}&event=push&per_page=50",
+            "https://api.example/repos/an/example/actions/runs/7/jobs?filter=latest&per_page=100"])
+        self.assertEqual({token for _, token in asked}, {"t"})
+
+    def test_what_the_job_concluded_there_is_what_is_answered(self):
+        for conclusion in ("success", "failure", "cancelled", "skipped", "timed_out"):
+            with self.subTest(conclusion=conclusion):
+                said, _ = self.ask([self.a_run()], [job("scope"), job("published-build", conclusion=conclusion)])
+                self.assertEqual(said, conclusion)
+        said, _ = self.ask([self.a_run()], [job("published-build", conclusion="FAILURE")])
+        self.assertEqual(said, "failure")
+
+    def test_a_job_still_at_work_there_is_pending(self):
+        for status in ("queued", "in_progress", "waiting"):
+            with self.subTest(status=status):
+                said, _ = self.ask([self.a_run(status="in_progress")], [job("published-build", status, None)])
+                self.assertEqual(said, ci_gate.ON_MAIN_PENDING)
+        # A run that has not listed the job yet is as unfinished.
+        said, _ = self.ask([self.a_run(status="queued")], [job("scope")])
+        self.assertEqual(said, ci_gate.ON_MAIN_PENDING)
+        # A finished run without the job never had it.
+        said, _ = self.ask([self.a_run()], [job("scope")])
+        self.assertEqual(said, "")
+
+    def test_another_workflows_run_at_that_commit_is_not_asked(self):
+        said, asked = self.ask([self.a_run(3, "collaboration-policy"), self.a_run(4, "speed")],
+                               [job("published-build", conclusion="failure")])
+        self.assertEqual((said, len(asked)), ("", 1))
+        said, asked = self.ask([self.a_run(3, "collaboration-policy"), self.a_run(9), self.a_run(4, "speed")],
+                               [job("published-build", conclusion="failure")])
+        self.assertEqual(said, "failure")
+        self.assertIn("/actions/runs/9/jobs?", asked[1][0])
+
+    def test_of_two_runs_there_the_newer_is_read(self):
+        older = self.a_run(5, created="2026-12-14T05:52:00Z")
+        newer = self.a_run(6, created="2026-12-14T06:30:00Z")
+        for runs in ([older, newer], [newer, older]):
+            _, asked = self.ask(runs, [job("published-build")])
+            self.assertIn("/actions/runs/6/jobs?", asked[1][0])
+        # The same second: the higher id.
+        _, asked = self.ask([self.a_run(8), self.a_run(12), self.a_run(9)], [job("published-build")])
+        self.assertIn("/actions/runs/12/jobs?", asked[1][0])
+
+    def test_nothing_to_read_is_no_excuse(self):
+        import urllib.error
+        self.assertEqual(self.ask([self.a_run()], [job("published-build", conclusion="failure")], sha=""), ("", []))
+        self.assertEqual(self.ask([], [])[0], "")
+        for error in (urllib.error.URLError("down"), TimeoutError(), OSError("reset"), ValueError("not JSON"),
+                      urllib.error.HTTPError("u", 403, "rate limited", None, None)):
+            with self.subTest(error=error):
+                self.assertEqual(self.ask(error)[0], "")
+                self.assertEqual(self.ask([self.a_run()], error)[0], "")
 
 
 class TheWait(unittest.TestCase):
@@ -244,6 +450,17 @@ class TheWait(unittest.TestCase):
         # The same wait is reported once, not once a poll.
         self.assertEqual(said, ["waiting on: rust-target-tests: in_progress",
                                 "every other job of this gate passed"])
+
+    def test_a_failure_not_held_against_the_change_is_said_and_the_gate_passes(self):
+        passed, said, _ = self.wait([
+            (ci_gate.PENDING, [TheSiteCheck.WAITING]),
+            (ci_gate.PASSED, [TheSiteCheck.EXCUSED]),
+        ])
+        self.assertTrue(passed)
+        self.assertEqual(said, [
+            "waiting on: " + TheSiteCheck.WAITING,
+            "not held against this change: " + TheSiteCheck.EXCUSED,
+            "every other job of this gate passed"])
 
     def test_a_failure_ends_the_wait(self):
         passed, said, _ = self.wait([
@@ -305,6 +522,110 @@ class TheWait(unittest.TestCase):
                     self.assertEqual(ci_gate.main(arguments), expected)
 
 
+class TheSiteCheckInARun(unittest.TestCase):
+    """`main()` with the arguments the workflow gives it."""
+
+    RUN = {"GITHUB_REPOSITORY": "an/example", "GITHUB_RUN_ID": "1", "GITHUB_JOB": "cargo-test",
+           "GH_TOKEN": "t", "GITHUB_EVENT_NAME": "pull_request", "GITHUB_WORKFLOW": "cargo-test"}
+    NAMED = ["--pull-request-only", "scope", "--rust-lane", "rust-target-tests", "--rust-lane", "rust-warnings",
+             "--site-lane", "published-build", "--advisory", "control-mod", "--poll-seconds", "0"]
+
+    def run_gate(self, site, *arguments, on_main=(), environment=None):
+        import contextlib
+        import io
+        import os
+        from unittest import mock
+        jobs = [job("scope"), job("cargo-test", "in_progress", None), job("rust-target-tests"),
+                job("rust-warnings"), job("control-mod", conclusion="failure"), site]
+        answers, asked, out = list(on_main), [], io.StringIO()
+
+        def conclusion(name, **how):
+            asked.append((name, how))
+            return answers.pop(0)
+
+        with mock.patch.dict(os.environ, environment or self.RUN, clear=True), \
+                mock.patch.object(ci_gate, "run_jobs", return_value=jobs), \
+                mock.patch.object(ci_gate, "conclusion_on_main", side_effect=conclusion), \
+                mock.patch.object(ci_gate.time, "sleep"), \
+                contextlib.redirect_stdout(out):
+            code = ci_gate.main([*self.NAMED, *arguments])
+        return code, asked, out.getvalue().splitlines()
+
+    FAILED = job("published-build", conclusion="failure")
+
+    def test_a_site_failure_of_the_changes_own_fails_the_gate(self):
+        code, asked, said = self.run_gate(self.FAILED, "--site-gate", "true", "--tested-main", "b" * 40,
+                                          on_main=["success"])
+        self.assertEqual(code, 1)
+        self.assertEqual(said, ["the gate does not pass: " + TheSiteCheck.HELD])
+        # Asked about that job, at the commit the run named, in this workflow.
+        (name, how), = asked
+        self.assertEqual(name, "published-build")
+        self.assertEqual(how, {"api": "https://api.github.com", "repository": "an/example",
+                               "workflow": "cargo-test", "sha": "b" * 40, "token": "t"})
+
+    def test_one_that_main_has_too_passes_and_says_so(self):
+        code, asked, said = self.run_gate(self.FAILED, "--site-gate", "true", "--tested-main", "b" * 40,
+                                          on_main=["failure"])
+        self.assertEqual((code, len(asked)), (0, 1))
+        self.assertEqual(said, ["not held against this change: " + TheSiteCheck.EXCUSED,
+                                "every other job of this gate passed"])
+
+    def test_mains_run_is_asked_again_until_it_has_a_verdict_and_then_no_more(self):
+        code, asked, said = self.run_gate(self.FAILED, "--site-gate", "true", "--tested-main", "b" * 40,
+                                          on_main=["pending", "pending", "failure"])
+        self.assertEqual((code, len(asked)), (0, 3))
+        self.assertEqual(said[0], "waiting on: " + TheSiteCheck.WAITING)
+        self.assertEqual(len(said), 3)
+        code, asked, _ = self.run_gate(self.FAILED, "--site-gate", "true", "--tested-main", "b" * 40,
+                                       on_main=["pending", "success"])
+        self.assertEqual((code, len(asked)), (1, 2))
+
+    def test_held_is_the_default_and_false_is_not_held(self):
+        code, asked, _ = self.run_gate(self.FAILED, on_main=[""])
+        self.assertEqual((code, [how["sha"] for _, how in asked]), (1, [""]))
+        code, asked, said = self.run_gate(self.FAILED, "--site-gate", "false", "--tested-main", "b" * 40)
+        self.assertEqual((code, asked, said), (0, [], ["every other job of this gate passed"]))
+        code, asked, _ = self.run_gate(job("published-build", "in_progress", None), "--site-gate", "false")
+        self.assertEqual((code, asked), (0, []))
+
+    def test_a_passing_site_check_asks_main_nothing(self):
+        code, asked, _ = self.run_gate(job("published-build"), "--site-gate", "true", "--tested-main", "b" * 40)
+        self.assertEqual((code, asked), (0, []))
+
+    def test_a_verdict_from_main_is_kept_while_the_gate_waits_on_another_job(self):
+        import contextlib
+        import io
+        import os
+        from unittest import mock
+        waiting = [job("scope"), job("cargo-test", "in_progress", None), job("rust-target-tests"),
+                   job("rust-warnings", "in_progress", None), self.FAILED]
+        done = [*waiting[:3], job("rust-warnings"), self.FAILED]
+        asked = []
+
+        def conclusion(name, **how):
+            asked.append(name)
+            return "failure"
+
+        with mock.patch.dict(os.environ, self.RUN, clear=True), \
+                mock.patch.object(ci_gate, "run_jobs", side_effect=[waiting, waiting, waiting, done]), \
+                mock.patch.object(ci_gate, "conclusion_on_main", side_effect=conclusion), \
+                mock.patch.object(ci_gate.time, "sleep"), \
+                contextlib.redirect_stdout(io.StringIO()):
+            code = ci_gate.main([*self.NAMED, "--site-gate", "true", "--tested-main", "b" * 40])
+        self.assertEqual((code, asked), (0, ["published-build"]))
+
+    def test_every_test_of_this_file_is_one_the_runner_finds(self):
+        """A helper named `run` replaces the method a test case is run by,
+        and the class then runs nothing and fails nothing."""
+        import inspect
+        for name, found in inspect.getmembers(sys.modules[__name__], inspect.isclass):
+            if issubclass(found, unittest.TestCase):
+                with self.subTest(case=name):
+                    self.assertIs(found.run, unittest.TestCase.run)
+                    self.assertTrue(unittest.defaultTestLoader.getTestCaseNames(found))
+
+
 class TheWorkflowKeepsTheBargain(unittest.TestCase):
     def test_cargo_test_ends_by_reading_the_other_jobs(self):
         body = workflow_jobs()["cargo-test"]
@@ -330,7 +651,10 @@ class TheWorkflowKeepsTheBargain(unittest.TestCase):
         jobs = workflow_jobs()
         lane = gate_arguments("--rust-lane")
         advisory = gate_arguments("--advisory")
+        site = gate_arguments("--site-lane")
         self.assertTrue(lane and advisory)
+        self.assertEqual(site, ["published-build"])
+        self.assertEqual(advisory, ["control-mod"])
         # The jobs started by `scope` are exactly the ones the verdict lets
         # be skipped when the change needs no Rust.
         started_by_scope = sorted(
@@ -343,8 +667,14 @@ class TheWorkflowKeepsTheBargain(unittest.TestCase):
                 self.assertEqual(len(re.findall(r"(?m)^    if:", jobs[name])), 1)
         # Whatever is left is discovered at run time and has to pass.
         self.assertEqual(
-            sorted(set(jobs) - set(lane) - set(advisory)),
+            sorted(set(jobs) - set(lane) - set(advisory) - set(site)),
             ["cargo-test", "repository-ratchets", "scope"])
+        for name in site:
+            with self.subTest(site=name):
+                self.assertIn(name, jobs)
+                self.assertEqual(collab.HELD_UNLESS_RED_ON_MAIN.get(name), "cargo-test")
+                self.assertNotIn(name, collab.ADVISORY_CHECKS)
+                self.assertNotIn(name, collab.FOLDED_CHECKS)
         for name in advisory:
             with self.subTest(advisory=name):
                 self.assertIn(name, jobs)
@@ -352,6 +682,33 @@ class TheWorkflowKeepsTheBargain(unittest.TestCase):
         for name in (*lane, "repository-ratchets", "scope"):
             with self.subTest(folded=name):
                 self.assertEqual(collab.FOLDED_CHECKS.get(name), "cargo-test")
+
+    def test_the_site_check_is_held_on_a_pull_request_and_never_on_a_push(self):
+        step = workflow_jobs()["cargo-test"]
+        # Every pull request, whatever it changes: no answer of `scope`
+        # lets one off. A push is never held.
+        self.assertIn("            --site-gate \"${{ github.event_name == 'pull_request' }}\" \\\n", step)
+        self.assertNotIn("site_gate", step)
+        self.assertIn('            --tested-main "${{ steps.scope.outputs.merged_main }}" \\\n', step)
+        self.assertEqual(step.count("--site-gate"), 1)
+        self.assertEqual(step.count("--tested-main"), 1)
+
+    def test_the_scope_action_says_which_main_the_run_was_merged_with(self):
+        action = (ROOT / ".github" / "actions" / "rust-gate-scope" / "action.yml").read_text(encoding="utf-8")
+        for output in ("rust_gate", "merged_main"):
+            with self.subTest(output=output):
+                self.assertIn(f"  {output}:\n", action)
+                self.assertIn(f"    value: ${{{{ steps.scope.outputs.{output} }}}}\n", action)
+        # The commit the diff is taken against is the one named.
+        self.assertIn('        base="$(python3 tools/ci_merged_base.py \\\n'
+                      '          --event-base "$BASE_SHA" --event-head "$HEAD_SHA")"\n'
+                      '        echo "merged_main=$base" >> "$GITHUB_OUTPUT"\n', action)
+        # The site's job runs for every pull request the gate runs for, on
+        # its own: it waits on no job, so a slow `scope` never delays it.
+        site = workflow_jobs()["published-build"]
+        self.assertNotRegex(site, r"(?m)^    needs:")
+        self.assertIn("    if: github.event_name != 'pull_request' || "
+                      "github.event.pull_request.changed_files > 0\n", site)
 
     # What starts a Rust job: on a pull request `scope`'s answer, on a push
     # nothing but the push. `!cancelled()` is there because a job whose

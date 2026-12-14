@@ -613,8 +613,42 @@ gene ledger, the fires gate, the rules and trajectory fidelity checks and the
 rest) are one of those jobs, `repository-ratchets`: it compiles nothing, runs
 on every change and answers in about a minute. A new job added to `tests.yml`
 is held to a pass by that step unless the step names it advisory, and
-`tools/test_ci_gate.py` fails until `FOLDED_CHECKS` or `ADVISORY_CHECKS` in
-`tools/civvis_collab.py` says which it is.
+`tools/test_ci_gate.py` fails until `FOLDED_CHECKS`, `ADVISORY_CHECKS` or
+`HELD_UNLESS_RED_ON_MAIN` in `tools/civvis_collab.py` says which it is.
+
+`published-build`, the site's own check (a compile of the browser engine
+and every test in `beta/`), holds a pull request in its own way. That last
+step waits for it and holds it to a pass, with one way out: a failure that
+the `main` the pull request was tested with has too is not the change's, and
+is not held against it. Every commit of `main` has a run of its own, so the
+step reads the same job there (and waits for it, if it has not finished) and
+says which it found:
+
+```text
+not held against this change: published-build: failed here and on the main this was tested with, …
+the gate does not pass: published-build: failure, and it did not fail on the main this was tested with: …
+```
+
+So a red site on `main` stops nobody, and a pull request that breaks a page
+or a page's test does not merge. It was advisory until 2026-12-14, and in
+three days four pull requests merged with it red for what they had changed
+(a deploy list, the README, the Home page); `main` stayed red for hours each
+time and eleven later pull requests merged through it. Every pull request
+is held, a change to tooling too: the site's tests import from `tools/` and
+read files there. For a change to documents or tooling that is three minutes
+where the gate took one.
+
+When the second line is yours, `why` prints the tests that failed.
+`beta/run_tests.py` has already run each failed test a second time by
+itself, so a failure that reaches the gate happened twice. If it is still
+nothing the change did (the runner, the date), `main` would fail it now as
+well: re-run the failed job of `main`'s newest run of `cargo-test`
+(`gh run rerun ID --failed`), and when it is red there, re-run yours; it
+passes on the comparison. The comparison is of the job and not of each
+test, so while `main` is red for one test a pull request that breaks
+another is let through; fix a red `main` first. `ship` waits this job out
+and does not stop early at its failure, since the gate may yet excuse it
+(`HELD_UNLESS_RED_ON_MAIN` in `tools/civvis_collab.py`).
 
 `ship` does not wait for that last step to announce what one of those jobs
 has already settled. From the moment a job that `cargo-test` or `paired-cost`
