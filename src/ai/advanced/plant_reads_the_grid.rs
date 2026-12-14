@@ -77,26 +77,60 @@ fn power_short(g: &Game, city: &City) -> f64 {
     (g.city_power_demand(city) - g.city_power_supply(city)).max(0.0)
 }
 
-/// The `powered_*` yields of the buildings `city` already holds.
+/// The `powered_*` yields declared by `building`.
+fn building_powered_yields(building: &BuildingSpec) -> Yields {
+    let of = |key: &str| building.effects.get(key).copied().unwrap_or(0.0);
+    Yields {
+        food: of("powered_food"),
+        production: of("powered_production"),
+        gold: of("powered_gold"),
+        science: of("powered_science"),
+        culture: of("powered_culture"),
+        faith: of("powered_faith"),
+    }
+}
+
+/// The `powered_*` yields of the non-regional buildings `city` already holds.
 fn powered_yields_held(g: &Game, city: &City) -> Yields {
     let mut held = Yields::default();
     for name in &city.buildings {
         let Some(building) = g.rules.buildings.get_interned(*name) else {
             continue;
         };
-        // A regional building is powered by its own city's count.
         if building.regional_range > 0 || city.pillaged_buildings.contains(name) {
             continue;
         }
-        let of = |key: &str| building.effects.get(key).copied().unwrap_or(0.0);
-        held.food += of("powered_food");
-        held.production += of("powered_production");
-        held.gold += of("powered_gold");
-        held.science += of("powered_science");
-        held.culture += of("powered_culture");
-        held.faith += of("powered_faith");
+        held.add(building_powered_yields(building));
     }
     held
+}
+
+/// Unpillaged regional buildings in `city` that unlock `powered_*` yields when
+/// `city` becomes powered (e.g. a Factory's +3 regional Production).
+fn regional_powered_sources(g: &Game, city: &City) -> Vec<(Name, Pos, i32, Yields)> {
+    let mut sources = Vec::new();
+    for name in &city.buildings {
+        if city.pillaged_buildings.contains(name) {
+            continue;
+        }
+        let Some(building) = g.rules.buildings.get_interned(*name) else {
+            continue;
+        };
+        if building.regional_range <= 0 {
+            continue;
+        }
+        let powered = building_powered_yields(building);
+        if powered.total() <= 0.0 {
+            continue;
+        }
+        let family = building.replaces.unwrap_or(*name);
+        let origin = building
+            .district
+            .and_then(|district| g.city_district_family_position(city, district))
+            .unwrap_or(city.pos);
+        sources.push((family, origin, building.regional_range, powered));
+    }
+    sources
 }
 
 impl AdvancedAi {
@@ -198,6 +232,21 @@ impl AdvancedAi {
                 budget -= units(other);
             }
         }
+        let mut covered_regional: BTreeSet<(u32, Name)> = BTreeSet::new();
+        for other in ours.iter().copied() {
+            let already_powered = power_short(g, other) <= 0.0
+                || burning.iter().any(|(site, _)| serves(*site, other));
+            if !already_powered {
+                continue;
+            }
+            for (family, reg_origin, range, _) in regional_powered_sources(g, other) {
+                for target in ours.iter().copied() {
+                    if g.wdist(reg_origin, target.pos) <= range {
+                        covered_regional.insert((target.id, family));
+                    }
+                }
+            }
+        }
         let mut switched = Yields::default();
         let mut reach = 0;
         for other in ours.iter().copied() {
@@ -205,11 +254,26 @@ impl AdvancedAi {
                 continue;
             }
             let need = units(other);
-            let yields = powered_yields_held(g, other);
+            let mut yields = powered_yields_held(g, other);
+            let mut newly_covered: Vec<(u32, Name)> = Vec::new();
+            for (family, reg_origin, range, reg_yields) in regional_powered_sources(g, other) {
+                for target in ours.iter().copied() {
+                    if g.wdist(reg_origin, target.pos) <= range
+                        && !covered_regional.contains(&(target.id, family))
+                        && !newly_covered.contains(&(target.id, family))
+                    {
+                        yields.add(reg_yields);
+                        newly_covered.push((target.id, family));
+                    }
+                }
+            }
             if need <= 0.0 || yields.total() <= 0.0 || budget < need {
                 continue;
             }
             budget -= need;
+            for entry in newly_covered {
+                covered_regional.insert(entry);
+            }
             switched.add(yields);
             reach += 1;
         }

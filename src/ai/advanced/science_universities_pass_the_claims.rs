@@ -108,7 +108,7 @@ impl AdvancedAi {
         turns: f64,
     ) -> bool {
         if !self.science_universities_pass_the_claims
-            || rank != 1
+            || !matches!(rank, 1 | 2)
             || self.active_victory_target(g) != Some(VictoryTarget::Science)
             || !(turns.is_finite() && turns <= Self::science_university_turns(g))
         {
