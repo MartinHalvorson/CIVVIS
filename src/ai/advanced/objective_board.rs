@@ -3429,6 +3429,19 @@ impl AdvancedAi {
         let objective_enemies = self.one_war_objective_enemies(g, plan.threatened_city, &enemies);
         let arena = g.is_arena();
         let muster_radius = self.base.w.muster_radius.round().max(1.0) as i32;
+        // Pre-filter observed hostile military units once outside the per-force
+        // loop instead of scanning every unit in the world for every unit in
+        // every force group.
+        let observed_hostiles: Vec<(Pos, u32)> = g
+            .units
+            .values()
+            .filter(|unit| {
+                hostile_seats.contains(&unit.owner)
+                    && g.rules.units[unit.kind].class == "military"
+                    && self.observed(g, pid, &visible, unit)
+            })
+            .map(|unit| (unit.pos, unit.id))
+            .collect();
         let mut forces = std::mem::take(&mut self.objective_board_state.forces);
         let rows = self.objective_board_state.rows.clone();
         for force in &mut forces {
@@ -3446,16 +3459,10 @@ impl AdvancedAi {
                 Some(row) => row.at,
                 // The reserve on an arena has one thing to do: the nearest
                 // enemy, as the shipped objective falls back to it.
-                None if arena => g
-                    .units
-                    .values()
-                    .filter(|unit| {
-                        hostile_seats.contains(&unit.owner)
-                            && g.rules.units[unit.kind].class == "military"
-                            && self.observed(g, pid, &visible, unit)
-                    })
-                    .min_by_key(|unit| (g.wdist(force_medoid, unit.pos), unit.id))
-                    .map_or(force.aimed_at, |unit| unit.pos),
+                None if arena => observed_hostiles
+                    .iter()
+                    .min_by_key(|&&(pos, id)| (g.wdist(force_medoid, pos), id))
+                    .map_or(force.aimed_at, |&(pos, _)| pos),
                 None => force.aimed_at,
             };
             let kind = row.map(|row| row.kind);
@@ -3468,14 +3475,12 @@ impl AdvancedAi {
                 self.local_strength_ratio(g, pid, &units, &hostile_seats, objective);
             let average_hp = units.iter().map(|uid| g.units[uid].hp).sum::<i32>() as f64
                 / units.len().max(1) as f64;
-            let contact = units.iter().any(|uid| {
-                g.units.values().any(|enemy| {
-                    hostile_seats.contains(&enemy.owner)
-                        && g.rules.units[enemy.kind].class == "military"
-                        && self.observed(g, pid, &visible, enemy)
-                        && g.wdist(g.units[uid].pos, enemy.pos) <= 2
-                })
-            });
+            let contact = !observed_hostiles.is_empty()
+                && tiles.iter().any(|&unit_pos| {
+                    observed_hostiles
+                        .iter()
+                        .any(|&(enemy_pos, _)| g.wdist(unit_pos, enemy_pos) <= 2)
+                });
             let forcing_focus = focus_target.is_some_and(|target| {
                 let low_hp_unit = g.unit_ids_at(target).iter().any(|unit| {
                     hostile_seats.contains(&g.units[unit].owner)
@@ -3544,23 +3549,15 @@ impl AdvancedAi {
                         // ladder's own exception): the defence engages the
                         // threat. In a game it holds the city until contact.
                         if arena || contact || forcing_focus {
-                            let threat = g
-                                .units
-                                .values()
-                                .filter(|unit| {
-                                    hostile_seats.contains(&unit.owner)
-                                        && g.rules.units[unit.kind].class == "military"
-                                        && g.wdist(unit.pos, objective) <= THREAT_RELIEF_RADIUS + 2
-                                        && self.observed(g, pid, &visible, unit)
+                            let threat = observed_hostiles
+                                .iter()
+                                .filter(|&&(pos, _)| {
+                                    g.wdist(pos, objective) <= THREAT_RELIEF_RADIUS + 2
                                 })
-                                .min_by_key(|unit| {
-                                    (
-                                        g.wdist(unit.pos, objective),
-                                        g.wdist(unit.pos, force_medoid),
-                                        unit.id,
-                                    )
+                                .min_by_key(|&&(pos, id)| {
+                                    (g.wdist(pos, objective), g.wdist(pos, force_medoid), id)
                                 })
-                                .map(|unit| unit.pos);
+                                .map(|&(pos, _)| pos);
                             group_objective = threat.unwrap_or(objective);
                             (ForcePosture::Engage, objective)
                         } else {
@@ -3618,9 +3615,10 @@ impl AdvancedAi {
                             // Hold defensive ground: the nearest city of ours
                             // within reach, else where the force stands.
                             let ground = g
-                                .player_city_ids(pid)
-                                .into_iter()
-                                .map(|cid| g.cities[&cid].pos)
+                                .cities
+                                .values()
+                                .filter(|city| city.owner == pid)
+                                .map(|city| city.pos)
                                 .filter(|pos| g.wdist(*pos, force_medoid) <= THREAT_RELIEF_RADIUS)
                                 .min_by_key(|pos| (g.wdist(*pos, force_medoid), *pos))
                                 .unwrap_or(force_medoid);

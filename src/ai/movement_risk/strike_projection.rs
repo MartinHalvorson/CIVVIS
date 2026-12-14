@@ -83,7 +83,7 @@ impl Projections {
 #[derive(Default)]
 pub(super) struct MovementReachCache {
     table: Option<(Arc<AttackEnvelopes>, Projections)>,
-    enemies: BTreeMap<(usize, u32), Rc<Projection>>,
+    enemies: crate::fast_map::FastMap<(usize, u32), Rc<Projection>>,
 }
 
 impl MovementReachCache {
@@ -119,7 +119,7 @@ impl MovementReachCache {
             let spec = &g.rules.units[unit.kind];
             if spec.class != "military"
                 || !(spec.is_melee_capable() || spec.has_ranged_attack())
-                || !g.unit_visible_to(unit.id, pid)
+                || !g.unit_detected_by(unit, pid)
             {
                 continue;
             }
