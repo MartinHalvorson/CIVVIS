@@ -664,16 +664,26 @@ impl Game {
     /// capital: expansion is gated by capital growth, and the shipped weights
     /// value production at 1.55 against food at 1.25.
     pub fn city_citizen_plan_weighted(&self, cid: u32, weights: Option<Yields>) -> CitizenPlan {
+        let mut city_ctx: Option<CityTileYieldContext> = None;
+        self.city_citizen_plan_weighted_with_ctx(cid, weights, &mut city_ctx)
+    }
+
+    pub(super) fn city_citizen_plan_weighted_with_ctx(
+        &self,
+        cid: u32,
+        weights: Option<Yields>,
+        city_ctx: &mut Option<CityTileYieldContext>,
+    ) -> CitizenPlan {
         // The city's own plan is kept beside its yields from one read-only
         // pass to the next; see `KeptDerivations`. A weighted probe is a
         // what-if and is neither kept nor answered from what is.
         if weights.is_some() {
-            return self.city_citizen_plan_derived(cid, weights);
+            return self.city_citizen_plan_derived(cid, weights, city_ctx);
         }
         if let Some(plan) = self.kept_citizen_plan(cid) {
             return plan;
         }
-        let plan = self.city_citizen_plan_derived(cid, None);
+        let plan = self.city_citizen_plan_derived(cid, None, city_ctx);
         self.keep_citizen_plan(cid, &plan);
         plan
     }
@@ -692,7 +702,12 @@ impl Game {
     }
 
     /// [`Self::city_citizen_plan_weighted`], worked out from the board.
-    fn city_citizen_plan_derived(&self, cid: u32, weights: Option<Yields>) -> CitizenPlan {
+    fn city_citizen_plan_derived(
+        &self,
+        cid: u32,
+        weights: Option<Yields>,
+        city_ctx: &mut Option<CityTileYieldContext>,
+    ) -> CitizenPlan {
         // A live Firaxis mirror has already made its citizen assignment. Use that
         // exact baseline for ordinary planning and yields; weighted probes remain
         // counterfactual and deliberately run CIVVIS's governor below.
@@ -714,13 +729,12 @@ impl Game {
         if let Some(weights) = weights {
             strategy.weights = weights;
         }
-        let mut city_ctx: Option<CityTileYieldContext> = None;
         let (worked_tiles, specialists) = self.city_citizen_plan_jobs(
             cid,
             strategy.weights,
             strategy.food_target,
             Some((district_food, building_food)),
-            &mut city_ctx,
+            city_ctx,
         );
         CitizenPlan {
             strategy,
