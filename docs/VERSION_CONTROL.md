@@ -635,6 +635,34 @@ on somebody's own machine. Workflow runs from outside contributors already
 require approval (`Settings → Actions → Fork pull request workflows`), and that
 setting should stay on.
 
+### An experiment on a runner
+
+To measure something that needs a hosted runner (a build's time, a setting,
+what GitHub does with a workflow), use a pull request made for it and never
+merged:
+
+- `start` a task whose one claimed path is a new workflow,
+  `.github/workflows/exp-<name>.yml`, triggered `on: pull_request` with a
+  `paths:` filter that names that file. Title the pull request
+  `Experiment (not for merge): <the question>` and leave it a draft.
+- A pull request that changes nothing else does not start the Rust suite
+  (`tools/ci_scope.py`), and it cannot merge: `tools/test_ci_scope.py` fails on
+  a tree that holds such a file, so its `collaboration-policy` is red. That is
+  expected. If the experiment also needs a change outside `docs/` and `tools/`,
+  the Rust suite starts as for any pull request; cancel that run by hand when
+  it tells you nothing.
+- Use **one runner**, with the arms one after the other on it. Runners differ
+  by a third on the same build, so arms on separate runners need many repeats
+  to say what one machine says once, and the account runs forty jobs at a
+  time for the whole fleet: four runners held for forty-five minutes is a
+  tenth of it. Check that a figure measures what it claims before repeating
+  it (a build with the cache off is not a rebuild: cargo from 1.100 on ignores
+  a profile's `incremental = true` when `CI` is set).
+- Close it with the figures in a comment written from the runs' logs, run by
+  run, including the runs that measured nothing and why, and delete the
+  branch. The comment is the record: link it from the pull request that acts
+  on it.
+
 ### Quality and queue hygiene
 
 The rust-quality workflow runs beside cargo-test on pull requests and pushes
