@@ -9925,6 +9925,11 @@ pub struct AdvancedAi {
     /// 75 Loyalty. See `advanced/praetorium_holds_until_loyal.rs`. Off by
     /// default.
     praetorium_holds_until_loyal: bool,
+    /// `prophet-race-holds-the-queue`: a Religion-target seat protects its
+    /// first Holy Site and Holy Site Prayers from opening distractions while
+    /// the Great Prophet race is open. See
+    /// `advanced/prophet_race_holds_the_queue.rs`. Off by default.
+    prophet_race_holds_the_queue: bool,
     /// `retainers-prices-the-coming-garrisons`: the policy review prices
     /// Retainers on the board the garrison walk will make. The behaviour lives
     /// on `BasicAi::retainers_coming_garrison_bonus`
@@ -14257,6 +14262,9 @@ mod plaza_waits_for_the_backlog_builder;
 mod praetorium_holds_until_loyal;
 #[cfg(test)]
 mod praetorium_holds_until_loyal_tests;
+/// `prophet-race-holds-the-queue`: see
+/// `advanced/prophet_race_holds_the_queue.rs`.
+mod prophet_race_holds_the_queue;
 mod prophet_race_points;
 /// `prophet-builds-its-site`: a Great Prophet never waits for its Holy Site,
 /// and the race stops paying once the host has no Prophet left. See
@@ -30502,6 +30510,11 @@ impl AdvancedAi {
         // Settler, before the band turn. Exact no-op while the gene is off.
         // See `advanced/religion_seat_third_city_first.rs`.
         self.claim_religion_seat_third_city(g, pid, &plan);
+        // `prophet-race-holds-the-queue`: protect the first Holy Site and Holy
+        // Site Prayers from opening distractions while the Prophet race is
+        // open. Exact no-op while the gene is off. See
+        // `advanced/prophet_race_holds_the_queue.rs`.
+        self.claim_prophet_race_holds_the_queue(g, pid, &plan);
         // `capital-walls-before-the-surprise`: the original capital's Walls,
         // or its defender, after every ordinary writer (the opening book and
         // both governors), before the paused finishes and the defence
