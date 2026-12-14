@@ -418,6 +418,11 @@ impl TileGrid {
     }
 
     #[inline]
+    pub(crate) fn slot_slice(&self) -> &[u32] {
+        &self.slot
+    }
+
+    #[inline]
     fn cell(&self, pos: Pos) -> Option<usize> {
         let (col, row) = hex::axial_to_offset(pos.0, pos.1);
         if col < 0 || col >= self.width || row < 0 || row >= self.height {
@@ -1021,10 +1026,11 @@ impl WorldMap {
         let grid = &mut self.tiles;
         if self.adjacency_topology != self.topology
             || !std::sync::Arc::ptr_eq(&self.adjacency_slot, &grid.slot)
-            || grid
-                .values()
-                .enumerate()
-                .any(|(i, tile)| grid.index_of(tile.pos) != Some(i))
+            || (!grid.is_complete_dense()
+                && grid
+                    .values()
+                    .enumerate()
+                    .any(|(i, tile)| grid.index_of(tile.pos) != Some(i)))
         {
             return None;
         }

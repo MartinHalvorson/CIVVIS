@@ -140,15 +140,76 @@ impl Game {
         let explored = &self.players[pid].explored;
         let tiles = self.map.tiles.values().as_slice();
         let tile_count = tiles.len();
+        let map_width = self.map.width;
+        let map_height = self.map.height;
+        let dense = self.map.tiles.is_complete_dense()
+            && map_width > 0
+            && map_height > 0
+            && self.map.tiles.slot_slice().len() == (map_width * map_height) as usize;
         let mut eligible = vec![false; tile_count];
+        let mut row_has_eligible = if dense {
+            vec![false; map_height as usize]
+        } else {
+            Vec::new()
+        };
+        const T_UNKNOWN: u8 = 1;
+        const T_WATER: u8 = 2;
+        const T_PASSABLE: u8 = 4;
+        let mut terrain_flags: Vec<u8> = Vec::new();
+        for (&name, spec) in &self.rules.terrains {
+            let id = name.id() as usize;
+            if id >= terrain_flags.len() {
+                terrain_flags.resize(id + 1, 0);
+            }
+            let mut f = 0u8;
+            if spec.unknown {
+                f |= T_UNKNOWN;
+            }
+            if spec.water {
+                f |= T_WATER;
+            }
+            if spec.passable {
+                f |= T_PASSABLE;
+            }
+            terrain_flags[id] = f;
+        }
+        let mut impassable_feature: Vec<bool> = Vec::new();
+        for (&name, spec) in &self.rules.features {
+            if spec.impassable {
+                let id = name.id() as usize;
+                if id >= impassable_feature.len() {
+                    impassable_feature.resize(id + 1, false);
+                }
+                impassable_feature[id] = true;
+            }
+        }
         let mut any_eligible = false;
         let mut has_off_grid = false;
         for &pos in explored {
             if let Some(index) = self.map.tiles.index_of(pos) {
                 let tile = &tiles[index];
-                if !self.rules.is_water(tile) && self.rules.is_passable(tile) {
+                let tf = terrain_flags
+                    .get(tile.terrain.id() as usize)
+                    .copied()
+                    .unwrap_or(0);
+                if tf & T_WATER == 0
+                    && !tile.feature.is_some_and(|f| {
+                        impassable_feature
+                            .get(f.id() as usize)
+                            .copied()
+                            .unwrap_or(false)
+                    })
+                    && if tf & T_UNKNOWN != 0 {
+                        tile.assumed_traversable
+                    } else {
+                        tf & T_PASSABLE != 0
+                    }
+                {
                     eligible[index] = true;
                     any_eligible = true;
+                    if dense {
+                        row_has_eligible[pos.1 as usize] = true;
+                    }
                 }
             } else {
                 has_off_grid = true;
@@ -167,16 +228,56 @@ impl Game {
         // On a cylinder (or flat map) wider than 2 * 9 = 18 tiles, every cell
         // of a radius-9 hex disk folds to a distinct tile and its shortest
         // wrapped distance equals its unwrapped hex distance.
+        let is_cylinder = matches!(self.map.topology, crate::world::Topology::Cylinder);
         let flat_direct = matches!(self.map.topology, crate::world::Topology::Rectangle)
-            || (matches!(self.map.topology, crate::world::Topology::Cylinder)
-                && self.map.width > 18);
+            || (is_cylinder && map_width > 18);
+        let slots = self.map.tiles.slot_slice();
         for source in self.cities.values() {
             let Some((per_citizen, side)) = self.citizen_pressure_source(pid, source, None) else {
                 continue;
             };
             let by_dist: [f64; 10] =
                 std::array::from_fn(|d| citizen_pressure_at(source.pop, d as i32, per_citizen));
-            if flat_direct && self.map.folded(source.pos) == source.pos {
+            if flat_direct && dense && self.map.folded(source.pos) == source.pos {
+                let center = source.pos;
+                let dr_lo = (-9i32).max(-center.1);
+                let dr_hi = 9i32.min(map_height - 1 - center.1);
+                for dr in dr_lo..=dr_hi {
+                    let row = (center.1 + dr) as usize;
+                    if !row_has_eligible[row] {
+                        continue;
+                    }
+                    let row_base = row * map_width as usize;
+                    let col_base = center.0 + ((center.1 + dr) >> 1);
+                    let dq_lo = (-9i32).max(-dr - 9);
+                    let dq_hi = 9i32.min(-dr + 9);
+                    let abs_dr = dr.abs();
+                    for dq in dq_lo..=dq_hi {
+                        let mut col = col_base + dq;
+                        if col < 0 {
+                            if !is_cylinder {
+                                continue;
+                            }
+                            col += map_width;
+                        } else if col >= map_width {
+                            if !is_cylinder {
+                                continue;
+                            }
+                            col -= map_width;
+                        }
+                        let index = slots[row_base + col as usize] as usize;
+                        if !eligible[index] {
+                            continue;
+                        }
+                        let distance = ((dq.abs() + abs_dr + (dq + dr).abs()) >> 1) as usize;
+                        let pressure = by_dist[distance];
+                        match side {
+                            PressureSide::Domestic => felt[index].0 += pressure,
+                            PressureSide::Foreign => felt[index].1 += pressure,
+                        }
+                    }
+                }
+            } else if flat_direct && self.map.folded(source.pos) == source.pos {
                 let center = source.pos;
                 let (col, row) = crate::hex::axial_to_offset(center.0, center.1);
                 let interior =
