@@ -2124,6 +2124,22 @@ impl BasicAi {
             == Some(own)
     }
 
+    /// Current sight matters only for a pickup on a legal stop. Check the
+    /// improvement first so an empty walk needs no player vision frame.
+    fn visible_pickup(g: &Game, pid: usize, origin: Pos, stops: Vec<Pos>) -> Option<Pos> {
+        let mut visible = None;
+        stops
+            .into_iter()
+            .filter(|pos| Self::is_village(g, *pos))
+            .filter(|pos| {
+                g.sees(
+                    visible.get_or_insert_with(|| g.player_vision_frame(pid)),
+                    *pos,
+                )
+            })
+            .min_by_key(|pos| (!Self::is_meteor_site(g, *pos), g.wdist(origin, *pos), *pos))
+    }
+
     /// Return the village this military unit should collect now. A reachable,
     /// actually seen site is taken immediately by whichever unit can enter it.
     /// For a longer detour, a Scout wins ordinary villages, while a meteor
@@ -2138,40 +2154,32 @@ impl BasicAi {
             if !self.hut_collection {
                 return None;
             }
-            let visible = g.player_vision_frame(pid);
-            return g
-                .reachable(uid)
-                .into_iter()
-                .filter(|pos| g.sees(&visible, *pos))
-                .filter(|pos| Self::is_village(g, *pos))
-                .min_by_key(|pos| (!Self::is_meteor_site(g, *pos), g.wdist(origin, *pos), *pos));
+            return Self::visible_pickup(g, pid, origin, g.reachable(uid));
         }
-        let known_sites: Vec<(Pos, bool)> = g
-            .wdisk(origin, Self::village_seek_radius(role, true))
-            .into_iter()
-            .filter(|pos| *pos != origin)
-            .filter(|pos| g.players[pid].explored.contains(pos))
-            .filter(|pos| Self::is_village(g, *pos))
-            .map(|pos| (pos, Self::is_meteor_site(g, pos)))
-            .collect();
-        let known_meteors: Vec<Pos> = known_sites
-            .iter()
-            .filter_map(|(pos, meteor)| (*meteor).then_some(*pos))
-            .collect();
-        let known_villages: Vec<Pos> = known_sites
-            .into_iter()
-            .filter(|(pos, meteor)| {
-                !meteor && g.wdist(origin, *pos) <= Self::village_seek_radius(role, false)
-            })
-            .map(|(pos, _)| pos)
-            .collect();
+        let radius = Self::village_seek_radius(role, true);
+        let mut known_meteors = Vec::new();
+        let mut known_villages = Vec::new();
+        let mut any_site = false;
+        g.map.for_each_disk(origin, radius, |pos| {
+            if pos == origin || !Self::is_village(g, pos) {
+                return;
+            }
+            // A site outside memory can still be a visible immediate
+            // pickup. Its presence only forces the usual checks below.
+            any_site = true;
+            if g.players[pid].explored.contains(&pos) {
+                if Self::is_meteor_site(g, pos) {
+                    known_meteors.push(pos);
+                } else if g.wdist(origin, pos) <= Self::village_seek_radius(role, false) {
+                    known_villages.push(pos);
+                }
+            }
+        });
+        if !any_site && (!self.hut_collection || g.movement_fits_disk(&g.units[&uid], radius)) {
+            return None;
+        }
 
-        // Production has charted the target already, so do not clone player
-        // vision for every military unit with no local site. A meteor takes
-        // precedence even over a reachable ordinary village: the former is a
-        // guaranteed free advanced unit, while the latter is a random roll.
-        // The legacy immediate-pickup arm still uses current sight below,
-        // preserving its information boundary when bounded seeking is off.
+        // A charted meteor outranks even a reachable ordinary village.
         let reachable = g.reachable(uid);
         if let Some(meteor) = known_meteors
             .into_iter()
@@ -2191,13 +2199,7 @@ impl BasicAi {
             return Some(village);
         }
         if self.hut_collection {
-            let visible = g.player_vision_frame(pid);
-            if let Some(village) = reachable
-                .into_iter()
-                .filter(|pos| g.sees(&visible, *pos))
-                .filter(|pos| Self::is_village(g, *pos))
-                .min_by_key(|pos| (!Self::is_meteor_site(g, *pos), g.wdist(origin, *pos), *pos))
-            {
+            if let Some(village) = Self::visible_pickup(g, pid, origin, reachable) {
                 return Some(village);
             }
         }
@@ -3515,3 +3517,5 @@ impl BasicAi {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod village_tests;
