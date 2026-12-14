@@ -413,6 +413,11 @@ impl TileGrid {
     }
 
     #[inline]
+    pub(crate) fn is_complete_dense(&self) -> bool {
+        self.complete && self.tiles.len() == self.slot.len()
+    }
+
+    #[inline]
     fn cell(&self, pos: Pos) -> Option<usize> {
         let (col, row) = hex::axial_to_offset(pos.0, pos.1);
         if col < 0 || col >= self.width || row < 0 || row >= self.height {
@@ -626,6 +631,7 @@ fn hex_disk_cells(radius: i32) -> u64 {
 /// The cells of [`hex::ring`] in ascending order. Read down each column of
 /// the disk, the first and last columns lie wholly on the ring, and every
 /// column between touches it only at its two ends.
+#[cfg(test)]
 fn ascending_ring(center: Pos, radius: i32) -> impl Iterator<Item = Pos> {
     let radius = radius.max(0);
     (-radius..=radius).flat_map(move |dq| {
@@ -1364,20 +1370,39 @@ impl WorldMap {
         {
             return self.tiles_within(center, radius);
         }
-        // `hex::disk` yields its cells in ascending order without repeats, and
-        // dropping off-map cells keeps that order. Only a wrap fold can move
-        // a cell out of order or onto another, so only then is the sort and
-        // de-duplication needed.
+        if radius < 0 {
+            return Vec::new();
+        }
+        // `dq`/`dr` sweeps in ascending `(q, r)` order without repeats, and
+        // dropping off-map cells keeps that order. Only a wrap fold on an
+        // in-map cell can move it out of order or onto another, so only then
+        // is the sort and de-duplication needed.
+        let clamp_rows = self.topology != Topology::Mobius;
+        let row_lo = -center.1;
+        let row_hi = self.height - 1 - center.1;
+        let cap = (hex_disk_cells(radius) as usize).min(self.tiles.len());
         let mut folded = false;
-        let mut out: Vec<Pos> = hex::disk(center, radius)
-            .into_iter()
-            .map(|pos| {
+        let mut out = Vec::with_capacity(cap);
+        for dq in -radius..=radius {
+            let mut lo = (-radius).max(-dq - radius);
+            let mut hi = radius.min(-dq + radius);
+            if clamp_rows {
+                lo = lo.max(row_lo);
+                hi = hi.min(row_hi);
+            }
+            if lo > hi {
+                continue;
+            }
+            let q = center.0 + dq;
+            for dr in lo..=hi {
+                let pos = (q, center.1 + dr);
                 let canonical = self.fold(pos);
-                folded |= canonical != pos;
-                canonical
-            })
-            .filter_map(|pos| self.tiles.index_of(pos).map(|_| pos))
-            .collect();
+                if self.tiles.index_of(canonical).is_some() {
+                    folded |= canonical != pos;
+                    out.push(canonical);
+                }
+            }
+        }
         if folded {
             out.sort_unstable();
             out.dedup();
@@ -1389,8 +1414,20 @@ impl WorldMap {
     /// of `center`, sorted. Only a tile its own position addresses counts,
     /// which is the tile a folded cell would have found.
     fn tiles_within(&self, center: Pos, radius: i32) -> Vec<Pos> {
-        let mut out: Vec<Pos> = self
-            .tiles
+        // `TileGrid::rebuild` stores `tiles` in strictly ascending `tile.pos`
+        // order, so filtering preserves sorted order without a trailing sort.
+        if self.tiles.is_complete_dense() {
+            if self.tiles.index_of(center).is_some() && radius >= self.width + self.height {
+                return self.tiles.values().map(|tile| tile.pos).collect();
+            }
+            return self
+                .tiles
+                .values()
+                .filter(|tile| self.distance(center, tile.pos) <= radius)
+                .map(|tile| tile.pos)
+                .collect();
+        }
+        self.tiles
             .values()
             .enumerate()
             .filter(|(index, tile)| {
@@ -1398,9 +1435,7 @@ impl WorldMap {
                     && self.distance(center, tile.pos) <= radius
             })
             .map(|(_, tile)| tile.pos)
-            .collect();
-        out.sort_unstable();
-        out
+            .collect()
     }
 
     /// Visit every in-map tile within `radius` steps without allocating the
@@ -1454,11 +1489,22 @@ impl WorldMap {
             return false;
         }
         let interior = self.interior_disk(center, radius);
+        let clamp_rows = !interior && self.topology != Topology::Mobius;
+        let row_lo = -center.1;
+        let row_hi = self.height - 1 - center.1;
         for dq in -radius..=radius {
-            let lo = (-radius).max(-dq - radius);
-            let hi = radius.min(-dq + radius);
+            let mut lo = (-radius).max(-dq - radius);
+            let mut hi = radius.min(-dq + radius);
+            if clamp_rows {
+                lo = lo.max(row_lo);
+                hi = hi.min(row_hi);
+            }
+            if lo > hi {
+                continue;
+            }
+            let q = center.0 + dq;
             for dr in lo..=hi {
-                let mut pos = (center.0 + dq, center.1 + dr);
+                let mut pos = (q, center.1 + dr);
                 if !interior {
                     pos = self.fold(pos);
                     if self.tiles.index_of(pos).is_none() {
@@ -1514,18 +1560,76 @@ impl WorldMap {
         if let Some(sphere) = self.sphere() {
             return sphere.ring(center, radius);
         }
-        if self.interior_disk(center, radius) {
-            return ascending_ring(center, radius).collect();
+        let radius = radius.max(0);
+        if radius == 0 {
+            let canonical = self.fold(center);
+            return if self.tiles.index_of(canonical).is_some() {
+                vec![canonical]
+            } else {
+                Vec::new()
+            };
         }
+        if self.interior_disk(center, radius) {
+            let mut out = Vec::with_capacity((6 * radius) as usize);
+            let q_left = center.0 - radius;
+            for dr in 0..=radius {
+                out.push((q_left, center.1 + dr));
+            }
+            for dq in (-radius + 1)..radius {
+                let lo = (-radius).max(-dq - radius);
+                let hi = radius.min(-dq + radius);
+                let q = center.0 + dq;
+                out.push((q, center.1 + lo));
+                out.push((q, center.1 + hi));
+            }
+            let q_right = center.0 + radius;
+            for dr in -radius..=0 {
+                out.push((q_right, center.1 + dr));
+            }
+            return out;
+        }
+        let clamp_rows = self.topology != Topology::Mobius;
+        let row_lo = -center.1;
+        let row_hi = self.height - 1 - center.1;
         let mut folded = false;
-        let mut out: Vec<Pos> = ascending_ring(center, radius)
-            .map(|pos| {
-                let canonical = self.fold(pos);
+        let mut out = Vec::with_capacity(((6 * radius) as usize).min(self.tiles.len()));
+        let mut push_cell = |pos: Pos| {
+            if clamp_rows && (pos.1 < 0 || pos.1 >= self.height) {
+                return;
+            }
+            let canonical = self.fold(pos);
+            if self.tiles.index_of(canonical).is_some() {
                 folded |= canonical != pos;
-                canonical
-            })
-            .filter_map(|pos| self.tiles.index_of(pos).map(|_| pos))
-            .collect();
+                out.push(canonical);
+            }
+        };
+        let left_lo = if clamp_rows { 0_i32.max(row_lo) } else { 0 };
+        let left_hi = if clamp_rows {
+            radius.min(row_hi)
+        } else {
+            radius
+        };
+        let q_left = center.0 - radius;
+        for dr in left_lo..=left_hi {
+            push_cell((q_left, center.1 + dr));
+        }
+        for dq in (-radius + 1)..radius {
+            let lo = (-radius).max(-dq - radius);
+            let hi = radius.min(-dq + radius);
+            let q = center.0 + dq;
+            push_cell((q, center.1 + lo));
+            push_cell((q, center.1 + hi));
+        }
+        let right_lo = if clamp_rows {
+            (-radius).max(row_lo)
+        } else {
+            -radius
+        };
+        let right_hi = if clamp_rows { 0_i32.min(row_hi) } else { 0 };
+        let q_right = center.0 + radius;
+        for dr in right_lo..=right_hi {
+            push_cell((q_right, center.1 + dr));
+        }
         if folded {
             out.sort_unstable();
             out.dedup();
