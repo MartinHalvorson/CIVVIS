@@ -237,7 +237,7 @@ impl AdvancedAi {
                         "aquatics_center",
                     ]
                     .iter()
-                    .any(|family| g.building_is_family(*building, Name::new(*family)))
+                    .any(|family| g.building_is_family(*building, Name::new(family)))
             }),
             Item::District { district, .. } => {
                 let family = g.district_family(*district);
