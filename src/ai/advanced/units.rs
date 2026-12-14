@@ -2796,8 +2796,7 @@ impl AdvancedAi {
     /// Whether this hull is on the sea-scout roster this turn. See
     /// `naval_explorer`.
     fn is_naval_explorer(&self, g: &Game, pid: usize, uid: u32) -> bool {
-        (self.base.naval_recon_on() || self.base.island_exploration_active(g, pid))
-            && g.rules.units[g.units[&uid].kind].domain.as_deref() == Some("sea")
+        g.rules.units[g.units[&uid].kind].domain.as_deref() == Some("sea")
             && self.naval_explorer_holds(g, pid, uid)
     }
 
@@ -2806,7 +2805,16 @@ impl AdvancedAi {
     /// order, so a later id cannot change whether `uid` is on it: the hulls
     /// after it are never walked for a question about it.
     pub(super) fn naval_explorer_holds(&self, g: &Game, pid: usize, uid: u32) -> bool {
-        if !(self.base.naval_recon_on() || self.base.island_exploration_active(g, pid))
+        let Some(unit) = g.units.get(&uid) else {
+            return false;
+        };
+        let spec = &g.rules.units[unit.kind];
+        if unit.owner != pid
+            || spec.class != "military"
+            || spec.domain.as_deref() != Some("sea")
+            || unit.moves_left <= 0.0
+            || unit.linked_to.is_some()
+            || !(self.base.naval_recon_on() || self.base.island_exploration_active(g, pid))
             || !BasicAi::unseen_water_remains(g, pid)
         {
             return false;

@@ -7848,54 +7848,49 @@ impl BasicAi {
         false
     }
 
-    /// The connected dry ground underneath the Palace city. `Tile::continent`
+    /// The connected dry ground underneath the Palace city as a dense tile-index
+    /// bitset, or `None` when the player holds no on-map city. `Tile::continent`
     /// is a map-script annotation and can be absent or split a single island,
     /// so these genes use the map's actual dry-land connectivity instead.
-    pub(crate) fn capital_landmass(g: &Game, pid: usize) -> BTreeSet<Pos> {
-        let Some(home) = g
-            .player_city_ids(pid)
-            .into_iter()
-            .filter_map(|cid| g.cities.get(&cid))
+    pub(crate) fn capital_landmass_bits(g: &Game, pid: usize) -> Option<crate::world::TileBits> {
+        let home = g
+            .cities
+            .values()
+            .filter(|city| city.owner == pid)
             .min_by_key(|city| (std::cmp::Reverse(g.city_has_palace(city)), city.id))
-            .map(|city| city.pos)
-        else {
-            return BTreeSet::new();
-        };
-        let mut landmass = BTreeSet::new();
-        // The set is the answer, but the flood asked it about every
-        // neighbour of every plot — six ordered-set probes a plot, for every
-        // naval explorer, every turn (1.5% of a ladder game's CPU in the
-        // 2026-09-26 profile). A dense table in tile-vector order (see
-        // `first_visit` in the settle-site sweep) answers the same question
-        // with one index; it is marked exactly when the set is, so the two
-        // never disagree, and a plot the grid cannot index (none in practice
-        // — every neighbour is on the map) still asks the set.
-        let mut seen = vec![false; g.map.tiles.len()];
-        let mut frontier = VecDeque::from([home]);
-        while let Some(pos) = frontier.pop_front() {
-            if !landmass.insert(pos) {
-                continue;
-            }
-            if let Some(index) = g.map.tiles.index_of(pos) {
-                seen[index] = true;
-            }
-            for next in g.nbrs(pos) {
-                let visited = match g.map.tiles.index_of(next) {
-                    Some(index) => seen[index],
-                    None => landmass.contains(&next),
-                };
-                if visited {
+            .map(|city| city.pos)?;
+        let tiles = g.map.tiles.values().as_slice();
+        let home_index = g.map.tiles.index_of(home)?;
+        let mut landmass = crate::world::TileBits::with_capacity(tiles.len());
+        landmass.insert(home_index);
+        let mut frontier = Vec::with_capacity(64);
+        frontier.push(home_index);
+        while let Some(index) = frontier.pop() {
+            for &next in g.map.neighbor_indices(index).as_slice() {
+                let next = next as usize;
+                if landmass.contains(next) {
                     continue;
                 }
-                if g.map
-                    .get(next)
-                    .is_some_and(|tile| !g.rules.is_unknown(tile) && !g.rules.is_water(tile))
-                {
-                    frontier.push_back(next);
+                let terrain = &g.rules.terrains[tiles[next].terrain];
+                if !terrain.unknown && !terrain.water {
+                    landmass.insert(next);
+                    frontier.push(next);
                 }
             }
         }
-        landmass
+        Some(landmass)
+    }
+
+    /// The connected dry ground underneath the Palace city. `Tile::continent`
+    /// is a map-script annotation and can be absent or split a single island,
+    /// so these genes use the map's actual dry-land connectivity instead.
+    #[cfg(test)]
+    pub(crate) fn capital_landmass(g: &Game, pid: usize) -> BTreeSet<Pos> {
+        let Some(bits) = Self::capital_landmass_bits(g, pid) else {
+            return BTreeSet::new();
+        };
+        let tiles = g.map.tiles.values().as_slice();
+        bits.iter().map(|index| tiles[index].pos).collect()
     }
 
     fn trader_step(&self, g: &mut Game, pid: usize, uid: u32) -> bool {
