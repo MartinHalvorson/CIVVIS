@@ -7087,6 +7087,16 @@ pub const GENES: &[Gene] = &[
     // seat until every governed city is Loyal. See
     // `advanced/praetorium_holds_until_loyal.rs`.
     Gene { tag: "praetorium-holds-until-loyal", field: "praetorium_holds_until_loyal", kind: Kind::OptIn, enable: AdvancedAi::enable_praetorium_holds_until_loyal, disable: AdvancedAi::disable_praetorium_holds_until_loyal },
+    // Live T12 Online 2026-12-13..14: King Georgia (civvis-t12-20261214T011135Z)
+    // missed the 4th Prophet at 29/30 after a Slinger preempted its invested
+    // Holy Site at t14 and `religion-seat-third-city-first` displaced Prayers
+    // at t19; Prince Khmer (civvis-t12-20261214T012549Z) missed all four after
+    // `plan.threatened_city` let a Settler and Monument delay the Holy Site
+    // nine turns past Astrology; Deity Matthias (civvis-t12-20261213T094432Z)
+    // paused Prayers for a 7-turn Settler at t29 with 2/4 religions gone. Keeps
+    // the first Holy Site and Prayers ahead of opening distractions while the
+    // Prophet race is open. See `advanced/prophet_race_holds_the_queue.rs`.
+    Gene { tag: "prophet-race-holds-the-queue", field: "prophet_race_holds_the_queue", kind: Kind::OptIn, enable: AdvancedAi::enable_prophet_race_holds_the_queue, disable: AdvancedAi::disable_prophet_race_holds_the_queue },
     // Live T11 2026-12-04/05 (84 games): 55-59% of our city-turns from t60
     // stood Displeased or worse (-10% every yield), 68% of them exactly one
     // Amenity short. Retainers (+1 in a garrisoned city) was slotted in 137
