@@ -16,15 +16,93 @@
 
 use super::*;
 use crate::shared_sort::SharedSort;
+use std::sync::OnceLock;
+
+#[derive(Clone, Copy)]
+struct PurchaseNames {
+    spy: Name,
+    warrior_monk: Name,
+    rock_band: Name,
+    naturalist: Name,
+    nihang: Name,
+    inquisitor: Name,
+    settler: Name,
+    builder: Name,
+    trader: Name,
+    archaeologist: Name,
+    holy_site: Name,
+    city_center: Name,
+    government_plaza: Name,
+    campus: Name,
+    theater_square: Name,
+    military_academy: Name,
+    seaport: Name,
+    ikanda: Name,
+    faith_purchase_districts: Name,
+    gold_purchase_districts: Name,
+    faith_purchase_science_culture_buildings: Name,
+    faith_purchase_land_units: Name,
+    corps_fleets: Name,
+    armies_armadas: Name,
+    naval_formation_civic_mercantilism: Name,
+    mercantilism: Name,
+    land_corps_civic_mercenaries: Name,
+    mercenaries: Name,
+    land_army_civic_nationalism: Name,
+    nationalism: Name,
+}
+
+impl PurchaseNames {
+    #[inline]
+    fn get() -> &'static Self {
+        static NAMES: OnceLock<PurchaseNames> = OnceLock::new();
+        NAMES.get_or_init(|| Self {
+            spy: crate::name!("spy"),
+            warrior_monk: crate::name!("warrior_monk"),
+            rock_band: crate::name!("rock_band"),
+            naturalist: crate::name!("naturalist"),
+            nihang: crate::name!("nihang"),
+            inquisitor: crate::name!("inquisitor"),
+            settler: crate::name!("settler"),
+            builder: crate::name!("builder"),
+            trader: crate::name!("trader"),
+            archaeologist: crate::name!("archaeologist"),
+            holy_site: crate::name!("holy_site"),
+            city_center: crate::name!("city_center"),
+            government_plaza: crate::name!("government_plaza"),
+            campus: crate::name!("campus"),
+            theater_square: crate::name!("theater_square"),
+            military_academy: crate::name!("military_academy"),
+            seaport: crate::name!("seaport"),
+            ikanda: crate::name!("ikanda"),
+            faith_purchase_districts: crate::name!("faith_purchase_districts"),
+            gold_purchase_districts: crate::name!("gold_purchase_districts"),
+            faith_purchase_science_culture_buildings: crate::name!(
+                "faith_purchase_science_culture_buildings"
+            ),
+            faith_purchase_land_units: crate::name!("faith_purchase_land_units"),
+            corps_fleets: crate::name!("corps_fleets"),
+            armies_armadas: crate::name!("armies_armadas"),
+            naval_formation_civic_mercantilism: crate::name!("naval_formation_civic_mercantilism"),
+            mercantilism: crate::name!("mercantilism"),
+            land_corps_civic_mercenaries: crate::name!("land_corps_civic_mercenaries"),
+            mercenaries: crate::name!("mercenaries"),
+            land_army_civic_nationalism: crate::name!("land_army_civic_nationalism"),
+            nationalism: crate::name!("nationalism"),
+        })
+    }
+}
 
 #[cfg(test)]
 mod building_quote_tests;
 
 struct PurchasePrefilter {
+    tech_civic_bits: Option<(u128, u128)>,
     annexes_tiles: bool,
     plot_r12_cost: f64,
     plot_r3_cost: f64,
     has_lahore: bool,
+    has_valletta: bool,
     has_warrior_monks: bool,
     has_monumentality: bool,
     has_faith_land_combat: bool,
@@ -38,6 +116,9 @@ struct PurchasePrefilter {
     any_sea_formation: bool,
     has_inquisition: bool,
     blocked_purchases_empty: bool,
+    host_purchasable_empty: bool,
+    host_plot_purchases_empty: bool,
+    fast_unit_production_gate: bool,
 }
 
 impl PurchasePrefilter {
@@ -590,7 +671,9 @@ impl Game {
     }
 
     fn purchase_prefilter(&self, pid: usize) -> PurchasePrefilter {
+        let names = PurchaseNames::get();
         let p = &self.players[pid];
+        let tech_civic_bits = self.player_tech_civic_bits(pid);
         let annexes_tiles = self.annexes_tiles_with_own_yields(pid);
         let (plot_r12_cost, plot_r3_cost) = if annexes_tiles {
             (
@@ -601,6 +684,7 @@ impl Game {
             (f64::INFINITY, f64::INFINITY)
         };
         let has_lahore = self.grants_city_state_unique_bonus(pid, "Lahore");
+        let has_valletta = self.grants_city_state_unique_bonus(pid, "Valletta");
         let has_warrior_monks = self.player_has_warrior_monks_belief(pid);
         let has_monumentality = self.dedication_active(pid, "monumentality");
         let has_faith_land_combat = p.government.as_deref() == Some("theocracy")
@@ -608,28 +692,26 @@ impl Game {
                 .cities
                 .values()
                 .filter(|city| city.owner == pid)
-                .any(|city| {
-                    self.city_building_effect(city, crate::name!("faith_purchase_land_units")) > 0.0
-                });
-        let has_corps_std = self.tree_effect(pid, crate::name!("corps_fleets")) > 0.0;
-        let has_armies_std = self.tree_effect(pid, crate::name!("armies_armadas")) > 0.0;
-        let has_naval_fleet_civic =
-            self.civ_effect(pid, crate::name!("naval_formation_civic_mercantilism")) > 0.0
-                && p.civics.contains(&crate::name!("mercantilism"));
-        let has_land_corps_civic =
-            self.civ_effect(pid, crate::name!("land_corps_civic_mercenaries")) > 0.0
-                && p.civics.contains(&crate::name!("mercenaries"));
-        let has_land_army_civic = self.civ_effect(pid, crate::name!("land_army_civic_nationalism"))
+                .any(|city| self.city_building_effect(city, names.faith_purchase_land_units) > 0.0);
+        let has_corps_std = self.tree_effect(pid, names.corps_fleets) > 0.0;
+        let has_armies_std = self.tree_effect(pid, names.armies_armadas) > 0.0;
+        let has_naval_fleet_civic = self.civ_effect(pid, names.naval_formation_civic_mercantilism)
             > 0.0
-            && p.civics.contains(&crate::name!("nationalism"));
+            && self.has_civic_with_bits(pid, tech_civic_bits, names.mercantilism);
+        let has_land_corps_civic = self.civ_effect(pid, names.land_corps_civic_mercenaries) > 0.0
+            && self.has_civic_with_bits(pid, tech_civic_bits, names.mercenaries);
+        let has_land_army_civic = self.civ_effect(pid, names.land_army_civic_nationalism) > 0.0
+            && self.has_civic_with_bits(pid, tech_civic_bits, names.nationalism);
         let any_land_formation =
             has_corps_std || has_armies_std || has_land_corps_civic || has_land_army_civic;
         let any_sea_formation = has_corps_std || has_armies_std || has_naval_fleet_civic;
         PurchasePrefilter {
+            tech_civic_bits,
             annexes_tiles,
             plot_r12_cost,
             plot_r3_cost,
             has_lahore,
+            has_valletta,
             has_warrior_monks,
             has_monumentality,
             has_faith_land_combat,
@@ -643,6 +725,11 @@ impl Game {
             any_sea_formation,
             has_inquisition: p.counters.get("inquisition").copied().unwrap_or(0) > 0,
             blocked_purchases_empty: self.blocked_purchases.is_empty(),
+            host_purchasable_empty: self.host_purchasable.is_empty(),
+            host_plot_purchases_empty: self.host_plot_purchases.is_empty(),
+            fast_unit_production_gate: !self.is_arena()
+                && self.blocked_production.is_empty()
+                && self.host_buildable.is_empty(),
         }
     }
 
@@ -662,10 +749,18 @@ impl Game {
         cache_unit_prices: bool,
         prefilter: &PurchasePrefilter,
     ) -> (Vec<Action>, Vec<Action>) {
+        let names = PurchaseNames::get();
         let p = &self.players[pid];
         let city = &self.cities[&cid];
         let mut purchases = Vec::new();
         self.push_legal_plot_purchases_with(pid, cid, prefilter, &mut purchases);
+
+        // Precompute this city's district families once so building, faith,
+        // and Holy Site checks avoid repeated BTreeMap walks over districts.
+        let mut city_district_families: Vec<Name> = Vec::with_capacity(city.districts.len());
+        for &district in city.districts.keys() {
+            city_district_families.push(self.district_family(district));
+        }
 
         // A purchase menu does not need the complete production catalog. The
         // building and unit purchase quotes repeat the same `can_produce`
@@ -676,20 +771,36 @@ impl Game {
         // A host quote takes precedence even for an item locked in the
         // model. Without a host menu the Gold quote rejects wonders and
         // requires can_produce, including the building's unlocks.
-        let host_menu = self.host_purchasable.contains_key(&cid);
+        let host_menu =
+            !prefilter.host_purchasable_empty && self.host_purchasable.contains_key(&cid);
+        let player_society_none = p.secret_society.is_none();
         for (building, spec) in &self.rules.buildings {
-            if !host_menu
-                && (spec.wonder
+            if !host_menu {
+                if spec.wonder
                     || spec.purchase_only
-                    || city.buildings.contains(building)
-                    || spec.district.as_deref() == Some("government_plaza")
-                    || !self.unlocked(pid, &spec.tech, &spec.civic)
-                    || spec.district.is_some_and(|district| {
-                        let family = self.district_family(district);
-                        family != "city_center" && !self.city_has_district_family(city, family)
-                    }))
-            {
-                continue;
+                    || (!spec.buildable && player_society_none)
+                    || !self.unlocked_with_bits(
+                        pid,
+                        prefilter.tech_civic_bits,
+                        &spec.tech,
+                        &spec.civic,
+                    )
+                    || spec.unique_to.as_deref().is_some_and(|civ| civ != p.civ)
+                {
+                    continue;
+                }
+                if let Some(district) = spec.district {
+                    if district == names.government_plaza {
+                        continue;
+                    }
+                    let family = self.district_family(district);
+                    if family != names.city_center && !city_district_families.contains(&family) {
+                        continue;
+                    }
+                }
+                if city.buildings.contains(building) {
+                    continue;
+                }
             }
             if self
                 .building_gold_purchase_cost(pid, cid, building)
@@ -703,10 +814,8 @@ impl Game {
             }
         }
 
-        let faith_districts =
-            self.governor_effect(pid, cid, crate::name!("faith_purchase_districts")) > 0.0;
-        let gold_districts =
-            self.governor_effect(pid, cid, crate::name!("gold_purchase_districts")) > 0.0;
+        let faith_districts = self.governor_effect(pid, cid, names.faith_purchase_districts) > 0.0;
+        let gold_districts = self.governor_effect(pid, cid, names.gold_purchase_districts) > 0.0;
         if faith_districts || gold_districts {
             let producible = self.producible_items(pid, cid);
             for item in &producible {
@@ -749,19 +858,21 @@ impl Game {
         }
 
         let land_combat_slot_open = self.land_combat_purchase_slot_open(pid, city);
-        let has_holy_site = self.city_has_district_family(city, crate::name!("holy_site"));
+        let has_holy_site = city_district_families.contains(&names.holy_site);
         let has_city_religion = has_holy_site && self.city_religion(city).is_some();
         let formations_land = !p.is_minor
             && prefilter.any_land_formation
-            && (self.city_has_building_family(city, crate::name!("military_academy"))
+            && (self.city_has_building_family(city, names.military_academy)
                 || city.districts.iter().any(|(district, position)| {
-                    district == "ikanda" && self.district_is_active(city, district, *position)
+                    *district == names.ikanda && self.district_is_active(city, district, *position)
                 }));
         let formations_sea = !p.is_minor
             && prefilter.any_sea_formation
-            && self.city_has_building_family(city, crate::name!("seaport"));
+            && self.city_has_building_family(city, names.seaport);
+        let mut coastal_cache: Option<bool> = None;
+        let city_owned = city.owner == pid;
 
-        for (unit, spec) in &self.rules.units {
+        for (&unit, spec) in &self.rules.units {
             // A kind this player has not unlocked prices to `None` on every
             // branch of `unit_purchase_cost_for_formation_uncached` — the
             // ordinary branch through `can_produce`, the religious, Warrior
@@ -774,17 +885,17 @@ impl Game {
             // locked at any moment of a game.
             // A Spy is never bought: the derivation refuses it before it
             // reads anything, at every formation and in either currency.
-            if unit == "spy" {
+            if unit == names.spy {
                 continue;
             }
             let religious = spec.class == "religious";
-            let warrior_monk = unit == "warrior_monk";
-            let rock_band = unit == "rock_band";
-            let naturalist = unit == "naturalist";
-            let is_nihang = unit == "nihang";
+            let warrior_monk = unit == names.warrior_monk;
+            let rock_band = unit == names.rock_band;
+            let naturalist = unit == names.naturalist;
+            let is_nihang = unit == names.nihang;
             let special_faith = religious || warrior_monk || rock_band || naturalist;
             let host_priced = if host_menu && !is_nihang {
-                let plain = Item::Unit { unit: *unit };
+                let plain = Item::Unit { unit };
                 ["gold", "faith"].iter().any(|currency| {
                     matches!(
                         self.host_purchase_price(cid, &plain, currency),
@@ -799,23 +910,25 @@ impl Game {
                     continue;
                 }
             } else if !host_priced {
+                if !self.unlocked_with_bits(pid, prefilter.tech_civic_bits, &spec.tech, &spec.civic)
+                {
+                    continue;
+                }
                 if warrior_monk && !prefilter.has_warrior_monks {
                     continue;
                 }
                 if religious
-                    && (!has_city_religion || (unit == "inquisitor" && !prefilter.has_inquisition))
+                    && (!has_city_religion
+                        || (unit == names.inquisitor && !prefilter.has_inquisition))
                 {
                     continue;
                 }
-                if unit == "settler" && city.pop < 2 {
+                if unit == names.settler && city.pop < 2 {
                     continue;
                 }
                 let is_land_military = spec.class == "military"
                     && !matches!(spec.domain.as_deref(), Some("sea" | "air"));
                 if is_land_military && !land_combat_slot_open {
-                    continue;
-                }
-                if !self.unlocked(pid, &spec.tech, &spec.civic) {
                     continue;
                 }
                 // The ordinary branch refuses a kind this city cannot
@@ -824,8 +937,28 @@ impl Game {
                 // `can_produce` here answers all six derivations. The
                 // religious, Warrior Monk, Rock Band and Naturalist
                 // branches never ask it and are left to price themselves.
-                if !special_faith && !self.can_produce(pid, cid, &Item::Unit { unit: *unit }) {
-                    continue;
+                if !special_faith {
+                    let ok = if prefilter.fast_unit_production_gate && city_owned {
+                        let coastal_hint = (spec.domain.as_deref() == Some("sea")).then(|| {
+                            *coastal_cache.get_or_insert_with(|| self.city_is_coastal(city))
+                        });
+                        self.can_produce_unit_spec_with_bits(
+                            pid,
+                            cid,
+                            city,
+                            unit,
+                            spec,
+                            true,
+                            0.0,
+                            coastal_hint,
+                            prefilter.tech_civic_bits,
+                        )
+                    } else {
+                        self.can_produce(pid, cid, &Item::Unit { unit })
+                    };
+                    if !ok {
+                        continue;
+                    }
                 }
             }
             let can_gold = host_menu || (!special_faith && !is_nihang);
@@ -833,10 +966,10 @@ impl Game {
                 || special_faith
                 || (is_nihang && prefilter.has_lahore)
                 || (prefilter.has_monumentality
-                    && matches!(
-                        unit.as_str(),
-                        "builder" | "settler" | "trader" | "archaeologist"
-                    ))
+                    && (unit == names.builder
+                        || unit == names.settler
+                        || unit == names.trader
+                        || unit == names.archaeologist))
                 || (prefilter.has_faith_land_combat
                     && spec.class == "military"
                     && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
@@ -867,16 +1000,26 @@ impl Game {
                 }
                 if can_gold && (formation == 0 || !special_faith) {
                     let cost = if cache_unit_prices {
-                        self.unit_purchase_cost_for_formation(pid, cid, unit, formation, "gold")
+                        self.unit_purchase_cost_for_formation(
+                            pid,
+                            cid,
+                            unit.as_str(),
+                            formation,
+                            "gold",
+                        )
                     } else {
                         self.unit_purchase_cost_for_formation_uncached(
-                            pid, cid, unit, formation, "gold",
+                            pid,
+                            cid,
+                            unit.as_str(),
+                            formation,
+                            "gold",
                         )
                     };
                     if cost.is_some_and(|cost| p.gold + f64::EPSILON >= cost) {
                         purchases.push(Action::Buy {
                             city: cid,
-                            unit: *unit,
+                            unit,
                             formation,
                             currency: "gold".to_string(),
                         });
@@ -884,16 +1027,26 @@ impl Game {
                 }
                 if can_faith {
                     let cost = if cache_unit_prices {
-                        self.unit_purchase_cost_for_formation(pid, cid, unit, formation, "faith")
+                        self.unit_purchase_cost_for_formation(
+                            pid,
+                            cid,
+                            unit.as_str(),
+                            formation,
+                            "faith",
+                        )
                     } else {
                         self.unit_purchase_cost_for_formation_uncached(
-                            pid, cid, unit, formation, "faith",
+                            pid,
+                            cid,
+                            unit.as_str(),
+                            formation,
+                            "faith",
                         )
                     };
                     if cost.is_some_and(|cost| p.faith + f64::EPSILON >= cost) {
                         purchases.push(Action::Buy {
                             city: cid,
-                            unit: *unit,
+                            unit,
                             formation,
                             currency: "faith".to_string(),
                         });
@@ -924,7 +1077,14 @@ impl Game {
                     }
                 }
             }
-            self.push_faith_building_purchases(pid, cid, &mut empire);
+            self.push_faith_building_purchases_with(
+                pid,
+                cid,
+                host_menu,
+                prefilter.has_valletta,
+                &city_district_families,
+                &mut empire,
+            );
         }
         if !prefilter.blocked_purchases_empty {
             purchases.retain(|action| !self.purchase_action_is_blocked(action));
@@ -936,25 +1096,77 @@ impl Game {
     /// Narrow the catalogue once per city. The original quote still decides
     /// eligibility, prerequisites and price in both action menus.
     fn push_faith_building_purchases(&self, pid: usize, cid: u32, acts: &mut Vec<Action>) {
+        let host_menu =
+            !self.host_purchasable.is_empty() && self.host_purchasable.contains_key(&cid);
+        let has_valletta = self.grants_city_state_unique_bonus(pid, "Valletta");
+        let city_district_families: Vec<Name> = self
+            .cities
+            .get(&cid)
+            .map(|city| {
+                city.districts
+                    .keys()
+                    .map(|&district| self.district_family(district))
+                    .collect()
+            })
+            .unwrap_or_default();
+        self.push_faith_building_purchases_with(
+            pid,
+            cid,
+            host_menu,
+            has_valletta,
+            &city_district_families,
+            acts,
+        );
+    }
+
+    fn push_faith_building_purchases_with(
+        &self,
+        pid: usize,
+        cid: u32,
+        host_menu: bool,
+        has_valletta: bool,
+        city_district_families: &[Name],
+        acts: &mut Vec<Action>,
+    ) {
+        let names = PurchaseNames::get();
+        let Some(city) = self.cities.get(&cid) else {
+            return;
+        };
         // The host and Valletta can offer buildings without a majority
         // religion. Otherwise only Jesuit Education and Worship can pay.
-        let worship_only = if self.host_purchasable.contains_key(&cid)
-            || self.grants_city_state_unique_bonus(pid, "Valletta")
-        {
+        let worship_only = if host_menu || has_valletta {
             false
         } else {
-            let Some(religion) = self.cities.get(&cid).and_then(|c| self.city_religion(c)) else {
+            let Some(religion) = self.city_religion(city) else {
                 return;
             };
-            self.religion_belief_effect(
-                religion,
-                crate::name!("faith_purchase_science_culture_buildings"),
-            ) <= 0.0
+            self.religion_belief_effect(religion, names.faith_purchase_science_culture_buildings)
+                <= 0.0
         };
         let faith = self.players[pid].faith;
         for (building, spec) in &self.rules.buildings {
             if worship_only && spec.worship_belief.is_none() {
                 continue;
+            }
+            if city.buildings.contains(building) {
+                continue;
+            }
+            if !host_menu {
+                if let Some(district) = spec.district {
+                    let family = self.district_family(district);
+                    if family != names.city_center && !city_district_families.contains(&family) {
+                        continue;
+                    }
+                    if !has_valletta
+                        && spec.worship_belief.is_none()
+                        && family != names.campus
+                        && family != names.theater_square
+                    {
+                        continue;
+                    }
+                } else if !has_valletta && spec.worship_belief.is_none() {
+                    continue;
+                }
             }
             if self
                 .building_faith_purchase_cost(pid, cid, building)
@@ -989,7 +1201,7 @@ impl Game {
         if city.owner != pid {
             return;
         }
-        if self.host_plot_purchases.contains_key(&cid) {
+        if !prefilter.host_plot_purchases_empty && self.host_plot_purchases.contains_key(&cid) {
             let mut plots = self
                 .wdisk(city.pos, 3)
                 .into_iter()

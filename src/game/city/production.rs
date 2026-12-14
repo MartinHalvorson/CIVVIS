@@ -18,6 +18,70 @@
 
 use super::*;
 use crate::shared_sort::SharedSort;
+use std::sync::OnceLock;
+
+#[derive(Clone, Copy)]
+struct ProductionNames {
+    rock_band: Name,
+    naturalist: Name,
+    settler: Name,
+    spy: Name,
+    no_settling: Name,
+    city_center: Name,
+    urban_defenses: Name,
+    protect_coastal_lowlands: Name,
+    requires_river_city: Name,
+    requires_fresh_water_city: Name,
+    requires_hermetic_order: Name,
+    requires_owls_of_minerva: Name,
+    requires_voidsingers: Name,
+    repair_outer_defenses: Name,
+    repair_encampment: Name,
+    spaceport: Name,
+    flood_barrier: Name,
+    corps_fleets: Name,
+    armies_armadas: Name,
+    naval_formation_civic_mercantilism: Name,
+    mercantilism: Name,
+    land_corps_civic_mercenaries: Name,
+    mercenaries: Name,
+    land_army_civic_nationalism: Name,
+    nationalism: Name,
+}
+
+impl ProductionNames {
+    #[inline]
+    fn get() -> &'static Self {
+        static NAMES: OnceLock<ProductionNames> = OnceLock::new();
+        NAMES.get_or_init(|| Self {
+            rock_band: crate::name!("rock_band"),
+            naturalist: crate::name!("naturalist"),
+            settler: crate::name!("settler"),
+            spy: crate::name!("spy"),
+            no_settling: crate::name!("no_settling"),
+            city_center: crate::name!("city_center"),
+            urban_defenses: crate::name!("urban_defenses"),
+            protect_coastal_lowlands: crate::name!("protect_coastal_lowlands"),
+            requires_river_city: crate::name!("requires_river_city"),
+            requires_fresh_water_city: crate::name!("requires_fresh_water_city"),
+            requires_hermetic_order: crate::name!("requires_hermetic_order"),
+            requires_owls_of_minerva: crate::name!("requires_owls_of_minerva"),
+            requires_voidsingers: crate::name!("requires_voidsingers"),
+            repair_outer_defenses: crate::name!("repair_outer_defenses"),
+            repair_encampment: crate::name!("repair_encampment"),
+            spaceport: crate::name!("spaceport"),
+            flood_barrier: crate::name!("flood_barrier"),
+            corps_fleets: crate::name!("corps_fleets"),
+            armies_armadas: crate::name!("armies_armadas"),
+            naval_formation_civic_mercantilism: crate::name!("naval_formation_civic_mercantilism"),
+            mercantilism: crate::name!("mercantilism"),
+            land_corps_civic_mercenaries: crate::name!("land_corps_civic_mercenaries"),
+            mercenaries: crate::name!("mercenaries"),
+            land_army_civic_nationalism: crate::name!("land_army_civic_nationalism"),
+            nationalism: crate::name!("nationalism"),
+        })
+    }
+}
 
 #[cfg(test)]
 mod progress_cost_tests;
@@ -488,7 +552,7 @@ impl Game {
     }
 
     #[inline]
-    fn city_is_coastal(&self, city: &City) -> bool {
+    pub(in crate::game) fn city_is_coastal(&self, city: &City) -> bool {
         self.nbrs(city.pos).iter().any(|position| {
             self.map
                 .get(*position)
@@ -501,10 +565,11 @@ impl Game {
         if spec.effects.is_empty() {
             return None;
         }
+        let names = ProductionNames::get();
         for (effect, society) in [
-            (crate::name!("requires_hermetic_order"), "hermetic_order"),
-            (crate::name!("requires_owls_of_minerva"), "owls_of_minerva"),
-            (crate::name!("requires_voidsingers"), "voidsingers"),
+            (names.requires_hermetic_order, "hermetic_order"),
+            (names.requires_owls_of_minerva, "owls_of_minerva"),
+            (names.requires_voidsingers, "voidsingers"),
         ] {
             if spec.effects.get_name(effect).unwrap_or(0.0) > 0.0 {
                 return Some(society);
@@ -525,21 +590,42 @@ impl Game {
         resource_credit: f64,
         coastal_hint: Option<bool>,
     ) -> bool {
+        let bits = self.player_tech_civic_bits(pid);
+        self.can_produce_unit_spec_with_bits(
+            pid,
+            cid,
+            city,
+            unit,
+            spec,
+            check_obsolete,
+            resource_credit,
+            coastal_hint,
+            bits,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(in crate::game) fn can_produce_unit_spec_with_bits(
+        &self,
+        pid: usize,
+        cid: u32,
+        city: &City,
+        unit: Name,
+        spec: &crate::rules::UnitSpec,
+        check_obsolete: bool,
+        resource_credit: f64,
+        coastal_hint: Option<bool>,
+        tech_civic_bits: Option<(u128, u128)>,
+    ) -> bool {
+        let names = ProductionNames::get();
         if !spec.buildable
             || spec.class == "religious"
-            || unit == crate::name!("rock_band")
-            || unit == crate::name!("naturalist")
+            || unit == names.rock_band
+            || unit == names.naturalist
         {
             return false;
         }
-        // A city-state is permanently one city. This is an engine rule rather
-        // than an AI preference so captured, granted, and externally commanded
-        // minor Settlers cannot turn it into an ordinary empire.
-        if unit == crate::name!("settler")
-            && (self.players[pid].is_minor
-                || self.policy_effect(pid, crate::name!("no_settling")) > 0.0
-                || city.pop < 2)
-        {
+        if !self.unlocked_with_bits(pid, tech_civic_bits, &spec.tech, &spec.civic) {
             return false;
         }
         if spec
@@ -549,7 +635,14 @@ impl Game {
         {
             return false;
         }
-        if !self.unlocked(pid, &spec.tech, &spec.civic) {
+        // A city-state is permanently one city. This is an engine rule rather
+        // than an AI preference so captured, granted, and externally commanded
+        // minor Settlers cannot turn it into an ordinary empire.
+        if unit == names.settler
+            && (self.players[pid].is_minor
+                || city.pop < 2
+                || self.policy_effect(pid, names.no_settling) > 0.0)
+        {
             return false;
         }
         if spec.domain.as_deref() == Some("sea") {
@@ -571,10 +664,18 @@ impl Game {
         if self.player_unit_replacement(pid, unit) != unit {
             return false;
         }
-        if check_obsolete && self.unit_is_obsolete(pid, unit) {
-            return false;
+        if check_obsolete {
+            if spec
+                .obsolete_tech
+                .is_some_and(|tech| self.has_tech_with_bits(pid, tech_civic_bits, tech))
+            {
+                return false;
+            }
+            if self.unit_is_obsolete(pid, unit) {
+                return false;
+            }
         }
-        if unit == crate::name!("spy") {
+        if unit == names.spy {
             // Counts mirrored `UNIT_SPY` units too — see `spy_agents`.
             let existing = self.spy_agents(pid);
             // Spies queued in the empire's OTHER cities. A `Produce` order
@@ -1319,6 +1420,13 @@ impl Game {
             }
             true
         };
+        let names = ProductionNames::get();
+        let tech_civic_bits = self.player_tech_civic_bits(pid);
+        let player_civ = player.civ.as_str();
+        let mut uses_civ6_cache: Option<bool> = None;
+        let mut owns_civ_unique = |civ: &str| -> bool {
+            civ == player_civ && *uses_civ6_cache.get_or_insert_with(|| self.uses_civ6_content(pid))
+        };
         let mut coastal_cache: Option<bool> = None;
         let mut is_coastal =
             || -> bool { *coastal_cache.get_or_insert_with(|| self.city_is_coastal(city)) };
@@ -1326,8 +1434,33 @@ impl Game {
         // Every formation needs one of these, even a paused order with
         // resources already committed. Such an order can still qualify
         // when a fresh single unit would fail its own check.
-        let formations_land = !player.is_minor && self.has_formation_infrastructure(city, false);
-        let formations_sea = !player.is_minor && self.has_formation_infrastructure(city, true);
+        let formations_land_infra =
+            !player.is_minor && self.has_formation_infrastructure(city, false);
+        let formations_sea_infra =
+            !player.is_minor && self.has_formation_infrastructure(city, true);
+        let (land_corps_ok, land_army_ok, sea_fleet_ok, sea_armada_ok) =
+            if formations_land_infra || formations_sea_infra {
+                let has_corps_std = self.tree_effect(pid, names.corps_fleets) > 0.0;
+                let has_armies_std = self.tree_effect(pid, names.armies_armadas) > 0.0;
+                let land_corps = formations_land_infra
+                    && (has_corps_std
+                        || (self.civ_effect(pid, names.land_corps_civic_mercenaries) > 0.0
+                            && self.has_civic_with_bits(pid, tech_civic_bits, names.mercenaries)));
+                let land_army = formations_land_infra
+                    && (has_armies_std
+                        || (self.civ_effect(pid, names.land_army_civic_nationalism) > 0.0
+                            && self.has_civic_with_bits(pid, tech_civic_bits, names.nationalism)));
+                let sea_mercantilism = formations_sea_infra
+                    && self.civ_effect(pid, names.naval_formation_civic_mercantilism) > 0.0
+                    && self.has_civic_with_bits(pid, tech_civic_bits, names.mercantilism);
+                let sea_fleet = formations_sea_infra && (has_corps_std || sea_mercantilism);
+                let sea_armada = formations_sea_infra && (has_armies_std || sea_mercantilism);
+                (land_corps, land_army, sea_fleet, sea_armada)
+            } else {
+                (false, false, false, false)
+            };
+        let formations_land = land_corps_ok || land_army_ok;
+        let formations_sea = sea_fleet_ok || sea_armada_ok;
         let has_commitments = !city.strategic_resource_commitments.is_empty();
         let city_owned = city.owner == pid;
         for (&name, spec) in &self.rules.units {
@@ -1338,7 +1471,17 @@ impl Game {
                 && {
                     let coastal_hint =
                         (spec.domain.as_deref() == Some("sea")).then(&mut is_coastal);
-                    self.can_produce_unit_spec(pid, cid, city, name, spec, true, 0.0, coastal_hint)
+                    self.can_produce_unit_spec_with_bits(
+                        pid,
+                        cid,
+                        city,
+                        name,
+                        spec,
+                        true,
+                        0.0,
+                        coastal_hint,
+                        tech_civic_bits,
+                    )
                 };
             if unit_ok {
                 items.push(unit_item);
@@ -1358,7 +1501,14 @@ impl Game {
                 continue;
             }
             for formation in 1..=2 {
-                if !self.formation_unlocked(pid, name.as_str(), formation) {
+                let tier_ok = match (naval, formation) {
+                    (false, 1) => land_corps_ok,
+                    (false, 2) => land_army_ok,
+                    (true, 1) => sea_fleet_ok,
+                    (true, 2) => sea_armada_ok,
+                    _ => false,
+                };
+                if !tier_ok {
                     continue;
                 }
                 let formation_item = Item::Formation {
@@ -1373,7 +1523,9 @@ impl Game {
                 let committed =
                     has_commitments && self.unit_resource_is_committed(cid, &formation_item);
                 if !unit_ok
-                    && !(committed && spec.buildable && self.unlocked(pid, &spec.tech, &spec.civic))
+                    && !(committed
+                        && spec.buildable
+                        && self.unlocked_with_bits(pid, tech_civic_bits, &spec.tech, &spec.civic))
                 {
                     continue;
                 }
@@ -1402,13 +1554,16 @@ impl Game {
         // Precompute city/player invariants once for the building catalogue.
         let player_society = player.secret_society.as_deref();
         let mut active_district_families: Vec<Name> = Vec::with_capacity(city.districts.len());
+        let mut project_active_districts: Vec<Name> = Vec::with_capacity(city.districts.len());
         for (&built, &position) in &city.districts {
-            if self.district_is_active(city, built, position)
-                && !self.unit_ids_at(position).iter().any(|unit| {
+            if self.district_is_active(city, built, position) {
+                let family = self.district_family(built);
+                project_active_districts.push(family);
+                if !self.unit_ids_at(position).iter().any(|unit| {
                     self.units[unit].owner != pid && self.is_at_war(pid, self.units[unit].owner)
-                })
-            {
-                active_district_families.push(self.district_family(built));
+                }) {
+                    active_district_families.push(family);
+                }
             }
         }
         let mut built_families: Vec<Name> = Vec::with_capacity(city.buildings.len() * 2);
@@ -1431,7 +1586,7 @@ impl Game {
             let owned = candidate
                 .unique_to
                 .as_deref()
-                .is_some_and(|owner| self.owns_civ_unique(pid, owner))
+                .is_some_and(&mut owns_civ_unique)
                 || player_society
                     .is_some_and(|ps| Self::building_required_society(candidate) == Some(ps));
             if owned {
@@ -1440,7 +1595,7 @@ impl Game {
         }
         let has_congress = !self.active_congress_effects.is_empty();
         let has_host_menu = host_menu.is_some();
-        let city_center = crate::name!("city_center");
+        let city_center = names.city_center;
         let city_has_river = self.map.tiles[&city.pos].has_river();
         let mut max_wall_hp: Option<i32> = None;
         let mut has_urban_defenses: Option<bool> = None;
@@ -1449,13 +1604,11 @@ impl Game {
         for (&name, spec) in &self.rules.buildings {
             if spec.purchase_only
                 || (!spec.buildable && player_society.is_none())
-                || city.buildings.contains(&name)
+                || !self.unlocked_with_bits(pid, tech_civic_bits, &spec.tech, &spec.civic)
                 || spec
                     .unique_to
                     .as_deref()
-                    .is_some_and(|civ| !self.owns_civ_unique(pid, civ))
-                || !self.unlocked(pid, &spec.tech, &spec.civic)
-                || replaced_buildings.contains(&name)
+                    .is_some_and(|civ| !owns_civ_unique(civ))
             {
                 continue;
             }
@@ -1465,6 +1618,11 @@ impl Game {
                 .unwrap_or(city_center);
             if congress_district != city_center
                 && !active_district_families.contains(&congress_district)
+            {
+                continue;
+            }
+            if city.buildings.contains(&name)
+                || (!replaced_buildings.is_empty() && replaced_buildings.contains(&name))
             {
                 continue;
             }
@@ -1484,9 +1642,9 @@ impl Game {
             if !spec.effects.is_empty() {
                 let mut society_blocked = false;
                 for (effect, society) in [
-                    (crate::name!("requires_hermetic_order"), "hermetic_order"),
-                    (crate::name!("requires_owls_of_minerva"), "owls_of_minerva"),
-                    (crate::name!("requires_voidsingers"), "voidsingers"),
+                    (names.requires_hermetic_order, "hermetic_order"),
+                    (names.requires_owls_of_minerva, "owls_of_minerva"),
+                    (names.requires_voidsingers, "voidsingers"),
                 ] {
                     if spec.effects.get_name(effect).unwrap_or(0.0) > 0.0
                         && player_society != Some(society)
@@ -1515,9 +1673,8 @@ impl Game {
                     continue;
                 }
                 if !has_host_menu {
-                    let urban = *has_urban_defenses.get_or_insert_with(|| {
-                        self.tree_effect(pid, crate::name!("urban_defenses")) > 0.0
-                    });
+                    let urban = *has_urban_defenses
+                        .get_or_insert_with(|| self.tree_effect(pid, names.urban_defenses) > 0.0);
                     if urban && self.item_invested_production(cid, &it) <= 0.0 {
                         continue;
                     }
@@ -1526,7 +1683,7 @@ impl Game {
             if !spec.effects.is_empty()
                 && spec
                     .effects
-                    .get_name(crate::name!("protect_coastal_lowlands"))
+                    .get_name(names.protect_coastal_lowlands)
                     .unwrap_or(0.0)
                     > 0.0
                 && !*has_coastal_lowlands
@@ -1543,7 +1700,7 @@ impl Game {
             if !spec.effects.is_empty() {
                 if spec
                     .effects
-                    .get_name(crate::name!("requires_river_city"))
+                    .get_name(names.requires_river_city)
                     .unwrap_or(0.0)
                     > 0.0
                     && !city_has_river
@@ -1552,7 +1709,7 @@ impl Game {
                 }
                 if spec
                     .effects
-                    .get_name(crate::name!("requires_fresh_water_city"))
+                    .get_name(names.requires_fresh_water_city)
                     .unwrap_or(0.0)
                     > 0.0
                 {
@@ -1579,7 +1736,7 @@ impl Game {
         if !player.is_minor {
             let has_host_wonder_sites = !self.host_wonder_sites.is_empty();
             for (&name, spec) in &self.rules.wonders {
-                if !self.unlocked(pid, &spec.tech, &spec.civic) {
+                if !self.unlocked_with_bits(pid, tech_civic_bits, &spec.tech, &spec.civic) {
                     continue;
                 }
                 if !has_host_wonder_sites
@@ -1622,11 +1779,30 @@ impl Game {
         }
         self.push_producible_repairs(pid, cid, &mut items);
         let minor_or_barb = player.is_minor || player.is_barbarian;
-        let repair_outer = crate::name!("repair_outer_defenses");
-        let repair_encamp = crate::name!("repair_encampment");
-        for &name in self.rules.projects.keys() {
-            if minor_or_barb && name != repair_outer && name != repair_encamp {
+        for (&name, spec) in &self.rules.projects {
+            let is_repair = name == names.repair_outer_defenses || name == names.repair_encampment;
+            if minor_or_barb && !is_repair {
                 continue;
+            }
+            if !is_repair {
+                if !self.unlocked_with_bits(pid, tech_civic_bits, &spec.tech, &spec.civic)
+                    || (!spec.repeatable && player.science_projects.contains(name.as_str()))
+                {
+                    continue;
+                }
+                if let Some(district) = spec.district {
+                    let main_ok = district == city_center
+                        || project_active_districts.contains(&self.district_family(district));
+                    let alt_ok = !main_ok
+                        && spec.alternate_districts.iter().any(|alt| {
+                            let alt = Name::new(alt.as_str());
+                            alt == city_center
+                                || project_active_districts.contains(&self.district_family(alt))
+                        });
+                    if !main_ok && !alt_ok {
+                        continue;
+                    }
+                }
             }
             let it = Item::Project { project: name };
             if self.can_produce(pid, cid, &it) {
@@ -1647,7 +1823,7 @@ impl Game {
                 if candidate
                     .unique_to
                     .as_deref()
-                    .is_some_and(|owner| self.owns_civ_unique(pid, owner))
+                    .is_some_and(&mut owns_civ_unique)
                 {
                     replaced_districts.push(base);
                 }
@@ -1655,12 +1831,12 @@ impl Game {
         }
         for (name, spec) in &self.rules.districts {
             if !spec.buildable
+                || !self.unlocked_with_bits(pid, tech_civic_bits, &spec.tech, &spec.civic)
                 || spec
                     .unique_to
                     .as_deref()
-                    .is_some_and(|civ| !self.owns_civ_unique(pid, civ))
-                || !self.unlocked(pid, &spec.tech, &spec.civic)
-                || replaced_districts.contains(name)
+                    .is_some_and(|civ| !owns_civ_unique(civ))
+                || (!replaced_districts.is_empty() && replaced_districts.contains(name))
             {
                 continue;
             }
@@ -1700,8 +1876,8 @@ impl Game {
             // Leave the usual two fresh options in place. In the model,
             // also expose one legal dry Spaceport option to the selectors
             // when the city's unprotected top sites might later flood.
-            let barrier = crate::name!("flood_barrier");
-            let extra_dry_pad = if *name == crate::name!("spaceport")
+            let barrier = names.flood_barrier;
+            let extra_dry_pad = if *name == names.spaceport
                 && self.host_observed.is_empty()
                 && self.victory_conditions.science
                 && !(city.buildings.contains(&barrier)
