@@ -11805,6 +11805,12 @@ pub struct AdvancedAi {
     /// their Monument from the third city, through the Culture lane's claim.
     /// See `advanced/culture_monuments.rs`. Off by default.
     science_seat_monuments: bool,
+    /// `science-seat-builds-the-culture-engine`: once a Science seat has its
+    /// opening Campus core standing, safe Campus-complete cities claim up to
+    /// two Theater Squares and their Amphitheaters ahead of routine filler
+    /// work so mid-game civics reach Communism, Space Race and Globalization.
+    /// See `advanced/science_culture_engine.rs`. Off by default.
+    science_seat_builds_the_culture_engine: bool,
     /// `stacked-shooter-steps-out`: a City Center of ours where a shooter
     /// shares the tile with another of our soldiers, with an enemy soldier in
     /// sight nearby, keeps one shooter and steps the rest beside it, so the
@@ -13274,6 +13280,8 @@ mod culture_pingala_first;
 mod culture_work_purchase;
 /// `curator-sits-with-the-works`: see `advanced/curator_sits_with_the_works.rs`.
 mod curator_sits_with_the_works;
+/// `science-seat-builds-the-culture-engine`: see `advanced/science_culture_engine.rs`.
+mod science_culture_engine;
 
 /// `city-rings-hold-the-one-blow`: see the module.
 mod city_rings_hold_the_one_blow;
@@ -20004,9 +20012,13 @@ impl AdvancedAi {
     fn advanced_great_people(&self, g: &mut Game, pid: usize, strategy: GrandStrategy) {
         let city_count = g.player_city_ids(pid).len() as f64;
         let gold_reserve = (150.0 + 50.0 * city_count).max(self.war_treasury_floor(g, pid));
+        let science_seat = strategy == GrandStrategy::Science
+            || self.active_victory_target(g) == Some(VictoryTarget::Science);
         let idle_faith = self.idle_faith_patronage
-            && g.players[pid].religion.is_none()
-            && g.players[pid].faith >= 600.0;
+            && g.players[pid].faith >= 600.0
+            && (g.players[pid].religion.is_none()
+                || (self.active_victory_target(g) == Some(VictoryTarget::Science)
+                    && !g.victory_conditions.religious));
         // `age-closer`: a few era points short of a Normal Age, every Great
         // Person the bank can carry is worth its moment; the closeness limit
         // below is lifted for both currencies. The reserves stand.
@@ -20112,7 +20124,7 @@ impl AdvancedAi {
             {
                 continue;
             }
-            let live_science_affinity = (strategy == GrandStrategy::Science)
+            let live_science_affinity = science_seat
                 .then(|| Self::science_live_great_person_affinity(g, pid, kind))
                 .flatten();
             // A fully named host offer lets a Science seat make this a real
@@ -20134,9 +20146,11 @@ impl AdvancedAi {
                 | (GrandStrategy::Culture, "writer" | "artist" | "musician")
                 | (GrandStrategy::Diplomacy, "merchant")
                 | (GrandStrategy::Conquest, "general" | "admiral") => 500.0,
+                (_, "scientist") if science_seat => 500.0,
                 (GrandStrategy::Religion, "prophet") if g.players[pid].religion.is_none() => 650.0,
                 (GrandStrategy::Expansion | GrandStrategy::Recovery, "engineer" | "merchant")
                 | (GrandStrategy::Science | GrandStrategy::Culture, "engineer") => 300.0,
+                (_, "engineer") if science_seat => 300.0,
                 // `enter-the-prophet-race-2`: the Prophet is this seat's lane
                 // great person while a slot is still open for it.
                 (_, "prophet") if self.prophet_race_enterable_for(g, pid, self.victory_target) => {
@@ -20145,7 +20159,7 @@ impl AdvancedAi {
                 (_, "prophet") if g.players[pid].religion.is_some() => -1_000.0,
                 _ => 100.0,
             };
-            let affinity = if strategy == GrandStrategy::Science {
+            let affinity = if science_seat {
                 live_science_affinity
                     .map(|value| value * 200.0)
                     .unwrap_or(class_affinity)
@@ -20226,7 +20240,17 @@ impl AdvancedAi {
                     continue;
                 }
                 let opportunity = price / (bank - reserve).max(1.0);
-                let score = (affinity + effect_value) * (1.0 - opportunity.min(0.95));
+                // Spending idle/banked Faith on a core lane Great Person (e.g.,
+                // Carl Sagan, Wernher von Braun, Isaac Newton) is what the
+                // Faith bank exists for; capping the opportunity discount at
+                // 0.35 prevents a cheap off-lane Admiral/General from beating
+                // a decisive lane Great Person that uses most of the bank.
+                let penalty = if currency == "faith" && affinity >= 500.0 {
+                    (opportunity * 0.35).min(0.35)
+                } else {
+                    opportunity.min(0.95)
+                };
+                let score = (affinity + effect_value) * (1.0 - penalty);
                 candidates.push((
                     closes_age,
                     score,
@@ -23700,9 +23724,12 @@ impl AdvancedAi {
             });
             // `culture-seat-theater-first`: the claimed Theater Square finishes
             // while the Culture seat still wants it.
-            let culture_theater_commitment = committed
-                .as_ref()
-                .is_some_and(|(_, item)| self.culture_theater_holds(g, pid, cid, plan, item));
+            // `science-seat-builds-the-culture-engine`: so does a Science
+            // seat's claimed Theater Square or Amphitheater.
+            let culture_theater_commitment = committed.as_ref().is_some_and(|(_, item)| {
+                self.culture_theater_holds(g, pid, cid, plan, item)
+                    || self.science_culture_engine_holds(g, pid, cid, plan, item)
+            });
             // `diplo-seat-wonder-claim`: the claimed Diplomatic-point wonder
             // finishes while the Diplomatic seat still wants it.
             let diplo_wonder_commitment = committed

@@ -3036,6 +3036,9 @@ impl BasicAi {
                             "settler" if !decline_settlers => Some(3),
                             "settler" => None,
                             "builder" => Some(2),
+                            // Traders are plundered via PILLAGE_ROUTE in Civ 6,
+                            // never captured by moving onto their hex.
+                            "trader" => None,
                             _ if matches!(
                                 g.rules.units[other.kind].class.as_str(),
                                 "civilian" | "support"
