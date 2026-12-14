@@ -250,3 +250,44 @@ fn under_the_hold_a_rear_city_claims_its_campus_building_and_the_front_does_not(
         "the front keeps the hold"
     );
 }
+
+#[test]
+fn under_the_hold_a_rear_culture_city_claims_its_theater_and_the_front_does_not() {
+    let (mut game, front, rear) = front_and_rear();
+    game.players[0].civics.insert(crate::name!("drama_poetry"));
+    // Keep cities below the Granary housing cap so Theater claims decide.
+    for cid in [front, rear] {
+        game.cities
+            .get_mut(&cid)
+            .unwrap()
+            .buildings
+            .push(crate::name!("granary"));
+        game.cities.get_mut(&cid).unwrap().pop = 2;
+        game.cities.get_mut(&cid).unwrap().queue = vec![bank()];
+    }
+    let plan = recovery();
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
+    ai.enable_threatened_war_holds_the_claims();
+    ai.enable_culture_seat_theater_first();
+    ai.enable_rear_cities_grow_through_the_war_hold();
+    assert!(ai.threatened_war_holds_the_claims_holds(&game, 0, &plan));
+    assert!(
+        ai.culture_theater_item(&game, 0, front, &plan).is_some(),
+        "fixture: front city has a legal Theater site"
+    );
+    assert!(
+        ai.culture_theater_item(&game, 0, rear, &plan).is_some(),
+        "fixture: rear city has a legal Theater site"
+    );
+    ai.run_idle_queue_claims(&mut game, 0, &plan);
+    assert!(
+        matches!(head(&game, rear), Some(Item::District { district, .. }) if game.district_family(district) == "theater_square"),
+        "rear city keeps building its Theater Square under the war hold, got {:?}",
+        head(&game, rear)
+    );
+    assert_eq!(
+        head(&game, front),
+        Some(bank()),
+        "pressed front city stays under the war hold"
+    );
+}

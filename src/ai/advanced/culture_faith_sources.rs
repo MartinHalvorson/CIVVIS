@@ -677,6 +677,9 @@ impl AdvancedAi {
         });
         let mut best: Option<(u32, Item, f64)> = None;
         for cid in cities {
+            if !self.claim_open_behind_the_front(cid) {
+                continue;
+            }
             let city = &g.cities[&cid];
             if !g.city_has_district_family(city, crate::name!("theater_square")) {
                 continue;

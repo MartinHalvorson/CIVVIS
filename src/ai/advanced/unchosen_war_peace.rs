@@ -195,6 +195,12 @@ impl AdvancedAi {
         // there. See the module.
         let host_frame = pid == crate::game::MIRRORED_SEAT && !g.host_observed.is_empty();
         let host_minimum = g.standard_duration(PEACE_HOST_MINIMUM_STANDARD);
+        // On a Culture seat not running an intentional counter-war against this
+        // rival, every turn at war costs Open Borders, Trade Route Tourism,
+        // Rock Band eligibility, and War Weariness Amenities; holding desired
+        // city count or a paper-feasible roster must not block early peace.
+        let peaceful_culture = self.active_victory_target(g) == Some(VictoryTarget::Culture)
+            && (plan.strategy != GrandStrategy::Conquest || plan.target_player != Some(rival));
         // Report the first binding predicate, in the same order as the gate.
         // A siege journal describes a different force from the whole-roster
         // feasibility test; it cannot establish why this offer was withheld.
@@ -209,10 +215,13 @@ impl AdvancedAi {
             _ if !host_frame && g.peace_available_at(pid, rival).is_some() => {
                 Some("host minimum war duration has not passed")
             }
-            _ if g.player_city_ids(pid).len() >= plan.desired_cities => {
+            _ if !peaceful_culture && g.player_city_ids(pid).len() >= plan.desired_cities => {
                 Some("the empire holds the planned city count")
             }
-            _ if !outgunned && self.war_policy_siege_against(g, pid, rival).0 => {
+            _ if !peaceful_culture
+                && !outgunned
+                && self.war_policy_siege_against(g, pid, rival).0 =>
+            {
                 Some("whole-roster siege feasibility")
             }
             _ if self.domination_siege_is_progressing(g, pid, rival, plan) => {

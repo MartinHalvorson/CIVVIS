@@ -108,7 +108,6 @@ Genes priced at both shapes. **A row whose two intervals do not overlap is not a
 | `unit-cost-efficiency` | +17 [-20, +55] | 81.7% | off | +17.6 | 55,043 |
 | `war-reinforcement` | +17 [-4, +37] | 94.7% | off | +16.8 | 24,014 |
 | `barbarian-bargain` | +16 [-5, +38] | 93.3% | off | +16.4 | 32,522 |
-| `garrison-under-fire` | +15 [-17, +48] | 82.6% | off | +15.5 | 68,721 |
 | `settlement-gap-target` | +14 [-23, +52] | 77.5% | off | +14.8 | 87,669 |
 | `lane-great-people` | +13 [-22, +48] | 77.0% | off | +13.6 | 103,314 |
 | `district-planning` | +12 [-25, +49] | 74.1% | off | +12.9 | 125,973 |
@@ -127,6 +126,7 @@ Genes priced at both shapes. **A row whose two intervals do not overlap is not a
 | `pantheon-board` | +5 [-32, +43] | 61.0% | off | +7.5 | 728,917 |
 | `come-ashore` | +7 [-10, +24] | 79.3% | off | +7.0 | 353,593 |
 | `science-multiplier-payoff` | +6 [-24, +35] | 64.5% | off | +6.6 | 639,181 |
+| `religion-sues-peace` | +7 [-11, +24] | 77.2% | off | +6.6 | 421,343 |
 | `apostle-promotion-by-role` | +6 [-15, +27] | 71.4% | off | +6.2 | 520,461 |
 | `campus-adjacency-threshold` | +0 [-38, +38] | 50.3% | off | +4.5 | 829,756,465 |
 | `coordinated-finish` | -0 [-38, +37] | 49.1% | off | +4.1 | 110,743,705 |
@@ -147,8 +147,8 @@ Genes priced at both shapes. **A row whose two intervals do not overlap is not a
 | `siege-commitment` | -2 [-18, +14] | 40.5% | off | +0.3 | 5,199,392 |
 | `competition-victory-points` | +16 [-19, +50] | 81.3% | on | +0.2 | 67,501 |
 | `army-target-weighs-enemy` | +5 [-16, +25] | 67.3% | on | +0.2 | 903,207 |
+| `garrison-under-fire` | +15 [-17, +48] | 82.6% | on | +0.1 | 68,721 |
 | `settler-guard-holds` | +3 [-13, +19] | 65.5% | on | +0.1 | 1,871,682 |
-| `religion-sues-peace` | +7 [-11, +24] | 77.2% | on | +0.0 | 421,343 |
 | `whole-turn-backtrack-guard` | +12 [-8, +31] | 88.2% | on | +0.0 | 96,625 |
 | `strategic-wonders` | +9 [-7, +25] | 85.6% | on | +0.0 | 192,886 |
 | `camp-party` | +22 [-3, +47] | 96.1% | on | +0.0 | 8,154 |
@@ -189,11 +189,10 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | `faith-bank-founds-the-plaza` | off (unmeasured) | Opt-in gene `faith-bank-founds-the-plaza`; see `advanced/faith_bank_founds_the_plaza.rs`. | 1 \| 1 |
 | `outgrown-hold-lets-the-first-campus-through` | off (unmeasured) | Opt-in gene `outgrown-hold-lets-the-first-campus-through`: the empire's first Campus passes the outgrown-army hold on a board of three or more majors; see `advanced/outgrown_hold_lets_the_first_campus_through.rs`. | 1 \| 1 |
 | `peace-upgrade-waits-for-writing` | off (unmeasured) | Opt-in gene `peace-upgrade-waits-for-writing`: the outgunned peace arm names Writing before the army's upgrade while the seat does not know it; see `advanced/peace_upgrade_waits_for_writing.rs`. | 1 \| 1 |
-| `pressed-site-sends-the-governor` | off (unmeasured) | Opt-in gene `pressed-site-sends-the-governor`: a settle site whose Loyalty forecast fails only by a Governor's 8 is held by the Governor we can send, and it goes at once; see `ai/pressed_site_sends_the_governor.rs`. | 1 \| 1 |
 | `prophet-race-holds-the-queue` | off (unmeasured) | Opt-in gene `prophet-race-holds-the-queue`; see `advanced/prophet_race_holds_the_queue.rs`. | 1 \| 1 |
 | `safe-capital-yields-the-falling-city` | off (unmeasured) | Opt-in gene `safe-capital-yields-the-falling-city`; see `advanced/safe_capital_yields_the_falling_city.rs`. | 1 \| 1 |
+| `settler-card-needs-a-settler` | off (unmeasured) | Opt-in gene `settler-card-needs-a-settler`: Colonization and Expropriation require a queued Settler; see `advanced/settler_card_needs_a_settler.rs`. | 1 \| 1 |
 | `settler-claims-ask-the-site-gate` | off (unmeasured) | `settler-claims-ask-the-site-gate`: the early floor and banked-Settler claims ask the production arm's site gate first. | 1 \| 1 |
-| `thin-majority-keeps-the-corps` | off (unmeasured) | Opt-in gene `thin-majority-keeps-the-corps`: a converted major at half plus one keeps the corps; see `advanced/religion_majorities.rs`. | 1 \| 1 |
 | `upkeep-spares-the-amenity-repair` | off (unmeasured) | Opt-in gene `upkeep-spares-the-amenity-repair`: an Amenity building or district goes through the upkeep wait while a widespread Amenity crisis holds; see `advanced/upkeep_spares_the_amenity_repair.rs`. | 1 \| 1 |
 | `wanted-deposit-outruns-the-near-job` | off (unmeasured) | Opt-in gene `wanted-deposit-outruns-the-near-job`: the work that opens a strategic deposit the army lacks keeps the untreated travel price; see `advanced/wanted_deposit_outruns_the_near_job.rs`. | 1 \| 1 |
 
@@ -372,4 +371,4 @@ So the rule, for whoever culls next. A cull is not the symmetric opposite of a d
 
 PR #3258 removes only `requisitions`: current rank 286, default off, P(>0) 1.8%, pooled win difference -1.95 percentage points, and recent batch columns -50/-53/-5. Its production and purchase consumer is deleted; the Objective Board shortfall API and `war-policy-via-board` remain. The original proposal also removed three genes whose evidence changed while the PR waited. `peace-when-the-war-does-not-pay` now ships on; it, `coalition-before-war-2`, and `naval-recon-2` remain intact. Historical reporting batches keep their measured rows with an explicit removed-code provenance note.
 
-_Generated by `tools/genes.py` from the ledger's sources: `2026-08-20-p4-native-6p-allseats-13446-pairs.json` (legacy, 26,892 seats), `2026-08-20-s2-step-and-reassess-native-4p-1000-pairs.json` (legacy, 2,000 seats), `2026-08-21-s6-religion-genes-native-6p-allseats-6000-pairs.json` (legacy, 12,000 seats), `2026-08-21-s7-idle-faith-patronage-native-6p-allseats-6000-pairs.json` (legacy, 12,000 seats), `2026-08-21-p7-native-6p-allseats-15000-pairs.json` (legacy, 30,000 seats), `2026-08-22-p10-native-6p-allseats-17574-pairs-ended-early.json` (legacy, 35,148 seats), `2026-08-22-h1-holy-lane-parity-direct-6p-allseats-1200-pairs.json` (legacy, 14,400 seats), `2026-08-22-standard-10k-6p-allseats-23622-pairs.json` (standard, 47,244 seats), `2026-08-23-g1-governor-victory-lanes-direct-6p-allseats-3600-pairs.json` (standard, 7,200 seats), `2026-08-24-standard-continuous-38160-total-seats.json` (standard, 38,160 seats). The fixed display batches are: `2026-12-13-standard-continuous-60000-total-seats-20261213T194006Z-3926.json` (60,000 seats), `2026-12-13-standard-continuous-60000-total-seats-20261213T161620Z-b547.json` (60,000 seats), `2026-12-13-standard-continuous-60000-total-seats-20261213T124718Z-2eae.json` (60,000 seats). The deployment defaults live in `docs/gene_ledger.json`; the table's batch cells are published evidence; this reporting-only rotation retains the selected deployment defaults._
+_Generated by `tools/genes.py` from the ledger's sources: `2026-08-20-p4-native-6p-allseats-13446-pairs.json` (legacy, 26,892 seats), `2026-08-20-s2-step-and-reassess-native-4p-1000-pairs.json` (legacy, 2,000 seats), `2026-08-21-s6-religion-genes-native-6p-allseats-6000-pairs.json` (legacy, 12,000 seats), `2026-08-21-s7-idle-faith-patronage-native-6p-allseats-6000-pairs.json` (legacy, 12,000 seats), `2026-08-21-p7-native-6p-allseats-15000-pairs.json` (legacy, 30,000 seats), `2026-08-22-p10-native-6p-allseats-17574-pairs-ended-early.json` (legacy, 35,148 seats), `2026-08-22-h1-holy-lane-parity-direct-6p-allseats-1200-pairs.json` (legacy, 14,400 seats), `2026-08-22-standard-10k-6p-allseats-23622-pairs.json` (standard, 47,244 seats), `2026-08-23-g1-governor-victory-lanes-direct-6p-allseats-3600-pairs.json` (standard, 7,200 seats), `2026-08-24-standard-continuous-38160-total-seats.json` (standard, 38,160 seats). The fixed display batches are: `2026-12-14-standard-continuous-60000-total-seats-20261213T225512Z-79b7.json` (60,000 seats), `2026-12-13-standard-continuous-60000-total-seats-20261213T194006Z-3926.json` (60,000 seats), `2026-12-13-standard-continuous-60000-total-seats-20261213T161620Z-b547.json` (60,000 seats). The deployment defaults live in `docs/gene_ledger.json`; the table's batch cells are published evidence; this reporting-only rotation retains the selected deployment defaults._

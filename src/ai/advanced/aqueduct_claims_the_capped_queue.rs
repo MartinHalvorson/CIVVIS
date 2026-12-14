@@ -209,20 +209,32 @@ impl AdvancedAi {
             },
             Item::Building { building } => g.rules.buildings.get(building).is_some_and(|spec| {
                 !spec.wonder
-                    && !matches!(
-                        building.as_str(),
-                        "walls"
-                            | "medieval_walls"
-                            | "renaissance_walls"
-                            | "shrine"
-                            | "temple"
-                            | "granary"
-                            | "water_mill"
-                            | "monument"
-                            | "library"
-                            | "university"
-                            | "amphitheater"
-                    )
+                    && ![
+                        "walls",
+                        "medieval_walls",
+                        "renaissance_walls",
+                        "shrine",
+                        "temple",
+                        "granary",
+                        "water_mill",
+                        "monument",
+                        "library",
+                        "university",
+                        "research_lab",
+                        "amphitheater",
+                        "factory",
+                        "coal_power_plant",
+                        "oil_power_plant",
+                        "nuclear_power_plant",
+                        "arena",
+                        "zoo",
+                        "stadium",
+                        "ferris_wheel",
+                        "aquarium",
+                        "aquatics_center",
+                    ]
+                    .iter()
+                    .any(|family| g.building_is_family(*building, Name::new(family)))
             }),
             Item::District { district, .. } => {
                 let family = g.district_family(*district);
@@ -234,11 +246,26 @@ impl AdvancedAi {
                         crate::name!("theater_square"),
                         crate::name!("government_plaza"),
                         crate::name!("industrial_zone"),
+                        crate::name!("spaceport"),
+                        crate::name!("entertainment_complex"),
+                        crate::name!("water_park"),
                     ]
                     .contains(&family)
             }
             _ => false,
         }
+    }
+
+    /// Higher-tier cultural buildings that Aqueduct and Neighborhood housing
+    /// claims must not preempt, while still allowing producer-zone Workshop
+    /// claims when no Great Person is waiting on that building.
+    pub(super) fn housing_claim_protects(g: &Game, item: &Item) -> bool {
+        let Item::Building { building } = item else {
+            return false;
+        };
+        ["art_museum", "archaeological_museum", "broadcast_center"]
+            .iter()
+            .any(|family| g.building_is_family(*building, Name::new(family)))
     }
 
     fn prune_capped_aqueduct_recovery_reservations(&self, g: &Game, pid: usize) {
@@ -304,6 +331,7 @@ impl AdvancedAi {
                         || self.charting_hull_holds(g, pid, cid, plan, item)
                         || self.backlog_builder_holds(g, pid, cid, plan, item)
                         || Self::queued_wall_breaker(g, item)
+                        || Self::housing_claim_protects(g, item)
                         || !Self::capped_aqueduct_may_defer(g, pid, cid, item, at_major_war)
                     {
                         continue;

@@ -11937,6 +11937,11 @@ pub struct AdvancedAi {
     /// the site gate accepts. See
     /// `advanced/settler_claims_ask_the_site_gate.rs`. Off by default.
     settler_claims_ask_the_site_gate: bool,
+    /// `settler-card-needs-a-settler`: `colonization` and `expropriation` take
+    /// or keep an economic policy slot only while at least one city is actively
+    /// training a Settler. See `advanced/settler_card_needs_a_settler.rs`.
+    /// Opt-in.
+    settler_card_needs_a_settler: bool,
     // ---- append: t-z ------------------------------------------------
     /// `unbreachable-capital-yields-the-front`: a finishing capital at full
     /// health behind full walls our land guns cannot breach yields the
@@ -12971,6 +12976,8 @@ mod policies;
 /// What a settle site is worth: its growth forecast, static and atlas values,
 /// risk, and the site search. See `advanced/settlement_value.rs`.
 mod settlement_value;
+/// `settler-card-needs-a-settler`: see `advanced/settler_card_needs_a_settler.rs`.
+mod settler_card_needs_a_settler;
 /// Settling: site choice, the walk there, escorts and guards, and the Settler
 /// step. See `advanced/settling.rs`.
 mod settling;
@@ -18687,6 +18694,52 @@ impl AdvancedAi {
         spec.yields.science * pct / 100.0 + powered
     }
 
+    /// Dynamic building yields derived from the parent district's adjacency
+    /// (`production_equal_industrial_adjacency` on Coal Power Plants,
+    /// `production_equal_harbor_adjacency` on Shipyards, etc.), matching
+    /// `Game::add_building_adjacency`.
+    pub(super) fn building_adjacency_yields(
+        g: &Game,
+        city: &crate::game::City,
+        spec: &crate::rules::BuildingSpec,
+    ) -> Yields {
+        let mut yields = Yields::default();
+        let Some(family) = spec.district else {
+            return yields;
+        };
+        let amount = |key| spec.effects.get_name(key).unwrap_or(0.0);
+        let harbor_production = amount(crate::name!("production_equal_harbor_adjacency"));
+        let industrial_production = amount(crate::name!("production_equal_industrial_adjacency"));
+        let campus_faith = amount(crate::name!("faith_equal_campus_adjacency"));
+        let harbor_science = amount(crate::name!("science_equal_harbor_adjacency"));
+        let campus_gold = amount(crate::name!("gold_equal_campus_adjacency"));
+        let commercial_culture = amount(crate::name!("culture_equal_commercial_adjacency"));
+        if harbor_production == 0.0
+            && industrial_production == 0.0
+            && campus_faith == 0.0
+            && harbor_science == 0.0
+            && campus_gold == 0.0
+            && commercial_culture == 0.0
+        {
+            return yields;
+        }
+        let Some(position) = g.city_district_family_position(city, family) else {
+            return yields;
+        };
+        let placed = g.map.tiles[&position].district.unwrap_or(family);
+        let paid = g.district_yields(placed, position);
+        let base = g.rules.districts[placed].yields;
+        let gold = (paid.gold - base.gold).max(0.0);
+        let science = (paid.science - base.science).max(0.0);
+        let production = (paid.production - base.production).max(0.0);
+        yields.production += harbor_production * gold + industrial_production * production;
+        yields.faith += campus_faith * science;
+        yields.science += harbor_science * gold;
+        yields.gold += campus_gold * science;
+        yields.culture += commercial_culture * gold;
+        yields
+    }
+
     /// The yields a power plant would switch on in this city. See
     /// `power_the_laboratory`; 0.0 wherever the switch does not flip.
     fn power_switched_on(
@@ -21683,6 +21736,79 @@ impl AdvancedAi {
         if self.conversion_culture_purchase(g, pid) {
             return;
         }
+        let has_cold_war = g.players[pid].civics.contains(&crate::name!("cold_war"));
+        let culture_target = self.active_victory_target(g) == Some(VictoryTarget::Culture);
+        let try_buy_rock_band = |g: &mut Game| -> bool {
+            if !has_cold_war {
+                return false;
+            }
+            let active_bands = g
+                .units
+                .values()
+                .filter(|unit| unit.owner == pid && unit.kind == "rock_band")
+                .count();
+            if active_bands >= 2 {
+                // An assigned Culture race spends its affordable Faith on usable
+                // tours. A fixed two-band ceiling can strand the whole treasury
+                // while both bands travel; an absent venue should still hold it.
+                let usable_tour = culture_target
+                    && g.units.values().any(|unit| {
+                        unit.owner == pid
+                            && unit.kind == "rock_band"
+                            && g.map.tiles.keys().any(|position| {
+                                g.rock_concert_ai_value(pid, unit.id, *position).is_some()
+                                    && g.route_distance(unit.id, *position, 0).is_some()
+                            })
+                    });
+                if !usable_tour {
+                    return false;
+                }
+            }
+            // `band-buys-near-the-stage`: see `advanced/band_buys_near_the_stage.rs`.
+            let band_cities = if self.band_buys_near_the_stage {
+                self.band_purchase_cities(g, pid)
+            } else {
+                g.player_city_ids(pid)
+            };
+            for city in band_cities {
+                // Same correction as the religious units above: the shipped rules
+                // cost is the Standard-speed rate, and a Rock Band's price also
+                // climbs 100 per band this player has already bought. Reading the
+                // raw spec was two errors that changed sign — too strict on the
+                // first band at Online, too loose once a few had been bought.
+                let price = if self.engine_faith_price {
+                    let Some(price) = g.unit_purchase_cost(pid, city, "rock_band", "faith") else {
+                        continue;
+                    };
+                    price
+                } else {
+                    g.rules.units["rock_band"].cost
+                };
+                if portfolio_budget + f64::EPSILON < price {
+                    continue;
+                }
+                if g.apply(
+                    pid,
+                    &Action::Buy {
+                        city,
+                        unit: crate::name!("rock_band"),
+                        formation: 0,
+                        currency: "faith".to_string(),
+                    },
+                )
+                .is_ok()
+                {
+                    return true;
+                }
+            }
+            false
+        };
+        // Once Cold War unlocks Rock Bands on a Culture seat, spend the Faith
+        // bank on Rock Bands before buying a Naturalist so the bank saved by
+        // `culture-banks-for-the-bands` actually buys concerts first.
+        if culture_target && has_cold_war && try_buy_rock_band(g) {
+            return;
+        }
         let active_naturalists = g
             .units
             .values()
@@ -21710,67 +21836,8 @@ impl AdvancedAi {
                 }
             }
         }
-        let active_bands = g
-            .units
-            .values()
-            .filter(|unit| unit.owner == pid && unit.kind == "rock_band")
-            .count();
-        if !g.players[pid].civics.contains(&crate::name!("cold_war")) {
-            return;
-        }
-        if active_bands >= 2 {
-            // An assigned Culture race spends its affordable Faith on usable
-            // tours. A fixed two-band ceiling can strand the whole treasury
-            // while both bands travel; an absent venue should still hold it.
-            let usable_tour = self.active_victory_target(g) == Some(VictoryTarget::Culture)
-                && g.units.values().any(|unit| {
-                    unit.owner == pid
-                        && unit.kind == "rock_band"
-                        && g.map.tiles.keys().any(|position| {
-                            g.rock_concert_ai_value(pid, unit.id, *position).is_some()
-                                && g.route_distance(unit.id, *position, 0).is_some()
-                        })
-                });
-            if !usable_tour {
-                return;
-            }
-        }
-        // `band-buys-near-the-stage`: see `advanced/band_buys_near_the_stage.rs`.
-        let band_cities = if self.band_buys_near_the_stage {
-            self.band_purchase_cities(g, pid)
-        } else {
-            g.player_city_ids(pid)
-        };
-        for city in band_cities {
-            // Same correction as the religious units above: the shipped rules
-            // cost is the Standard-speed rate, and a Rock Band's price also
-            // climbs 100 per band this player has already bought. Reading the
-            // raw spec was two errors that changed sign — too strict on the
-            // first band at Online, too loose once a few had been bought.
-            let price = if self.engine_faith_price {
-                let Some(price) = g.unit_purchase_cost(pid, city, "rock_band", "faith") else {
-                    continue;
-                };
-                price
-            } else {
-                g.rules.units["rock_band"].cost
-            };
-            if portfolio_budget + f64::EPSILON < price {
-                continue;
-            }
-            if g.apply(
-                pid,
-                &Action::Buy {
-                    city,
-                    unit: crate::name!("rock_band"),
-                    formation: 0,
-                    currency: "faith".to_string(),
-                },
-            )
-            .is_ok()
-            {
-                return;
-            }
+        if !(culture_target && has_cold_war) {
+            let _ = try_buy_rock_band(g);
         }
     }
 
@@ -26791,7 +26858,16 @@ impl AdvancedAi {
                     } else {
                         0.0
                     };
+                    let adjacency_yields = if !spec.wonder {
+                        self.yield_value(
+                            Self::building_adjacency_yields(g, city, spec),
+                            pricing_lane,
+                        ) * 42.0
+                    } else {
+                        0.0
+                    };
                     self.yield_value(spec.yields, pricing_lane) * 42.0
+                        + adjacency_yields
                         + power_unlock
                         + powered_now
                         + multiplied_science
