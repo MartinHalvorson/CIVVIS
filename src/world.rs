@@ -313,10 +313,25 @@ pub struct TileGrid {
     /// epochs on the two can name different maps, and equal chains cannot
     /// unless the two wrote the same tiles in the same order.
     write_chain: u64,
-    /// The most recent writes, each with the chain value just after it, and
-    /// `None` for a route that opened the whole map. See
+    /// Process-unique state identifier that additionally mixes a fresh nonce
+    /// whenever a shared `TileGrid` forks on write. Unlike `write_chain`, two
+    /// clones that write the same tiles with different values never share a
+    /// `state_id`, so `differing_positions` can safely use the write log only
+    /// along a single unbranched lineage.
+    state_id: u64,
+    /// Pending fork nonce saved when `indexed_edits` unshares `writes` before
+    /// any tile is opened, consumed on the next actual write.
+    pending_fork: u64,
+    /// The most recent writes, each with `(write_chain, state_id, pos)` just
+    /// after it, and `None` for a route that opened the whole map. See
     /// [`TileGrid::writes_since`]. Shared until written, like `tiles`.
-    writes: std::sync::Arc<Vec<(u64, Option<Pos>)>>,
+    writes: std::sync::Arc<Vec<(u64, u64, Option<Pos>)>>,
+}
+
+#[inline]
+fn next_tile_state_nonce() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
 const EMPTY_SLOT: u32 = u32::MAX;
@@ -354,7 +369,9 @@ pub(crate) struct IndexedTileEdits<'a> {
     tiles: &'a mut [Tile],
     epoch: &'a mut u64,
     chain: &'a mut u64,
-    log: &'a mut Vec<(u64, Option<Pos>)>,
+    state_id: &'a mut u64,
+    pending_fork: &'a mut u64,
+    log: &'a mut Vec<(u64, u64, Option<Pos>)>,
 }
 
 impl IndexedTileEdits<'_> {
@@ -365,7 +382,15 @@ impl IndexedTileEdits<'_> {
     #[inline]
     pub(crate) fn open(&mut self, index: usize) -> &mut Tile {
         let tile = &mut self.tiles[index];
-        TileGrid::record_write(self.epoch, self.chain, self.log, Some(tile.pos));
+        let fork = std::mem::take(self.pending_fork);
+        TileGrid::record_write(
+            self.epoch,
+            self.chain,
+            self.state_id,
+            self.log,
+            fork,
+            Some(tile.pos),
+        );
         tile
     }
 }
@@ -390,6 +415,8 @@ impl TileGrid {
             slot: std::sync::Arc::new(Vec::new()),
             complete: false,
             write_chain: 0,
+            state_id: next_tile_state_nonce(),
+            pending_fork: 0,
             writes: std::sync::Arc::new(Vec::new()),
         };
         grid.rebuild(tiles);
@@ -465,10 +492,18 @@ impl TileGrid {
 
     #[inline]
     fn note_write(&mut self, at: Option<Pos>) {
+        let pending = std::mem::take(&mut self.pending_fork);
+        let fork = if std::sync::Arc::strong_count(&self.writes) > 1 {
+            next_tile_state_nonce()
+        } else {
+            pending
+        };
         Self::record_write(
             &mut self.epoch,
             &mut self.write_chain,
+            &mut self.state_id,
             std::sync::Arc::make_mut(&mut self.writes),
+            fork,
             at,
         );
     }
@@ -479,7 +514,9 @@ impl TileGrid {
     fn record_write(
         epoch: &mut u64,
         write_chain: &mut u64,
-        log: &mut Vec<(u64, Option<Pos>)>,
+        state_id: &mut u64,
+        log: &mut Vec<(u64, u64, Option<Pos>)>,
+        fork: u64,
         at: Option<Pos>,
     ) {
         const SEED: u64 = 0x9E37_79B9_7F4A_7C15;
@@ -490,10 +527,13 @@ impl TileGrid {
         let mut chain = (*write_chain ^ *epoch).wrapping_mul(SEED);
         chain = (chain ^ tile).wrapping_mul(SEED);
         *write_chain = chain ^ (chain >> 29);
+        let mut sid = (*state_id ^ *epoch ^ fork).wrapping_mul(SEED);
+        sid = (sid ^ tile).wrapping_mul(SEED);
+        *state_id = (sid ^ (sid >> 29)).max(1);
         if log.len() >= WRITE_LOG {
             log.drain(..WRITE_LOG / 2);
         }
-        log.push((*write_chain, at));
+        log.push((*write_chain, *state_id, at));
     }
 
     /// Where the grid's history stands. Pass it to [`Self::writes_since`]
@@ -515,10 +555,30 @@ impl TileGrid {
         if chain == self.write_chain {
             return Some(Vec::new());
         }
-        let at = self.writes.iter().rposition(|(seen, _)| *seen == chain)?;
+        let at = self
+            .writes
+            .iter()
+            .rposition(|&(seen, _, _)| seen == chain)?;
         self.writes[at + 1..]
             .iter()
-            .map(|(_, tile)| *tile)
+            .map(|&(_, _, tile)| tile)
+            .collect()
+    }
+
+    fn writes_since_state(&self, state_id: u64) -> Option<Vec<Pos>> {
+        if state_id == 0 || self.state_id == 0 {
+            return None;
+        }
+        if state_id == self.state_id {
+            return Some(Vec::new());
+        }
+        let at = self
+            .writes
+            .iter()
+            .rposition(|&(_, seen, _)| seen == state_id)?;
+        self.writes[at + 1..]
+            .iter()
+            .map(|&(_, _, tile)| tile)
             .collect()
     }
 
@@ -596,6 +656,34 @@ impl TileGrid {
             || self.tiles.len() != other.tiles.len()
         {
             return None;
+        }
+        if std::sync::Arc::ptr_eq(&self.slot, &other.slot) {
+            if let Some(written) = self
+                .writes_since_state(other.state_id)
+                .or_else(|| other.writes_since_state(self.state_id))
+            {
+                if written.is_empty() {
+                    return Some(Vec::new());
+                }
+                let mut indices: Vec<usize> = written
+                    .into_iter()
+                    .filter_map(|pos| self.index_of(pos))
+                    .collect();
+                indices.sort_unstable();
+                indices.dedup();
+                let mut changed = Vec::with_capacity(indices.len());
+                for idx in indices {
+                    let tile = &self.tiles[idx];
+                    let before = &other.tiles[idx];
+                    if tile.pos != before.pos {
+                        return None;
+                    }
+                    if tile != before {
+                        changed.push(tile.pos);
+                    }
+                }
+                return Some(changed);
+            }
         }
         let mut changed = Vec::new();
         for (tile, before) in self.tiles.iter().zip(other.tiles.iter()) {
@@ -1034,12 +1122,17 @@ impl WorldMap {
         {
             return None;
         }
+        if std::sync::Arc::strong_count(&grid.writes) > 1 {
+            grid.pending_fork = next_tile_state_nonce();
+        }
         Some((
             &self.adjacency_indices,
             IndexedTileEdits {
                 tiles: std::sync::Arc::make_mut(&mut grid.tiles).as_mut_slice(),
                 epoch: &mut grid.epoch,
                 chain: &mut grid.write_chain,
+                state_id: &mut grid.state_id,
+                pending_fork: &mut grid.pending_fork,
                 log: std::sync::Arc::make_mut(&mut grid.writes),
             },
         ))

@@ -129,12 +129,52 @@ pub(super) const LIVE_SCOUT_CAPTURE_RADIUS: i32 = 2;
 /// single best predictor the board has of what takes the settler next.
 pub(super) const HOSTILE_MEMORY_TURNS: u32 = 4;
 
+/// Tiles a raider could end its next move on.
+enum RaiderReach {
+    /// Exact reach list (`threat_reach` or fallback projection). Sorted and
+    /// deduplicated when longer than 16 entries.
+    Exact(Vec<Pos>),
+    /// Geometric disk on a non-sphere, non-Mobius map with canonical origin:
+    /// exact equivalent of `g.wdisk(pos, radius)` filtered by `is_water == sea`.
+    Projected { radius: i32 },
+}
+
 /// One known raider and the tiles it could end its next move on.
 struct Raider {
     pos: Pos,
     sea: bool,
-    /// Sorted for binary search.
-    reach: Vec<Pos>,
+    reach: RaiderReach,
+    /// Optional geometric land-only capture floor on a non-sphere, non-Mobius
+    /// map with canonical origin: exact equivalent of unioning
+    /// `g.wdisk(pos, radius)` filtered by `!is_water`.
+    land_floor_radius: Option<i32>,
+}
+
+impl Raider {
+    fn reaches(&self, g: &Game, pos: Pos) -> bool {
+        let in_base = match &self.reach {
+            RaiderReach::Exact(tiles) => {
+                if tiles.len() <= 16 {
+                    tiles.contains(&pos)
+                } else {
+                    tiles.binary_search(&pos).is_ok()
+                }
+            }
+            RaiderReach::Projected { radius } => {
+                g.wdist(self.pos, pos) <= *radius
+                    && g.map
+                        .get(pos)
+                        .is_some_and(|tile| g.rules.is_water(tile) == self.sea)
+            }
+        };
+        if in_base {
+            return true;
+        }
+        self.land_floor_radius.is_some_and(|radius| {
+            g.wdist(self.pos, pos) <= radius
+                && g.map.get(pos).is_some_and(|tile| !g.rules.is_water(tile))
+        })
+    }
 }
 
 /// Everything a known hostile raider could take next turn, around one
@@ -164,13 +204,13 @@ impl BarbarianReach {
             .iter()
             .filter(|raider| {
                 if !raider.sea {
-                    return raider.pos == pos || raider.reach.binary_search(&pos).is_ok();
+                    return raider.pos == pos || raider.reaches(g, pos);
                 }
                 g.nbrs(pos).into_iter().any(|neighbour| {
                     g.map
                         .get(neighbour)
                         .is_some_and(|tile| g.rules.is_water(tile))
-                        && raider.reach.binary_search(&neighbour).is_ok()
+                        && raider.reaches(g, neighbour)
                 })
             })
             .count()
@@ -178,16 +218,16 @@ impl BarbarianReach {
 
     /// A ship can move onto this water tile. Unlike civilian coastal capture,
     /// this does not treat adjacent land as an embarked military position.
-    fn naval_covers(&self, pos: Pos) -> bool {
-        self.raiders.iter().any(|raider| {
-            raider.sea && (raider.pos == pos || raider.reach.binary_search(&pos).is_ok())
-        })
+    fn naval_covers(&self, g: &Game, pos: Pos) -> bool {
+        self.raiders
+            .iter()
+            .any(|raider| raider.sea && (raider.pos == pos || raider.reaches(g, pos)))
     }
 
-    fn land_covers(&self, pos: Pos) -> bool {
-        self.raiders.iter().any(|raider| {
-            !raider.sea && (raider.pos == pos || raider.reach.binary_search(&pos).is_ok())
-        })
+    fn land_covers(&self, g: &Game, pos: Pos) -> bool {
+        self.raiders
+            .iter()
+            .any(|raider| !raider.sea && (raider.pos == pos || raider.reaches(g, pos)))
     }
 
     /// Hex distance to the nearest raider, `i32::MAX` when there is none.
@@ -222,9 +262,8 @@ impl AdvancedAi {
                 return true;
             }
             let radius = (spec.moves.ceil() as i32 + elapsed as i32).max(1);
-            g.wdisk(record.pos, radius)
-                .into_iter()
-                .any(|pos| !g.sees(visible, pos))
+            g.map
+                .disk_any(record.pos, radius, |pos| !g.sees(visible, pos))
         });
     }
 
@@ -253,8 +292,8 @@ impl AdvancedAi {
         }
         let reach = self.barbarian_reach(g, pid, current, REACH_SCAN_RADIUS);
         if !g.nbrs(current).into_iter().any(|pos| {
-            g.map.get(pos).is_some_and(|tile| g.rules.is_water(tile)) && reach.naval_covers(pos)
-        }) || reach.land_covers(current)
+            g.map.get(pos).is_some_and(|tile| g.rules.is_water(tile)) && reach.naval_covers(g, pos)
+        }) || reach.land_covers(g, current)
             || super::battle_planner::strike_danger(g, pid, current, uid) != 0.0
         {
             return None;
@@ -267,7 +306,7 @@ impl AdvancedAi {
         }
         let chosen = trial.units.get(&uid)?.pos;
         if !g.map.get(chosen).is_some_and(|tile| g.rules.is_water(tile))
-            || !reach.naval_covers(chosen)
+            || !reach.naval_covers(g, chosen)
         {
             return None;
         }
@@ -279,7 +318,7 @@ impl AdvancedAi {
                 g.map.get(*pos).is_some_and(|tile| !g.rules.is_water(tile))
                     && g.wdist(*pos, target) < here
                     && g.can_move(uid, *pos)
-                    && !reach.land_covers(*pos)
+                    && !reach.land_covers(g, *pos)
                     && super::battle_planner::strike_danger(g, pid, *pos, uid) == 0.0
             })
             .collect();
@@ -492,25 +531,11 @@ impl AdvancedAi {
             }
             let is_live_scout =
                 spec.promotion_class == "recon" && self.live_barbarian_scouts_capture;
-            let mut reach = if seen_now {
-                unit_id.map(|uid| g.threat_reach(uid)).unwrap_or_default()
-            } else {
-                // The projection. `threat_reach` is unavailable by
-                // construction — it starts from the unit's true current
-                // position, not where the seat last saw it — so this is the
-                // geometric envelope from the remembered tile, grown by one
-                // turn of allowance for every turn since.
-                let projected = (spec.moves.ceil() as i32 + pad).max(1);
-                g.wdisk(from, projected)
-                    .into_iter()
-                    .filter(|pos| {
-                        g.map
-                            .get(*pos)
-                            .is_some_and(|tile| g.rules.is_water(tile) == (domain == Some("sea")))
-                    })
-                    .collect()
-            };
-            if civilian_capture_floor && is_live_scout {
+            let sea = domain == Some("sea");
+            let can_use_geometric = g.map.sphere().is_none()
+                && g.map.topology != crate::world::Topology::Mobius
+                && g.map.get(from).is_some_and(|tile| tile.pos == from);
+            let floor_radius = if civilian_capture_floor && is_live_scout {
                 // `threat_reach` is the exact movement flood and remains the
                 // source of truth for every native/evaluator unit. On the
                 // live seat, however, the host's conservative scout guard
@@ -518,14 +543,10 @@ impl AdvancedAi {
                 // destination contains a civilian. Union only its measured
                 // two-hex land floor so the native route and host refusal
                 // cannot disagree on the first leg.
-                reach.extend(
-                    g.wdisk(from, LIVE_SCOUT_CAPTURE_RADIUS)
-                        .into_iter()
-                        .filter(|pos| g.map.get(*pos).is_some_and(|tile| !g.rules.is_water(tile))),
-                );
+                Some(LIVE_SCOUT_CAPTURE_RADIUS)
             } else if civilian_capture_floor
                 && self.live_settler_capture_lessons
-                && domain != Some("sea")
+                && !sea
                 && spec.moves > 0.0
             {
                 // The host bridge has one deliberately conservative fallback
@@ -534,19 +555,65 @@ impl AdvancedAi {
                 // destination, it treats every land tile within the unit's
                 // static `BaseMoves` radius as reachable. Union the same
                 // geometric land floor for the live bridge only.
-                let radius = spec.moves.ceil() as i32;
-                reach.extend(
-                    g.wdisk(from, radius)
+                Some(spec.moves.ceil() as i32)
+            } else {
+                None
+            };
+            let (reach, land_floor_radius) = if seen_now {
+                let mut tiles = unit_id.map(|uid| g.threat_reach(uid)).unwrap_or_default();
+                let lazy_floor = if let Some(radius) = floor_radius {
+                    if can_use_geometric {
+                        Some(radius)
+                    } else {
+                        tiles.extend(g.wdisk(from, radius).into_iter().filter(|pos| {
+                            g.map.get(*pos).is_some_and(|tile| !g.rules.is_water(tile))
+                        }));
+                        None
+                    }
+                } else {
+                    None
+                };
+                if tiles.len() > 16 {
+                    tiles.sort_unstable();
+                    tiles.dedup();
+                }
+                (RaiderReach::Exact(tiles), lazy_floor)
+            } else {
+                // The projection. `threat_reach` is unavailable by
+                // construction — it starts from the unit's true current
+                // position, not where the seat last saw it — so this is the
+                // geometric envelope from the remembered tile, grown by one
+                // turn of allowance for every turn since.
+                let projected = (spec.moves.ceil() as i32 + pad).max(1);
+                if can_use_geometric {
+                    (RaiderReach::Projected { radius: projected }, floor_radius)
+                } else {
+                    let mut tiles: Vec<Pos> = g
+                        .wdisk(from, projected)
                         .into_iter()
-                        .filter(|pos| g.map.get(*pos).is_some_and(|tile| !g.rules.is_water(tile))),
-                );
-            }
-            reach.sort_unstable();
-            reach.dedup();
+                        .filter(|pos| {
+                            g.map
+                                .get(*pos)
+                                .is_some_and(|tile| g.rules.is_water(tile) == sea)
+                        })
+                        .collect();
+                    if let Some(radius) = floor_radius {
+                        tiles.extend(g.wdisk(from, radius).into_iter().filter(|pos| {
+                            g.map.get(*pos).is_some_and(|tile| !g.rules.is_water(tile))
+                        }));
+                    }
+                    if tiles.len() > 16 {
+                        tiles.sort_unstable();
+                        tiles.dedup();
+                    }
+                    (RaiderReach::Exact(tiles), None)
+                }
+            };
             raiders.push(Raider {
                 pos: from,
-                sea: domain == Some("sea"),
+                sea,
                 reach,
+                land_floor_radius,
             });
         };
 
@@ -623,6 +690,107 @@ impl AdvancedAi {
             }
         }
         BarbarianReach { raiders }
+    }
+
+    /// Hex distance to the nearest raider in `barbarian_reach(g, pid, around, radius)`
+    /// without computing `threat_reach` floods or allocating reach sets.
+    pub(super) fn nearest_barbarian_distance(
+        &self,
+        g: &Game,
+        pid: usize,
+        around: Pos,
+        radius: i32,
+    ) -> i32 {
+        let mut nearest = i32::MAX;
+        let current_frame_includes_all_hostiles = self.hostile_memory
+            || self.hostile_memory_2
+            || self.hostile_memory_3
+            || self.live_settler_capture_lessons;
+        let uses_memory = current_frame_includes_all_hostiles;
+        let visible = self.battlefront_visibility(g, pid);
+        let in_scope = |owner: usize| {
+            owner < g.players.len()
+                && g.is_at_war(pid, owner)
+                && if current_frame_includes_all_hostiles {
+                    owner != pid
+                } else {
+                    Some(owner) == g.barb_pid
+                }
+        };
+        let mut consider_raider =
+            |kind: &crate::name::Name, owner: usize, unit_id: Option<u32>, from: Pos, pad: i32| {
+                let dist = g.wdist(from, around);
+                if dist >= nearest || dist > radius + pad {
+                    return;
+                }
+                let spec = &g.rules.units[kind];
+                let domain = spec.domain.as_deref();
+                let engine_managed_scout = spec.promotion_class == "recon"
+                    && !self.live_barbarian_scouts_capture
+                    && (!current_frame_includes_all_hostiles || g.players[owner].is_barbarian);
+                if spec.class != "military" || domain == Some("air") || engine_managed_scout {
+                    return;
+                }
+                let movement = unit_id
+                    .map(|uid| g.unit_max_moves(uid))
+                    .unwrap_or(spec.moves);
+                let farthest = (movement * REACH_SCAN_MOVE_MULTIPLE).ceil() as i32 + 1;
+                if dist > farthest.max(1) + 1 + pad {
+                    return;
+                }
+                nearest = dist;
+            };
+
+        let mut current_keys = BTreeSet::new();
+        for unit in g.units.values() {
+            if !self.hostile_memory_3 && !in_scope(unit.owner) {
+                continue;
+            }
+            let seen_now = g.sees(&visible, unit.pos) && g.unit_visible_to(unit.id, pid);
+            if self.hostile_memory_3 && !seen_now {
+                continue;
+            }
+            if self.hostile_memory_3 {
+                current_keys.insert(super::hostile_memory_key(g, unit));
+            }
+            if !in_scope(unit.owner) {
+                continue;
+            }
+            let key = super::hostile_memory_key(g, unit);
+            if uses_memory {
+                current_keys.insert(key);
+            }
+            let (from, pad) = if seen_now {
+                (unit.pos, 0)
+            } else {
+                if !uses_memory {
+                    continue;
+                }
+                let Some(record) = self.hostile_last_seen.get(&key) else {
+                    continue;
+                };
+                let elapsed = g.turn.saturating_sub(record.when);
+                if elapsed > HOSTILE_MEMORY_TURNS {
+                    continue;
+                }
+                (record.pos, elapsed as i32)
+            };
+            consider_raider(&unit.kind, unit.owner, Some(unit.id), from, pad);
+        }
+
+        if uses_memory {
+            for (key, record) in &self.hostile_last_seen {
+                if current_keys.contains(key) || !in_scope(record.owner) {
+                    continue;
+                }
+                let elapsed = g.turn.saturating_sub(record.when);
+                if elapsed > HOSTILE_MEMORY_TURNS {
+                    continue;
+                }
+                consider_raider(&record.kind, record.owner, None, record.pos, elapsed as i32);
+            }
+        }
+        nearest
     }
 
     /// A civilian on `pos` is safe from capture there: nothing can reach

@@ -1413,6 +1413,31 @@ impl Game {
         memory
     }
 
+    /// Fast check whether `previous` already records `city` identically apart
+    /// from `seen_turn`, without allocating strings or district vectors. Only
+    /// fires when neither memory nor city carries defending districts; cities
+    /// with defending districts fall back to `remember_city_for_viewer`.
+    fn remembered_city_matches_fields(&self, previous: &RememberedCity, city: &City) -> bool {
+        previous.id == city.id
+            && previous.owner == city.owner
+            && previous.pos == city.pos
+            && previous.pop == city.pop
+            && previous.hp == city.hp
+            && previous.is_capital == city.is_capital
+            && previous.original_owner == city.original_owner
+            && previous.captured_from == city.captured_from
+            && previous.occupied_from == city.occupied_from
+            && previous.wall_hp == city.wall_hp
+            && previous.encampment_hp == city.encampment_hp
+            && previous.encampment_wall_hp == city.encampment_wall_hp
+            && previous.encampment_pillaged == city.encampment_pillaged
+            && previous.defending_districts.is_empty()
+            && city.defending_districts.is_empty()
+            && previous.name == city.name
+            && previous.wall_max == self.city_max_wall_hp(city)
+            && previous.religion.as_deref() == self.city_religion(city)
+    }
+
     fn snapshot_tile(&self, position: Pos) -> Option<RememberedTile> {
         let tile = self.map.get(position)?.clone();
         let owner = tile
@@ -1757,10 +1782,6 @@ impl Game {
         // border or chop anywhere sent every seat back over all of its sight.
         // A chain the log cannot follow (another branch, a whole-map write)
         // still walks everything.
-        let mut reconciled: Option<TileBits> = None;
-        // Whether every tile `reconciled` keeps was already marked seen this
-        // turn. When it was not, the pass marks all of `visible`.
-        let mut marked_this_turn = true;
         if let Some(under) = self.remembered_under.get(pid) {
             // ⚠ The last pass's *sight*, not everything it covered: cities are
             // remembered only while in sight, so a hex seen earlier this turn
@@ -1768,46 +1789,54 @@ impl Game {
             if under.stamp == stamp && visible.is_subset_of(&under.sight) {
                 return;
             }
-            if under.tiles == self.tile_memory_stamp(pid) {
-                if let Some(written) = self.map.tiles.writes_since(under.chain) {
-                    let mut kept = under.covered.clone();
-                    for position in written {
-                        if let Some(index) = self.map.tiles.index_of(position) {
-                            kept.remove(index);
-                        }
+        }
+        // Take the slot out before mutating so `covered` and `sight` reuse
+        // their backing `Vec<u64>` allocations instead of cloning and dropping
+        // two `TileBits` bitsets on every pass that misses the early return.
+        let mut under = self
+            .remembered_under
+            .get_mut(pid)
+            .map(std::mem::take)
+            .unwrap_or_default();
+        let mut has_reconciled = false;
+        // Whether every tile `under.covered` keeps was already marked seen this
+        // turn. When it was not, the pass marks all of `visible`.
+        let mut marked_this_turn = true;
+        if under.tiles == self.tile_memory_stamp(pid) {
+            if let Some(written) = self.map.tiles.writes_since(under.chain) {
+                for position in written {
+                    if let Some(index) = self.map.tiles.index_of(position) {
+                        under.covered.remove(index);
                     }
-                    reconciled = Some(kept);
-                    marked_this_turn = under.turn == self.turn;
                 }
+                has_reconciled = true;
+                marked_this_turn = under.turn == self.turn;
             }
         }
         let keeps_memory =
             self.track_fog_memory && !self.players[pid].is_minor && !self.players[pid].is_barbarian;
-        if keeps_memory && Self::memory_audit_enabled() {
-            if let Some(covered) = &reconciled {
-                let grid = &self.map.tiles;
-                for index in visible
-                    .iter()
-                    .take_while(|i| *i < grid.len())
-                    .filter(|index| covered.contains(*index))
-                {
-                    let position = grid.values().as_slice()[index].pos;
-                    assert!(
-                        self.remembered_tile_is_current(pid, position),
-                        "CIVVIS_MEMORY_AUDIT: seat {pid}'s memory of {position:?} was kept as \
-                         current on turn {} but differs from the tile",
-                        self.turn
-                    );
-                }
+        if keeps_memory && Self::memory_audit_enabled() && has_reconciled {
+            let grid = &self.map.tiles;
+            for index in visible
+                .iter()
+                .take_while(|i| *i < grid.len())
+                .filter(|index| under.covered.contains(*index))
+            {
+                let position = grid.values().as_slice()[index].pos;
+                assert!(
+                    self.remembered_tile_is_current(pid, position),
+                    "CIVVIS_MEMORY_AUDIT: seat {pid}'s memory of {position:?} was kept as \
+                     current on turn {} but differs from the tile",
+                    self.turn
+                );
             }
         }
-        let taken = visible.clone();
         // TileGrid visits each position once in the same order as a
         // BTreeSet. Keep that order for the snapshot and discovery events.
         let fresh: Vec<_> = self
             .map
             .tiles
-            .positions_except(visible, reconciled.as_ref())
+            .positions_except(visible, has_reconciled.then_some(&under.covered))
             .collect();
         self.refresh_visibility_snapshot_inner(pid, visible, &fresh, !marked_this_turn);
         // Record the world as it stands *after* the snapshot: taking one grows
@@ -1820,26 +1849,23 @@ impl Game {
         // that refresh back over every hex in sight but the ray's, after
         // every step. A hex kept from an earlier pass was reconciled then,
         // and since then neither the hex (the write log) nor what its memory
-        // is read from (the tile stamp) has moved, or `reconciled` would be
-        // `None`. Only within a turn, because each kept hex must already be
-        // marked seen on `turn`.
-        let covered = match reconciled {
-            Some(mut kept) if marked_this_turn => {
-                kept.union_with(&taken);
-                kept
-            }
-            _ => taken.clone(),
-        };
-        let settled = MemoryUnder {
-            stamp: self.memory_stamp_with_world(pid, memory_world),
-            tiles: self.tile_memory_stamp(pid),
-            chain: self.map.tiles.write_chain(),
-            covered,
-            sight: taken,
-            turn: self.turn,
-        };
+        // is read from (the tile stamp) has moved, or `has_reconciled` would
+        // be `false`. Only within a turn, because each kept hex must already
+        // be marked seen on `turn`.
+        if has_reconciled && marked_this_turn {
+            under.covered.union_with(visible);
+        } else {
+            under.covered.clear();
+            under.covered.union_with(visible);
+        }
+        under.sight.clear();
+        under.sight.union_with(visible);
+        under.stamp = self.memory_stamp_with_world(pid, memory_world);
+        under.tiles = self.tile_memory_stamp(pid);
+        under.chain = self.map.tiles.write_chain();
+        under.turn = self.turn;
         if let Some(slot) = self.remembered_under.get_mut(pid) {
-            *slot = settled;
+            *slot = under;
         }
     }
 
@@ -1855,20 +1881,29 @@ impl Game {
         // stood in sight at the last action and has not changed is already
         // recorded exactly as a fresh clone would record it, so only the new
         // and the changed are cloned; the rest are only named as in sight.
-        let viewers = self.visibility_viewers(pid);
+        // Delay computing shared-vision partners until a foreign unit in sight
+        // is not already directly detected by `pid` (e.g. a stealthed raider).
+        let mut extra_viewers: Option<BTreeSet<usize>> = None;
         let recorded = &self.players[pid].turn_units;
+        let track_in_sight = !recorded.is_empty();
         let mut in_sight: Vec<u32> = Vec::new();
         let mut changed: Vec<Unit> = Vec::new();
         for unit in self.units.values().filter(|unit| unit.owner != pid) {
             let position = unit.air_patrol_pos.unwrap_or(unit.pos);
-            if !(self.sees(visible, position)
-                && viewers
-                    .iter()
-                    .any(|viewer| self.unit_visible_to(unit.id, *viewer)))
-            {
+            if !self.sees(visible, position) {
                 continue;
             }
-            in_sight.push(unit.id);
+            let detected = self.unit_detected_by(unit, pid)
+                || extra_viewers
+                    .get_or_insert_with(|| self.visibility_viewers(pid))
+                    .iter()
+                    .any(|&viewer| viewer != pid && self.unit_detected_by(unit, viewer));
+            if !detected {
+                continue;
+            }
+            if track_in_sight {
+                in_sight.push(unit.id);
+            }
             if recorded.get(&unit.id) != Some(unit) {
                 changed.push(unit.clone());
             }
@@ -1876,13 +1911,14 @@ impl Game {
         debug_assert!(in_sight.windows(2).all(|pair| pair[0] < pair[1]));
         let tiles = &self.map.tiles;
         let seat = &self.players[pid];
-        let needs_retain = seat.turn_units.iter().any(|(id, unit)| {
-            let position = unit.air_patrol_pos.unwrap_or(unit.pos);
-            tiles
-                .index_of(position)
-                .is_some_and(|index| visible.contains(index))
-                && in_sight.binary_search(id).is_err()
-        });
+        let needs_retain = track_in_sight
+            && seat.turn_units.iter().any(|(id, unit)| {
+                let position = unit.air_patrol_pos.unwrap_or(unit.pos);
+                tiles
+                    .index_of(position)
+                    .is_some_and(|index| visible.contains(index))
+                    && in_sight.binary_search(id).is_err()
+            });
         let needs_visible_update = seat.turn_visible_bits.len != seat.turn_visible.len()
             || !visible.is_subset_of(&seat.turn_visible_bits.bits);
         if !needs_retain && changed.is_empty() && !needs_visible_update {
@@ -2203,17 +2239,37 @@ impl Game {
         let observed_seat = !self.players[pid].is_minor && !self.players[pid].is_barbarian;
         if self.track_fog_memory && observed_seat {
             let turn = self.turn;
-            let tiles: Vec<(Pos, RememberedTile)> = if fresh.is_empty() {
-                Vec::new()
-            } else {
-                fresh
-                    .iter()
-                    .filter(|position| !self.remembered_tile_is_current(pid, **position))
-                    .filter_map(|position| {
-                        self.snapshot_tile(*position).map(|tile| (*position, tile))
-                    })
-                    .collect()
-            };
+            let mut tiles: Vec<(Pos, RememberedTile)> = Vec::new();
+            let mut needs_mark_seen = mark_all_seen;
+            if !fresh.is_empty() {
+                let remembered_tiles = &self.players[pid].remembered_tiles;
+                for &position in fresh {
+                    let Some(tile) = self.map.get(position) else {
+                        continue;
+                    };
+                    let owner = tile
+                        .owner_city
+                        .and_then(|city| self.cities.get(&city))
+                        .map(|city| city.owner);
+                    let is_current = remembered_tiles.get(&position).is_some_and(|remembered| {
+                        remembered.owner == owner && &remembered.tile == tile
+                    });
+                    if is_current {
+                        if !needs_mark_seen && remembered_tiles.seen_turn(&position) != turn {
+                            needs_mark_seen = true;
+                        }
+                    } else {
+                        tiles.push((
+                            position,
+                            RememberedTile {
+                                tile: *tile,
+                                owner,
+                                seen_turn: turn,
+                            },
+                        ));
+                    }
+                }
+            }
             // A city founded on ground the seat has already explored is a map
             // change Civilization VI reports through fog. Give it an initial
             // memory even though no unit currently has sight of it. Existing
@@ -2225,18 +2281,31 @@ impl Game {
             let visible = &GridSight::new(&self.map.tiles, visible);
             let explored = &self.players[pid].explored;
             let remembered_cities = &self.players[pid].remembered_cities;
-            let mut cities: Vec<RememberedCity> = self
-                .cities
-                .values()
-                .filter(|city| {
-                    visible.sees_tile(city.pos)
-                        || (explored.contains(&city.pos)
-                            && !remembered_cities.contains_key(&city.id))
-                })
-                .map(|city| self.remember_city_for_viewer(city, pid, visible))
-                .collect();
-            for previous in self.players[pid]
-                .remembered_cities
+            let mut cities: Vec<RememberedCity> = Vec::new();
+            let mut city_seen_turns: Vec<u32> = Vec::new();
+            for city in self.cities.values() {
+                let in_sight = visible.sees_tile(city.pos);
+                if !in_sight && !explored.contains(&city.pos) {
+                    continue;
+                }
+                let previous = remembered_cities.get(&city.id);
+                if !in_sight && previous.is_some() {
+                    continue;
+                }
+                if let Some(prev) = previous {
+                    if self.remembered_city_matches_fields(prev, city) {
+                        if prev.seen_turn != turn {
+                            city_seen_turns.push(city.id);
+                        }
+                        continue;
+                    }
+                }
+                let memory = self.remember_city_for_viewer(city, pid, visible);
+                if previous.is_none_or(|prev| prev != &memory) {
+                    cities.push(memory);
+                }
+            }
+            for previous in remembered_cities
                 .values()
                 .filter(|memory| !visible.sees_tile(memory.pos))
             {
@@ -2256,34 +2325,51 @@ impl Game {
                     cities.push(memory);
                 }
             }
-            let live_cities = &self.cities;
-            let grid = &self.map.tiles;
-            let player = self.players.sight_mut(pid).memory();
-            // Only reach for the memory mutably when a stamp actually has to
-            // move: taking it mutably is what copies it, and after the first
-            // refresh of a turn every visible tile already carries this turn.
-            // On that first refresh the tiles kept as current are not in
-            // `fresh`, so everything in sight is marked.
-            if mark_all_seen {
-                for position in grid.positions_except(visible.bits, None) {
-                    player.remembered_tiles.mark_seen(position, turn);
-                }
-            } else {
-                for position in fresh {
-                    player.remembered_tiles.mark_seen(*position, turn);
-                }
-            }
-            if !newly_explored.is_empty() {
-                player.explored.extend(newly_explored.iter().copied());
-            }
-            for (position, tile) in tiles {
-                player.remembered_tiles.remember(position, tile, turn);
-            }
-            player.remembered_cities.retain(|city, memory| {
-                !visible.sees_tile(memory.pos) || live_cities.contains_key(city)
+            let has_removed_city = remembered_cities.iter().any(|(city, memory)| {
+                visible.sees_tile(memory.pos) && !self.cities.contains_key(city)
             });
-            for city in cities {
-                player.remembered_cities.insert(city.id, city);
+            // Only reach for the memory mutably when something actually has to
+            // move: taking it mutably copies a shared seat/aside, and after
+            // the first refresh of a turn unchanged sight leaves tiles and
+            // cities untouched.
+            if needs_mark_seen
+                || !newly_explored.is_empty()
+                || !tiles.is_empty()
+                || !cities.is_empty()
+                || !city_seen_turns.is_empty()
+                || has_removed_city
+            {
+                let live_cities = &self.cities;
+                let grid = &self.map.tiles;
+                let player = self.players.sight_mut(pid).memory();
+                if mark_all_seen {
+                    for position in grid.positions_except(visible.bits, None) {
+                        player.remembered_tiles.mark_seen(position, turn);
+                    }
+                } else if needs_mark_seen {
+                    for position in fresh {
+                        player.remembered_tiles.mark_seen(*position, turn);
+                    }
+                }
+                if !newly_explored.is_empty() {
+                    player.explored.extend(newly_explored.iter().copied());
+                }
+                for (position, tile) in tiles {
+                    player.remembered_tiles.remember(position, tile, turn);
+                }
+                if has_removed_city {
+                    player.remembered_cities.retain(|city, memory| {
+                        !visible.sees_tile(memory.pos) || live_cities.contains_key(city)
+                    });
+                }
+                for city_id in city_seen_turns {
+                    if let Some(memory) = player.remembered_cities.get_mut(&city_id) {
+                        memory.seen_turn = turn;
+                    }
+                }
+                for city in cities {
+                    player.remembered_cities.insert(city.id, city);
+                }
             }
         } else if !newly_explored.is_empty() {
             // Explored ground is kept for every seat either way: minor

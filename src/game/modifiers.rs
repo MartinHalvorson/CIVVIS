@@ -19,15 +19,9 @@ use super::*;
 
 impl Game {
     pub fn gov_effects(&self, pid: usize) -> crate::rules::GovEffects {
-        match &self.players[pid].government {
-            Some(g) => self
-                .rules
-                .governments
-                .get(g)
-                .map(|s| s.effects)
-                .unwrap_or_default(),
-            None => Default::default(),
-        }
+        self.player_gov_spec(pid)
+            .map(|s| s.effects)
+            .unwrap_or_default()
     }
 
     pub fn has_policy(&self, pid: usize, name: &str) -> bool {

@@ -327,6 +327,31 @@ impl Game {
         let river_goddess =
             self.pantheon_river_holy_site(district, position, "river_holy_site_amenities");
         let spec = &self.rules.districts[district];
+        self.district_amenity_with_spec(spec, position, river_goddess)
+    }
+
+    pub(in crate::game) fn district_amenity_for_family(
+        &self,
+        district: Name,
+        family: Name,
+        position: Pos,
+    ) -> f64 {
+        let river_goddess = self.pantheon_river_holy_site_by_family(
+            family,
+            position,
+            crate::name!("river_holy_site_amenities"),
+        );
+        let spec = &self.rules.districts[district];
+        self.district_amenity_with_spec(spec, position, river_goddess)
+    }
+
+    #[inline]
+    fn district_amenity_with_spec(
+        &self,
+        spec: &crate::rules::DistrictSpec,
+        position: Pos,
+        river_goddess: f64,
+    ) -> f64 {
         let geothermal = if spec.effects.is_empty() {
             0.0
         } else {

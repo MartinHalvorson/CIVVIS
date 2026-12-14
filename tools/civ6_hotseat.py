@@ -115,6 +115,7 @@ person-facing install" in docs/CIV6_COMPUTER_CONTROL.md).
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 import os
@@ -128,7 +129,7 @@ import sys
 import threading
 import time
 import io
-from contextlib import closing, redirect_stdout
+from contextlib import closing, nullcontext, redirect_stdout
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -150,7 +151,7 @@ from hotseat_rating_profiles import ratings_for_setup  # noqa: E402
 import lane_force  # noqa: E402
 from civ6_control import gamelock, launcher, operator_presence, popup_clear, watch  # noqa: E402
 from civ6_control import install as modinstall  # noqa: E402
-from civ6_control import rival_mods  # noqa: E402
+from civ6_control import player_mods, rival_mods  # noqa: E402
 from civ6_control import screen_free  # noqa: E402
 from civ6_control import workshop  # noqa: E402
 from civ6_control.orders import reset_orders_db  # noqa: E402
@@ -1045,10 +1046,22 @@ def warm_binary(binary: Path) -> threading.Thread | None:
 
 def freeze_binary(source: Path, run_dir: Path) -> Path:
     target = run_dir / ORDERS_NAME
+    linked = False
     if target.resolve() != source.resolve():
-        shutil.copy2(source, target)
-        warm_binary(target)
-    provenance = {"source": str(source), "frozen": str(target), "utc": utc()}
+        # In a frozen bundle `BUNDLED_BIN` is immutable: hard-linking avoids
+        # copying ~34 MB and triggering a fresh OS/antivirus scan on every run.
+        if FROZEN and BUNDLED_BIN is not None and source.resolve() == BUNDLED_BIN.resolve():
+            try:
+                if target.exists() or target.is_symlink():
+                    target.unlink()
+                os.link(source, target)
+                linked = True
+            except OSError:
+                linked = False
+        if not linked:
+            shutil.copy2(source, target)
+            warm_binary(target)
+    provenance = {"source": str(source), "frozen": str(target), "linked": linked, "utc": utc()}
     snapshot = source.with_name(source.name + ".provenance.json")
     if snapshot.is_file():
         try:
@@ -1099,6 +1112,10 @@ LOCAL_FORCE_FILE = Path.home() / ".civvis-live-force-on"
 MOD_ARMS_FILE = DEPLOY_DIR / "live-mod-arms.txt" if FROZEN else play.TREE_MOD_ARMS_FILE
 #: In the run directory: what the seats were armed with, for `--attach`.
 GENOME_RECORD = "genome.json"
+#: Beside the run directories (`RUN_ROOT`): verified probe cache keyed by the
+#: decider's fingerprint and gene lists, so repeat plays of the same bundle skip
+#: spawning `civvis_orders` synchronously before launching Civilization VI.
+GENOME_PROBE_CACHE = ".genome-probe-cache.json"
 
 
 def force_tags(text: str) -> list[str]:
@@ -1228,10 +1245,93 @@ def armed_treatments(binary: Path, wanted: list[str], scratch: Path, run=None) -
                     + "); its stock genome plays"}
 
 
+def _binary_fingerprint(binary: Path) -> dict | None:
+    """Fast fingerprint for caching verified `live_genome` probes: source path,
+    size, mtime_ns, and head/tail sample of the binary (under 0.1 ms)."""
+    try:
+        st = binary.stat()
+        with binary.open("rb") as handle:
+            head = handle.read(4096)
+            tail = b""
+            if st.st_size > 4096:
+                handle.seek(max(0, st.st_size - 4096))
+                tail = handle.read(4096)
+    except OSError:
+        return None
+    source = str(binary.resolve())
+    prov = binary.with_name(binary.name + ".provenance.json")
+    if prov.is_file():
+        try:
+            recorded = json.loads(prov.read_text(encoding="utf-8")).get("source")
+            if isinstance(recorded, str) and recorded:
+                source = recorded
+        except (OSError, ValueError):
+            pass
+    sample = hashlib.sha256(head + b"\0" + tail).hexdigest()
+    return {"source": source, "size": st.st_size, "mtime_ns": st.st_mtime_ns, "sample": sample}
+
+
+def _genome_probe_key(binary: Path, wanted: list[str], *,
+                      lane_directory: Path | None = None,
+                      environ=None, policy_path: Path | None = None) -> str | None:
+    fingerprint = _binary_fingerprint(binary)
+    if fingerprint is None:
+        return None
+    files = lane_force.lane_files(LANE_FORCE_DIR if lane_directory is None else lane_directory)
+    off = lane_force.switched_off(environ, play.read_policy_value(lane_force.SWITCH, policy_path))
+    lanes = [(lane, lane_force.read(lane, path.parent)) for lane, path in sorted(files.items())]
+    payload = {
+        "v": 1,
+        "binary": fingerprint,
+        "wanted": list(wanted),
+        "lane_off": off,
+        "lanes": lanes,
+    }
+    return hashlib.sha256(json.dumps(payload, sort_keys=True).encode("utf-8")).hexdigest()
+
+
+def _read_genome_cache(cache_path: Path, key: str) -> dict | None:
+    try:
+        data = json.loads(cache_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    entry = data.get(key)
+    if not isinstance(entry, dict):
+        return None
+    if not (isinstance(entry.get("with"), list) and isinstance(entry.get("forced"), list)
+            and isinstance(entry.get("lane_forced"), dict)):
+        return None
+    return entry
+
+
+def _write_genome_cache(cache_path: Path, key: str, entry: dict) -> None:
+    try:
+        data = json.loads(cache_path.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            data = {}
+    except (OSError, ValueError):
+        data = {}
+    data[key] = entry
+    # Keep only the most recent few bundle/list keys.
+    if len(data) > 8:
+        for stale in list(data)[:-8]:
+            del data[stale]
+    try:
+        cache_path.parent.mkdir(parents=True, exist_ok=True)
+        cache_path.write_text(json.dumps(data, indent=2, sort_keys=True), encoding="utf-8")
+    except OSError:
+        pass
+
+
 def live_genome(args: argparse.Namespace, binary: Path, run_dir: Path, log) -> dict:
     """What the CIVVIS seats are armed with, decided once per run, said in the
     log and kept in the run directory (`GENOME_RECORD`); `args.treatments` is
     then the `--with` list for every seat's worker and the mod's keys."""
+    cached: dict | None = None
+    cache_path = run_dir.parent / GENOME_PROBE_CACHE
+    cache_key: str | None = None
     if getattr(args, "genome", "live") == "stock":
         record = {"genome": "stock", "source": "--genome stock", "listed": 0, "hotseat": [],
                   "with": [], "forced": [], "dropped": [], "note": ""}
@@ -1242,8 +1342,16 @@ def live_genome(args: argparse.Namespace, binary: Path, run_dir: Path, log) -> d
         if extra:
             wanted = wanted + extra
             source = f"{source} + deploy/hotseat-force-on.txt ({len(extra)})"
-        record = {"genome": "live", "source": source, "listed": len(wanted), "hotseat": extra,
-                  **armed_treatments(binary, wanted, run_dir)}
+        cache_key = _genome_probe_key(binary, wanted)
+        if cache_key is not None:
+            cached = _read_genome_cache(cache_path, cache_key)
+        if cached is not None:
+            record = {"genome": "live", "source": source, "listed": len(wanted), "hotseat": extra,
+                      "with": list(cached["with"]), "forced": list(cached["forced"]),
+                      "dropped": [], "note": ""}
+        else:
+            record = {"genome": "live", "source": source, "listed": len(wanted), "hotseat": extra,
+                      **armed_treatments(binary, wanted, run_dir)}
     if record["genome"] == "stock":
         log("decider genome: stock (--genome stock): the deployment genome with no live genes "
             "and no live mod arms")
@@ -1251,9 +1359,10 @@ def live_genome(args: argparse.Namespace, binary: Path, run_dir: Path, log) -> d
         log(f"decider genome: no live genes ({source}): the deployment genome, with the live "
             "mod arms this install lists")
     else:
+        hit = " (cached)" if cached is not None else ""
         log(f"decider genome: the live ladder's, from {source}: {len(record['with'])} of "
             f"{record['listed']} listed genes armed, {len(record['forced'])} of them beyond this "
-            f"decider's deployment genome; and the live mod arms")
+            f"decider's deployment genome{hit}; and the live mod arms")
     if record["dropped"]:
         log(f"⚠ this decider cannot play {len(record['dropped'])} listed gene(s), so they are off: "
             + ", ".join(record["dropped"][:12]) + (" ..." if len(record["dropped"]) > 12 else ""))
@@ -1261,8 +1370,28 @@ def live_genome(args: argparse.Namespace, binary: Path, run_dir: Path, log) -> d
         log(f"⚠ {record['note']}")
     # On top of every seat's list, the genes of the seat's own lane (a
     # `moonshot` seat's `science.txt`); the stock genome plays none.
-    record["lane_forced"] = ({} if record["genome"] == "stock"
-                             else lane_genome(binary, record["with"], log))
+    if record["genome"] == "stock":
+        record["lane_forced"] = {}
+    elif cached is not None:
+        record["lane_forced"] = {str(k): list(v) for k, v in cached["lane_forced"].items()}
+        for line in cached.get("lane_logs") or []:
+            log(line)
+    else:
+        lane_logs: list[str] = []
+
+        def record_lane_log(line: str) -> None:
+            lane_logs.append(line)
+            log(line)
+
+        record["lane_forced"] = lane_genome(binary, record["with"], record_lane_log)
+        if (cache_key is not None and not record["dropped"] and not record["note"]
+                and not any("refused" in line.lower() for line in lane_logs)):
+            _write_genome_cache(cache_path, cache_key, {
+                "with": record["with"],
+                "forced": record["forced"],
+                "lane_forced": record["lane_forced"],
+                "lane_logs": lane_logs,
+            })
     args.treatments = record["with"]
     args.lane_treatments = record["lane_forced"]
     args.genome_record = {key: record[key] for key in GENOME_RECORD_KEYS}
@@ -4211,6 +4340,20 @@ Civ VI and your game alone.
 """
 
 
+def requested_player_mods(args: argparse.Namespace) -> list[str]:
+    """The player companion mods requested for `--manual-lobby`
+    (`--standard-mods`, `--bbs`, `--player-mods`), validated and in order."""
+    names: list[str] = []
+    if getattr(args, "standard_mods", False):
+        names.extend(player_mods.STANDARD_UI_NAMES)
+    if getattr(args, "bbs", False):
+        names.append(player_mods.BBS_NAME)
+    raw = getattr(args, "player_mods", None)
+    if raw:
+        names.extend(player_mods.parse_names(raw))
+    return player_mods.parse_names(names)
+
+
 def manual_lobby_config(args: argparse.Namespace, run_dir: Path, orders_db: Path) -> dict:
     """The person-facing install: every seat in MANUAL_SEATS, gated on this
     harness (`RequireHarness`), and nothing that sets anything on their game.
@@ -4270,6 +4413,9 @@ def manual_lobby_config(args: argparse.Namespace, run_dir: Path, orders_db: Path
             config["HotseatAgentCheatLevels"] = {
                 str(seat): QUICK_AI_BONUSES for seat in cheat_seats}
             config["HotseatAgentCheatNewGame"] = True
+    wanted_mods = requested_player_mods(args)
+    if wanted_mods:
+        config["PlayerMods"] = wanted_mods
     return config
 
 
@@ -4587,6 +4733,8 @@ def publish_to_workshop(config: dict, copy: Path, log: Log) -> Path:
             config[key] = False
             log(f"the Workshop copy of the mod has no {what}")
     config.pop("FrontLobbyAt", None)
+    if config.pop("PlayerMods", None):
+        log("the Workshop copy of the mod does not manage companion UI/BBS mods")
     workshop.publish(config)
     if modinstall.mod_present():
         try:
@@ -4682,6 +4830,21 @@ def run_manual(args: argparse.Namespace) -> int:
             target = publish_to_workshop(config, copy, log)
             published = True
         else:
+            wanted_mods = list(config.get("PlayerMods") or [])
+            if wanted_mods:
+                summary = player_mods.status_summary(wanted_mods)
+                if summary["missing"]:
+                    log(f"player mods: fetching {summary['missing']} of {summary['total']} "
+                        "requested mod(s) through Steam (no subscription)...")
+                ready_mods, mod_errors = player_mods.ensure_fetched(
+                    wanted_mods, lock=nullcontext)
+                config["PlayerMods"] = ready_mods
+                if ready_mods:
+                    titles = ", ".join(player_mods.REGISTRY[m].short_title for m in ready_mods)
+                    log(f"player mods: {len(ready_mods)}/{len(wanted_mods)} ready ({titles})")
+                for mod_name, err in mod_errors.items():
+                    log(f"⚠ player mod {player_mods.REGISTRY[mod_name].title} unavailable "
+                        f"(continuing without it): {err}")
             target = modinstall.install(config)
             installed = True
             # A Workshop copy gone since an earlier run: leave it no run to name.
@@ -5021,6 +5184,17 @@ def main(argv: list[str] | None = None) -> int:
                     help="with --quick-game: Map script, e.g. Continents.lua or Pangaea.lua")
     ap.add_argument("--quick-map-size", default=None, choices=list(MAP_SIZE_PLAYERS),
                     help="with --quick-game: Map Size (default MAPSIZE_SMALL)")
+    ap.add_argument("--standard-mods", action="store_true",
+                    help="with --manual-lobby: ensure the 7 standard Civ VI UI mods are active "
+                         "(Quick Deals, Detailed Map Tacks, Extended Policy Cards, Better Report "
+                         "Screen, Better Trade Screen, Better Builder Charges Tracking, "
+                         "Sukritact's Simple UI Adjustments)")
+    ap.add_argument("--bbs", action="store_true",
+                    help="with --manual-lobby: enable Better Balanced Starts (BBS) for fairer "
+                         "starting locations and balanced maps")
+    ap.add_argument("--player-mods", default=None, metavar="NAME[,NAME...]",
+                    help="with --manual-lobby: comma-separated companion mods from "
+                         f"player_mods.py ({', '.join(player_mods.REGISTRY)})")
     ap.add_argument("--front-seats", default=None, metavar="ROWS",
                     help="with --front-lobby: the rows CIVVIS takes, as seat numbers 1-5 "
                          "(the second row is 1), comma separated; the rows left out stay Civ "
@@ -5202,6 +5376,11 @@ def main(argv: list[str] | None = None) -> int:
                   file=sys.stderr)
             return 2
         wrong = read_people_flags(args) or read_front_seats(args)
+        if not wrong:
+            try:
+                requested_player_mods(args)
+            except ValueError as error:
+                wrong = str(error)
         if wrong:
             print(wrong, file=sys.stderr)
             return 2
@@ -5224,6 +5403,9 @@ def main(argv: list[str] | None = None) -> int:
                   f"{current.get('tag')}); `--stop` it first", file=sys.stderr)
             return 6
         return run_manual(args)
+    if getattr(args, "standard_mods", False) or getattr(args, "bbs", False) or getattr(args, "player_mods", None):
+        print("--standard-mods, --bbs and --player-mods go with --manual-lobby", file=sys.stderr)
+        return 2
     # `--resume`: the save's game, as the run that played it set it up (a
     # resumed run is a fresh harness: before 2026-11-28 a bare `--resume` of
     # the person's six-player game would have played it as a duel of jack

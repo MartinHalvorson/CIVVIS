@@ -1490,6 +1490,8 @@ struct PlayerFastEntry {
     rules: Arc<Rules>,
     civ_idx: Option<usize>,
     pantheon_idx: Option<usize>,
+    gov_idx: Option<usize>,
+    era: usize,
     tech_bits: u128,
     civic_bits: u128,
     policy_totals: Option<Vec<(Name, f64)>>,
@@ -1687,10 +1689,12 @@ impl HeightField {
 
 /// Mix a few numbers into one, for cache keys that must change whenever any
 /// of their parts does.
+#[inline]
 fn vision_key(parts: &[u64]) -> u64 {
     vision_key_iter(parts.iter().copied())
 }
 
+#[inline]
 fn vision_key_iter(parts: impl IntoIterator<Item = u64>) -> u64 {
     const SEED: u64 = 0x9E37_79B9_7F4A_7C15;
     let mut key = SEED;
@@ -12460,9 +12464,17 @@ impl Game {
             .pantheon
             .as_deref()
             .and_then(|belief| self.rules.beliefs.pantheon.position_str(belief));
+        let gov_idx = player
+            .government
+            .as_deref()
+            .and_then(|gov| self.rules.governments.position_str(gov));
+        let mut era = 0usize;
         let mut tech_bits = 0u128;
         for &tech in &player.techs {
             if let Some(idx) = self.rules.techs.position_of(tech) {
+                if let Some(spec) = self.rules.techs.value_at(idx) {
+                    era = era.max(spec.era);
+                }
                 if idx < 128 {
                     tech_bits |= 1u128 << idx;
                 }
@@ -12471,6 +12483,9 @@ impl Game {
         let mut civic_bits = 0u128;
         for &civic in &player.civics {
             if let Some(idx) = self.rules.civics.position_of(civic) {
+                if let Some(spec) = self.rules.civics.value_at(idx) {
+                    era = era.max(spec.era);
+                }
                 if idx < 128 {
                     civic_bits |= 1u128 << idx;
                 }
@@ -12481,6 +12496,8 @@ impl Game {
             rules: Arc::clone(&self.rules),
             civ_idx,
             pantheon_idx,
+            gov_idx,
+            era,
             tech_bits,
             civic_bits,
             policy_totals: None,
@@ -12528,6 +12545,17 @@ impl Game {
     }
 
     #[inline]
+    pub(in crate::game) fn player_gov_spec(&self, pid: usize) -> Option<&crate::rules::GovSpec> {
+        let idx = self.with_player_fast(pid, |entry| entry.gov_idx)??;
+        self.rules.governments.value_at(idx)
+    }
+
+    #[inline]
+    pub(in crate::game) fn player_fast_era(&self, pid: usize) -> Option<usize> {
+        self.with_player_fast(pid, |entry| entry.era)
+    }
+
+    #[inline]
     pub(in crate::game) fn has_tech(&self, pid: usize, tech: Name) -> bool {
         if let Some(idx) = self.rules.techs.position_of(tech) {
             if idx < 128 {
@@ -12554,6 +12582,13 @@ impl Game {
     /// Pre-summed numeric policy-card total for an interned effect key across
     /// `pid`'s slotted cards (summed in `BTreeSet` iteration order).
     pub(in crate::game) fn player_policy_effect_sum(&self, pid: usize, named: Name) -> f64 {
+        if self
+            .players
+            .get(pid)
+            .is_none_or(|player| player.policies.is_empty())
+        {
+            return 0.0;
+        }
         let Some(epoch) = self.players.seat_epoch(pid) else {
             return 0.0;
         };
@@ -13692,17 +13727,22 @@ impl Game {
         pid: usize,
         f: impl Fn(&crate::rules::BuildingSpec) -> f64,
     ) -> f64 {
-        self.cities
-            .values()
-            .filter(|c| c.owner == pid)
-            .flat_map(|c| {
-                c.buildings.iter().filter(|building| {
-                    !c.pillaged_buildings.contains(*building)
-                        && self.building_district_is_active(c, building)
-                })
-            })
-            .map(|b| f(&self.rules.buildings[b]))
-            .sum()
+        let mut total = 0.0;
+        for c in self.cities.values() {
+            if c.owner != pid {
+                continue;
+            }
+            for building in &c.buildings {
+                let value = f(&self.rules.buildings[building]);
+                if value != 0.0
+                    && !c.pillaged_buildings.contains(building)
+                    && self.building_district_is_active(c, building)
+                {
+                    total += value;
+                }
+            }
+        }
+        total
     }
 
     fn city_building_effect(&self, city: &City, effect: impl crate::effect_map::EffectKey) -> f64 {
