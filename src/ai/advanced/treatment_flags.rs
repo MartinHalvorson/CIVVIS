@@ -1298,6 +1298,11 @@ impl AdvancedAi {
         /// claim their Monument from the third city; see
         /// `advanced/culture_monuments.rs`.
         science_seat_monuments => enable_science_seat_monuments, disable_science_seat_monuments;
+        /// Opt-in gene `science-seat-builds-the-culture-engine`: once a Science
+        /// seat's Campus core stands, safe Campus-complete cities claim up to
+        /// two Theater Squares and Amphitheaters ahead of routine filler work;
+        /// see `advanced/science_culture_engine.rs`.
+        science_seat_builds_the_culture_engine => enable_science_seat_builds_the_culture_engine, disable_science_seat_builds_the_culture_engine;
         /// Opt-in gene `settler-pump-leans-on-production`: a slow settler pump
         /// asks the host for a Production focus until the Settler is done;
         /// see `advanced/settler_pump_leans_on_production.rs`.

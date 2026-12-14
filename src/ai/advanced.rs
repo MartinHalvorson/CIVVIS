@@ -11805,6 +11805,12 @@ pub struct AdvancedAi {
     /// their Monument from the third city, through the Culture lane's claim.
     /// See `advanced/culture_monuments.rs`. Off by default.
     science_seat_monuments: bool,
+    /// `science-seat-builds-the-culture-engine`: once a Science seat has its
+    /// opening Campus core standing, safe Campus-complete cities claim up to
+    /// two Theater Squares and their Amphitheaters ahead of routine filler
+    /// work so mid-game civics reach Communism, Space Race and Globalization.
+    /// See `advanced/science_culture_engine.rs`. Off by default.
+    science_seat_builds_the_culture_engine: bool,
     /// `stacked-shooter-steps-out`: a City Center of ours where a shooter
     /// shares the tile with another of our soldiers, with an enemy soldier in
     /// sight nearby, keeps one shooter and steps the rest beside it, so the
@@ -13274,6 +13280,8 @@ mod culture_pingala_first;
 mod culture_work_purchase;
 /// `curator-sits-with-the-works`: see `advanced/curator_sits_with_the_works.rs`.
 mod curator_sits_with_the_works;
+/// `science-seat-builds-the-culture-engine`: see `advanced/science_culture_engine.rs`.
+mod science_culture_engine;
 
 /// `city-rings-hold-the-one-blow`: see the module.
 mod city_rings_hold_the_one_blow;
@@ -23700,9 +23708,12 @@ impl AdvancedAi {
             });
             // `culture-seat-theater-first`: the claimed Theater Square finishes
             // while the Culture seat still wants it.
-            let culture_theater_commitment = committed
-                .as_ref()
-                .is_some_and(|(_, item)| self.culture_theater_holds(g, pid, cid, plan, item));
+            // `science-seat-builds-the-culture-engine`: so does a Science
+            // seat's claimed Theater Square or Amphitheater.
+            let culture_theater_commitment = committed.as_ref().is_some_and(|(_, item)| {
+                self.culture_theater_holds(g, pid, cid, plan, item)
+                    || self.science_culture_engine_holds(g, pid, cid, plan, item)
+            });
             // `diplo-seat-wonder-claim`: the claimed Diplomatic-point wonder
             // finishes while the Diplomatic seat still wants it.
             let diplo_wonder_commitment = committed
