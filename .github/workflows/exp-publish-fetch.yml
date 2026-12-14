@@ -1,0 +1,210 @@
+name: exp-publish-fetch
+
+# Experiment, not for merge. The publish job (`to-test-auto-30`) checks out
+# with `fetch-depth: 0`: every branch and every tag with their whole history,
+# the ledger branch's 38 GB of game logs among them, ten minutes of a
+# thirty-minute run. This measures what a publish reads of all that, on one
+# runner: a narrow fetch against the full one, and the lanes each publishes,
+# file for file.
+on:
+  pull_request:
+    paths:
+      - .github/workflows/exp-publish-fetch.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: exp-publish-fetch-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 58
+    env:
+      URL: https://github.com/${{ github.repository }}
+    steps:
+      - name: Pin what both arms publish, and stand in for the engine build
+        run: |
+          set -euo pipefail
+          git ls-remote "$URL" refs/heads/main refs/heads/ledger > "$RUNNER_TEMP/refs"
+          cat "$RUNNER_TEMP/refs"
+          echo "MAIN=$(awk '$2=="refs/heads/main"{print $1}' "$RUNNER_TEMP/refs")" >> "$GITHUB_ENV"
+          echo "LEDGER=$(awk '$2=="refs/heads/ledger"{print $1}' "$RUNNER_TEMP/refs")" >> "$GITHUB_ENV"
+          echo "CARGO_TARGET_DIR=$RUNNER_TEMP/target" >> "$GITHUB_ENV"
+          df -h / | tail -1
+          python3 -m pip install --quiet --disable-pip-version-check pillow
+          # No engine is built here: the fetch is the question, and the engine
+          # the site serves stands in for both lanes' in every arm.
+          curl -sS --fail -o "$RUNNER_TEMP/engine.wasm" https://civvis.ai/test/civvis.wasm
+          ls -l "$RUNNER_TEMP/engine.wasm"
+          mkdir -p "$HOME/.cargo/bin" "$RUNNER_TEMP/shim"
+          # The runner's own are links to one file: take them away first.
+          rm -f "$HOME/.cargo/bin/cargo" "$HOME/.cargo/bin/rustup"
+          printf '%s\n' '#!/bin/sh' \
+            'target="${CARGO_TARGET_DIR:-$PWD/target}/wasm32-unknown-unknown/release"' \
+            'mkdir -p "$target" && cp "$RUNNER_TEMP/engine.wasm" "$target/civvis.wasm"' \
+            > "$HOME/.cargo/bin/cargo"
+          printf '%s\n' '#!/bin/sh' 'echo wasm32-unknown-unknown' > "$HOME/.cargo/bin/rustup"
+          # A reader that asks git not to fetch what is missing would read
+          # nothing of a log left on the server. This lets it be fetched.
+          printf '%s\n' '#!/bin/sh' 'unset GIT_NO_LAZY_FETCH' 'exec /usr/bin/git "$@"' > "$RUNNER_TEMP/shim/git"
+          chmod +x "$HOME/.cargo/bin/cargo" "$HOME/.cargo/bin/rustup" "$RUNNER_TEMP/shim/git"
+          printf '%s\n' \
+            'set -euo pipefail' \
+            'clone="$1"; name="$2"' \
+            'cd "$clone"' \
+            'for lane in stable test; do' \
+            '  ref="$STABLE"; [ "$lane" = test ] && ref="$MAIN"' \
+            '  before=$(date +%s)' \
+            '  if ! CIVVIS_ENGINE_DELTAS=0 CIVVIS_OPENINGS=1 ./beta/publish.sh --commit "$ref" --out "$RUNNER_TEMP/$name/$lane" > "$RUNNER_TEMP/$name-$lane.log" 2>&1; then' \
+            '    tail -60 "$RUNNER_TEMP/$name-$lane.log"; exit 1' \
+            '  fi' \
+            '  echo "PUBLISH $name $lane seconds=$(( $(date +%s) - before )) files=$(find "$RUNNER_TEMP/$name/$lane" -type f | wc -l) warnings=$(grep -c "::warning" "$RUNNER_TEMP/$name-$lane.log" || true)"' \
+            '  grep "::warning" "$RUNNER_TEMP/$name-$lane.log" | cut -c1-200 | sed "s/^/   /" || true' \
+            'done' \
+            > "$RUNNER_TEMP/lanes.sh"
+          printf '%s\n' \
+            'import filecmp, os, sys, difflib' \
+            'a, b, label = sys.argv[1], sys.argv[2], sys.argv[3]' \
+            'differ, only = [], []' \
+            'def walk(x, y, rel=""):' \
+            '    names = sorted(set(os.listdir(x)) | set(os.listdir(y)))' \
+            '    for name in names:' \
+            '        p, q, r = os.path.join(x, name), os.path.join(y, name), os.path.join(rel, name)' \
+            '        if not os.path.exists(p) or not os.path.exists(q):' \
+            '            only.append(r); continue' \
+            '        if os.path.isdir(p):' \
+            '            walk(p, q, r)' \
+            '        elif not filecmp.cmp(p, q, shallow=False):' \
+            '            differ.append(r)' \
+            'walk(a, b)' \
+            'total = sum(len(files) for _, _, files in os.walk(a))' \
+            'print(f"COMPARE {label}: files={total} differ={len(differ)} only_in_one={len(only)}")' \
+            'for r in only[:20]: print("   only in one:", r)' \
+            'for r in differ[:40]:' \
+            '    p, q = os.path.join(a, r), os.path.join(b, r)' \
+            '    print(f"   differs: {r} ({os.path.getsize(p)} / {os.path.getsize(q)} bytes)")' \
+            '    try:' \
+            '        x = open(p, encoding="utf-8").read().replace(">", ">\n").replace(",", ",\n").splitlines()' \
+            '        y = open(q, encoding="utf-8").read().replace(">", ">\n").replace(",", ",\n").splitlines()' \
+            '    except UnicodeDecodeError:' \
+            '        continue' \
+            '    shown = 0' \
+            '    for line in difflib.unified_diff(x, y, lineterm="", n=0):' \
+            '        if line[:1] in "+-" and line[:3] not in ("+++", "---"):' \
+            '            print("        " + line[:170]); shown += 1' \
+            '            if shown >= 8: break' \
+            > "$RUNNER_TEMP/compare.py"
+
+      - name: The narrow fetch
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/narrow" && cd "$RUNNER_TEMP/narrow"
+          git init -q . && git remote add origin "$URL"
+          a=$(date +%s.%N)
+          git fetch -q --no-tags --depth=1 origin "$MAIN"
+          git checkout -q --detach FETCH_HEAD
+          b=$(date +%s.%N)
+          git fetch -q --no-tags --depth=1 origin "+refs/tags/site-stable:refs/tags/site-stable"
+          c=$(date +%s.%N)
+          git fetch -q --no-tags --depth=1 --filter=blob:none origin "$LEDGER"
+          git update-ref refs/remotes/origin/ledger "$LEDGER"
+          d=$(date +%s.%N)
+          git ls-tree -r --format='%(objectname) %(path)' "$LEDGER" > "$RUNNER_TEMP/ledger-tree"
+          grep -v 'events\.jsonl\.gz$' "$RUNNER_TEMP/ledger-tree" | cut -d' ' -f1 > "$RUNNER_TEMP/small-oids"
+          git -c fetch.negotiationAlgorithm=noop fetch -q origin --no-tags --no-write-fetch-head \
+            --recurse-submodules=no --filter=blob:none --stdin < "$RUNNER_TEMP/small-oids"
+          e=$(date +%s.%N)
+          echo "STABLE=$(git rev-parse 'refs/tags/site-stable^{commit}')" >> "$GITHUB_ENV"
+          python3 -c "print(f'FETCH narrow: main {$b-$a:.1f} s, stable tag {$c-$b:.1f} s, ledger trees {$d-$c:.1f} s, ledger files but the logs {$e-$d:.1f} s, all {$e-$a:.1f} s')"
+          echo "FETCH narrow: $(wc -l < "$RUNNER_TEMP/ledger-tree") files on the ledger, $(wc -l < "$RUNNER_TEMP/small-oids") fetched, $(du -sh .git | cut -f1) on disk"
+          git rev-list --objects --missing=print "$LEDGER" | grep -c '^?' | sed 's/^/FETCH narrow: ledger objects left on the server: /'
+
+      - name: Publish from the narrow fetch, twice
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/narrow"
+          git rev-list --objects --missing=print "$LEDGER" | grep '^?' | cut -c2- | sort > "$RUNNER_TEMP/missing-before"
+          packs_before=$(ls .git/objects/pack/*.pack | wc -l)
+          # Once with every git command recorded, and what was missing fetched
+          # as it is asked for.
+          PATH="$RUNNER_TEMP/shim:$PATH" GIT_TRACE2_EVENT="$RUNNER_TEMP/trace.jsonl" \
+            bash "$RUNNER_TEMP/lanes.sh" "$RUNNER_TEMP/narrow" narrow1
+          git rev-list --objects --missing=print "$LEDGER" | grep '^?' | cut -c2- | sort > "$RUNNER_TEMP/missing-after"
+          comm -23 "$RUNNER_TEMP/missing-before" "$RUNNER_TEMP/missing-after" > "$RUNNER_TEMP/fetched-late"
+          echo "LAZY narrow: $(wc -l < "$RUNNER_TEMP/fetched-late") objects fetched while publishing, in $(( $(ls .git/objects/pack/*.pack | wc -l) - packs_before )) fetches"
+          grep -F -f "$RUNNER_TEMP/fetched-late" "$RUNNER_TEMP/ledger-tree" | cut -d' ' -f2 | sed 's#^runs/[^/]*/#runs/*/#' | sort | uniq -c | sed 's/^/LAZY narrow: /' || true
+          grep -F -f "$RUNNER_TEMP/fetched-late" "$RUNNER_TEMP/ledger-tree" | cut -d' ' -f2 | head -5 | sed 's/^/LAZY narrow: for example /' || true
+          python3 - "$RUNNER_TEMP/trace.jsonl" <<'EOF'
+          import collections, json, re, sys
+          shapes = collections.Counter()
+          for line in open(sys.argv[1], encoding="utf-8", errors="replace"):
+              try:
+                  event = json.loads(line)
+              except ValueError:
+                  continue
+              if event.get("event") != "start":
+                  continue
+              argv = [a for a in event.get("argv", [])[1:] if a not in ("-C",)]
+              words = []
+              for a in argv:
+                  if a.startswith("/") or re.fullmatch(r"[0-9a-f]{7,40}", a):
+                      continue
+                  a = re.sub(r"[0-9a-f]{40}", "<sha>", a)
+                  a = re.sub(r"runs/[^/]+/", "runs/<tag>/", a)
+                  words.append(a[:70])
+              shapes[" ".join(words[:6])] += 1
+          print(f"GIT {sum(shapes.values())} git commands while publishing both lanes, {len(shapes)} kinds:")
+          for shape, count in shapes.most_common(60):
+              print(f"GIT {count:6d}  git {shape}")
+          EOF
+          # And again, with nothing left to fetch: what two publishes of the
+          # same clone differ in is what the clock alone changes.
+          PATH="$RUNNER_TEMP/shim:$PATH" bash "$RUNNER_TEMP/lanes.sh" "$RUNNER_TEMP/narrow" narrow2
+          python3 "$RUNNER_TEMP/compare.py" "$RUNNER_TEMP/narrow1" "$RUNNER_TEMP/narrow2" "the narrow fetch against itself"
+
+      - name: Everything, without the files (what the pull request checks fetch)
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/blobless" && cd "$RUNNER_TEMP/blobless"
+          git init -q . && git remote add origin "$URL"
+          a=$(date +%s.%N)
+          git -c protocol.version=2 fetch -q --filter=blob:none --prune --no-recurse-submodules origin \
+            '+refs/heads/*:refs/remotes/origin/*' '+refs/tags/*:refs/tags/*'
+          b=$(date +%s.%N)
+          python3 -c "print(f'FETCH every branch and tag without files: {$b-$a:.1f} s')"
+          echo "FETCH every branch and tag without files: $(du -sh .git | cut -f1) on disk, $(git rev-list --count --all) commits"
+          cd "$RUNNER_TEMP" && rm -rf blobless
+          mkdir "$RUNNER_TEMP/mainonly" && cd "$RUNNER_TEMP/mainonly"
+          git init -q . && git remote add origin "$URL"
+          a=$(date +%s.%N)
+          git -c protocol.version=2 fetch -q --filter=blob:none --no-tags origin '+refs/heads/main:refs/remotes/origin/main'
+          b=$(date +%s.%N)
+          python3 -c "print(f'FETCH main alone, whole history, without files: {$b-$a:.1f} s')"
+          echo "FETCH main alone without files: $(du -sh .git | cut -f1) on disk, $(git rev-list --count origin/main) commits"
+          cd "$RUNNER_TEMP" && rm -rf mainonly
+
+      - name: The full fetch, as the publish job does it
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/full" && cd "$RUNNER_TEMP/full"
+          git init -q . && git remote add origin "$URL"
+          a=$(date +%s.%N)
+          git -c protocol.version=2 fetch -q --prune --no-recurse-submodules origin \
+            '+refs/heads/*:refs/remotes/origin/*' '+refs/tags/*:refs/tags/*'
+          b=$(date +%s.%N)
+          python3 -c "print(f'FETCH full: {$b-$a:.1f} s')"
+          echo "FETCH full: $(du -sh .git | cut -f1) on disk"
+          df -h / | tail -1
+          git checkout -q --detach "$MAIN"
+          git update-ref refs/remotes/origin/ledger "$LEDGER"
+          test "$(git rev-parse 'refs/tags/site-stable^{commit}')" = "$STABLE" || echo "NOTE the stable tag moved during the run; both arms still publish $STABLE"
+
+      - name: Publish from the full fetch and compare
+        run: |
+          set -euo pipefail
+          bash "$RUNNER_TEMP/lanes.sh" "$RUNNER_TEMP/full" full
+          python3 "$RUNNER_TEMP/compare.py" "$RUNNER_TEMP/narrow2" "$RUNNER_TEMP/full" "the narrow fetch against the full one"
+          python3 "$RUNNER_TEMP/compare.py" "$RUNNER_TEMP/narrow1" "$RUNNER_TEMP/full" "the narrow fetch (first publish) against the full one"
