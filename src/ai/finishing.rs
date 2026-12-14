@@ -20,10 +20,11 @@ pub fn begin_player_turn(
 }
 
 fn has_wounded_war_target(game: &crate::game::Game, pid: usize) -> bool {
+    let mut war = crate::ai::WarMemo::new(game, pid);
     game.units.values().any(|unit| {
         unit.owner != pid
             && unit.hp < 100
-            && game.is_at_war(pid, unit.owner)
+            && war.at_war_with(unit.owner)
             && game.rules.units[unit.kind].class == "military"
     })
 }
@@ -114,13 +115,25 @@ pub fn live_finishing_candidates(
     };
     let target_pos = defender.pos;
     let target_hp = defender.hp;
+    let target_is_water = game
+        .map
+        .get(target_pos)
+        .is_none_or(|tile| game.rules.is_water(tile));
+    let _memo = game.query_memo();
+    let mut vision_and_viewers: Option<(
+        std::sync::Arc<crate::world::TileBits>,
+        std::collections::BTreeSet<usize>,
+    )> = None;
     let mut candidates = Vec::new();
 
-    for unit in game.player_unit_ids(pid) {
+    for friendly in game.units.values() {
+        if friendly.owner != pid {
+            continue;
+        }
+        let unit = friendly.id;
         if committed.contains(&unit) || !mapped.contains_key(&unit) {
             continue;
         }
-        let friendly = &game.units[&unit];
         let spec = &game.rules.units[friendly.kind];
         if spec.class != "military"
             || friendly.moves_left <= 0.0
@@ -135,26 +148,47 @@ pub fn live_finishing_candidates(
         let distance = game.wdist(friendly.pos, target_pos);
         let mut modes: Vec<(bool, Vec<Action>, Action, Option<crate::game::Game>)> =
             Vec::with_capacity(3);
-        if spec.has_ranged_attack() && distance <= game.unit_attack_range(unit) {
-            let order = Action::Ranged {
-                unit,
-                target: target_pos,
-            };
-            modes.push((true, vec![order.clone()], order, None));
+        if spec.has_ranged_attack()
+            && spec.domain.as_deref() != Some("air")
+            && distance <= game.unit_attack_range(unit)
+            && !game.strike_blocked(unit, target_pos)
+            && !game.is_embarked(friendly)
+            && (!spec.siege || !friendly.moved || game.siege_may_attack_after_moving(friendly))
+            && !game.shooter_stacked_in_city(unit)
+            && game.unit_has_line_of_sight(unit, target_pos)
+        {
+            let (visible, viewers) = vision_and_viewers.get_or_insert_with(|| {
+                (game.player_vision_frame(pid), game.visibility_viewers(pid))
+            });
+            if game.combat_target_visible_at(pid, target_pos, visible.as_ref(), viewers) {
+                let order = Action::Ranged {
+                    unit,
+                    target: target_pos,
+                };
+                modes.push((true, vec![order.clone()], order, None));
+            }
         }
         // Minimum single-tile movement cost is 0.25 MP (Railroad), so a unit
         // farther than `floor(moves_left * 4) + 2` hexes cannot end adjacent
         // to `target_pos` this turn even on continuous railroads.
         let max_approach_distance = (friendly.moves_left * 4.0).floor() as i32 + 2;
         if spec.is_melee_capable() && distance == 1 {
-            let order = Action::Attack {
-                unit,
-                target: target_pos,
-            };
-            modes.push((false, vec![order.clone()], order, None));
+            if !game.strike_blocked(unit, target_pos)
+                && game.unit_can_melee_target_domain(unit, target_pos)
+                && game.can_pay_melee_entry(unit, target_pos)
+                && !(game.is_embarked(friendly) && target_is_water)
+            {
+                let order = Action::Attack {
+                    unit,
+                    target: target_pos,
+                };
+                modes.push((false, vec![order.clone()], order, None));
+            }
         } else if spec.is_melee_capable()
             && distance > 1
             && distance <= max_approach_distance
+            && !game.strike_blocked(unit, target_pos)
+            && game.unit_can_melee_target_domain(unit, target_pos)
             // The approach below clones the whole game and searches a route
             // per step. A unit whose movement cannot end beside the target
             // this turn walks part of the way, stops, and yields no line; one
@@ -381,13 +415,14 @@ pub fn finish_live_war_units_excluding(
     if mapped.is_empty() {
         return WarFinishingVolley::default();
     }
+    let mut war = crate::ai::WarMemo::new(planned_game, pid);
     let mut targets = planned_game
         .units
         .values()
         .filter(|unit| {
             unit.owner != pid
                 && unit.hp < 100
-                && planned_game.is_at_war(pid, unit.owner)
+                && war.at_war_with(unit.owner)
                 && planned_game.rules.units[unit.kind].class == "military"
         })
         .map(|unit| (unit.hp, unit.pos, unit.id))
@@ -416,6 +451,12 @@ pub fn finish_live_war_units_excluding(
         }
         let initial = live_finishing_candidates(planned_game, pid, target, mapped, &committed);
         if initial.is_empty() {
+            continue;
+        }
+        // A lone stationary blow that leaves the target alive cannot open any
+        // new tile or reveal any second attacker, so the proof clone would
+        // always leave `target` alive and discard the volley.
+        if initial.len() == 1 && !initial[0].kills && initial[0].simulation.len() == 1 {
             continue;
         }
 
