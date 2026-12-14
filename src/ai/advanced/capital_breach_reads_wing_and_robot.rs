@@ -82,7 +82,7 @@ impl AdvancedAi {
         pid: usize,
         kind: Name,
     ) -> Option<f64> {
-        let spec = g.rules.units.get(&kind)?;
+        let spec = g.rules.units.get(kind)?;
         if spec.class != "military" || matches!(spec.domain.as_deref(), Some("sea" | "air")) {
             return None;
         }
