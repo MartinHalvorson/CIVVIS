@@ -639,19 +639,17 @@ jobs:
       # plain scripts rather than test cases. Take every file matching either
       # convention and fail if the glob comes up empty, so a rename cannot
       # quietly empty the gate the way a hand-written list quietly shrank it.
+      #
+      # ★ SIDE BY SIDE, AND EVERY FAILURE NAMED. The step was a loop,
+      # `python3 "$script"` for each, one after another on four cores, that
+      # stopped at the first script that failed. `beta/run_tests.py` takes
+      # the same two globs, runs each script the same way in a process of its
+      # own, several at a time, and reports every script that failed. One
+      # that fails beside the others is run again alone and that verdict
+      # counts (several drive a browser, and a page short of processor can
+      # miss a wait). The measurement is in the runner.
       - name: The publish pipeline's own tests
-        run: |
-          cd beta
-          shopt -s nullglob
-          scripts=(test_*.py *_test.py)
-          if [ ${#scripts[@]} -eq 0 ]; then
-            echo "no beta test scripts discovered — the glob or the naming moved"
-            exit 1
-          fi
-          for script in "${scripts[@]}"; do
-            echo "== $script"
-            python3 "$script"
-          done
+        run: python3 beta/run_tests.py
 
   # The control mod is ~7k lines of Lua that no gate has ever compiled. It runs
   # inside Civ 6, so a syntax error does not fail a build — it fails a GAME, on

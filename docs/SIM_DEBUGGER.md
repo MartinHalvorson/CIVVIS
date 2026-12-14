@@ -3001,6 +3001,10 @@ whatever. game commentary on the 3 separate battles, and any news between the
 others of a battle", and "3 v 1 and 2 v 2 and 1 v 1 v 1 v 1 are al lvery
 common".
 
+Off the site list since 2026-12-13 (operator: "remove three fronts and at
+worlds end from the thought exercises"): nothing links this page, and it
+still opens at its address.
+
 `/three-fronts` (its own section of `web/assets/app_debugger.js`) is a
 watched game of four civilizations (`payload.spectate`), followed from one of
 them, the watched seat, with a war correspondent's panel beside the map.
@@ -3047,6 +3051,10 @@ between two others on the wire and not on a card, and peace with its tally.
 Operator 2026-12-03: "add a minigame - CIVVIS: At World's End that plays a 4P
 game on a Mobius strip. small continents / islands type map where players sail
 around".
+
+Off the site list since 2026-12-13 (operator: "remove three fronts and at
+worlds end from the thought exercises"): nothing links this page, and it
+still opens at its address.
 
 `/at-worlds-end` (the last section of `web/assets/app_debugger.js`) is a game
 of four civilizations on the Möbius Strip world (`mobius_strip`, above),

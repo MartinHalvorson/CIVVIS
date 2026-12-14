@@ -502,80 +502,153 @@ impl AdvancedAi {
         }
         None
     }
+}
 
-    /// `spreader-steps-out-of-the-apostle`, the march. `None` when the gene
-    /// is off or no threat is in sight, so the caller walks as it always did;
-    /// otherwise the route's next tile when no threat reaches it, else a safe
-    /// neighbour that still closes on `target`, then a proven native detour
-    /// before the final hold.
-    pub(super) fn apostle_aware_step(
+/// Per-unit theological threat context hoisted across the target loop of
+/// `advanced_missionary_step` so multi-target religious searches compute
+/// enemy Apostle and wartime condemner reaches once instead of once per city.
+pub(super) struct ApostleMarchContext {
+    threats: Vec<TheologicalThreat>,
+    soldiers: Vec<super::BarbarianCaptureThreat>,
+    /// Adjacent tiles `uid` can legally move to that are outside both
+    /// `threats` and `soldiers`. Empty when `!active` or when every legal
+    /// neighbor is threatened.
+    safe_legal_nbrs: Vec<Pos>,
+    pub(super) active: bool,
+}
+
+pub(super) enum ApostleMarchDecision {
+    Move { next: Pos, detour: bool },
+    Hold { target: Pos },
+}
+
+impl AdvancedAi {
+    pub(super) fn apostle_march_context(
         &self,
-        g: &mut Game,
+        g: &Game,
         pid: usize,
         uid: u32,
-        target: Pos,
-        stop_range: i32,
-    ) -> Option<bool> {
+    ) -> ApostleMarchContext {
         let threats = self.theological_threats(g, pid, uid);
         if threats.is_empty() {
-            return None;
+            return ApostleMarchContext {
+                threats,
+                soldiers: Vec::new(),
+                safe_legal_nbrs: Vec::new(),
+                active: false,
+            };
         }
         let current = g.units[&uid].pos;
-        // The caller takes one step to a neighbour; with none of them in a
-        // winning rival's reach it walks exactly as it always did.
         if g.nbrs(current)
             .into_iter()
             .all(|position| Self::theological_tile_is_safe(g, uid, position, &threats))
         {
-            return None;
+            return ApostleMarchContext {
+                threats,
+                soldiers: Vec::new(),
+                safe_legal_nbrs: Vec::new(),
+                active: false,
+            };
         }
-        let here = g.wdist(current, target);
-        if here <= stop_range {
-            return Some(false);
-        }
-        // `corps-comes-home-alive`: nor into the reach of a soldier at war
-        // with us, who condemns the unit. Empty with that gene off.
         let soldiers = self.condemners_near(g, pid, uid);
-        let safe = |position| {
-            Self::theological_tile_is_safe(g, uid, position, &threats)
-                && !Self::religious_tile_in_reach(g, pid, position, &soldiers)
-        };
-        let route = g
-            .route_step(uid, target, stop_range)
-            .filter(|next| g.can_move(uid, *next))
-            .filter(|next| safe(*next));
-        if let Some(next) = route {
-            return Some(self.base.path_move(g, pid, uid, next));
-        }
-        let sidestep = g
+        let safe_legal_nbrs = g
             .nbrs(current)
             .into_iter()
-            .filter(|position| g.can_move(uid, *position))
-            .filter(|position| safe(*position))
-            .map(|position| (g.wdist(position, target), position))
-            .filter(|(distance, _)| *distance < here)
-            .min();
-        if let Some((_, position)) = sidestep {
-            return Some(self.base.path_move(g, pid, uid, position));
+            .filter(|&position| {
+                g.can_move(uid, position)
+                    && Self::theological_tile_is_safe(g, uid, position, &threats)
+                    && !Self::religious_tile_in_reach(g, pid, position, &soldiers)
+            })
+            .collect();
+        ApostleMarchContext {
+            threats,
+            soldiers,
+            safe_legal_nbrs,
+            active: true,
         }
-        if let Some(next) = self.native_spreader_detour(g, pid, uid, target, stop_range, safe) {
-            let acted = self.base.path_move(g, pid, uid, next);
-            if acted {
-                crate::think!(self.journal(), Faith, Decision,
-                    "A spreader takes a safe route around the rival Apostles";
-                    "spreader-steps-out-of-the-apostle: a bounded route through observed tiles reaches a safe spread position for an unconverted major";
-                    next);
+    }
+
+    pub(super) fn pick_apostle_aware_step(
+        &self,
+        g: &Game,
+        pid: usize,
+        uid: u32,
+        target: Pos,
+        stop_range: i32,
+        ctx: &ApostleMarchContext,
+    ) -> Option<Option<ApostleMarchDecision>> {
+        if !ctx.active {
+            return None;
+        }
+        let current = g.units[&uid].pos;
+        let here = g.wdist(current, target);
+        if here <= stop_range {
+            return Some(None);
+        }
+        if !ctx.safe_legal_nbrs.is_empty() {
+            if let Some(next) = g
+                .route_step(uid, target, stop_range)
+                .filter(|next| ctx.safe_legal_nbrs.contains(next))
+            {
+                return Some(Some(ApostleMarchDecision::Move {
+                    next,
+                    detour: false,
+                }));
             }
-            return Some(acted);
+            if let Some((_, next)) = ctx
+                .safe_legal_nbrs
+                .iter()
+                .copied()
+                .map(|position| (g.wdist(position, target), position))
+                .filter(|(distance, _)| *distance < here)
+                .min()
+            {
+                return Some(Some(ApostleMarchDecision::Move {
+                    next,
+                    detour: false,
+                }));
+            }
+            let safe = |position| {
+                Self::theological_tile_is_safe(g, uid, position, &ctx.threats)
+                    && !Self::religious_tile_in_reach(g, pid, position, &ctx.soldiers)
+            };
+            if let Some(next) = self.native_spreader_detour(g, pid, uid, target, stop_range, safe) {
+                return Some(Some(ApostleMarchDecision::Move { next, detour: true }));
+            }
         }
-        let kind = g.units[&uid].kind.as_str().to_string();
-        self.record_spreader_hold(g, uid);
-        crate::think!(self.journal(), Faith, Detail,
-            "{kind} {uid} holds outside a rival Apostle's reach";
-            "spreader-steps-out-of-the-apostle: every step toward its target ends where \
-             a rival of another faith would win the fight";
-            target);
-        Some(false)
+        Some(Some(ApostleMarchDecision::Hold { target }))
+    }
+
+    pub(super) fn apply_apostle_march_decision(
+        &self,
+        g: &mut Game,
+        pid: usize,
+        uid: u32,
+        decision: Option<ApostleMarchDecision>,
+    ) -> bool {
+        match decision {
+            None => false,
+            Some(ApostleMarchDecision::Move { next, detour }) => {
+                let acted = self.base.path_move(g, pid, uid, next);
+                if detour && acted {
+                    crate::think!(self.journal(), Faith, Decision,
+                        "A spreader takes a safe route around the rival Apostles";
+                        "spreader-steps-out-of-the-apostle: a bounded route through observed tiles reaches a safe spread position for an unconverted major";
+                        next);
+                }
+                acted
+            }
+            Some(ApostleMarchDecision::Hold { target }) => {
+                let kind = g.units[&uid].kind.as_str().to_string();
+                self.record_spreader_hold(g, uid);
+                crate::think!(self.journal(), Faith, Detail,
+                    "{kind} {uid} holds outside a rival Apostle's reach";
+                    "spreader-steps-out-of-the-apostle: every step toward its target ends where \
+                     a rival of another faith would win the fight";
+                    target);
+                false
+            }
+        }
     }
 }
 
