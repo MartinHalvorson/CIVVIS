@@ -48,6 +48,32 @@ const ROCK_BAND_STAGE_FUTURE: [[(f64, f64); 4]; 4] = [
 /// venue is a mix of a thousand-Tourism wonder and 250-750 Tourism buildings.
 const ROCK_BAND_STAGE_FUTURE_BASE: f64 = 700.0;
 
+/// Precomputed per-city / per-empire terms shared across every unit, formation,
+/// and currency quote in `legal_purchase_actions_for_city_with_price_memo`.
+struct UnitPurchaseFastCtx {
+    district_discount: f64,
+    gold_gov_discount: f64,
+    faith_gov_discount: f64,
+    /// `None` when policy read tracing is active so `policy_effect` still runs
+    /// on the exact unit quotes that read it.
+    unit_purchase_cost_pct: Option<f64>,
+    monumentality: bool,
+    ngazargamu_discount: f64,
+    merc_gold_mult: f64,
+    merc_faith_mult: f64,
+    has_faith_land_combat: bool,
+    has_lahore: bool,
+    has_warrior_monks: bool,
+    has_holy_site: bool,
+    has_city_religion: bool,
+    religious_unit_faith_discount_pct: f64,
+    guru_wonder_discount: f64,
+    land_combat_slot_open: bool,
+    has_inquisition: bool,
+    tech_civic_bits: Option<(u128, u128)>,
+    host_purchasable_empty: bool,
+}
+
 impl Game {
     // ------------------------------------------------------- action layer
 
@@ -3952,6 +3978,160 @@ impl Game {
             && self.dedication_active(pid, "monumentality")
     }
 
+    #[allow(clippy::too_many_arguments)]
+    fn unit_purchase_cost_for_formation_with_ctx(
+        &self,
+        pid: usize,
+        cid: u32,
+        city: &City,
+        unit_name: Name,
+        spec: &crate::rules::UnitSpec,
+        formation: u8,
+        currency: &str,
+        verified_unit_producible: bool,
+        ctx: &UnitPurchaseFastCtx,
+    ) -> Option<f64> {
+        let player = self.players.get(pid)?;
+        if city.owner != pid {
+            return None;
+        }
+        let unit = unit_name.as_str();
+        if unit == "spy" || formation > 2 || !matches!(currency, "gold" | "faith") {
+            return None;
+        }
+        if formation == 0 && !ctx.host_purchasable_empty {
+            let plain = Item::Unit { unit: unit_name };
+            if let Some(host) = self.host_purchase_price(cid, &plain, currency) {
+                return host.filter(|_| !self.purchase_is_blocked(cid, &plain));
+            }
+        }
+        if unit == "settler"
+            && (city.pop < 2 || self.policy_effect(pid, crate::name!("no_settling")) > 0.0)
+        {
+            return None;
+        }
+
+        let religious = spec.class == "religious";
+        let warrior_monk = unit == "warrior_monk";
+        let rock_band = unit == "rock_band";
+        let naturalist = unit == "naturalist";
+        let nihang = unit == "nihang" && formation == 0 && currency == "faith" && ctx.has_lahore;
+        if formation > 0 && (religious || warrior_monk || rock_band || naturalist) {
+            return None;
+        }
+        let is_land_military =
+            spec.class == "military" && !matches!(spec.domain.as_deref(), Some("sea" | "air"));
+        if !nihang && is_land_military && !ctx.land_combat_slot_open {
+            return None;
+        }
+        if rock_band || naturalist {
+            if currency != "faith"
+                || !self.unlocked_with_bits(pid, ctx.tech_civic_bits, &spec.tech, &spec.civic)
+            {
+                return None;
+            }
+        } else if warrior_monk {
+            if currency != "faith"
+                || !ctx.has_warrior_monks
+                || !self.unlocked_with_bits(pid, ctx.tech_civic_bits, &spec.tech, &spec.civic)
+                || spec.requires_building.as_ref().is_some_and(|building| {
+                    !self.city_has_building_family(city, Name::new(building))
+                })
+            {
+                return None;
+            }
+        } else if religious {
+            if currency != "faith"
+                || !ctx.has_holy_site
+                || !ctx.has_city_religion
+                || !self.unlocked_with_bits(pid, ctx.tech_civic_bits, &spec.tech, &spec.civic)
+                || spec.requires_building.as_ref().is_some_and(|building| {
+                    !self.city_has_building_family(city, Name::new(building))
+                })
+                || (unit == "inquisitor" && !ctx.has_inquisition)
+            {
+                return None;
+            }
+        } else {
+            if !nihang {
+                if formation == 0 {
+                    if !verified_unit_producible
+                        && !self.can_produce(pid, cid, &Item::Unit { unit: unit_name })
+                    {
+                        return None;
+                    }
+                } else {
+                    let item = Item::Formation {
+                        unit: unit_name,
+                        formation,
+                    };
+                    if !self.can_produce(pid, cid, &item) {
+                        return None;
+                    }
+                }
+            }
+            if currency == "faith" && !nihang {
+                let monumentality = ctx.monumentality
+                    && matches!(unit, "builder" | "settler" | "trader" | "archaeologist");
+                let faith_land_combat =
+                    is_land_military && spec.faith_purchasable && ctx.has_faith_land_combat;
+                let exalted_goddess = Self::exalted_goddess_naval(player, spec);
+                if !monumentality && !faith_land_combat && !exalted_goddess {
+                    return None;
+                }
+            }
+        }
+
+        let mut purchase_discount =
+            ctx.district_discount + self.unit_purchase_modifier_discount(city, unit);
+        if currency == "gold" {
+            purchase_discount += ctx.gold_gov_discount;
+        } else {
+            purchase_discount += ctx.faith_gov_discount;
+        }
+        if unit != "rock_band" {
+            purchase_discount -= ctx
+                .unit_purchase_cost_pct
+                .unwrap_or_else(|| self.policy_effect(pid, crate::name!("unit_purchase_cost_pct")));
+        }
+        if religious && currency == "faith" {
+            if matches!(unit, "missionary" | "apostle") {
+                purchase_discount += ctx.religious_unit_faith_discount_pct;
+            }
+            if unit == "guru" {
+                purchase_discount += ctx.guru_wonder_discount;
+            }
+        }
+        if matches!(unit, "builder" | "settler") && ctx.monumentality {
+            purchase_discount += 30.0;
+        }
+        if ctx.ngazargamu_discount > 0.0 && (spec.class == "support" || is_land_military) {
+            purchase_discount += ctx.ngazargamu_discount;
+        }
+
+        let item = Item::Unit { unit: unit_name };
+        let base_cost = self.item_cost_for(pid, &item);
+        let multiplier = if currency == "gold" { 4.0 } else { 2.0 };
+        let formation_multiplier = match formation {
+            1 => 2.0,
+            2.. => 3.0,
+            _ => 1.0,
+        };
+        let mut cost = base_cost
+            * multiplier
+            * formation_multiplier
+            * (1.0 - purchase_discount / 100.0).max(0.0);
+        if spec.class == "military" {
+            cost *= if currency == "gold" {
+                ctx.merc_gold_mult
+            } else {
+                ctx.merc_faith_mult
+            };
+        }
+        cost = Self::round_purchase_cost(cost);
+        Some(cost)
+    }
+
     pub(super) fn unit_purchase_cost_for_formation_uncached(
         &self,
         pid: usize,
@@ -4093,7 +4273,7 @@ impl Game {
                     );
                 }
             }
-            if unit == "guru" {
+            if unit == "guru" && self.cities.player_has_any_wonder(pid) {
                 purchase_discount +=
                     self.empire_wonder_effect(pid, crate::name!("guru_purchase_discount_pct"));
             }
@@ -4144,7 +4324,7 @@ impl Game {
             * multiplier
             * formation_multiplier
             * (1.0 - purchase_discount / 100.0).max(0.0);
-        if spec.class == "military" {
+        if spec.class == "military" && !self.active_congress_effects.is_empty() {
             if self.congress_effect_active("mercenary_companies", "A", currency) {
                 cost *= 2.0;
             } else if self.congress_effect_active("mercenary_companies", "B", currency) {
