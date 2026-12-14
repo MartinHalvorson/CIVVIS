@@ -78,7 +78,8 @@
 //! `docs/LIVE_TACTICS.md` §24.
 
 use crate::shared_sort::SharedSort;
-use std::collections::{BTreeMap, BTreeSet};
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use super::city_campaign::NeighbourAppraisal;
 use super::siege_train::SiegeStage;
@@ -106,8 +107,36 @@ const SIEGE_RALLY_LAND_REACH: i32 = 60;
 /// Land steps past the nearest reachable ring tile still on the near side.
 const SIEGE_RALLY_LAND_SLACK: i32 = 2;
 
+/// Reusable generation-stamped BFS buffers for [`best_siege_rally_by_land_steps`].
+struct LandStepBfs {
+    gen: u32,
+    cand_gen: u32,
+    seen_gen: Vec<u32>,
+    cand_mark: Vec<u32>,
+    dist: Vec<i32>,
+    queue: VecDeque<(usize, i32)>,
+}
+
+impl LandStepBfs {
+    const fn new() -> Self {
+        Self {
+            gen: 0,
+            cand_gen: 0,
+            seen_gen: Vec::new(),
+            cand_mark: Vec::new(),
+            dist: Vec::new(),
+            queue: VecDeque::new(),
+        }
+    }
+}
+
+thread_local! {
+    static LAND_STEP_BFS: RefCell<LandStepBfs> = const { RefCell::new(LandStepBfs::new()) };
+}
+
 /// Land steps from `from` to every passable land tile within `reach`,
 /// ignoring units and borders. Empty when `from` is not on land.
+#[cfg(test)]
 fn land_steps(g: &Game, from: Pos, reach: i32) -> BTreeMap<Pos, i32> {
     let land = |pos: Pos| {
         g.map
@@ -119,7 +148,7 @@ fn land_steps(g: &Game, from: Pos, reach: i32) -> BTreeMap<Pos, i32> {
         return steps;
     }
     steps.insert(from, 0);
-    let mut queue = std::collections::VecDeque::from([from]);
+    let mut queue = VecDeque::from([from]);
     while let Some(pos) = queue.pop_front() {
         let here = steps[&pos];
         if here >= reach {
@@ -133,6 +162,112 @@ fn land_steps(g: &Game, from: Pos, reach: i32) -> BTreeMap<Pos, i32> {
         }
     }
     steps
+}
+
+/// Choose the highest-scoring land-reachable candidate within `reach` steps of
+/// `from` and within `slack` steps of the nearest reachable candidate. Stops
+/// expanding once `nearest + slack` is reached instead of flooding the whole
+/// map out to `reach`.
+fn best_siege_rally_by_land_steps(
+    g: &Game,
+    from: Pos,
+    reach: i32,
+    slack: i32,
+    candidates: &[Pos],
+    enemy: Option<Pos>,
+) -> Option<Pos> {
+    if candidates.is_empty() {
+        return None;
+    }
+    let tiles = g.map.tiles.values().as_slice();
+    let from_idx = g.map.tiles.index_of(from)?;
+    let from_tile = &tiles[from_idx];
+    if !g.rules.is_passable(from_tile) || g.rules.is_water(from_tile) {
+        return None;
+    }
+    LAND_STEP_BFS.with(|cell| {
+        let mut bfs = cell.borrow_mut();
+        let n = tiles.len();
+        if bfs.seen_gen.len() < n {
+            bfs.seen_gen.resize(n, 0);
+            bfs.cand_mark.resize(n, 0);
+            bfs.dist.resize(n, 0);
+        }
+        bfs.gen = bfs.gen.wrapping_add(1);
+        if bfs.gen == 0 {
+            bfs.seen_gen.fill(0);
+            bfs.gen = 1;
+        }
+        bfs.cand_gen = bfs.cand_gen.wrapping_add(1);
+        if bfs.cand_gen == 0 {
+            bfs.cand_mark.fill(0);
+            bfs.cand_gen = 1;
+        }
+        let cur_gen = bfs.gen;
+        let cand_gen = bfs.cand_gen;
+        let mut any_cand = false;
+        for &pos in candidates {
+            if let Some(idx) = g.map.tiles.index_of(pos) {
+                bfs.cand_mark[idx] = cand_gen;
+                any_cand = true;
+            }
+        }
+        if !any_cand {
+            return None;
+        }
+        bfs.queue.clear();
+        bfs.seen_gen[from_idx] = cur_gen;
+        bfs.dist[from_idx] = 0;
+        let mut nearest = i32::MAX;
+        let mut limit = reach;
+        if bfs.cand_mark[from_idx] == cand_gen {
+            nearest = 0;
+            limit = limit.min(slack);
+        }
+        bfs.queue.push_back((from_idx, 0));
+        while let Some((idx, here)) = bfs.queue.pop_front() {
+            if here >= limit {
+                continue;
+            }
+            let next_dist = here + 1;
+            for &nb_raw in g.map.neighbor_indices(idx).as_slice() {
+                let nb_idx = nb_raw as usize;
+                if bfs.seen_gen[nb_idx] == cur_gen {
+                    continue;
+                }
+                let nb_tile = &tiles[nb_idx];
+                if !g.rules.is_passable(nb_tile) || g.rules.is_water(nb_tile) {
+                    continue;
+                }
+                bfs.seen_gen[nb_idx] = cur_gen;
+                bfs.dist[nb_idx] = next_dist;
+                if bfs.cand_mark[nb_idx] == cand_gen && next_dist < nearest {
+                    nearest = next_dist;
+                    limit = limit.min(nearest + slack);
+                }
+                if next_dist < limit {
+                    bfs.queue.push_back((nb_idx, next_dist));
+                }
+            }
+        }
+        if nearest == i32::MAX {
+            return None;
+        }
+        let near_side = nearest + slack;
+        candidates
+            .iter()
+            .copied()
+            .filter_map(|pos| {
+                let idx = g.map.tiles.index_of(pos)?;
+                if bfs.seen_gen[idx] == cur_gen && bfs.dist[idx] <= near_side {
+                    Some((pos, bfs.dist[idx]))
+                } else {
+                    None
+                }
+            })
+            .max_by_key(|&(pos, steps)| (enemy.map_or(0, |e| g.wdist(pos, e)), -steps, pos))
+            .map(|(pos, _)| pos)
+    })
 }
 
 /// `siege-rally-holds`: how much better, in tiles, a fresh siege rally must
@@ -3245,16 +3380,16 @@ impl AdvancedAi {
         if enemy.is_none() && !approach_only {
             return force_medoid;
         }
-        let candidates: Vec<Pos> = g
-            .wdisk(objective, 3)
-            .into_iter()
-            .filter(|pos| g.wdist(*pos, objective) >= 2)
-            .filter(|pos| {
-                g.map
-                    .get(*pos)
+        let mut candidates: Vec<Pos> = Vec::with_capacity(30);
+        g.map.for_each_disk(objective, 3, |pos| {
+            if g.wdist(pos, objective) >= 2
+                && g.map
+                    .get(pos)
                     .is_some_and(|tile| g.rules.is_passable(tile) && !g.rules.is_water(tile))
-            })
-            .collect();
+            {
+                candidates.push(pos);
+            }
+        });
         // A siege rally the force can walk to. The straight-line approach
         // side can lie across water: live King civvis-20261003T131343Z
         // (game 37) mustered 17-25 bodies for coastal Bristol at a rally on
@@ -3263,23 +3398,15 @@ impl AdvancedAi {
         // steps away (diagnosed by -60). Read the ring by land path from the
         // force; where no ring tile is reachable by land, keep the line.
         if approach_only {
-            let land = land_steps(g, force_medoid, SIEGE_RALLY_LAND_REACH);
-            if let Some(nearest) = candidates.iter().filter_map(|pos| land.get(pos)).min() {
-                let near_side = nearest + SIEGE_RALLY_LAND_SLACK;
-                if let Some(pos) = candidates
-                    .iter()
-                    .copied()
-                    .filter(|pos| land.get(pos).is_some_and(|steps| *steps <= near_side))
-                    .max_by_key(|pos| {
-                        (
-                            enemy.map_or(0, |enemy| g.wdist(*pos, enemy)),
-                            -land[pos],
-                            *pos,
-                        )
-                    })
-                {
-                    return pos;
-                }
+            if let Some(pos) = best_siege_rally_by_land_steps(
+                g,
+                force_medoid,
+                SIEGE_RALLY_LAND_REACH,
+                SIEGE_RALLY_LAND_SLACK,
+                &candidates,
+                enemy,
+            ) {
+                return pos;
             }
         }
         let approach_distance = g.wdist(force_medoid, objective);

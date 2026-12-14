@@ -2079,13 +2079,6 @@ fn play_out_inner(
             ..Tally::default()
         };
     }
-    let objective = Objective::Capture(posed.city as u8);
-    let weights = Weights {
-        enemy_aggression: knobs().enemy_aggression,
-        ..Weights::default()
-    };
-    let mut sim = Sim::new(&posed.board, &posed.state, weights, objective);
-    let n = posed.state.units.len();
     let max_round_u8 = max_round as u8;
     let mut enter_owned;
     let enter: &[u8] = if let Some((i, round)) = extra {
@@ -2095,6 +2088,34 @@ fn play_out_inner(
     } else {
         &posed.enter
     };
+    // In `battle_solver`, only an `OURS` unit with `F_CAPTURES` can capture a
+    // city (`strike_city_melee`). Reinforcements placed at `at == round` act
+    // starting on `round + 1`, so a capturer can only take the city within
+    // `max_round` if it starts alive on board (`at == 0`) or arrives before
+    // `max_round`. When `capture_only` is set and no such capturer exists,
+    // every rollout records zero captures.
+    if capture_only && posed.state.city_side[posed.city] != OURS {
+        let any_capturer = (0..posed.members).chain(extra.map(|(i, _)| i)).any(|i| {
+            let unit = &posed.state.units[i];
+            unit.side == OURS
+                && unit.has(F_CAPTURES)
+                && ((enter[i] == 0 && unit.alive()) || enter[i] < max_round_u8)
+        });
+        if !any_capturer {
+            return Tally {
+                runs: rollouts,
+                ..Tally::default()
+            };
+        }
+    }
+    let objective = Objective::Capture(posed.city as u8);
+    let weights = Weights {
+        enemy_aggression: knobs().enemy_aggression,
+        ..Weights::default()
+    };
+    let mut sim = Sim::new(&posed.board, &posed.state, weights, objective);
+    let init_enemy_worth = sim.current_enemy_worth();
+    let n = posed.state.units.len();
     let mut deferred_ours = 0usize;
     let mut deferred_theirs = 0usize;
     for (&at, unit) in enter.iter().zip(&posed.state.units) {
@@ -2114,9 +2135,10 @@ fn play_out_inner(
     on_board.resize(n, false);
     let mut tally = Tally::default();
     for run in 0..rollouts {
-        sim.reset(
+        sim.reset_with_enemy_worth(
             &posed.state,
             mix(seed ^ u64::from(run + 1).wrapping_mul(0xA24B_AED4_963E_E407)),
+            init_enemy_worth,
         );
         let mut rem_ours = deferred_ours;
         let mut rem_theirs = deferred_theirs;
@@ -2181,6 +2203,20 @@ fn play_out_inner(
                 taken = Some(round);
                 break;
             }
+            if capture_only {
+                if round == max_round_u8 {
+                    break;
+                }
+                let capturer_left = (0..posed.members).chain(extra.map(|(i, _)| i)).any(|i| {
+                    let u = &sim.s.units[i];
+                    u.side == OURS
+                        && u.has(F_CAPTURES)
+                        && (u.alive() || (!on_board[i] && enter[i] < max_round_u8))
+                });
+                if !capturer_left {
+                    break;
+                }
+            }
             if rem_ours > 0 {
                 for (i, &at) in enter.iter().enumerate() {
                     if at <= round && sim.s.units[i].side == OURS && !on_board[i] {
@@ -2217,10 +2253,13 @@ fn play_out_inner(
                     sim.s.city_hp[posed.city].max(0) + sim.s.city_wall[posed.city].max(0),
                 );
             } else if round < max_round_u8 {
-                let our_active = (0..posed.members)
-                    .chain(extra.map(|(i, _)| i))
-                    .any(|i| sim.s.units[i].alive() || (!on_board[i] && enter[i] <= max_round_u8));
-                if !our_active {
+                let capturer_left = (0..posed.members).chain(extra.map(|(i, _)| i)).any(|i| {
+                    let u = &sim.s.units[i];
+                    u.side == OURS
+                        && u.has(F_CAPTURES)
+                        && (u.alive() || (!on_board[i] && enter[i] < max_round_u8))
+                });
+                if !capturer_left {
                     break;
                 }
             }

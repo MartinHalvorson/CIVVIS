@@ -175,11 +175,22 @@ impl Game {
     /// from every city within nine tiles, and the foreign pressure by
     /// civilization. `own` is the city itself, whose own Citizens count even
     /// when it is a minor's; `None` asks for a city not yet founded.
+    #[cfg(test)]
     pub(super) fn citizen_pressures(
         &self,
         pid: usize,
         cpos: Pos,
         own: Option<u32>,
+    ) -> (f64, f64, BTreeMap<usize, f64>) {
+        self.citizen_pressures_inner(pid, cpos, own, true)
+    }
+
+    fn citizen_pressures_inner(
+        &self,
+        pid: usize,
+        cpos: Pos,
+        own: Option<u32>,
+        track_by_civ: bool,
     ) -> (f64, f64, BTreeMap<usize, f64>) {
         let mut domestic_pressure = 0.0;
         let mut foreign_pressure = 0.0;
@@ -198,7 +209,9 @@ impl Game {
                 PressureSide::Domestic => domestic_pressure += pressure,
                 PressureSide::Foreign => {
                     foreign_pressure += pressure;
-                    *pressure_by_civ.entry(source.owner).or_insert(0.0) += pressure;
+                    if track_by_civ {
+                        *pressure_by_civ.entry(source.owner).or_insert(0.0) += pressure;
+                    }
                 }
             }
         }
@@ -277,12 +290,11 @@ impl Game {
         cid: u32,
         population_pressure: Option<f64>,
     ) -> LoyaltyChange {
-        // Loyalty weighs this city against every other within range, and asks
-        // several of them the same empire-wide questions.
-        let _memo = self.query_memo();
-        let city = &self.cities[&cid];
-        let cpos = city.pos;
-        let protected = self.cities.player_has_any_wonder(pid)
+        self.loyalty_change_for_city_inner(pid, cid, population_pressure, true)
+    }
+
+    fn loyalty_is_wonder_protected(&self, pid: usize, cpos: Pos) -> bool {
+        self.cities.player_has_any_wonder(pid)
             && self
                 .cities
                 .values()
@@ -294,36 +306,19 @@ impl Game {
                         && effects
                             .get_name(crate::name!("regional_full_loyalty_range"))
                             .is_some_and(|range| self.wdist(*position, cpos) <= range as i32)
-                });
-        if protected {
-            return LoyaltyChange {
-                delta: 100.0 - city.loyalty,
-                locked: true,
-                ..LoyaltyChange::default()
-            };
-        }
+                })
+    }
 
-        let (domestic_pressure, foreign_pressure, pressure_by_civ) =
-            self.citizen_pressures(pid, cpos, Some(cid));
-
-        let mut delta = population_pressure.unwrap_or(
-            (10.0 * (domestic_pressure - foreign_pressure)
-                / (domestic_pressure.min(foreign_pressure) + 0.5))
-                .clamp(-20.0, 20.0),
-        );
-        // `IDENTITY_PER_TURN_FROM_FREE_CITIES` 10 and
-        // `IDENTITY_PER_TURN_FROM_CITY_STATES` 20 — a Free City's desire for
-        // independence and a city-state's base strength as itself. The Free
-        // Cities seat is also a minor, so it answers first.
-        if self.players[pid].is_free_city {
-            delta += 10.0;
-        } else if self.players[pid].is_minor {
-            delta += 20.0;
-        }
-        delta += Self::happiness_loyalty_delta(self.city_amenity_surplus(city));
-        if self.city_yields(cid).food + f64::EPSILON < 2.0 * city.pop as f64 {
-            delta -= 4.0;
-        }
+    /// Accumulate all post-starvation loyalty modifiers onto `delta` in the
+    /// exact evaluation order required for bit-identical rounding.
+    fn loyalty_post_starvation_terms(
+        &self,
+        pid: usize,
+        cid: u32,
+        city: &City,
+        cpos: Pos,
+        mut delta: f64,
+    ) -> f64 {
         if self.city_governor_active(pid, cid) {
             delta += 8.0 + self.policy_effect(pid, crate::name!("governor_loyalty"));
         } else {
@@ -336,12 +331,14 @@ impl Game {
                 })
                 .sum::<f64>();
         }
-        if let Some(victor_city) = self.established_governor_city(pid, crate::name!("victor")) {
-            if self.wdist(self.cities[&victor_city].pos, cpos) <= 9 {
-                // Gathering Storm applies the aura to Victor's own city too,
-                // despite the Civilopedia saying "other cities."
-                delta +=
-                    self.governor_effect(pid, victor_city, crate::name!("nearby_city_loyalty"));
+        if !self.players[pid].governor_roster.is_empty() {
+            if let Some(victor_city) = self.established_governor_city(pid, crate::name!("victor")) {
+                if self.wdist(self.cities[&victor_city].pos, cpos) <= 9 {
+                    // Gathering Storm applies the aura to Victor's own city too,
+                    // despite the Civilopedia saying "other cities."
+                    delta +=
+                        self.governor_effect(pid, victor_city, crate::name!("nearby_city_loyalty"));
+                }
             }
         }
         let garrison_formation = self
@@ -397,7 +394,9 @@ impl Game {
         // Amani's Emissary pressure applies to every city in range that is
         // not owned by her civilization, including from a city-state post.
         delta += (0..self.players.len())
-            .filter(|diplomat| *diplomat != pid)
+            .filter(|&diplomat| {
+                diplomat != pid && !self.players[diplomat].governor_roster.is_empty()
+            })
             .filter_map(|diplomat| {
                 let source = self.established_governor_city(diplomat, crate::name!("amani"))?;
                 (self.wdist(self.cities.get(&source)?.pos, cpos) <= 9).then(|| {
@@ -460,16 +459,22 @@ impl Game {
         let foreign_continent = self.on_foreign_continent(pid, cpos);
         if foreign_continent {
             let mission_name = crate::name!("mission");
-            let mission_count = self
-                .nbrs(cpos)
-                .iter()
-                .filter(|position| {
-                    let tile = &self.map.tiles[position];
-                    tile.owner_city == Some(cid)
-                        && !tile.pillaged
-                        && tile.improvement == Some(mission_name)
-                })
-                .count();
+            let mission_count = if let Some(cidx) = self.map.tiles.index_of(cpos) {
+                let tiles = self.map.tiles.values().as_slice();
+                self.map
+                    .neighbor_indices(cidx)
+                    .as_slice()
+                    .iter()
+                    .filter(|&&nb_idx| {
+                        let tile = &tiles[nb_idx as usize];
+                        tile.owner_city == Some(cid)
+                            && !tile.pillaged
+                            && tile.improvement == Some(mission_name)
+                    })
+                    .count()
+            } else {
+                0
+            };
             if mission_count > 0 {
                 let per_mission = self.rules.improvements[mission_name]
                     .effects
@@ -484,23 +489,25 @@ impl Game {
         }
         // Automated Workforce's ADJUST_IDENTITY_PER_TURN (-5), every city.
         delta += self.policy_effect(pid, crate::name!("city_loyalty"));
-        delta += self
-            .cities
-            .values()
-            .filter(|source| source.owner == pid && !source.wonders.is_empty())
-            .flat_map(|source| source.wonders.keys().map(move |wonder| (source, wonder)))
-            .map(|(source, wonder)| {
-                let spec = &self.rules.wonders[wonder];
-                if spec.regional_loyalty > 0.0
-                    && spec.regional_range > 0
-                    && self.wdist(source.pos, cpos) <= spec.regional_range
-                {
-                    spec.regional_loyalty
-                } else {
-                    0.0
-                }
-            })
-            .sum::<f64>();
+        if self.cities.player_has_any_wonder(pid) {
+            delta += self
+                .cities
+                .values()
+                .filter(|source| source.owner == pid && !source.wonders.is_empty())
+                .flat_map(|source| source.wonders.keys().map(move |wonder| (source, wonder)))
+                .map(|(source, wonder)| {
+                    let spec = &self.rules.wonders[wonder];
+                    if spec.regional_loyalty > 0.0
+                        && spec.regional_range > 0
+                        && self.wdist(source.pos, cpos) <= spec.regional_range
+                    {
+                        spec.regional_loyalty
+                    } else {
+                        0.0
+                    }
+                })
+                .sum::<f64>();
+        }
         if !self.active_congress_effects.is_empty() {
             let pid_str = pid.to_string();
             if self.congress_effect_active("migration_treaty", "A", &pid_str) {
@@ -514,12 +521,109 @@ impl Game {
         }) {
             delta += 20.0;
         }
+        delta
+    }
+
+    fn loyalty_change_for_city_inner(
+        &self,
+        pid: usize,
+        cid: u32,
+        population_pressure: Option<f64>,
+        need_foreign_pressure: bool,
+    ) -> LoyaltyChange {
+        // Loyalty weighs this city against every other within range, and asks
+        // several of them the same empire-wide questions.
+        let _memo = self.query_memo();
+        let city = &self.cities[&cid];
+        let cpos = city.pos;
+        if self.loyalty_is_wonder_protected(pid, cpos) {
+            return LoyaltyChange {
+                delta: 100.0 - city.loyalty,
+                locked: true,
+                ..LoyaltyChange::default()
+            };
+        }
+
+        let (mut delta, pressure_by_civ) =
+            if let (Some(pressure), false) = (population_pressure, need_foreign_pressure) {
+                (pressure, BTreeMap::new())
+            } else {
+                let (domestic_pressure, foreign_pressure, pressure_by_civ) =
+                    self.citizen_pressures_inner(pid, cpos, Some(cid), need_foreign_pressure);
+                let pop_delta = population_pressure.unwrap_or(
+                    (10.0 * (domestic_pressure - foreign_pressure)
+                        / (domestic_pressure.min(foreign_pressure) + 0.5))
+                        .clamp(-20.0, 20.0),
+                );
+                (pop_delta, pressure_by_civ)
+            };
+        // `IDENTITY_PER_TURN_FROM_FREE_CITIES` 10 and
+        // `IDENTITY_PER_TURN_FROM_CITY_STATES` 20 — a Free City's desire for
+        // independence and a city-state's base strength as itself. The Free
+        // Cities seat is also a minor, so it answers first.
+        if self.players[pid].is_free_city {
+            delta += 10.0;
+        } else if self.players[pid].is_minor {
+            delta += 20.0;
+        }
+        delta += Self::happiness_loyalty_delta(self.city_amenity_surplus(city));
+        if self.city_yields(cid).food + f64::EPSILON < 2.0 * city.pop as f64 {
+            delta -= 4.0;
+        }
+        delta = self.loyalty_post_starvation_terms(pid, cid, city, cpos, delta);
 
         LoyaltyChange {
             delta,
             foreign_pressure: pressure_by_civ,
             locked: false,
         }
+    }
+
+    /// Per-turn Loyalty step for [`Self::process_loyalty`]. For a non-Free-City
+    /// already at 100 Loyalty, `(100.0 + delta).clamp(0.0, 100.0)` is `100.0`
+    /// whenever `delta >= 0.0`. Worst-case unhappiness is `-6.0` and starvation
+    /// is `-4.0`, so when the cheap terms already clear those bounds with
+    /// margin we skip `city_amenity_surplus` and/or `city_yields` without
+    /// altering any city's post-clamp loyalty.
+    fn loyalty_change_for_city_for_process(&self, pid: usize, cid: u32) -> LoyaltyChange {
+        let is_free_city = self.players[pid].is_free_city;
+        let city = &self.cities[&cid];
+        if is_free_city || city.loyalty < 100.0 {
+            return self.loyalty_change_for_city_inner(pid, cid, None, is_free_city);
+        }
+        let cpos = city.pos;
+        if self.loyalty_is_wonder_protected(pid, cpos) {
+            return LoyaltyChange {
+                delta: 100.0 - city.loyalty,
+                locked: true,
+                ..LoyaltyChange::default()
+            };
+        }
+        let (domestic_pressure, foreign_pressure, _) =
+            self.citizen_pressures_inner(pid, cpos, Some(cid), false);
+        let mut base = (10.0 * (domestic_pressure - foreign_pressure)
+            / (domestic_pressure.min(foreign_pressure) + 0.5))
+            .clamp(-20.0, 20.0);
+        if self.players[pid].is_minor {
+            base += 20.0;
+        }
+        let cheap_total = self.loyalty_post_starvation_terms(pid, cid, city, cpos, base);
+        if cheap_total >= 10.1 {
+            return LoyaltyChange {
+                delta: 0.0,
+                ..LoyaltyChange::default()
+            };
+        }
+        if cheap_total >= 4.1 {
+            let happiness = Self::happiness_loyalty_delta(self.city_amenity_surplus(city));
+            if cheap_total + happiness >= 4.1 {
+                return LoyaltyChange {
+                    delta: 0.0,
+                    ..LoyaltyChange::default()
+                };
+            }
+        }
+        self.loyalty_change_for_city_inner(pid, cid, None, false)
     }
 
     pub fn city_loyalty_per_turn(&self, city: &City) -> f64 {
@@ -529,7 +633,8 @@ impl Game {
         {
             return *delta;
         }
-        self.loyalty_change_for_city(city.owner, city.id).delta
+        self.loyalty_change_for_city_inner(city.owner, city.id, None, false)
+            .delta
     }
 
     /// Free Cities immediately field current, generic melee defenders, two for
@@ -627,7 +732,7 @@ impl Game {
             let _memo = self.query_memo();
             self.player_city_ids(pid)
                 .into_iter()
-                .map(|cid| (cid, self.loyalty_change_for_city(pid, cid)))
+                .map(|cid| (cid, self.loyalty_change_for_city_for_process(pid, cid)))
                 .collect()
         };
         let mut flips = Vec::new();
