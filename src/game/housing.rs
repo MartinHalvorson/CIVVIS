@@ -25,7 +25,13 @@ impl Game {
     }
 
     pub(crate) fn city_site_water(&self, pid: usize, pos: Pos) -> (bool, bool) {
-        let center = &self.map.tiles[&pos];
+        let index = self
+            .map
+            .tiles
+            .index_of(pos)
+            .expect("tile position outside the world map");
+        let tiles = self.map.tiles.values().as_slice();
+        let center = &tiles[index];
         let observed_fresh = if self.observed_fresh_water.is_empty() {
             None
         } else {
@@ -36,17 +42,19 @@ impl Game {
         let need_fresh_nbr = observed_fresh.is_none() && !fresh;
         let mut coastal = false;
         let oasis = crate::name!("oasis");
-        for n in self.nbrs(pos) {
-            if let Some(t) = self.map.get(n) {
-                if need_fresh_nbr && !fresh && (t.terrain == "lake" || t.feature == Some(oasis)) {
-                    fresh = true;
-                }
-                if !coastal && matches!(t.terrain.as_str(), "coast" | "ocean") {
-                    coastal = true;
-                }
-                if coastal && (!need_fresh_nbr || fresh) {
-                    break;
-                }
+        let lake = crate::name!("lake");
+        let coast = crate::name!("coast");
+        let ocean = crate::name!("ocean");
+        for &n in self.map.neighbor_indices(index).as_slice() {
+            let t = &tiles[n as usize];
+            if need_fresh_nbr && !fresh && (t.terrain == lake || t.feature == Some(oasis)) {
+                fresh = true;
+            }
+            if !coastal && (t.terrain == coast || t.terrain == ocean) {
+                coastal = true;
+            }
+            if coastal && (!need_fresh_nbr || fresh) {
+                break;
             }
         }
         (fresh, coastal)
@@ -279,35 +287,37 @@ impl Game {
         // Whether a governor sits in this city, asked once: the building loop
         // asked it for every building.
         let governor_active = self.city_governor_active(city.owner, city.id);
-        let sources = &self.rules.effect_index.housing_buildings;
-        let eff_coastal = crate::name!("coastal_city_housing");
-        let eff_governor = crate::name!("governor_city_housing");
-        for b in city.buildings.iter().filter(|building| {
-            sources.contains_name(**building)
-                && !city.pillaged_buildings.contains(*building)
-                && self.building_district_is_active(city, building)
-        }) {
-            let building = &self.rules.buildings[b];
-            s.buildings += building.housing;
-            if !building.effects.is_empty() {
-                if coastal {
-                    s.buildings += building.effects.get_name(eff_coastal).unwrap_or(0.0);
-                }
-                if governor_active {
-                    s.buildings += building.effects.get_name(eff_governor).unwrap_or(0.0);
+        if !city.buildings.is_empty() {
+            let sources = &self.rules.effect_index.housing_buildings;
+            let eff_coastal = crate::name!("coastal_city_housing");
+            let eff_governor = crate::name!("governor_city_housing");
+            for b in city.buildings.iter().filter(|building| {
+                sources.contains_name(**building)
+                    && !city.pillaged_buildings.contains(*building)
+                    && self.building_district_is_active(city, building)
+            }) {
+                let building = &self.rules.buildings[b];
+                s.buildings += building.housing;
+                if !building.effects.is_empty() {
+                    if coastal {
+                        s.buildings += building.effects.get_name(eff_coastal).unwrap_or(0.0);
+                    }
+                    if governor_active {
+                        s.buildings += building.effects.get_name(eff_governor).unwrap_or(0.0);
+                    }
                 }
             }
-        }
-        let has_shrine = self.city_has_active_building_family(city, crate::name!("shrine"));
-        let has_temple = self.city_has_active_building_family(city, crate::name!("temple"));
-        if (has_shrine || has_temple) && self.city_religion(city).is_some() {
-            if has_shrine {
-                s.buildings +=
-                    self.city_religion_belief_effect(city, crate::name!("shrine_housing"));
-            }
-            if has_temple {
-                s.buildings +=
-                    self.city_religion_belief_effect(city, crate::name!("temple_housing"));
+            if !city.pressure.is_empty() {
+                if let Some(religion) = self.city_religion(city) {
+                    if self.city_has_active_building_family(city, crate::name!("shrine")) {
+                        s.buildings +=
+                            self.religion_belief_effect(religion, crate::name!("shrine_housing"));
+                    }
+                    if self.city_has_active_building_family(city, crate::name!("temple")) {
+                        s.buildings +=
+                            self.religion_belief_effect(religion, crate::name!("temple_housing"));
+                    }
+                }
             }
         }
         for wonder in city.wonders.keys() {
