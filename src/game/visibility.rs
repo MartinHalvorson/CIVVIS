@@ -205,18 +205,20 @@ impl Game {
     #[inline]
     fn sight_height_via(&self, heights: &mut HeightField, pos: Pos) -> i32 {
         let Some(index) = self.map.tiles.index_of(pos) else {
-            return self.sight_height(pos);
+            return 0;
         };
         let tiles = heights.tiles;
-        let Some(cache) = HeightField::table(tiles, &mut heights.sight) else {
-            return self.sight_height(pos);
-        };
-        if cache[index] != HeightField::UNKNOWN {
-            return cache[index] as i32;
+        if let Some(cache) = HeightField::table(tiles, &mut heights.sight) {
+            if cache[index] != HeightField::UNKNOWN {
+                return cache[index] as i32;
+            }
+            let tile = &self.map.tiles.values().as_slice()[index];
+            let height = self.sight_height_at(index, tile);
+            heights.sight[index] = height as i16;
+            return height;
         }
-        let height = self.sight_height(pos);
-        heights.sight[index] = height as i16;
-        height
+        let tile = &self.map.tiles.values().as_slice()[index];
+        self.sight_height_at(index, tile)
     }
 
     #[inline]
@@ -227,7 +229,7 @@ impl Game {
         see_through_woods: bool,
     ) -> i32 {
         let Some(index) = self.map.tiles.index_of(pos) else {
-            return self.blocker_height(pos, see_through_woods);
+            return 0;
         };
         let tiles = heights.tiles;
         let slot = if see_through_woods {
@@ -235,23 +237,26 @@ impl Game {
         } else {
             &mut heights.wooded
         };
-        let Some(cache) = HeightField::table(tiles, slot) else {
-            return self.blocker_height(pos, see_through_woods);
-        };
-        if cache[index] != HeightField::UNKNOWN {
-            return cache[index] as i32;
+        if let Some(cache) = HeightField::table(tiles, slot) {
+            if cache[index] != HeightField::UNKNOWN {
+                return cache[index] as i32;
+            }
+            let tile = &self.map.tiles.values().as_slice()[index];
+            let height = self.blocker_height_at(index, tile, see_through_woods);
+            cache[index] = height as i16;
+            return height;
         }
-        let height = self.blocker_height(pos, see_through_woods);
-        cache[index] = height as i16;
-        height
+        let tile = &self.map.tiles.values().as_slice()[index];
+        self.blocker_height_at(index, tile, see_through_woods)
     }
 
     /// The shipped `Terrains.SightModifier`/`SightThroughModifier`, which carry
     /// the same value for every terrain in the game database: Mountain 2, Hills
     /// 1, everything else — including all water — 0. Elevation is a terrain
     /// property alone; no feature raises the ground a unit stands on.
+    #[inline]
     fn terrain_sight_level(tile: &Tile) -> i32 {
-        if tile.terrain == "mountain" {
+        if tile.terrain == crate::name!("mountain") {
             2
         } else {
             i32::from(tile.hills)
@@ -261,10 +266,32 @@ impl Game {
     /// How high a viewer standing here looks out from — the shipped
     /// `SightModifier`, plus this ruleset's City Center/Encampment vantage.
     pub(super) fn see_from_level(&self, pos: Pos) -> i32 {
-        let Some(tile) = self.map.get(pos) else {
+        let Some(index) = self.map.tiles.index_of(pos) else {
             return 0;
         };
-        Self::terrain_sight_level(tile) + self.district_viewpoint_bonus(pos)
+        let tile = &self.map.tiles.values().as_slice()[index];
+        Self::terrain_sight_level(tile) + self.district_viewpoint_bonus_at(index, tile)
+    }
+
+    #[inline]
+    fn sight_height_at(&self, index: usize, tile: &Tile) -> i32 {
+        Self::terrain_sight_level(tile)
+            + self.feature_sight_through_name(tile.feature)
+            + self.district_viewpoint_bonus_at(index, tile)
+    }
+
+    #[inline]
+    fn blocker_height_at(&self, index: usize, tile: &Tile, see_through_woods: bool) -> i32 {
+        let feature = tile.feature;
+        let vegetation = see_through_woods
+            && feature.is_some_and(|f| f == crate::name!("forest") || f == crate::name!("jungle"));
+        Self::terrain_sight_level(tile)
+            + self.district_viewpoint_bonus_at(index, tile)
+            + if vegetation {
+                0
+            } else {
+                self.feature_sight_through_name(feature)
+            }
     }
 
     /// How high the terrain on a tile stands: the shipped `SightThroughModifier`
@@ -273,29 +300,18 @@ impl Game {
     /// Mount Everest and Yosemite add 2 more while Crater Lake, the Pantanal and
     /// the Great Barrier Reef add nothing at all.
     fn sight_height(&self, pos: Pos) -> i32 {
-        let Some(tile) = self.map.get(pos) else {
+        let Some(index) = self.map.tiles.index_of(pos) else {
             return 0;
         };
-        Self::terrain_sight_level(tile)
-            + self.feature_sight_through(tile.feature.as_deref())
-            + self.district_viewpoint_bonus(pos)
+        let tile = &self.map.tiles.values().as_slice()[index];
+        self.sight_height_at(index, tile)
     }
 
-    /// The same height as cover. Sentry sees through vegetation only: a
-    /// Mountain, a wooded Hill's rock, and a Natural Wonder are unchanged.
-    fn blocker_height(&self, pos: Pos, see_through_woods: bool) -> i32 {
-        let Some(tile) = self.map.get(pos) else {
-            return 0;
-        };
-        let feature = tile.feature.as_deref();
-        let vegetation = see_through_woods && matches!(feature, Some("forest" | "jungle"));
-        Self::terrain_sight_level(tile)
-            + self.district_viewpoint_bonus(pos)
-            + if vegetation {
-                0
-            } else {
-                self.feature_sight_through(feature)
-            }
+    #[inline]
+    fn feature_sight_through_name(&self, feature: Option<Name>) -> i32 {
+        feature
+            .and_then(|feature| self.rules.features.get_interned(feature))
+            .map_or(0, |feature| feature.sight_through)
     }
 
     fn feature_sight_through(&self, feature: Option<&str>) -> i32 {
@@ -316,14 +332,21 @@ impl Game {
             return self.map.mobius_toward(from, to);
         }
         let width = self.map.width;
-        [-width, 0, width]
-            .into_iter()
-            .map(|shift| {
-                let candidate = (to.0 + shift, to.1);
-                (candidate, hex::distance(from, candidate))
-            })
-            .min_by_key(|(_, distance)| *distance)
-            .unwrap_or_else(|| (to, hex::distance(from, to)))
+        let d0 = hex::distance(from, to);
+        if d0 * 2 < width {
+            return (to, d0);
+        }
+        let left = (to.0 - width, to.1);
+        let dl = hex::distance(from, left);
+        let right = (to.0 + width, to.1);
+        let dr = hex::distance(from, right);
+        if dl <= d0 && dl <= dr {
+            (left, dl)
+        } else if d0 <= dr {
+            (to, d0)
+        } else {
+            (right, dr)
+        }
     }
 
     /// Walk one hex corridor from `from` to `to`, checking every tile strictly
@@ -567,12 +590,39 @@ impl Game {
         viewer_height: i32,
         see_through_woods: bool,
     ) -> bool {
+        if from == to || known_distance.is_some_and(|d| d <= 1) {
+            return true;
+        }
+        if self.map.sphere().is_some() {
+            let distance = known_distance.unwrap_or_else(|| self.wdist(from, to));
+            if distance <= 1 {
+                return true;
+            }
+            let target_height = self.sight_height_via(heights, to);
+            return self.arc_is_clear(
+                heights,
+                from,
+                to,
+                distance,
+                viewer_height,
+                target_height,
+                see_through_woods,
+            );
+        }
+        let wraps = self.map.topology.wraps_east_west();
+        if !wraps && self.wdist(from, to) <= 1 {
+            return true;
+        }
+        let (unwrapped, distance) = self.unwrapped_toward(from, to);
+        if distance == 0 || (wraps && distance == 1) {
+            return true;
+        }
         let target_height = self.sight_height_via(heights, to);
-        self.tile_has_line_to(
+        self.flat_line_is_clear(
             heights,
             from,
-            to,
-            known_distance,
+            unwrapped,
+            distance,
             viewer_height,
             target_height,
             see_through_woods,
@@ -654,6 +704,60 @@ impl Game {
         if distance == 0 || (wraps && distance == 1) {
             return true;
         }
+        self.flat_line_is_clear(
+            heights,
+            from,
+            unwrapped,
+            distance,
+            viewer_height,
+            target_height,
+            see_through_woods,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn flat_line_is_clear(
+        &self,
+        heights: &mut HeightField,
+        from: Pos,
+        unwrapped: Pos,
+        distance: i32,
+        viewer_height: i32,
+        target_height: i32,
+        see_through_woods: bool,
+    ) -> bool {
+        // Distance-2 rays are the common case for both sight and ranged fire.
+        // Straight axial rays pass through one exact integer midpoint (both
+        // nudges hit the same tile), and diagonal rays split across the exact
+        // two common neighbours of `from` and `unwrapped`.
+        if distance == 2 && self.map.width > 3 {
+            let dq = unwrapped.0 - from.0;
+            let dr = unwrapped.1 - from.1;
+            let strip = self.map.turns_over();
+            let width = self.map.width;
+            let clear_at = |heights: &mut HeightField, p: Pos| {
+                let canonical = if strip {
+                    self.map.folded(p)
+                } else {
+                    hex::canon(p, width)
+                };
+                let blocker = self.blocker_height_via(heights, canonical, see_through_woods);
+                !(blocker > viewer_height && blocker >= target_height)
+            };
+            if (dq & 1) == 0 && (dr & 1) == 0 {
+                return clear_at(heights, (from.0 + dq / 2, from.1 + dr / 2));
+            }
+            let (m1, m2) = match (dq, dr) {
+                (1, 1) => ((from.0 + 1, from.1), (from.0, from.1 + 1)),
+                (-1, -1) => ((from.0 - 1, from.1), (from.0, from.1 - 1)),
+                (2, -1) => ((from.0 + 1, from.1), (from.0 + 1, from.1 - 1)),
+                (-2, 1) => ((from.0 - 1, from.1), (from.0 - 1, from.1 + 1)),
+                (1, -2) => ((from.0 + 1, from.1 - 1), (from.0, from.1 - 1)),
+                (-1, 2) => ((from.0 - 1, from.1 + 1), (from.0, from.1 + 1)),
+                _ => unreachable!("hex distance 2 has only 12 offsets"),
+            };
+            return clear_at(heights, m1) || clear_at(heights, m2);
+        }
         [(1e-6, 1e-6, -2e-6), (-1e-6, -1e-6, 2e-6)]
             .into_iter()
             .any(|nudge| {
@@ -671,12 +775,17 @@ impl Game {
     }
 
     fn district_viewpoint_bonus(&self, pos: Pos) -> i32 {
-        if self.city_at(pos).is_some() {
-            return 1;
-        }
-        let Some(tile) = self.map.get(pos) else {
+        let Some(index) = self.map.tiles.index_of(pos) else {
             return 0;
         };
+        let tile = &self.map.tiles.values().as_slice()[index];
+        self.district_viewpoint_bonus_at(index, tile)
+    }
+
+    fn district_viewpoint_bonus_at(&self, index: usize, tile: &Tile) -> i32 {
+        if self.city_by_pos.get_index(index).is_some() {
+            return 1;
+        }
         let Some(kind) = tile
             .district
             .filter(|kind| self.district_has_defenses(*kind))
@@ -686,6 +795,7 @@ impl Game {
         if tile.pillaged {
             return 0;
         }
+        let pos = tile.pos;
         let active = |city: &City| {
             city.districts
                 .iter()
@@ -856,10 +966,35 @@ impl Game {
         let Some(unit) = self.units.get(&uid) else {
             return;
         };
+        self.rebase_ray_cache(heights.stamp);
+        self.union_unit_vision_ref(into, heights, unit);
+    }
+
+    fn union_unit_vision_ref(&self, into: &mut TileBits, heights: &mut HeightField, unit: &Unit) {
+        let uid = unit.id;
         let spec = &self.rules.units[unit.kind];
         let origin = unit.air_patrol_pos.unwrap_or(unit.pos);
-        let sight = self.unit_sight(uid);
-        let see_through_woods = self.unit_effect(unit, "see_through_woods") > 0.0;
+        let sight = spec.sight
+            + if unit.promotions.is_empty() {
+                0
+            } else {
+                self.promotion_effect(unit, crate::name!("sight")) as i32
+            };
+        let see_through_woods = {
+            let base = if spec.effects.is_empty() {
+                0.0
+            } else {
+                spec.effects
+                    .get_name(crate::name!("see_through_woods"))
+                    .unwrap_or(0.0)
+            };
+            let promo = if unit.promotions.is_empty() {
+                0.0
+            } else {
+                self.promotion_effect(unit, crate::name!("see_through_woods"))
+            };
+            base + promo > 0.0
+        };
         let flying = spec.domain.as_deref() == Some("air");
         let viewer_height = self.see_from_level(origin);
         let key = vision_key(&[
@@ -870,7 +1005,6 @@ impl Game {
             see_through_woods as u64,
             flying as u64,
         ]);
-        self.rebase_ray_cache(heights.stamp);
         {
             let mut cache = self.vision.borrow_mut();
             if let Some(seen) = cache.lookup(heights.stamp, uid, key) {
@@ -1028,12 +1162,34 @@ impl Game {
         read(installed)
     }
 
+    fn union_player_units_vision(
+        &self,
+        into: &mut TileBits,
+        heights: &mut HeightField,
+        pid: usize,
+    ) {
+        self.rebase_ray_cache(heights.stamp);
+        for unit in self.units.values() {
+            if unit.owner == pid {
+                self.union_unit_vision_ref(into, heights, unit);
+            }
+        }
+    }
+
     pub(super) fn base_player_visibility(&self, heights: &mut HeightField, pid: usize) -> TileBits {
         let mut visible = TileBits::clone(&self.standing_sight(heights, pid));
-        for uid in self.player_unit_ids(pid) {
-            self.union_unit_vision(&mut visible, heights, uid);
-        }
+        self.union_player_units_vision(&mut visible, heights, pid);
         visible
+    }
+
+    pub(super) fn union_base_player_visibility(
+        &self,
+        into: &mut TileBits,
+        heights: &mut HeightField,
+        pid: usize,
+    ) {
+        into.union_with(&self.standing_sight(heights, pid));
+        self.union_player_units_vision(into, heights, pid);
     }
 
     /// What a seat sees from everything but its units: its borders and the
@@ -1121,10 +1277,12 @@ impl Game {
         // Civ VI grants unconditional visibility to every owned border tile
         // and the one-tile ring beyond it, regardless of terrain blockers.
         for city in self.cities.values().filter(|city| city.owner == pid) {
-            for position in &city.owned_tiles {
-                self.mark_visible(&mut visible, *position);
-                for neighbor in self.nbrs(*position) {
-                    self.mark_visible(&mut visible, neighbor);
+            for &position in &city.owned_tiles {
+                if let Some(index) = self.map.tiles.index_of(position) {
+                    visible.insert(index);
+                    for &neighbor in self.map.neighbor_indices(index).as_slice() {
+                        visible.insert(neighbor as usize);
+                    }
                 }
             }
         }
@@ -1155,8 +1313,7 @@ impl Game {
                 continue;
             };
             let height = self.see_from_level(position);
-            visible
-                .union_with(&self.visible_tiles_from(heights, position, 3, height, false, false));
+            visible.union_with(&self.rays_from(heights, position, 3, height, false, false));
         }
         visible
     }
