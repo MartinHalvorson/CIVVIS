@@ -70,11 +70,11 @@ impl ViewYieldKeeping {
     /// Turn keeping on for a view that is built and about to be planned on.
     fn begin(&self, view: &mut Game) {
         if self.mode == ViewYields::Derived {
+            view.discard_precomputed_yields();
             return;
         }
         view.audit_rival_yields(self.mode == ViewYields::Audited);
-        view.keep_rival_yields(true);
-        view.keep_own_yields(true);
+        view.resume_kept_yields();
     }
 
     /// Add what a planned view answered to the seat's running count.
