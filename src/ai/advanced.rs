@@ -11937,6 +11937,11 @@ pub struct AdvancedAi {
     /// the site gate accepts. See
     /// `advanced/settler_claims_ask_the_site_gate.rs`. Off by default.
     settler_claims_ask_the_site_gate: bool,
+    /// `settler-card-needs-a-settler`: `colonization` and `expropriation` take
+    /// or keep an economic policy slot only while at least one city is actively
+    /// training a Settler. See `advanced/settler_card_needs_a_settler.rs`.
+    /// Opt-in.
+    settler_card_needs_a_settler: bool,
     // ---- append: t-z ------------------------------------------------
     /// `unbreachable-capital-yields-the-front`: a finishing capital at full
     /// health behind full walls our land guns cannot breach yields the
@@ -12971,6 +12976,8 @@ mod policies;
 /// What a settle site is worth: its growth forecast, static and atlas values,
 /// risk, and the site search. See `advanced/settlement_value.rs`.
 mod settlement_value;
+/// `settler-card-needs-a-settler`: see `advanced/settler_card_needs_a_settler.rs`.
+mod settler_card_needs_a_settler;
 /// Settling: site choice, the walk there, escorts and guards, and the Settler
 /// step. See `advanced/settling.rs`.
 mod settling;
@@ -18685,6 +18692,52 @@ impl AdvancedAi {
             0.0
         };
         spec.yields.science * pct / 100.0 + powered
+    }
+
+    /// Dynamic building yields derived from the parent district's adjacency
+    /// (`production_equal_industrial_adjacency` on Coal Power Plants,
+    /// `production_equal_harbor_adjacency` on Shipyards, etc.), matching
+    /// `Game::add_building_adjacency`.
+    pub(super) fn building_adjacency_yields(
+        g: &Game,
+        city: &crate::game::City,
+        spec: &crate::rules::BuildingSpec,
+    ) -> Yields {
+        let mut yields = Yields::default();
+        let Some(family) = spec.district else {
+            return yields;
+        };
+        let amount = |key| spec.effects.get_name(key).unwrap_or(0.0);
+        let harbor_production = amount(crate::name!("production_equal_harbor_adjacency"));
+        let industrial_production = amount(crate::name!("production_equal_industrial_adjacency"));
+        let campus_faith = amount(crate::name!("faith_equal_campus_adjacency"));
+        let harbor_science = amount(crate::name!("science_equal_harbor_adjacency"));
+        let campus_gold = amount(crate::name!("gold_equal_campus_adjacency"));
+        let commercial_culture = amount(crate::name!("culture_equal_commercial_adjacency"));
+        if harbor_production == 0.0
+            && industrial_production == 0.0
+            && campus_faith == 0.0
+            && harbor_science == 0.0
+            && campus_gold == 0.0
+            && commercial_culture == 0.0
+        {
+            return yields;
+        }
+        let Some(position) = g.city_district_family_position(city, family) else {
+            return yields;
+        };
+        let placed = g.map.tiles[&position].district.unwrap_or(family);
+        let paid = g.district_yields(placed, position);
+        let base = g.rules.districts[placed].yields;
+        let gold = (paid.gold - base.gold).max(0.0);
+        let science = (paid.science - base.science).max(0.0);
+        let production = (paid.production - base.production).max(0.0);
+        yields.production += harbor_production * gold + industrial_production * production;
+        yields.faith += campus_faith * science;
+        yields.science += harbor_science * gold;
+        yields.gold += campus_gold * science;
+        yields.culture += commercial_culture * gold;
+        yields
     }
 
     /// The yields a power plant would switch on in this city. See
@@ -26805,7 +26858,16 @@ impl AdvancedAi {
                     } else {
                         0.0
                     };
+                    let adjacency_yields = if !spec.wonder {
+                        self.yield_value(
+                            Self::building_adjacency_yields(g, city, spec),
+                            pricing_lane,
+                        ) * 42.0
+                    } else {
+                        0.0
+                    };
                     self.yield_value(spec.yields, pricing_lane) * 42.0
+                        + adjacency_yields
                         + power_unlock
                         + powered_now
                         + multiplied_science
