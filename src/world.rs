@@ -1356,6 +1356,12 @@ impl WorldMap {
                 return *neighbors;
             }
         }
+        self.neighbor_indices_slow(index)
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn neighbor_indices_slow(&self, index: usize) -> NeighborIndices {
         let mut out = NeighborIndices::default();
         let Some(tile) = self.tiles.values().as_slice().get(index) else {
             return out;
