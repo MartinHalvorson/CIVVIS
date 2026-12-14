@@ -9016,6 +9016,10 @@ pub struct AdvancedAi {
     /// `medina-yields-to-the-amenities`: the housing card is not wanted while
     /// two or more cities are short of Amenities. See `advanced/medina_quarter.rs`.
     medina_yields_to_the_amenities: bool,
+    /// `medina-spares-the-lane-multipliers`: Medina Quarter never evicts core
+    /// victory-lane Economic multipliers or Amenity cards, and desired cards in
+    /// that set may reclaim Medina Quarter's slot. See `advanced/medina_quarter.rs`.
+    medina_spares_the_lane_multipliers: bool,
     /// `luxury-asks-pay-in-strategics`: with no spare copy that fits, the
     /// luxury slot asks a partner for a type we lack and pays in strategics
     /// the army does not need. See `advanced/luxury_asks_pay_in_strategics.rs`.

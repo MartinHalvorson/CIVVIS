@@ -5179,6 +5179,13 @@ pub const GENES: &[Gene] = &[
     // Amenities line reaching 10-15% of Science. The housing card is not
     // wanted while two or more cities are short. See `advanced/medina_quarter.rs`.
     Gene { tag: "medina-yields-to-the-amenities", field: "medina_yields_to_the_amenities", kind: Kind::OptIn, enable: AdvancedAi::enable_medina_yields_to_the_amenities, disable: AdvancedAi::disable_medina_yields_to_the_amenities },
+    // `medina-spares-the-lane-multipliers`: live T12 ladder (52 games with
+    // `medina-yields-to-the-amenities` armed, 2026-12-08..14): Medina Quarter
+    // still evicted Natural Philosophy (76x), Scripture (65x), Civil Prestige
+    // (50x), Liberalism (25x), Rationalism (20x), and Aesthetics (2x). Protects
+    // core victory-lane Economic multipliers and Amenity cards from eviction
+    // and lets them reclaim Medina Quarter's slot. See `advanced/medina_quarter.rs`.
+    Gene { tag: "medina-spares-the-lane-multipliers", field: "medina_spares_the_lane_multipliers", kind: Kind::OptIn, enable: AdvancedAi::enable_medina_spares_the_lane_multipliers, disable: AdvancedAi::disable_medina_spares_the_lane_multipliers },
     // The insolvency guard gave every queue to Commercial Hubs, Stock
     // Exchanges and district projects whenever Gold per turn was negative and
     // the treasury was under 100 + 25 per city. That held even with 100 turns
