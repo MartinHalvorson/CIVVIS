@@ -7928,6 +7928,13 @@ pub const GENES: &[Gene] = &[
     // session before it lands, make twenty. See
     // `advanced/statue_claim_counts_to_twenty.rs`.
     Gene { tag: "statue-claim-counts-to-twenty", field: "statue_claim_counts_to_twenty", kind: Kind::OptIn, enable: AdvancedAi::enable_statue_claim_counts_to_twenty, disable: AdvancedAi::disable_statue_claim_counts_to_twenty },
+    // Live 2026-12-13, civvis-t12-20261213T184159Z (Emperor, Science, lost):
+    // four cities from t44 to t138 while the floor and the banked-Settler
+    // claim queued Settlers the production arm's site gate had just held
+    // ("a new settler would have nowhere to go"); those Settlers lived 72 to
+    // 103 turns, and the last three never founded. Both claims ask the same
+    // gate first. See `advanced/settler_claims_ask_the_site_gate.rs`.
+    Gene { tag: "settler-claims-ask-the-site-gate", field: "settler_claims_ask_the_site_gate", kind: Kind::OptIn, enable: AdvancedAi::enable_settler_claims_ask_the_site_gate, disable: AdvancedAi::disable_settler_claims_ask_the_site_gate },
     // `safe-capital-yields-the-falling-city`: live 2026-12-12..13, 36 of the
     // 130 non-capital cities we lost fell while our capital could not fall
     // within two enemy turns and `capital-keeps-its-defender` (in the default

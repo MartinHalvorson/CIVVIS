@@ -84,6 +84,10 @@ impl AdvancedAi {
                 || counts.settlers >= in_flight_allowed
                 || !self.settler_expansion_window_open(g, pid, cid)
                 || !self.base.has_practical_settle_site(g, pid)
+                // `settler-claims-ask-the-site-gate`: a free seat in this
+                // city's reach, as the production arm asks. False with the
+                // gene off.
+                || self.settler_claim_gate_holds(g, pid, cid, counts.settlers, "banked")
             {
                 continue;
             }
