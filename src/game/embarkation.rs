@@ -144,7 +144,11 @@ impl Game {
         let spec = &self.rules.units[u.kind];
         let owner = &self.players[u.owner];
         let mut s = spec.strength.max(1.0)
-            + self.government_combat_bonus(u, true)
+            + if owner.government.is_some() {
+                self.government_combat_bonus(u, true)
+            } else {
+                0.0
+            }
             + if u.formation > 0 {
                 self.unit_formation_bonus(u)
             } else {
@@ -168,7 +172,8 @@ impl Game {
             + self.handicap_combat_strength(u.owner);
         let land_unit = !matches!(spec.domain.as_deref(), Some("sea" | "air"));
         let tracing_policies = self.query_memo.policy_reads_on.get();
-        let friendly_bonus = if !tracing_policies {
+        let has_policies = !owner.policies.is_empty();
+        let friendly_bonus = if !tracing_policies && has_policies {
             self.policy_effect(u.owner, names.friendly_combat)
         } else {
             0.0
@@ -185,18 +190,21 @@ impl Game {
                     std::iter::once(center).chain(nbrs.as_slice().iter().map(|&n| n as usize))
                 {
                     if land_unit {
-                        for &other in self.occ.get_index(index) {
-                            if other == u.id {
-                                continue;
-                            }
-                            let other_u = &self.units[&other];
-                            if other_u.owner != u.owner {
-                                continue;
-                            }
-                            let effects = &self.rules.units[other_u.kind].effects;
-                            if !effects.is_empty() {
-                                if let Some(val) = effects.get_name(adj_effect) {
-                                    adj_bonus = adj_bonus.max(val);
+                        let occupants = self.occ.get_index(index);
+                        if !(index == center && occupants.len() <= 1) {
+                            for &other in occupants {
+                                if other == u.id {
+                                    continue;
+                                }
+                                let other_u = &self.units[&other];
+                                if other_u.owner != u.owner {
+                                    continue;
+                                }
+                                let effects = &self.rules.units[other_u.kind].effects;
+                                if !effects.is_empty() {
+                                    if let Some(val) = effects.get_name(adj_effect) {
+                                        adj_bonus = adj_bonus.max(val);
+                                    }
                                 }
                             }
                         }
@@ -246,12 +254,48 @@ impl Game {
             }
             s += adj_bonus;
         }
-        s += self.taxis_holy_city_strength(u.owner);
-        if self.has_ability(u.owner, "gifts_for_the_tlatoani") {
-            s += self.empire_luxuries(u.owner) as f64; // Montezuma
+        // Collapse the four per-civ checks (Taxis, Gifts for the Tlatoani,
+        // flat civ combat_strength, and Mongolian cavalry) into a single
+        // civilization lookup while preserving custom modifier-granted abilities.
+        let mut checked_taxis = false;
+        let mut checked_tlatoani = false;
+        if !owner.is_minor && !owner.is_barbarian {
+            if let Some(civ) = self.player_civ_spec(u.owner) {
+                let civ6 = self.uses_civ6_content(u.owner);
+                if civ6 {
+                    match civ.ability.as_str() {
+                        "taxis" => {
+                            checked_taxis = true;
+                            s += self.taxis_holy_city_strength(u.owner);
+                        }
+                        "gifts_for_the_tlatoani" => {
+                            checked_tlatoani = true;
+                            s += self.empire_luxuries(u.owner) as f64;
+                        }
+                        _ => {}
+                    }
+                    if !civ.effects.is_empty() {
+                        s += civ.effects.get_name(names.combat_strength).unwrap_or(0.0);
+                    }
+                }
+            }
+            if owner.civ == "Mongolia" {
+                s += self.mongolian_cavalry_strength(u);
+            }
         }
-        s += self.civ_effect(u.owner, names.combat_strength);
-        s += self.mongolian_cavalry_strength(u);
+        if !checked_taxis && self.rules.effect_index.any.contains_key("taxis") {
+            s += self.taxis_holy_city_strength(u.owner);
+        }
+        if !checked_tlatoani
+            && self
+                .rules
+                .effect_index
+                .any
+                .contains_key("gifts_for_the_tlatoani")
+            && self.has_ability(u.owner, "gifts_for_the_tlatoani")
+        {
+            s += self.empire_luxuries(u.owner) as f64;
+        }
         if u.levied_from.is_some() {
             s += self.levied_unit_combat_strength(u);
         }
@@ -329,9 +373,11 @@ impl Game {
             {
                 s += wounded_penalty;
             }
-            s += wounded_penalty
-                * self.policy_effect(u.owner, crate::name!("wounded_penalty_reduction_pct"))
-                / 100.0;
+            if has_policies || tracing_policies {
+                s += wounded_penalty
+                    * self.policy_effect(u.owner, crate::name!("wounded_penalty_reduction_pct"))
+                    / 100.0;
+            }
         }
         s
     }

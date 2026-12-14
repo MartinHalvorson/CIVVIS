@@ -162,7 +162,23 @@ impl Game {
     /// runtime player attachments. Policy rules remain data-driven while
     /// callers provide the game context (unit class, district family, city
     /// state, and so on). Anarchy suppresses cards but not external modifiers.
+    #[inline]
     pub fn policy_effect(&self, pid: usize, effect: impl crate::effect_map::EffectKey) -> f64 {
+        let player = self.players.get(pid);
+        let no_attachments = player.is_none_or(|p| p.attached_modifiers.is_empty());
+        let tracing = self.query_memo.policy_reads_on.get();
+        if no_attachments && !tracing {
+            let Some(p) = player else {
+                return 0.0;
+            };
+            if p.policies.is_empty() || p.anarchy_turns > 0 {
+                return 0.0;
+            }
+            let Some((&named, ())) = self.rules.effect_index.policies.get_key_value(effect) else {
+                return 0.0;
+            };
+            return self.player_policy_effect_sum(pid, named);
+        }
         // A runtime attachment can carry any key at all, and the table it
         // comes from is swapped in after the ruleset is indexed, so the
         // index only settles this for a seat carrying no attachments.
@@ -175,12 +191,11 @@ impl Game {
             .get_key_value(effect)
             .map(|(name, ())| *name);
         let granted = named.is_some();
-        if granted && self.query_memo.policy_reads_on.get() {
+        if granted && tracing {
             // A key no card in the ruleset grants cannot be a card's key, so
             // a trace loses nothing by recording only the ones that are.
             self.note_policy_effect_read(effect.text());
         }
-        let no_attachments = self.has_no_attachments(pid);
         if !granted && no_attachments {
             return 0.0;
         }
@@ -196,7 +211,7 @@ impl Game {
                 &[ModifierCollection::Player, ModifierCollection::PlayerCities],
             )
         };
-        if self.in_anarchy(pid) {
+        if player.is_some_and(|p| p.anarchy_turns > 0) {
             return attached; // the cards come out; external modifiers remain
         }
         if let Some(named) = named {
