@@ -41,14 +41,12 @@ shows. The page carries a second slot for it,
 filled here too (`videos`), so a new record reaches both pages from its one
 line in that file.
 
-Over the videos the home page shows the Firaxis Civ 6 AI benchmark, the
-tables of win rates Win Analytics opens on (operator 2026-11-24: "above the
-videos, lets copy the Firaxis Civ 6 Benchmarks showing our win rate (both
-diplo on and off), same as the chart is now"; since 2026-11-27 a third, the
-Deity games with the Religious victory off too). Its record is a slot of its
-own, `home-benchmark`, filled here (`benchmark`) with what
-`research_page.tournament_rates` works out for Win Analytics, so the two
-pages show one count.
+The Firaxis Civ 6 AI benchmark — the four win-rate tables Win Analytics opens
+on — stood on the home page from 2026-11-24 until 2026-12-13, when it moved
+to the bottom of Tournaments (`beta/tournaments.html`). Its record stays in
+the `home-benchmark` slot filled here (`benchmark`) with what
+`research_page.tournament_rates` works out for Win Analytics, so Tournaments,
+Win Analytics, and pinned older home revisions all read the same count.
 
 Over the benchmark, since 2026-11-27, stands ELO Rankings (operator: "put the
 elo chart at the top of home/ too, above the benchmarks"). Its record is not
