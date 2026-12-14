@@ -792,8 +792,10 @@ impl<'b> Sim<'b> {
         self.queue.push(start);
         let edge_base = unit.class as usize * self.b.tiles;
         let cheapest_edge = self.cheapest_edge;
+        let max_expand_dist = unit.mp.checked_div(cheapest_edge).unwrap_or(u16::MAX);
         let stamp = self.stamp;
         let side = unit.side;
+        let start_dist_row = &self.b.dist[start as usize * self.b.tiles..];
         let mut improved_stop = false;
         let mut head = 0;
         while head < self.queue.len() {
@@ -851,7 +853,17 @@ impl<'b> Sim<'b> {
                 }
                 self.seen[next_idx] = stamp;
                 self.left[next_idx] = kept;
-                self.queue.push(next);
+                // A tile that cannot possibly expand on any path — either it
+                // sits inside enemy ZOC (immutable during `flood`) or its hex
+                // distance from `start` already consumes all movement that
+                // could leave `cheapest_edge` — would only be popped and
+                // skipped immediately.
+                let zoc_stops = !ignores && use_zoc_cache && self.zoc_cache[next_idx] != 0;
+                let leaf_by_dist =
+                    kept < cheapest_edge && u16::from(start_dist_row[next_idx]) >= max_expand_dist;
+                if !zoc_stops && !leaf_by_dist {
+                    self.queue.push(next);
+                }
             }
         }
         // The queue reads left, and only the caller reads reach. Publish
@@ -1002,15 +1014,11 @@ impl<'b> Sim<'b> {
         if holds && !low && me.attacks == 0 {
             return;
         }
-        let skip_flood = holds
-            && !low
-            && (!me.has(F_MELEE)
-                || !self.b.cities.iter().enumerate().any(|(c, city)| {
-                    self.s.city_side[c] != side && self.b.d(me.tile, city.tile) <= 3
-                }));
-        if !skip_flood {
-            self.flood(i);
-        }
+        // Flood lazily only when a strike check actually inspects `reach` /
+        // `reachable_with`, or when the unit falls through to movement. This
+        // skips the flood altogether for shooters that strike in place and
+        // for defending units with no enemy on the board yet.
+        let mut flooded = false;
         // The best blow within reach. An even trade is a blow worth striking:
         // whoever hits first leaves the other weaker for its answer, and a
         // scripted line that refuses even trades never closes at all.
@@ -1047,6 +1055,10 @@ impl<'b> Sim<'b> {
                     {
                         None
                     } else {
+                        if !flooded {
+                            self.flood(i);
+                            flooded = true;
+                        }
                         self.reach
                             .iter()
                             .filter(|(t, kept)| {
@@ -1077,6 +1089,15 @@ impl<'b> Sim<'b> {
                             stand = Some((me.tile, self.b.defense[me.tile as usize]));
                         }
                     } else {
+                        if max_shoot_steps < i32::MAX
+                            && range as i32 > max_shoot_steps.saturating_add(1)
+                        {
+                            continue;
+                        }
+                        if !flooded {
+                            self.flood(i);
+                            flooded = true;
+                        }
                         for &t in &self.b.nbrs[other.tile as usize] {
                             if t == NO_TILE {
                                 continue;
@@ -1132,6 +1153,12 @@ impl<'b> Sim<'b> {
                         best = Some((me.tile, Aim::City(c as u8)));
                     }
                 } else if me.has(F_MELEE) && !breaking {
+                    if range > 3
+                        || (max_shoot_steps < i32::MAX
+                            && range as i32 > max_shoot_steps.saturating_add(1))
+                    {
+                        continue;
+                    }
                     let taken = mean_damage(
                         self.city_strength(c),
                         effective_strength(
@@ -1153,8 +1180,9 @@ impl<'b> Sim<'b> {
                     {
                         continue;
                     }
-                    if self.b.d(me.tile, tile) > 3 {
-                        continue;
+                    if !flooded {
+                        self.flood(i);
+                        flooded = true;
                     }
                     let mut stand = None;
                     for t in self.b.nbrs[tile as usize] {
@@ -1205,6 +1233,9 @@ impl<'b> Sim<'b> {
         let (near, _) = self.enemy_near(side, me.tile);
         if near == NO_TILE && !self.marches_on(side, low || breaking) {
             return;
+        }
+        if !flooded {
+            self.flood(i);
         }
         let goal = if low || breaking {
             NO_TILE

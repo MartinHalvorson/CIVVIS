@@ -106,18 +106,62 @@ impl Game {
     }
 
     pub(super) fn unit_unembarked_strength(&self, u: &Unit) -> f64 {
-        let mut s = self.rules.units[u.kind].strength.max(1.0)
+        let spec = &self.rules.units[u.kind];
+        let mut s = spec.strength.max(1.0)
             + self.government_combat_bonus(u, true)
             + self.unit_formation_bonus(u)
-            + self.promotion_effect(u, crate::name!("combat_all"))
+            + if u.promotions.is_empty() {
+                0.0
+            } else {
+                self.promotion_effect(u, crate::name!("combat_all"))
+            }
             + self.congress_military_strength_bonus(u)
             + self.religious_combat_belief_bonus(u)
             + self.handicap_combat_strength(u.owner);
-        if !matches!(
-            self.rules.units[u.kind].domain.as_deref(),
-            Some("sea" | "air")
-        ) {
-            s += self.adjacent_friendly_unit_effect(u, "adjacent_combat_strength");
+        let land_unit = !matches!(spec.domain.as_deref(), Some("sea" | "air"));
+        let tracing_policies = self.query_memo.policy_reads_on.get();
+        let friendly_bonus = if !tracing_policies {
+            self.policy_effect(u.owner, crate::name!("friendly_combat"))
+        } else {
+            0.0
+        };
+        let need_friendly_scan = tracing_policies || friendly_bonus != 0.0;
+        let mut friendly = false;
+        if land_unit || need_friendly_scan {
+            let nbrs = self.nbrs(u.pos);
+            let adj_effect = crate::name!("adjacent_combat_strength");
+            let mut adj_bonus = 0.0_f64;
+            for position in std::iter::once(u.pos).chain(nbrs.iter().copied()) {
+                if land_unit {
+                    for &other in self.unit_ids_at(position) {
+                        if other == u.id {
+                            continue;
+                        }
+                        let other_u = &self.units[&other];
+                        if other_u.owner != u.owner {
+                            continue;
+                        }
+                        let effects = &self.rules.units[other_u.kind].effects;
+                        if !effects.is_empty() {
+                            if let Some(val) = effects.get_name(adj_effect) {
+                                adj_bonus = adj_bonus.max(val);
+                            }
+                        }
+                    }
+                }
+                if need_friendly_scan
+                    && !friendly
+                    && self
+                        .map
+                        .get(position)
+                        .and_then(|tile| tile.owner_city)
+                        .and_then(|cid| self.cities.get(&cid))
+                        .is_some_and(|city| city.owner == u.owner)
+                {
+                    friendly = true;
+                }
+            }
+            s += adj_bonus;
         }
         s += self.taxis_holy_city_strength(u.owner);
         if self.has_ability(u.owner, "gifts_for_the_tlatoani") {
@@ -125,22 +169,29 @@ impl Game {
         }
         s += self.civ_effect(u.owner, crate::name!("combat_strength"));
         s += self.mongolian_cavalry_strength(u);
-        s += self.levied_unit_combat_strength(u);
-        if u.kind == "nihang" {
-            let encampment_buildings = ["barracks", "armory", "military_academy"]
-                .iter()
-                .filter(|family| {
-                    self.cities
-                        .values()
-                        .filter(|city| city.owner == u.owner)
-                        .any(|city| self.city_has_building_family(city, Name::new(family)))
-                })
-                .count() as f64;
+        if u.levied_from.is_some() {
+            s += self.levied_unit_combat_strength(u);
+        }
+        if u.kind == crate::name!("nihang") {
+            let encampment_buildings = [
+                crate::name!("barracks"),
+                crate::name!("armory"),
+                crate::name!("military_academy"),
+            ]
+            .iter()
+            .filter(|&&family| {
+                self.cities
+                    .values()
+                    .filter(|city| city.owner == u.owner)
+                    .any(|city| self.city_has_building_family(city, family))
+            })
+            .count() as f64;
             s += 15.0 * encampment_buildings;
-            if self.promotion_effect(u, crate::name!("lahore_suzerain_combat")) > 0.0
-                && self.grants_city_state_unique_bonus(u.owner, "Lahore")
-            {
-                s += self.promotion_effect(u, crate::name!("lahore_suzerain_combat"));
+            if !u.promotions.is_empty() {
+                let lahore_bonus = self.promotion_effect(u, crate::name!("lahore_suzerain_combat"));
+                if lahore_bonus > 0.0 && self.grants_city_state_unique_bonus(u.owner, "Lahore") {
+                    s += lahore_bonus;
+                }
             }
         }
         // Foreign Ministry: "City State units gain +4 Combat Strength if you
@@ -156,12 +207,13 @@ impl Game {
             None
         };
         if let Some(patron) = city_state_patron {
+            let levied_cs = crate::name!("levied_unit_combat_strength");
             s += self.empire_building_sum(patron, |building| {
-                building
-                    .effects
-                    .get("levied_unit_combat_strength")
-                    .copied()
-                    .unwrap_or(0.0)
+                if building.effects.is_empty() {
+                    0.0
+                } else {
+                    building.effects.get_name(levied_cs).unwrap_or(0.0)
+                }
             });
         }
         let city_state_origin = u
@@ -170,32 +222,33 @@ impl Game {
         if let Some(minor) = city_state_origin {
             s += self.city_state_envoy_strength(minor);
         }
-        let spec = &self.rules.units[u.kind];
-        if spec.resource_maintenance > 0.0 {
-            if let Some(resource) = spec.requires_resource.as_deref() {
-                s -= self.strategic_shortage_penalty(u.owner, Name::new(resource)) as f64;
+        if spec.resource_maintenance > 0.0
+            && !self.players[u.owner]
+                .strategic_resource_shortages
+                .is_empty()
+        {
+            if let Some(resource) = spec.requires_resource {
+                s -= self.strategic_shortage_penalty(u.owner, resource) as f64;
             }
         }
-        // The tile and its neighbours, without building the disk's Vec.
-        let friendly = std::iter::once(u.pos)
-            .chain(self.nbrs(u.pos))
-            .any(|position| {
-                self.map
-                    .get(position)
-                    .and_then(|tile| tile.owner_city)
-                    .and_then(|cid| self.cities.get(&cid))
-                    .is_some_and(|city| city.owner == u.owner)
-            });
         if friendly {
-            s += self.policy_effect(u.owner, crate::name!("friendly_combat"));
+            if tracing_policies {
+                s += self.policy_effect(u.owner, crate::name!("friendly_combat"));
+            } else {
+                s += friendly_bonus;
+            }
         }
-        let wounded_penalty = (10.0 - u.hp.clamp(0, 100) as f64 / 10.0).round();
-        if self.promotion_effect(u, crate::name!("no_wounded_penalty")) > 0.0 {
-            s += wounded_penalty;
+        if u.hp < 100 || tracing_policies {
+            let wounded_penalty = (10.0 - u.hp.clamp(0, 100) as f64 / 10.0).round();
+            if !u.promotions.is_empty()
+                && self.promotion_effect(u, crate::name!("no_wounded_penalty")) > 0.0
+            {
+                s += wounded_penalty;
+            }
+            s += wounded_penalty
+                * self.policy_effect(u.owner, crate::name!("wounded_penalty_reduction_pct"))
+                / 100.0;
         }
-        s += wounded_penalty
-            * self.policy_effect(u.owner, crate::name!("wounded_penalty_reduction_pct"))
-            / 100.0;
         s
     }
 

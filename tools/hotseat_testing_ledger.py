@@ -1,0 +1,272 @@
+#!/usr/bin/env python3
+"""The automated hotseat testing record: finished unattended Civilization VI
+Hot Seat tables (CIVVIS AI, Firaxis AI and/or rival AI mods with no person
+playing), one line each on the `ledger` branch, counted as "CIVVIS AI x
+Firaxis Testing" on the website.
+
+    hotseat_testing_ledger.py record <run_dir> [--dry-run]
+    hotseat_testing_ledger.py list
+
+**The record** is `hotseat_testing.jsonl` at the root of the `ledger` branch,
+beside `results.jsonl` (single-seat Firaxis Benchmarking) and `people.jsonl`
+(human & centaur games). It uses the same GitHub contents API (`gh api`)
+pattern as `tools/people_elo.py`: one compact JSONL file updated directly on
+the branch tip without downloading gigabytes of ledger run blobs, with
+compare-and-swap retries when two hosts finish at once.
+
+What is recorded:
+- Unattended hotseat games launched by `tools/civ6_hotseat.py`
+  (`--civvis-seats` / `--self-play`) that reached a real ending (`victory`,
+  `defeat`, or `time`) with no setup fault.
+
+What is NOT recorded:
+- Any game a person sat at (`person` / `person_seat` present), or an
+  unattended continuation resumed from a person's game (centaur game —
+  those belong on `people.jsonl` / Dev Playtesting).
+- `--auto-human` test stub runs, aborted runs with no `result`, or runs that
+  stopped on `setup_fault`.
+"""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import json
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parent
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+
+import people_elo  # noqa: E402
+
+#: The branch the record lives on (`civ6_ladder.LEDGER_BRANCH`).
+LEDGER_BRANCH = people_elo.LEDGER_BRANCH
+#: Automated hotseat testing record at the root of the ledger branch.
+HOTSEAT_TESTING_PATH = "hotseat_testing.jsonl"
+#: Result kinds that constitute a finished game.
+FINISHED_KINDS = ("victory", "defeat", "time")
+
+
+class NotRecorded(ValueError):
+    """The run is not a finished automated hotseat testing game."""
+
+
+def earlier_summaries(run_dir: Path) -> list[dict]:
+    """Summaries of earlier runs in a `--resume` chain, nearest first."""
+    earlier: list[dict] = []
+    for run in people_elo.run_chain(run_dir)[1:]:
+        try:
+            earlier.append(json.loads((run / "summary.json").read_text(encoding="utf-8")))
+        except (OSError, ValueError):
+            continue
+    return earlier
+
+
+def game_row(summary: dict, *, earlier: list[dict] | None = None) -> dict:
+    """Build one `hotseat_testing.jsonl` line from a finished unattended
+    hotseat `summary.json`, or raise `NotRecorded`."""
+    if not isinstance(summary, dict):
+        raise NotRecorded("summary is not a JSON object")
+    if summary.get("person") or summary.get("person_seat") is not None:
+        raise NotRecorded("a person's table belongs on people.jsonl, not hotseat_testing.jsonl")
+    for prev in earlier or ():
+        if isinstance(prev, dict) and (prev.get("person") or prev.get("person_seat") is not None):
+            raise NotRecorded("this table resumed a person's game (centaur game — belongs on people.jsonl)")
+    if summary.get("setup_fault"):
+        raise NotRecorded(f"the table stopped on a setup fault: {summary['setup_fault']}")
+    tag = summary.get("tag")
+    if not tag:
+        raise NotRecorded("the summary has no tag")
+    raw_seats = summary.get("civvis_seats")
+    if not isinstance(raw_seats, list) or not raw_seats:
+        raise NotRecorded("the summary names no CIVVIS seats: not an automated hotseat table")
+    seats = [int(seat) for seat in raw_seats]
+    agents = people_elo.table_agents(summary)
+    result = summary.get("result") if isinstance(summary.get("result"), dict) else None
+    if result is None:
+        raise NotRecorded("the game declared no ending (stopped early or closed)")
+    kind = result.get("kind")
+    if kind not in FINISHED_KINDS:
+        raise NotRecorded(f"the summary's ending is not a finished game: {result!r}")
+
+    players = int(summary.get("players") or len(seats))
+    firaxis_seats = max(0, players - len(seats))
+    if kind == "victory":
+        if result.get("ours"):
+            won_seat = result.get("winner_seat")
+            if won_seat is not None and int(won_seat) in seats:
+                winner = agents[seats.index(int(won_seat))]
+            else:
+                winner = people_elo.CIVVIS
+        else:
+            winner = people_elo.FIRAXIS if firaxis_seats > 0 else "other"
+        victory = result.get("victory_type") or result.get("victory")
+    elif kind == "defeat":
+        winner = people_elo.FIRAXIS if firaxis_seats > 0 else "other"
+        victory = people_elo.ELIMINATION
+    else:
+        winner = "time"
+        victory = "time"
+
+    turn = result.get("turn") if result.get("turn") is not None else summary.get("turn")
+    off = summary.get("victories_off")
+    row = {
+        "tag": str(tag),
+        "at": summary.get("started") or summary.get("utc"),
+        "ended": result.get("at") or summary.get("utc"),
+        "players": players,
+        "civvis_seats": len(seats),
+        "firaxis_seats": firaxis_seats,
+        "agents": agents,
+        "winner": winner,
+        "result_kind": kind,
+        "victory": victory,
+        "turn": turn,
+        "map": summary.get("map"),
+        "map_size": summary.get("map_size"),
+        "speed": summary.get("speed"),
+        "difficulty": summary.get("difficulty"),
+        "victories_off": list(off) if isinstance(off, list) else None,
+        "diplomatic": "VICTORY_DIPLOMATIC" not in off if isinstance(off, list) else None,
+        "revision": summary.get("revision"),
+    }
+    if summary.get("rival_mods"):
+        row["rival_mods"] = list(summary["rival_mods"])
+    genome = people_elo.genome_line(summary.get("genome"))
+    if genome is not None:
+        row["genome"] = genome
+    if isinstance(summary.get("seat_cheat_levels"), dict) and summary["seat_cheat_levels"]:
+        row["seat_cheat_levels"] = {str(k): int(v) for k, v in summary["seat_cheat_levels"].items()}
+    if isinstance(summary.get("firaxis_cheat_levels"), dict) and summary["firaxis_cheat_levels"]:
+        row["firaxis_cheat_levels"] = {str(k): int(v) for k, v in summary["firaxis_cheat_levels"].items()}
+    return row
+
+
+def parse_rows(text: str) -> dict[str, dict]:
+    return people_elo.parse_rows(text)
+
+
+def rows_text(rows: dict[str, dict]) -> str:
+    return people_elo.rows_text(rows)
+
+
+def gh_api(repo: Path, *args: str, body: bytes | None = None) -> tuple[int, bytes, str]:
+    return people_elo.gh_api(repo, *args, body=body)
+
+
+def branch_record(repo: Path, branch: str = LEDGER_BRANCH, api=gh_api) -> tuple[str, str | None]:
+    """Read `hotseat_testing.jsonl` from `branch`, returning `(text, sha)` or
+    `("", None)` before its first line."""
+    where = f"repos/{{owner}}/{{repo}}/contents/{HOTSEAT_TESTING_PATH}?ref={branch}"
+    code, out, err = api(repo, where)
+    if code != 0:
+        if "HTTP 404" in err:
+            return "", None
+        raise RuntimeError(f"the hotseat testing record could not be read: {err.strip()}")
+    listed = json.loads(out)
+    text = base64.b64decode(listed.get("content") or "").decode("utf-8", "replace")
+    if not text and listed.get("size"):
+        code, out, err = api(repo, "-H", "Accept: application/vnd.github.raw+json", where)
+        if code != 0:
+            raise RuntimeError(f"the hotseat testing record could not be read: {err.strip()}")
+        text = out.decode("utf-8", "replace")
+    return text, listed.get("sha")
+
+
+def same_game(rows: dict[str, dict], row: dict) -> str | None:
+    """Tag of another line holding this same game (a resumed run keeps the
+    first run's `at` start timestamp)."""
+    if not row.get("at"):
+        return None
+    for tag, held in rows.items():
+        if tag != row.get("tag") and held.get("at") == row["at"]:
+            return tag
+    return None
+
+
+def publish(row: dict, *, branch: str = LEDGER_BRANCH, repo: Path | None = None,
+            api=gh_api, attempts: int = 3) -> str:
+    """Append or update one finished automated hotseat game on the ledger
+    branch. Returns `"published"`, `"already"`, or `"already, as TAG"`."""
+    if not row.get("tag"):
+        raise NotRecorded("the game has no tag to be recorded under")
+    repo = Path(repo or REPO)
+    last_error = ""
+    for _ in range(max(1, attempts)):
+        text, sha = branch_record(repo, branch, api)
+        rows = parse_rows(text)
+        if rows.get(row["tag"]) == row:
+            return "already"
+        held = same_game(rows, row)
+        if held is not None:
+            return f"already, as {held}"
+        rows[row["tag"]] = row
+        body = {
+            "message": f"ledger: hotseat testing ({row['tag']})",
+            "content": base64.b64encode(rows_text(rows).encode()).decode(),
+            "branch": branch,
+            **({"sha": sha} if sha else {}),
+        }
+        code, _, last_error = api(
+            repo, "-X", "PUT", f"repos/{{owner}}/{{repo}}/contents/{HOTSEAT_TESTING_PATH}",
+            "--input", "-", body=json.dumps(body).encode(),
+        )
+        if code == 0:
+            return "published"
+    raise RuntimeError(
+        f"the hotseat testing record was not written after {attempts} attempts: {last_error.strip()}"
+    )
+
+
+def said(row: dict) -> str:
+    """One recorded automated hotseat game as a readable line."""
+    civvis = int(row.get("civvis_seats") or 0)
+    firaxis = int(row.get("firaxis_seats") or 0)
+    mods = f" ({', '.join(row['rival_mods'])})" if row.get("rival_mods") else ""
+    table = f"{civvis} CIVVIS" + (f" + {firaxis} Firaxis{mods}" if firaxis else "")
+    how = str(row.get("victory") or row.get("result_kind") or "?").removeprefix("VICTORY_").lower()
+    return (
+        f"{row.get('ended') or row.get('at') or '?'}  {table}  "
+        f"winner={row.get('winner') or '?'} ({how}, turn {row.get('turn') or '?'})  "
+        f"[{row.get('tag')}]"
+    )
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(
+        description=__doc__.split("\n\n")[0],
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    sub = ap.add_subparsers(dest="command", required=True)
+    rec = sub.add_parser("record", help="put a finished automated hotseat game on the ledger")
+    rec.add_argument("run_dir", type=Path, help="the hotseat run folder (holds summary.json)")
+    rec.add_argument("--dry-run", action="store_true", help="print the JSON line; push nothing")
+    lst = sub.add_parser("list", help="list recorded automated hotseat games on the ledger")
+    for parser in (rec, lst):
+        parser.add_argument("--branch", default=LEDGER_BRANCH)
+        parser.add_argument("--repo", type=Path, default=REPO)
+    args = ap.parse_args(argv)
+    if args.command == "record":
+        try:
+            summary = json.loads((args.run_dir / "summary.json").read_text(encoding="utf-8"))
+            row = game_row(summary, earlier=earlier_summaries(args.run_dir))
+        except (OSError, ValueError) as error:
+            print(f"hotseat_testing_ledger: not recorded: {error}", file=sys.stderr)
+            return 2
+        if args.dry_run:
+            print(json.dumps(row, sort_keys=True, indent=2))
+            return 0
+        state = publish(row, branch=args.branch, repo=args.repo)
+        print(f"hotseat_testing_ledger: {state}: {said(row)}")
+        return 0
+    text, _ = branch_record(args.repo, args.branch)
+    print("\n".join(said(row) for row in parse_rows(rows_text(parse_rows(text))).values())
+          or "no hotseat testing games on record")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

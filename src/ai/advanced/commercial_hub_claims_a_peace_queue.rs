@@ -144,13 +144,25 @@ impl AdvancedAi {
         g: &Game,
         pid: usize,
         plan: &StrategicPlan,
+        at_major_war: bool,
     ) -> Option<(u32, Item, bool)> {
         let city_ids = g.player_city_ids(pid);
         let calm = |cid: u32| {
             let city = &g.cities[&cid];
-            plan.threatened_city != Some(cid)
+            let safe = plan.threatened_city != Some(cid)
                 && !(city.last_attacked > 0
-                    && g.turn.saturating_sub(city.last_attacked) <= PEACE_HUB_ATTACK_MEMORY)
+                    && g.turn.saturating_sub(city.last_attacked) <= PEACE_HUB_ATTACK_MEMORY);
+            if !safe || !at_major_war {
+                return safe;
+            }
+            // During a continuous war with thin Gold income, only safe rear
+            // cities with no nearby hostile army divert to the first Hub/Market.
+            !g.units.values().any(|unit| {
+                unit.owner != pid
+                    && g.is_at_war(pid, unit.owner)
+                    && g.rules.units[unit.kind].class == "military"
+                    && g.wdist(city.pos, unit.pos) <= 6
+            })
         };
         let market = city_ids
             .iter()
@@ -192,18 +204,19 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) {
+        let at_major_war = g.players.iter().any(|other| {
+            other.id != pid
+                && other.alive
+                && !other.is_barbarian
+                && !other.is_minor
+                && g.is_at_war(pid, other.id)
+        });
         if !self.commercial_hub_claims_a_peace_queue
             || !self.commercial_hub_in_the_strategic_queue
             // A Score seat too: see [`AdvancedAi::conquest_or_score_seat`].
             || !self.conquest_or_score_seat(g)
             || !self.base.commercial_hub_window_open(g)
-            || g.players.iter().any(|other| {
-                other.id != pid
-                    && other.alive
-                    && !other.is_barbarian
-                    && !other.is_minor
-                    && g.is_at_war(pid, other.id)
-            })
+            || (at_major_war && g.players[pid].gold_per_turn >= 10.0)
         {
             return;
         }
@@ -211,7 +224,7 @@ impl AdvancedAi {
         // governor, as `delegated_cities` lends it.
         let restore = self.base.plan_threatened_city;
         self.base.plan_threatened_city = plan.threatened_city;
-        let claim = self.peace_hub_claim(g, pid, plan);
+        let claim = self.peace_hub_claim(g, pid, plan, at_major_war);
         self.base.plan_threatened_city = restore;
         let Some((city, item, is_market)) = claim else {
             return;

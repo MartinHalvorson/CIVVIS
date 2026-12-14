@@ -49,12 +49,15 @@ use super::*;
 use crate::shared_sort::SharedSort;
 
 /// Who the space race wants, the class that earns them and the project that
-/// earns that class. The two doublings come first; see the module.
-const SPACE_PEOPLE: [(&str, &str, &str); 4] = [
+/// earns that class. The two doublings come first, then the two lump grants,
+/// then Robert Goddard (+20% Space Race project Production and Rocketry
+/// Eureka, arriving in the Modern Era); see the module.
+const SPACE_PEOPLE: [(&str, &str, &str); 5] = [
     ("engineer", "wernher_von_braun", "industrial_zone_logistics"),
     ("scientist", "stephanie_kwolek", "campus_research_grants"),
     ("engineer", "sergei_korolev", "industrial_zone_logistics"),
     ("scientist", "carl_sagan", "campus_research_grants"),
+    ("engineer", "robert_goddard", "industrial_zone_logistics"),
 ];
 
 /// The doublings at the head of [`SPACE_PEOPLE`]; a lump grant waits for them.
@@ -168,14 +171,32 @@ impl AdvancedAi {
         if !self.space_people_call_the_projects
             || self.raced_target() != Some(VictoryTarget::Science)
             || plan.strategy == GrandStrategy::Recovery
-            || !g.players[pid].techs.contains(&crate::name!("rocketry"))
         {
+            return None;
+        }
+        let has_rocketry = g.players[pid].techs.contains(&crate::name!("rocketry"));
+        let has_industrialization = g.players[pid]
+            .techs
+            .contains(&crate::name!("industrialization"));
+        if !has_rocketry && !has_industrialization {
             return None;
         }
         SPACE_PEOPLE
             .iter()
             .enumerate()
             .filter_map(|(rank, &(kind, individual, project))| {
+                // Goddard is a Modern Era Great Engineer who grants Rocketry's
+                // Eureka plus permanent +20% Space Race Production, so call
+                // him as soon as Industrialization unlocks; the Atomic/Info
+                // four still wait on Rocketry.
+                let tech_ready = if individual == "robert_goddard" {
+                    has_rocketry || has_industrialization
+                } else {
+                    has_rocketry
+                };
+                if !tech_ready {
+                    return None;
+                }
                 let offered = g.great_person_class_offered_now(pid, kind)
                     && g.live_great_person_offer_individual(pid, kind) == Some(individual);
                 if !offered {
@@ -183,8 +204,15 @@ impl AdvancedAi {
                 }
                 let points = g.players[pid].gpp.get(kind).copied().unwrap_or(0.0);
                 let missing = (g.gp_cost(pid, kind) - points).max(0.0);
+                let tier = if rank < SPACE_PEOPLE_DOUBLINGS {
+                    0u8
+                } else if individual == "robert_goddard" {
+                    2u8
+                } else {
+                    1u8
+                };
                 (missing > f64::EPSILON && missing <= SPACE_PERSON_MAX_MISSING).then_some((
-                    rank >= SPACE_PEOPLE_DOUBLINGS,
+                    tier,
                     missing,
                     SpacePersonCall {
                         individual,
