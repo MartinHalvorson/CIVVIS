@@ -2516,6 +2516,27 @@ decisions / `0x60d7_e1cf_30b1_23fc`** to **17,084 decisions /
 five anchor profiles are unchanged. This re-pin records a rules boundary
 and does not establish stronger play.
 
+## v73 (2026-12-14) — A barbarian scout takes the walker beside it
+
+The engine's barbarian scout phase (`Game::barbarian_scout_phase`,
+`src/game/barbarians.rs`) moved its recon by `relocate`, which has no
+capture hook, so a native barbarian scout walked past an undefended Settler
+or Builder standing next to it. Civilization VI's barbarian scouts take
+them: run civvis-20260828T122324Z shows one scout taking four Settlers by
+turn 35, and the live ledger still files 5 of its 152 Deity captures since
+2026-12-01 under `barbarian-scout`. A scout beside an undefended Settler
+(first) or Builder on passable land now steps onto it through
+`resolve_entered_units` before it searches or reports. The scout phase is
+engine, not controller, so every world with barbarians changes,
+`AdvancedAi::legacy()`'s included.
+
+The engine before this change measures **17,247 decisions /
+`0xd2fe_6754_7404_23af`**. The corrected engine measures **17,417
+decisions / `0xabb4_1d2a_f4a0_98f1`**, the value CI measured for this
+branch (run 49190978616). The legacy planning configuration and the five
+anchor profiles are unchanged. This re-pin records a rules boundary and
+does not establish stronger play.
+
 ## v72 (2026-12-13) — Barbarians know what half the majors know
 
 `Base/Assets/Gameplay/Data/GlobalParameters.xml:68` ships
