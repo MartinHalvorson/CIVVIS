@@ -399,12 +399,13 @@ pub(super) fn strike_reach_reading(
 /// A unit [`DangerField::with_reach`] prices: a visible military unit of a
 /// seat at war with `pid` that can strike at all.
 pub(super) fn hostile_in_field(g: &Game, pid: usize, unit: &crate::game::Unit) -> bool {
+    if unit.owner == pid || !g.is_at_war(pid, unit.owner) {
+        return false;
+    }
     let spec = &g.rules.units[unit.kind];
-    unit.owner != pid
-        && g.is_at_war(pid, unit.owner)
-        && spec.class == "military"
+    spec.class == "military"
         && (spec.is_melee_capable() || spec.has_ranged_attack())
-        && g.unit_visible_to(unit.id, pid)
+        && g.unit_detected_by(unit, pid)
 }
 
 /// One hostile's `reach` (its strike reach) widened by everything it could
@@ -535,25 +536,48 @@ fn strikes_from_stands(g: &Game, pid: usize, uid: u32, stands: Vec<(Pos, f64)>) 
     } else {
         0
     };
-    let after_move = g.promotion_effect(unit, "attack_after_move") > 0.0;
+    let after_move = ranged && siege && g.promotion_effect(unit, "attack_after_move") > 0.0;
     let host_sight = mirrored_board(g, pid);
+    let land_only_melee = !sea && unit.kind != "giant_death_robot";
+    let tiles = g.map.tiles.values().as_slice();
     // A reached tile belongs to the union whether the blow came from
     // melee or range. Read the bits in Pos order just as attack_reach does.
-    let mut shot = crate::world::TileBits::with_capacity(g.map.tiles.len());
+    let mut shot = crate::world::TileBits::with_capacity(tiles.len());
     for (from, kept) in stands {
         if kept <= 0.0 {
             continue;
         }
+        let from_idx = g.map.tiles.index_of(from);
         // A land unit standing on water is embarked there and strikes nothing.
-        let embarked = !sea && g.map.get(from).is_some_and(|tile| g.rules.is_water(tile));
+        let embarked = !sea
+            && from_idx
+                .map(|i| &tiles[i])
+                .or_else(|| g.map.get(from))
+                .is_some_and(|tile| g.rules.is_water(tile));
         if embarked {
             continue;
         }
         if melee {
-            for target in g.nbrs(from) {
-                if let Some(index) = g.map.tiles.index_of(target) {
-                    if !shot.contains(index) && g.unit_can_melee_target_domain(uid, target) {
-                        shot.insert(index);
+            if let Some(fi) = from_idx {
+                for &ni in g.map.neighbor_indices(fi).as_slice() {
+                    let index = ni as usize;
+                    if !shot.contains(index) {
+                        let ok = if land_only_melee {
+                            !g.rules.is_water(&tiles[index])
+                        } else {
+                            g.unit_can_melee_target_domain(uid, tiles[index].pos)
+                        };
+                        if ok {
+                            shot.insert(index);
+                        }
+                    }
+                }
+            } else {
+                for target in g.nbrs(from) {
+                    if let Some(index) = g.map.tiles.index_of(target) {
+                        if !shot.contains(index) && g.unit_can_melee_target_domain(uid, target) {
+                            shot.insert(index);
+                        }
                     }
                 }
             }
@@ -605,6 +629,76 @@ impl BlowPair {
 pub(super) const STRUCTURE_SOURCE: u32 = 1 << 31;
 const ENCAMPMENT_SOURCE: u32 = 1 << 30;
 
+#[derive(Clone)]
+struct HostileReach {
+    tiles: Arc<[Pos]>,
+    bounds: (i32, i32, i32, i32),
+}
+
+impl HostileReach {
+    #[inline]
+    fn compute_bounds(tiles: &[Pos]) -> (i32, i32, i32, i32) {
+        let Some(&first) = tiles.first() else {
+            return (i32::MAX, i32::MIN, i32::MAX, i32::MIN);
+        };
+        let min_q = first.0;
+        let max_q = tiles[tiles.len() - 1].0;
+        let mut min_r = first.1;
+        let mut max_r = first.1;
+        for &(_, r) in &tiles[1..] {
+            if r < min_r {
+                min_r = r;
+            }
+            if r > max_r {
+                max_r = r;
+            }
+        }
+        (min_q, max_q, min_r, max_r)
+    }
+
+    fn new(tiles: Arc<[Pos]>) -> Self {
+        let bounds = Self::compute_bounds(&tiles);
+        Self { tiles, bounds }
+    }
+
+    #[inline]
+    fn contains(&self, pos: &Pos) -> bool {
+        let (min_q, max_q, min_r, max_r) = self.bounds;
+        pos.0 >= min_q
+            && pos.0 <= max_q
+            && pos.1 >= min_r
+            && pos.1 <= max_r
+            && self.tiles.binary_search(pos).is_ok()
+    }
+}
+
+type SharedHostile = (u32, Arc<[Pos]>, Option<Arc<[Pos]>>);
+
+#[derive(Clone, Copy)]
+struct HostileStructure {
+    pos: Pos,
+    source: u32,
+    att: f64,
+}
+
+#[inline]
+fn sorted_has_tile_not_in(needles: &[Pos], haystack: &[Pos]) -> bool {
+    if needles.len() > haystack.len() {
+        return true;
+    }
+    let mut hi = 0usize;
+    for &n in needles {
+        while hi < haystack.len() && haystack[hi] < n {
+            hi += 1;
+        }
+        if hi >= haystack.len() || haystack[hi] != n {
+            return true;
+        }
+        hi += 1;
+    }
+    false
+}
+
 /// The danger field for one frame of the board: what every visible hostile
 /// could do to one of our units on a tile next turn.
 ///
@@ -618,19 +712,23 @@ pub(super) struct DangerField {
     /// Every visible hostile that can fight, with the tiles it can strike
     /// next turn (`Game::attack_reach`: full movement, read through units),
     /// ascending and distinct so membership is a binary search.
-    reaches: Vec<(u32, Vec<Pos>)>,
+    reaches: Vec<(u32, HostileReach)>,
+    /// Precomputed hostile walled cities and defending districts that can fire
+    /// within two tiles next turn, avoiding `wdisk(tile, 2)` and `unit_strength`
+    /// on tiles outside every structure's range.
+    hostile_structures: Vec<HostileStructure>,
     /// (tile, our unit, remaining HP) → each source's expected blow there.
-    cache: BTreeMap<(Pos, u32, i32), Blows>,
+    cache: crate::fast_map::FastMap<(Pos, u32, i32), Blows>,
     /// `strike-reach`: hostiles whose strike reach held a tile the movement
     /// flood did not. Zero with the gene off.
     pub(super) widened: u32,
     /// `shared-danger`: each hostile's share, one over the number of our
     /// land units inside its reach. Empty with the gene off, and then every
     /// reading below is the full field.
-    shares: BTreeMap<u32, f64>,
+    shares: crate::fast_map::FastMap<u32, f64>,
     /// `field-reads-the-tile-it-leaves`: each hostile's movement flood, kept
     /// beside its strike reach. Empty without `strike-reach`.
-    floods: BTreeMap<u32, Vec<Pos>>,
+    floods: crate::fast_map::FastMap<u32, Arc<[Pos]>>,
     /// `field-reads-the-tile-it-leaves`: see `steps_into_the_tile_left`.
     pub(super) reads_the_tile_it_leaves: bool,
     /// A native duel should not move a ground shooter into a fresh fort
@@ -716,8 +814,12 @@ impl DangerField {
     pub(super) fn second_turn(g: &Game, pid: usize) -> Self {
         let mut field = Self::with_reach(g, pid, true);
         let mut probe = g.speculative_clone();
-        for (uid, reach) in &mut field.reaches {
-            widen_to_the_second_turn(&mut probe, pid, *uid, reach);
+        for (uid, entry) in &mut field.reaches {
+            let mut reach = entry.tiles.to_vec();
+            widen_to_the_second_turn(&mut probe, pid, *uid, &mut reach);
+            let shared: Arc<[Pos]> = Arc::from(reach);
+            entry.bounds = HostileReach::compute_bounds(&shared);
+            entry.tiles = shared;
         }
         field
     }
@@ -737,21 +839,24 @@ impl DangerField {
         g: &Game,
         mut widen: impl FnMut(u32, &mut Vec<Pos>),
     ) -> Self {
-        let mut field = DangerField {
+        let mut reaches = Vec::with_capacity(first.reaches.len());
+        for (uid, entry) in &first.reaches {
+            let mut reach = entry.tiles.to_vec();
+            widen(*uid, &mut reach);
+            reaches.push((*uid, HostileReach::new(Arc::from(reach))));
+        }
+        DangerField {
             pid: first.pid,
             probe: g.speculative_clone(),
-            reaches: first.reaches.clone(),
-            cache: BTreeMap::new(),
+            reaches,
+            hostile_structures: Self::collect_hostile_structures(g, first.pid),
+            cache: crate::fast_map::FastMap::default(),
             widened: first.widened,
-            shares: BTreeMap::new(),
+            shares: crate::fast_map::FastMap::default(),
             floods: first.floods.clone(),
             reads_the_tile_it_leaves: false,
             native_duel_city_trade: Self::native_duel_city_trade(g, first.pid),
-        };
-        for (uid, reach) in &mut field.reaches {
-            widen(*uid, reach);
         }
-        field
     }
 
     /// The field on the movement flood's reach (`Game::attack_reach`).
@@ -767,12 +872,62 @@ impl DangerField {
             .values()
             .filter(|unit| hostile_in_field(g, pid, unit))
             .map(|unit| {
-                let flood = g.attack_reach(unit.id);
-                let strike = strike_reach.then(|| strike_reach_of(g, pid, unit.id));
+                let flood: Arc<[Pos]> = Arc::from(g.attack_reach(unit.id));
+                let strike = strike_reach.then(|| Arc::from(strike_reach_of(g, pid, unit.id)));
                 (unit.id, flood, strike)
             })
             .collect();
-        Self::from_hostiles(g, pid, hostiles)
+        Self::from_shared_hostiles(g, pid, hostiles)
+    }
+
+    fn collect_hostile_structures(g: &Game, pid: usize) -> Vec<HostileStructure> {
+        let mut structures = Vec::new();
+        let mut war = crate::ai::WarMemo::new(g, pid);
+        for city in g.cities.values() {
+            if city.owner == pid || !war.at_war_with(city.owner) {
+                continue;
+            }
+            let mut att: Option<f64> = None;
+            let mut get_att = || *att.get_or_insert_with(|| g.city_ranged_strength(city.id));
+            if city.wall_hp > 0 && g.city_at(city.pos) == Some(city.id) {
+                structures.push(HostileStructure {
+                    pos: city.pos,
+                    source: STRUCTURE_SOURCE | city.id,
+                    att: get_att(),
+                });
+            }
+            let mut saw_roster = false;
+            for district in g.defending_districts(city) {
+                saw_roster = true;
+                if district.hp > 0
+                    && district.wall_hp > 0
+                    && !district.pillaged
+                    && g.defending_district_at(district.pos) == Some(city.id)
+                {
+                    structures.push(HostileStructure {
+                        pos: district.pos,
+                        source: STRUCTURE_SOURCE | ENCAMPMENT_SOURCE | city.id,
+                        att: get_att(),
+                    });
+                }
+            }
+            if !saw_roster
+                && city.encampment_hp > 0
+                && city.encampment_wall_hp > 0
+                && !city.encampment_pillaged
+            {
+                for pos in g.wdisk(city.pos, 3) {
+                    if g.defending_district_at(pos) == Some(city.id) {
+                        structures.push(HostileStructure {
+                            pos,
+                            source: STRUCTURE_SOURCE | ENCAMPMENT_SOURCE | city.id,
+                            att: get_att(),
+                        });
+                    }
+                }
+            }
+        }
+        structures
     }
 
     /// The field over hostiles whose reaches the caller already holds, each
@@ -783,14 +938,22 @@ impl DangerField {
         pid: usize,
         hostiles: Vec<(u32, Vec<Pos>, Option<Vec<Pos>>)>,
     ) -> Self {
+        let shared = hostiles
+            .into_iter()
+            .map(|(id, flood, strike)| (id, Arc::from(flood), strike.map(Arc::from)))
+            .collect();
+        Self::from_shared_hostiles(g, pid, shared)
+    }
+
+    fn from_shared_hostiles(g: &Game, pid: usize, hostiles: Vec<SharedHostile>) -> Self {
         let probe = g.speculative_clone();
-        let mut reaches = Vec::new();
-        let mut floods = BTreeMap::new();
+        let mut reaches = Vec::with_capacity(hostiles.len());
+        let mut floods = crate::fast_map::FastMap::default();
         let mut widened = 0u32;
         for (id, flood, strike) in hostiles {
             let reach = match strike {
                 Some(strike) => {
-                    if strike.iter().any(|tile| flood.binary_search(tile).is_err()) {
+                    if sorted_has_tile_not_in(&strike, &flood) {
                         widened += 1;
                     }
                     floods.insert(id, flood);
@@ -799,17 +962,20 @@ impl DangerField {
                 None => flood,
             };
             if !reach.is_empty() {
-                reaches.push((id, reach));
+                reaches.push((id, HostileReach::new(reach)));
             }
         }
-        reaches.sort_by_key_shared(|(id, _)| *id);
+        if reaches.windows(2).any(|pair| pair[0].0 > pair[1].0) {
+            reaches.sort_by_key_shared(|(id, _)| *id);
+        }
         DangerField {
             pid,
             probe,
             reaches,
-            cache: BTreeMap::new(),
+            hostile_structures: Self::collect_hostile_structures(g, pid),
+            cache: crate::fast_map::FastMap::default(),
             widened,
-            shares: BTreeMap::new(),
+            shares: crate::fast_map::FastMap::default(),
             floods,
             reads_the_tile_it_leaves: false,
             native_duel_city_trade: Self::native_duel_city_trade(g, pid),
@@ -820,9 +986,20 @@ impl DangerField {
     /// `other` (the audit of [`AdvancedAi::danger_field`]).
     fn same_reaches_as(&self, other: &DangerField) -> bool {
         self.pid == other.pid
-            && self.reaches == other.reaches
-            && self.floods == other.floods
             && self.widened == other.widened
+            && self.reaches.len() == other.reaches.len()
+            && self
+                .reaches
+                .iter()
+                .zip(other.reaches.iter())
+                .all(|((id_a, a), (id_b, b))| id_a == id_b && a.tiles.as_ref() == b.tiles.as_ref())
+            && self.floods.len() == other.floods.len()
+            && self.floods.iter().all(|(id, a)| {
+                other
+                    .floods
+                    .get(id)
+                    .is_some_and(|b| a.as_ref() == b.as_ref())
+            })
     }
 
     /// `field-reads-the-tile-it-leaves`: whether `enemy`, which cannot strike
@@ -842,10 +1019,16 @@ impl DangerField {
     /// batch `20261211T091304Z-0ffc` (seed 20261216001647), turn 123, Byzantium,
     /// where reading the missing archer's range panicked and the panic stopped
     /// the whole 14-game segment.
-    fn steps_into_the_tile_left(&self, enemy: u32, reach: &[Pos], left: Pos, tile: Pos) -> bool {
+    fn steps_into_the_tile_left(
+        &self,
+        enemy: u32,
+        entry: &HostileReach,
+        left: Pos,
+        tile: Pos,
+    ) -> bool {
         self.reads_the_tile_it_leaves
             && left != tile
-            && reach.binary_search(&left).is_ok()
+            && entry.contains(&left)
             && self
                 .floods
                 .get(&enemy)
@@ -880,12 +1063,8 @@ impl DangerField {
         self.shares = self
             .reaches
             .iter()
-            .map(|(id, reach)| {
-                let exposed = ours
-                    .iter()
-                    .filter(|pos| reach.binary_search(pos).is_ok())
-                    .count()
-                    .max(1);
+            .map(|(id, entry)| {
+                let exposed = ours.iter().filter(|pos| entry.contains(pos)).count().max(1);
                 (*id, 1.0 / exposed as f64)
             })
             .collect();
@@ -1012,7 +1191,12 @@ impl DangerField {
         uid: u32,
         hp: i32,
     ) -> Vec<(Option<u32>, BlowPair)> {
-        let Some(saved) = self.probe.units.get(&uid).cloned() else {
+        let Some((saved_pos, saved_fortified, saved_fortify_turns, saved_hp)) = self
+            .probe
+            .units
+            .get(&uid)
+            .map(|u| (u.pos, u.fortified, u.fortify_turns, u.hp))
+        else {
             return Vec::new();
         };
         let mut out = Vec::new();
@@ -1025,86 +1209,128 @@ impl DangerField {
         let garrisoned =
             self.probe.city_at(tile).is_some() || self.probe.defending_district_at(tile).is_some();
         if !garrisoned {
-            self.probe.relocate(uid, tile);
-            if let Some(unit) = self.probe.units.get_mut(&uid) {
-                unit.fortified = false;
-                unit.fortify_turns = 0;
-                unit.hp = hp;
-            }
-            for (enemy, reach) in &self.reaches {
-                if reach.binary_search(&tile).is_err()
-                    && !self.steps_into_the_tile_left(*enemy, reach, saved.pos, tile)
+            let mut hitting_enemies: Vec<u32> = Vec::new();
+            for (enemy, entry) in &self.reaches {
+                if (entry.contains(&tile)
+                    || self.steps_into_the_tile_left(*enemy, entry, saved_pos, tile))
+                    && self.probe.units.contains_key(enemy)
                 {
-                    continue;
+                    hitting_enemies.push(*enemy);
                 }
-                let Some(attacker) = self.probe.units.get(enemy) else {
+            }
+            let mut structure_hits = 0usize;
+            let mut single_structure: Option<HostileStructure> = None;
+            for &s in &self.hostile_structures {
+                if self.probe.wdist(s.pos, tile) <= 2 {
+                    structure_hits += 1;
+                    single_structure = Some(s);
+                }
+            }
+            if hitting_enemies.is_empty() && structure_hits == 0 {
+                return out;
+            }
+            let moved = tile != saved_pos;
+            if moved {
+                self.probe.relocate(uid, tile);
+            }
+            let stats_changed = saved_fortified || saved_fortify_turns != 0 || saved_hp != hp;
+            if stats_changed {
+                if let Some(unit) = self.probe.units.get_mut(&uid) {
+                    unit.fortified = false;
+                    unit.fortify_turns = 0;
+                    unit.hp = hp;
+                }
+            }
+            for enemy in hitting_enemies {
+                let Some(attacker) = self.probe.units.get(&enemy) else {
                     continue;
                 };
                 let pair = if self.probe.rules.units[attacker.kind].has_ranged_attack() {
-                    self.probe.ranged_strike_strengths(*enemy, uid, tile)
+                    self.probe.ranged_strike_strengths(enemy, uid, tile)
                 } else {
-                    self.probe.melee_exchange_strengths(*enemy, uid)
+                    self.probe.melee_exchange_strengths(enemy, uid)
                 };
                 if let Some((att, def)) = pair {
-                    out.push((Some(*enemy), BlowPair::Strike { att, def }));
+                    out.push((Some(enemy), BlowPair::Strike { att, def }));
                 }
             }
             // A walled city or a standing defending district strikes within
             // two tiles next turn whether or not it fired this one. The defence
             // is `do_city_strike`'s: the unit's own strength on the tile plus
             // the tile's defence.
-            let defence = {
-                let standing = &self.probe.units[&uid];
-                effective_strength(
-                    self.probe.unit_strength(standing, true) + self.probe.tile_defense_bonus(tile),
-                    standing.hp,
-                )
-            };
-            let mut cities = BTreeSet::new();
-            let mut encampments = BTreeSet::new();
-            for pos in self.probe.wdisk(tile, 2) {
-                if let Some(cid) = self.probe.city_at(pos) {
-                    let city = &self.probe.cities[&cid];
-                    if city.owner != self.pid
-                        && self.probe.is_at_war(self.pid, city.owner)
-                        && city.wall_hp > 0
-                        && cities.insert(cid)
-                    {
-                        out.push((
-                            Some(STRUCTURE_SOURCE | cid),
-                            BlowPair::Strike {
-                                att: self.probe.city_ranged_strength(cid),
-                                def: defence,
-                            },
-                        ));
-                    }
-                }
-                if let Some(cid) = self.probe.defending_district_at(pos) {
-                    let city = &self.probe.cities[&cid];
-                    if city.owner != self.pid
-                        && self.probe.is_at_war(self.pid, city.owner)
-                        && self
-                            .probe
-                            .defending_district_state(cid, pos)
-                            .is_some_and(|district| {
-                                // The enemy's turn resets its shot budget.
-                                district.hp > 0 && district.wall_hp > 0 && !district.pillaged
-                            })
-                        && encampments.insert((cid, pos))
-                    {
-                        out.push((
-                            Some(STRUCTURE_SOURCE | ENCAMPMENT_SOURCE | cid),
-                            BlowPair::Strike {
-                                att: self.probe.city_ranged_strength(cid),
-                                def: defence,
-                            },
-                        ));
+            if structure_hits > 0 {
+                let defence = {
+                    let standing = &self.probe.units[&uid];
+                    effective_strength(
+                        self.probe.unit_strength(standing, true)
+                            + self.probe.tile_defense_bonus(tile),
+                        standing.hp,
+                    )
+                };
+                if structure_hits == 1 {
+                    let s = single_structure.expect("single structure");
+                    out.push((
+                        Some(s.source),
+                        BlowPair::Strike {
+                            att: s.att,
+                            def: defence,
+                        },
+                    ));
+                } else {
+                    let mut cities = BTreeSet::new();
+                    let mut encampments = BTreeSet::new();
+                    for pos in self.probe.wdisk(tile, 2) {
+                        if let Some(cid) = self.probe.city_at(pos) {
+                            let city = &self.probe.cities[&cid];
+                            if city.owner != self.pid
+                                && self.probe.is_at_war(self.pid, city.owner)
+                                && city.wall_hp > 0
+                                && cities.insert(cid)
+                            {
+                                out.push((
+                                    Some(STRUCTURE_SOURCE | cid),
+                                    BlowPair::Strike {
+                                        att: self.probe.city_ranged_strength(cid),
+                                        def: defence,
+                                    },
+                                ));
+                            }
+                        }
+                        if let Some(cid) = self.probe.defending_district_at(pos) {
+                            let city = &self.probe.cities[&cid];
+                            if city.owner != self.pid
+                                && self.probe.is_at_war(self.pid, city.owner)
+                                && self.probe.defending_district_state(cid, pos).is_some_and(
+                                    |district| {
+                                        // The enemy's turn resets its shot budget.
+                                        district.hp > 0
+                                            && district.wall_hp > 0
+                                            && !district.pillaged
+                                    },
+                                )
+                                && encampments.insert((cid, pos))
+                            {
+                                out.push((
+                                    Some(STRUCTURE_SOURCE | ENCAMPMENT_SOURCE | cid),
+                                    BlowPair::Strike {
+                                        att: self.probe.city_ranged_strength(cid),
+                                        def: defence,
+                                    },
+                                ));
+                            }
+                        }
                     }
                 }
             }
-            self.probe.relocate(uid, saved.pos);
-            if let Some(unit) = self.probe.units.get_mut(&uid) {
-                *unit = saved;
+            if moved {
+                self.probe.relocate(uid, saved_pos);
+            }
+            if stats_changed {
+                if let Some(unit) = self.probe.units.get_mut(&uid) {
+                    unit.fortified = saved_fortified;
+                    unit.fortify_turns = saved_fortify_turns;
+                    unit.hp = saved_hp;
+                }
             }
         }
         out
@@ -1113,9 +1339,7 @@ impl DangerField {
     /// Whether any visible hostile's strike reach holds `tile` — the only
     /// tiles where a unit blow can land at all.
     pub(super) fn reaches_tile(&self, tile: Pos) -> bool {
-        self.reaches
-            .iter()
-            .any(|(_, reach)| reach.binary_search(&tile).is_ok())
+        self.reaches.iter().any(|(_, entry)| entry.contains(&tile))
     }
 
     /// The whole field at one tile.
@@ -1770,25 +1994,25 @@ impl AdvancedAi {
                     else {
                         return (
                             id,
-                            g.attack_reach(id),
-                            strike_reach.then(|| strike_reach_of(g, pid, id)),
+                            Arc::from(g.attack_reach(id)),
+                            strike_reach.then(|| Arc::from(strike_reach_of(g, pid, id))),
                         );
                     };
                     let envelope = &envelopes[at].1;
                     let strike = strike_reach.then(|| match kept.get(&(pid, id)) {
-                        Some((seen, strike)) if Arc::ptr_eq(seen, envelope) => strike.to_vec(),
+                        Some((seen, strike)) if Arc::ptr_eq(seen, envelope) => Arc::clone(strike),
                         _ => {
                             #[cfg(test)]
                             STRIKE_REACH_READS.with(|reads| reads.set(reads.get() + 1));
-                            let strike = strike_reach_of(g, pid, id);
-                            kept.insert((pid, id), (Arc::clone(envelope), Arc::from(&strike[..])));
+                            let strike: Arc<[Pos]> = Arc::from(strike_reach_of(g, pid, id));
+                            kept.insert((pid, id), (Arc::clone(envelope), Arc::clone(&strike)));
                             strike
                         }
                     });
-                    (id, envelope.iter().copied().collect(), strike)
+                    (id, envelope.shared(), strike)
                 })
                 .collect();
-            DangerField::from_hostiles(g, pid, hostiles)
+            DangerField::from_shared_hostiles(g, pid, hostiles)
         });
         if danger_field_audit_enabled() {
             let fresh = DangerField::with_reach(g, pid, strike_reach);
@@ -1808,13 +2032,21 @@ impl AdvancedAi {
                     let envelope = envelopes
                         .binary_search_by_key(&id, |(hostile, _)| *hostile)
                         .ok()
-                        .map(|at| envelopes[at].1.iter().copied().collect::<Vec<_>>());
+                        .map(|at| envelopes[at].1.as_slice());
                     let flood = g.attack_reach(id);
-                    let kept_flood = field.floods.get(&id);
-                    let kept_reach = field.reaches.iter().find(|(hostile, _)| *hostile == id);
-                    let fresh_reach = fresh.reaches.iter().find(|(hostile, _)| *hostile == id);
-                    if envelope.as_ref().is_some_and(|tiles| *tiles != flood)
-                        || kept_flood != fresh.floods.get(&id)
+                    let kept_flood = field.floods.get(&id).map(|v| v.as_ref());
+                    let kept_reach = field
+                        .reaches
+                        .iter()
+                        .find(|(hostile, _)| *hostile == id)
+                        .map(|(_, entry)| entry.tiles.as_ref());
+                    let fresh_reach = fresh
+                        .reaches
+                        .iter()
+                        .find(|(hostile, _)| *hostile == id)
+                        .map(|(_, entry)| entry.tiles.as_ref());
+                    if envelope.is_some_and(|tiles| tiles != flood.as_slice())
+                        || kept_flood != fresh.floods.get(&id).map(|v| v.as_ref())
                         || kept_reach != fresh_reach
                     {
                         eprintln!(
@@ -1824,11 +2056,11 @@ impl AdvancedAi {
                             unit.owner,
                             unit.pos,
                             g.rules.units[unit.kind].domain.as_deref() == Some("air"),
-                            envelope.as_ref().map_or(-1, |tiles| tiles.len() as i64),
+                            envelope.map_or(-1, |tiles| tiles.len() as i64),
                             flood.len(),
-                            envelope.as_ref().is_none_or(|tiles| *tiles == flood),
-                            kept_reach.map_or(0, |(_, reach)| reach.len()),
-                            fresh_reach.map_or(0, |(_, reach)| reach.len()),
+                            envelope.is_none_or(|tiles| tiles == flood.as_slice()),
+                            kept_reach.map_or(0, |reach| reach.len()),
+                            fresh_reach.map_or(0, |reach| reach.len()),
                         );
                     }
                 }
@@ -2249,34 +2481,33 @@ impl AdvancedAi {
         // Targets: the strongest hostile military unit on each visible tile
         // that is not a City Center or an Encampment — the defender the
         // engine will resolve against, as `fire_plan` reads it.
-        let mut by_tile: BTreeMap<Pos, u32> = BTreeMap::new();
+        let mut war = crate::ai::WarMemo::new(g, pid);
+        let mut by_tile: BTreeMap<Pos, (u32, f64)> = BTreeMap::new();
         for unit in g.units.values() {
+            if unit.owner == pid || !war.at_war_with(unit.owner) {
+                continue;
+            }
             let spec = &g.rules.units[unit.kind];
-            if unit.owner == pid
-                || !g.is_at_war(pid, unit.owner)
-                || spec.class != "military"
-                || !g.unit_visible_to(unit.id, pid)
+            if spec.class != "military"
+                || !g.unit_detected_by(unit, pid)
                 || g.city_at(unit.pos).is_some()
                 || g.defending_district_at(unit.pos).is_some()
             {
                 continue;
             }
-            let strength = |id: u32| {
-                let other = &g.units[&id];
-                effective_strength(g.unit_strength(other, true), other.hp)
-            };
+            let unit_eff = effective_strength(g.unit_strength(unit, true), unit.hp);
             match by_tile.get(&unit.pos) {
-                Some(current)
-                    if strength(*current) > strength(unit.id)
-                        || (strength(*current) == strength(unit.id) && *current < unit.id) => {}
+                Some(&(current, current_eff))
+                    if current_eff > unit_eff || (current_eff == unit_eff && current < unit.id) => {
+                }
                 _ => {
-                    by_tile.insert(unit.pos, unit.id);
+                    by_tile.insert(unit.pos, (unit.id, unit_eff));
                 }
             }
         }
         let mut targets: Vec<Target> = by_tile
             .into_iter()
-            .map(|(pos, uid)| {
+            .map(|(pos, (uid, _))| {
                 let unit = &g.units[&uid];
                 let spec = &g.rules.units[unit.kind];
                 let strength = g.unit_strength(unit, true);
@@ -2328,6 +2559,7 @@ impl AdvancedAi {
                 city.owner != pid && g.is_at_war(pid, city.owner) && g.wdist(city.pos, pos) <= range
             })
         };
+        let min_step_at_least_quarter = g.rules.terrains.values().all(|t| t.move_cost >= 0.25);
         let mut ids = g.player_unit_ids(pid);
         ids.sort_unstable();
         let frame = g.player_vision_frame(pid);
@@ -2375,17 +2607,43 @@ impl AdvancedAi {
                 armed.insert(uid);
                 continue;
             }
+            let recovering = self.battle_planner_recovering.contains(&uid)
+                || self.guard_is_reserved_for_civilian(uid);
+            let only_ranged_from_here = recovering || self.keeps_the_centre(g, pid, uid);
+            if only_ranged_from_here && !spec.has_ranged_attack() {
+                continue;
+            }
+            // Even on railroads (0.25 MP/tile), a unit cannot reach farther than
+            // `ceil(moves_left * 4) + 1` hexes. Skip `g.reachable(uid)` for units
+            // that cannot reach within `range` of any visible hostile target.
+            if only_ranged_from_here {
+                if !targets
+                    .iter()
+                    .any(|t| g.wdist_capped(unit.pos, t.pos, range) <= range)
+                {
+                    continue;
+                }
+            } else if min_step_at_least_quarter {
+                let max_reach = (unit.moves_left * 4.0)
+                    .ceil()
+                    .max(1.0)
+                    .min(i32::MAX as f64 / 2.0) as i32
+                    + 1
+                    + range;
+                if !targets
+                    .iter()
+                    .any(|t| g.wdist_capped(unit.pos, t.pos, max_reach) <= max_reach)
+                {
+                    continue;
+                }
+            }
             let shooter_index = shooters.len();
-            let value = unit_value(
-                spec.cost,
-                g.unit_strength(unit, true),
-                spec.siege,
-                spec.is_melee_capable(),
-            );
             let mut own: Vec<Candidate> = Vec::new();
             let firing_post = self.defensive_firing_radius(g, pid, uid);
             let mut stands: Vec<Pos> = vec![unit.pos];
-            stands.extend(g.reachable(uid));
+            if !only_ranged_from_here {
+                stands.extend(g.reachable(uid));
+            }
             // Tile distance is a metric, so a target farther from the unit
             // than its farthest stand plus its range is out of range from
             // every stand: the per-stand scans below read only the rest, in
@@ -2399,6 +2657,15 @@ impl AdvancedAi {
             let near: Vec<usize> = (0..targets.len())
                 .filter(|&index| g.wdist_capped(unit.pos, targets[index].pos, reach) <= reach)
                 .collect();
+            if near.is_empty() {
+                continue;
+            }
+            let value = unit_value(
+                spec.cost,
+                g.unit_strength(unit, true),
+                spec.siege,
+                spec.is_melee_capable(),
+            );
             for stand in stands {
                 if !near
                     .iter()
@@ -2482,20 +2749,13 @@ impl AdvancedAi {
                 }
                 own.extend(found);
             }
-            // `centre-keeps-its-garrison`: a threatened city's garrison
-            // fires from its City Center or not at all; a melee blow that
-            // kills would carry it out. `false` with the gene off.
-            if self.keeps_the_centre(g, pid, uid) {
+            // `centre-keeps-its-garrison` and `ranged-kills-are-free`:
+            // `only_ranged_from_here` already limited `stands` to `unit.pos`;
+            // still drop any melee blow read from `unit.pos`.
+            if only_ranged_from_here {
                 own.retain(|candidate| candidate.ranged && candidate.from == unit.pos);
             }
-            // `ranged-kills-are-free`: a recovering shooter, or a guard a
-            // civilian holds, keeps only its ranged blows from its own tile,
-            // kill-only: it stays the rotation's or the escort's otherwise,
-            // and is not offered as armed. (Only the gene lets either here.)
-            let recovering = self.battle_planner_recovering.contains(&uid)
-                || self.guard_is_reserved_for_civilian(uid);
             if recovering {
-                own.retain(|candidate| candidate.ranged && candidate.from == unit.pos);
                 // `every-shooter-at-the-walls`: an escort's shot at a wall
                 // threat is a full blow, not kill-only. Nothing else changes.
                 let escort_fires = self.every_shooter_at_the_walls
@@ -2593,26 +2853,24 @@ impl AdvancedAi {
                 .then_with(|| targets[*a].uid.cmp(&targets[*b].uid))
         });
         target_order.truncate(MAX_TARGETS);
-        let heaviest = |shooter: usize| {
-            candidates
-                .iter()
-                .filter(|candidate| {
-                    candidate.shooter == shooter && target_order.contains(&candidate.target)
-                })
-                .map(|candidate| {
-                    candidate.damage_on(effective_strength(
-                        candidate.def_base,
-                        targets[candidate.target].hp,
-                    ))
-                })
-                .fold(0.0, f64::max)
-        };
+        let mut heaviest = vec![0.0_f64; shooters.len()];
+        for candidate in &candidates {
+            if target_order.contains(&candidate.target) {
+                let dmg = candidate.damage_on(effective_strength(
+                    candidate.def_base,
+                    targets[candidate.target].hp,
+                ));
+                if dmg > heaviest[candidate.shooter] {
+                    heaviest[candidate.shooter] = dmg;
+                }
+            }
+        }
         let mut shooter_order: Vec<usize> =
-            (0..shooters.len()).filter(|s| heaviest(*s) > 0.0).collect();
-        shooter_order.sort_by_shared(|a, b| {
-            heaviest(*b)
-                .total_cmp(&heaviest(*a))
-                .then_with(|| shooters[*a].uid.cmp(&shooters[*b].uid))
+            (0..shooters.len()).filter(|&s| heaviest[s] > 0.0).collect();
+        shooter_order.sort_by_shared(|&a, &b| {
+            heaviest[b]
+                .total_cmp(&heaviest[a])
+                .then_with(|| shooters[a].uid.cmp(&shooters[b].uid))
         });
         shooter_order.truncate(MAX_SHOOTERS);
         let mut target_map: BTreeMap<usize, usize> = BTreeMap::new();

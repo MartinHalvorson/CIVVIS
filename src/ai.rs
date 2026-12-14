@@ -1219,10 +1219,42 @@ struct AttackEnvelopeCache {
 /// no matter where the tiles came from. The common cached path shares the
 /// engine's already-sorted immutable target buffer; the standalone
 /// constructor keeps enforcing that invariant for every other caller.
-#[derive(Debug, Default, PartialEq, Eq, Clone)]
-pub(crate) struct EnvelopeReach(std::sync::Arc<[Pos]>);
+#[derive(Debug, PartialEq, Eq, Clone)]
+pub(crate) struct EnvelopeReach {
+    tiles: std::sync::Arc<[Pos]>,
+    bounds: (i32, i32, i32, i32),
+}
+
+impl Default for EnvelopeReach {
+    fn default() -> Self {
+        Self {
+            tiles: std::sync::Arc::from([]),
+            bounds: (i32::MAX, i32::MIN, i32::MAX, i32::MIN),
+        }
+    }
+}
 
 impl EnvelopeReach {
+    #[inline]
+    fn compute_bounds(tiles: &[Pos]) -> (i32, i32, i32, i32) {
+        let Some(&first) = tiles.first() else {
+            return (i32::MAX, i32::MIN, i32::MAX, i32::MIN);
+        };
+        let min_q = first.0;
+        let max_q = tiles[tiles.len() - 1].0;
+        let mut min_r = first.1;
+        let mut max_r = first.1;
+        for &(_, r) in &tiles[1..] {
+            if r < min_r {
+                min_r = r;
+            }
+            if r > max_r {
+                max_r = r;
+            }
+        }
+        (min_q, max_q, min_r, max_r)
+    }
+
     /// Adopt a list of struck tiles. `Game::attack_reach_from_flood` already
     /// returns them ascending and distinct, so the common path is the linear
     /// check and no work; an air unit's disk is not ordered, so it is sorted.
@@ -1231,7 +1263,11 @@ impl EnvelopeReach {
             tiles.sort_unstable();
             tiles.dedup();
         }
-        Self(std::sync::Arc::from(tiles))
+        let bounds = Self::compute_bounds(&tiles);
+        Self {
+            tiles: std::sync::Arc::from(tiles),
+            bounds,
+        }
     }
 
     /// Adopt the engine's immutable, ascending-and-distinct raw target list.
@@ -1239,38 +1275,42 @@ impl EnvelopeReach {
     /// result enters `AttackReachFromFlood`; keeping the same allocation here
     /// avoids copying every target just to give it an envelope wrapper.
     fn from_shared_tiles(tiles: std::sync::Arc<[Pos]>) -> Self {
-        Self(tiles)
+        let bounds = Self::compute_bounds(&tiles);
+        Self { tiles, bounds }
     }
 
     #[inline]
     pub(crate) fn contains(&self, position: &Pos) -> bool {
-        // Most retreat candidates are far from most enemies. The sorted
-        // endpoints reject those in two reads. These are the stored axial
-        // coordinates, so even a disk crossing a wrap seam is safe.
-        let tiles = self.0.as_ref();
-        !tiles.is_empty()
-            && tiles[0] <= *position
-            && *position <= tiles[tiles.len() - 1]
-            && tiles.binary_search(position).is_ok()
+        // Most retreat and invalidation queries are far from most enemies.
+        // The inline axial bounding box rejects those without touching the
+        // heap slice, and these are stored axial coordinates so even a disk
+        // crossing a wrap seam is exact.
+        let (min_q, max_q, min_r, max_r) = self.bounds;
+        position.0 >= min_q
+            && position.0 <= max_q
+            && position.1 >= min_r
+            && position.1 <= max_r
+            && self.tiles.binary_search(position).is_ok()
     }
 
     fn len(&self) -> usize {
-        self.0.len()
+        self.tiles.len()
     }
 
     pub(crate) fn iter(&self) -> std::slice::Iter<'_, Pos> {
-        self.0.iter()
+        self.tiles.iter()
+    }
+
+    pub(crate) fn as_slice(&self) -> &[Pos] {
+        &self.tiles
+    }
+
+    pub(crate) fn shared(&self) -> std::sync::Arc<[Pos]> {
+        std::sync::Arc::clone(&self.tiles)
     }
 
     fn is_empty(&self) -> bool {
-        self.0.is_empty()
-    }
-
-    /// The shared allocation itself; `attack_envelope_key_tests` checks a
-    /// cache hit hands back the very same one.
-    #[cfg(test)]
-    fn as_slice(&self) -> &[Pos] {
-        &self.0
+        self.tiles.is_empty()
     }
 }
 
@@ -1459,6 +1499,10 @@ struct EnvelopeBoard {
     /// `HashMap` and the diff hashed each id twice, once to build the new
     /// board and once to look the old one up.
     units: Vec<(u32, EnvelopeUnit)>,
+    /// The full-roster fold (`envelope_units_fold(g, None)`) for `units`, when
+    /// known. Matches field-for-field with `EnvelopeUnit`, letting a map-only
+    /// write skip walking every unit in the world when no unit changed.
+    units_fold: Option<u64>,
     /// The seat whose own inert units' changes this board has left out of a
     /// delta since every change was last reported, if any. See
     /// [`BasicAi::envelope_board_change`]: what an inert unit cannot touch is
