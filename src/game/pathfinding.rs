@@ -145,24 +145,60 @@ impl Game {
                 .iter()
                 .any(|route| route.unit == uid && route.target == to && route.range == range)
         };
+        let mut cached_access = None;
         if has_path {
-            if let Some(cached_step) = self.cached_route_step(unit, start, to, range) {
-                return Some(cached_step);
+            let territory_access = self.unit_territory_access(unit);
+            if range == 0
+                && self
+                    .territory_owner_at(to)
+                    .is_some_and(|owner| !territory_access[owner])
+            {
+                return None;
             }
+            let access_key = self.route_access_key(unit, territory_access.as_slice());
+            let cached_step = {
+                let routing = self.routing.borrow();
+                routing
+                    .paths
+                    .iter()
+                    .find(|route| {
+                        route.unit == unit.id
+                            && route.target == to
+                            && route.range == range
+                            && route.access_key == access_key
+                    })
+                    .and_then(|route| {
+                        route
+                            .path
+                            .iter()
+                            .position(|position| *position == start)
+                            .and_then(|index| route.path.get(index + 1).copied())
+                    })
+            };
+            if let Some(step) = cached_step.filter(|next| self.can_enter(unit.id, start, *next)) {
+                return Some(step);
+            }
+            cached_access = Some((territory_access, access_key));
         }
-        if !self.zone_connected(uid, to, range) {
+        let traversal_zones = self.routing_zones(self.traversal_class(uid));
+        if !self.zone_connected_in(start, &traversal_zones, to, range) {
             return None; // proven: no chain of traversable tiles links them
         }
-        let territory_access = self.unit_territory_access(unit);
-        if range == 0
-            && self
-                .territory_owner_at(to)
-                .is_some_and(|owner| !territory_access[owner])
-        {
-            return None;
-        }
-        let access_key = self.route_access_key(unit, territory_access.as_slice());
-        let traversal_zones = self.routing_zones(self.traversal_class(uid));
+        let (territory_access, access_key) = match cached_access {
+            Some(pair) => pair,
+            None => {
+                let territory_access = self.unit_territory_access(unit);
+                if range == 0
+                    && self
+                        .territory_owner_at(to)
+                        .is_some_and(|owner| !territory_access[owner])
+                {
+                    return None;
+                }
+                let access_key = self.route_access_key(unit, territory_access.as_slice());
+                (territory_access, access_key)
+            }
+        };
 
         // A* keeps known-target routing cheap enough for high-throughput
         // self-play: the zone check above has already rejected disconnected
@@ -264,19 +300,19 @@ impl Game {
                         map_tiles,
                         city_slots,
                     );
-                    let n = map_tiles[index].pos;
+                    #[cfg(debug_assertions)]
                     debug_assert_eq!(
                         enterable,
                         self.can_path_through_known_traversable(
                             uid,
-                            n,
+                            map_tiles[index].pos,
                             territory_access.as_slice()
                         )
                     );
                     if !enterable {
                         continue;
                     }
-                    n
+                    map_tiles[index].pos
                 };
                 if scratch.distance[index] == UNREACHED {
                     scratch.astar_touched.push(index);
@@ -313,38 +349,6 @@ impl Game {
             path: std::mem::take(&mut scratch.path),
         });
         Some(step)
-    }
-
-    fn cached_route_step(&self, unit: &Unit, start: Pos, to: Pos, range: i32) -> Option<Pos> {
-        let territory_access = self.unit_territory_access(unit);
-        if range == 0
-            && self
-                .territory_owner_at(to)
-                .is_some_and(|owner| !territory_access[owner])
-        {
-            return None;
-        }
-        let access_key = self.route_access_key(unit, territory_access.as_slice());
-        let cached_step = {
-            let routing = self.routing.borrow();
-            routing
-                .paths
-                .iter()
-                .find(|route| {
-                    route.unit == unit.id
-                        && route.target == to
-                        && route.range == range
-                        && route.access_key == access_key
-                })
-                .and_then(|route| {
-                    route
-                        .path
-                        .iter()
-                        .position(|position| *position == start)
-                        .and_then(|index| route.path.get(index + 1).copied())
-                })
-        };
-        cached_step.filter(|next| self.can_enter(unit.id, start, *next))
     }
 
     /// Exact number of hex steps in the deterministic long-range route used by
@@ -563,12 +567,8 @@ impl Game {
     /// answer is a lookup in a cached region labeling, which is what lets
     /// the router refuse a target across an unreachable strait without
     /// flooding the map to find that out, every call, for every unit.
-    fn zone_connected(&self, uid: u32, to: Pos, range: i32) -> bool {
-        let Some(unit) = self.units.get(&uid) else {
-            return false;
-        };
-        let zones = self.routing_zones(self.traversal_class(uid));
-        let start_zone = self.map.tiles.index_of(unit.pos).map_or(0, |i| zones[i]);
+    fn zone_connected_in(&self, start: Pos, zones: &[u32], to: Pos, range: i32) -> bool {
+        let start_zone = self.map.tiles.index_of(start).map_or(0, |i| zones[i]);
         if start_zone == 0 {
             // A unit somewhere its class says it cannot stand (a mod or a
             // scenario teleport): trust the search over the labeling.
@@ -809,13 +809,13 @@ impl Game {
         R: FnMut(Pos, Pos),
         O: MovementFloodOutput<V>,
     {
-        let max_moves = self.unit_max_moves(uid);
         // One formation on an immutable board. Only the endpoints change
         // between steps, and the source is shared by all its neighbours.
         let unit = &self.units[&uid];
+        let max_moves = self.unit_max_moves_for(unit);
         let terms = self.step_terms(unit);
         let position = self.step_on_tile(unit);
-        let mut allowance = self.flood_allowance(uid);
+        let mut allowance = self.flood_allowance_for(unit);
         let zoc = self.formation_zoc_test(uid);
         const UNSEEN: f64 = f64::NEG_INFINITY;
         let tile_count = self.map.tiles.len();
@@ -1914,32 +1914,43 @@ impl Game {
     /// order keeps labels deterministic, though only label *equality* ever
     /// matters.
     fn label_routing_zones(&self, traversable: &[u8]) -> Vec<u32> {
+        thread_local! {
+            static ZONE_QUEUE: std::cell::RefCell<Vec<u32>> =
+                const { std::cell::RefCell::new(Vec::new()) };
+        }
         let len = self.map.tiles.len();
+        let traversable = &traversable[..len];
         let mut zones = vec![0u32; len];
         let mut label = 0u32;
-        let mut queue: Vec<u32> = Vec::with_capacity(len);
-        for index in 0..len {
-            if zones[index] != 0 || traversable[index] == 0 {
-                continue;
-            }
-            label += 1;
-            zones[index] = label;
+        ZONE_QUEUE.with(|cell| {
+            let mut queue = cell.borrow_mut();
             queue.clear();
-            queue.push(index as u32);
-            let mut head = 0;
-            while head < queue.len() {
-                let cur_index = queue[head] as usize;
-                head += 1;
-                let neighbors = self.map.neighbor_indices(cur_index);
-                for &neighbor_index in neighbors.as_slice() {
-                    let slot = neighbor_index as usize;
-                    if zones[slot] == 0 && traversable[slot] != 0 {
-                        zones[slot] = label;
-                        queue.push(neighbor_index);
+            if queue.capacity() < len {
+                queue.reserve(len);
+            }
+            for index in 0..len {
+                if zones[index] != 0 || traversable[index] == 0 {
+                    continue;
+                }
+                label += 1;
+                zones[index] = label;
+                queue.clear();
+                queue.push(index as u32);
+                let mut head = 0;
+                while head < queue.len() {
+                    let cur_index = queue[head] as usize;
+                    head += 1;
+                    let neighbors = self.map.neighbor_indices(cur_index);
+                    for &neighbor_index in neighbors.as_slice() {
+                        let slot = neighbor_index as usize;
+                        if zones[slot] == 0 && traversable[slot] != 0 {
+                            zones[slot] = label;
+                            queue.push(neighbor_index);
+                        }
                     }
                 }
             }
-        }
+        });
         zones
     }
 
