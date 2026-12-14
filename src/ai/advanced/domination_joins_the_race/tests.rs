@@ -159,3 +159,16 @@ fn a_science_answer_cannot_reopen_an_explicit_culture_targets_space_race() {
     assert!(ai.space_race_excluded());
     assert!(!AdvancedAi::new().space_race_excluded());
 }
+
+#[test]
+fn disabled_science_blocks_stranded_space_scientist_spaceport() {
+    use crate::game::VictoryConditions;
+    let (mut game, city) = a_stranded_space_scientist();
+    game.victory_conditions = VictoryConditions::parse("domination,score").unwrap();
+    let mut ai = AdvancedAi::new();
+    ai.base.exclude_space_race = ai.space_race_unavailable(&game);
+    assert!(!ai
+        .base
+        .prioritize_live_great_person_activation(&mut game, 0));
+    assert!(game.cities[&city].queue.is_empty());
+}

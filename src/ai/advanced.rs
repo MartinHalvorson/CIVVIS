@@ -18085,7 +18085,7 @@ impl AdvancedAi {
         self.base.prefers_priced_melee = self.domination_spends_the_stock
             && self.active_victory_target(g) == Some(VictoryTarget::Domination);
         let restore_space_race = self.base.exclude_space_race;
-        self.base.exclude_space_race = self.space_race_excluded();
+        self.base.exclude_space_race = self.space_race_unavailable(g);
         // `culture-digs-one-museum`: the delegated governor picks this seat's
         // Museums. Lent for the call; see `advanced/culture_dig_museum.rs`.
         let restore_dig_museum = self.base.digs_one_museum;
@@ -30118,7 +30118,7 @@ impl AdvancedAi {
         // foundations remain resumable. The named Domination seat also keeps
         // its existing exclusion of Spaceport production on this direct path.
         let restore_space_race = self.base.exclude_space_race;
-        self.base.exclude_space_race = self.space_race_excluded();
+        self.base.exclude_space_race = self.space_race_unavailable(g);
         self.base.prioritize_live_great_person_activation(g, pid);
         self.base.exclude_space_race = restore_space_race;
         // Native boards have no host need list, but the same blockers: a
@@ -30175,7 +30175,7 @@ impl AdvancedAi {
         if self.base.book_pos < 4 {
             self.conquest_opening_production(g, pid, &plan);
             let restore_space_race = self.base.exclude_space_race;
-            self.base.exclude_space_race = self.space_race_excluded();
+            self.base.exclude_space_race = self.space_race_unavailable(g);
             self.base.cities(g, pid);
             self.base.exclude_space_race = restore_space_race;
         } else {
