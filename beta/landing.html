@@ -408,58 +408,82 @@
   .intro a { color: var(--accent); }
 
   /* Under the ELO Leaderboard and above the six videos: vertically stacked
-     rows showing all-time game totals, short explanations, and trend
-     sparklines (CIVVIS self-play games, Firaxis Benchmarking, CIVVIS AI x
-     Firaxis Testing, and Dev Playtesting, with peak single-day UTC maxes on
-     CIVVIS self-play games and Firaxis Benchmarking), followed by a final
-     Thought exercises / Minigames row with each browser-tracked mode
-     subindented underneath. Ledger rows open their live charts on General
-     (`beta/general.html`), sharing the same colour dot and `general-data`
-     slot (`beta/general_page.py`); Thought exercises rows read browser-local
-     play counts written by `web/assets/app_debugger.js`. */
+     rows showing all-time game totals, short explanations, trend sparklines,
+     estimated game duration ranges, and YouTube video counts (CIVVIS
+     self-play games with Firaxis self-play indented underneath, Firaxis
+     Single Player Benchmarking, CIVVIS AI x Firaxis Testing, and Dev
+     Playtesting with Centaur Games indented underneath), with peak
+     single-day (UTC) maxes on CIVVIS self-play games and Firaxis Single
+     Player Benchmarking, followed by a final Thought exercises / Minigames
+     row with each browser-tracked mode subindented underneath. Ledger rows
+     open their live charts on General (`beta/general.html`), sharing the
+     same colour dot and `general-data` slot (`beta/general_page.py`);
+     Thought exercises rows read browser-local play counts written by
+     `web/assets/app_debugger.js`. */
   .home-games { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; margin: 0 0 26px; }
   .home-games[hidden], .games-tile[hidden] { display: none; }
+  .games-head {
+    display: grid; grid-template-columns: minmax(0, 1fr) 132px 104px 86px 76px; align-items: end; gap: 0 16px;
+    padding: 0 17px 2px; color: var(--faint); font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase;
+  }
+  .games-head span { text-align: right; white-space: nowrap; }
+  .games-head span:first-child { text-align: left; }
+  .games-head span:nth-child(3) { text-align: center; }
   .games-tile {
-    display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 8px 20px;
+    display: grid; grid-template-columns: minmax(0, 1fr) 132px 104px 86px 76px; align-items: center; gap: 8px 16px;
     min-width: 0; padding: 14px 16px; border: 1px solid var(--border); border-radius: 4px;
     background: var(--panel); color: var(--text); text-decoration: none;
   }
   .games-tile:hover, .games-tile:focus-visible { border-color: var(--accent); background: var(--panel-raised); }
   .games-tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .games-tile.is-sub {
-    margin-left: 26px; margin-top: -4px; padding: 10px 16px;
-    border-left: 2px solid color-mix(in srgb, var(--c) 65%, var(--border));
+    margin-left: 26px; margin-top: -4px; padding: 9px 16px;
+    border-left: 2px solid color-mix(in srgb, var(--c) 60%, var(--border));
     background: color-mix(in srgb, var(--panel) 84%, var(--bg));
   }
-  .games-tile.is-sub:hover,
-  .games-tile.is-sub:focus-visible { border-left-color: var(--accent); background: var(--panel-raised); }
+  .games-tile.is-sub:hover, .games-tile.is-sub:focus-visible { border-left-color: var(--accent); background: var(--panel-raised); }
   .games-tile.is-self-play { --c: #d95926; }
+  .games-tile.is-firaxis-self-play { --c: #e58359; }
   .games-tile.is-firaxis { --c: #3987e5; }
   .games-tile.is-hotseat-testing { --c: #199e70; }
   .games-tile.is-dev-playtesting { --c: #a78bfa; }
+  .games-tile.is-centaur-games { --c: #c4b5fd; }
   .games-tile.is-thought-exercises { --c: #d7b66a; }
   .games-tile.is-edge-of-tomorrow { --c: #ff7a26; }
   .games-tile.is-doctor-strange { --c: #d93855; }
   .games-tile.is-moneyball { --c: #38a057; }
   .games-tile-copy { display: grid; gap: 3px; min-width: 0; }
   .games-tile-label { display: flex; align-items: baseline; gap: 8px; color: #fff; font-size: 14.5px; font-weight: 700; line-height: 1.3; }
-  .games-tile.is-sub .games-tile-label { font-size: 13.5px; color: var(--text); }
+  .games-tile.is-sub .games-tile-label { font-size: 13px; color: var(--text); }
   .games-swatch { align-self: center; flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--c); }
   .games-tile.is-sub .games-swatch { width: 7px; height: 7px; }
   .games-tile-desc { color: var(--muted); font-size: 13px; line-height: 1.45; }
   .games-tile.is-sub .games-tile-desc { font-size: 12px; }
-  .games-tile-stats { display: grid; justify-items: end; gap: 3px; min-width: 136px; }
-  .games-tile-value { color: #fff; font-size: 30px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.1; text-align: right; white-space: nowrap; }
-  .games-tile.is-sub .games-tile-value { font-size: 22px; }
-  .games-tile-max { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; line-height: 1.3; text-align: right; white-space: nowrap; }
+  .games-tile-stats { display: grid; justify-items: end; gap: 3px; min-width: 0; }
+  .games-tile-value { color: #fff; font-size: 28px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.1; text-align: right; white-space: nowrap; }
+  .games-tile.is-sub .games-tile-value { font-size: 21px; }
+  .games-tile-unit { color: var(--muted); font-size: 11.5px; font-weight: 500; }
+  .games-tile-max { color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; line-height: 1.3; text-align: right; white-space: nowrap; }
   .games-tile-max[hidden] { display: none; }
   .games-tile-max b { color: var(--text); font-weight: 700; }
-  .games-tile-spark { display: block; overflow: visible; }
+  .games-tile-spark { display: block; width: 104px; height: 36px; overflow: visible; }
+  .games-tile.is-sub .games-tile-spark { height: 28px; }
   .games-tile-spark path { fill: none; stroke: var(--faint); stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; }
   .games-tile-spark circle { fill: var(--c); stroke: var(--panel); stroke-width: 2; }
+  .games-tile-time, .games-tile-videos { display: grid; justify-items: end; gap: 2px; min-width: 0; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+  .games-tile-time-val { color: var(--text); font-size: 13px; font-weight: 600; line-height: 1.25; }
+  .games-tile.is-sub .games-tile-time-val { font-size: 12px; }
+  .games-tile-videos-val { display: inline-flex; align-items: center; gap: 5px; color: #fff; font-size: 15px; font-weight: 700; line-height: 1.2; }
+  .games-tile.is-sub .games-tile-videos-val { font-size: 13.5px; }
+  .games-yt-icon { flex: none; width: 15px; height: 15px; color: var(--yt-mark); }
+  .games-tile.is-sub .games-yt-icon { width: 13px; height: 13px; }
+  .games-tile-videos.is-empty .games-tile-videos-val,
+  .games-tile-videos.is-empty .games-yt-icon { color: var(--faint); font-weight: 500; }
+  .games-tile-meta-lbl { color: var(--faint); font-size: 11px; line-height: 1.2; }
   .games-tile-cta {
+    grid-column: 3 / -1; justify-self: end;
     display: inline-flex; align-items: center; justify-content: center; gap: 5px;
-    width: 124px; min-height: 30px; padding: 0 10px;
+    width: 114px; min-height: 30px; padding: 0 10px;
     border: 1px solid color-mix(in srgb, var(--c) 40%, var(--border));
     border-radius: 4px; background: color-mix(in srgb, var(--c) 10%, var(--bg));
     color: var(--text); font-size: 12px; font-weight: 600; line-height: 1; white-space: nowrap;
@@ -473,15 +497,23 @@
     border-color: color-mix(in srgb, var(--c) 75%, #fff);
     background: color-mix(in srgb, var(--c) 22%, var(--bg)); color: #fff;
   }
-  @media (max-width: 639px) {
-    .games-tile { grid-template-columns: minmax(0, 1fr) auto; gap: 10px 14px; padding: 12px 14px; }
-    .games-tile.is-sub { margin-left: 14px; padding: 10px 12px; }
+  @media (max-width: 820px) {
+    .games-head { display: none; }
+    .games-tile { grid-template-columns: minmax(0, 1fr) auto auto auto; gap: 10px 14px; padding: 12px 14px; }
+    .games-tile.is-sub { margin-left: 16px; padding: 9px 14px; }
     .games-tile-copy { grid-column: 1 / -1; }
-    .games-tile-stats { justify-items: start; min-width: 0; }
-    .games-tile-value { font-size: 26px; text-align: left; }
+    .games-tile-stats { justify-items: start; }
+    .games-tile-value { font-size: 24px; text-align: left; }
     .games-tile.is-sub .games-tile-value { font-size: 20px; }
     .games-tile-max { text-align: left; }
-    .games-tile-cta { width: auto; min-width: 84px; justify-self: end; }
+    .games-tile-cta { grid-column: 2 / -1; width: auto; min-width: 88px; justify-self: end; }
+  }
+  @media (max-width: 540px) {
+    .games-tile { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; }
+    .games-tile-spark { justify-self: end; }
+    .games-tile-time { justify-items: start; text-align: left; }
+    .games-tile-videos { justify-items: end; text-align: right; }
+    .games-tile-cta { grid-column: 2; justify-self: end; }
   }
   /* Flanking visual pair for `#games`: Firaxis Civilization VI on the left
      (ground-level 3D world) and CIVVIS on the right (zoomed-out strategic
@@ -568,6 +600,12 @@
     .games-visual-bridge { flex-direction: row; padding: 2px 0; }
     .games-visual-bridge svg { transform: rotate(90deg); width: 18px; height: 18px; }
   }
+  @media (max-width: 540px) {
+    .games-tile { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; }
+    .games-tile-spark { justify-self: end; }
+    .games-tile-time { justify-items: start; text-align: left; }
+    .games-tile-videos { justify-items: end; text-align: right; }
+  }
 
   /* Shared section head and card rules used by the ELO Leaderboard (`#elo`). */
   .res-block { display: grid; gap: 8px; min-width: 0; }
@@ -641,11 +679,38 @@
   .fair-elo-table thead th[aria-sort] button small { color: color-mix(in srgb, var(--accent) 45%, var(--muted)); }
   .fair-elo-table thead th button b { font-weight: 600; }
   .fair-elo-table td { height: 32px; border-top: 1px solid var(--border); background: var(--fair-ink, transparent); }
-  .fair-elo-table tr.is-agent { --fair-ink: color-mix(in srgb, var(--gold) 14%, transparent); }
+  .fair-elo-table tr.is-agent { --fair-ink: color-mix(in srgb, #f0be40 24%, transparent); }
+  .fair-elo-table tr.is-agent td.is-ident { color: #f6dc8a; }
+  .fair-elo-table tr.is-agent td.is-ident small { color: #d8c690; }
   .fair-elo-table tr.is-level { --fair-ink: color-mix(in srgb, #e5534b 15%, transparent); }
   .fair-elo-table tr.is-mod { --fair-ink: color-mix(in srgb, #a78bfa 15%, transparent); }
   .fair-elo-table tr.is-person, .fair-elo-table tr.is-centaur { --fair-ink: color-mix(in srgb, var(--accent) 16%, transparent); }
-  .fair-elo-table .is-n { width: 1%; color: var(--faint); font-size: 11.5px; text-align: right; }
+  .fair-elo-table .is-n { width: 1%; color: var(--faint); font-size: 11.5px; text-align: center; }
+  .fair-elo-table .fair-elo-medal {
+    position: relative; display: inline-grid; place-items: center;
+    width: 18px; height: 18px; margin-top: 3px; border-radius: 50%;
+    font-size: 10.5px; font-weight: 800; line-height: 1; vertical-align: middle;
+  }
+  .fair-elo-table .fair-elo-medal::before {
+    content: ""; position: absolute; top: -3px; left: 50%; width: 9px; height: 4px;
+    transform: translateX(-50%);
+    clip-path: polygon(0 0, 42% 0, 50% 65%, 58% 0, 100% 0, 74% 100%, 26% 100%);
+  }
+  .fair-elo-table .fair-elo-medal.is-gold {
+    background: radial-gradient(circle at 32% 28%, #fff4b8 0%, #f5c542 45%, #b57c10 100%);
+    color: #2c1900; box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.7), 0 0 0 1px #e2ab2c, 0 1px 2px rgba(0, 0, 0, 0.45);
+  }
+  .fair-elo-table .fair-elo-medal.is-gold::before { background: #d64545; }
+  .fair-elo-table .fair-elo-medal.is-silver {
+    background: radial-gradient(circle at 32% 28%, #ffffff 0%, #d4dce6 48%, #7e8b9c 100%);
+    color: #141c24; box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.8), 0 0 0 1px #b6c2d1, 0 1px 2px rgba(0, 0, 0, 0.45);
+  }
+  .fair-elo-table .fair-elo-medal.is-silver::before { background: #3b7dd8; }
+  .fair-elo-table .fair-elo-medal.is-bronze {
+    background: radial-gradient(circle at 32% 28%, #f8cfa8 0%, #cd7f32 48%, #7d4212 100%);
+    color: #281002; box-shadow: inset 0 1px 1px rgba(255, 235, 210, 0.6), 0 0 0 1px #bc712c, 0 1px 2px rgba(0, 0, 0, 0.45);
+  }
+  .fair-elo-table .fair-elo-medal.is-bronze::before { background: #2f8f6b; }
   .fair-elo-table .is-ident { position: sticky; left: 0; z-index: 1; min-width: 150px; color: var(--text); font-weight: 600; text-align: left; }
   .fair-elo-table td.is-ident { background: linear-gradient(var(--fair-ink, transparent), var(--fair-ink, transparent)), var(--panel); }
   .fair-elo-table thead th.is-ident { background: var(--panel); }
@@ -798,7 +863,7 @@
           <a class="site-link sub-link" href="../charts/civvis-performance/" title="How fast the simulator plays: the fastest game on video and how long a self-play game takes.">CIVVIS Performance</a>
           <a class="site-link sub-link" href="../charts/unreviewed-gen-ai-charts/" title="Charts the AI agents added on their own, kept here until they are asked for or talked over.">Unreviewed Gen AI Charts</a>
           <a class="site-link sub-link" href="../charts/project-chronology/" title="The project&#8217;s milestones along a timeline: AI capability, simulator performance, new features.">Project Chronology</a>
-          <a class="site-link sub-link" href="../charts/general/" title="How many games are played, over time: CIVVIS self-play, Firaxis Benchmarking, CIVVIS AI x Firaxis Testing and Dev Playtesting.">General</a>
+          <a class="site-link sub-link" href="../charts/general/" title="How many games are played, over time: CIVVIS self-play, Firaxis Single Player Benchmarking, CIVVIS AI x Firaxis Testing and Dev Playtesting.">General</a>
         </div>
       </div>
       <a class="site-link" href="../" title="Every civilization is played by a CIVVIS AI agent.">CIVVIS</a>
@@ -986,18 +1051,25 @@
       <!-- fair-elo: end -->
     </section>
 
-    <!-- Game-count rows vertically stacked under the ELO Leaderboard and
-         above the six videos: CIVVIS self-play games, Firaxis Benchmarking,
-         CIVVIS AI x Firaxis Testing, and Dev Playtesting (from `general-data`,
-         `beta/general_page.py`, each linking to its chart on General),
-         followed by Thought exercises / Minigames with CIVVIS: Edge of
-         Tomorrow, Doctor Strange's CIVVIS (tracking sets of simulations and
-         total subsimulations), and CIVVIS: Moneyball subindented underneath
-         from browser-local `localStorage` (`civvis-thought-exercises-v1`,
-         written by `web/assets/app_debugger.js`). The Firaxis Civ 6 AI
-         benchmark win-rate tables moved from here to the bottom of
-         Tournaments on 2026-12-13. -->
+    <!-- Vertically stacked game-count rows under the ELO Leaderboard and
+         above the six videos: CIVVIS self-play games (with Firaxis self-play
+         indented underneath), Firaxis Single Player Benchmarking, CIVVIS AI x
+         Firaxis Testing, and Dev Playtesting (with Centaur Games indented
+         underneath), followed by Thought exercises / Minigames with CIVVIS:
+         Edge of Tomorrow, Doctor Strange's CIVVIS (tracking sets of
+         simulations and total subsimulations), and CIVVIS: Moneyball
+         subindented underneath from browser-local `localStorage`
+         (`civvis-thought-exercises-v1`, written by `web/assets/app_debugger.js`).
+         The Firaxis Civ 6 AI benchmark win-rate tables moved from here to the
+         bottom of Tournaments on 2026-12-13. -->
     <section class="home-games" id="games" aria-label="Games played" hidden>
+      <div class="games-head" aria-hidden="true">
+        <span>Game mode</span>
+        <span>Games</span>
+        <span>Trend</span>
+        <span>Time / game</span>
+        <span>YouTube</span>
+      </div>
       <a class="games-tile is-self-play" id="games-self-play" href="../charts/general/#self-play" title="Total CIVVIS self-play games in the simulator. Opens them over time." hidden>
         <span class="games-tile-copy">
           <span class="games-tile-label"><span class="games-swatch" aria-hidden="true"></span>CIVVIS self-play games</span>
@@ -1007,18 +1079,52 @@
           <span class="games-tile-value" data-games-total></span>
           <span class="games-tile-max" data-games-max hidden></span>
         </span>
-        <svg class="games-tile-spark" data-games-spark width="124" height="38" viewBox="0 0 124 38" aria-hidden="true"></svg>
+        <svg class="games-tile-spark" data-games-spark width="104" height="36" viewBox="0 0 104 36" aria-hidden="true"></svg>
+        <span class="games-tile-time" data-games-time title="Estimated wall-clock time per game (fast 2P duels under 1 second up to ~1 minute for 6P Continents)">
+          <span class="games-tile-time-val">&lt;1s–1 min</span>
+          <span class="games-tile-meta-lbl">per game</span>
+        </span>
+        <span class="games-tile-videos" data-games-videos>
+          <span class="games-tile-videos-val"><svg class="games-yt-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.5 12 3.5 12 3.5s-7.5 0-9.4.6A3 3 0 0 0 .5 6.2 31.4 31.4 0 0 0 0 12a31.4 31.4 0 0 0 .5 5.8 3 3 0 0 0 2.1 2.1c1.9.6 9.4.6 9.4.6s7.5 0 9.4-.6a3 3 0 0 0 2.1-2.1A31.4 31.4 0 0 0 24 12a31.4 31.4 0 0 0-.5-5.8zM9.6 15.6V8.4l6.2 3.6-6.2 3.6z"/></svg><span data-games-video-count></span></span>
+          <span class="games-tile-meta-lbl" data-games-video-lbl>videos</span>
+        </span>
       </a>
-      <a class="games-tile is-firaxis" id="games-firaxis" href="../charts/general/#firaxis" title="Total finished single-seat Firaxis Benchmarking games in Civilization VI. Opens them over time." hidden>
+      <a class="games-tile is-firaxis-self-play is-sub" id="games-firaxis-self-play" href="../charts/general/#firaxis-self-play" title="Total Firaxis self-play games in Civilization VI (all seats played by CIVVIS AI). Opens them over time." hidden>
         <span class="games-tile-copy">
-          <span class="games-tile-label"><span class="games-swatch" aria-hidden="true"></span>Firaxis Benchmarking</span>
+          <span class="games-tile-label"><span class="games-swatch" aria-hidden="true"></span>Firaxis self-play</span>
+          <span class="games-tile-desc">CIVVIS AI self-play inside Civilization VI Hot Seat, with CIVVIS AI controlling every seat at the table.</span>
+        </span>
+        <span class="games-tile-stats">
+          <span class="games-tile-value" data-games-total></span>
+        </span>
+        <svg class="games-tile-spark" data-games-spark width="104" height="28" viewBox="0 0 104 28" aria-hidden="true"></svg>
+        <span class="games-tile-time" data-games-time title="Estimated wall-clock time per game inside Civilization VI Hot Seat">
+          <span class="games-tile-time-val">15–45 min</span>
+          <span class="games-tile-meta-lbl">per game</span>
+        </span>
+        <span class="games-tile-videos" data-games-videos>
+          <span class="games-tile-videos-val"><svg class="games-yt-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.5 12 3.5 12 3.5s-7.5 0-9.4.6A3 3 0 0 0 .5 6.2 31.4 31.4 0 0 0 0 12a31.4 31.4 0 0 0 .5 5.8 3 3 0 0 0 2.1 2.1c1.9.6 9.4.6 9.4.6s7.5 0 9.4-.6a3 3 0 0 0 2.1-2.1A31.4 31.4 0 0 0 24 12a31.4 31.4 0 0 0-.5-5.8zM9.6 15.6V8.4l6.2 3.6-6.2 3.6z"/></svg><span data-games-video-count></span></span>
+          <span class="games-tile-meta-lbl" data-games-video-lbl>videos</span>
+        </span>
+      </a>
+      <a class="games-tile is-firaxis" id="games-firaxis" href="../charts/general/#firaxis" title="Total finished Firaxis Single Player Benchmarking games in Civilization VI. Opens them over time." hidden>
+        <span class="games-tile-copy">
+          <span class="games-tile-label"><span class="games-swatch" aria-hidden="true"></span>Firaxis Single Player Benchmarking</span>
           <span class="games-tile-desc">Our source of truth in standard Civilization VI. We test CIVVIS AI and other AI mods against the original Firaxis AI and use Elo to quantify results across all games.</span>
         </span>
         <span class="games-tile-stats">
           <span class="games-tile-value" data-games-total></span>
           <span class="games-tile-max" data-games-max hidden></span>
         </span>
-        <svg class="games-tile-spark" data-games-spark width="124" height="38" viewBox="0 0 124 38" aria-hidden="true"></svg>
+        <svg class="games-tile-spark" data-games-spark width="104" height="36" viewBox="0 0 104 36" aria-hidden="true"></svg>
+        <span class="games-tile-time" data-games-time title="Estimated wall-clock time per single-player benchmark game (median ~10 minutes across finished runs)">
+          <span class="games-tile-time-val">4–20 min</span>
+          <span class="games-tile-meta-lbl">per game</span>
+        </span>
+        <span class="games-tile-videos" data-games-videos>
+          <span class="games-tile-videos-val"><svg class="games-yt-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.5 12 3.5 12 3.5s-7.5 0-9.4.6A3 3 0 0 0 .5 6.2 31.4 31.4 0 0 0 0 12a31.4 31.4 0 0 0 .5 5.8 3 3 0 0 0 2.1 2.1c1.9.6 9.4.6 9.4.6s7.5 0 9.4-.6a3 3 0 0 0 2.1-2.1A31.4 31.4 0 0 0 24 12a31.4 31.4 0 0 0-.5-5.8zM9.6 15.6V8.4l6.2 3.6-6.2 3.6z"/></svg><span data-games-video-count></span></span>
+          <span class="games-tile-meta-lbl" data-games-video-lbl>videos</span>
+        </span>
       </a>
       <a class="games-tile is-hotseat-testing" id="games-hotseat-testing" href="../charts/general/#hotseat-testing" title="Total finished automated Hot Seat testing games in Civilization VI. Opens them over time." hidden>
         <span class="games-tile-copy">
@@ -1028,7 +1134,15 @@
         <span class="games-tile-stats">
           <span class="games-tile-value" data-games-total></span>
         </span>
-        <svg class="games-tile-spark" data-games-spark width="124" height="38" viewBox="0 0 124 38" aria-hidden="true"></svg>
+        <svg class="games-tile-spark" data-games-spark width="104" height="36" viewBox="0 0 104 36" aria-hidden="true"></svg>
+        <span class="games-tile-time" data-games-time title="Estimated wall-clock time per automated multi-seat Hot Seat game">
+          <span class="games-tile-time-val">15–45 min</span>
+          <span class="games-tile-meta-lbl">per game</span>
+        </span>
+        <span class="games-tile-videos" data-games-videos>
+          <span class="games-tile-videos-val"><svg class="games-yt-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.5 12 3.5 12 3.5s-7.5 0-9.4.6A3 3 0 0 0 .5 6.2 31.4 31.4 0 0 0 0 12a31.4 31.4 0 0 0 .5 5.8 3 3 0 0 0 2.1 2.1c1.9.6 9.4.6 9.4.6s7.5 0 9.4-.6a3 3 0 0 0 2.1-2.1A31.4 31.4 0 0 0 24 12a31.4 31.4 0 0 0-.5-5.8zM9.6 15.6V8.4l6.2 3.6-6.2 3.6z"/></svg><span data-games-video-count></span></span>
+          <span class="games-tile-meta-lbl" data-games-video-lbl>videos</span>
+        </span>
       </a>
       <a class="games-tile is-dev-playtesting" id="games-dev-playtesting" href="../charts/general/#dev-playtesting" title="Total Dev Playtesting games in Civilization VI (20+ turns played by dev, including centaur games). Opens them over time." hidden>
         <span class="games-tile-copy">
@@ -1038,7 +1152,33 @@
         <span class="games-tile-stats">
           <span class="games-tile-value" data-games-total></span>
         </span>
-        <svg class="games-tile-spark" data-games-spark width="124" height="38" viewBox="0 0 124 38" aria-hidden="true"></svg>
+        <svg class="games-tile-spark" data-games-spark width="104" height="36" viewBox="0 0 104 36" aria-hidden="true"></svg>
+        <span class="games-tile-time" data-games-time title="Estimated human playtesting time per game">
+          <span class="games-tile-time-val">1–10 hrs</span>
+          <span class="games-tile-meta-lbl">per game</span>
+        </span>
+        <span class="games-tile-videos" data-games-videos>
+          <span class="games-tile-videos-val"><svg class="games-yt-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.5 12 3.5 12 3.5s-7.5 0-9.4.6A3 3 0 0 0 .5 6.2 31.4 31.4 0 0 0 0 12a31.4 31.4 0 0 0 .5 5.8 3 3 0 0 0 2.1 2.1c1.9.6 9.4.6 9.4.6s7.5 0 9.4-.6a3 3 0 0 0 2.1-2.1A31.4 31.4 0 0 0 24 12a31.4 31.4 0 0 0-.5-5.8zM9.6 15.6V8.4l6.2 3.6-6.2 3.6z"/></svg><span data-games-video-count></span></span>
+          <span class="games-tile-meta-lbl" data-games-video-lbl>videos</span>
+        </span>
+      </a>
+      <a class="games-tile is-centaur-games is-sub" id="games-centaur-games" href="../charts/general/#centaur-games" title="Total Centaur Games in Civilization VI (opened by dev for 20+ turns, finished by CIVVIS AI). Opens them over time." hidden>
+        <span class="games-tile-copy">
+          <span class="games-tile-label"><span class="games-swatch" aria-hidden="true"></span>Centaur Games</span>
+          <span class="games-tile-desc">Games opened by dev in Civilization VI (20+ turns) and handed off to CIVVIS AI to close out to victory or defeat.</span>
+        </span>
+        <span class="games-tile-stats">
+          <span class="games-tile-value" data-games-total></span>
+        </span>
+        <svg class="games-tile-spark" data-games-spark width="104" height="28" viewBox="0 0 104 28" aria-hidden="true"></svg>
+        <span class="games-tile-time" data-games-time title="Estimated wall-clock time per centaur game (human opening plus CIVVIS AI closeout)">
+          <span class="games-tile-time-val">1–5 hrs</span>
+          <span class="games-tile-meta-lbl">per game</span>
+        </span>
+        <span class="games-tile-videos" data-games-videos>
+          <span class="games-tile-videos-val"><svg class="games-yt-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.5 12 3.5 12 3.5s-7.5 0-9.4.6A3 3 0 0 0 .5 6.2 31.4 31.4 0 0 0 0 12a31.4 31.4 0 0 0 .5 5.8 3 3 0 0 0 2.1 2.1c1.9.6 9.4.6 9.4.6s7.5 0 9.4-.6a3 3 0 0 0 2.1-2.1A31.4 31.4 0 0 0 24 12a31.4 31.4 0 0 0-.5-5.8zM9.6 15.6V8.4l6.2 3.6-6.2 3.6z"/></svg><span data-games-video-count></span></span>
+          <span class="games-tile-meta-lbl" data-games-video-lbl>videos</span>
+        </span>
       </a>
       <a class="games-tile is-thought-exercises" id="games-thought-exercises" href="../edge-of-tomorrow" title="Thought exercises and minigames you have played in this browser. Opens CIVVIS: Edge of Tomorrow." hidden>
         <span class="games-tile-copy">
@@ -1068,8 +1208,8 @@
           <span class="games-tile-desc">Branch one world into parallel timelines and simulate rival AI strategies side by side.</span>
         </span>
         <span class="games-tile-stats">
-          <span class="games-tile-value" data-games-total>0</span>
-          <span class="games-tile-max" data-games-max>sim sets · <b>0</b> subsimulations</span>
+          <span class="games-tile-value"><span data-games-total>0</span> <small class="games-tile-unit" data-games-unit>sets</small></span>
+          <span class="games-tile-max" data-games-max><b>0</b> subsimulations</span>
         </span>
         <span class="games-tile-cta" aria-hidden="true">Play &#8594;</span>
       </a>
@@ -1230,19 +1370,21 @@
     <p>CIVVIS is a fan project, not affiliated with or endorsed by Firaxis Games, 2K or Take-Two Interactive. Sid Meier&#8217;s Civilization and Civilization VI are their trademarks.</p>
   </footer>
 
-  <!-- The four game-count rows: `beta/publish.sh` fills this slot with the
-       General page's own record (`beta/general_page.py`), and the script
-       below writes each row's all-time total, 1-day UTC max (on self-play
-       and Firaxis Benchmarking), and recent trend sparkline. -->
+  <!-- The six game-count rows (four primary rows and two indented subrows):
+       `beta/publish.sh` fills this slot with the General page's own record
+       (`beta/general_page.py`), and the script below writes each row's
+       all-time total, 1-day UTC max (on self-play and Firaxis Single Player
+       Benchmarking), recent trend sparkline, and YouTube video count. -->
   <script type="application/json" id="general-data">null</script>
   <script>
-  // The four vertically stacked game-count rows under the ELO Leaderboard:
+  // The six vertically stacked game-count rows under the ELO Leaderboard:
   // for each kind of game the record holds, its all-time total (`total`),
-  // peak single UTC day (`max(daily)`) on self-play and Firaxis Benchmarking
-  // (matching Charts/General's "Each day" bar chart and table), and the
-  // 7-day rolling trend line over the last eight weeks (General's own curve,
-  // ending in a dot today). A kind the record does not hold keeps its row
-  // hidden, and with no row the section stays hidden.
+  // peak single UTC day (`max(daily)`) on self-play and Firaxis Single Player
+  // Benchmarking (matching Charts/General's "Each day" bar chart and table),
+  // the 7-day rolling trend line over the last eight weeks (General's own
+  // curve, ending in a dot today), and the count of YouTube videos posted to
+  // @civvis (`videos`). A kind the record does not hold keeps its row hidden,
+  // and with no row the section stays hidden.
   (() => {
     let GAMES = null;
     try { GAMES = JSON.parse(document.getElementById("general-data").textContent); } catch (_) {}
@@ -1259,9 +1401,11 @@
     let shown = 0;
     for (const [key, id] of [
       ["self_play", "games-self-play"],
+      ["firaxis_self_play", "games-firaxis-self-play"],
       ["firaxis", "games-firaxis"],
       ["hotseat_testing", "games-hotseat-testing"],
       ["dev_playtesting", "games-dev-playtesting"],
+      ["centaur_games", "games-centaur-games"],
     ]) {
       const part = GAMES[key], tile = document.getElementById(id);
       if (!tile || !part || !Number.isFinite(part.total)) continue;
@@ -1291,6 +1435,16 @@
           maxEl.hidden = true;
         }
       }
+      const videosEl = tile.querySelector("[data-games-videos]");
+      if (videosEl) {
+        const vids = Number.isFinite(part.videos) ? count(part.videos) : 0;
+        videosEl.querySelector("[data-games-video-count]").textContent = fmt(vids);
+        videosEl.querySelector("[data-games-video-lbl]").textContent = vids === 1 ? "video" : "videos";
+        videosEl.classList.toggle("is-empty", vids === 0);
+        videosEl.title = vids === 0
+          ? "No YouTube videos posted yet on @civvis for this mode"
+          : fmt(vids) + (vids === 1 ? " video" : " videos") + " posted on the CIVVIS YouTube channel (@civvis)";
+      }
       const rolling = [];
       let sum = 0;
       daily.forEach((games, at) => { sum += games - (at >= span ? daily[at - span] : 0); rolling.push(sum); });
@@ -1298,14 +1452,15 @@
       const trend = rolling.slice(-TREND);
       spark.replaceChildren();
       if (trend.length > 1) {
-        const W = 124, H = 38, PAD = 6, top = Math.max(1, ...trend);
+        const W = Number(spark.getAttribute("width")) || 104, H = Number(spark.getAttribute("height")) || 36;
+        const PAD = 5, top = Math.max(1, ...trend);
         const x = (at) => PAD + (W - 2 * PAD) * at / (trend.length - 1), y = (games) => H - PAD - (H - 2 * PAD) * games / top;
         const path = document.createElementNS(SVG, "path");
         path.setAttribute("d", "M" + trend.map((games, at) => x(at).toFixed(1) + "," + y(games).toFixed(1)).join("L"));
         const dot = document.createElementNS(SVG, "circle");
         dot.setAttribute("cx", x(trend.length - 1).toFixed(1));
         dot.setAttribute("cy", y(trend[trend.length - 1]).toFixed(1));
-        dot.setAttribute("r", "4");
+        dot.setAttribute("r", "3.5");
         spark.append(path, dot);
         spark.style.visibility = "";
       } else {
@@ -1369,12 +1524,13 @@
       const strangeTile = document.getElementById("games-doctor-strange");
       if (strangeTile) {
         strangeTile.querySelector("[data-games-total]").textContent = fmt(played.strangeSets);
+        const unit = strangeTile.querySelector("[data-games-unit]");
+        if (unit) unit.textContent = played.strangeSets === 1 ? "set" : "sets";
         const sub = strangeTile.querySelector("[data-games-max]");
         if (sub) {
           const subNum = document.createElement("b");
           subNum.textContent = fmt(played.strangeSubsims);
           sub.replaceChildren(
-            played.strangeSets === 1 ? "sim set · " : "sim sets · ",
             subNum,
             played.strangeSubsims === 1 ? " subsimulation" : " subsimulations",
           );
@@ -1533,7 +1689,9 @@
         + count(x.wins) + " of " + count(x.games) + " official games against it in the last " + days + " days";
       const games = r.kind === "level" || r.kind === "mod"
         ? "our seats won " + count(x.wins) + " of " + count(x.games) + " official games against it"
-        : "won " + count(x.wins) + " of " + count(x.games) + " official games";
+        : x.cross
+          ? "placed from " + count(x.wins) + " of " + count(x.games) + " official games in other setups against these rivals"
+          : "won " + count(x.wins) + " of " + count(x.games) + " official games";
       return r.name + (r.kind === "level" || r.kind === "mod" ? ", " + r.note : "") + " · " + where + ": " + figure(x)
         + interval(x) + "; " + games + " in the last " + days + " days" + bounded(x, "never beaten there", "no win there yet");
     };
@@ -1577,11 +1735,25 @@
         return (ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind)) || String(a.name).localeCompare(String(b.name)) || (a.cheat - b.cheat);
       });
       body.textContent = "";
+      const MEDALS = { 1: ["gold", "Gold medal"], 2: ["silver", "Silver medal"], 3: ["bronze", "Bronze medal"] };
       let place = 0;
       for (const r of listed) {
         const row = make("tr", "is-" + r.kind);
         row.dataset.cheat = String(r.cheat);
-        row.append(make("td", "is-n", rated(r, state.sort) ? String(++place) : ""));
+        const rankCell = make("td", "is-n");
+        if (rated(r, state.sort)) {
+          const n = ++place;
+          const medal = MEDALS[n];
+          if (medal) {
+            const badge = make("span", "fair-elo-medal is-" + medal[0], String(n));
+            badge.setAttribute("aria-label", n + " (" + medal[1] + ")");
+            rankCell.title = medal[1];
+            rankCell.append(badge);
+          } else {
+            rankCell.textContent = String(n);
+          }
+        }
+        row.append(rankCell);
         const name = make("td", "is-ident", r.name);
         if (r.note) name.append(make("small", "", r.note));
         name.title = r.name + (r.note ? " · " + r.note : "") + "\n" + (KINDS[r.kind] || "") + " · Scale of Cheating " + r.cheat
