@@ -11,10 +11,15 @@
 //! methods stay public; the code is otherwise unchanged.
 
 use super::*;
-use crate::shared_sort::SharedSort;
 
 /// `TRIBE_CAVALRY`'s `ResourceRange` in `Barbarians.xml`.
 const BARBARIAN_CAVALRY_RESOURCE_RANGE: i32 = 3;
+
+/// Shipped `BARBARIAN_TECH_PERCENT`
+/// (`Base/Assets/Gameplay/Data/GlobalParameters.xml:68`,
+/// `<Replace Name="BARBARIAN_TECH_PERCENT" Value="50" />`): the share of the
+/// major civilizations that must know a technology before the Barbarians do.
+const BARBARIAN_TECH_PERCENT: usize = 50;
 
 /// The three `BarbarianTribes` rows in `Base/Assets/Gameplay/Data/Barbarians.xml`.
 /// A camp's tribe fixes which unit classes it raises.
@@ -416,33 +421,62 @@ impl Game {
         }
     }
 
-    /// What a tribe can field in one role. The shipped rule on technology:
-    /// Barbarians fight with half the leading civilization's
-    /// (BARBARIAN_TECH_PERCENT). Rank the tech tree the way research walks it
-    /// and take what the first half of the leader's tech count unlocks. The
-    /// two `UNIT_BARBARIAN_*` riders are nobody else's to build, and a Galley
+    /// The technologies the Barbarians fight with.
+    ///
+    /// The shipped rule: a technology is theirs once `BARBARIAN_TECH_PERCENT`
+    /// of the major civilizations know it (`GlobalParameters.xml:68`,
+    /// Value 50), so on a six-major board they learn it with the third major.
+    /// Read on 90 live Deity games (2026-12-13,
+    /// `tools/civ6_barbarian_field.py`): of 392 Barbarian units first sighted
+    /// on a turn when every major's technologies were on the row, 387 (98.7%)
+    /// needed a technology three or more of the six majors knew, and 326
+    /// (83%) one that four knew. Until that reading this took the first half,
+    /// in research order, of the *leading* major's technology count, which
+    /// admits 83 of the same 392 (21%): a live camp fields Men-at-Arms and
+    /// Crossbowmen by Online turn 50-74 and that rule was still on Swordsmen
+    /// at turn 100.
+    ///
+    /// Dead majors, city-states, the Free Cities and the Barbarians themselves
+    /// are not counted. With no major left alive nothing is known by this
+    /// half of the rule.
+    ///
+    /// The other half is the barbarian rung's field clock
+    /// (`DifficultySpec::barb_field_techs`): the Barbarians of a Deity table
+    /// know what half of five Deity AIs know by that turn, whoever sits at
+    /// this board. The clock is in Online turns; a slower speed reaches each
+    /// entry proportionally later (`GameSpeed::cost_percent`).
+    pub(crate) fn barbarian_known_techs(&self) -> BTreeSet<&'static str> {
+        let majors: Vec<&Player> = self
+            .players
+            .iter()
+            .filter(|p| p.alive && !p.is_minor && !p.is_barbarian)
+            .collect();
+        let field = &self.barbarian_spec().barb_field_techs;
+        let online_turn = self.turn * 50 / self.game_speed.cost_percent().max(1);
+        self.rules
+            .techs
+            .iter()
+            .filter(|(name, _)| {
+                let knowers = majors.iter().filter(|p| p.techs.contains(*name)).count();
+                (knowers > 0 && knowers * 100 >= majors.len() * BARBARIAN_TECH_PERCENT)
+                    || field
+                        .get(name.as_str())
+                        .is_some_and(|turn| *turn <= online_turn)
+            })
+            .map(|(name, _)| name.as_str())
+            .collect()
+    }
+
+    /// What a tribe can field in one role: the units of its classes whose
+    /// technology the Barbarians know (`barbarian_known_techs`). The two
+    /// `UNIT_BARBARIAN_*` riders are nobody else's to build, and a Galley
     /// is always eligible, even before any major has researched Sailing.
     pub(crate) fn barbarian_tribe_pool(
         &self,
         tribe: BarbarianTribe,
         role: BarbarianRole,
     ) -> Vec<Name> {
-        let leader_techs = self
-            .players
-            .iter()
-            .filter(|p| !p.is_minor)
-            .map(|p| p.techs.len())
-            .max()
-            .unwrap_or(0);
-        let mut ranked: Vec<(&Name, &crate::rules::TechSpec)> = self.rules.techs.iter().collect();
-        ranked.sort_by_shared(|a, b| {
-            (a.1.era, a.1.cost as i64, a.0).cmp(&(b.1.era, b.1.cost as i64, b.0))
-        });
-        let known: BTreeSet<&str> = ranked
-            .iter()
-            .take(leader_techs * 50 / 100)
-            .map(|(name, _)| name.as_str())
-            .collect();
+        let known = self.barbarian_known_techs();
         self.rules
             .units
             .iter()

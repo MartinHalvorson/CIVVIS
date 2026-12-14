@@ -27,13 +27,17 @@ impl CityIndex {
     #[inline]
     pub(crate) fn get(&self, grid: &crate::world::TileGrid, pos: crate::Pos) -> Option<u32> {
         match grid.index_of(pos) {
-            Some(index) => self
-                .slots
-                .get(index)
-                .copied()
-                .filter(|city| *city != Self::NONE),
+            Some(index) => self.get_index(index),
             None => self.off_grid.get(&pos).copied(),
         }
+    }
+
+    #[inline]
+    pub(super) fn get_index(&self, index: usize) -> Option<u32> {
+        self.slots
+            .get(index)
+            .copied()
+            .filter(|city| *city != Self::NONE)
     }
 
     pub(crate) fn insert(&mut self, grid: &crate::world::TileGrid, pos: crate::Pos, city: u32) {
@@ -125,9 +129,14 @@ impl UnitIndex {
     #[inline]
     pub(crate) fn get(&self, grid: &crate::world::TileGrid, pos: crate::Pos) -> &[u32] {
         match grid.index_of(pos) {
-            Some(index) => self.slots.get(index).map_or(&[], Vec::as_slice),
+            Some(index) => self.get_index(index),
             None => self.off_grid.get(&pos).map_or(&[], Vec::as_slice),
         }
+    }
+
+    #[inline]
+    pub(super) fn get_index(&self, index: usize) -> &[u32] {
+        self.slots.get(index).map_or(&[], Vec::as_slice)
     }
 
     /// Put `unit` on `pos`, after any unit already there.

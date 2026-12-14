@@ -20,6 +20,42 @@
 //! A confirmed foreign majority one city above a tie can get one nearby
 //! Missionary's charge before it falls, if native pressure rows show the loss
 //! approaching. Otherwise a converted major continues to release the corps.
+//!
+//! ## thin-majority-keeps-the-corps
+//!
+//! A converted major releases the corps only once its majority stands more
+//! than one city above half. Until then its cities that do not follow our
+//! faith stay campaign targets, for the spreaders' target list, the wounded
+//! spreader's spend and the pressure plan alike.
+//!
+//! **Why (live Civ 6, 2026-12-11..13: 28 Religious-target games, 19 won).**
+//! Our faith took a rival major's majority 192 times and lost it again 106
+//! times. Before every one of those 106 losses, our faith held at most half
+//! the civilization's cities plus one, counting the cities we could see
+//! (51 with every city seen, 55 with one to four unseen). Not one majority
+//! with a wider margin was lost. Half of all the turns a rival major followed
+//! us (1,846 of 3,613) stood at that margin, and on each of them version one
+//! released the corps from that civilization's holdouts:
+//! - Emperor civvis-t12-20261212T201353Z reached 5 of 6 majors at t200 and
+//!   lost to a rival's Science at t205, having lost majorities at t144, t171,
+//!   t187 and t204. From t150 its spreaders spent 937 unit-turns charting for
+//!   a rival's unseen cities, while each city of Rome and Indonesia, whose
+//!   majorities came and went, logged "needs no foreign spread" 1,200 to
+//!   1,560 times.
+//! - Deity civvis-t12-20261213T094432Z lost all five majorities it took (t154
+//!   to t179) and lost to a rival's Science at t192.
+//!
+//! The fragile-majority reinforcement above stays as it is. It asks for every
+//! city of the civilization to be seen, native pressure rows, a Missionary
+//! within two tiles and exactly half plus one, which together held on few of
+//! those turns.
+//!
+//! **The reading.** Our faith's cities are the rival's cities we know that
+//! follow it; the civilization's size is the host's public city count, or
+//! the cities we know where the host gives none. The majority is thin while
+//! the first is at most half the second plus one. Unseen cities count against
+//! the margin, so a civilization we cannot see well enough stays a target.
+//! Off, nothing changes: version one's verdict is returned unread.
 
 use super::*;
 
@@ -255,12 +291,67 @@ impl AdvancedAi {
         }
         let converted = Self::religion_campaign_has_converted_civ(g, city.owner, religion);
         if converted {
+            if let Some((following, count)) = self.thin_majority_reading(g, city.owner, religion) {
+                think!(self.journal(), Faith, Detail,
+                    "{} still needs our faith", city.name;
+                    "thin-majority-keeps-the-corps: civilization {} follows {} in {} of its {} cities, no more than half plus one; every majority we lost stood there the turn before",
+                    city.owner, religion, following, count);
+                return true;
+            }
             think!(self.journal(), Faith, Detail,
                 "{} needs no foreign spread", city.name;
                 "religion-finishes-majorities: civilization {} already follows {}",
                 city.owner, religion);
         }
         !converted
+    }
+
+    /// `thin-majority-keeps-the-corps`: our faith's cities in `owner` and the
+    /// civilization's size, when `owner` follows `religion` by no more than
+    /// half its cities plus one. The size is the host's public city count, or
+    /// the cities we know where it gives none; only cities we know count as
+    /// following. `None` with the gene off, when `owner` does not follow the
+    /// faith, or when the margin is wider.
+    pub(super) fn thin_majority_reading(
+        &self,
+        g: &Game,
+        owner: usize,
+        religion: &str,
+    ) -> Option<(usize, usize)> {
+        if !self.thin_majority_keeps_the_corps
+            || !Self::religion_campaign_has_converted_civ(g, owner, religion)
+        {
+            return None;
+        }
+        let known = g.player_city_ids(owner);
+        let count = g
+            .observed_public_empire_stats
+            .get(&owner)
+            .and_then(|stats| stats.city_count)
+            .unwrap_or(known.len())
+            .max(known.len());
+        if count < 2 {
+            return None;
+        }
+        let following = known
+            .iter()
+            .filter(|cid| g.city_religion(&g.cities[*cid]) == Some(religion))
+            .count();
+        (following <= count / 2 + 1).then_some((following, count))
+    }
+
+    /// Whether the corps leaves `owner` alone: it follows `religion`
+    /// (`religion-finishes-majorities`) and, under
+    /// `thin-majority-keeps-the-corps`, by more than half plus one. With that
+    /// gene off this is version one's verdict.
+    pub(super) fn religion_campaign_releases_civ(
+        &self,
+        g: &Game,
+        owner: usize,
+        religion: &str,
+    ) -> bool {
+        Self::religion_campaign_has_converted_civ(g, owner, religion)
+            && self.thin_majority_reading(g, owner, religion).is_none()
     }
 
     /// Never let the visible subset stand in for a missing native verdict.

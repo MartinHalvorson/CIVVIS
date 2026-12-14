@@ -2516,6 +2516,135 @@ decisions / `0x60d7_e1cf_30b1_23fc`** to **17,084 decisions /
 five anchor profiles are unchanged. This re-pin records a rules boundary
 and does not establish stronger play.
 
+## v72 (2026-12-13) — Barbarians know what half the majors know
+
+`Base/Assets/Gameplay/Data/GlobalParameters.xml:68` ships
+`<Replace Name="BARBARIAN_TECH_PERCENT" Value="50" />`. The engine gave the
+camps the first half, in research order, of the leading major's technology
+count. In 90 live Deity games (`civvis-t11-20261208T170342Z` to
+`civvis-t12-20261213T182324Z`), 392 Barbarian units were first sighted on a
+turn when every major's technologies were on the row. 387 of them needed a
+technology that three or more of the six majors knew. The old reading admits
+83 (`tools/civ6_barbarian_field.py`, `docs/FIDELITY.md`). A technology is now
+the Barbarians' once half the living majors know it.
+
+The Deity barbarian rung also gains the clock of a live Deity table
+(`barb_field_techs`). The anchor's Barbarians play the default Emperor rung,
+which carries none, so the clock does not reach these games.
+
+Three of the five Standard-speed profiles change. The first changed actions
+are
+
+* 73, action 645. Seat 1's unit 48 attacks the tile at (4, 5) in place
+  of (3, 4).
+* 95000000, action 1,902. Seat 2 moves unit 119 to (8, 10) where it had
+  moved unit 118.
+* 424242, action 4,551. Seat 2's unit 152 moves to (21, 15) in place of
+  (23, 14).
+
+Seeds 31337 and 8675309 play the same actions throughout. The profiles and
+the legacy planner are unchanged. The ordered logs go from
+**17,232 decisions / `0xef1a_df45_278e_7e72`** to
+**17,247 decisions / `0xd2fe_6754_7404_23af`**.
+
+## v71 (2026-12-13) — Different origins can serve the same destination
+
+On v70, only seed 424242 changes. At the start of turn 115 the Aztecs
+have routes from city 109 to 38 (ending this turn) and from 38 to 45
+(ending on turn 132). The first changed decision is action 6,806. Trader
+276 in city 109 chooses 45 in place of 38. Both 38 → 45 and 109 → 45
+are active at the start of turn 116. These are distinct city pairs, as in
+the Firaxis offers and active routes for Lisbon and Porto to Funchal in
+`civvis-t11-20261211T062319Z` on turn 111.
+
+That profile runs for 7,306 decisions in place of 7,308. The four other
+action streams are unchanged. The legacy configuration stays fixed.
+The five profiles move from **17,234 decisions / `0x4357_da98_95f1_e3d1`**
+to **17,232 decisions / `0xef1a_df45_278e_7e72`**.
+
+## v70 (2026-12-13) — Whole points from Eurekas and Inspirations
+
+In the stock games, Scientific Theory at 372 pays 146 Science
+(`civvis-t11-20261206T134125Z`, t129). Write its base award of 148
+as 101/256 of the price, then drop the fraction after applying any
+recipient bonuses. The host preserves fractional progress already
+earned. Its prices are whole points after speed and era adjustments.
+
+The five Standard-speed profiles keep their prices. Smaller boost
+awards can move a completion by a turn. The first action changes are
+
+* 73, action 772. Egypt enters t60 with 99.07 Culture on Drama and
+  Poetry, down from 102.07. It chooses Free Inquiry without first
+  selecting Theology.
+* 31337, action 341. Foreign Trade pays 15 Culture instead of 16.
+  Rome has 39.4 of 40 on t17 and fortifies unit 40 before taking
+  Early Empire.
+* 95000000, action 334. The same gap leaves Rome at 39.4 of 40 on
+  t16. Unit 2 moves before the next civic choice.
+* 424242, action 631. China's Sailing boost pays 24 instead of 25.
+  It enters t19 with 46 on Sailing and queues a Builder before
+  choosing Animal Husbandry.
+* 8675309, action 359. After a smaller Sailing grant, China has 16
+  on Pottery entering t19, down from 17. Unit 8 moves before
+  Irrigation is chosen.
+
+The legacy planner and profiles are unchanged. The ordered logs go from
+**17,373 decisions / `0xbe73_3602_3511_e73d`** to
+**17,234 decisions / `0x4357_da98_95f1_e3d1`**.
+
+## v69 (2026-12-13) — A Settler can leave and its city regrow in one turn
+
+The host in `civvis-t11-20261212T012206Z` leaves its capital at
+population 2 with one Food when a Settler appears at t12. It had seven
+stored and one surplus at t11. The Settler spent a citizen, then the
+smaller city needed seven to regrow. Banking against twelve before
+paying for the unit would have left population 1 and eight Food.
+
+The same order changes the Food and worker assignments in all five
+Standard-speed anchor games. The first changed actions are as follows.
+
+* 73, action 276. Rome's t20 Settler leaves 11 Food after regrowth
+  instead of 3. Rome reaches three citizens on t24 and chooses Early
+  Empire on t27 before moving unit 28.
+* 31337, action 618. Xian's t24 Settler leaves two citizens and three
+  Food instead of one citizen and 15. On t29 China chooses Early Empire
+  before moving unit 60.
+* 95000000, action 897. Xian likewise regrows at t24. By t37 it has 52
+  Production on its Monument instead of 49, earns nine per turn and
+  selects a Settler before unit 71 improves a Mine.
+* 424242, action 676. At t20 Uruk has two citizens with two Food after
+  its Settler instead of one with 15. Sumeria chooses Early Empire
+  before moving unit 79.
+* 8675309, action 542. Xian has ten Food after its Settler on t22
+  instead of one, reaches three citizens at t27 and chooses Shipbuilding
+  at t28 before unit 60 improves a Mine.
+
+The profiles and legacy planner are unchanged. The ordered logs go from
+**17,166 decisions / `0x449d_3cbe_9cd5_2de1`** to
+**17,373 decisions / `0xbe73_3602_3511_e73d`**.
+
+## v68 (2026-12-13) — Happiness and city growth bonuses add before Housing
+
+The city's Food bank uses the host's growth increments of 1/256.
+At turn 27 of `civvis-t11-20261212T002226Z`, Fertility Rites and
+Displeased Happiness yield (256 + 25 − 38) / 256 before Housing and
+Loyalty. Six surplus Food add 5.6953125 to the bank. The old product
+of the bonuses paid 5.61. This shared rule changes two of the five
+Standard-speed legacy action logs.
+
+* On 95000000, Chengdu reaches population 3 on turn 49 with 0.03125
+  Food left. The old bank was just shy of 24 until turn 50. The extra
+  1.2 Production lets Chengdu finish its Theater Square one turn earlier.
+  At action 2,099 it requests a Warrior before Luoyang.
+* On 424242, Memphis grows on turn 95 with 0.16015625 Food left,
+  where the old bank held 43.81 of 44. The extra half Science brings
+  Horseback Riding home a turn earlier. At action 5,232 Egypt starts
+  Currency before moving unit 175.
+
+The other three ordered logs are identical. With the same planner and
+profiles, **17,123 decisions / `0x349c_4164_fbad_2f23`** become
+**17,166 decisions / `0x449d_3cbe_9cd5_2de1`**.
+
 ## v67 (2026-12-13) — Traders cost more as the empire advances
 
 The Gathering Storm Units rows for the Trader and Nihang specify

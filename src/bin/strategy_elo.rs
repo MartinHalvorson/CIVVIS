@@ -108,6 +108,15 @@ const NO_DIPLO_OUT: &str = "data/strategy_elo_no_diplo.json";
 /// length of game the genes were priced in.
 const SPEED: &str = "online";
 const DEFAULT_TURNS: u32 = 250;
+/// The Barbarians' rung at every table: Deity, the gene screen's own
+/// (`SCREEN_BARBARIAN_DIFFICULTY` in `gene_screen.rs`), whatever rung the
+/// majors play. Operator, 2026-12-13: "our self-play tournaments should
+/// increasingly reflect high-level deity gameplay. the barbarians at least
+/// should reflect deity barbarians." Until then a table took the engine's
+/// default for a normal game, Emperor, so an agent was rated against weaker
+/// Barbarians than the genes it plays were priced against. Each logged table
+/// says which it met (`"barbarians"`; a line without the field met Emperor's).
+const TABLE_BARBARIANS: &str = "deity";
 const BOOTSTRAP_ROUNDS: usize = 200;
 
 /// A setup the ratings are measured at (`--setup`): how many seat a table,
@@ -359,7 +368,9 @@ fn agent_for(options: &Options, key: &str) -> Box<dyn Ai + Send> {
         .build()
 }
 
-fn play(options: &Options, plan: &Plan) -> Value {
+/// The game one table is: the size's own map, Online speed, the plan's rung
+/// for the majors and `TABLE_BARBARIANS` for the Barbarians.
+fn table_setup(options: &Options, plan: &Plan) -> GameOptions {
     let size = MapSize::for_players(options.players);
     let mut setup = GameOptions::new(
         options.players,
@@ -371,13 +382,18 @@ fn play(options: &Options, plan: &Plan) -> Value {
     );
     setup.speed = SPEED.to_string();
     setup.difficulty = plan.rung.clone();
+    setup.barbarian_difficulty = TABLE_BARBARIANS.to_string();
     setup.victory_conditions.diplomatic = options.diplomatic;
     if let Some(named) = options.setup {
         setup.map_script = named.map;
         setup.victory_conditions = victory_conditions(named.victories);
     }
     setup.human_seats.extend(plan.challengers.iter().copied());
-    let mut game = Game::new_with(setup);
+    setup
+}
+
+fn play(options: &Options, plan: &Plan) -> Value {
+    let mut game = Game::new_with(table_setup(options, plan));
     let majors: Vec<usize> = game
         .players
         .iter()
@@ -444,6 +460,7 @@ fn play(options: &Options, plan: &Plan) -> Value {
         "reference": options.reference,
         "diplomatic": options.diplomatic,
         "setup": options.setup.map(|named| named.name),
+        "barbarians": game.barbarian_difficulty,
         "seats": plan.seats,
         "challengers": plan.challengers,
         "winner": winner,
@@ -884,5 +901,60 @@ fn keep_window(options: &Options) {
             "window: kept the newest {} runs, dropped {dropped} older tables",
             options.keep_runs
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn options(setup: Option<&'static Setup>) -> Options {
+        Options {
+            players: setup.map_or(4, |named| named.players),
+            turns: DEFAULT_TURNS,
+            seed: 1,
+            jobs: 1,
+            games: 0,
+            rung_games: 0,
+            add_games: 0,
+            add_rung_games: 0,
+            run: None,
+            keep_runs: 0,
+            rungs: None,
+            log: String::new(),
+            out: String::new(),
+            fit_only: true,
+            reference: CIV6_REFERENCE.to_string(),
+            diplomatic: true,
+            setup,
+        }
+    }
+
+    /// Every table, at the pool and at each rung, in the stock shape and in
+    /// each named setup, meets the tournament's Barbarians, and its majors
+    /// keep the table's own rung.
+    #[test]
+    fn every_table_plays_the_tournaments_barbarians() {
+        assert!(civvis::rules::Rules::shipped()
+            .difficulties
+            .contains_key(TABLE_BARBARIANS));
+        for setup in std::iter::once(None).chain(SETUPS.iter().map(Some)) {
+            let options = options(setup);
+            for (rung, _) in CIV6_RUNGS {
+                let plan = Plan {
+                    kind: "pool",
+                    rung: rung.to_string(),
+                    index: 0,
+                    seed: 7,
+                    seats: Vec::new(),
+                    challengers: vec![1],
+                };
+                let table = table_setup(&options, &plan);
+                assert_eq!(table.barbarian_difficulty, TABLE_BARBARIANS, "{rung}");
+                assert_eq!(table.difficulty, rung, "the majors keep their rung");
+                assert!(table.barbarians, "a table has Barbarians to meet");
+                assert_eq!(table.human_seats.iter().copied().collect::<Vec<_>>(), [1]);
+            }
+        }
     }
 }

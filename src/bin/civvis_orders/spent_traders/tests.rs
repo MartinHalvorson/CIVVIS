@@ -54,7 +54,7 @@ fn a_trader_with_movement_is_sent_as_before() {
 }
 
 #[test]
-fn only_the_spent_traders_route_is_held() {
+fn only_the_spent_traders_route_and_transfer_are_held() {
     let state = state(
         vec![
             trader(1, 0.0),
@@ -90,7 +90,7 @@ fn only_the_spent_traders_route_is_held() {
             pos: None,
         },
     ];
-    assert_eq!(hold_routes(&mut orders, &state), 1);
+    assert_eq!(hold_routes(&mut orders, &state), 2);
     let kept: Vec<_> = orders
         .iter()
         .map(|order| (order.kind, order.subject, order.verb.as_deref()))
@@ -99,12 +99,31 @@ fn only_the_spent_traders_route_is_held() {
         kept,
         vec![
             ("unit", Some(2), Some("TRADE_ROUTE")),
-            ("unit", Some(1), Some("TELEPORT_TO_CITY")),
             ("unit", Some(3), Some("IMPROVE:IMPROVEMENT_FARM")),
             ("produce", Some(1), Some("UNIT_TRADER")),
         ],
-        "an origin change, another unit's order and a city's order with the same id all stand"
+        "another unit's orders and a city's order with the same id stand"
     );
+}
+
+#[test]
+fn an_origin_change_waits_only_for_a_trusted_zero() {
+    for (moves, trusted, held) in [
+        (0.0, true, 1),
+        (2.0, true, 0),
+        (-1.0, true, 0),
+        (0.0, false, 0),
+    ] {
+        let state = state(vec![trader(7012362, moves)], trusted);
+        let mut orders = vec![Order {
+            kind: "unit",
+            subject: Some(7012362),
+            verb: Some("TELEPORT_TO_CITY".into()),
+            pos: Some((27, 33)),
+        }];
+        assert_eq!(hold_routes(&mut orders, &state), held);
+        assert_eq!(orders.len(), 1 - held);
+    }
 }
 
 #[test]

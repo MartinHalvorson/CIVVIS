@@ -34,4 +34,31 @@ guns-keep-the-oil
 # the capital at t144 (`advanced/duel_war_learns_the_castle_2.rs`). The gene
 # reads only the live duel board (the mirrored host seat at Online speed), so
 # the native screen never fires it and cannot price it.
-duel-war-learns-the-castle-2
+# Version 3 (`advanced/duel_war_learns_the_castle_3.rs`) carries version 2 and
+# replaces it here: version 2's watch never read before a declaration in the
+# 21 live duels that carried it (12-13), and 11 of them held the capital a
+# tier below our technologies for 467 turns at peace against a rival at
+# 1.2-4.6x our power, five with no walls at all for 40-100 turns. Version 3
+# reads the rival's power alone at peace and raises Ancient Walls too.
+duel-war-learns-the-castle-3
+
+# A city away from the front keeps building its Industrial Zone and Factory
+# through a war with a major: in 15 lost live Domination games of 12-11/12,
+# 51% of the city-turns with an Industrial Zone, a Workshop and
+# Industrialization had no Factory, against 22% in the 6 won
+# (`advanced/rear_cities_industrialize_through_the_war.rs`). Domination duel
+# probe on 96 seats (48 games, Emperor): win +14.7 pp (z +1.42), score share
+# +4.0 pp (z +1.05), techs at t150 +1.6 (z +1.60), cities lost -0.26, units
+# lost -6.0; no harmful reading.
+rear-cities-industrialize-through-the-war
+
+# A warring Domination seat's stranded Faith bank raises the Grand Master's
+# Chapel, the only building that puts soldiers on the host's Faith menu
+# (`advanced/faith_bank_raises_the_chapel.rs`). In the 25 Emperor-to-Deity
+# Domination games of 12-12/13 no seat built the Chapel; 12 spent turns at war
+# with 600+ Faith banked (peaks 1,122 to 7,351, 3,518 in 195501Z), and every
+# Great Person class was exhausted by then, so the bank bought nothing. Six of
+# the 12 held a Plaza on those turns, the gene's trigger. Its screen reads flat
+# (win 16.78% on against 16.63% off, score share -0.05 +/- 0.28 pp); the host
+# menu it opens is not modelled there.
+faith-bank-raises-the-chapel

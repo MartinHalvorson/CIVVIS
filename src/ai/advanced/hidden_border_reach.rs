@@ -21,7 +21,8 @@
 //!
 //! **What the gene does.** The unresolved-border arm is skipped when the sum
 //! over our cities within nine tiles of `population × (10 − distance)`
-//! reaches `HIDDEN_BORDER_OWN_PRESSURE`. Every other arm of the verdict —
+//! reaches `HIDDEN_BORDER_OWN_PRESSURE` and the visible border does not
+//! suggest a city within three tiles. Every other arm of the verdict —
 //! a measured native pressure, ground beyond our Loyalty reach, a visible
 //! major city's forecast revolt — still refuses. Off, nothing changes.
 
@@ -85,11 +86,38 @@ impl AdvancedAi {
         }
     }
 
-    /// Whether the unresolved-border veto yields at `site`: the gene is on and
-    /// our own pressure there reaches `HIDDEN_BORDER_OWN_PRESSURE`.
+    /// Our cities can hold a frontier town, but they cannot waive the host's
+    /// city spacing rule. In civvis-t11-20261209T013300Z the host refused
+    /// six sites on turns 43–47 before Quito came into view on turn 48.
+    /// Two unexplained border tiles within two steps can be the first ring
+    /// of a city on their shared unknown neighbour, at most three steps
+    /// from the site. Recheck the evidence each time the map changes.
+    fn likely_hidden_city_near_site(g: &Game, site: Pos) -> bool {
+        let mut seen = BTreeSet::new();
+        for border in g.wdisk(site, 2) {
+            if !g.unseen_major_borders.contains(&border) {
+                continue;
+            }
+            for centre in g.nbrs(border) {
+                if centre != site
+                    && g.map
+                        .get(centre)
+                        .is_some_and(|tile| g.rules.is_unknown(tile))
+                    && !seen.insert(centre)
+                    && g.cities.values().all(|c| g.wdist(centre, c.pos) >= 4)
+                {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    /// Whether the unresolved-border veto yields to domestic pressure.
     pub(super) fn hidden_border_yields(&self, g: &Game, pid: usize, site: Pos) -> bool {
         self.hidden_border_yields_to_our_pressure
             && Self::own_loyalty_pressure(g, pid, site) >= HIDDEN_BORDER_OWN_PRESSURE
+            && !Self::likely_hidden_city_near_site(g, site)
     }
 }
 

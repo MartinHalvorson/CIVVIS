@@ -69,7 +69,9 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import io
 import json
+import lzma
 import re
 import sys
 import tarfile
@@ -94,6 +96,54 @@ STATISTICS = ("win_delta_pp", "win_se_pp", "share_delta_pp", "share_se_pp",
 REASON_CHARACTERS = 40
 
 
+#: The largest member `captured_action_pair_fired` will read of an archive.
+MEMBER_LIMIT = 16 * 1024 * 1024
+
+
+def archive_members(raw: bytes, names: list[str]) -> dict[str, bytes]:
+    """The named members of a tar archive, from one reading of it.
+
+    ★ EVERY ARCHIVE WAS DECOMPRESSED TWICE OR MORE, AND DECOMPRESSING THEM IS
+    NEARLY ALL OF THIS TOOL'S TIME. The 241 archives committed on 2026-12-13
+    are 58 MB on disk and 6.0 GB decompressed (one is 3.4 MB and 629 MB), and
+    a screen wants a few small members of each. A compressed stream cannot
+    be entered in the middle. `getmember` read to the end of the archive to
+    list it; the first member asked for by name then lay behind that point,
+    so the stream was rewound and decompressed again up to it, and again for
+    any member named out of the archive's order. Profiled: 64 of the survey's
+    71 seconds were in this, 45 of them inside the LZMA decoder.
+
+    So the archive is walked once, front to back, and a member that was asked
+    for is read when the walk reaches it, where no rewinding is needed. What
+    is kept is what `getmember` would have returned: the last member of that
+    name, since a later one in a tar file replaces an earlier one. A name
+    that is missing raises `KeyError`, as `getmember` did; one whose last
+    member is not a regular file, or is larger than `MEMBER_LIMIT`, raises
+    `ValueError` and is never read.
+
+    ⚠ Not `r|*`, the mode tarfile offers for exactly one pass. It passes over
+    the members that are not wanted in Python, ten kilobytes at a time: 36
+    CPU seconds for one 557 MB archive that this takes one second to read.
+    """
+    wanted = set(names)
+    found: dict[str, bytes | None] = {}
+    with tarfile.open(fileobj=io.BytesIO(raw), mode="r:*") as archive:
+        for member in archive:
+            if member.name not in wanted:
+                continue
+            readable = member.isfile() and member.size <= MEMBER_LIMIT
+            found[member.name] = archive.extractfile(member).read() if readable else None
+    members: dict[str, bytes] = {}
+    for name in names:
+        if name not in found:
+            raise KeyError(f"filename {name!r} not found")
+        content = found[name]
+        if content is None:
+            raise ValueError("paired-query controls do not match")
+        members[name] = content
+    return members
+
+
 def captured_action_pair_fired(artifact: dict[str, Any]) -> bool:
     """Check recorded same-input proposals, never claim a host effect or win.
 
@@ -114,53 +164,52 @@ def captured_action_pair_fired(artifact: dict[str, Any]) -> bool:
         require(not relative.is_absolute() and ".." not in relative.parts)
         path = (ROOT / relative).resolve()
         require(path.is_relative_to(ROOT.resolve()))
-        require(hashlib.sha256(path.read_bytes()).hexdigest() == spec["sha256"])
+        raw = path.read_bytes()
+        require(hashlib.sha256(raw).hexdigest() == spec["sha256"])
         names = artifact["members"]
         require(isinstance(names, list) and names and len(names) == len(set(names)))
         changed = False
-        with tarfile.open(path, "r:*") as archive:
-            for name in names:
-                member = archive.getmember(name)
-                require(member.isfile() and member.size <= 16 * 1024 * 1024)
-                record = json.load(archive.extractfile(member))
-                require(record["complete"] is True and record["reads"])
-                for read in record["reads"]:
-                    require(read["complete"] is True)
-                    require(re.fullmatch(r"[0-9a-f]{64}", read["sha256"]))
-                    require(type(read["bytes"]) is int and read["bytes"] > 0)
-                    arms = read["arms"]
-                    require(len(arms) == 2 and {a["arm"] for a in arms} == {"off", "on"})
-                    off, on = [next(a for a in arms if a["arm"] == arm) for arm in ("off", "on")]
-                    for arm in arms:
-                        require(type(arm["exit"]) is int and arm["exit"] == 0)
-                        require(isinstance(arm["payload"]["orders"], list))
-                    genomes = [dict(a["genome"]) for a in (off, on)]
-                    for field in ("treatments", "forced"):
-                        before, after = [g.pop(field) for g in genomes]
-                        require(isinstance(before, list) and isinstance(after, list))
-                        require(all(isinstance(t, str) for t in before + after))
-                        require(len(set(before)) == len(before) and len(set(after)) == len(after))
-                        require(tag not in before and tag in after)
-                        require(set(after) - {tag} == set(before))
-                    require(genomes[0] == genomes[1])
+        for name, content in archive_members(raw, names).items():
+            record = json.loads(content)
+            require(record["complete"] is True and record["reads"])
+            for read in record["reads"]:
+                require(read["complete"] is True)
+                require(re.fullmatch(r"[0-9a-f]{64}", read["sha256"]))
+                require(type(read["bytes"]) is int and read["bytes"] > 0)
+                arms = read["arms"]
+                require(len(arms) == 2 and {a["arm"] for a in arms} == {"off", "on"})
+                off, on = [next(a for a in arms if a["arm"] == arm) for arm in ("off", "on")]
+                for arm in arms:
+                    require(type(arm["exit"]) is int and arm["exit"] == 0)
+                    require(isinstance(arm["payload"]["orders"], list))
+                genomes = [dict(a["genome"]) for a in (off, on)]
+                for field in ("treatments", "forced"):
+                    before, after = [g.pop(field) for g in genomes]
+                    require(isinstance(before, list) and isinstance(after, list))
+                    require(all(isinstance(t, str) for t in before + after))
+                    require(len(set(before)) == len(before) and len(set(after)) == len(after))
+                    require(tag not in before and tag in after)
+                    require(set(after) - {tag} == set(before))
+                require(genomes[0] == genomes[1])
 
-                    def arguments(arm):
-                        args = list(arm["argv"])
-                        require(args and args.count("--mirror") == 1)
-                        index = args.index("--mirror")
-                        require(index + 1 < len(args))
-                        args[index + 1] = "<same-captured-input>"
-                        if arm["arm"] == "on":
-                            matches = [i for i in range(len(args) - 1)
-                                       if args[i:i + 2] == ["--with", tag]]
-                            require(len(matches) == 1)
-                            del args[matches[0]:matches[0] + 2]
-                        return args
+                def arguments(arm):
+                    args = list(arm["argv"])
+                    require(args and args.count("--mirror") == 1)
+                    index = args.index("--mirror")
+                    require(index + 1 < len(args))
+                    args[index + 1] = "<same-captured-input>"
+                    if arm["arm"] == "on":
+                        matches = [i for i in range(len(args) - 1)
+                                   if args[i:i + 2] == ["--with", tag]]
+                        require(len(matches) == 1)
+                        del args[matches[0]:matches[0] + 2]
+                    return args
 
-                    require(arguments(off) == arguments(on))
-                    changed |= off["payload"]["orders"] != on["payload"]["orders"]
+                require(arguments(off) == arguments(on))
+                changed |= off["payload"]["orders"] != on["payload"]["orders"]
         return changed
-    except (KeyError, TypeError, ValueError, OSError, tarfile.TarError) as error:
+    except (KeyError, TypeError, ValueError, OSError, EOFError, lzma.LZMAError,
+            tarfile.TarError) as error:
         raise SystemExit(f"invalid captured action-pair evidence: {error}") from error
 
 
@@ -350,7 +399,10 @@ def main() -> int:
         failed = 1
     if found["stale_waivers"]:
         print(f"FAIL: {len(found['stale_waivers'])} waivers have outlived their "
-              "reason and must be deleted.", file=sys.stderr)
+              "reason and must be deleted. `python3 tools/gene_fires.py "
+              "--prune-proven` deletes the ones a committed screen now proves; "
+              "one for a gene that left the tables is deleted by hand from "
+              "tools/gene_fire_waivers.json.", file=sys.stderr)
         failed = 1
     if found["reasonless_waivers"]:
         print(f"FAIL: {len(found['reasonless_waivers'])} waivers give no reason "

@@ -184,8 +184,28 @@ fn only_one_idle_trader_reserves_each_missing_market() {
     let mut second = copy_order(&orders[0]);
     second.subject = Some(1001);
     orders.push(second);
+    let mut bought_first = copy_orders(&orders);
     assert_eq!(apply(&ai, &g, &units, &BTreeSet::new(), &mut orders), 1);
     assert_eq!(orders[1].verb.as_deref(), Some("TRADE_ROUTE"));
+
+    let mut state = civvis::mirror::StateSnapshot::default();
+    state.seat.moves_at_turn_start = true;
+    for (id, moves) in [(1000, 0.0), (1001, 2.0)] {
+        state.units.push(civvis::mirror::StateUnit {
+            id,
+            kind: "UNIT_TRADER".into(),
+            moves,
+            ..Default::default()
+        });
+    }
+    assert_eq!(
+        prepare(&ai, &g, &units, &BTreeSet::new(), &mut bought_first, &state),
+        (1, 1)
+    );
+    assert_eq!(bought_first.len(), 1);
+    assert_eq!(bought_first[0].subject, Some(1001));
+    assert_eq!(bought_first[0].verb.as_deref(), Some("TELEPORT_TO_CITY"));
+    assert_eq!(bought_first[0].pos, orders[0].pos);
 }
 
 #[test]

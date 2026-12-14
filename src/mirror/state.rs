@@ -2435,6 +2435,14 @@ pub struct StateSnapshot {
     pub rivals: Vec<StateRival>,
     #[serde(default)]
     pub minors: Vec<StateMinor>,
+    /// City-states this seat met that have since been destroyed
+    /// (`CivvisGoneCityStates.count`). `minors` carries only alive, met
+    /// city-states while the board reserves a seat for every configured one
+    /// (`seat.city_states`), so without this count a met city-state that dies
+    /// leaves its seat alive and unmet for the rest of the game. Zero when an
+    /// older mod does not send it. See `retire_gone_city_state_seats`.
+    #[serde(default)]
+    pub city_states_gone: usize,
     /// Who this seat actually is, from the run's `seat` event.
     ///
     /// ⚠ Not part of the `state` event — [`state_from_events`] merges it in, so

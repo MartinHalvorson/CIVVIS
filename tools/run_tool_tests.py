@@ -72,6 +72,33 @@ START_FIRST = (
 #: unittest's exit status when a run collected nothing (Python 3.12 and later).
 NO_TESTS_RAN = 5
 
+
+def files_at_a_time(cores: int | None) -> int:
+    """How many test files to run side by side on `cores` cores: three to
+    every two.
+
+    ★ ONE FILE TO A CORE LEFT MORE THAN A CORE IDLE. Some of the longest files
+    wait on child processes and timers (`test_ops_win_clips.py` takes 31 s on
+    a hosted runner whatever runs beside it), and a place that is waiting is
+    a core doing nothing: four at a time on four cores used 2.6 to 2.7 of
+    them. Measured on 2026-12-13, every setting on each of three hosted
+    runners (#7449), in seconds for the whole suite:
+
+        at a time     runner A   runner B   runner C
+             4          56.5       70.1       74.0
+             6          49.2       67.3       71.3
+             8          50.8       72.5       65.9
+            12          56.6       72.0       73.6
+            16          59.7       75.0       73.8
+
+    Six is faster on all three and eight on two. By twelve the gain is gone,
+    and at sixteen `test_spectator_supervisor.py` failed beside the others on
+    every runner. It passes by itself, so those runs stayed green and paid
+    for the file twice. No file failed that way at six or at eight.
+    """
+    cores = max(1, cores or 1)
+    return cores + cores // 2
+
 RAN = re.compile(r"^Ran (\d+) tests? in ", re.MULTILINE)
 SKIPPED = re.compile(r"^(?:OK|FAILED) \(.*?\bskipped=(\d+)", re.MULTILINE)
 
@@ -253,8 +280,8 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("files", nargs="*", metavar="FILE",
                         help="test file names or globs; default: every one")
-    parser.add_argument("--jobs", type=int, default=os.cpu_count() or 1,
-                        help="how many files to run at once (default: every core)")
+    parser.add_argument("--jobs", type=int, default=files_at_a_time(os.cpu_count()),
+                        help="how many files to run at once (default: three to every two cores)")
     parser.add_argument("--list", action="store_true",
                         help="print the files that would run, and stop")
     args = parser.parse_args(argv)

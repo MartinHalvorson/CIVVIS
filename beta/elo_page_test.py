@@ -938,11 +938,15 @@ class Testable(unittest.TestCase):
     def test_the_pages_say_which_strategies_are_listed(self):
         landing = (BETA / "landing.html").read_text(encoding="utf-8")
         tournaments = (BETA / "tournaments.html").read_text(encoding="utf-8")
-        # The one table's note, under "How it is counted", on both pages that carry it.
+        # The one table's note, under "How it is counted", on ELO Rankings,
+        # the page that carries it (Tournaments did too until 2026-12-13,
+        # when it took a copy of Home's scoreboard, which says it its own
+        # way, below).
         said = '" A CIVVIS AI strategy is listed when a seat in Civilization VI can play it, so the Firaxis AI can test it"'
-        for page in (PAGE, tournaments):
-            self.assertEqual(page.count(said), 1)
-            self.assertIn("data.unlisted", page)
+        self.assertEqual(PAGE.count(said), 1)
+        self.assertIn("data.unlisted", PAGE)
+        self.assertNotIn(said, tournaments)
+        self.assertIn("Only the strategies that can also be \"\n        + \"tested in Civilization VI are listed. ", tournaments)
         self.assertIn("Every Civ AI Agent that can be tested in <cite>Civilization VI</cite>", PAGE)
         self.assertEqual(PAGE.count("The Civ AI Agents that can be tested in Civilization VI, and the Firaxis AI at Lv 4 to Lv 8."), 2)
         self.assertNotIn("top 10", PAGE)
