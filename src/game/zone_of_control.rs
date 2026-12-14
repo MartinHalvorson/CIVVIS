@@ -14,11 +14,11 @@ use super::*;
 
 impl Game {
     pub(super) fn unit_shares_escort_movement(&self, unit: &Unit) -> bool {
-        self.promotion_effect(unit, crate::name!("escort_mobility")) > 0.0
+        (!unit.promotions.is_empty()
+            && self.promotion_effect(unit, crate::name!("escort_mobility")) > 0.0)
             || self.rules.units[unit.kind]
                 .effects
-                .get("escort_mobility")
-                .copied()
+                .get_name(crate::name!("escort_mobility"))
                 .unwrap_or(0.0)
                 > 0.0
     }
@@ -28,7 +28,9 @@ impl Game {
         // Embarkation does not remove a land unit's ZOC. Its native domain
         // still limits projection to land tiles, which is handled by the
         // caller when comparing the target tile's domain.
-        spec.zone_of_control || self.promotion_effect(u, crate::name!("zone_of_control")) > 0.0
+        spec.zone_of_control
+            || (!u.promotions.is_empty()
+                && self.promotion_effect(u, crate::name!("zone_of_control")) > 0.0)
     }
 
     /// Cavalry, Naval Raiders, the Viking Longship, and air units ignore
@@ -200,28 +202,41 @@ impl Game {
 
     /// City Centers and every district whose rules data grants ZOC (the
     /// Encampment family and Oppidum in stock Civ VI) project across both
-    /// domains and across rivers until pillaged.
-    fn defensible_district_owner_at(&self, index: usize, tile: &Tile) -> Option<usize> {
+    /// domains and across rivers until pillaged. Short-circuit on owner and war
+    /// status before probing district rules so own and peaceful districts skip
+    /// the spec lookup.
+    fn enemy_defensible_district_at(&self, mover_owner: usize, index: usize, tile: &Tile) -> bool {
         if let Some(cid) = self.city_by_pos.get_index(index) {
-            return self.cities.get(&cid).map(|city| city.owner);
+            return self.cities.get(&cid).is_some_and(|city| {
+                city.owner != mover_owner && self.is_at_war(mover_owner, city.owner)
+            });
         }
-        let district = tile.district?;
+        let Some(district) = tile.district else {
+            return false;
+        };
+        let Some(cid) = tile.owner_city else {
+            return false;
+        };
+        let Some(city) = self.cities.get(&cid) else {
+            return false;
+        };
+        if city.owner == mover_owner || !self.is_at_war(mover_owner, city.owner) {
+            return false;
+        }
         let has_zoc = self
             .rules
             .districts
             .get_interned(district)
             .is_some_and(|spec| spec.effects.get("zone_of_control").copied().unwrap_or(0.0) > 0.0);
         if !has_zoc {
-            return None;
+            return false;
         }
-        let cid = tile.owner_city?;
-        let city = self.cities.get(&cid)?;
         let pillaged = if self.district_is_family(district, crate::name!("encampment")) {
             city.encampment_pillaged
         } else {
             tile.pillaged
         };
-        (!pillaged).then_some(city.owner)
+        !pillaged
     }
 
     /// Is `pos` inside a military enemy zone of control for player `pid`?
@@ -261,29 +276,28 @@ impl Game {
                 if other.owner == mover.owner {
                     continue;
                 }
+                let other_spec = &self.rules.units[other.kind];
+                let other_water = other_spec.domain.as_deref() == Some("sea");
+                if other.kind != "giant_death_robot" && other_water != water {
+                    continue;
+                }
                 let religious_zoc = mover.religion.is_some_and(|religion| {
-                    other
-                        .religion
-                        .as_deref()
-                        .is_some_and(|faith| faith != religion)
-                        && self.rules.units[other.kind].class == "religious"
+                    other_spec.class == "religious"
+                        && other
+                            .religion
+                            .as_deref()
+                            .is_some_and(|faith| faith != religion)
                 });
                 if !(religious_zoc
-                    || (self.is_at_war(mover.owner, other.owner) && self.exerts_zoc(other)))
+                    || (self.exerts_zoc(other) && self.is_at_war(mover.owner, other.owner)))
                 {
                     continue;
                 }
-                let other_water = self.rules.units[other.kind].domain.as_deref() == Some("sea");
-                if (other.kind == "giant_death_robot" || other_water == water)
-                    && !self.crosses_river(tile.pos, target.pos)
-                {
+                if !self.crosses_river(tile.pos, target.pos) {
                     return true;
                 }
             }
-            if self
-                .defensible_district_owner_at(n, tile)
-                .is_some_and(|owner| owner != mover.owner && self.is_at_war(mover.owner, owner))
-            {
+            if self.enemy_defensible_district_at(mover.owner, n, tile) {
                 return true;
             }
         }
