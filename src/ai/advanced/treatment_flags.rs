@@ -1141,6 +1141,10 @@ impl AdvancedAi {
         /// defensive Inquisition; see
         /// `advanced/religion_seat_enhances_before_the_inquisition.rs`.
         religion_seat_enhances_before_the_inquisition => enable_religion_seat_enhances_before_the_inquisition, disable_religion_seat_enhances_before_the_inquisition;
+        /// Opt-in gene `peace-upgrade-waits-for-writing`: the outgunned
+        /// peace arm names Writing before the army's upgrade while the seat
+        /// does not know it; see `advanced/peace_upgrade_waits_for_writing.rs`.
+        peace_upgrade_waits_for_writing => enable_peace_upgrade_waits_for_writing, disable_peace_upgrade_waits_for_writing;
         // ---- append: s-s --------------------------------------------
         /// Opt-in gene `space-person-is-worth-the-wait`; see
         /// `advanced/space_person_is_worth_the_wait.rs`.

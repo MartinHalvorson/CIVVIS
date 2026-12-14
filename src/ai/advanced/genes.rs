@@ -7462,6 +7462,14 @@ pub const GENES: &[Gene] = &[
     // 6 or less is held while a Governor is free to go, and a pressed colony
     // takes it at once. Opt-in; see `ai/pressed_site_sends_the_governor.rs`.
     Gene { tag: "pressed-site-sends-the-governor", field: "pressed_site_sends_the_governor", kind: Kind::OptIn, enable: AdvancedAi::enable_pressed_site_sends_the_governor, disable: AdvancedAi::disable_pressed_site_sends_the_governor },
+    // `peace-upgrade-waits-for-writing` (2026-12-13): live Deity Science
+    // civvis-t12-20261213T084615Z and 162503Z: version 1 walked the upgrade's
+    // path (Bronze Working, Iron Working, Engineering, Machinery) from t32-t33
+    // and Writing came at t60 and t71; the first Campus came at t98 and t76.
+    // Writing came after t40 in 9 of 55 Emperor-Deity games, 7 of them behind
+    // version 1. The peace arm names Writing before the upgrade while the seat
+    // does not know it. See `advanced/peace_upgrade_waits_for_writing.rs`.
+    Gene { tag: "peace-upgrade-waits-for-writing", field: "peace_upgrade_waits_for_writing", kind: Kind::OptIn, enable: AdvancedAi::enable_peace_upgrade_waits_for_writing, disable: AdvancedAi::disable_peace_upgrade_waits_for_writing },
     // ---- append: s-s ------------------------------------------------
     // `space-person-is-worth-the-wait`: the four space-race people were offered
     // 104 times in T11/T12 2026-12-05..08 and we took 31; holding their cost
