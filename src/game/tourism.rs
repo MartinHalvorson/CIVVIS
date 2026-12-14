@@ -247,6 +247,158 @@ impl Game {
         })
     }
 
+    /// Borrow a player's memoized Great Work slots without cloning the `Vec` or
+    /// its `String` slot kinds on every query.
+    fn with_great_work_slots<R>(&self, pid: usize, f: impl FnOnce(&[(u32, String)]) -> R) -> R {
+        if let Ok(guard) = self.query_memo.gw_slots.try_borrow() {
+            if let Some(map) = guard.as_ref() {
+                if let Some(slots) = map.get(&pid) {
+                    return f(slots);
+                }
+            } else {
+                drop(guard);
+                let slots = self.great_work_slots_uncached(pid);
+                return f(&slots);
+            }
+        }
+        let slots = self.great_work_slots_uncached(pid);
+        if let Ok(mut guard) = self.query_memo.gw_slots.try_borrow_mut() {
+            if let Some(map) = guard.as_mut() {
+                map.insert(pid, slots);
+                drop(guard);
+                let guard = self.query_memo.gw_slots.borrow();
+                if let Some(slots) = guard.as_ref().and_then(|map| map.get(&pid)) {
+                    return f(slots);
+                }
+                return f(&[]);
+            }
+        }
+        f(&slots)
+    }
+
+    /// Read all six standard `great_work:*` counters in one B-tree range walk
+    /// instead of six separate lookups.
+    fn standard_great_work_counts(player: &Player) -> ([usize; 6], usize) {
+        debug_assert_eq!(GREAT_WORK_COUNTERS.len(), 6);
+        let mut counts = [0usize; 6];
+        let mut total = 0usize;
+        let rules = player.counters.rules();
+        if rules.is_empty() {
+            return (counts, total);
+        }
+        for (key, &raw) in rules.range::<str, _>((
+            std::ops::Bound::Included("great_work:art"),
+            std::ops::Bound::Included("great_work:writing"),
+        )) {
+            if raw <= 0 {
+                continue;
+            }
+            let idx = match key.as_str() {
+                "great_work:art" => 0,
+                "great_work:artifact" => 1,
+                "great_work:music" => 2,
+                "great_work:relic" => 3,
+                "great_work:religious_art" => 4,
+                "great_work:writing" => 5,
+                _ => continue,
+            };
+            let count = raw as usize;
+            counts[idx] = count;
+            total += count;
+        }
+        (counts, total)
+    }
+
+    pub(in crate::game) fn can_house_great_works_fast(
+        &self,
+        pid: usize,
+        kind: &str,
+        additional: usize,
+    ) -> bool {
+        if pid == 0 && self.observed_great_work_housing.is_some() {
+            let count = |allocation: &BTreeMap<u32, BTreeMap<String, usize>>| {
+                allocation
+                    .values()
+                    .flat_map(|works| works.values())
+                    .sum::<usize>()
+            };
+            let before = count(&self.housed_great_works(pid));
+            return count(&self.housed_great_works_with_extra(pid, Some((kind, additional))))
+                == before + additional;
+        }
+        if additional == 0 {
+            return true;
+        }
+        let player = &self.players[pid];
+        let (counts, named_total) = Self::standard_great_work_counts(player);
+        let legacy = if named_total == 0 {
+            player.gp_claimed.get("artist").copied().unwrap_or(0).max(0) as usize * 3
+        } else {
+            0
+        };
+        if named_total == 0 && legacy > 0 {
+            let count = |allocation: &BTreeMap<u32, BTreeMap<String, usize>>| {
+                allocation
+                    .values()
+                    .flat_map(|works| works.values())
+                    .sum::<usize>()
+            };
+            let before = count(&self.housed_great_works(pid));
+            return count(&self.housed_great_works_with_counts(
+                pid,
+                counts,
+                named_total,
+                Some((kind, additional)),
+            )) == before + additional;
+        }
+        // Standard placement fills compatible typed slots first (`art` and
+        // `religious_art` share one pool), then places overflow into `"any"`
+        // slots. Multipliers choose which slot gets a work, never total capacity.
+        self.with_great_work_slots(pid, |slots| {
+            if slots.is_empty() {
+                return false;
+            }
+            let mut s_relic = 0usize;
+            let mut s_music = 0usize;
+            let mut s_art_group = 0usize;
+            let mut s_artifact = 0usize;
+            let mut s_writing = 0usize;
+            let mut s_any = 0usize;
+            for (_, slot) in slots {
+                match slot.as_str() {
+                    "relic" => s_relic += 1,
+                    "music" => s_music += 1,
+                    "art" | "religious_art" => s_art_group += 1,
+                    "artifact" => s_artifact += 1,
+                    "writing" => s_writing += 1,
+                    "any" => s_any += 1,
+                    _ => {}
+                }
+            }
+            let total_housed = |w: [usize; 6], total: usize| {
+                let typed = w[3].min(s_relic)
+                    + w[2].min(s_music)
+                    + (w[0] + w[4]).min(s_art_group)
+                    + w[1].min(s_artifact)
+                    + w[5].min(s_writing);
+                total.min(typed + s_any)
+            };
+            let before = total_housed(counts, named_total);
+            let mut after_counts = counts;
+            match kind {
+                "art" => after_counts[0] += additional,
+                "artifact" => after_counts[1] += additional,
+                "music" => after_counts[2] += additional,
+                "relic" => after_counts[3] += additional,
+                "religious_art" => after_counts[4] += additional,
+                "writing" => after_counts[5] += additional,
+                _ => {}
+            }
+            let after = total_housed(after_counts, named_total + additional);
+            after == before + additional
+        })
+    }
+
     /// Sundiata's native leader modifier adds two Writing slots to each
     /// Market. Stock Mali and hosts with no known leader keep the base slots.
     pub(crate) fn native_market_writing_slots(leader: &str) -> i32 {
@@ -316,27 +468,18 @@ impl Game {
         pid: usize,
         extra: Option<(&str, usize)>,
     ) -> BTreeMap<u32, BTreeMap<String, usize>> {
+        let (counts, named_total) = Self::standard_great_work_counts(&self.players[pid]);
+        self.housed_great_works_with_counts(pid, counts, named_total, extra)
+    }
+
+    fn housed_great_works_with_counts(
+        &self,
+        pid: usize,
+        counts: [usize; 6],
+        named_total: usize,
+        extra: Option<(&str, usize)>,
+    ) -> BTreeMap<u32, BTreeMap<String, usize>> {
         let player = &self.players[pid];
-        // Keep counts in lexical key order matching the old `BTreeMap<String, usize>`
-        // without allocating six `String` keys or walking B-tree nodes per lookup.
-        let mut available: Vec<(&str, usize)> = Vec::with_capacity(7);
-        let mut named_total = 0usize;
-        for (kind, counter) in [
-            ("art", "great_work:art"),
-            ("artifact", "great_work:artifact"),
-            ("music", "great_work:music"),
-            ("relic", "great_work:relic"),
-            ("religious_art", "great_work:religious_art"),
-            ("writing", "great_work:writing"),
-        ] {
-            let count = if player.counters.is_empty() {
-                0
-            } else {
-                player.counters.get(counter).copied().unwrap_or(0).max(0) as usize
-            };
-            named_total += count;
-            available.push((kind, count));
-        }
         let legacy = if named_total == 0 {
             player.gp_claimed.get("artist").copied().unwrap_or(0).max(0) as usize * 3
         } else {
@@ -345,229 +488,250 @@ impl Game {
         if named_total == 0 && legacy == 0 && extra.is_none_or(|(_, count)| count == 0) {
             return BTreeMap::new();
         }
-        let slots = self.great_work_slots(pid);
-        let mut housed = BTreeMap::<u32, BTreeMap<String, usize>>::new();
-        if named_total == 0 && legacy > 0 {
-            // Pre-named-Great-Person saves represented each generic Artist as
-            // three works that matched the slots available at the time.
-            let mut ranked_slots: Vec<(usize, &(u32, String))> = slots
-                .iter()
-                .enumerate()
-                // Legacy generic Artists predate the universal Palace
-                // slot model and filled typed cultural-building slots.
-                .filter(|(_, (_, kind))| kind != "any")
-                .collect();
-            ranked_slots.sort_by_shared(
-                |(left_index, (left_city, left_kind)), (right_index, (right_city, right_kind))| {
-                    let left_value = self.great_work_tourism(pid, left_kind)
-                        * self.great_work_local_multiplier(&self.cities[left_city], left_kind);
-                    let right_value = self.great_work_tourism(pid, right_kind)
-                        * self.great_work_local_multiplier(&self.cities[right_city], right_kind);
-                    right_value
-                        .partial_cmp(&left_value)
-                        .unwrap_or(std::cmp::Ordering::Equal)
-                        .then_with(|| left_city.cmp(right_city))
-                        .then_with(|| left_index.cmp(right_index))
-                },
-            );
-            let mut occupied: BTreeSet<usize> = ranked_slots
-                .iter()
-                .take(legacy)
-                .map(|(index, _)| *index)
-                .collect();
-            for (_, (city, slot_kind)) in ranked_slots.into_iter().take(legacy) {
-                *housed
-                    .entry(*city)
-                    .or_default()
-                    .entry(slot_kind.clone())
-                    .or_insert(0) += 1;
-            }
-            if let Some((work, count)) = extra {
-                let compatible = |slot: &str| {
-                    work == slot
-                        || (matches!(work, "art" | "religious_art")
-                            && matches!(slot, "art" | "religious_art"))
-                };
-                for _ in 0..count {
-                    let destination = slots
-                        .iter()
-                        .enumerate()
-                        .find(|(index, (_, slot))| !occupied.contains(index) && compatible(slot))
-                        .or_else(|| {
-                            slots.iter().enumerate().find(|(index, (_, slot))| {
-                                !occupied.contains(index) && slot == "any"
-                            })
-                        });
-                    let Some((index, (city, _))) = destination else {
-                        break;
-                    };
-                    occupied.insert(index);
+        // Keep counts in lexical key order matching the old `BTreeMap<String, usize>`
+        // without allocating six `String` keys or walking B-tree nodes per lookup.
+        let mut available: Vec<(&str, usize)> = Vec::with_capacity(GREAT_WORK_COUNTERS.len() + 1);
+        for (kind, count) in [
+            ("art", counts[0]),
+            ("artifact", counts[1]),
+            ("music", counts[2]),
+            ("relic", counts[3]),
+            ("religious_art", counts[4]),
+            ("writing", counts[5]),
+        ] {
+            available.push((kind, count));
+        }
+        self.with_great_work_slots(pid, |slots| {
+            let mut housed = BTreeMap::<u32, BTreeMap<String, usize>>::new();
+            if named_total == 0 && legacy > 0 {
+                // Pre-named-Great-Person saves represented each generic Artist as
+                // three works that matched the slots available at the time.
+                let mut ranked_slots: Vec<(usize, &(u32, String))> = slots
+                    .iter()
+                    .enumerate()
+                    // Legacy generic Artists predate the universal Palace
+                    // slot model and filled typed cultural-building slots.
+                    .filter(|(_, (_, kind))| kind != "any")
+                    .collect();
+                ranked_slots.sort_by_shared(
+                    |(left_index, (left_city, left_kind)),
+                     (right_index, (right_city, right_kind))| {
+                        let left_value = self.great_work_tourism(pid, left_kind)
+                            * self.great_work_local_multiplier(&self.cities[left_city], left_kind);
+                        let right_value = self.great_work_tourism(pid, right_kind)
+                            * self
+                                .great_work_local_multiplier(&self.cities[right_city], right_kind);
+                        right_value
+                            .partial_cmp(&left_value)
+                            .unwrap_or(std::cmp::Ordering::Equal)
+                            .then_with(|| left_city.cmp(right_city))
+                            .then_with(|| left_index.cmp(right_index))
+                    },
+                );
+                let mut occupied: BTreeSet<usize> = ranked_slots
+                    .iter()
+                    .take(legacy)
+                    .map(|(index, _)| *index)
+                    .collect();
+                for (_, (city, slot_kind)) in ranked_slots.into_iter().take(legacy) {
                     *housed
                         .entry(*city)
                         .or_default()
-                        .entry(work.to_string())
+                        .entry(slot_kind.clone())
                         .or_insert(0) += 1;
                 }
+                if let Some((work, count)) = extra {
+                    let compatible = |slot: &str| {
+                        work == slot
+                            || (matches!(work, "art" | "religious_art")
+                                && matches!(slot, "art" | "religious_art"))
+                    };
+                    for _ in 0..count {
+                        let destination = slots
+                            .iter()
+                            .enumerate()
+                            .find(|(index, (_, slot))| {
+                                !occupied.contains(index) && compatible(slot)
+                            })
+                            .or_else(|| {
+                                slots.iter().enumerate().find(|(index, (_, slot))| {
+                                    !occupied.contains(index) && slot == "any"
+                                })
+                            });
+                        let Some((index, (city, _))) = destination else {
+                            break;
+                        };
+                        occupied.insert(index);
+                        *housed
+                            .entry(*city)
+                            .or_default()
+                            .entry(work.to_string())
+                            .or_insert(0) += 1;
+                    }
+                }
+                return housed;
             }
-            return housed;
-        }
-        let mut remaining = named_total;
-        if let Some((kind, count)) = extra {
-            remaining += count;
-            match available.binary_search_by_key(&kind, |(k, _)| *k) {
-                Ok(idx) => available[idx].1 += count,
-                Err(idx) => available.insert(idx, (kind, count)),
+            let mut remaining = named_total;
+            if let Some((kind, count)) = extra {
+                remaining += count;
+                match available.binary_search_by_key(&kind, |(k, _)| *k) {
+                    Ok(idx) => available[idx].1 += count,
+                    Err(idx) => available.insert(idx, (kind, count)),
+                }
             }
-        }
-        if slots.is_empty() || remaining == 0 {
-            return housed;
-        }
+            if slots.is_empty() || remaining == 0 {
+                return housed;
+            }
 
-        // ★★ EACH SLOT PRICED ONCE, NOT AT BOTH ENDS OF EVERY COMPARISON.
-        // This runs once per seat in every fresh memo scope that asks for a
-        // city's yields (2% of a site game and of a gene screen), and its
-        // sorts asked `great_work_local_multiplier` — a building-effect and a
-        // belief-effect read — twice per comparison, and the Tourism of a
-        // kind, which is the seat's and the same in every city, twice per
-        // comparison per open slot. Each is now asked once and the same
-        // comparator reads the kept number, so every comparison answers as
-        // before and every sort orders as before.
-        //
-        // Two passes are skipped outright, because neither can change what is
-        // housed: a kind with no work to place (nothing is taken from its
-        // candidates), and a sort whose candidates all receive a work anyway
-        // (`housed` and `used` are keyed, so the order they are filled in is
-        // not visible).
-        let mut used = vec![false; slots.len()];
-        let mut multiplier = vec![0.0; slots.len()];
-        let compatible = |work: &str, slot: &str| {
-            work == slot
-                || (matches!(work, "art" | "religious_art")
-                    && matches!(slot, "art" | "religious_art"))
-        };
-        for work in [
-            "relic",
-            "music",
-            "religious_art",
-            "art",
-            "artifact",
-            "writing",
-        ] {
-            let Ok(avail_idx) = available.binary_search_by_key(&work, |(k, _)| *k) else {
-                continue;
+            // ★★ EACH SLOT PRICED ONCE, NOT AT BOTH ENDS OF EVERY COMPARISON.
+            // This runs once per seat in every fresh memo scope that asks for a
+            // city's yields (2% of a site game and of a gene screen), and its
+            // sorts asked `great_work_local_multiplier` — a building-effect and a
+            // belief-effect read — twice per comparison, and the Tourism of a
+            // kind, which is the seat's and the same in every city, twice per
+            // comparison per open slot. Each is now asked once and the same
+            // comparator reads the kept number, so every comparison answers as
+            // before and every sort orders as before.
+            //
+            // Two passes are skipped outright, because neither can change what is
+            // housed: a kind with no work to place (nothing is taken from its
+            // candidates), and a sort whose candidates all receive a work anyway
+            // (`housed` and `used` are keyed, so the order they are filled in is
+            // not visible).
+            let mut used = vec![false; slots.len()];
+            let mut multiplier = vec![0.0; slots.len()];
+            let compatible = |work: &str, slot: &str| {
+                work == slot
+                    || (matches!(work, "art" | "religious_art")
+                        && matches!(slot, "art" | "religious_art"))
             };
-            let count = available[avail_idx].1;
-            if count == 0 {
-                continue;
+            for work in [
+                "relic",
+                "music",
+                "religious_art",
+                "art",
+                "artifact",
+                "writing",
+            ] {
+                let Ok(avail_idx) = available.binary_search_by_key(&work, |(k, _)| *k) else {
+                    continue;
+                };
+                let count = available[avail_idx].1;
+                if count == 0 {
+                    continue;
+                }
+                let mut candidates: Vec<usize> = slots
+                    .iter()
+                    .enumerate()
+                    .filter(|(index, (_, slot))| !used[*index] && compatible(work, slot))
+                    .map(|(index, _)| index)
+                    .collect();
+                if candidates.len() > count {
+                    for &index in &candidates {
+                        multiplier[index] =
+                            self.great_work_local_multiplier(&self.cities[&slots[index].0], work);
+                    }
+                    candidates.sort_by_shared(|left, right| {
+                        multiplier[*right]
+                            .partial_cmp(&multiplier[*left])
+                            .unwrap_or(std::cmp::Ordering::Equal)
+                            .then_with(|| slots[*left].0.cmp(&slots[*right].0))
+                            .then_with(|| left.cmp(right))
+                    });
+                }
+                for index in candidates.into_iter().take(count) {
+                    used[index] = true;
+                    *housed
+                        .entry(slots[index].0)
+                        .or_default()
+                        .entry(work.to_string())
+                        .or_insert(0) += 1;
+                    available[avail_idx].1 -= 1;
+                    remaining -= 1;
+                }
             }
-            let mut candidates: Vec<usize> = slots
+            if remaining == 0 {
+                return housed;
+            }
+
+            let mut any_slots: Vec<usize> = slots
                 .iter()
                 .enumerate()
-                .filter(|(index, (_, slot))| !used[*index] && compatible(work, slot))
+                .filter(|(index, (_, slot))| !used[*index] && slot == "any")
                 .map(|(index, _)| index)
                 .collect();
-            if candidates.len() > count {
-                for &index in &candidates {
-                    multiplier[index] =
-                        self.great_work_local_multiplier(&self.cities[&slots[index].0], work);
+            if any_slots.is_empty() {
+                return housed;
+            }
+            any_slots.sort_by_key_shared(|index| (slots[*index].0, *index));
+            let mut kind_tourism: Vec<(&str, f64)> = Vec::new();
+            for index in any_slots {
+                if remaining == 0 {
+                    break;
                 }
-                candidates.sort_by_shared(|left, right| {
-                    multiplier[*right]
-                        .partial_cmp(&multiplier[*left])
-                        .unwrap_or(std::cmp::Ordering::Equal)
-                        .then_with(|| slots[*left].0.cmp(&slots[*right].0))
-                        .then_with(|| left.cmp(right))
-                });
-            }
-            for index in candidates.into_iter().take(count) {
-                used[index] = true;
-                *housed
-                    .entry(slots[index].0)
-                    .or_default()
-                    .entry(work.to_string())
-                    .or_insert(0) += 1;
-                available[avail_idx].1 -= 1;
-                remaining -= 1;
-            }
-        }
-        if remaining == 0 {
-            return housed;
-        }
-
-        let mut any_slots: Vec<usize> = slots
-            .iter()
-            .enumerate()
-            .filter(|(index, (_, slot))| !used[*index] && slot == "any")
-            .map(|(index, _)| index)
-            .collect();
-        if any_slots.is_empty() {
-            return housed;
-        }
-        any_slots.sort_by_key_shared(|index| (slots[*index].0, *index));
-        let mut kind_tourism: Vec<(&str, f64)> = Vec::new();
-        for index in any_slots {
-            if remaining == 0 {
-                break;
-            }
-            let city = &self.cities[&slots[index].0];
-            let mut live_count = 0usize;
-            let mut only_idx = 0usize;
-            for (idx, (_, count)) in available.iter().enumerate() {
-                if *count > 0 {
-                    live_count += 1;
-                    only_idx = idx;
-                }
-            }
-            let best_idx = match live_count {
-                0 => None,
-                // One kind left: `max_by` hands it back without comparing.
-                1 => Some(only_idx),
-                _ => {
-                    let mut best: Option<(usize, &str, f64)> = None;
-                    for (idx, &(kind, count)) in available.iter().enumerate() {
-                        if count == 0 {
-                            continue;
-                        }
-                        let tourism = match kind_tourism.iter().find(|(known, _)| *known == kind) {
-                            Some((_, tourism)) => *tourism,
-                            None => {
-                                let tourism = self.great_work_tourism(pid, kind);
-                                kind_tourism.push((kind, tourism));
-                                tourism
-                            }
-                        };
-                        let value = tourism * self.great_work_local_multiplier(city, kind);
-                        let better = match best {
-                            None => true,
-                            Some((_, best_kind, best_value)) => {
-                                match value
-                                    .partial_cmp(&best_value)
-                                    .unwrap_or(std::cmp::Ordering::Equal)
-                                    .then_with(|| best_kind.cmp(kind))
-                                {
-                                    std::cmp::Ordering::Greater | std::cmp::Ordering::Equal => true,
-                                    std::cmp::Ordering::Less => false,
-                                }
-                            }
-                        };
-                        if better {
-                            best = Some((idx, kind, value));
-                        }
+                let city = &self.cities[&slots[index].0];
+                let mut live_count = 0usize;
+                let mut only_idx = 0usize;
+                for (idx, (_, count)) in available.iter().enumerate() {
+                    if *count > 0 {
+                        live_count += 1;
+                        only_idx = idx;
                     }
-                    best.map(|(idx, _, _)| idx)
                 }
-            };
-            let Some(best_idx) = best_idx else { break };
-            let kind = available[best_idx].0;
-            available[best_idx].1 -= 1;
-            remaining -= 1;
-            *housed
-                .entry(city.id)
-                .or_default()
-                .entry(kind.to_string())
-                .or_insert(0) += 1;
-        }
-        housed
+                let best_idx = match live_count {
+                    0 => None,
+                    // One kind left: `max_by` hands it back without comparing.
+                    1 => Some(only_idx),
+                    _ => {
+                        let mut best: Option<(usize, &str, f64)> = None;
+                        for (idx, &(kind, count)) in available.iter().enumerate() {
+                            if count == 0 {
+                                continue;
+                            }
+                            let tourism =
+                                match kind_tourism.iter().find(|(known, _)| *known == kind) {
+                                    Some((_, tourism)) => *tourism,
+                                    None => {
+                                        let tourism = self.great_work_tourism(pid, kind);
+                                        kind_tourism.push((kind, tourism));
+                                        tourism
+                                    }
+                                };
+                            let value = tourism * self.great_work_local_multiplier(city, kind);
+                            let better = match best {
+                                None => true,
+                                Some((_, best_kind, best_value)) => {
+                                    match value
+                                        .partial_cmp(&best_value)
+                                        .unwrap_or(std::cmp::Ordering::Equal)
+                                        .then_with(|| best_kind.cmp(kind))
+                                    {
+                                        std::cmp::Ordering::Greater | std::cmp::Ordering::Equal => {
+                                            true
+                                        }
+                                        std::cmp::Ordering::Less => false,
+                                    }
+                                }
+                            };
+                            if better {
+                                best = Some((idx, kind, value));
+                            }
+                        }
+                        best.map(|(idx, _, _)| idx)
+                    }
+                };
+                let Some(best_idx) = best_idx else { break };
+                let kind = available[best_idx].0;
+                available[best_idx].1 -= 1;
+                remaining -= 1;
+                *housed
+                    .entry(city.id)
+                    .or_default()
+                    .entry(kind.to_string())
+                    .or_insert(0) += 1;
+            }
+            housed
+        })
     }
 
     /// Housing Great Works assigns them across every city the player owns, and
@@ -603,15 +767,12 @@ impl Game {
             }
         }
         let player = &self.players[pid];
-        if player.gp_claimed.get("artist").copied().unwrap_or(0) <= 0
-            && GREAT_WORK_COUNTERS
-                .iter()
-                .all(|(_, counter)| player.counters.get(*counter).copied().unwrap_or(0) <= 0)
-        {
+        let (counts, named_total) = Self::standard_great_work_counts(player);
+        if named_total == 0 && player.gp_claimed.get("artist").copied().unwrap_or(0) <= 0 {
             // With no named or legacy works, slots cannot change the answer.
             return BTreeMap::new();
         }
-        self.housed_great_works_with_extra(pid, None)
+        self.housed_great_works_with_counts(pid, counts, named_total, None)
     }
 
     /// Tourism generated specifically by Relics and Holy Cities. Keeping this

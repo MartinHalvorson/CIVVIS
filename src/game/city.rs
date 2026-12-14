@@ -2748,6 +2748,23 @@ impl Game {
         Some(kept)
     }
 
+    /// Single-city lookup into `pid`'s kept luxury split without cloning the
+    /// whole `BTreeMap` when no audit is running.
+    pub(in crate::game) fn kept_luxury_for_city(&self, pid: usize, cid: u32) -> Option<i64> {
+        let held = self.kept_derivations_for(pid)?;
+        let memo = &self.query_memo;
+        if memo.audits_rival_yields.get() {
+            return self
+                .kept_luxury_split(pid)
+                .map(|kept| kept.get(&cid).copied().unwrap_or(0));
+        }
+        let borrowed = held.borrow();
+        let kept = borrowed.luxuries.get(&pid)?;
+        memo.kept_luxuries_reused
+            .set(memo.kept_luxuries_reused.get() + 1);
+        Some(kept.get(&cid).copied().unwrap_or(0))
+    }
+
     /// Keep `pid`'s luxury split, if anything is being kept for it right now.
     pub(in crate::game) fn keep_luxury_split(&self, pid: usize, split: &BTreeMap<u32, i64>) {
         if let Some(held) = self.kept_derivations_for(pid) {

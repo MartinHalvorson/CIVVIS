@@ -385,30 +385,48 @@ impl AdvancedAi {
     /// opt-in defence gene: it prevents the exposed city from being founded,
     /// while preserving fog honesty and the frozen legacy controller.
     pub(super) fn city_state_settlement_exclusion(&self, g: &Game, pid: usize) -> BTreeSet<Pos> {
+        let bits = self.city_state_settlement_exclusion_bits(g, pid);
+        g.map.tiles.positions(&bits).collect()
+    }
+
+    pub(super) fn city_state_settlement_exclusion_bits(&self, g: &Game, pid: usize) -> TileBits {
+        let mut bits = TileBits::with_capacity(g.map.tiles.len());
         if !self.settlement_safety {
-            return BTreeSet::new();
+            return bits;
         }
         let Some(explored) = g.players.get(pid).map(|player| &player.explored) else {
-            return BTreeSet::new();
+            return bits;
         };
-        let mut excluded = g
-            .cities
-            .values()
-            .filter(|city| {
-                city.owner != pid
-                    && explored.contains(&city.pos)
-                    && g.players.get(city.owner).is_some_and(|player| {
-                        player.alive && player.is_minor && !player.is_barbarian
-                    })
-            })
-            .flat_map(|city| g.wdisk(city.pos, CITY_STATE_SETTLEMENT_BUFFER))
-            .collect::<BTreeSet<_>>();
-        if !excluded.is_empty() {
-            for site in self.air_resource_settlement_sites(g, pid, &excluded) {
-                excluded.remove(&site);
+        let mut any = false;
+        for city in g.cities.values() {
+            if city.owner != pid
+                && explored.contains(&city.pos)
+                && g.players
+                    .get(city.owner)
+                    .is_some_and(|player| player.alive && player.is_minor && !player.is_barbarian)
+            {
+                g.map
+                    .for_each_disk(city.pos, CITY_STATE_SETTLEMENT_BUFFER, |pos| {
+                        if let Some(index) = g.map.tiles.index_of(pos) {
+                            bits.insert(index);
+                            any = true;
+                        }
+                    });
             }
         }
-        excluded
+        if any
+            && self.air_surge_enabled()
+            && self.active_victory_target(g) == Some(VictoryTarget::Domination)
+            && self.air_resource_shortfall(g, pid).is_some()
+        {
+            let excluded: BTreeSet<Pos> = g.map.tiles.positions(&bits).collect();
+            for site in self.air_resource_settlement_sites(g, pid, &excluded) {
+                if let Some(index) = g.map.tiles.index_of(site) {
+                    bits.remove(index);
+                }
+            }
+        }
+        bits
     }
 
     pub(super) fn settlement_route_risk(
@@ -675,22 +693,22 @@ impl AdvancedAi {
         let (city_exclusion, city_state_exclusion) = exclusions.get_or_insert_with(|| {
             (
                 founding_exclusions(&g.map, g.cities.values().map(|city| city.pos)),
-                tile_bits(g, self.city_state_settlement_exclusion(g, pid)),
+                self.city_state_settlement_exclusion_bits(g, pid),
             )
         });
         // Read the slot once for both exclusions and the tile. A host can
         // also refuse a site that the map and the founding distance allow.
+        // Mark eligible slots into a word-tracked bitset (or scan `tiles`
+        // directly when `radius` covers the whole flat map) so we never
+        // allocate or quicksort a full `wdisk` vector.
         let tiles = g.map.tiles.values().as_slice();
         let has_blocked_sites = !g.blocked_city_sites.is_empty();
-        let mut eligible = g.wdisk(from, radius).into_iter().filter(|&pos| {
-            let Some(index) = g.map.tiles.index_of(pos) else {
-                return false;
-            };
+        let is_eligible_index = |index: usize| -> bool {
             if city_exclusion.contains(index) || city_state_exclusion.contains(index) {
                 return false;
             }
             let tile = &tiles[index];
-            (!has_blocked_sites || !g.blocked_city_sites.contains(&pos))
+            (!has_blocked_sites || !g.blocked_city_sites.contains(&tile.pos))
                 && !g.rules.is_water(tile)
                 && g.rules.is_passable(tile)
                 && !g.tile_is_natural_wonder(tile)
@@ -698,7 +716,75 @@ impl AdvancedAi {
                     // A tile can name a city absent from the current table.
                     g.cities.get(&cid).is_some_and(|city| city.owner == pid)
                 })
-        });
+        };
+        let eligible_positions: Vec<Pos> = if radius < 0 {
+            Vec::new()
+        } else if g.map.sphere().is_none()
+            && radius >= g.map.width.saturating_add(g.map.height)
+            && g.map.tiles.index_of(from).is_some()
+        {
+            (0..tiles.len())
+                .filter(|&index| is_eligible_index(index))
+                .map(|index| tiles[index].pos)
+                .collect()
+        } else {
+            thread_local! {
+                static SETTLE_ELIGIBLE_WORDS: std::cell::RefCell<Vec<u64>> =
+                    const { std::cell::RefCell::new(Vec::new()) };
+            }
+            let word_count = tiles.len().div_ceil(64);
+            SETTLE_ELIGIBLE_WORDS.with(|cell| {
+                let mut words = cell.borrow_mut();
+                if words.len() < word_count {
+                    words.resize(word_count, 0);
+                }
+                let mut min_word = word_count;
+                let mut max_word = 0usize;
+                g.map.for_each_disk(from, radius, |pos| {
+                    let Some(index) = g.map.tiles.index_of(pos) else {
+                        return;
+                    };
+                    let w = index >> 6;
+                    let bit = 1u64 << (index & 63);
+                    if (words[w] & bit) != 0 {
+                        return;
+                    }
+                    if is_eligible_index(index) {
+                        words[w] |= bit;
+                        if w < min_word {
+                            min_word = w;
+                        }
+                        if w > max_word {
+                            max_word = w;
+                        }
+                    }
+                });
+                if min_word > max_word {
+                    return Vec::new();
+                }
+                let mut out = Vec::new();
+                for (word_idx, word) in words
+                    .iter_mut()
+                    .enumerate()
+                    .take(max_word + 1)
+                    .skip(min_word)
+                {
+                    let mut bits = *word;
+                    if bits == 0 {
+                        continue;
+                    }
+                    *word = 0;
+                    let base = word_idx << 6;
+                    while bits != 0 {
+                        let tz = bits.trailing_zeros() as usize;
+                        out.push(tiles[base + tz].pos);
+                        bits &= bits - 1;
+                    }
+                }
+                out
+            })
+        };
+        let mut eligible = eligible_positions.into_iter();
         // The seat's kept prefilter scores, valid for this board and economy;
         // see `settlement_prefilter_memo`. Released before any site is valued.
         let mut kept_prefilter = prefilter_limit.map(|_| self.settlement_prefilter_memo(g, pid));
@@ -1472,7 +1558,9 @@ impl AdvancedAi {
                             if scratch.rejected[next_idx_u] == gen {
                                 continue;
                             }
-                            if g.wdist(start, next) > radius || !g.class_can_enter(class, next) {
+                            if g.wdist_capped(start, next, radius) > radius
+                                || !g.class_can_enter(class, next)
+                            {
                                 scratch.rejected[next_idx_u] = gen;
                                 continue;
                             }
@@ -4264,19 +4352,6 @@ fn settlement_shortlist(ranked: &mut [(Pos, f64)], limit: Option<usize>) -> usiz
     }
     ranked[..n].sort_by_shared(prefilter_order);
     n
-}
-
-/// `positions` as one bit per tile, for a scan that asks membership plot by
-/// plot. A position with no tile has no index and is left out; nothing asks
-/// about one.
-fn tile_bits(g: &Game, positions: impl IntoIterator<Item = Pos>) -> TileBits {
-    let mut bits = TileBits::with_capacity(g.map.tiles.len());
-    for pos in positions {
-        if let Some(index) = g.map.tiles.index_of(pos) {
-            bits.insert(index);
-        }
-    }
-    bits
 }
 
 #[cfg(test)]

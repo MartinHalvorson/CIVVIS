@@ -41,16 +41,20 @@
 //! the host's. `CIVVIS_TRIAL_REACH_AUDIT=1` re-reads every kept answer and
 //! reports any that differ, which is how a missing read gets named.
 
-use std::collections::BTreeMap;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 use super::super::battle_planner::{
     fresh_turn_stands, hostile_in_field, mirrored_board, strike_reach_from, strike_reach_of,
     strike_reach_reading, widen_to_the_second_turn, DangerField,
 };
 use crate::ai::BasicAi;
+use crate::fast_map::FastMap;
 use crate::game::Game;
 use crate::Pos;
+
+thread_local! {
+    static READS_SCRATCH: std::cell::RefCell<Vec<u64>> = const { std::cell::RefCell::new(Vec::new()) };
+}
 
 fn audit_enabled() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
@@ -60,9 +64,13 @@ fn audit_enabled() -> bool {
 /// What one reading of a hostile read off the board.
 #[derive(Clone)]
 struct Reads {
-    /// Every relaxed tile and the ring around it, ascending: where a unit
-    /// that differs can change the answer.
-    tiles: Vec<Pos>,
+    /// Trimmed bitset slice over `TileGrid` indices (`base_word..base_word + words.len()`)
+    /// marking every relaxed tile and its neighbours without allocating or sorting
+    /// a `Vec<Pos>` per stand.
+    base_word: usize,
+    words: Box<[u64]>,
+    /// Rare off-grid fallback for positions outside `TileGrid::index_of`.
+    extra: Vec<Pos>,
     centre: Pos,
     /// How far from `centre` a map write can change the answer.
     radius: i32,
@@ -70,30 +78,81 @@ struct Reads {
 
 impl Reads {
     fn of(g: &Game, centre: Pos, relaxed: &[Pos], range: i32) -> Self {
-        let farthest = relaxed
-            .iter()
-            .map(|tile| g.wdist(centre, *tile))
-            .max()
-            .unwrap_or(0);
-        let mut tiles = Vec::with_capacity(relaxed.len() * 7);
-        for tile in relaxed {
-            tiles.push(*tile);
-            tiles.extend(g.nbrs(*tile));
-        }
-        tiles.sort_unstable();
-        tiles.dedup();
+        let mut farthest = 0i32;
+        let word_count = g.map.tiles.len().div_ceil(64);
+        let mut extra = Vec::new();
+        let (base_word, words) = READS_SCRATCH.with(|cell| {
+            let mut scratch = cell.borrow_mut();
+            if scratch.len() < word_count {
+                scratch.resize(word_count, 0);
+            }
+            let mut min_word = usize::MAX;
+            let mut max_word = 0usize;
+            let mut mark = |idx: usize| {
+                let w = idx >> 6;
+                scratch[w] |= 1u64 << (idx & 63);
+                if w < min_word {
+                    min_word = w;
+                }
+                if w > max_word {
+                    max_word = w;
+                }
+            };
+            for &tile in relaxed {
+                let d = g.wdist(centre, tile);
+                if d > farthest {
+                    farthest = d;
+                }
+                if let Some(idx) = g.map.tiles.index_of(tile) {
+                    mark(idx);
+                    for &ni in g.map.neighbor_indices(idx).as_slice() {
+                        mark(ni as usize);
+                    }
+                } else {
+                    extra.push(tile);
+                    for neighbor in g.nbrs(tile) {
+                        if let Some(ni) = g.map.tiles.index_of(neighbor) {
+                            mark(ni);
+                        } else {
+                            extra.push(neighbor);
+                        }
+                    }
+                }
+            }
+            if min_word == usize::MAX {
+                (0, Box::<[u64]>::default())
+            } else {
+                let slice = scratch[min_word..=max_word].to_vec().into_boxed_slice();
+                scratch[min_word..=max_word].fill(0);
+                (min_word, slice)
+            }
+        });
         Reads {
-            tiles,
+            base_word,
+            words,
+            extra,
             centre,
             radius: farthest + range.max(1) + 1,
         }
     }
 
+    #[inline]
+    fn contains(&self, g: &Game, tile: Pos) -> bool {
+        if let Some(idx) = g.map.tiles.index_of(tile) {
+            let w = idx >> 6;
+            if w >= self.base_word {
+                if let Some(&word) = self.words.get(w - self.base_word) {
+                    if (word >> (idx & 63)) & 1 != 0 {
+                        return true;
+                    }
+                }
+            }
+        }
+        !self.extra.is_empty() && self.extra.contains(&tile)
+    }
+
     fn hold(&self, g: &Game, change: &Change) -> bool {
-        change
-            .units
-            .iter()
-            .all(|tile| self.tiles.binary_search(tile).is_err())
+        change.units.iter().all(|&tile| !self.contains(g, tile))
             && change
                 .written
                 .iter()
@@ -112,8 +171,8 @@ struct Change {
 /// One hostile, read on the base board.
 struct Hostile {
     /// `Game::attack_reach` and `strike_reach_of`: what `with_reach` reads.
-    flood: Vec<Pos>,
-    strike: Vec<Pos>,
+    flood: Arc<[Pos]>,
+    strike: Arc<[Pos]>,
     first: Reads,
     /// Its second turn, by piece. Filled the first time a trial asks.
     second: Option<SecondTurn>,
@@ -129,7 +188,7 @@ struct SecondTurn {
     stands: Vec<Pos>,
     stands_read: Reads,
     /// `strike_reach_from` each stand, and what it read.
-    from: BTreeMap<Pos, (Vec<Pos>, Reads)>,
+    from: FastMap<Pos, (Vec<Pos>, Reads)>,
 }
 
 /// The hostiles' reaches on the board a retreat loop starts from, kept for
@@ -137,14 +196,14 @@ struct SecondTurn {
 pub(super) struct TrialReach {
     pid: usize,
     base: Game,
-    /// `base`, for standing hostiles on their second-turn stands.
-    probe: Game,
+    /// `base`, lazily cloned on the first second-turn query.
+    probe: Option<Game>,
     stamp: (u32, u64, u64),
     chain: u64,
     keep: bool,
     /// `None` for a hostile that is read fresh on every trial (an air unit,
     /// or one the base board does not hold).
-    hostiles: BTreeMap<u32, Option<Hostile>>,
+    hostiles: FastMap<u32, Option<Hostile>>,
     /// How many hostile reaches a trial kept (first and second turn).
     #[cfg(test)]
     pub(super) kept: usize,
@@ -155,11 +214,11 @@ impl TrialReach {
         Self {
             pid,
             base: g.speculative_clone(),
-            probe: g.speculative_clone(),
+            probe: None,
             stamp: Self::stamp(g),
             chain: g.map.tiles.write_chain(),
             keep: !mirrored_board(g, pid),
-            hostiles: BTreeMap::new(),
+            hostiles: FastMap::default(),
             #[cfg(test)]
             kept: 0,
         }
@@ -239,8 +298,8 @@ impl TrialReach {
         relaxed.push(unit.pos);
         let strike = strike_reach_reading(g, self.pid, id, Some(&mut relaxed));
         Some(Hostile {
-            flood,
-            strike,
+            flood: Arc::from(flood),
+            strike: Arc::from(strike),
             first: Reads::of(g, unit.pos, &relaxed, g.unit_attack_range(id)),
             second: None,
         })
@@ -258,19 +317,20 @@ impl TrialReach {
         } = self;
         let hostile = hostiles.get_mut(&id)?.as_mut()?;
         if hostile.second.is_none() {
+            let probe = probe.get_or_insert_with(|| base.speculative_clone());
             let centre = base.units[&id].pos;
             let range = base.unit_attack_range(id);
             let mut relaxed = Vec::new();
             let stands = fresh_turn_stands(probe, id, Some(&mut relaxed));
             let stands_read = Reads::of(base, centre, &relaxed, range);
-            let from = stands
-                .iter()
-                .map(|stand| {
-                    let mut read = Vec::new();
-                    let strike = strike_reach_from(probe, *pid, id, *stand, Some(&mut read));
-                    (*stand, (strike, Reads::of(base, *stand, &read, range)))
-                })
-                .collect();
+            let mut read = Vec::new();
+            let mut from = FastMap::default();
+            from.reserve(stands.len());
+            for &stand in &stands {
+                read.clear();
+                let strike = strike_reach_from(probe, *pid, id, stand, Some(&mut read));
+                from.insert(stand, (strike, Reads::of(base, stand, &read, range)));
+            }
             hostile.second = Some(SecondTurn {
                 stands,
                 stands_read,
@@ -298,13 +358,18 @@ impl TrialReach {
                 hostile
                     .first
                     .hold(trial, change)
-                    .then(|| (hostile.flood.clone(), hostile.strike.clone()))
+                    .then(|| (Arc::clone(&hostile.flood), Arc::clone(&hostile.strike)))
             });
-            let fresh = || (trial.attack_reach(id), strike_reach_of(trial, pid, id));
+            let fresh = || {
+                (
+                    Arc::<[Pos]>::from(trial.attack_reach(id)),
+                    Arc::<[Pos]>::from(strike_reach_of(trial, pid, id)),
+                )
+            };
             let (flood, strike) = match kept {
                 Some(kept) if audit_enabled() => {
                     let fresh = fresh();
-                    if fresh != kept {
+                    if fresh.0.as_ref() != kept.0.as_ref() || fresh.1.as_ref() != kept.1.as_ref() {
                         eprintln!(
                             "trial-reach: STALE first-turn reach, seat {pid} hostile {id} turn {}: \
                              kept flood {} strike {}, fresh flood {} strike {}",
@@ -328,7 +393,7 @@ impl TrialReach {
             };
             hostiles.push((id, flood, Some(strike)));
         }
-        DangerField::from_hostiles(trial, pid, hostiles)
+        DangerField::from_shared_hostiles(trial, pid, hostiles)
     }
 
     /// `DangerField::second_turn(trial, pid)`, from `first` (this trial's

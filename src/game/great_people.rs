@@ -36,11 +36,12 @@ impl Game {
                 .map_or(&[][..], Vec::as_slice);
             let mut current = None;
             let mut stale = false;
-            for id in people {
-                if self.retired_great_people.contains(id.as_str()) {
+            let has_retired = !self.retired_great_people.is_empty();
+            for &id in people {
+                if has_retired && self.retired_great_people.contains(id.as_str()) {
                     continue;
                 }
-                match rules.great_people.get(*id) {
+                match rules.great_people.get_interned(id) {
                     Some(spec) => current = Some((id.as_str(), spec)),
                     None => stale = true,
                 }
@@ -139,11 +140,12 @@ impl Game {
     /// ruleset has no named entry for a point type.
     pub fn gp_cost(&self, pid: usize, kind: &str) -> f64 {
         if let Some((id, person)) = self.current_great_person(kind) {
-            return self
-                .great_person_offer_costs
-                .get(id)
-                .copied()
-                .unwrap_or_else(|| self.great_person_market_cost(person));
+            if !self.great_person_offer_costs.is_empty() {
+                if let Some(&cost) = self.great_person_offer_costs.get(id) {
+                    return cost;
+                }
+            }
+            return self.great_person_market_cost(person);
         }
         let n = self.players[pid].gp_claimed.get(kind).copied().unwrap_or(0);
         60.0 * (1u64 << n.min(6) as u64) as f64
@@ -1415,23 +1417,14 @@ impl Game {
     }
 
     pub(crate) fn can_house_great_works(&self, pid: usize, kind: &str, additional: usize) -> bool {
+        if self.query_memo.gw_housing.borrow().is_none() {
+            return self.can_house_great_works_fast(pid, kind, additional);
+        }
         crate::game::remembered(
             &self.query_memo.gw_housing,
             (pid, kind.to_string(), additional),
-            || self.can_house_great_works_uncached(pid, kind, additional),
+            || self.can_house_great_works_fast(pid, kind, additional),
         )
-    }
-
-    fn can_house_great_works_uncached(&self, pid: usize, kind: &str, additional: usize) -> bool {
-        let count = |allocation: &BTreeMap<u32, BTreeMap<String, usize>>| {
-            allocation
-                .values()
-                .flat_map(|works| works.values())
-                .sum::<usize>()
-        };
-        let before = count(&self.housed_great_works(pid));
-        count(&self.housed_great_works_with_extra(pid, Some((kind, additional))))
-            == before + additional
     }
 
     /// Great People are recruited and retired immediately in this rules

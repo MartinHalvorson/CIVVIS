@@ -672,7 +672,7 @@ impl HostileReach {
     }
 }
 
-type SharedHostile = (u32, Arc<[Pos]>, Option<Arc<[Pos]>>);
+pub(super) type SharedHostile = (u32, Arc<[Pos]>, Option<Arc<[Pos]>>);
 
 #[derive(Clone, Copy)]
 struct HostileStructure {
@@ -933,6 +933,7 @@ impl DangerField {
     /// The field over hostiles whose reaches the caller already holds, each
     /// `(id, flood, strike)` exactly as [`Self::with_reach`] reads them on
     /// `g` (`strike` is `None` without `strike-reach`), in `g.units` order.
+    #[cfg(test)]
     pub(super) fn from_hostiles(
         g: &Game,
         pid: usize,
@@ -945,7 +946,7 @@ impl DangerField {
         Self::from_shared_hostiles(g, pid, shared)
     }
 
-    fn from_shared_hostiles(g: &Game, pid: usize, hostiles: Vec<SharedHostile>) -> Self {
+    pub(super) fn from_shared_hostiles(g: &Game, pid: usize, hostiles: Vec<SharedHostile>) -> Self {
         let probe = g.speculative_clone();
         let mut reaches = Vec::with_capacity(hostiles.len());
         let mut floods = crate::fast_map::FastMap::default();

@@ -17,6 +17,7 @@ use super::*;
 use crate::shared_sort::SharedSort;
 
 struct VisibilityNames {
+    mountain: Name,
     forest: Name,
     jungle: Name,
     encampment: Name,
@@ -31,6 +32,7 @@ impl VisibilityNames {
     fn get() -> &'static Self {
         static NAMES: OnceLock<VisibilityNames> = OnceLock::new();
         NAMES.get_or_init(|| Self {
+            mountain: crate::name!("mountain"),
             forest: crate::name!("forest"),
             jungle: crate::name!("jungle"),
             encampment: crate::name!("encampment"),
@@ -40,6 +42,16 @@ impl VisibilityNames {
             destroyer: crate::name!("destroyer"),
         })
     }
+}
+
+/// The six unit axial step vectors in counter-clockwise order so adjacent pairs
+/// `(RING1_DIRS[k], RING1_DIRS[(k + 1) % 6])` span the six diagonal ring-2 rays
+/// and `2 * RING1_DIRS[k]` span the six straight ring-2 rays.
+pub(super) const RING1_DIRS: [Pos; 6] = [(1, 0), (1, -1), (0, -1), (-1, 0), (-1, 1), (0, 1)];
+
+thread_local! {
+    static FRESH_VIS_SCRATCH: std::cell::RefCell<Vec<Pos>> = const { std::cell::RefCell::new(Vec::new()) };
+    static IN_SIGHT_SCRATCH: std::cell::RefCell<Vec<u32>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
 /// Every city, then every unit, as `(owner, tile index)`.
@@ -235,6 +247,11 @@ impl Game {
         let Some(index) = self.map.tiles.index_of(pos) else {
             return 0;
         };
+        self.sight_height_via_index(heights, index)
+    }
+
+    #[inline]
+    fn sight_height_via_index(&self, heights: &mut HeightField, index: usize) -> i32 {
         let tiles = heights.tiles;
         if let Some(cache) = HeightField::table(tiles, &mut heights.sight) {
             if cache[index] != HeightField::UNKNOWN {
@@ -259,6 +276,16 @@ impl Game {
         let Some(index) = self.map.tiles.index_of(pos) else {
             return 0;
         };
+        self.blocker_height_via_index(heights, index, see_through_woods)
+    }
+
+    #[inline]
+    fn blocker_height_via_index(
+        &self,
+        heights: &mut HeightField,
+        index: usize,
+        see_through_woods: bool,
+    ) -> i32 {
         let tiles = heights.tiles;
         let slot = if see_through_woods {
             &mut heights.open
@@ -283,8 +310,8 @@ impl Game {
     /// 1, everything else — including all water — 0. Elevation is a terrain
     /// property alone; no feature raises the ground a unit stands on.
     #[inline]
-    fn terrain_sight_level(tile: &Tile) -> i32 {
-        if tile.terrain == crate::name!("mountain") {
+    pub(super) fn terrain_sight_level(tile: &Tile) -> i32 {
+        if tile.terrain == VisibilityNames::get().mountain {
             2
         } else {
             i32::from(tile.hills)
@@ -293,12 +320,27 @@ impl Game {
 
     /// How high a viewer standing here looks out from — the shipped
     /// `SightModifier`, plus this ruleset's City Center/Encampment vantage.
+    #[inline]
     pub(super) fn see_from_level(&self, pos: Pos) -> i32 {
         let Some(index) = self.map.tiles.index_of(pos) else {
             return 0;
         };
         let tile = &self.map.tiles.values().as_slice()[index];
         Self::terrain_sight_level(tile) + self.district_viewpoint_bonus_at(index, tile)
+    }
+
+    #[inline]
+    pub(super) fn see_from_level_at(&self, index: usize, tile: &Tile) -> i32 {
+        Self::terrain_sight_level(tile) + self.district_viewpoint_bonus_at(index, tile)
+    }
+
+    #[inline]
+    pub(super) fn strike_target_height_at(&self, tile: &Tile) -> i32 {
+        let base = Self::terrain_sight_level(tile);
+        match tile.feature {
+            Some(_) => base + self.feature_sight_through_name(tile.feature),
+            None => base,
+        }
     }
 
     #[inline]
@@ -309,7 +351,12 @@ impl Game {
     }
 
     #[inline]
-    fn blocker_height_at(&self, index: usize, tile: &Tile, see_through_woods: bool) -> i32 {
+    pub(super) fn blocker_height_at(
+        &self,
+        index: usize,
+        tile: &Tile,
+        see_through_woods: bool,
+    ) -> i32 {
         let base = Self::terrain_sight_level(tile) + self.district_viewpoint_bonus_at(index, tile);
         let Some(feature) = tile.feature else {
             return base;
@@ -340,12 +387,6 @@ impl Game {
     fn feature_sight_through_name(&self, feature: Option<Name>) -> i32 {
         feature
             .and_then(|feature| self.rules.features.get_interned(feature))
-            .map_or(0, |feature| feature.sight_through)
-    }
-
-    fn feature_sight_through(&self, feature: Option<&str>) -> i32 {
-        feature
-            .and_then(|feature| self.rules.features.get(feature))
             .map_or(0, |feature| feature.sight_through)
     }
 
@@ -676,7 +717,7 @@ impl Game {
         // Read terrain directly instead of adding and removing the district
         // vantage, which repeats its lookup for every candidate ranged shot.
         let target_height = if let Some(tile) = self.map.get(to) {
-            Self::terrain_sight_level(tile) + self.feature_sight_through(tile.feature.as_deref())
+            self.strike_target_height_at(tile)
         } else {
             self.sight_height(to) - self.district_viewpoint_bonus(to)
         };
@@ -852,6 +893,99 @@ impl Game {
         flying: bool,
     ) -> TileBits {
         let mut visible = TileBits::with_capacity(self.map.tiles.len());
+        if radius < 0 {
+            return visible;
+        }
+        // Fast path for flat cylindrical/interior-rectangular maps when no
+        // target can wrap onto itself (`width > 2 * radius` and `width > 4`):
+        // Ring 0 and Ring 1 are unconditionally visible, Ring 2's 12 targets
+        // share only the 6 Ring-1 blockers (skipping target elevation reads
+        // whenever `min_blocker <= viewer_height`), and Ring 3+ calls
+        // `flat_line_is_clear` directly without `unwrapped_toward`.
+        let wraps = self.map.topology.wraps_east_west();
+        if !flying
+            && wraps
+            && self.map.sphere().is_none()
+            && !self.map.turns_over()
+            && self.map.width > 4
+            && self.map.width > radius.saturating_mul(2)
+            && self.map.tiles.index_of(from).is_some()
+        {
+            let tiles = &self.map.tiles;
+            let width = self.map.width;
+            let canon = |p: Pos| hex::canon(p, width);
+            if let Some(from_idx) = tiles.index_of(from) {
+                visible.insert(from_idx);
+            }
+            if radius == 0 {
+                return visible;
+            }
+            let mut ring1_blocker = [0i32; 6];
+            for (k, &(dq, dr)) in RING1_DIRS.iter().enumerate() {
+                let p = canon((from.0 + dq, from.1 + dr));
+                if let Some(idx) = tiles.index_of(p) {
+                    visible.insert(idx);
+                    if radius >= 2 {
+                        ring1_blocker[k] =
+                            self.blocker_height_via_index(heights, idx, see_through_woods);
+                    }
+                }
+            }
+            if radius == 1 {
+                return visible;
+            }
+            for k in 0..6 {
+                let (dq1, dr1) = RING1_DIRS[k];
+                let p_straight = canon((from.0 + dq1 * 2, from.1 + dr1 * 2));
+                if let Some(idx) = tiles.index_of(p_straight) {
+                    let b = ring1_blocker[k];
+                    if b <= viewer_height || b < self.sight_height_via_index(heights, idx) {
+                        visible.insert(idx);
+                    }
+                }
+                let next = if k == 5 { 0 } else { k + 1 };
+                let (dq2, dr2) = RING1_DIRS[next];
+                let p_diag = canon((from.0 + dq1 + dq2, from.1 + dr1 + dr2));
+                if let Some(idx) = tiles.index_of(p_diag) {
+                    let b = ring1_blocker[k].min(ring1_blocker[next]);
+                    if b <= viewer_height || b < self.sight_height_via_index(heights, idx) {
+                        visible.insert(idx);
+                    }
+                }
+            }
+            if radius == 2 {
+                return visible;
+            }
+            let row_lo = -from.1;
+            let row_hi = self.map.height - 1 - from.1;
+            for dq in -radius..=radius {
+                let lo = (-radius).max(-dq - radius).max(row_lo);
+                let hi = radius.min(-dq + radius).min(row_hi);
+                for dr in lo..=hi {
+                    let dist = dq.abs().max(dr.abs()).max((dq + dr).abs());
+                    if dist < 3 {
+                        continue;
+                    }
+                    let unwrapped = (from.0 + dq, from.1 + dr);
+                    let target = canon(unwrapped);
+                    if let Some(idx) = tiles.index_of(target) {
+                        let target_height = self.sight_height_via_index(heights, idx);
+                        if self.flat_line_is_clear(
+                            heights,
+                            from,
+                            unwrapped,
+                            dist,
+                            viewer_height,
+                            target_height,
+                            see_through_woods,
+                        ) {
+                            visible.insert(idx);
+                        }
+                    }
+                }
+            }
+            return visible;
+        }
         // Sight range is a hard cap in Civ VI. Elevation decides what a unit can
         // see *past*, never how far it can see: a Mountain outside a Settler's
         // three tiles stays dark until something walks close enough to it.
@@ -1199,10 +1333,89 @@ impl Game {
         pid: usize,
     ) {
         self.rebase_ray_cache(heights.stamp);
+        let names = VisibilityNames::get();
+        let audit = Self::ray_cache_audit_enabled();
+        let stamp = heights.stamp;
+        let grid = &self.map.tiles;
+        let tiles = grid.values().as_slice();
+        let mut cache = self.vision.borrow_mut();
         for unit in self.units.values() {
-            if unit.owner == pid {
-                self.union_unit_vision_ref(into, heights, unit);
+            if unit.owner != pid {
+                continue;
             }
+            let uid = unit.id;
+            let spec = &self.rules.units[unit.kind];
+            let origin = unit.air_patrol_pos.unwrap_or(unit.pos);
+            let has_promotions = !unit.promotions.is_empty();
+            let sight = spec.sight
+                + if has_promotions {
+                    self.promotion_effect(unit, names.sight) as i32
+                } else {
+                    0
+                };
+            let see_through_woods = {
+                let base = if spec.effects.is_empty() {
+                    0.0
+                } else {
+                    spec.effects
+                        .get_name(names.see_through_woods)
+                        .unwrap_or(0.0)
+                };
+                let promo = if has_promotions {
+                    self.promotion_effect(unit, names.see_through_woods)
+                } else {
+                    0.0
+                };
+                base + promo > 0.0
+            };
+            let flying = spec.domain.as_deref() == Some("air");
+            let viewer_height = grid
+                .index_of(origin)
+                .map_or(0, |idx| self.see_from_level_at(idx, &tiles[idx]));
+            let key = vision_key(&[
+                origin.0 as u64,
+                origin.1 as u64,
+                sight as u64,
+                viewer_height as u64,
+                see_through_woods as u64,
+                flying as u64,
+            ]);
+            if let Some(seen) = cache.lookup(stamp, uid, key) {
+                seen.add_to(into);
+                if audit {
+                    let kept = Arc::clone(seen.bits());
+                    drop(cache);
+                    let fresh = self.visible_tiles_from(
+                        heights,
+                        origin,
+                        sight,
+                        viewer_height,
+                        see_through_woods,
+                        flying,
+                    );
+                    assert!(
+                        *kept == fresh,
+                        "CIVVIS_RAY_CACHE_AUDIT: unit {uid}'s kept sight ray differs from a \
+                         fresh one on turn {}",
+                        self.turn
+                    );
+                    cache = self.vision.borrow_mut();
+                }
+                continue;
+            }
+            drop(cache);
+            let seen = self.rays_from(
+                heights,
+                origin,
+                sight,
+                viewer_height,
+                see_through_woods,
+                flying,
+            );
+            let seen = SharedSight::new(seen);
+            seen.add_to(into);
+            cache = self.vision.borrow_mut();
+            cache.put_shared(stamp, uid, key, seen);
         }
     }
 
@@ -1863,20 +2076,27 @@ impl Game {
             }
         }
         // TileGrid visits each position once in the same order as a
-        // BTreeSet. Keep that order for the snapshot and discovery events.
-        let fresh: Vec<Pos> = if has_reconciled && visible.is_subset_of(&under.covered) {
-            Vec::new()
-        } else {
+        // BTreeSet. Keep that order for the snapshot and discovery events,
+        // collecting in a single pass into a reused TLS buffer.
+        let mut fresh = FRESH_VIS_SCRATCH.with(|cell| std::mem::take(&mut *cell.borrow_mut()));
+        fresh.clear();
+        fresh.extend(
             self.map
                 .tiles
-                .positions_except(visible, has_reconciled.then_some(&under.covered))
-                .collect()
-        };
+                .positions_except(visible, has_reconciled.then_some(&under.covered)),
+        );
         let mutated = if !keeps_memory && fresh.is_empty() {
             false
         } else {
             self.refresh_visibility_snapshot_inner(pid, visible, &fresh, !marked_this_turn)
         };
+        fresh.clear();
+        FRESH_VIS_SCRATCH.with(|cell| {
+            let mut slot = cell.borrow_mut();
+            if fresh.capacity() > slot.capacity() {
+                *slot = fresh;
+            }
+        });
         // Record the world as it stands *after* the snapshot: taking one grows
         // what the seat has explored, which is itself part of the stamp the
         // next call will compute.
@@ -1893,11 +2113,9 @@ impl Game {
         if has_reconciled && marked_this_turn {
             under.covered.union_with(visible);
         } else {
-            under.covered.clear();
-            under.covered.union_with(visible);
+            under.covered.clone_from(visible);
         }
-        under.sight.clear();
-        under.sight.union_with(visible);
+        under.sight.clone_from(visible);
         if mutated {
             under.stamp = self.memory_stamp_with_world(pid, memory_world);
             under.tiles = self.tile_memory_stamp(pid);
@@ -1929,11 +2147,19 @@ impl Game {
         let mut extra_viewers: Option<BTreeSet<usize>> = None;
         let recorded = &self.players[pid].turn_units;
         let track_in_sight = !recorded.is_empty();
-        let mut in_sight: Vec<u32> = Vec::new();
+        let mut in_sight = IN_SIGHT_SCRATCH.with(|cell| std::mem::take(&mut *cell.borrow_mut()));
+        in_sight.clear();
         let mut changed: Vec<Unit> = Vec::new();
-        for unit in self.units.values().filter(|unit| unit.owner != pid) {
+        let tiles = &self.map.tiles;
+        for unit in self.units.values() {
+            if unit.owner == pid {
+                continue;
+            }
             let position = unit.air_patrol_pos.unwrap_or(unit.pos);
-            if !self.sees(visible, position) {
+            if !tiles
+                .index_of(position)
+                .is_some_and(|index| visible.contains(index))
+            {
                 continue;
             }
             let detected = self.unit_detected_by(unit, pid)
@@ -1952,7 +2178,6 @@ impl Game {
             }
         }
         debug_assert!(in_sight.windows(2).all(|pair| pair[0] < pair[1]));
-        let tiles = &self.map.tiles;
         let seat = &self.players[pid];
         let needs_retain = track_in_sight
             && seat.turn_units.iter().any(|(id, unit)| {
@@ -1965,6 +2190,13 @@ impl Game {
         let needs_visible_update = seat.turn_visible_bits.len != seat.turn_visible.len()
             || !visible.is_subset_of(&seat.turn_visible_bits.bits);
         if !needs_retain && changed.is_empty() && !needs_visible_update {
+            in_sight.clear();
+            IN_SIGHT_SCRATCH.with(|cell| {
+                let mut slot = cell.borrow_mut();
+                if in_sight.capacity() > slot.capacity() {
+                    *slot = in_sight;
+                }
+            });
             return;
         }
         let player = self.players.sight_mut(pid).memory();
@@ -1977,6 +2209,13 @@ impl Game {
                     || in_sight.binary_search(id).is_ok()
             });
         }
+        in_sight.clear();
+        IN_SIGHT_SCRATCH.with(|cell| {
+            let mut slot = cell.borrow_mut();
+            if in_sight.capacity() > slot.capacity() {
+                *slot = in_sight;
+            }
+        });
         if !changed.is_empty() {
             player
                 .turn_units
