@@ -1489,11 +1489,13 @@ struct PlayerFastEntry {
     epoch: u64,
     rules: Arc<Rules>,
     civ_idx: Option<usize>,
+    uses_civ6: bool,
     pantheon_idx: Option<usize>,
     gov_idx: Option<usize>,
     era: usize,
     tech_bits: u128,
     civic_bits: u128,
+    policy_key_mask: u64,
     policy_totals: Option<Vec<(Name, f64)>>,
 }
 /// Per-pid shared-vision viewer sets, beside the diplomacy epoch they were
@@ -4307,6 +4309,10 @@ mod city_roster {
         /// City identity, owner and location for fog memory and AI reach.
         /// Lives with the roster so even a whole-roster swap is safe.
         locations: std::cell::Cell<Option<u64>>,
+        /// Bitmask of owners holding at least one built wonder (`pid < 63` in
+        /// bit `pid`; any `pid >= 63` sets bit `63`). Invalidated alongside
+        /// every mutable roster access so wonderless seats skip all-city scans.
+        wonder_owners: std::cell::Cell<Option<u64>>,
         /// Bumped alongside every `invalidate()`, so a caller outside this
         /// module can tell "some city was exposed mutably since I last
         /// looked" without paying for a content fold. `Game::suzerain_of`
@@ -4324,6 +4330,7 @@ mod city_roster {
             *self.vision.get_mut() = None;
             *self.memory.get_mut() = None;
             *self.locations.get_mut() = None;
+            *self.wonder_owners.get_mut() = None;
             self.generation = self.generation.wrapping_add(1);
         }
 
@@ -4332,6 +4339,28 @@ mod city_roster {
         #[inline]
         pub(super) fn generation(&self) -> u64 {
             self.generation
+        }
+
+        /// Whether `pid` currently owns any city with at least one completed
+        /// world wonder. Cached in a single `u64` mask on the roster.
+        #[inline]
+        pub(crate) fn player_has_any_wonder(&self, pid: usize) -> bool {
+            let mask = match self.wonder_owners.get() {
+                Some(mask) => mask,
+                None => {
+                    let mut mask = 0u64;
+                    for city in self.map.values() {
+                        if !city.wonders.is_empty() {
+                            let bit = if city.owner < 63 { city.owner } else { 63 };
+                            mask |= 1u64 << bit;
+                        }
+                    }
+                    self.wonder_owners.set(Some(mask));
+                    mask
+                }
+            };
+            let bit = if pid < 63 { pid } else { 63 };
+            (mask & (1u64 << bit)) != 0
         }
 
         /// The folded city inputs to sight, rebuilt only after a mutation.
@@ -4346,6 +4375,18 @@ mod city_roster {
                 *self.vision.borrow_mut() = Some(Arc::clone(&stamps));
                 stamps
             })
+        }
+
+        /// Read `vision_stamps().geometry` without cloning and dropping the `Arc`.
+        #[inline]
+        pub(super) fn vision_geometry(&self) -> u64 {
+            if let Some(stamps) = self.vision.borrow().as_deref() {
+                return stamps.geometry;
+            }
+            let stamps = Arc::new(CityVisionStamps::build(&self.map));
+            let geometry = stamps.geometry;
+            *self.vision.borrow_mut() = Some(stamps);
+            geometry
         }
 
         /// `fold` over the roster, kept until a city is next exposed mutably.
@@ -4445,6 +4486,7 @@ mod city_roster {
                 vision: std::cell::RefCell::new(self.vision.borrow().clone()),
                 memory: std::cell::Cell::new(self.memory.get()),
                 locations: std::cell::Cell::new(self.locations.get()),
+                wonder_owners: std::cell::Cell::new(self.wonder_owners.get()),
                 generation: self.generation,
             }
         }
@@ -4453,6 +4495,7 @@ mod city_roster {
     impl std::ops::Deref for Cities {
         type Target = IdMap<City>;
 
+        #[inline]
         fn deref(&self) -> &Self::Target {
             &self.map
         }
@@ -4462,6 +4505,7 @@ mod city_roster {
         type Item = (&'a u32, &'a City);
         type IntoIter = crate::idmap::Iter<'a, City>;
 
+        #[inline]
         fn into_iter(self) -> Self::IntoIter {
             self.map.iter()
         }
@@ -4474,6 +4518,7 @@ mod city_roster {
                 vision: std::cell::RefCell::new(None),
                 memory: std::cell::Cell::new(None),
                 locations: std::cell::Cell::new(None),
+                wonder_owners: std::cell::Cell::new(None),
                 generation: 0,
             }
         }
@@ -12363,6 +12408,7 @@ impl Game {
     ///
     /// Interned keys reach the sources by slot, including on memo hits.
     /// The same index accepts dynamic modifier keys by their text.
+    #[inline]
     pub fn tree_effect(&self, pid: usize, effect: impl crate::specmap::SpecKey) -> f64 {
         match self.rules.tree_effects.get_key_value(effect) {
             Some((name, sources)) => {
@@ -12475,6 +12521,9 @@ impl Game {
     fn build_player_fast_entry(&self, pid: usize, epoch: u64) -> PlayerFastEntry {
         let player = &self.players[pid];
         let civ_idx = self.rules.civs.position_str(player.civ.as_str());
+        let uses_civ6 = !player.is_minor
+            && !player.is_barbarian
+            && leader_roster::uses_civ6_mechanics(&player.civ);
         let pantheon_idx = player
             .pantheon
             .as_deref()
@@ -12510,11 +12559,13 @@ impl Game {
             epoch,
             rules: Arc::clone(&self.rules),
             civ_idx,
+            uses_civ6,
             pantheon_idx,
             gov_idx,
             era,
             tech_bits,
             civic_bits,
+            policy_key_mask: 0,
             policy_totals: None,
         }
     }
@@ -12652,22 +12703,23 @@ impl Game {
 
     /// Pre-summed numeric policy-card total for an interned effect key across
     /// `pid`'s slotted cards (summed in `BTreeSet` iteration order).
+    #[inline]
     pub(in crate::game) fn player_policy_effect_sum(&self, pid: usize, named: Name) -> f64 {
-        if self
-            .players
-            .get(pid)
-            .is_none_or(|player| player.policies.is_empty())
-        {
-            return 0.0;
-        }
-        let Some(epoch) = self.players.seat_epoch(pid) else {
+        let Some((player, epoch)) = self.players.0.get(pid) else {
             return 0.0;
         };
+        if player.policies.is_empty() {
+            return 0.0;
+        }
+        let epoch = *epoch;
         {
             let slots = self.query_memo.player_fast.borrow();
             if let Some(Some(entry)) = slots.get(pid) {
                 if entry.epoch == epoch && Arc::ptr_eq(&entry.rules, &self.rules) {
                     if let Some(totals) = entry.policy_totals.as_ref() {
+                        if (entry.policy_key_mask & (1u64 << (named.id() & 63))) == 0 {
+                            return 0.0;
+                        }
                         return totals
                             .iter()
                             .find_map(|&(key, sum)| (key == named).then_some(sum))
@@ -12677,9 +12729,11 @@ impl Game {
             }
         }
         let mut totals: Vec<(Name, f64)> = Vec::new();
-        for &card in &self.players[pid].policies {
+        let mut mask = 0u64;
+        for &card in &player.policies {
             if let Some(spec) = self.rules.policies.get_interned(card) {
                 for (key, value) in spec.effects.iter_named() {
+                    mask |= 1u64 << (key.id() & 63);
                     if let Some((_, sum)) = totals.iter_mut().find(|(k, _)| *k == key) {
                         *sum += value;
                     } else {
@@ -12688,10 +12742,14 @@ impl Game {
                 }
             }
         }
-        let answer = totals
-            .iter()
-            .find_map(|&(key, sum)| (key == named).then_some(sum))
-            .unwrap_or(0.0);
+        let answer = if (mask & (1u64 << (named.id() & 63))) == 0 {
+            0.0
+        } else {
+            totals
+                .iter()
+                .find_map(|&(key, sum)| (key == named).then_some(sum))
+                .unwrap_or(0.0)
+        };
         let mut slots = self.query_memo.player_fast.borrow_mut();
         if slots.len() <= pid {
             slots.resize(pid + 1, None);
@@ -12703,21 +12761,33 @@ impl Game {
             slots[pid] = Some(self.build_player_fast_entry(pid, epoch));
         }
         if let Some(entry) = slots[pid].as_mut() {
+            entry.policy_key_mask = mask;
             entry.policy_totals = Some(totals);
         }
         answer
     }
 
     /// Leader/civ ability check (data in civs.json, effects keyed by name).
+    #[inline]
     pub fn has_ability(&self, pid: usize, ability: &str) -> bool {
-        // The seat's own ability is read before the roster boundary is
-        // asked: almost every call names some other civilization's ability,
-        // and that comparison is cheaper than the roster lookup it spares.
-        (self
-            .player_civ_spec(pid)
-            .is_some_and(|c| c.ability == ability)
-            && self.uses_civ6_content(pid))
-            || self.modifier_grants_ability(pid, ability)
+        if let Some((true, Some(civ_idx))) =
+            self.with_player_fast(pid, |entry| (entry.uses_civ6, entry.civ_idx))
+        {
+            if self
+                .rules
+                .civs
+                .value_at(civ_idx)
+                .is_some_and(|c| c.ability == ability)
+            {
+                return true;
+            }
+        }
+        (!self.rules.effect_index.granted_abilities.is_empty()
+            || self
+                .players
+                .get(pid)
+                .is_some_and(|p| !p.attached_modifiers.is_empty()))
+            && self.modifier_grants_ability(pid, ability)
     }
 
     /// What this player's signature ability is worth under a named modifier,
@@ -12728,20 +12798,18 @@ impl Game {
     ///
     /// See `CivSpec::effects` for the vocabulary. Abilities the engine cannot
     /// express as a modifier stay keyed by name in [`Game::has_ability`].
+    #[inline]
     pub fn civ_effect(&self, pid: usize, effect: impl crate::effect_map::EffectKey) -> f64 {
-        // The effect is looked up before the roster boundary is asked: most
-        // civilizations declare no such effect, and then the answer is zero
-        // whatever the roster says.
-        let declared = self
-            .players
-            .get(pid)
-            .filter(|player| !player.is_minor && !player.is_barbarian)
-            .and_then(|_| self.player_civ_spec(pid))
-            .and_then(|civ| effect.in_effects(&civ.effects));
-        match declared {
-            Some(value) if self.uses_civ6_content(pid) => value,
-            _ => 0.0,
-        }
+        let Some((true, Some(civ_idx))) =
+            self.with_player_fast(pid, |entry| (entry.uses_civ6, entry.civ_idx))
+        else {
+            return 0.0;
+        };
+        self.rules
+            .civs
+            .value_at(civ_idx)
+            .and_then(|civ| effect.in_effects(&civ.effects))
+            .unwrap_or(0.0)
     }
 
     /// A city that has just grown gains 50 Pressure for its majority religion,
@@ -13667,7 +13735,10 @@ impl Game {
             // attacking-only half of the government bonus comes back off.
             // FASCISM_ATTACK_BUFF carries FASCISM_REQUIREMENTS, a single
             // REQUIREMENT_PLAYER_IS_ATTACKING.
-            s -= self.government_combat_bonus(u, true) - self.government_combat_bonus(u, false);
+            let owner = &self.players[u.owner];
+            if owner.government.as_deref() == Some("fascism") {
+                s -= self.gov_effects(u.owner).combat_strength;
+            }
             // GDR_ARMOR_DEFENSES requires the defender and a non-air
             // opponent (Expansion2_UnitPromotions.xml). Ground melee,
             // ranged and city shots use this defensive value; air strikes
@@ -13675,19 +13746,24 @@ impl Game {
             if u.kind == "giant_death_robot" {
                 s += self.tree_effect(u.owner, crate::name!("gdr_armor"));
             }
-            s += self.governor_unit_defense_bonus(u);
+            if !owner.governor_roster.is_empty() {
+                s += self.governor_unit_defense_bonus(u);
+            }
             s += 3.0 * u.fortify_turns.clamp(0, 2) as f64;
-            s += self.promotion_effect(u, crate::name!("defend_all"));
-            let tile = &self.map.tiles[&u.pos];
-            if self.city_at(u.pos).is_some() || tile.district.is_some() {
-                s += self.promotion_effect(u, crate::name!("district_defense"));
-            }
-            if tile.hills || matches!(tile.feature.as_deref(), Some("forest" | "jungle" | "marsh"))
-            {
-                s += self.promotion_effect(u, crate::name!("rough_defense"));
-            }
-            if u.linked_to.is_some() {
-                s += self.promotion_effect(u, crate::name!("formation_combat"));
+            if !u.promotions.is_empty() {
+                s += self.promotion_effect(u, crate::name!("defend_all"));
+                let tile = &self.map.tiles[&u.pos];
+                if self.city_at(u.pos).is_some() || tile.district.is_some() {
+                    s += self.promotion_effect(u, crate::name!("district_defense"));
+                }
+                if tile.hills
+                    || matches!(tile.feature.as_deref(), Some("forest" | "jungle" | "marsh"))
+                {
+                    s += self.promotion_effect(u, crate::name!("rough_defense"));
+                }
+                if u.linked_to.is_some() {
+                    s += self.promotion_effect(u, crate::name!("formation_combat"));
+                }
             }
         }
         s
@@ -13841,7 +13917,11 @@ impl Game {
         }
     }
 
+    #[inline]
     fn empire_wonder_effect(&self, pid: usize, effect: impl crate::effect_map::EffectKey) -> f64 {
+        if !self.cities.player_has_any_wonder(pid) {
+            return 0.0;
+        }
         // No wonder in the ruleset grants anything towards this, so no
         // arrangement of built wonders can either — and the alternative is
         // walking every city in the world to reach that same zero.
@@ -13854,35 +13934,40 @@ impl Game {
         // completion, capture, or raze and become stale. Outside a memo
         // scope, retain the old scalar path: one-off callers should not pay
         // to allocate a table for an answer they will read once.
-        if self.query_memo.wonder_effects.borrow().is_none() {
-            return self
-                .cities
-                .values()
-                .filter(|city| city.owner == pid)
-                .flat_map(|city| city.wonders.keys())
-                .map(|wonder| {
-                    self.rules.wonders[wonder]
-                        .effects
-                        .get_name(effect_name)
-                        .unwrap_or(0.0)
-                })
-                .sum();
-        }
-        if let Some(aggregate) = self
-            .query_memo
-            .wonder_effects
-            .borrow()
-            .as_ref()
-            .and_then(|all| all.get(&pid))
         {
-            return aggregate.get(&effect_name).copied().unwrap_or(0.0);
+            let memo = self.query_memo.wonder_effects.borrow();
+            match memo.as_ref() {
+                None => {
+                    return self
+                        .cities
+                        .values()
+                        .filter(|city| city.owner == pid && !city.wonders.is_empty())
+                        .flat_map(|city| city.wonders.keys())
+                        .map(|wonder| {
+                            self.rules.wonders[wonder]
+                                .effects
+                                .get_name(effect_name)
+                                .unwrap_or(0.0)
+                        })
+                        .sum();
+                }
+                Some(all) => {
+                    if let Some(aggregate) = all.get(&pid) {
+                        return aggregate.get(&effect_name).copied().unwrap_or(0.0);
+                    }
+                }
+            }
         }
 
         // Keyed by interned name: every later read in the scope is a hash of
         // an integer, where a text key compared strings down a tree. Each
         // key's sum adds the same values in the same order either way.
         let mut aggregate = crate::fast_map::FastMap::<crate::name::Name, f64>::default();
-        for city in self.cities.values().filter(|city| city.owner == pid) {
+        for city in self
+            .cities
+            .values()
+            .filter(|city| city.owner == pid && !city.wonders.is_empty())
+        {
             for wonder in city.wonders.keys() {
                 for (name, value) in self.rules.wonders[wonder].effects.iter_named() {
                     *aggregate.entry(name).or_default() += value;
@@ -14581,19 +14666,24 @@ impl Game {
             .then_some((city_id, city.owner))
     }
 
+    #[inline]
     pub(crate) fn governor_effect(
         &self,
         pid: usize,
         cid: u32,
         effect: impl crate::effect_map::EffectKey,
     ) -> f64 {
+        let roster = &self.players[pid].governor_roster;
+        if roster.is_empty() || !roster.values().any(|state| state.city == Some(cid)) {
+            // Match empty `Iterator::sum::<f64>()` (`-0.0`) bit-for-bit.
+            return -0.0;
+        }
         // Deciding whether a Governor is established walks the roster and the
         // city; no title or promotion granting this makes that moot.
         let Some((&effect, _)) = self.rules.effect_index.governors.get_key_value(effect) else {
             return 0.0;
         };
-        self.players[pid]
-            .governor_roster
+        roster
             .iter()
             .filter(|(governor, state)| {
                 state.city == Some(cid)

@@ -50,7 +50,9 @@ impl BasicAi {
         // old hit path. Production's key is complete and can double as the
         // raw-reach key on a miss instead of hashing every unit a second time.
         let belligerence = Self::envelope_belligerence_fingerprint(g);
-        let (key, production_reach_key) = if self.envelope_cache_across_own_moves {
+        let (key, production_reach_key, production_units_fold) = if self
+            .envelope_cache_across_own_moves
+        {
             (
                 (
                     g.turn,
@@ -58,13 +60,16 @@ impl BasicAi {
                     Self::attack_envelope_fingerprint_with_belligerence(g, Some(pid), belligerence),
                 ),
                 None,
+                None,
             )
         } else {
+            let units_fold = g.units_fold_kept(None, || Self::envelope_units_fold(g, None));
             let full_fingerprint =
-                Self::attack_envelope_fingerprint_with_belligerence(g, None, belligerence);
+                Self::attack_envelope_fingerprint_with_units_fold(g, belligerence, units_fold);
             (
                 (g.turn, pid, full_fingerprint),
                 Some((g.turn, full_fingerprint)),
+                Some(units_fold),
             )
         };
         // A poisoned lock only means another worker panicked mid-store; the
@@ -112,15 +117,22 @@ impl BasicAi {
         // evaluator prices stale own moves. Production already formed that
         // exact key above; reusing it removes one complete roster hash per
         // outer-cache miss.
-        let reach_key = production_reach_key.unwrap_or_else(|| {
-            (
-                g.turn,
-                Self::attack_envelope_fingerprint_with_belligerence(g, None, belligerence),
-            )
-        });
+        let (reach_key, full_units_fold) = match (production_reach_key, production_units_fold) {
+            (Some(rk), Some(uf)) => (rk, Some(uf)),
+            _ => {
+                let uf = g.units_fold_kept(None, || Self::envelope_units_fold(g, None));
+                (
+                    (
+                        g.turn,
+                        Self::attack_envelope_fingerprint_with_units_fold(g, belligerence, uf),
+                    ),
+                    Some(uf),
+                )
+            }
+        };
         let envelopes = std::sync::Arc::new({
             let _memo = g.query_memo();
-            self.compute_enemy_attack_envelopes(g, pid, reach_key, belligerence)
+            self.compute_enemy_attack_envelopes(g, pid, reach_key, belligerence, full_units_fold)
         });
         let mut slot = self
             .attack_envelope_cache
@@ -168,6 +180,15 @@ impl BasicAi {
         skip_owner: Option<usize>,
         belligerence: u64,
     ) -> u64 {
+        let units_fold = g.units_fold_kept(skip_owner, || Self::envelope_units_fold(g, skip_owner));
+        Self::attack_envelope_fingerprint_with_units_fold(g, belligerence, units_fold)
+    }
+
+    fn attack_envelope_fingerprint_with_units_fold(
+        g: &Game,
+        belligerence: u64,
+        units_fold: u64,
+    ) -> u64 {
         let mut hash = FINGERPRINT_SEED;
         let mut mix = |value: u64| {
             hash = (hash ^ value).wrapping_mul(FINGERPRINT_SEED);
@@ -190,7 +211,7 @@ impl BasicAi {
         mix(g.current as u64);
         // The units are most of the key and the part least often changed
         // between two asks: kept while no unit is written.
-        mix(g.units_fold_kept(skip_owner, || Self::envelope_units_fold(g, skip_owner)));
+        mix(units_fold);
         mix(g.cities.len() as u64);
         mix(Self::envelope_city_fingerprint(g));
         hash
@@ -461,6 +482,7 @@ impl BasicAi {
             g,
             asker,
             Self::envelope_belligerence_fingerprint(g),
+            None,
         )
     }
 
@@ -469,6 +491,7 @@ impl BasicAi {
         g: &Game,
         asker: Option<usize>,
         belligerence: u64,
+        units_fold: Option<u64>,
     ) -> EnvelopeChange {
         let mut previous = self
             .envelope_board
@@ -500,6 +523,21 @@ impl BasicAi {
             let mut skipped_for = prior.skipped_for;
             let mut touched = Vec::new();
             let mut removed = false;
+            // Fast path: when only map tiles changed and the full-roster fold
+            // and count match `prior`, no unit moved, appeared, disappeared, or
+            // changed envelope-visible state.
+            if units_fold.is_some()
+                && prior.units_fold == units_fold
+                && prior.units.len() == g.units.len()
+            {
+                prior.stamp = stamp;
+                prior.map_chain = map_chain;
+                return EnvelopeChange {
+                    touched: Some(touched),
+                    written,
+                    removed: false,
+                };
+            }
             // Common case: the same unit roster with one or more units moved
             // or updated. Diff and update `prior.units` in place without
             // allocating a replacement vector.
@@ -632,6 +670,7 @@ impl BasicAi {
             }
             prior.stamp = stamp;
             prior.map_chain = map_chain;
+            prior.units_fold = units_fold;
             prior.skipped_for = skipped_for;
             return EnvelopeChange {
                 touched: Some(touched),
@@ -656,6 +695,7 @@ impl BasicAi {
             stamp,
             map_chain,
             units,
+            units_fold,
             skipped_for: None,
         });
         // Nothing is known about what left the board, so the store's
@@ -715,6 +755,7 @@ impl BasicAi {
         pid: usize,
         reach_key: (u32, u64),
         belligerence: u64,
+        units_fold: Option<u64>,
     ) -> AttackEnvelopes {
         let mut store = self
             .enemy_envelope_cache
@@ -724,7 +765,7 @@ impl BasicAi {
             touched: delta,
             written,
             removed,
-        } = self.envelope_board_change_with_belligerence(g, Some(pid), belligerence);
+        } = self.envelope_board_change_with_belligerence(g, Some(pid), belligerence, units_fold);
         // The next query will only see changes since this one. Invalidate
         // the old entries before adding any new ones, including enemies
         // temporarily out of sight (see exactness_tests). This way even an
@@ -751,89 +792,93 @@ impl BasicAi {
         }
         let mut war = crate::ai::WarMemo::new(g, pid);
         let mut sensitive_scratch: Option<crate::world::TileBits> = None;
-        g.units
-            .values()
-            .filter(|unit| {
-                if unit.owner == pid || !war.at_war_with(unit.owner) {
-                    return false;
-                }
-                let spec = &g.rules.units[unit.kind];
-                spec.class == "military"
-                    && (spec.is_melee_capable() || spec.has_ranged_attack())
-                    && g.unit_detected_by(unit, pid)
-            })
-            .filter_map(|unit| {
-                // ★★ AN AIR UNIT IS KEPT BY ITS BASE, NOT BY ITS GROUND.
-                // `attack_reach` gives an air unit the disk of its attack range
-                // around `air_operation_origin` (its patrol tile, else its own),
-                // which a radius around the unit's tile cannot watch, so air
-                // units used to be recomputed on every ask, each a disk of its
-                // whole range, and then the strike reach's same disk again
-                // through `MovementReachCache`. The disk reads nothing but
-                // that tile, that range and the unit's kind, so an air envelope
-                // is kept exactly while those three stand (`EnemyEnvelope::air`).
-                let air = (g.rules.units[unit.kind].domain.as_deref() == Some("air")).then(|| {
-                    (
-                        unit.kind.id(),
-                        g.air_operation_origin(unit.id),
-                        g.unit_attack_range(unit.id),
-                    )
-                });
-                // Without a complete delta, recompute even a matching
-                // aircraft on its first read, just as on a cold board.
-                if let Some(entry) = delta
-                    .as_ref()
-                    .and_then(|_| store.get(&unit.id))
-                    .filter(|entry| entry.air == air)
-                {
-                    if Self::envelope_audit_enabled() {
-                        let fresh = EnvelopeReach::from_tiles(g.attack_reach(unit.id));
-                        if fresh != *entry.reach {
-                            Self::report_stale_envelope(g, unit, &entry.reach, &fresh);
-                        }
+        let mut out = AttackEnvelopes::with_capacity(store.len());
+        for unit in g.units.values() {
+            if unit.owner == pid || !war.at_war_with(unit.owner) {
+                continue;
+            }
+            let spec = &g.rules.units[unit.kind];
+            if spec.class != "military"
+                || !(spec.is_melee_capable() || spec.has_ranged_attack())
+                || !g.unit_detected_by(unit, pid)
+            {
+                continue;
+            }
+            // ★★ AN AIR UNIT IS KEPT BY ITS BASE, NOT BY ITS GROUND.
+            // `attack_reach` gives an air unit the disk of its attack range
+            // around `air_operation_origin` (its patrol tile, else its own),
+            // which a radius around the unit's tile cannot watch, so air
+            // units used to be recomputed on every ask, each a disk of its
+            // whole range, and then the strike reach's same disk again
+            // through `MovementReachCache`. The disk reads nothing but
+            // that tile, that range and the unit's kind, so an air envelope
+            // is kept exactly while those three stand (`EnemyEnvelope::air`).
+            let air = (spec.domain.as_deref() == Some("air")).then(|| {
+                (
+                    unit.kind.id(),
+                    g.air_operation_origin(unit.id),
+                    g.unit_attack_range(unit.id),
+                )
+            });
+            // Without a complete delta, recompute even a matching
+            // aircraft on its first read, just as on a cold board.
+            if let Some(entry) = delta
+                .as_ref()
+                .and_then(|_| store.get(&unit.id))
+                .filter(|entry| entry.air == air)
+            {
+                if Self::envelope_audit_enabled() {
+                    let fresh = EnvelopeReach::from_tiles(g.attack_reach(unit.id));
+                    if fresh != *entry.reach {
+                        Self::report_stale_envelope(g, unit, &entry.reach, &fresh);
                     }
-                    return (!entry.reach.is_empty())
-                        .then(|| (unit.id, std::sync::Arc::clone(&entry.reach)));
                 }
-                // ⚠ `attack_reach_from_flood` already returns these ascending
-                // and distinct; re-collecting them into a second set was
-                // building the same answer twice.
-                let cached = g.cached_attack_reach_from_flood(reach_key, unit.id);
-                let reach: std::sync::Arc<EnvelopeReach> =
-                    std::sync::Arc::new(EnvelopeReach::from_shared_tiles(cached.shared_targets()));
-                {
-                    // How far out a written tile can still reach this
-                    // envelope; see `envelope_board_change`.
-                    let flood = cached.flood();
-                    let sight = (!flood.is_empty()).then(|| {
-                        let farthest = flood
-                            .iter()
-                            .map(|tile| g.wdist(unit.pos, *tile))
-                            .max()
-                            .unwrap_or(0);
-                        (unit.pos, farthest + g.unit_attack_range(unit.id).max(1))
-                    });
-                    let marked = sensitive_scratch.get_or_insert_with(|| {
-                        crate::world::TileBits::with_capacity(g.map.tiles.len())
-                    });
-                    store.insert(
-                        unit.id,
-                        EnemyEnvelope {
-                            sight,
-                            air,
-                            reach: std::sync::Arc::clone(&reach),
-                            sensitive: Self::envelope_sensitive_tiles_with_scratch(
-                                g,
-                                unit,
-                                cached.flood(),
-                                marked,
-                            ),
-                        },
-                    );
+                if !entry.reach.is_empty() {
+                    out.push((unit.id, std::sync::Arc::clone(&entry.reach)));
                 }
-                (!reach.is_empty()).then_some((unit.id, reach))
-            })
-            .collect()
+                continue;
+            }
+            // ⚠ `attack_reach_from_flood` already returns these ascending
+            // and distinct; re-collecting them into a second set was
+            // building the same answer twice.
+            let cached = g.cached_attack_reach_from_flood(reach_key, unit.id);
+            let reach: std::sync::Arc<EnvelopeReach> =
+                std::sync::Arc::new(EnvelopeReach::from_shared_tiles(cached.shared_targets()));
+            {
+                // How far out a written tile can still reach this
+                // envelope; see `envelope_board_change`.
+                let flood = cached.flood();
+                let sight = (!flood.is_empty()).then(|| {
+                    let farthest = flood
+                        .iter()
+                        .map(|tile| g.wdist(unit.pos, *tile))
+                        .max()
+                        .unwrap_or(0);
+                    (unit.pos, farthest + g.unit_attack_range(unit.id).max(1))
+                });
+                let marked = sensitive_scratch.get_or_insert_with(|| {
+                    crate::world::TileBits::with_capacity(g.map.tiles.len())
+                });
+                store.insert(
+                    unit.id,
+                    EnemyEnvelope {
+                        sight,
+                        air,
+                        reach: std::sync::Arc::clone(&reach),
+                        sensitive: Self::envelope_sensitive_tiles_with_scratch(
+                            g,
+                            unit,
+                            cached.flood(),
+                            marked,
+                        ),
+                    },
+                );
+            }
+            if !reach.is_empty() {
+                out.push((unit.id, reach));
+            }
+        }
+        out
     }
 }
 

@@ -22,6 +22,11 @@
 
 use super::*;
 use crate::shared_sort::SharedSort;
+use std::cell::RefCell;
+
+thread_local! {
+    static ATTACK_REACH_WORDS: RefCell<Vec<u64>> = const { RefCell::new(Vec::new()) };
+}
 
 #[cfg(test)]
 mod attack_target_tests;
@@ -540,7 +545,7 @@ impl Game {
     /// Those facts belong to the controller deciding which visible enemies
     /// matter. The returned order is stable for explainers and tests.
     pub fn attack_reach(&self, uid: u32) -> Vec<Pos> {
-        self.attack_reach_from_flood(uid).0
+        self.attack_reach_with_footprint(uid, false, false).0
     }
 
     /// The cached form of [`Self::attack_reach_from_flood`] for an AI envelope
@@ -567,7 +572,7 @@ impl Game {
         if let Some(reach) = cache.reaches.get(&uid) {
             return Arc::clone(reach);
         }
-        let (targets, flood) = self.attack_reach_with_footprint(uid, true);
+        let (targets, flood) = self.attack_reach_with_footprint(uid, true, true);
         let reach = Arc::new(AttackReachFromFlood {
             targets: Arc::from(targets),
             flood,
@@ -590,10 +595,15 @@ impl Game {
 
     /// `attack_reach`, and the tiles the unit walked to get there.
     pub(crate) fn attack_reach_from_flood(&self, uid: u32) -> (Vec<Pos>, Vec<Pos>) {
-        self.attack_reach_with_footprint(uid, false)
+        self.attack_reach_with_footprint(uid, false, true)
     }
 
-    fn attack_reach_with_footprint(&self, uid: u32, for_cache: bool) -> (Vec<Pos>, Vec<Pos>) {
+    fn attack_reach_with_footprint(
+        &self,
+        uid: u32,
+        for_cache: bool,
+        need_flood: bool,
+    ) -> (Vec<Pos>, Vec<Pos>) {
         let Some(unit) = self.units.get(&uid) else {
             return (vec![], vec![]);
         };
@@ -630,7 +640,11 @@ impl Game {
         } else {
             self.flow_past_unordered(uid, start, max_moves, true)
         };
-        let flood: Vec<Pos> = positions.iter().map(|(position, _)| *position).collect();
+        let flood: Vec<Pos> = if need_flood {
+            positions.iter().map(|(position, _)| *position).collect()
+        } else {
+            Vec::new()
+        };
         if positions.is_empty() {
             return (Vec::new(), flood);
         }
@@ -638,7 +652,11 @@ impl Game {
         // tile only after a legal hit so a blocked line or costly step from
         // one position never rules it out from another. TileGrid indices
         // already have the ascending Pos order the envelope promises.
-        let mut shot = TileBits::with_capacity(self.map.tiles.len());
+        let has_ranged = spec.has_ranged_attack();
+        let embarked_test = has_ranged.then(|| self.embarkation_test(unit));
+        let siege_after_move = !spec.siege || self.siege_may_attack_after_moving(unit);
+        let see_through_woods =
+            has_ranged && attack_range >= 2 && self.unit_effect(unit, "see_through_woods") > 0.0;
         // Each melee edge is priced for the same unit on the same board.
         // Share its movement terms and attack domain across the whole flood.
         let melee = spec.is_melee_capable().then(|| {
@@ -649,52 +667,136 @@ impl Game {
             )
         });
         let tiles = self.map.tiles.values().as_slice();
-        for (from, remaining) in positions {
-            if remaining <= 0.0 {
-                continue;
+        let word_count = tiles.len().div_ceil(64);
+        let targets = ATTACK_REACH_WORDS.with(|cell| {
+            let mut words = cell.borrow_mut();
+            if words.len() < word_count {
+                words.resize(word_count, 0);
             }
+            let mut min_word = word_count;
+            let mut max_word = 0usize;
+            #[inline]
+            fn mark_word(
+                words: &mut [u64],
+                min_word: &mut usize,
+                max_word: &mut usize,
+                idx: usize,
+            ) {
+                let w = idx >> 6;
+                words[w] |= 1u64 << (idx & 63);
+                if w < *min_word {
+                    *min_word = w;
+                }
+                if w > *max_word {
+                    *max_word = w;
+                }
+            }
+            for (from, remaining) in positions {
+                if remaining <= 0.0 {
+                    continue;
+                }
+                let from_idx = self.map.tiles.index_of(from);
 
-            if spec.has_ranged_attack()
-                && !self.unit_is_embarked_at(unit, from)
-                && (!spec.siege || from == start || self.siege_may_attack_after_moving(unit))
-            {
-                self.map.for_each_disk(from, attack_range, |target| {
-                    if let Some(index) = self.map.tiles.index_of(target) {
-                        if target != from
-                            && !shot.contains(index)
-                            && self.unit_has_line_of_sight_from(uid, from, target)
-                        {
-                            shot.insert(index);
+                if let Some(is_embarked) = &embarked_test {
+                    let from_tile = from_idx.map(|i| &tiles[i]);
+                    if !is_embarked(from, from_tile) && (from == start || siege_after_move) {
+                        if attack_range == 1 {
+                            if let Some(i) = from_idx {
+                                for &nb in self.map.neighbor_indices(i).as_slice() {
+                                    mark_word(
+                                        &mut words,
+                                        &mut min_word,
+                                        &mut max_word,
+                                        nb as usize,
+                                    );
+                                }
+                            }
+                        } else if attack_range >= 2 {
+                            self.map.for_each_disk(from, attack_range, |target| {
+                                if target == from {
+                                    return;
+                                }
+                                if let Some(index) = self.map.tiles.index_of(target) {
+                                    let w = index >> 6;
+                                    if (words[w] & (1u64 << (index & 63))) == 0 {
+                                        let has_los = if see_through_woods {
+                                            self.unit_has_line_of_sight_from(uid, from, target)
+                                        } else {
+                                            self.has_line_of_sight(from, target, true)
+                                        };
+                                        if has_los {
+                                            mark_word(
+                                                &mut words,
+                                                &mut min_word,
+                                                &mut max_word,
+                                                index,
+                                            );
+                                        }
+                                    }
+                                }
+                            });
                         }
                     }
-                });
-            }
+                }
 
-            if let Some((domain, terms, step)) = &melee {
-                let i = self.map.tiles.index_of(from).expect("flood origin on map");
-                let origin = &tiles[i];
-                let source = step(origin);
-                let fresh = from == start && remaining >= max_moves;
-                // The answer is the union over every stride, so a tile some
-                // earlier stride already reaches is in it whatever this one
-                // finds: skip its domain, cliff and step-cost tests. A melee
-                // unit sees most tiles of its flood from several strides.
-                for &index in self.map.neighbor_indices(i).as_slice() {
-                    let index = index as usize;
-                    let tile = &tiles[index];
-                    if shot.contains(index)
-                        || !domain(tile)
-                        || !self.unit_can_cross_cliff_between(uid, origin, tile)
-                    {
-                        continue;
-                    }
-                    if fresh || remaining >= self.price_step(unit, terms, source, step(tile)) {
-                        shot.insert(index);
+                if let Some((domain, terms, step)) = &melee {
+                    let i = from_idx.expect("flood origin on map");
+                    let origin = &tiles[i];
+                    let origin_has_cliff = origin.cliff_edges != [false; 6];
+                    let fresh = from == start && remaining >= max_moves;
+                    let source = (!fresh).then(|| step(origin));
+                    // The answer is the union over every stride, so a tile some
+                    // earlier stride already reaches is in it whatever this one
+                    // finds: skip its domain, cliff and step-cost tests. A melee
+                    // unit sees most tiles of its flood from several strides.
+                    for &index in self.map.neighbor_indices(i).as_slice() {
+                        let index = index as usize;
+                        let w = index >> 6;
+                        if (words[w] & (1u64 << (index & 63))) != 0 {
+                            continue;
+                        }
+                        let tile = &tiles[index];
+                        if !domain(tile)
+                            || (origin_has_cliff
+                                && tile.cliff_edges != [false; 6]
+                                && !self.unit_can_cross_cliff_between(uid, origin, tile))
+                        {
+                            continue;
+                        }
+                        if fresh
+                            || remaining
+                                >= self.price_step(unit, terms, source.unwrap(), step(tile))
+                        {
+                            mark_word(&mut words, &mut min_word, &mut max_word, index);
+                        }
                     }
                 }
             }
-        }
-        (self.map.tiles.positions(&shot).collect(), flood)
+            if min_word > max_word {
+                return Vec::new();
+            }
+            let mut out = Vec::new();
+            for (word_idx, word) in words
+                .iter_mut()
+                .enumerate()
+                .take(max_word + 1)
+                .skip(min_word)
+            {
+                let mut bits = *word;
+                if bits == 0 {
+                    continue;
+                }
+                *word = 0;
+                let base = word_idx << 6;
+                while bits != 0 {
+                    let tz = bits.trailing_zeros() as usize;
+                    out.push(tiles[base + tz].pos);
+                    bits &= bits - 1;
+                }
+            }
+            out
+        });
+        (targets, flood)
     }
 
     /// The movement flood in traversal-discovery order. This is private to the
