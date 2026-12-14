@@ -575,13 +575,8 @@ impl Game {
 
         // Both swap passes use just the food and weighted value of a job.
         // Keep its placement with it so neither pass needs another allocation.
-        enum Slot {
-            Tile(Pos),
-            Specialist(Name),
-        }
         struct Job {
             key: CitizenJobKey,
-            slot: Slot,
             food: f64,
             value: f64,
             // Lower tiers are exhausted first. A specialist should not pull
@@ -635,8 +630,7 @@ impl Game {
                         BARREN_TILE_TIER
                     };
                     Some(Job {
-                        key: CitizenJobKey::tile(*pos),
-                        slot: Slot::Tile(*pos),
+                        key: CitizenJobKey::Tile(*pos),
                         food: ys.food,
                         value: Self::citizen_value(ys, strategy.weights),
                         fallback_tier,
@@ -647,8 +641,7 @@ impl Game {
         );
         for (index, (district, yields)) in specialists.into_iter().enumerate() {
             cands.push(Job {
-                key: CitizenJobKey::Specialist(format!("specialist:{district}:{index:03}")),
-                slot: Slot::Specialist(district),
+                key: CitizenJobKey::Specialist(district, index),
                 food: yields.food,
                 value: Self::citizen_value(yields, strategy.weights),
                 fallback_tier: SPECIALIST_TIER,
@@ -679,9 +672,9 @@ impl Game {
             // first few the sort offers are the ones a placement holds.
             let mut seated = std::collections::BTreeMap::<Name, usize>::new();
             for job in &mut cands {
-                job.locked = match job.slot {
-                    Slot::Tile(pos) => tile_locks.is_some_and(|held| held.contains(&pos)),
-                    Slot::Specialist(family) => {
+                job.locked = match job.key {
+                    CitizenJobKey::Tile(pos) => tile_locks.is_some_and(|held| held.contains(&pos)),
+                    CitizenJobKey::Specialist(family, _) => {
                         let wanted = slot_locks
                             .and_then(|held| held.get(family.as_str()))
                             .copied()
@@ -845,9 +838,9 @@ impl Game {
         let mut worked_tiles = Vec::with_capacity(workers);
         let mut specialists = Vec::new();
         for job in cands.iter().filter(|job| job.selected) {
-            match job.slot {
-                Slot::Tile(pos) => worked_tiles.push(pos),
-                Slot::Specialist(family) => specialists.push(family.to_string()),
+            match job.key {
+                CitizenJobKey::Tile(pos) => worked_tiles.push(pos),
+                CitizenJobKey::Specialist(family, _) => specialists.push(family.to_string()),
             }
         }
         worked_tiles.sort();
