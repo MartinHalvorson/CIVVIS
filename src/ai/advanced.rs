@@ -13526,9 +13526,6 @@ mod outgunned_peace_learns_the_upgrade_2;
 /// `outgunned-peace-learns-the-upgrade-3`: see
 /// `advanced/outgunned_peace_learns_the_upgrade_3.rs`.
 mod outgunned_peace_learns_the_upgrade_3;
-/// `peace-upgrade-waits-for-writing`: see
-/// `advanced/peace_upgrade_waits_for_writing.rs`.
-mod peace_upgrade_waits_for_writing;
 /// `outmatched-war-prices-the-army`: see
 /// `advanced/outmatched_war_prices_the_army.rs`.
 mod outmatched_war_prices_the_army;
@@ -13536,6 +13533,9 @@ mod outmatched_war_prices_the_army;
 /// planned moves actually crossed. Opt-in gene `own-column-is-not-a-refusal`;
 /// see `advanced/own_column.rs`.
 mod own_column;
+/// `peace-upgrade-waits-for-writing`: see
+/// `advanced/peace_upgrade_waits_for_writing.rs`.
+mod peace_upgrade_waits_for_writing;
 /// `ranged-finish-on-the-mean`: a ranged-only finishing volley commits on
 /// its expected roll. See `advanced/ranged_finish.rs`.
 mod ranged_finish;
