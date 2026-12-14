@@ -8508,6 +8508,10 @@ pub struct AdvancedAi {
     /// it for ten turns above the healing floor. See
     /// `advanced/fuel_units_wait_for_the_income.rs`. Opt-in.
     fuel_units_wait_for_the_income: bool,
+    /// `faith-bank-founds-the-plaza`: a Conquest or Recovery seat with a
+    /// stranded Faith bank and no Government Plaza founds one, for the
+    /// Chapel. See `advanced/faith_bank_founds_the_plaza.rs`. Opt-in.
+    faith_bank_founds_the_plaza: bool,
     // ---- append: g-k ------------------------------------------------
     /// Opt-in gene `heritage-tourism-takes-the-held-art`: a Culture seat that
     /// houses Art and Artifacts worth 8 or more Tourism a turn puts Heritage
@@ -14271,6 +14275,8 @@ mod early_conquest;
 mod edge_unit_takes_the_soft_city;
 /// `emptied-camp-is-taken`: see `advanced/emptied_camp_is_taken.rs`.
 mod emptied_camp_is_taken;
+/// `faith-bank-founds-the-plaza`: see `advanced/faith_bank_founds_the_plaza.rs`.
+mod faith_bank_founds_the_plaza;
 /// `faith-bank-raises-the-chapel`: see
 /// `advanced/faith_bank_raises_the_chapel.rs`.
 mod faith_bank_raises_the_chapel;
@@ -30331,6 +30337,10 @@ impl AdvancedAi {
             // while the gene is off. See
             // `advanced/faith_bank_raises_the_chapel.rs`.
             self.claim_queue_for_the_chapel(g, pid, &plan);
+            // `faith-bank-founds-the-plaza`: with no Plaza for that Chapel, the
+            // bank founds one, war or not. Exact no-op while the gene is off.
+            // See `advanced/faith_bank_founds_the_plaza.rs`.
+            self.claim_queue_for_the_faith_plaza(g, pid, &plan);
             if !war_holds {
                 self.claim_capital_campus(g, pid, &plan);
             }

@@ -551,9 +551,10 @@ line is in the job log.
 The Rust gate is several jobs of `tests.yml` that compile side by side, and
 `cargo-test` is still the only name `main` requires for them. `cargo-test`
 runs the library's unit tests; `rust-target-tests` runs the binaries' own
-tests, the integration tests and the doc-tests; `rust-tool-tests` runs the
-developer tools' tests; `rust-warnings` holds the crate at zero compiler
-warnings. The last step of `cargo-test` (`tools/ci_gate.py`) reads the other
+tests, the integration tests, the doc-tests and the developer tools' tests,
+all from one build with the `developer-tools` feature on; `rust-warnings`
+compiles every target without that feature and holds the crate at zero
+compiler warnings. The last step of `cargo-test` (`tools/ci_gate.py`) reads the other
 jobs of the same run and fails unless each passed, so a red sibling is a red
 `cargo-test`. When a pull request's `cargo-test` fails on its last step, the
 failure to read is the sibling job it names. A red run of the Rust tests

@@ -2768,7 +2768,7 @@ class DoomedChecksTests(unittest.TestCase):
     def test_the_gate_and_the_cost_check_are_told_apart(self):
         rows = [self.running("cargo-test"), self.running("paired-cost", run=6),
                 self.row("paired-cost-baseline", "FAILURE", run=6, job=2),
-                self.row("rust-tool-tests", "SUCCESS", job=3)]
+                self.row("rust-target-tests", "SUCCESS", job=3)]
         (said,) = collab.doomed_checks(rows)
         self.assertTrue(said.startswith("paired-cost (the paired-cost-baseline job"))
 
@@ -4613,7 +4613,7 @@ class WhyTests(unittest.TestCase):
         rows = [
             self.row("cargo-test", job=1),
             self.row("rust-warnings", "CANCELLED", job=2),
-            self.row("rust-tool-tests", "TIMED_OUT", job=3),
+            self.row("control-mod", "TIMED_OUT", job=3),
             self.row("rust-target-tests", "", job=4, status="IN_PROGRESS"),
             self.row("paired-cost", "SUCCESS", job=5),
             # An older failure a newer run has replaced, and an older pass a
@@ -5751,10 +5751,16 @@ class ValidationSectionTests(QuotationFixture):
         workflow = (root / ".github" / "workflows" / "tests.yml").read_text(encoding="utf-8")
         self.assertNotIn("CODEGEN_UNITS", workflow)
         jobs = re.split(r"(?m)^  (?=[a-z][a-z0-9-]*:$)", workflow[workflow.index("\njobs:\n"):])[1:]
-        builders = [job for job in jobs if re.search(r"(?m)^\s+(?:run: |)cargo (?:nextest|test|build|check)\b", job)]
-        self.assertGreater(len(builders), 3)
-        for job in builders:
-            with self.subTest(job=job.split(":", 1)[0]):
+        # A step's `run:` or a line of its script, the step named or not.
+        builders = {job.split(":", 1)[0]: job for job in jobs
+                    if re.search(r"(?m)^\s+(?:- )?(?:run: )?cargo (?:nextest|test|build|check)\b", job)}
+        # By name, not by count: the count fell from four to three the day
+        # two of the test jobs became one, and a count has no way to say
+        # whether the scan lost a job or the gate did.
+        self.assertLessEqual({"cargo-test", "rust-target-tests", "rust-warnings", "published-build"},
+                             set(builders))
+        for name, job in builders.items():
+            with self.subTest(job=name):
                 self.assertRegex(job, r"(?m)^      CARGO_INCREMENTAL: 0$")
 
     def test_the_guide_gives_the_command_the_checklist_asks_for(self):
