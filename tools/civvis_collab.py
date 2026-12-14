@@ -2238,10 +2238,73 @@ def recent_ready_predecessor(
         return False
 
 
+#: The one request that says when a pull request was last marked ready for
+#: review. `gh pr list` and `gh pr view` do not carry it.
+READY_SINCE_QUERY = (
+    "query($owner:String!,$name:String!,$number:Int!){"
+    "repository(owner:$owner,name:$name){pullRequest(number:$number){"
+    "timelineItems(itemTypes:[READY_FOR_REVIEW_EVENT],last:1){"
+    "nodes{... on ReadyForReviewEvent{createdAt}}}}}}"
+)
+
+
+def ready_since(number: int, *, cwd: Optional[Path] = None) -> Optional[str]:
+    """When pull request `number` was last marked ready, or ``None``.
+
+    ``None`` is every case in which that is not known: the request failed,
+    the pull request was opened ready and so has no such event, or GitHub has
+    not yet published the event for a transition made a moment ago. The
+    caller then falls back to the rule that needs no time (`ready_first`).
+    """
+    owner, _, name = REPOSITORY.partition("/")
+    try:
+        answer = gh_json(
+            ("api", "graphql", "-f", "query=" + READY_SINCE_QUERY,
+             "-f", "owner=" + owner, "-f", "name=" + name, "-F", f"number={number}"),
+            cwd=cwd,
+        )
+        nodes = answer["data"]["repository"]["pullRequest"]["timelineItems"]["nodes"]
+        return str(nodes[-1]["createdAt"]) if nodes else None
+    except (CommandError, KeyError, IndexError, TypeError, ValueError):
+        return None
+
+
+def ready_first(pr: Dict[str, Any], other: Dict[str, Any]) -> bool:
+    """Whether `other` was marked ready no later than `pr`, as far as is known.
+
+    ★ A LOWER NUMBER IS NOT AN EARLIER TURN. A pull request gets its number
+    when its task starts, as a draft, and may be marked ready hours later.
+    Read as a queue by number, a gene pull request that had been ready and
+    green since 15:10 on 2026-12-13 (#7378) stood aside for five older
+    numbers that were marked ready at 15:07, 15:10, 15:29, 15:34 and 16:04,
+    each of which then ran its own gate, and merged at 16:33: 83 minutes for
+    one that asked for nothing. Over the 114 gene pull requests merged from
+    2026-12-06 to 12-14, nine waited that way, about 190 minutes between them.
+
+    The turn was built so that a pull request which is ready cannot be passed
+    again and again by ones that came later (`older_registry_turn`). An older
+    number that was marked ready afterwards is one that came later.
+
+    Both times must be known for the answer to be no. With either missing
+    (`ready_since`) the number alone decides, as it did before. Two marked
+    ready in the same second go by number too.
+
+    The number is still required, and that is what lets this rule and the
+    one before it run side by side: a `ship` from before this change waits
+    for every older number, this one waits for an older number that was
+    also ready first, so no two pull requests can each be waiting for the
+    other. (Ordering by the time alone would be the fairer queue, and with an
+    older `ship` in the fleet two of them could wait for each other until the
+    45 minutes ran out.)
+    """
+    mine, theirs = pr.get("readySince"), other.get("readySince")
+    return not (mine and theirs) or str(theirs) <= str(mine)
+
+
 def older_registry_turn(
     pr: Dict[str, Any], candidates: Sequence[Dict[str, Any]], *, now: dt.datetime
 ) -> Optional[int]:
-    """Oldest recently active, ready registry writer with no failed gate.
+    """Oldest recently active registry writer that was ready first, gate not failed.
 
     Missing/pending checks include the short interval after a push. Failed or
     cancelled heads must recover before taking a turn; stale/abandoned ready
@@ -2254,6 +2317,8 @@ def older_registry_turn(
     for other in candidates:
         number = int(other["number"])
         if not recent_ready_predecessor(pr, other, now) or not writes_registry(other):
+            continue
+        if not ready_first(pr, other):
             continue
         state, _ = required_check_state(other.get("statusCheckRollup") or [])
         if state in {"pending", "success"}:
@@ -2291,14 +2356,37 @@ def registry_turn_blocker(
             if other_head not in registry_heads:
                 registry_heads[other_head] = writes_registry(details)
             if registry_heads[other_head]:
+                # Asked again only when the pull request has changed: going
+                # back to draft and ready again moves the time, and moves
+                # `updatedAt` with it.
+                seen = (int(other["number"]), str(other.get("updatedAt") or ""))
+                readied = cache.setdefault("readied", {})
+                if seen not in readied:
+                    readied[seen] = ready_since(seen[0], cwd=repo)
                 candidates.append(dict(other, files=[{"path": REGISTRY_PATH}],
-                                       statusCheckRollup=details.get("statusCheckRollup") or []))
+                                       statusCheckRollup=details.get("statusCheckRollup") or [],
+                                       readySince=readied[seen]))
+        if candidates and not cache.get("own_ready"):
+            # Not kept while unknown: `ship` marked this pull request ready a
+            # moment ago, and GitHub publishes the event a little later.
+            cache["own_ready"] = ready_since(int(pr["number"]), cwd=repo)
         cache["candidates"] = candidates
         cache["expires"] = time.monotonic() + REGISTRY_TURN_POLL_SECONDS
-    return older_registry_turn(
-        dict(pr, files=[{"path": REGISTRY_PATH}]), cache["candidates"],
-        now=dt.datetime.now(dt.timezone.utc)
-    )
+    own = dict(pr, files=[{"path": REGISTRY_PATH}], readySince=cache.get("own_ready"))
+    now = dt.datetime.now(dt.timezone.utc)
+    blocker = older_registry_turn(own, cache["candidates"], now=now)
+    if blocker is None:
+        # Said once for each, and only where the answer is new: by number
+        # alone this `ship` would be waiting for it.
+        by_number = older_registry_turn(dict(own, readySince=None), cache["candidates"],
+                                        now=now)
+        said = cache.setdefault("passed", set())
+        if by_number is not None and by_number not in said:
+            said.add(by_number)
+            print(f"not waiting for registry PR #{by_number}: it has the older number "
+                  f"but was marked ready after this one (which was ready at "
+                  f"{own['readySince']})")
+    return blocker
 
 
 def pr_merge_sha(pr: Dict[str, Any]) -> str:
