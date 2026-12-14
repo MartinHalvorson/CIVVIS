@@ -9,89 +9,89 @@
     "civ6:prince": {
       "bound": "",
       "elo": 1000.0,
-      "games": 506,
+      "games": 581,
       "margin95": 0.0,
       "sd": 0.0,
       "wins": 9
     },
     "forward": {
       "bound": "",
-      "elo": 1390.7,
-      "games": 522,
-      "margin95": 119.0,
-      "sd": 60.8,
-      "wins": 92
+      "elo": 1419.7,
+      "games": 598,
+      "margin95": 117.0,
+      "sd": 59.5,
+      "wins": 108
     },
     "holy": {
       "bound": "",
-      "elo": 1681.9,
-      "games": 493,
-      "margin95": 114.0,
-      "sd": 58.1,
-      "wins": 303
+      "elo": 1713.0,
+      "games": 563,
+      "margin95": 110.0,
+      "sd": 56.1,
+      "wins": 352
     },
     "jack": {
       "bound": "",
-      "elo": 1375.4,
-      "games": 501,
-      "margin95": 122.0,
-      "sd": 62.3,
-      "wins": 80
+      "elo": 1397.8,
+      "games": 573,
+      "margin95": 116.0,
+      "sd": 59.0,
+      "wins": 90
     },
     "moonshot": {
       "bound": "",
-      "elo": 1399.8,
-      "games": 498,
-      "margin95": 119.0,
-      "sd": 60.7,
-      "wins": 88
+      "elo": 1424.7,
+      "games": 572,
+      "margin95": 112.0,
+      "sd": 57.1,
+      "wins": 101
     },
     "oldguard": {
       "bound": "upper",
-      "elo": 602.0,
-      "games": 484,
-      "margin95": 112.0,
-      "sd": 57.2,
+      "elo": 601.7,
+      "games": 556,
+      "margin95": 108.0,
+      "sd": 55.0,
       "wins": 0
     },
     "siege": {
       "bound": "",
-      "elo": 1361.0,
-      "games": 512,
-      "margin95": 124.0,
-      "sd": 63.0,
-      "wins": 74
+      "elo": 1374.2,
+      "games": 581,
+      "margin95": 118.0,
+      "sd": 60.0,
+      "wins": 79
     },
     "stock": {
       "bound": "",
       "elo": 1000.0,
-      "games": 506,
+      "games": 581,
       "margin95": 0.0,
       "sd": 0.0,
       "wins": 9
     },
     "swing": {
       "bound": "",
-      "elo": 1404.7,
-      "games": 506,
-      "margin95": 122.0,
-      "sd": 62.4,
-      "wins": 95
+      "elo": 1427.2,
+      "games": 573,
+      "margin95": 114.0,
+      "sd": 58.0,
+      "wins": 107
     },
     "tourist": {
       "bound": "",
-      "elo": 1415.0,
-      "games": 513,
-      "margin95": 118.0,
-      "sd": 60.0,
-      "wins": 99
+      "elo": 1440.3,
+      "games": 587,
+      "margin95": 114.0,
+      "sd": 58.4,
+      "wins": 114
     },
     "wheels": {
       "bound": "upper",
-      "elo": 596.5,
-      "games": 505,
-      "margin95": 113.0,
-      "sd": 57.7,
+      "elo": 597.4,
+      "games": 576,
+      "margin95": 109.0,
+      "sd": 55.7,
       "wins": 0
     }
   },
@@ -112,15 +112,19 @@
     {
       "run": "2026-12-11-08724a7",
       "tables": 120
+    },
+    {
+      "run": "2026-12-13-a441373",
+      "tables": 120
     }
   ],
   "setup": "continents6-religion",
   "speed": "online",
-  "tables": 840,
+  "tables": 960,
   "turns": 250,
   "victories": {
-    "religious": 317,
-    "score-at-cap": 523
+    "religious": 368,
+    "score-at-cap": 592
   },
   "victory_conditions": [
     "religious"
