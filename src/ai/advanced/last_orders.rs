@@ -423,6 +423,10 @@ impl AdvancedAi {
         // A shorter log is another game (the live mirror rebuilds it every
         // frame): nothing in it is ours to credit.
         let start = book.cursor.min(g.log.len());
+        if start == g.log.len() {
+            book.cursor = start;
+            return;
+        }
         // One entry per unit ordered in this window; a shot only when every
         // order it took was a ranged blow.
         let mut ordered: BTreeMap<u32, bool> = BTreeMap::new();
@@ -492,6 +496,14 @@ impl AdvancedAi {
     pub(super) fn watch_crossings(&mut self) {
         self.unit_orders.watching = true;
         self.unit_orders.crossings.clear();
+    }
+
+    pub(super) fn has_unit_orders_seat(&self) -> bool {
+        self.unit_orders.seat.is_some()
+    }
+
+    pub(super) fn has_uncredited_orders(&self, g: &Game) -> bool {
+        self.unit_orders.seat.is_some() && self.unit_orders.cursor < g.log.len()
     }
 
     pub(super) fn watched_crossings(&self) -> Vec<(u32, unit_owner::Owner, OrderStep)> {

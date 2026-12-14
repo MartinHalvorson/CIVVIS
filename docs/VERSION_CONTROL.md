@@ -939,6 +939,18 @@ A test may be scoped this way only when the file it reads is changed on
 `main` outside a pull request; `tools/test_no_personal_information.py`,
 which answers for the files a pull request changes, is the other one.
 
+`start` ends with one more line of that kind, for a fault no pull request
+shows at all: `note: civvis.ai is not publishing`. The site is published
+from `main` on a schedule (`to-test-auto-30`), and when that run fails
+nothing merged afterwards reaches civvis.ai/test or the front page, while
+every pull request stays green. On 2026-12-14 it failed 19 times in a row
+over twelve hours before anybody looked. The line appears once the three
+newest runs that tried have all failed (cancelled runs say nothing), gives
+the time of the first of them and the command that prints why
+(`python3 tools/civvis_collab.py why --run <id>`), and goes at the first run
+that succeeds. Runs that began before a repair merged still fail, so look
+for a repair that is open or merged within the hour before starting one.
+
 ## Hotspots and conflict reduction
 
 Several files aggregate many responsibilities and therefore need explicit PR
