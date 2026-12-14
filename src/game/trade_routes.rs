@@ -10,7 +10,61 @@
 //! (2026-11-05). Methods the rest of `game` calls are `pub(super)`; public
 //! methods stay public; the code is otherwise unchanged.
 
+use std::sync::OnceLock;
+
 use super::*;
+
+struct TradeRouteNames {
+    campus: Name,
+    holy_site: Name,
+    theater_square: Name,
+    entertainment_complex: Name,
+    water_park: Name,
+    encampment: Name,
+    industrial_zone: Name,
+    commercial_hub: Name,
+    harbor: Name,
+    government_plaza: Name,
+    diplomatic_quarter: Name,
+    incoming_trade_food: Name,
+    own_trading_post_route_gold: Name,
+    free_trading_posts: Name,
+    feitoria: Name,
+    trading_dome: Name,
+}
+
+impl TradeRouteNames {
+    #[inline]
+    fn get() -> &'static Self {
+        static NAMES: OnceLock<TradeRouteNames> = OnceLock::new();
+        NAMES.get_or_init(|| Self {
+            campus: crate::name!("campus"),
+            holy_site: crate::name!("holy_site"),
+            theater_square: crate::name!("theater_square"),
+            entertainment_complex: crate::name!("entertainment_complex"),
+            water_park: crate::name!("water_park"),
+            encampment: crate::name!("encampment"),
+            industrial_zone: crate::name!("industrial_zone"),
+            commercial_hub: crate::name!("commercial_hub"),
+            harbor: crate::name!("harbor"),
+            government_plaza: crate::name!("government_plaza"),
+            diplomatic_quarter: crate::name!("diplomatic_quarter"),
+            incoming_trade_food: crate::name!("incoming_trade_food"),
+            own_trading_post_route_gold: crate::name!("own_trading_post_route_gold"),
+            free_trading_posts: crate::name!("free_trading_posts"),
+            feitoria: crate::name!("feitoria"),
+            trading_dome: crate::name!("trading_dome"),
+        })
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct TradingPostRouteCtx {
+    pub(super) own_post_gold: f64,
+    pub(super) free_own_posts: bool,
+    pub(super) has_foreign_posts: bool,
+    pub(super) foreign_post_gold: f64,
+}
 
 impl Game {
     /// Foreign Trade, leader abilities and trade buildings grant route slots.
@@ -154,7 +208,11 @@ impl Game {
 
     /// Origin yields from the destination's districts and governor.
     pub fn route_yields(&self, dest: u32, domestic: bool) -> Yields {
-        let city = &self.cities[&dest];
+        self.route_yields_for_city(&self.cities[&dest], domestic)
+    }
+
+    pub(super) fn route_yields_for_city(&self, city: &City, domestic: bool) -> Yields {
+        let names = TradeRouteNames::get();
         let mut ys = Yields::default();
         if domestic {
             // City center
@@ -163,7 +221,9 @@ impl Game {
 
             // SURPLUS_LOGISTICS_TRADE_ROUTE_FOOD is Domestic=1. Count it
             // here so a preview and the origin's food budget see it too.
-            ys.food += self.governor_effect(city.owner, dest, crate::name!("incoming_trade_food"));
+            if !self.players[city.owner].governor_roster.is_empty() {
+                ys.food += self.governor_effect(city.owner, city.id, names.incoming_trade_food);
+            }
         } else {
             ys.gold += 3.0;
         }
@@ -173,27 +233,49 @@ impl Game {
         // civvis-20260816T200454Z (the model, skipping them, read +4/+5), and
         // the ledger fell back into step exactly as each was repaired.
         for (d, _) in city.districts.iter() {
-            match (self.district_family(*d).as_str(), domestic) {
-                ("campus", true)
-                | ("holy_site", true)
-                | ("theater_square", true)
-                | ("entertainment_complex", _)
-                | ("water_park", _) => ys.food += 1.0,
-                ("encampment", _)
-                | ("industrial_zone", _)
-                | ("commercial_hub", true)
-                | ("harbor", true) => ys.production += 1.0,
-                ("commercial_hub", false) | ("harbor", false) => ys.gold += 3.0,
-                ("campus", false) => ys.science += 1.0,
-                ("holy_site", false) => ys.faith += 1.0,
-                ("theater_square", false) => ys.culture += 1.0,
-                ("government_plaza", true) | ("diplomatic_quarter", true) => {
+            let fam = self.district_family(*d);
+            if fam == names.campus {
+                if domestic {
+                    ys.food += 1.0;
+                } else {
+                    ys.science += 1.0;
+                }
+            } else if fam == names.holy_site {
+                if domestic {
+                    ys.food += 1.0;
+                } else {
+                    ys.faith += 1.0;
+                }
+            } else if fam == names.theater_square {
+                if domestic {
+                    ys.food += 1.0;
+                } else {
+                    ys.culture += 1.0;
+                }
+            } else if fam == names.entertainment_complex || fam == names.water_park {
+                ys.food += 1.0;
+            } else if fam == names.encampment || fam == names.industrial_zone {
+                ys.production += 1.0;
+            } else if fam == names.commercial_hub || fam == names.harbor {
+                if domestic {
+                    ys.production += 1.0;
+                } else {
+                    ys.gold += 3.0;
+                }
+            } else if fam == names.government_plaza {
+                if domestic {
                     ys.food += 1.0;
                     ys.production += 1.0;
+                } else {
+                    ys.gold += 2.0;
                 }
-                ("government_plaza", false) => ys.gold += 2.0,
-                ("diplomatic_quarter", false) => ys.culture += 1.0,
-                _ => {}
+            } else if fam == names.diplomatic_quarter {
+                if domestic {
+                    ys.food += 1.0;
+                    ys.production += 1.0;
+                } else {
+                    ys.culture += 1.0;
+                }
             }
         }
         ys
@@ -204,8 +286,18 @@ impl Game {
     /// valuation, and any future preview/UI consumer through one calculation.
     pub fn trade_route_yields(&self, owner: usize, dest: u32) -> Yields {
         let city = &self.cities[&dest];
-        let domestic = city.owner == owner;
-        let mut yields = self.route_yields(dest, domestic);
+        self.trade_route_yields_for_city(owner, city, city.owner == owner)
+    }
+
+    pub(super) fn trade_route_yields_for_city(
+        &self,
+        owner: usize,
+        city: &City,
+        domestic: bool,
+    ) -> Yields {
+        let names = TradeRouteNames::get();
+        let mut yields = self.route_yields_for_city(city, domestic);
+        let player = &self.players[owner];
         if !domestic {
             // Gathering Storm ships city-state `SEND_TRADE_ROUTE_BONUS` rows,
             // but the host does not apply those rows to origin route yields.
@@ -215,16 +307,16 @@ impl Game {
             // A Feitoria belongs to the foreign destination rather than the
             // route's origin. Every Portuguese international route arriving
             // at that city receives its production-and-gold contract bonus.
-            if self.players[owner].civ == "Portugal" {
+            if player.civ == "Portugal" {
                 let feitorias = city
                     .owned_tiles
                     .iter()
                     .filter(|position| {
                         let tile = &self.map.tiles[position];
-                        tile.improvement.as_deref() == Some("feitoria") && !tile.pillaged
+                        tile.improvement == Some(names.feitoria) && !tile.pillaged
                     })
                     .count() as f64;
-                let effects = &self.rules.improvements["feitoria"].effects;
+                let effects = &self.rules.improvements[names.feitoria].effects;
                 yields.gold +=
                     feitorias * effects.get("foreign_route_gold").copied().unwrap_or(0.0);
                 yields.production += feitorias
@@ -234,13 +326,16 @@ impl Game {
                         .unwrap_or(0.0);
             }
         }
-        let gp_strategic_gold = self.players[owner]
-            .counters
-            .get("great_person:strategic_destination_trade_gold")
-            .copied()
-            .unwrap_or(0) as f64;
-        if gp_strategic_gold != 0.0 {
-            yields.gold += gp_strategic_gold * self.city_connected_strategic_resources(city) as f64;
+        if !player.counters.is_empty() {
+            let gp_strategic_gold = player
+                .counters
+                .get("great_person:strategic_destination_trade_gold")
+                .copied()
+                .unwrap_or(0) as f64;
+            if gp_strategic_gold != 0.0 {
+                yields.gold +=
+                    gp_strategic_gold * self.city_connected_strategic_resources(city) as f64;
+            }
         }
         yields
     }
@@ -249,12 +344,18 @@ impl Game {
     /// Gold to that city's outgoing international routes.
     pub(super) fn trading_dome_origin_route_gold(&self, origin: u32) -> f64 {
         let city = &self.cities[&origin];
-        let dome = crate::name!("trading_dome");
+        let dome = TradeRouteNames::get().trading_dome;
+        let tiles = self.map.tiles.values().as_slice();
         let count = city
             .owned_tiles
             .iter()
-            .filter(|position| {
-                let tile = &self.map.tiles[position];
+            .filter(|&&position| {
+                let tile = self
+                    .map
+                    .tiles
+                    .index_of(position)
+                    .map(|i| &tiles[i])
+                    .unwrap_or_else(|| &self.map.tiles[&position]);
                 !tile.pillaged && tile.improvement == Some(dome)
             })
             .count();
@@ -584,19 +685,47 @@ impl Game {
         stands
     }
 
-    pub(super) fn trading_post_route_gold(&self, owner: usize, origin: u32, dest: u32) -> f64 {
-        let (Some(origin_city), Some(dest_city)) =
-            (self.cities.get(&origin), self.cities.get(&dest))
-        else {
-            return 0.0;
-        };
-        let own_post_gold = self.civ_effect(owner, crate::name!("own_trading_post_route_gold"));
-        // Where the host has told the mirror which posts its own path
-        // crosses, that answer stands in for the walk below: the pathfinder
-        // follows roads (Ostia -> Aquileia by way of Cumae, run
-        // civvis-20260816T200454Z t144-154) and a straight line does not.
+    pub(super) fn trading_post_route_ctx(&self, owner: usize) -> TradingPostRouteCtx {
+        let names = TradeRouteNames::get();
+        let own_post_gold = self.civ_effect(owner, names.own_trading_post_route_gold);
+        let free_own_posts =
+            own_post_gold != 0.0 && self.civ_effect(owner, names.free_trading_posts) > 0.0;
+        let counters = &self.players[owner].counters;
+        let has_foreign_posts = !counters.rules.is_empty()
+            && counters
+                .rules
+                .range::<str, _>((
+                    std::ops::Bound::Included("trading_post_city:"),
+                    std::ops::Bound::Excluded("trading_post_city;"),
+                ))
+                .next()
+                .is_some();
+        let foreign_post_gold =
+            if has_foreign_posts && self.grants_city_state_unique_bonus(owner, "Bandar Brunei") {
+                2.0
+            } else {
+                1.0
+            };
+        TradingPostRouteCtx {
+            own_post_gold,
+            free_own_posts,
+            has_foreign_posts,
+            foreign_post_gold,
+        }
+    }
+
+    pub(super) fn trading_post_route_gold_with_ctx(
+        &self,
+        owner: usize,
+        origin_city: &City,
+        dest_city: &City,
+        ctx: TradingPostRouteCtx,
+    ) -> f64 {
         if let Some(&(own, foreign)) = (!self.observed_route_posts.is_empty())
-            .then(|| self.observed_route_posts.get(&(origin, dest)))
+            .then(|| {
+                self.observed_route_posts
+                    .get(&(origin_city.id, dest_city.id))
+            })
             .flatten()
         {
             let foreign_post_gold = if self.grants_city_state_unique_bonus(owner, "Bandar Brunei") {
@@ -604,32 +733,12 @@ impl Game {
             } else {
                 1.0
             };
-            return own as f64 * own_post_gold + foreign as f64 * foreign_post_gold;
+            return own as f64 * ctx.own_post_gold + foreign as f64 * foreign_post_gold;
         }
-        let free_own_posts = own_post_gold != 0.0
-            && self.civ_effect(owner, crate::name!("free_trading_posts")) > 0.0;
-        let counters = &self.players[owner].counters;
-        let has_foreign_posts = counters
-            .rules
-            .range::<str, _>((
-                std::ops::Bound::Included("trading_post_city:"),
-                std::ops::Bound::Excluded("trading_post_city;"),
-            ))
-            .next()
-            .is_some();
-        if !free_own_posts && !has_foreign_posts {
+        if !ctx.free_own_posts && !ctx.has_foreign_posts {
             return 0.0;
         }
-        // `TRADING_POST_GOLD_IN_FOREIGN_CITY`, a shipped GlobalParameter, and
-        // Bandar Brunei's `MODIFIER_PLAYER_ADJUST_TRADE_ROUTE_YIELD_PER_POST_IN_FOREIGN_CITY`
-        // (`MINOR_CIV_JAKARTA_TRADING_POST_BONUS`, 1 Gold), which pays again
-        // for each of the same posts: the owner's, anywhere on the route.
-        let foreign_post_gold =
-            if has_foreign_posts && self.grants_city_state_unique_bonus(owner, "Bandar Brunei") {
-                2.0
-            } else {
-                1.0
-            };
+        let counters = &self.players[owner].counters;
         let mut gold = 0.0;
         let mut key_buf = [0u8; 32];
         const PREFIX: &[u8] = b"trading_post_city:";
@@ -641,10 +750,10 @@ impl Game {
             if city.owner == owner {
                 // A post at home pays only where the trait says so, and the
                 // trait's cities all hold one from founding.
-                if free_own_posts {
-                    gold += own_post_gold;
+                if ctx.free_own_posts {
+                    gold += ctx.own_post_gold;
                 }
-            } else if has_foreign_posts {
+            } else if ctx.has_foreign_posts {
                 let mut digits = [0u8; 10];
                 let mut n = cid;
                 let mut pos = digits.len();
@@ -662,11 +771,22 @@ impl Game {
                 if std::str::from_utf8(&key_buf[..total])
                     .is_ok_and(|key| counters.contains_key(key))
                 {
-                    gold += foreign_post_gold;
+                    gold += ctx.foreign_post_gold;
                 }
             }
         }
         gold
+    }
+
+    #[cfg(test)]
+    pub(super) fn trading_post_route_gold(&self, owner: usize, origin: u32, dest: u32) -> f64 {
+        let (Some(origin_city), Some(dest_city)) =
+            (self.cities.get(&origin), self.cities.get(&dest))
+        else {
+            return 0.0;
+        };
+        let ctx = self.trading_post_route_ctx(owner);
+        self.trading_post_route_gold_with_ctx(owner, origin_city, dest_city, ctx)
     }
 
     /// Route upkeep at the owner's turn start: expire finished routes and
