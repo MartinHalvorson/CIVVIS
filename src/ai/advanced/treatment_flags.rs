@@ -941,6 +941,11 @@ impl AdvancedAi {
         /// attacks, and no major is declared on. Opt-in gene `napoleon-turns-
         /// to-the-attack-with-care`; see `advanced/napoleon_campaign.rs`.
         napoleon_turns_to_the_attack_with_care => enable_napoleon_turns_to_the_attack_with_care, disable_napoleon_turns_to_the_attack_with_care;
+        /// Opt-in gene `outgrown-hold-lets-the-first-campus-through`: the
+        /// empire's first Campus passes the outgrown-army hold on a board of
+        /// three or more majors; see
+        /// `advanced/outgrown_hold_lets_the_first_campus_through.rs`.
+        outgrown_hold_lets_the_first_campus_through => enable_outgrown_hold_lets_the_first_campus_through, disable_outgrown_hold_lets_the_first_campus_through;
         // ---- append: p-r --------------------------------------------
         /// Opt-in gene `plaza-waits-for-the-backlog-builder`; see
         /// `advanced/plaza_waits_for_the_backlog_builder.rs`.
@@ -1372,6 +1377,10 @@ impl AdvancedAi {
         /// Opt-in gene `statue-claim-counts-to-twenty`; see
         /// `advanced/statue_claim_counts_to_twenty.rs`.
         statue_claim_counts_to_twenty => enable_statue_claim_counts_to_twenty, disable_statue_claim_counts_to_twenty;
+        /// `settler-claims-ask-the-site-gate`: the early floor and banked-Settler
+        /// claims ask the production arm's site gate first. Opt-in; see
+        /// `advanced/settler_claims_ask_the_site_gate.rs`.
+        settler_claims_ask_the_site_gate => enable_settler_claims_ask_the_site_gate, disable_settler_claims_ask_the_site_gate;
         /// Opt-in gene `safe-capital-yields-the-falling-city`; see
         /// `advanced/safe_capital_yields_the_falling_city.rs`.
         safe_capital_yields_the_falling_city => enable_safe_capital_yields_the_falling_city, disable_safe_capital_yields_the_falling_city;

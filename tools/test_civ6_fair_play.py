@@ -20,9 +20,12 @@ What that rests on, held here so a later change cannot quietly undo it:
 * The live seat's AI plans on what its civilization can see, not on the
   whole board (`AdvancedAi::enable_live_bridge_universe`).
 
-The simulator's own self-play is not covered here: there every seat plays
-one set of rules with no bonus, but the roster's agents plan on the board
-itself (`AdvancedAi::enable_native_deployment`), each as much as the others.
+The simulator's own self-play keeps the same rule about sight. Every roster
+agent is built to plan on what its civilization can see (`through_fog` and
+`ScriptedSeat` in `src/strategies.rs`), so an Elo table (`strategy_elo`)
+seats nothing that reads the whole board; the Rust tests hold the behaviour
+(`every_seat_at_a_table_plans_through_fog`), and the last test here holds the
+one place a row is built.
 """
 import re
 import tempfile
@@ -127,6 +130,25 @@ class FairPlay(unittest.TestCase):
                       "the live Civilization VI seat no longer plans on a fog-redacted board")
         self.assertIn("self.enable_live_bridge_universe();",
                       re.search(r"pub fn enable_live_bridge\(&mut self\) \{\n(.*?)\n    \}\n", flags, re.S).group(1))
+
+    def test_every_roster_agent_is_built_to_plan_on_what_it_can_see(self):
+        roster = (ROOT / "src" / "strategies.rs").read_text(encoding="utf-8")
+        helper = re.search(r"fn through_fog\(mut ai: AdvancedAi\) -> AdvancedAi \{\n(.*?)\n\}\n", roster, re.S)
+        self.assertIsNotNone(helper, "through_fog moved")
+        self.assertIn("Ai::set_fog_honest(&mut ai, true);", helper.group(1))
+        build = re.search(r"    pub fn build\(&self\) -> Box<dyn Ai \+ Send> \{\n(.*?)\n    \}\n", roster, re.S)
+        self.assertIsNotNone(build, "PlayerStrategy::build moved")
+        made = re.findall(r"Box::new\((.*?)\)\s*[,\n]", build.group(1))
+        self.assertEqual(made, ["ScriptedSeat::new(BasicAi::new())", "through_fog(AdvancedAi::legacy())", "through_fog(ai)"],
+                         "a roster row is built some other way; say how it reads the board")
+        planner = re.search(r"    fn planner\(&self\) -> Result<AdvancedAi, String> \{\n(.*?)\n    \}\n", roster, re.S)
+        self.assertIsNotNone(planner, "Named::planner moved")
+        self.assertIn("Ok(through_fog(ai))", planner.group(1))
+        seat = (ROOT / "src" / "ai" / "player" / "scripted.rs").read_text(encoding="utf-8")
+        self.assertIn("fog_honest: true,", seat, "the scripted player is no longer seated through fog")
+        elo = (ROOT / "src" / "bin" / "strategy_elo.rs").read_text(encoding="utf-8")
+        self.assertIn('"fog_honest": fog_honest,', elo, "an Elo table no longer says how its seats read the board")
+        self.assertIn("game.set_fog_memory(fog_honest);", elo)
 
 
 if __name__ == "__main__":

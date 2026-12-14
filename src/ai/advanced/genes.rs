@@ -7061,6 +7061,16 @@ pub const GENES: &[Gene] = &[
     // attacks, and no major is declared on. See
     // `advanced/napoleon_campaign.rs`.
     Gene { tag: "napoleon-turns-to-the-attack-with-care", field: "napoleon_turns_to_the_attack_with_care", kind: Kind::OptIn, enable: AdvancedAi::enable_napoleon_turns_to_the_attack_with_care, disable: AdvancedAi::disable_napoleon_turns_to_the_attack_with_care },
+    // Live Small 2026-12-10..13, Emperor and above: the outgrown-army hold
+    // stood a mean 8.7 turns before the first Campus was placed in the 10
+    // Science losses and 1.2 in the 12 wins; first Campus median t56 in the
+    // 19 losses, t36 in the 14 wins. About 8 of 45 neighbours that raised the
+    // hold declared within 30 turns (the hold came from Deity duels, 7 of 8).
+    // Deity 162503Z: Portugal held it t26-109, never declared; first Campus
+    // t77. With the gene, on a board of 3+ majors at peace, the free-slot
+    // claim still takes the empire's first Campus through the hold. Opt-in;
+    // see `advanced/outgrown_hold_lets_the_first_campus_through.rs`.
+    Gene { tag: "outgrown-hold-lets-the-first-campus-through", field: "outgrown_hold_lets_the_first_campus_through", kind: Kind::OptIn, enable: AdvancedAi::enable_outgrown_hold_lets_the_first_campus_through, disable: AdvancedAi::disable_outgrown_hold_lets_the_first_campus_through },
     // ---- append: p-r ------------------------------------------------
     // Live T11/T12 2026-12-05/06: in 42 games the Science Plaza's tier claim
     // (the Ancestral Hall, then the Intelligence Agency) went back over the
@@ -7928,6 +7938,13 @@ pub const GENES: &[Gene] = &[
     // session before it lands, make twenty. See
     // `advanced/statue_claim_counts_to_twenty.rs`.
     Gene { tag: "statue-claim-counts-to-twenty", field: "statue_claim_counts_to_twenty", kind: Kind::OptIn, enable: AdvancedAi::enable_statue_claim_counts_to_twenty, disable: AdvancedAi::disable_statue_claim_counts_to_twenty },
+    // Live 2026-12-13, civvis-t12-20261213T184159Z (Emperor, Science, lost):
+    // four cities from t44 to t138 while the floor and the banked-Settler
+    // claim queued Settlers the production arm's site gate had just held
+    // ("a new settler would have nowhere to go"); those Settlers lived 72 to
+    // 103 turns, and the last three never founded. Both claims ask the same
+    // gate first. See `advanced/settler_claims_ask_the_site_gate.rs`.
+    Gene { tag: "settler-claims-ask-the-site-gate", field: "settler_claims_ask_the_site_gate", kind: Kind::OptIn, enable: AdvancedAi::enable_settler_claims_ask_the_site_gate, disable: AdvancedAi::disable_settler_claims_ask_the_site_gate },
     // `safe-capital-yields-the-falling-city`: live 2026-12-12..13, 36 of the
     // 130 non-capital cities we lost fell while our capital could not fall
     // within two enemy turns and `capital-keeps-its-defender` (in the default

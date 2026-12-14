@@ -277,6 +277,13 @@ impl AdvancedAi {
         // it runs for the rear cities alone (`rear-cities-grow-through-the-war-hold`).
         if growth_claims {
             self.claim_free_slot_campus(g, pid, plan);
+        } else if outgrown {
+            // `outgrown-hold-lets-the-first-campus-through`: under the
+            // outgrown army's hold alone, the empire's first Campus is still
+            // claimed on a board of three or more majors at peace. Exact
+            // no-op while the gene is off. See
+            // `advanced/outgrown_hold_lets_the_first_campus_through.rs`.
+            self.claim_first_campus_through_the_hold(g, pid, plan);
         }
         // `trade-district-follows-the-campus`: on a Science or Diplomatic
         // seat at peace, a standing Commercial Hub's or Harbor's Market or

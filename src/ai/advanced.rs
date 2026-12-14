@@ -9910,6 +9910,11 @@ pub struct AdvancedAi {
     /// off a Science race. See
     /// `advanced/outgunned_peace_learns_the_upgrade_3.rs`. Opt-in.
     outgunned_peace_learns_the_upgrade_3: bool,
+    /// `outgrown-hold-lets-the-first-campus-through`: under the outgrown-army
+    /// hold, on a board of three or more majors at peace, the empire's first
+    /// Campus is still claimed. See
+    /// `advanced/outgrown_hold_lets_the_first_campus_through.rs`. Opt-in.
+    outgrown_hold_lets_the_first_campus_through: bool,
     // ---- append: p-r ------------------------------------------------
     /// `plaza-waits-for-the-backlog-builder`: the Science Plaza's claims leave
     /// a city's queue to the worked backlog's held Builder. See
@@ -11912,6 +11917,11 @@ pub struct AdvancedAi {
     /// can ranks ahead of the capital's. See
     /// `advanced/safe_capital_yields_the_falling_city.rs`. Opt-in.
     safe_capital_yields_the_falling_city: bool,
+    /// `settler-claims-ask-the-site-gate`: the early city floor's claim and the
+    /// banked-Settler claim pass over a city whose reach holds no free seat
+    /// the site gate accepts. See
+    /// `advanced/settler_claims_ask_the_site_gate.rs`. Off by default.
+    settler_claims_ask_the_site_gate: bool,
     // ---- append: t-z ------------------------------------------------
     /// `unbreachable-capital-yields-the-front`: a finishing capital at full
     /// health behind full walls our land guns cannot breach yields the
@@ -13498,6 +13508,10 @@ mod outgrown_army_holds_the_claims;
 /// also reaches a neighbour we cannot see within ten tiles. See
 /// `advanced/outgrown_army_holds_the_claims_2.rs`.
 mod outgrown_army_holds_the_claims_2;
+/// `outgrown-hold-lets-the-first-campus-through`: the empire's first Campus
+/// passes the outgrown-army hold on a board of three or more majors. One
+/// opt-in gene; see `advanced/outgrown_hold_lets_the_first_campus_through.rs`.
+mod outgrown_hold_lets_the_first_campus_through;
 /// `outgunned-peace-learns-the-upgrade`: see
 /// `advanced/outgunned_peace_learns_the_upgrade.rs`.
 mod outgunned_peace_learns_the_upgrade;
@@ -14062,6 +14076,9 @@ mod settler_brake_counts_the_wanderer;
 /// `settler-brake-counts-the-wanderer-2`: see
 /// `advanced/settler_brake_counts_the_wanderer_2.rs`.
 mod settler_brake_counts_the_wanderer_2;
+/// `settler-claims-ask-the-site-gate`: see
+/// `advanced/settler_claims_ask_the_site_gate.rs`.
+mod settler_claims_ask_the_site_gate;
 mod settler_departure;
 mod settler_path_clear;
 /// `settler-pump-leans-on-production`: see
