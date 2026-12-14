@@ -12,8 +12,20 @@ pub fn begin_player_turn(
     mapped: &std::collections::BTreeMap<u32, i64>,
 ) -> WarFinishingVolley {
     ai.observe_turn_start_hostiles(game, pid);
+    if mapped.is_empty() || !has_wounded_war_target(game, pid) {
+        return WarFinishingVolley::default();
+    }
     let guards = ai.bound_settler_guards(game, pid);
     finish_live_war_units_excluding(game, pid, mapped, &guards, ai)
+}
+
+fn has_wounded_war_target(game: &crate::game::Game, pid: usize) -> bool {
+    game.units.values().any(|unit| {
+        unit.owner != pid
+            && unit.hp < 100
+            && game.is_at_war(pid, unit.owner)
+            && game.rules.units[unit.kind].class == "military"
+    })
 }
 
 #[derive(Default)]
@@ -70,9 +82,9 @@ fn leaves_damaged_capital(
     if rival.is_minor || rival.is_barbarian || rival.is_free_city {
         return false;
     }
-    g.player_city_ids(pid).into_iter().any(|id| {
-        let city = &g.cities[&id];
-        if !city.is_capital
+    g.cities.values().any(|city| {
+        if city.owner != pid
+            || !city.is_capital
             || city.original_owner != pid
             || g.wdist(city.pos, striker.pos) > 2
             || g.wdist(city.pos, victim.pos) <= 3
@@ -121,22 +133,28 @@ pub fn live_finishing_candidates(
             continue;
         }
         let distance = game.wdist(friendly.pos, target_pos);
-        let mut modes = Vec::with_capacity(3);
+        let mut modes: Vec<(bool, Vec<Action>, Action, Option<crate::game::Game>)> =
+            Vec::with_capacity(3);
         if spec.has_ranged_attack() && distance <= game.unit_attack_range(unit) {
             let order = Action::Ranged {
                 unit,
                 target: target_pos,
             };
-            modes.push((true, vec![order.clone()], order));
+            modes.push((true, vec![order.clone()], order, None));
         }
+        // Minimum single-tile movement cost is 0.25 MP (Railroad), so a unit
+        // farther than `floor(moves_left * 4) + 2` hexes cannot end adjacent
+        // to `target_pos` this turn even on continuous railroads.
+        let max_approach_distance = (friendly.moves_left * 4.0).floor() as i32 + 2;
         if spec.is_melee_capable() && distance == 1 {
             let order = Action::Attack {
                 unit,
                 target: target_pos,
             };
-            modes.push((false, vec![order.clone()], order));
+            modes.push((false, vec![order.clone()], order, None));
         } else if spec.is_melee_capable()
             && distance > 1
+            && distance <= max_approach_distance
             // The approach below clones the whole game and searches a route
             // per step. A unit whose movement cannot end beside the target
             // this turn walks part of the way, stops, and yields no line; one
@@ -183,22 +201,31 @@ pub fn live_finishing_candidates(
                             unit,
                             target: target_pos,
                         },
+                        Some(approach),
                     ));
                 }
             }
         }
 
-        for (ranged, simulation, order) in modes {
+        for (ranged, simulation, order, pre_simulated) in modes {
             let attacker_hp = friendly.hp;
-            let mut after = game.speculative_clone();
-            let mut legal = true;
-            for action in &simulation {
-                if after.apply(pid, action).is_err() {
-                    legal = false;
-                    break;
+            let after = if let Some(after) = pre_simulated {
+                after
+            } else {
+                let mut after = game.speculative_clone();
+                let mut legal = true;
+                for action in &simulation {
+                    if after.apply(pid, action).is_err() {
+                        legal = false;
+                        break;
+                    }
                 }
-            }
-            if !legal || !after.units.contains_key(&unit) {
+                if !legal {
+                    continue;
+                }
+                after
+            };
+            if !after.units.contains_key(&unit) {
                 continue;
             }
             let remaining = after.units.get(&target).map(|unit| unit.hp).unwrap_or(0);
@@ -260,6 +287,23 @@ pub fn live_finishing_damage_at(
     candidate: &FinishingCandidate,
     roll: f64,
 ) -> Option<i32> {
+    if let Some(first) = candidate.simulation.first() {
+        match first {
+            Action::Attack { unit, .. } => {
+                let strengths = game.melee_exchange_strengths(*unit, target)?;
+                return Some(finishing_damage_at_strengths(strengths, roll));
+            }
+            Action::Ranged {
+                unit,
+                target: position,
+            } => {
+                let strengths = game.ranged_strike_strengths(*unit, target, *position)?;
+                return Some(finishing_damage_at_strengths(strengths, roll));
+            }
+            Action::Move { .. } => {}
+            _ => return None,
+        }
+    }
     let mut approach = game.speculative_clone();
     for action in &candidate.simulation {
         let strengths = match action {
@@ -334,25 +378,35 @@ pub fn finish_live_war_units_excluding(
     excluded: &std::collections::BTreeSet<u32>,
     ai: &crate::ai::AdvancedAi,
 ) -> WarFinishingVolley {
+    if mapped.is_empty() {
+        return WarFinishingVolley::default();
+    }
+    let mut targets = planned_game
+        .units
+        .values()
+        .filter(|unit| {
+            unit.owner != pid
+                && unit.hp < 100
+                && planned_game.is_at_war(pid, unit.owner)
+                && planned_game.rules.units[unit.kind].class == "military"
+        })
+        .map(|unit| (unit.hp, unit.pos, unit.id))
+        .collect::<Vec<_>>();
+    if targets.is_empty() {
+        return WarFinishingVolley::default();
+    }
+    targets.sort_unstable();
+
     let withdrawing = ai.live_wounded_unit_reservations(planned_game, pid);
     let mapped: std::collections::BTreeMap<u32, i64> = mapped
         .iter()
         .filter(|(uid, _)| !excluded.contains(uid) && !withdrawing.contains(uid))
         .map(|(uid, civ6)| (*uid, *civ6))
         .collect();
+    if mapped.is_empty() {
+        return WarFinishingVolley::default();
+    }
     let mapped = &mapped;
-    let mut targets = planned_game
-        .units
-        .values()
-        .filter(|unit| {
-            unit.owner != pid
-                && planned_game.is_at_war(pid, unit.owner)
-                && planned_game.rules.units[unit.kind].class == "military"
-                && unit.hp < 100
-        })
-        .map(|unit| (unit.hp, unit.pos, unit.id))
-        .collect::<Vec<_>>();
-    targets.sort_unstable();
 
     let mut result = WarFinishingVolley::default();
     let mut committed = std::collections::BTreeSet::new();
@@ -372,11 +426,13 @@ pub fn finish_live_war_units_excluding(
         let mut proof_committed = committed.clone();
         let mut chosen = Vec::new();
         while proof.units.contains_key(&target) {
-            let Some(candidate) =
+            let Some(candidate) = (if chosen.is_empty() {
+                initial.first().cloned()
+            } else {
                 live_finishing_candidates(&proof, pid, target, mapped, &proof_committed)
                     .into_iter()
                     .next()
-            else {
+            }) else {
                 break;
             };
             let mut legal = true;
