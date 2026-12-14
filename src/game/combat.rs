@@ -627,7 +627,7 @@ impl Game {
         }
 
         let start = unit.pos;
-        let max_moves = self.unit_max_moves(uid);
+        let max_moves = self.unit_max_moves_for(unit);
         // `targets` is sorted below and the sensitivity cache turns `flood`
         // into a set, so neither consumer observes the ordered-map contract of
         // `flow_past`. Keep this one flood in its already-dense discovery order
@@ -691,15 +691,21 @@ impl Game {
                     *max_word = w;
                 }
             }
+            let flat_ring2_map = self.map.topology.wraps_east_west()
+                && self.map.sphere().is_none()
+                && !self.map.turns_over()
+                && self.map.width > 4;
+            let width = self.map.width;
+            let grid = &self.map.tiles;
             for (from, remaining) in positions {
                 if remaining <= 0.0 {
                     continue;
                 }
-                let from_idx = self.map.tiles.index_of(from);
+                let from_idx = grid.index_of(from);
 
                 if let Some(is_embarked) = &embarked_test {
                     let from_tile = from_idx.map(|i| &tiles[i]);
-                    if !is_embarked(from, from_tile) && (from == start || siege_after_move) {
+                    if (from == start || siege_after_move) && !is_embarked(from, from_tile) {
                         if attack_range == 1 {
                             if let Some(i) = from_idx {
                                 for &nb in self.map.neighbor_indices(i).as_slice() {
@@ -712,29 +718,128 @@ impl Game {
                                 }
                             }
                         } else if attack_range >= 2 {
-                            self.map.for_each_disk(from, attack_range, |target| {
-                                if target == from {
-                                    return;
+                            if let Some(from_i) = from_idx.filter(|_| flat_ring2_map) {
+                                let canon = |p: Pos| hex::canon(p, width);
+                                // Ring 1: adjacent ranged fire is unconditionally in LOS.
+                                let mut ring1_idx = [usize::MAX; 6];
+                                for (k, &(dq, dr)) in
+                                    super::visibility::RING1_DIRS.iter().enumerate()
+                                {
+                                    let p = canon((from.0 + dq, from.1 + dr));
+                                    if let Some(idx) = grid.index_of(p) {
+                                        ring1_idx[k] = idx;
+                                        mark_word(&mut words, &mut min_word, &mut max_word, idx);
+                                    }
                                 }
-                                if let Some(index) = self.map.tiles.index_of(target) {
-                                    let w = index >> 6;
-                                    if (words[w] & (1u64 << (index & 63))) == 0 {
-                                        let has_los = if see_through_woods {
-                                            self.unit_has_line_of_sight_from(uid, from, target)
+                                // Ring 2: collect only unmarked tiles first so we skip
+                                // attacker/blocker elevation reads when all 12 are already
+                                // covered by an earlier firing position in the flood.
+                                let mut ring2_unmarked = [(usize::MAX, 0u8, 0u8); 12];
+                                let mut ring2_len = 0usize;
+                                for k in 0..6 {
+                                    let (dq1, dr1) = super::visibility::RING1_DIRS[k];
+                                    let p_straight = canon((from.0 + dq1 * 2, from.1 + dr1 * 2));
+                                    if let Some(idx) = grid.index_of(p_straight) {
+                                        if (words[idx >> 6] & (1u64 << (idx & 63))) == 0 {
+                                            ring2_unmarked[ring2_len] = (idx, k as u8, k as u8);
+                                            ring2_len += 1;
+                                        }
+                                    }
+                                    let next = if k == 5 { 0 } else { k + 1 };
+                                    let (dq2, dr2) = super::visibility::RING1_DIRS[next];
+                                    let p_diag = canon((from.0 + dq1 + dq2, from.1 + dr1 + dr2));
+                                    if let Some(idx) = grid.index_of(p_diag) {
+                                        if (words[idx >> 6] & (1u64 << (idx & 63))) == 0 {
+                                            ring2_unmarked[ring2_len] = (idx, k as u8, next as u8);
+                                            ring2_len += 1;
+                                        }
+                                    }
+                                }
+                                if ring2_len > 0 {
+                                    let attacker_height =
+                                        self.see_from_level_at(from_i, &tiles[from_i]);
+                                    let mut ring1_blocker = [i32::MIN; 6];
+                                    let mut blocker_for = |k: usize| -> i32 {
+                                        let cached = ring1_blocker[k];
+                                        if cached != i32::MIN {
+                                            return cached;
+                                        }
+                                        let idx = ring1_idx[k];
+                                        let h = if idx == usize::MAX {
+                                            0
                                         } else {
-                                            self.has_line_of_sight(from, target, true)
+                                            self.blocker_height_at(
+                                                idx,
+                                                &tiles[idx],
+                                                see_through_woods,
+                                            )
                                         };
-                                        if has_los {
+                                        ring1_blocker[k] = h;
+                                        h
+                                    };
+                                    for &(idx, k1, k2) in &ring2_unmarked[..ring2_len] {
+                                        let b = if k1 == k2 {
+                                            blocker_for(k1 as usize)
+                                        } else {
+                                            blocker_for(k1 as usize).min(blocker_for(k2 as usize))
+                                        };
+                                        if b <= attacker_height
+                                            || b < self.strike_target_height_at(&tiles[idx])
+                                        {
                                             mark_word(
                                                 &mut words,
                                                 &mut min_word,
                                                 &mut max_word,
-                                                index,
+                                                idx,
                                             );
                                         }
                                     }
                                 }
-                            });
+                                // Range 3+ lobs shots unconditionally without LOS checks.
+                                if attack_range >= 3 {
+                                    self.map.for_each_disk(from, attack_range, |target| {
+                                        if target == from {
+                                            return;
+                                        }
+                                        if let Some(index) = grid.index_of(target) {
+                                            if (words[index >> 6] & (1u64 << (index & 63))) == 0
+                                                && self.wdist_capped(from, target, 2) >= 3
+                                            {
+                                                mark_word(
+                                                    &mut words,
+                                                    &mut min_word,
+                                                    &mut max_word,
+                                                    index,
+                                                );
+                                            }
+                                        }
+                                    });
+                                }
+                            } else {
+                                self.map.for_each_disk(from, attack_range, |target| {
+                                    if target == from {
+                                        return;
+                                    }
+                                    if let Some(index) = grid.index_of(target) {
+                                        let w = index >> 6;
+                                        if (words[w] & (1u64 << (index & 63))) == 0 {
+                                            let has_los = if see_through_woods {
+                                                self.unit_has_line_of_sight_from(uid, from, target)
+                                            } else {
+                                                self.has_line_of_sight(from, target, true)
+                                            };
+                                            if has_los {
+                                                mark_word(
+                                                    &mut words,
+                                                    &mut min_word,
+                                                    &mut max_word,
+                                                    index,
+                                                );
+                                            }
+                                        }
+                                    }
+                                });
+                            }
                         }
                     }
                 }

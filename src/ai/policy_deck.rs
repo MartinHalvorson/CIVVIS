@@ -623,8 +623,8 @@ impl CityReading {
 
 fn empire_terms_strength(g: &Game, pid: usize) -> f64 {
     let mut strength = 0.0;
-    for uid in g.player_unit_ids(pid) {
-        if let Some(unit) = g.units.get(&uid) {
+    for unit in g.units.values() {
+        if unit.owner == pid {
             strength += g.unit_strength(unit, false) + g.unit_strength(unit, true);
         }
     }
@@ -667,7 +667,7 @@ fn empire_terms_traced(
     let strength_reads = trace.finish();
 
     let trace = g.trace_policy_reads(pid);
-    let influence = g.policy_effect(pid, "influence_per_turn");
+    let influence = g.policy_effect(pid, crate::name!("influence_per_turn"));
     let influence_reads = trace.finish();
 
     let (maintenance, maintenance_reads) = if net_maintenance {
@@ -856,7 +856,7 @@ impl ReadingParts {
                 self.empire.strength
             },
             influence: if influence_affected {
-                g.policy_effect(pid, "influence_per_turn")
+                g.policy_effect(pid, crate::name!("influence_per_turn"))
             } else {
                 self.empire.influence
             },
