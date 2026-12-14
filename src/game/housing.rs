@@ -8,7 +8,75 @@
 //! (2026-11-05). Methods the rest of `game` calls are `pub(super)`; public
 //! methods stay public; the code is otherwise unchanged.
 
+use std::sync::OnceLock;
+
 use super::*;
+
+struct HousingNames {
+    oasis: Name,
+    lake: Name,
+    coast: Name,
+    ocean: Name,
+    aqueduct: Name,
+    neighborhood: Name,
+    neighborhood_aqueduct_housing: Name,
+    palace: Name,
+    colonialism: Name,
+    cultural_heritage: Name,
+    civil_service: Name,
+    civil_engineering: Name,
+    mound: Name,
+    mekewap: Name,
+    kampung: Name,
+    coastal_city_housing: Name,
+    governor_city_housing: Name,
+    shrine: Name,
+    shrine_housing: Name,
+    temple: Name,
+    temple_housing: Name,
+    empire_housing: Name,
+    city_housing: Name,
+    housing_at_2_districts: Name,
+    housing_at_3_districts: Name,
+    housing_at_1_district: Name,
+    governor_housing: Name,
+}
+
+impl HousingNames {
+    #[inline]
+    fn get() -> &'static Self {
+        static NAMES: OnceLock<HousingNames> = OnceLock::new();
+        NAMES.get_or_init(|| Self {
+            oasis: crate::name!("oasis"),
+            lake: crate::name!("lake"),
+            coast: crate::name!("coast"),
+            ocean: crate::name!("ocean"),
+            aqueduct: crate::name!("aqueduct"),
+            neighborhood: crate::name!("neighborhood"),
+            neighborhood_aqueduct_housing: crate::name!("neighborhood_aqueduct_housing"),
+            palace: crate::name!("palace"),
+            colonialism: crate::name!("colonialism"),
+            cultural_heritage: crate::name!("cultural_heritage"),
+            civil_service: crate::name!("civil_service"),
+            civil_engineering: crate::name!("civil_engineering"),
+            mound: crate::name!("mound"),
+            mekewap: crate::name!("mekewap"),
+            kampung: crate::name!("kampung"),
+            coastal_city_housing: crate::name!("coastal_city_housing"),
+            governor_city_housing: crate::name!("governor_city_housing"),
+            shrine: crate::name!("shrine"),
+            shrine_housing: crate::name!("shrine_housing"),
+            temple: crate::name!("temple"),
+            temple_housing: crate::name!("temple_housing"),
+            empire_housing: crate::name!("empire_housing"),
+            city_housing: crate::name!("city_housing"),
+            housing_at_2_districts: crate::name!("housing_at_2_districts"),
+            housing_at_3_districts: crate::name!("housing_at_3_districts"),
+            housing_at_1_district: crate::name!("housing_at_1_district"),
+            governor_housing: crate::name!("governor_housing"),
+        })
+    }
+}
 
 impl Game {
     /// Whether an existing or prospective city centre stands on fresh water,
@@ -41,10 +109,11 @@ impl Game {
             .unwrap_or_else(|| center.has_river() || self.mohenjo_daro_waters_every_city(pid));
         let need_fresh_nbr = observed_fresh.is_none() && !fresh;
         let mut coastal = false;
-        let oasis = crate::name!("oasis");
-        let lake = crate::name!("lake");
-        let coast = crate::name!("coast");
-        let ocean = crate::name!("ocean");
+        let names = HousingNames::get();
+        let oasis = names.oasis;
+        let lake = names.lake;
+        let coast = names.coast;
+        let ocean = names.ocean;
         for &n in self.map.neighbor_indices(index).as_slice() {
             let t = &tiles[n as usize];
             if need_fresh_nbr && !fresh && (t.terrain == lake || t.feature == Some(oasis)) {
@@ -100,7 +169,7 @@ impl Game {
     /// is why the chooser is given the number rather than a flat weight — the
     /// dry city that needs it most gains twice what a river city does.
     pub fn aqueduct_housing_gain(&self, city: &City) -> f64 {
-        if self.city_has_active_district_family(city, crate::name!("aqueduct")) {
+        if self.city_has_active_district_family(city, HousingNames::get().aqueduct) {
             return 0.0;
         }
         let (fresh, coastal) = self.city_water(city);
@@ -182,10 +251,12 @@ impl Game {
     }
 
     fn city_housing_sources_uncached(&self, city: &City) -> HousingSources {
+        let names = HousingNames::get();
         let mut s = HousingSources::default();
         let (fresh, coastal) = self.city_water(city);
-        let aqueduct_name = crate::name!("aqueduct");
-        let neighborhood_name = crate::name!("neighborhood");
+        let owner = city.owner;
+        let player = &self.players[owner];
+        let has_governor_roster = !player.governor_roster.is_empty();
         // The specialty requirements for Classical Republic and the Housing
         // cards use functioning districts. Count them, detect an active
         // Aqueduct, and accumulate district Housing in one pass.
@@ -194,33 +265,29 @@ impl Game {
         for (district, position) in &city.districts {
             if self.district_is_active(city, district, *position) {
                 let family = self.district_family(*district);
-                if family == aqueduct_name {
+                if family == names.aqueduct {
                     has_aqueduct = true;
                 }
                 specialty_districts += usize::from(self.rules.districts[district].specialty);
                 s.districts += self.district_housing(district, *position);
-                if family == neighborhood_name || family == aqueduct_name {
-                    s.districts += self.governor_effect(
-                        city.owner,
-                        city.id,
-                        crate::name!("neighborhood_aqueduct_housing"),
-                    );
+                if has_governor_roster && (family == names.neighborhood || family == names.aqueduct)
+                {
+                    s.districts +=
+                        self.governor_effect(owner, city.id, names.neighborhood_aqueduct_housing);
                 }
             }
         }
         s.water = Self::city_housing_floor(fresh, coastal, has_aqueduct);
         if self.city_has_palace(city) {
-            s.buildings += self.rules.buildings[crate::name!("palace")].housing;
+            s.buildings += self.rules.buildings[names.palace].housing;
         }
-        // The owner's civics, read once rather than at every improved plot.
-        let civics = &self.players[city.owner].civics;
-        let colonialism = civics.contains(&crate::name!("colonialism"));
-        let cultural_heritage = civics.contains(&crate::name!("cultural_heritage"));
-        let civil_service = civics.contains(&crate::name!("civil_service"));
-        let civil_engineering = civics.contains(&crate::name!("civil_engineering"));
-        let mound_name = crate::name!("mound");
-        let mekewap_name = crate::name!("mekewap");
-        let kampung_name = crate::name!("kampung");
+        // The owner's civics, read once via the fast bitset rather than at every improved plot.
+        let colonialism = self.has_civic(owner, names.colonialism);
+        let cultural_heritage = self.has_civic(owner, names.cultural_heritage);
+        let civil_service = self.has_civic(owner, names.civil_service);
+        let civil_engineering = self.has_civic(owner, names.civil_engineering);
+        let any_improvement_civic =
+            colonialism || cultural_heritage || civil_service || civil_engineering;
         for pos in &city.owned_tiles {
             let Some(tile) = self.map.get(*pos) else {
                 continue;
@@ -253,7 +320,7 @@ impl Game {
                 .get_interned(improvement)
                 .expect("a placed improvement is in the ruleset");
             s.improvements += spec.housing;
-            if !spec.effects.is_empty() {
+            if any_improvement_civic && !spec.effects.is_empty() {
                 if colonialism {
                     s.improvements += spec
                         .effects
@@ -261,21 +328,21 @@ impl Game {
                         .copied()
                         .unwrap_or(0.0);
                 }
-                if improvement == mound_name && cultural_heritage {
+                if improvement == names.mound && cultural_heritage {
                     s.improvements += spec
                         .effects
                         .get("housing_after_cultural_heritage")
                         .copied()
                         .unwrap_or(0.0);
                 }
-                if improvement == mekewap_name && civil_service {
+                if improvement == names.mekewap && civil_service {
                     s.improvements += spec
                         .effects
                         .get("housing_after_civil_service")
                         .copied()
                         .unwrap_or(0.0);
                 }
-                if improvement == kampung_name && civil_engineering {
+                if improvement == names.kampung && civil_engineering {
                     s.improvements += spec
                         .effects
                         .get("housing_after_civil_engineering")
@@ -286,11 +353,11 @@ impl Game {
         }
         // Whether a governor sits in this city, asked once: the building loop
         // asked it for every building.
-        let governor_active = self.city_governor_active(city.owner, city.id);
+        let governor_active = has_governor_roster && self.city_governor_active(owner, city.id);
         if !city.buildings.is_empty() {
             let sources = &self.rules.effect_index.housing_buildings;
-            let eff_coastal = crate::name!("coastal_city_housing");
-            let eff_governor = crate::name!("governor_city_housing");
+            let eff_coastal = names.coastal_city_housing;
+            let eff_governor = names.governor_city_housing;
             for b in city.buildings.iter().filter(|building| {
                 sources.contains_name(**building)
                     && !city.pillaged_buildings.contains(*building)
@@ -308,14 +375,18 @@ impl Game {
                 }
             }
             if !city.pressure.is_empty() {
-                if let Some(religion) = self.city_religion(city) {
-                    if self.city_has_active_building_family(city, crate::name!("shrine")) {
-                        s.buildings +=
-                            self.religion_belief_effect(religion, crate::name!("shrine_housing"));
-                    }
-                    if self.city_has_active_building_family(city, crate::name!("temple")) {
-                        s.buildings +=
-                            self.religion_belief_effect(religion, crate::name!("temple_housing"));
+                let has_shrine = self.city_has_active_building_family(city, names.shrine);
+                let has_temple = self.city_has_active_building_family(city, names.temple);
+                if has_shrine || has_temple {
+                    if let Some(religion) = self.city_religion(city) {
+                        if has_shrine {
+                            s.buildings +=
+                                self.religion_belief_effect(religion, names.shrine_housing);
+                        }
+                        if has_temple {
+                            s.buildings +=
+                                self.religion_belief_effect(religion, names.temple_housing);
+                        }
                     }
                 }
             }
@@ -323,24 +394,29 @@ impl Game {
         for wonder in city.wonders.keys() {
             s.buildings += self.rules.wonders[wonder].housing;
         }
-        s.buildings += self.empire_wonder_effect(city.owner, crate::name!("empire_housing"));
-        // Collectivism's COLLECTIVISM_ADD_HOUSING: +2 in every city.
-        s.civics += self.policy_effect(city.owner, crate::name!("city_housing"));
-        if specialty_districts >= 2 {
-            s.civics += self.policy_effect(city.owner, crate::name!("housing_at_2_districts"));
-        }
-        if specialty_districts >= 3 {
-            s.civics += self.policy_effect(city.owner, crate::name!("housing_at_3_districts"));
-        }
-        let legacy = self.policy_effect(city.owner, crate::name!("housing_at_1_district"));
-        if legacy != 0.0 && self.city_earns_republican_legacy(city) {
-            s.civics += legacy;
-        }
-        if governor_active {
-            s.civics += self.policy_effect(city.owner, crate::name!("governor_housing"));
+        s.buildings += self.empire_wonder_effect(owner, names.empire_housing);
+        if !player.policies.is_empty()
+            || !player.attached_modifiers.is_empty()
+            || self.query_memo.policy_reads_on.get()
+        {
+            // Collectivism's COLLECTIVISM_ADD_HOUSING: +2 in every city.
+            s.civics += self.policy_effect(owner, names.city_housing);
+            if specialty_districts >= 2 {
+                s.civics += self.policy_effect(owner, names.housing_at_2_districts);
+            }
+            if specialty_districts >= 3 {
+                s.civics += self.policy_effect(owner, names.housing_at_3_districts);
+            }
+            let legacy = self.policy_effect(owner, names.housing_at_1_district);
+            if legacy != 0.0 && self.city_earns_republican_legacy(city) {
+                s.civics += legacy;
+            }
+            if governor_active {
+                s.civics += self.policy_effect(owner, names.governor_housing);
+            }
         }
         s.other += self.city_resource_industry_effects(city).housing;
-        let government = self.gov_effects(city.owner);
+        let government = self.gov_effects(owner);
         s.civics += government.housing;
         if specialty_districts >= 1 {
             s.civics += government.district_city_housing;
