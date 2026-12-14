@@ -51,7 +51,7 @@ impl EnvelopeReach {
         let Some(raw) = raw else {
             return Arc::new(Self::from_tiles(strikes));
         };
-        let tiles = raw.0.as_ref();
+        let tiles = raw.as_slice();
         if strikes.is_empty() || tiles == strikes {
             return Arc::clone(raw);
         }
@@ -116,42 +116,52 @@ impl BasicAi {
             let mut options = BTreeMap::new();
             // Reserve distinct legal endpoints. Three units that all need the
             // same gap in a mountain pass are not three simultaneous entrants.
-            for friend in g.units.values().filter(|friend| {
+            for friend in g.units.values() {
+                if friend.owner != pid
+                    || friend.hp < 60
+                    || members.is_some_and(|ids| !ids.contains(&friend.id))
+                    || g.wdist(friend.pos, target) > 6
+                {
+                    continue;
+                }
                 let spec = &g.rules.units[friend.kind];
-                friend.owner == pid
-                    && members.is_none_or(|ids| ids.contains(&friend.id))
-                    && friend.hp >= 60
-                    && spec.class == "military"
-                    && (spec.is_melee_capable() || spec.has_ranged_attack())
-                    && !g.is_embarked(friend)
-                    && g.wdist(friend.pos, target) <= 6
-            }) {
-                let spec = &g.rules.units[friend.kind];
+                if spec.class != "military"
+                    || !(spec.is_melee_capable() || spec.has_ranged_attack())
+                    || g.is_embarked(friend)
+                {
+                    continue;
+                }
                 let range = if spec.has_ranged_attack() {
                     g.unit_attack_range(friend.id)
                 } else {
                     1
                 };
-                let mut positions = vec![friend.pos];
-                positions.extend(g.reachable(friend.id));
-                positions.sort_by_key_shared(|pos| (g.wdist(*pos, target), *pos));
-                let positions: Vec<_> = positions
-                    .into_iter()
-                    .filter(|pos| {
-                        g.wdist(*pos, target) > 0
-                            && g.wdist(*pos, target) <= range
-                            && Self::city_centre_strikes(g, pid, city, *pos)
-                            && g.city_at(*pos).is_none()
-                            && g.defending_district_at(*pos).is_none()
-                            && g.line_of_sight_from(*pos, target)
-                            && !g.map.get(*pos).is_some_and(|t| {
-                                g.rules.is_water(t) && spec.domain.as_deref() != Some("sea")
-                            })
-                            && Self::movement_hazard_damage(g, pid, *pos) == 0.0
-                            && envelopes.damage(g, pid, friend.id, *pos).total * COMBAT_ROLL_MAX
-                                < f64::from(friend.hp - 15)
-                    })
-                    .collect();
+                let sea = spec.domain.as_deref() == Some("sea");
+                let mut candidates: Vec<(i32, Pos)> = Vec::new();
+                let mut push_if_valid = |pos: Pos| {
+                    let dist = g.wdist(pos, target);
+                    if dist > 0
+                        && dist <= range
+                        && Self::city_centre_strikes(g, pid, city, pos)
+                        && g.city_at(pos).is_none()
+                        && g.defending_district_at(pos).is_none()
+                        && g.line_of_sight_from(pos, target)
+                        && (sea || !g.map.get(pos).is_some_and(|t| g.rules.is_water(t)))
+                        && Self::movement_hazard_damage(g, pid, pos) == 0.0
+                        && envelopes.damage(g, pid, friend.id, pos).total * COMBAT_ROLL_MAX
+                            < f64::from(friend.hp - 15)
+                    {
+                        candidates.push((dist, pos));
+                    }
+                };
+                push_if_valid(friend.pos);
+                for pos in g.reachable(friend.id) {
+                    push_if_valid(pos);
+                }
+                if candidates.len() > 1 {
+                    candidates.sort_unstable();
+                }
+                let positions: Vec<Pos> = candidates.into_iter().map(|(_, pos)| pos).collect();
                 options.insert(friend.id, positions);
             }
             let mut assigned = BTreeMap::new();
@@ -199,7 +209,7 @@ impl BasicAi {
         }
         // Founding consumes the settler before any enemy reply. Price the
         // real completion, not a civilian left on the founding tile overnight.
-        if g.units[&uid].kind == "settler"
+        if g.units[&uid].kind == crate::name!("settler")
             && g.can_move(uid, target)
             && Self::movement_hazard_damage(g, pid, target) == 0.0
         {

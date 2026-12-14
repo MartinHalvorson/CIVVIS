@@ -711,39 +711,105 @@ impl CommitmentLedger {
     /// carries it. Keys are `commit:<kind>:<field>` per kind and
     /// `commit:<field>` summed. Overwrites, so the value is the seat's total.
     fn export(&self, g: &mut Game, pid: usize) {
-        let counters = &mut g.players[pid].counters;
-        let mut put = |key: String, value: u32| {
-            let value = i64::from(value);
-            match counters.get_mut(&key) {
-                Some(slot) => *slot = value,
-                None => {
-                    counters.insert(key, value);
-                }
-            }
-        };
-        let fields = |c: KindCensus| {
+        const SETTLE_KEYS: [&str; 11] = [
+            "commit:settle:made",
+            "commit:settle:completed",
+            "commit:settle:retargeted",
+            "commit:settle:abandoned",
+            "commit:settle:lost",
+            "commit:settle:open_turns",
+            "commit:settle:forgotten_turns",
+            "commit:settle:stalled_turns",
+            "commit:settle:late_turns",
+            "commit:settle:completion_turns",
+            "commit:settle:eta_turns",
+        ];
+        const IMPROVE_KEYS: [&str; 11] = [
+            "commit:improve:made",
+            "commit:improve:completed",
+            "commit:improve:retargeted",
+            "commit:improve:abandoned",
+            "commit:improve:lost",
+            "commit:improve:open_turns",
+            "commit:improve:forgotten_turns",
+            "commit:improve:stalled_turns",
+            "commit:improve:late_turns",
+            "commit:improve:completion_turns",
+            "commit:improve:eta_turns",
+        ];
+        const CAPTURE_KEYS: [&str; 11] = [
+            "commit:capture:made",
+            "commit:capture:completed",
+            "commit:capture:retargeted",
+            "commit:capture:abandoned",
+            "commit:capture:lost",
+            "commit:capture:open_turns",
+            "commit:capture:forgotten_turns",
+            "commit:capture:stalled_turns",
+            "commit:capture:late_turns",
+            "commit:capture:completion_turns",
+            "commit:capture:eta_turns",
+        ];
+        const TOTAL_KEYS: [&str; 11] = [
+            "commit:made",
+            "commit:completed",
+            "commit:retargeted",
+            "commit:abandoned",
+            "commit:lost",
+            "commit:open_turns",
+            "commit:forgotten_turns",
+            "commit:stalled_turns",
+            "commit:late_turns",
+            "commit:completion_turns",
+            "commit:eta_turns",
+        ];
+        let values = |c: KindCensus| -> [i64; 11] {
             debug_assert_eq!(EXPORTED_FIELDS.len(), 11);
             [
-                ("made", c.made),
-                ("completed", c.completed),
-                ("retargeted", c.retargeted),
-                ("abandoned", c.abandoned),
-                ("lost", c.lost),
-                ("open_turns", c.open_turns),
-                ("forgotten_turns", c.forgotten_turns),
-                ("stalled_turns", c.stalled_turns),
-                ("late_turns", c.late_turns),
-                ("completion_turns", c.completion_turns),
-                ("eta_turns", c.eta_turns),
+                i64::from(c.made),
+                i64::from(c.completed),
+                i64::from(c.retargeted),
+                i64::from(c.abandoned),
+                i64::from(c.lost),
+                i64::from(c.open_turns),
+                i64::from(c.forgotten_turns),
+                i64::from(c.stalled_turns),
+                i64::from(c.late_turns),
+                i64::from(c.completion_turns),
+                i64::from(c.eta_turns),
             ]
         };
-        for kind in Kind::ALL {
-            for (name, value) in fields(self.census.get(kind)) {
-                put(format!("commit:{}:{name}", kind.as_str()), value);
-            }
+        let groups: [(&[&str; 11], [i64; 11]); 4] = [
+            (&SETTLE_KEYS, values(self.census.settle)),
+            (&IMPROVE_KEYS, values(self.census.improve)),
+            (&CAPTURE_KEYS, values(self.census.capture)),
+            (&TOTAL_KEYS, values(self.census.total())),
+        ];
+        // Check read-only first so unchanged turns do not trigger
+        // `Arc<Player>::make_mut` to clone the player and its maps.
+        let existing = &g.players[pid].counters;
+        let unchanged = groups.iter().all(|(keys, vals)| {
+            keys.iter()
+                .zip(vals.iter())
+                .all(|(&key, &val)| existing.get(key) == Some(&val))
+        });
+        if unchanged {
+            return;
         }
-        for (name, value) in fields(self.census.total()) {
-            put(format!("commit:{name}"), value);
+        let counters = &mut g.players[pid].counters;
+        for (keys, vals) in &groups {
+            for (&key, &val) in keys.iter().zip(vals.iter()) {
+                match counters.get_mut(key) {
+                    Some(slot) => {
+                        if *slot != val {
+                            *slot = val;
+                        }
+                    }
+                    None => {
+                        counters.insert(key.to_string(), val);
+                    }
+                }
+            }
         }
     }
 }
@@ -1102,8 +1168,14 @@ impl AdvancedAi {
             let Some(unit) = g.units.get(&uid) else {
                 return (hexes.max(0) as u32).div_ceil(2);
             };
-            let moves = g.rules.units[unit.kind].moves.max(1.0);
+            if hexes <= 0 {
+                return 1;
+            }
             let radius = (hexes + 3).min(WALK_PRICE_RADIUS);
+            if hexes > radius {
+                return hexes as u32;
+            }
+            let moves = g.rules.units[unit.kind].moves.max(1.0);
             match AdvancedAi::settle_sooner_walk_flood(g, uid, radius).get(g, site) {
                 Some(cost) => (cost / moves).ceil().max(1.0) as u32,
                 None => hexes.max(1) as u32,
