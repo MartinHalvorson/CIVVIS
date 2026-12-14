@@ -95,23 +95,32 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) {
-        if !self.base.the_worked_backlog_gets_its_builder_first {
+        if !self.base.the_worked_backlog_gets_its_builder_first
+            || !self.backlog_builder_takes_the_queue
+            || !self.base.builders_cover_the_worked_backlog
+            || self.base.minor
+            || self.base.barb
+            || g.cities.values().filter(|city| city.owner == pid).count() < 2
+        {
             return;
         }
-        let backlog = BasicAi::unimproved_worked_tiles(g, pid);
-        let cover = BasicAi::builder_charge_cover(g, pid);
-        if !self.base.worked_backlog_runs_ahead(backlog, cover) {
-            return;
-        }
-        let reserved = Self::conquest_capital(g, pid).filter(|cid| {
-            g.cities
-                .get(cid)
-                .and_then(|city| city.queue.first())
-                .is_some_and(|item| self.first_capital_training_holds(g, pid, *cid, item))
-        });
-        let Some((turns, cid, builder)) =
-            self.backlog_builder_claim_candidate(g, pid, plan, reserved)
-        else {
+        let (backlog, cover, candidate) = {
+            let _memo = g.query_memo();
+            let backlog = BasicAi::unimproved_worked_tiles(g, pid);
+            let cover = BasicAi::builder_charge_cover(g, pid);
+            if !self.base.worked_backlog_runs_ahead(backlog, cover) {
+                return;
+            }
+            let reserved = Self::conquest_capital(g, pid).filter(|cid| {
+                g.cities
+                    .get(cid)
+                    .and_then(|city| city.queue.first())
+                    .is_some_and(|item| self.first_capital_training_holds(g, pid, *cid, item))
+            });
+            let candidate = self.backlog_builder_claim_candidate(g, pid, plan, reserved);
+            (backlog, cover, candidate)
+        };
+        let Some((turns, cid, builder)) = candidate else {
             return;
         };
         let head = g.cities[&cid].queue.first().cloned();

@@ -202,6 +202,19 @@ class InputsTest(unittest.TestCase):
             self.assertIn(repr((str(path), "data")), spec)
         self.assertNotIn("strategy_elo_pangaea2_history.json", spec)
 
+    def test_the_bundle_ships_the_leader_roster_where_the_window_finds_it(self):
+        import civvis_play_app as app  # noqa: PLC0415
+
+        self.assertEqual(app.LEADERS_DATA, pack.LEADERS)
+        self.assertTrue(pack.LEADERS.is_file())
+        self.assertGreater(len(json.loads(pack.LEADERS.read_text(encoding="utf-8"))["leaders"]), 50)
+        for system in ("darwin", "win32"):
+            spec = pack.spec_text(pinned=Path("/stage") / pack.ORDERS_NAME,
+                                  manifest_file=Path("/stage/bundle.json"), mod=pack.mod_files(),
+                                  deploy=pack.deploy_files(), lanes=pack.lane_files(),
+                                  version="2026.12.03", system=system)
+            self.assertIn(repr((str(pack.LEADERS), "data")), spec)
+
     def test_the_bundle_ships_the_workshop_loader_beside_the_module_that_reads_it(self):
         # `civ6_control/workshop.py` reads it beside itself (`LOADER`), and the
         # frozen harness imports that module as `civ6_control.workshop`: without
@@ -217,6 +230,16 @@ class InputsTest(unittest.TestCase):
                                   deploy=pack.deploy_files(), lanes=pack.lane_files(),
                                   version="2026.12.03", system=system)
             self.assertIn(repr((str(pack.WORKSHOP_LOADER), "civ6_control")), spec)
+
+    def test_the_bundle_collects_player_mods_and_steam_workshop_helpers(self):
+        for system in ("darwin", "win32"):
+            spec = pack.spec_text(pinned=Path("/stage") / pack.ORDERS_NAME,
+                                  manifest_file=Path("/stage/bundle.json"), mod=pack.mod_files(),
+                                  deploy=pack.deploy_files(), lanes=pack.lane_files(),
+                                  version="2026.12.14", system=system)
+            hidden = spec.split("hiddenimports=")[1].split("\n")[0]
+            self.assertIn("'civ6_control.player_mods'", hidden)
+            self.assertIn("'civ6_control.steam_workshop'", hidden)
 
     def test_signing_is_off_unless_asked_for(self):
         saved = {name: os.environ.pop(name, None)

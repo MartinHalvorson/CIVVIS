@@ -17,9 +17,11 @@ import io
 import json
 import subprocess
 import sys
+import tempfile
 import unittest
 import urllib.parse
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -140,6 +142,51 @@ class DetailsTest(unittest.TestCase):
         self.assertEqual(seen["form"]["publishedfileids[1]"], ["3019772473"])
         self.assertEqual(got[878717347]["title"], "AI+")
         self.assertEqual(got[878717347]["subscriptions"], 213689)
+
+
+class CrossPlatformHelperTest(unittest.TestCase):
+    def test_steam_library_resolves_macos_and_windows_paths(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with mock.patch.object(steam_workshop.env, "on_windows", return_value=False):
+                self.assertEqual(
+                    steam_workshop.steam_library(root),
+                    root / "Civ6.app" / "Contents" / "MacOS" / "libsteam_api.dylib",
+                )
+            with mock.patch.object(steam_workshop.env, "on_windows", return_value=True):
+                win_dir = root / "Base" / "Binaries" / "Win64Steam"
+                self.assertEqual(steam_workshop.steam_library(root), win_dir / "steam_api64.dll")
+                win_dir.mkdir(parents=True)
+                (win_dir / "steam_api.dll").write_bytes(b"dll")
+                self.assertEqual(steam_workshop.steam_library(root), win_dir / "steam_api.dll")
+                (win_dir / "steam_api64.dll").write_bytes(b"dll64")
+                self.assertEqual(steam_workshop.steam_library(root), win_dir / "steam_api64.dll")
+
+    def test_child_command_uses_subcommand_when_frozen_and_console_exe_on_windows(self) -> None:
+        lib = Path("/game/libsteam_api.dylib")
+        checkout = steam_workshop.child_command(lib, 20.0, ["1", "2"],
+                                                frozen=False, executable="/usr/bin/python3",
+                                                windows=False)
+        self.assertEqual(checkout[:2], ["/usr/bin/python3", "-I"])
+        self.assertEqual(checkout[-4:], ["_child", str(lib), "20.0", "1", "2"][-4:])
+
+        mac_frozen = steam_workshop.child_command(lib, 20.0, ["1"],
+                                                  frozen=True, executable="/app/civvis-hotseat",
+                                                  windows=False)
+        self.assertEqual(mac_frozen, ["/app/civvis-hotseat", "steam-workshop", "_child",
+                                      str(lib), "20.0", "1"])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            gui = folder / "CIVVIS.exe"
+            cli = folder / "civvis-hotseat.exe"
+            gui.write_bytes(b"gui")
+            cli.write_bytes(b"cli")
+            win_frozen = steam_workshop.child_command(lib, 20.0, ["1"],
+                                                      frozen=True, executable=str(gui),
+                                                      windows=True)
+            self.assertEqual(win_frozen[0], str(cli))
+            self.assertEqual(win_frozen[1:3], ["steam-workshop", "_child"])
 
 
 if __name__ == "__main__":

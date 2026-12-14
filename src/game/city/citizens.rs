@@ -241,44 +241,50 @@ impl Game {
         // custom ruleset may reorder civilizations without changing behavior.
         // The roster boundary matters here too: historical identities keep a
         // neutral plan even where a legacy rules row shares their name.
-        if self.uses_civ6_content(city.owner) {
-            match self.rules.civs.get(&player.civ).map(|c| c.ability.as_str()) {
-                Some("trajans_column") => {
-                    weights.production += 0.30;
-                    weights.culture += 0.55;
+        if !player.is_minor && !player.is_barbarian {
+            if let Some(ability) = self
+                .player_civ_spec(city.owner)
+                .map(|c| c.ability.as_str())
+                .filter(|_| self.uses_civ6_content(city.owner))
+            {
+                match ability {
+                    "trajans_column" => {
+                        weights.production += 0.30;
+                        weights.culture += 0.55;
+                    }
+                    "iteru" => {
+                        weights.production += if self.map.tiles[&city.pos].has_river() {
+                            1.00
+                        } else {
+                            0.55
+                        };
+                        weights.gold += 0.35;
+                    }
+                    "platos_republic" => weights.culture += 1.35,
+                    "dynastic_cycle" => {
+                        weights.production += 0.30;
+                        weights.science += 0.75;
+                        weights.culture += 0.75;
+                    }
+                    "epic_quest" => {
+                        weights.production += 0.65;
+                        weights.gold += 0.45;
+                    }
+                    "gifts_for_the_tlatoani" => {
+                        weights.food += 0.20;
+                        weights.production += 0.85;
+                        weights.gold += 0.40;
+                    }
+                    "ta_seti" => {
+                        weights.food += 0.20;
+                        weights.production += 1.25;
+                    }
+                    "killer_of_cyrus" => {
+                        weights.food += 0.35;
+                        weights.production += 1.05;
+                    }
+                    _ => {}
                 }
-                Some("iteru") => {
-                    weights.production += if self.map.tiles[&city.pos].has_river() {
-                        1.00
-                    } else {
-                        0.55
-                    };
-                    weights.gold += 0.35;
-                }
-                Some("platos_republic") => weights.culture += 1.35,
-                Some("dynastic_cycle") => {
-                    weights.production += 0.30;
-                    weights.science += 0.75;
-                    weights.culture += 0.75;
-                }
-                Some("epic_quest") => {
-                    weights.production += 0.65;
-                    weights.gold += 0.45;
-                }
-                Some("gifts_for_the_tlatoani") => {
-                    weights.food += 0.20;
-                    weights.production += 0.85;
-                    weights.gold += 0.40;
-                }
-                Some("ta_seti") => {
-                    weights.food += 0.20;
-                    weights.production += 1.25;
-                }
-                Some("killer_of_cyrus") => {
-                    weights.food += 0.35;
-                    weights.production += 1.05;
-                }
-                _ => {}
             }
         }
 
@@ -303,59 +309,63 @@ impl Game {
         // it is additive on purpose — the local evidence keeps its full weight
         // and the plan tilts the margin.
         let mut growth_ceiling = f64::INFINITY;
-        if let Some(directive) = player.city_directives.get(&cid) {
-            weights.food += directive.emphasis.food;
-            weights.production += directive.emphasis.production;
-            weights.gold += directive.emphasis.gold;
-            weights.science += directive.emphasis.science;
-            weights.culture += directive.emphasis.culture;
-            weights.faith += directive.emphasis.faith;
+        if !player.city_directives.is_empty() {
+            if let Some(directive) = player.city_directives.get(&cid) {
+                weights.food += directive.emphasis.food;
+                weights.production += directive.emphasis.production;
+                weights.gold += directive.emphasis.gold;
+                weights.science += directive.emphasis.science;
+                weights.culture += directive.emphasis.culture;
+                weights.faith += directive.emphasis.faith;
 
-            match directive.role {
-                CityRole::Balanced => {}
-                CityRole::Forge => weights.production += 0.70,
-                CityRole::Breadbasket => weights.food += 0.70,
-                // Double down on whatever this city already earns most of,
-                // reusing the specialty vector measured above rather than
-                // guessing a second time.
-                CityRole::Specialist => match focus.as_ref() {
-                    "production" => weights.production += 0.55,
-                    "commerce" => weights.gold += 0.55,
-                    "science" => weights.science += 0.55,
-                    "culture" => weights.culture += 0.55,
-                    "faith" => weights.faith += 0.55,
-                    _ => {}
-                },
-                CityRole::Bastion => {
-                    weights.production += 0.90;
-                    if city.queue.is_empty() {
-                        focus = std::borrow::Cow::Borrowed("besieged");
+                match directive.role {
+                    CityRole::Balanced => {}
+                    CityRole::Forge => weights.production += 0.70,
+                    CityRole::Breadbasket => weights.food += 0.70,
+                    // Double down on whatever this city already earns most of,
+                    // reusing the specialty vector measured above rather than
+                    // guessing a second time.
+                    CityRole::Specialist => match focus.as_ref() {
+                        "production" => weights.production += 0.55,
+                        "commerce" => weights.gold += 0.55,
+                        "science" => weights.science += 0.55,
+                        "culture" => weights.culture += 0.55,
+                        "faith" => weights.faith += 0.55,
+                        _ => {}
+                    },
+                    CityRole::Bastion => {
+                        weights.production += 0.90;
+                        if city.queue.is_empty() {
+                            focus = std::borrow::Cow::Borrowed("besieged");
+                        }
                     }
                 }
-            }
 
-            // Military awareness, on its own axis from the role: how hard the
-            // city is being pressed scales the hammer appetite whatever it is
-            // otherwise for, so a Forge two tiles from an enemy army starts
-            // paying for its own defense before the alarm names it a Bastion.
-            // Capped so a hopeless ratio cannot drive the appetite arbitrarily
-            // high.
-            if directive.pressure > 0.0 {
-                weights.production += directive.pressure.min(2.0) * 0.80;
-            }
-            if directive.halt_growth {
-                weights.food *= 0.70;
-                growth_ceiling = 0.0;
-            }
-            if directive.role != CityRole::Balanced && focus.as_ref() == "balanced" {
-                focus = std::borrow::Cow::Borrowed(directive.role.as_str());
+                // Military awareness, on its own axis from the role: how hard the
+                // city is being pressed scales the hammer appetite whatever it is
+                // otherwise for, so a Forge two tiles from an enemy army starts
+                // paying for its own defense before the alarm names it a Bastion.
+                // Capped so a hopeless ratio cannot drive the appetite arbitrarily
+                // high.
+                if directive.pressure > 0.0 {
+                    weights.production += directive.pressure.min(2.0) * 0.80;
+                }
+                if directive.halt_growth {
+                    weights.food *= 0.70;
+                    growth_ceiling = 0.0;
+                }
+                if directive.role != CityRole::Balanced && focus.as_ref() == "balanced" {
+                    focus = std::borrow::Cow::Borrowed(directive.role.as_str());
+                }
             }
         }
 
         // The seat's own focus, set from the city panel, on top of whatever an
         // agent's directive asked for. See `Player::citizen_focus`.
-        if let Some(focus) = player.citizen_focus.get(&cid) {
-            weights.add(*focus);
+        if !player.citizen_focus.is_empty() {
+            if let Some(focus) = player.citizen_focus.get(&cid) {
+                weights.add(*focus);
+            }
         }
 
         let housing_headroom = self.city_housing(city) - city.pop as f64;
@@ -467,16 +477,19 @@ impl Game {
                     continue;
                 }
                 slots += building.citizen_slots.max(0) as usize;
-                yields.food += building.effects.get_name(citizen_food).unwrap_or(0.0);
-                yields.production += building.effects.get_name(citizen_production).unwrap_or(0.0);
-                yields.gold += building.effects.get_name(citizen_gold).unwrap_or(0.0);
-                yields.science += building.effects.get_name(citizen_science).unwrap_or(0.0);
-                yields.culture += building.effects.get_name(citizen_culture).unwrap_or(0.0);
-                yields.faith += building
-                    .effects
-                    .get("citizen_faith")
-                    .copied()
-                    .unwrap_or(0.0);
+                if !building.effects.is_empty() {
+                    yields.food += building.effects.get_name(citizen_food).unwrap_or(0.0);
+                    yields.production +=
+                        building.effects.get_name(citizen_production).unwrap_or(0.0);
+                    yields.gold += building.effects.get_name(citizen_gold).unwrap_or(0.0);
+                    yields.science += building.effects.get_name(citizen_science).unwrap_or(0.0);
+                    yields.culture += building.effects.get_name(citizen_culture).unwrap_or(0.0);
+                    yields.faith += building
+                        .effects
+                        .get("citizen_faith")
+                        .copied()
+                        .unwrap_or(0.0);
+                }
                 if building.worship_belief.is_some() {
                     yields.faith += 1.0;
                 }
@@ -551,7 +564,7 @@ impl Game {
         // A live Firaxis mirror has already made its citizen assignment. Use that
         // exact baseline for ordinary planning and yields; weighted probes remain
         // counterfactual and deliberately run CIVVIS's governor below.
-        if weights.is_none() {
+        if weights.is_none() && !self.observed_city_worked_tiles.is_empty() {
             if let Some(worked_tiles) = self.observed_city_worked_tiles.get(&cid) {
                 return CitizenPlan {
                     strategy,
@@ -564,7 +577,15 @@ impl Game {
                 };
             }
         }
-        let mut center = self.workable_tile_yields(city.pos);
+        if let Some(memo) = self.query_memo.tile_yields.borrow_mut().as_mut() {
+            let need = city.owned_tiles.len() + 1;
+            if memo.capacity() < memo.len() + need {
+                memo.reserve(need);
+            }
+        }
+        let city_ctx = self.city_tile_yield_context(city);
+        let center_tile = &self.map.tiles[&city.pos];
+        let mut center = self.workable_tile_yields_for_city(city, city.pos, center_tile, &city_ctx);
         center.food = center.food.max(2.0);
         center.production = center.production.max(1.0);
 
@@ -617,16 +638,13 @@ impl Game {
                         return None;
                     }
                     if tile.improvement.is_some_and(|improvement| {
-                        self.rules.improvements[improvement]
-                            .effects
-                            .get("unworkable")
-                            .copied()
-                            .unwrap_or(0.0)
-                            > 0.0
+                        let effects = &self.rules.improvements[improvement].effects;
+                        !effects.is_empty()
+                            && effects.get("unworkable").copied().unwrap_or(0.0) > 0.0
                     }) {
                         return None;
                     }
-                    let ys = self.workable_tile_yields(*pos);
+                    let ys = self.workable_tile_yields_for_city(city, *pos, tile, &city_ctx);
                     let fallback_tier = if growth_supported && ys.food > 0.0 {
                         FOOD_TILE_TIER
                     } else if ys.total() > 0.0 {
@@ -667,10 +685,13 @@ impl Game {
         // is never moved by the passes below. Without locks the first pass
         // is unnecessary and the first `workers` jobs are taken in order.
         let seat = &self.players[city.owner];
-        let tile_locks = seat.citizen_locks.get(&cid).filter(|held| !held.is_empty());
-        let slot_locks = seat
-            .specialist_locks
-            .get(&cid)
+        let tile_locks = (!seat.citizen_locks.is_empty())
+            .then(|| seat.citizen_locks.get(&cid))
+            .flatten()
+            .filter(|held| !held.is_empty());
+        let slot_locks = (!seat.specialist_locks.is_empty())
+            .then(|| seat.specialist_locks.get(&cid))
+            .flatten()
             .filter(|held| !held.is_empty());
         let has_locks = tile_locks.is_some() || slot_locks.is_some();
         let mut placed = 0;
@@ -696,14 +717,18 @@ impl Game {
                     placed += 1;
                 }
             }
-        }
-        for job in &mut cands {
-            if placed >= workers {
-                break;
+            for job in &mut cands {
+                if placed >= workers {
+                    break;
+                }
+                if !job.selected {
+                    job.selected = true;
+                    placed += 1;
+                }
             }
-            if !job.selected {
+        } else {
+            for job in &mut cands[..workers] {
                 job.selected = true;
-                placed += 1;
             }
         }
         // Fixed food (buildings, districts, routes, envoys, beliefs) satisfies
@@ -717,26 +742,42 @@ impl Game {
         for name in &city.buildings {
             food += self.rules.buildings[name].yields.food;
         }
-        for route in self.routes.iter().filter(|r| r.origin == cid) {
-            if let Some(dest) = self.cities.get(&route.dest) {
-                food += self
-                    .observed_route_yields
-                    .get(&(cid, route.dest))
-                    .map_or_else(
-                        || self.route_yields(route.dest, dest.owner == city.owner).food,
-                        |observed| observed.food,
-                    );
+        if !self.routes.is_empty() {
+            let has_observed_routes = !self.observed_route_yields.is_empty();
+            for route in self.routes.iter().filter(|r| r.origin == cid) {
+                if let Some(dest) = self.cities.get(&route.dest) {
+                    food += if has_observed_routes {
+                        self.observed_route_yields
+                            .get(&(cid, route.dest))
+                            .map_or_else(
+                                || self.route_yields(route.dest, dest.owner == city.owner).food,
+                                |observed| observed.food,
+                            )
+                    } else {
+                        self.route_yields(route.dest, dest.owner == city.owner).food
+                    };
+                }
             }
         }
-        if !self.players[city.owner].is_minor {
+        if !seat.is_minor {
             food += self.envoy_yields(city.owner, city).food;
         }
-        if self.city_religion(city).is_some() {
-            if self.city_has_active_building_family(city, crate::name!("shrine")) {
-                food += self.city_religion_belief_effect(city, crate::name!("shrine_food"));
-            }
-            if self.city_has_active_building_family(city, crate::name!("temple")) {
-                food += self.city_religion_belief_effect(city, crate::name!("temple_food"));
+        if !city.pressure.is_empty() && !city.buildings.is_empty() {
+            if let Some(religion) = self.city_religion(city) {
+                let shrine_food =
+                    self.religion_belief_effect(religion, crate::name!("shrine_food"));
+                if shrine_food != 0.0
+                    && self.city_has_active_building_family(city, crate::name!("shrine"))
+                {
+                    food += shrine_food;
+                }
+                let temple_food =
+                    self.religion_belief_effect(religion, crate::name!("temple_food"));
+                if temple_food != 0.0
+                    && self.city_has_active_building_family(city, crate::name!("temple"))
+                {
+                    food += temple_food;
+                }
             }
         }
         food += cands
