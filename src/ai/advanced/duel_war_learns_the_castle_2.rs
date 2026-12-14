@@ -120,6 +120,10 @@ impl AdvancedAi {
     /// fielding at least our power, or at peace with that rival under the
     /// watch. `None` otherwise, always with the gene off, and on a truce
     /// frontier, which keeps its own limits.
+    ///
+    /// `duel-war-learns-the-castle-3` carries this version and reads at
+    /// peace without the watch, Masonry included. See
+    /// `advanced/duel_war_learns_the_castle_3.rs`.
     pub(super) fn duel_castle_2_limits(
         &self,
         g: &Game,
@@ -128,9 +132,9 @@ impl AdvancedAi {
         tech: Name,
         truce_warning: bool,
     ) -> Option<(f64, f64)> {
-        if !self.duel_war_learns_the_castle_2
+        if !(self.duel_war_learns_the_castle_2 || self.duel_war_learns_the_castle_3)
             || truce_warning
-            || (tech != crate::name!("castles") && tech != crate::name!("siege_tactics"))
+            || !self.duel_castle_tier_tech(tech)
         {
             return None;
         }
@@ -147,19 +151,27 @@ impl AdvancedAi {
         {
             return None;
         }
-        (g.is_at_war(pid, DUEL_RIVAL) || Self::duel_castle_2_watch(g, pid, cid).is_some())
-            .then_some((DUEL_CASTLE_2_RESEARCH_TURNS, DUEL_CASTLE_2_BUILD_TURNS))
+        (g.is_at_war(pid, DUEL_RIVAL)
+            || self.duel_war_learns_the_castle_3
+            || Self::duel_castle_2_watch(g, pid, cid).is_some())
+        .then_some((DUEL_CASTLE_2_RESEARCH_TURNS, DUEL_CASTLE_2_BUILD_TURNS))
     }
 
-    /// The claim's journal reason while the gene calls for the walls.
+    /// The claim's journal reason while the gene calls for the walls. At
+    /// peace with no watch only version 3 calls them.
     pub(super) fn duel_castle_2_warning(g: &Game, pid: usize, cid: u32) -> String {
         let power = |seat: usize| g.observed_military_power.get(&seat).copied().unwrap_or(0.0);
         let ratio = power(DUEL_RIVAL) / power(pid).max(1.0);
+        let at_war = g.is_at_war(pid, DUEL_RIVAL);
         match Self::duel_castle_2_watch(g, pid, cid) {
-            Some((engines, soldiers)) if !g.is_at_war(pid, DUEL_RIVAL) => format!(
+            Some((engines, soldiers)) if !at_war => format!(
                 "duel-war-learns-the-castle-2: at peace the rival fields {ratio:.1}x our power \
                  with {engines} engine(s) within {DUEL_CASTLE_2_ENGINE_TILES} tiles and \
                  {soldiers} soldier(s) within {DUEL_CASTLE_2_PARTY_TILES}"
+            ),
+            None if !at_war => format!(
+                "duel-war-learns-the-castle-3: at peace the rival fields {ratio:.1}x our power; \
+                 the duel's capital is the game"
             ),
             _ => format!(
                 "duel-war-learns-the-castle-2: at war the rival fields {ratio:.1}x our power"

@@ -150,8 +150,18 @@ excluded from the ratings and counts above.
 | Science | 51 / 80 | 57 / 80 | 57 / 80 | +7.5 points (−1.3 to +16.3) |
 | Culture | 40 / 80 | 48 / 80 | 46 / 80 | +10.0 points (+2.5 to +17.5) |
 
-Each recommended seat won only two of 16 games at Deity. One of
-Culture's two wins there was by Score.
+Each count below covers 16 games. Both recommended seats won two
+games at Deity. The Culture seat won by Science on seed 613585401
+and by Culture on seed 613585411. Its other off-target win was by
+Score on King.
+
+| Level | Science live list | Science recommended | Culture live list | Culture recommended | Culture victories with recommendation |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Prince | 16 | 16 | 16 | 16 | 16 |
+| King | 16 | 16 | 14 | 16 | 15 |
+| Emperor | 11 | 14 | 8 | 12 | 12 |
+| Immortal | 6 | 9 | 2 | 2 | 2 |
+| Deity | 2 | 2 | 0 | 2 | 1 |
 
 ### Other changes tested
 

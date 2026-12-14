@@ -710,7 +710,7 @@ impl Game {
         // nutrition before citizens are pulled off more valuable jobs. This is
         // important for granary/harbor cities: food infrastructure should let
         // their population work production or specialty yields.
-        let mut food = center.food;
+        let mut food = center.food + self.desert_center_yields(city.owner, city.pos).food;
         for (name, pos) in &city.districts {
             food += self.district_yields(name, *pos).food;
         }
@@ -719,7 +719,13 @@ impl Game {
         }
         for route in self.routes.iter().filter(|r| r.origin == cid) {
             if let Some(dest) = self.cities.get(&route.dest) {
-                food += self.route_yields(route.dest, dest.owner == city.owner).food;
+                food += self
+                    .observed_route_yields
+                    .get(&(cid, route.dest))
+                    .map_or_else(
+                        || self.route_yields(route.dest, dest.owner == city.owner).food,
+                        |observed| observed.food,
+                    );
             }
         }
         if !self.players[city.owner].is_minor {

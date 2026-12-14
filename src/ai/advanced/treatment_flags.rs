@@ -212,6 +212,11 @@ impl AdvancedAi {
         /// Opt-in gene `air-surge-needs-the-edge`; see
         /// `advanced/air_surge_needs_the_edge.rs`.
         air_surge_needs_the_edge => enable_air_surge_needs_the_edge, disable_air_surge_needs_the_edge;
+        /// Opt-in gene `pressed-site-sends-the-governor`: a settle site whose
+        /// Loyalty forecast fails only by a Governor's 8 is held by the
+        /// Governor we can send, and it goes at once; see
+        /// `ai/pressed_site_sends_the_governor.rs`.
+        base.pressed_site_sends_the_governor => enable_pressed_site_sends_the_governor, disable_pressed_site_sends_the_governor;
         // ---- append: c-d --------------------------------------------
         /// Opt-in gene `city-rings-hold-the-one-blow`; see
         /// `advanced/city_rings_hold_the_one_blow.rs`.
@@ -517,6 +522,10 @@ impl AdvancedAi {
         /// governor starts a Settler only from a city the site gate admits
         /// one from; see `advanced/delegated_settler_asks_the_walker.rs`.
         delegated_settler_asks_the_walker => enable_delegated_settler_asks_the_walker, disable_delegated_settler_asks_the_walker;
+        /// Opt-in gene `duel-war-learns-the-castle-3`: version 3 of the family;
+        /// the duel capital climbs its walls at peace while the rival outguns
+        /// us; see `advanced/duel_war_learns_the_castle_3.rs`.
+        duel_war_learns_the_castle_3 => enable_duel_war_learns_the_castle_3, disable_duel_war_learns_the_castle_3;
         // ---- append: e-f --------------------------------------------
         /// Opt-in gene `fog-yields-to-a-stranded-settler-2`; see
         /// [`Self::fog_yields_to_a_stranded_settler_2`].
@@ -652,6 +661,9 @@ impl AdvancedAi {
         /// Opt-in gene `fuel-units-wait-for-the-income`; see
         /// `advanced/fuel_units_wait_for_the_income.rs`.
         fuel_units_wait_for_the_income => enable_fuel_units_wait_for_the_income, disable_fuel_units_wait_for_the_income;
+        /// Opt-in gene `faith-bank-founds-the-plaza`; see
+        /// `advanced/faith_bank_founds_the_plaza.rs`.
+        faith_bank_founds_the_plaza => enable_faith_bank_founds_the_plaza, disable_faith_bank_founds_the_plaza;
         // ---- append: g-k --------------------------------------------
         /// Opt-in gene `heritage-tourism-takes-the-held-art`; see
         /// `advanced/heritage_tourism_takes_the_held_art.rs`.
@@ -1364,6 +1376,9 @@ impl AdvancedAi {
         /// claims ask the production arm's site gate first. Opt-in; see
         /// `advanced/settler_claims_ask_the_site_gate.rs`.
         settler_claims_ask_the_site_gate => enable_settler_claims_ask_the_site_gate, disable_settler_claims_ask_the_site_gate;
+        /// Opt-in gene `safe-capital-yields-the-falling-city`; see
+        /// `advanced/safe_capital_yields_the_falling_city.rs`.
+        safe_capital_yields_the_falling_city => enable_safe_capital_yields_the_falling_city, disable_safe_capital_yields_the_falling_city;
         // ---- append: t-z --------------------------------------------
         /// Opt-in gene `trader-braves-the-far-raid`; see
         /// `advanced/trader_braves_the_far_raid.rs`.
@@ -1461,6 +1476,15 @@ impl AdvancedAi {
         /// capture wins calls takers from any distance once its walls are
         /// down; see `advanced/falling_city_takers.rs`.
         winning_capital_calls_every_taker => enable_winning_capital_calls_every_taker, disable_winning_capital_calls_every_taker;
+        /// Opt-in gene `wanted-deposit-outruns-the-near-job`: the work that
+        /// opens a strategic deposit the army lacks keeps the untreated travel
+        /// price; see `advanced/wanted_deposit_outruns_the_near_job.rs`.
+        wanted_deposit_outruns_the_near_job => enable_wanted_deposit_outruns_the_near_job, disable_wanted_deposit_outruns_the_near_job;
+        /// Opt-in gene `upkeep-spares-the-amenity-repair`: an Amenity
+        /// building or district goes through the upkeep wait while a
+        /// widespread Amenity crisis holds; see
+        /// `advanced/upkeep_spares_the_amenity_repair.rs`.
+        upkeep_spares_the_amenity_repair => enable_upkeep_spares_the_amenity_repair, disable_upkeep_spares_the_amenity_repair;
     }
 
     toggles! {

@@ -334,6 +334,9 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
         && marks_asked
             .as_ref()
             .is_some_and(|request| request.sight_from_tiles);
+    if omniscient {
+        g.prepare_map_tile_queries();
+    }
     let mut tile_docs: Vec<TileDoc> = Vec::new();
     let tiles: Vec<Value> = explored
         .iter()

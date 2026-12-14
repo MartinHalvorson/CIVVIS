@@ -1873,6 +1873,52 @@ pub fn minor_actor_assignments<'a>(
     out
 }
 
+/// Mark the city-state seats of met city-states that have since been
+/// destroyed as dead, so they stop reading as unmet.
+///
+/// `minors[]` carries only the alive city-states this seat has met, and they
+/// take the board's city-state seats in export order; the board keeps one
+/// seat for every configured city-state (`seat.city_states`). When a met
+/// city-state is destroyed it leaves the export, and its seat came back alive
+/// and unmet on every rebuild. `BasicAi::city_state_contacts_remain` then held
+/// the contact gap open for the rest of the game, and `sea-scout-claims-the-queue`
+/// laid down a hull "for the contact fleet" with no major unmet or unlocated:
+/// 203 hulls in 19 of 26 live duels of 2026-12-12/13, up to 37 in one game
+/// (civvis-t12-20261212T212120Z-cont1: Lisbon fell at t132 and Kandy at t183,
+/// and five cities started Ironclads or Privateers ahead of their Industrial
+/// Zones between t159 and t168).
+///
+/// The host counts the gone ones (`StateSnapshot::city_states_gone`): met, and
+/// no longer alive, which a human in the seat sees as the city-state leaving
+/// the City-States panel. That many of the seats no exported city-state took
+/// are retired, the last ones in roster order; the rest stay alive and unmet,
+/// and every seat an exported city-state took is alive. With the count at zero
+/// (an older mod) nothing changes.
+fn retire_gone_city_state_seats(
+    game: &mut crate::game::Game,
+    assignments: &[(&StateMinor, usize)],
+    gone: usize,
+) {
+    let assigned: std::collections::BTreeSet<usize> =
+        assignments.iter().map(|&(_, owner)| owner).collect();
+    let open: Vec<usize> = game
+        .players
+        .iter()
+        .filter(|player| player.is_minor && !player.is_barbarian && !player.is_free_city)
+        .map(|player| player.id)
+        .filter(|seat| !assigned.contains(seat))
+        .collect();
+    let kept = open.len().saturating_sub(gone);
+    for (index, seat) in open.into_iter().enumerate() {
+        game.players[seat].alive = index < kept;
+    }
+    for seat in assigned {
+        if !game.players[seat].is_free_city {
+            game.players[seat].alive = true;
+        }
+    }
+}
+
 /// Count the major seats at the front of a mirrored game's player roster.
 ///
 /// `Game::new` appends city-states, Free Cities and Barbarians after the major
@@ -3270,6 +3316,8 @@ fn state_schema_gaps(value: &serde_json::Value) -> Vec<String> {
         "climate", "route_options",
         "emergencies",
         "governors", "cities", "units", "trade_routes", "rivals", "minors", "hostiles",
+        // Met city-states since destroyed (`StateSnapshot::city_states_gone`).
+        "city_states_gone",
         // Unspent envoys. `the_schema_allowlists_cover_every_declared_field` fails
         // if a new StateSnapshot field is missing here — this list is a second
         // copy of the struct's names and nothing keeps them in step automatically.
@@ -8770,6 +8818,7 @@ pub fn rebuild_from_state(
         let amani = host_amani_envoy_terms(&game.rules, state, minor);
         seed_mirrored_suzerainty(&mut game, minor, owner, &seat_of_host, amani);
     }
+    retire_gone_city_state_seats(&mut game, &minor_assignments, state.city_states_gone);
 
     // Barbarians go on CIVVIS's own barbarian seat rather than a rival's, so the
     // threat is visible to the planner without inventing a civilization at war with
@@ -10483,6 +10532,7 @@ impl LiveMirror {
             let amani = host_amani_envoy_terms(&self.game.rules, state, minor);
             seed_mirrored_suzerainty(&mut self.game, minor, owner, &seat_of_host, amani);
         }
+        retire_gone_city_state_seats(&mut self.game, &minor_assignments, state.city_states_gone);
 
         self.active_trade_route_traders = active_trade_route_traders(state);
         // Every whole-board pass, now that every city and unit — ours, the
@@ -10538,6 +10588,9 @@ mod city_ranged_strength_tests;
 
 #[cfg(test)]
 mod envoy_permission_tests;
+
+#[cfg(test)]
+mod gone_city_state_tests;
 
 #[cfg(test)]
 mod native_levy_tests;

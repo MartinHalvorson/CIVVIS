@@ -131,9 +131,134 @@ fn earlier_research_priorities_cannot_turn_the_reconsideration_into_another_swit
     plan.rush = true;
     assert_eq!(
         ai.revealed_launch_research_switch(&g, 0),
-        Some("smart_materials")
+        Some(("smart_materials", crate::name!("smart_materials")))
     );
     ai.advanced_research(&mut g, 0, &plan);
     assert_eq!(g.players[0].research.as_deref(), Some("advanced_ai"));
     assert_eq!(g.players[0].research_progress, 383.773);
+}
+
+fn last_branch(parents: &[Name]) -> (Game, AdvancedAi, StrategicPlan) {
+    let (mut g, ai, plan) = fixture();
+    let cells = crate::name!("advanced_power_cells");
+    let goal = crate::name!("offworld_mission");
+    let cyber = crate::name!("cybernetics");
+    g.players[0].techs.insert(crate::name!("smart_materials"));
+    g.players[0].techs.remove(&cells);
+    g.players[0].techs.remove(&crate::name!("future_tech"));
+    g.set_host_research_prerequisites(BTreeMap::from([
+        (goal, parents.to_vec()),
+        (cells, vec![cyber]),
+        (crate::name!("seasteads"), vec![cyber]),
+        (crate::name!("advanced_ai"), vec![cyber]),
+        (
+            cyber,
+            vec![
+                crate::name!("nanotechnology"),
+                crate::name!("nuclear_fusion"),
+            ],
+        ),
+    ]))
+    .unwrap();
+    let bank = |cost, progress| HostResearchQuote {
+        cost: Some(cost),
+        progress: Some(progress),
+    };
+    Arc::make_mut(&mut g.host_research_quotes)
+        .get_mut(&0)
+        .unwrap()
+        .extend([(goal, bank(1250.0, 0.0)), (cells, bank(1150.0, 200.0))]);
+    g.host_research_eligibility = Arc::new(BTreeMap::from([(
+        0,
+        BTreeMap::from([(goal, false), (cells, true)]),
+    )]));
+    (g, ai, plan)
+}
+
+#[test]
+fn selection_can_reveal_a_different_branch_in_the_same_turn() {
+    let cells = crate::name!("advanced_power_cells");
+    let (mut g, ai, plan) = last_branch(&[cells]);
+    assert_eq!(
+        ai.revealed_launch_research_switch(&g, 0),
+        Some(("offworld_mission", cells))
+    );
+    let start = g.log.len();
+    ai.advanced_research(&mut g, 0, &plan);
+    assert_eq!(
+        g.players[0].research.as_deref(),
+        Some("advanced_power_cells")
+    );
+    assert_eq!(g.players[0].research_progress, 200.0);
+    assert_eq!(
+        g.host_research_quotes[&0][&crate::name!("advanced_ai")].progress,
+        Some(383.773)
+    );
+    assert_eq!(ai.revealed_launch_research_switch(&g, 0), None);
+    ai.advanced_research(&mut g, 0, &plan);
+    assert_eq!(
+        g.log
+            .since(start)
+            .filter(|(_, a)| matches!(a, Action::Research { .. }))
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn a_revealed_branch_needs_one_missing_parent_and_both_permission_and_progress() {
+    let cells = crate::name!("advanced_power_cells");
+    let extra = crate::name!("seasteads");
+    let (mut g, ai, plan) = last_branch(&[cells, extra]);
+    // A completed prerequisite leaves one unambiguous step.
+    assert_eq!(
+        ai.revealed_launch_research_switch(&g, 0),
+        Some(("offworld_mission", cells))
+    );
+    g.players[0].techs.remove(&extra);
+    assert_eq!(ai.revealed_launch_research_switch(&g, 0), None);
+    ai.advanced_research(&mut g, 0, &plan);
+    assert_eq!(g.players[0].research.as_deref(), Some("advanced_ai"));
+    for case in 0..6 {
+        let (mut g, ai, mut plan) = last_branch(&[cells]);
+        match case {
+            0 => {
+                Arc::make_mut(&mut g.host_research_eligibility)
+                    .get_mut(&0)
+                    .unwrap()
+                    .remove(&cells);
+            }
+            1 => {
+                Arc::make_mut(&mut g.host_research_eligibility)
+                    .get_mut(&0)
+                    .unwrap()
+                    .insert(cells, false);
+            }
+            2 => {
+                Arc::make_mut(&mut g.host_research_quotes)
+                    .get_mut(&0)
+                    .unwrap()
+                    .remove(&cells);
+            }
+            3 => {
+                g.players[0].techs.remove(&crate::name!("cybernetics"));
+            }
+            4 => {
+                Arc::make_mut(&mut g.host_revealed_research).remove(&cells);
+            }
+            _ => {
+                g.players[0].techs.remove(&crate::name!("horseback_riding"));
+                plan.rush = true;
+            }
+        }
+        if !plan.rush {
+            assert_eq!(ai.revealed_launch_research_switch(&g, 0), None, "{case}");
+        }
+        ai.advanced_research(&mut g, 0, &plan);
+        assert_eq!(
+            g.players[0].research.as_deref(),
+            Some("advanced_ai"),
+            "{case}"
+        );
+    }
 }

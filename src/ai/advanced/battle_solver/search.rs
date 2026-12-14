@@ -93,7 +93,11 @@ struct Searcher<'b> {
     budget: Budget,
     used: u32,
     seed: u64,
+    init_enemy_worth: f32,
     threat: Vec<f32>,
+    reach_seen: Vec<u32>,
+    reach_kept: Vec<u16>,
+    reach_stamp: u32,
 }
 
 impl<'b> Searcher<'b> {
@@ -109,13 +113,20 @@ impl<'b> Searcher<'b> {
     ) -> Vec<f32> {
         scores.truncate(samples as usize);
         let first = scores.len() as u32;
-        scores.reserve((samples - first) as usize);
-        for k in first..samples {
-            self.sim.reset(self.init, self.seed.wrapping_add(k as u64));
-            self.sim.rollout(plan, posture, self.budget.horizon);
-            scores.push(self.sim.score());
+        if first < samples {
+            scores.reserve((samples - first) as usize);
+            self.sim.prepare_plan(plan);
+            for k in first..samples {
+                self.sim.reset_with_enemy_worth(
+                    self.init,
+                    self.seed.wrapping_add(k as u64),
+                    self.init_enemy_worth,
+                );
+                self.sim.rollout_prepared(posture, self.budget.horizon);
+                scores.push(self.sim.score());
+            }
+            self.used += samples - first;
         }
-        self.used += samples - first;
         scores
     }
 
@@ -124,8 +135,13 @@ impl<'b> Searcher<'b> {
     /// what judge them.
     fn threat_map(&mut self) -> Vec<f32> {
         let b = self.b;
-        let mut threat = vec![0.0f32; b.tiles];
-        self.sim.reset(self.init, self.seed);
+        let tiles = b.tiles;
+        let mut threat = vec![0.0f32; tiles];
+        let mut hit = vec![0u32; tiles];
+        let mut hit_stamp = 0u32;
+        let mut reach = Vec::with_capacity(tiles);
+        self.sim
+            .reset_with_enemy_worth(self.init, self.seed, self.init_enemy_worth);
         for j in 0..self.init.units.len() {
             let unit = self.init.units[j];
             if !unit.alive() || unit.side != THEIRS {
@@ -144,28 +160,31 @@ impl<'b> Searcher<'b> {
                     blow = blow.max(mean_damage(att, def));
                 }
             }
-            let reach = self.sim.reach_public().to_vec();
-            let mut hit = vec![false; b.tiles];
-            for (t, kept) in reach {
+            reach.clear();
+            reach.extend_from_slice(self.sim.reach_public());
+            hit_stamp = hit_stamp.wrapping_add(1);
+            for &(t, kept) in &reach {
                 if unit.shoots() {
                     if !unit.fires_after_moving() && t != unit.tile {
                         continue;
                     }
-                    for (other, slot) in hit.iter_mut().enumerate() {
-                        if b.d(t, other as u16) as i32 <= unit.range as i32 {
-                            *slot = true;
+                    let dist_row = &b.dist[t as usize * tiles..][..tiles];
+                    let range = unit.range;
+                    for (other, &d) in dist_row.iter().enumerate() {
+                        if d <= range {
+                            hit[other] = hit_stamp;
                         }
                     }
                 } else if kept > 0 || t == unit.tile {
                     for n in b.nbrs[t as usize] {
                         if n != NO_TILE {
-                            hit[n as usize] = true;
+                            hit[n as usize] = hit_stamp;
                         }
                     }
                 }
             }
-            for (tile, reached) in hit.iter().enumerate() {
-                if *reached {
+            for (tile, &marked) in hit.iter().enumerate() {
+                if marked == hit_stamp {
                     threat[tile] += blow;
                 }
             }
@@ -177,7 +196,8 @@ impl<'b> Searcher<'b> {
         if !self.b.reach0[i].is_empty() {
             return self.b.reach0[i].clone();
         }
-        self.sim.reset(self.init, self.seed);
+        self.sim
+            .reset_with_enemy_worth(self.init, self.seed, self.init_enemy_worth);
         self.sim.flood_public(i);
         self.sim.reach_public().to_vec()
     }
@@ -187,10 +207,24 @@ impl<'b> Searcher<'b> {
         let b = self.b;
         let me = self.init.units[i];
         let reach = self.reach_of(i);
-        self.sim.reset(self.init, self.seed);
+        self.reach_stamp = self.reach_stamp.wrapping_add(1);
+        let rstamp = self.reach_stamp;
+        for &(tile, kept) in &reach {
+            let idx = tile as usize;
+            if self.reach_seen[idx] != rstamp {
+                self.reach_seen[idx] = rstamp;
+                self.reach_kept[idx] = kept;
+            }
+        }
+        self.sim
+            .reset_with_enemy_worth(self.init, self.seed, self.init_enemy_worth);
         let mut lines: Vec<(Line, f32)> = Vec::new();
-        let in_reach = |tile: u16| reach.iter().any(|(t, _)| *t == tile);
-        let keeps = |tile: u16| reach.iter().find(|(t, _)| *t == tile).map(|(_, k)| *k);
+        let reach_seen = &self.reach_seen;
+        let reach_kept = &self.reach_kept;
+        let keeps = |tile: u16| -> Option<u16> {
+            let idx = tile as usize;
+            (reach_seen[idx] == rstamp).then(|| reach_kept[idx])
+        };
         let threat = &self.threat;
         let stand_cost =
             |t: u16| threat[t as usize] * 0.35 * (me.value / 100.0) - b.defense[t as usize] * 0.6;
@@ -352,7 +386,6 @@ impl<'b> Searcher<'b> {
                 *score,
             ));
         }
-        let _ = in_reach;
         lines.sort_by_shared(|a, b| b.1.total_cmp(&a.1));
         let mut seen = Vec::new();
         lines.retain(|(line, _)| {
@@ -409,31 +442,34 @@ impl<'b> Searcher<'b> {
         let stop_at = self.used + budget;
         let coarse = self.budget.coarse;
         let mut picks = seed.clone();
-        let seeded =
-            self.sample_scores(&Self::plan_of(choices, &picks), posture, coarse, Vec::new());
+        let mut plan = Self::plan_of(choices, &picks);
+        let seeded = self.sample_scores(&plan, posture, coarse, Vec::new());
         let mut best = seeded.clone();
         for _ in 0..self.budget.passes {
             let mut improved = false;
+            let mut plan_slot = 0usize;
             for u in 0..choices.len() {
+                if choices[u].lines.is_empty() {
+                    continue;
+                }
                 for k in 0..choices[u].lines.len() {
                     if k == picks[u] || self.used + coarse > stop_at {
                         continue;
                     }
                     let keep = picks[u];
+                    let prev_line = plan[plan_slot].1;
                     picks[u] = k;
-                    let scores = self.sample_scores(
-                        &Self::plan_of(choices, &picks),
-                        posture,
-                        coarse,
-                        Vec::new(),
-                    );
+                    plan[plan_slot].1 = choices[u].lines[k].0;
+                    let scores = self.sample_scores(&plan, posture, coarse, Vec::new());
                     if paired_gain(&scores, &best) {
                         best = scores;
                         improved = true;
                     } else {
                         picks[u] = keep;
+                        plan[plan_slot].1 = prev_line;
                     }
                 }
+                plan_slot += 1;
             }
             if !improved || self.used + coarse > stop_at {
                 break;
@@ -442,7 +478,7 @@ impl<'b> Searcher<'b> {
         // Compare a changed turn with the original on the fine sample.
         // Whichever wins, its score is already the one for the final.
         let fine = self.budget.fine;
-        let finished = self.sample_scores(&Self::plan_of(choices, &picks), posture, fine, best);
+        let finished = self.sample_scores(&plan, posture, fine, best);
         let score = mean(&finished);
         if picks != seed {
             let seeded = self.sample_scores(&Self::plan_of(choices, &seed), posture, fine, seeded);
@@ -456,7 +492,8 @@ impl<'b> Searcher<'b> {
 
     fn forecast(&mut self, plan: &[(usize, Line)], posture: Posture, samples: u32) -> Forecast {
         let (start_own, start_enemy) = {
-            self.sim.reset(self.init, self.seed);
+            self.sim
+                .reset_with_enemy_worth(self.init, self.seed, self.init_enemy_worth);
             (self.sim.own_alive(), self.sim.enemy_alive())
         };
         let mut f = Forecast {
@@ -464,10 +501,14 @@ impl<'b> Searcher<'b> {
             ..Forecast::default()
         };
         let (mut reached, mut reached_turns) = (0u32, 0u32);
+        self.sim.prepare_plan(plan);
         for k in 0..samples {
-            self.sim
-                .reset(self.init, self.seed.wrapping_add(10_000 + k as u64));
-            self.sim.rollout(plan, posture, self.budget.horizon);
+            self.sim.reset_with_enemy_worth(
+                self.init,
+                self.seed.wrapping_add(10_000 + k as u64),
+                self.init_enemy_worth,
+            );
+            self.sim.rollout_prepared(posture, self.budget.horizon);
             f.value += self.sim.score();
             f.own_lost += (start_own - self.sim.own_alive()) as f32;
             f.killed += (start_enemy - self.sim.enemy_alive()) as f32;
@@ -538,13 +579,17 @@ fn paired_gain(scores: &[f32], best: &[f32]) -> bool {
     if n == 0 {
         return false;
     }
-    let diffs: Vec<f32> = (0..n).map(|k| scores[k] - best[k]).collect();
-    let centre = mean(&diffs);
-    let variance = diffs
-        .iter()
-        .map(|d| (d - centre) * (d - centre))
-        .sum::<f32>()
-        / (n.max(2) - 1) as f32;
+    let mut total = 0.0f32;
+    for k in 0..n {
+        total += scores[k] - best[k];
+    }
+    let centre = total / n as f32;
+    let mut sq = 0.0f32;
+    for k in 0..n {
+        let d = (scores[k] - best[k]) - centre;
+        sq += d * d;
+    }
+    let variance = sq / (n.max(2) - 1) as f32;
     centre > 0.5 && centre > (variance / n as f32).sqrt()
 }
 
@@ -584,14 +629,20 @@ pub fn solve(
     weights: Weights,
     seed: u64,
 ) -> Solution {
+    let sim = Sim::new(b, init, weights, objective);
+    let init_enemy_worth = sim.current_enemy_worth();
     let mut searcher = Searcher {
         b,
         init,
-        sim: Sim::new(b, init, weights, objective),
+        sim,
         budget,
         used: 0,
         seed,
+        init_enemy_worth,
         threat: Vec::new(),
+        reach_seen: vec![0; b.tiles],
+        reach_kept: vec![0; b.tiles],
+        reach_stamp: 0,
     };
     searcher.threat = searcher.threat_map();
     let ours: Vec<usize> = init

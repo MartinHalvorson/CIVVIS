@@ -2056,6 +2056,10 @@ struct SettlementPrefilterMemo {
     scores: crate::fast_map::FastMap<Pos, f64>,
 }
 
+/// Look up a value by plot. Candidate lists, never the buckets here,
+/// determine the visit order and break ties.
+type SettlementScores = crate::fast_map::FastMap<Pos, f64>;
+
 /// The part of a settlement score that does not depend on the settler's
 /// origin or on live unit positions. It is safe to reuse for every city and
 /// settler while the map and city layout remain unchanged. Threat, support,
@@ -2073,7 +2077,7 @@ struct SettlementAtlas {
     /// Changes each time the atlas accepts a new view. A scan borrowing
     /// one immutable board can reuse its validation until the next restart.
     revision: u64,
-    values: BTreeMap<Pos, f64>,
+    values: SettlementScores,
     /// The ground the values were derived on, and every city as
     /// `(id, position, owner)`, as they stood at the last restart.
     ground: Option<SettlementGround>,
@@ -7521,6 +7525,11 @@ pub struct AdvancedAi {
     /// starts a Settler only from a city the site gate would admit one from.
     /// Opt-in gene; see `advanced/delegated_settler_asks_the_walker.rs`.
     delegated_settler_asks_the_walker: bool,
+    /// `duel-war-learns-the-castle-3`: version 3 of the family, carrying
+    /// version 2. In the live duel the capital climbs its wall tiers at peace
+    /// while the rival fields at least our power, with or without the watch,
+    /// Ancient Walls included. See `advanced/duel_war_learns_the_castle_3.rs`.
+    duel_war_learns_the_castle_3: bool,
     // ---- append: e-f ------------------------------------------------
     /// `faith-strike-wipes-the-spreaders`: declare on a rival faith on the
     /// turn several of its spreaders can be condemned at once. See
@@ -8504,6 +8513,10 @@ pub struct AdvancedAi {
     /// it for ten turns above the healing floor. See
     /// `advanced/fuel_units_wait_for_the_income.rs`. Opt-in.
     fuel_units_wait_for_the_income: bool,
+    /// `faith-bank-founds-the-plaza`: a Conquest or Recovery seat with a
+    /// stranded Faith bank and no Government Plaza founds one, for the
+    /// Chapel. See `advanced/faith_bank_founds_the_plaza.rs`. Opt-in.
+    faith_bank_founds_the_plaza: bool,
     // ---- append: g-k ------------------------------------------------
     /// Opt-in gene `heritage-tourism-takes-the-held-art`: a Culture seat that
     /// houses Art and Artifacts worth 8 or more Tourism a turn puts Heritage
@@ -11894,6 +11907,11 @@ pub struct AdvancedAi {
     /// points, with the Congress's before it lands, make twenty. See
     /// `advanced/statue_claim_counts_to_twenty.rs`. Off by default.
     statue_claim_counts_to_twenty: bool,
+    /// `safe-capital-yields-the-falling-city`: when our capital cannot fall
+    /// within two enemy turns, the Defend row of another city of ours that
+    /// can ranks ahead of the capital's. See
+    /// `advanced/safe_capital_yields_the_falling_city.rs`. Opt-in.
+    safe_capital_yields_the_falling_city: bool,
     /// `settler-claims-ask-the-site-gate`: the early city floor's claim and the
     /// banked-Settler claim pass over a city whose reach holds no free seat
     /// the site gate accepts. See
@@ -12465,6 +12483,16 @@ pub struct AdvancedAi {
     /// by no more than half its cities plus one keeps its holdouts as campaign
     /// targets. See `advanced/religion_majorities.rs`. Opt-in.
     thin_majority_keeps_the_corps: bool,
+    /// `upkeep-spares-the-amenity-repair`: an Amenity building or district
+    /// goes through `upkeep-waits-for-the-income` while a widespread Amenity
+    /// crisis holds. See `advanced/upkeep_spares_the_amenity_repair.rs`.
+    /// Opt-in.
+    upkeep_spares_the_amenity_repair: bool,
+    /// `wanted-deposit-outruns-the-near-job`: the work that opens a
+    /// strategic deposit the army lacks keeps the untreated travel price on
+    /// a Domination seat or at war with a major. See
+    /// `advanced/wanted_deposit_outruns_the_near_job.rs`. Opt-in.
+    wanted_deposit_outruns_the_near_job: bool,
 }
 
 /// Science weight floor at the start of a game, and at its very end.
@@ -12934,6 +12962,9 @@ mod tactics;
 mod units;
 /// `walls-for-the-war-front`: see `advanced/walls_for_the_war_front.rs`.
 mod walls_for_the_war_front;
+/// `wanted-deposit-outruns-the-near-job`: see
+/// `advanced/wanted_deposit_outruns_the_near_job.rs`.
+mod wanted_deposit_outruns_the_near_job;
 /// `war-defense-spends-the-runway`: see
 /// `advanced/war_defense_spends_the_runway.rs`.
 mod war_defense_spends_the_runway;
@@ -13094,6 +13125,8 @@ mod disrupt_waits_for_the_sources;
 /// `unchosen-war-takes-the-first-peace`: see `advanced/unchosen_war_peace.rs`.
 mod unchosen_war_peace;
 
+/// `upkeep-spares-the-amenity-repair`: see `advanced/upkeep_spares_the_amenity_repair.rs`.
+mod upkeep_spares_the_amenity_repair;
 /// `upkeep-waits-for-the-income`: see `advanced/upkeep_waits_for_the_income.rs`.
 mod upkeep_waits_for_the_income;
 
@@ -13257,6 +13290,8 @@ mod duel_scout_charts_the_rival;
 mod duel_war_learns_the_castle;
 /// `duel-war-learns-the-castle-2`: see `advanced/duel_war_learns_the_castle_2.rs`.
 mod duel_war_learns_the_castle_2;
+/// `duel-war-learns-the-castle-3`: see `advanced/duel_war_learns_the_castle_3.rs`.
+mod duel_war_learns_the_castle_3;
 /// `recon-replacement`'s reach: the land eye it rebuilds keeps its queue, and
 /// an empire with none takes one from a working queue. No gene of its own; see
 /// `advanced/land_eye_keeps_its_queue.rs`.
@@ -13350,6 +13385,9 @@ mod chop_feeds_the_long_build;
 /// one. See `advanced/chop_for_expansion.rs`.
 mod chop_for_expansion;
 
+/// `safe-capital-yields-the-falling-city`: see
+/// `advanced/safe_capital_yields_the_falling_city.rs`.
+mod safe_capital_yields_the_falling_city;
 /// `saved-envoys-work-the-takeover`: see
 /// `advanced/saved_envoys_work_the_takeover.rs`.
 mod saved_envoys_work_the_takeover;
@@ -14268,6 +14306,8 @@ mod early_conquest;
 mod edge_unit_takes_the_soft_city;
 /// `emptied-camp-is-taken`: see `advanced/emptied_camp_is_taken.rs`.
 mod emptied_camp_is_taken;
+/// `faith-bank-founds-the-plaza`: see `advanced/faith_bank_founds_the_plaza.rs`.
+mod faith_bank_founds_the_plaza;
 /// `faith-bank-raises-the-chapel`: see
 /// `advanced/faith_bank_raises_the_chapel.rs`.
 mod faith_bank_raises_the_chapel;
@@ -17915,14 +17955,7 @@ impl AdvancedAi {
 
     fn expansion_pays_back_for(&self, g: &Game, pid: usize, cid: u32) -> bool {
         let remaining = g.max_turns.saturating_sub(g.turn) as f64;
-        let production = g.city_yields(cid).production.max(1.0);
-        let build = g.item_remaining_cost_for_city(
-            pid,
-            cid,
-            &Item::Unit {
-                unit: "settler".into(),
-            },
-        ) / production;
+        let build = self.settler_factory_turns(g, pid, cid);
         remaining > build + g.standard_duration(SETTLE_LAG + SETTLE_PAYBACK) as f64
     }
 
@@ -25397,7 +25430,8 @@ impl AdvancedAi {
         let settler = Item::Unit {
             unit: crate::name!("settler"),
         };
-        g.item_remaining_cost_for_city(pid, cid, &settler) / g.city_yields(cid).production.max(1.0)
+        g.item_remaining_cost_for_city(pid, cid, &settler)
+            / g.city_production_for_item(cid, &settler).max(1.0)
     }
 
     /// Whether `cid` should consume one of the still-open Settler slots.
@@ -25642,7 +25676,7 @@ impl AdvancedAi {
         {
             return turns;
         }
-        let production = g.city_yields(cid).production.max(1.0);
+        let production = g.city_production_for_item(cid, item).max(1.0);
         let rate = if self.victory_planning {
             (production * g.item_prod_mult(pid, cid, Some(item))).max(1.0)
         } else {
@@ -26024,7 +26058,7 @@ impl AdvancedAi {
                     .trade_capacity(pid)
                     .saturating_sub(g.active_routes(pid))
                     .max(0) as usize;
-                let usable_capacity = open_capacity.min(self.trade_route_opportunity_count(g, pid));
+                let usable_capacity = BasicAi::open_trade_pairs(g, pid, open_capacity);
                 if counts.traders < usable_capacity && barbarian_trade_safe {
                     let opportunity = self
                         .best_trade_route_origin(g, pid, city.pos, plan.strategy)
@@ -27148,7 +27182,7 @@ impl AdvancedAi {
         // rate behind `loyalty-rate-alarm`. Honor it on the ordinary live path
         // even when no rival city is visible, including move-and-found batches.
         if g.native_settlement_pressure(pid, site).is_some() {
-            if let Some((per_turn, turns)) = Self::site_forecast_revolt(g, pid, site, forecast) {
+            if let Some((per_turn, turns)) = self.unheld_site_revolt(g, pid, site, forecast) {
                 return Some(format!(
                     "the native nearby-city pressure would leave the city losing {:.1} Loyalty a turn and revolting in about {:.0} turns",
                     -per_turn, turns.ceil()
@@ -27194,7 +27228,7 @@ impl AdvancedAi {
         // radius used for an unresolved major border.
         if self.frontier_loyalty && Self::visible_major_city_near(g, pid, site) {
             if let Some((loyalty_per_turn, turns_to_flip)) =
-                Self::site_forecast_revolt(g, pid, site, forecast)
+                self.unheld_site_revolt(g, pid, site, forecast)
             {
                 return Some(format!(
                     "it is within five tiles of a visible rival city and would lose \
@@ -27232,6 +27266,27 @@ impl AdvancedAi {
         forecast: &SiteForecast,
     ) -> Option<(f64, f64)> {
         *forecast.get_or_init(|| Self::settle_site_forecast_revolt(g, pid, site))
+    }
+
+    /// [`Self::site_forecast_revolt`], less a revolt the Governor the empire
+    /// can send would stop (`pressed-site-sends-the-governor`, see
+    /// `ai/pressed_site_sends_the_governor.rs`). Exactly the forecast with the
+    /// gene off.
+    pub(super) fn unheld_site_revolt(
+        &self,
+        g: &Game,
+        pid: usize,
+        site: Pos,
+        forecast: &SiteForecast,
+    ) -> Option<(f64, f64)> {
+        Self::site_forecast_revolt(g, pid, site, forecast)
+            .filter(|(rate, _)| !self.base.pressed_site_held_by_a_governor(g, pid, *rate))
+    }
+
+    /// Whether `pressed-site-sends-the-governor` is on for this seat.
+    #[cfg(test)]
+    pub(crate) fn pressed_site_sends_the_governor_on(&self) -> bool {
+        self.base.pressed_site_sends_the_governor
     }
 
     /// The live mirror's prospective Loyalty result for a city founded at
@@ -27403,20 +27458,6 @@ impl AdvancedAi {
                     .total_cmp(&right.0)
                     .then_with(|| right.1.cmp(&left.1))
             })
-    }
-
-    /// Count destinations, not origin/destination pairs: final-patch Civ VI
-    /// permits only one active route to a destination per empire.
-    fn trade_route_opportunity_count(&self, g: &Game, pid: usize) -> usize {
-        let origins = g.player_city_ids(pid);
-        g.cities
-            .values()
-            .filter(|destination| {
-                origins
-                    .iter()
-                    .any(|origin| g.can_establish_trade_route(pid, *origin, destination.id))
-            })
-            .count()
     }
 
     /// Best city in which an idle or newly completed Trader can begin a
@@ -29212,6 +29253,10 @@ impl Ai for AdvancedAi {
         self.observed_player = on;
     }
 
+    fn kept_yields_mode(&self) -> crate::ai::player::ViewYields {
+        self.view_yields.mode
+    }
+
     fn strategy_label(&self) -> Option<&'static str> {
         self.plan.as_ref().map(|plan| plan.strategy.as_str())
     }
@@ -29407,15 +29452,23 @@ impl AdvancedAi {
         // `districts-price-the-improvement`: what a District could bulldoze.
         self.snapshot_bulldoze_sites(g, pid);
         // `breach-support-reads-the-wall-tier`: see `Game::observed_wall_tier_rules`.
-        g.observed_wall_tier_rules = self.breach_support_reads_the_wall_tier;
+        let next_wall_tier = self.breach_support_reads_the_wall_tier;
         // `builders-route-around-mountains`: see
         // `Game::observed_builders_avoid_mountains`.
-        g.observed_builders_avoid_mountains = self.builders_route_around_mountains;
+        let next_builders_avoid = self.builders_route_around_mountains;
         // `trade-quotes-pay-the-lump`: see `Game::lump_quote_viewer`.
-        g.lump_quote_viewer = self.trade_quotes_pay_the_lump.then_some(pid);
-        // The settings above are written on the board without an action.
-        // See `Game::keep_rival_yields`.
-        g.board_written();
+        let next_lump_viewer = self.trade_quotes_pay_the_lump.then_some(pid);
+        if g.observed_wall_tier_rules != next_wall_tier
+            || g.observed_builders_avoid_mountains != next_builders_avoid
+            || g.lump_quote_viewer != next_lump_viewer
+        {
+            g.observed_wall_tier_rules = next_wall_tier;
+            g.observed_builders_avoid_mountains = next_builders_avoid;
+            g.lump_quote_viewer = next_lump_viewer;
+            // The settings above are written on the board without an action.
+            // See `Game::keep_rival_yields`.
+            g.board_written();
+        }
         // `nusantara-reads-the-coast`: see `Game::nusantara_site_planner`.
         self.seat_nusantara_site_planner(g, pid);
         // See `defeated_majors` (`defeated-majors-leave-the-board`): before
@@ -30327,6 +30380,10 @@ impl AdvancedAi {
             // while the gene is off. See
             // `advanced/faith_bank_raises_the_chapel.rs`.
             self.claim_queue_for_the_chapel(g, pid, &plan);
+            // `faith-bank-founds-the-plaza`: with no Plaza for that Chapel, the
+            // bank founds one, war or not. Exact no-op while the gene is off.
+            // See `advanced/faith_bank_founds_the_plaza.rs`.
+            self.claim_queue_for_the_faith_plaza(g, pid, &plan);
             if !war_holds {
                 self.claim_capital_campus(g, pid, &plan);
             }

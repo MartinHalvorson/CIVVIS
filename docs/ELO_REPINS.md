@@ -2516,6 +2516,52 @@ decisions / `0x60d7_e1cf_30b1_23fc`** to **17,084 decisions /
 five anchor profiles are unchanged. This re-pin records a rules boundary
 and does not establish stronger play.
 
+## v72 (2026-12-13) — Barbarians know what half the majors know
+
+`Base/Assets/Gameplay/Data/GlobalParameters.xml:68` ships
+`<Replace Name="BARBARIAN_TECH_PERCENT" Value="50" />`. The engine gave the
+camps the first half, in research order, of the leading major's technology
+count. In 90 live Deity games (`civvis-t11-20261208T170342Z` to
+`civvis-t12-20261213T182324Z`), 392 Barbarian units were first sighted on a
+turn when every major's technologies were on the row. 387 of them needed a
+technology that three or more of the six majors knew. The old reading admits
+83 (`tools/civ6_barbarian_field.py`, `docs/FIDELITY.md`). A technology is now
+the Barbarians' once half the living majors know it.
+
+The Deity barbarian rung also gains the clock of a live Deity table
+(`barb_field_techs`). The anchor's Barbarians play the default Emperor rung,
+which carries none, so the clock does not reach these games.
+
+Three of the five Standard-speed profiles change. The first changed actions
+are
+
+* 73, action 645. Seat 1's unit 48 attacks the tile at (4, 5) in place
+  of (3, 4).
+* 95000000, action 1,902. Seat 2 moves unit 119 to (8, 10) where it had
+  moved unit 118.
+* 424242, action 4,551. Seat 2's unit 152 moves to (21, 15) in place of
+  (23, 14).
+
+Seeds 31337 and 8675309 play the same actions throughout. The profiles and
+the legacy planner are unchanged. The ordered logs go from
+**17,232 decisions / `0xef1a_df45_278e_7e72`** to
+**17,247 decisions / `0xd2fe_6754_7404_23af`**.
+
+## v71 (2026-12-13) — Different origins can serve the same destination
+
+On v70, only seed 424242 changes. At the start of turn 115 the Aztecs
+have routes from city 109 to 38 (ending this turn) and from 38 to 45
+(ending on turn 132). The first changed decision is action 6,806. Trader
+276 in city 109 chooses 45 in place of 38. Both 38 → 45 and 109 → 45
+are active at the start of turn 116. These are distinct city pairs, as in
+the Firaxis offers and active routes for Lisbon and Porto to Funchal in
+`civvis-t11-20261211T062319Z` on turn 111.
+
+That profile runs for 7,306 decisions in place of 7,308. The four other
+action streams are unchanged. The legacy configuration stays fixed.
+The five profiles move from **17,234 decisions / `0x4357_da98_95f1_e3d1`**
+to **17,232 decisions / `0xef1a_df45_278e_7e72`**.
+
 ## v70 (2026-12-13) — Whole points from Eurekas and Inspirations
 
 In the stock games, Scientific Theory at 372 pays 146 Science

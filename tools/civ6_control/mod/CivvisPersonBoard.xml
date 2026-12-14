@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The person's own board for a mirror (CivvisPersonBoard.lua; the hotseat
+     launcher's person-board flag, config key `HotseatPersonBoard`). Installed
+     only for a game that asked for it (install.py).
+
+     Nothing is drawn and nothing takes a click or a key: the one control is
+     hidden, consumes nothing, and the script sets no input handler. The context
+     is shown only so that it is updated (CivvisWatch.xml is shown for the same
+     reason). -->
+<Context>
+	<Container ID="Nothing" Size="1,1" Hidden="1"/>
+</Context>

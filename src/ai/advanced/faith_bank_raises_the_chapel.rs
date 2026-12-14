@@ -200,6 +200,12 @@ impl AdvancedAi {
         plan: &StrategicPlan,
         item: &Item,
     ) -> bool {
+        // `faith-bank-founds-the-plaza`: the claimed Plaza itself holds the
+        // same way. `false` with that gene off. See
+        // `advanced/faith_bank_founds_the_plaza.rs`.
+        if self.faith_plaza_claim_holds(g, pid, cid, plan, item) {
+            return true;
+        }
         // The production valuation asks this of every item through the upkeep
         // wait, so the item's kind is read before anything else.
         let plaza = crate::name!("government_plaza");

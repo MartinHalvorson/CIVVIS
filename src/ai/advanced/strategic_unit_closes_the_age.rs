@@ -19,7 +19,7 @@
 //! ## What the gene does
 //!
 //! While the seat is exactly 1 Era Score short of its Normal threshold and the
-//! era's end is in sight (`unique_unit_era_end`), the cheapest unit it can
+//! era's end is in sight (`unique_unit_era_end`), the fastest unit it can
 //! build that needs a strategic resource no unit of ours has used (the
 //! engine's per-resource guard, or a unit of ours on the map that needs it) is
 //! started in the city that finishes it in whole turns strictly inside the
@@ -63,9 +63,9 @@ impl AdvancedAi {
         })
     }
 
-    /// The cheapest unit `city` can build now that needs a strategic resource
+    /// The fastest unit `city` can build now that needs a strategic resource
     /// no unit of ours has used, with its whole production turns there.
-    fn strategic_unit_for(g: &Game, pid: usize, city: u32) -> Option<(Name, f64)> {
+    fn strategic_unit_for(&self, g: &Game, pid: usize, city: u32) -> Option<(Name, f64)> {
         g.rules
             .units
             .iter()
@@ -78,12 +78,9 @@ impl AdvancedAi {
             .filter(|unit| g.can_produce(pid, city, &Item::Unit { unit: *unit }))
             .map(|unit| {
                 let item = Item::Unit { unit };
-                let left = (g.item_cost_for_city(pid, city, &item)
-                    - g.item_invested_production(city, &item))
-                .max(0.0);
                 (
                     unit,
-                    (left / g.city_yields(city).production.max(0.5)).ceil(),
+                    self.production_build_turns(g, pid, city, &item).ceil(),
                 )
             })
             .filter(|(_, turns)| turns.is_finite())
@@ -116,11 +113,10 @@ impl AdvancedAi {
         }
         // Already under way somewhere and in time: nothing to do.
         let in_time = cities.iter().any(|cid| {
-            matches!(g.cities[cid].queue.first(), Some(Item::Unit { unit })
+            matches!(g.cities[cid].queue.first(), Some(head @ Item::Unit { unit })
                 if g.rules.units.get(unit).and_then(|spec| spec.requires_resource.as_ref())
-                    .is_some_and(|resource| !Self::strategic_resource_used(g, pid, resource)))
-                && Self::strategic_unit_for(g, pid, *cid)
-                    .is_some_and(|(_, turns)| turns < left as f64)
+                    .is_some_and(|resource| !Self::strategic_resource_used(g, pid, resource))
+                && self.production_build_turns(g, pid, *cid, head).ceil() < left as f64)
         });
         if in_time {
             return false;
@@ -130,7 +126,8 @@ impl AdvancedAi {
             .filter(|cid| !held_by_another_closer(g, **cid))
             .filter(|cid| !Self::age_closer_spares_the_head(g, **cid))
             .filter_map(|cid| {
-                Self::strategic_unit_for(g, pid, *cid).map(|(unit, turns)| (*cid, unit, turns))
+                self.strategic_unit_for(g, pid, *cid)
+                    .map(|(unit, turns)| (*cid, unit, turns))
             })
             .filter(|(_, _, turns)| *turns < left as f64)
             .min_by(|a, b| a.2.total_cmp(&b.2).then(a.0.cmp(&b.0)));
@@ -165,7 +162,7 @@ impl AdvancedAi {
             .iter()
             .filter(|cid| !held_by_another_closer(g, **cid))
             .filter_map(|cid| {
-                let (unit, _) = Self::strategic_unit_for(g, pid, *cid)?;
+                let (unit, _) = self.strategic_unit_for(g, pid, *cid)?;
                 if g.purchase_is_blocked(*cid, &Item::Unit { unit }) {
                     return None;
                 }

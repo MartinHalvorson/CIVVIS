@@ -727,6 +727,7 @@ pub(super) fn reading_with_policy_trace(
     (reading, reads)
 }
 
+#[cfg(test)]
 pub(super) fn revise_policy_deck(
     g: &mut Game,
     pid: usize,
@@ -867,21 +868,26 @@ pub(super) fn revise_policy_deck_with_bonus(
             None => {
                 let parts = ReadingParts::new(g, pid, w, net_maintenance, player_income);
                 let current_reading = parts.reading(w);
-                candidates
-                    .iter()
-                    .map(|candidate| {
-                        policy_card_score_by_parts(
-                            g,
-                            pid,
-                            w,
-                            candidate,
-                            &parts,
-                            current_reading,
-                            net_maintenance,
-                            player_income,
-                        )
-                    })
-                    .collect()
+                // Candidate scoring temporarily toggles one card at a time and
+                // restores the deck before returning, so what was kept before
+                // the review still holds once scoring finishes.
+                g.keeping_yields_across(|g| {
+                    candidates
+                        .iter()
+                        .map(|candidate| {
+                            policy_card_score_by_parts(
+                                g,
+                                pid,
+                                w,
+                                candidate,
+                                &parts,
+                                current_reading,
+                                net_maintenance,
+                                player_income,
+                            )
+                        })
+                        .collect()
+                })
             }
         };
 

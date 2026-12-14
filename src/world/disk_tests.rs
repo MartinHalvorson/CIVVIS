@@ -72,3 +72,45 @@ fn tile_count_alone_cannot_certify_a_complete_disk() {
     assert!(!map.interior_disk(center, 2));
     check_disk(&map, center, 2);
 }
+
+#[test]
+fn globe_predicates_cover_each_tile_once_and_stop_at_a_match() {
+    use crate::sphere::Solid;
+
+    for solid in [Solid::Icosahedron, Solid::Tetrahedron] {
+        for frequency in [1, 4, 10] {
+            let map = WorldMap::solid(solid, frequency);
+            let centers = map.sphere().unwrap().positions().step_by(31);
+            for center in centers.chain([(-1, -1)]) {
+                for radius in [-1, 0, 1, 2, 3, 4, 6, 7, 8, 9, 12, i32::MAX] {
+                    let disk = map.disk(center, radius);
+                    let mut seen = Vec::new();
+                    assert!(!map.disk_any(center, radius, |pos| {
+                        seen.push(pos);
+                        false
+                    }));
+                    seen.sort_unstable();
+                    assert_eq!(seen, disk);
+                    let even = |pos: Pos| pos.0 % 2 == 0;
+                    assert_eq!(
+                        map.disk_count(center, radius, even),
+                        disk.iter().filter(|&&pos| even(pos)).count()
+                    );
+                    // Test both a local hit and a hit on the outermost ring.
+                    if let Some(&outer) = disk.iter().max_by_key(|&&pos| map.distance(center, pos))
+                    {
+                        for target in [center, outer] {
+                            let mut matched = false;
+                            assert!(map.disk_any(center, radius, |pos| {
+                                assert!(!matched, "visited another cell after a hit");
+                                matched = pos == target;
+                                matched
+                            }));
+                            assert!(matched);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
