@@ -314,24 +314,58 @@ impl BasicAi {
         let mut neutral_tiles = crate::fast_map::FastSet::default();
         // A planning view includes the entire fogged map. Most of it goes
         // into this set. Route search only tests membership or sorts a copy.
-        neutral_tiles.reserve(g.map.tiles.len().saturating_sub(covered.len()));
-        let mut city_bits = crate::world::TileBits::with_capacity(g.map.tiles.len());
+        let tiles_slice = g.map.tiles.values().as_slice();
+        neutral_tiles.reserve(tiles_slice.len().saturating_sub(covered.len()));
+        let mut city_bits = crate::world::TileBits::with_capacity(tiles_slice.len());
         for city in g.cities.values() {
             if let Some(idx) = g.map.tiles.index_of(city.pos) {
                 city_bits.insert(idx);
             }
         }
-        for (index, tile) in g.map.tiles.values().as_slice().iter().enumerate() {
-            let position = tile.pos;
-            let city_here = city_bits
-                .contains(index)
-                .then(|| g.city_at(position))
-                .flatten();
+        let has_blocked = has_covered || has_struck;
+        let blocked_bits = if has_blocked {
+            let mut bits = crate::world::TileBits::with_capacity(tiles_slice.len());
+            for &pos in covered.iter() {
+                if let Some(idx) = g.map.tiles.index_of(pos) {
+                    bits.insert(idx);
+                }
+            }
+            for &pos in &struck_tiles {
+                if let Some(idx) = g.map.tiles.index_of(pos) {
+                    bits.insert(idx);
+                }
+            }
+            bits
+        } else {
+            crate::world::TileBits::default()
+        };
+        for (index, raw_tile) in tiles_slice.iter().enumerate() {
+            let position = raw_tile.pos;
+            let aligned = g.map.tiles.index_of(position) == Some(index);
+            let (tile, city_here) = if aligned {
+                let city_here = city_bits
+                    .contains(index)
+                    .then(|| g.city_at(position))
+                    .flatten();
+                (raw_tile, city_here)
+            } else {
+                let Some(tile) = g.map.get(position) else {
+                    continue;
+                };
+                (tile, g.city_at(position))
+            };
+            let is_blocked = || {
+                if aligned {
+                    has_blocked && blocked_bits.contains(index)
+                } else {
+                    covered_or_struck(position)
+                }
+            };
             // Without a territory claim, a city centre or a district, this
             // is neutral ground and cannot shelter a garrison. Avoid asking
             // healing_location and defending_district_at for the same facts.
             if tile.owner_city.is_none() && city_here.is_none() && tile.district.is_none() {
-                if !covered_or_struck(position) {
+                if !is_blocked() {
                     neutral_tiles.insert(position);
                 }
                 continue;
@@ -342,7 +376,7 @@ impl BasicAi {
                 continue;
             };
             let garrisoned = city_here.is_some() || g.defending_district_at(position).is_some();
-            if !garrisoned && covered_or_struck(position) {
+            if !garrisoned && is_blocked() {
                 continue;
             }
             let goals = match priority {
