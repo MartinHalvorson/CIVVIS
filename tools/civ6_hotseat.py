@@ -128,7 +128,7 @@ import sys
 import threading
 import time
 import io
-from contextlib import closing, redirect_stdout
+from contextlib import closing, nullcontext, redirect_stdout
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -150,7 +150,7 @@ from hotseat_rating_profiles import ratings_for_setup  # noqa: E402
 import lane_force  # noqa: E402
 from civ6_control import gamelock, launcher, operator_presence, popup_clear, watch  # noqa: E402
 from civ6_control import install as modinstall  # noqa: E402
-from civ6_control import rival_mods  # noqa: E402
+from civ6_control import player_mods, rival_mods  # noqa: E402
 from civ6_control import screen_free  # noqa: E402
 from civ6_control import workshop  # noqa: E402
 from civ6_control.orders import reset_orders_db  # noqa: E402
@@ -4211,6 +4211,20 @@ Civ VI and your game alone.
 """
 
 
+def requested_player_mods(args: argparse.Namespace) -> list[str]:
+    """The player companion mods requested for `--manual-lobby`
+    (`--standard-mods`, `--bbs`, `--player-mods`), validated and in order."""
+    names: list[str] = []
+    if getattr(args, "standard_mods", False):
+        names.extend(player_mods.STANDARD_UI_NAMES)
+    if getattr(args, "bbs", False):
+        names.append(player_mods.BBS_NAME)
+    raw = getattr(args, "player_mods", None)
+    if raw:
+        names.extend(player_mods.parse_names(raw))
+    return player_mods.parse_names(names)
+
+
 def manual_lobby_config(args: argparse.Namespace, run_dir: Path, orders_db: Path) -> dict:
     """The person-facing install: every seat in MANUAL_SEATS, gated on this
     harness (`RequireHarness`), and nothing that sets anything on their game.
@@ -4270,6 +4284,9 @@ def manual_lobby_config(args: argparse.Namespace, run_dir: Path, orders_db: Path
             config["HotseatAgentCheatLevels"] = {
                 str(seat): QUICK_AI_BONUSES for seat in cheat_seats}
             config["HotseatAgentCheatNewGame"] = True
+    wanted_mods = requested_player_mods(args)
+    if wanted_mods:
+        config["PlayerMods"] = wanted_mods
     return config
 
 
@@ -4587,6 +4604,8 @@ def publish_to_workshop(config: dict, copy: Path, log: Log) -> Path:
             config[key] = False
             log(f"the Workshop copy of the mod has no {what}")
     config.pop("FrontLobbyAt", None)
+    if config.pop("PlayerMods", None):
+        log("the Workshop copy of the mod does not manage companion UI/BBS mods")
     workshop.publish(config)
     if modinstall.mod_present():
         try:
@@ -4682,6 +4701,21 @@ def run_manual(args: argparse.Namespace) -> int:
             target = publish_to_workshop(config, copy, log)
             published = True
         else:
+            wanted_mods = list(config.get("PlayerMods") or [])
+            if wanted_mods:
+                summary = player_mods.status_summary(wanted_mods)
+                if summary["missing"]:
+                    log(f"player mods: fetching {summary['missing']} of {summary['total']} "
+                        "requested mod(s) through Steam (no subscription)...")
+                ready_mods, mod_errors = player_mods.ensure_fetched(
+                    wanted_mods, lock=nullcontext)
+                config["PlayerMods"] = ready_mods
+                if ready_mods:
+                    titles = ", ".join(player_mods.REGISTRY[m].short_title for m in ready_mods)
+                    log(f"player mods: {len(ready_mods)}/{len(wanted_mods)} ready ({titles})")
+                for mod_name, err in mod_errors.items():
+                    log(f"⚠ player mod {player_mods.REGISTRY[mod_name].title} unavailable "
+                        f"(continuing without it): {err}")
             target = modinstall.install(config)
             installed = True
             # A Workshop copy gone since an earlier run: leave it no run to name.
@@ -5021,6 +5055,17 @@ def main(argv: list[str] | None = None) -> int:
                     help="with --quick-game: Map script, e.g. Continents.lua or Pangaea.lua")
     ap.add_argument("--quick-map-size", default=None, choices=list(MAP_SIZE_PLAYERS),
                     help="with --quick-game: Map Size (default MAPSIZE_SMALL)")
+    ap.add_argument("--standard-mods", action="store_true",
+                    help="with --manual-lobby: ensure the 7 standard Civ VI UI mods are active "
+                         "(Quick Deals, Detailed Map Tacks, Extended Policy Cards, Better Report "
+                         "Screen, Better Trade Screen, Better Builder Charges Tracking, "
+                         "Sukritact's Simple UI Adjustments)")
+    ap.add_argument("--bbs", action="store_true",
+                    help="with --manual-lobby: enable Better Balanced Starts (BBS) for fairer "
+                         "starting locations and balanced maps")
+    ap.add_argument("--player-mods", default=None, metavar="NAME[,NAME...]",
+                    help="with --manual-lobby: comma-separated companion mods from "
+                         f"player_mods.py ({', '.join(player_mods.REGISTRY)})")
     ap.add_argument("--front-seats", default=None, metavar="ROWS",
                     help="with --front-lobby: the rows CIVVIS takes, as seat numbers 1-5 "
                          "(the second row is 1), comma separated; the rows left out stay Civ "
@@ -5202,6 +5247,11 @@ def main(argv: list[str] | None = None) -> int:
                   file=sys.stderr)
             return 2
         wrong = read_people_flags(args) or read_front_seats(args)
+        if not wrong:
+            try:
+                requested_player_mods(args)
+            except ValueError as error:
+                wrong = str(error)
         if wrong:
             print(wrong, file=sys.stderr)
             return 2
@@ -5224,6 +5274,9 @@ def main(argv: list[str] | None = None) -> int:
                   f"{current.get('tag')}); `--stop` it first", file=sys.stderr)
             return 6
         return run_manual(args)
+    if getattr(args, "standard_mods", False) or getattr(args, "bbs", False) or getattr(args, "player_mods", None):
+        print("--standard-mods, --bbs and --player-mods go with --manual-lobby", file=sys.stderr)
+        return 2
     # `--resume`: the save's game, as the run that played it set it up (a
     # resumed run is a fresh harness: before 2026-11-28 a bare `--resume` of
     # the person's six-player game would have played it as a duel of jack

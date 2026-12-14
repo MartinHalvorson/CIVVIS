@@ -276,7 +276,8 @@ def spec_text(*, pinned: Path, manifest_file: Path, mod: list[Path], deploy: lis
         f"             pathex=[{str(TOOLS)!r}, {str(TOOLS / 'civ6_control')!r}],",
         f"             binaries=[({str(pinned)!r}, '.')],",
         f"             datas={datas!r},",
-        "             hiddenimports=['civ6_brain', 'civvis_play_app', 'tkinter'])",
+        "             hiddenimports=['civ6_brain', 'civvis_play_app', 'civ6_control.player_mods', "
+        "'civ6_control.steam_workshop', 'tkinter'])",
         "pyz = PYZ(a.pure)",
         # Python's UTF-8 mode, as `--python-option 'X utf8'` writes it.
         "options = [('X utf8', None, 'OPTION')]",
