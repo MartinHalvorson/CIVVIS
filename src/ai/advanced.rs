@@ -29703,10 +29703,11 @@ impl AdvancedAi {
             g.observed_wall_tier_rules = self.breach_support_reads_the_wall_tier;
             g.observed_builders_avoid_mountains = self.builders_route_around_mountains;
             self.retire_defeated_majors(g, pid);
-            let mut proposed = g.clone();
+            let mut proposed = g.clone_keeping_yields();
             let start = proposed.log.len();
             proposed
                 .with_deferred_visibility_pool(pool.as_deref(), |g| self.take_turn_inner(g, pid));
+            g.absorb_kept_yield_counts(&proposed);
             let actions: Vec<Action> = proposed
                 .log
                 .since(start)
@@ -29719,9 +29720,11 @@ impl AdvancedAi {
             g.players[pid].city_directives = proposed.players[pid].city_directives.clone();
             g.heist_reads_the_host_menu = proposed.heist_reads_the_host_menu;
             g.board_written();
-            for action in actions {
-                let _ = g.apply(pid, &action);
-            }
+            g.with_deferred_visibility_pool(pool.as_deref(), |g| {
+                for action in actions {
+                    let _ = g.apply(pid, &action);
+                }
+            });
             // `defend-force-holds-the-city`: the hold drew its posts on the
             // proposal; a soldier whose orders were held back never took its post.
             self.drop_unheld_posts(&proposed, g);
