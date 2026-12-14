@@ -2105,15 +2105,13 @@ struct ThreatReachStamp {
     /// names, Great Works, gold) at each ask cost 0.4% of a gene-screen game.
     open_border_deals: Vec<OpenBorderDeal>,
     active_emergencies: Vec<Emergency>,
-    /// What a live host says about the board that the flood reads: closed
-    /// borders, Great Person plots, Music Censorship, Builders kept off
-    /// Mountains and per-unit facts (`HostMirror`). Empty in self-play, so
-    /// kept by value at no cost there.
-    closed_borders: BTreeSet<Pos>,
-    great_person_plots: BTreeMap<Pos, usize>,
-    rock_band_barred_hosts: BTreeSet<(usize, usize)>,
-    observed_builders_avoid_mountains: bool,
-    host_unit_facts: Arc<BTreeMap<u32, HostUnitFacts>>,
+    /// What a live host or planning view says about the board that the flood
+    /// reads (`closed_borders`, `great_person_plots`, `rock_band_barred_hosts`,
+    /// `observed_builders_avoid_mountains`, `host_unit_facts`). `player_decision_view`
+    /// populates `closed_borders` with hundreds of foreign border plots on every
+    /// self-play turn, so sharing `Arc<HostMirror>` lets `holds_for` answer via
+    /// `Arc::ptr_eq` instead of cloning and comparing the `BTreeSet<Pos>`.
+    host: Arc<HostMirror>,
 }
 
 impl ThreatReachStamp {
@@ -2131,11 +2129,7 @@ impl ThreatReachStamp {
             at_war: g.at_war.clone(),
             open_border_deals: open_border_deals(g).collect(),
             active_emergencies: g.active_emergencies.clone(),
-            closed_borders: g.closed_borders.clone(),
-            great_person_plots: g.great_person_plots.clone(),
-            rock_band_barred_hosts: g.rock_band_barred_hosts.clone(),
-            observed_builders_avoid_mountains: g.observed_builders_avoid_mountains,
-            host_unit_facts: Arc::clone(&g.host_unit_facts),
+            host: Arc::clone(&g.host),
         }
     }
 
@@ -2154,12 +2148,14 @@ impl ThreatReachStamp {
             && self.at_war == g.at_war
             && open_border_deals(g).eq(self.open_border_deals.iter().copied())
             && self.active_emergencies == g.active_emergencies
-            && self.closed_borders == g.closed_borders
-            && self.great_person_plots == g.great_person_plots
-            && self.rock_band_barred_hosts == g.rock_band_barred_hosts
-            && self.observed_builders_avoid_mountains == g.observed_builders_avoid_mountains
-            && (Arc::ptr_eq(&self.host_unit_facts, &g.host_unit_facts)
-                || *self.host_unit_facts == *g.host_unit_facts)
+            && (Arc::ptr_eq(&self.host, &g.host)
+                || (self.host.closed_borders == g.host.closed_borders
+                    && self.host.great_person_plots == g.host.great_person_plots
+                    && self.host.rock_band_barred_hosts == g.host.rock_band_barred_hosts
+                    && self.host.observed_builders_avoid_mountains
+                        == g.host.observed_builders_avoid_mountains
+                    && (Arc::ptr_eq(&self.host.host_unit_facts, &g.host.host_unit_facts)
+                        || *self.host.host_unit_facts == *g.host.host_unit_facts)))
     }
 }
 
@@ -2410,6 +2406,11 @@ pub struct QueryCache {
     // derived, and a clone must start empty.
     policy_reads_on: std::cell::Cell<bool>,
     policy_reads: std::cell::RefCell<PolicyReadSet>,
+    /// Flat grid-indexed lookup for [`Game::observed_settlement_loyalty`],
+    /// keyed by weak `Arc` identity and plot count so speculative clones share
+    /// the index while replacements and length edits invalidate automatically.
+    settlement_loyalty_index:
+        std::cell::RefCell<Option<Arc<native_settlement_loyalty::SettlementLoyaltyIndex>>>,
 }
 
 /// What one read-only sweep asked a seat's policy deck — see
@@ -2591,7 +2592,12 @@ impl Clone for QueryCache {
     /// forward, and inheriting a parent's answers would be exactly the
     /// staleness this design rules out.
     fn clone(&self) -> Self {
-        QueryCache::default()
+        Self {
+            settlement_loyalty_index: std::cell::RefCell::new(
+                self.settlement_loyalty_index.borrow().clone(),
+            ),
+            ..QueryCache::default()
+        }
     }
 }
 
