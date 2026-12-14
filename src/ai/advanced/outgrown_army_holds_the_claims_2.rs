@@ -76,44 +76,52 @@ impl AdvancedAi {
     /// peace last had a land soldier in sight within [`OUTGROWN_DOOR_TILES`]
     /// of one of our cities. Exact no-op (and the memory cleared) with
     /// version 2 off.
+    #[cfg(test)]
     pub(super) fn remember_outgrown_door_sightings(&mut self, g: &Game, pid: usize) {
+        let mut visible = None;
+        self.remember_outgrown_door_sightings_with_vision(g, pid, &mut visible);
+    }
+
+    pub(super) fn remember_outgrown_door_sightings_with_vision(
+        &mut self,
+        g: &Game,
+        pid: usize,
+        visible: &mut Option<std::sync::Arc<TileBits>>,
+    ) {
         if !self.outgrown_army_holds_the_claims_2 {
             self.outgrown_door_sightings.clear();
             return;
         }
         let homes: Vec<Pos> = g
-            .player_city_ids(pid)
-            .into_iter()
-            .map(|cid| g.cities[&cid].pos)
+            .cities
+            .values()
+            .filter(|city| city.owner == pid)
+            .map(|city| city.pos)
             .collect();
         if homes.is_empty() {
             return;
         }
-        let visible = g.player_vision_frame(pid);
-        let owners: Vec<usize> = g
-            .units
-            .values()
-            .filter(|unit| {
-                unit.owner != pid
-                    && g.players.get(unit.owner).is_some_and(|other| {
-                        other.alive
-                            && !other.is_minor
-                            && !other.is_barbarian
-                            && !other.is_free_city
-                            && g.has_met(pid, other.id)
-                            && !g.is_at_war(pid, other.id)
-                    })
-                    && Self::outgrown_door_soldier(g, unit)
-                    && homes
-                        .iter()
-                        .any(|home| g.wdist(*home, unit.pos) <= OUTGROWN_DOOR_TILES)
-                    && g.sees(&visible, unit.pos)
-                    && g.unit_visible_to(unit.id, pid)
-            })
-            .map(|unit| unit.owner)
-            .collect();
-        for owner in owners {
-            self.outgrown_door_sightings.insert(owner, g.turn);
+        for unit in g.units.values() {
+            if unit.owner == pid
+                || !g.players.get(unit.owner).is_some_and(|other| {
+                    other.alive
+                        && !other.is_minor
+                        && !other.is_barbarian
+                        && !other.is_free_city
+                        && g.has_met(pid, other.id)
+                        && !g.is_at_war(pid, other.id)
+                })
+                || !Self::outgrown_door_soldier(g, unit)
+                || !homes
+                    .iter()
+                    .any(|home| g.wdist(*home, unit.pos) <= OUTGROWN_DOOR_TILES)
+            {
+                continue;
+            }
+            let visible_ref = visible.get_or_insert_with(|| g.player_vision_frame(pid));
+            if g.sees(visible_ref, unit.pos) && g.unit_visible_to(unit.id, pid) {
+                self.outgrown_door_sightings.insert(unit.owner, g.turn);
+            }
         }
     }
 

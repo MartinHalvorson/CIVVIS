@@ -202,15 +202,27 @@ impl AdvancedAi {
     /// [`CAPITAL_ARCHERS_DOOR_TILES`] of the original capital at `at`. Runs
     /// with the capital watch at turn start. Exact no-op with version two
     /// off.
-    pub(super) fn remember_capital_archers_door(&mut self, g: &Game, pid: usize, at: Pos) {
+    pub(super) fn remember_capital_archers_door_with_vision(
+        &mut self,
+        g: &Game,
+        pid: usize,
+        at: Pos,
+        visible: &mut Option<std::sync::Arc<TileBits>>,
+    ) {
         if !self.capital_archers_before_the_surprise_2 {
             return;
         }
-        let owners: Vec<usize> = Self::capital_watch_seen(g, pid, at, CAPITAL_ARCHERS_DOOR_TILES)
-            .map(|unit| unit.owner)
-            .collect();
-        for owner in owners {
-            self.capital_archers_door_sightings.insert(owner, g.turn);
+        for unit in g.units.values() {
+            if Self::capital_watch_suspect(g, pid, unit.owner)
+                && Self::capital_watch_soldier(g, unit)
+                && g.wdist(unit.pos, at) <= CAPITAL_ARCHERS_DOOR_TILES
+            {
+                let visible_ref = visible.get_or_insert_with(|| g.player_vision_frame(pid));
+                if g.sees(visible_ref, unit.pos) && g.unit_visible_to(unit.id, pid) {
+                    self.capital_archers_door_sightings
+                        .insert(unit.owner, g.turn);
+                }
+            }
         }
     }
 

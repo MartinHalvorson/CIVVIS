@@ -2503,81 +2503,122 @@ impl Game {
             })
             .map(|player| player.id)
             .collect();
-        let resources: Vec<(Name, String)> = self
+        if partners.is_empty() {
+            return Vec::new();
+        }
+        let _memo = self.query_memo();
+        let resources: Vec<(Name, &crate::rules::ResourceSpec)> = self
             .rules
             .resources
             .iter()
-            .filter(|(_, spec)| matches!(spec.class.as_str(), "luxury" | "strategic"))
-            .map(|(name, spec)| (*name, spec.class.clone()))
+            .filter(|(_, spec)| {
+                matches!(spec.class.as_str(), "luxury" | "strategic")
+                    && self.unlocked(viewer, &spec.tech, &spec.civic)
+            })
+            .map(|(name, spec)| (*name, spec))
             .collect();
         // How much of each resource the asking player holds does not depend on
-        // who they are asking, and counting it walks every tile of every city
-        // they own — so it is counted once for the whole round of offers
-        // rather than four times per counterparty per resource.
+        // who they are asking, and counting it from a single holdings census
+        // walks each city once for the whole round of offers rather than once
+        // per resource per counterparty.
+        let viewer_holdings = self.luxury_holdings(viewer);
         let viewer_holds: Vec<i32> = resources
             .iter()
-            .map(|(resource, _)| self.resource_access_count(viewer, resource))
+            .map(|&(resource, spec)| {
+                self.resource_access_count_with_holdings(viewer, resource, spec, &viewer_holdings)
+            })
             .collect();
+        const GREAT_WORK_KINDS: [&str; 6] = [
+            "writing",
+            "art",
+            "religious_art",
+            "artifact",
+            "music",
+            "relic",
+        ];
+        let count_housed = |pid: usize| -> [usize; 6] {
+            let housed = self.housed_great_works(pid);
+            let mut counts = [0usize; 6];
+            for works in housed.values() {
+                for (slot, kind) in GREAT_WORK_KINDS.iter().enumerate() {
+                    if let Some(&n) = works.get(*kind) {
+                        counts[slot] += n;
+                    }
+                }
+            }
+            counts
+        };
+        let viewer_works = count_housed(viewer);
+        let viewer_open_borders = self.tree_effect(viewer, "open_borders") > 0.0;
+        let viewer_favor_sell = self.players[viewer].diplomatic_favor >= 20.0;
         let mut deals = Vec::new();
         for partner in partners {
-            for ((resource, class), held) in resources.iter().zip(&viewer_holds) {
-                if !self.resource_visible_to(viewer, resource)
-                    || !self.resource_visible_to(partner, resource)
-                {
+            let partner_holdings = self.luxury_holdings(partner);
+            for (&(resource, spec), &held) in resources.iter().zip(&viewer_holds) {
+                if !self.unlocked(partner, &spec.tech, &spec.civic) {
                     continue;
                 }
+                let class = spec.class.as_str();
                 let quantity = if class == "strategic" { 10 } else { 1 };
-                let partner_holds = self.resource_access_count(partner, resource);
-                let mut asset = DealItems::default();
-                asset.resources.insert(resource.to_string(), quantity);
-                if *held > quantity && partner_holds == 0 {
+                let can_sell = held > quantity;
+                let can_buy = held == 0;
+                if !can_sell && !can_buy {
+                    continue;
+                }
+                let partner_holds = self.resource_access_count_with_holdings(
+                    partner,
+                    resource,
+                    spec,
+                    &partner_holdings,
+                );
+                if can_sell && partner_holds == 0 {
+                    let mut asset = DealItems::default();
+                    asset.resources.insert(resource.to_string(), quantity);
                     if let Some(deal) = self.quote_asset_trade(
                         viewer,
                         partner,
                         class,
-                        resource,
+                        resource.as_str(),
                         "sell",
-                        asset.clone(),
+                        asset,
                     ) {
                         deals.push(deal);
                     }
                 }
-                if partner_holds > quantity && *held == 0 {
-                    if let Some(deal) =
-                        self.quote_asset_trade(viewer, partner, class, resource, "buy", asset)
-                    {
+                if can_buy && partner_holds > quantity {
+                    let mut asset = DealItems::default();
+                    asset.resources.insert(resource.to_string(), quantity);
+                    if let Some(deal) = self.quote_asset_trade(
+                        viewer,
+                        partner,
+                        class,
+                        resource.as_str(),
+                        "buy",
+                        asset,
+                    ) {
                         deals.push(deal);
                     }
                 }
             }
 
-            for kind in [
-                "writing",
-                "art",
-                "religious_art",
-                "artifact",
-                "music",
-                "relic",
-            ] {
-                let mut asset = DealItems::default();
-                asset.great_works.insert(kind.to_string(), 1);
+            let partner_works = count_housed(partner);
+            for (slot, &kind) in GREAT_WORK_KINDS.iter().enumerate() {
                 // Keep a civilization's last work of each kind out of the
                 // automatic market. A singleton remains manually tradable
                 // when the buyer's modifiers justify the seller's scarcity
                 // premium, but Quick Deals exposes only genuine duplicates.
-                if self.housed_great_work_count(viewer, kind) > 1 {
-                    if let Some(deal) = self.quote_asset_trade(
-                        viewer,
-                        partner,
-                        "great_work",
-                        kind,
-                        "sell",
-                        asset.clone(),
-                    ) {
+                if viewer_works[slot] > 1 {
+                    let mut asset = DealItems::default();
+                    asset.great_works.insert(kind.to_string(), 1);
+                    if let Some(deal) =
+                        self.quote_asset_trade(viewer, partner, "great_work", kind, "sell", asset)
+                    {
                         deals.push(deal);
                     }
                 }
-                if self.housed_great_work_count(partner, kind) > 1 {
+                if partner_works[slot] > 1 {
+                    let mut asset = DealItems::default();
+                    asset.great_works.insert(kind.to_string(), 1);
                     if let Some(deal) =
                         self.quote_asset_trade(viewer, partner, "great_work", kind, "buy", asset)
                     {
@@ -2586,52 +2627,52 @@ impl Game {
                 }
             }
 
-            let captive_ids: Vec<u32> = self
-                .spies
-                .values()
-                .filter(|spy| {
-                    (spy.owner == viewer && spy.captured_by == Some(partner))
-                        || (spy.owner == partner && spy.captured_by == Some(viewer))
-                })
-                .map(|spy| spy.id)
-                .collect();
-            for spy_id in captive_ids {
-                let mut asset = DealItems::default();
-                asset.captured_spies.push(spy_id);
-                let (direction, category) = if self.spies[&spy_id].owner == viewer {
-                    ("buy", "recover_spy")
-                } else {
-                    ("sell", "release_spy")
-                };
-                if let Some(deal) = self.quote_asset_trade(
-                    viewer,
-                    partner,
-                    category,
-                    &spy_id.to_string(),
-                    direction,
-                    asset,
-                ) {
-                    deals.push(deal);
+            if !self.spies.is_empty() {
+                for spy in self.spies.values() {
+                    let (direction, category) =
+                        if spy.owner == viewer && spy.captured_by == Some(partner) {
+                            ("buy", "recover_spy")
+                        } else if spy.owner == partner && spy.captured_by == Some(viewer) {
+                            ("sell", "release_spy")
+                        } else {
+                            continue;
+                        };
+                    let mut asset = DealItems::default();
+                    asset.captured_spies.push(spy.id);
+                    if let Some(deal) = self.quote_asset_trade(
+                        viewer,
+                        partner,
+                        category,
+                        &spy.id.to_string(),
+                        direction,
+                        asset,
+                    ) {
+                        deals.push(deal);
+                    }
                 }
             }
 
-            let favor = DealItems {
-                diplomatic_favor: 10.0,
-                ..DealItems::default()
-            };
-            if self.players[viewer].diplomatic_favor >= 20.0 {
+            if viewer_favor_sell {
+                let favor = DealItems {
+                    diplomatic_favor: 10.0,
+                    ..DealItems::default()
+                };
                 if let Some(deal) = self.quote_asset_trade(
                     viewer,
                     partner,
                     "favor",
                     "diplomatic_favor",
                     "sell",
-                    favor.clone(),
+                    favor,
                 ) {
                     deals.push(deal);
                 }
             }
             if self.players[partner].diplomatic_favor >= 20.0 {
+                let favor = DealItems {
+                    diplomatic_favor: 10.0,
+                    ..DealItems::default()
+                };
                 if let Some(deal) = self.quote_asset_trade(
                     viewer,
                     partner,
@@ -2644,26 +2685,28 @@ impl Game {
                 }
             }
 
-            if self.tree_effect(viewer, "open_borders") > 0.0
-                && self.tree_effect(partner, "open_borders") > 0.0
-            {
-                let borders = DealItems {
-                    open_borders: true,
-                    ..DealItems::default()
-                };
+            if viewer_open_borders && self.tree_effect(partner, "open_borders") > 0.0 {
                 if !self.has_open_borders(partner, viewer) {
+                    let borders = DealItems {
+                        open_borders: true,
+                        ..DealItems::default()
+                    };
                     if let Some(deal) = self.quote_asset_trade(
                         viewer,
                         partner,
                         "agreement",
                         "open_borders",
                         "sell",
-                        borders.clone(),
+                        borders,
                     ) {
                         deals.push(deal);
                     }
                 }
                 if !self.has_open_borders(viewer, partner) {
+                    let borders = DealItems {
+                        open_borders: true,
+                        ..DealItems::default()
+                    };
                     if let Some(deal) = self.quote_asset_trade(
                         viewer,
                         partner,
