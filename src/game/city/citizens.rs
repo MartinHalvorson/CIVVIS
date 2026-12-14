@@ -83,6 +83,8 @@ struct CitizenJob {
     is_active_farm: bool,
 }
 
+type CitizenPlanSelection = (Vec<Pos>, Vec<String>);
+
 thread_local! {
     static CITIZEN_CANDS: RefCell<Vec<CitizenJob>> = const { RefCell::new(Vec::new()) };
     static CITIZEN_YIELD_TILES: RefCell<Vec<(Pos, Yields, bool)>> = const { RefCell::new(Vec::new()) };
@@ -880,7 +882,7 @@ impl Game {
         materialize_plan: bool,
         farm_food: f64,
         ys_out: &mut Yields,
-    ) -> (usize, Option<(Vec<Pos>, Vec<String>)>) {
+    ) -> (usize, Option<CitizenPlanSelection>) {
         let city = &self.cities[&cid];
         let trace_policy_reads = self.query_memo.policy_reads_on.get();
         if let Some(memo) = self.query_memo.tile_yields.borrow_mut().as_mut() {
@@ -987,7 +989,7 @@ impl Game {
             let emit_selected = |cands: &[CitizenJob],
                                  all_selected: bool,
                                  ys_out: &mut Yields|
-             -> (usize, Option<(Vec<Pos>, Vec<String>)>) {
+             -> (usize, Option<CitizenPlanSelection>) {
                 CITIZEN_YIELD_TILES.with(|tile_cell| {
                     CITIZEN_YIELD_SPECS.with(|spec_cell| {
                         let mut sel_tiles = tile_cell.borrow_mut();
