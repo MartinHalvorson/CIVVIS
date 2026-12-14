@@ -177,10 +177,12 @@ fn with_district_adj_cache<R>(
         return f(None);
     }
     DISTRICT_ADJ_CACHE.with(|cell| {
-        let hit = cell.borrow().as_ref().is_some_and(|c| c.matches(rules));
-        if !hit {
-            *cell.borrow_mut() = Some(CachedDistrictAdj::build(rules));
+        let guard = cell.borrow();
+        if guard.as_ref().is_some_and(|c| c.matches(rules)) {
+            return f(guard.as_ref());
         }
+        drop(guard);
+        *cell.borrow_mut() = Some(CachedDistrictAdj::build(rules));
         let guard = cell.borrow();
         f(guard.as_ref())
     })
@@ -596,22 +598,26 @@ impl Game {
         };
         let tiles = self.map.tiles.values().as_slice();
         let tile = &tiles[index];
+        let owner_city = tile
+            .owner_city
+            .and_then(|city_id| self.cities.get(&city_id));
+        let has_adjacency = !spec.adjacency.is_empty();
+        if !has_adjacency && owner_city.is_none() {
+            return ys;
+        }
         let neighbor_indices = self.map.neighbor_indices(index);
-        if !spec.adjacency.is_empty() {
+        if has_adjacency {
             let mut neighbors = [None; 6];
             for (slot, &neighbor_index) in neighbor_indices.as_slice().iter().enumerate() {
                 neighbors[slot] = Some(&tiles[neighbor_index as usize]);
             }
             let family = self.district_family_from_spec(dname, spec);
-            ys.add(self.district_adjacency_with_neighbors_inner(
-                dname, spec, tile, None, None, family, &neighbors, None, true,
+            ys.add(self.district_adjacency_with_neighbors_owner(
+                dname, spec, tile, owner_city, None, None, family, &neighbors, None, true,
             ));
         }
-        if let Some(owner) = tile
-            .owner_city
-            .and_then(|city_id| self.cities.get(&city_id))
-            .map(|city| city.owner)
-        {
+        if let Some(city) = owner_city {
+            let owner = city.owner;
             if !spec.effects.is_empty() {
                 if let Some(&gold) = spec.effects.get("foreign_continent_gold") {
                     if gold != 0.0 && self.on_foreign_continent(owner, dpos) {
@@ -619,17 +625,15 @@ impl Game {
                     }
                 }
             }
-            if self.grants_city_state_unique_bonus(owner, "Nan Madol") {
-                let names = AdjacencyNames::get();
-                let coast_or_lake = tile.terrain == names.coast
-                    || tile.terrain == names.lake
-                    || neighbor_indices.as_slice().iter().any(|&neighbor_index| {
-                        let terrain = tiles[neighbor_index as usize].terrain;
-                        terrain == names.coast || terrain == names.lake
-                    });
-                if coast_or_lake {
-                    ys.culture += 2.0;
-                }
+            let names = AdjacencyNames::get();
+            let coast_or_lake = tile.terrain == names.coast
+                || tile.terrain == names.lake
+                || neighbor_indices.as_slice().iter().any(|&neighbor_index| {
+                    let terrain = tiles[neighbor_index as usize].terrain;
+                    terrain == names.coast || terrain == names.lake
+                });
+            if coast_or_lake && self.grants_city_state_unique_bonus(owner, "Nan Madol") {
+                ys.culture += 2.0;
             }
         }
         ys
@@ -818,8 +822,7 @@ impl Game {
                         .flatten()
                         .filter(|t| {
                             t.owner_city
-                                .and_then(|cid| self.cities.get(&cid))
-                                .is_some_and(|city| city.pos == t.pos)
+                                .is_some_and(|cid| self.city_at(t.pos) == Some(cid))
                                 || assume.is_some_and(|plan| plan.treats_as_city_center(t.pos))
                         })
                         .count()
@@ -1019,6 +1022,37 @@ impl Game {
         spec: &crate::rules::DistrictSpec,
         tile: &crate::world::Tile,
         assume: Option<&crate::game::adjacency::PlanAssumption>,
+        detail: Option<&mut Vec<AdjacencySource>>,
+        family: Name,
+        neighbors: &[Option<&crate::world::Tile>; 6],
+        nearby: Option<NeighborDistricts>,
+        include_percent_bonus: bool,
+    ) -> Yields {
+        let owner_city = tile
+            .owner_city
+            .and_then(|city_id| self.cities.get(&city_id));
+        self.district_adjacency_with_neighbors_owner(
+            dname,
+            spec,
+            tile,
+            owner_city,
+            assume,
+            detail,
+            family,
+            neighbors,
+            nearby,
+            include_percent_bonus,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn district_adjacency_with_neighbors_owner(
+        &self,
+        dname: Name,
+        spec: &crate::rules::DistrictSpec,
+        tile: &crate::world::Tile,
+        owner_city: Option<&City>,
+        assume: Option<&crate::game::adjacency::PlanAssumption>,
         mut detail: Option<&mut Vec<AdjacencySource>>,
         family: Name,
         neighbors: &[Option<&crate::world::Tile>; 6],
@@ -1028,9 +1062,6 @@ impl Game {
         let mut adj = Yields::default();
         if !spec.adjacency.is_empty() {
             let names = AdjacencyNames::get();
-            let owner_city = tile
-                .owner_city
-                .and_then(|city_id| self.cities.get(&city_id));
             let owner = owner_city.map(|city| city.owner);
             let summary = NeighborAdjacencySummary::from_neighbors(neighbors, names);
             with_district_adj_cache(&self.rules, |cache| {
