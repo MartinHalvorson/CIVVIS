@@ -7780,6 +7780,14 @@ pub const GENES: &[Gene] = &[
     // seat from its third city; science heads keep their queue. Opt-in; see
     // `advanced/culture_monuments.rs`.
     Gene { tag: "science-seat-monuments", field: "science_seat_monuments", kind: Kind::OptIn, enable: AdvancedAi::enable_science_seat_monuments, disable: AdvancedAi::disable_science_seat_monuments },
+    // Live T12 Deity Science (9 runs reaching t130+, 2026-12-13..14): 8 of 9
+    // held 0 Theater Squares and 9 of 9 held 0 Amphitheaters at t100 (median
+    // 27 Culture/turn); at t150 all 7 of 7 remained stuck in Merchant Republic
+    // at 40-62 Culture/turn (missing Communism, Space Race, and Globalization).
+    // Once 3 Campuses and a Campus building stand, safe Campus-complete Science
+    // cities claim up to 2 Theater Squares and Amphitheaters ahead of routine
+    // filler work. Opt-in; see `advanced/science_culture_engine.rs`.
+    Gene { tag: "science-seat-builds-the-culture-engine", field: "science_seat_builds_the_culture_engine", kind: Kind::OptIn, enable: AdvancedAi::enable_science_seat_builds_the_culture_engine, disable: AdvancedAi::disable_science_seat_builds_the_culture_engine },
     // Hotseat `hotseat-20261128T031456Z`, seat p3 (Cree, Science): the
     // capital trained its first Settler from turn 7 past turn 16 at 3-4
     // Production on a Food surplus of 4-8, with no citizen preference set.
