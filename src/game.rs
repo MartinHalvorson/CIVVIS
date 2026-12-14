@@ -14675,7 +14675,8 @@ impl Game {
     ) -> f64 {
         let roster = &self.players[pid].governor_roster;
         if roster.is_empty() || !roster.values().any(|state| state.city == Some(cid)) {
-            return 0.0;
+            // Match empty `Iterator::sum::<f64>()` (`-0.0`) bit-for-bit.
+            return -0.0;
         }
         // Deciding whether a Governor is established walks the roster and the
         // city; no title or promotion granting this makes that moot.
