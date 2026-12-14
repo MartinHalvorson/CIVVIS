@@ -4974,6 +4974,7 @@ async function debugSearchRun(search, fork, plan, from) {
     if (refused === null) {
       search.report = await debugSearchClimb(search, {op: "took", plan, series: fork.series, last: fork.at});
       search.futures += 1;
+      if (STRANGE) thoughtRecordStrangeSubsim();
     } else {
       // A Civ AI the engine would not seat, or a turn it does not hold: the
       // line goes back once, and the copy plays others.
@@ -6441,6 +6442,134 @@ const STRANGE_LOG_KEY = "civvis-strange-climb-log";
 function strangeLogKept() {
   try { return localStorage.getItem(STRANGE_LOG_KEY) === "1"; } catch (_) { return false; }
 }
+// Browser-local play counts for the Thought exercises / Minigames shown on
+// Home (`beta/landing.html`, `#games-thought-exercises`): Edge of Tomorrow
+// games, Doctor Strange sets of simulations and total subsimulations, and
+// Moneyball games. Same-origin `localStorage` is shared between `/home/` and
+// `/edge-of-tomorrow`, `/doctor-strange`, `/doctor-strange-debugger`, and
+// `/moneyball`.
+const THOUGHT_EXERCISES_KEY = "civvis-thought-exercises-v1";
+const THOUGHT_VISIT_ID = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+function thoughtExercisesRead() {
+  const empty = {
+    tomorrow: {games: 0, last: null},
+    strange: {sets: 0, subsims: 0, lastSet: null},
+    moneyball: {games: 0, last: null},
+  };
+  try {
+    const raw = JSON.parse(localStorage.getItem(THOUGHT_EXERCISES_KEY) || "null");
+    if (!raw || typeof raw !== "object") return empty;
+    const whole = (n) => Number.isFinite(Number(n)) && Number(n) >= 0 ? Math.floor(Number(n)) : 0;
+    const str = (v) => typeof v === "string" && v ? v : null;
+    if (raw.tomorrow && typeof raw.tomorrow === "object") {
+      empty.tomorrow.games = whole(raw.tomorrow.games);
+      empty.tomorrow.last = str(raw.tomorrow.last);
+    }
+    if (raw.strange && typeof raw.strange === "object") {
+      empty.strange.sets = whole(raw.strange.sets);
+      empty.strange.subsims = whole(raw.strange.subsims);
+      empty.strange.lastSet = str(raw.strange.lastSet);
+    }
+    if (raw.moneyball && typeof raw.moneyball === "object") {
+      empty.moneyball.games = whole(raw.moneyball.games);
+      empty.moneyball.last = str(raw.moneyball.last);
+    }
+  } catch (_) { /* storage unavailable or unreadable */ }
+  return empty;
+}
+function thoughtExercisesWrite(record) {
+  try { localStorage.setItem(THOUGHT_EXERCISES_KEY, JSON.stringify(record)); } catch (_) {}
+}
+// Identity of the current game for cross-reload deduplication: on a socket
+// server, reloading reconnects to the same `server_instance|seed`; in the
+// browser WASM build (`server_instance` is absent), each visit is a fresh
+// engine, so `THOUGHT_VISIT_ID` keeps consecutive games on the same baked
+// seed distinct while still deduplicating within the session.
+function thoughtGameKey(st = state, run = 0) {
+  const seed = st && st.seed !== undefined && st.seed !== null ? String(st.seed) : "";
+  const inst = st && st.server_instance !== undefined && st.server_instance !== null && st.server_instance !== ""
+    ? `s:${st.server_instance}` : `v:${THOUGHT_VISIT_ID}`;
+  return `${inst}|${seed}|${run}`;
+}
+function thoughtRecordTomorrow(key) {
+  if (!TOMORROW || !key || tomorrow.countedKey === key) return false;
+  tomorrow.countedKey = key;
+  const rec = thoughtExercisesRead();
+  if (rec.tomorrow.last === key) return false;
+  rec.tomorrow.games += 1;
+  rec.tomorrow.last = key;
+  thoughtExercisesWrite(rec);
+  return true;
+}
+function thoughtRecordMoneyball(key) {
+  if (!MONEYBALL || !key || moneyball.countedKey === key) return false;
+  moneyball.countedKey = key;
+  const rec = thoughtExercisesRead();
+  if (rec.moneyball.last === key) return false;
+  rec.moneyball.games += 1;
+  rec.moneyball.last = key;
+  thoughtExercisesWrite(rec);
+  return true;
+}
+// Ensure the active Doctor Strange set (and its currently open worlds, e.g.
+// the opening pair A and B) is recorded once the set actually simulates.
+function thoughtRecordStrangeSet() {
+  if (!STRANGE || !debugSplit) return false;
+  const key = thoughtGameKey(state, strange.setNonce || 0);
+  const rec = thoughtExercisesRead();
+  let changed = false;
+  if (strange.setKey !== key) {
+    strange.setKey = key;
+    if (rec.strange.lastSet !== key) {
+      rec.strange.sets += 1;
+      rec.strange.lastSet = key;
+      changed = true;
+    }
+  }
+  for (const letter of strangeOpen()) {
+    const birth = strange.born[letter];
+    if (birth !== undefined && !strange.subsimsCounted.has(birth)) {
+      strange.subsimsCounted.add(birth);
+      rec.strange.subsims += 1;
+      changed = true;
+    }
+  }
+  if (changed) thoughtExercisesWrite(rec);
+  return changed;
+}
+// Record one additional subsimulation inside the active Doctor Strange set
+// (a branched world from `strangeMake`, or an Autosearch candidate future
+// evaluated on a fork while `STRANGE` is active).
+function thoughtRecordStrangeSubsim(birth = null) {
+  if (!STRANGE || !debugSplit) return false;
+  if (birth !== null && strange.subsimsCounted.has(birth)) return false;
+  const key = thoughtGameKey(state, strange.setNonce || 0);
+  const rec = thoughtExercisesRead();
+  if (strange.setKey !== key) {
+    strange.setKey = key;
+    if (rec.strange.lastSet !== key) {
+      rec.strange.sets += 1;
+      rec.strange.lastSet = key;
+    }
+    for (const letter of strangeOpen()) {
+      const openBirth = strange.born[letter];
+      if (openBirth !== undefined && !strange.subsimsCounted.has(openBirth)) {
+        strange.subsimsCounted.add(openBirth);
+        rec.strange.subsims += 1;
+      }
+    }
+  }
+  if (birth !== null) {
+    if (!strange.subsimsCounted.has(birth)) {
+      strange.subsimsCounted.add(birth);
+      rec.strange.subsims += 1;
+    }
+  } else {
+    rec.strange.subsims += 1;
+  }
+  thoughtExercisesWrite(rec);
+  return true;
+}
 // The host's record of the highway, beside the split's own.
 const strange = {
   paintFrame: 0,
@@ -6529,6 +6658,8 @@ const strange = {
   send: null,
   // Whether the controls were last drawn as free to press.
   idleWas: null,
+  // Browser-local tracking for sets of simulations and total subsimulations.
+  setKey: null, setNonce: null, subsimsCounted: new Set(),
 };
 
 function strangeAgents() {
@@ -7235,6 +7366,7 @@ function strangeMake(name, from, after = from, plan = null) {
   strange.lanes[letter] = strange.lanes[from] ?? 0;
   const born = {from, name, plan}, there = !!split.panes[letter];
   strangeWorldOpen(letter, born);
+  thoughtRecordStrangeSubsim(strange.born[letter]);
   split.panes[letter].numbersOld = true;
   // One of the split's own two is there already, out of sight, and is made
   // the branch at once; a new page is, once it has loaded (`strangeStep`).
@@ -8456,6 +8588,7 @@ function strangePlay(until = null, fast = false) {
   const reached = strangeNow() ?? 0;
   const end = until ?? strangeLimit() ?? reached + 250;
   if (end <= reached) return;
+  thoughtRecordStrangeSet();
   strangeSay("");
   if (strange.locked) strangeTravel(end, true, fast);
   else debugSplitRun(end, strangeOpen());
@@ -8469,7 +8602,9 @@ function strangeGoTo(turn) {
   const split = debugSplit, limit = strangeLimit();
   const first = Math.max(...strangeOpen().map(letter => split.panes[letter].first ?? 1));
   const to = Math.max(first, Math.min(limit ?? Infinity, Math.round(turn)));
-  if (to === strangeNow()) return;
+  const now = strangeNow();
+  if (to === now) return;
+  if (now === null || to > now) thoughtRecordStrangeSet();
   strangeSay("");
   strangeTravel(to);
 }
@@ -8514,6 +8649,7 @@ function strangeEraOn() {
   if (next) { strangeGoTo(next.turn); return; }
   const now = strangeNow() ?? 0, limit = strangeLimit();
   if (limit !== null && now >= limit) return;
+  thoughtRecordStrangeSet();
   strangeSay("");
   strangeTravel(limit ?? now + 250, true);
   if (strange.run) strange.run.era = {letter: strange.follow, from: now};
@@ -8654,6 +8790,7 @@ function strangeSearchWatch() {
 // seen coming.
 function strangeSwan(kind = "", seed = Math.floor(Math.random() * 4294967296)) {
   if (!strangeIdle()) return;
+  thoughtRecordStrangeSet();
   const first = strange.follow, rest = strange.locked ? strangeOpen().filter(letter => letter !== first) : [];
   strange.swan = {kind: kind || null, seed, first, waiting: [first], rest, struck: [], failed: [], since: performance.now()};
   strange.omen = null;
@@ -8813,7 +8950,8 @@ function strangeMount() {
   Object.assign(strange, {follow: "a", cam: null, lanes: {a: 0, b: 1}, order: ["a", "b"], born: {a: 0, b: 1}, births: 2, made: {},
     tint: {a: STRANGE_INKS[0], b: STRANGE_INKS[1]}, inks: 2, tree: null, parted: {}, locked: true, lockWanted: false,
     divide: null, over: null, pulled: null, peek: null, run: null, swan: null, omen: null, said: "", drawn: "", meter: [], metered: null,
-    seeing: {}, fates: [], fateMode: "full", planning: null, send: null});
+    seeing: {}, fates: [], fateMode: "full", planning: null, send: null,
+    setKey: null, setNonce: split.panes.a ? split.panes.a.id.slice(2) : THOUGHT_VISIT_ID, subsimsCounted: new Set()});
   const canvas = document.createElement("canvas");
   canvas.id = "strange-sky";
   canvas.setAttribute("role", "img");
@@ -10464,7 +10602,7 @@ const TOMORROW_STYLE = `
 const tomorrow = {
   // The game the loops are of, by its server and its seed, and the turn it
   // was last seen on. A turn that goes back unasked is another game.
-  game: null, turn: 0,
+  game: null, run: 0, countedKey: null, turn: 0,
   loop: 1,
   // Where a jump back wakes: the turn, the engine's save point for it (none
   // while it is the first turn kept), and how much of that turn was played.
@@ -10521,7 +10659,8 @@ function tomorrowWatch() {
   const game = `${state.server_instance ?? ""}|${state.seed ?? ""}`;
   if (t.game !== game || (state.turn < t.turn && !t.jumping)) {
     tomorrowCountOff();
-    Object.assign(t, {game, loop: 1, wake: {turn: timeline.first ?? state.turn, save: null, acted: 0}, far: state.turn,
+    if (t.game !== null) t.run += 1;
+    Object.assign(t, {game, countedKey: null, loop: 1, wake: {turn: timeline.first ?? state.turn, save: null, acted: 0}, far: state.turn,
       ends: [], seen: new Map(), now: new Map(), fate: null, looking: false, said: null});
   }
   // A wake point whose save point the engine no longer holds (a saved game
@@ -10540,6 +10679,9 @@ function tomorrowWatch() {
     }
   }
   const fate = tomorrowFate(), card = document.getElementById("winner");
+  const firstTurn = timeline.first ?? state.turn;
+  if (state.turn > firstTurn || (timeline.acted || 0) > 0 || t.loop > 1 || !!fate)
+    thoughtRecordTomorrow(thoughtGameKey(state, t.run));
   if (!fate) {
     tomorrowCountOff();
     t.fate = null; t.looking = false;
@@ -11024,6 +11166,8 @@ const moneyball = {
   // The board shows the map instead.
   away: false,
   said: "",
+  // Browser-local game play tracking across seeds/restarts.
+  game: null, run: 0, lastTurn: 0, countedKey: null,
 };
 let moneyballBoard = null;
 
@@ -11229,6 +11373,7 @@ async function moneyballPick(letter) {
   const to = dealt.turn + dealt.turns;
   const group = moneyballGroups(dealt.columns).find(held => held.columns.includes(column));
   moneyball.picks.push({from: dealt.turn, to, letter: group ? group.label : letter, name: column.name});
+  thoughtRecordMoneyball(thoughtGameKey(state, moneyball.run));
   moneyballSay(`Playing column ${letter} to turn ${to}…`);
   let played = null;
   try {
@@ -11507,6 +11652,15 @@ function moneyballDraw() {
 // board was not dealt from is dealt again.
 function moneyballWatch() {
   if (!moneyballBoard || !state) return;
+  const game = `${state.server_instance ?? ""}|${state.seed ?? ""}`;
+  if (moneyball.game !== game || state.turn < moneyball.lastTurn) {
+    if (moneyball.game !== null) moneyball.run += 1;
+    moneyball.game = game;
+    moneyball.countedKey = null;
+  }
+  moneyball.lastTurn = state.turn;
+  if (moneyball.picks.length > 0 || gameFinished(state))
+    thoughtRecordMoneyball(thoughtGameKey(state, moneyball.run));
   const dealt = moneyball.dealt;
   const fresh = !dealt || dealt.turn !== state.turn || dealt.seed !== String(state.seed ?? "") || dealt.turns !== moneyball.set.turns
     || dealt.columns.length !== Math.min(moneyball.set.columns, Math.max(1, strangeAgents().length));
