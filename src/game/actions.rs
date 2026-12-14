@@ -796,13 +796,13 @@ impl Game {
             let state = (hash ^ value).wrapping_mul(SEED);
             state ^ (state >> 29)
         };
-        // Each fold is kept with the stamp it was taken at: every write to
-        // the unit roster moves `Units::vision_epoch` and every write to the
-        // city roster moves `Cities::generation`, so an equal stamp is the
-        // same roster and the same fold.
+        // Each fold is kept with the stamp it was taken at: every structural or
+        // ownership write to the unit roster moves `Units::roster_epoch` and
+        // every write to the city roster moves `Cities::generation`, so an
+        // equal stamp is the same roster and the same fold.
         let units = kept_fold(
             &self.query_memo.move_watch_units,
-            self.units.vision_epoch(),
+            self.units.roster_epoch(),
             || {
                 self.units
                     .values()
@@ -1339,12 +1339,13 @@ impl Game {
             && self.airlift_destinations(pid, uid).contains(&to)
         {
             self.relocate(uid, to);
-            let unit = self.units.get_mut(&uid).unwrap();
-            unit.moves_left = 0.0;
-            unit.acted = true;
-            unit.moved = true;
-            unit.fortified = false;
-            unit.fortify_turns = 0;
+            self.units.update_in_place(&uid, |unit| {
+                unit.moves_left = 0.0;
+                unit.acted = true;
+                unit.moved = true;
+                unit.fortified = false;
+                unit.fortify_turns = 0;
+            });
             return Ok(());
         }
         if !self.can_move_step(uid, to, stopping) {
@@ -1370,13 +1371,12 @@ impl Game {
         } else {
             Vec::new()
         };
-        {
-            let mu = self.units.get_mut(&uid).unwrap();
+        self.units.update_in_place(&uid, |mu| {
             mu.fortified = false;
             mu.fortify_turns = 0;
             mu.acted = true;
             mu.moved = true;
-        }
+        });
         self.relocate(uid, to);
         for aircraft in carrier_aircraft {
             self.relocate(aircraft, to);
@@ -1390,14 +1390,16 @@ impl Game {
                 self.unit_step_cost(peer, from, to)
             };
             let peer_max = self.unit_max_moves(peer);
-            let passenger = self.units.get_mut(&peer).unwrap();
-            passenger.moves_left = (passenger.moves_left - peer_cost).max(0.0).min(peer_max);
-            passenger.acted = true;
-            passenger.moved = true;
+            self.units.update_in_place(&peer, |passenger| {
+                passenger.moves_left = (passenger.moves_left - peer_cost).max(0.0).min(peer_max);
+                passenger.acted = true;
+                passenger.moved = true;
+            });
         }
         let max_moves = self.unit_max_moves(uid);
-        let mu = self.units.get_mut(&uid).unwrap();
-        mu.moves_left = (mu.moves_left - cost).max(0.0).min(max_moves);
+        self.units.update_in_place(&uid, |mu| {
+            mu.moves_left = (mu.moves_left - cost).max(0.0).min(max_moves);
+        });
         if self.formation_enters_enemy_zoc(uid, to) {
             // A linked formation stops when either member is affected. Apply
             // class-specific movement loss to both occupants so a passenger
@@ -4896,12 +4898,13 @@ impl Game {
         if !self.unit_can_fortify(u) {
             return Err("only unembarked land military units can fortify".into());
         }
-        let mu = self.units.get_mut(&uid).unwrap();
-        mu.fortified = true;
-        if !mu.acted {
-            mu.fortify_turns = mu.fortify_turns.max(1);
-        }
-        mu.moves_left = 0.0;
+        self.units.update_in_place(&uid, |mu| {
+            mu.fortified = true;
+            if !mu.acted {
+                mu.fortify_turns = mu.fortify_turns.max(1);
+            }
+            mu.moves_left = 0.0;
+        });
         Ok(())
     }
 
