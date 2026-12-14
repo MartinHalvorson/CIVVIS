@@ -330,3 +330,25 @@ fn leave_another_person_a_second_requirement_and_an_unnamed_offer_alone() {
     ai.native_plan_for_space_people(&mut g, &state);
     assert!(g.live_great_person_offer_blocker(0, "scientist").is_some());
 }
+
+#[test]
+fn robert_goddard_calls_logistics_at_industrialization_and_yields_to_higher_tiers() {
+    let (mut g, city) = seat(monument(), 250.0);
+    g.players[0].techs.remove(&crate::name!("rocketry"));
+    g.players[0].techs.insert(crate::name!("industrialization"));
+    offer(&mut g, "engineer", "robert_goddard", 250.0);
+
+    let call = scientist().space_person_called(&g, 0, &plan()).unwrap();
+    assert_eq!(call.individual, "robert_goddard");
+    assert_eq!(call.project, LOGISTICS);
+
+    scientist().claim_queues_for_the_space_people(&mut g, 0, &plan());
+    assert_eq!(g.cities[&city].queue.first(), Some(&logistics()));
+
+    // Once Rocketry is known and Carl Sagan is also offered, the higher-tier
+    // lump grant outranks Goddard even if Goddard is closer.
+    g.players[0].techs.insert(crate::name!("rocketry"));
+    offer(&mut g, "scientist", "carl_sagan", 400.0);
+    let call = scientist().space_person_called(&g, 0, &plan()).unwrap();
+    assert_eq!(call.individual, "carl_sagan");
+}

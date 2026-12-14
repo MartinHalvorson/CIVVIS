@@ -20938,7 +20938,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 			--     name, `move_unit_spent`, with no path read. Only in a
 			--     replan frame: the first frame's movement is read before
 			--     the host has finished restoring it on some turns.
-			if verb == "MOVE_TO" then
+			if verb == "MOVE_TO" or verb == "CAPTURE" then
 				local hereX = tonumber(try(function() return unit:GetX(); end, nil));
 				local hereY = tonumber(try(function() return unit:GetY(); end, nil));
 				if hereX == x and hereY == y then return true, verb; end
@@ -20946,6 +20946,29 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 				if left ~= nil and left <= 0 and CivvisFrames ~= nil
 						and (tonumber(CivvisFrames.current) or 0) >= 1 then
 					return false, "move_unit_spent";
+				end
+				-- A multi-hex CAPTURE chase that cannot finish this turn must
+				-- walk its reachable leg as a plain MOVE_TO rather than sending
+				-- an unreachable ATTACK-modified move that fails `not_captured`.
+				if verb == "CAPTURE" and cfg.CapMovesToReach ~= false
+						and hereX ~= nil and hereY ~= nil then
+					local dist = tonumber(try(function()
+						return Map.GetPlotDistance(hereX, hereY, x, y);
+					end, nil));
+					if dist ~= nil and dist > 1 then
+						local capped, why = CivvisBoard.capToTurn(unit, x, y);
+						if capped ~= nil and capped ~= false then
+							CivvisBoard.stats.capped = CivvisBoard.stats.capped + 1;
+							emit("move_capped", { turn = turn, unit = subject,
+							                      want = { x, y }, sent = { capped.x, capped.y },
+							                      turns = capped.turns });
+							row._civvis_move_want = { requestedX, requestedY };
+							x, y = capped.x, capped.y;
+							row.x, row.y = x, y;
+							verb = "MOVE_TO";
+							row.verb = "MOVE_TO";
+						end
+					end
 				end
 			end
 			if verb == "MOVE_TO" and row._civvis_stationary_exact == true then

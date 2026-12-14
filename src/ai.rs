@@ -1556,6 +1556,13 @@ pub struct BasicAi {
     /// cannot spend the defender money on a Market in the city being shelled
     /// (run civvis-20260827T113726Z, t162). 0.0 everywhere else.
     pub(crate) reserve_floor: f64,
+    /// `besieged-capital-holds-the-chest`: while set, `spend_gold` keeps its
+    /// barbarian-gap and wartime military purchases and buys no Builder,
+    /// Trader, Settler, building or tile, and the worked backlog buys no
+    /// Builder. The deployed controller sets it from its siege reading
+    /// through the baseline buyer's call, and clears it after. `false`
+    /// everywhere else. See `advanced/besieged_capital_holds_the_chest.rs`.
+    pub(crate) civil_purchases_held: bool,
     /// Preserve pre-repair defender buying only in the frozen advanced_v1 control.
     legacy_defender_purchases: bool,
     /// `gold-unit-buys-read-the-host-quote`: `buy_gold_unit` (the Builder,
@@ -4536,6 +4543,7 @@ impl BasicAi {
             raid_yields_to_a_due_settler: false,
             weather_damage_is_not_a_siege: false,
             reserve_floor: 0.0,
+            civil_purchases_held: false,
             legacy_defender_purchases: false,
             gold_unit_buys_read_the_host_quote: false,
             district_coverage: false,
@@ -7185,7 +7193,9 @@ impl BasicAi {
                     "archaeologist" => self.archaeologist_step(g, pid, uid),
                     "trader" => self.trader_step(g, pid, uid),
                     "missionary" => self.missionary_step(g, pid, uid),
-                    "battering_ram" | "siege_tower" => self.siege_support_step(g, pid, uid),
+                    "battering_ram" | "siege_tower" | "observation_balloon" | "drone" => {
+                        self.siege_support_step(g, pid, uid)
+                    }
                     "rock_band" => self.rock_band_step(g, pid, uid),
                     _ => self.military_step(g, pid, uid),
                 };
@@ -8005,25 +8015,38 @@ impl BasicAi {
     fn siege_support_step(&self, g: &mut Game, pid: usize, uid: u32) -> bool {
         let upos = g.units[&uid].pos;
         let support_kind = g.units[&uid].kind.as_str();
+        let is_range_support = g.rules.units[g.units[&uid].kind]
+            .effects
+            .get("adjacent_siege_range")
+            .is_some_and(|v| *v > 0.0);
         let targets: Vec<Pos> = g
             .cities
             .values()
             .filter(|c| c.owner != pid && g.is_at_war(pid, c.owner))
-            .filter(|c| c.wall_hp > 0 && g.city_allows_siege_support(c.id, support_kind))
+            .filter(|c| {
+                c.wall_hp > 0
+                    && (is_range_support || g.city_allows_siege_support(c.id, support_kind))
+            })
             .map(|c| c.pos)
             .collect();
         if targets.is_empty() {
             return false;
         }
 
-        // Follow an eligible military escort toward the breach.
+        // Observation Balloons and Drones escort front-line siege guns
+        // (Bombards, Artillery, Rocket Artillery) so they fire from range 3-4
+        // outside city retaliation; rams and towers escort melee/anti-cavalry.
         let escort = g
             .units
             .values()
             .filter(|u| u.owner == pid && u.id != uid)
             .filter(|u| {
                 let spec = &g.rules.units[u.kind];
-                siege_support::eligible_attacker(spec)
+                if is_range_support {
+                    spec.class == "military" && spec.promotion_class == "siege"
+                } else {
+                    siege_support::eligible_attacker(spec)
+                }
             })
             .min_by_key(|u| {
                 let front = targets.iter().map(|t| g.wdist(u.pos, *t)).min().unwrap();
