@@ -63,6 +63,7 @@ pub(crate) fn hash_bytes(state: u64, bytes: &[u8]) -> u64 {
     hash ^ (hash >> 31)
 }
 
+#[inline]
 fn hash_key(key: &str) -> u64 {
     hash_bytes(0, key.as_bytes())
 }
@@ -198,10 +199,12 @@ impl<T> SpecMap<T> {
         Self::default()
     }
 
+    #[inline]
     pub fn len(&self) -> usize {
         self.keys.len()
     }
 
+    #[inline]
     pub fn is_empty(&self) -> bool {
         self.keys.is_empty()
     }
@@ -353,18 +356,22 @@ impl<T> SpecMap<T> {
         self.reindex();
     }
 
+    #[inline]
     pub fn keys(&self) -> impl DoubleEndedIterator<Item = &Name> + ExactSizeIterator {
         self.keys.iter()
     }
 
+    #[inline]
     pub fn values(&self) -> std::slice::Iter<'_, T> {
         self.values.iter()
     }
 
+    #[inline]
     pub fn values_mut(&mut self) -> std::slice::IterMut<'_, T> {
         self.values.iter_mut()
     }
 
+    #[inline]
     pub fn iter_mut(&mut self) -> impl Iterator<Item = (&Name, &mut T)> {
         self.keys.iter().zip(self.values.iter_mut())
     }
@@ -377,6 +384,7 @@ impl<T> SpecMap<T> {
         self.by_slot.clear();
     }
 
+    #[inline]
     pub fn iter(&self) -> impl DoubleEndedIterator<Item = (&Name, &T)> + ExactSizeIterator {
         self.keys.iter().zip(self.values.iter())
     }
