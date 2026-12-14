@@ -1404,6 +1404,7 @@ impl Game {
 
     /// Distance along the world's own shape: wrapped hex distance on the
     /// cylindrical scripts, steps around the globe on Planet.
+    #[inline]
     pub fn wdist(&self, a: Pos, b: Pos) -> i32 {
         self.map.distance(a, b)
     }
@@ -11405,6 +11406,7 @@ impl Game {
     /// as armies and nothing else, no city is ever founded, an army costs
     /// nothing to keep because there is no empire behind it to earn the gold,
     /// and a side is alive exactly as long as it still has a unit standing.
+    #[inline]
     pub fn is_arena(&self) -> bool {
         self.map_script.is_battlefield()
     }
@@ -11953,6 +11955,7 @@ impl Game {
             .collect()
     }
 
+    #[inline]
     pub fn city_at(&self, pos: Pos) -> Option<u32> {
         self.city_by_pos.get(&self.map.tiles, pos)
     }
@@ -12004,18 +12007,16 @@ impl Game {
         {
             return ids.as_ref().clone();
         }
-        let ids = Arc::new(
-            self.units
-                .values()
-                .filter(|u| u.owner == pid)
-                .map(|u| u.id)
-                .collect::<Vec<u32>>(),
-        );
-        let owned = ids.as_ref().clone();
+        let ids: Vec<u32> = self
+            .units
+            .values()
+            .filter(|u| u.owner == pid)
+            .map(|u| u.id)
+            .collect();
         if let Some(memo) = self.query_memo.unit_ids.borrow_mut().as_mut() {
-            memo.insert(pid, ids.clone());
+            memo.insert(pid, Arc::new(ids.clone()));
         }
-        owned
+        ids
     }
 
     fn unit_territory_access(&self, unit: &Unit) -> Arc<Vec<bool>> {
@@ -12085,6 +12086,7 @@ impl Game {
 
     /// Pre-game teams are permanent. `None` means an ordinary free-for-all
     /// seat, not an implicit one-player team.
+    #[inline]
     pub fn same_team(&self, first: usize, second: usize) -> bool {
         first != second
             && self
@@ -12122,8 +12124,17 @@ impl Game {
             .unwrap_or_default()
     }
 
+    #[inline]
     pub fn is_at_war(&self, a: usize, b: usize) -> bool {
-        if a == b || self.same_team(a, b) {
+        if a == b {
+            return false;
+        }
+        let pa = self.players.get(a);
+        let pb = self.players.get(b);
+        if pa
+            .zip(pb)
+            .is_some_and(|(pa, pb)| pa.team.is_some() && pa.team == pb.team)
+        {
             return false;
         }
         // Two armies are dropped onto an arena to fight each other. There is
@@ -12140,21 +12151,16 @@ impl Game {
         if self.plays_to_the_last_civ() && self.major_diplomatic_counterpart(a, b) {
             return true;
         }
-        if self
-            .players
-            .get(a)
-            .is_some_and(|player| player.is_free_city)
-            || self
-                .players
-                .get(b)
-                .is_some_and(|player| player.is_free_city)
+        if pa.is_some_and(|player| player.is_free_city)
+            || pb.is_some_and(|player| player.is_free_city)
         {
             return true;
         }
-        if let Some(bp) = self.barb_pid {
-            if bp == a || bp == b {
-                return true;
-            }
+        if self.barb_pid == Some(a) || self.barb_pid == Some(b) {
+            return true;
+        }
+        if self.at_war.is_empty() {
+            return false;
         }
         if self.at_war.contains(&pair(a, b)) {
             return true;
@@ -12163,14 +12169,17 @@ impl Game {
         // into by a patron, so it needs a city-state to drag and a war to
         // drag it into. Deciding a city-state's patron is expensive, and this
         // is asked tens of millions of times in a long game.
-        let is_client = |player: usize| {
-            self.players
-                .get(player)
-                .is_some_and(|seat| seat.is_minor && !seat.is_barbarian)
-        };
-        if self.at_war.is_empty() || (!is_client(a) && !is_client(b)) {
+        let a_client = pa.is_some_and(|seat| seat.is_minor && !seat.is_barbarian);
+        let b_client = pb.is_some_and(|seat| seat.is_minor && !seat.is_barbarian);
+        if !a_client && !b_client {
             return false;
         }
+        self.is_at_war_via_suzerain(a, b)
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn is_at_war_via_suzerain(&self, a: usize, b: usize) -> bool {
         // A city-state follows its Suzerain into wars and peace. Keep the
         // explicit relation set between the declaring civilizations, then
         // derive city-state participation so it changes immediately when
@@ -12192,11 +12201,13 @@ impl Game {
     /// Whether two empires are at war: the engine's own relation, or — on a
     /// mirrored seat, whose `at_war` carries only our own wars — the host's
     /// report of a war between two met rivals ([`Game::observed_rival_wars`]).
+    #[inline]
     pub fn rivals_at_war(&self, a: usize, b: usize) -> bool {
         self.is_at_war(a, b) || (a != b && self.observed_rival_wars.contains(&(a.min(b), a.max(b))))
     }
 
     /// Is this tile contaminated right now?
+    #[inline]
     pub fn fallout_at(&self, pos: Pos) -> bool {
         self.map
             .get(pos)

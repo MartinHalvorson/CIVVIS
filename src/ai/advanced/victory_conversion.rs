@@ -167,13 +167,21 @@ impl AdvancedAi {
         if g.cities[&cid].buildings.contains(&building) {
             return (0.0, false);
         }
-        let mut after = g.clone();
+        let mut after = g.speculative_clone();
         // A live housing snapshot pins existing placements. Compare both
         // counterfactuals using automatic housing, so adding a legal slot can
         // activate a work without claiming credit for unrelated rearranging.
-        after.observed_great_work_housing = None;
-        let before = after.tourism_per_turn_model(pid);
-        let housing = after.housed_great_works(pid);
+        let (before, housing) = if g.observed_great_work_housing.is_none() {
+            let _memo = g.query_memo();
+            (g.tourism_per_turn_model(pid), g.housed_great_works(pid))
+        } else {
+            after.observed_great_work_housing = None;
+            let _memo = after.query_memo();
+            (
+                after.tourism_per_turn_model(pid),
+                after.housed_great_works(pid),
+            )
+        };
         after.cities.get_mut(&cid).unwrap().buildings.push(building);
         // A host-reported blocked creator is concrete supply. Count one
         // usable work conservatively; do not fabricate creator/era metadata
@@ -191,6 +199,7 @@ impl AdvancedAi {
                 }
             }
         }
+        let _memo = after.query_memo();
         (
             (after.tourism_per_turn_model(pid) - before).max(0.0),
             after.housed_great_works(pid) != housing,
@@ -312,7 +321,7 @@ impl AdvancedAi {
         {
             return 0.0;
         }
-        let mut after = g.clone();
+        let mut after = g.speculative_clone();
         if after
             .apply(
                 pid,
@@ -326,7 +335,11 @@ impl AdvancedAi {
         {
             return 0.0;
         }
-        let delta = (after.tourism_per_turn_model(pid) - g.tourism_per_turn_model(pid)).max(0.0);
+        let after_tourism = {
+            let _memo = after.query_memo();
+            after.tourism_per_turn_model(pid)
+        };
+        let delta = (after_tourism - g.tourism_per_turn_model(pid)).max(0.0);
         let cost = deal.offer.gold.max(0.0)
             + deal.offer.gold_per_turn.max(0.0) * g.standard_duration(30) as f64;
         delta * self.conversion_horizon(g) / (1.0 + cost)
@@ -349,7 +362,7 @@ impl AdvancedAi {
         if !park_window && !band_window {
             return None;
         }
-        let mut future = g.clone();
+        let mut future = g.speculative_clone();
         if park_window {
             future.players[pid]
                 .civics
@@ -358,7 +371,11 @@ impl AdvancedAi {
         if band_window {
             future.players[pid].civics.insert(crate::name!("cold_war"));
         }
-        let mut parks = future.national_park_sites(pid);
+        let mut parks = if park_window {
+            future.national_park_sites(pid)
+        } else {
+            Vec::new()
+        };
         parks.sort_by_key_shared(|site| {
             (
                 std::cmp::Reverse(site.iter().map(|pos| g.tile_appeal(*pos)).sum::<i32>()),
@@ -399,6 +416,15 @@ impl AdvancedAi {
                         g.unit_purchase_cost(pid, cid, "naturalist", "faith")
                             .is_some()
                     }));
+            let naturalist_moves = future.rules.units["naturalist"].moves.max(1.0);
+            let park_appeals: Vec<f64> = parks
+                .iter()
+                .map(|site| {
+                    site.iter()
+                        .map(|pos| g.tile_appeal(*pos).max(0) as f64)
+                        .sum::<f64>()
+                })
+                .collect();
             let sellers = cities.iter().copied().filter_map(|cid| {
                 let cost = if !forecast && g.host_purchasable.contains_key(&cid) {
                     g.unit_purchase_cost(pid, cid, "naturalist", "faith")?
@@ -408,25 +434,18 @@ impl AdvancedAi {
                 Some((cid, cost))
             });
             for (cid, cost) in sellers.take(3) {
-                let mut probe = future.clone();
+                let mut probe = future.speculative_clone();
                 let uid = probe.spawn_unit("naturalist", pid, g.cities[&cid].pos);
                 let best = parks
                     .iter()
-                    .filter_map(|site| {
+                    .zip(&park_appeals)
+                    .filter_map(|(site, &appeal)| {
                         let distance = site
                             .iter()
                             .filter_map(|pos| probe.route_distance(uid, *pos, 0))
                             .min()? as f64;
-                        let active = (horizon
-                            - distance / probe.rules.units["naturalist"].moves.max(1.0)
-                            - 1.0)
-                            .max(0.0);
-                        Some(
-                            site.iter()
-                                .map(|pos| g.tile_appeal(*pos).max(0) as f64)
-                                .sum::<f64>()
-                                * active,
-                        )
+                        let active = (horizon - distance / naturalist_moves - 1.0).max(0.0);
+                        Some(appeal * active)
                     })
                     .max_by(f64::total_cmp);
                 // The next city's probe forks from `future` too: hand it the
@@ -438,6 +457,8 @@ impl AdvancedAi {
             }
         }
         if band_window {
+            let band_moves = future.rules.units["rock_band"].moves.max(1.0);
+            let mut base_venues: Option<Vec<(Pos, f64)>> = None;
             let mut probed = 0;
             for cid in cities {
                 if probed == 3 {
@@ -447,7 +468,7 @@ impl AdvancedAi {
                     continue;
                 };
                 probed += 1;
-                let mut probe = future.clone();
+                let mut probe = future.speculative_clone();
                 let uid = probe.spawn_unit("rock_band", pid, g.cities[&cid].pos);
                 // A new band must take its free promotion before it can perform.
                 // Use an actually offered starter promotion only in the preview.
@@ -459,31 +480,41 @@ impl AdvancedAi {
                         .promotions
                         .insert(promotion);
                 }
-                let mut venues: Vec<_> = probe
-                    .map
-                    .tiles
-                    .keys()
-                    .filter_map(|pos| {
-                        if !g.players[pid].explored.contains(pos) {
-                            return None;
-                        }
-                        let value = probe.rock_concert_ai_value(pid, uid, *pos)?;
-                        Some((
-                            value / (1.0 + g.wdist(g.cities[&cid].pos, *pos) as f64),
-                            *pos,
-                        ))
+                // Every probe clones `future` with identical `next_id`, so each
+                // spawned band gets the same `uid` and starter promotion, and
+                // `rock_concert_ai_value` does not depend on the band's city.
+                let cached_venues = base_venues.get_or_insert_with(|| {
+                    probe
+                        .map
+                        .tiles
+                        .iter()
+                        .filter_map(|(pos, tile)| {
+                            tile.owner_city?;
+                            if !g.players[pid].explored.contains(pos) {
+                                return None;
+                            }
+                            let value = probe.rock_concert_ai_value(pid, uid, *pos)?;
+                            Some((*pos, value))
+                        })
+                        .collect()
+                });
+                if cached_venues.is_empty() {
+                    break;
+                }
+                let city_pos = g.cities[&cid].pos;
+                let mut venues: Vec<_> = cached_venues
+                    .iter()
+                    .map(|&(pos, value)| {
+                        (value / (1.0 + g.wdist(city_pos, pos) as f64), value, pos)
                     })
                     .collect();
-                venues.sort_by_shared(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+                venues.sort_by_shared(|a, b| b.0.total_cmp(&a.0).then(a.2.cmp(&b.2)));
                 let best = venues
                     .into_iter()
                     .take(12)
-                    .filter_map(|(_, pos)| {
-                        let distance = probe.route_distance(uid, pos, 0)? as f64
-                            / probe.rules.units["rock_band"].moves.max(1.0);
-                        (distance + 1.0 < horizon).then(|| {
-                            probe.rock_concert_ai_value(pid, uid, pos).unwrap() / (1.0 + distance)
-                        })
+                    .filter_map(|(_, value, pos)| {
+                        let distance = probe.route_distance(uid, pos, 0)? as f64 / band_moves;
+                        (distance + 1.0 < horizon).then_some(value / (1.0 + distance))
                     })
                     .max_by(f64::total_cmp);
                 future.adopt_routing_zones_of(&probe);
@@ -536,16 +567,23 @@ impl AdvancedAi {
         {
             return;
         }
-        let mut future = g.clone();
+        let own_cities = g.player_city_ids(pid);
+        if own_cities.is_empty() {
+            return;
+        }
+        let mut future = g.speculative_clone();
         future.players[pid]
             .civics
             .insert(crate::name!("conservation"));
-        let plantable: BTreeSet<_> = g
-            .player_city_ids(pid)
-            .into_iter()
-            .flat_map(|cid| g.cities[&cid].owned_tiles.iter().copied())
+        let plantable: BTreeSet<_> = own_cities
+            .iter()
+            .flat_map(|cid| g.cities[cid].owned_tiles.iter().copied())
             .filter(|pos| {
-                g.map.tiles[pos].improvement.is_none()
+                let tile = &g.map.tiles[pos];
+                tile.improvement.is_none()
+                    && tile.feature.is_none()
+                    && tile.resource.is_none()
+                    && matches!(tile.terrain.as_str(), "grassland" | "plains" | "tundra")
                     && future
                         .builder_operations(pid, *pos)
                         .iter()
@@ -574,7 +612,7 @@ impl AdvancedAi {
                 self.conversion.parks.extend(site);
             }
         }
-        for cid in g.player_city_ids(pid) {
+        for cid in own_cities {
             let best = g.cities[&cid]
                 .owned_tiles
                 .iter()
@@ -686,7 +724,18 @@ impl AdvancedAi {
         {
             return 0.0;
         }
-        let mut after = g.clone();
+        let tile = &g.map.tiles[&pos];
+        if tile.flooded
+            || tile.submerged
+            || tile.improvement.is_some()
+            || tile.district.is_some()
+            || tile.district_foundation.is_some()
+            || tile.wonder.is_some()
+            || g.city_at(pos).is_some()
+        {
+            return 0.0;
+        }
+        let mut after = g.speculative_clone();
         after.players[pid]
             .civics
             .insert(crate::name!("conservation"));
@@ -963,7 +1012,7 @@ impl AdvancedAi {
         {
             return 0.0;
         }
-        let mut after = g.clone();
+        let mut after = g.speculative_clone();
         let captured = after.cities.get_mut(&cid).unwrap();
         captured.owner = pid;
         captured.occupied_from = Some(city.owner);

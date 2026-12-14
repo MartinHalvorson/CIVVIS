@@ -665,7 +665,7 @@
   .fair-elo-card { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 6px 8px 8px; }
   .fair-elo-scroll { min-width: 0; overflow-x: auto; }
   .fair-elo-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; font-variant-numeric: tabular-nums; }
-  .fair-elo-table th, .fair-elo-table td { padding: 0 8px; white-space: nowrap; }
+  .fair-elo-table th, .fair-elo-table td { padding: 0 7px; white-space: nowrap; }
   .fair-elo-table thead th { padding-top: 4px; padding-bottom: 5px; color: var(--muted); font-size: 11.5px; font-weight: 600; line-height: 1.25; text-align: right; vertical-align: bottom; }
   .fair-elo-table thead th.is-ident { text-align: left; }
   .fair-elo-table thead th[data-fair-col] { width: 17%; }
@@ -673,14 +673,43 @@
   .fair-elo-table thead th button { display: inline-block; margin: 0; padding: 2px 0; border: 0; background: none; color: inherit; font: inherit; text-align: inherit; cursor: pointer; }
   .fair-elo-table thead th button:hover, .fair-elo-table thead th[aria-sort] button { color: #fff; }
   .fair-elo-table thead th button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .fair-elo-table thead th[aria-sort] button b { color: #fff; font-size: 12.5px; font-weight: 800; }
   .fair-elo-table thead th[aria-sort] button b::after { content: " \25BE"; color: var(--accent); }
+  .fair-elo-table thead th[aria-sort] button small { color: color-mix(in srgb, var(--accent) 45%, var(--muted)); }
   .fair-elo-table thead th button b { font-weight: 600; }
-  .fair-elo-table td { height: 27px; border-top: 1px solid var(--border); background: var(--fair-ink, transparent); }
-  .fair-elo-table tr.is-agent { --fair-ink: color-mix(in srgb, var(--gold) 14%, transparent); }
+  .fair-elo-table td { height: 32px; border-top: 1px solid var(--border); background: var(--fair-ink, transparent); }
+  .fair-elo-table tr.is-agent { --fair-ink: color-mix(in srgb, #f0be40 24%, transparent); }
+  .fair-elo-table tr.is-agent td.is-ident { color: #f6dc8a; }
+  .fair-elo-table tr.is-agent td.is-ident small { color: #d8c690; }
   .fair-elo-table tr.is-level { --fair-ink: color-mix(in srgb, #e5534b 15%, transparent); }
   .fair-elo-table tr.is-mod { --fair-ink: color-mix(in srgb, #a78bfa 15%, transparent); }
   .fair-elo-table tr.is-person, .fair-elo-table tr.is-centaur { --fair-ink: color-mix(in srgb, var(--accent) 16%, transparent); }
-  .fair-elo-table .is-n { width: 1%; color: var(--faint); font-size: 11.5px; text-align: right; }
+  .fair-elo-table .is-n { width: 1%; color: var(--faint); font-size: 11.5px; text-align: center; }
+  .fair-elo-table .fair-elo-medal {
+    position: relative; display: inline-grid; place-items: center;
+    width: 18px; height: 18px; margin-top: 3px; border-radius: 50%;
+    font-size: 10.5px; font-weight: 800; line-height: 1; vertical-align: middle;
+  }
+  .fair-elo-table .fair-elo-medal::before {
+    content: ""; position: absolute; top: -3px; left: 50%; width: 9px; height: 4px;
+    transform: translateX(-50%);
+    clip-path: polygon(0 0, 42% 0, 50% 65%, 58% 0, 100% 0, 74% 100%, 26% 100%);
+  }
+  .fair-elo-table .fair-elo-medal.is-gold {
+    background: radial-gradient(circle at 32% 28%, #fff4b8 0%, #f5c542 45%, #b57c10 100%);
+    color: #2c1900; box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.7), 0 0 0 1px #e2ab2c, 0 1px 2px rgba(0, 0, 0, 0.45);
+  }
+  .fair-elo-table .fair-elo-medal.is-gold::before { background: #d64545; }
+  .fair-elo-table .fair-elo-medal.is-silver {
+    background: radial-gradient(circle at 32% 28%, #ffffff 0%, #d4dce6 48%, #7e8b9c 100%);
+    color: #141c24; box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.8), 0 0 0 1px #b6c2d1, 0 1px 2px rgba(0, 0, 0, 0.45);
+  }
+  .fair-elo-table .fair-elo-medal.is-silver::before { background: #3b7dd8; }
+  .fair-elo-table .fair-elo-medal.is-bronze {
+    background: radial-gradient(circle at 32% 28%, #f8cfa8 0%, #cd7f32 48%, #7d4212 100%);
+    color: #281002; box-shadow: inset 0 1px 1px rgba(255, 235, 210, 0.6), 0 0 0 1px #bc712c, 0 1px 2px rgba(0, 0, 0, 0.45);
+  }
+  .fair-elo-table .fair-elo-medal.is-bronze::before { background: #2f8f6b; }
   .fair-elo-table .is-ident { position: sticky; left: 0; z-index: 1; min-width: 150px; color: var(--text); font-weight: 600; text-align: left; }
   .fair-elo-table td.is-ident { background: linear-gradient(var(--fair-ink, transparent), var(--fair-ink, transparent)), var(--panel); }
   .fair-elo-table thead th.is-ident { background: var(--panel); }
@@ -692,7 +721,7 @@
      "add a somewhat faint (none) to the scale of cheating col for strategies
      that don't cheat"). */
   .fair-elo-table td.is-cheat.is-fair { color: color-mix(in srgb, var(--muted) 72%, transparent); font-size: 12px; white-space: nowrap; }
-  .fair-elo-table td.is-value { color: #fff; font-weight: 700; text-align: right; }
+  .fair-elo-table td.is-value { color: color-mix(in srgb, #fff 82%, var(--muted)); font-weight: 600; text-align: right; }
   .fair-elo-table td.is-value small { display: inline-block; min-width: 2.9em; margin-left: 3px; color: var(--muted); font-size: 10.5px; font-weight: 400; text-align: left; }
   /* A margin of error over 200 is white, as its figure is: the figures
      still uncertain are the ones marked (operator 2026-12-10: "we should
@@ -703,8 +732,33 @@
   .fair-elo-table td.is-value small.is-unsure { color: #fff; }
   .fair-elo-table td.is-none { color: var(--faint); font-weight: 400; text-align: right; }
   .fair-elo-table td.is-none::after { content: ""; display: inline-block; width: calc(2.9em + 3px); }
-  .fair-elo-table td.is-sorted, .fair-elo-table th.is-sorted { background-image: linear-gradient(color-mix(in srgb, #fff 4%, transparent), color-mix(in srgb, #fff 4%, transparent)); }
+  /* The active sort column stands in focus: ~50% larger, extra-bold hero
+     numerals framed inside a subtle accent spotlight lane, while the other
+     columns step back slightly so the ranked figures read at a glance. */
+  .fair-elo-table thead th.is-sorted {
+    border-radius: 4px 4px 0 0;
+    background-image: linear-gradient(180deg, color-mix(in srgb, var(--accent) 18%, transparent), color-mix(in srgb, var(--accent) 8%, transparent));
+    box-shadow: inset 0 2px 0 var(--accent), inset 1px 0 0 color-mix(in srgb, var(--accent) 26%, transparent), inset -1px 0 0 color-mix(in srgb, var(--accent) 26%, transparent);
+  }
+  .fair-elo-table td.is-sorted {
+    background-image: linear-gradient(color-mix(in srgb, var(--accent) 9%, transparent), color-mix(in srgb, var(--accent) 9%, transparent));
+    box-shadow: inset 1px 0 0 color-mix(in srgb, var(--accent) 22%, transparent), inset -1px 0 0 color-mix(in srgb, var(--accent) 22%, transparent);
+  }
+  .fair-elo-table tbody tr:last-child td.is-sorted {
+    border-bottom: 1px solid color-mix(in srgb, var(--accent) 22%, transparent);
+    border-radius: 0 0 4px 4px;
+  }
+  .fair-elo-table td.is-sorted.is-value {
+    color: #fff; font-size: 19.5px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.1;
+    text-shadow: 0 1px 10px color-mix(in srgb, var(--accent) 28%, transparent);
+  }
+  .fair-elo-table td.is-sorted.is-value small { font-size: 11px; font-weight: 500; letter-spacing: 0; text-shadow: none; vertical-align: 0.08em; }
+  .fair-elo-table td.is-sorted.is-none { font-size: 15px; }
+  .fair-elo-table td.is-sorted.is-none::after { width: calc(2.9 * 11px + 3px); }
   .fair-elo-table tbody tr:hover td { box-shadow: inset 0 0 0 999px color-mix(in srgb, #fff 7%, transparent); }
+  .fair-elo-table tbody tr:hover td.is-sorted {
+    box-shadow: inset 1px 0 0 color-mix(in srgb, var(--accent) 30%, transparent), inset -1px 0 0 color-mix(in srgb, var(--accent) 30%, transparent), inset 0 0 0 999px color-mix(in srgb, #fff 7%, transparent);
+  }
   .fair-elo-empty { margin: 10px 8px; color: var(--muted); font-size: 13px; }
   .fair-elo-empty[hidden] { display: none; }
   /* A card with less room than the table's one line takes, the left column
@@ -725,7 +779,9 @@
   @container fair-elo (min-width: 600px) and (max-width: 773px) {
     .fair-elo-table th, .fair-elo-table td { padding: 0 4px; }
     .fair-elo-table thead th button { min-width: 7em; }
+    .fair-elo-table thead th[aria-sort] button b { font-size: 12px; }
     .fair-elo-table td.is-value small { min-width: 2.6em; margin-left: 2px; }
+    .fair-elo-table td.is-sorted.is-value { font-size: 17.5px; }
   }
   /* fair-elo: end */
 
@@ -859,7 +915,7 @@
           <a class="site-link sub-link" href="../charts/civvis-performance/" title="How fast the simulator plays: the fastest game on video and how long a self-play game takes.">CIVVIS Performance</a>
           <a class="site-link sub-link" href="../charts/unreviewed-gen-ai-charts/" title="Charts the AI agents added on their own, kept here until they are asked for or talked over.">Unreviewed Gen AI Charts</a>
           <a class="site-link sub-link" href="../charts/project-chronology/" title="The project&#8217;s milestones along a timeline: AI capability, simulator performance, new features.">Project Chronology</a>
-          <a class="site-link sub-link" href="../charts/general/" title="How many games are played, over time: CIVVIS self-play, Firaxis Benchmarking, CIVVIS AI x Firaxis Testing and Dev Playtesting.">General</a>
+          <a class="site-link sub-link" href="../charts/general/" title="How many games are played, over time: CIVVIS self-play, Firaxis Single Player Benchmarking, CIVVIS AI x Firaxis Testing and Dev Playtesting.">General</a>
         </div>
       </div>
       <a class="site-link" href="../" title="Every civilization is played by a CIVVIS AI agent.">CIVVIS</a>
@@ -1790,7 +1846,9 @@
         + count(x.wins) + " of " + count(x.games) + " official games against it in the last " + days + " days";
       const games = r.kind === "level" || r.kind === "mod"
         ? "our seats won " + count(x.wins) + " of " + count(x.games) + " official games against it"
-        : "won " + count(x.wins) + " of " + count(x.games) + " official games";
+        : x.cross
+          ? "placed from " + count(x.wins) + " of " + count(x.games) + " official games in other setups against these rivals"
+          : "won " + count(x.wins) + " of " + count(x.games) + " official games";
       return r.name + (r.kind === "level" || r.kind === "mod" ? ", " + r.note : "") + " · " + where + ": " + figure(x)
         + interval(x) + "; " + games + " in the last " + days + " days" + bounded(x, "never beaten there", "no win there yet");
     };
@@ -1834,11 +1892,25 @@
         return (ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind)) || String(a.name).localeCompare(String(b.name)) || (a.cheat - b.cheat);
       });
       body.textContent = "";
+      const MEDALS = { 1: ["gold", "Gold medal"], 2: ["silver", "Silver medal"], 3: ["bronze", "Bronze medal"] };
       let place = 0;
       for (const r of listed) {
         const row = make("tr", "is-" + r.kind);
         row.dataset.cheat = String(r.cheat);
-        row.append(make("td", "is-n", rated(r, state.sort) ? String(++place) : ""));
+        const rankCell = make("td", "is-n");
+        if (rated(r, state.sort)) {
+          const n = ++place;
+          const medal = MEDALS[n];
+          if (medal) {
+            const badge = make("span", "fair-elo-medal is-" + medal[0], String(n));
+            badge.setAttribute("aria-label", n + " (" + medal[1] + ")");
+            rankCell.title = medal[1];
+            rankCell.append(badge);
+          } else {
+            rankCell.textContent = String(n);
+          }
+        }
+        row.append(rankCell);
         const name = make("td", "is-ident", r.name);
         if (r.note) name.append(make("small", "", r.note));
         name.title = r.name + (r.note ? " · " + r.note : "") + "\n" + (KINDS[r.kind] || "") + " · Scale of Cheating " + r.cheat
