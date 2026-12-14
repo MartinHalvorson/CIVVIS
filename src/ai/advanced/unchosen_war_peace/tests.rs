@@ -384,3 +384,39 @@ fn peace_waits_for_the_host_minimum() {
         "already running"
     );
 }
+
+#[test]
+fn peaceful_culture_seat_offers_early_peace_despite_city_count_or_paper_siege() {
+    let (mut g, mut plan) = two_majors();
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
+    ai.enable_unchosen_war_takes_the_first_peace();
+    ai.observe_unchosen_wars(&g, 0);
+    g.turn += 1;
+    g.at_war.insert((0, 1));
+    let declared = g.turn;
+    watch(&mut ai, &mut g, UNCHOSEN_WAR_PEACE_AGE);
+
+    // Even when holding desired_cities and a paper-feasible roster, an unchosen
+    // war on a Culture seat (not a counter-war Conquest target) still offers peace.
+    plan.desired_cities = g.player_city_ids(0).len();
+    plan.strategy = GrandStrategy::Culture;
+    let home = g.cities[&g.player_city_ids(0)[0]].pos;
+    for _ in 0..24 {
+        g.spawn_test_unit("swordsman", 0, home);
+    }
+    assert!(ai.war_policy_siege_against(&g, 0, 1).0);
+    assert_eq!(
+        ai.unchosen_war_peace_since(&g, 0, 1, &plan),
+        Some(declared),
+        "a peaceful Culture seat does not prolong an unchosen war"
+    );
+
+    // An explicit counter-war targeting this rival still keeps the war.
+    plan.strategy = GrandStrategy::Conquest;
+    plan.target_player = Some(1);
+    assert_eq!(
+        ai.unchosen_war_peace_since(&g, 0, 1, &plan),
+        None,
+        "an intentional counter-war against the rival still withholds early peace"
+    );
+}

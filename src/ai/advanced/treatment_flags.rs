@@ -526,6 +526,10 @@ impl AdvancedAi {
         /// the duel capital climbs its walls at peace while the rival outguns
         /// us; see `advanced/duel_war_learns_the_castle_3.rs`.
         duel_war_learns_the_castle_3 => enable_duel_war_learns_the_castle_3, disable_duel_war_learns_the_castle_3;
+        /// Opt-in gene `capital-breach-reads-wing-and-robot`: late-game wall
+        /// breach counts Particle-Beam GDRs and in-range Bombers; see
+        /// `advanced/capital_breach_reads_wing_and_robot.rs`.
+        capital_breach_reads_wing_and_robot => enable_capital_breach_reads_wing_and_robot, disable_capital_breach_reads_wing_and_robot;
         // ---- append: e-f --------------------------------------------
         /// Opt-in gene `fog-yields-to-a-stranded-settler-2`; see
         /// [`Self::fog_yields_to_a_stranded_settler_2`].

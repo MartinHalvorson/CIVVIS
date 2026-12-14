@@ -283,24 +283,23 @@ impl Game {
     }
 
     /// Suzerain: at least 3 envoys and strictly more than every other major.
+    ///
+    /// Answers directly from the flat per-minor `suzerain_stable` table keyed
+    /// by `(players.epoch_beyond_sight(), cities.generation(), turn)`, so unit
+    /// moves (`sight_mut`) never invalidate it and hits avoid a `FastMap` hash
+    /// or `BTreeMap` walk.
     pub fn suzerain_of(&self, minor: usize) -> Option<usize> {
-        crate::game::remembered(&self.query_memo.suzerain, minor, || {
-            self.suzerain_of_stable(minor)
-        })
-    }
-
-    /// `suzerain_of_uncached` kept for as long as nothing it reads can have
-    /// moved: envoys and governors live on players, an Amani's post on a city,
-    /// and her establishment on the clock. The stamp belongs to this `Game`
-    /// alone; a clone starts with an empty cache and its own counters.
-    fn suzerain_of_stable(&self, minor: usize) -> Option<usize> {
-        let stamp: SuzerainStamp = (self.players.epoch(), self.cities.generation(), self.turn);
+        let stamp: SuzerainStamp = (
+            self.players.epoch_beyond_sight(),
+            self.cities.generation(),
+            self.turn,
+        );
         {
             let stable = self.query_memo.suzerain_stable.borrow();
             if let Some((held, answers)) = stable.as_ref() {
                 if *held == stamp {
-                    if let Some(suzerain) = answers.get(&minor) {
-                        return *suzerain;
+                    if let Some(&Some(suzerain)) = answers.get(minor) {
+                        return suzerain;
                     }
                 }
             }
@@ -309,9 +308,16 @@ impl Game {
         let mut stable = self.query_memo.suzerain_stable.borrow_mut();
         match stable.as_mut() {
             Some((held, answers)) if *held == stamp => {
-                answers.insert(minor, suzerain);
+                if answers.len() <= minor {
+                    answers.resize(minor + 1, None);
+                }
+                answers[minor] = Some(suzerain);
             }
-            _ => *stable = Some((stamp, BTreeMap::from([(minor, suzerain)]))),
+            _ => {
+                let mut answers = vec![None; self.players.len().max(minor + 1)];
+                answers[minor] = Some(suzerain);
+                *stable = Some((stamp, answers));
+            }
         }
         suzerain
     }
@@ -352,8 +358,26 @@ impl Game {
         let held = &self.query_memo.city_state_names;
         let names = match held.get() {
             Some(names) => names,
-            // A single question outside a guard needs only the exact walk.
-            None if self.query_memo.yields.borrow().is_none() => return true,
+            // Outside a memo scope, use the epoch-keyed bloom mask so
+            // `city_state_names` keeps its memo-scoped lifecycle while avoiding
+            // repeated linear scans over all seats.
+            None if self.query_memo.yields.borrow().is_none() => {
+                let epoch = self.players.epoch_beyond_sight();
+                match self.query_memo.city_state_names_stable.get() {
+                    Some((held_epoch, bits)) if held_epoch == epoch => bits,
+                    _ => {
+                        let bits = self
+                            .players
+                            .iter()
+                            .filter(|seat| seat.alive && seat.is_minor && !seat.is_barbarian)
+                            .fold(0, |bits, seat| bits | bit(&seat.civ));
+                        self.query_memo
+                            .city_state_names_stable
+                            .set(Some((epoch, bits)));
+                        bits
+                    }
+                }
+            }
             None => {
                 let names = self
                     .players

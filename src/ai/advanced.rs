@@ -7530,6 +7530,11 @@ pub struct AdvancedAi {
     /// while the rival fields at least our power, with or without the watch,
     /// Ancient Walls included. See `advanced/duel_war_learns_the_castle_3.rs`.
     duel_war_learns_the_castle_3: bool,
+    /// `capital-breach-reads-wing-and-robot`: late-game wall-breach checks
+    /// recognize Particle-Beam Giant Death Robots (`advanced_power_cells`) and
+    /// fielded Bomber/Jet Bomber air wings reaching the target city. See
+    /// `advanced/capital_breach_reads_wing_and_robot.rs`. Opt-in.
+    capital_breach_reads_wing_and_robot: bool,
     // ---- append: e-f ------------------------------------------------
     /// `faith-strike-wipes-the-spreaders`: declare on a rival faith on the
     /// turn several of its spreaders can be condemned at once. See
@@ -14025,6 +14030,11 @@ mod science_seat_campus_before_the_settler;
 
 mod barbarian_front_keeps_the_settlers;
 mod barbarian_research_prices_the_field;
+/// `unbreachable-capital-yields-the-front`: see
+/// `advanced/unbreachable_capital_yields_the_front.rs`.
+/// `capital-breach-reads-wing-and-robot`: see
+/// `advanced/capital_breach_reads_wing_and_robot.rs`.
+mod capital_breach_reads_wing_and_robot;
 /// `duel-peace-takes-the-bargain-wonders`: a Domination seat in a duel at
 /// peace takes the bargain wonders. See the module.
 mod duel_peace_takes_the_bargain_wonders;
@@ -14184,8 +14194,6 @@ mod tribute_buys_the_friendship;
 /// `tribute-warms-the-neighbour`: see
 /// `advanced/tribute_warms_the_neighbour.rs`.
 mod tribute_warms_the_neighbour;
-/// `unbreachable-capital-yields-the-front`: see
-/// `advanced/unbreachable_capital_yields_the_front.rs`.
 mod unbreachable_capital_yields_the_front;
 mod universities_before_the_forge;
 /// `upgrade-card-for-the-backlog`: see
@@ -21675,6 +21683,79 @@ impl AdvancedAi {
         if self.conversion_culture_purchase(g, pid) {
             return;
         }
+        let has_cold_war = g.players[pid].civics.contains(&crate::name!("cold_war"));
+        let culture_target = self.active_victory_target(g) == Some(VictoryTarget::Culture);
+        let try_buy_rock_band = |g: &mut Game| -> bool {
+            if !has_cold_war {
+                return false;
+            }
+            let active_bands = g
+                .units
+                .values()
+                .filter(|unit| unit.owner == pid && unit.kind == "rock_band")
+                .count();
+            if active_bands >= 2 {
+                // An assigned Culture race spends its affordable Faith on usable
+                // tours. A fixed two-band ceiling can strand the whole treasury
+                // while both bands travel; an absent venue should still hold it.
+                let usable_tour = culture_target
+                    && g.units.values().any(|unit| {
+                        unit.owner == pid
+                            && unit.kind == "rock_band"
+                            && g.map.tiles.keys().any(|position| {
+                                g.rock_concert_ai_value(pid, unit.id, *position).is_some()
+                                    && g.route_distance(unit.id, *position, 0).is_some()
+                            })
+                    });
+                if !usable_tour {
+                    return false;
+                }
+            }
+            // `band-buys-near-the-stage`: see `advanced/band_buys_near_the_stage.rs`.
+            let band_cities = if self.band_buys_near_the_stage {
+                self.band_purchase_cities(g, pid)
+            } else {
+                g.player_city_ids(pid)
+            };
+            for city in band_cities {
+                // Same correction as the religious units above: the shipped rules
+                // cost is the Standard-speed rate, and a Rock Band's price also
+                // climbs 100 per band this player has already bought. Reading the
+                // raw spec was two errors that changed sign — too strict on the
+                // first band at Online, too loose once a few had been bought.
+                let price = if self.engine_faith_price {
+                    let Some(price) = g.unit_purchase_cost(pid, city, "rock_band", "faith") else {
+                        continue;
+                    };
+                    price
+                } else {
+                    g.rules.units["rock_band"].cost
+                };
+                if portfolio_budget + f64::EPSILON < price {
+                    continue;
+                }
+                if g.apply(
+                    pid,
+                    &Action::Buy {
+                        city,
+                        unit: crate::name!("rock_band"),
+                        formation: 0,
+                        currency: "faith".to_string(),
+                    },
+                )
+                .is_ok()
+                {
+                    return true;
+                }
+            }
+            false
+        };
+        // Once Cold War unlocks Rock Bands on a Culture seat, spend the Faith
+        // bank on Rock Bands before buying a Naturalist so the bank saved by
+        // `culture-banks-for-the-bands` actually buys concerts first.
+        if culture_target && has_cold_war && try_buy_rock_band(g) {
+            return;
+        }
         let active_naturalists = g
             .units
             .values()
@@ -21702,67 +21783,8 @@ impl AdvancedAi {
                 }
             }
         }
-        let active_bands = g
-            .units
-            .values()
-            .filter(|unit| unit.owner == pid && unit.kind == "rock_band")
-            .count();
-        if !g.players[pid].civics.contains(&crate::name!("cold_war")) {
-            return;
-        }
-        if active_bands >= 2 {
-            // An assigned Culture race spends its affordable Faith on usable
-            // tours. A fixed two-band ceiling can strand the whole treasury
-            // while both bands travel; an absent venue should still hold it.
-            let usable_tour = self.active_victory_target(g) == Some(VictoryTarget::Culture)
-                && g.units.values().any(|unit| {
-                    unit.owner == pid
-                        && unit.kind == "rock_band"
-                        && g.map.tiles.keys().any(|position| {
-                            g.rock_concert_ai_value(pid, unit.id, *position).is_some()
-                                && g.route_distance(unit.id, *position, 0).is_some()
-                        })
-                });
-            if !usable_tour {
-                return;
-            }
-        }
-        // `band-buys-near-the-stage`: see `advanced/band_buys_near_the_stage.rs`.
-        let band_cities = if self.band_buys_near_the_stage {
-            self.band_purchase_cities(g, pid)
-        } else {
-            g.player_city_ids(pid)
-        };
-        for city in band_cities {
-            // Same correction as the religious units above: the shipped rules
-            // cost is the Standard-speed rate, and a Rock Band's price also
-            // climbs 100 per band this player has already bought. Reading the
-            // raw spec was two errors that changed sign — too strict on the
-            // first band at Online, too loose once a few had been bought.
-            let price = if self.engine_faith_price {
-                let Some(price) = g.unit_purchase_cost(pid, city, "rock_band", "faith") else {
-                    continue;
-                };
-                price
-            } else {
-                g.rules.units["rock_band"].cost
-            };
-            if portfolio_budget + f64::EPSILON < price {
-                continue;
-            }
-            if g.apply(
-                pid,
-                &Action::Buy {
-                    city,
-                    unit: crate::name!("rock_band"),
-                    formation: 0,
-                    currency: "faith".to_string(),
-                },
-            )
-            .is_ok()
-            {
-                return;
-            }
+        if !(culture_target && has_cold_war) {
+            let _ = try_buy_rock_band(g);
         }
     }
 
