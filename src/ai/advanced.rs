@@ -12483,6 +12483,11 @@ pub struct AdvancedAi {
     /// crisis holds. See `advanced/upkeep_spares_the_amenity_repair.rs`.
     /// Opt-in.
     upkeep_spares_the_amenity_repair: bool,
+    /// `wanted-deposit-outruns-the-near-job`: the work that opens a
+    /// strategic deposit the army lacks keeps the untreated travel price on
+    /// a Domination seat or at war with a major. See
+    /// `advanced/wanted_deposit_outruns_the_near_job.rs`. Opt-in.
+    wanted_deposit_outruns_the_near_job: bool,
 }
 
 /// Science weight floor at the start of a game, and at its very end.
@@ -12952,6 +12957,9 @@ mod tactics;
 mod units;
 /// `walls-for-the-war-front`: see `advanced/walls_for_the_war_front.rs`.
 mod walls_for_the_war_front;
+/// `wanted-deposit-outruns-the-near-job`: see
+/// `advanced/wanted_deposit_outruns_the_near_job.rs`.
+mod wanted_deposit_outruns_the_near_job;
 /// `war-defense-spends-the-runway`: see
 /// `advanced/war_defense_spends_the_runway.rs`.
 mod war_defense_spends_the_runway;

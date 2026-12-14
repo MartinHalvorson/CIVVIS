@@ -1472,6 +1472,10 @@ impl AdvancedAi {
         /// capture wins calls takers from any distance once its walls are
         /// down; see `advanced/falling_city_takers.rs`.
         winning_capital_calls_every_taker => enable_winning_capital_calls_every_taker, disable_winning_capital_calls_every_taker;
+        /// Opt-in gene `wanted-deposit-outruns-the-near-job`: the work that
+        /// opens a strategic deposit the army lacks keeps the untreated travel
+        /// price; see `advanced/wanted_deposit_outruns_the_near_job.rs`.
+        wanted_deposit_outruns_the_near_job => enable_wanted_deposit_outruns_the_near_job, disable_wanted_deposit_outruns_the_near_job;
         /// Opt-in gene `upkeep-spares-the-amenity-repair`: an Amenity
         /// building or district goes through the upkeep wait while a
         /// widespread Amenity crisis holds; see

@@ -8157,6 +8157,15 @@ pub const GENES: &[Gene] = &[
     // any distance their road covers in eight turns. Opt-in; see
     // `advanced/falling_city_takers.rs`.
     Gene { tag: "winning-capital-calls-every-taker", field: "winning_capital_calls_every_taker", kind: Kind::OptIn, enable: AdvancedAi::enable_winning_capital_calls_every_taker, disable: AdvancedAi::disable_winning_capital_calls_every_taker },
+    // Live Emperor duel 081847Z owned an Oil tile from turn 140 while every
+    // Builder with a charge to spare took a 1-turn job worth about 24 over
+    // the Oil Well worth 45.8 three to thirteen turns off ("Builder takes the
+    // nearer work", builder-prices-travel-in-turns). The siege waited on Oil
+    // from turn 157, the well came at turn 197, and the game was lost on
+    // Score. On a Domination seat or at war with a major, the work that opens
+    // a deposit the army lacks keeps the untreated travel price. Opt-in; see
+    // `advanced/wanted_deposit_outruns_the_near_job.rs`.
+    Gene { tag: "wanted-deposit-outruns-the-near-job", field: "wanted_deposit_outruns_the_near_job", kind: Kind::OptIn, enable: AdvancedAi::enable_wanted_deposit_outruns_the_near_job, disable: AdvancedAi::disable_wanted_deposit_outruns_the_near_job },
     // Live T11/T12 Emperor-Deity 12-12/13: a Domination city stood short of
     // Amenities on 89% of its city-turns from t110 and lost 13.8% of its
     // yields, while the seat stood at war with most luxury partners. The
