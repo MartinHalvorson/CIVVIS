@@ -1195,13 +1195,44 @@ fi
 # line in a document: raise BUNDLE_BUDGET_BYTES deliberately, or find the
 # weight. (The assets are already compressed images; the module is not, and
 # `wasm-opt` plus brotli is where the room is.)
-budget=${BUNDLE_BUDGET_BYTES:-26214400}
+#
+# ★ 27 MiB SINCE 2026-12-14, AND THAT IS ROOM FOR ABOUT A WEEK. It was 25 MiB
+# from 2026-08-01. On 2026-12-14 the head lane came to 26,678,385 bytes and
+# every publish failed here from 09:24Z: for twelve hours nothing merged
+# reached civvis.ai/test or the front page, and nothing said so but a red run
+# nobody was reading. The pull request that crossed the line added 297 KB of
+# pictures; what filled the budget is the engine, 17,646,510 of those bytes,
+# which was 13.4 MB on 2026-11-18 and takes about 160 KB a day. The pages are
+# 3.8 MB, the viewer's scripts 1.9 MB, the baked openings 2.3 MB, and none of
+# them had a quarter of a megabyte to give in an hour.
+#
+# So this raise is a stopgap, the one the line above allows, and it does not
+# settle anything: at the engine's pace alone 27 MiB is reached in six to ten
+# days. Before then either weight is found (two places are known: 134 genes
+# the browser engine keeps only because some string names them,
+# tools/wasm_gene_prune.py, and the same data written into several pages) or
+# what the budget counts is decided again. It counts bytes on disk, the
+# engine whole. What a visitor is sent is `download_bytes` above, 4.7 MB of
+# brotli, and the choices made for the engine since (`-ocimfs=0`, the inline
+# scale) each spent bytes on disk to save bytes on the wire.
+#
+# One wall does not move: Cloudflare Pages takes no file over 25 MiB, and at
+# 160 KB a day the engine alone is there in about seven weeks.
+#
+# And it is said before it is reached: from 97% the run carries a warning,
+# which at this pace is four or five days of notice.
+# --- the bundle budget: tools/test_bundle_budget.py runs from here ---
+budget=${BUNDLE_BUDGET_BYTES:-28311552}
 if [ "$bundle_bytes" -gt "$budget" ]; then
   echo
   echo "the bundle is $(printf "%'d" "$bundle_bytes") bytes, over the $(printf "%'d" "$budget") byte budget" >&2
   exit 1
 fi
 echo "              $(( bundle_bytes * 100 / budget ))% of the $(( budget / 1048576 )) MiB budget"
+if [ $(( bundle_bytes * 100 )) -ge $(( budget * 97 )) ]; then
+  echo "::warning title=The bundle is nearly over its budget::$(printf "%'d" "$bundle_bytes") of $(printf "%'d" "$budget") bytes ($(( bundle_bytes * 100 / budget ))%). Over it nothing publishes, to /test or to the front page. Find the weight or raise BUNDLE_BUDGET_BYTES deliberately (beta/publish.sh, beta/README.md 'Weight')."
+fi
+# --- the bundle budget: to here ---
 
 echo
 echo "check it locally with:  ./beta/serve.sh"

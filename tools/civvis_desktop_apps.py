@@ -496,16 +496,22 @@ def write_info_plist(path: pathlib.Path, spec: AppSpec, short: str, version: str
         plistlib.dump(payload, plist, sort_keys=True)
 
 
+#: The most a published lane may weigh: `beta/publish.sh` fails a build over
+#: it, and `tools/test_bundle_budget.py` holds the two to one number.
+BUNDLE_BUDGET_BYTES = 27 * 1024 * 1024
+
+
 def build_note(spec: AppSpec, artifacts: BuildArtifacts, built_at: str) -> str:
     revision = artifacts.revision
     if spec.mode == "rust":
         profile = "Build profile: cargo build --release --locked --bin civvis\nOptimization: opt-level 3, thin LTO, one codegen unit"
     else:
-        percent = artifacts.bundle_bytes * 100 // (25 * 1024 * 1024)
+        percent = artifacts.bundle_bytes * 100 // BUNDLE_BUDGET_BYTES
         profile = (
             "Build profile: wasm32-unknown-unknown release, Binaryen wasm-opt -O3\n"
-            "Engine: {:,} bytes\nComplete local site: {:,} bytes ({}% of the 25 MiB budget)".format(
-                artifacts.wasm_bytes, artifacts.bundle_bytes, percent
+            "Engine: {:,} bytes\nComplete local site: {:,} bytes ({}% of the {} MiB budget)".format(
+                artifacts.wasm_bytes, artifacts.bundle_bytes, percent,
+                BUNDLE_BUDGET_BYTES // (1024 * 1024),
             )
         )
     return (

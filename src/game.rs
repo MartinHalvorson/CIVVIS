@@ -2477,6 +2477,9 @@ pub struct QueryCache {
     /// the index while replacements and length edits invalidate automatically.
     settlement_loyalty_index:
         std::cell::RefCell<Option<Arc<native_settlement_loyalty::SettlementLoyaltyIndex>>>,
+    /// Bitset marking tile indices adjacent to any feature with `adjacent_yields`
+    /// or any `nazca_line` improvement, keyed by `(epoch, write_chain, tile_count, rules)`.
+    adj_yield_neighbors: std::cell::RefCell<Option<Arc<city::AdjYieldNeighborMask>>>,
 }
 
 /// What one read-only sweep asked a seat's policy deck — see
@@ -2706,6 +2709,7 @@ impl Clone for QueryCache {
             settlement_loyalty_index: std::cell::RefCell::new(
                 self.settlement_loyalty_index.borrow().clone(),
             ),
+            adj_yield_neighbors: std::cell::RefCell::new(self.adj_yield_neighbors.borrow().clone()),
             ..QueryCache::default()
         }
     }

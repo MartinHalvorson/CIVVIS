@@ -838,8 +838,18 @@ and says nothing about whether the rewrite still works.
 
 A hosted build has to stay something a person can be handed over an ordinary
 connection, and both halves of it grow every week. `publish.sh` therefore fails
-above **25 MiB assembled** (`BUNDLE_BUDGET_BYTES` to move it deliberately), and
-prints where the build sits against that.
+above **27 MiB assembled** (`BUNDLE_BUDGET_BYTES` to move it deliberately), and
+prints where the build sits against that. From 97% of it the publish run
+carries a warning.
+
+It was 25 MiB until 2026-12-14, when the head lane reached 26.7 MB and nothing
+published for twelve hours. The raise is a stopgap, about a week of the
+engine's growth (it is 17.6 MB of the bundle and takes about 160 KB a day);
+the note beside the number in `publish.sh` says what was measured, where
+weight is known to be, and why the count itself (bytes on disk, not the 4.7 MB
+a visitor is sent) is the question to settle before the budget is reached
+again. `tools/test_bundle_budget.py` holds every place that states the number
+to the same one.
 
 Measured on `7e681b6`, which is why two things happen at publication:
 
