@@ -1978,7 +1978,7 @@ class Page(unittest.TestCase):
             '          <a class="site-link sub-link" href="../project-chronology/" '
             'title="The project&#8217;s milestones along a timeline: AI capability, simulator performance, new features.">Project Chronology</a>\n'
             '          <a class="site-link sub-link" href="../general/" '
-            'title="How many games are played, over time: CIVVIS self-play, Firaxis Single Player Benchmarking, CIVVIS AI x Firaxis Testing and Dev Playtesting.">General</a>\n'
+            'title="How many games are played, over time: CIVVIS self-play, Firaxis Single Player Benchmarking, Firaxis Hotseat Testing and Dev Playtesting.">General</a>\n'
             '        </div>\n'
             '      </div>\n'
             '      <a class="site-link" href="../../" title="Every civilization is played by a CIVVIS AI agent.">CIVVIS</a>\n',

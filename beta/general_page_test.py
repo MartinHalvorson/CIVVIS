@@ -292,7 +292,7 @@ class Pages(unittest.TestCase):
         main = HOME[HOME.index('<main class="shell">'):HOME.index("</main>")]
         sections = re.findall(r'<section class="[^"]*" id="([^"]+)"', main)
         # ELO Leaderboard first, then the vertically stacked game-count
-        # rows (four primary rows + two indented subrows), then the six videos.
+        # rows (five primary rows + one indented subrow), then the six videos.
         self.assertEqual(sections, ["elo", "games", "watch"])
         games = main[main.index('<section class="home-games"'):main.index("</section>", main.index('<section class="home-games"'))]
         self.assertIn('<section class="home-games" id="games" aria-label="Games played" hidden>', games)
@@ -314,10 +314,10 @@ class Pages(unittest.TestCase):
         self.assertEqual(
             [(cls, tid, href, name, bool(max_slot), dur) for cls, tid, href, name, _, max_slot, dur in tiles],
             [
+                ("is-firaxis-self-play", "games-firaxis-self-play", "../charts/general/#firaxis-self-play", "Firaxis self-play", False, "15–45 min"),
                 ("is-self-play", "games-self-play", "../charts/general/#self-play", "CIVVIS self-play games", True, "&lt;1s–1 min"),
-                ("is-firaxis-self-play is-sub", "games-firaxis-self-play", "../charts/general/#firaxis-self-play", "Firaxis self-play", False, "15–45 min"),
                 ("is-firaxis", "games-firaxis", "../charts/general/#firaxis", "Firaxis Single Player Benchmarking", True, "4–20 min"),
-                ("is-hotseat-testing", "games-hotseat-testing", "../charts/general/#hotseat-testing", "CIVVIS AI x Firaxis Testing", False, "15–45 min"),
+                ("is-hotseat-testing", "games-hotseat-testing", "../charts/general/#hotseat-testing", "Firaxis Hotseat Testing", False, "15–45 min"),
                 ("is-dev-playtesting", "games-dev-playtesting", "../charts/general/#dev-playtesting", "Dev Playtesting", False, "1–10 hrs"),
                 ("is-centaur-games is-sub", "games-centaur-games", "../charts/general/#centaur-games", "Centaur Games", False, "1–5 hrs"),
             ],
@@ -387,7 +387,7 @@ class Pages(unittest.TestCase):
 
     def test_every_other_page_lists_it_last_under_charts_with_the_same_words(self):
         said = ('title="How many games are played, over time: CIVVIS self-play, Firaxis Single Player Benchmarking, '
-                'CIVVIS AI x Firaxis Testing and Dev Playtesting.">General</a>\n        </div>')
+                'Firaxis Hotseat Testing and Dev Playtesting.">General</a>\n        </div>')
         sources = sorted(source for source in set(re.findall(r'_page="\$source_tree/beta/([a-z_]+\.html)"', PUBLISH))
                          if (BETA / source).is_file())
         listing = [source for source in sources if ">General</a>" in (BETA / source).read_text(encoding="utf-8")]
@@ -424,7 +424,7 @@ class Pages(unittest.TestCase):
         # The names are Home's own.
         for name in (
             "CIVVIS self-play games", "Firaxis self-play", "Firaxis Single Player Benchmarking",
-            "CIVVIS AI x Firaxis Testing", "Dev Playtesting", "Centaur Games",
+            "Firaxis Hotseat Testing", "Dev Playtesting", "Centaur Games",
         ):
             self.assertIn(f'<span class="gen-swatch" aria-hidden="true"></span>{name}</h2>', PAGE)
             self.assertIn(f'<span class="games-swatch" aria-hidden="true"></span>{name}</span>', HOME)
@@ -722,10 +722,10 @@ class Drawn(unittest.TestCase):
         seen = self.opened("home", 1280, HOME_READ)
         self.assertFalse(seen["hidden"])
         expected = [
+            ("games-firaxis-self-play", "Firaxis self-play", self.record["firaxis_self_play"], False, False, "15–45 min"),
             ("games-self-play", "CIVVIS self-play games", self.record["self_play"], True, False, "<1s–1 min"),
-            ("games-firaxis-self-play", "Firaxis self-play", self.record["firaxis_self_play"], False, True, "15–45 min"),
             ("games-firaxis", "Firaxis Single Player Benchmarking", self.record["firaxis"], True, False, "4–20 min"),
-            ("games-hotseat-testing", "CIVVIS AI x Firaxis Testing", self.record["hotseat_testing"], False, False, "15–45 min"),
+            ("games-hotseat-testing", "Firaxis Hotseat Testing", self.record["hotseat_testing"], False, False, "15–45 min"),
             ("games-dev-playtesting", "Dev Playtesting", self.record["dev_playtesting"], False, False, "1–10 hrs"),
             ("games-centaur-games", "Centaur Games", self.record["centaur_games"], False, True, "1–5 hrs"),
         ]
@@ -764,7 +764,7 @@ class Drawn(unittest.TestCase):
         self.assertEqual(len(main_lefts), 1)
         self.assertEqual(len(sub_lefts), 1)
         self.assertGreater(next(iter(sub_lefts)), next(iter(main_lefts)) + 15)
-        self.assertLess(seen["tiles"][1]["labelSize"], seen["tiles"][0]["labelSize"])
+        self.assertEqual(seen["tiles"][0]["labelSize"], seen["tiles"][1]["labelSize"])
         self.assertLess(seen["tiles"][5]["labelSize"], seen["tiles"][4]["labelSize"])
         self.assertLess(seen["tiles"][7]["labelSize"], seen["tiles"][6]["labelSize"])
         # Vertically stacked with all right-hand columns aligned.
@@ -922,7 +922,7 @@ class Drawn(unittest.TestCase):
         half = self.opened("home-half", 1280, HOME_READ)
         self.assertFalse(half["hidden"])
         self.assertEqual([tile["hidden"] for tile in half["tiles"]],
-                         [True, False, False, False, False, False, False, False, False, False])
+                         [False, True, False, False, False, False, False, False, False, False])
 
     def test_general_draws_all_six_cards_in_order(self):
         seen = self.opened("general", 1280, PAGE_READ)

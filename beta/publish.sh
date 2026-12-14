@@ -363,7 +363,7 @@ if [ -f "$landing_page" ]; then
   # home page has no such slot is left as it is.
   fill elo_page.py "$out/$home_at/index.html"
   # Under the ELO Leaderboard stand the four game-count rows (CIVVIS
-  # self-play games, Firaxis Benchmarking, CIVVIS AI x Firaxis Testing and
+  # self-play games, Firaxis Single Player Benchmarking, Firaxis Hotseat Testing and
   # Dev Playtesting): General's own record, written by the same script into a
   # slot of the same name; a revision whose home page has no such slot is
   # left as it is.
@@ -533,8 +533,8 @@ else
   without+=(project-chronology)
 fi
 # General, the last page under Charts/: how many games are played through
-# time — CIVVIS self-play games, Firaxis Benchmarking, CIVVIS AI x Firaxis
-# Testing, and Dev Playtesting — counted off the lane's self-play reports
+# time — CIVVIS self-play games, Firaxis Single Player Benchmarking, Firaxis
+# Hotseat Testing, and Dev Playtesting — counted off the lane's self-play reports
 # and the run/hotseat/people ledgers as of the build (`beta/general_page.py`).
 # A revision without the page is published without it.
 if [ -f "$general_page" ]; then
