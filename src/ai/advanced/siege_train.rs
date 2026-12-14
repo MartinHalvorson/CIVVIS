@@ -925,16 +925,25 @@ fn strongest_blow(g: &Game, pid: usize, tile: Pos, uid: u32) -> f64 {
 /// city, as `do_ranged` resolves it: its ranged strength at its hit points,
 /// less 17 for a land ranged unit, against `city_strength`, and half of it on
 /// the wall unless the unit is siege.
-fn wall_damage_per_shot(g: &Game, uid: u32, cid: u32) -> f64 {
+fn wall_damage_per_shot_reading(g: &Game, uid: u32, cid: u32, read_gdr: bool) -> f64 {
     let unit = &g.units[&uid];
     let spec = &g.rules.units[unit.kind];
     let mut base =
         g.unit_ranged_attack_strength(unit) + g.promotion_effect(unit, "ranged_vs_district");
+    if read_gdr {
+        base += AdvancedAi::gdr_city_ranged_bonus(g, unit);
+    }
     if spec.ranged_strength > 0.0 && spec.domain.as_deref() != Some("sea") {
         base -= 17.0;
     }
     let dealt = expected_damage(effective_strength(base, unit.hp), g.city_strength(cid));
-    dealt * if spec.siege { 1.0 } else { 0.5 }
+    let full = spec.siege || (read_gdr && AdvancedAi::is_particle_beam_gdr(g, unit));
+    dealt * if full { 1.0 } else { 0.5 }
+}
+
+#[cfg(test)]
+fn wall_damage_per_shot(g: &Game, uid: u32, cid: u32) -> f64 {
+    wall_damage_per_shot_reading(g, uid, cid, false)
 }
 
 /// `siege-needs-a-breaker`: what the train holds, this turn, that can bring
@@ -2791,11 +2800,20 @@ impl AdvancedAi {
                 Arm::Siege if self.breach_gun_fit(g, *uid) => reading.guns += 1,
                 Arm::Siege => reading.wounded_guns += 1,
                 Arm::Shooter if self.siege_member_fit(g, *uid) => {
-                    if wall_shooters
+                    if self.capital_breach_reads_wing_and_robot
+                        && Self::is_particle_beam_gdr(g, unit)
+                    {
+                        reading.guns += 1;
+                    } else if wall_shooters
                         .as_ref()
                         .is_none_or(|shooters| shooters.contains(uid))
                     {
-                        reading.shooter_walls += wall_damage_per_shot(g, *uid, city.id);
+                        reading.shooter_walls += wall_damage_per_shot_reading(
+                            g,
+                            *uid,
+                            city.id,
+                            self.capital_breach_reads_wing_and_robot,
+                        );
                     }
                 }
                 Arm::Melee if breach_support_user(g, *uid) => {
@@ -5730,7 +5748,14 @@ impl AdvancedAi {
             .collect();
         let per_turn: f64 = guns
             .iter()
-            .map(|uid| wall_damage_per_shot(g, *uid, city.id))
+            .map(|uid| {
+                wall_damage_per_shot_reading(
+                    g,
+                    *uid,
+                    city.id,
+                    self.capital_breach_reads_wing_and_robot,
+                )
+            })
             .sum();
         if per_turn <= 0.0 {
             return None;

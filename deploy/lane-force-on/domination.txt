@@ -62,3 +62,8 @@ rear-cities-industrialize-through-the-war
 # (win 16.78% on against 16.63% off, score share -0.05 +/- 0.28 pp); the host
 # menu it opens is not modelled there.
 faith-bank-raises-the-chapel
+
+# Late-game wall-breach readings recognize Particle-Beam Giant Death Robots
+# (`advanced_power_cells`) and fielded Bomber/Jet Bomber wings reaching the
+# finishing capital (`advanced/capital_breach_reads_wing_and_robot.rs`).
+capital-breach-reads-wing-and-robot
