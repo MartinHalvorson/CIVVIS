@@ -7525,6 +7525,11 @@ pub struct AdvancedAi {
     /// starts a Settler only from a city the site gate would admit one from.
     /// Opt-in gene; see `advanced/delegated_settler_asks_the_walker.rs`.
     delegated_settler_asks_the_walker: bool,
+    /// `duel-war-learns-the-castle-3`: version 3 of the family, carrying
+    /// version 2. In the live duel the capital climbs its wall tiers at peace
+    /// while the rival fields at least our power, with or without the watch,
+    /// Ancient Walls included. See `advanced/duel_war_learns_the_castle_3.rs`.
+    duel_war_learns_the_castle_3: bool,
     // ---- append: e-f ------------------------------------------------
     /// `faith-strike-wipes-the-spreaders`: declare on a rival faith on the
     /// turn several of its spreaders can be condemned at once. See
@@ -13267,6 +13272,8 @@ mod duel_scout_charts_the_rival;
 mod duel_war_learns_the_castle;
 /// `duel-war-learns-the-castle-2`: see `advanced/duel_war_learns_the_castle_2.rs`.
 mod duel_war_learns_the_castle_2;
+/// `duel-war-learns-the-castle-3`: see `advanced/duel_war_learns_the_castle_3.rs`.
+mod duel_war_learns_the_castle_3;
 /// `recon-replacement`'s reach: the land eye it rebuilds keeps its queue, and
 /// an empire with none takes one from a working queue. No gene of its own; see
 /// `advanced/land_eye_keeps_its_queue.rs`.
@@ -29222,6 +29229,10 @@ impl Ai for AdvancedAi {
         self.observed_player = on;
     }
 
+    fn kept_yields_mode(&self) -> crate::ai::player::ViewYields {
+        self.view_yields.mode
+    }
+
     fn strategy_label(&self) -> Option<&'static str> {
         self.plan.as_ref().map(|plan| plan.strategy.as_str())
     }
@@ -29417,15 +29428,23 @@ impl AdvancedAi {
         // `districts-price-the-improvement`: what a District could bulldoze.
         self.snapshot_bulldoze_sites(g, pid);
         // `breach-support-reads-the-wall-tier`: see `Game::observed_wall_tier_rules`.
-        g.observed_wall_tier_rules = self.breach_support_reads_the_wall_tier;
+        let next_wall_tier = self.breach_support_reads_the_wall_tier;
         // `builders-route-around-mountains`: see
         // `Game::observed_builders_avoid_mountains`.
-        g.observed_builders_avoid_mountains = self.builders_route_around_mountains;
+        let next_builders_avoid = self.builders_route_around_mountains;
         // `trade-quotes-pay-the-lump`: see `Game::lump_quote_viewer`.
-        g.lump_quote_viewer = self.trade_quotes_pay_the_lump.then_some(pid);
-        // The settings above are written on the board without an action.
-        // See `Game::keep_rival_yields`.
-        g.board_written();
+        let next_lump_viewer = self.trade_quotes_pay_the_lump.then_some(pid);
+        if g.observed_wall_tier_rules != next_wall_tier
+            || g.observed_builders_avoid_mountains != next_builders_avoid
+            || g.lump_quote_viewer != next_lump_viewer
+        {
+            g.observed_wall_tier_rules = next_wall_tier;
+            g.observed_builders_avoid_mountains = next_builders_avoid;
+            g.lump_quote_viewer = next_lump_viewer;
+            // The settings above are written on the board without an action.
+            // See `Game::keep_rival_yields`.
+            g.board_written();
+        }
         // `nusantara-reads-the-coast`: see `Game::nusantara_site_planner`.
         self.seat_nusantara_site_planner(g, pid);
         // See `defeated_majors` (`defeated-majors-leave-the-board`): before

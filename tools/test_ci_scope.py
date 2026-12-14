@@ -35,6 +35,58 @@ class CiScopeTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertTrue(ci_scope.requires_rust_gate([path]))
 
+    def test_an_experiments_own_workflow_does_not_start_the_rust_suite(self):
+        self.assertFalse(ci_scope.requires_rust_gate([".github/workflows/exp-one-rust-job.yml"]))
+        self.assertFalse(ci_scope.requires_rust_gate([
+            ".github/workflows/exp-inner-loop.yml", "docs/VERSION_CONTROL.md", "tools/ci_gate.py"]))
+
+    def test_nothing_else_under_github_is_excused_by_a_name(self):
+        """One file name is excused. Whatever else the pull request changes
+        decides for itself, and a name that only looks like it is not it."""
+        self.assertTrue(ci_scope.requires_rust_gate([
+            ".github/workflows/exp-inner-loop.yml", "src/ai/advanced.rs"]))
+        self.assertTrue(ci_scope.requires_rust_gate([
+            ".github/workflows/exp-inner-loop.yml", ".github/workflows/tests.yml"]))
+        for path in (
+            ".github/workflows/tests.yml",
+            ".github/workflows/experiment.yml",
+            ".github/workflows/exp-.yml",
+            ".github/workflows/exp-a.yaml",
+            ".github/workflows/exp-a.yml.rs",
+            ".github/workflows/exp-a/tests.yml",
+            ".github/workflows/exp-../tests.yml",
+            ".github/workflows/exp-A.yml",
+            ".github/workflows/exp-a.b.yml",
+            ".github/workflows/exp-..yml",
+            ".github/workflows/exp-a-.yml",
+            ".github/workflows/exp--a.yml",
+            ".github/workflows/exp-a b.yml",
+            ".github/workflows/exp-a.yml\n.github/workflows/tests.yml",
+            ".github/actions/exp-a.yml",
+            ".github/actions/rust-gate-scope/exp-a.yml",
+            ".github/exp-a.yml",
+            "x/.github/workflows/exp-a.yml",
+            "src/.github/workflows/exp-a.yml",
+            "exp-a.yml",
+        ):
+            with self.subTest(path=path):
+                self.assertTrue(ci_scope.requires_rust_gate([path]))
+
+    def test_an_experiments_workflow_is_never_in_the_tree(self):
+        """Why excusing one is safe: it cannot merge. `collaboration-policy`
+        is required and runs this file, so a pull request that adds an
+        experiment's workflow is red there until it is closed, which is what
+        an experiment is for. A workflow meant to stay takes another name
+        and the whole Rust suite."""
+        root = Path(__file__).resolve().parent.parent
+        held = sorted(path.name for path in (root / ".github" / "workflows").iterdir()
+                      if path.name.startswith("exp-"))
+        self.assertEqual(held, [], "an experiment's workflow is closed with its pull "
+                         "request, not merged: docs/VERSION_CONTROL.md, 'An experiment on a runner'")
+        guide = (root / "docs" / "VERSION_CONTROL.md").read_text(encoding="utf-8")
+        self.assertIn("### An experiment on a runner", guide)
+        self.assertIn("`.github/workflows/exp-<name>.yml`", guide)
+
     def test_empty_and_malformed_paths_fail_closed(self):
         self.assertTrue(ci_scope.requires_rust_gate([]))
         for path in ("", "/src/lib.rs", "../src/lib.rs", "tools/../src/lib.rs"):

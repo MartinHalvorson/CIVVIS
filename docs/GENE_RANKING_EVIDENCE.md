@@ -184,6 +184,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 
 | Gene | Default | Description | Best version \| Total versions |
 |---|---|---|---:|
+| `duel-war-learns-the-castle-3` | off (unmeasured) | Opt-in gene `duel-war-learns-the-castle-3`: version 3 of the family; the duel capital climbs its walls at peace while the rival outguns us; see `advanced/duel_war_learns_the_castle_3.rs`. | 2 \| 3 |
 | `faith-bank-founds-the-plaza` | off (unmeasured) | Opt-in gene `faith-bank-founds-the-plaza`; see `advanced/faith_bank_founds_the_plaza.rs`. | 1 \| 1 |
 | `pressed-site-sends-the-governor` | off (unmeasured) | Opt-in gene `pressed-site-sends-the-governor`: a settle site whose Loyalty forecast fails only by a Governor's 8 is held by the Governor we can send, and it goes at once; see `ai/pressed_site_sends_the_governor.rs`. | 1 \| 1 |
 | `thin-majority-keeps-the-corps` | off (unmeasured) | Opt-in gene `thin-majority-keeps-the-corps`: a converted major at half plus one keeps the corps; see `advanced/religion_majorities.rs`. | 1 \| 1 |

@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Classify a pull-request diff for CIVVIS's fast validation lane.
 
-Only documentation, repository tooling, and top-level Markdown are allowed to
-skip Rust compilation.  Every other path defaults to the full Rust suite.  The
+Only documentation, repository tooling, top-level Markdown, and the workflow
+file of an experiment that is never merged are allowed to skip Rust
+compilation.  Every other path defaults to the full Rust suite.  The
 allowlist is deliberately narrow: a new kind of tracked file must pay for the
 full suite until somebody has explicitly shown that it cannot affect the Rust
 artifact.
@@ -15,6 +16,7 @@ The workflow consumes the one-line output through ``GITHUB_OUTPUT``:
 from __future__ import annotations
 
 import argparse
+import re
 import sys
 from collections.abc import Iterable
 
@@ -25,6 +27,19 @@ from collections.abc import Iterable
 # compilation and nextest run.  Everything outside this small set is fail-closed
 # into the Rust suite.
 FAST_PREFIXES = ("docs/", "tools/")
+
+# ★ A workflow that exists to measure something on a runner, on a draft pull
+# request that is closed with its figures and never merged
+# (`docs/VERSION_CONTROL.md`, "An experiment on a runner"). Every push to one
+# started the whole Rust suite, because any path under `.github/` does:
+# 12.8 runner-hours that measured nothing, over the eleven such pull requests
+# of 2026-12-13, an afternoon the account's forty runners were all taken. A workflow
+# file of its own cannot change the Rust artifact or any other workflow, and
+# `tools/test_ci_scope.py` fails on a tree that holds one, so such a pull
+# request cannot merge: there is nothing here for the Rust suite to protect.
+# One file name, spelled out; any other change in the same pull request still
+# decides for itself.
+EXPERIMENT_WORKFLOW = re.compile(r"\.github/workflows/exp-[a-z0-9]+(?:-[a-z0-9]+)*\.yml")
 
 
 def is_fast_path(path: str) -> bool:
@@ -44,6 +59,8 @@ def is_fast_path(path: str) -> bool:
     ):
         return False
     if normalized.startswith(FAST_PREFIXES):
+        return True
+    if EXPERIMENT_WORKFLOW.fullmatch(normalized):
         return True
     return "/" not in normalized and normalized.endswith(".md")
 
