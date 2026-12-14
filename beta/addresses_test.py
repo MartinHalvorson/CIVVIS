@@ -41,8 +41,11 @@ own link opens its first game where that game always was.
       CIVVIS: Edge of Tomorrow   /edge-of-tomorrow
       Doctor Strange's CIVVIS    /doctor-strange
       CIVVIS: Moneyball          /moneyball
-      CIVVIS: Three Fronts       /three-fronts
-      CIVVIS: At World's End     /at-worlds-end
+
+Two more games of the simulator keep the addresses they were given and are
+on no list since 2026-12-13 (operator: "remove three fronts and at worlds end
+from the thought exercises"): CIVVIS: Three Fronts at /three-fronts and
+CIVVIS: At World's End at /at-worlds-end.
 
 A page states its own address (its `<link rel="canonical">`), `publish.sh`
 puts it there, and every link in it is relative to it. So this reads the
@@ -92,11 +95,15 @@ SIMULATOR = {
     # Operator 2026-11-27: "add CIVVIS: Moneyball".
     "CIVVIS: Moneyball": "moneyball",
     # Operator 2026-12-02: "civ mode where we watch one civ in 4p tetrahedron
-    # or whatever".
+    # or whatever". Off the list since 2026-12-13, with the next (operator:
+    # "remove three fronts and at worlds end from the thought exercises"):
+    # the router still serves both addresses, and nothing links them.
     "CIVVIS: Three Fronts": "three-fronts",
     # Operator 2026-12-03: "add a minigame - CIVVIS: At World's End".
     "CIVVIS: At World's End": "at-worlds-end",
 }
+#: The games the list no longer names.
+UNLISTED = ("CIVVIS: Three Fronts", "CIVVIS: At World's End")
 
 #: The pages `publish.sh` publishes, found in the script rather than listed
 #: here: a page added to a lane is held to the rule the day it is added.
@@ -274,8 +281,10 @@ class Addresses(unittest.TestCase):
                 continue
             names = [name for _, _, _, name in links]
             self.assertEqual(names[names.index("Thought exercises/") + 1:],
-                             ["CIVVIS: Edge of Tomorrow", "Doctor Strange's CIVVIS", "CIVVIS: Moneyball", "CIVVIS: Three Fronts",
-                              "CIVVIS: At World's End"], source)
+                             ["CIVVIS: Edge of Tomorrow", "Doctor Strange's CIVVIS", "CIVVIS: Moneyball"], source)
+            for name in UNLISTED:
+                self.assertNotIn(name, names, source)
+                self.assertNotIn(SIMULATOR[name], read(source), f"{source} still links {name}")
             for classes, href, current, name in links[names.index("Thought exercises/") + 1:]:
                 self.assertEqual(classes, "site-link sub-link", source)
                 self.assertFalse(current, source)
