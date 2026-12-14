@@ -519,9 +519,13 @@ pub(super) fn policy_card_score(
 /// depend on in `shared_reads` while avoiding O(C^2) luxury-split work.
 pub(super) struct ReadingParts {
     cities: Vec<CityReading>,
+    city_sum: f64,
     shared_reads: PolicyReadSet,
     empire: EmpireTerms,
-    empire_reads: PolicyReadSet,
+    strength_reads: PolicyReadSet,
+    influence_reads: PolicyReadSet,
+    maintenance_reads: PolicyReadSet,
+    income_reads: PolicyReadSet,
 }
 
 // Keep the running total at two points. Urban Planning can change production
@@ -535,6 +539,14 @@ struct CityReading {
     yield_reads: PolicyReadSet,
     terms: (f64, Option<f64>),
     price_reads: PolicyReadSet,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CityStage {
+    Unchanged,
+    PriceOnly,
+    FromPalace,
+    Full,
 }
 
 impl CityReading {
@@ -566,35 +578,131 @@ impl CityReading {
         }
     }
 
-    fn inert(&self, g: &Game, card: Name) -> bool {
-        self.base
-            .as_ref()
-            .is_none_or(|(_, reads)| reads.card_is_inert(&g.rules, card))
-            && self.yield_reads.card_is_inert(&g.rules, card)
-            && self.price_reads.card_is_inert(&g.rules, card)
-    }
-
-    fn with_card(&self, g: &Game, pid: usize, w: &Weights, card: Name) -> (f64, Option<f64>) {
-        if let Some((base, reads)) = &self.base {
+    fn stage_for(&self, g: &Game, card: Name) -> CityStage {
+        if let Some((_, reads)) = &self.base {
             if !reads.card_is_inert(&g.rules, card) {
-                return city_reading(g, pid, w, self.cid);
+                return CityStage::Full;
             }
             if !self.yield_reads.card_is_inert(&g.rules, card) {
-                let y = g.city_yields_from_palace(self.cid, *base, true);
-                return price_city(g, pid, w, self.cid, y);
+                return CityStage::FromPalace;
             }
         } else if !self.yield_reads.card_is_inert(&g.rules, card) {
-            return city_reading(g, pid, w, self.cid);
+            return CityStage::Full;
         }
         if self.price_reads.card_is_inert(&g.rules, card) {
-            self.terms
+            CityStage::Unchanged
         } else {
-            price_city(g, pid, w, self.cid, self.yields)
+            CityStage::PriceOnly
+        }
+    }
+
+    #[cfg(test)]
+    fn with_card(&self, g: &Game, pid: usize, w: &Weights, card: Name) -> (f64, Option<f64>) {
+        self.with_stage(g, pid, w, self.stage_for(g, card))
+    }
+
+    fn with_stage(
+        &self,
+        g: &Game,
+        pid: usize,
+        w: &Weights,
+        stage: CityStage,
+    ) -> (f64, Option<f64>) {
+        match stage {
+            CityStage::Unchanged => self.terms,
+            CityStage::PriceOnly => price_city(g, pid, w, self.cid, self.yields),
+            CityStage::FromPalace => {
+                let (base, _) = self.base.as_ref().expect("FromPalace requires base");
+                let y = g.city_yields_from_palace(self.cid, *base, true);
+                price_city(g, pid, w, self.cid, y)
+            }
+            CityStage::Full => city_reading(g, pid, w, self.cid),
         }
     }
 }
 
+fn empire_terms_strength(g: &Game, pid: usize) -> f64 {
+    let mut strength = 0.0;
+    for uid in g.player_unit_ids(pid) {
+        if let Some(unit) = g.units.get(&uid) {
+            strength += g.unit_strength(unit, false) + g.unit_strength(unit, true);
+        }
+    }
+    strength
+}
+
+fn empire_terms_income(g: &Game, pid: usize, w: &Weights) -> f64 {
+    let y = g.player_policy_yields(pid);
+    w.pol_food * y.food
+        + w.pol_production * y.production
+        + w.pol_gold * y.gold
+        + w.pol_science * y.science
+        + w.pol_culture * y.culture
+        + w.pol_faith * y.faith
+}
+
+fn empire_terms_traced(
+    g: &Game,
+    pid: usize,
+    w: &Weights,
+    net_maintenance: bool,
+    player_income: bool,
+) -> (
+    EmpireTerms,
+    PolicyReadSet,
+    PolicyReadSet,
+    PolicyReadSet,
+    PolicyReadSet,
+) {
+    let observed = g.observed_yield_adjustments.get(&pid).map(|y| {
+        w.pol_food * y.food
+            + w.pol_production * y.production
+            + w.pol_gold * y.gold
+            + w.pol_science * y.science
+            + w.pol_culture * y.culture
+            + w.pol_faith * y.faith
+    });
+    let trace = g.trace_policy_reads(pid);
+    let strength = empire_terms_strength(g, pid);
+    let strength_reads = trace.finish();
+
+    let trace = g.trace_policy_reads(pid);
+    let influence = g.policy_effect(pid, "influence_per_turn");
+    let influence_reads = trace.finish();
+
+    let (maintenance, maintenance_reads) = if net_maintenance {
+        let trace = g.trace_policy_reads(pid);
+        let value = w.pol_gold * g.modeled_unit_maintenance(pid);
+        (value, trace.finish())
+    } else {
+        (0.0, PolicyReadSet::default())
+    };
+
+    let (income, income_reads) = if player_income {
+        let trace = g.trace_policy_reads(pid);
+        let value = empire_terms_income(g, pid, w);
+        (value, trace.finish())
+    } else {
+        (0.0, PolicyReadSet::default())
+    };
+
+    (
+        EmpireTerms {
+            observed,
+            strength,
+            influence,
+            maintenance,
+            income,
+        },
+        strength_reads,
+        influence_reads,
+        maintenance_reads,
+        income_reads,
+    )
+}
+
 impl ReadingParts {
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(super) fn new(
         g: &Game,
         pid: usize,
@@ -603,112 +711,172 @@ impl ReadingParts {
         player_income: bool,
     ) -> Self {
         let probe = g.clone();
+        Self::build(&probe, pid, w, net_maintenance, player_income)
+    }
+
+    /// Build `ReadingParts` on a board known to have no active outer
+    /// `query_memo` and no kept-yield interference (e.g. inside
+    /// `revise_policy_deck_with_bonus`'s `keeping_yields_across`, where `&mut
+    /// Game` proves no `QueryMemo<'_>` is alive). Avoids cloning `Game`.
+    fn build(
+        probe: &Game,
+        pid: usize,
+        w: &Weights,
+        net_maintenance: bool,
+        player_income: bool,
+    ) -> Self {
         let city_ids = probe.player_city_ids(pid);
-        let (cities, shared_reads, empire, empire_reads) =
-            if !probe.is_arena() && city_ids.len() > 1 {
-                let _memo = probe.query_memo();
-                let shared_reads = {
-                    let trace = probe.trace_policy_reads(pid);
-                    // Pre-warm empire-shared memo entries (`lux_alloc`, `lux_names`,
-                    // `regional_slots`, `national_parks`, `powered`, and any per-city
-                    // `amenities`/`regional` entries populated by the luxury split)
-                    // once instead of recomputing the O(C) luxury allocation per city.
-                    if let Some(&first_cid) = city_ids.first() {
-                        if let Some(city) = probe.cities.get(&first_cid) {
-                            let _ = probe.city_amenities(city);
-                        }
-                    }
-                    for &cid in &city_ids {
-                        if let Some(city) = probe.cities.get(&cid) {
-                            let _ = probe.city_is_powered(city);
-                        }
-                    }
-                    trace.finish()
-                };
-                let cities = city_ids
-                    .into_iter()
-                    .map(|cid| CityReading::new(&probe, pid, w, cid))
-                    .collect();
-                let trace = probe.trace_policy_reads(pid);
-                let empire = empire_terms(&probe, pid, w, net_maintenance, player_income);
-                (cities, shared_reads, empire, trace.finish())
-            } else {
-                let cities = city_ids
-                    .into_iter()
-                    .map(|cid| CityReading::new(&probe, pid, w, cid))
-                    .collect();
-                let trace = probe.trace_policy_reads(pid);
-                let empire = {
-                    let _memo = probe.query_memo();
-                    empire_terms(&probe, pid, w, net_maintenance, player_income)
-                };
-                (cities, PolicyReadSet::default(), empire, trace.finish())
-            };
-        ReadingParts {
+        let (
             cities,
             shared_reads,
             empire,
-            empire_reads,
+            strength_reads,
+            influence_reads,
+            maintenance_reads,
+            income_reads,
+        ) = if !probe.is_arena() && city_ids.len() > 1 {
+            let _memo = probe.query_memo();
+            let shared_reads = {
+                let trace = probe.trace_policy_reads(pid);
+                // Pre-warm empire-shared memo entries (`lux_alloc`, `lux_names`,
+                // `regional_slots`, `national_parks`, `powered`, and any per-city
+                // `amenities`/`regional` entries populated by the luxury split)
+                // once instead of recomputing the O(C) luxury allocation per city.
+                if let Some(city) = city_ids.first().and_then(|cid| probe.cities.get(cid)) {
+                    let _ = probe.city_amenities(city);
+                }
+                for &cid in &city_ids {
+                    if let Some(city) = probe.cities.get(&cid) {
+                        let _ = probe.city_is_powered(city);
+                    }
+                }
+                trace.finish()
+            };
+            let cities = city_ids
+                .into_iter()
+                .map(|cid| CityReading::new(probe, pid, w, cid))
+                .collect::<Vec<_>>();
+            let (empire, strength_reads, influence_reads, maintenance_reads, income_reads) =
+                empire_terms_traced(probe, pid, w, net_maintenance, player_income);
+            (
+                cities,
+                shared_reads,
+                empire,
+                strength_reads,
+                influence_reads,
+                maintenance_reads,
+                income_reads,
+            )
+        } else {
+            let cities = city_ids
+                .into_iter()
+                .map(|cid| CityReading::new(probe, pid, w, cid))
+                .collect::<Vec<_>>();
+            let (empire, strength_reads, influence_reads, maintenance_reads, income_reads) = {
+                let _memo = probe.query_memo();
+                empire_terms_traced(probe, pid, w, net_maintenance, player_income)
+            };
+            (
+                cities,
+                PolicyReadSet::default(),
+                empire,
+                strength_reads,
+                influence_reads,
+                maintenance_reads,
+                income_reads,
+            )
+        };
+        let mut city_sum = 0.0;
+        for city in &cities {
+            let (yields, growth) = city.terms;
+            city_sum += yields;
+            if let Some(growth) = growth {
+                city_sum += growth;
+            }
+        }
+        ReadingParts {
+            cities,
+            city_sum,
+            shared_reads,
+            empire,
+            strength_reads,
+            influence_reads,
+            maintenance_reads,
+            income_reads,
         }
     }
 
     /// The reading of the unchanged deck: [`empire_reading`]'s own sum.
     pub(super) fn reading(&self, w: &Weights) -> f64 {
-        let mut value = 0.0;
-        for city in &self.cities {
-            let (yields, growth) = city.terms;
-            value += yields;
-            if let Some(growth) = growth {
-                value += growth;
-            }
-        }
-        self.empire.finish(w, value)
+        self.empire.finish(w, self.city_sum)
     }
 
-    /// Whether `card` is inert for every part: then no reading moves.
-    fn inert(&self, g: &Game, card: Name) -> bool {
-        self.shared_reads.card_is_inert(&g.rules, card)
-            && self.empire_reads.card_is_inert(&g.rules, card)
-            && self.cities.iter().all(|city| city.inert(g, card))
-    }
-
-    /// [`empire_reading`] on `g`, whose deck differs from the one these parts
-    /// were taken on by `card` alone: each part the card cannot reach keeps
-    /// its terms, every other is read again, and the terms are added in the
-    /// reading's own order.
-    fn reading_with(
+    /// Classify a candidate card against all traced parts in a single pass,
+    /// filling `stages` (when `shared_inert`) so `reading_with_classified`
+    /// never repeats `card_is_inert` queries.
+    #[allow(clippy::too_many_arguments)]
+    fn reading_with_classified(
         &self,
         g: &Game,
         pid: usize,
         w: &Weights,
-        card: Name,
-        net_maintenance: bool,
-        player_income: bool,
+        shared_inert: bool,
+        any_city_affected: bool,
+        needs_memo: bool,
+        strength_affected: bool,
+        influence_affected: bool,
+        maintenance_affected: bool,
+        income_affected: bool,
+        stages: &[CityStage],
     ) -> f64 {
-        let _memo = g.query_memo();
-        let shared_inert = self.shared_reads.card_is_inert(&g.rules, card);
-        let mut value = 0.0;
-        for city in &self.cities {
-            let (yields, growth) = if !shared_inert {
-                city_reading(g, pid, w, city.cid)
-            } else {
-                city.with_card(g, pid, w, card)
-            };
-            value += yields;
-            if let Some(growth) = growth {
-                value += growth;
-            }
-        }
-        let empire = if self.empire_reads.card_is_inert(&g.rules, card) {
-            self.empire
+        let _memo = needs_memo.then(|| g.query_memo());
+
+        let value = if !any_city_affected {
+            self.city_sum
         } else {
-            empire_terms(g, pid, w, net_maintenance, player_income)
+            let mut sum = 0.0;
+            for (index, city) in self.cities.iter().enumerate() {
+                let (yields, growth) = if !shared_inert {
+                    city_reading(g, pid, w, city.cid)
+                } else {
+                    city.with_stage(g, pid, w, stages[index])
+                };
+                sum += yields;
+                if let Some(growth) = growth {
+                    sum += growth;
+                }
+            }
+            sum
+        };
+        let empire = EmpireTerms {
+            observed: self.empire.observed,
+            strength: if strength_affected {
+                empire_terms_strength(g, pid)
+            } else {
+                self.empire.strength
+            },
+            influence: if influence_affected {
+                g.policy_effect(pid, "influence_per_turn")
+            } else {
+                self.empire.influence
+            },
+            maintenance: if maintenance_affected {
+                w.pol_gold * g.modeled_unit_maintenance(pid)
+            } else {
+                self.empire.maintenance
+            },
+            income: if income_affected {
+                empire_terms_income(g, pid, w)
+            } else {
+                self.empire.income
+            },
         };
         empire.finish(w, value)
     }
 }
 
 /// [`policy_card_score`] for a review that took [`ReadingParts`].
+#[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 pub(super) fn policy_card_score_by_parts(
     g: &mut Game,
@@ -720,21 +888,100 @@ pub(super) fn policy_card_score_by_parts(
     net_maintenance: bool,
     player_income: bool,
 ) -> (f64, usize, String, Name) {
+    let mut stages = Vec::new();
+    policy_card_score_by_parts_buf(
+        g,
+        pid,
+        w,
+        candidate,
+        parts,
+        current_reading,
+        net_maintenance,
+        player_income,
+        &mut stages,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn policy_card_score_by_parts_buf(
+    g: &mut Game,
+    pid: usize,
+    w: &Weights,
+    candidate: &(usize, String, Name),
+    parts: &ReadingParts,
+    current_reading: f64,
+    net_maintenance: bool,
+    player_income: bool,
+    stages: &mut Vec<CityStage>,
+) -> (f64, usize, String, Name) {
     let (priority, slot, card) = candidate;
+    let shared_inert = parts.shared_reads.card_is_inert(&g.rules, *card);
+    let strength_affected = !parts.strength_reads.card_is_inert(&g.rules, *card);
+    let influence_affected = !parts.influence_reads.card_is_inert(&g.rules, *card);
+    let maintenance_affected =
+        net_maintenance && !parts.maintenance_reads.card_is_inert(&g.rules, *card);
+    let income_affected = player_income && !parts.income_reads.card_is_inert(&g.rules, *card);
+
+    let mut any_city_affected = !shared_inert;
+    let mut needs_memo =
+        !shared_inert || strength_affected || maintenance_affected || income_affected;
+    stages.clear();
+    if shared_inert {
+        for city in &parts.cities {
+            let stage = city.stage_for(g, *card);
+            if stage != CityStage::Unchanged {
+                any_city_affected = true;
+                if stage != CityStage::PriceOnly || w.pol_growth != 0.0 {
+                    needs_memo = true;
+                }
+            }
+            stages.push(stage);
+        }
+    }
+
     let incumbent = g.players[pid].policies.contains(card);
-    let (without, with) = if parts.inert(g, *card) {
+    let (without, with) = if !any_city_affected
+        && !strength_affected
+        && !influence_affected
+        && !maintenance_affected
+        && !income_affected
+    {
         (current_reading, current_reading)
     } else if incumbent {
         g.players[pid].policies.remove(card);
         g.board_written();
-        let without = parts.reading_with(g, pid, w, *card, net_maintenance, player_income);
+        let without = parts.reading_with_classified(
+            g,
+            pid,
+            w,
+            shared_inert,
+            any_city_affected,
+            needs_memo,
+            strength_affected,
+            influence_affected,
+            maintenance_affected,
+            income_affected,
+            stages,
+        );
         g.players[pid].policies.insert(*card);
         g.board_written();
         (without, current_reading)
     } else {
         g.players[pid].policies.insert(*card);
         g.board_written();
-        let with = parts.reading_with(g, pid, w, *card, net_maintenance, player_income);
+        let with = parts.reading_with_classified(
+            g,
+            pid,
+            w,
+            shared_inert,
+            any_city_affected,
+            needs_memo,
+            strength_affected,
+            influence_affected,
+            maintenance_affected,
+            income_affected,
+            stages,
+        );
         g.players[pid].policies.remove(card);
         g.board_written();
         (current_reading, with)
@@ -830,10 +1077,13 @@ pub(super) fn revise_policy_deck_with_bonus(
         }
         return;
     }
-    let held: Vec<Name> = g.players[pid].policies.iter().cloned().collect();
-    if held.len() as i64 >= total && !g.turn.is_multiple_of(POLICY_REVIEW_EVERY) && !force_review {
+    if (g.players[pid].policies.len() as i64) >= total
+        && !g.turn.is_multiple_of(POLICY_REVIEW_EVERY)
+        && !force_review
+    {
         return;
     }
+    let held: Vec<Name> = g.players[pid].policies.iter().cloned().collect();
 
     let mut candidates = g.available_policies(pid);
     candidates.extend(held.iter().cloned());
@@ -852,7 +1102,7 @@ pub(super) fn revise_policy_deck_with_bonus(
         .filter_map(|card| {
             g.rules
                 .policies
-                .get(&card)
+                .get(card)
                 .map(|spec| (rank(&card), spec.slot.clone(), card))
         })
         .collect();
@@ -905,30 +1155,30 @@ pub(super) fn revise_policy_deck_with_bonus(
                     },
                 )
             }
-            None => {
-                let parts = ReadingParts::new(g, pid, w, net_maintenance, player_income);
+            None => g.keeping_yields_across(|g| {
+                let parts = ReadingParts::build(g, pid, w, net_maintenance, player_income);
                 let current_reading = parts.reading(w);
+                let mut stages = Vec::with_capacity(parts.cities.len());
                 // Candidate scoring temporarily toggles one card at a time and
                 // restores the deck before returning, so what was kept before
                 // the review still holds once scoring finishes.
-                g.keeping_yields_across(|g| {
-                    candidates
-                        .iter()
-                        .map(|candidate| {
-                            policy_card_score_by_parts(
-                                g,
-                                pid,
-                                w,
-                                candidate,
-                                &parts,
-                                current_reading,
-                                net_maintenance,
-                                player_income,
-                            )
-                        })
-                        .collect()
-                })
-            }
+                candidates
+                    .iter()
+                    .map(|candidate| {
+                        policy_card_score_by_parts_buf(
+                            g,
+                            pid,
+                            w,
+                            candidate,
+                            &parts,
+                            current_reading,
+                            net_maintenance,
+                            player_income,
+                            &mut stages,
+                        )
+                    })
+                    .collect()
+            }),
         };
 
     if let Some((card, bonus)) = card_bonus(g) {
