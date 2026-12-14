@@ -307,6 +307,16 @@ impl Default for Weights {
 }
 
 /// The rollout engine: one state plus the scratch space to play it.
+const TF_ZOC: u8 = 1;
+const TF_ENEMY_OCC: u8 = 2;
+const TF_FRIEND_OCC: u8 = 4;
+
+#[derive(Clone, Copy, Default)]
+struct SeenLeft {
+    stamp: u32,
+    left: u16,
+}
+
 pub struct Sim<'b> {
     b: &'b Board,
     pub s: State,
@@ -319,8 +329,7 @@ pub struct Sim<'b> {
     enemy_worth_at_start: f32,
     enemy_worth_after_plan: f32,
     stamp: u32,
-    seen: Vec<u32>,
-    left: Vec<u16>,
+    seen_left: Vec<SeenLeft>,
     queue: Vec<u16>,
     reach: Vec<(u16, u16)>,
     order: Vec<u16>,
@@ -334,10 +343,10 @@ pub struct Sim<'b> {
     /// Scratch for `act_as_host`: each unit of ours in reach, the stand it
     /// is struck from, and what the host's choice reads of it.
     host_targets: Vec<(u16, u16, TargetFeatures)>,
-    /// Scratch for `host_pick` softmax utilities.
+    /// Scratch for `host_utility` softmax utilities.
     host_utility: Vec<f32>,
-    /// Per-tile zone-of-control flags for `zoc_side` (`u8::MAX` when stale).
-    zoc_cache: Vec<u8>,
+    /// Per-tile occupancy + zone-of-control flags for `zoc_side` (`u8::MAX` when stale).
+    tile_flags: Vec<u8>,
     zoc_side: u8,
     /// True when `b.nbrs` is undirected (every real hex board), allowing O(enemies)
     /// ZOC cache fills instead of per-tile 6-neighbor scans during `flood`.
@@ -365,8 +374,7 @@ impl<'b> Sim<'b> {
             enemy_worth_at_start: 0.0,
             enemy_worth_after_plan: 0.0,
             stamp: 0,
-            seen: vec![0; b.tiles],
-            left: vec![0; b.tiles],
+            seen_left: vec![SeenLeft::default(); b.tiles],
             queue: Vec::with_capacity(b.tiles),
             reach: Vec::with_capacity(b.tiles),
             order: Vec::with_capacity(s.units.len()),
@@ -376,7 +384,7 @@ impl<'b> Sim<'b> {
             draws: vec![0; s.units.len()],
             host_targets: Vec::new(),
             host_utility: Vec::new(),
-            zoc_cache: vec![0; b.tiles],
+            tile_flags: vec![0; b.tiles],
             zoc_side: u8::MAX,
             symmetric_nbrs,
             enemy_tiles: Vec::with_capacity(s.units.len()),
@@ -551,8 +559,19 @@ impl<'b> Sim<'b> {
         if self.s.occ[tile] == j as u16 {
             self.s.occ[tile] = NO_UNIT;
         }
-        if self.zoc_side != u8::MAX && unit.side != self.zoc_side && unit.has(F_ZOC) {
-            self.zoc_side = u8::MAX;
+        if self.zoc_side != u8::MAX {
+            if unit.side == self.zoc_side {
+                if self.s.occ[tile] == NO_UNIT {
+                    self.tile_flags[tile] &= !TF_FRIEND_OCC;
+                }
+            } else if unit.has(F_ZOC) {
+                self.zoc_side = u8::MAX;
+            } else if self.s.occ[tile] == NO_UNIT {
+                let city = self.b.city_at[tile];
+                if city == NO_CITY || self.s.city_side[city as usize] == self.zoc_side {
+                    self.tile_flags[tile] &= !TF_ENEMY_OCC;
+                }
+            }
         }
     }
 
@@ -563,9 +582,25 @@ impl<'b> Sim<'b> {
             self.s.occ[from] = NO_UNIT;
         }
         self.s.units[i].tile = to;
-        self.s.occ[to as usize] = i as u16;
-        if self.zoc_side != u8::MAX && unit.side != self.zoc_side && unit.has(F_ZOC) {
-            self.zoc_side = u8::MAX;
+        let to_idx = to as usize;
+        self.s.occ[to_idx] = i as u16;
+        if self.zoc_side != u8::MAX {
+            if unit.side == self.zoc_side {
+                if self.s.occ[from] == NO_UNIT {
+                    self.tile_flags[from] &= !TF_FRIEND_OCC;
+                }
+                self.tile_flags[to_idx] |= TF_FRIEND_OCC;
+            } else if unit.has(F_ZOC) {
+                self.zoc_side = u8::MAX;
+            } else {
+                if self.s.occ[from] == NO_UNIT {
+                    let city = self.b.city_at[from];
+                    if city == NO_CITY || self.s.city_side[city as usize] == self.zoc_side {
+                        self.tile_flags[from] &= !TF_ENEMY_OCC;
+                    }
+                }
+                self.tile_flags[to_idx] |= TF_ENEMY_OCC;
+            }
         }
     }
 
@@ -738,30 +773,114 @@ impl<'b> Sim<'b> {
         false
     }
 
-    fn ensure_zoc(&mut self, side: u8) {
+    fn ensure_tile_flags(&mut self, side: u8) {
         if self.zoc_side == side {
             return;
         }
-        self.zoc_cache.fill(0);
-        for unit in &self.s.units {
+        self.tile_flags.fill(0);
+        for (idx, unit) in self.s.units.iter().enumerate() {
+            let tile = unit.tile as usize;
+            if self.s.occ[tile] == idx as u16 {
+                if unit.side == side {
+                    self.tile_flags[tile] |= TF_FRIEND_OCC;
+                } else {
+                    self.tile_flags[tile] |= TF_ENEMY_OCC;
+                }
+            }
             if unit.alive() && unit.side != side && unit.has(F_ZOC) {
-                for n in self.b.nbrs[unit.tile as usize] {
+                for n in self.b.nbrs[tile] {
                     if n != NO_TILE {
-                        self.zoc_cache[n as usize] = 1;
+                        self.tile_flags[n as usize] |= TF_ZOC;
                     }
                 }
             }
         }
         for (c, city) in self.b.cities.iter().enumerate() {
-            if city.zoc && self.s.city_side[c] != side {
-                for n in self.b.nbrs[city.tile as usize] {
-                    if n != NO_TILE {
-                        self.zoc_cache[n as usize] = 1;
+            if self.s.city_side[c] != side {
+                self.tile_flags[city.tile as usize] |= TF_ENEMY_OCC;
+                if city.zoc {
+                    for n in self.b.nbrs[city.tile as usize] {
+                        if n != NO_TILE {
+                            self.tile_flags[n as usize] |= TF_ZOC;
+                        }
                     }
                 }
             }
         }
         self.zoc_side = side;
+    }
+
+    fn flood_cached<const CHECK_ZOC: bool>(
+        &mut self,
+        start: u16,
+        mp: u16,
+        edge_base: usize,
+    ) -> bool {
+        let n_tiles = self.b.tiles;
+        let cheapest_edge = self.cheapest_edge;
+        let max_expand_dist = mp.checked_div(cheapest_edge).unwrap_or(u16::MAX);
+        let stamp = self.stamp;
+        let b = self.b;
+        let nbrs_all = &b.nbrs[..n_tiles];
+        let edge_all = &b.edge[edge_base * 6..(edge_base + n_tiles) * 6];
+        let start_dist_row = &b.dist[start as usize * n_tiles..(start as usize + 1) * n_tiles];
+        let flags = &self.tile_flags[..n_tiles];
+        let seen_left = &mut self.seen_left[..n_tiles];
+        let queue = &mut self.queue;
+        let reach = &mut self.reach;
+        let mut improved_stop = false;
+        let mut head = 0;
+        while head < queue.len() {
+            let tile = queue[head];
+            head += 1;
+            let tile_idx = tile as usize;
+            let have = seen_left[tile_idx].left;
+            // Keep the queue position. Another route may improve a tile
+            // before this visit, which can affect first-discovery order.
+            if have < cheapest_edge {
+                continue;
+            }
+            let max_cost = have.min(IMPASSABLE - 1);
+            let nbrs = nbrs_all[tile_idx];
+            let costs = &edge_all[tile_idx * 6..tile_idx * 6 + 6];
+            for dir in 0..6 {
+                let cost = costs[dir];
+                if cost > max_cost {
+                    continue;
+                }
+                let next = nbrs[dir];
+                if next == NO_TILE {
+                    continue;
+                }
+                let next_idx = next as usize;
+                let tf = flags[next_idx];
+                if tf & TF_ENEMY_OCC != 0 {
+                    continue;
+                }
+                let kept = have - cost;
+                let sl = &mut seen_left[next_idx];
+                let fresh = sl.stamp != stamp;
+                if !fresh && sl.left >= kept {
+                    continue;
+                }
+                if tf & TF_FRIEND_OCC == 0 {
+                    if fresh {
+                        reach.push((next, kept));
+                    } else {
+                        improved_stop = true;
+                    }
+                }
+                sl.stamp = stamp;
+                sl.left = kept;
+                if (!CHECK_ZOC || tf & TF_ZOC == 0)
+                    && (kept >= cheapest_edge
+                        || u16::from(start_dist_row[next_idx]) < max_expand_dist)
+                {
+                    queue.push(next);
+                }
+            }
+        }
+        improved_stop
     }
 
     /// Flood this unit's movement into `self.reach`: `(tile, moves kept)`
@@ -772,128 +891,67 @@ impl<'b> Sim<'b> {
         let unit = self.s.units[i];
         self.stamp = self.stamp.wrapping_add(1);
         if self.stamp == 0 {
-            self.seen.fill(0);
+            for sl in &mut self.seen_left {
+                sl.stamp = 0;
+            }
             self.stamp = 1;
         }
         self.reach.clear();
         self.queue.clear();
         let start = unit.tile;
-        self.seen[start as usize] = self.stamp;
-        self.left[start as usize] = unit.mp;
+        self.seen_left[start as usize] = SeenLeft {
+            stamp: self.stamp,
+            left: unit.mp,
+        };
         self.reach.push((start, unit.mp));
         if unit.mp == 0 {
             return;
         }
         let ignores = unit.has(F_IGNORES_ZOC);
-        let use_zoc_cache = !ignores && self.symmetric_nbrs;
-        if use_zoc_cache {
-            self.ensure_zoc(unit.side);
-        }
         self.queue.push(start);
         let n_tiles = self.b.tiles;
         let edge_base = unit.class as usize * n_tiles;
-        let cheapest_edge = self.cheapest_edge;
-        let max_expand_dist = unit.mp.checked_div(cheapest_edge).unwrap_or(u16::MAX);
-        let stamp = self.stamp;
-        let side = unit.side;
-        let mut improved_stop = false;
-        let mut head = 0;
-        if use_zoc_cache || ignores {
-            let b = self.b;
-            let nbrs_all = &b.nbrs[..n_tiles];
-            let edge_all = &b.edge[edge_base * 6..(edge_base + n_tiles) * 6];
-            let city_at = &b.city_at[..n_tiles];
-            let start_dist_row = &b.dist[start as usize * n_tiles..(start as usize + 1) * n_tiles];
-            let occ = &self.s.occ[..n_tiles];
-            let units = &self.s.units;
-            let city_side = &self.s.city_side;
-            let seen = &mut self.seen[..n_tiles];
-            let left = &mut self.left[..n_tiles];
-            let zoc = &self.zoc_cache[..n_tiles];
-            let queue = &mut self.queue;
-            let reach = &mut self.reach;
-            while head < queue.len() {
-                let tile = queue[head];
-                head += 1;
-                let tile_idx = tile as usize;
-                let have = left[tile_idx];
-                // Keep the queue position. Another route may improve a tile
-                // before this visit, which can affect first-discovery order.
-                if have < cheapest_edge {
-                    continue;
-                }
-                if use_zoc_cache && tile != start && zoc[tile_idx] != 0 {
-                    continue;
-                }
-                let nbrs = nbrs_all[tile_idx];
-                let costs = &edge_all[tile_idx * 6..tile_idx * 6 + 6];
-                for dir in 0..6 {
-                    let next = nbrs[dir];
-                    if next == NO_TILE {
-                        continue;
-                    }
-                    let cost = costs[dir];
-                    if cost == IMPASSABLE || cost > have {
-                        continue;
-                    }
-                    let next_idx = next as usize;
-                    let kept = have - cost;
-                    let fresh = seen[next_idx] != stamp;
-                    if !fresh && left[next_idx] >= kept {
-                        continue;
-                    }
-                    let at = occ[next_idx];
-                    if at != NO_UNIT && units[at as usize].side != side {
-                        continue;
-                    }
-                    let city = city_at[next_idx];
-                    if city != NO_CITY && city_side[city as usize] != side {
-                        continue;
-                    }
-                    if at == NO_UNIT {
-                        if fresh {
-                            reach.push((next, kept));
-                        } else {
-                            improved_stop = true;
-                        }
-                    }
-                    seen[next_idx] = stamp;
-                    left[next_idx] = kept;
-                    if (!use_zoc_cache || zoc[next_idx] == 0)
-                        && (kept >= cheapest_edge
-                            || u16::from(start_dist_row[next_idx]) < max_expand_dist)
-                    {
-                        queue.push(next);
-                    }
-                }
+        let improved_stop = if self.symmetric_nbrs {
+            self.ensure_tile_flags(unit.side);
+            if ignores {
+                self.flood_cached::<false>(start, unit.mp, edge_base)
+            } else {
+                self.flood_cached::<true>(start, unit.mp, edge_base)
             }
         } else {
+            let cheapest_edge = self.cheapest_edge;
+            let max_expand_dist = unit.mp.checked_div(cheapest_edge).unwrap_or(u16::MAX);
+            let stamp = self.stamp;
+            let side = unit.side;
+            let mut improved_stop = false;
+            let mut head = 0;
             let start_dist_row = &self.b.dist[start as usize * n_tiles..];
             while head < self.queue.len() {
                 let tile = self.queue[head];
                 head += 1;
-                let have = self.left[tile as usize];
+                let have = self.seen_left[tile as usize].left;
                 if have < cheapest_edge {
                     continue;
                 }
-                if tile != start && self.in_zoc(side, tile, false) {
+                if !ignores && tile != start && self.in_zoc(side, tile, false) {
                     continue;
                 }
+                let max_cost = have.min(IMPASSABLE - 1);
                 let nbrs = self.b.nbrs[tile as usize];
                 let costs = &self.b.edge[(edge_base + tile as usize) * 6..][..6];
                 for dir in 0..6 {
+                    let cost = costs[dir];
+                    if cost > max_cost {
+                        continue;
+                    }
                     let next = nbrs[dir];
                     if next == NO_TILE {
                         continue;
                     }
-                    let cost = costs[dir];
-                    if cost == IMPASSABLE || cost > have {
-                        continue;
-                    }
                     let next_idx = next as usize;
                     let kept = have - cost;
-                    let fresh = self.seen[next_idx] != stamp;
-                    if !fresh && self.left[next_idx] >= kept {
+                    let fresh = self.seen_left[next_idx].stamp != stamp;
+                    if !fresh && self.seen_left[next_idx].left >= kept {
                         continue;
                     }
                     let at = self.s.occ[next_idx];
@@ -911,8 +969,7 @@ impl<'b> Sim<'b> {
                             improved_stop = true;
                         }
                     }
-                    self.seen[next_idx] = stamp;
-                    self.left[next_idx] = kept;
+                    self.seen_left[next_idx] = SeenLeft { stamp, left: kept };
                     let leaf_by_dist = kept < cheapest_edge
                         && u16::from(start_dist_row[next_idx]) >= max_expand_dist;
                     if !leaf_by_dist {
@@ -920,12 +977,13 @@ impl<'b> Sim<'b> {
                     }
                 }
             }
-        }
+            improved_stop
+        };
         // The queue reads left, and only the caller reads reach. Publish
         // final budgets in first-discovery order once all routes are in.
         if improved_stop {
             for (tile, kept) in &mut self.reach {
-                *kept = self.left[*tile as usize];
+                *kept = self.seen_left[*tile as usize].left;
             }
         }
     }
@@ -941,7 +999,8 @@ impl<'b> Sim<'b> {
 
     #[inline]
     fn reachable_with(&self, tile: u16) -> Option<u16> {
-        (self.seen[tile as usize] == self.stamp).then(|| self.left[tile as usize])
+        let sl = self.seen_left[tile as usize];
+        (sl.stamp == self.stamp).then_some(sl.left)
     }
 
     /// Walk to a stand and strike: the turn a `Line` describes.
