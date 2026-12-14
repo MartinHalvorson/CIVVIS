@@ -117,6 +117,8 @@ fn the_seaport_discounts_only_naval_formations_and_rounds_up() {
     };
     assert_eq!(game.unit_resource_cost(city, &naval(1)), 20.0);
     assert_eq!(game.unit_resource_cost(city, &naval(2)), 30.0);
+    assert_eq!(game.item_cost_for_city(0, city, &naval(1)), 280.0);
+    assert_eq!(game.item_cost_for_city(0, city, &naval(2)), 420.0);
     let harbor = install_test_district(&mut game, city, "harbor");
     game.cities
         .get_mut(&city)
@@ -125,6 +127,8 @@ fn the_seaport_discounts_only_naval_formations_and_rounds_up() {
         .push(crate::name!("seaport"));
     assert_eq!(game.unit_resource_cost(city, &naval(1)), 15.0);
     assert_eq!(game.unit_resource_cost(city, &naval(2)), 23.0);
+    assert_eq!(game.item_cost_for_city(0, city, &naval(1)), 210.0);
+    assert_eq!(game.item_cost_for_city(0, city, &naval(2)), 315.0);
     let armada = Item::Formation {
         unit: crate::name!("destroyer"),
         formation: 2,
@@ -135,8 +139,48 @@ fn the_seaport_discounts_only_naval_formations_and_rounds_up() {
         formation: 2,
     };
     assert_eq!(game.unit_resource_cost(city, &army), 30.0);
+    assert_eq!(
+        game.item_cost_for_city(0, city, &army),
+        3.0 * game.game_speed.scale(game.rules.units["bombard"].cost)
+    );
     game.map.tiles.get_mut(&harbor).unwrap().pillaged = true;
     assert_eq!(game.unit_resource_cost(city, &naval(2)), 30.0);
+    assert_eq!(game.item_cost_for_city(0, city, &naval(2)), 420.0);
+}
+
+#[test]
+fn the_academy_changes_the_queue_price_once_and_respects_an_explicit_quote() {
+    let (mut g, cid, _) = bombard_seat();
+    g.game_speed = GameSpeed::Online;
+    install_test_district(&mut g, cid, "encampment");
+    let unit = crate::name!("skirmisher");
+    let single = Item::Unit { unit };
+    let corps = Item::Formation { unit, formation: 1 };
+    let army = Item::Formation { unit, formation: 2 };
+    assert_eq!(g.item_cost_for_city(0, cid, &army), 225.0);
+    g.cities
+        .get_mut(&cid)
+        .unwrap()
+        .buildings
+        .push(crate::name!("military_academy"));
+    assert_eq!(g.item_cost_for_city(0, cid, &single), 75.0);
+    assert_eq!(g.item_cost_for_city(0, cid, &corps), 113.0);
+    assert_eq!(g.item_cost_for_city(0, cid, &army), 169.0);
+    let ordinary = g.item_prod_mult(0, cid, Some(&single));
+    assert_eq!(g.item_prod_mult(0, cid, Some(&army)), ordinary);
+
+    let quote = HostMenuEntry {
+        cost: Some(225.0),
+        turns: Some(11.0),
+    };
+    g.replace_host_menus(
+        [(cid, [(Game::production_block_key(&army), quote)].into())].into(),
+        Default::default(),
+        Default::default(),
+    );
+    assert_eq!(g.item_cost_for_city(0, cid, &army), 225.0);
+    assert_eq!(g.item_cost_for_city(0, cid, &corps), 113.0);
+    assert_eq!(g.item_prod_mult(0, cid, Some(&army)), ordinary);
 }
 
 #[test]

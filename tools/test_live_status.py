@@ -16,6 +16,7 @@ import json
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -68,6 +69,31 @@ ROWS = [
     run("civvis-t7-20261126T070000Z", "win", utc="2026-11-26T08:00:00Z", players=4, map_="Pangaea.lua"),
     run("civvis-20261116T000000Z", "rival_victory", utc="2026-11-16T03:00:00Z", victory="VICTORY_TECHNOLOGY"),
 ]
+
+
+class LedgerFetchTests(unittest.TestCase):
+    """The default read fetches the ledger branch, never its run logs."""
+
+    def test_the_branch_comes_without_its_logs_before_the_fetch(self):
+        import civvis_collab
+
+        order = []
+
+        def without_logs(repo, **kwargs):
+            order.append(("without logs", kwargs.get("timeout")))
+            return True
+
+        def git(repo, *args, timeout=120.0):
+            order.append(args[0])
+            return live_status.subprocess.CompletedProcess(args, 1, b"", b"no network in a test")
+
+        args = live_status.argparse.Namespace(ledger=None, ref=None, repo=Path("."), fetch_timeout=7)
+        with unittest.mock.patch.object(civvis_collab, "fetch_ledger_without_logs", without_logs), \
+                unittest.mock.patch.object(live_status, "_git", git), \
+                unittest.mock.patch.object(live_status.urllib.request, "urlopen", side_effect=OSError("no network")):
+            with self.assertRaises(SystemExit):
+                live_status.load(args)
+        self.assertEqual(order[:2], [("without logs", 7), "fetch"])
 
 
 class CountingIsTheSites(unittest.TestCase):

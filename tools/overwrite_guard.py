@@ -48,6 +48,13 @@ shaved 7-14 lines from each of four fresh PRs). Adjacent-hunk churn of a few
 lines never trips it. `AI_PLAYER_ELO_RANKINGS.md` is exempt: league refreshes
 replace that whole snapshot several times a day by design.
 
+The blame reads no further back than it judges: it stops at the first commit
+more than a day older than the week, and in a clone without file contents (the
+workflow's) the versions inside that span are fetched in one request before it
+starts. Without both, one deleted old line in a much-changed file cost a
+request to the server for every version the file ever had — up to 23 minutes
+of a check every merge waits for. `young_victims` has the measurement.
+
     ./tools/overwrite_guard.py --base <base-ref> --head <sha> [--body-file F]
 
 `--base` is a *ref*, not one end of a two-dot range: the tool takes
@@ -77,6 +84,9 @@ from pathlib import Path
 
 
 KEEP_DAYS = 7
+#: How far past the week the blame still reads, in seconds. Nothing older is
+#: judged; the day is slack for a commit dated a little before its parent.
+BLAME_SLACK = 86400
 PER_VICTIM = 25
 AGGREGATE = 50
 MAX_RANGES_PER_FILE = 400
@@ -224,14 +234,114 @@ def deleted_ranges(base: str, head: str) -> dict[str, list[tuple[int, int]]]:
     return ranges
 
 
+def promisor_remotes() -> list[str]:
+    """The remotes a clone without file contents fetches them from, if any."""
+    # git has written `remote.<name>.promisor` since 2.24 and
+    # `extensions.partialclone` before it; a whole clone has neither. A clone
+    # may have several, and git asks each in turn, so this does too.
+    names = []
+    for row in git("config", "--get-regexp", r"^remote\..*\.promisor$").splitlines():
+        m = re.match(r"^remote\.(.+)\.promisor\s+true$", row.strip(), re.IGNORECASE)
+        if m:
+            names.append(m.group(1))
+    older = git("config", "--get", "extensions.partialclone").strip()
+    if older and older not in names:
+        names.append(older)
+    return names
+
+
+def missing_here(names: set[str]) -> list[str]:
+    """Which of these objects the clone does not hold, without fetching any."""
+    # Without the variable (git 2.45 on), asking is itself a fetch of each.
+    out = subprocess.run(
+        ["git", "cat-file", "--batch-check=%(objectname)"],
+        input="".join(f"{name}\n" for name in sorted(names)),
+        env={**os.environ, "GIT_NO_LAZY_FETCH": "1"},
+        capture_output=True, text=True, encoding="utf-8", errors="replace",
+        check=False,
+    ).stdout
+    return [row.split()[0] for row in out.splitlines() if row.endswith(" missing")]
+
+
+def fetch_the_versions_blame_will_read(base: str, paths: list[str], oldest: int) -> int:
+    """In a clone without file contents, fetch a blame's worth in one request.
+
+    The workflow's clone has every commit and no file contents
+    (`filter: blob:none`), and `git blame` then asks the server for each
+    version of a file as it reaches it, one request a version: 110 versions
+    of `src/ai/advanced.rs` in a week were 63 of the 74 seconds the bounded
+    blame took on #7421, and 2 seconds once they came together. The versions
+    are known before the blame starts: every commit since `oldest` that
+    changed the file names the content before and after it, and reading that
+    takes only the commits and trees the clone already has. Whichever of
+    those are missing are asked for together. Returns how many were.
+
+    This only saves time. If it fails, or misses a version (a file renamed
+    inside the week is followed by the blame and not by this), or the clone
+    is a whole one, the blame reads what it needs as it always did.
+    """
+    remotes = promisor_remotes()
+    if not remotes or not paths:
+        return 0
+    wanted: set[str] = set()
+    for row in git("ls-tree", "-r", base, "--", *paths).splitlines():
+        m = re.match(r"^\d+ blob ([0-9a-f]{40,64})\t", row)
+        if m:
+            wanted.add(m.group(1))
+    log = git("log", f"--max-age={oldest}", "--format=", "--raw", "--no-abbrev",
+              "--no-renames", base, "--", *paths)
+    for row in log.splitlines():
+        m = re.match(r"^:\d+ \d+ ([0-9a-f]{40,64}) ([0-9a-f]{40,64}) ", row)
+        if m:
+            wanted.update(name for name in m.groups() if name.strip("0"))
+    missing = missing_here(wanted) if wanted else []
+    asked = len(missing)
+    for remote in remotes:
+        if not missing:
+            break
+        # What git runs for one missing object, given all of them.
+        subprocess.run(
+            ["git", "-c", "fetch.negotiationAlgorithm=noop", "fetch", remote,
+             "--no-tags", "--no-write-fetch-head", "--recurse-submodules=no",
+             "--filter=blob:none", "--stdin"],
+            input="".join(f"{name}\n" for name in missing),
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+            check=False,
+        )
+        missing = missing_here(set(missing))
+    return asked - len(missing)
+
+
 def young_victims(base: str, head: str, now: float) -> dict[str, int]:
-    """Deleted-young-line counts keyed by the commit that wrote those lines."""
+    """Deleted-young-line counts keyed by the commit that wrote those lines.
+
+    ★ The blame stops where the judgement does. Only lines written in the
+    last `KEEP_DAYS` count, and a blame with no limit walks each deleted
+    line back to the commit that wrote it, however old: for a file changed
+    1,778 times that is up to 1,778 versions to read to learn that a line
+    is "older than a week". In the workflow's clone each version is a request
+    to the server, and that was the whole of the check's slow runs: 30 of
+    350 took over a minute on 2026-12-13, up to 23 minutes, on a check
+    every merge waits for. `--max-age` ends the walk at the first commit
+    older than the limit, which takes the blame for whatever is left; it is
+    older than the cutoff, so those lines are not counted, as they were not
+    before. Lines written since are blamed on exactly the commits they
+    always were.
+    """
     victims: collections.Counter[str] = collections.Counter()
     cutoff = now - KEEP_DAYS * 86400
-    for path, ranges in deleted_ranges(base, head).items():
-        if path in SNAPSHOT_PATHS:
-            continue
-        args = ["blame", "--line-porcelain", base]
+    oldest = int(cutoff) - BLAME_SLACK
+    deleted = {path: ranges for path, ranges in deleted_ranges(base, head).items()
+               if path not in SNAPSHOT_PATHS}
+    try:
+        fetch_the_versions_blame_will_read(base, sorted(deleted), oldest)
+    except Exception as error:  # noqa: BLE001 — see below
+        # Every pull request waits for this verdict and the fetch only makes
+        # it sooner, so nothing that goes wrong in it may cost the verdict.
+        print(f"note: the versions were not fetched together ({error}); "
+              f"the blame fetches them as it goes", file=sys.stderr)
+    for path, ranges in deleted.items():
+        args = ["blame", "--line-porcelain", f"--max-age={oldest}", base]
         for start, end in ranges[:MAX_RANGES_PER_FILE]:
             args += ["-L", f"{start},{end}"]
         args += ["--", path]

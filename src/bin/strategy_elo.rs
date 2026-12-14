@@ -108,6 +108,15 @@ const NO_DIPLO_OUT: &str = "data/strategy_elo_no_diplo.json";
 /// length of game the genes were priced in.
 const SPEED: &str = "online";
 const DEFAULT_TURNS: u32 = 250;
+/// The Barbarians' rung at every table: Deity, the gene screen's own
+/// (`SCREEN_BARBARIAN_DIFFICULTY` in `gene_screen.rs`), whatever rung the
+/// majors play. Operator, 2026-12-13: "our self-play tournaments should
+/// increasingly reflect high-level deity gameplay. the barbarians at least
+/// should reflect deity barbarians." Until then a table took the engine's
+/// default for a normal game, Emperor, so an agent was rated against weaker
+/// Barbarians than the genes it plays were priced against. Each logged table
+/// says which it met (`"barbarians"`; a line without the field met Emperor's).
+const TABLE_BARBARIANS: &str = "deity";
 const BOOTSTRAP_ROUNDS: usize = 200;
 
 /// A setup the ratings are measured at (`--setup`): how many seat a table,
@@ -359,7 +368,22 @@ fn agent_for(options: &Options, key: &str) -> Box<dyn Ai + Send> {
         .build()
 }
 
-fn play(options: &Options, plan: &Plan) -> Value {
+/// Whether every major at the table plans on what its civilization can see:
+/// what each logged table says of itself (`"fog_honest"`; a line without the
+/// field is from before 2026-12-13, when a table's agents planned on the
+/// whole board). The agents come that way (`PlayerStrategy::build`); this is
+/// the read-back, taken from the agents seated rather than assumed.
+fn seats_plan_through_fog(game: &Game, fleet: &[Box<dyn Ai + Send>]) -> bool {
+    game.players
+        .iter()
+        .zip(fleet)
+        .filter(|(player, _)| !player.is_minor && !player.is_barbarian)
+        .all(|(_, agent)| agent.uses_player_observation())
+}
+
+/// The game one table is: the size's own map, Online speed, the plan's rung
+/// for the majors and `TABLE_BARBARIANS` for the Barbarians.
+fn table_setup(options: &Options, plan: &Plan) -> GameOptions {
     let size = MapSize::for_players(options.players);
     let mut setup = GameOptions::new(
         options.players,
@@ -371,13 +395,33 @@ fn play(options: &Options, plan: &Plan) -> Value {
     );
     setup.speed = SPEED.to_string();
     setup.difficulty = plan.rung.clone();
+    setup.barbarian_difficulty = TABLE_BARBARIANS.to_string();
     setup.victory_conditions.diplomatic = options.diplomatic;
     if let Some(named) = options.setup {
         setup.map_script = named.map;
         setup.victory_conditions = victory_conditions(named.victories);
     }
     setup.human_seats.extend(plan.challengers.iter().copied());
-    let mut game = Game::new_with(setup);
+    setup
+}
+
+/// The agents at one table: the plan's for the majors, the game's own script
+/// for the city-states and the Barbarians.
+fn seated(options: &Options, plan: &Plan, game: &Game) -> Vec<Box<dyn Ai + Send>> {
+    game.players
+        .iter()
+        .map(|player| -> Box<dyn Ai + Send> {
+            if player.is_minor || player.is_barbarian {
+                Box::new(BasicAi::new())
+            } else {
+                agent_for(options, &plan.seats[player.id])
+            }
+        })
+        .collect()
+}
+
+fn play(options: &Options, plan: &Plan) -> Value {
+    let mut game = Game::new_with(table_setup(options, plan));
     let majors: Vec<usize> = game
         .players
         .iter()
@@ -389,18 +433,11 @@ fn play(options: &Options, plan: &Plan) -> Value {
         (0..options.players).collect::<Vec<_>>(),
         "the major seats are the first player ids"
     );
-    let mut fleet: Vec<Box<dyn Ai + Send>> = game
-        .players
-        .iter()
-        .map(|player| -> Box<dyn Ai + Send> {
-            if player.is_minor || player.is_barbarian {
-                Box::new(BasicAi::new())
-            } else {
-                agent_for(options, &plan.seats[player.id])
-            }
-        })
-        .collect();
+    let mut fleet = seated(options, plan, &game);
 
+    let fog_honest = seats_plan_through_fog(&game, &fleet);
+    // A fog-honest seat deliberates from what it last saw (`ai::run_game`).
+    game.set_fog_memory(fog_honest);
     for _ in 0..options.turns + 5 {
         if game.winner.is_some() {
             break;
@@ -444,6 +481,8 @@ fn play(options: &Options, plan: &Plan) -> Value {
         "reference": options.reference,
         "diplomatic": options.diplomatic,
         "setup": options.setup.map(|named| named.name),
+        "barbarians": game.barbarian_difficulty,
+        "fog_honest": fog_honest,
         "seats": plan.seats,
         "challengers": plan.challengers,
         "winner": winner,
@@ -883,6 +922,103 @@ fn keep_window(options: &Options) {
         println!(
             "window: kept the newest {} runs, dropped {dropped} older tables",
             options.keep_runs
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn options(setup: Option<&'static Setup>) -> Options {
+        Options {
+            players: setup.map_or(4, |named| named.players),
+            turns: DEFAULT_TURNS,
+            seed: 1,
+            jobs: 1,
+            games: 0,
+            rung_games: 0,
+            add_games: 0,
+            add_rung_games: 0,
+            run: None,
+            keep_runs: 0,
+            rungs: None,
+            log: String::new(),
+            out: String::new(),
+            fit_only: true,
+            reference: CIV6_REFERENCE.to_string(),
+            diplomatic: true,
+            setup,
+        }
+    }
+
+    /// Every table, at the pool and at each rung, in the stock shape and in
+    /// each named setup, meets the tournament's Barbarians, and its majors
+    /// keep the table's own rung.
+    #[test]
+    fn every_table_plays_the_tournaments_barbarians() {
+        assert!(civvis::rules::Rules::shipped()
+            .difficulties
+            .contains_key(TABLE_BARBARIANS));
+        for setup in std::iter::once(None).chain(SETUPS.iter().map(Some)) {
+            let options = options(setup);
+            for (rung, _) in CIV6_RUNGS {
+                let plan = Plan {
+                    kind: "pool",
+                    rung: rung.to_string(),
+                    index: 0,
+                    seed: 7,
+                    seats: Vec::new(),
+                    challengers: vec![1],
+                };
+                let table = table_setup(&options, &plan);
+                assert_eq!(table.barbarian_difficulty, TABLE_BARBARIANS, "{rung}");
+                assert_eq!(table.difficulty, rung, "the majors keep their rung");
+                assert!(table.barbarians, "a table has Barbarians to meet");
+                assert_eq!(table.human_seats.iter().copied().collect::<Vec<_>>(), [1]);
+            }
+        }
+    }
+
+    /// Every agent a table can seat plans on what its civilization can see:
+    /// each roster row at a pool table, and the reference agent that stands
+    /// in for a difficulty rung. A table says so of itself from the agents
+    /// seated, so one that reads the whole board turns the answer over.
+    #[test]
+    fn every_seat_at_a_table_plans_through_fog() {
+        let options = options(None);
+        for row in ROSTER {
+            assert!(
+                agent_for(&options, row.id).uses_player_observation(),
+                "{} plans on the whole board",
+                row.handle
+            );
+        }
+        for (rung, _) in CIV6_RUNGS {
+            assert!(
+                agent_for(&options, &strategies::rung_key(rung)).uses_player_observation(),
+                "the {rung} rival plans on the whole board"
+            );
+        }
+        let plan = Plan {
+            kind: "pool",
+            rung: PRINCE.to_string(),
+            index: 0,
+            seed: 7,
+            seats: ROSTER
+                .iter()
+                .take(options.players)
+                .map(|row| row.id.to_string())
+                .collect(),
+            challengers: Vec::new(),
+        };
+        let game = Game::new_with(table_setup(&options, &plan));
+        let mut fleet = seated(&options, &plan, &game);
+        assert!(seats_plan_through_fog(&game, &fleet));
+        fleet[0].set_fog_honest(false);
+        assert!(
+            !seats_plan_through_fog(&game, &fleet),
+            "one seat that reads the board and the table says so"
         );
     }
 }

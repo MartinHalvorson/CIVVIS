@@ -8,6 +8,7 @@ use crate::Pos;
 
 pub mod aid;
 pub mod native_air_assault;
+pub mod scripted;
 
 /// Changes to information access or the fixed policy bundle change the
 /// experimental regime even when the set of randomized gene names does not.
@@ -225,11 +226,10 @@ pub fn take_turn(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
         view.set_planning_role(crate::game::PlanningRole::Seat);
         block_refused_production(&mut view, refused);
         block_refused_city_sites(&mut view, &ai.refused_city_sites);
-        // `sim-seat-reads-the-settler-lens`: the live seat reads Civilization
-        // VI's settler lens while it holds a Settler; this seat reads the
-        // board's. See `advanced/sim_seat_reads_the_settler_lens.rs`.
-        if ai.sim_seat_reads_the_settler_lens_on()
-            && view.observed_settlement_loyalty.is_none()
+        // The live seat reads Civilization VI's settler lens while it holds a
+        // Settler, and every founding forecast takes its nearby-city Loyalty
+        // from it; this seat reads the board's. See `Game::board_settler_lens`.
+        if view.observed_settlement_loyalty.is_none()
             && game
                 .player_unit_ids(pid)
                 .iter()
@@ -325,11 +325,12 @@ pub fn take_turn(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
         } else {
             view.log.since(ordinary_begin).collect()
         };
-        // `frame-steps-past-a-refusal`: on the last frame no replan follows,
-        // so a refused order is skipped and the orders behind it still run.
-        // Each runs through the same executor, one at a time; off, or before
-        // the last frame, the frame stops at its first refusal as before.
-        let changed = if frame == last_frame && ai.frame_steps_past_a_refusal_on() {
+        // On the last frame no replan follows, so a refused order is skipped
+        // and the orders behind it still run, as the live bridge sends every
+        // logged order. Each runs through the same executor, one at a time;
+        // before the last frame the frame stops at its first refusal and the
+        // turn is planned again. See `advanced/frame_steps_past_a_refusal.rs`.
+        let changed = if frame == last_frame {
             let mut changed = execute_frame_recorded(
                 game,
                 pid,

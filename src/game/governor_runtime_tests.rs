@@ -412,6 +412,84 @@ fn liang_executes_district_fisheries_parks_and_water_works() {
 }
 
 #[test]
+fn surplus_logistics_feeds_the_domestic_origin_and_frees_a_miner() {
+    let mut game = Game::new_full(1, 26, 16, 91_782, 200, 0, false);
+    let origin = found_capital(&mut game, 0);
+    let center = game.cities[&origin].pos;
+    let dest_pos = game
+        .wdisk(center, 5)
+        .into_iter()
+        .find(|&p| {
+            game.wdist(p, center) >= 4
+                && game.map.get(p).is_some_and(|t| {
+                    t.owner_city.is_none() && game.rules.is_passable(t) && !game.rules.is_water(t)
+                })
+        })
+        .unwrap();
+    let dest = game.found_city_for(0, dest_pos, None);
+    game.routes.push(TradeRoute {
+        origin,
+        dest,
+        owner: 0,
+        ends: 40,
+    });
+
+    // Two citizens need four Food, two of which come from the center.
+    // One Food from trade needs a field. Three allow both mines.
+    let growth = game.growth_cost(1);
+    let city = game.cities.get_mut(&origin).unwrap();
+    city.pop = 2;
+    city.food = growth;
+    city.queue = vec![Item::Unit {
+        unit: crate::name!("settler"),
+    }];
+    city.owned_tiles.retain(|p| *p != center);
+    city.owned_tiles.truncate(3);
+    let field = city.owned_tiles[0];
+    city.owned_tiles.push(center);
+    for &pos in &city.owned_tiles {
+        let tile = game.map.tiles.get_mut(&pos).unwrap();
+        tile.terrain = if pos == field {
+            crate::name!("grassland")
+        } else {
+            crate::name!("desert")
+        };
+        tile.hills = pos != center && pos != field;
+        tile.feature = None;
+        tile.resource = None;
+        tile.improvement = tile.hills.then(|| crate::name!("mine"));
+    }
+    let needs_field = |g: &Game| {
+        let plan = g.city_citizen_plan_weighted(
+            origin,
+            Some(Yields {
+                production: 1.0,
+                ..Yields::default()
+            }),
+        );
+        assert_eq!(plan.strategy.food_target, 4.0);
+        assert_eq!(plan.worked_tiles.len(), 2);
+        plan.worked_tiles.contains(&field)
+    };
+    assert!(needs_field(&game));
+    appoint_established(&mut game, 0, "magnus", dest, &["surplus_logistics"]);
+    assert_eq!(game.trade_route_yields(0, dest).food, 3.0);
+    assert_eq!(game.route_yields(dest, false).food, 0.0);
+    assert!(!needs_field(&game));
+
+    // The seat sees a different payment. Both the counterfactual assignment
+    // and the city's yield use that total, including an observed zero.
+    Arc::make_mut(&mut game.observed_route_yields).insert((origin, dest), Yields::default());
+    game.board_written();
+    assert!(needs_field(&game));
+    Arc::make_mut(&mut game.observed_city_worked_tiles).insert(origin, vec![field]);
+    let paid = game.city_yields(origin).food;
+    game.routes.clear();
+    game.board_written();
+    assert_eq!(game.city_yields(origin).food, paid);
+}
+
+#[test]
 fn magnus_executes_harvest_logistics_resources_power_and_integration() {
     let mut game = Game::new_full(1, 26, 16, 91_782, 200, 0, false);
     let city = found_capital(&mut game, 0);

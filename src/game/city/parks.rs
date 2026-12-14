@@ -29,6 +29,102 @@ impl Game {
         })
     }
 
+    /// An unowned tile has no city, governor or empire modifiers. On a
+    /// full-map pass one adjacent tile can contribute to six such readings.
+    /// Compute that contribution once for this one immutable query scope.
+    pub(super) fn prepare_unowned_appeal(&self) {
+        if !self.observed_appeal.is_empty() {
+            return;
+        }
+        let mut memo = self.query_memo.appeal.borrow_mut();
+        let Some(cache) = memo.as_mut() else {
+            return;
+        };
+        if !cache.is_empty() {
+            return;
+        }
+        let grid = &self.map.tiles;
+        let edge: Vec<i32> = grid
+            .values()
+            .map(|tile| self.add_neighbor_appeal(0, tile, None, 0))
+            .collect();
+        cache.reserve(grid.len());
+        for tile in grid.values() {
+            let pos = tile.pos;
+            if tile.owner_city.is_some() {
+                continue;
+            }
+            let mut appeal = i32::from(tile.has_river());
+            for neighbor in self.nbrs(pos) {
+                if let Some(index) = grid.index_of(neighbor) {
+                    appeal += edge[index];
+                }
+            }
+            cache.insert(pos, appeal);
+        }
+    }
+
+    #[inline]
+    fn add_neighbor_appeal(
+        &self,
+        mut appeal: i32,
+        adjacent: &crate::world::Tile,
+        owner_city_id: Option<u32>,
+        biosphere: i32,
+    ) -> i32 {
+        if matches!(adjacent.terrain.as_str(), "mountain" | "coast" | "lake") {
+            appeal += 1;
+        }
+        // Features.Appeal, read rather than listed: Woods and an Oasis are
+        // +1, Rainforest, Marsh and Floodplains -1, and a natural wonder is
+        // +2 -- except the Cliffs of Dover and Uluru, which are +4.
+        appeal += adjacent
+            .feature
+            .as_ref()
+            .and_then(|feature| self.rules.features.get_interned(*feature))
+            .map_or(0, |spec| spec.appeal.round() as i32);
+        if adjacent.owner_city == owner_city_id
+            && adjacent.improvement.is_none()
+            && adjacent.feature.is_some()
+        {
+            if let Some(city_id) = owner_city_id {
+                if let Some(city) = self.cities.get(&city_id) {
+                    appeal +=
+                        self.governor_effect(city.owner, city.id, crate::name!("appeal")) as i32;
+                }
+            }
+        }
+        if biosphere != 0 && matches!(adjacent.feature.as_deref(), Some("jungle" | "marsh")) {
+            appeal += biosphere;
+        }
+
+        if adjacent.wonder.is_some() {
+            appeal += 1;
+        }
+        if adjacent.pillaged {
+            appeal -= 1;
+        }
+        if let Some(district) = adjacent.district {
+            appeal += self
+                .rules
+                .districts
+                .get_interned(district)
+                .map(|spec| spec.appeal.round() as i32)
+                .unwrap_or(0);
+        }
+
+        if !adjacent.pillaged {
+            appeal += adjacent
+                .improvement
+                .as_ref()
+                .and_then(|improvement| self.rules.improvements.get_interned(*improvement))
+                .and_then(|improvement| improvement.effects.get("adjacent_appeal"))
+                .copied()
+                .unwrap_or(0.0) as i32;
+        }
+        appeal
+    }
+
     pub(in crate::game) fn tile_appeal_uncached(&self, position: Pos) -> i32 {
         // The host's own count where the export carried one. The derivation
         // below reads the six neighbours the board can see; the host's
@@ -54,56 +150,7 @@ impl Game {
             let Some(adjacent) = self.map.get(neighbor) else {
                 continue;
             };
-            if matches!(adjacent.terrain.as_str(), "mountain" | "coast" | "lake") {
-                appeal += 1;
-            }
-            // Features.Appeal, read rather than listed: Woods and an Oasis are
-            // +1, Rainforest, Marsh and Floodplains -1, and a natural wonder is
-            // +2 -- except the Cliffs of Dover and Uluru, which are +4.
-            appeal += adjacent
-                .feature
-                .as_ref()
-                .and_then(|feature| self.rules.features.get_interned(*feature))
-                .map_or(0, |spec| spec.appeal.round() as i32);
-            if adjacent.owner_city == owner_city_id
-                && adjacent.improvement.is_none()
-                && adjacent.feature.is_some()
-            {
-                if let Some(city_id) = owner_city_id {
-                    if let Some(city) = self.cities.get(&city_id) {
-                        appeal += self.governor_effect(city.owner, city.id, crate::name!("appeal"))
-                            as i32;
-                    }
-                }
-            }
-            if biosphere != 0 && matches!(adjacent.feature.as_deref(), Some("jungle" | "marsh")) {
-                appeal += biosphere;
-            }
-
-            if adjacent.wonder.is_some() {
-                appeal += 1;
-            }
-            if adjacent.pillaged {
-                appeal -= 1;
-            }
-            if let Some(district) = adjacent.district {
-                appeal += self
-                    .rules
-                    .districts
-                    .get_interned(district)
-                    .map(|spec| spec.appeal.round() as i32)
-                    .unwrap_or(0);
-            }
-
-            if !adjacent.pillaged {
-                appeal += adjacent
-                    .improvement
-                    .as_ref()
-                    .and_then(|improvement| self.rules.improvements.get_interned(*improvement))
-                    .and_then(|improvement| improvement.effects.get("adjacent_appeal"))
-                    .copied()
-                    .unwrap_or(0.0) as i32;
-            }
+            appeal = self.add_neighbor_appeal(appeal, adjacent, owner_city_id, biosphere);
         }
         if let Some(owner) = owner {
             appeal += self.empire_wonder_effect(owner, crate::name!("empire_appeal")) as i32;
@@ -334,3 +381,6 @@ impl Game {
 
 #[cfg(test)]
 mod site_scan_tests;
+
+#[cfg(test)]
+mod observation_tests;
