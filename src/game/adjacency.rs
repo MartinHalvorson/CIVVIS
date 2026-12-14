@@ -16,9 +16,204 @@
 
 use super::{AdjacencySource, Game};
 use crate::name::Name;
-use crate::rules::Yields;
+use crate::rules::{AdjacencyCount, Yields};
 use crate::shared_sort::SharedSort;
 use crate::Pos;
+use std::sync::OnceLock;
+
+/// Interned names used on the district-adjacency hot path, resolved once per
+/// process instead of via a dozen `OnceLock` checks per adjacency call.
+pub(in crate::game) struct AdjacencyNames {
+    pub(in crate::game) mountain: Name,
+    pub(in crate::game) forest: Name,
+    pub(in crate::game) jungle: Name,
+    pub(in crate::game) marsh: Name,
+    pub(in crate::game) coast: Name,
+    pub(in crate::game) lake: Name,
+    pub(in crate::game) reef: Name,
+    pub(in crate::game) great_barrier_reef: Name,
+    pub(in crate::game) geothermal_fissure: Name,
+    pub(in crate::game) pamukkale: Name,
+    pub(in crate::game) national_park: Name,
+    pub(in crate::game) mine: Name,
+    pub(in crate::game) campus: Name,
+    pub(in crate::game) holy_site: Name,
+    pub(in crate::game) commercial_hub: Name,
+    pub(in crate::game) harbor: Name,
+    pub(in crate::game) theater_square: Name,
+    pub(in crate::game) industrial_zone: Name,
+    pub(in crate::game) mountain_wonder_adj: Name,
+    pub(in crate::game) holy_site_woods_adj: Name,
+    pub(in crate::game) campus_adj_pct: Name,
+    pub(in crate::game) holy_site_adj_pct: Name,
+    pub(in crate::game) commercial_hub_adj_pct: Name,
+    pub(in crate::game) harbor_adj_pct: Name,
+    pub(in crate::game) theater_square_adj_pct: Name,
+    pub(in crate::game) industrial_zone_adj_pct: Name,
+    pub(in crate::game) commercial_harbor_adj_pct: Name,
+}
+
+impl AdjacencyNames {
+    #[inline]
+    pub(in crate::game) fn get() -> &'static Self {
+        static NAMES: OnceLock<AdjacencyNames> = OnceLock::new();
+        NAMES.get_or_init(|| Self {
+            mountain: Name::new("mountain"),
+            forest: Name::new("forest"),
+            jungle: Name::new("jungle"),
+            marsh: Name::new("marsh"),
+            coast: Name::new("coast"),
+            lake: Name::new("lake"),
+            reef: Name::new("reef"),
+            great_barrier_reef: Name::new("great_barrier_reef"),
+            geothermal_fissure: Name::new("geothermal_fissure"),
+            pamukkale: Name::new("pamukkale"),
+            national_park: Name::new("national_park"),
+            mine: Name::new("mine"),
+            campus: Name::new("campus"),
+            holy_site: Name::new("holy_site"),
+            commercial_hub: Name::new("commercial_hub"),
+            harbor: Name::new("harbor"),
+            theater_square: Name::new("theater_square"),
+            industrial_zone: Name::new("industrial_zone"),
+            mountain_wonder_adj: Name::new("mountain_commercial_industrial_theater_adjacency"),
+            holy_site_woods_adj: Name::new("holy_site_woods_adjacency"),
+            campus_adj_pct: Name::new("campus_adjacency_pct"),
+            holy_site_adj_pct: Name::new("holy_site_adjacency_pct"),
+            commercial_hub_adj_pct: Name::new("commercial_hub_adjacency_pct"),
+            harbor_adj_pct: Name::new("harbor_adjacency_pct"),
+            theater_square_adj_pct: Name::new("theater_square_adjacency_pct"),
+            industrial_zone_adj_pct: Name::new("industrial_zone_adjacency_pct"),
+            commercial_harbor_adj_pct: Name::new("commercial_harbor_adjacency_pct"),
+        })
+    }
+}
+
+/// Precomputed six-neighbor counts shared across every district priced at one
+/// plot during settlement scanning and single-district adjacency queries.
+#[derive(Clone, Copy, Default)]
+pub(in crate::game) struct NeighborAdjacencySummary {
+    pub(in crate::game) mountains: usize,
+    pub(in crate::game) forests: usize,
+    pub(in crate::game) jungles: usize,
+    pub(in crate::game) reefs: usize,
+    pub(in crate::game) gbrs: usize,
+    pub(in crate::game) geothermals: usize,
+    pub(in crate::game) pamukkales: usize,
+    pub(in crate::game) wonders: usize,
+    pub(in crate::game) resources: usize,
+    pub(in crate::game) has_feature: bool,
+    pub(in crate::game) has_improvement: bool,
+    pub(in crate::game) has_district_or_foundation: bool,
+    pub(in crate::game) has_owner_city: bool,
+}
+
+impl NeighborAdjacencySummary {
+    #[inline]
+    pub(in crate::game) fn from_neighbors(
+        neighbors: &[Option<&crate::world::Tile>; 6],
+        names: &AdjacencyNames,
+    ) -> Self {
+        let mut s = Self::default();
+        for t in neighbors.iter().flatten() {
+            if t.terrain == names.mountain {
+                s.mountains += 1;
+            }
+            if let Some(feature) = t.feature {
+                s.has_feature = true;
+                if feature == names.forest {
+                    s.forests += 1;
+                } else if feature == names.jungle {
+                    s.jungles += 1;
+                } else if feature == names.reef {
+                    s.reefs += 1;
+                } else if feature == names.great_barrier_reef {
+                    s.reefs += 1;
+                    s.gbrs += 1;
+                } else if feature == names.geothermal_fissure {
+                    s.geothermals += 1;
+                } else if feature == names.pamukkale {
+                    s.pamukkales += 1;
+                }
+            }
+            if t.wonder.is_some() {
+                s.wonders += 1;
+            }
+            if t.resource.is_some() {
+                s.resources += 1;
+            }
+            if t.improvement.is_some() {
+                s.has_improvement = true;
+            }
+            if t.district.is_some() || t.district_foundation.is_some() {
+                s.has_district_or_foundation = true;
+            }
+            if t.owner_city.is_some() {
+                s.has_owner_city = true;
+            }
+        }
+        s
+    }
+}
+
+/// Flattened adjacency rule entry for fast settlement-scan evaluation without
+/// walking `spec.adjacency`'s `BTreeMap` or querying `SpecMap` per plot.
+#[derive(Clone, Copy)]
+pub(in crate::game) struct CompactAdjacencyRule {
+    pub(in crate::game) kind: AdjacencyCount,
+    /// `0..=5` for single-yield (food, production, gold, science, culture,
+    /// faith), `6` for multi-yield stored at `multi_index`.
+    pub(in crate::game) yield_slot: u8,
+    pub(in crate::game) multi_index: u16,
+    pub(in crate::game) amount: f64,
+}
+
+impl CompactAdjacencyRule {
+    pub(in crate::game) fn from_bonus(
+        kind: AdjacencyCount,
+        bonus: Yields,
+        multi: &mut Vec<Yields>,
+    ) -> Self {
+        let fields = [
+            bonus.food,
+            bonus.production,
+            bonus.gold,
+            bonus.science,
+            bonus.culture,
+            bonus.faith,
+        ];
+        let mut single: Option<(u8, f64)> = None;
+        for (idx, &val) in fields.iter().enumerate() {
+            if val != 0.0 {
+                if single.is_some() {
+                    let multi_index = multi.len() as u16;
+                    multi.push(bonus);
+                    return Self {
+                        kind,
+                        yield_slot: 6,
+                        multi_index,
+                        amount: 0.0,
+                    };
+                }
+                single = Some((idx as u8, val));
+            }
+        }
+        match single {
+            Some((yield_slot, amount)) => Self {
+                kind,
+                yield_slot,
+                multi_index: 0,
+                amount,
+            },
+            None => Self {
+                kind,
+                yield_slot: 0,
+                multi_index: 0,
+                amount: 0.0,
+            },
+        }
+    }
+}
 
 /// Sentinel start index in [`PlotAdjacencies::slots`] for an uncached plot.
 const PLOT_UNSET: u32 = u32::MAX;
@@ -65,10 +260,10 @@ impl SettlementPlacement {
 
 #[derive(Clone, Copy)]
 struct PlannableDistrict {
-    district: Name,
-    family: Name,
     placement: SettlementPlacement,
     specialty: bool,
+    adj_start: u16,
+    adj_len: u16,
 }
 
 /// District adjacency one settlement scan has already priced, by plot and
@@ -78,16 +273,19 @@ struct PlannableDistrict {
 /// that do not neighbour the scanned center are kept (see
 /// [`Game::settlement_adjacency_summary_from_positions`]).
 ///
-/// Caches the player's `plannable_districts(pid, true)` list, reuses the
-/// per-center `bests` scratch buffer, and switches to a flat grid-indexed
-/// table on multi-center scans so one-shot callers do not pay a map-sized
-/// allocation while full scans avoid hashing and per-plot `Vec` allocations.
+/// Caches the player's `plannable_districts(pid, true)` list, pre-flattened
+/// adjacency rules, and per-center `bests` scratch buffer, and switches to a
+/// flat grid-indexed table on multi-center scans so one-shot callers do not
+/// pay a map-sized allocation while full scans avoid hashing and per-plot
+/// `Vec` allocations.
 #[derive(Default)]
 pub(crate) struct PlotAdjacencies {
     pid: Option<usize>,
     vietnam: bool,
     gaul: bool,
     districts: Vec<PlannableDistrict>,
+    adj_rules: Vec<CompactAdjacencyRule>,
+    multi_yields: Vec<Yields>,
     bests: Vec<(f64, Yields)>,
     centers_seen: u32,
     /// Flat range `(start, len)` into `entries` indexed by `TileGrid::index_of`.
@@ -96,8 +294,9 @@ pub(crate) struct PlotAdjacencies {
     /// Non-adjacent plots cached during the first center before `slots` exists,
     /// keyed directly by tile index.
     first_center: Vec<(usize, u32, u32)>,
-    /// Flat packed adjacency entries across all cached plots.
-    entries: Vec<(usize, Yields)>,
+    /// Flat packed `(district_index, total_yield, yields)` entries across all
+    /// cached plots.
+    entries: Vec<(usize, f64, Yields)>,
     #[cfg(test)]
     cached_plots: usize,
 }
@@ -110,16 +309,31 @@ impl PlotAdjacencies {
             let civ = game.players[pid].civ.as_str();
             self.vietnam = civ == "Vietnam";
             self.gaul = civ == "Gaul";
+            self.adj_rules.clear();
+            self.multi_yields.clear();
             self.districts = game
                 .plannable_districts(pid, true)
                 .into_iter()
                 .map(|district| {
                     let spec = &game.rules.districts[district];
+                    let kinds = game.rules.district_adjacency_counts.get_interned(district);
+                    let adj_start = self.adj_rules.len() as u16;
+                    for (index, (key, bonus)) in spec.adjacency.iter().enumerate() {
+                        let kind = kinds
+                            .and_then(|kinds| kinds.get(index).copied())
+                            .unwrap_or_else(|| game.rules.adjacency_count_of(key));
+                        self.adj_rules.push(CompactAdjacencyRule::from_bonus(
+                            kind,
+                            *bonus,
+                            &mut self.multi_yields,
+                        ));
+                    }
+                    let adj_len = self.adj_rules.len() as u16 - adj_start;
                     PlannableDistrict {
-                        district,
-                        family: game.district_family(district),
                         placement: SettlementPlacement::of(spec),
                         specialty: spec.specialty,
+                        adj_start,
+                        adj_len,
                     }
                 })
                 .collect();
@@ -356,6 +570,8 @@ impl Game {
                     tiles,
                     true,
                     &plots.districts,
+                    &plots.adj_rules,
+                    &plots.multi_yields,
                     &assume,
                     &mut |index, yields| {
                         let total = yields.total();
@@ -381,8 +597,10 @@ impl Game {
                         tiles,
                         false,
                         &plots.districts,
+                        &plots.adj_rules,
+                        &plots.multi_yields,
                         &assume,
-                        &mut |index, yields| plots.entries.push((index, yields)),
+                        &mut |index, yields| plots.entries.push((index, yields.total(), yields)),
                     );
                     let len = plots.entries.len() as u32 - start;
                     plots.slots[tile_idx] = (start, len);
@@ -409,8 +627,10 @@ impl Game {
                     tiles,
                     false,
                     &plots.districts,
+                    &plots.adj_rules,
+                    &plots.multi_yields,
                     &assume,
-                    &mut |index, yields| plots.entries.push((index, yields)),
+                    &mut |index, yields| plots.entries.push((index, yields.total(), yields)),
                 );
                 let len = plots.entries.len() as u32 - start;
                 plots.first_center.push((tile_idx, start, len));
@@ -422,8 +642,7 @@ impl Game {
             };
             let start = range.0 as usize;
             let end = start + range.1 as usize;
-            for &(index, yields) in &plots.entries[start..end] {
-                let total = yields.total();
+            for &(index, total, yields) in &plots.entries[start..end] {
                 if total > plots.bests[index].0 {
                     plots.bests[index] = (total, yields);
                 }
@@ -451,10 +670,13 @@ impl Game {
         tiles: &[crate::world::Tile],
         adjacent_center: bool,
         districts: &[PlannableDistrict],
+        adj_rules: &[CompactAdjacencyRule],
+        multi_yields: &[Yields],
         assume: &PlanAssumption,
         visit: &mut impl FnMut(usize, Yields),
     ) {
-        if !self.tile_could_hold_a_district(tile) {
+        let names = AdjacencyNames::get();
+        if !self.tile_could_hold_a_district_with_names(tile, names) {
             return;
         }
         let nslice = neighbor_indices.as_slice();
@@ -463,14 +685,16 @@ impl Game {
             neighbor_tiles[index] = Some(&tiles[ni as usize]);
         }
         let is_water = self.rules.is_water(tile);
-        let vietnam_feature =
-            matches!(tile.feature.as_deref(), Some("forest" | "jungle" | "marsh"));
+        let vietnam_feature = tile
+            .feature
+            .is_some_and(|f| f == names.forest || f == names.jungle || f == names.marsh);
         let has_adjacent_land = is_water
             && nslice
                 .iter()
                 .any(|&ni| !self.rules.is_water(&tiles[ni as usize]));
         let mut has_adjacent_city: Option<bool> = None;
         let mut districts_nearby: Option<NeighborDistricts> = None;
+        let mut neighbor_summary: Option<NeighborAdjacencySummary> = None;
         for (index, entry) in districts.iter().copied().enumerate() {
             if vietnam && entry.specialty && !vietnam_feature {
                 continue;
@@ -478,8 +702,8 @@ impl Game {
             let fits = match entry.placement {
                 SettlementPlacement::CoastOrWaterPark => {
                     is_water
-                        && matches!(tile.terrain.as_str(), "coast" | "lake")
-                        && tile.feature.as_deref() != Some("reef")
+                        && (tile.terrain == names.coast || tile.terrain == names.lake)
+                        && tile.feature != Some(names.reef)
                         && has_adjacent_land
                 }
                 SettlementPlacement::FlatLand => !is_water && !tile.hills,
@@ -497,7 +721,10 @@ impl Game {
                         })
                 }
                 SettlementPlacement::Forest => {
-                    !is_water && matches!(tile.feature.as_deref(), Some("forest" | "jungle"))
+                    !is_water
+                        && tile
+                            .feature
+                            .is_some_and(|f| f == names.forest || f == names.jungle)
                 }
                 SettlementPlacement::VietnamFeature => !is_water && vietnam_feature,
                 SettlementPlacement::Never => false,
@@ -510,16 +737,21 @@ impl Game {
             let nearby = *districts_nearby.get_or_insert_with(|| {
                 self.neighbor_districts_indexed(pid, gaul, nslice, tiles, assume)
             });
+            let summary = neighbor_summary.get_or_insert_with(|| {
+                NeighborAdjacencySummary::from_neighbors(&neighbor_tiles, names)
+            });
+            let start = entry.adj_start as usize;
+            let end = start + entry.adj_len as usize;
             visit(
                 index,
-                self.district_adjacency_with_neighbors(
-                    entry.district,
-                    tile.pos,
-                    Some(assume),
-                    None,
-                    entry.family,
+                self.district_adjacency_unowned_fast(
+                    tile,
+                    &adj_rules[start..end],
+                    multi_yields,
+                    summary,
                     &neighbor_tiles,
-                    Some(nearby),
+                    nearby,
+                    assume,
                 ),
             );
         }
@@ -649,20 +881,29 @@ impl Game {
     }
 
     fn tile_could_hold_a_district(&self, tile: &crate::world::Tile) -> bool {
+        self.tile_could_hold_a_district_with_names(tile, AdjacencyNames::get())
+    }
+
+    #[inline]
+    fn tile_could_hold_a_district_with_names(
+        &self,
+        tile: &crate::world::Tile,
+        names: &AdjacencyNames,
+    ) -> bool {
         if tile.flooded
             || tile.district.is_some()
             || tile.district_foundation.is_some()
             || tile.wonder.is_some()
-            || tile.improvement.as_deref() == Some("national_park")
+            || tile.improvement == Some(names.national_park)
             || tile.owner_city.is_some()
             || !self.rules.is_passable(tile)
         {
             return false;
         }
-        if tile.feature.as_ref().is_some_and(|feature| {
+        if tile.feature.is_some_and(|feature| {
             self.rules
                 .features
-                .get(feature.as_str())
+                .get_interned(feature)
                 .is_some_and(|spec| spec.natural_wonder)
         }) {
             return false;
