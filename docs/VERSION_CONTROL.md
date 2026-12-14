@@ -458,6 +458,15 @@ week is refused until the body says `Supersedes: #N`. Fix the body with
 them: the overlap with other open PRs, and who GitHub would credit for the
 commits.
 
+**Never fetch with `--depth` in a clone you work in.** One
+`git fetch --depth=1 origin <commit>` of a commit that is already on `main`
+cuts the history of the whole clone at that commit, for every worktree that
+shares it and without a word: `git log`, `blame` and `merge-base` stop there,
+and every older line reads as that commit's. The gate's workflows fetch source
+revisions that way in a clone made for one run; copy the command without the
+`--depth`. `start` and `ship` mend a clone it has happened to when the history
+is still on disk (`mend_cut_history`), and say so.
+
 The same rule binds every agent and person: **while a PR's checks are in
 flight, do not push to it, merge `main` into it, or edit its body.** Each of
 those restarts the gate and, at fleet velocity, everyone else's merges too.
