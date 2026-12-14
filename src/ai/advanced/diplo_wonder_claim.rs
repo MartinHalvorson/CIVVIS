@@ -267,6 +267,58 @@ impl AdvancedAi {
                 || points >= SCIENCE_SEAT_WONDER_POINTS)
     }
 
+    /// Producible Diplomatic-point wonders for `cid` matching `want_wonder`,
+    /// mirroring `Game::producible_items`'s wonder loop without enumerating
+    /// every unit, building, non-diplomatic wonder, project, and district.
+    fn diplo_wonder_items(
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        mut want_wonder: impl FnMut(&Name, f64) -> bool,
+    ) -> Vec<(Item, f64)> {
+        let refused = g.blocked_wonders.get(&cid);
+        let host_sites = g.host_wonder_sites.get(&cid);
+        let mut out = Vec::new();
+        for (name, spec) in &g.rules.wonders {
+            let points = spec
+                .effects
+                .get("diplomatic_victory_points")
+                .copied()
+                .unwrap_or(0.0);
+            if points <= 0.0
+                || !want_wonder(name, points)
+                || g.host_unavailable_wonders.contains(name)
+            {
+                continue;
+            }
+            let has_host_sites = host_sites
+                .and_then(|by_wonder| by_wonder.get(name))
+                .is_some_and(|sites| !sites.is_empty());
+            let unlocked = spec
+                .tech
+                .as_ref()
+                .is_none_or(|tech| g.players[pid].techs.contains(tech))
+                && spec
+                    .civic
+                    .as_ref()
+                    .is_none_or(|civic| g.players[pid].civics.contains(civic));
+            if !has_host_sites
+                && (refused.is_some_and(|blocked| blocked.contains(name)) || !unlocked)
+            {
+                continue;
+            }
+            let mut sites = g.wonder_sites(cid, name.as_str());
+            sites.sort();
+            for pos in sites.into_iter().take(2) {
+                let item = Item::Wonder { wonder: *name, pos };
+                if g.can_produce(pid, cid, &item) {
+                    out.push((item, points));
+                }
+            }
+        }
+        out
+    }
+
     /// The Diplomatic-point wonder `cid` would claim: its points and build
     /// turns. `None` with the gene off, for another target, a threatened or
     /// struck city, or nothing it can finish in [`DIPLO_WONDER_MAX_TURNS`].
@@ -277,8 +329,6 @@ impl AdvancedAi {
         cid: u32,
         plan: &StrategicPlan,
     ) -> Option<(Item, f64, f64)> {
-        // One memo for the whole sweep; see `Game::query_memo`.
-        let _memo = g.query_memo();
         if !self.diplo_wonder_claim_on(g) {
             return None;
         }
@@ -291,6 +341,15 @@ impl AdvancedAi {
             return None;
         }
         let refused = g.blocked_wonders.get(&cid);
+        let candidates = Self::diplo_wonder_items(g, pid, cid, |wonder, points| {
+            !refused.is_some_and(|blocked| blocked.contains(wonder))
+                && self.diplo_wonder_wanted(g, wonder, points)
+        });
+        if candidates.is_empty() {
+            return None;
+        }
+        // One memo for the remaining yield and finisher checks; see `Game::query_memo`.
+        let _memo = g.query_memo();
         // `diplo-seat-statue-is-the-finisher`: a finisher held at its last
         // turn is not offered, here or in another city of ours, and one not
         // yet that close is claimed past the 30-turn bar. Nothing is held and
@@ -308,22 +367,10 @@ impl AdvancedAi {
             .turn_limit()
             .map_or(f64::INFINITY, |limit| limit.saturating_sub(g.turn) as f64);
         let production = g.city_yields(cid).production.max(0.5);
-        g.producible_items(pid, cid)
+        candidates
             .into_iter()
-            .filter_map(|item| {
-                let Item::Wonder { wonder, .. } = &item else {
-                    return None;
-                };
-                if refused.is_some_and(|blocked| blocked.contains(wonder))
-                    || g.host_unavailable_wonders.contains(wonder)
-                {
-                    return None;
-                }
+            .filter_map(|(item, points)| {
                 if held.iter().any(|kept| same_wonder(kept, &item)) {
-                    return None;
-                }
-                let points = diplomatic_points(g, &item);
-                if !self.diplo_wonder_wanted(g, wonder, points) {
                     return None;
                 }
                 let turns = g.host_production_turns(cid, &item).unwrap_or_else(|| {
@@ -405,21 +452,19 @@ impl AdvancedAi {
         if !self.diplo_finisher_on(g) {
             return None;
         }
-        // One memo for the whole sweep; see `Game::query_memo`.
-        let _memo = g.query_memo();
         let city = g.cities.get(&cid)?;
         if city.owner != pid {
             return None;
         }
+        let candidates =
+            Self::diplo_wonder_items(g, pid, cid, |_, points| points >= DIPLO_FINISHER_POINTS);
+        if candidates.is_empty() {
+            return None;
+        }
+        // One memo for the yield and cost lookups; see `Game::query_memo`.
+        let _memo = g.query_memo();
         let production = g.city_yields(cid).production.max(0.5);
-        g.producible_items(pid, cid).into_iter().find_map(|item| {
-            if !matches!(item, Item::Wonder { .. }) {
-                return None;
-            }
-            let points = diplomatic_points(g, &item);
-            if points < DIPLO_FINISHER_POINTS {
-                return None;
-            }
+        candidates.into_iter().find_map(|(item, points)| {
             let turns = g.host_production_turns(cid, &item).unwrap_or_else(|| {
                 let remaining =
                     g.item_cost_for_city(pid, cid, &item) - g.item_invested_production(cid, &item);
@@ -432,14 +477,21 @@ impl AdvancedAi {
     /// The fewest turns any city of ours needs for the wonder `item` names,
     /// whatever its queue holds this turn.
     fn diplo_finisher_soonest(&self, g: &Game, pid: usize, item: &Item) -> Option<f64> {
+        let Item::Wonder { wonder: target, .. } = item else {
+            return None;
+        };
+        let _memo = g.query_memo();
         g.player_city_ids(pid)
             .into_iter()
             .flat_map(|cid| {
+                let offers = Self::diplo_wonder_items(g, pid, cid, |name, _| name == target);
+                if offers.is_empty() {
+                    return Vec::new();
+                }
                 let production = g.city_yields(cid).production.max(0.5);
-                g.producible_items(pid, cid)
+                offers
                     .into_iter()
-                    .filter(|offer| same_wonder(offer, item))
-                    .map(move |offer| {
+                    .map(move |(offer, _)| {
                         g.host_production_turns(cid, &offer).unwrap_or_else(|| {
                             let remaining = g.item_cost_for_city(pid, cid, &offer)
                                 - g.item_invested_production(cid, &offer);
