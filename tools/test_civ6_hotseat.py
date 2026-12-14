@@ -228,7 +228,9 @@ class HotseatInstallTest(unittest.TestCase):
         config = hotseat.hotseat_config(game_args(), Path("/tmp/r"), Path("/tmp/r/o.sqlite"))
         out = self.install(config)
         tree = ET.parse(out / "CivvisControl.modinfo")
-        self.assertIn(install.QUICK_DEALS_MOD_ID, {m.get("id") for m in tree.findall("References/Mod")})
+        refs = {m.get("id") for m in tree.findall("References/Mod")}
+        self.assertIn(install.QUICK_DEALS_MOD_ID, refs)
+        self.assertIn(install.BETTER_TRADE_SCREEN_MOD_ID, refs)
         wrapper = f"{install.QUICK_DEALS_COMPAT}.lua"
         terms = f"{install.QUICK_DEALS_TERMS}.lua"
         self.assertEqual(
