@@ -1,7 +1,13 @@
 # Added to the native host's resolved treatments for the assigned Science lane.
-# Tuned via paired-seed cross-lane ablation (Stage 1: 16 seeds/rung; Stage 2
-# out-of-sample: 32 fresh seeds/rung across Immortal & Deity, Science +15/-3,
-# p=0.0075, Deity Science 3/32 -> 10/32, t100 Prod 111.5 -> 139.0).
+# Tuned via paired-seed cross-lane ablation:
+# - 2026-12-13 baseline: Stage 2 out-of-sample 32 fresh seeds/rung across
+#   Immortal & Deity, Science +15/-3, p=0.0075, Deity Science 3/32 -> 10/32,
+#   t100 Prod 111.5 -> 139.0.
+# - 2026-12-14 wave 1: added `science-gold-buys-the-library`,
+#   `science-victory-drive-2`, and `spaceport-above-the-sea` (zero family
+#   conflicts with `deploy/live-force-on.txt`). Strictly out-of-sample over 96
+#   fresh paired calibrated seeds (64 Deity + 32 Immortal): +14/-7 = +7
+#   (+7.3 pp, 0 elim regression; Deity 20/64 -> 23/64, Immortal 21/32 -> 25/32).
 #
 # Drops `campus-claims-the-free-slot-2` (P(>0)=1.0%, -0.87pp, hurt Science in
 # 2026-12-13 Elo study) and arms the Space Race / power-grid / research ladder
@@ -9,6 +15,7 @@
 # pay their off-lane cost.
 
 # Science pace, research ladder, and allies.
+science-gold-buys-the-library
 science-heads-keep-their-queue
 science-ladder-reads-the-clock
 science-ladder-takes-the-merchant-republic
@@ -16,6 +23,7 @@ science-lane-outlasts-the-futile-counter
 science-power-buys-fuel
 science-seat-allies
 science-specializes-earlier
+science-victory-drive-2
 
 # Campuses, power grid, and Research Labs.
 campus-above-the-sea
@@ -37,6 +45,7 @@ launch-pad-holds-its-queue
 satellite-holds-the-pad
 space-city-leans-on-production
 space-people-call-the-projects
+spaceport-above-the-sea
 trade-production-to-launch
 
 # Diplomatic fallback on tables that leave Diplomatic Victory on.
