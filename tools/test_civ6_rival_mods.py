@@ -80,8 +80,8 @@ class RegistryTest(unittest.TestCase):
         # (1710250960) is its author's v3.2.8 in the Workshop change notes;
         # Real Strategy's commit is its v2.3.1; the others number no release.
         labels = {name: mod.label for name, mod in rival_mods.REGISTRY.items()}
-        self.assertEqual((labels["rhai"], labels["real-strategy"], labels["ai-plus"]),
-                         ("RHAI v3.2.8", "Real Strategy v2.3.1", "AI+ (2019-03-15)"))
+        self.assertEqual((labels["rhai"], labels["rhai-5"], labels["real-strategy"], labels["ai-plus"]),
+                         ("RHAI v3.2.8", "RHAI v5.222 Beta", "Real Strategy v2.3.1", "AI+ (2019-03-15)"))
         self.assertEqual(len(set(labels.values())), len(labels), "two mods share a name")
         for mod in rival_mods.REGISTRY.values():
             with self.subTest(mod.name):
@@ -94,6 +94,8 @@ class RegistryTest(unittest.TestCase):
         sys.path.insert(0, str(HERE.parent / "beta"))
         import elo_page  # noqa: E402
         self.assertEqual(elo_page.MODS, {name: rival_mods.REGISTRY[name].label for name in elo_page.MODS})
+        self.assertTrue({"rhai", "rhai-5"} <= set(elo_page.MODS))
+        self.assertTrue({"rhai", "rhai-5"} <= set(elo_page.MODS_LISTED))
 
     def test_real_strategy_is_registered_at_its_last_release(self) -> None:
         mod = rival_mods.REGISTRY["real-strategy"]
