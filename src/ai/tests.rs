@@ -9879,13 +9879,12 @@ fn naval_recon_early_exit_agrees_with_the_full_walk() {
     let mut agreed_false = 0usize;
     for seed in [11_u64, 4_531, 90_210, 7_310_002] {
         let mut g = Game::new_full(2, 30, 18, seed, 300, 0, false);
+        std::sync::Arc::make_mut(&mut g.rules).enable_unknown_terrain();
         g.current = 0;
-        // Three exploration stages, because the frontier half of the
-        // predicate is the only one that can flip from more knowledge:
-        // blind, partly charted, and fully charted (where every walk must
-        // run to exhaustion and return `false`).
+        // Blind, partly charted, fully charted (the exhausting case), then
+        // patches of fog on a mirror where all known water is explored.
         let all: Vec<Pos> = g.map.tiles.keys().copied().collect();
-        for stage in 0..3 {
+        for stage in 0..4 {
             g.players[0].explored.clear();
             match stage {
                 1 => {
@@ -9895,12 +9894,16 @@ fn naval_recon_early_exit_agrees_with_the_full_walk() {
                         }
                     }
                 }
-                2 => {
+                2 | 3 => {
                     for pos in &all {
                         g.players[0].explored.insert(*pos);
                     }
-                    for tile in g.map.tiles.values_mut() {
-                        if g.rules.is_unknown(tile) {
+                    for (i, tile) in g.map.tiles.values_mut().enumerate() {
+                        if stage == 3 && i % 17 == 0 {
+                            tile.terrain = crate::name!("unknown");
+                            tile.assumed_navigable = i % 2 == 0;
+                            tile.assumed_traversable = false;
+                        } else if g.rules.is_unknown(tile) {
                             tile.terrain = crate::name!("grassland");
                         }
                     }
@@ -9961,6 +9964,32 @@ fn naval_recon_early_exit_agrees_with_the_full_walk() {
         agreed_false > 0,
         "every start charted; the exhausting walk was never compared"
     );
+}
+
+#[test]
+fn naval_chart_keeps_the_fog_on_the_shore_and_the_two_inlets_separate() {
+    let mut g = Game::new_full(2, 30, 18, 4_531, 300, 0, false);
+    std::sync::Arc::make_mut(&mut g.rules).enable_unknown_terrain();
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        g.players[0].explored.insert(tile.pos);
+    }
+    let at = |col| crate::hex::offset_to_axial(col, 8);
+    for col in [4, 5, 12, 13] {
+        g.map.tiles.get_mut(&at(col)).unwrap().terrain = crate::name!("coast");
+    }
+    let fog = g.map.tiles.get_mut(&at(14)).unwrap();
+    fog.terrain = crate::name!("unknown");
+    fog.assumed_navigable = true;
+    fog.assumed_traversable = false;
+    let mut charts = super::naval::WaterwayCharts::new(&g, 0);
+    // Only the union has four tiles and a frontier. Revisiting either
+    // inlet must give its own answer even after that early exit.
+    assert!(charts.can_chart_from(&g, [at(4), at(12)]));
+    assert!(!charts.can_chart_from(&g, [at(13), at(12), at(13)]));
+    assert!(!charts.can_chart_from(&g, [at(5)]));
+    assert!(charts.can_chart_from(&g, [at(13), at(5)]));
 }
 
 #[test]
