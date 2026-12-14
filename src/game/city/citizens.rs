@@ -484,7 +484,11 @@ impl Game {
                     yields.gold += building.effects.get_name(citizen_gold).unwrap_or(0.0);
                     yields.science += building.effects.get_name(citizen_science).unwrap_or(0.0);
                     yields.culture += building.effects.get_name(citizen_culture).unwrap_or(0.0);
-                    yields.faith += building.effects.get("citizen_faith").copied().unwrap_or(0.0);
+                    yields.faith += building
+                        .effects
+                        .get("citizen_faith")
+                        .copied()
+                        .unwrap_or(0.0);
                 }
                 if building.worship_belief.is_some() {
                     yields.faith += 1.0;
