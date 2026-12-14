@@ -59,43 +59,42 @@ impl Game {
     }
 
     fn decision_view_with_sight(&self, pid: usize, visible: &impl SightSet) -> Self {
-        let mut view = self.player_decision_view_inner(pid, visible);
+        let (mut view, foreign_spaceports) = self.player_decision_view_inner(pid, visible);
         // Espionage checks the city's districts, not just its map tiles.
         // Restore only pads already on the redacted map with a known parent
         // city. Neither a hidden city nor a pad under unexplored fog is read.
-        let mut invalidated_rivals: Vec<(u32, usize)> = Vec::new();
-        for tile in view.map.tiles.values() {
-            let Some(kind) = tile
-                .district
-                .filter(|kind| *kind == crate::name!("spaceport"))
-            else {
-                continue;
-            };
-            if let Some(city) = tile.owner_city.and_then(|cid| view.cities.get_mut(&cid)) {
-                if city.owner != pid {
+        if !foreign_spaceports.is_empty() {
+            let spaceport = crate::name!("spaceport");
+            let mut invalidated_rivals: Vec<(u32, usize)> = Vec::new();
+            for (cid, pos) in foreign_spaceports {
+                if let Some(city) = view.cities.get_mut(&cid) {
                     let had = city
                         .districts
                         .iter()
-                        .any(|(d, p)| *d == kind && *p == tile.pos);
-                    city.districts.insert(kind, tile.pos);
+                        .any(|(d, p)| *d == spaceport && *p == pos);
+                    city.districts.insert(spaceport, pos);
                     if !had {
                         invalidated_rivals.push((city.id, city.owner));
                     }
                 }
             }
-        }
-        if !invalidated_rivals.is_empty() {
-            let mut rival = view.query_memo.rival_yields.borrow_mut();
-            for (cid, owner) in invalidated_rivals {
-                rival.yields.remove(&cid);
-                rival.plans.remove(&cid);
-                rival.luxuries.remove(&owner);
+            if !invalidated_rivals.is_empty() {
+                let mut rival = view.query_memo.rival_yields.borrow_mut();
+                for (cid, owner) in invalidated_rivals {
+                    rival.yields.remove(&cid);
+                    rival.plans.remove(&cid);
+                    rival.luxuries.remove(&owner);
+                }
             }
         }
         view
     }
 
-    fn player_decision_view_inner(&self, pid: usize, visible: &impl SightSet) -> Self {
+    fn player_decision_view_inner(
+        &self,
+        pid: usize,
+        visible: &impl SightSet,
+    ) -> (Self, Vec<(u32, Pos)>) {
         let viewers = self.visibility_viewers(pid);
         // What each hex was last seen as across every viewer's memory: the
         // newest sighting, a later viewer winning a tie. With one viewer —
@@ -126,9 +125,26 @@ impl Game {
                 None => personal(pos),
             }
         };
+        let unrevealed_resources: Vec<Name> = self
+            .rules
+            .resources
+            .iter()
+            .filter(|(_, spec)| {
+                (spec.tech.is_some() || spec.civic.is_some())
+                    && !self.unlocked(pid, &spec.tech, &spec.civic)
+            })
+            .map(|(&name, _)| name)
+            .collect();
+        let resource_hidden = |r: Name| {
+            (!unrevealed_resources.is_empty() && unrevealed_resources.contains(&r))
+                || !self.rules.resources.contains_key(r)
+        };
         let mut remembered = BTreeMap::new();
         for &viewer in &viewers {
             for (id, city) in &self.players[viewer].remembered_cities {
+                if city.owner == pid || visible.sees_tile(city.pos) {
+                    continue;
+                }
                 if remembered
                     .get(id)
                     .is_none_or(|old: &RememberedCity| city.seen_turn >= old.seen_turn)
@@ -137,15 +153,17 @@ impl Game {
                 }
             }
         }
-        for city in self.cities.values().filter(|c| visible.sees_tile(c.pos)) {
+        for city in self
+            .cities
+            .values()
+            .filter(|c| c.owner != pid && visible.sees_tile(c.pos))
+        {
             remembered.insert(city.id, self.remember_city_for_viewer(city, pid, visible));
         }
         // A fort can be seen while its center stays under fog.
         for memory in remembered.values_mut() {
             self.refresh_defending_district_memory(memory, visible);
         }
-        remembered
-            .retain(|id, city| !visible.sees_tile(city.pos) || self.city_at(city.pos) == Some(*id));
         let mut view = self.clone();
         view.observed_settlement_loyalty = self
             .observed_settlement_loyalty
@@ -155,53 +173,75 @@ impl Game {
         view.rules = self.rules_with_unknown_terrain();
         // The chooser exposes which pantheons remain available, including
         // those taken by unmet civilizations, without exposing their owners.
-        Arc::make_mut(&mut view.blocked_pantheons).extend(
-            self.players
-                .iter()
-                .filter_map(|p| p.pantheon.as_deref())
-                .map(Name::new),
-        );
+        if self
+            .players
+            .iter()
+            .filter_map(|p| p.pantheon.as_deref())
+            .any(|p| !view.blocked_pantheons.contains(&Name::new(p)))
+        {
+            Arc::make_mut(&mut view.blocked_pantheons).extend(
+                self.players
+                    .iter()
+                    .filter_map(|p| p.pantheon.as_deref())
+                    .map(Name::new),
+            );
+        }
         // Redacting a copy preserves its tile order. Read the corresponding
         // sight bit directly, including when a hand-built grid has holes.
+        let mut tile_wonders: Vec<Name> = Vec::new();
+        let unknown_terrain = crate::name!("unknown");
         for (index, tile) in view.map.tiles.values_mut().enumerate() {
+            if let Some(wonder) = tile.wonder {
+                tile_wonders.push(wonder);
+            }
             let pos = tile.pos;
             if visible.sees_index(index, pos) {
                 // Strategic resources below our discovery technology must not
                 // become visible merely because the model knows their type.
                 if let Some(resource) = tile.resource {
-                    if !self.resource_visible_to(pid, resource) {
+                    if resource_hidden(resource) {
                         tile.resource = None;
                     }
                 }
             } else if let Some(known) = known(&pos) {
-                *tile = known.tile.clone();
+                *tile = known.tile;
+                if let Some(resource) = tile.resource {
+                    if resource_hidden(resource) {
+                        tile.resource = None;
+                    }
+                }
             } else {
                 *tile = Tile::new(pos);
-                tile.terrain = crate::name!("unknown");
+                tile.terrain = unknown_terrain;
                 // A probe is an assumption, never knowledge of hidden terrain.
             }
         }
+        let mut foreign_units: Vec<u32> = Vec::new();
         view.units.retain(|id, unit| {
-            unit.owner == pid || (visible.sees_tile(unit.pos) && self.unit_visible_to(*id, pid))
+            if unit.owner == pid {
+                true
+            } else if visible.sees_tile(unit.pos) && self.unit_visible_to(*id, pid) {
+                foreign_units.push(*id);
+                true
+            } else {
+                false
+            }
         });
-        for unit in view.units.values_mut().filter(|unit| unit.owner != pid) {
-            // Seeing a unit is not access to its owner's investment ledger,
-            // training infrastructure, levy expiry, or hidden escort handle.
-            unit.damage_dealt = 0;
-            unit.production_cost = 0.0;
-            unit.xp_bonus_pct = 0.0;
-            unit.free_upkeep = false;
-            unit.extra_first_promotion = false;
-            unit.linked_to = None;
-            unit.levied_from = None;
-            unit.levied_until = 0;
+        for id in foreign_units {
+            if let Some(unit) = view.units.get_mut(&id) {
+                // Seeing a unit is not access to its owner's investment ledger,
+                // training infrastructure, levy expiry, or hidden escort handle.
+                unit.damage_dealt = 0;
+                unit.production_cost = 0.0;
+                unit.xp_bonus_pct = 0.0;
+                unit.free_upkeep = false;
+                unit.extra_first_promotion = false;
+                unit.linked_to = None;
+                unit.levied_from = None;
+                unit.levied_until = 0;
+            }
         }
-        let own_cities: BTreeSet<u32> = self
-            .cities
-            .values()
-            .filter(|c| c.owner == pid)
-            .map(|c| c.id)
-            .collect();
+        let own_cities = self.player_city_ids(pid);
         // Owners can read their city's total loyalty rate even when the
         // population producing its pressure is outside their observations.
         // Capture that readback before removing hidden cities and rival data.
@@ -231,9 +271,9 @@ impl Game {
             .cities
             .values()
             .flat_map(|city| city.wonders.keys().copied())
-            .chain(self.map.tiles.values().filter_map(|tile| tile.wonder));
+            .chain(tile_wonders);
         Arc::make_mut(&mut view.host_unavailable_wonders).extend(built_anywhere);
-        for city in remembered.values().filter(|c| c.owner != pid) {
+        for city in remembered.values() {
             view.cities.insert(city.id, public_city(city));
             Arc::make_mut(&mut view.observed_city_max_wall_hp).insert(city.id, city.wall_max);
             if visible.sees_tile(city.pos) {
@@ -241,25 +281,57 @@ impl Game {
                     .insert(city.id, self.city_strength(city.id));
             }
         }
-        // Only revealed map placements enter a foreign city's public roster.
-        // This also lets a seen fort protect its garrison on the decision board.
-        for tile in view.map.tiles.values() {
-            let Some(city) = tile.owner_city.and_then(|cid| view.cities.get_mut(&cid)) else {
+        // Only revealed map placements enter a foreign city's public roster,
+        // and a visible border does not disclose its hidden city's location.
+        // Fuse both passes and capture foreign spaceports for post-calibration
+        // espionage visibility.
+        let spaceport = crate::name!("spaceport");
+        let encampment = crate::name!("encampment");
+        let mut foreign_spaceports: Vec<(u32, Pos)> = Vec::new();
+        for tile in view.map.tiles.values_mut() {
+            let Some(cid) = tile.owner_city else {
                 continue;
             };
-            if city.owner != pid {
-                if let Some(kind) = tile.district.filter(|kind| {
-                    self.district_has_defenses(*kind)
-                        && !self.district_is_family(*kind, crate::name!("encampment"))
-                }) {
-                    city.districts.insert(kind, tile.pos);
+            if let Some(city) = view.cities.get(&cid) {
+                if city.owner != pid {
+                    if let Some(kind) = tile.district {
+                        if kind == spaceport {
+                            foreign_spaceports.push((cid, tile.pos));
+                        }
+                        if self.district_has_defenses(kind)
+                            && !self.district_is_family(kind, encampment)
+                        {
+                            if let Some(city_mut) = view.cities.get_mut(&cid) {
+                                city_mut.districts.insert(kind, tile.pos);
+                            }
+                        }
+                    }
+                }
+            } else {
+                let owner = if visible.sees_tile(tile.pos) {
+                    self.cities.get(&cid).map(|c| c.owner)
+                } else {
+                    known(&tile.pos).and_then(|remembered| remembered.owner)
+                };
+                tile.owner_city = None;
+                if let Some(owner) = owner.filter(|owner| *owner != pid) {
+                    let host = Arc::make_mut(&mut view.host);
+                    if !self.players[owner].is_minor && !self.players[owner].is_barbarian {
+                        host.unseen_major_borders.insert(tile.pos);
+                    }
+                    if !self.is_at_war(pid, owner) && !self.has_open_borders(pid, owner) {
+                        host.closed_borders.insert(tile.pos);
+                    }
                 }
             }
         }
         let foreign: Vec<_> = view
             .cities
             .values()
-            .filter(|city| city.owner != pid)
+            .filter(|city| {
+                city.owner != pid
+                    && (!city.districts.is_empty() || !city.defending_districts.is_empty())
+            })
             .map(|city| city.id)
             .collect();
         for cid in foreign {
@@ -277,35 +349,12 @@ impl Game {
                 })
                 .map(|city| city.owner),
         );
-        // A visible border does not disclose its city's location. Preserve
-        // the passage/loyalty constraint without a dangling city reference.
-        for tile in view.map.tiles.values_mut() {
-            if tile
-                .owner_city
-                .is_some_and(|id| !view.cities.contains_key(&id))
-            {
-                let owner = if visible.sees_tile(tile.pos) {
-                    tile.owner_city
-                        .and_then(|id| self.cities.get(&id))
-                        .map(|c| c.owner)
-                } else {
-                    known(&tile.pos).and_then(|remembered| remembered.owner)
-                };
-                tile.owner_city = None;
-                if let Some(owner) = owner.filter(|owner| *owner != pid) {
-                    if !self.players[owner].is_minor && !self.players[owner].is_barbarian {
-                        Arc::make_mut(&mut view.host)
-                            .unseen_major_borders
-                            .insert(tile.pos);
-                    }
-                    if !self.is_at_war(pid, owner) && !self.has_open_borders(pid, owner) {
-                        Arc::make_mut(&mut view.host)
-                            .closed_borders
-                            .insert(tile.pos);
-                    }
-                }
-            }
-        }
+        let met_minors: Vec<usize> = self
+            .players
+            .iter()
+            .filter(|minor| minor.is_minor && !minor.is_barbarian && self.has_met(pid, minor.id))
+            .map(|minor| minor.id)
+            .collect();
         for other in 0..view.players.len() {
             if other == pid {
                 continue;
@@ -338,15 +387,11 @@ impl Game {
                 // Rival governors stay private; copying raw placements would
                 // erase their public bonus, invent ties and lose derived wars.
                 // Enumerate minors: Puppeteer can contribute without a raw row.
-                player.envoys = self
-                    .players
+                player.envoys = met_minors
                     .iter()
-                    .filter(|minor| {
-                        minor.is_minor && !minor.is_barbarian && self.has_met(pid, minor.id)
-                    })
-                    .filter_map(|minor| {
-                        let count = self.envoys_at(other, minor.id);
-                        (count > 0).then_some((minor.id, count))
+                    .filter_map(|&minor| {
+                        let count = self.envoys_at(other, minor);
+                        (count > 0).then_some((minor, count))
                     })
                     .collect();
                 player.dvp = source.dvp;
@@ -464,22 +509,18 @@ impl Game {
         for city in view.cities.values() {
             view.city_by_pos.insert(&view.map.tiles, city.pos, city.id);
         }
-        // Unrevealed resources are hidden even on remembered terrain.
-        for tile in view.map.tiles.values_mut() {
-            if tile
-                .resource
-                .is_some_and(|r| !self.resource_visible_to(pid, r))
-            {
-                tile.resource = None;
-            }
-        }
-        for tile in view.players[pid].remembered_tiles.values_mut() {
-            if tile
-                .tile
-                .resource
-                .is_some_and(|r| !self.resource_visible_to(pid, r))
-            {
-                tile.tile.resource = None;
+        // Unrevealed resources are hidden even on remembered terrain. Check
+        // read-only first so we do not detach `view.players[pid]` and deep-clone
+        // its entire `remembered_tiles` BTreeMap when nothing needs redaction.
+        if self.players[pid]
+            .remembered_tiles
+            .values()
+            .any(|tile| tile.tile.resource.is_some_and(resource_hidden))
+        {
+            for tile in view.players[pid].remembered_tiles.values_mut() {
+                if tile.tile.resource.is_some_and(resource_hidden) {
+                    tile.tile.resource = None;
+                }
             }
         }
         view.grow_player_frontier(6);
@@ -602,7 +643,7 @@ impl Game {
             view.query_memo.keeps_rival_yields.set(false);
             view.query_memo.keeps_own_yields.set(false);
         }
-        view
+        (view, foreign_spaceports)
     }
 
     /// A met rival's two public rates. Keep the same order on both boards

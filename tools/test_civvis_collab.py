@@ -237,6 +237,17 @@ class ShipResumeTests(unittest.TestCase):
         patches["elapsed"] = clock[0]
         return patches
 
+    def test_what_the_overwrite_guard_would_refuse_stops_ship_before_anything_is_sent(self):
+        refusal = "the overwrite guard refuses this: deletes 30 recent lines from #1109"
+        with mock.patch.object(collab, "ship_overwrite_errors", return_value=[refusal]):
+            calls = self.run_ship(draft=True, expected_error="deletes 30 recent lines from #1109")
+        self.assertEqual(calls["elapsed"], 0)
+        commands = [c.args[0] for c in calls["run"].call_args_list]
+        self.assertFalse(any(c[:3] == ("gh", "pr", "ready") for c in commands), commands)
+        self.assertFalse(any(c.args[1:2] == ("push",) for c in calls["git"].call_args_list))
+        calls["merge_current_main"].assert_not_called()
+        calls["wait_for_pr_head"].assert_not_called()
+
     def test_what_the_required_check_would_refuse_stops_ship_before_anything_is_sent(self):
         """Not marked ready, not pushed, not merged with `main`: the check
         never runs on it, and the answer comes in the time it takes to ask."""
@@ -607,16 +618,22 @@ class FreshnessTests(unittest.TestCase):
                 mock.patch.object(collab, "install_push_guard"), \
                 mock.patch.object(collab, "install_managed_services"), \
                 mock.patch.object(collab, "refresh_repository") as refresh, \
+                mock.patch.object(collab, "mend_cut_history") as mend, \
                 mock.patch.object(sys, "stderr"):
             args = ["start", "publish-continuous-batch", "--machine", "machine",
                     "--agent", "publisher", "--parent", directory, "--path", "report.json"]
             refresh.return_value = {"fetch_error": "cannot lock ref"}
             self.assertEqual(collab.main(args), collab.StartSyncError.exit_code)
             self.assertFalse(any("worktree" in call.args for call in git.call_args_list))
+            # A clone that could not be synchronized is not mended either:
+            # which commits are `main`'s is what the fetch says.
+            mend.assert_not_called()
             refresh.return_value = {}
             git.side_effect = ["machine", collab.CommandError("cannot lock ref")]
             self.assertEqual(collab.main(args), 2)
             self.assertEqual(git.call_args.args[1:3], ("worktree", "add"))
+            # Mended once, in the clone, before the worktree is made from it.
+            mend.assert_called_once_with(Path(directory))
 
     def git(self, repo, *args):
         return subprocess.run(
@@ -2519,6 +2536,302 @@ class ShipAsksWhatTheRequiredCheckAsks(unittest.TestCase):
         self.assertGreaterEqual(len(said), 6, said)
         self.assertEqual(sorted(self.asked(text, changed=changed, subjects=subjects)),
                          sorted(set(said)))
+
+
+class ShipAsksTheOverwriteGuard(unittest.TestCase):
+    """The guard's check met 13 branches red in a day, each already marked
+    ready. It reads only what the worktree has, so `ship` asks it first."""
+
+    REFUSAL = ("::error title=overwrite-guard::deletes 30 recent lines from #1109 "
+               "(Add the lens panel (#1109)). If replacing that work is intended, add "
+               "'Supersedes: #1109' to the PR body; otherwise rebuild on top of it.")
+
+    def asked(self, *, source=0, guard="GUARD = 1\n", verdict=0, said="", body_text="the description"):
+        seen = {}
+
+        def run(argv, **kwargs):
+            if argv[0] == "git":
+                seen["read"] = (tuple(argv), kwargs)
+                return subprocess.CompletedProcess(argv, source, stdout=guard, stderr="")
+            seen["ran"] = (tuple(argv), kwargs)
+            tool, described = Path(argv[1]), Path(argv[argv.index("--body-file") + 1])
+            seen["tool"] = tool.read_text(encoding="utf-8")
+            seen["described"] = described.read_text(encoding="utf-8")
+            seen["beside"] = tool.parent == described.parent
+            seen["directory"] = tool.parent
+            return subprocess.CompletedProcess(argv, verdict, stdout=said, stderr="")
+
+        note = io.StringIO()
+        with patch.object(collab, "run", side_effect=run), contextlib.redirect_stderr(note):
+            errors = collab.ship_overwrite_errors(Path("/repo"), {"number": 9, "body": body_text})
+        return errors, seen, note.getvalue()
+
+    def test_mains_copy_of_the_guard_judges_this_branch_and_this_description(self):
+        errors, seen, note = self.asked()
+        self.assertEqual((errors, note), ([], ""))
+        self.assertEqual(seen["read"], (
+            ("git", "-C", "/repo", "show", "origin/main:tools/overwrite_guard.py"),
+            {"check": False}))
+        argv, kwargs = seen["ran"]
+        self.assertEqual(argv[0], sys.executable)
+        self.assertEqual(Path(argv[1]).name, "overwrite_guard.py")
+        self.assertEqual(argv[2:7], ("--base", "origin/main", "--head", "HEAD", "--body-file"))
+        self.assertEqual(kwargs, {"cwd": Path("/repo"), "check": False,
+                                  "timeout": collab.OVERWRITE_SECONDS})
+        # What ran is what `main` has, from a directory of its own that is
+        # gone afterwards; the branch's copy is never the judge.
+        self.assertEqual(seen["tool"], "GUARD = 1\n")
+        self.assertEqual(seen["described"], "the description")
+        self.assertTrue(seen["beside"])
+        self.assertFalse(seen["directory"].exists())
+        self.assertNotEqual(Path(argv[1]).resolve(),
+                            (Path(collab.__file__).parent / "overwrite_guard.py").resolve())
+
+    def test_a_refusal_is_said_in_the_guards_words_one_for_each(self):
+        other = self.REFUSAL.replace("#1109", "#2200").replace("30", "41")
+        errors, _, note = self.asked(verdict=1, said=f"base: origin/main\n{self.REFUSAL}\n{other}\n")
+        self.assertEqual(note, "")
+        self.assertEqual(len(errors), 2)
+        self.assertEqual(errors[0], "the overwrite guard refuses this: "
+                         + self.REFUSAL.split("::", 2)[2])
+        self.assertIn("add 'Supersedes: #2200' to the PR body", errors[1])
+        # A refusal in words this does not know is still a refusal.
+        errors, _, _ = self.asked(verdict=1, said="something new\n")
+        self.assertEqual(len(errors), 1)
+        self.assertIn("the overwrite guard refuses this", errors[0])
+        self.assertIn("tools/overwrite_guard.py", errors[0])
+
+    def test_a_guard_that_cannot_judge_is_left_to_its_check(self):
+        for code in (2, 124, -9):
+            with self.subTest(code=code):
+                errors, _, note = self.asked(verdict=code, said=self.REFUSAL)
+                self.assertEqual(errors, [])
+                self.assertIn(f"could not be asked here (exit {code})", note)
+                self.assertEqual(note.count("\n"), 1)
+
+    def test_a_guard_that_cannot_be_read_is_left_to_its_check(self):
+        for changes in ({"source": 128}, {"guard": ""}, {"guard": "  \n"}):
+            with self.subTest(**changes):
+                errors, seen, note = self.asked(**changes)
+                self.assertEqual((errors, note), ([], ""))
+                self.assertNotIn("ran", seen)
+
+    def test_a_description_with_nothing_in_it_is_an_empty_file(self):
+        self.assertEqual(self.asked(body_text=None)[1]["described"], "")
+
+    def test_ship_stops_on_it_and_says_every_reason_once(self):
+        request = dict(pr("agent/m4-air/codex-47/government-cleanup-20261213T203022Z-a31f",
+                          body(machine="m4-air") + "\n## What changed\n\nDone.\n"),
+                       state="OPEN", title="t")
+        refusal = "the overwrite guard refuses this: deletes 30 recent lines from #1109"
+        with patch.object(collab, "git", return_value=""), \
+                patch.object(collab, "ship_overwrite_errors", return_value=[refusal, refusal]) as guard:
+            errors = collab.ship_errors(Path("/repo"), request, request["headRefName"])
+        self.assertEqual(errors, [refusal])
+        guard.assert_called_once_with(Path("/repo"), request)
+
+    @unittest.skipUnless(shutil.which("git"), "no git here")
+    def test_the_real_guard_on_a_real_branch(self):
+        """A repository made here: `main` gained forty lines in a pull request
+        a moment ago, and this branch deletes them."""
+        def git(*args):
+            done = subprocess.run(
+                ["git", "-C", str(tree), "-c", "user.name=CIVVIS", "-c",
+                 "user.email=civvis@users.noreply.github.com", "-c", "commit.gpgsign=false",
+                 *args], capture_output=True, text=True, timeout=60)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            return done.stdout.strip()
+
+        with tempfile.TemporaryDirectory() as raw:
+            tree = Path(raw) / "tree"
+            (tree / "tools").mkdir(parents=True)
+            git("init", "-q", "-b", "main")
+            shutil.copy(Path(collab.__file__).parent / "overwrite_guard.py", tree / "tools")
+            (tree / "kept.txt").write_text("kept\n")
+            git("add", "-A")
+            git("commit", "-q", "-m", "Start")
+            (tree / "lens.txt").write_text("".join(f"lens line {n}\n" for n in range(40)))
+            git("add", "-A")
+            git("commit", "-q", "-m", "Add the lens panel (#1109)")
+            git("update-ref", "refs/remotes/origin/main", "HEAD")
+            git("checkout", "-q", "-b", "task")
+            (tree / "lens.txt").write_text("another design\n")
+            git("commit", "-q", "-am", "Replace the lens panel")
+
+            with contextlib.redirect_stderr(io.StringIO()) as note:
+                errors = collab.ship_overwrite_errors(tree, {"body": "## What changed\n\nA new lens.\n"})
+                self.assertEqual(len(errors), 1, errors)
+                self.assertIn("deletes 40 recent lines from #1109", errors[0])
+                self.assertIn("add 'Supersedes: #1109' to the PR body", errors[0])
+                # Saying so is what the guard asks, and then it is taken.
+                self.assertEqual(collab.ship_overwrite_errors(
+                    tree, {"body": "## What changed\n\nA new lens.\n\nSupersedes: #1109\n"}), [])
+                # A branch that deletes nothing young is taken as it is.
+                git("checkout", "-q", "-b", "other", "origin/main")
+                (tree / "kept.txt").write_text("kept\nand more\n")
+                git("commit", "-q", "-am", "Add a line")
+                self.assertEqual(collab.ship_overwrite_errors(tree, {"body": ""}), [])
+            self.assertEqual(note.getvalue(), "")
+
+
+@unittest.skipUnless(shutil.which("git"), "no git here")
+class ACloneWhoseHistoryWasCut(unittest.TestCase):
+    """One `git fetch --depth=1 origin <a commit already on main>` in a whole
+    clone, as the gate's workflows do in theirs: made here for real."""
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory(prefix="civvis-cut-")
+        self.addCleanup(self.dir.cleanup)
+        self.root = Path(self.dir.name)
+        self.server = self.root / "server"
+        self.server.mkdir()
+        self.git(self.server, "init", "-q", "-b", "main")
+        self.git(self.server, "config", "uploadpack.allowAnySHA1InWant", "true")
+        for n in range(1, 9):
+            (self.server / "engine.txt").open("a").write(f"line {n}\n")
+            self.git(self.server, "add", "engine.txt")
+            self.git(self.server, "commit", "-q", "-m", f"commit {n}")
+        self.clone = self.root / "clone"
+        self.git(self.root, "clone", "-q", f"file://{self.server}", str(self.clone))
+
+    def git(self, where, *args, check=True):
+        done = subprocess.run(
+            ["git", "-C", str(where), "-c", "user.name=CIVVIS",
+             "-c", "user.email=civvis@users.noreply.github.com", "-c", "commit.gpgsign=false",
+             "-c", "protocol.file.allow=always", *args],
+            capture_output=True, text=True, timeout=120)
+        if check:
+            self.assertEqual(done.returncode, 0, done.stderr)
+        return done.stdout.strip()
+
+    def cut_at(self, revision):
+        # Named in the server: a commit behind an earlier cut has no name here.
+        commit = self.git(self.server, "rev-parse", revision.replace("origin/", ""))
+        self.git(self.clone, "fetch", "-q", "--no-tags", "--depth=1", "origin", commit)
+        return commit
+
+    def visible(self):
+        return int(self.git(self.clone, "rev-list", "--count", "origin/main"))
+
+    def mend(self, where=None):
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said):
+            removed = collab.mend_cut_history(where or self.clone)
+        return removed, said.getvalue()
+
+    def test_the_cut_is_what_one_depth_fetch_does(self):
+        self.assertEqual(self.visible(), 8)
+        self.cut_at("origin/main~3")
+        self.assertEqual(self.visible(), 4, "the premise: history stops at the fetched commit")
+        self.assertEqual(self.git(self.clone, "rev-parse", "--is-shallow-repository"), "true")
+
+    def test_it_is_mended_and_nothing_is_fetched(self):
+        self.cut_at("origin/main~3")
+        self.cut_at("origin/main~5")      # Hidden behind the first until that one is gone.
+        self.git(self.clone, "remote", "set-url", "origin", str(self.root / "nowhere"))
+        removed, said = self.mend()
+        self.assertEqual(removed, 2)
+        self.assertEqual(self.visible(), 8)
+        self.assertEqual(self.git(self.clone, "rev-parse", "--is-shallow-repository"), "false")
+        self.assertFalse((self.clone / ".git" / "shallow").exists())
+        self.assertFalse((self.clone / ".git" / "shallow.lock").exists())
+        self.assertIn("was cut at 2 commits", said)
+        self.assertIn("whole again: 8 commits", said)
+        self.assertIn("Do not fetch with --depth", said)
+        self.assertEqual(self.git(self.clone, "fsck", "--connectivity-only"), "")
+        # Whole: nothing to do, nothing said, as in a clone that never was cut.
+        self.assertEqual(self.mend(), (0, ""))
+
+    def test_every_worktree_of_the_clone_is_mended_from_any_of_them(self):
+        other = self.root / "worktree"
+        self.git(self.clone, "worktree", "add", "-q", "-b", "task", str(other), "origin/main")
+        self.cut_at("origin/main~2")
+        self.assertEqual(int(self.git(other, "rev-list", "--count", "HEAD")), 3)
+        removed, _ = self.mend(other)
+        self.assertEqual(removed, 1)
+        self.assertEqual(int(self.git(other, "rev-list", "--count", "HEAD")), 8)
+        self.assertEqual(self.visible(), 8)
+
+    def test_a_tip_that_is_not_mains_keeps_its_entry(self):
+        """A pull request fetched one commit deep: its history is not here,
+        and its entry is what says so."""
+        self.git(self.server, "checkout", "-q", "-b", "side")
+        for n in (1, 2):
+            (self.server / "side.txt").open("a").write(f"side {n}\n")
+            self.git(self.server, "add", "side.txt")
+            self.git(self.server, "commit", "-q", "-m", f"side {n}")
+        side = self.git(self.server, "rev-parse", "side")
+        self.git(self.clone, "fetch", "-q", "--no-tags", "--depth=1", "origin",
+                 "+refs/heads/side:refs/remotes/pr/1")
+        cut = self.cut_at("origin/main~4")
+        self.assertEqual(self.visible(), 5)
+        removed, said = self.mend()
+        self.assertEqual(removed, 1)
+        self.assertIn("was cut at 1 commit ", said)
+        self.assertEqual(self.visible(), 8)
+        self.assertEqual((self.clone / ".git" / "shallow").read_text().split(), [side])
+        self.assertNotIn(cut, (self.clone / ".git" / "shallow").read_text())
+        self.assertEqual(int(self.git(self.clone, "rev-list", "--count", "pr/1")), 1)
+
+    def test_a_clone_made_shallow_on_purpose_is_left_as_it_is(self):
+        shallow = self.root / "shallow"
+        self.git(self.root, "clone", "-q", "--depth", "3", f"file://{self.server}", str(shallow))
+        before = (shallow / ".git" / "shallow").read_text()
+        self.assertEqual(self.mend(shallow), (0, ""))
+        self.assertEqual((shallow / ".git" / "shallow").read_text(), before)
+        self.assertEqual(int(self.git(shallow, "rev-list", "--count", "origin/main")), 3)
+
+    def test_it_waits_when_git_holds_the_lock(self):
+        self.cut_at("origin/main~3")
+        lock = self.clone / ".git" / "shallow.lock"
+        lock.write_text("git is writing\n")
+        before = (self.clone / ".git" / "shallow").read_text()
+        self.assertEqual(self.mend(), (0, ""))
+        self.assertEqual((self.clone / ".git" / "shallow").read_text(), before)
+        self.assertEqual(lock.read_text(), "git is writing\n", "another writer's lock is not taken")
+        lock.unlink()
+        self.assertEqual(self.mend()[0], 1)
+        self.assertEqual(self.visible(), 8)
+
+    def test_a_walk_that_fails_or_never_ends_mends_nothing(self):
+        self.cut_at("origin/main~3")
+        before = (self.clone / ".git" / "shallow").read_text()
+        # A walk that died part of the way had still listed the cut commit.
+        failed = subprocess.CompletedProcess([], 128, stdout=before, stderr="fatal")
+        for what in ({"return_value": failed},
+                     {"side_effect": subprocess.TimeoutExpired("git", 1)},
+                     {"side_effect": OSError("no git")}):
+            with self.subTest(**what), patch.object(collab.subprocess, "run", **what) as walk:
+                with patch.object(collab, "git", return_value=str(self.clone / ".git" / "shallow")):
+                    self.assertEqual(self.mend(), (0, ""))
+                walk.assert_called_once()
+                self.assertEqual(walk.call_args.kwargs["timeout"], collab.MEND_SECONDS)
+                self.assertEqual(Path(walk.call_args.kwargs["env"]["GIT_SHALLOW_FILE"]).name, "shallow")
+            self.assertEqual((self.clone / ".git" / "shallow").read_text(), before)
+
+    def test_a_whole_clone_is_not_walked_at_all(self):
+        with patch.object(collab.subprocess, "run", wraps=subprocess.run) as ran:
+            self.assertEqual(self.mend(), (0, ""))
+        self.assertEqual([call.args[0][3:5] for call in ran.call_args_list],
+                         [["rev-parse", "--git-path"]])
+        self.assertEqual(self.mend(self.root / "nowhere"), (0, ""))   # Not a repository.
+        # Nor is a clone whose file names no commit.
+        (self.clone / ".git" / "shallow").write_text("\n")
+        with patch.object(collab.subprocess, "run", wraps=subprocess.run) as ran:
+            self.assertEqual(self.mend(), (0, ""))
+        self.assertEqual(len(ran.call_args_list), 1)
+
+    def test_ship_mends_before_it_asks_what_the_branch_changes(self):
+        source = Path(collab.__file__).read_text(encoding="utf-8")
+        ship = source[source.index("def ship_task("):]
+        ship = ship[:ship.index("\ndef ", 1)]
+        self.assertLess(ship.index("fetch_main(root)"), ship.index("mend_cut_history(root)"))
+        self.assertLess(ship.index("mend_cut_history(root)"), ship.index('"origin/main...HEAD"'))
+        self.assertLess(ship.index("mend_cut_history(root)"), ship.index("ship_errors(root, pr, branch)"))
+        start = source[source.index("def start_task("):]
+        start = start[:start.index("\ndef ", 1)]
+        self.assertLess(start.index("refresh_repository(root"), start.index("mend_cut_history(root)"))
+        self.assertLess(start.index("mend_cut_history(root)"), start.index('"worktree", "add"'))
 
 
 class ShipTests(unittest.TestCase):
