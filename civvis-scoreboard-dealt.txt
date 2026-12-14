@@ -224,3 +224,6 @@ civvis-t12-20261214T170142Z -> domination c6ndr DIFFICULTY_DEITY rhai
 civvis-t12-20261214T171629Z -> diplomatic c6nd DIFFICULTY_PRINCE real-strategy
 civvis-t12-20261214T173538Z -> diplomatic c6ndr DIFFICULTY_KING real-strategy
 civvis-t12-20261214T175201Z -> domination c6nd DIFFICULTY_DEITY ai-plus
+civvis-t12-20261214T180732Z -> civvis c6 DIFFICULTY_KING rhai
+civvis-t12-20261214T182255Z -> religious duel DIFFICULTY_PRINCE rhai
+civvis-t12-20261214T183929Z -> diplomatic c6ndr DIFFICULTY_DEITY rhai
