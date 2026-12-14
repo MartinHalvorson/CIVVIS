@@ -20,6 +20,10 @@ pub(crate) struct TerrainFlagsTable {
     pub(super) impassable_feature: Vec<bool>,
     pub(super) known_resources: Vec<bool>,
     pub(super) gated_resources: Vec<(Name, Option<Name>, Option<Name>)>,
+    pub(super) strategic_resources: Vec<Name>,
+    pub(super) improvement_city_loyalty: Vec<f64>,
+    pub(super) building_loyalty_per_turn: Vec<f64>,
+    pub(super) district_loyalty: Vec<(f64, f64)>,
 }
 
 impl TerrainFlagsTable {
@@ -58,6 +62,7 @@ impl TerrainFlagsTable {
         }
         let mut known_resources: Vec<bool> = Vec::new();
         let mut gated_resources: Vec<(Name, Option<Name>, Option<Name>)> = Vec::new();
+        let mut strategic_resources: Vec<Name> = Vec::new();
         for (&name, spec) in &rules.resources {
             let id = name.id() as usize;
             if id >= known_resources.len() {
@@ -67,12 +72,66 @@ impl TerrainFlagsTable {
             if spec.tech.is_some() || spec.civic.is_some() {
                 gated_resources.push((name, spec.tech, spec.civic));
             }
+            if spec.class == "strategic" {
+                strategic_resources.push(name);
+            }
+        }
+        let mut improvement_city_loyalty: Vec<f64> = Vec::new();
+        for (&name, spec) in &rules.improvements {
+            if !spec.effects.is_empty() {
+                if let Some(&val) = spec.effects.get("city_loyalty") {
+                    if val != 0.0 {
+                        let id = name.id() as usize;
+                        if id >= improvement_city_loyalty.len() {
+                            improvement_city_loyalty.resize(id + 1, 0.0);
+                        }
+                        improvement_city_loyalty[id] = val;
+                    }
+                }
+            }
+        }
+        let mut building_loyalty_per_turn: Vec<f64> = Vec::new();
+        let loyalty_per_turn_name = crate::name!("loyalty_per_turn");
+        for (&name, spec) in &rules.buildings {
+            if !spec.effects.is_empty() {
+                if let Some(val) = spec.effects.get_name(loyalty_per_turn_name) {
+                    if val != 0.0 {
+                        let id = name.id() as usize;
+                        if id >= building_loyalty_per_turn.len() {
+                            building_loyalty_per_turn.resize(id + 1, 0.0);
+                        }
+                        building_loyalty_per_turn[id] = val;
+                    }
+                }
+            }
+        }
+        let mut district_loyalty: Vec<(f64, f64)> = Vec::new();
+        for (&name, spec) in &rules.districts {
+            let foreign = if spec.effects.is_empty() {
+                0.0
+            } else {
+                spec.effects
+                    .get("foreign_continent_loyalty")
+                    .copied()
+                    .unwrap_or(0.0)
+            };
+            if spec.loyalty != 0.0 || foreign != 0.0 {
+                let id = name.id() as usize;
+                if id >= district_loyalty.len() {
+                    district_loyalty.resize(id + 1, (0.0, 0.0));
+                }
+                district_loyalty[id] = (spec.loyalty, foreign);
+            }
         }
         Self {
             terrain_flags,
             impassable_feature,
             known_resources,
             gated_resources,
+            strategic_resources,
+            improvement_city_loyalty,
+            building_loyalty_per_turn,
+            district_loyalty,
         }
     }
 }
@@ -361,10 +420,16 @@ impl Game {
         // Owners can read their city's total loyalty rate even when the
         // population producing its pressure is outside their observations.
         // Capture that readback before removing hidden cities and rival data.
+        let loyalty_ctx = (!own_cities.is_empty()).then(|| self.loyalty_empire_ctx(pid));
         view.observed_city_loyalty_per_turn = Arc::new(
             own_cities
                 .iter()
-                .map(|id| (*id, self.city_loyalty_per_turn(&self.cities[id])))
+                .map(|id| {
+                    (
+                        *id,
+                        self.city_loyalty_per_turn_with_ctx(&self.cities[id], loyalty_ctx.as_ref()),
+                    )
+                })
                 .collect(),
         );
         view.cities.clear();
@@ -477,7 +542,21 @@ impl Game {
         for cid in foreign {
             view.restore_other_defending_districts(cid);
         }
-        Arc::make_mut(&mut view.host).unseen_city_owners.extend(
+        let n_players = view.players.len();
+        let mut city_counts = vec![0usize; n_players];
+        for city in self.cities.values() {
+            if city.owner < n_players {
+                city_counts[city.owner] += 1;
+            }
+        }
+        let met_minors: Vec<usize> = self
+            .players
+            .iter()
+            .filter(|minor| minor.is_minor && !minor.is_barbarian && self.has_met(pid, minor.id))
+            .map(|minor| minor.id)
+            .collect();
+        let host = Arc::make_mut(&mut view.host);
+        host.unseen_city_owners.extend(
             self.cities
                 .values()
                 .filter(|city| {
@@ -489,18 +568,10 @@ impl Game {
                 })
                 .map(|city| city.owner),
         );
-        let met_minors: Vec<usize> = self
-            .players
-            .iter()
-            .filter(|minor| minor.is_minor && !minor.is_barbarian && self.has_met(pid, minor.id))
-            .map(|minor| minor.id)
-            .collect();
-        let n_players = view.players.len();
-        let host = Arc::make_mut(&mut view.host);
         let obs_military = Arc::make_mut(&mut host.observed_military_power);
         let obs_score = Arc::make_mut(&mut host.observed_score);
         let obs_public = Arc::make_mut(&mut host.observed_public_empire_stats);
-        for other in 0..n_players {
+        for (other, &city_count) in city_counts.iter().enumerate() {
             if other == pid {
                 continue;
             }
@@ -532,13 +603,17 @@ impl Game {
                 // Rival governors stay private; copying raw placements would
                 // erase their public bonus, invent ties and lose derived wars.
                 // Enumerate minors: Puppeteer can contribute without a raw row.
-                player.envoys = met_minors
-                    .iter()
-                    .filter_map(|&minor| {
-                        let count = self.envoys_at(other, minor);
-                        (count > 0).then_some((minor, count))
-                    })
-                    .collect();
+                if !met_minors.is_empty()
+                    && (!source.envoys.is_empty() || !source.governor_roster.is_empty())
+                {
+                    player.envoys = met_minors
+                        .iter()
+                        .filter_map(|&minor| {
+                            let count = self.envoys_at(other, minor);
+                            (count > 0).then_some((minor, count))
+                        })
+                        .collect();
+                }
                 player.dvp = source.dvp;
                 player.diplomatic_favor = source.diplomatic_favor;
                 // The victory panel exposes tourist counts, not the exact
@@ -570,7 +645,7 @@ impl Game {
                             .observed_public_empire_stats
                             .get(&other)
                             .and_then(|stats| stats.city_count)
-                            .or_else(|| Some(self.cities.ids_for_owner(other).len())),
+                            .or(Some(city_count)),
                         techs: Some(source.techs.len()),
                         tech_era: Some(self.player_tech_era(other)),
                         civics: Some(source.civics.len()),
@@ -669,12 +744,10 @@ impl Game {
         // Reconcile against the raw model: an inherited host adjustment may
         // already clamp to zero and cannot safely be adjusted a second time.
         // The modeled part remains live for own improvement counterfactuals.
-        let strategic_income = self
-            .rules
-            .resources
+        let strategic_income = tf_table
+            .strategic_resources
             .iter()
-            .filter(|(_, resource)| resource.class == "strategic")
-            .map(|(&resource, _)| {
+            .map(|&resource| {
                 (
                     resource,
                     self.strategic_resource_rate(pid, resource.as_str())
