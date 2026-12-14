@@ -222,3 +222,5 @@ civvis-t12-20261214T164331Z -> culture duel DIFFICULTY_KING rhai
 civvis-t12-20261214T164925Z -> civvis c6ndr DIFFICULTY_IMMORTAL ai-plus
 civvis-t12-20261214T170142Z -> domination c6ndr DIFFICULTY_DEITY rhai
 civvis-t12-20261214T171629Z -> diplomatic c6nd DIFFICULTY_PRINCE real-strategy
+civvis-t12-20261214T173538Z -> diplomatic c6ndr DIFFICULTY_KING real-strategy
+civvis-t12-20261214T175201Z -> domination c6nd DIFFICULTY_DEITY ai-plus
