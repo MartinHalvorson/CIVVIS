@@ -91,38 +91,143 @@ impl WalkCosts {
     }
 }
 
-/// Read-only derivations shared across local/global scans and dead-site or
-/// threat-detour retries for one Settler on one unchanged `&Game`.
+type ScannedSettleSites = crate::fast_map::FastMap<(i32, Option<usize>), Vec<(Pos, f64)>>;
+
+/// Read-only derivations shared across local/global scans, dead-site or
+/// threat-detour retries, and exhaustion fallbacks for one Settler on one
+/// unchanged `&Game`.
 #[derive(Default)]
-struct SettlerDecisionCache {
-    shared: SettlementScanShared,
-    scores: SettlementScores,
+pub(super) struct SettlerDecisionCache {
+    pub(super) shared: SettlementScanShared,
+    pub(super) scores: SettlementScores,
     visible: Option<Arc<TileBits>>,
     paths: Option<BTreeMap<Pos, Vec<Pos>>>,
-    /// `settle_sites_scanning_shared` results keyed by `radius`. Both `from`
-    /// and the prefilter limit are fixed for this Settler and board, and
-    /// `settle_sites_scanning_shared` does not consult `settler_dead_sites` or
-    /// `settler_threat_deferrals`.
-    scanned: crate::fast_map::FastMap<i32, Vec<(Pos, f64)>>,
+    /// Exact single-BFS reachability for `pos == from || route_step(uid, pos, 0).is_some()`.
+    /// Outer `Option` tracks initialization; inner `Option` is `None` when linked
+    /// formations or ZOC edge cases fall back to `BasicAi::first_reachable_settle_site`.
+    route_reachable: Option<Option<Arc<TileBits>>>,
+    /// `settle_sites_scanning_shared` results keyed by `(radius, prefilter_limit)`.
+    /// Both `from` and board state are fixed for this Settler decision, and the
+    /// scan does not consult `settler_dead_sites` or `settler_threat_deferrals`.
+    scanned: ScannedSettleSites,
 }
 
 impl SettlerDecisionCache {
-    fn with_visible(visible: Arc<TileBits>) -> Self {
+    pub(super) fn with_visible(visible: Arc<TileBits>) -> Self {
         Self {
             visible: Some(visible),
             ..Self::default()
         }
     }
 
-    fn visible_for(&mut self, ai: &AdvancedAi, g: &Game, pid: usize) -> Arc<TileBits> {
+    pub(super) fn visible_for(&mut self, ai: &AdvancedAi, g: &Game, pid: usize) -> Arc<TileBits> {
         Arc::clone(
             self.visible
                 .get_or_insert_with(|| ai.battlefront_visibility(g, pid)),
         )
     }
 
-    fn paths_for(&mut self, g: &Game, uid: u32) -> &BTreeMap<Pos, Vec<Pos>> {
+    pub(super) fn paths_for(&mut self, g: &Game, uid: u32) -> &BTreeMap<Pos, Vec<Pos>> {
         self.paths.get_or_insert_with(|| g.paths_to(uid))
+    }
+
+    pub(super) fn paths_and_scores_for(
+        &mut self,
+        g: &Game,
+        uid: u32,
+    ) -> (&BTreeMap<Pos, Vec<Pos>>, &mut SettlementScores) {
+        let paths = self.paths.get_or_insert_with(|| g.paths_to(uid));
+        (paths, &mut self.scores)
+    }
+
+    /// Every map slot `uid` can reach via `pos == from || g.route_step(uid, pos, 0).is_some()`,
+    /// computed once by forward BFS instead of repeated batch `route_step_to_any` / A* queries.
+    pub(super) fn route_reachable_for(&mut self, g: &Game, uid: u32) -> Option<Arc<TileBits>> {
+        self.route_reachable
+            .get_or_insert_with(|| {
+                let unit = g.units.get(&uid)?;
+                if unit.kind != "settler"
+                    || unit.zoc_stopped
+                    || unit.started_turn_in_zoc
+                    || unit.linked_to.is_some()
+                {
+                    return None;
+                }
+                let start = unit.pos;
+                let start_idx = g.map.tiles.index_of(start)?;
+                let class = g.unit_traversal(uid)?;
+                let _memo = g.query_memo();
+                let tiles = g.map.tiles.values().as_slice();
+                let territory_access: Vec<bool> = (0..g.players.len())
+                    .map(|owner| {
+                        owner == unit.owner
+                            || g.is_at_war(unit.owner, owner)
+                            || g.has_open_borders(unit.owner, owner)
+                    })
+                    .collect();
+                let mut seen = TileBits::with_capacity(tiles.len());
+                seen.insert(start_idx);
+                let mut queue = std::collections::VecDeque::new();
+                for &n_idx in g.map.neighbor_indices(start_idx).as_slice() {
+                    let idx = n_idx as usize;
+                    let n = tiles[idx].pos;
+                    if g.can_pass(uid, start, n) && g.can_stop(uid, n) {
+                        seen.insert(idx);
+                        queue.push_back(idx);
+                    }
+                }
+                while let Some(cur_idx) = queue.pop_front() {
+                    for &n_idx in g.map.neighbor_indices(cur_idx).as_slice() {
+                        let idx = n_idx as usize;
+                        if seen.contains(idx) {
+                            continue;
+                        }
+                        let tile = &tiles[idx];
+                        if !g.class_can_enter(class, tile.pos) {
+                            continue;
+                        }
+                        if tile
+                            .owner_city
+                            .and_then(|cid| g.cities.get(&cid))
+                            .is_some_and(|city| !territory_access[city.owner])
+                        {
+                            continue;
+                        }
+                        if g.city_at(tile.pos)
+                            .is_some_and(|cid| g.cities[&cid].owner != unit.owner)
+                        {
+                            continue;
+                        }
+                        seen.insert(idx);
+                        queue.push_back(idx);
+                    }
+                }
+                Some(Arc::new(seen))
+            })
+            .as_ref()
+            .map(Arc::clone)
+    }
+
+    pub(super) fn first_reachable_settle_site(
+        &mut self,
+        g: &Game,
+        uid: u32,
+        candidates: &[(Pos, f64)],
+    ) -> Option<(Pos, f64)> {
+        if candidates.is_empty() {
+            return None;
+        }
+        if let Some(reachable) = self.route_reachable_for(g, uid) {
+            let from = g.units.get(&uid)?.pos;
+            return candidates.iter().copied().find(|(pos, _)| {
+                *pos == from
+                    || g.map
+                        .tiles
+                        .index_of(*pos)
+                        .is_some_and(|idx| reachable.contains(idx))
+            });
+        }
+        BasicAi::first_reachable_settle_site(g, uid, candidates)
     }
 }
 
@@ -502,14 +607,42 @@ impl AdvancedAi {
         from: Pos,
         radius: i32,
         prefilter_limit: Option<usize>,
-        mut score_cache: Option<&mut SettlementScores>,
+        score_cache: Option<&mut SettlementScores>,
         stop_at_first: bool,
         include_emergency: bool,
         shared: Option<&mut SettlementScanShared>,
     ) -> Vec<(Pos, f64)> {
+        let visible = self.battlefront_visibility(g, pid);
+        self.settle_sites_scanning_with_visible(
+            g,
+            pid,
+            from,
+            radius,
+            prefilter_limit,
+            score_cache,
+            stop_at_first,
+            include_emergency,
+            shared,
+            &visible,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn settle_sites_scanning_with_visible(
+        &self,
+        g: &Game,
+        pid: usize,
+        from: Pos,
+        radius: i32,
+        prefilter_limit: Option<usize>,
+        mut score_cache: Option<&mut SettlementScores>,
+        stop_at_first: bool,
+        include_emergency: bool,
+        shared: Option<&mut SettlementScanShared>,
+        visible: &TileBits,
+    ) -> Vec<(Pos, f64)> {
         let mut sites = Vec::new();
         let mut emergency_sites = Vec::new();
-        let visible = self.battlefront_visibility(g, pid);
         let distance_penalty = if self.settlement_safety {
             if radius > 12 {
                 0.78
@@ -644,7 +777,7 @@ impl AdvancedAi {
                 self.settlement_atlas_values(g, pid, &atlas_positions);
             }
         }
-        let score_visible = self.settlement_scan_scorer(g, pid, &visible);
+        let score_visible = self.settlement_scan_scorer(g, pid, visible);
         let mut score_site = |pos| {
             // The local and global radius passes in `best_settler_target` can
             // contain the same plot. Their distance penalties differ, but
@@ -660,7 +793,7 @@ impl AdvancedAi {
                 let value = if !self.settlement_safety {
                     self.legacy_settle_value(g, pid, pos)
                 } else if stop_at_first {
-                    self.settle_value_visible(g, pid, pos, &visible)
+                    self.settle_value_visible(g, pid, pos, visible)
                 } else {
                     score_visible(pos)
                 };
@@ -860,6 +993,35 @@ impl AdvancedAi {
         result
     }
 
+    pub(super) fn settle_sites_scanned_in<'c>(
+        &self,
+        g: &Game,
+        pid: usize,
+        from: Pos,
+        radius: i32,
+        prefilter_limit: Option<usize>,
+        cache: &'c mut SettlerDecisionCache,
+    ) -> &'c [(Pos, f64)] {
+        let key = (radius, prefilter_limit);
+        if !cache.scanned.contains_key(&key) {
+            let visible = cache.visible_for(self, g, pid);
+            let scanned = self.settle_sites_scanning_with_visible(
+                g,
+                pid,
+                from,
+                radius,
+                prefilter_limit,
+                Some(&mut cache.scores),
+                false,
+                false,
+                Some(&mut cache.shared),
+                &visible,
+            );
+            cache.scanned.insert(key, scanned);
+        }
+        &cache.scanned[&key]
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn rank_reachable_settle_site_with_cache(
         &self,
@@ -875,19 +1037,7 @@ impl AdvancedAi {
         let from = g.units[&uid].pos;
         let prefilter_limit =
             (self.settlement_safety && radius > 12).then_some(SETTLEMENT_GLOBAL_PREFILTER_LIMIT);
-        let scanned = cache.scanned.entry(radius).or_insert_with(|| {
-            self.settle_sites_scanning_shared(
-                g,
-                pid,
-                from,
-                radius,
-                prefilter_limit,
-                Some(&mut cache.scores),
-                false,
-                false,
-                Some(&mut cache.shared),
-            )
-        });
+        let scanned = self.settle_sites_scanned_in(g, pid, from, radius, prefilter_limit, cache);
         let mut candidates = scanned
             .iter()
             .copied()
@@ -965,7 +1115,7 @@ impl AdvancedAi {
             candidates.sort_by_shared(|a, b| b.1.partial_cmp(&a.1).unwrap().then(a.0.cmp(&b.0)));
         }
         if !self.settlement_safety {
-            return BasicAi::first_reachable_settle_site(g, uid, &candidates);
+            return cache.first_reachable_settle_site(g, uid, &candidates);
         }
         let visible = cache.visible_for(self, g, pid);
         // Do not name a site that the native march would immediately drop
@@ -999,27 +1149,31 @@ impl AdvancedAi {
         // position.  This loop used to repeat that identical flood for every
         // one of up to 160 scored sites; retain its exact path/tie behavior,
         // but build the paths once and look up each candidate.
-        let paths = cache.paths_for(g, uid);
-        let mut routed = candidates
-            .iter()
-            .take(SETTLEMENT_ROUTE_CANDIDATE_LIMIT)
-            .filter_map(|(position, site_value)| {
-                let path = paths.get(position)?;
-                let (movement_cost, risk) = self.settlement_route_risk(g, pid, uid, path, &visible);
-                Some((*position, *site_value - movement_cost * 0.8 - risk))
-            })
-            .collect::<Vec<_>>();
-        routed.sort_by_shared(|a, b| b.1.partial_cmp(&a.1).unwrap().then(a.0.cmp(&b.0)));
-        let near = routed.first().copied();
-        // `settler-walks-to-the-better-site`: the one-turn pick yields to a
-        // far better ranked site beyond this turn's walk. When no qualifying
-        // ground is in the movement flood, use the ordinary route fallback.
-        let preferred = if let Some(near) = near {
-            self.better_site_beyond_the_turn(g, uid, &candidates, paths, near)
-                .unwrap_or(near)
-        } else {
-            BasicAi::first_reachable_settle_site(g, uid, &candidates)?
+        let preferred = {
+            let paths = cache.paths_for(g, uid);
+            let mut routed = candidates
+                .iter()
+                .take(SETTLEMENT_ROUTE_CANDIDATE_LIMIT)
+                .filter_map(|(position, site_value)| {
+                    let path = paths.get(position)?;
+                    let (movement_cost, risk) =
+                        self.settlement_route_risk(g, pid, uid, path, &visible);
+                    Some((*position, *site_value - movement_cost * 0.8 - risk))
+                })
+                .collect::<Vec<_>>();
+            routed.sort_by_shared(|a, b| b.1.partial_cmp(&a.1).unwrap().then(a.0.cmp(&b.0)));
+            let near = routed.first().copied();
+            // `settler-walks-to-the-better-site`: the one-turn pick yields to a
+            // far better ranked site beyond this turn's walk. When no qualifying
+            // ground is in the movement flood, use the ordinary route fallback.
+            if let Some(near) = near {
+                self.better_site_beyond_the_turn(g, uid, &candidates, paths, near)
+                    .unwrap_or(near)
+            } else {
+                cache.first_reachable_settle_site(g, uid, &candidates)?
+            }
         };
+        let paths = cache.paths_for(g, uid);
         // The current-turn-only bonus did not change any orders in 278
         // captured boards. Settlers just leaving a city often have no legal
         // site in that flood at all. Consider a short verified road too, but
@@ -3052,11 +3206,12 @@ impl AdvancedAi {
             self.settler_stalls.remove(&uid);
             self.settler_closest.remove(&uid);
         }
-        // ★ One flood per radius for the whole step. Every ranking below —
-        // the forecast retries, the local fallback and the never-idles
-        // exhaustion target — reads the same unchanged board from the same
-        // Settler, and each used to build its own `settle_sooner_walk_costs`.
+        // ★ One flood per radius and one decision cache for the whole step.
+        // Every ranking below — the forecast retries, the local fallback and
+        // the never-idles exhaustion target — reads the same unchanged board
+        // from the same Settler.
         let mut walk_costs = SettlerWalkCosts::new();
+        let mut decision_cache = SettlerDecisionCache::with_visible(Arc::clone(&visible));
         let target = overseas_target.or(valid_target).or_else(|| {
             if let Some(site) = self.air_resource_colony_settler_target(g, pid, uid, avoid) {
                 self.air_resource_colony_target = Some((uid, site));
@@ -3074,7 +3229,6 @@ impl AdvancedAi {
             // bounded dead-site set from the current-plot repair (#1689), so
             // the next candidate is genuinely distinct.
             let mut rejected = 0;
-            let mut decision_cache = SettlerDecisionCache::with_visible(Arc::clone(&visible));
             loop {
                 // The preferred ranking is allowed to pay a premium for a
                 // rich, distant site. That is normally right, but three
@@ -3146,7 +3300,13 @@ impl AdvancedAi {
             if !self.settler_never_idles || self.settler_stranded_recently(g, uid) {
                 return None;
             }
-            let site = self.settler_exhaustion_target_sharing(g, pid, uid, &mut walk_costs)?;
+            let site = self.settler_exhaustion_target_sharing(
+                g,
+                pid,
+                uid,
+                &mut walk_costs,
+                &mut decision_cache,
+            )?;
             self.settler_targets.insert(uid, site);
             self.settler_relaxed_targets.insert(uid, site);
             self.settler_stalls.remove(&uid);
