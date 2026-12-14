@@ -11907,6 +11907,11 @@ pub struct AdvancedAi {
     /// points, with the Congress's before it lands, make twenty. See
     /// `advanced/statue_claim_counts_to_twenty.rs`. Off by default.
     statue_claim_counts_to_twenty: bool,
+    /// `safe-capital-yields-the-falling-city`: when our capital cannot fall
+    /// within two enemy turns, the Defend row of another city of ours that
+    /// can ranks ahead of the capital's. See
+    /// `advanced/safe_capital_yields_the_falling_city.rs`. Opt-in.
+    safe_capital_yields_the_falling_city: bool,
     // ---- append: t-z ------------------------------------------------
     /// `unbreachable-capital-yields-the-front`: a finishing capital at full
     /// health behind full walls our land guns cannot breach yields the
@@ -13367,6 +13372,9 @@ mod chop_feeds_the_long_build;
 /// one. See `advanced/chop_for_expansion.rs`.
 mod chop_for_expansion;
 
+/// `safe-capital-yields-the-falling-city`: see
+/// `advanced/safe_capital_yields_the_falling_city.rs`.
+mod safe_capital_yields_the_falling_city;
 /// `saved-envoys-work-the-takeover`: see
 /// `advanced/saved_envoys_work_the_takeover.rs`.
 mod saved_envoys_work_the_takeover;

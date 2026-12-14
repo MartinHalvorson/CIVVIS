@@ -7928,6 +7928,13 @@ pub const GENES: &[Gene] = &[
     // session before it lands, make twenty. See
     // `advanced/statue_claim_counts_to_twenty.rs`.
     Gene { tag: "statue-claim-counts-to-twenty", field: "statue_claim_counts_to_twenty", kind: Kind::OptIn, enable: AdvancedAi::enable_statue_claim_counts_to_twenty, disable: AdvancedAi::disable_statue_claim_counts_to_twenty },
+    // `safe-capital-yields-the-falling-city`: live 2026-12-12..13, 36 of the
+    // 130 non-capital cities we lost fell while our capital could not fall
+    // within two enemy turns and `capital-keeps-its-defender` (in the default
+    // genome) ranked the capital's Defend row ahead of theirs; 20 of those
+    // rows had no force at all. Then the falling city's row ranks first. See
+    // `advanced/safe_capital_yields_the_falling_city.rs`.
+    Gene { tag: "safe-capital-yields-the-falling-city", field: "safe_capital_yields_the_falling_city", kind: Kind::OptIn, enable: AdvancedAi::enable_safe_capital_yields_the_falling_city, disable: AdvancedAi::disable_safe_capital_yields_the_falling_city },
     // ---- append: t-z ------------------------------------------------
     // `trader-braves-the-far-raid`: live T11 Deity 2026-12-05/06 held a route
     // slot empty with no Trader a median 26 turns before the first route; on
