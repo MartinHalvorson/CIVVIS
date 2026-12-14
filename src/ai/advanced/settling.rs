@@ -2879,10 +2879,21 @@ impl AdvancedAi {
             && self.early_settler_home(uid).is_none()
             && !(valid_target == Some(current) && g.can_found_city(uid))
         {
-            let home_landmass = BasicAi::capital_landmass(g, pid);
+            let home_landmass = BasicAi::capital_landmass_bits(g, pid);
             valid_target
-                .filter(|target| !home_landmass.contains(target))
-                .or_else(|| self.overseas_settlement_target(g, pid, uid, avoid, &home_landmass))
+                .filter(|target| {
+                    !home_landmass.as_ref().is_some_and(|bits| {
+                        g.map
+                            .tiles
+                            .index_of(*target)
+                            .is_some_and(|index| bits.contains(index))
+                    })
+                })
+                .or_else(|| {
+                    home_landmass
+                        .as_ref()
+                        .and_then(|bits| self.overseas_settlement_target(g, pid, uid, avoid, bits))
+                })
         } else {
             None
         };

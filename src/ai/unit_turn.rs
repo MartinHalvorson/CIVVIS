@@ -1638,7 +1638,7 @@ impl BasicAi {
         pid: usize,
         uid: u32,
         dry_only: bool,
-    ) -> Option<BTreeSet<Pos>> {
+    ) -> Option<crate::world::TileBits> {
         if dry_only
             || !(self.island_exploration || self.contact_fleet)
             || g.rules.units[g.units[&uid].kind].domain.as_deref() != Some("sea")
@@ -1651,15 +1651,14 @@ impl BasicAi {
         if !contact && !self.island_exploration {
             return None;
         }
-        let landmass = Self::capital_landmass(g, pid);
-        (!landmass.is_empty()
-            && (contact
-                || self.main_landmass_settlement_room(
-                    g,
-                    pid,
-                    &landmass,
-                    ISLAND_EXPLORATION_HOME_SITE_LIMIT + 1,
-                ) <= ISLAND_EXPLORATION_HOME_SITE_LIMIT))
+        let landmass = Self::capital_landmass_bits(g, pid)?;
+        (contact
+            || self.main_landmass_settlement_room(
+                g,
+                pid,
+                &landmass,
+                ISLAND_EXPLORATION_HOME_SITE_LIMIT + 1,
+            ) <= ISLAND_EXPLORATION_HOME_SITE_LIMIT)
             .then_some(landmass)
     }
 
@@ -1672,10 +1671,13 @@ impl BasicAi {
         pid: usize,
         uid: u32,
         target: Pos,
-        home_landmass: &BTreeSet<Pos>,
+        home_landmass: &crate::world::TileBits,
     ) -> usize {
         g.map.disk_count(target, g.unit_sight(uid), |pos| {
-            !home_landmass.contains(&pos)
+            !g.map
+                .tiles
+                .index_of(pos)
+                .is_some_and(|index| home_landmass.contains(index))
                 && g.players[pid].explored.contains(&pos)
                 && self.valid_settle_site(g, pid, pos)
         })

@@ -287,28 +287,34 @@ class Pages(unittest.TestCase):
             r'<span class="games-tile-label"><span class="games-swatch" aria-hidden="true"></span>([^<]+)</span>\s*'
             r'<span class="games-tile-desc">([^<]+)</span>\s*'
             r'</span>\s*'
-            r'<span class="games-tile-value" data-games-total></span>',
+            r'<span class="games-tile-stats">\s*'
+            r'<span class="games-tile-value" data-games-total></span>\s*'
+            r'(<span class="games-tile-max" data-games-max hidden></span>\s*)?'
+            r'</span>',
             games,
         )
         self.assertEqual(
-            [(cls, tid, href, name) for cls, tid, href, name, _ in tiles],
+            [(cls, tid, href, name, bool(max_slot)) for cls, tid, href, name, _, max_slot in tiles],
             [
-                ("is-self-play", "games-self-play", "../charts/general/#self-play", "CIVVIS self-play games"),
-                ("is-firaxis", "games-firaxis", "../charts/general/#firaxis", "Firaxis Benchmarking"),
-                ("is-hotseat-testing", "games-hotseat-testing", "../charts/general/#hotseat-testing", "CIVVIS AI x Firaxis Testing"),
-                ("is-dev-playtesting", "games-dev-playtesting", "../charts/general/#dev-playtesting", "Dev Playtesting"),
+                ("is-self-play", "games-self-play", "../charts/general/#self-play", "CIVVIS self-play games", True),
+                ("is-firaxis", "games-firaxis", "../charts/general/#firaxis", "Firaxis Benchmarking", True),
+                ("is-hotseat-testing", "games-hotseat-testing", "../charts/general/#hotseat-testing", "CIVVIS AI x Firaxis Testing", False),
+                ("is-dev-playtesting", "games-dev-playtesting", "../charts/general/#dev-playtesting", "Dev Playtesting", False),
             ],
         )
-        for _, _, _, name, desc in tiles:
+        for _, _, _, name, desc, _ in tiles:
             self.assertGreater(len(desc.split()), 8, name)
-        # No "last 7 days" or trend numbers on Home, while keeping all 4 trend sparklines.
+        # No "last 7 days" or trend numbers on Home, while keeping all 4 trend sparklines
+        # and the 1-day max slots on self-play and Firaxis Benchmarking alone.
         self.assertNotIn("data-games-span", HOME)
         self.assertNotIn("data-games-more", HOME)
         self.assertNotIn("last 7 days", games.lower())
+        self.assertEqual(games.count("data-games-max"), 2)
         self.assertEqual(games.count("data-games-spark"), 4)
         # Vertically stacked rows.
         self.assertIn("  .home-games { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; margin: 0 0 26px; }\n", HOME)
         self.assertIn("  .home-games[hidden], .games-tile[hidden] { display: none; }\n", HOME)
+        self.assertIn("  .games-tile-max[hidden] { display: none; }\n", HOME)
 
     def test_general_is_the_last_page_under_charts_and_ringed(self):
         self.assertIn("<title>General · CIVVIS.ai</title>", PAGE)
@@ -427,16 +433,26 @@ HOME_READ = """(() => {
   const root = document.documentElement, section = document.getElementById("games");
   return {
     hidden: section.hidden,
-    tiles: [...section.querySelectorAll(".games-tile")].map((tile) => ({
-      id: tile.id,
-      hidden: tile.hidden,
-      label: text(tile.querySelector(".games-tile-label")),
-      desc: text(tile.querySelector(".games-tile-desc")),
-      total: text(tile.querySelector("[data-games-total]")),
-      line: tile.querySelectorAll("[data-games-spark] path").length,
-      dot: tile.querySelectorAll("[data-games-spark] circle").length,
-      box: [tile.getBoundingClientRect().left, tile.getBoundingClientRect().top],
-    })),
+    tiles: [...section.querySelectorAll(".games-tile")].map((tile) => {
+      const maxNode = tile.querySelector("[data-games-max]");
+      const stats = tile.querySelector(".games-tile-stats");
+      const spark = tile.querySelector("[data-games-spark]");
+      return {
+        id: tile.id,
+        hidden: tile.hidden,
+        label: text(tile.querySelector(".games-tile-label")),
+        desc: text(tile.querySelector(".games-tile-desc")),
+        total: text(tile.querySelector("[data-games-total]")),
+        max: maxNode ? text(maxNode) : null,
+        maxHidden: maxNode ? maxNode.hidden : null,
+        maxTitle: maxNode ? (maxNode.getAttribute("title") || "") : null,
+        line: tile.querySelectorAll("[data-games-spark] path").length,
+        dot: tile.querySelectorAll("[data-games-spark] circle").length,
+        box: [tile.getBoundingClientRect().left, tile.getBoundingClientRect().top],
+        statsRight: stats ? Math.round(stats.getBoundingClientRect().right) : null,
+        sparkLeft: spark ? Math.round(spark.getBoundingClientRect().left) : null,
+      };
+    }),
     page: [root.scrollWidth, root.clientWidth],
   }; })()"""
 
@@ -478,8 +494,26 @@ class Drawn(unittest.TestCase):
         cls.chrome = None
         cls.record = made()
         cls.pages = {}
-        for name, page, data in (("home", HOME, cls.record), ("general", PAGE, cls.record), ("home-bare", HOME, None), ("general-bare", PAGE, None),
-                                 ("home-half", HOME, {**cls.record, "self_play": None})):
+        edge = {
+            **cls.record,
+            # Undated-only self-play: total is shown, 1-day max stays hidden.
+            "self_play": {"week": 0, "prior": 0, "total": 120, "undated": 120, "from": None, "daily": []},
+            # Firaxis with tied peak days: reports the most recent peak UTC day.
+            "firaxis": {"week": 25, "prior": 0, "total": 25, "undated": 0, "from": "2026-12-10", "daily": [10, 5, 10]},
+        }
+        single = {
+            **cls.record,
+            "firaxis": {"week": 1, "prior": 0, "total": 1, "undated": 0, "from": "2026-12-12", "daily": [1]},
+        }
+        for name, page, data in (
+            ("home", HOME, cls.record),
+            ("general", PAGE, cls.record),
+            ("home-bare", HOME, None),
+            ("general-bare", PAGE, None),
+            ("home-half", HOME, {**cls.record, "self_play": None}),
+            ("home-edge", HOME, edge),
+            ("home-single", HOME, single),
+        ):
             path = cls.stage / f"{name}.html"
             path.write_text(general_page.fill(page, data), encoding="utf-8")
             cls.pages[name] = path.as_uri()
@@ -545,36 +579,72 @@ class Drawn(unittest.TestCase):
             return "the same as the 7 days before"
         return ("▲" if diff > 0 else "▼") + f"{abs(diff):,} {'more' if diff > 0 else 'fewer'} than the 7 days before"
 
+    def peak_day(self, part: dict) -> tuple[int, str]:
+        peak, peak_at = 0, -1
+        for at, games in enumerate(part["daily"]):
+            if games > 0 and games >= peak:
+                peak, peak_at = games, at
+        first = datetime.date.fromisoformat(part["from"])
+        day = first + datetime.timedelta(days=peak_at)
+        unit = "game" if peak == 1 else "games"
+        return peak, f"Peak single UTC day: {number(peak)} {unit} on {day:%b} {day.day}, {day.year}"
+
     def test_home_shows_four_total_rows_vertically_stacked_with_sparklines(self):
         seen = self.opened("home", 1280, HOME_READ)
         self.assertFalse(seen["hidden"])
         expected = [
-            ("games-self-play", "CIVVIS self-play games", self.record["self_play"]),
-            ("games-firaxis", "Firaxis Benchmarking", self.record["firaxis"]),
-            ("games-hotseat-testing", "CIVVIS AI x Firaxis Testing", self.record["hotseat_testing"]),
-            ("games-dev-playtesting", "Dev Playtesting", self.record["dev_playtesting"]),
+            ("games-self-play", "CIVVIS self-play games", self.record["self_play"], True),
+            ("games-firaxis", "Firaxis Benchmarking", self.record["firaxis"], True),
+            ("games-hotseat-testing", "CIVVIS AI x Firaxis Testing", self.record["hotseat_testing"], False),
+            ("games-dev-playtesting", "Dev Playtesting", self.record["dev_playtesting"], False),
         ]
         self.assertEqual(len(seen["tiles"]), 4)
-        for tile, (tid, label, part) in zip(seen["tiles"], expected):
+        for tile, (tid, label, part, has_max) in zip(seen["tiles"], expected):
             self.assertEqual((tile["id"], tile["hidden"], tile["label"], tile["total"]),
                              (tid, False, label, number(part["total"])))
             self.assertTrue(tile["desc"])
             self.assertEqual((tile["line"], tile["dot"]), (1, 1))
-        # Vertically stacked: same left edge, strictly increasing top.
+            if has_max:
+                peak, peak_title = self.peak_day(part)
+                self.assertEqual(tile["max"], f"1-day max: {number(peak)}")
+                self.assertFalse(tile["maxHidden"])
+                self.assertEqual(tile["maxTitle"], peak_title)
+            else:
+                self.assertIsNone(tile["max"])
+                self.assertIsNone(tile["maxHidden"])
+        # Vertically stacked with aligned right-hand stat and sparkline columns.
         lefts = [tile["box"][0] for tile in seen["tiles"]]
         tops = [tile["box"][1] for tile in seen["tiles"]]
         self.assertEqual(len(set(lefts)), 1)
         self.assertEqual(tops, sorted(tops))
         self.assertEqual(len(set(tops)), 4)
+        self.assertEqual(len({tile["statsRight"] for tile in seen["tiles"]}), 1)
+        self.assertEqual(len({tile["sparkLeft"] for tile in seen["tiles"]}), 1)
         self.assertEqual(seen["page"][0], seen["page"][1])
         self.assertEqual(self.dev.console, [])
 
+    def test_home_one_day_max_handles_undated_ties_and_singular(self):
+        edge = self.opened("home-edge", 1280, HOME_READ)
+        by_id = {tile["id"]: tile for tile in edge["tiles"]}
+        self.assertEqual(by_id["games-self-play"]["total"], "120")
+        self.assertTrue(by_id["games-self-play"]["maxHidden"])
+        self.assertEqual(by_id["games-self-play"]["max"], "")
+        self.assertEqual(by_id["games-firaxis"]["max"], "1-day max: 10")
+        self.assertFalse(by_id["games-firaxis"]["maxHidden"])
+        self.assertEqual(by_id["games-firaxis"]["maxTitle"], "Peak single UTC day: 10 games on Dec 12, 2026")
+        single = self.opened("home-single", 1280, HOME_READ)
+        firaxis_single = next(tile for tile in single["tiles"] if tile["id"] == "games-firaxis")
+        self.assertEqual(firaxis_single["max"], "1-day max: 1")
+        self.assertEqual(firaxis_single["maxTitle"], "Peak single UTC day: 1 game on Dec 12, 2026")
+        self.assertEqual(self.dev.console, [])
+
     def test_home_on_a_phone_stacks_them_and_does_not_scroll_sideways(self):
-        seen = self.opened("home", 390, HOME_READ)
-        tops = [tile["box"][1] for tile in seen["tiles"]]
-        self.assertEqual(tops, sorted(tops))
-        self.assertEqual(len(set(tops)), 4)
-        self.assertEqual(seen["page"][0], seen["page"][1])
+        for width in (390, 320):
+            seen = self.opened("home", width, HOME_READ)
+            tops = [tile["box"][1] for tile in seen["tiles"]]
+            self.assertEqual(tops, sorted(tops), width)
+            self.assertEqual(len(set(tops)), 4, width)
+            self.assertEqual(seen["page"][0], seen["page"][1], width)
 
     def test_home_without_a_record_or_a_kind_hides_what_it_cannot_count(self):
         self.assertTrue(self.opened("home-bare", 1280, HOME_READ)["hidden"])
