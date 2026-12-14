@@ -136,7 +136,7 @@ class ShipResumeTests(unittest.TestCase):
                  rerun_ok=False, timeout_seconds=3600,
                  server_omits_local_gate=False, gate_name="cargo-test",
                  registry_turns=None, armed_auto_merge=False, disable_result=None,
-                 keepable=None, merge_main=False):
+                 keepable=None, merge_main=False, changed=""):
         branch = "agent/render-win-02/codex-47/resume-20260921T230000Z-abcd"
         ready = pr(branch, body() + "\n## What changed\nPreserve ready CI.\n",
                    draft=draft)
@@ -154,6 +154,8 @@ class ShipResumeTests(unittest.TestCase):
                 return "local-head"
             if args[:1] == ("rev-list",):
                 return str(collab.STALE_BASE_LIMIT if stale else 1)
+            if args == ("diff", "--name-only", "-M", "origin/main...HEAD"):
+                return changed        # What the branch changes, asked by `ship_policy_errors`.
             return ""
 
         merged_by_server = [False]
@@ -234,6 +236,24 @@ class ShipResumeTests(unittest.TestCase):
                          int("required checks failed" in (expected_error or "")))
         patches["elapsed"] = clock[0]
         return patches
+
+    def test_what_the_required_check_would_refuse_stops_ship_before_anything_is_sent(self):
+        """Not marked ready, not pushed, not merged with `main`: the check
+        never runs on it, and the answer comes in the time it takes to ask."""
+        for draft in (True, False):
+            with self.subTest(draft=draft):
+                calls = self.run_ship(
+                    draft=draft, changed="src/game.rs\ntools/unclaimed.py",
+                    expected_error="changed path is not claimed: tools/unclaimed.py")
+                self.assertEqual(calls["elapsed"], 0)
+                commands = [c.args[0] for c in calls["run"].call_args_list]
+                self.assertFalse(any(c[:3] == ("gh", "pr", "ready") for c in commands), commands)
+                self.assertFalse(any(c[:3] == ("gh", "pr", "merge") for c in commands), commands)
+                self.assertFalse(any(c.args[1:2] == ("push",) for c in calls["git"].call_args_list))
+                calls["merge_current_main"].assert_not_called()
+                calls["wait_for_pr_head"].assert_not_called()
+        # The same branch with its paths claimed goes through.
+        self.run_ship(gate_state="pending", changed="src/game.rs\ndata/governments.json")
 
     def test_ready_same_head_resumes_without_merging_or_pushing(self):
         calls = self.run_ship(gate_state="pending")
@@ -2395,6 +2415,110 @@ class ACommandWithABound(unittest.TestCase):
         quick = (sys.executable, "-c", "print('here')")
         self.assertEqual(collab.run(quick, timeout=60).stdout, "here\n")
         self.assertEqual(collab.run(quick).stdout, "here\n")
+
+
+class ShipAsksWhatTheRequiredCheckAsks(unittest.TestCase):
+    """`collaboration-policy` refused #7500's description 80 s after `ship`
+    had marked it ready, and `ship` exited on the red check. What the check
+    asks of a description, `ship` now asks first, with the check's function."""
+
+    branch = "agent/m4-air/codex-47/government-cleanup-20261213T203022Z-a31f"
+    finished = "\n## What changed\n\nThe cleanup is done.\n"
+
+    def asked(self, text, *, changed=("src/game.rs", "data/governments.json"),
+              subjects=("Fix government cleanup",), title="Fix the cleanup", draft=True):
+        def git(repo, *args, **kwargs):
+            if args[:1] == ("diff",):
+                self.assertEqual(args, ("diff", "--name-only", "-M", "origin/main...HEAD"))
+                return "\n".join(changed)
+            self.assertEqual(args, ("log", "--format=%s", "origin/main..HEAD"))
+            return "\n".join(subjects)
+
+        request = dict(pr(self.branch, text, draft=draft), state="OPEN", title=title)
+        before = dict(request)
+        with patch.object(collab, "git", side_effect=git):
+            errors = collab.ship_errors(Path("/repo"), request, self.branch)
+        self.assertEqual(request, before, "the pull request as read is not changed")
+        return errors
+
+    def test_a_finished_pull_request_is_taken(self):
+        for draft in (True, False):
+            self.assertEqual(self.asked(body(machine="m4-air") + self.finished, draft=draft), [])
+        # Nothing changed and no commits is not this check's to refuse.
+        self.assertEqual(self.asked(body(machine="m4-air") + self.finished,
+                                    changed=(), subjects=()), [])
+
+    def test_a_changed_path_nobody_claimed_is_refused_here(self):
+        errors = self.asked(body(machine="m4-air") + self.finished,
+                            changed=("src/game.rs", "tools/unclaimed.py"))
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("changed path is not claimed: tools/unclaimed.py", errors[0])
+        self.assertIn("Claimed paths:", errors[0])
+
+    def test_a_description_that_names_somebody_is_refused_here(self):
+        # Assembled from the check's own words: this file is public too.
+        lines = (body(machine="m4-air") + self.finished).split("\n")
+        lines.insert(4, f"- Computer: `{check_names.GIVEN.capitalize()}s-MacBook-Air`")
+        errors = self.asked("\n".join(lines))
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("names somebody in description line 5 (`Computer`)", errors[0])
+        self.assertNotIn(check_names.GIVEN, errors[0].lower())
+        errors = self.asked(body(machine="m4-air") + self.finished,
+                            title=f"Fix what {check_names.GIVEN.capitalize()} reported")
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("the title", errors[0])
+
+    def test_an_ownership_block_that_is_not_the_branchs_is_refused_here(self):
+        errors = self.asked(body(machine="other-host") + self.finished)
+        self.assertEqual(errors, ["Machine ID must match the branch machine component"])
+        errors = self.asked(body(machine="m4-air", agent="somebody-else") + self.finished)
+        self.assertEqual(errors, ["Agent/session ID must match the branch agent component"])
+        errors = self.asked(body(machine="m4-air", coordinated="TODO") + self.finished)
+        self.assertEqual(errors, ["PR body field 'Coordinated with' must be filled"])
+
+    def test_a_commit_the_check_forbids_is_refused_here(self):
+        errors = self.asked(body(machine="m4-air") + self.finished,
+                            subjects=("Fix government cleanup", "autosync: 3 files"))
+        self.assertEqual(errors, ["mutating autosync commit is forbidden: autosync: 3 files"])
+
+    def test_it_is_asked_as_a_ready_pull_request_and_each_reason_is_said_once(self):
+        """Still a draft when `ship` asks, and about to be made ready: a box
+        left unticked is a refusal now, and both askers know it."""
+        errors = self.asked(body(machine="m4-air", checked=False) + self.finished, draft=True)
+        self.assertTrue(errors)
+        self.assertTrue(all("checkbox" in error or "Validation" in error for error in errors),
+                        errors)
+        self.assertEqual(len(errors), len(set(errors)))
+        self.assertEqual(errors, collab.validation_errors(
+            body(machine="m4-air", checked=False) + self.finished))
+
+    def test_the_summary_is_still_asked_for(self):
+        errors = self.asked(body(machine="m4-air"))
+        self.assertEqual(errors, ["replace the draft 'What changed' text with the finished summary"])
+
+    def test_it_is_the_checks_own_function_with_this_worktrees_answers(self):
+        request = dict(pr(self.branch, body(machine="m4-air") + self.finished, draft=True),
+                       state="OPEN", title="t")
+        with patch.object(collab, "git", side_effect=["a.rs\n\nb.rs", "one\ntwo"]), \
+                patch.object(collab, "validate_pr", return_value=["said"]) as check:
+            self.assertEqual(collab.ship_policy_errors(Path("/repo"), request), ["said"])
+        (given,), named = check.call_args
+        self.assertEqual(given, dict(request, isDraft=False))
+        self.assertEqual(named, {"files": ["a.rs", "b.rs"], "commit_subjects": ["one", "two"]})
+
+    def test_every_refusal_the_check_can_make_from_a_description_is_made_here(self):
+        """One body with everything wrong at once: what `ship` says is what the
+        check says of the same pull request once it is ready."""
+        lines = body(machine="other-host", agent="TBD", checked=False).split("\n")
+        lines.insert(4, f"- Computer: `{check_names.GIVEN.capitalize()}s-MacBook-Air`")
+        text = "\n".join(lines) + self.finished
+        changed = ("src/game.rs", "tools/unclaimed.py")
+        subjects = ("autosync: 3 files",)
+        said = collab.validate_pr(pr(self.branch, text, draft=False), files=list(changed),
+                                  commit_subjects=list(subjects))
+        self.assertGreaterEqual(len(said), 6, said)
+        self.assertEqual(sorted(self.asked(text, changed=changed, subjects=subjects)),
+                         sorted(set(said)))
 
 
 class ShipTests(unittest.TestCase):
