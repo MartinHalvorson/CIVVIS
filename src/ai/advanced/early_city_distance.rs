@@ -46,7 +46,12 @@ impl AdvancedAi {
     /// with no charted rival city inside the buffer.
     pub(super) fn early_city_rival_penalty(&self, g: &Game, pid: usize, pos: Pos) -> f64 {
         if !self.early_cities_keep_their_distance
-            || g.player_city_ids(pid).len() >= EARLY_CITY_COUNT
+            || g.cities
+                .values()
+                .filter(|city| city.owner == pid)
+                .take(EARLY_CITY_COUNT)
+                .count()
+                >= EARLY_CITY_COUNT
         {
             return 0.0;
         }

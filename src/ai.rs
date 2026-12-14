@@ -7885,23 +7885,64 @@ impl BasicAi {
             .map(|city| city.pos)?;
         let tiles = g.map.tiles.values().as_slice();
         let home_index = g.map.tiles.index_of(home)?;
+        struct LandmassScratch {
+            frontier: Vec<usize>,
+            dry_rules: std::sync::Weak<crate::rules::Rules>,
+            dry_by_id: Vec<bool>,
+        }
+        thread_local! {
+            static LANDMASS_SCRATCH: std::cell::RefCell<LandmassScratch> =
+                const {
+                    std::cell::RefCell::new(LandmassScratch {
+                        frontier: Vec::new(),
+                        dry_rules: std::sync::Weak::new(),
+                        dry_by_id: Vec::new(),
+                    })
+                };
+        }
         let mut landmass = crate::world::TileBits::with_capacity(tiles.len());
+        let mut visited = crate::world::TileBits::with_capacity(tiles.len());
         landmass.insert(home_index);
-        let mut frontier = Vec::with_capacity(64);
-        frontier.push(home_index);
-        while let Some(index) = frontier.pop() {
-            for &next in g.map.neighbor_indices(index).as_slice() {
-                let next = next as usize;
-                if landmass.contains(next) {
-                    continue;
+        visited.insert(home_index);
+        let rules_ptr = std::sync::Arc::as_ptr(&g.rules);
+        LANDMASS_SCRATCH.with(|cell| {
+            let mut scratch = cell.borrow_mut();
+            if scratch.dry_rules.strong_count() == 0
+                || !std::ptr::eq(scratch.dry_rules.as_ptr(), rules_ptr)
+            {
+                let mut max_id = 0usize;
+                for (name, _) in &g.rules.terrains {
+                    max_id = max_id.max(name.id() as usize);
                 }
-                let terrain = &g.rules.terrains[tiles[next].terrain];
-                if !terrain.unknown && !terrain.water {
-                    landmass.insert(next);
-                    frontier.push(next);
+                scratch.dry_by_id.clear();
+                scratch.dry_by_id.resize(max_id + 1, false);
+                for (name, spec) in &g.rules.terrains {
+                    scratch.dry_by_id[name.id() as usize] = !spec.unknown && !spec.water;
+                }
+                scratch.dry_rules = std::sync::Arc::downgrade(&g.rules);
+            }
+            let LandmassScratch {
+                frontier,
+                dry_by_id,
+                ..
+            } = &mut *scratch;
+            frontier.clear();
+            frontier.push(home_index);
+            while let Some(index) = frontier.pop() {
+                for &next in g.map.neighbor_indices(index).as_slice() {
+                    let next = next as usize;
+                    if visited.contains(next) {
+                        continue;
+                    }
+                    visited.insert(next);
+                    let tid = tiles[next].terrain.id() as usize;
+                    if dry_by_id.get(tid).copied().unwrap_or(false) {
+                        landmass.insert(next);
+                        frontier.push(next);
+                    }
                 }
             }
-        }
+        });
         Some(landmass)
     }
 
