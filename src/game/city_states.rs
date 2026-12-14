@@ -889,39 +889,241 @@ impl Game {
         options
     }
 
+    fn envoy_building_bit(name: Name) -> u32 {
+        const BIT_LIBRARY: u32 = 1 << 0;
+        const BIT_UNIVERSITY: u32 = 1 << 1;
+        const BIT_RESEARCH_LAB: u32 = 1 << 2;
+        const BIT_AMPHITHEATER: u32 = 1 << 3;
+        const BIT_ART_MUSEUM: u32 = 1 << 4;
+        const BIT_ARCHAEOLOGICAL_MUSEUM: u32 = 1 << 5;
+        const BIT_BROADCAST_CENTER: u32 = 1 << 6;
+        const BIT_SHRINE: u32 = 1 << 7;
+        const BIT_TEMPLE: u32 = 1 << 8;
+        const BIT_BARRACKS: u32 = 1 << 9;
+        const BIT_STABLE: u32 = 1 << 10;
+        const BIT_ARMORY: u32 = 1 << 11;
+        const BIT_MILITARY_ACADEMY: u32 = 1 << 12;
+        const BIT_WORKSHOP: u32 = 1 << 13;
+        const BIT_FACTORY: u32 = 1 << 14;
+        const BIT_COAL_POWER_PLANT: u32 = 1 << 15;
+        const BIT_OIL_POWER_PLANT: u32 = 1 << 16;
+        const BIT_NUCLEAR_POWER_PLANT: u32 = 1 << 17;
+        const BIT_MARKET: u32 = 1 << 18;
+        const BIT_LIGHTHOUSE: u32 = 1 << 19;
+        const BIT_BANK: u32 = 1 << 20;
+        const BIT_SHIPYARD: u32 = 1 << 21;
+        const BIT_STOCK_EXCHANGE: u32 = 1 << 22;
+        const BIT_SEAPORT: u32 = 1 << 23;
+        const BIT_CONSULATE: u32 = 1 << 24;
+        const BIT_CHANCERY: u32 = 1 << 25;
+
+        if name == crate::name!("library") {
+            BIT_LIBRARY
+        } else if name == crate::name!("university") {
+            BIT_UNIVERSITY
+        } else if name == crate::name!("research_lab") {
+            BIT_RESEARCH_LAB
+        } else if name == crate::name!("amphitheater") {
+            BIT_AMPHITHEATER
+        } else if name == crate::name!("art_museum") {
+            BIT_ART_MUSEUM
+        } else if name == crate::name!("archaeological_museum") {
+            BIT_ARCHAEOLOGICAL_MUSEUM
+        } else if name == crate::name!("broadcast_center") {
+            BIT_BROADCAST_CENTER
+        } else if name == crate::name!("shrine") {
+            BIT_SHRINE
+        } else if name == crate::name!("temple") {
+            BIT_TEMPLE
+        } else if name == crate::name!("barracks") {
+            BIT_BARRACKS
+        } else if name == crate::name!("stable") {
+            BIT_STABLE
+        } else if name == crate::name!("armory") {
+            BIT_ARMORY
+        } else if name == crate::name!("military_academy") {
+            BIT_MILITARY_ACADEMY
+        } else if name == crate::name!("workshop") {
+            BIT_WORKSHOP
+        } else if name == crate::name!("factory") {
+            BIT_FACTORY
+        } else if name == crate::name!("coal_power_plant") {
+            BIT_COAL_POWER_PLANT
+        } else if name == crate::name!("oil_power_plant") {
+            BIT_OIL_POWER_PLANT
+        } else if name == crate::name!("nuclear_power_plant") {
+            BIT_NUCLEAR_POWER_PLANT
+        } else if name == crate::name!("market") {
+            BIT_MARKET
+        } else if name == crate::name!("lighthouse") {
+            BIT_LIGHTHOUSE
+        } else if name == crate::name!("bank") {
+            BIT_BANK
+        } else if name == crate::name!("shipyard") {
+            BIT_SHIPYARD
+        } else if name == crate::name!("stock_exchange") {
+            BIT_STOCK_EXCHANGE
+        } else if name == crate::name!("seaport") {
+            BIT_SEAPORT
+        } else if name == crate::name!("consulate") {
+            BIT_CONSULATE
+        } else if name == crate::name!("chancery") {
+            BIT_CHANCERY
+        } else {
+            0
+        }
+    }
+
+    /// Tally the active envoy-paying buildings in `city` once so `envoy_yields`
+    /// does not re-scan `city.buildings` and `city.districts` for every
+    /// city-state delegation.
+    fn envoy_city_building_profile(&self, city: &City) -> (u32, usize) {
+        let mut mask = 0u32;
+        let mut worship = 0usize;
+        let has_pillaged = !city.pillaged_buildings.is_empty();
+        for &building in &city.buildings {
+            if has_pillaged && city.pillaged_buildings.contains(&building) {
+                continue;
+            }
+            let spec = self.rules.buildings.get_interned(building);
+            let mut bit = Self::envoy_building_bit(building);
+            let mut is_worship = false;
+            if let Some(spec) = spec {
+                if let Some(replaces) = spec.replaces {
+                    bit |= Self::envoy_building_bit(replaces);
+                }
+                is_worship = spec.worship_belief.is_some();
+            }
+            if bit == 0 && !is_worship {
+                continue;
+            }
+            if !self.building_district_is_active(city, building) {
+                continue;
+            }
+            mask |= bit;
+            if is_worship {
+                worship += 1;
+            }
+        }
+        (mask, worship)
+    }
+
     pub(super) fn envoy_yields(&self, pid: usize, city: &City) -> Yields {
         let mut yields = Yields::default();
-        // Amani can represent a seat even without a single stored Envoy.
-        // Only the owner of her post can have an adjusted delegation.
-        let represented = self
-            .established_governor_city(pid, crate::name!("amani"))
-            .and_then(|post| self.cities.get(&post))
-            .map(|post| post.owner);
-        if represented.is_none() && self.players[pid].envoys.is_empty() {
+        let has_palace = self.city_has_palace(city);
+        if !has_palace && city.buildings.is_empty() {
             return yields;
         }
+        let player = &self.players[pid];
+        // Amani can represent a seat even without a single stored Envoy.
+        // Only the owner of her post can have an adjusted delegation.
+        let represented = if player.governor_roster.is_empty() {
+            None
+        } else {
+            self.established_governor_city(pid, crate::name!("amani"))
+                .and_then(|post| self.cities.get(&post))
+                .map(|post| post.owner)
+        };
+        if represented.is_none() && player.envoys.is_empty() {
+            return yields;
+        }
+        let (mask, worship) = self.envoy_city_building_profile(city);
+        if !has_palace && mask == 0 && worship == 0 {
+            return yields;
+        }
+        const CONSULATE_BIT: u32 = 1 << 24;
+        const CHANCERY_BIT: u32 = 1 << 25;
+        let has_consulate = (mask & CONSULATE_BIT) != 0;
+        let has_chancery = (mask & CHANCERY_BIT) != 0;
+        let queue_head = city.queue.first();
+        let mil_applies = Self::envoy_production_applies("militaristic", queue_head);
+        let ind_applies = Self::envoy_production_applies("industrial", queue_head);
+        let add_minor = |yields: &mut Yields, minor: usize, envoys: i64| {
+            if envoys <= 0 {
+                return;
+            }
+            let Some(state) = self.players.get(minor) else {
+                return;
+            };
+            if !state.is_minor || state.is_barbarian || !state.alive || self.is_at_war(pid, minor) {
+                return;
+            }
+            let kind = self.cs_type(&state.civ);
+            if (kind == "militaristic" && !mil_applies) || (kind == "industrial" && !ind_applies) {
+                return;
+            }
+            let (t1_mask, t2_mask, t3_mask, is_religious) = match kind {
+                "scientific" => (1 << 0, 1 << 1, 1 << 2, false),
+                "cultural" => (1 << 3, (1 << 4) | (1 << 5), 1 << 6, false),
+                "religious" => (1 << 7, 1 << 8, 0, true),
+                "militaristic" => ((1 << 9) | (1 << 10), 1 << 11, 1 << 12, false),
+                "industrial" => (1 << 13, 1 << 14, (1 << 15) | (1 << 16) | (1 << 17), false),
+                "trade" => (
+                    (1 << 18) | (1 << 19),
+                    (1 << 20) | (1 << 21),
+                    (1 << 22) | (1 << 23),
+                    false,
+                ),
+                _ => (0, 0, 0, false),
+            };
+            let scale = if kind == "trade" { 2.0 } else { 1.0 };
+            let mut amount = 0.0;
+            if envoys >= 1 {
+                if has_palace {
+                    amount += scale;
+                }
+                amount += scale * (mask & t1_mask).count_ones() as f64;
+            }
+            if envoys >= 3 {
+                amount += 2.0 * scale * (mask & t2_mask).count_ones() as f64;
+                if has_consulate {
+                    amount += 2.0 * scale;
+                }
+            }
+            if envoys >= 6 {
+                let t3 = if is_religious {
+                    worship
+                } else {
+                    (mask & t3_mask).count_ones() as usize
+                };
+                amount += 3.0 * scale * t3 as f64;
+                if has_chancery {
+                    amount += 3.0 * scale;
+                }
+            }
+            match kind {
+                "scientific" => yields.science += amount,
+                "cultural" => yields.culture += amount,
+                "religious" => yields.faith += amount,
+                "militaristic" | "industrial" => yields.production += amount,
+                _ => yields.gold += amount,
+            }
+        };
         // A city-state at war with the seat suspends its type bonuses for the
         // war's length: Ostia's "+2 from Consulate" Culture (Caguana, three
         // Envoys) went to nothing on the turn Caguana's new Suzerain brought it
         // into a war against us (run civvis-20260816T223457Z t90) and came
         // back the turn peace was made (t98); Rome's capital point from the
         // same city-state went and returned with it.
-        for state in self
-            .players
-            .iter()
-            .filter(|state| state.is_minor && !state.is_barbarian && state.alive)
-        {
-            // Count first so a zero delegation needs neither a roster
-            // lookup nor a war check (which may need the Suzerain).
-            let envoys = if represented == Some(state.id) {
-                self.envoys_at(pid, state.id)
-            } else {
-                self.raw_envoys_at(pid, state.id)
-            };
-            if envoys <= 0 || self.is_at_war(pid, state.id) {
+        let mut handled_represented = false;
+        for (idx, &(minor, raw)) in player.envoys.iter().enumerate() {
+            // Preserve `raw_envoys_at`'s first-match semantics if a fixture
+            // ever records a minor twice.
+            if player.envoys[..idx].iter().any(|&(prev, _)| prev == minor) {
                 continue;
             }
-            yields.add(self.envoy_type_yields_for_count(city, self.cs_type(&state.civ), envoys));
+            let envoys = if represented == Some(minor) {
+                handled_represented = true;
+                self.envoys_at(pid, minor)
+            } else {
+                raw
+            };
+            add_minor(&mut yields, minor, envoys);
+        }
+        if !handled_represented {
+            if let Some(minor) = represented {
+                add_minor(&mut yields, minor, self.envoys_at(pid, minor));
+            }
         }
         yields
     }
