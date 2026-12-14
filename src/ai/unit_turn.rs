@@ -234,15 +234,59 @@ impl BasicAi {
         )
     }
 
+    fn healing_friendly_masks(g: &Game, pid: usize) -> (Option<u64>, Option<u64>) {
+        if g.players.len() > 64 {
+            return (None, None);
+        }
+        let mut friendly = 0u64;
+        let mut friendly_healing = 0u64;
+        for (owner, player) in g.players.iter().enumerate() {
+            if owner == pid {
+                friendly |= 1u64 << owner;
+                friendly_healing |= 1u64 << owner;
+            } else if g.suzerain_of(owner) == Some(pid) {
+                friendly |= 1u64 << owner;
+                if player.is_minor {
+                    friendly_healing |= 1u64 << owner;
+                }
+            }
+        }
+        (Some(friendly), Some(friendly_healing))
+    }
+
     /// A centre always shelters a garrison. The city set is independent
     /// of which tiles hostile units and districts cover.
     fn healing_cities(g: &Game, pid: usize) -> crate::fast_map::FastSet<Pos> {
+        let (friendly_mask, friendly_healing_mask) = Self::healing_friendly_masks(g, pid);
+        let is_friendly = |owner: usize| match friendly_mask {
+            Some(mask) => owner < 64 && (mask & (1u64 << owner)) != 0,
+            None => owner == pid || g.suzerain_of(owner) == Some(pid),
+        };
+        let is_friendly_healing = |owner: usize| match friendly_healing_mask {
+            Some(mask) => owner < 64 && (mask & (1u64 << owner)) != 0,
+            None => {
+                owner == pid
+                    || (g.players.get(owner).is_some_and(|p| p.is_minor)
+                        && g.suzerain_of(owner) == Some(pid))
+            }
+        };
         let eligible = |pos| {
             g.map.get(pos).is_some_and(|tile| {
-                matches!(
-                    Self::healing_priority(g, pid, pos, tile.owner_city, g.city_at(pos)),
-                    Some(HealingPriority::City)
-                )
+                let Some(city_here) = g.city_at(pos) else {
+                    return false;
+                };
+                let claim_owner = tile
+                    .owner_city
+                    .and_then(|city| g.cities.get(&city))
+                    .map(|city| city.owner);
+                let friendly_owner = claim_owner.is_some_and(is_friendly);
+                if !friendly_owner {
+                    // With a city here, healing_location returns District (20 != 10),
+                    // so !friendly_owner always yields None.
+                    return false;
+                }
+                let _ = is_friendly_healing;
+                is_friendly(g.cities[&city_here].owner)
             })
         };
         let mut cities = crate::fast_map::FastSet::default();
@@ -339,6 +383,19 @@ impl BasicAi {
         } else {
             crate::world::TileBits::default()
         };
+        let (friendly_mask, friendly_healing_mask) = Self::healing_friendly_masks(g, pid);
+        let is_friendly = |owner: usize| match friendly_mask {
+            Some(mask) => owner < 64 && (mask & (1u64 << owner)) != 0,
+            None => owner == pid || g.suzerain_of(owner) == Some(pid),
+        };
+        let is_friendly_healing = |owner: usize| match friendly_healing_mask {
+            Some(mask) => owner < 64 && (mask & (1u64 << owner)) != 0,
+            None => {
+                owner == pid
+                    || (g.players.get(owner).is_some_and(|p| p.is_minor)
+                        && g.suzerain_of(owner) == Some(pid))
+            }
+        };
         for (index, raw_tile) in tiles_slice.iter().enumerate() {
             let position = raw_tile.pos;
             let aligned = g.map.tiles.index_of(position) == Some(index);
@@ -370,12 +427,43 @@ impl BasicAi {
                 }
                 continue;
             }
-            let Some(priority) =
-                Self::healing_priority(g, pid, position, tile.owner_city, city_here)
-            else {
-                continue;
+            let priority = if aligned {
+                let claim_owner = tile
+                    .owner_city
+                    .and_then(|city| g.cities.get(&city))
+                    .map(|city| city.owner);
+                let friendly_owner = claim_owner.is_some_and(is_friendly);
+                let rate = if tile.district.is_some() || city_here.is_some() {
+                    20
+                } else if let Some(owner) = claim_owner {
+                    if is_friendly_healing(owner) {
+                        15
+                    } else {
+                        5
+                    }
+                } else {
+                    10
+                };
+                if (friendly_owner && rate < 15) || (!friendly_owner && rate != 10) {
+                    continue;
+                }
+                if city_here.is_some_and(|city| is_friendly(g.cities[&city].owner)) {
+                    HealingPriority::City
+                } else if friendly_owner {
+                    HealingPriority::Friendly
+                } else {
+                    HealingPriority::Neutral
+                }
+            } else {
+                let Some(priority) =
+                    Self::healing_priority(g, pid, position, tile.owner_city, city_here)
+                else {
+                    continue;
+                };
+                priority
             };
-            let garrisoned = city_here.is_some() || g.defending_district_at(position).is_some();
+            let garrisoned = city_here.is_some()
+                || (tile.district.is_some() && g.defending_district_at(position).is_some());
             if !garrisoned && is_blocked() {
                 continue;
             }
@@ -412,6 +500,24 @@ impl BasicAi {
         // priorities need a map scan and the coverage of hostile sources.
         // Keep the movement check after choosing the first route.
         let _memo = g.query_memo();
+        let cached_targets = {
+            let stamp = g.healing_target_stamp();
+            let slot = self.safe_healing_targets_cache.lock();
+            slot.as_ref()
+                .filter(|cached| {
+                    cached.pid == pid
+                        && cached.stamp == stamp
+                        && std::sync::Arc::ptr_eq(&cached.envelopes, envelopes)
+                })
+                .map(|cached| std::sync::Arc::clone(&cached.targets))
+        };
+        if let Some(targets) = cached_targets {
+            return g
+                .route_step_to_any(uid, &targets.cities)
+                .or_else(|| g.route_step_to_any(uid, &targets.friendly_tiles))
+                .or_else(|| g.route_step_to_any(uid, &targets.neutral_tiles))
+                .filter(|next| g.can_move(uid, *next));
+        }
         let cities = Self::healing_cities(g, pid);
         g.route_step_to_any(uid, &cities)
             .or_else(|| {
