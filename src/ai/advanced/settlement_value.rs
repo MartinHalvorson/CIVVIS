@@ -598,15 +598,20 @@ impl AdvancedAi {
         if !fresh && !coastal {
             value += Self::early_city_water_adjustment(g, pid, pos);
         }
-        let mut enemy_distance = 20;
-        for &cpos in other_cities {
-            let d = g.wdist_capped(pos, cpos, 6);
-            if d < enemy_distance {
-                enemy_distance = d;
+        if !other_cities.is_empty() {
+            let mut enemy_distance = 6;
+            for &cpos in other_cities {
+                let d = g.wdist_capped(pos, cpos, enemy_distance);
+                if d < enemy_distance {
+                    enemy_distance = d;
+                    if enemy_distance == 0 {
+                        break;
+                    }
+                }
             }
-        }
-        if enemy_distance < 6 {
-            value -= (6 - enemy_distance) as f64 * 6.0;
+            if enemy_distance < 6 {
+                value -= (6 - enemy_distance) as f64 * 6.0;
+            }
         }
         value
     }

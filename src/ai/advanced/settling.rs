@@ -725,12 +725,13 @@ impl AdvancedAi {
                     g.cities.get(&cid).is_some_and(|city| city.owner == pid)
                 })
         };
-        let eligible_positions: Vec<Pos> = if radius < 0 {
-            Vec::new()
-        } else if g.map.sphere().is_none()
+        let full_flat_scan = g.map.sphere().is_none()
             && radius >= g.map.width.saturating_add(g.map.height)
-            && g.map.tiles.index_of(from).is_some()
-        {
+            && g.map.tiles.index_of(from).is_some();
+        let lazy_full_map = stop_at_first && prefilter_limit.is_none() && full_flat_scan;
+        let eligible_positions: Vec<Pos> = if radius < 0 || lazy_full_map {
+            Vec::new()
+        } else if full_flat_scan {
             (0..tiles.len())
                 .filter(|&index| is_eligible_index(index))
                 .map(|index| tiles[index].pos)
@@ -798,6 +799,15 @@ impl AdvancedAi {
         let mut kept_prefilter = prefilter_limit.map(|_| self.settlement_prefilter_memo(g, pid));
         // An existence check without a prefilter reads eligible plots
         // directly in disk order until one qualifies.
+        let is_menelik = prefilter_limit.is_some()
+            && g.players
+                .get(pid)
+                .is_some_and(|seat| seat.civ == "Ethiopia")
+            && g.observed_leader_types
+                .get(&pid)
+                .is_some_and(|leader| leader == "LEADER_MENELIK")
+            && g.cities.values().any(|city| city.owner == pid);
+        let check_contested = prefilter_limit.is_some() && self.contested_land_first();
         let mut ranked = if stop_at_first && prefilter_limit.is_none() {
             Vec::new()
         } else {
@@ -825,9 +835,17 @@ impl AdvancedAi {
                             };
                             // The cheaper shortlist must see the same native
                             // site bonus that the full settlement score reads.
-                            let score = base
-                                + self.contested_land_credit(g, pid, pos)
-                                + Self::menelik_hill_site_credit(g, pid, pos);
+                            let contested = if check_contested {
+                                self.contested_land_credit(g, pid, pos)
+                            } else {
+                                0.0
+                            };
+                            let menelik = if is_menelik {
+                                Self::menelik_hill_site_credit(g, pid, pos)
+                            } else {
+                                0.0
+                            };
+                            let score = base + contested + menelik;
                             if let Some(cache) = prefilter_cache.as_deref_mut() {
                                 cache.insert(pos, score);
                             }
@@ -921,18 +939,34 @@ impl AdvancedAi {
                 None
             }
         };
-        for pos in candidates.iter().map(|&(pos, _)| pos).chain(eligible) {
-            if let Some((pos, value, normal)) = score_site(pos) {
-                if normal {
-                    sites.push((pos, value));
-                    // An existence query is already answered; the remaining
-                    // candidates can only change which site is best, and no
-                    // caller of this path asks that.
-                    if stop_at_first {
+        if lazy_full_map {
+            for (index, tile) in tiles.iter().enumerate() {
+                if !is_eligible_index(index) {
+                    continue;
+                }
+                if let Some((pos, value, normal)) = score_site(tile.pos) {
+                    if normal {
+                        sites.push((pos, value));
                         return sites;
+                    } else {
+                        emergency_sites.push((pos, value));
                     }
-                } else {
-                    emergency_sites.push((pos, value));
+                }
+            }
+        } else {
+            for pos in candidates.iter().map(|&(pos, _)| pos).chain(eligible) {
+                if let Some((pos, value, normal)) = score_site(pos) {
+                    if normal {
+                        sites.push((pos, value));
+                        // An existence query is already answered; the remaining
+                        // candidates can only change which site is best, and no
+                        // caller of this path asks that.
+                        if stop_at_first {
+                            return sites;
+                        }
+                    } else {
+                        emergency_sites.push((pos, value));
+                    }
                 }
             }
         }
@@ -1533,6 +1567,8 @@ impl AdvancedAi {
                     };
             }
             let tiles = g.map.tiles.values().as_slice();
+            let unbounded_radius =
+                g.map.sphere().is_none() && radius >= g.map.width.saturating_add(g.map.height);
             WALK_FLOOD_SCRATCH.with(|cell| {
                 let mut scratch = cell.borrow_mut();
                 scratch.frontier.clear();
@@ -1572,7 +1608,7 @@ impl AdvancedAi {
                             if scratch.rejected[next_idx_u] == gen {
                                 continue;
                             }
-                            if g.wdist_capped(start, next, radius) > radius
+                            if (!unbounded_radius && g.wdist_capped(start, next, radius) > radius)
                                 || !g.class_can_enter(class, next)
                             {
                                 scratch.rejected[next_idx_u] = gen;

@@ -25638,59 +25638,171 @@ impl AdvancedAi {
             .any(|factory| factory.1 == cid)
     }
 
+    /// Flat-array BFS for [`Self::future_settler_routes`], optionally stopping as
+    /// soon as every target tile index in `stop_targets` has been discovered.
+    fn with_future_settler_routes_flat<R>(
+        &self,
+        g: &Game,
+        pid: usize,
+        origin: Pos,
+        stop_targets: Option<&[usize]>,
+        f: impl FnOnce(Option<(&[u32], &[usize], u32, &[usize])>) -> R,
+    ) -> R {
+        let Some(origin_idx) = g.map.tiles.index_of(origin) else {
+            return f(None);
+        };
+        struct FutureSettlerBfsScratch {
+            gen: u32,
+            seen_gen: Vec<u32>,
+            dist: Vec<usize>,
+            target_gen: Vec<u32>,
+            queue: Vec<usize>,
+        }
+        thread_local! {
+            static FUTURE_SETTLER_BFS: std::cell::RefCell<FutureSettlerBfsScratch> =
+                const {
+                    std::cell::RefCell::new(FutureSettlerBfsScratch {
+                        gen: 0,
+                        seen_gen: Vec::new(),
+                        dist: Vec::new(),
+                        target_gen: Vec::new(),
+                        queue: Vec::new(),
+                    })
+                };
+        }
+        let can_embark = g.has_ability(pid, "mana") || g.tree_effect(pid, "land_unit_embark") > 0.0;
+        let can_cross_ocean =
+            g.has_ability(pid, "mana") || g.tree_effect(pid, "ocean_navigation") > 0.0;
+        let ocean = crate::name!("ocean");
+        let n_players = g.players.len();
+        let mut owner_blocks_border = [false; 64];
+        let mut owner_blocks_extra = Vec::new();
+        if n_players <= owner_blocks_border.len() {
+            for (owner, slot) in owner_blocks_border.iter_mut().enumerate().take(n_players) {
+                *slot = owner != pid && !g.is_at_war(pid, owner) && !g.has_open_borders(pid, owner);
+            }
+        } else {
+            owner_blocks_extra = (0..n_players)
+                .map(|owner| {
+                    owner != pid && !g.is_at_war(pid, owner) && !g.has_open_borders(pid, owner)
+                })
+                .collect();
+        }
+        let blocks_owner = |owner: usize| -> bool {
+            if owner < owner_blocks_border.len() && n_players <= owner_blocks_border.len() {
+                owner_blocks_border[owner]
+            } else {
+                owner_blocks_extra.get(owner).copied().unwrap_or(false)
+            }
+        };
+        let tiles = g.map.tiles.values().as_slice();
+        let n_tiles = tiles.len();
+        FUTURE_SETTLER_BFS.with(|cell| {
+            let mut s = cell.borrow_mut();
+            s.gen = s.gen.wrapping_add(1);
+            if s.gen == 0 {
+                s.seen_gen.fill(0);
+                s.target_gen.fill(0);
+                s.gen = 1;
+            }
+            if s.seen_gen.len() < n_tiles {
+                s.seen_gen.resize(n_tiles, 0);
+                s.dist.resize(n_tiles, 0);
+                s.target_gen.resize(n_tiles, 0);
+            }
+            let cur_gen = s.gen;
+            let mut remaining_targets = 0usize;
+            if let Some(targets) = stop_targets {
+                for &t_idx in targets {
+                    if t_idx < n_tiles && s.target_gen[t_idx] != cur_gen {
+                        s.target_gen[t_idx] = cur_gen;
+                        remaining_targets += 1;
+                    }
+                }
+            }
+            // Pre-block every foreign city center tile so the inner loop never
+            // queries `g.city_at(position)`. `origin` is seeded explicitly
+            // afterwards so even an origin on a foreign city keeps distance 0.
+            for city in g.cities.values() {
+                if city.owner != pid {
+                    if let Some(c_idx) = g.map.tiles.index_of(city.pos) {
+                        s.seen_gen[c_idx] = cur_gen;
+                        s.dist[c_idx] = usize::MAX;
+                    }
+                }
+            }
+            s.queue.clear();
+            s.seen_gen[origin_idx] = cur_gen;
+            s.dist[origin_idx] = 0;
+            s.queue.push(origin_idx);
+            if stop_targets.is_some() && s.target_gen[origin_idx] == cur_gen {
+                s.target_gen[origin_idx] = 0;
+                remaining_targets = remaining_targets.saturating_sub(1);
+            }
+            let mut cursor = 0usize;
+            while cursor < s.queue.len() {
+                if stop_targets.is_some() && remaining_targets == 0 {
+                    break;
+                }
+                let from_idx = s.queue[cursor];
+                cursor += 1;
+                let next_distance = s.dist[from_idx] + 1;
+                for &nb_u32 in g.map.neighbor_indices(from_idx).as_slice() {
+                    let nb_idx = nb_u32 as usize;
+                    if s.seen_gen[nb_idx] == cur_gen {
+                        continue;
+                    }
+                    let tile = &tiles[nb_idx];
+                    let traversable = if g.rules.is_unknown(tile) {
+                        tile.assumed_traversable || (can_embark && tile.assumed_navigable)
+                    } else if !g.rules.is_passable(tile) {
+                        false
+                    } else if g.rules.is_water(tile) {
+                        can_embark && (tile.terrain != ocean || can_cross_ocean)
+                    } else {
+                        true
+                    };
+                    if !traversable {
+                        continue;
+                    }
+                    if let Some(owner) = tile
+                        .owner_city
+                        .and_then(|city| g.cities.get(&city))
+                        .map(|city| city.owner)
+                    {
+                        if blocks_owner(owner) {
+                            continue;
+                        }
+                    }
+                    s.seen_gen[nb_idx] = cur_gen;
+                    s.dist[nb_idx] = next_distance;
+                    s.queue.push(nb_idx);
+                    if stop_targets.is_some() && s.target_gen[nb_idx] == cur_gen {
+                        s.target_gen[nb_idx] = 0;
+                        remaining_targets = remaining_targets.saturating_sub(1);
+                    }
+                }
+            }
+            f(Some((&s.seen_gen, &s.dist, cur_gen, &s.queue)))
+        })
+    }
+
     /// Static future-route distances for a land Settler leaving `origin`.
     /// Occupancy is deliberately ignored — units move — while terrain,
     /// embarkation, Ocean access, city centers, wars and borders are facts the
     /// eventual walker cannot wish away.
     fn future_settler_routes(&self, g: &Game, pid: usize, origin: Pos) -> BTreeMap<Pos, usize> {
-        let can_embark = g.has_ability(pid, "mana") || g.tree_effect(pid, "land_unit_embark") > 0.0;
-        let can_cross_ocean =
-            g.has_ability(pid, "mana") || g.tree_effect(pid, "ocean_navigation") > 0.0;
-        let mut distances = BTreeMap::from([(origin, 0)]);
-        let mut frontier = vec![origin];
-        let mut cursor = 0;
-        while cursor < frontier.len() {
-            let from = frontier[cursor];
-            cursor += 1;
-            let next_distance = distances[&from] + 1;
-            for position in g.nbrs(from) {
-                if distances.contains_key(&position) {
-                    continue;
+        let tiles = g.map.tiles.values().as_slice();
+        self.with_future_settler_routes_flat(g, pid, origin, None, |res| match res {
+            Some((_, dist, _, queue)) => {
+                let mut distances = BTreeMap::new();
+                for &idx in queue {
+                    distances.insert(tiles[idx].pos, dist[idx]);
                 }
-                let Some(tile) = g.map.get(position) else {
-                    continue;
-                };
-                let traversable = if g.rules.is_unknown(tile) {
-                    tile.assumed_traversable || (can_embark && tile.assumed_navigable)
-                } else if !g.rules.is_passable(tile) {
-                    false
-                } else if g.rules.is_water(tile) {
-                    can_embark && (tile.terrain != "ocean" || can_cross_ocean)
-                } else {
-                    true
-                };
-                if !traversable {
-                    continue;
-                }
-                let territory = tile
-                    .owner_city
-                    .and_then(|city| g.cities.get(&city))
-                    .map(|city| city.owner);
-                if territory.is_some_and(|owner| {
-                    owner != pid && !g.is_at_war(pid, owner) && !g.has_open_borders(pid, owner)
-                }) {
-                    continue;
-                }
-                if g.city_at(position)
-                    .is_some_and(|city| g.cities[&city].owner != pid)
-                {
-                    continue;
-                }
-                distances.insert(position, next_distance);
-                frontier.push(position);
+                distances
             }
-        }
-        distances
+            None => BTreeMap::from([(origin, 0)]),
+        })
     }
 
     fn coordinated_site_from(
@@ -25700,30 +25812,56 @@ impl AdvancedAi {
         origin: Pos,
         reserved: &[Pos],
     ) -> Option<(Pos, f64)> {
-        let routes = self.future_settler_routes(g, pid, origin);
-        let choose = |sites: Vec<(Pos, f64)>| {
-            let mut practical = sites
+        let choose_from = |sites: Vec<(Pos, f64)>| -> Option<(Pos, f64)> {
+            let unreserved: Vec<(Pos, f64)> = sites
                 .into_iter()
-                .filter_map(|(position, value)| {
-                    let route = *routes.get(&position)?;
-                    if reserved
+                .filter(|(position, _)| {
+                    !reserved
                         .iter()
-                        .any(|other| g.wdist(*other, position) < SETTLER_FACTORY_SITE_SPACING)
-                    {
-                        return None;
-                    }
-                    let detour = route.saturating_sub(g.wdist(origin, position) as usize) as f64;
-                    Some((position, value - detour * SETTLER_ROUTE_DETOUR_PENALTY))
+                        .any(|other| g.wdist(*other, *position) < SETTLER_FACTORY_SITE_SPACING)
                 })
-                .collect::<Vec<_>>();
-            practical.sort_by_shared(|left, right| {
-                right.1.total_cmp(&left.1).then(left.0.cmp(&right.0))
-            });
-            practical.into_iter().next()
+                .collect();
+            if unreserved.is_empty() {
+                return None;
+            }
+            let target_indices: Vec<usize> = unreserved
+                .iter()
+                .filter_map(|(pos, _)| g.map.tiles.index_of(*pos))
+                .collect();
+            if target_indices.is_empty() {
+                return None;
+            }
+            self.with_future_settler_routes_flat(g, pid, origin, Some(&target_indices), |res| {
+                let (seen_gen, dist, cur_gen, _) = res?;
+                let mut best: Option<(Pos, f64)> = None;
+                for (position, value) in unreserved {
+                    let Some(idx) = g.map.tiles.index_of(position) else {
+                        continue;
+                    };
+                    if seen_gen[idx] != cur_gen || dist[idx] == usize::MAX {
+                        continue;
+                    }
+                    let route = dist[idx];
+                    let detour = route.saturating_sub(g.wdist(origin, position) as usize) as f64;
+                    let score = value - detour * SETTLER_ROUTE_DETOUR_PENALTY;
+                    let better = match best {
+                        None => true,
+                        Some((best_pos, best_score)) => {
+                            score.total_cmp(&best_score) == std::cmp::Ordering::Greater
+                                || (score.total_cmp(&best_score) == std::cmp::Ordering::Equal
+                                    && position < best_pos)
+                        }
+                    };
+                    if better {
+                        best = Some((position, score));
+                    }
+                }
+                best
+            })
         };
-        choose(self.settle_sites(g, pid, origin, 11)).or_else(|| {
+        choose_from(self.settle_sites(g, pid, origin, 11)).or_else(|| {
             (g.has_ability(pid, "mana") || g.tree_effect(pid, "land_unit_embark") > 0.0)
-                .then(|| choose(self.settle_sites(g, pid, origin, g.map.width + g.map.height)))
+                .then(|| choose_from(self.settle_sites(g, pid, origin, g.map.width + g.map.height)))
                 .flatten()
         })
     }

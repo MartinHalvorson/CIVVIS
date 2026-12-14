@@ -379,11 +379,13 @@ fn a_shot_from_its_post_is_deliberate() {
     );
 }
 
-/// With the gene off a pre-pass runs once, as it always did; with it on
-/// and nothing to cross, it runs on the rehearsal and once for real.
+/// With the gene off a pre-pass runs once; with it on and no crossing-eligible
+/// claim present it still runs once without cloning; when a crossing-eligible
+/// claim exists it rehearses on a clone and then runs for real (holding any
+/// unit whose claim was crossed).
 #[test]
 fn off_the_pass_runs_once_and_unchanged() {
-    for (gene, runs) in [(false, 1), (true, 2)] {
+    for gene in [false, true] {
         let mut g = board();
         g.spawn_test_unit("warrior", 0, (14, 12));
         let mut ai = agent();
@@ -393,8 +395,38 @@ fn off_the_pass_runs_once_and_unchanged() {
         ai.open_unit_orders(&g, 0);
         let mut calls = 0;
         ai.owned_pass(&mut g, 0, OrderStep::Hunts, |_, _| calls += 1);
-        assert_eq!(calls, runs, "gene {gene}");
+        assert_eq!(calls, 1, "gene {gene} no claims");
     }
+
+    // Active crossing-eligible claim without crossing: rehearses on a clone
+    // and then runs the real pass.
+    let mut g = board();
+    let uid = g.spawn_test_unit("warrior", 0, (14, 12));
+    let mut ai = agent();
+    ai.reserved_units.insert(uid);
+    ai.enable_one_owner_per_unit();
+    ai.open_unit_orders(&g, 0);
+    let mut calls = 0;
+    ai.owned_pass(&mut g, 0, OrderStep::Hunts, |_, _| calls += 1);
+    assert_eq!(calls, 2, "active claim without crossing rehearses and runs");
+
+    // Active claim with an actual crossing: rehearses and re-runs with unit held.
+    let mut g = board();
+    let taker = g.spawn_test_unit("warrior", 0, (14, 12));
+    let victim = g.spawn_test_unit("warrior", 1, (15, 12));
+    g.units.get_mut(&victim).unwrap().hp = 1;
+    let mut ai = agent();
+    ai.reserved_units.insert(taker);
+    ai.enable_one_owner_per_unit();
+    ai.open_unit_orders(&g, 0);
+    let p = plan();
+    let mut calls = 0;
+    ai.owned_pass(&mut g, 0, OrderStep::ImmediateKills, |ai, g| {
+        calls += 1;
+        ai.prioritize_immediate_kills(g, 0, &p, &BTreeSet::new())
+    });
+    assert_eq!(calls, 2, "actual crossing rehearses then re-runs held");
+    assert!(g.units.contains_key(&victim), "crossing was refused");
 }
 
 /// Every turn counts our military units and the ones no step ordered.

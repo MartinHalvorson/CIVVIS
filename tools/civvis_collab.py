@@ -13,6 +13,7 @@ import concurrent.futures
 import datetime as dt
 import fnmatch
 import hashlib
+import itertools
 import json
 import os
 from pathlib import Path
@@ -4283,7 +4284,7 @@ def start_task(args: argparse.Namespace) -> int:
     print(f"draft PR: {result.stdout.strip()}")
     if shared:
         print(shared)
-    for line in red_on_main():
+    for line in (*red_on_main(), *site_not_publishing()):
         print(line)
     return 0
 
@@ -4465,6 +4466,65 @@ def red_on_main() -> List[str]:
             "If no open pull request repairs it, that repair is worth a task of its own."
         )
     return lines
+
+
+#: The workflow that puts `main` on civvis.ai/test every half hour, and how
+#: many of its runs in a row have to fail before the start of a task says so.
+#: Three is over an hour of it: one failed run is often a runner, and two can
+#: be the same fault already repaired, with the repair's own run still to come.
+PUBLISH_WORKFLOW = "to-test-auto-30.yml"
+PUBLISH_FAILURES_TO_SAY = 3
+
+#: How many of its finished runs are read: twenty hours of them.
+PUBLISH_RUNS_READ = 40
+
+
+def site_not_publishing(now: Optional[dt.datetime] = None) -> List[str]:
+    """One line when civvis.ai has stopped publishing, and none otherwise.
+
+    ★ A SITE THAT STOPS PUBLISHING FAILS NOBODY'S PULL REQUEST. The publish
+    runs on a schedule, against `main`, and its red run is on no page anybody
+    is waiting for. On 2026-12-14 every one of them failed from 09:24Z (the
+    bundle had outgrown its budget, `beta/publish.sh`): 19 in a row over
+    twelve hours, while about a hundred pull requests merged and none of
+    them reached civvis.ai/test or the front page. It was found by a session
+    that happened to look at the site. A task starts many times an hour
+    across the fleet, so this is where it is said.
+
+    The runs that count are the finished ones that tried: a cancelled run
+    says nothing (the next tick took its place). The newest of them all
+    having failed, `PUBLISH_FAILURES_TO_SAY` or more, is the fault; one
+    success among them is the end of it.
+
+    Empty when all is well and empty when GitHub could not be asked, as
+    `red_on_main` is: a word at the start of a task, never a reason to
+    refuse one.
+    """
+    try:
+        status, listed = gh_api_optional(
+            f"repos/{REPOSITORY}/actions/workflows/{PUBLISH_WORKFLOW}/runs"
+            f"?status=completed&per_page={PUBLISH_RUNS_READ}"
+        )
+        runs = [] if status else (listed or {}).get("workflow_runs") or []
+        tried = [run for run in runs if run.get("conclusion") in ("success", "failure")]
+        failed = list(itertools.takewhile(lambda run: run.get("conclusion") == "failure", tried))
+        if len(failed) < PUBLISH_FAILURES_TO_SAY:
+            return []
+        began = dt.datetime.fromisoformat(str(failed[-1]["created_at"]).replace("Z", "+00:00"))
+        minutes = int(((now or dt.datetime.now(dt.timezone.utc)) - began).total_seconds() // 60)
+        # With no success in what was read, it began before the oldest run seen.
+        every = "all" if len(failed) < len(tried) else "at least"
+        span = f"{minutes // 60} h {minutes % 60} min" if minutes >= 60 else f"{minutes} min"
+        return [
+            f"note: civvis.ai is not publishing: {every} {len(failed)} runs of "
+            f"{PUBLISH_WORKFLOW.removesuffix('.yml')} since {began:%Y-%m-%d %H:%MZ} failed "
+            f"({span}), so nothing merged since then is on the site. "
+            f"`python3 tools/civvis_collab.py why --run {failed[0]['id']}` says what failed. "
+            "If no pull request repairs it (open, or merged within the hour: the runs "
+            "that began before a repair still fail), that repair is worth a task of its own."
+        ]
+    except Exception:  # whatever GitHub answered, a task still starts
+        return []
 
 
 def parse_worktrees(raw: str) -> List[Dict[str, str]]:
