@@ -38,7 +38,7 @@ enum SettlerSiteGround {
 /// holds outside its own rectangle has no slot (no map the game builds has
 /// one), so it is kept by position beside the slots.
 pub(super) struct WalkCosts {
-    by_slot: Vec<Option<f64>>,
+    by_slot: Vec<f64>,
     unslotted: crate::fast_map::FastMap<Pos, f64>,
     /// Every tile reached, in the order it was first reached.
     reached: Vec<Pos>,
@@ -47,7 +47,7 @@ pub(super) struct WalkCosts {
 impl WalkCosts {
     fn new(g: &Game) -> WalkCosts {
         WalkCosts {
-            by_slot: vec![None; g.map.tiles.len()],
+            by_slot: vec![f64::NAN; g.map.tiles.len()],
             unslotted: Default::default(),
             reached: Vec::new(),
         }
@@ -56,7 +56,11 @@ impl WalkCosts {
     /// The walk's movement points to `pos`; `None` where it did not reach.
     pub(super) fn get(&self, g: &Game, pos: Pos) -> Option<f64> {
         match g.map.tiles.index_of(pos) {
-            Some(slot) => self.by_slot.get(slot).copied().flatten(),
+            Some(slot) => self
+                .by_slot
+                .get(slot)
+                .copied()
+                .filter(|cost| !cost.is_nan()),
             None => self.unslotted.get(&pos).copied(),
         }
     }
@@ -65,9 +69,11 @@ impl WalkCosts {
         let first = match g.map.tiles.index_of(pos) {
             Some(slot) => {
                 if slot >= self.by_slot.len() {
-                    self.by_slot.resize(slot + 1, None);
+                    self.by_slot.resize(slot + 1, f64::NAN);
                 }
-                self.by_slot[slot].replace(cost).is_none()
+                let was_unset = self.by_slot[slot].is_nan();
+                self.by_slot[slot] = cost;
+                was_unset
             }
             None => self.unslotted.insert(pos, cost).is_none(),
         };
@@ -82,6 +88,41 @@ impl WalkCosts {
             .iter()
             .map(|pos| (*pos, self.get(g, *pos).expect("a reached tile has a cost")))
             .collect()
+    }
+}
+
+/// Read-only derivations shared across local/global scans and dead-site or
+/// threat-detour retries for one Settler on one unchanged `&Game`.
+#[derive(Default)]
+struct SettlerDecisionCache {
+    shared: SettlementScanShared,
+    scores: SettlementScores,
+    visible: Option<Arc<TileBits>>,
+    paths: Option<BTreeMap<Pos, Vec<Pos>>>,
+    /// `settle_sites_scanning_shared` results keyed by `radius`. Both `from`
+    /// and the prefilter limit are fixed for this Settler and board, and
+    /// `settle_sites_scanning_shared` does not consult `settler_dead_sites` or
+    /// `settler_threat_deferrals`.
+    scanned: crate::fast_map::FastMap<i32, Vec<(Pos, f64)>>,
+}
+
+impl SettlerDecisionCache {
+    fn with_visible(visible: Arc<TileBits>) -> Self {
+        Self {
+            visible: Some(visible),
+            ..Self::default()
+        }
+    }
+
+    fn visible_for(&mut self, ai: &AdvancedAi, g: &Game, pid: usize) -> Arc<TileBits> {
+        Arc::clone(
+            self.visible
+                .get_or_insert_with(|| ai.battlefront_visibility(g, pid)),
+        )
+    }
+
+    fn paths_for(&mut self, g: &Game, uid: u32) -> &BTreeMap<Pos, Vec<Pos>> {
+        self.paths.get_or_insert_with(|| g.paths_to(uid))
     }
 }
 
@@ -242,22 +283,25 @@ impl AdvancedAi {
         if !self.settlement_safety {
             return BTreeSet::new();
         }
+        let Some(explored) = g.players.get(pid).map(|player| &player.explored) else {
+            return BTreeSet::new();
+        };
         let mut excluded = g
             .cities
             .values()
             .filter(|city| {
                 city.owner != pid
-                    && g.players
-                        .get(pid)
-                        .is_some_and(|player| player.explored.contains(&city.pos))
+                    && explored.contains(&city.pos)
                     && g.players.get(city.owner).is_some_and(|player| {
                         player.alive && player.is_minor && !player.is_barbarian
                     })
             })
             .flat_map(|city| g.wdisk(city.pos, CITY_STATE_SETTLEMENT_BUFFER))
             .collect::<BTreeSet<_>>();
-        for site in self.air_resource_settlement_sites(g, pid, &excluded) {
-            excluded.remove(&site);
+        if !excluded.is_empty() {
+            for site in self.air_resource_settlement_sites(g, pid, &excluded) {
+                excluded.remove(&site);
+            }
         }
         excluded
     }
@@ -334,12 +378,12 @@ impl AdvancedAi {
             return move_without_guard(g);
         };
         let visible = self.battlefront_visibility(g, pid);
-        let formation_outmatched = formation_leader
-            && g.units.values().any(|unit| {
-                if unit.owner == pid
-                    || !g.is_at_war(pid, unit.owner)
-                    || !g.sees(&visible, unit.pos)
-                    || !g.unit_visible_to(unit.id, pid)
+        let formation_outmatched = formation_leader && {
+            let escort = &g.units[&moving_uid];
+            let defender_threshold =
+                crate::game::effective_strength(g.unit_strength(escort, false), escort.hp) * 1.5;
+            g.units.values().any(|unit| {
+                if unit.owner == pid || !g.is_at_war(pid, unit.owner) || !g.sees(&visible, unit.pos)
                 {
                     return false;
                 }
@@ -354,13 +398,14 @@ impl AdvancedAi {
                     1
                 };
                 let attack_reach = attack_range + spec.moves.ceil() as i32;
+                if g.wdist(unit.pos, next) > attack_reach || !g.unit_visible_to(unit.id, pid) {
+                    return false;
+                }
                 let attacker =
                     crate::game::effective_strength(g.unit_strength(unit, false), unit.hp);
-                let escort = &g.units[&moving_uid];
-                let defender =
-                    crate::game::effective_strength(g.unit_strength(escort, false), escort.hp);
-                g.wdist(unit.pos, next) <= attack_reach && attacker > defender * 1.5
-            });
+                attacker > defender_threshold
+            })
+        };
         let planned_risk = self.settlement_tile_risk_with_support(
             g,
             pid,
@@ -586,8 +631,18 @@ impl AdvancedAi {
         // identical number there. Same reasoning as the line above, one gate
         // further in.
         if self.settlement_safety && self.battlefront_frame.is_some() && !stop_at_first {
-            let atlas_positions = candidates.iter().map(|(pos, _)| *pos).collect::<Vec<_>>();
-            self.settlement_atlas_values(g, pid, &atlas_positions);
+            let atlas_positions = candidates
+                .iter()
+                .map(|(pos, _)| *pos)
+                .filter(|pos| {
+                    score_cache
+                        .as_deref()
+                        .is_none_or(|cache| !cache.contains_key(pos))
+                })
+                .collect::<Vec<_>>();
+            if !atlas_positions.is_empty() {
+                self.settlement_atlas_values(g, pid, &atlas_positions);
+            }
         }
         let score_visible = self.settlement_scan_scorer(g, pid, &visible);
         let mut score_site = |pos| {
@@ -668,10 +723,14 @@ impl AdvancedAi {
         if sites.is_empty() || include_emergency {
             sites.extend(emergency_sites);
         }
-        if self.campus_adjacency_threshold_2 && !stop_at_first && sites.len() > 1 {
-            self.campus_threshold_settle_rerank(g, &mut sites);
-        }
         sites.sort_by_shared(|a, b| b.1.partial_cmp(&a.1).unwrap().then(a.0.cmp(&b.0)));
+        if self.campus_adjacency_threshold_2
+            && !stop_at_first
+            && sites.len() > 1
+            && Self::campus_threshold_boost_sorted(g, &mut sites)
+        {
+            sites.sort_by_shared(|a, b| b.1.partial_cmp(&a.1).unwrap().then(a.0.cmp(&b.0)));
+        }
         sites
     }
 
@@ -681,14 +740,16 @@ impl AdvancedAi {
     /// at raw Science adjacency of `CAMPUS_MULTIPLIER_ADJACENCY_THRESHOLD` —
     /// the plot the district pricing later finds or does not find. Never
     /// lowers a site.
-    pub(super) fn campus_threshold_settle_rerank(&self, g: &Game, sites: &mut [(Pos, f64)]) {
-        sites.sort_by_shared(|a, b| b.1.partial_cmp(&a.1).unwrap().then(a.0.cmp(&b.0)));
+    fn campus_threshold_boost_sorted(g: &Game, sites: &mut [(Pos, f64)]) -> bool {
         let top = sites.len().min(CAMPUS_THRESHOLD_SETTLE_CANDIDATES);
+        let mut changed = false;
         for site in sites.iter_mut().take(top) {
             if site.1 > 0.0 && Self::campus_threshold_plot_near(g, site.0) {
                 site.1 += site.1 * CAMPUS_THRESHOLD_SETTLE_SHARE;
+                changed = true;
             }
         }
+        changed
     }
 
     /// Whether a plot within three tiles of `site` (not the site itself)
@@ -697,25 +758,28 @@ impl AdvancedAi {
     /// district, wonder, district-blocking feature or non-bonus resource.
     pub(super) fn campus_threshold_plot_near(g: &Game, site: Pos) -> bool {
         let campus = crate::name!("campus");
+        let campus_adj_pct = crate::name!("campus_adjacency_pct");
+        let tiles = g.map.tiles.values().as_slice();
         g.wdisk(site, 3).into_iter().any(|pos| {
             if pos == site {
                 return false;
             }
-            let Some(tile) = g.map.get(pos) else {
+            let Some(index) = g.map.tiles.index_of(pos) else {
                 return false;
             };
+            let tile = &tiles[index];
             if g.rules.is_water(tile)
                 || !g.rules.is_passable(tile)
                 || tile.district.is_some()
                 || tile.district_foundation.is_some()
                 || tile.wonder.is_some()
-                || tile.feature.as_ref().is_some_and(|feature| {
+                || tile.feature.is_some_and(|feature| {
                     g.rules
                         .features
-                        .get(feature.as_str())
+                        .get_interned(feature)
                         .is_some_and(|feature| feature.natural_wonder || feature.blocks_district)
                 })
-                || tile.resource.as_ref().is_some_and(|resource| {
+                || tile.resource.is_some_and(|resource| {
                     !matches!(
                         g.rules.resources[resource].class.as_str(),
                         "bonus" | "artifact"
@@ -724,12 +788,22 @@ impl AdvancedAi {
             {
                 return false;
             }
-            let mut raw = 0.0;
-            for source in g.district_adjacency_sources(campus, pos) {
-                if source.source != "adjacency_bonus" {
-                    raw += source.yields.science;
+            let has_pct_bonus = tile
+                .owner_city
+                .and_then(|cid| g.cities.get(&cid))
+                .is_some_and(|city| g.policy_effect(city.owner, campus_adj_pct) != 0.0);
+            let raw = if !has_pct_bonus {
+                g.district_adjacency_assuming(campus, pos, None, None)
+                    .science
+            } else {
+                let mut sum = 0.0;
+                for source in g.district_adjacency_sources(campus, pos) {
+                    if source.source != "adjacency_bonus" {
+                        sum += source.yields.science;
+                    }
                 }
-            }
+                sum
+            };
             raw >= CAMPUS_MULTIPLIER_ADJACENCY_THRESHOLD
         })
     }
@@ -770,20 +844,24 @@ impl AdvancedAi {
         score_cache: &mut SettlementScores,
         walk_costs: &mut SettlerWalkCosts,
     ) -> Option<(Pos, f64)> {
-        self.rank_reachable_settle_site(
+        let mut decision = SettlerDecisionCache::default();
+        std::mem::swap(&mut decision.scores, score_cache);
+        let result = self.rank_reachable_settle_site_with_cache(
             g,
             pid,
             uid,
             radius,
             avoid,
             SettlerSiteGround::Any,
-            score_cache,
             walk_costs,
-        )
+            &mut decision,
+        );
+        std::mem::swap(&mut decision.scores, score_cache);
+        result
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn rank_reachable_settle_site(
+    fn rank_reachable_settle_site_with_cache(
         &self,
         g: &Game,
         pid: usize,
@@ -791,21 +869,28 @@ impl AdvancedAi {
         radius: i32,
         avoid: Option<Pos>,
         ground: SettlerSiteGround,
-        score_cache: &mut SettlementScores,
         walk_costs: &mut SettlerWalkCosts,
+        cache: &mut SettlerDecisionCache,
     ) -> Option<(Pos, f64)> {
         let from = g.units[&uid].pos;
-        let mut candidates = self
-            .settle_sites_with_limit_cached(
+        let prefilter_limit =
+            (self.settlement_safety && radius > 12).then_some(SETTLEMENT_GLOBAL_PREFILTER_LIMIT);
+        let scanned = cache.scanned.entry(radius).or_insert_with(|| {
+            self.settle_sites_scanning_shared(
                 g,
                 pid,
                 from,
                 radius,
-                (self.settlement_safety && radius > 12)
-                    .then_some(SETTLEMENT_GLOBAL_PREFILTER_LIMIT),
-                Some(score_cache),
+                prefilter_limit,
+                Some(&mut cache.scores),
+                false,
+                false,
+                Some(&mut cache.shared),
             )
-            .into_iter()
+        });
+        let mut candidates = scanned
+            .iter()
+            .copied()
             .filter(|(position, value)| {
                 Some(*position) != avoid
                     && (matches!(ground, SettlerSiteGround::Any)
@@ -841,7 +926,10 @@ impl AdvancedAi {
         // deployment genome and the live seat carry and `legacy()` does not,
         // so the Elo anchor's play is untouched
         // (`advanced_v1_plays_the_same_game_it_always_did`).
-        if self.settle_sooner && g.player_city_ids(pid).is_empty() && g.can_found_city(uid) {
+        if self.settle_sooner
+            && !g.cities.values().any(|city| city.owner == pid)
+            && g.can_found_city(uid)
+        {
             let stand = self.settle_value(g, pid, from);
             let costs = Self::settler_walk_costs_cached(g, uid, radius, walk_costs);
             let (budget, per_turn) = Self::opening_walk_budget(g.game_speed);
@@ -879,7 +967,7 @@ impl AdvancedAi {
         if !self.settlement_safety {
             return BasicAi::first_reachable_settle_site(g, uid, &candidates);
         }
-        let visible = self.battlefront_visibility(g, pid);
+        let visible = cache.visible_for(self, g, pid);
         // Do not name a site that the native march would immediately drop
         // on the same threat picture. Risk in the score alone can still let
         // a rich but exposed site win, particularly beyond this turn's walk.
@@ -911,7 +999,7 @@ impl AdvancedAi {
         // position.  This loop used to repeat that identical flood for every
         // one of up to 160 scored sites; retain its exact path/tie behavior,
         // but build the paths once and look up each candidate.
-        let paths = g.paths_to(uid);
+        let paths = cache.paths_for(g, uid);
         let mut routed = candidates
             .iter()
             .take(SETTLEMENT_ROUTE_CANDIDATE_LIMIT)
@@ -927,7 +1015,7 @@ impl AdvancedAi {
         // far better ranked site beyond this turn's walk. When no qualifying
         // ground is in the movement flood, use the ordinary route fallback.
         let preferred = if let Some(near) = near {
-            self.better_site_beyond_the_turn(g, uid, &candidates, &paths, near)
+            self.better_site_beyond_the_turn(g, uid, &candidates, paths, near)
                 .unwrap_or(near)
         } else {
             BasicAi::first_reachable_settle_site(g, uid, &candidates)?
@@ -1167,9 +1255,40 @@ impl AdvancedAi {
         let class = g.unit_traversal(uid);
         // The heap, not the table, decides the order tiles are settled in.
         best.set(g, start, 0.0);
+        let Some(class) = class else {
+            return best;
+        };
         // (cost, pos) min-heap keyed on the cost in thousandths so it orders;
         // `Pos` breaks ties deterministically.
         let key = |cost: f64| (cost * 1000.0).round() as i64;
+        if let Some(start_idx) = g.map.tiles.index_of(start) {
+            let tiles = g.map.tiles.values().as_slice();
+            let mut frontier = std::collections::BinaryHeap::new();
+            frontier.push(std::cmp::Reverse((key(0.0), start, start_idx)));
+            while let Some(std::cmp::Reverse((cost_key, cur, cur_idx))) = frontier.pop() {
+                let cost = best.by_slot[cur_idx];
+                if key(cost) < cost_key {
+                    continue;
+                }
+                for &next_idx in g.map.neighbor_indices(cur_idx).as_slice() {
+                    let next_idx = next_idx as usize;
+                    let next = tiles[next_idx].pos;
+                    if g.wdist(start, next) > radius || !g.class_can_enter(class, next) {
+                        continue;
+                    }
+                    let total = cost + g.step_cost(cur, next);
+                    let known = best.by_slot[next_idx];
+                    if known.is_nan() || total < known {
+                        if known.is_nan() {
+                            best.reached.push(next);
+                        }
+                        best.by_slot[next_idx] = total;
+                        frontier.push(std::cmp::Reverse((key(total), next, next_idx)));
+                    }
+                }
+            }
+            return best;
+        }
         let mut frontier = std::collections::BinaryHeap::new();
         frontier.push(std::cmp::Reverse((key(0.0), start)));
         while let Some(std::cmp::Reverse((cost_key, cur))) = frontier.pop() {
@@ -1178,9 +1297,7 @@ impl AdvancedAi {
                 continue;
             }
             for next in g.nbrs(cur) {
-                if g.wdist(start, next) > radius
-                    || !class.is_some_and(|class| g.class_can_enter(class, next))
-                {
+                if g.wdist(start, next) > radius || !g.class_can_enter(class, next) {
                     continue;
                 }
                 let total = cost + g.step_cost(cur, next);
@@ -1241,28 +1358,52 @@ impl AdvancedAi {
         avoid: Option<Pos>,
         walk_costs: &mut SettlerWalkCosts,
     ) -> Option<(Pos, f64)> {
-        if let Some(site) = self.wonder_clearance_site(g, pid, uid) {
-            return Some((site, self.settle_value(g, pid, site)));
-        }
-        let mut score_cache = SettlementScores::default();
-        let local = self.best_reachable_settle_site_except_cached(
+        let mut cache = SettlerDecisionCache::default();
+        self.best_settler_target_with_cache(
             g,
             pid,
             uid,
             local_radius,
             avoid,
-            &mut score_cache,
             walk_costs,
+            &mut cache,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn best_settler_target_with_cache(
+        &self,
+        g: &Game,
+        pid: usize,
+        uid: u32,
+        local_radius: i32,
+        avoid: Option<Pos>,
+        walk_costs: &mut SettlerWalkCosts,
+        cache: &mut SettlerDecisionCache,
+    ) -> Option<(Pos, f64)> {
+        if let Some(site) = self.wonder_clearance_site(g, pid, uid) {
+            return Some((site, self.settle_value(g, pid, site)));
+        }
+        let local = self.rank_reachable_settle_site_with_cache(
+            g,
+            pid,
+            uid,
+            local_radius,
+            avoid,
+            SettlerSiteGround::Any,
+            walk_costs,
+            cache,
         );
         if !self.settlement_safety {
-            let global = self.best_reachable_settle_site_except_cached(
+            let global = self.rank_reachable_settle_site_with_cache(
                 g,
                 pid,
                 uid,
                 g.map.width + g.map.height,
                 avoid,
-                &mut score_cache,
+                SettlerSiteGround::Any,
                 walk_costs,
+                cache,
             );
             return match (local, global) {
                 (Some(local), Some(global)) if global.1 > local.1 + 5.0 => Some(global),
@@ -1278,14 +1419,15 @@ impl AdvancedAi {
         if global_radius <= local_radius {
             return local;
         }
-        let global = self.best_reachable_settle_site_except_cached(
+        let global = self.rank_reachable_settle_site_with_cache(
             g,
             pid,
             uid,
             global_radius,
             avoid,
-            &mut score_cache,
+            SettlerSiteGround::Any,
             walk_costs,
+            cache,
         );
         let preferred = match (local, global) {
             (Some(local), Some(global)) if global.0 != local.0 => {
@@ -1310,8 +1452,8 @@ impl AdvancedAi {
                     site,
                     local_radius,
                     avoid,
-                    &mut score_cache,
                     walk_costs,
+                    cache,
                 )
             })
             .or(preferred)
@@ -1328,8 +1470,8 @@ impl AdvancedAi {
         site: Pos,
         radius: i32,
         avoid: Option<Pos>,
-        score_cache: &mut SettlementScores,
         walk_costs: &mut SettlerWalkCosts,
+        cache: &mut SettlerDecisionCache,
     ) -> Option<(Pos, f64)> {
         let from = g.units[&uid].pos;
         if !self.settler_routing_recovery_on()
@@ -1337,7 +1479,7 @@ impl AdvancedAi {
             || !g
                 .city_at(from)
                 .is_some_and(|cid| g.cities[&cid].owner == pid)
-            || g.player_city_ids(pid).len() != 1
+            || g.cities.values().filter(|c| c.owner == pid).take(2).count() != 1
             || !g
                 .route_step(uid, site, 0)
                 .and_then(|step| g.map.get(step))
@@ -1345,15 +1487,15 @@ impl AdvancedAi {
         {
             return None;
         }
-        let (surveyed, score) = self.rank_reachable_settle_site(
+        let (surveyed, score) = self.rank_reachable_settle_site_with_cache(
             g,
             pid,
             uid,
             radius,
             avoid,
             SettlerSiteGround::SurveyedWithLandDeparture,
-            score_cache,
             walk_costs,
+            cache,
         )?;
         // This preference must not discard a speculative voyage in favor of
         // a confirmed plot that would immediately fail the normal forecast.
@@ -1496,10 +1638,10 @@ impl AdvancedAi {
             && g.map
                 .get(g.units[&uid].pos)
                 .is_some_and(|tile| g.rules.is_water(tile));
-        let mut near_scores = SettlementScores::default();
+        let mut decision_cache = SettlerDecisionCache::default();
         for _ in 0..SETTLER_THREAT_DETOUR_RETRIES {
             let ranked = match near_limit {
-                Some(limit) => self.rank_reachable_settle_site(
+                Some(limit) => self.rank_reachable_settle_site_with_cache(
                     g,
                     pid,
                     uid,
@@ -1510,10 +1652,18 @@ impl AdvancedAi {
                     } else {
                         SettlerSiteGround::Any
                     },
-                    &mut near_scores,
                     &mut walk_costs,
+                    &mut decision_cache,
                 ),
-                None => self.best_settler_target_cached(g, pid, uid, 8, avoid, &mut walk_costs),
+                None => self.best_settler_target_with_cache(
+                    g,
+                    pid,
+                    uid,
+                    8,
+                    avoid,
+                    &mut walk_costs,
+                    &mut decision_cache,
+                ),
             };
             let Some((candidate, _)) = ranked else {
                 break;
@@ -1764,15 +1914,15 @@ impl AdvancedAi {
             // guard at any war state. Off, exactly `is_at_war`.
             g.units.values().any(|unit| {
                 unit.owner != pid
+                    && g.wdist(unit.pos, position) <= SETTLER_ESCORT_THREAT_RADIUS
                     && self.civilian_threat_owner(g, pid, unit.owner)
-                    && g.unit_visible_to(unit.id, pid)
                     && g.rules.units[unit.kind].class == "military"
                     && g.rules.units[unit.kind].domain.as_deref() != Some("air")
                     && !(self.barbarian_scouts_are_scouts
                         && !self.live_barbarian_scouts_capture
                         && g.players[unit.owner].is_barbarian
                         && g.rules.units[unit.kind].promotion_class == "recon")
-                    && g.wdist(unit.pos, position) <= SETTLER_ESCORT_THREAT_RADIUS
+                    && g.unit_visible_to(unit.id, pid)
             })
         };
         // See `live_settler_capture_lessons`: a known camp is a raider that
@@ -2521,7 +2671,7 @@ impl AdvancedAi {
         // Search only the immediate neighborhood for the capital. The target
         // is fixed after the first assessment, preventing a rolling optimum
         // from leading the settler across the map for many compounding turns.
-        if g.player_city_ids(pid).is_empty() {
+        if !g.cities.values().any(|city| city.owner == pid) {
             let visible = self.battlefront_visibility(g, pid);
             let cached = self.settler_targets.get(&uid).copied().filter(|target| {
                 let Some(tile) = g.map.get(*target) else {
@@ -2924,6 +3074,7 @@ impl AdvancedAi {
             // bounded dead-site set from the current-plot repair (#1689), so
             // the next candidate is genuinely distinct.
             let mut rejected = 0;
+            let mut decision_cache = SettlerDecisionCache::with_visible(Arc::clone(&visible));
             loop {
                 // The preferred ranking is allowed to pay a premium for a
                 // rich, distant site. That is normally right, but three
@@ -2936,17 +3087,26 @@ impl AdvancedAi {
                 // filters; it merely declines the global premium.
                 let local_fallback = rejected >= SETTLE_TARGET_FORECAST_RETRIES;
                 let candidate = if local_fallback {
-                    self.best_reachable_settle_site_except_cached(
+                    self.rank_reachable_settle_site_with_cache(
                         g,
                         pid,
                         uid,
                         8,
                         avoid,
-                        &mut SettlementScores::default(),
+                        SettlerSiteGround::Any,
                         &mut walk_costs,
+                        &mut decision_cache,
                     )
                 } else {
-                    self.best_settler_target_cached(g, pid, uid, 8, avoid, &mut walk_costs)
+                    self.best_settler_target_with_cache(
+                        g,
+                        pid,
+                        uid,
+                        8,
+                        avoid,
+                        &mut walk_costs,
+                        &mut decision_cache,
+                    )
                 };
                 let Some((pos, _)) = candidate else {
                     break None;
@@ -3953,8 +4113,8 @@ mod detour_site_tests {
             unseen,
             8,
             None,
-            &mut SettlementScores::default(),
             &mut SettlerWalkCosts::new(),
+            &mut SettlerDecisionCache::default(),
         )
         .map(|(position, _)| position)
     }
