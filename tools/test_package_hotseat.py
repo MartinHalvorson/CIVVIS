@@ -231,6 +231,16 @@ class InputsTest(unittest.TestCase):
                                   version="2026.12.03", system=system)
             self.assertIn(repr((str(pack.WORKSHOP_LOADER), "civ6_control")), spec)
 
+    def test_the_bundle_collects_player_mods_and_steam_workshop_helpers(self):
+        for system in ("darwin", "win32"):
+            spec = pack.spec_text(pinned=Path("/stage") / pack.ORDERS_NAME,
+                                  manifest_file=Path("/stage/bundle.json"), mod=pack.mod_files(),
+                                  deploy=pack.deploy_files(), lanes=pack.lane_files(),
+                                  version="2026.12.14", system=system)
+            hidden = spec.split("hiddenimports=")[1].split("\n")[0]
+            self.assertIn("'civ6_control.player_mods'", hidden)
+            self.assertIn("'civ6_control.steam_workshop'", hidden)
+
     def test_signing_is_off_unless_asked_for(self):
         saved = {name: os.environ.pop(name, None)
                  for name in ("CIVVIS_SIGN_IDENTITY", "CIVVIS_SIGN_COMMAND")}

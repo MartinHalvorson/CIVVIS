@@ -1223,6 +1223,65 @@ class ManualLobbyEndToEndTest(unittest.TestCase):
         self.assertEqual(hotseat.manual_seat_agents(argparse.Namespace(agents=["holy", "tourist", "siege"]),
                                                     [1, 3]), {1: "holy", 3: "siege"})
 
+    def test_player_mod_flags_wire_into_manual_lobby_and_refuse_unattended(self) -> None:
+        from civ6_control import player_mods  # noqa: PLC0415
+
+        with patch.object(hotseat, "run_manual", side_effect=lambda a: a), \
+                patch.object(hotseat.screen_free, "engaged", return_value=True), \
+                patch.object(hotseat, "read_current", return_value=None):
+            args = hotseat.main(["--manual-lobby", "--tag", "test-mods", "--standard-mods", "--bbs"])
+            self.assertEqual(
+                hotseat.requested_player_mods(args),
+                [*player_mods.STANDARD_UI_NAMES, player_mods.BBS_NAME],
+            )
+            cfg = hotseat.manual_lobby_config(args, Path("/tmp/r"), Path("/tmp/r/o.sqlite"))
+            self.assertEqual(cfg["PlayerMods"], [*player_mods.STANDARD_UI_NAMES, player_mods.BBS_NAME])
+
+            with patch("sys.stderr"):
+                self.assertEqual(hotseat.main(["--manual-lobby", "--player-mods", "not-a-mod"]), 2)
+                self.assertEqual(hotseat.main(["--standard-mods"]), 2)
+                self.assertEqual(hotseat.main(["--bbs"]), 2)
+                self.assertEqual(hotseat.main(["--player-mods", "bbs"]), 2)
+
+        # Workshop publishing strips PlayerMods with a note.
+        notes: list[str] = []
+        with tempfile.TemporaryDirectory() as tmp:
+            copy = Path(tmp) / "ws"
+            copy.mkdir()
+            pub_cfg = dict(cfg)
+            with patch.object(hotseat.workshop, "publish") as publish, \
+                    patch.object(hotseat.modinstall, "mod_present", return_value=False):
+                hotseat.publish_to_workshop(pub_cfg, copy, notes.append)
+            self.assertNotIn("PlayerMods", publish.call_args.args[0])
+            self.assertTrue(any("companion UI/BBS" in line for line in notes))
+
+        # Installing and uninstalling a manual lobby with PlayerMods syncs & removes CivvisMod_*.
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            cache = base / "cache"
+            bbs_src = cache / "bbs"
+            bbs_src.mkdir(parents=True)
+            (bbs_src / "BBS.modinfo").write_text(
+                f'<Mod id="{player_mods.BBS_MOD.mod_id}"><Properties><Name>BBS</Name></Properties></Mod>',
+                encoding="utf-8",
+            )
+            (base / "Assets" / "DLC").mkdir(parents=True)
+            mods_dir = base / "Mods"
+            with patch.dict(os.environ, {player_mods.HOME_ENV: str(cache)}), \
+                    patch.object(player_mods, "workshop_content_dirs", return_value=[base / "no-ws"]), \
+                    patch.object(player_mods, "subscribed_workshop_mod_ids", return_value=set()), \
+                    patch.object(hotseat.modinstall.env, "assets_dir", return_value=base / "Assets"), \
+                    patch.object(hotseat.modinstall.env, "scanned_user_mods_dir", return_value=mods_dir), \
+                    patch.object(hotseat.modinstall, "check_syntax", lambda _p: None):
+                target = hotseat.modinstall.install({**cfg, "PlayerMods": ["bbs"]}, drop_index=False)
+                self.assertEqual(target, mods_dir / "CivvisControl")
+                bbs_installed = mods_dir / player_mods.installed_folder("bbs")
+                self.assertTrue(bbs_installed.is_dir())
+                self.assertIn("<EnabledByDefault>1</EnabledByDefault>",
+                              (bbs_installed / "BBS.modinfo").read_text(encoding="utf-8"))
+                self.assertTrue(hotseat.modinstall.uninstall())
+                self.assertFalse(bbs_installed.exists())
+
     def test_stopping_with_civ_up_leaves_the_mod_and_the_game(self) -> None:
         result = self.run_child("stop")
         self.assertIn("stopping: signal", result["log"])

@@ -11,8 +11,10 @@
                                       mod into a scratch tree, relay a recorded board through
                                       a scratch Automation.log, and have a real decision
                                       worker answer it into SQLite
+    civvis-hotseat mods [status|fetch] show or fetch the 7 standard UI mods and BBS
     civvis-hotseat uninstall          remove the control mod from the game (Civ VI closed)
     civvis-hotseat civ6_brain.py ...  (internal) one CIVVIS seat's decision worker
+    civvis-hotseat steam-workshop ... (internal) Steam Workshop download helper
 
 `tools/package_hotseat.py` freezes this file with PyInstaller. From a checkout it
 runs the same way: `python3 tools/civvis_hotseat_app.py doctor`.
@@ -79,6 +81,10 @@ def main(argv: list[str] | None = None) -> int:
     command = argv[0] if argv else ""
     if command == WORKER_COMMAND:
         return run_worker(argv[1:])
+    if command == "steam-workshop":
+        return run_workshop(argv[1:])
+    if command == "mods":
+        return run_mods(argv[1:])
     if opens_the_window(argv, FROZEN):
         return run_window(argv[1:] if command == APP_COMMAND else [])
     if command in ("doctor", "--doctor"):
@@ -117,6 +123,18 @@ def run_worker(argv: list[str]) -> int:
     import civ6_brain  # noqa: PLC0415
     sys.argv = [WORKER_COMMAND, *argv]
     return civ6_brain.main()
+
+
+def run_workshop(argv: list[str]) -> int:
+    """`civ6_control/steam_workshop.py`, for frozen Workshop downloads."""
+    from civ6_control import steam_workshop  # noqa: PLC0415
+    return steam_workshop.main(argv)
+
+
+def run_mods(argv: list[str]) -> int:
+    """`civ6_control/player_mods.py` (`status` / `fetch`)."""
+    from civ6_control import player_mods  # noqa: PLC0415
+    return player_mods.main(argv or ["status"])
 
 
 def uninstall(argv: list[str]) -> int:
@@ -364,6 +382,7 @@ def selfcheck(argv: list[str]) -> int:
         "CIVVIS_GAME_LOCK_DIR": str(root / "game.lock"),
         "CIVVIS_OPERATOR_HALT_FILE": str(root / "operator-halt.json"),
         "CIVVIS_HOTSEAT_RUNS": str(root / "runs"),
+        "CIVVIS_PLAYER_MODS_DIR": str(root / "player-mods"),
         # As `--manual-lobby` runs, the mode this bundle is for: screen-free
         # from the first import, here and in every worker started from here.
         "CIVVIS_SCREEN_FREE": "1",
