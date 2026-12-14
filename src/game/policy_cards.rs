@@ -10,8 +10,32 @@
 //! A civic that unlocks a replacement also retires any predecessors in
 //! the current deck. The player chooses how to refill the vacant slots.
 
+use std::sync::OnceLock;
+
 use super::*;
 use crate::rules::PolicySpec;
+
+struct PolicyCardNames {
+    military_policy_slots: Name,
+    economic_policy_slots: Name,
+    diplomatic_policy_slots: Name,
+    wildcard_policy_slots: Name,
+    gov_classical_republic: Name,
+}
+
+impl PolicyCardNames {
+    #[inline]
+    fn get() -> &'static Self {
+        static NAMES: OnceLock<PolicyCardNames> = OnceLock::new();
+        NAMES.get_or_init(|| Self {
+            military_policy_slots: Name::new("military_policy_slots"),
+            economic_policy_slots: Name::new("economic_policy_slots"),
+            diplomatic_policy_slots: Name::new("diplomatic_policy_slots"),
+            wildcard_policy_slots: Name::new("wildcard_policy_slots"),
+            gov_classical_republic: Name::new("gov_classical_republic"),
+        })
+    }
+}
 
 impl Game {
     /// Gathering Storm's ObsoletePolicies applies when the successor
@@ -100,14 +124,40 @@ impl Game {
                 slots.economic += extra.economic;
             }
         }
-        slots.military +=
-            self.empire_wonder_effect(pid, crate::name!("military_policy_slots")) as i64;
-        slots.economic +=
-            self.empire_wonder_effect(pid, crate::name!("economic_policy_slots")) as i64;
-        slots.diplomatic +=
-            self.empire_wonder_effect(pid, crate::name!("diplomatic_policy_slots")) as i64;
-        slots.wildcard +=
-            self.empire_wonder_effect(pid, crate::name!("wildcard_policy_slots")) as i64;
+        let names = PolicyCardNames::get();
+        if self.query_memo.wonder_effects.borrow().is_some() {
+            slots.military += self.empire_wonder_effect(pid, names.military_policy_slots) as i64;
+            slots.economic += self.empire_wonder_effect(pid, names.economic_policy_slots) as i64;
+            slots.diplomatic +=
+                self.empire_wonder_effect(pid, names.diplomatic_policy_slots) as i64;
+            slots.wildcard += self.empire_wonder_effect(pid, names.wildcard_policy_slots) as i64;
+        } else {
+            let (mut mil, mut eco, mut dip, mut wild) = (0.0, 0.0, 0.0, 0.0);
+            for city in self.cities.values() {
+                if city.owner != pid || city.wonders.is_empty() {
+                    continue;
+                }
+                for wonder in city.wonders.keys() {
+                    let effects = &self.rules.wonders[wonder].effects;
+                    if let Some(v) = effects.get_name(names.military_policy_slots) {
+                        mil += v;
+                    }
+                    if let Some(v) = effects.get_name(names.economic_policy_slots) {
+                        eco += v;
+                    }
+                    if let Some(v) = effects.get_name(names.diplomatic_policy_slots) {
+                        dip += v;
+                    }
+                    if let Some(v) = effects.get_name(names.wildcard_policy_slots) {
+                        wild += v;
+                    }
+                }
+            }
+            slots.military += mil as i64;
+            slots.economic += eco as i64;
+            slots.diplomatic += dip as i64;
+            slots.wildcard += wild as i64;
+        }
         // Gathering Storm, TRAIT_ALL_DIPLO_POLICY_ARE_WILDCARDS:
         // ReplacedGovernmentSlotType=SLOT_DIPLOMATIC, AddedGovernmentSlotType
         // =SLOT_WILDCARD, ReplacesAll=1. Include the Potala Palace slot.
@@ -115,11 +165,13 @@ impl Game {
             slots.wildcard += slots.diplomatic;
             slots.diplomatic = 0;
         }
-        if let Some(government) = self.players[pid].government.as_deref() {
-            if self.congress_effect_active("world_ideology", "A", government) {
-                slots.wildcard += 1;
-            } else if self.congress_effect_active("world_ideology", "B", government) {
-                slots.wildcard = slots.wildcard.saturating_sub(1);
+        if !self.active_congress_effects.is_empty() {
+            if let Some(government) = self.players[pid].government.as_deref() {
+                if self.congress_effect_active("world_ideology", "A", government) {
+                    slots.wildcard += 1;
+                } else if self.congress_effect_active("world_ideology", "B", government) {
+                    slots.wildcard = slots.wildcard.saturating_sub(1);
+                }
             }
         }
         slots
@@ -144,19 +196,19 @@ impl Game {
     /// iteration cannot depend on insertion history.
     pub(crate) fn prune_policies_to_government(&mut self, pid: usize) -> usize {
         let mut dropped = 0;
+        let classical_legacy = PolicyCardNames::get().gov_classical_republic;
         if self.players[pid].government.as_deref() == Some("classical_republic")
-            && self.players[pid]
-                .policies
-                .remove(&crate::name!("gov_classical_republic"))
+            && self.players[pid].policies.remove(&classical_legacy)
         {
             dropped += 1;
         }
         loop {
-            let cards = self.players[pid].policies.clone();
-            if cards.is_empty() || self.policies_fit(pid, &cards) {
+            if self.players[pid].policies.is_empty()
+                || self.policies_fit(pid, &self.players[pid].policies)
+            {
                 return dropped;
             }
-            let Some(victim) = cards.iter().next_back().copied() else {
+            let Some(victim) = self.players[pid].policies.iter().next_back().copied() else {
                 return dropped;
             };
             self.players[pid].policies.remove(&victim);
@@ -192,13 +244,14 @@ impl Game {
         menu: Option<&BTreeSet<Name>>,
     ) -> bool {
         let p = &self.players[pid];
+        let gov_classical_republic = PolicyCardNames::get().gov_classical_republic;
         // The host's menu records the earned legacy even on a fresh mirror
         // without earlier governments or buildings. The menu filter below
         // still has to admit the card, and it cannot stack with its source.
         !p.policies.contains(&card)
             && !self.blocked_policies.contains(&card)
             && menu.is_none_or(|choices| choices.contains(&card))
-            && (card != crate::name!("gov_classical_republic")
+            && (card != gov_classical_republic
                 || (p.government.as_deref() != Some("classical_republic")
                     && (menu.is_some()
                         || (p.tier_one_legacy_unlocked
@@ -242,12 +295,16 @@ impl Game {
             }
             // Walk unlocked cards once. Public Works can retire both
             // Bastions and Serfdom, on either side of it in menu order.
-            obsolete.extend(spec.replaces.iter().copied());
+            if !spec.replaces.is_empty() {
+                obsolete.extend(spec.replaces.iter().copied());
+            }
             if self.unlocked_card_offered(pid, card, spec, menu) {
                 offered.push(card);
             }
         }
-        offered.retain(|card| !obsolete.contains(card));
+        if !obsolete.is_empty() {
+            offered.retain(|card| !obsolete.contains(card));
+        }
         offered
     }
 }
