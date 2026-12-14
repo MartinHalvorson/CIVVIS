@@ -2231,20 +2231,27 @@ impl Game {
         let territory_access = self.unit_territory_access(unit);
         let access_key = self.route_access_key(unit, territory_access.as_slice());
         let class = self.traversal_class(uid);
-        let mut ordered_goals: Vec<Pos> = goals.iter().copied().collect();
-        ordered_goals.sort_unstable();
         self.refresh_routing_cache_stamp();
         let mut routing = self.routing.borrow_mut();
         let fields = &mut routing.reverse_fields;
+        // Compare goal sets directly without allocating or quicksorting every
+        // tile of `goals` on every cache lookup (which sorted ~3,000 neutral
+        // tiles per healing probe). Both `field.goals` and `goals` hold
+        // distinct positions, and BFS hop distances from distance-0 seeds are
+        // invariant to seed order.
         let cached = fields.iter().position(|field| {
-            field.class == class && field.access_key == access_key && field.goals == ordered_goals
+            field.class == class
+                && field.access_key == access_key
+                && field.goals.len() == goals.len()
+                && field.goals.iter().all(|p| goals.contains(p))
         });
         let field = match cached {
             Some(index) => &mut fields[index],
             None => {
+                let stored_goals: Vec<Pos> = goals.iter().copied().collect();
                 let mut distance = vec![i32::MAX; self.map.tiles.len()];
                 let mut frontier = VecDeque::new();
-                for &goal in &ordered_goals {
+                for &goal in &stored_goals {
                     let Some(index) = self.map.tiles.index_of(goal) else {
                         continue;
                     };
@@ -2261,7 +2268,7 @@ impl Game {
                 fields.push(ReverseFlowField {
                     class,
                     access_key,
-                    goals: ordered_goals,
+                    goals: stored_goals,
                     distance: Arc::new(distance),
                     frontier,
                 });
