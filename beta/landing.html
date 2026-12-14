@@ -410,9 +410,10 @@
   /* Under the ELO Leaderboard and above the six videos: four vertically
      stacked rows showing all-time game totals, short explanations, and
      trend sparklines (CIVVIS self-play games, Firaxis Benchmarking,
-     CIVVIS AI x Firaxis Testing, and Dev Playtesting). Each row opens its
-     live chart on General (`beta/general.html`), sharing the same colour
-     dot and `general-data` slot (`beta/general_page.py`). */
+     CIVVIS AI x Firaxis Testing, and Dev Playtesting), with peak single-day
+     (UTC) maxes on CIVVIS self-play games and Firaxis Benchmarking. Each
+     row opens its live chart on General (`beta/general.html`), sharing the
+     same colour dot and `general-data` slot (`beta/general_page.py`). */
   .home-games { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; margin: 0 0 26px; }
   .home-games[hidden], .games-tile[hidden] { display: none; }
   .games-tile {
@@ -430,14 +431,20 @@
   .games-tile-label { display: flex; align-items: baseline; gap: 8px; color: #fff; font-size: 14.5px; font-weight: 700; line-height: 1.3; }
   .games-swatch { align-self: center; flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--c); }
   .games-tile-desc { color: var(--muted); font-size: 13px; line-height: 1.45; }
-  .games-tile-value { min-width: 112px; color: #fff; font-size: 30px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.1; text-align: right; white-space: nowrap; }
+  .games-tile-stats { display: grid; justify-items: end; gap: 3px; min-width: 136px; }
+  .games-tile-value { color: #fff; font-size: 30px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.1; text-align: right; white-space: nowrap; }
+  .games-tile-max { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; line-height: 1.3; text-align: right; white-space: nowrap; }
+  .games-tile-max[hidden] { display: none; }
+  .games-tile-max b { color: var(--text); font-weight: 700; }
   .games-tile-spark { display: block; overflow: visible; }
   .games-tile-spark path { fill: none; stroke: var(--faint); stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; }
   .games-tile-spark circle { fill: var(--c); stroke: var(--panel); stroke-width: 2; }
   @media (max-width: 639px) {
     .games-tile { grid-template-columns: minmax(0, 1fr) auto; gap: 10px 14px; padding: 12px 14px; }
     .games-tile-copy { grid-column: 1 / -1; }
-    .games-tile-value { min-width: 0; font-size: 26px; text-align: left; }
+    .games-tile-stats { justify-items: start; min-width: 0; }
+    .games-tile-value { font-size: 26px; text-align: left; }
+    .games-tile-max { text-align: left; }
   }
 
   /* Shared section head and card rules used by the ELO Leaderboard (`#elo`). */
@@ -832,18 +839,22 @@
          and above the six videos: CIVVIS self-play games, Firaxis
          Benchmarking, CIVVIS AI x Firaxis Testing, and Dev Playtesting.
          Each row shows its all-time total, a concise explanation, and its
-         recent trend sparkline, and links to its full chart on General. The
-         record is the page's `general-data` slot (`beta/general_page.py`);
-         rows whose source could not be read stay hidden. The Firaxis Civ 6
-         AI benchmark win-rate tables moved from here to the bottom of
-         Tournaments on 2026-12-13. -->
+         recent trend sparkline (plus 1-day UTC max on CIVVIS self-play
+         games and Firaxis Benchmarking), and links to its full chart on
+         General. The record is the page's `general-data` slot
+         (`beta/general_page.py`); rows whose source could not be read stay
+         hidden. The Firaxis Civ 6 AI benchmark win-rate tables moved from
+         here to the bottom of Tournaments on 2026-12-13. -->
     <section class="home-games" id="games" aria-label="Games played" hidden>
       <a class="games-tile is-self-play" id="games-self-play" href="../charts/general/#self-play" title="Total CIVVIS self-play games in the simulator. Opens them over time." hidden>
         <span class="games-tile-copy">
           <span class="games-tile-label"><span class="games-swatch" aria-hidden="true"></span>CIVVIS self-play games</span>
           <span class="games-tile-desc">Our fastest, highest-throughput games, played entirely inside CIVVIS to quickly test CIVVIS AI strategies against one another and iterate fast.</span>
         </span>
-        <span class="games-tile-value" data-games-total></span>
+        <span class="games-tile-stats">
+          <span class="games-tile-value" data-games-total></span>
+          <span class="games-tile-max" data-games-max hidden></span>
+        </span>
         <svg class="games-tile-spark" data-games-spark width="124" height="38" viewBox="0 0 124 38" aria-hidden="true"></svg>
       </a>
       <a class="games-tile is-firaxis" id="games-firaxis" href="../charts/general/#firaxis" title="Total finished single-seat Firaxis Benchmarking games in Civilization VI. Opens them over time." hidden>
@@ -851,7 +862,10 @@
           <span class="games-tile-label"><span class="games-swatch" aria-hidden="true"></span>Firaxis Benchmarking</span>
           <span class="games-tile-desc">Our source of truth in standard Civilization VI. We test CIVVIS AI and other AI mods against the original Firaxis AI and use Elo to quantify results across all games.</span>
         </span>
-        <span class="games-tile-value" data-games-total></span>
+        <span class="games-tile-stats">
+          <span class="games-tile-value" data-games-total></span>
+          <span class="games-tile-max" data-games-max hidden></span>
+        </span>
         <svg class="games-tile-spark" data-games-spark width="124" height="38" viewBox="0 0 124 38" aria-hidden="true"></svg>
       </a>
       <a class="games-tile is-hotseat-testing" id="games-hotseat-testing" href="../charts/general/#hotseat-testing" title="Total finished automated Hot Seat testing games in Civilization VI. Opens them over time." hidden>
@@ -859,7 +873,9 @@
           <span class="games-tile-label"><span class="games-swatch" aria-hidden="true"></span>CIVVIS AI x Firaxis Testing</span>
           <span class="games-tile-desc">Fully automated Civilization VI Hot Seat games testing combinations of Firaxis AI, CIVVIS AI, and rival AI mods together at the same table.</span>
         </span>
-        <span class="games-tile-value" data-games-total></span>
+        <span class="games-tile-stats">
+          <span class="games-tile-value" data-games-total></span>
+        </span>
         <svg class="games-tile-spark" data-games-spark width="124" height="38" viewBox="0 0 124 38" aria-hidden="true"></svg>
       </a>
       <a class="games-tile is-dev-playtesting" id="games-dev-playtesting" href="../charts/general/#dev-playtesting" title="Total Dev Playtesting games in Civilization VI (20+ turns played by dev, including centaur games). Opens them over time." hidden>
@@ -867,7 +883,9 @@
           <span class="games-tile-label"><span class="games-swatch" aria-hidden="true"></span>Dev Playtesting</span>
           <span class="games-tile-desc">Human playtesting games played by dev in Civilization VI (20+ turns played), including centaur games handed off to CIVVIS AI to finish.</span>
         </span>
-        <span class="games-tile-value" data-games-total></span>
+        <span class="games-tile-stats">
+          <span class="games-tile-value" data-games-total></span>
+        </span>
         <svg class="games-tile-spark" data-games-spark width="124" height="38" viewBox="0 0 124 38" aria-hidden="true"></svg>
       </a>
     </section>
@@ -986,20 +1004,25 @@
 
   <!-- The four game-count rows: `beta/publish.sh` fills this slot with the
        General page's own record (`beta/general_page.py`), and the script
-       below writes each row's all-time total and recent trend sparkline. -->
+       below writes each row's all-time total, 1-day UTC max (on self-play
+       and Firaxis Benchmarking), and recent trend sparkline. -->
   <script type="application/json" id="general-data">null</script>
   <script>
   // The four vertically stacked game-count rows under the ELO Leaderboard:
-  // for each kind of game the record holds, its all-time total (`total`) and
-  // the 7-day rolling trend line over the last eight weeks (General's own
-  // curve, ending in a dot today). A kind the record does not hold keeps its
-  // row hidden, and with no row the section stays hidden.
+  // for each kind of game the record holds, its all-time total (`total`),
+  // peak single UTC day (`max(daily)`) on self-play and Firaxis Benchmarking
+  // (matching Charts/General's "Each day" bar chart and table), and the
+  // 7-day rolling trend line over the last eight weeks (General's own curve,
+  // ending in a dot today). A kind the record does not hold keeps its row
+  // hidden, and with no row the section stays hidden.
   (() => {
     let GAMES = null;
     try { GAMES = JSON.parse(document.getElementById("general-data").textContent); } catch (_) {}
     const section = document.getElementById("games");
     if (!section || !GAMES || typeof GAMES !== "object") return;
     const SVG = "http://www.w3.org/2000/svg";
+    const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    const DAY = 86400000;
     const span = Number.isInteger(GAMES.span) && GAMES.span > 0 ? GAMES.span : 7;
     const fmt = (n) => Number(n).toLocaleString("en-US");
     const count = (n) => (Number.isFinite(n) && n >= 0 ? Math.floor(n) : 0);
@@ -1018,6 +1041,28 @@
       const week = Number.isFinite(part.week) ? count(part.week) : null;
       tile.querySelector("[data-games-total]").textContent = fmt(total);
       const spark = tile.querySelector("[data-games-spark]"), daily = Array.isArray(part.daily) ? part.daily.map(count) : [];
+      const maxEl = tile.querySelector("[data-games-max]");
+      if (maxEl) {
+        let peak = 0, peakAt = -1;
+        daily.forEach((games, at) => { if (games > 0 && games >= peak) { peak = games; peakAt = at; } });
+        if (peak > 0) {
+          const num = document.createElement("b");
+          num.textContent = fmt(peak);
+          maxEl.replaceChildren("1-day max: ", num);
+          let peakTitle = "Peak single UTC day: " + fmt(peak) + (peak === 1 ? " game" : " games");
+          if (/^\d{4}-\d{2}-\d{2}$/.test(String(part.from))) {
+            const first = Date.UTC(+part.from.slice(0, 4), +part.from.slice(5, 7) - 1, +part.from.slice(8, 10));
+            const atDay = new Date(first + peakAt * DAY);
+            peakTitle += " on " + MONTHS[atDay.getUTCMonth()] + " " + atDay.getUTCDate() + ", " + atDay.getUTCFullYear();
+          }
+          maxEl.title = peakTitle;
+          maxEl.hidden = false;
+        } else {
+          maxEl.replaceChildren();
+          maxEl.removeAttribute("title");
+          maxEl.hidden = true;
+        }
+      }
       const rolling = [];
       let sum = 0;
       daily.forEach((games, at) => { sum += games - (at >= span ? daily[at - span] : 0); rolling.push(sum); });
