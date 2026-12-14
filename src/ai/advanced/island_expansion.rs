@@ -7,8 +7,8 @@
 
 use super::{AdvancedAi, SETTLEMENT_SPACING, SETTLER_STEP_RISK_LIMIT};
 use crate::game::Game;
+use crate::world::TileBits;
 use crate::Pos;
-use std::collections::BTreeSet;
 
 /// Do not leave the capital's landmass while it still has more than this many
 /// independently usable city sites. The matching exploration policy lives in
@@ -28,10 +28,9 @@ impl AdvancedAi {
         pid: usize,
         uid: u32,
         avoid: Option<Pos>,
-        home_landmass: &BTreeSet<Pos>,
+        home_landmass: &TileBits,
     ) -> Option<Pos> {
         if !self.overseas_settlement
-            || home_landmass.is_empty()
             || self.home_landmass_has_settlement_room(g, pid, uid, home_landmass)
         {
             return None;
@@ -40,7 +39,12 @@ impl AdvancedAi {
         let visible = self.battlefront_visibility(g, pid);
         self.settle_sites(g, pid, from, g.map.width + g.map.height)
             .into_iter()
-            .filter(|(pos, _)| !home_landmass.contains(pos))
+            .filter(|(pos, _)| {
+                !g.map
+                    .tiles
+                    .index_of(*pos)
+                    .is_some_and(|index| home_landmass.contains(index))
+            })
             // A foreign site becomes a target only after the player knows the
             // tile. The native map may be complete; the treatment must not be.
             .filter(|(pos, _)| g.players[pid].explored.contains(pos))
@@ -85,14 +89,17 @@ impl AdvancedAi {
         g: &Game,
         pid: usize,
         uid: u32,
-        home_landmass: &BTreeSet<Pos>,
+        home_landmass: &TileBits,
     ) -> bool {
         let Some(unit) = g.units.get(&uid) else {
             return true;
         };
         let mut seats = Vec::new();
         for (pos, _) in self.settle_sites(g, pid, unit.pos, g.map.width + g.map.height) {
-            if home_landmass.contains(&pos)
+            if g.map
+                .tiles
+                .index_of(pos)
+                .is_some_and(|index| home_landmass.contains(index))
                 && g.players[pid].explored.contains(&pos)
                 && seats
                     .iter()
