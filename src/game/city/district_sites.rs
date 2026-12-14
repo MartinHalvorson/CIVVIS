@@ -153,27 +153,31 @@ impl Game {
         }
         let city = &self.cities[&cid];
         let spec = &self.rules.districts[dname];
-        let mut out: Vec<Pos> = city
-            .owned_tiles
-            .iter()
-            .copied()
-            .filter(|position| {
-                self.map.tiles[position]
-                    .district_foundation
-                    .as_ref()
-                    .is_some_and(|foundation| foundation.district == dname)
-            })
-            .collect();
+        let tiles_slice = self.map.tiles.values().as_slice();
         if !self.city_accepts_new_district_site(city, dname) {
-            out.sort();
+            let mut out: Vec<Pos> = city
+                .owned_tiles
+                .iter()
+                .copied()
+                .filter(|position| {
+                    self.map.tiles[position]
+                        .district_foundation
+                        .as_ref()
+                        .is_some_and(|foundation| foundation.district == dname)
+                })
+                .collect();
+            out.sort_unstable();
             return self.host_offered_district_sites(cid, dname, out);
         }
+        let mut out: Vec<Pos> = Vec::new();
         let player = &self.players[city.owner];
+        let bits = self.player_tech_civic_bits(city.owner);
         let vietnam_specialty = player.civ == "Vietnam" && spec.specialty;
         let gaul_specialty = player.civ == "Gaul" && spec.specialty;
-        let has_mining = player.techs.contains(&crate::name!("mining"));
-        let has_bronze_working = player.techs.contains(&crate::name!("bronze_working"));
-        let has_irrigation = player.techs.contains(&crate::name!("irrigation"));
+        let has_mining = self.has_tech_with_bits(city.owner, bits, crate::name!("mining"));
+        let has_bronze_working =
+            self.has_tech_with_bits(city.owner, bits, crate::name!("bronze_working"));
+        let has_irrigation = self.has_tech_with_bits(city.owner, bits, crate::name!("irrigation"));
         let national_park = crate::name!("national_park");
         let forest = crate::name!("forest");
         let jungle = crate::name!("jungle");
@@ -187,18 +191,26 @@ impl Game {
         let grassland_floodplains = crate::name!("grassland_floodplains");
         let plains_floodplains = crate::name!("plains_floodplains");
         let placement = spec.placement.as_str();
-        for pos in &city.owned_tiles {
-            if *pos == city.pos {
+        for &pos in &city.owned_tiles {
+            let pos_idx = self.map.tiles.index_of(pos);
+            let t = pos_idx
+                .map(|i| &tiles_slice[i])
+                .unwrap_or_else(|| &self.map.tiles[&pos]);
+            if let Some(foundation) = t.district_foundation.as_ref() {
+                if foundation.district == dname {
+                    out.push(pos);
+                }
                 continue;
             }
-            let dist = self.wdist(*pos, city.pos);
+            if pos == city.pos {
+                continue;
+            }
+            let dist = self.wdist(pos, city.pos);
             if dist > 3 || (gaul_specialty && dist == 1) {
                 continue;
             }
-            let t = &self.map.tiles[pos];
             if t.flooded
                 || t.district.is_some()
-                || t.district_foundation.is_some()
                 || t.wonder.is_some()
                 || t.improvement == Some(national_park)
                 || !self.rules.is_passable(t)
@@ -267,14 +279,13 @@ impl Game {
             // a Bonus resource is destroyed.
             if let Some(resource) = t.resource {
                 if let Some(res_spec) = self.rules.resources.get_interned(resource) {
-                    if self.unlocked(city.owner, &res_spec.tech, &res_spec.civic) {
+                    if self.unlocked_with_bits(city.owner, bits, &res_spec.tech, &res_spec.civic) {
                         if !matches!(res_spec.class.as_str(), "bonus" | "artifact") {
                             continue;
                         }
                         if self.rules.improvements[&res_spec.improvement]
                             .tech
-                            .as_ref()
-                            .is_some_and(|tech| !player.techs.contains(tech))
+                            .is_some_and(|tech| !self.has_tech_with_bits(city.owner, bits, tech))
                         {
                             continue;
                         }
@@ -282,36 +293,62 @@ impl Game {
                 }
             }
             let valid = match placement {
-                "coast" | "water_park" => self.nbrs(*pos).iter().any(|neighbor| {
-                    self.map
-                        .get(*neighbor)
-                        .is_some_and(|tile| !self.rules.is_water(tile))
-                }),
-                "not_adjacent_city" => !self
-                    .nbrs(*pos)
-                    .iter()
-                    .any(|neighbor| self.city_at(*neighbor).is_some()),
+                "coast" | "water_park" => match pos_idx {
+                    Some(idx) => self
+                        .map
+                        .neighbor_indices(idx)
+                        .as_slice()
+                        .iter()
+                        .any(|&ni| !self.rules.is_water(&tiles_slice[ni as usize])),
+                    None => self.nbrs(pos).iter().any(|neighbor| {
+                        self.map
+                            .get(*neighbor)
+                            .is_some_and(|tile| !self.rules.is_water(tile))
+                    }),
+                },
+                "not_adjacent_city" => match pos_idx {
+                    Some(idx) => !self
+                        .map
+                        .neighbor_indices(idx)
+                        .as_slice()
+                        .iter()
+                        .any(|&ni| self.city_at(tiles_slice[ni as usize].pos).is_some()),
+                    None => !self
+                        .nbrs(pos)
+                        .iter()
+                        .any(|neighbor| self.city_at(*neighbor).is_some()),
+                },
                 "aqueduct" => {
-                    let center_edge = self.map.direction_to(*pos, city.pos);
+                    let center_edge = self.map.direction_to(pos, city.pos);
                     let river_source = t
                         .river_edges
                         .iter()
                         .enumerate()
                         .any(|(edge, present)| *present && Some(edge) != center_edge);
                     river_source
-                        || self.nbrs(*pos).iter().any(|neighbor| {
-                            self.map.get(*neighbor).is_some_and(|tile| {
-                                tile.terrain == mountain
-                                    || tile.feature == Some(oasis)
-                                    || tile.terrain == lake
-                            })
-                        })
+                        || match pos_idx {
+                            Some(idx) => {
+                                self.map.neighbor_indices(idx).as_slice().iter().any(|&ni| {
+                                    let tile = &tiles_slice[ni as usize];
+                                    tile.terrain == mountain
+                                        || tile.feature == Some(oasis)
+                                        || tile.terrain == lake
+                                })
+                            }
+                            None => self.nbrs(pos).iter().any(|neighbor| {
+                                self.map.get(*neighbor).is_some_and(|tile| {
+                                    tile.terrain == mountain
+                                        || tile.feature == Some(oasis)
+                                        || tile.terrain == lake
+                                })
+                            }),
+                        }
                 }
-                "dam" => self.dam_has_available_river(*pos),
+                "dam" => self.dam_has_available_river(pos),
                 "canal" => {
                     let mut connections = [0usize; 6];
                     let mut conn_len = 0usize;
-                    for (index, neighbor) in self.nbrs(*pos).iter().enumerate() {
+                    for (index, neighbor) in self.nbrs(pos).iter().enumerate() {
                         if *neighbor == city.pos
                             || self
                                 .map
@@ -335,9 +372,9 @@ impl Game {
             if !valid {
                 continue;
             }
-            out.push(*pos);
+            out.push(pos);
         }
-        out.sort();
+        out.sort_unstable();
         self.host_offered_district_sites(cid, dname, out)
     }
 
@@ -405,8 +442,9 @@ impl Game {
         {
             return Vec::new();
         }
+        let bits = self.player_tech_civic_bits(city.owner);
         if !skip_prereqs
-            && (!self.unlocked(city.owner, &spec.tech, &spec.civic)
+            && (!self.unlocked_with_bits(city.owner, bits, &spec.tech, &spec.civic)
                 || (spec.founded_religion && self.players[city.owner].religion.is_none())
                 || spec
                     .requires_buildings
@@ -447,12 +485,16 @@ impl Game {
                 placement,
                 "adjacent_capital" | "panama_canal" | "golden_gate_bridge" | "lake_adjacent_land"
             );
+        let tiles_slice = self.map.tiles.values().as_slice();
         let mut out = Vec::new();
-        for pos in &city.owned_tiles {
-            if *pos == city.pos || self.wdist(*pos, city.pos) > 3 {
+        for &pos in &city.owned_tiles {
+            if pos == city.pos || self.wdist(pos, city.pos) > 3 {
                 continue;
             }
-            let tile = &self.map.tiles[pos];
+            let pos_idx = self.map.tiles.index_of(pos);
+            let tile = pos_idx
+                .map(|i| &tiles_slice[i])
+                .unwrap_or_else(|| &self.map.tiles[&pos]);
             if tile.flooded
                 || tile.district.is_some()
                 || tile.district_foundation.is_some()
@@ -482,28 +524,157 @@ impl Game {
                         .resources
                         .get_interned(resource)
                         .is_some_and(|res_spec| {
-                            self.unlocked(city.owner, &res_spec.tech, &res_spec.civic)
-                                && !matches!(res_spec.class.as_str(), "bonus" | "artifact")
+                            self.unlocked_with_bits(
+                                city.owner,
+                                bits,
+                                &res_spec.tech,
+                                &res_spec.civic,
+                            ) && !matches!(res_spec.class.as_str(), "bonus" | "artifact")
                         })
                         && !city.queue.first().is_some_and(|item| {
                             matches!(item, Item::Wonder { wonder, pos: placed }
-                                if *wonder == wname && placed == pos)
+                                if *wonder == wname && *placed == pos)
                         })
                         && !city
                             .production_progress
                             .contains_key(&Self::item_progress_key(&Item::Wonder {
                                 wonder: wname,
-                                pos: *pos,
+                                pos,
                             }))
                 })
             {
                 continue;
             }
             if !needs_neighbors {
-                out.push(*pos);
+                out.push(pos);
                 continue;
             }
-            let neighbors = self.nbrs(*pos);
+            if let Some(idx) = pos_idx {
+                let nbr_idxs = self.map.neighbor_indices(idx);
+                let nbrs_slice = nbr_idxs.as_slice();
+                if spec.coast {
+                    let valid_coast = if spec.water {
+                        tile.terrain == coast
+                            && nbrs_slice
+                                .iter()
+                                .any(|&ni| !self.rules.is_water(&tiles_slice[ni as usize]))
+                    } else {
+                        nbrs_slice
+                            .iter()
+                            .any(|&ni| tiles_slice[ni as usize].terrain == coast)
+                    };
+                    if !valid_coast {
+                        continue;
+                    }
+                }
+                if spec.adjacent_mountain
+                    && !nbrs_slice
+                        .iter()
+                        .any(|&ni| tiles_slice[ni as usize].terrain == mountain)
+                {
+                    continue;
+                }
+                if let Some(required) = spec.adjacent_district {
+                    let has_required = if required == city_center {
+                        nbrs_slice
+                            .iter()
+                            .any(|&ni| self.city_at(tiles_slice[ni as usize].pos).is_some())
+                    } else {
+                        nbrs_slice.iter().any(|&ni| {
+                            tiles_slice[ni as usize]
+                                .district
+                                .is_some_and(|district| self.district_is_family(district, required))
+                        })
+                    };
+                    if !has_required {
+                        continue;
+                    }
+                }
+                if let Some(required) = spec.adjacent_resource {
+                    if !nbrs_slice
+                        .iter()
+                        .any(|&ni| tiles_slice[ni as usize].resource == Some(required))
+                    {
+                        continue;
+                    }
+                }
+                if let Some(required) = spec.adjacent_improvement {
+                    if !nbrs_slice
+                        .iter()
+                        .any(|&ni| tiles_slice[ni as usize].improvement == Some(required))
+                    {
+                        continue;
+                    }
+                }
+                let special_valid = match placement {
+                    "adjacent_capital" => nbrs_slice.iter().any(|&ni| {
+                        self.city_at(tiles_slice[ni as usize].pos)
+                            .is_some_and(|candidate| {
+                                self.cities[&candidate].owner == city.owner
+                                    && self.city_capital_flag(&self.cities[&candidate])
+                            })
+                    }),
+                    "lake_adjacent_land" => nbrs_slice
+                        .iter()
+                        .any(|&ni| !self.rules.is_water(&tiles_slice[ni as usize])),
+                    "panama_canal" => {
+                        if tile.hills {
+                            false
+                        } else {
+                            let neighbors = self.nbrs(pos);
+                            let mut connections = [0usize; 6];
+                            let mut conn_len = 0usize;
+                            for (index, neighbor) in neighbors.iter().enumerate() {
+                                if *neighbor == city.pos
+                                    || self.map.get(*neighbor).is_some_and(|candidate| {
+                                        self.rules.is_water(candidate)
+                                            || candidate.district.is_some_and(|district| {
+                                                self.district_is_family(district, canal)
+                                            })
+                                    })
+                                {
+                                    connections[conn_len] = index;
+                                    conn_len += 1;
+                                }
+                            }
+                            let connections = &connections[..conn_len];
+                            connections.iter().any(|a| {
+                                connections.iter().any(|b| {
+                                    let difference = (*a as i32 - *b as i32).abs();
+                                    difference.min(6 - difference) >= 2
+                                })
+                            })
+                        }
+                    }
+                    "golden_gate_bridge" => {
+                        let neighbors = self.nbrs(pos);
+                        let mut land_sides = [0usize; 6];
+                        let mut land_len = 0usize;
+                        for (index, neighbor) in neighbors.iter().enumerate() {
+                            if self
+                                .map
+                                .get(*neighbor)
+                                .is_some_and(|candidate| !self.rules.is_water(candidate))
+                            {
+                                land_sides[land_len] = index;
+                                land_len += 1;
+                            }
+                        }
+                        let land_sides = &land_sides[..land_len];
+                        land_sides.iter().any(|a| {
+                            land_sides
+                                .iter()
+                                .any(|b| (*a as i32 - *b as i32).abs() == 3)
+                        })
+                    }
+                    _ => true,
+                };
+                if special_valid {
+                    out.push(pos);
+                }
+                continue;
+            }
+            let neighbors = self.nbrs(pos);
             if spec.coast {
                 let valid_coast = if spec.water {
                     tile.terrain == coast
@@ -631,10 +802,10 @@ impl Game {
                 _ => true,
             };
             if special_valid {
-                out.push(*pos);
+                out.push(pos);
             }
         }
-        out.sort();
+        out.sort_unstable();
         out
     }
 

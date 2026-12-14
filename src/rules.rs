@@ -3525,18 +3525,19 @@ impl Rules {
     /// the plain additive shape. What a Citizen is PAID for the tile is
     /// [`Self::worked_tile_yields`], which applies the one host rule the sum
     /// misses.
+    #[inline]
     pub fn tile_yields(&self, t: &Tile) -> Yields {
         let mut ys = self.terrains[t.terrain].yields;
         if t.hills {
             ys.production += 1.0;
         }
-        if let Some(f) = &t.feature {
+        if let Some(f) = t.feature {
             ys.add(self.features[f].yields);
         }
-        if let Some(r) = &t.resource {
+        if let Some(r) = t.resource {
             ys.add(self.resources[r].yields);
         }
-        if let Some(i) = &t.improvement {
+        if let Some(i) = t.improvement {
             ys.add(self.improvements[i].yields);
         }
         ys
@@ -3553,22 +3554,33 @@ impl Rules {
     /// no Coast Gold. Resources and improvements (Ha Long Bay's fishing boats)
     /// still add. Kept out of `tile_yields` because map generation reads that
     /// one to place starts, and its worlds are pinned by hash.
+    #[inline]
     pub fn worked_tile_yields(&self, t: &Tile) -> Yields {
-        let natural_wonder = t
-            .feature
-            .as_ref()
-            .is_some_and(|f| self.features[f].natural_wonder);
-        if !natural_wonder {
-            return self.tile_yields(t);
-        }
-        let mut ys = Yields::default();
-        if let Some(f) = &t.feature {
-            ys.add(self.features[f].yields);
-        }
-        if let Some(r) = &t.resource {
+        let mut ys = if let Some(f) = t.feature {
+            let feat = &self.features[f];
+            if feat.natural_wonder {
+                let mut base = Yields::default();
+                base.add(feat.yields);
+                base
+            } else {
+                let mut base = self.terrains[t.terrain].yields;
+                if t.hills {
+                    base.production += 1.0;
+                }
+                base.add(feat.yields);
+                base
+            }
+        } else {
+            let mut base = self.terrains[t.terrain].yields;
+            if t.hills {
+                base.production += 1.0;
+            }
+            base
+        };
+        if let Some(r) = t.resource {
             ys.add(self.resources[r].yields);
         }
-        if let Some(i) = &t.improvement {
+        if let Some(i) = t.improvement {
             ys.add(self.improvements[i].yields);
         }
         ys
@@ -3591,6 +3603,7 @@ impl Rules {
         );
     }
 
+    #[inline]
     pub fn is_water(&self, t: &Tile) -> bool {
         self.terrains[t.terrain].water
     }
@@ -3599,18 +3612,20 @@ impl Rules {
     /// `Features_XP2.Volcano` flag rather than the generic `volcano` feature
     /// name, so Vesuvius, Kilimanjaro and Eyjafjallajokull count as the
     /// volcanoes Gathering Storm says they are.
+    #[inline]
     pub fn is_volcano(&self, t: &Tile) -> bool {
         t.feature
-            .as_deref()
             .is_some_and(|feature| self.features[feature].volcano)
     }
 
+    #[inline]
     pub fn is_unknown(&self, t: &Tile) -> bool {
         self.terrains[t.terrain].unknown
     }
 
+    #[inline]
     pub fn is_passable(&self, t: &Tile) -> bool {
-        if let Some(f) = &t.feature {
+        if let Some(f) = t.feature {
             if self.features[f].impassable {
                 return false;
             }
@@ -3623,6 +3638,7 @@ impl Rules {
         }
     }
 
+    #[inline]
     pub fn move_cost(&self, t: &Tile) -> f64 {
         // Civ 6 movement is additive: terrain cost, +1 for Hills (the
         // database ships Hills as separate terrain rows costing 2), plus the
@@ -3632,7 +3648,7 @@ impl Rules {
         if t.hills {
             c += 1.0;
         }
-        if let Some(f) = &t.feature {
+        if let Some(f) = t.feature {
             c += self.features[f].move_cost;
         }
         // This is terrain cost only. Route discounts require a connection

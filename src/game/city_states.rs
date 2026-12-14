@@ -237,9 +237,13 @@ impl Game {
         pct.faith += bonus(religious);
     }
 
+    #[inline]
     pub(super) fn raw_envoys_at(&self, pid: usize, minor: usize) -> i64 {
-        self.players[pid]
-            .envoys
+        let envoys = &self.players[pid].envoys;
+        if envoys.is_empty() {
+            return 0;
+        }
+        envoys
             .iter()
             .find(|(m, _)| *m == minor)
             .map(|(_, n)| *n)
@@ -249,8 +253,12 @@ impl Game {
     /// Effective city-state representation includes an established Amani.
     /// Messenger contributes two Envoys and Puppeteer doubles the complete
     /// effective delegation, while the stored envoy balance remains unchanged.
+    #[inline]
     pub fn envoys_at(&self, pid: usize, minor: usize) -> i64 {
         let raw = self.raw_envoys_at(pid, minor);
+        if self.players[pid].governor_roster.is_empty() {
+            return raw;
+        }
         let (messenger, multiplier) = self.amani_envoy_terms(pid, minor);
         if messenger == 0.0 && multiplier == 1.0 {
             return raw;
@@ -288,6 +296,7 @@ impl Game {
     /// by `(players.epoch_beyond_sight(), cities.generation(), turn)`, so unit
     /// moves (`sight_mut`) never invalidate it and hits avoid a `FastMap` hash
     /// or `BTreeMap` walk.
+    #[inline]
     pub fn suzerain_of(&self, minor: usize) -> Option<usize> {
         let stamp: SuzerainStamp = (
             self.players.epoch_beyond_sight(),
@@ -313,7 +322,16 @@ impl Game {
                 }
                 answers[minor] = Some(suzerain);
             }
-            _ => {
+            Some((held, answers)) => {
+                *held = stamp;
+                let needed = self.players.len().max(minor + 1);
+                answers.fill(None);
+                if answers.len() < needed {
+                    answers.resize(needed, None);
+                }
+                answers[minor] = Some(suzerain);
+            }
+            None => {
                 let mut answers = vec![None; self.players.len().max(minor + 1)];
                 answers[minor] = Some(suzerain);
                 *stable = Some((stamp, answers));
@@ -325,8 +343,15 @@ impl Game {
     pub(super) fn suzerain_of_uncached(&self, minor: usize) -> Option<usize> {
         let mut best: Option<(i64, usize)> = None;
         let mut tied = false;
-        for p in self.players.iter().filter(|p| !p.is_minor && p.alive) {
-            let n = self.envoys_at(p.id, minor);
+        for p in self.players.iter() {
+            if p.is_minor || !p.alive {
+                continue;
+            }
+            let n = if p.envoys.is_empty() && p.governor_roster.is_empty() {
+                0
+            } else {
+                self.envoys_at(p.id, minor)
+            };
             match best {
                 Some((bn, _)) if n == bn => tied = true,
                 Some((bn, _)) if n > bn => {
@@ -350,6 +375,7 @@ impl Game {
     /// are city-states playing. In a read-only query, scan the seats once
     /// to rule out names that cannot be present. Names can share a bit,
     /// so a hit always goes through the exact name and eligibility checks.
+    #[inline]
     fn may_have_city_state(&self, name: &str) -> bool {
         let mask = |name: &str| -> u64 {
             let bytes = name.as_bytes();
