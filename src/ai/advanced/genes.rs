@@ -6275,6 +6275,14 @@ pub const GENES: &[Gene] = &[
     // turns. Each choosing city is lent the gate's cap for the delegated
     // call. See `advanced/delegated_settler_asks_the_walker.rs`.
     Gene { tag: "delegated-settler-asks-the-walker", field: "delegated_settler_asks_the_walker", kind: Kind::OptIn, enable: AdvancedAi::enable_delegated_settler_asks_the_walker, disable: AdvancedAi::disable_delegated_settler_asks_the_walker },
+    // Live duels 12-13 carrying `duel-war-learns-the-castle-2`: its watch (a
+    // rival engine within 8 tiles of the capital, or two soldiers within 6)
+    // never read before a declaration; 11 of 21 duels held the capital a tier
+    // below our technologies for 467 turns at peace against a rival at 1.2-4.6x
+    // our power, five with no walls at all. 083022Z: 51 such turns, capital and
+    // game lost at t179. Version 3 reads the power alone at peace and raises
+    // Ancient Walls too. See `advanced/duel_war_learns_the_castle_3.rs`.
+    Gene { tag: "duel-war-learns-the-castle-3", field: "duel_war_learns_the_castle_3", kind: Kind::OptIn, enable: AdvancedAi::enable_duel_war_learns_the_castle_3, disable: AdvancedAi::disable_duel_war_learns_the_castle_3 },
     // ---- append: e-f ------------------------------------------------
     // Live Deity Online Indonesia 11-05: Gitarja may buy naval units with
     // Faith and the host quotes them (Quadrireme 120 Faith from ~t56), but the

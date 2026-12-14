@@ -522,6 +522,10 @@ impl AdvancedAi {
         /// governor starts a Settler only from a city the site gate admits
         /// one from; see `advanced/delegated_settler_asks_the_walker.rs`.
         delegated_settler_asks_the_walker => enable_delegated_settler_asks_the_walker, disable_delegated_settler_asks_the_walker;
+        /// Opt-in gene `duel-war-learns-the-castle-3`: version 3 of the family;
+        /// the duel capital climbs its walls at peace while the rival outguns
+        /// us; see `advanced/duel_war_learns_the_castle_3.rs`.
+        duel_war_learns_the_castle_3 => enable_duel_war_learns_the_castle_3, disable_duel_war_learns_the_castle_3;
         // ---- append: e-f --------------------------------------------
         /// Opt-in gene `fog-yields-to-a-stranded-settler-2`; see
         /// [`Self::fog_yields_to_a_stranded_settler_2`].
