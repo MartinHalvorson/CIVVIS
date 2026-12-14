@@ -75,10 +75,10 @@ fn every_yield_a_view_keeps_is_what_the_view_gives() {
     assert!(audited.turn > TURNS || audited.winner.is_some());
 }
 
-/// Keeping is the default, it is per seat, and it is the native executor's:
-/// the board the game is played on keeps nothing because of it.
+/// Keeping is the default, is per seat, and covers both the planning views
+/// and the authoritative board during headless play.
 #[test]
-fn keeping_is_the_default_and_stays_on_the_view() {
+fn keeping_is_the_default_and_follows_each_seat_mode() {
     assert_eq!(AdvancedAi::new().view_yields().mode, ViewYields::Kept);
     let mut game = Game::new_full(2, 30, 20, 918, 6, 0, false);
     let mut ais: Vec<AdvancedAi> = (0..game.players.len())
@@ -96,9 +96,62 @@ fn keeping_is_the_default_and_stays_on_the_view() {
         (0, 0),
         "seat 1 was told to derive"
     );
-    assert_eq!(
-        game.rival_yields_reused(),
-        (0, 0),
-        "the authoritative board was never asked to keep"
+    assert!(
+        game.rival_yields_reused().1 > 0,
+        "the authoritative board kept during seat 0's turn"
     );
+
+    // When every seat asks for Derived, the board derives nothing under
+    // keeping either.
+    let mut derived_game = Game::new_full(2, 30, 20, 918, 6, 0, false);
+    let mut derived_ais: Vec<AdvancedAi> = (0..derived_game.players.len())
+        .map(|_| {
+            let mut ai = AdvancedAi::new();
+            ai.enable_engine_repairs();
+            ai.set_view_yields(ViewYields::Derived);
+            ai
+        })
+        .collect();
+    run_game(&mut derived_game, &mut derived_ais);
+    assert_eq!(
+        derived_game.rival_yields_reused(),
+        (0, 0),
+        "no seat asked the board to keep"
+    );
+}
+
+/// Stock headless play (`AdvancedAi::new()`, planning directly on the board)
+/// keeps yields across passes and policy reviews, reuses them, passes the
+/// kept-yield audit, and reaches the exact same save as `ViewYields::Derived`.
+#[test]
+fn stock_headless_game_keeps_yields_with_identical_board() {
+    let play_stock = |seed: u64, mode: ViewYields| {
+        let mut game = Game::new_with(GameOptions {
+            speed: "online".to_string(),
+            ..GameOptions::new(4, 44, 28, seed, TURNS, 3)
+        });
+        let mut ais: Vec<AdvancedAi> = (0..game.players.len())
+            .map(|_| {
+                let mut ai = AdvancedAi::new();
+                ai.set_view_yields(mode);
+                ai
+            })
+            .collect();
+        assert!(!ais[0].uses_player_observation());
+        run_game(&mut game, &mut ais);
+        game
+    };
+    let derived = play_stock(3_750_010, ViewYields::Derived);
+    assert_eq!(derived.rival_yields_reused(), (0, 0));
+    let kept = play_stock(3_750_010, ViewYields::Kept);
+    assert!(
+        kept.rival_yields_reused().0 > 0,
+        "stock headless play must reuse kept yields"
+    );
+    assert!(
+        saved(&kept) == saved(&derived),
+        "stock headless play with kept yields diverged from Derived"
+    );
+    let audited = play_stock(3_750_011, ViewYields::Audited);
+    assert!(audited.rival_yields_reused().0 > 0);
 }
