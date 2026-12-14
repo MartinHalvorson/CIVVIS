@@ -686,7 +686,12 @@ which is why the centaurs can be listed or not on a check: either way every
 other figure is the same.
 A person's margin is their own, the held figures taken as exact. A person's
 figure is a bound ("at least", "at most") when they won, or lost, every
-table they were placed by, a standing's later choices included.
+table they were placed by, a standing's later choices included. When a person
+has official games in the window in other setups but none yet in a column's
+setup, those games still place them onto that column's Prince-anchored scale
+against the rivals rated there (`cross: true`), moving nobody else and adding
+nothing to that column's game count; native games in that setup take
+precedence once played.
 
 **Where the games come from.** `elo_page.record` adds three readers to the
 benchmark's: `mod_games` (the conductor's T12 series, read by its tags since
