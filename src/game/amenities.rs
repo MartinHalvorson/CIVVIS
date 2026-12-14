@@ -856,12 +856,20 @@ impl Game {
         // When no outer memo scope is active and the luxury split is not yet
         // cached, `luxury_amenity_allocations_uncached` derives
         // `city_local_amenities(city)` inside its own scope and would discard
-        // it before line 2 below asks for it again. Opening a scope here lets
-        // both calls share the single derivation.
-        let needs_scope = self.query_memo.lux_alloc.borrow().is_none()
-            && self.kept_luxury_split(city.owner).is_none();
-        let _memo = needs_scope.then(|| self.query_memo());
-        let luxury = self.city_luxury_amenities(city);
+        // it before the local-amenity read below asks for it again. Opening a
+        // scope here lets both calls share the single derivation while reading
+        // `kept_luxury_split` at most once.
+        let (_memo, luxury) = if self.query_memo.lux_alloc.borrow().is_some() {
+            (None, self.city_luxury_amenities(city))
+        } else if let Some(kept) = self.kept_luxury_split(city.owner) {
+            (None, kept.get(&city.id).copied().unwrap_or(0))
+        } else {
+            let memo = self.query_memo();
+            let value = self.luxury_amenity_allocations_uncached(city.owner);
+            self.keep_luxury_split(city.owner, &value);
+            let amenities = value.get(&city.id).copied().unwrap_or(0);
+            (Some(memo), amenities)
+        };
         let adj = if self.observed_city_amenity_adjustments.is_empty() {
             0
         } else {
