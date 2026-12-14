@@ -44,8 +44,9 @@
 use std::sync::{Arc, OnceLock};
 
 use super::super::battle_planner::{
-    fresh_turn_stands, hostile_in_field, mirrored_board, strike_reach_from, strike_reach_of,
-    strike_reach_reading, widen_to_the_second_turn, DangerField,
+    fresh_turn_stands, hostile_in_field, mirrored_board, strike_reach_from,
+    strike_reach_from_into_bits, strike_reach_of, strike_reach_reading, widen_to_the_second_turn,
+    with_strike_bits, DangerField,
 };
 use crate::ai::BasicAi;
 use crate::fast_map::FastMap;
@@ -467,6 +468,61 @@ fn assemble(
         fresh_stands = fresh_turn_stands(trial_probe(probe, trial), id, None);
         &fresh_stands
     };
+    let mut kept = usize::from(std::ptr::eq(stands, second.stands.as_slice()));
+    let grid = &trial.map.tiles;
+    let tiles = grid.values().as_slice();
+    let mut off_grid = false;
+    let mut widened = Vec::new();
+    with_strike_bits(tiles.len(), |acc| {
+        for &pos in reach {
+            if let Some(idx) = grid.index_of(pos) {
+                acc.mark(idx);
+            } else {
+                off_grid = true;
+            }
+        }
+        if !off_grid {
+            for stand in stands {
+                match second
+                    .from
+                    .get(stand)
+                    .filter(|(_, read)| read.hold(trial, change))
+                {
+                    Some((strike, _)) => {
+                        kept += 1;
+                        for &pos in strike {
+                            if let Some(idx) = grid.index_of(pos) {
+                                acc.mark(idx);
+                            } else {
+                                off_grid = true;
+                                break;
+                            }
+                        }
+                    }
+                    None => {
+                        if !strike_reach_from_into_bits(
+                            trial_probe(probe, trial),
+                            pid,
+                            id,
+                            *stand,
+                            acc,
+                        ) {
+                            off_grid = true;
+                        }
+                    }
+                }
+                if off_grid {
+                    break;
+                }
+            }
+        }
+        if !off_grid {
+            acc.drain_positions(tiles, &mut widened);
+        }
+    });
+    if !off_grid {
+        return (widened, kept);
+    }
     let mut kept = usize::from(std::ptr::eq(stands, second.stands.as_slice()));
     let mut widened = reach.to_vec();
     for stand in stands {
