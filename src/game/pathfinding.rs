@@ -24,6 +24,226 @@
 
 use super::*;
 use crate::shared_sort::SharedSort;
+use std::cell::RefCell;
+use std::sync::{Arc, Weak};
+
+const TR_UNKNOWN: u8 = 1;
+const TR_PASSABLE: u8 = 2;
+const TR_WATER: u8 = 4;
+const TR_MOUNTAIN: u8 = 8;
+const TR_OCEAN: u8 = 16;
+
+struct CachedTraverseTables {
+    owner: Weak<Rules>,
+    terrain_flags: Vec<u8>,
+    impassable_feature: Vec<bool>,
+    passage_improvement: Vec<bool>,
+    naval_passage_district: Vec<bool>,
+    naval_passage_wonder: Vec<bool>,
+    golden_gate_bridge: Name,
+}
+
+impl CachedTraverseTables {
+    fn matches(&self, rules: &Arc<Rules>) -> bool {
+        self.owner.strong_count() > 0 && std::ptr::eq(self.owner.as_ptr(), Arc::as_ptr(rules))
+    }
+
+    fn build(rules: &Arc<Rules>) -> Self {
+        let mountain = Name::new("mountain");
+        let ocean = Name::new("ocean");
+        let naval_passage = Name::new("naval_passage");
+        let golden_gate_bridge = Name::new("golden_gate_bridge");
+
+        let mut terrain_flags = Vec::new();
+        for (&name, spec) in &rules.terrains {
+            let id = name.id() as usize;
+            if id >= terrain_flags.len() {
+                terrain_flags.resize(id + 1, 0);
+            }
+            let mut f = 0u8;
+            if spec.unknown {
+                f |= TR_UNKNOWN;
+            }
+            if spec.passable {
+                f |= TR_PASSABLE;
+            }
+            if spec.water {
+                f |= TR_WATER;
+            }
+            if name == mountain {
+                f |= TR_MOUNTAIN;
+            }
+            if name == ocean {
+                f |= TR_OCEAN;
+            }
+            terrain_flags[id] = f;
+        }
+
+        let mut impassable_feature = Vec::new();
+        for (&name, spec) in &rules.features {
+            if spec.impassable {
+                let id = name.id() as usize;
+                if id >= impassable_feature.len() {
+                    impassable_feature.resize(id + 1, false);
+                }
+                impassable_feature[id] = true;
+            }
+        }
+
+        let mut passage_improvement = Vec::new();
+        for (&name, spec) in &rules.improvements {
+            if spec.effects.get("passage").copied().unwrap_or(0.0) > 0.0 {
+                let id = name.id() as usize;
+                if id >= passage_improvement.len() {
+                    passage_improvement.resize(id + 1, false);
+                }
+                passage_improvement[id] = true;
+            }
+        }
+
+        let mut naval_passage_district = Vec::new();
+        for (&name, spec) in &rules.districts {
+            if !spec.effects.is_empty()
+                && spec.effects.get("naval_passage").copied().unwrap_or(0.0) > 0.0
+            {
+                let id = name.id() as usize;
+                if id >= naval_passage_district.len() {
+                    naval_passage_district.resize(id + 1, false);
+                }
+                naval_passage_district[id] = true;
+            }
+        }
+
+        let mut naval_passage_wonder = Vec::new();
+        for (&name, spec) in &rules.wonders {
+            if !spec.effects.is_empty() && spec.effects.get_name(naval_passage).unwrap_or(0.0) > 0.0
+            {
+                let id = name.id() as usize;
+                if id >= naval_passage_wonder.len() {
+                    naval_passage_wonder.resize(id + 1, false);
+                }
+                naval_passage_wonder[id] = true;
+            }
+        }
+
+        Self {
+            owner: Arc::downgrade(rules),
+            terrain_flags,
+            impassable_feature,
+            passage_improvement,
+            naval_passage_district,
+            naval_passage_wonder,
+            golden_gate_bridge,
+        }
+    }
+
+    #[inline]
+    fn can_traverse(
+        &self,
+        class: TraversalClass,
+        index: usize,
+        tile: &Tile,
+        city_slots: &[u32],
+    ) -> bool {
+        let tf = self
+            .terrain_flags
+            .get(tile.terrain.id() as usize)
+            .copied()
+            .unwrap_or(0);
+        if tf & TR_UNKNOWN != 0 {
+            return tile.assumed_traversable || (class.sea && tile.assumed_navigable);
+        }
+        let passable = (tf & TR_PASSABLE != 0)
+            && !tile.feature.is_some_and(|feature| {
+                self.impassable_feature
+                    .get(feature.id() as usize)
+                    .copied()
+                    .unwrap_or(false)
+            });
+        if !passable && !((tf & TR_MOUNTAIN != 0) && class.mountain) {
+            let improvement_passage = !tile.pillaged
+                && tile.improvement.is_some_and(|improvement| {
+                    self.passage_improvement
+                        .get(improvement.id() as usize)
+                        .copied()
+                        .unwrap_or(false)
+                });
+            if !improvement_passage {
+                return false;
+            }
+        }
+        let water = tf & TR_WATER != 0;
+        if water && (tf & TR_OCEAN != 0) && !class.ocean {
+            return false;
+        }
+        if class.sea {
+            water
+                || pos_map::CityIndex::names_a_city(city_slots.get(index))
+                || (!tile.pillaged
+                    && tile.district.is_some_and(|district| {
+                        self.naval_passage_district
+                            .get(district.id() as usize)
+                            .copied()
+                            .unwrap_or(false)
+                    }))
+                || tile.wonder.is_some_and(|wonder| {
+                    self.naval_passage_wonder
+                        .get(wonder.id() as usize)
+                        .copied()
+                        .unwrap_or(false)
+                })
+        } else {
+            !water || class.embark || tile.wonder == Some(self.golden_gate_bridge)
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct ZoneCacheKey {
+    topology: crate::world::Topology,
+    width: i32,
+    height: i32,
+    len: usize,
+    hash: u64,
+}
+
+struct CachedZoneEntry {
+    key: ZoneCacheKey,
+    traversable: Vec<u8>,
+    slot: Vec<u32>,
+    zones: Arc<Vec<u32>>,
+}
+
+#[inline]
+fn hash_traversable(bytes: &[u8]) -> u64 {
+    let mut h: u64 = 0xcbf29ce484222325;
+    let (chunks, remainder) = bytes.as_chunks::<8>();
+    for chunk in chunks {
+        let word = u64::from_ne_bytes(*chunk);
+        h = (h.rotate_left(5) ^ word).wrapping_mul(0x517cc1b727220a95);
+    }
+    for &b in remainder {
+        h = (h.rotate_left(5) ^ u64::from(b)).wrapping_mul(0x517cc1b727220a95);
+    }
+    h
+}
+
+const ZONE_CACHE_CAPACITY: usize = 32;
+
+thread_local! {
+    static TRAVERSE_TABLES: RefCell<Option<CachedTraverseTables>> = const { RefCell::new(None) };
+    static ZONE_CACHE: RefCell<Vec<CachedZoneEntry>> = const { RefCell::new(Vec::new()) };
+}
+
+fn with_traverse_tables<R>(rules: &Arc<Rules>, f: impl FnOnce(&CachedTraverseTables) -> R) -> R {
+    TRAVERSE_TABLES.with(|cell| {
+        let mut slot = cell.borrow_mut();
+        if !slot.as_ref().is_some_and(|cached| cached.matches(rules)) {
+            *slot = Some(CachedTraverseTables::build(rules));
+        }
+        f(slot.as_ref().unwrap())
+    })
+}
 
 mod hidden_routes;
 
@@ -1759,14 +1979,14 @@ impl Game {
             .and_then(|prior| self.refresh_kept_zones(prior))
             .unwrap_or_else(|| {
                 let traversable = self.routing_traversable(class);
-                let zones = self.label_routing_zones(&traversable);
+                let zones = self.label_routing_zones_arc(&traversable);
                 KeptZones {
                     class,
                     rules: Arc::clone(&self.rules),
                     chain: self.map.tiles.write_chain(),
                     cities: Arc::clone(self.city_by_pos.slots()),
                     traversable: Arc::new(traversable),
-                    zones: Arc::new(zones),
+                    zones,
                 }
             });
         if Self::routing_zones_audit_enabled() {
@@ -1850,15 +2070,21 @@ impl Game {
         }
         let tiles = grid.values().as_slice();
         let mut moved = false;
-        for index in stale {
-            let fresh = self.class_can_traverse(kept.class, &tiles[index]) as u8;
-            if kept.traversable[index] != fresh {
-                Arc::make_mut(&mut kept.traversable)[index] = fresh;
-                moved = true;
-            }
+        if !stale.is_empty() {
+            let city_slots = cities.as_slice();
+            with_traverse_tables(&self.rules, |tables| {
+                for index in stale {
+                    let fresh =
+                        tables.can_traverse(kept.class, index, &tiles[index], city_slots) as u8;
+                    if kept.traversable[index] != fresh {
+                        Arc::make_mut(&mut kept.traversable)[index] = fresh;
+                        moved = true;
+                    }
+                }
+            });
         }
         if moved {
-            kept.zones = Arc::new(self.label_routing_zones(&kept.traversable));
+            kept.zones = self.label_routing_zones_arc(&kept.traversable);
         }
         kept.chain = chain;
         kept.cities = Arc::clone(cities);
@@ -1882,32 +2108,65 @@ impl Game {
 
     /// `class_can_traverse` of every tile, in map order.
     fn routing_traversable(&self, class: TraversalClass) -> Vec<u8> {
-        // ⚠ #2309 moved `improvements[name].effects["passage"]` behind
-        // `Game::passage_improvements`, which builds a table over the whole
-        // improvement list and keeps it for the memo scope — and *rebuilds it
-        // per call* when there is no scope to keep it in. That is the right
-        // trade for the movement flood, which always has one, and the wrong
-        // one here: this sweep asks `class_can_traverse` for every tile on the
-        // map with no scope open, so an improved tile paid a lookup per
-        // improvement in the ruleset instead of one. Opening a scope over the
-        // sweep is all it needs; the guard borrows the world immutably, so the
-        // flood below cannot see a table it did not build.
-        let _memo = self.query_memo();
-        // The flood visits a tile once as a seed or neighbor and may inspect
-        // it many more times from adjacent frontier tiles. Evaluate the
-        // static terrain/domain predicate once per tile, then let the BFS
-        // read the dense result. This preserves map-order labels while
-        // avoiding repeated ruleset and city-passage lookups on Ludicrous
-        // maps.
         let city_slots = self.city_by_pos.slots().as_slice();
-        self.map
-            .tiles
-            .values()
-            .as_slice()
-            .iter()
-            .enumerate()
-            .map(|(index, tile)| self.class_can_traverse_at(class, index, tile, city_slots) as u8)
-            .collect()
+        let tiles = self.map.tiles.values().as_slice();
+        with_traverse_tables(&self.rules, |tables| {
+            let mut out = Vec::with_capacity(tiles.len());
+            for (index, tile) in tiles.iter().enumerate() {
+                out.push(tables.can_traverse(class, index, tile, city_slots) as u8);
+            }
+            out
+        })
+    }
+
+    /// Cached region labeling for dense maps with exact byte-for-byte
+    /// verification of both `traversable` and tile slot layout.
+    fn label_routing_zones_arc(&self, traversable: &[u8]) -> Arc<Vec<u32>> {
+        let len = self.map.tiles.len();
+        let traversable = &traversable[..len];
+        if !self.map.tiles.is_complete_dense() {
+            return Arc::new(self.label_routing_zones(traversable));
+        }
+        let slot = self.map.tiles.slot_slice();
+        let key = ZoneCacheKey {
+            topology: self.map.topology,
+            width: self.map.width,
+            height: self.map.height,
+            len,
+            hash: hash_traversable(traversable),
+        };
+        if let Some(hit) = ZONE_CACHE.with(|cell| {
+            let mut cache = cell.borrow_mut();
+            if let Some(pos) = cache.iter().position(|e| {
+                e.key == key && e.traversable.as_slice() == traversable && e.slot.as_slice() == slot
+            }) {
+                let zones = Arc::clone(&cache[pos].zones);
+                if pos > 0 {
+                    cache[..=pos].rotate_right(1);
+                }
+                return Some(zones);
+            }
+            None
+        }) {
+            return hit;
+        }
+        let zones = Arc::new(self.label_routing_zones(traversable));
+        ZONE_CACHE.with(|cell| {
+            let mut cache = cell.borrow_mut();
+            if cache.len() >= ZONE_CACHE_CAPACITY {
+                cache.pop();
+            }
+            cache.insert(
+                0,
+                CachedZoneEntry {
+                    key,
+                    traversable: traversable.to_vec(),
+                    slot: slot.to_vec(),
+                    zones: Arc::clone(&zones),
+                },
+            );
+        });
+        zones
     }
 
     /// Connected regions over `traversable`: a breadth-first flood in map

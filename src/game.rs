@@ -3837,28 +3837,116 @@ pub struct Unit {
 /// with the extra per-unit indirection making combat lookahead proportional to
 /// the units it actually touches rather than to the whole army.
 #[derive(Default)]
-pub struct Units(Arc<IdMap<Arc<Unit>>>, BTreeSet<u32>, u64);
+pub struct Units(
+    Arc<IdMap<Arc<Unit>>>,
+    BTreeSet<u32>,
+    u64,
+    u64,
+    u64,
+    std::cell::RefCell<Option<Arc<Vec<Vec<u32>>>>>,
+);
 
 impl Clone for Units {
     fn clone(&self) -> Self {
-        // A game clone starts a new branch. The immutable map is shared, but
-        // its write set belongs only to that branch and therefore starts empty.
-        Self(Arc::clone(&self.0), BTreeSet::new(), self.2)
+        // A game clone starts a new branch. The immutable map and owner-id
+        // index are shared, while the write set belongs only to this branch.
+        Self(
+            Arc::clone(&self.0),
+            BTreeSet::new(),
+            self.2,
+            self.3,
+            self.4,
+            std::cell::RefCell::new(self.5.borrow().clone()),
+        )
     }
 }
 
 impl Units {
-    /// Bump the cache epoch before exposing a mutable unit.  The vision stamp
-    /// itself still folds only sight-relevant fields, so a combat-only write
-    /// recomputes the small stamp but keeps an otherwise matching frame.
+    #[inline]
+    pub(super) fn from_shared_map(map: IdMap<Arc<Unit>>) -> Self {
+        Self(
+            Arc::new(map),
+            BTreeSet::new(),
+            0,
+            0,
+            0,
+            std::cell::RefCell::new(None),
+        )
+    }
+
+    /// Bump all cache epochs before exposing a mutable unit or whole roster.
     #[inline]
     fn mark_mutated(&mut self) {
         self.2 = self.2.wrapping_add(1);
+        self.3 = self.3.wrapping_add(1);
+        self.4 = self.4.wrapping_add(1);
+        *self.5.get_mut() = None;
     }
 
     #[inline]
     fn vision_epoch(&self) -> u64 {
         self.2
+    }
+
+    /// Epoch bumped only when units are added, removed, cleared, transferred
+    /// between owners, or exposed through an unchecked mutable accessor.
+    #[inline]
+    pub(super) fn roster_epoch(&self) -> u64 {
+        self.3
+    }
+
+    /// Epoch bumped only when an air-patrol unit is added, removed, changed,
+    /// or exposed through an unchecked mutable accessor.
+    #[inline]
+    pub(super) fn patrol_epoch(&self) -> u64 {
+        self.4
+    }
+
+    /// Mutate one unit in place, bumping `vision_epoch` unconditionally and
+    /// bumping `roster_epoch` / `patrol_epoch` only if ownership or patrol
+    /// state actually changed.
+    #[inline]
+    pub(super) fn update_in_place<R>(
+        &mut self,
+        id: &u32,
+        f: impl FnOnce(&mut Unit) -> R,
+    ) -> Option<R> {
+        if !self.0.contains_key(id) {
+            return None;
+        }
+        self.1.insert(*id);
+        self.2 = self.2.wrapping_add(1);
+        let unit = Arc::make_mut(Arc::make_mut(&mut self.0).get_mut(id)?);
+        let old_owner = unit.owner;
+        let old_patrol = (unit.air_patrol, unit.air_patrol_pos);
+        let out = f(unit);
+        if unit.owner != old_owner {
+            self.3 = self.3.wrapping_add(1);
+            *self.5.get_mut() = None;
+        }
+        if (unit.air_patrol, unit.air_patrol_pos) != old_patrol {
+            self.4 = self.4.wrapping_add(1);
+        }
+        Some(out)
+    }
+
+    /// Ascending unit ids owned by `pid`, cached on the roster until
+    /// `roster_epoch` changes.
+    #[inline]
+    pub(super) fn ids_for_owner(&self, pid: usize) -> Vec<u32> {
+        if let Some(by_owner) = self.5.borrow().as_deref() {
+            return by_owner.get(pid).cloned().unwrap_or_default();
+        }
+        let mut by_owner: Vec<Vec<u32>> = Vec::new();
+        for unit in self.0.values() {
+            if unit.owner >= by_owner.len() {
+                by_owner.resize_with(unit.owner + 1, Vec::new);
+            }
+            by_owner[unit.owner].push(unit.id);
+        }
+        let out = by_owner.get(pid).cloned().unwrap_or_default();
+        *self.5.borrow_mut() = Some(Arc::new(by_owner));
+        out
     }
 
     /// Borrow one unit from the immutable snapshot.
@@ -3907,12 +3995,14 @@ impl Units {
     }
 
     /// Iterate over units without exposing the internal `Arc` values.
+    #[inline]
     pub fn values(&self) -> impl DoubleEndedIterator<Item = &Unit> + ExactSizeIterator {
         self.0.values().map(Arc::as_ref)
     }
 
     /// Iterate over `(id, unit)` pairs without exposing the internal `Arc`
     /// values.  The map remains ordered by id, as the old `BTreeMap` field was.
+    #[inline]
     pub fn iter(&self) -> impl DoubleEndedIterator<Item = (&u32, &Unit)> + ExactSizeIterator {
         self.0.iter().map(|(id, unit)| (id, unit.as_ref()))
     }
@@ -3938,18 +4028,31 @@ impl Units {
 
     /// Insert a unit, returning the previous value just like `BTreeMap`.
     pub fn insert(&mut self, id: u32, unit: Unit) -> Option<Unit> {
+        let new_patrol = unit.air_patrol;
         self.1.insert(id);
-        self.mark_mutated();
-        Arc::make_mut(&mut self.0)
+        self.2 = self.2.wrapping_add(1);
+        self.3 = self.3.wrapping_add(1);
+        *self.5.get_mut() = None;
+        let prev = Arc::make_mut(&mut self.0)
             .insert(id, Arc::new(unit))
-            .map(arc_into_unit)
+            .map(arc_into_unit);
+        if new_patrol || prev.as_ref().is_some_and(|u| u.air_patrol) {
+            self.4 = self.4.wrapping_add(1);
+        }
+        prev
     }
 
     /// Remove a unit, returning the owned value just like `BTreeMap`.
     pub fn remove(&mut self, id: &u32) -> Option<Unit> {
         self.1.insert(*id);
-        self.mark_mutated();
-        Arc::make_mut(&mut self.0).remove(id).map(arc_into_unit)
+        self.2 = self.2.wrapping_add(1);
+        self.3 = self.3.wrapping_add(1);
+        *self.5.get_mut() = None;
+        let prev = Arc::make_mut(&mut self.0).remove(id).map(arc_into_unit);
+        if prev.as_ref().is_some_and(|u| u.air_patrol) {
+            self.4 = self.4.wrapping_add(1);
+        }
+        prev
     }
 
     pub fn clear(&mut self) {
@@ -4105,6 +4208,9 @@ impl FromIterator<(u32, Unit)> for Units {
             ),
             BTreeSet::new(),
             0,
+            0,
+            0,
+            std::cell::RefCell::new(None),
         )
     }
 }
@@ -4313,6 +4419,8 @@ mod city_roster {
         /// bit `pid`; any `pid >= 63` sets bit `63`). Invalidated alongside
         /// every mutable roster access so wonderless seats skip all-city scans.
         wonder_owners: std::cell::Cell<Option<u64>>,
+        /// Per-owner ascending city-id lists, cleared alongside `invalidate()`.
+        ids_by_owner: std::cell::RefCell<Option<Arc<Vec<Vec<u32>>>>>,
         /// Bumped alongside every `invalidate()`, so a caller outside this
         /// module can tell "some city was exposed mutably since I last
         /// looked" without paying for a content fold. `Game::suzerain_of`
@@ -4331,7 +4439,27 @@ mod city_roster {
             *self.memory.get_mut() = None;
             *self.locations.get_mut() = None;
             *self.wonder_owners.get_mut() = None;
+            *self.ids_by_owner.get_mut() = None;
             self.generation = self.generation.wrapping_add(1);
+        }
+
+        /// Ascending city ids owned by `pid`, cached on the roster until any
+        /// mutable access invalidates it.
+        #[inline]
+        pub(super) fn ids_for_owner(&self, pid: usize) -> Vec<u32> {
+            if let Some(by_owner) = self.ids_by_owner.borrow().as_deref() {
+                return by_owner.get(pid).cloned().unwrap_or_default();
+            }
+            let mut by_owner: Vec<Vec<u32>> = Vec::new();
+            for city in self.map.values() {
+                if city.owner >= by_owner.len() {
+                    by_owner.resize_with(city.owner + 1, Vec::new);
+                }
+                by_owner[city.owner].push(city.id);
+            }
+            let out = by_owner.get(pid).cloned().unwrap_or_default();
+            *self.ids_by_owner.borrow_mut() = Some(Arc::new(by_owner));
+            out
         }
 
         /// See the `generation` field doc: a cheap "did any city change"
@@ -4487,6 +4615,7 @@ mod city_roster {
                 memory: std::cell::Cell::new(self.memory.get()),
                 locations: std::cell::Cell::new(self.locations.get()),
                 wonder_owners: std::cell::Cell::new(self.wonder_owners.get()),
+                ids_by_owner: std::cell::RefCell::new(self.ids_by_owner.borrow().clone()),
                 generation: self.generation,
             }
         }
@@ -4519,6 +4648,7 @@ mod city_roster {
                 memory: std::cell::Cell::new(None),
                 locations: std::cell::Cell::new(None),
                 wonder_owners: std::cell::Cell::new(None),
+                ids_by_owner: std::cell::RefCell::new(None),
                 generation: 0,
             }
         }
@@ -12092,26 +12222,9 @@ impl Game {
     /// The roster is a `BTreeMap` keyed by id.  Keep that order through the
     /// read memo too: callers use the first few qualifying units as a
     /// deterministic bounded roster.
+    #[inline]
     pub fn player_unit_ids(&self, pid: usize) -> Vec<u32> {
-        if let Some(ids) = self
-            .query_memo
-            .unit_ids
-            .borrow()
-            .as_ref()
-            .and_then(|memo| memo.get(&pid))
-        {
-            return ids.as_ref().clone();
-        }
-        let ids: Vec<u32> = self
-            .units
-            .values()
-            .filter(|u| u.owner == pid)
-            .map(|u| u.id)
-            .collect();
-        if let Some(memo) = self.query_memo.unit_ids.borrow_mut().as_mut() {
-            memo.insert(pid, Arc::new(ids.clone()));
-        }
-        ids
+        self.units.ids_for_owner(pid)
     }
 
     fn unit_territory_access(&self, unit: &Unit) -> Arc<Vec<bool>> {
@@ -12135,26 +12248,9 @@ impl Game {
         access
     }
 
+    #[inline]
     pub fn player_city_ids(&self, pid: usize) -> Vec<u32> {
-        if let Some(ids) = self
-            .query_memo
-            .city_ids
-            .borrow()
-            .as_ref()
-            .and_then(|memo| memo.get(&pid))
-        {
-            return ids.clone();
-        }
-        let ids: Vec<u32> = self
-            .cities
-            .values()
-            .filter(|c| c.owner == pid)
-            .map(|c| c.id)
-            .collect();
-        if let Some(memo) = self.query_memo.city_ids.borrow_mut().as_mut() {
-            memo.insert(pid, ids.clone());
-        }
-        ids
+        self.cities.ids_for_owner(pid)
     }
 
     /// Whether `viewer` has made contact with `other` and may therefore be
@@ -14469,18 +14565,20 @@ impl Game {
         let mover_cost = self.unit_step_cost(uid, from, to);
         let peer_cost = self.unit_step_cost(other, to, from);
         for id in [uid, other] {
-            let unit = self.units.get_mut(&id).unwrap();
-            unit.fortified = false;
-            unit.fortify_turns = 0;
-            unit.acted = true;
-            unit.moved = true;
+            self.units.update_in_place(&id, |unit| {
+                unit.fortified = false;
+                unit.fortify_turns = 0;
+                unit.acted = true;
+                unit.moved = true;
+            });
         }
         self.relocate(uid, to);
         self.relocate(other, from);
         for (id, cost, arrived) in [(uid, mover_cost, to), (other, peer_cost, from)] {
             let cap = self.unit_max_moves_at(id, arrived);
-            let unit = self.units.get_mut(&id).unwrap();
-            unit.moves_left = (unit.moves_left - cost).max(0.0).min(cap);
+            self.units.update_in_place(&id, |unit| {
+                unit.moves_left = (unit.moves_left - cost).max(0.0).min(cap);
+            });
         }
         for (id, arrived) in [(uid, to), (other, from)] {
             if self.formation_enters_enemy_zoc(id, arrived) {
@@ -14493,8 +14591,7 @@ impl Game {
     }
 
     fn do_move_to(&mut self, pid: usize, uid: u32, to: Pos) -> Result<(), String> {
-        let u = self.own_unit(pid, uid)?;
-        if u.moves_left <= 0.0 {
+        if self.own_unit_ref(pid, uid)?.moves_left <= 0.0 {
             return Err("no moves left".into());
         }
         let path = self
@@ -14532,13 +14629,13 @@ impl Game {
         if let Some(at) = self.units.get(&uid).map(|unit| unit.pos) {
             if at != anchor && !self.can_stop(uid, at) {
                 self.relocate(uid, anchor);
-                if let Some(unit) = self.units.get_mut(&uid) {
+                self.units.update_in_place(&uid, |unit| {
                     // It spent this turn's movement on the attempt either way,
                     // and a walk that reaches here has already paid for the
                     // tiles it crossed. Zero rather than restored, so no
                     // truncated crossing can hand movement back.
                     unit.moves_left = 0.0;
-                }
+                });
             }
         }
         Ok(())

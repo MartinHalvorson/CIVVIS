@@ -315,7 +315,7 @@ impl Game {
                     kept_units.insert(id, Arc::new(unit));
                 }
             }
-            view.units = Units(Arc::new(kept_units), BTreeSet::new(), 0);
+            view.units = Units::from_shared_map(kept_units);
         }
         let own_cities = self.player_city_ids(pid);
         // Owners can read their city's total loyalty rate even when the

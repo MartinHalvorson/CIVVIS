@@ -191,7 +191,7 @@ impl Game {
         if let Some(cached) = self.query_memo.air_patrols.borrow().as_ref() {
             return Arc::clone(cached);
         }
-        let roster = self.units.vision_epoch();
+        let roster = self.units.patrol_epoch();
         let stable = self.query_memo.air_patrols_stable.borrow();
         let reusable = stable
             .as_ref()
