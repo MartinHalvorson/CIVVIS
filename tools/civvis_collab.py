@@ -4323,7 +4323,7 @@ def start_task(args: argparse.Namespace) -> int:
     print(f"draft PR: {result.stdout.strip()}")
     if shared:
         print(shared)
-    for line in (*red_on_main(), *site_not_publishing()):
+    for line in (*red_on_main(), *site_not_publishing(), *site_near_budget()):
         print(line)
     return 0
 
@@ -4563,6 +4563,92 @@ def site_not_publishing(now: Optional[dt.datetime] = None) -> List[str]:
             "that began before a repair still fail), that repair is worth a task of its own."
         ]
     except Exception:  # whatever GitHub answered, a task still starts
+        return []
+
+
+#: The stamp every published lane carries (`beta/publish.sh` writes it), the
+#: script whose budget the next publish is held to, and the share of that
+#: budget from which the start of a task says so. It is the share the script
+#: itself warns from, on a run nobody reads.
+SITE_BUILD_STAMP = "https://civvis.ai/test/build.json"
+BUNDLE_BUDGET_SCRIPT = "beta/publish.sh"
+BUNDLE_SHARE_TO_SAY = 97
+
+#: The largest single file Cloudflare Pages serves. The engine is one file,
+#: and no budget of ours moves this.
+PAGES_FILE_LIMIT_BYTES = 25 * 1024 * 1024
+
+
+def bundle_budget(root: Optional[Path] = None) -> Optional[int]:
+    """The bytes `beta/publish.sh` holds a lane's bundle to, as this tree's
+    copy of the script has it: the budget the next publish of it applies."""
+    try:
+        script = ((root or Path(__file__).resolve().parent.parent) / BUNDLE_BUDGET_SCRIPT).read_text(encoding="utf-8")
+    except OSError:
+        return None
+    found = re.findall(r"^budget=\$\{BUNDLE_BUDGET_BYTES:-(\d+)\}$", script, re.M)
+    return int(found[0]) if len(found) == 1 else None
+
+
+def read_site_stamp(url: str = SITE_BUILD_STAMP, timeout: float = 4.0) -> Dict[str, Any]:
+    """The build stamp of the lane civvis.ai/test serves: one small file."""
+    request = urllib.request.Request(url, headers={"User-Agent": "civvis-collab", "Accept": "application/json"})
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        stamp = json.load(response)
+    return stamp if isinstance(stamp, dict) else {}
+
+
+def site_near_budget(stamp: Optional[Dict[str, Any]] = None, budget: Optional[int] = None) -> List[str]:
+    """A line when the published site is close to a size it cannot pass.
+
+    ★ THE PULL REQUEST THAT CROSSES THE BUDGET MERGES GREEN. No check of a
+    pull request builds the bundle: the publish does, afterwards, on a
+    schedule, and refuses a bundle over its budget from then on
+    (`site_not_publishing` is what that looks like an hour later). The
+    script warns from 97%, on that same run nobody reads. The number is on
+    the site all along, in the stamp each lane carries, so the start of a
+    task reads it: at the engine's growth of late 2026, about 160 KB a day,
+    97% is some five days before the freeze instead of an hour into it.
+
+    Two sizes are read. The bundle against `beta/publish.sh`'s budget, which
+    is ours to move or to make room under (`beta/README.md`, "Weight"). And
+    the engine against the 25 MiB a single file may be on Cloudflare Pages,
+    which is nobody's to move.
+
+    Empty when neither is close, and empty when the site or the script could
+    not be read: a word at the start of a task, never a reason to refuse one.
+    """
+    try:
+        stamp = read_site_stamp() if stamp is None else stamp
+        budget = bundle_budget() if budget is None else budget
+        at = str(stamp.get("short") or "")[:12] or "the published commit"
+
+        def close(size: Any, limit: Optional[int]) -> bool:
+            return (type(size) is int and type(limit) is int and limit > 0
+                    and size * 100 >= limit * BUNDLE_SHARE_TO_SAY)
+
+        def share(size: int, limit: int) -> str:
+            # Rounded down: 99.96% is not yet "100.0%".
+            return f"{size * 1000 // limit / 10:.1f}%"
+
+        lines = []
+        bundle = stamp.get("bundle_bytes")
+        if close(bundle, budget):
+            left = budget - bundle
+            lines.append(
+                f"note: civvis.ai's bundle is at {share(bundle, budget)} of its budget "
+                f"({bundle:,} of {budget:,} bytes at {at}), "
+                + (f"{left:,} bytes under it" if left >= 0 else f"{-left:,} bytes over it")
+                + ". The publish refuses a bundle over its budget, and nothing merged after that reaches the site. "
+                "`beta/README.md`, \"Weight\", says what the budget counts and where weight was found before.")
+        engine = stamp.get("wasm_bytes")
+        if close(engine, PAGES_FILE_LIMIT_BYTES):
+            lines.append(
+                f"note: civvis.ai's engine is at {share(engine, PAGES_FILE_LIMIT_BYTES)} of the largest "
+                f"file Cloudflare Pages serves ({engine:,} of {PAGES_FILE_LIMIT_BYTES:,} bytes at {at}). "
+                "No budget of the repository's moves that limit: the engine has to shrink or be served in parts.")
+        return lines
+    except Exception:  # whatever the site answered, a task still starts
         return []
 
 

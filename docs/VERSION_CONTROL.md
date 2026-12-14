@@ -985,6 +985,18 @@ the time of the first of them and the command that prints why
 that succeeds. Runs that began before a repair merged still fail, so look
 for a repair that is open or merged within the hour before starting one.
 
+The commonest cause has a line of its own, days earlier. The publish
+refuses a bundle over its budget (`beta/publish.sh`), and no check of a pull
+request builds the bundle, so the change that crosses the budget merges
+green. Each published lane carries its sizes (civvis.ai/test/build.json),
+and `start` reads them: from 97% of the budget it says
+`note: civvis.ai's bundle is at N% of its budget`, with the bytes left. At
+the engine's growth of late 2026 that is about five days before the site
+would stop. `beta/README.md`, "Weight", says what the budget counts and
+where weight was found before. A second line of the same kind is for the
+engine alone, against the 25 MiB that is the largest file Cloudflare Pages
+serves, a limit no budget of ours moves.
+
 ## Hotspots and conflict reduction
 
 Several files aggregate many responsibilities and therefore need explicit PR
