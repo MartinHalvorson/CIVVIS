@@ -355,16 +355,18 @@ impl Game {
             .get(pos)
             .filter(|tile| !tile.pillaged && tile.improvement.is_some())
             .map_or(0, |_| self.improvement_fortification_at(pos));
-        let (old, owner, kind, has_promos) = {
-            let unit = self.units.get_mut(&uid).unwrap();
-            let old = unit.pos;
-            let owner = unit.owner;
-            let kind = unit.kind;
-            let has_promos = !unit.promotions.is_empty();
-            unit.pos = pos;
-            unit.fortify_turns = unit.fortify_turns.max(fortification);
-            (old, owner, kind, has_promos)
-        };
+        let (old, owner, kind, has_promos) = self
+            .units
+            .update_in_place(&uid, |unit| {
+                let old = unit.pos;
+                let owner = unit.owner;
+                let kind = unit.kind;
+                let has_promos = !unit.promotions.is_empty();
+                unit.pos = pos;
+                unit.fortify_turns = unit.fortify_turns.max(fortification);
+                (old, owner, kind, has_promos)
+            })
+            .unwrap();
         self.occ.remove(&self.map.tiles, old, uid);
         self.occ.push(&self.map.tiles, pos, uid);
         let sight = if has_promos {
