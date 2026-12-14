@@ -4305,5 +4305,31 @@ class FreezeBinaryTest(unittest.TestCase):
                 self.assertFalse(thread.is_alive())
 
 
+class HotseatTestingLedgerWiringTest(unittest.TestCase):
+    """Finished unattended hotseat tables record themselves on the automated
+    hotseat testing ledger without blocking cleanup on push failure."""
+
+    def test_record_hotseat_testing_game_invokes_tool_and_logs_errors(self) -> None:
+        lines: list[str] = []
+        done = argparse.Namespace(returncode=0, stdout="hotseat_testing_ledger: published\n", stderr="")
+        with patch.object(hotseat.subprocess, "run", return_value=done) as ran:
+            hotseat.record_hotseat_testing_game(Path("/tmp/hotseat-run"), lines.append)
+        command = ran.call_args.args[0]
+        self.assertEqual(command[1:], [str(hotseat.HERE / "hotseat_testing_ledger.py"),
+                                       "record", "/tmp/hotseat-run"])
+        self.assertIn("[hotseat-testing] hotseat_testing_ledger: published", lines)
+
+        failed_lines: list[str] = []
+        failed = argparse.Namespace(returncode=2, stdout="", stderr="network error\n")
+        with patch.object(hotseat.subprocess, "run", return_value=failed):
+            hotseat.record_hotseat_testing_game(Path("/tmp/hotseat-run"), failed_lines.append)
+        self.assertTrue(any("NOT put on the hotseat testing record" in line for line in failed_lines))
+
+    def test_run_finally_wires_unattended_hotseat_recording(self) -> None:
+        source = (hotseat.HERE / "civ6_hotseat.py").read_text(encoding="utf-8")
+        self.assertIn("record_hotseat_testing_game(run_dir, log)", source)
+        self.assertIn("monitor.unattended and summary.get(\"result\")", source)
+
+
 if __name__ == "__main__":
     unittest.main()

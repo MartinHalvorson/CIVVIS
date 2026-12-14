@@ -14,17 +14,18 @@ impl Game {
     /// once for the district's own adjacency. Use the placed district (e.g.
     /// Seowon) and exclude the doubling granted by Natural Philosophy.
     pub(crate) fn building_policy_halves(&self, city: &City, family: Name) -> u8 {
+        if !matches!(
+            family.as_str(),
+            "campus" | "commercial_hub" | "theater_square" | "holy_site"
+        ) {
+            return 0;
+        }
         let population = u8::from(city.pop >= 15);
         let Some(position) = self.city_district_family_position(city, family) else {
             return population;
         };
         let placed = self.map.tiles[&position].district.unwrap_or(family);
-        let mut adjacency = Yields::default();
-        for source in self.district_adjacency_sources(placed, position) {
-            if source.source != "adjacency_bonus" {
-                adjacency.add(source.yields);
-            }
-        }
+        let adjacency = self.district_base_adjacency(placed, position);
         let base = match family.as_str() {
             "campus" => adjacency.science,
             "commercial_hub" => adjacency.gold,
@@ -48,48 +49,111 @@ impl Game {
     /// What `city`'s buildings pay it, skipping any that are pillaged or whose
     /// district is not active.
     pub(super) fn add_building_yields(&self, city: &City, ys: &mut Yields) {
+        if city.buildings.is_empty() {
+            return;
+        }
+        let player = &self.players[city.owner];
+        let has_pillaged = !city.pillaged_buildings.is_empty();
+        let full_loyalty = city.loyalty >= 100.0 - f64::EPSILON;
+        let is_golden_or_heroic = matches!(player.age.as_str(), "golden" | "heroic");
+        let is_vietnam = player.civ == "Vietnam";
+        let no_attachments = player.attached_modifiers.is_empty();
+        let wildcard_modifies = self.rules.effect_index.modifies_building_yields("*");
+        let gp_library = player
+            .counters
+            .get("great_person:library_science")
+            .copied()
+            .unwrap_or(0) as f64;
+        let gp_university = player
+            .counters
+            .get("great_person:university_science")
+            .copied()
+            .unwrap_or(0) as f64;
+        let gp_research_lab = player
+            .counters
+            .get("great_person:research_lab_science")
+            .copied()
+            .unwrap_or(0) as f64;
+        let gp_workshop = player
+            .counters
+            .get("great_person:workshop_culture")
+            .copied()
+            .unwrap_or(0) as f64;
+        let any_gp_building = gp_library != 0.0
+            || gp_university != 0.0
+            || gp_research_lab != 0.0
+            || gp_workshop != 0.0;
+        let encampment_name = crate::name!("encampment");
+        let city_center_name = crate::name!("city_center");
+        let library_name = crate::name!("library");
+        let university_name = crate::name!("university");
+        let research_lab_name = crate::name!("research_lab");
+        let workshop_name = crate::name!("workshop");
+        let mut policy_halves: [Option<u8>; 4] = [None; 4];
+
         for b in &city.buildings {
-            if city.pillaged_buildings.contains(b)
-                || !self.building_district_is_active(city, b)
-                || (city.encampment_pillaged
-                    && self.rules.buildings[b].district == Some(crate::name!("encampment")))
-            {
+            if has_pillaged && city.pillaged_buildings.contains(b) {
                 continue;
             }
             let building = &self.rules.buildings[b];
+            if city.encampment_pillaged && building.district == Some(encampment_name) {
+                continue;
+            }
+            if let Some(family) = building.district {
+                if family != city_center_name {
+                    let active = city
+                        .districts
+                        .positions(family)
+                        .iter()
+                        .any(|&pos| self.district_is_active(city, family, pos))
+                        || {
+                            let wanted = self.district_family(family);
+                            city.districts.iter().any(|(district, position)| {
+                                self.district_family(*district) == wanted
+                                    && self.district_is_active(city, district, *position)
+                            })
+                        };
+                    if !active {
+                        continue;
+                    }
+                }
+            }
             let mut yields = if building.regional_range > 0 {
                 Yields::default()
             } else {
                 building.yields
             };
-            if let Some(per_era) = building
-                .effects
-                .get_name(crate::name!("faith_per_era_since_built"))
-            {
-                let built_era = city.building_eras.get(b).copied().unwrap_or(self.world_era);
-                yields.faith += per_era * self.world_era.saturating_sub(built_era) as f64;
-            }
-            if city.loyalty >= 100.0 - f64::EPSILON {
-                yields.culture += building
+            let has_effects = !building.effects.is_empty();
+            if has_effects {
+                if let Some(per_era) = building
                     .effects
-                    .get("full_loyalty_culture")
-                    .copied()
-                    .unwrap_or(0.0);
-            }
-            if matches!(self.players[city.owner].age.as_str(), "golden" | "heroic") {
-                let multiplier = 1.0
-                    + building
+                    .get_name(crate::name!("faith_per_era_since_built"))
+                {
+                    let built_era = city.building_eras.get(b).copied().unwrap_or(self.world_era);
+                    yields.faith += per_era * self.world_era.saturating_sub(built_era) as f64;
+                }
+                if full_loyalty {
+                    if let Some(culture) = building
                         .effects
-                        .get("golden_age_faith_tourism_pct")
-                        .copied()
-                        .unwrap_or(0.0)
-                        / 100.0;
-                yields.faith *= multiplier;
+                        .get_name(crate::name!("full_loyalty_culture"))
+                    {
+                        yields.culture += culture;
+                    }
+                }
+                if is_golden_or_heroic {
+                    if let Some(pct) = building
+                        .effects
+                        .get_name(crate::name!("golden_age_faith_tourism_pct"))
+                    {
+                        yields.faith *= 1.0 + pct / 100.0;
+                    }
+                }
             }
-            yields.add(self.district_building_yields(city, b));
+            yields.add(self.district_building_yields_for_spec(city, building));
             // Only powered_* effects enter add_powered_building_yields.
             // Most buildings can skip the city's supply and demand query.
-            if building.regional_range <= 0
+            if has_effects
+                && building.regional_range <= 0
                 && building
                     .effects
                     .keys()
@@ -98,31 +162,19 @@ impl Game {
             {
                 Self::add_powered_building_yields(building, &mut yields);
             }
-            for (family, counter) in [
-                (crate::name!("library"), "great_person:library_science"),
-                (
-                    crate::name!("university"),
-                    "great_person:university_science",
-                ),
-                (
-                    crate::name!("research_lab"),
-                    "great_person:research_lab_science",
-                ),
-            ] {
-                if self.building_is_family(b, family) {
-                    yields.science += self.players[city.owner]
-                        .counters
-                        .get(counter)
-                        .copied()
-                        .unwrap_or(0) as f64;
+            if any_gp_building {
+                if gp_library != 0.0 && self.building_is_family(b, library_name) {
+                    yields.science += gp_library;
                 }
-            }
-            if self.building_is_family(b, crate::name!("workshop")) {
-                yields.culture += self.players[city.owner]
-                    .counters
-                    .get("great_person:workshop_culture")
-                    .copied()
-                    .unwrap_or(0) as f64;
+                if gp_university != 0.0 && self.building_is_family(b, university_name) {
+                    yields.science += gp_university;
+                }
+                if gp_research_lab != 0.0 && self.building_is_family(b, research_lab_name) {
+                    yields.science += gp_research_lab;
+                }
+                if gp_workshop != 0.0 && self.building_is_family(b, workshop_name) {
+                    yields.culture += gp_workshop;
+                }
             }
             // Rationalism, Free Market, Grand Opera and Simultaneum each pay
             // in two halves in Gathering Storm rather than one flat double:
@@ -136,37 +188,39 @@ impl Game {
             // civvis-20260816T233226Z t153-169).
             if let Some(family) = building.district {
                 let (key, yield_of) = match family.as_str() {
-                    "campus" => ("campus_building_science_pct", 0),
-                    "commercial_hub" => ("commercial_building_gold_pct", 1),
-                    "theater_square" => ("theater_building_culture_pct", 2),
-                    "holy_site" => ("holy_site_building_faith_pct", 3),
-                    _ => ("", usize::MAX),
+                    "campus" => (crate::name!("campus_building_science_pct"), 0),
+                    "commercial_hub" => (crate::name!("commercial_building_gold_pct"), 1),
+                    "theater_square" => (crate::name!("theater_building_culture_pct"), 2),
+                    "holy_site" => (crate::name!("holy_site_building_faith_pct"), 3),
+                    _ => (city_center_name, usize::MAX),
                 };
                 if yield_of != usize::MAX {
                     let half = self.policy_effect(city.owner, key) / 2.0;
                     // Skip assembling the district's sources without the card.
-                    let pct = if half == 0.0 {
-                        0.0
-                    } else {
-                        half * f64::from(self.building_policy_halves(city, family))
-                    };
-                    let multiplier = 1.0 + pct / 100.0;
-                    match yield_of {
-                        0 => yields.science *= multiplier,
-                        1 => yields.gold *= multiplier,
-                        2 => yields.culture *= multiplier,
-                        _ => yields.faith *= multiplier,
+                    if half != 0.0 {
+                        let halves = *policy_halves[yield_of]
+                            .get_or_insert_with(|| self.building_policy_halves(city, family));
+                        let pct = half * f64::from(halves);
+                        let multiplier = 1.0 + pct / 100.0;
+                        match yield_of {
+                            0 => yields.science *= multiplier,
+                            1 => yields.gold *= multiplier,
+                            2 => yields.culture *= multiplier,
+                            _ => yields.faith *= multiplier,
+                        }
                     }
                 }
             }
-            self.add_building_adjacency(city, building, &mut yields);
-            if self.players[city.owner].civ == "Vietnam" {
+            if has_effects {
+                self.add_building_adjacency(city, building, &mut yields);
+            }
+            if is_vietnam {
                 if let Some(family) = building.district {
-                    let family = self.district_family(Name::new(&family));
+                    let family = self.district_family(family);
                     if self
                         .rules
                         .districts
-                        .get(family.as_str())
+                        .get_interned(family)
                         .is_some_and(|district| district.specialty)
                     {
                         if let Some(position) = self.city_district_family_position(city, family) {
@@ -207,37 +261,47 @@ impl Game {
                 yields.gold += self.policy_effect(city.owner, crate::name!("late_building_gold"));
             }
             // Only a building with this effect needs the city's tile count.
-            if let Some(per_tile) = building
-                .effects
-                .get_name(crate::name!("coastal_or_lake_tile_science"))
-            {
-                yields.science += per_tile
-                    * city
-                        .owned_tiles
-                        .iter()
-                        .filter(|position| {
-                            matches!(self.map.tiles[position].terrain.as_str(), "coast" | "lake")
-                        })
-                        .count() as f64;
-            }
-            yields.culture += building
-                .effects
-                .get("culture_per_population")
-                .copied()
-                .unwrap_or(0.0)
-                * city.pop as f64;
-            if let Some(culture) = building
-                .effects
-                .get_name(crate::name!("electricity_culture"))
-            {
-                if self.players[city.owner]
-                    .techs
-                    .contains(&crate::name!("electricity"))
+            if has_effects {
+                if let Some(per_tile) = building
+                    .effects
+                    .get_name(crate::name!("coastal_or_lake_tile_science"))
                 {
-                    yields.culture += culture;
+                    yields.science += per_tile
+                        * city
+                            .owned_tiles
+                            .iter()
+                            .filter(|position| {
+                                matches!(
+                                    self.map.tiles[position].terrain.as_str(),
+                                    "coast" | "lake"
+                                )
+                            })
+                            .count() as f64;
+                }
+                if let Some(per_pop) = building
+                    .effects
+                    .get_name(crate::name!("culture_per_population"))
+                {
+                    yields.culture += per_pop * city.pop as f64;
+                }
+                if let Some(culture) = building
+                    .effects
+                    .get_name(crate::name!("electricity_culture"))
+                {
+                    if self.has_tech(city.owner, crate::name!("electricity")) {
+                        yields.culture += culture;
+                    }
                 }
             }
-            yields.add(self.building_modifier_yields(city, b));
+            if !no_attachments
+                || wildcard_modifies
+                || self.rules.effect_index.modifies_building_yields(b.as_str())
+                || building
+                    .replaces
+                    .is_some_and(|r| self.rules.effect_index.modifies_building_yields(r.as_str()))
+            {
+                yields.add(self.building_modifier_yields(city, b));
+            }
             ys.add(yields);
         }
     }
@@ -288,14 +352,22 @@ impl Game {
 
     /// What the trade routes `cid` sends pay it.
     pub(super) fn add_trade_route_yields(&self, cid: u32, city: &City, ys: &mut Yields) {
+        if self.routes.is_empty() {
+            return;
+        }
+        let has_observed_routes = !self.observed_route_yields.is_empty();
+        let has_city_buildings = !city.buildings.is_empty();
+        let has_city_wonders = !city.wonders.is_empty();
         for r in self.routes.iter().filter(|r| r.origin == cid) {
             if let Some(dc) = self.cities.get(&r.dest) {
                 // Trade Overview's CalculateOriginYields… already includes
                 // every bonus, even from hidden districts (Ostia's +1 Science
                 // from Stockholm, civvis-20260816T233226Z t177+).
-                if let Some(observed) = self.observed_route_yields.get(&(cid, r.dest)) {
-                    ys.add(*observed);
-                    continue;
+                if has_observed_routes {
+                    if let Some(observed) = self.observed_route_yields.get(&(cid, r.dest)) {
+                        ys.add(*observed);
+                        continue;
+                    }
                 }
                 let domestic = dc.owner == city.owner;
                 let mut rys = self.trade_route_yields(city.owner, r.dest);
@@ -454,13 +526,15 @@ impl Game {
                 if !domestic && self.dedication_active(city.owner, "reform_the_coinage") {
                     rys.gold += 3.0 * self.city_specialty_district_count(dc) as f64;
                 }
-                if let Some(alliance) = self.alliance_with(city.owner, dc.owner) {
-                    match alliance.kind.as_str() {
-                        "research" => rys.science += 2.0,
-                        "cultural" => rys.culture += 2.0,
-                        "economic" => rys.gold += 4.0,
-                        "religious" => rys.faith += 2.0,
-                        _ => {}
+                if !domestic {
+                    if let Some(alliance) = self.alliance_with(city.owner, dc.owner) {
+                        match alliance.kind.as_str() {
+                            "research" => rys.science += 2.0,
+                            "cultural" => rys.culture += 2.0,
+                            "economic" => rys.gold += 4.0,
+                            "religious" => rys.faith += 2.0,
+                            _ => {}
+                        }
                     }
                 }
                 if self.players[dc.owner].is_minor {
@@ -472,47 +546,46 @@ impl Game {
                         .copied()
                         .unwrap_or(0) as f64;
                 }
-                if domestic {
-                    rys.gold +=
-                        self.city_building_effect(city, crate::name!("domestic_route_gold"));
-                } else {
-                    rys.production += self
-                        .city_building_effect(city, crate::name!("international_route_production"));
-                }
-                if dc
-                    .wonders
-                    .contains_key(&crate::name!("university_of_sankore"))
-                {
+                if has_city_buildings {
                     if domestic {
-                        rys.faith += self.rules.wonders["university_of_sankore"]
-                            .effects
-                            .get("domestic_route_city_faith")
-                            .copied()
+                        rys.gold +=
+                            self.city_building_effect(city, crate::name!("domestic_route_gold"));
+                    } else {
+                        rys.production += self.city_building_effect(
+                            city,
+                            crate::name!("international_route_production"),
+                        );
+                    }
+                }
+                if !dc.wonders.is_empty()
+                    && dc
+                        .wonders
+                        .contains_key(&crate::name!("university_of_sankore"))
+                {
+                    let effects =
+                        &self.rules.wonders[crate::name!("university_of_sankore")].effects;
+                    if domestic {
+                        rys.faith += effects
+                            .get_name(crate::name!("domestic_route_city_faith"))
                             .unwrap_or(0.0);
                     } else {
-                        rys.science += self.rules.wonders["university_of_sankore"]
-                            .effects
-                            .get("incoming_foreign_route_science")
-                            .copied()
+                        rys.science += effects
+                            .get_name(crate::name!("incoming_foreign_route_science"))
                             .unwrap_or(0.0);
-                        rys.gold += self.rules.wonders["university_of_sankore"]
-                            .effects
-                            .get("incoming_foreign_route_gold")
-                            .copied()
+                        rys.gold += effects
+                            .get_name(crate::name!("incoming_foreign_route_gold"))
                             .unwrap_or(0.0);
                     }
                 }
-                if city.wonders.contains_key(&crate::name!("great_zimbabwe")) {
-                    let spec = &self.rules.wonders["great_zimbabwe"];
+                if has_city_wonders && city.wonders.contains_key(&crate::name!("great_zimbabwe")) {
+                    let spec = &self.rules.wonders[crate::name!("great_zimbabwe")];
                     let range = spec
                         .effects
-                        .get("origin_route_bonus_resource_range")
-                        .copied()
+                        .get_name(crate::name!("origin_route_bonus_resource_range"))
                         .unwrap_or(0.0) as i32;
                     let per_resource = spec
                         .effects
-                        .get("origin_route_bonus_resource_gold")
-                        .copied()
+                        .get_name(crate::name!("origin_route_bonus_resource_gold"))
                         .unwrap_or(0.0);
                     rys.gold +=
                         per_resource
@@ -527,11 +600,13 @@ impl Game {
                                 })
                                 .count() as f64;
                 }
-                if !domestic && city.wonders.contains_key(&crate::name!("torre_de_belem")) {
-                    let per_resource = self.rules.wonders["torre_de_belem"]
+                if !domestic
+                    && has_city_wonders
+                    && city.wonders.contains_key(&crate::name!("torre_de_belem"))
+                {
+                    let per_resource = self.rules.wonders[crate::name!("torre_de_belem")]
                         .effects
-                        .get("origin_international_luxury_gold")
-                        .copied()
+                        .get_name(crate::name!("origin_international_luxury_gold"))
                         .unwrap_or(0.0);
                     rys.gold +=
                         per_resource
