@@ -128,24 +128,28 @@ impl Game {
                 }
             }
         }
-        let extra = match res {
-            "horses" | "iron" => {
-                self.policy_effect(pid, crate::name!("early_strategic_resource_rate"))
+        let extra = if improved > 0.0 {
+            match res {
+                "horses" | "iron" => {
+                    self.policy_effect(pid, crate::name!("early_strategic_resource_rate"))
+                }
+                "niter" | "coal" => {
+                    self.policy_effect(pid, crate::name!("industrial_strategic_resource_rate"))
+                }
+                "oil" | "aluminum" => {
+                    self.policy_effect(pid, crate::name!("modern_strategic_resource_rate"))
+                }
+                _ => 0.0,
             }
-            "niter" | "coal" => {
-                self.policy_effect(pid, crate::name!("industrial_strategic_resource_rate"))
-            }
-            "oil" | "aluminum" => {
-                self.policy_effect(pid, crate::name!("modern_strategic_resource_rate"))
-            }
-            _ => 0.0,
+        } else {
+            0.0
         };
         let spaceport = if has_spaceport {
             self.policy_effect(pid, crate::name!("spaceport_aluminum"))
         } else {
             0.0
         };
-        let wonder = if res == "iron" {
+        let wonder = if res == "iron" && self.cities.player_has_any_wonder(pid) {
             self.empire_wonder_effect(pid, crate::name!("iron_per_turn"))
         } else {
             0.0
@@ -158,21 +162,31 @@ impl Game {
             "coal" | "oil" | "uranium" => 3.0,
             _ => 0.0,
         };
-        let suzerain_city_states = if base > 0.0 && is_major {
+        let amani_minor = if base > 0.0 && has_governors {
+            self.established_governor_city(pid, crate::name!("amani"))
+                .and_then(|cid| self.cities.get(&cid).map(|city| city.owner))
+        } else {
+            None
+        };
+        let suzerain_city_states = if base > 0.0
+            && is_major
+            && (!player.envoys.is_empty() || amani_minor.is_some())
+        {
             self.players
                 .iter()
-                .filter(|player| {
-                    player.alive
-                        && player.is_minor
-                        && !player.is_barbarian
-                        && self.suzerain_of(player.id) == Some(pid)
+                .filter(|minor| {
+                    minor.alive
+                        && minor.is_minor
+                        && !minor.is_barbarian
+                        && (amani_minor == Some(minor.id) || self.raw_envoys_at(pid, minor.id) >= 3)
+                        && self.suzerain_of(minor.id) == Some(pid)
                 })
                 .map(|minor| self.connected_resource_count_unchecked(minor.id, res) as f64 * base)
                 .sum::<f64>()
         } else {
             0.0
         };
-        let amani = if base > 0.0 && has_governors {
+        let amani = if base > 0.0 && amani_minor.is_some() {
             self.amani_city_state_for_effect(pid, "city_state_resource_access")
                 .map(|(_, minor)| {
                     let sources = self
