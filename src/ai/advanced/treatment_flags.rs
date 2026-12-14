@@ -526,6 +526,10 @@ impl AdvancedAi {
         /// the duel capital climbs its walls at peace while the rival outguns
         /// us; see `advanced/duel_war_learns_the_castle_3.rs`.
         duel_war_learns_the_castle_3 => enable_duel_war_learns_the_castle_3, disable_duel_war_learns_the_castle_3;
+        /// Opt-in gene `capital-breach-reads-wing-and-robot`: late-game wall
+        /// breach counts Particle-Beam GDRs and in-range Bombers; see
+        /// `advanced/capital_breach_reads_wing_and_robot.rs`.
+        capital_breach_reads_wing_and_robot => enable_capital_breach_reads_wing_and_robot, disable_capital_breach_reads_wing_and_robot;
         // ---- append: e-f --------------------------------------------
         /// Opt-in gene `fog-yields-to-a-stranded-settler-2`; see
         /// [`Self::fog_yields_to_a_stranded_settler_2`].
@@ -1391,6 +1395,10 @@ impl AdvancedAi {
         /// Opt-in gene `safe-capital-yields-the-falling-city`; see
         /// `advanced/safe_capital_yields_the_falling_city.rs`.
         safe_capital_yields_the_falling_city => enable_safe_capital_yields_the_falling_city, disable_safe_capital_yields_the_falling_city;
+        /// Opt-in gene `settler-card-needs-a-settler`: Colonization and
+        /// Expropriation require a queued Settler; see
+        /// `advanced/settler_card_needs_a_settler.rs`.
+        settler_card_needs_a_settler => enable_settler_card_needs_a_settler, disable_settler_card_needs_a_settler;
         // ---- append: t-z --------------------------------------------
         /// Opt-in gene `trader-braves-the-far-raid`; see
         /// `advanced/trader_braves_the_far_raid.rs`.

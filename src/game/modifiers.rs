@@ -181,24 +181,32 @@ impl Game {
             .get_key_value(effect)
             .map(|(name, ())| *name);
         let granted = named.is_some();
-        if granted {
+        if granted && self.query_memo.policy_reads_on.get() {
             // A key no card in the ruleset grants cannot be a card's key, so
             // a trace loses nothing by recording only the ones that are.
             self.note_policy_effect_read(effect.text());
         }
-        if !granted && self.has_no_attachments(pid) {
+        let no_attachments = self.has_no_attachments(pid);
+        if !granted && no_attachments {
             return 0.0;
         }
         // The generic empire/city path collects player-wide and city-wide
         // bundles together. Unit-wide bundles are collected by
         // `policy_effect_for_unit`, where the subject is known.
-        let attached = self.player_modifier_effect_in_collections(
-            pid,
-            effect.text(),
-            &[ModifierCollection::Player, ModifierCollection::PlayerCities],
-        );
+        let attached = if no_attachments {
+            0.0
+        } else {
+            self.player_modifier_effect_in_collections(
+                pid,
+                effect.text(),
+                &[ModifierCollection::Player, ModifierCollection::PlayerCities],
+            )
+        };
         if self.in_anarchy(pid) {
             return attached; // the cards come out; external modifiers remain
+        }
+        if let Some(named) = named {
+            return attached + self.player_policy_effect_sum(pid, named);
         }
         attached
             + self.players[pid]
@@ -206,12 +214,7 @@ impl Game {
                 .iter()
                 .filter_map(|name| {
                     let effects = &self.rules.policies.get_interned(*name)?.effects;
-                    match named {
-                        Some(named) => effects.get_name(named),
-                        // Only a seat with attachments gets here, for a key
-                        // no card in the ruleset grants.
-                        None => effect.in_effects(effects),
-                    }
+                    effect.in_effects(effects)
                 })
                 .sum::<f64>()
     }
@@ -321,12 +324,29 @@ impl Game {
 
     /// Sums a policy effect over the cards whose era window admits `era`.
     pub(super) fn policy_effect_for_unit(&self, pid: usize, effect: &str, unit: &str) -> f64 {
-        self.note_policy_effect_read(effect);
-        let attached = self.player_modifier_effect_in_collections(
-            pid,
-            effect,
-            &[ModifierCollection::Player, ModifierCollection::PlayerUnits],
-        );
+        let named = self
+            .rules
+            .effect_index
+            .policies
+            .get_key_value(effect)
+            .map(|(name, ())| *name);
+        let granted = named.is_some();
+        if self.query_memo.policy_reads_on.get() {
+            self.note_policy_effect_read(effect);
+        }
+        let no_attachments = self.has_no_attachments(pid);
+        if !granted && no_attachments {
+            return 0.0;
+        }
+        let attached = if no_attachments {
+            0.0
+        } else {
+            self.player_modifier_effect_in_collections(
+                pid,
+                effect,
+                &[ModifierCollection::Player, ModifierCollection::PlayerUnits],
+            )
+        };
         if self.in_anarchy(pid) {
             return attached;
         }
@@ -348,7 +368,10 @@ impl Game {
                         .get(class)
                         .is_some_and(|eras| eras.contains(&era))
                 })
-                .filter_map(|spec| spec.effects.get(effect))
+                .filter_map(|spec| match named {
+                    Some(named) => spec.effects.get_name(named),
+                    None => spec.effects.get(effect).copied(),
+                })
                 .sum::<f64>()
     }
 }

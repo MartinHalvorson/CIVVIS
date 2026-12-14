@@ -79,7 +79,7 @@ pub(super) const BREAKER_MATCH_MAX_TURNS: f64 = 15.0;
 pub(super) const BREAKER_MATCH_DEFAULT_TURNS: f64 = 12.0;
 /// The health a city heals a turn while its ring is open, as the damage
 /// budget prices it.
-const BREAKER_MATCH_CITY_HEAL: f64 = 20.0;
+pub(super) const BREAKER_MATCH_CITY_HEAL: f64 = 20.0;
 
 /// `breakers-match-the-walls`: the fewest guns, at most [`BREAKER_MATCH_MAX`],
 /// whose `hit` a shot breaches `walls` and takes `health` within
@@ -169,28 +169,19 @@ impl AdvancedAi {
         if city.owner == pid || city.wall_hp <= 0 {
             return None;
         }
-        let land_gun = |spec: &crate::rules::UnitSpec| {
-            spec.class == "military"
-                && spec.siege
-                && spec.has_ranged_attack()
-                && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
-        };
         let buildable = g
             .player_city_ids(pid)
             .into_iter()
             .flat_map(|ours| g.producible_items(pid, ours))
             .filter_map(|item| match item {
-                Item::Unit { unit } => {
-                    let spec = &g.rules.units[&unit];
-                    land_gun(spec).then(|| spec.ranged_attack_strength())
-                }
+                Item::Unit { unit } => self.breaker_city_attack_strength(g, pid, unit),
                 _ => None,
             });
         let fielded = g
             .units
             .values()
-            .filter(|unit| unit.owner == pid && land_gun(&g.rules.units[unit.kind]))
-            .map(|unit| g.rules.units[unit.kind].ranged_attack_strength());
+            .filter(|unit| unit.owner == pid)
+            .filter_map(|unit| self.breaker_city_attack_strength(g, pid, unit.kind));
         let attack = buildable.chain(fielded).reduce(f64::max)?;
         let defense = g.city_strength(cid);
         let hit = expected_damage(attack, defense);
