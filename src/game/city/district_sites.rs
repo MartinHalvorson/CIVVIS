@@ -405,8 +405,8 @@ impl Game {
         {
             return Vec::new();
         }
-        if !skip_prereqs {
-            if !self.unlocked(city.owner, &spec.tech, &spec.civic)
+        if !skip_prereqs
+            && (!self.unlocked(city.owner, &spec.tech, &spec.civic)
                 || (spec.founded_religion && self.players[city.owner].religion.is_none())
                 || spec
                     .requires_buildings
@@ -417,10 +417,9 @@ impl Game {
                         .requires_any_buildings
                         .iter()
                         .any(|required| self.city_has_building_family(city, *required)))
-                || self.wonder_built(wname.as_str())
-            {
-                return Vec::new();
-            }
+                || self.wonder_built(wname.as_str()))
+        {
+            return Vec::new();
         }
         if !spec.effects.is_empty()
             && spec
