@@ -392,3 +392,22 @@ fn one_neighborhood_in_flight_per_five_cities() {
         "the one in flight is the cap"
     );
 }
+
+#[test]
+fn a_new_plain_neighborhood_does_not_claim_into_negative_amenities() {
+    let ai = armed();
+    let (mut g, cid) = fresh_site(6.0);
+    let plan = ai.assess(&g, 0);
+    assert!(
+        ai.capped_neighborhood_item(&g, 0, cid, &plan).is_some(),
+        "neutral amenities still allow a fresh Neighborhood"
+    );
+    *std::sync::Arc::make_mut(&mut g.observed_city_amenity_adjustments)
+        .entry(cid)
+        .or_insert(0) -= 1;
+    assert!(g.city_amenity_surplus(&g.cities[&cid]) < 0);
+    assert!(
+        ai.capped_neighborhood_item(&g, 0, cid, &plan).is_none(),
+        "a fresh plain Neighborhood must not worsen an unhappy city"
+    );
+}

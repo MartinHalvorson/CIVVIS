@@ -15,6 +15,26 @@ impl AdvancedAi {
         self.trade_production_to_launch = false;
     }
 
+    /// The Spaceport district or Spaceport project currently at the head of
+    /// `cid`'s queue, if it is legal to produce right now.
+    pub(super) fn city_building_spaceport_or_launch(
+        g: &Game,
+        pid: usize,
+        cid: u32,
+    ) -> Option<Item> {
+        let city = g.cities.get(&cid)?;
+        let item = city.queue.first()?;
+        let is_space_item = match item {
+            Item::Project { project } => g.rules.projects.get(project).is_some_and(|spec| {
+                spec.district
+                    .is_some_and(|district| g.district_family(district) == "spaceport")
+            }),
+            Item::District { district, .. } => g.district_family(*district) == "spaceport",
+            _ => false,
+        };
+        (is_space_item && g.can_produce(pid, city.id, item)).then(|| item.clone())
+    }
+
     /// An empire-wide Science weight cannot distinguish production in a
     /// launch city from production elsewhere. Price the marginal turns saved
     /// at this route's origin, including work already invested and the local
@@ -43,23 +63,22 @@ impl AdvancedAi {
         {
             return 0.0;
         }
-        let Some(item @ Item::Project { project }) = city.queue.first() else {
+        let Some(item) = Self::city_building_spaceport_or_launch(g, pid, city.id) else {
             return 0.0;
         };
-        if !g.rules.projects.get(project).is_some_and(|spec| {
-            spec.district
-                .is_some_and(|district| g.district_family(district) == "spaceport")
-        }) || !g.can_produce(pid, city.id, item)
-        {
-            return 0.0;
-        }
         let production = g.city_yields(city.id).production;
-        let multiplier = g.item_prod_mult(pid, city.id, Some(item));
-        let remaining = g.item_remaining_cost_for_city(pid, city.id, item);
+        let multiplier = g.item_prod_mult(pid, city.id, Some(&item));
+        let remaining = g.item_remaining_cost_for_city(pid, city.id, &item);
         if production <= 0.0 || multiplier <= 0.0 || remaining <= 0.0 {
             return 0.0;
         }
-        let horizon = g.game_speed.scale(30.0).min(if g.max_turns > 0 {
+        // Building the Spaceport itself has no space-project multiplier yet, so
+        // allow a wider standard horizon than an individual launch project.
+        let base_horizon = match item {
+            Item::District { .. } => 60.0,
+            _ => 30.0,
+        };
+        let horizon = g.game_speed.scale(base_horizon).min(if g.max_turns > 0 {
             g.max_turns.saturating_sub(g.turn) as f64
         } else {
             f64::INFINITY
@@ -68,7 +87,7 @@ impl AdvancedAi {
         // model may not reproduce. Anchor there when available, and estimate
         // the new duration from the proportional change in origin production.
         let (without_route, with_route) = if let Some(turns) = g
-            .host_production_turns(city.id, item)
+            .host_production_turns(city.id, &item)
             .filter(|turns| turns.is_finite() && *turns > 0.0)
         {
             (
@@ -85,9 +104,79 @@ impl AdvancedAi {
             return 0.0;
         }
         let without_route = without_route.min(horizon);
-        // The same completion turn earns nothing. The bounded bonus cannot
-        // turn an arbitrarily stalled project into an infinite route score.
-        ((without_route - with_route).max(0.0) / g.game_speed.scale(1.0) * 4.0).min(32.0)
+        // The same completion turn earns nothing. The cap sits above the +45
+        // alliance route bonus so a high-Production domestic route that shaves
+        // 6+ turns off a Spaceport or launch project actually wins.
+        ((without_route - with_route).max(0.0) / g.game_speed.scale(1.0) * 4.0).min(64.0)
+    }
+
+    /// Native origin relocation for an idle Science Trader standing outside an
+    /// active Spaceport/launch city. Positive host route options from the
+    /// Spaceport city are the authority; the bridge emits `TELEPORT_TO_CITY`
+    /// only when a launch-accelerating route strictly beats the current city's
+    /// proposed route.
+    pub fn native_science_trade_origin(
+        &self,
+        g: &Game,
+        pid: usize,
+        uid: u32,
+        proposed_destination: u32,
+    ) -> Option<u32> {
+        if !self.trade_production_to_launch
+            || self.lane_lost
+            || !g.victory_conditions.science
+            || self.active_victory_target(g) != Some(super::VictoryTarget::Science)
+            || g.host_unit_facts.get(&uid)?.civ6_id.is_none()
+        {
+            return None;
+        }
+        let unit = g.units.get(&uid)?;
+        if unit.owner != pid || unit.kind != "trader" {
+            return None;
+        }
+        let current = g.city_at(unit.pos)?;
+        if g.cities[&current].owner != pid
+            || Self::city_building_spaceport_or_launch(g, pid, current).is_some()
+        {
+            return None;
+        }
+        let current_target = g.cities.get(&proposed_destination)?;
+        let current_value = self.trade_route_destination_value_from(
+            g,
+            pid,
+            Some(current),
+            current_target,
+            super::GrandStrategy::Science,
+        );
+        g.observed_route_options
+            .iter()
+            .filter_map(|(&(origin, destination), &yields)| {
+                let city = g.cities.get(&origin)?;
+                let target = g.cities.get(&destination)?;
+                if origin == current
+                    || city.owner != pid
+                    || city.hp < 200
+                    || city.loyalty < 76.0
+                    || (city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4)
+                    || Self::city_building_spaceport_or_launch(g, pid, origin).is_none()
+                    || !g.can_establish_trade_route(pid, origin, destination)
+                {
+                    return None;
+                }
+                if self.trade_production_to_launch_premium(g, pid, Some(origin), yields) <= 0.0 {
+                    return None;
+                }
+                let value = self.trade_route_destination_value_from(
+                    g,
+                    pid,
+                    Some(origin),
+                    target,
+                    super::GrandStrategy::Science,
+                );
+                (value.is_finite() && value > current_value + 1e-6).then_some((value, origin))
+            })
+            .max_by(|a, b| a.0.total_cmp(&b.0).then_with(|| b.1.cmp(&a.1)))
+            .map(|(_, origin)| origin)
     }
 }
 

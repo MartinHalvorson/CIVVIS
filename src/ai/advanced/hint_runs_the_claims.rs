@@ -311,9 +311,10 @@ impl AdvancedAi {
         }
         // `culture-seat-theater-first`: a Culture seat's first Theater
         // Squares, after the Campus claims (which yield those cities) and
-        // ahead of the Prophet race and the routine claims. Exact no-op
-        // while the gene is off. See `advanced/culture_theater_first.rs`.
-        if !war_holds {
+        // ahead of the Prophet race and the routine claims. Under the war's
+        // hold, the rear cities alone (`rear-cities-grow-through-the-war-hold`).
+        // Exact no-op while the gene is off. See `advanced/culture_theater_first.rs`.
+        if growth_claims {
             self.claim_culture_theaters(g, pid, plan);
         }
         // `culture-road-takes-the-unique-first`: Builders for the seat's own
@@ -343,6 +344,11 @@ impl AdvancedAi {
         if !war_holds {
             self.claim_science_road_builds(g, pid, plan);
         }
+        // `science-seat-builds-the-culture-engine`: once the opening Campus
+        // core stands, safe Campus-complete Science cities claim up to two
+        // Theater Squares and Amphitheaters ahead of routine filler work. Exact
+        // no-op while the gene is off. See `advanced/science_culture_engine.rs`.
+        self.claim_science_culture_engine(g, pid, plan);
         // `culture-digs-every-site`: the Museum city's Archaeologist, after
         // the Culture claims, and while the war holds the economy's claims
         // too (a threatened city and a military head at war keep their

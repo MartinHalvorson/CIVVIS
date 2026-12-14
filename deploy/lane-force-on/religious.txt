@@ -32,6 +32,7 @@ religion-seat-earns-its-prophet  # with the Prophet race open, a safe idle Holy 
 religion-seat-founds-first  # the first idle, unthreatened city that can place a Holy Site starts one as soon as Astrology allows
 religion-seat-guards-the-race  # a pillaged Holy Site is repaired at once, and Prayers finishing this turn keeps its queue
 religion-seat-second-city-first  # a one-city seat's capital builds its first Settler ahead of the Holy Site chain
+prophet-race-holds-the-queue  # protects the founding Holy Site and (once >=1 religion is claimed) Prayers from opening distractions (Settlers, Monuments, peacetime barbarian preempts over a paused site)
 
 # After founding: the beliefs' civic and the faith held at home.
 founder-defends-its-cities  # once a rival faith holds a city of ours, the corps counts its own faith and the Missionary cap rises

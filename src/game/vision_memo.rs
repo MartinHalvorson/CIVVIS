@@ -453,7 +453,7 @@ impl Game {
     pub(super) fn diplomacy_epoch(&self) -> u64 {
         let city_stamps = self.cities.vision_stamps();
         let mut stamp = vision_key(&[
-            self.players.epoch(),
+            self.players.epoch_beyond_sight(),
             self.cities.generation(),
             city_stamps.input,
             self.turn as u64,

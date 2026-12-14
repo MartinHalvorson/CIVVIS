@@ -408,7 +408,7 @@ impl Game {
         let ground;
         let tile = if tile
             .resource
-            .is_some_and(|resource| !self.resource_visible_to(pid, resource.as_str()))
+            .is_some_and(|resource| !self.resource_visible_to(pid, resource))
         {
             ground = crate::world::Tile {
                 resource: None,
@@ -1902,6 +1902,25 @@ impl Game {
     pub fn keep_own_yields(&mut self, on: bool) {
         self.query_memo.keeps_own_yields.set(on);
         self.board_written();
+    }
+
+    /// Resume keeping rival and own city yields using entries already populated
+    /// during decision-view construction, without clearing them.
+    pub(crate) fn resume_kept_yields(&mut self) {
+        self.query_memo.keeps_rival_yields.set(true);
+        self.query_memo.keeps_own_yields.set(true);
+    }
+
+    /// Drop any pre-populated decision-view yields and reset keeping counters
+    /// (used when a seat explicitly requests `ViewYields::Derived`).
+    pub(crate) fn discard_precomputed_yields(&mut self) {
+        self.query_memo.keeps_rival_yields.set(false);
+        self.query_memo.keeps_own_yields.set(false);
+        self.board_written();
+        self.query_memo.rival_yields_reused.set(0);
+        self.query_memo.rival_yields_derived.set(0);
+        self.query_memo.kept_plans_reused.set(0);
+        self.query_memo.kept_luxuries_reused.set(0);
     }
 
     /// Something about the board was written without an action and without
@@ -3687,7 +3706,7 @@ impl Game {
             _ => return None,
         };
         let spec = &self.rules.improvements[improvement];
-        if !self.resource_visible_to(pid, tile.resource.as_deref().unwrap())
+        if !self.resource_visible_to(pid, tile.resource.unwrap())
             || !self.unlocked(pid, &spec.tech, &spec.civic)
             || self.rules.is_water(tile) != spec.water
         {

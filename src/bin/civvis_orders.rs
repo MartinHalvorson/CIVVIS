@@ -6666,29 +6666,37 @@ fn decide(
 
     // `palace-makes-room-for-the-music`: a slot-starved Musician gets the
     // Palace slot. See `civvis_orders/palace_makes_room_for_the_music.rs`.
+    // The host (`CivvisMuseumSwaps.lastTurn`) allows at most one Great Work
+    // move (`palace_rehang` or `museum_swap`) per turn, so skip `museum_swap`
+    // when a Palace rehang already ran and emit at most one unlocked swap.
+    let mut palace_rehung = false;
     if ai.palace_makes_room_for_the_music_on() {
         if let Some(rehang) = palace_makes_room_for_the_music::rehang(state) {
             note_bits.push("palace_rehang=1".to_string());
             orders.push(rehang);
+            palace_rehung = true;
         }
     }
 
     // See `locked_art`: a work inside its ten-turn lock is not proposed.
     let mut art_locked = 0;
-    for (source, work, destination, slot) in
-        ai.native_art_museum_swaps(&mirror_state.game, 0, state)
-    {
-        if locked_art::locked(state, source, &work, destination, slot) {
-            art_locked += 1;
-            continue;
-        }
-        if let Ok(destination) = i32::try_from(destination) {
-            orders.push(Order {
-                kind: "museum_swap",
-                subject: Some(source),
-                verb: Some(work),
-                pos: Some((destination, slot)),
-            });
+    if !palace_rehung {
+        for (source, work, destination, slot) in
+            ai.native_art_museum_swaps(&mirror_state.game, 0, state)
+        {
+            if locked_art::locked(state, source, &work, destination, slot) {
+                art_locked += 1;
+                continue;
+            }
+            if let Ok(destination) = i32::try_from(destination) {
+                orders.push(Order {
+                    kind: "museum_swap",
+                    subject: Some(source),
+                    verb: Some(work),
+                    pos: Some((destination, slot)),
+                });
+                break;
+            }
         }
     }
 
@@ -7501,10 +7509,23 @@ fn move_captures(game: &civvis::game::Game, unit: u32, to: (i32, i32)) -> bool {
     let Some(mover) = game.units.get(&unit) else {
         return false;
     };
+    // Civ 6 `Units.xml`: civilians, religious units, support units, and aircraft
+    // all carry `CanCapture="False"`; only land/naval military units capture.
+    let mover_spec = &game.rules.units[mover.kind];
+    if mover_spec.class != "military" || mover_spec.domain.as_deref() == Some("air") {
+        return false;
+    }
     let mut civilian = false;
     for other in game.units.values().filter(|other| other.pos == to) {
         if other.owner == mover.owner || !game.is_at_war(mover.owner, other.owner) {
             return false;
+        }
+        // Civ 6 `Units.xml` (`UNIT_TRADER`, `MakeTradeRoute="true"`): stepping
+        // onto an enemy Trader does not capture it (plundered via
+        // `UNITOPERATION_PILLAGE_ROUTE`). Sending `CAPTURE` caused 34/61 live
+        // `not_captured` failures across recent runs.
+        if other.kind == "trader" {
+            continue;
         }
         match game.rules.units[other.kind].class.as_str() {
             "military" => return false,

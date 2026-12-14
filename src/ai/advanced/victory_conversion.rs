@@ -1161,6 +1161,9 @@ impl AdvancedAi {
                 && spec.domain.as_deref() != Some("sea")
             {
                 attack += g.promotion_effect(unit, "ranged_vs_district") - 17.0;
+                if self.capital_breach_reads_wing_and_robot {
+                    attack += Self::gdr_city_ranged_bonus(g, unit);
+                }
             }
             let damage = expected_damage(attack, g.city_strength(cid));
             let shooter = posted.is_some() && super::siege_train::is_siege_shooter(g, *uid);
@@ -1201,7 +1204,9 @@ impl AdvancedAi {
             }
             // A melee body the train holds at a strong wall cannot supply
             // the wall damage that would make the siege ready to invest.
-            let wall_multiplier = if spec.siege {
+            let wall_multiplier = if spec.siege
+                || (self.capital_breach_reads_wing_and_robot && Self::is_particle_beam_gdr(g, unit))
+            {
                 1.0
             } else if shooter
                 && posted
@@ -1246,7 +1251,10 @@ impl AdvancedAi {
                 incoming += expected_damage(g.city_strength(cid), attack);
             }
             endurance += (unit.hp as f64 - 20.0).max(0.0) / incoming.max(1.0);
-            taker |= !ranged && spec.is_melee_capable();
+            taker |= (!ranged && spec.is_melee_capable())
+                || (self.capital_breach_reads_wing_and_robot
+                    && unit.kind == "giant_death_robot"
+                    && spec.is_melee_capable());
         }
         // `breach-reads-the-air`: the air wing's sorties bring the walls down
         // too. See `siege_train::air_breach_walls`.
