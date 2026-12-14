@@ -580,12 +580,37 @@ impl AdvancedAi {
     /// and carriers. Their coordinates can reach beyond their city centers;
     /// share the rebase engine's ownership and pillage rules.
     fn air_surge_bases(g: &Game, pid: usize) -> Vec<Pos> {
-        g.map
-            .tiles
-            .keys()
-            .copied()
-            .filter(|position| g.air_capacity_at(pid, *position) > 0)
-            .collect()
+        let airstrip = crate::name!("airstrip");
+        let aerodrome_family = g.district_family(crate::name!("aerodrome"));
+        let carrier = crate::name!("aircraft_carrier");
+        let mut bases: Vec<Pos> = Vec::new();
+        for city in g.cities.values() {
+            if city.owner == pid && g.map.get(city.pos).is_some() {
+                bases.push(city.pos);
+            }
+        }
+        for unit in g.units.values() {
+            if unit.owner == pid
+                && unit.kind == carrier
+                && g.map.get(unit.pos).is_some()
+                && g.air_capacity_at(pid, unit.pos) > 0
+            {
+                bases.push(unit.pos);
+            }
+        }
+        for tile in g.map.tiles.values().as_slice() {
+            if !tile.pillaged
+                && (tile.improvement == Some(airstrip)
+                    || tile
+                        .district
+                        .is_some_and(|district| g.district_family(district) == aerodrome_family))
+                && g.air_capacity_at(pid, tile.pos) > 0
+            {
+                bases.push(tile.pos);
+            }
+        }
+        g.map.tiles.sort_positions(&mut bases);
+        bases
     }
 
     /// Plan with the trainable generation until a launch wing exists. Once
