@@ -13,38 +13,24 @@
 //! (2026-11-05). Methods the rest of `game` calls are `pub(super)`; public
 //! and `pub(crate)` methods are unchanged; the code is otherwise unchanged.
 
-use std::cell::RefCell;
-use std::sync::{Arc, OnceLock, Weak};
+use std::sync::{Arc, OnceLock};
 
 use super::*;
 
-struct CachedCityStateTypes {
-    owner: Weak<crate::rules::Rules>,
+pub(crate) struct CachedCityStateTypes {
     by_name: crate::fast_map::FastMap<String, usize>,
 }
 
 impl CachedCityStateTypes {
-    #[inline]
-    fn matches(&self, rules: &Arc<crate::rules::Rules>) -> bool {
-        self.owner.strong_count() > 0 && std::ptr::eq(self.owner.as_ptr(), Arc::as_ptr(rules))
-    }
-
-    fn build(rules: &Arc<crate::rules::Rules>) -> Self {
+    fn build(rules: &crate::rules::Rules) -> Self {
         let mut by_name = crate::fast_map::FastMap::default();
         by_name.reserve(rules.city_states.roster.len());
         for (idx, seat) in rules.city_states.roster.iter().enumerate() {
             // Preserve `Iterator::find` first-match semantics if a name repeats.
             by_name.entry(seat.name.clone()).or_insert(idx);
         }
-        Self {
-            owner: Arc::downgrade(rules),
-            by_name,
-        }
+        Self { by_name }
     }
-}
-
-thread_local! {
-    static CS_TYPE_CACHE: RefCell<Option<CachedCityStateTypes>> = const { RefCell::new(None) };
 }
 
 impl Game {
@@ -54,18 +40,11 @@ impl Game {
     /// which is the only type whose bonus needs no matching building tier.
     pub fn cs_type<'a>(&'a self, civ: &str) -> &'a str {
         if Arc::strong_count(&self.rules) > 1 {
-            let index = CS_TYPE_CACHE.with(|cell| {
-                let guard = cell.borrow();
-                if let Some(cache) = guard.as_ref().filter(|c| c.matches(&self.rules)) {
-                    return cache.by_name.get(civ).copied();
-                }
-                drop(guard);
-                *cell.borrow_mut() = Some(CachedCityStateTypes::build(&self.rules));
-                cell.borrow()
-                    .as_ref()
-                    .and_then(|c| c.by_name.get(civ).copied())
-            });
-            return index.map_or("trade", |idx| {
+            let cache = self
+                .rules
+                .cs_type_cache
+                .get_or_init(|| CachedCityStateTypes::build(&self.rules));
+            return cache.by_name.get(civ).copied().map_or("trade", |idx| {
                 self.rules.city_states.roster[idx].kind.as_str()
             });
         }

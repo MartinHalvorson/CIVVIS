@@ -3,7 +3,6 @@
 use super::visibility::{GridSight, SightSet};
 use super::*;
 use std::cell::RefCell;
-use std::sync::Weak;
 
 type ViewIndexScratch = (Vec<usize>, Vec<usize>, Vec<(usize, bool, Option<usize>)>);
 
@@ -12,22 +11,23 @@ thread_local! {
         const { RefCell::new((Vec::new(), Vec::new(), Vec::new())) };
 }
 
-const VIEW_T_UNKNOWN: u8 = 1;
-const VIEW_T_WATER: u8 = 2;
-const VIEW_T_PASSABLE: u8 = 4;
+pub(super) const VIEW_T_UNKNOWN: u8 = 1;
+pub(super) const VIEW_T_WATER: u8 = 2;
+pub(super) const VIEW_T_PASSABLE: u8 = 4;
 
-struct CachedRulesTerrainFlags {
-    owner: Weak<Rules>,
-    terrain_flags: Vec<u8>,
-    impassable_feature: Vec<bool>,
+pub(crate) struct TerrainFlagsTable {
+    pub(super) terrain_flags: Vec<u8>,
+    pub(super) impassable_feature: Vec<bool>,
+    pub(super) known_resources: Vec<bool>,
+    pub(super) gated_resources: Vec<(Name, Option<Name>, Option<Name>)>,
 }
 
-impl CachedRulesTerrainFlags {
-    fn matches(&self, rules: &Arc<Rules>) -> bool {
-        self.owner.strong_count() > 0 && std::ptr::eq(self.owner.as_ptr(), Arc::as_ptr(rules))
+impl TerrainFlagsTable {
+    pub(super) fn get(rules: &Rules) -> &Self {
+        rules.terrain_flags_table.get_or_init(|| Self::build(rules))
     }
 
-    fn build(rules: &Arc<Rules>) -> Self {
+    fn build(rules: &Rules) -> Self {
         let mut terrain_flags: Vec<u8> = Vec::new();
         for (&name, spec) in &rules.terrains {
             let id = name.id() as usize;
@@ -56,10 +56,23 @@ impl CachedRulesTerrainFlags {
                 impassable_feature[id] = true;
             }
         }
+        let mut known_resources: Vec<bool> = Vec::new();
+        let mut gated_resources: Vec<(Name, Option<Name>, Option<Name>)> = Vec::new();
+        for (&name, spec) in &rules.resources {
+            let id = name.id() as usize;
+            if id >= known_resources.len() {
+                known_resources.resize(id + 1, false);
+            }
+            known_resources[id] = true;
+            if spec.tech.is_some() || spec.civic.is_some() {
+                gated_resources.push((name, spec.tech, spec.civic));
+            }
+        }
         Self {
-            owner: Arc::downgrade(rules),
             terrain_flags,
             impassable_feature,
+            known_resources,
+            gated_resources,
         }
     }
 }
@@ -74,19 +87,13 @@ struct FrontierScratch {
 }
 
 thread_local! {
-    static VIEW_TERRAIN_FLAGS: RefCell<Option<CachedRulesTerrainFlags>> = const { RefCell::new(None) };
     static FRONTIER_SCRATCH: RefCell<FrontierScratch> = RefCell::new(FrontierScratch::default());
 }
 
-fn with_rules_terrain_flags<R>(rules: &Arc<Rules>, f: impl FnOnce(&[u8], &[bool]) -> R) -> R {
-    VIEW_TERRAIN_FLAGS.with(|cell| {
-        let mut slot = cell.borrow_mut();
-        if !slot.as_ref().is_some_and(|cached| cached.matches(rules)) {
-            *slot = Some(CachedRulesTerrainFlags::build(rules));
-        }
-        let cached = slot.as_ref().unwrap();
-        f(&cached.terrain_flags, &cached.impassable_feature)
-    })
+#[inline]
+fn with_rules_terrain_flags<R>(rules: &Rules, f: impl FnOnce(&[u8], &[bool]) -> R) -> R {
+    let cached = TerrainFlagsTable::get(rules);
+    f(&cached.terrain_flags, &cached.impassable_feature)
 }
 
 /// A grid visits positions in the same order as the map of sightings.
@@ -211,22 +218,31 @@ impl Game {
                 None => personal(pos),
             }
         };
-        let mut hidden_res: Vec<bool> = Vec::new();
-        let mut any_hidden_res = false;
-        for (&name, spec) in &self.rules.resources {
-            let id = name.id() as usize;
-            if id >= hidden_res.len() {
-                hidden_res.resize(id + 1, true);
-            }
-            if (spec.tech.is_none() && spec.civic.is_none())
-                || self.unlocked(pid, &spec.tech, &spec.civic)
-            {
-                hidden_res[id] = false;
-            } else {
-                any_hidden_res = true;
+        let tf_table = TerrainFlagsTable::get(&self.rules);
+        let mut locked_stack = [crate::name!("unknown"); 16];
+        let mut locked_len = 0usize;
+        let mut locked_overflow: Vec<Name> = Vec::new();
+        for &(name, tech, civic) in &tf_table.gated_resources {
+            if !self.unlocked(pid, &tech, &civic) {
+                if locked_len < locked_stack.len() {
+                    locked_stack[locked_len] = name;
+                    locked_len += 1;
+                } else {
+                    locked_overflow.push(name);
+                }
             }
         }
-        let resource_hidden = |r: Name| hidden_res.get(r.id() as usize).copied().unwrap_or(true);
+        let any_hidden_res = locked_len > 0;
+        let locked_slice = &locked_stack[..locked_len];
+        let known_resources = &tf_table.known_resources;
+        let resource_hidden = |r: Name| {
+            !known_resources
+                .get(r.id() as usize)
+                .copied()
+                .unwrap_or(false)
+                || locked_slice.contains(&r)
+                || (!locked_overflow.is_empty() && locked_overflow.contains(&r))
+        };
         let mut remembered = BTreeMap::new();
         for &viewer in &viewers {
             for (id, city) in &self.players[viewer].remembered_cities {
