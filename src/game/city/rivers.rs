@@ -60,6 +60,28 @@ impl Game {
         amount
     }
 
+    #[inline]
+    pub(in crate::game) fn pantheon_river_holy_site_by_family(
+        &self,
+        family: Name,
+        position: Pos,
+        effect: Name,
+    ) -> f64 {
+        if family != crate::name!("holy_site") {
+            return 0.0;
+        }
+        let Some(tile) = self.map.get(position) else {
+            return 0.0;
+        };
+        if !tile.has_river() {
+            return 0.0;
+        }
+        tile.owner_city
+            .and_then(|city_id| self.cities.get(&city_id))
+            .map(|city| self.pantheon_effect(city.owner, effect))
+            .unwrap_or(0.0)
+    }
+
     pub(in crate::game) fn canonical_river_edge(a: Pos, b: Pos) -> (Pos, Pos) {
         if a <= b {
             (a, b)
