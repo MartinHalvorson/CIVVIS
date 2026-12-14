@@ -143,6 +143,14 @@ fn land_gun(spec: &crate::rules::UnitSpec) -> bool {
         && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
 }
 
+/// An air bomber capable of shelling city walls directly.
+fn air_bomber(spec: &crate::rules::UnitSpec) -> bool {
+    spec.class == "military"
+        && spec.siege
+        && spec.has_ranged_attack()
+        && spec.domain.as_deref() == Some("air")
+}
+
 /// A land melee unit that can take a city: not a siege gun or a shooter,
 /// cavalry included.
 fn melee_taker(spec: &crate::rules::UnitSpec) -> bool {
@@ -231,13 +239,25 @@ impl AdvancedAi {
         let fielded = g
             .units
             .values()
-            .filter(|unit| unit.owner == pid && land_gun(&g.rules.units[unit.kind]))
-            .map(|unit| g.rules.units[unit.kind].ranged_attack_strength());
+            .filter(|unit| {
+                if unit.owner != pid {
+                    return false;
+                }
+                let spec = &g.rules.units[unit.kind];
+                land_gun(spec) || air_bomber(spec)
+            })
+            .map(|unit| {
+                g.unit_bombard_strength(unit)
+                    .max(g.unit_ranged_strength(unit))
+            });
         let buildable = g
             .rules
             .units
             .iter()
-            .filter(|(kind, spec)| land_gun(spec) && Self::hopeless_army_buildable(g, pid, **kind))
+            .filter(|(kind, spec)| {
+                (land_gun(spec) || air_bomber(spec))
+                    && Self::hopeless_army_buildable(g, pid, **kind)
+            })
             .map(|(_, spec)| spec.ranged_attack_strength());
         let attack = fielded.chain(buildable).reduce(f64::max);
         let hit = attack.map(|attack| expected_damage(attack, defense));

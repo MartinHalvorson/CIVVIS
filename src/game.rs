@@ -1339,12 +1339,12 @@ impl Game {
     }
     pub fn tech_cost(&self, technology: &str) -> f64 {
         let spec = &self.rules.techs[technology];
-        self.game_speed.scale(spec.cost) * self.era_cost_factor(spec.era)
+        self.tree_cost(spec.cost, spec.era)
     }
 
     pub fn civic_cost(&self, civic: &str) -> f64 {
         let spec = &self.rules.civics[civic];
-        self.game_speed.scale(spec.cost) * self.era_cost_factor(spec.era)
+        self.tree_cost(spec.cost, spec.era)
     }
 
     /// Gathering Storm prices a technology or civic from an era before the
@@ -1353,25 +1353,27 @@ impl Game {
     /// `TECH_COST_PERCENT_CHANGE_BEFORE_GAME_ERA` -20 and `..._AFTER_GAME_ERA`
     /// +20 (lines 244/246), and the same `CIVIC_` pair (48/50).
     ///
-    /// Live quotes agree to the unit. In 1,035,949 `research_quotes` rows of 53
-    /// ladder games (2026-11-22..28), every technology outside the Future era
-    /// cost exactly 0.800, 1.000 or 1.200 of its speed-scaled base as its era was
-    /// before, at or after the frame's `world_era`, from one era away to seven.
+    /// Round down once, after both multipliers. In 83 stock Deity games
+    /// (T11, Online, Diplomatic victory off), that matches all 1,621,223
+    /// non-Future research quotes. Rounding before the era adjustment misses
+    /// 97,333 of them, and leaving a fractional price misses 17,090.
     /// Future technologies were quoted at 1320 and 1380 before the Future world
     /// era and at 1100 and 1150 in it. Civics, which the frames quote only
     /// through progress: of 1,461 unboosted completions from an era behind the
     /// world, 86% fall inside the live bound at 80% against 10% at the base cost.
-    fn era_cost_factor(&self, era: usize) -> f64 {
+    fn tree_cost(&self, cost: f64, era: usize) -> f64 {
         let percent = match era.cmp(&self.world_era) {
             std::cmp::Ordering::Less => ERA_COST_PERCENT_BEFORE_WORLD_ERA,
             std::cmp::Ordering::Equal => 0.0,
             std::cmp::Ordering::Greater => ERA_COST_PERCENT_AFTER_WORLD_ERA,
         };
-        1.0 + percent / 100.0
+        (cost * f64::from(self.game_speed.cost_percent()) * (100.0 + percent) / 10_000.0).floor()
     }
 
     pub fn growth_cost(&self, population: i32) -> f64 {
-        self.game_speed.scale(growth_threshold(population))
+        // GetGrowthThreshold returns a whole Food cost. The Food bank
+        // itself is fractional, including the overflow after growth.
+        self.game_speed.scale(growth_threshold(population)).floor()
     }
 
     /// Faith needed to found a pantheon, scaled by game speed like every other cost.
@@ -1477,7 +1479,20 @@ type SuzerainMapCache = std::cell::RefCell<Option<(u64, BTreeMap<usize, Option<u
 /// cities their governors sit in, and the turn their establishment counts
 /// from. Players and cities bump their counters at every mutable access.
 type SuzerainStamp = (u64, u64, u32);
-type SuzerainStable = std::cell::RefCell<Option<(SuzerainStamp, BTreeMap<usize, Option<usize>>)>>;
+type SuzerainStable = std::cell::RefCell<Option<(SuzerainStamp, Vec<Option<Option<usize>>>)>>;
+
+/// Per-seat derived rules indices, tech/civic bitsets, and pre-summed policy
+/// totals, keyed by per-seat non-sight mutation epoch and rules `Arc` identity.
+#[derive(Clone)]
+struct PlayerFastEntry {
+    epoch: u64,
+    rules: Arc<Rules>,
+    civ_idx: Option<usize>,
+    pantheon_idx: Option<usize>,
+    tech_bits: u128,
+    civic_bits: u128,
+    policy_totals: Option<Vec<(Name, f64)>>,
+}
 /// Per-pid shared-vision viewer sets, beside the diplomacy epoch they were
 /// built from. Indexed by pid; a pid nobody has asked about this epoch keeps
 /// its slot `None` rather than being folded speculatively.
@@ -2103,15 +2118,13 @@ struct ThreatReachStamp {
     /// names, Great Works, gold) at each ask cost 0.4% of a gene-screen game.
     open_border_deals: Vec<OpenBorderDeal>,
     active_emergencies: Vec<Emergency>,
-    /// What a live host says about the board that the flood reads: closed
-    /// borders, Great Person plots, Music Censorship, Builders kept off
-    /// Mountains and per-unit facts (`HostMirror`). Empty in self-play, so
-    /// kept by value at no cost there.
-    closed_borders: BTreeSet<Pos>,
-    great_person_plots: BTreeMap<Pos, usize>,
-    rock_band_barred_hosts: BTreeSet<(usize, usize)>,
-    observed_builders_avoid_mountains: bool,
-    host_unit_facts: Arc<BTreeMap<u32, HostUnitFacts>>,
+    /// What a live host or planning view says about the board that the flood
+    /// reads (`closed_borders`, `great_person_plots`, `rock_band_barred_hosts`,
+    /// `observed_builders_avoid_mountains`, `host_unit_facts`). `player_decision_view`
+    /// populates `closed_borders` with hundreds of foreign border plots on every
+    /// self-play turn, so sharing `Arc<HostMirror>` lets `holds_for` answer via
+    /// `Arc::ptr_eq` instead of cloning and comparing the `BTreeSet<Pos>`.
+    host: Arc<HostMirror>,
 }
 
 impl ThreatReachStamp {
@@ -2129,11 +2142,7 @@ impl ThreatReachStamp {
             at_war: g.at_war.clone(),
             open_border_deals: open_border_deals(g).collect(),
             active_emergencies: g.active_emergencies.clone(),
-            closed_borders: g.closed_borders.clone(),
-            great_person_plots: g.great_person_plots.clone(),
-            rock_band_barred_hosts: g.rock_band_barred_hosts.clone(),
-            observed_builders_avoid_mountains: g.observed_builders_avoid_mountains,
-            host_unit_facts: Arc::clone(&g.host_unit_facts),
+            host: Arc::clone(&g.host),
         }
     }
 
@@ -2152,18 +2161,23 @@ impl ThreatReachStamp {
             && self.at_war == g.at_war
             && open_border_deals(g).eq(self.open_border_deals.iter().copied())
             && self.active_emergencies == g.active_emergencies
-            && self.closed_borders == g.closed_borders
-            && self.great_person_plots == g.great_person_plots
-            && self.rock_band_barred_hosts == g.rock_band_barred_hosts
-            && self.observed_builders_avoid_mountains == g.observed_builders_avoid_mountains
-            && (Arc::ptr_eq(&self.host_unit_facts, &g.host_unit_facts)
-                || *self.host_unit_facts == *g.host_unit_facts)
+            && (Arc::ptr_eq(&self.host, &g.host)
+                || (self.host.closed_borders == g.host.closed_borders
+                    && self.host.great_person_plots == g.host.great_person_plots
+                    && self.host.rock_band_barred_hosts == g.host.rock_band_barred_hosts
+                    && self.host.observed_builders_avoid_mountains
+                        == g.host.observed_builders_avoid_mountains
+                    && (Arc::ptr_eq(&self.host.host_unit_facts, &g.host.host_unit_facts)
+                        || *self.host.host_unit_facts == *g.host.host_unit_facts)))
     }
 }
 
 #[derive(Default)]
 pub struct QueryCache {
     yields: std::cell::RefCell<Option<crate::fast_map::FastMap<u32, Yields>>>,
+    // Mali alone can change its city Production by switching between units
+    // and other items. A menu sweep prices many items in the same city.
+    alternate_production: std::cell::Cell<Option<(u32, f64)>>,
     // Appeal is read far more often than anything else in this cache: the
     // settle and district planners sweep whole regions of the map, and every
     // sweep asks the same tiles again. Measured over a 150-turn six-player
@@ -2276,6 +2290,10 @@ pub struct QueryCache {
     /// Names that might be living city-states. Used only to rule out a
     /// unique bonus while the query guard holds the roster immutable.
     city_state_names: std::cell::Cell<Option<u64>>,
+    /// Epoch-validated copy of `city_state_names` for queries outside a memo.
+    city_state_names_stable: std::cell::Cell<Option<(u64, u64)>>,
+    /// Per-seat cached rules indices, tech/civic bitsets, and policy totals.
+    player_fast: std::cell::RefCell<Vec<Option<PlayerFastEntry>>>,
     // Every Great Work slot the empire owns, and whether one more work of a
     // kind would find a home. Deciding what a Builder or an Archaeologist may
     // do on a tile asks the second of these, and the answer is the same at
@@ -2405,6 +2423,11 @@ pub struct QueryCache {
     // derived, and a clone must start empty.
     policy_reads_on: std::cell::Cell<bool>,
     policy_reads: std::cell::RefCell<PolicyReadSet>,
+    /// Flat grid-indexed lookup for [`Game::observed_settlement_loyalty`],
+    /// keyed by weak `Arc` identity and plot count so speculative clones share
+    /// the index while replacements and length edits invalidate automatically.
+    settlement_loyalty_index:
+        std::cell::RefCell<Option<Arc<native_settlement_loyalty::SettlementLoyaltyIndex>>>,
 }
 
 /// What one read-only sweep asked a seat's policy deck — see
@@ -2586,7 +2609,12 @@ impl Clone for QueryCache {
     /// forward, and inheriting a parent's answers would be exactly the
     /// staleness this design rules out.
     fn clone(&self) -> Self {
-        QueryCache::default()
+        Self {
+            settlement_loyalty_index: std::cell::RefCell::new(
+                self.settlement_loyalty_index.borrow().clone(),
+            ),
+            ..QueryCache::default()
+        }
     }
 }
 
@@ -2682,6 +2710,7 @@ impl Drop for QueryMemo<'_> {
     fn drop(&mut self) {
         if self.outermost {
             *self.game.query_memo.yields.borrow_mut() = None;
+            self.game.query_memo.alternate_production.set(None);
             *self.game.query_memo.appeal.borrow_mut() = None;
             *self.game.query_memo.tile_yields.borrow_mut() = None;
             *self.game.query_memo.district_yields.borrow_mut() = None;
@@ -3154,12 +3183,20 @@ enum MovesCap {
 /// is a ruleset lookup and a handful of string comparisons, and the flood was
 /// paying for it once per neighbour.
 #[derive(Clone, Copy)]
-struct ZocTest {
+struct ZocTest<'a> {
     /// The moving unit, unless it ignores zone of control.
-    mover: Option<u32>,
+    mover: Option<ZocMover<'a>>,
     /// Its linked peer, when this unit leads the pair and the peer does not
     /// ignore zone of control.
-    peer: Option<u32>,
+    peer: Option<ZocMover<'a>>,
+}
+
+/// Once exemptions are settled, only the owner and the faith of a
+/// religious unit affect which neighbours can stop it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct ZocMover<'a> {
+    owner: usize,
+    religion: Option<&'a str>,
 }
 
 #[derive(Default)]
@@ -3245,7 +3282,7 @@ struct LoyaltyChange {
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(from = "Vec<Player>", into = "Vec<Player>")]
 pub struct Players(
-    Vec<Arc<Player>>,
+    Vec<(Arc<Player>, u64)>,
     /// Bumped by every route that can reach a `&mut Player`: `get_mut`,
     /// `IndexMut::index_mut`, `iter_mut`, and `push`. That is the whole
     /// mutation surface — the wrapped `Vec` is private and nothing else in
@@ -3270,8 +3307,8 @@ impl Players {
     }
 
     pub fn push(&mut self, player: Player) {
-        self.0.push(Arc::new(player));
         self.mark_written();
+        self.0.push((Arc::new(player), self.2));
     }
 
     /// Move both counters: every write route but [`Self::sight_mut`].
@@ -3281,13 +3318,18 @@ impl Players {
         self.2 = self.2.wrapping_add(1);
     }
 
+    #[inline]
     pub fn get(&self, index: usize) -> Option<&Player> {
-        self.0.get(index).map(|seat| &**seat)
+        self.0.get(index).map(|(seat, _)| &**seat)
     }
 
     pub fn get_mut(&mut self, index: usize) -> Option<&mut Player> {
         self.mark_written();
-        self.0.get_mut(index).map(Arc::make_mut)
+        let next = self.2;
+        self.0.get_mut(index).map(|(seat, epoch)| {
+            *epoch = next;
+            Arc::make_mut(seat)
+        })
     }
 
     /// What a sight sweep writes on seat `index`, and nothing else of it: the
@@ -3307,17 +3349,21 @@ impl Players {
         self.1 = self.1.wrapping_add(1);
         let Player {
             explored, aside, ..
-        } = Arc::make_mut(&mut self.0[index]);
+        } = Arc::make_mut(&mut self.0[index].0);
         PlayerSight { explored, aside }
     }
 
     pub fn iter(&self) -> impl DoubleEndedIterator<Item = &Player> + ExactSizeIterator {
-        self.0.iter().map(|seat| &**seat)
+        self.0.iter().map(|(seat, _)| &**seat)
     }
 
     pub fn iter_mut(&mut self) -> impl Iterator<Item = &mut Player> {
         self.mark_written();
-        self.0.iter_mut().map(Arc::make_mut)
+        let next = self.2;
+        self.0.iter_mut().map(move |(seat, epoch)| {
+            *epoch = next;
+            Arc::make_mut(seat)
+        })
     }
 
     /// Seat `player` at `index`, in place of whoever sat there.
@@ -3333,7 +3379,7 @@ impl Players {
     /// Panics when `index` is out of range, as the assignment does.
     pub fn replace(&mut self, index: usize, player: Player) {
         self.mark_written();
-        self.0[index] = Arc::new(player);
+        self.0[index] = (Arc::new(player), self.2);
     }
 
     /// See the tuple field's doc comment.
@@ -3347,6 +3393,13 @@ impl Players {
     #[inline]
     fn epoch_beyond_sight(&self) -> u64 {
         self.2
+    }
+
+    /// Per-seat non-sight write epoch: only changes when `index` itself is
+    /// mutably accessed outside [`Self::sight_mut`].
+    #[inline]
+    fn seat_epoch(&self, index: usize) -> Option<u64> {
+        self.0.get(index).map(|(_, epoch)| *epoch)
     }
 }
 
@@ -3388,7 +3441,7 @@ impl std::ops::Index<usize> for Players {
 
     #[inline]
     fn index(&self, index: usize) -> &Player {
-        &self.0[index]
+        &self.0[index].0
     }
 }
 
@@ -3396,23 +3449,35 @@ impl std::ops::IndexMut<usize> for Players {
     #[inline]
     fn index_mut(&mut self, index: usize) -> &mut Player {
         self.mark_written();
-        Arc::make_mut(&mut self.0[index])
+        let next = self.2;
+        let (seat, epoch) = &mut self.0[index];
+        *epoch = next;
+        Arc::make_mut(seat)
     }
 }
 
 impl<'a> IntoIterator for &'a Players {
     type Item = &'a Player;
-    type IntoIter =
-        std::iter::Map<std::slice::Iter<'a, Arc<Player>>, fn(&'a Arc<Player>) -> &'a Player>;
+    type IntoIter = std::iter::Map<
+        std::slice::Iter<'a, (Arc<Player>, u64)>,
+        fn(&'a (Arc<Player>, u64)) -> &'a Player,
+    >;
 
     fn into_iter(self) -> Self::IntoIter {
-        self.0.iter().map(|seat| &**seat)
+        self.0.iter().map(|(seat, _)| &**seat)
     }
 }
 
 impl From<Vec<Player>> for Players {
     fn from(players: Vec<Player>) -> Players {
-        Players(players.into_iter().map(Arc::new).collect(), 0, 0)
+        Players(
+            players
+                .into_iter()
+                .map(|seat| (Arc::new(seat), 0))
+                .collect(),
+            0,
+            0,
+        )
     }
 }
 
@@ -3421,14 +3486,21 @@ impl From<Players> for Vec<Player> {
         players
             .0
             .into_iter()
-            .map(|seat| Arc::try_unwrap(seat).unwrap_or_else(|shared| (*shared).clone()))
+            .map(|(seat, _)| Arc::try_unwrap(seat).unwrap_or_else(|shared| (*shared).clone()))
             .collect()
     }
 }
 
 impl FromIterator<Player> for Players {
     fn from_iter<I: IntoIterator<Item = Player>>(players: I) -> Players {
-        Players(players.into_iter().map(Arc::new).collect(), 0, 0)
+        Players(
+            players
+                .into_iter()
+                .map(|seat| (Arc::new(seat), 0))
+                .collect(),
+            0,
+            0,
+        )
     }
 }
 
@@ -12238,15 +12310,18 @@ impl Game {
         pid: usize,
         sources: Option<&crate::rules::TreeEffectSources>,
     ) -> f64 {
-        let player = &self.players[pid];
+        let Some(sources) = sources else {
+            // Match `std::iter::empty::<f64>().sum()`, which returns `-0.0`.
+            return -0.0;
+        };
         let researched = sources
-            .into_iter()
-            .flat_map(|sources| sources.techs.iter())
-            .filter(|(node, _)| player.techs.contains(node));
+            .techs
+            .iter()
+            .filter(|(node, _)| self.has_tech(pid, *node));
         let adopted = sources
-            .into_iter()
-            .flat_map(|sources| sources.civics.iter())
-            .filter(|(node, _)| player.civics.contains(node));
+            .civics
+            .iter()
+            .filter(|(node, _)| self.has_civic(pid, *node));
         // Node lists are in tree order, so this adds the same values in the
         // same sequence as walking the player's own trees did.
         researched.chain(adopted).map(|(_, value)| *value).sum()
@@ -12323,15 +12398,162 @@ impl Game {
                 .is_none_or(|leader| leader == "LEADER_BASIL")
     }
 
+    fn build_player_fast_entry(&self, pid: usize, epoch: u64) -> PlayerFastEntry {
+        let player = &self.players[pid];
+        let civ_idx = self.rules.civs.position_str(player.civ.as_str());
+        let pantheon_idx = player
+            .pantheon
+            .as_deref()
+            .and_then(|belief| self.rules.beliefs.pantheon.position_str(belief));
+        let mut tech_bits = 0u128;
+        for &tech in &player.techs {
+            if let Some(idx) = self.rules.techs.position_of(tech) {
+                if idx < 128 {
+                    tech_bits |= 1u128 << idx;
+                }
+            }
+        }
+        let mut civic_bits = 0u128;
+        for &civic in &player.civics {
+            if let Some(idx) = self.rules.civics.position_of(civic) {
+                if idx < 128 {
+                    civic_bits |= 1u128 << idx;
+                }
+            }
+        }
+        PlayerFastEntry {
+            epoch,
+            rules: Arc::clone(&self.rules),
+            civ_idx,
+            pantheon_idx,
+            tech_bits,
+            civic_bits,
+            policy_totals: None,
+        }
+    }
+
+    #[inline]
+    fn with_player_fast<R>(
+        &self,
+        pid: usize,
+        read: impl FnOnce(&PlayerFastEntry) -> R,
+    ) -> Option<R> {
+        let epoch = self.players.seat_epoch(pid)?;
+        {
+            let slots = self.query_memo.player_fast.borrow();
+            if let Some(Some(entry)) = slots.get(pid) {
+                if entry.epoch == epoch && Arc::ptr_eq(&entry.rules, &self.rules) {
+                    return Some(read(entry));
+                }
+            }
+        }
+        let fresh = self.build_player_fast_entry(pid, epoch);
+        let result = read(&fresh);
+        let mut slots = self.query_memo.player_fast.borrow_mut();
+        if slots.len() <= pid {
+            slots.resize(pid + 1, None);
+        }
+        slots[pid] = Some(fresh);
+        Some(result)
+    }
+
+    #[inline]
+    pub(in crate::game) fn player_civ_spec(&self, pid: usize) -> Option<&crate::rules::CivSpec> {
+        let idx = self.with_player_fast(pid, |entry| entry.civ_idx)??;
+        self.rules.civs.value_at(idx)
+    }
+
+    #[inline]
+    pub(in crate::game) fn player_pantheon_spec(
+        &self,
+        pid: usize,
+    ) -> Option<&crate::rules::BeliefSpec> {
+        let idx = self.with_player_fast(pid, |entry| entry.pantheon_idx)??;
+        self.rules.beliefs.pantheon.value_at(idx)
+    }
+
+    #[inline]
+    pub(in crate::game) fn has_tech(&self, pid: usize, tech: Name) -> bool {
+        if let Some(idx) = self.rules.techs.position_of(tech) {
+            if idx < 128 {
+                if let Some(bits) = self.with_player_fast(pid, |entry| entry.tech_bits) {
+                    return (bits & (1u128 << idx)) != 0;
+                }
+            }
+        }
+        self.players[pid].techs.contains(&tech)
+    }
+
+    #[inline]
+    pub(in crate::game) fn has_civic(&self, pid: usize, civic: Name) -> bool {
+        if let Some(idx) = self.rules.civics.position_of(civic) {
+            if idx < 128 {
+                if let Some(bits) = self.with_player_fast(pid, |entry| entry.civic_bits) {
+                    return (bits & (1u128 << idx)) != 0;
+                }
+            }
+        }
+        self.players[pid].civics.contains(&civic)
+    }
+
+    /// Pre-summed numeric policy-card total for an interned effect key across
+    /// `pid`'s slotted cards (summed in `BTreeSet` iteration order).
+    pub(in crate::game) fn player_policy_effect_sum(&self, pid: usize, named: Name) -> f64 {
+        let Some(epoch) = self.players.seat_epoch(pid) else {
+            return 0.0;
+        };
+        {
+            let slots = self.query_memo.player_fast.borrow();
+            if let Some(Some(entry)) = slots.get(pid) {
+                if entry.epoch == epoch && Arc::ptr_eq(&entry.rules, &self.rules) {
+                    if let Some(totals) = entry.policy_totals.as_ref() {
+                        return totals
+                            .iter()
+                            .find_map(|&(key, sum)| (key == named).then_some(sum))
+                            .unwrap_or(0.0);
+                    }
+                }
+            }
+        }
+        let mut totals: Vec<(Name, f64)> = Vec::new();
+        for &card in &self.players[pid].policies {
+            if let Some(spec) = self.rules.policies.get_interned(card) {
+                for (key, value) in spec.effects.iter_named() {
+                    if let Some((_, sum)) = totals.iter_mut().find(|(k, _)| *k == key) {
+                        *sum += value;
+                    } else {
+                        totals.push((key, value));
+                    }
+                }
+            }
+        }
+        let answer = totals
+            .iter()
+            .find_map(|&(key, sum)| (key == named).then_some(sum))
+            .unwrap_or(0.0);
+        let mut slots = self.query_memo.player_fast.borrow_mut();
+        if slots.len() <= pid {
+            slots.resize(pid + 1, None);
+        }
+        let valid = slots[pid]
+            .as_ref()
+            .is_some_and(|entry| entry.epoch == epoch && Arc::ptr_eq(&entry.rules, &self.rules));
+        if !valid {
+            slots[pid] = Some(self.build_player_fast_entry(pid, epoch));
+        }
+        if let Some(entry) = slots[pid].as_mut() {
+            entry.policy_totals = Some(totals);
+        }
+        answer
+    }
+
     /// Leader/civ ability check (data in civs.json, effects keyed by name).
     pub fn has_ability(&self, pid: usize, ability: &str) -> bool {
         // The seat's own ability is read before the roster boundary is
         // asked: almost every call names some other civilization's ability,
         // and that comparison is cheaper than the roster lookup it spares.
         (self
-            .players
-            .get(pid)
-            .and_then(|player| self.rules.civs.get(&player.civ))
+            .player_civ_spec(pid)
             .is_some_and(|c| c.ability == ability)
             && self.uses_civ6_content(pid))
             || self.modifier_grants_ability(pid, ability)
@@ -12353,7 +12575,7 @@ impl Game {
             .players
             .get(pid)
             .filter(|player| !player.is_minor && !player.is_barbarian)
-            .and_then(|player| self.rules.civs.get(player.civ.as_str()))
+            .and_then(|_| self.player_civ_spec(pid))
             .and_then(|civ| effect.in_effects(&civ.effects));
         match declared {
             Some(value) if self.uses_civ6_content(pid) => value,
@@ -13028,18 +13250,8 @@ impl Game {
                         .pantheon_effect(pid, crate::name!("early_military_production_pct"))
                         / 100.0;
                 }
-                if matches!(item, Some(Item::Formation { .. })) {
-                    let effect = if spec.domain.as_deref() == Some("sea") {
-                        "fleet_armada_production_pct"
-                    } else {
-                        "corps_army_production_pct"
-                    };
-                    bonus += self.city_building_effect(&self.cities[&cid], effect) / 100.0;
-                    let discount = self
-                        .city_district_effect(&self.cities[&cid], "corps_army_discount_pct")
-                        .clamp(0.0, 99.0);
-                    bonus += discount / (100.0 - discount);
-                }
+                // Training a formation discounts the queue price itself
+                // (item_cost_for_city), including in a live menu quote.
             }
             Some(Item::Building { building }) => {
                 let spec = &self.rules.buildings[building];
@@ -13232,9 +13444,11 @@ impl Game {
             }
             _ => {}
         }
-        // A civilization whose signature ability speeds one kind of build
-        // declares the percentage in civs.json rather than earning a branch of
-        // its own here.
+        // Civilization percentages are declared in civs.json. Mali's
+        // TRAIT_LESS_BUILDING_PRODUCTION scales the rate with item bonuses.
+        // Under Limes a Castle at 12 Production earned 17 progress at t140
+        // of civvis-t11-20261208T215049Z (12 x 2 x 0.7, rounded).
+        let mut building_rate = 1.0;
         bonus += match item {
             Some(Item::Unit { unit }) | Some(Item::Formation { unit, .. }) => {
                 let mut pct = self.civ_effect(pid, crate::name!("unit_production_pct"));
@@ -13244,7 +13458,13 @@ impl Game {
                 pct
             }
             Some(Item::Building { .. }) => {
-                self.civ_effect(pid, crate::name!("building_production_pct"))
+                let pct = self.civ_effect(pid, crate::name!("building_production_pct"));
+                if pct != 0.0 && self.owns_civ_unique(pid, "Mali") {
+                    building_rate += pct / 100.0;
+                    0.0
+                } else {
+                    pct
+                }
             }
             Some(Item::District { .. }) => {
                 self.civ_effect(pid, crate::name!("district_production_pct"))
@@ -13264,7 +13484,7 @@ impl Game {
         if let Some(kind) = kilwa_kind {
             bonus += self.kilwa_type_bonus_pct(pid, &self.cities[&cid], kind) / 100.0;
         }
-        1.0 + bonus
+        (1.0 + bonus) * building_rate
     }
 
     pub fn unit_strength(&self, u: &Unit, defending: bool) -> f64 {
@@ -13662,15 +13882,15 @@ impl Game {
             .sum()
     }
 
+    #[inline]
     fn unlocked(&self, pid: usize, tech: &Option<Name>, civic: &Option<Name>) -> bool {
-        let p = &self.players[pid];
         if let Some(t) = tech {
-            if !p.techs.contains(t) {
+            if !self.has_tech(pid, *t) {
                 return false;
             }
         }
         if let Some(c) = civic {
-            if !p.civics.contains(c) {
+            if !self.has_civic(pid, *c) {
                 return false;
             }
         }
@@ -14888,6 +15108,7 @@ impl Game {
         let previous_world_era = self.world_era;
         let era = self.world_era + 1;
         self.world_era = era;
+        self.extend_trade_routes_for_era(previous_world_era);
         self.world_era_since = self.turn;
         self.world_era_countdown_end = None;
         let majors: Vec<usize> = self

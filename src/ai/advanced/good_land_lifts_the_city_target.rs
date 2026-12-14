@@ -175,7 +175,7 @@ impl AdvancedAi {
         // Every origin scans the same board for the same seat, so the site
         // values and the exclusion disks are shared, as `map_settlement_room`
         // shares them. Only the distance term differs by origin.
-        let mut score_cache = BTreeMap::new();
+        let mut score_cache = SettlementScores::default();
         let mut shared = SettlementScanShared::default();
         for origin in origins {
             for (site, worth) in self.settle_sites_scanning_shared(

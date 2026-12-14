@@ -63,6 +63,7 @@ impl Game {
         // Espionage checks the city's districts, not just its map tiles.
         // Restore only pads already on the redacted map with a known parent
         // city. Neither a hidden city nor a pad under unexplored fog is read.
+        let mut invalidated_rivals: Vec<(u32, usize)> = Vec::new();
         for tile in view.map.tiles.values() {
             let Some(kind) = tile
                 .district
@@ -72,8 +73,23 @@ impl Game {
             };
             if let Some(city) = tile.owner_city.and_then(|cid| view.cities.get_mut(&cid)) {
                 if city.owner != pid {
+                    let had = city
+                        .districts
+                        .iter()
+                        .any(|(d, p)| *d == kind && *p == tile.pos);
                     city.districts.insert(kind, tile.pos);
+                    if !had {
+                        invalidated_rivals.push((city.id, city.owner));
+                    }
                 }
+            }
+        }
+        if !invalidated_rivals.is_empty() {
+            let mut rival = view.query_memo.rival_yields.borrow_mut();
+            for (cid, owner) in invalidated_rivals {
+                rival.yields.remove(&cid);
+                rival.plans.remove(&cid);
+                rival.luxuries.remove(&owner);
             }
         }
         view
@@ -153,7 +169,7 @@ impl Game {
                 // Strategic resources below our discovery technology must not
                 // become visible merely because the model knows their type.
                 if let Some(resource) = tile.resource {
-                    if !self.resource_visible_to(pid, resource.as_str()) {
+                    if !self.resource_visible_to(pid, resource) {
                         tile.resource = None;
                     }
                 }
@@ -452,7 +468,7 @@ impl Game {
         for tile in view.map.tiles.values_mut() {
             if tile
                 .resource
-                .is_some_and(|r| !self.resource_visible_to(pid, r.as_str()))
+                .is_some_and(|r| !self.resource_visible_to(pid, r))
             {
                 tile.resource = None;
             }
@@ -461,7 +477,7 @@ impl Game {
             if tile
                 .tile
                 .resource
-                .is_some_and(|r| !self.resource_visible_to(pid, r.as_str()))
+                .is_some_and(|r| !self.resource_visible_to(pid, r))
             {
                 tile.tile.resource = None;
             }
@@ -494,45 +510,98 @@ impl Game {
         // hidden infrastructure that caused it.
         //
         // A city's modelled yields read only that city's own correction
-        // (`city_yields_inner`), so every reading can be taken under one memo
-        // before any correction is written: the view's luxury allocation is
-        // then valued once for the empire rather than once per city.
-        let modeled_own: Vec<(u32, crate::rules::Yields)> = {
+        // (`city_yields_inner`), and each met rival's public science/culture
+        // reads only that rival's cities (`player_yield_extras_inner(..., false)`),
+        // so both the own-city readings and every met rival's public rates can
+        // share one memo on `view` (and one on `self`) before any correction is
+        // written. That computes luxury allocations, national parks, regional
+        // slots, and suzerains once per view instead of once per met rival.
+        let met_others: Vec<usize> = (0..view.players.len())
+            .filter(|&other| other != pid && self.has_met(pid, other))
+            .collect();
+        // Populate `view`'s kept city yields, citizen plans, and luxury splits
+        // during this mandatory calibration sweep so `ViewYieldKeeping::begin`
+        // can reuse them instead of re-deriving every city on pass one.
+        let carry_yields = view.current == pid;
+        if carry_yields {
+            view.keep_rival_yields(true);
+            view.keep_own_yields(true);
+        }
+        let (modeled_own, modeled_others) = {
             let _memo = view.query_memo();
-            own_cities
+            let own: Vec<(u32, crate::rules::Yields)> = own_cities
                 .iter()
                 .map(|id| (*id, view.city_yields(*id)))
-                .collect()
+                .collect();
+            let others: Vec<(usize, (f64, f64))> = met_others
+                .iter()
+                .map(|&other| (other, view.public_science_and_culture(other)))
+                .collect();
+            (own, others)
         };
-        for (id, modeled) in modeled_own {
-            let observed = self.city_yields(id);
-            let correction = Arc::make_mut(&mut view.observed_city_yield_adjustments)
-                .entry(id)
-                .or_default();
-            correction.food += observed.food - modeled.food;
-            correction.production += observed.production - modeled.production;
-            correction.science += observed.science - modeled.science;
-            correction.culture += observed.culture - modeled.culture;
-            correction.gold += observed.gold - modeled.gold;
-            correction.faith += observed.faith - modeled.faith;
-        }
-        for other in 0..view.players.len() {
-            if other == pid || !self.has_met(pid, other) {
-                continue;
+        let (observed_own, observed_others, rival_religions) = {
+            let _memo = self.query_memo();
+            let own: Vec<crate::rules::Yields> = modeled_own
+                .iter()
+                .map(|(id, _)| self.city_yields(*id))
+                .collect();
+            let others: Vec<(f64, f64)> = met_others
+                .iter()
+                .map(|&other| self.public_science_and_culture(other))
+                .collect();
+            let religions: Vec<Option<String>> = met_others
+                .iter()
+                .map(|&other| self.majority_religion_of(other).map(str::to_string))
+                .collect();
+            (own, others, religions)
+        };
+        for ((id, modeled), observed) in modeled_own.into_iter().zip(observed_own) {
+            let had_prior = view.observed_city_yield_adjustments.contains_key(&id);
+            let applied = {
+                let correction = Arc::make_mut(&mut view.observed_city_yield_adjustments)
+                    .entry(id)
+                    .or_default();
+                correction.food += observed.food - modeled.food;
+                correction.production += observed.production - modeled.production;
+                correction.science += observed.science - modeled.science;
+                correction.culture += observed.culture - modeled.culture;
+                correction.gold += observed.gold - modeled.gold;
+                correction.faith += observed.faith - modeled.faith;
+                *correction
+            };
+            if carry_yields {
+                let mut own = view.query_memo.own_yields.borrow_mut();
+                if !had_prior {
+                    let mut adjusted = modeled;
+                    adjusted.add(applied);
+                    own.yields.insert(id, adjusted);
+                } else {
+                    own.yields.remove(&id);
+                }
             }
-            let (science, culture) = self.public_science_and_culture(other);
-            let (modeled_science, modeled_culture) = view.public_science_and_culture(other);
+        }
+        for (((other, (modeled_science, modeled_culture)), (science, culture)), religion) in
+            modeled_others
+                .into_iter()
+                .zip(observed_others)
+                .zip(rival_religions)
+        {
             let correction = Arc::make_mut(&mut view.observed_yield_adjustments)
                 .entry(other)
                 .or_default();
             correction.science += science - modeled_science;
             correction.culture += culture - modeled_culture;
-            if let Some(religion) = self.majority_religion_of(other) {
-                Arc::make_mut(&mut view.observed_majority_religion)
-                    .insert(other, religion.to_string());
+            if let Some(religion) = religion {
+                Arc::make_mut(&mut view.observed_majority_religion).insert(other, religion);
             }
         }
         view.set_fog_memory(false);
+        if carry_yields {
+            // Pause keeping until the caller opts in (`ViewYieldKeeping::begin`),
+            // while keeping the calibrated yields, citizen plans, and luxury splits.
+            view.query_memo.keeps_rival_yields.set(false);
+            view.query_memo.keeps_own_yields.set(false);
+        }
         view
     }
 
@@ -560,22 +629,71 @@ impl Game {
     /// looked at, twice a call, and that was 2.5% of a gene-screen game
     /// (`docs/SIMULATOR_PERFORMANCE.md`, 2026-11-15).
     ///
-    /// The flood itself is untouched, down to the tile writes it opens: the
-    /// grid's epoch moves once for every `get_mut`, a cache elsewhere may
-    /// compare that number, and the set this replaces decided which
-    /// neighbours got one. `grow_player_frontier_by_ordered_set` is the old
-    /// body, kept for the test that compares the two tile by tile and epoch
-    /// for epoch.
+    /// The indexed walk must preserve even the writes that end up changing
+    /// nothing. A query can depend on the order of those writes as well as
+    /// on the final terrain. The ordered-set test compares both.
     pub fn grow_player_frontier(&mut self, depth: u32) {
-        for tile in self
-            .map
-            .tiles
-            .values_mut()
-            .filter(|t| t.terrain == "unknown")
-        {
+        let unknown = crate::name!("unknown");
+        for tile in self.map.tiles.values_mut().filter(|t| t.terrain == unknown) {
             tile.assumed_traversable = false;
             tile.assumed_navigable = false;
         }
+        if depth == 0 {
+            return;
+        }
+        let Some((neighbors, mut edits)) = self.map.indexed_edits() else {
+            return self.grow_frontier_by_position(depth);
+        };
+        let mut land = Vec::new();
+        let mut sea = Vec::new();
+        let mut seen = vec![[false; 2]; edits.tiles().len()];
+        for (index, tile) in edits.tiles().iter().enumerate() {
+            if self.rules.is_unknown(tile) {
+                continue;
+            }
+            if !self.rules.is_water(tile) {
+                seen[index][0] = true;
+                land.push(index);
+            } else if self.rules.is_passable(tile) {
+                seen[index][1] = true;
+                sea.push(index);
+            }
+        }
+        let mut next = Vec::new();
+        for (domain, mut edge) in [land, sea].into_iter().enumerate() {
+            for _ in 0..depth {
+                next.clear();
+                for &index in &edge {
+                    for &neighbor in neighbors[index].as_slice() {
+                        let neighbor = neighbor as usize;
+                        if seen[neighbor][domain] {
+                            continue;
+                        }
+                        // A known tile of the other domain was opened on
+                        // every visit, but was never put on the next edge.
+                        let tile = edits.open(neighbor);
+                        if tile.terrain != crate::name!("unknown") {
+                            continue;
+                        }
+                        if domain == 0 {
+                            tile.assumed_traversable = true;
+                        } else {
+                            tile.assumed_navigable = true;
+                        }
+                        seen[neighbor][domain] = true;
+                        next.push(neighbor);
+                    }
+                }
+                if next.is_empty() {
+                    break;
+                }
+                std::mem::swap(&mut edge, &mut next);
+            }
+        }
+    }
+
+    /// Replaced topology or grid, or a tile with no matching slot.
+    fn grow_frontier_by_position(&mut self, depth: u32) {
         let mut seen = vec![false; self.map.tiles.len()];
         for water in [false, true] {
             seen.fill(false);

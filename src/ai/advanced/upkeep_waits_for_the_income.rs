@@ -176,6 +176,11 @@ impl AdvancedAi {
             // of upkeep turns a stranded Faith bank into soldiers. `false`
             // with that gene off. See `advanced/faith_bank_raises_the_chapel.rs`.
             && !self.chapel_claim_holds(g, pid, cid, plan, item)
+            // `upkeep-spares-the-amenity-repair`: an Amenity building or
+            // district goes ahead through a widespread Amenity crisis. `false`
+            // with that gene off. See
+            // `advanced/upkeep_spares_the_amenity_repair.rs`.
+            && !self.upkeep_spares_the_amenity_item(g, pid, cid, item)
     }
 
     /// The gate's own test (see [`Self::upkeep_waits_for`]) before the

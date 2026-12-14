@@ -1,0 +1,155 @@
+"""A CIVVIS seat in Civilization VI plays by the rules.
+
+Operator 2026-12-13, of the ELO Leaderboard's rows that say "(none)" on the
+Scale of Cheating: "very our strategies don't cheat and play by the rules".
+What that rests on, held here so a later change cannot quietly undo it:
+
+* A CIVVIS seat is a Human slot that the control mod plays from the game's
+  user interface, which can read what the seat's player may see and ask the
+  game for a move (`UI.Request...`, `...Manager.Request...`); the game's own
+  rules accept or refuse each one. Only a gameplay script can change the
+  game, and the mod as written runs none.
+* The installer can add two, and no third. The observer says whose fog the
+  screen draws while a person waits (a picture, no game state). The handicap
+  gives a seat the AI bonuses Civilization VI gives its own AI, only in a
+  game that asked for them by name (`--agent-cheat-level`,
+  `--firaxis-cheat-level`), and such a seat is a starred row of its own on
+  the scoreboard (`beta/elo_page.py`, `side`).
+* Nothing else the mod ships gives a seat anything: no gold, unit, boost,
+  sight, movement or healing.
+* The live seat's AI plans on what its civilization can see, not on the
+  whole board (`AdvancedAi::enable_live_bridge_universe`).
+
+The simulator's own self-play keeps the same rule about sight. Every roster
+agent is built to plan on what its civilization can see (`through_fog` and
+`ScriptedSeat` in `src/strategies.rs`), so an Elo table (`strategy_elo`)
+seats nothing that reads the whole board; the Rust tests hold the behaviour
+(`every_seat_at_a_table_plans_through_fog`), and the last test here holds the
+one place a row is built.
+"""
+import re
+import tempfile
+import unittest
+from pathlib import Path
+from xml.etree import ElementTree
+
+import civ6_hotseat as hotseat
+from civ6_control import install
+from test_civ6_hotseat import game_args
+
+ROOT = Path(__file__).resolve().parent.parent
+MOD = ROOT / "tools" / "civ6_control" / "mod"
+
+#: Calls that change the game outright rather than ask it for a move: what a
+#: scenario or a cheat script uses to hand a player something.
+GIVES = re.compile(
+    r"\b(?:AttachModifier\w*|InitUnit\w*|ChangeGoldBalance|ChangeFaithBalance|GrantYield\w*"
+    r"|SetResearchProgress|ChangeCurrentResearchProgress|SetCulturalProgress|ChangeCurrentCulturalProgress"
+    r"|TriggerBoost|SetTech|SetCivic|SetResearchingTech|FinishProgress|ChangePopulation|ChangeLoyalty"
+    r"|SetDamage|ChangeDamage|ChangeExperience|RestoreMovement|ChangeMovesRemaining"
+    r"|SetRevealed|RevealAllPlots|ChangeVisibilityCount|SetOwner|ChangeDiplomaticFavor"
+    r"|ChangeResourceAmount|ChangeEnvoy\w*|GrantGreatPerson\w*)\s*\(")
+#: Any call that sets, changes or makes something, for the two gameplay scripts.
+CHANGES = re.compile(r"[\w.]+[.:](?:Set|Change|Init|Create|Kill|Attach|Grant|Reveal|Restore|Finish|Trigger)\w*(?=\()")
+
+
+def code(path: Path) -> str:
+    """A Lua file without its comments."""
+    return "\n".join(re.sub(r"--.*", "", line) for line in path.read_text(encoding="utf-8").splitlines())
+
+
+def shipped() -> list[Path]:
+    return sorted(path for path in MOD.glob("*.lua") if not path.name.endswith("_test.lua"))
+
+
+class FairPlay(unittest.TestCase):
+    def test_only_the_handicap_script_gives_a_seat_anything(self):
+        scripts = shipped()
+        self.assertIn(MOD / "CivvisControlAgent.lua", scripts, "the mod's scripts moved")
+        giving = {path.name: sorted(set(match.rstrip("( ") for match in GIVES.findall(code(path))))
+                  for path in scripts}
+        giving = {name: calls for name, calls in giving.items() if calls}
+        self.assertEqual(list(giving), ["CivvisHotseatHandicap.lua"],
+                         "a script of the control mod changes the game outright: a CIVVIS seat may only "
+                         "ask the game for a move, as a person's clicks do")
+        self.assertEqual(giving["CivvisHotseatHandicap.lua"], ["AttachModifierByID", "InitUnitValidAdjacentHex"])
+
+    def test_the_agent_asks_the_game_for_its_moves(self):
+        agent = code(MOD / "CivvisControlAgent.lua")
+        self.assertGreater(len(re.findall(r"\bRequest\w*\(", agent)), 50)
+        self.assertIn("PlayersVisibility[pid]", agent)
+
+    def test_the_mod_as_written_runs_no_gameplay_script(self):
+        tree = ElementTree.parse(MOD / "CivvisControl.modinfo")
+        self.assertEqual(tree.findall(".//AddGameplayScripts"), [])
+        source = Path(install.__file__).read_text(encoding="utf-8")
+        self.assertEqual(re.findall(r'<AddGameplayScripts id="(\w+)"', source),
+                         ["CivvisHotseatObserverScript", "CivvisHotseatHandicapScript"],
+                         "the installer adds a gameplay script this test has not read")
+
+    def test_the_two_gameplay_scripts_change_only_what_they_say(self):
+        self.assertEqual(sorted(set(CHANGES.findall(code(MOD / "CivvisHotseatObserver.lua")))),
+                         ["PlayerManager.SetLocalObserverTo"])
+        self.assertEqual(sorted(set(CHANGES.findall(code(MOD / "CivvisHotseatHandicap.lua")))),
+                         ["UnitManager.InitUnitValidAdjacentHex", "player:AttachModifierByID", "player:SetProperty"])
+
+    def test_a_game_that_asks_for_no_bonus_installs_nothing_that_gives_one(self):
+        tables = {
+            "a single player's game": lambda path: {},
+            "a hot seat table": lambda path: hotseat.hotseat_config(game_args(players=2), path, path / "orders.sqlite"),
+            "a table against Deity": lambda path: hotseat.hotseat_config(
+                game_args(players=4, civvis_seats=2, difficulty="DIFFICULTY_DEITY"), path, path / "orders.sqlite"),
+            "a level of none": lambda path: hotseat.hotseat_config(
+                game_args(players=2, agent_cheat_level=[0]), path, path / "orders.sqlite"),
+        }
+        for name, config in tables.items():
+            with self.subTest(name), tempfile.TemporaryDirectory() as temp:
+                path = Path(temp)
+                install._write_mod(path, config(path))
+                self.assertFalse((path / "CivvisHotseatHandicap.lua").exists())
+                self.assertFalse((path / "CivvisHotseatHandicap.sql").exists())
+                modinfo = (path / "CivvisControl.modinfo").read_text(encoding="utf-8")
+                self.assertNotIn("CivvisHotseatHandicap", modinfo)
+                scripts = [entry.text for entry in
+                           ElementTree.fromstring(modinfo).findall("./InGameActions/AddGameplayScripts/File")]
+                self.assertIn(scripts, ([], ["CivvisHotseatObserver.lua"]))
+
+    def test_a_seat_given_bonuses_is_recorded_as_one(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp)
+            config = hotseat.hotseat_config(game_args(players=2, agent_cheat_level=[4]), path, path / "orders.sqlite")
+            self.assertEqual(config["HotseatAgentCheatLevels"], {"1": 4})
+            install._write_mod(path, config)
+            self.assertTrue((path / "CivvisHotseatHandicap.lua").is_file())
+
+    def test_the_live_seat_plans_on_what_it_can_see(self):
+        flags = (ROOT / "src" / "ai" / "advanced" / "treatment_flags.rs").read_text(encoding="utf-8")
+        body = re.search(r"pub fn enable_live_bridge_universe\(&mut self\) \{\n(.*?)\n    \}\n", flags, re.S)
+        self.assertIsNotNone(body, "enable_live_bridge_universe moved")
+        self.assertIn("self.observed_player = true;", body.group(1),
+                      "the live Civilization VI seat no longer plans on a fog-redacted board")
+        self.assertIn("self.enable_live_bridge_universe();",
+                      re.search(r"pub fn enable_live_bridge\(&mut self\) \{\n(.*?)\n    \}\n", flags, re.S).group(1))
+
+    def test_every_roster_agent_is_built_to_plan_on_what_it_can_see(self):
+        roster = (ROOT / "src" / "strategies.rs").read_text(encoding="utf-8")
+        helper = re.search(r"fn through_fog\(mut ai: AdvancedAi\) -> AdvancedAi \{\n(.*?)\n\}\n", roster, re.S)
+        self.assertIsNotNone(helper, "through_fog moved")
+        self.assertIn("Ai::set_fog_honest(&mut ai, true);", helper.group(1))
+        build = re.search(r"    pub fn build\(&self\) -> Box<dyn Ai \+ Send> \{\n(.*?)\n    \}\n", roster, re.S)
+        self.assertIsNotNone(build, "PlayerStrategy::build moved")
+        made = re.findall(r"Box::new\((.*?)\)\s*[,\n]", build.group(1))
+        self.assertEqual(made, ["ScriptedSeat::new(BasicAi::new())", "through_fog(AdvancedAi::legacy())", "through_fog(ai)"],
+                         "a roster row is built some other way; say how it reads the board")
+        planner = re.search(r"    fn planner\(&self\) -> Result<AdvancedAi, String> \{\n(.*?)\n    \}\n", roster, re.S)
+        self.assertIsNotNone(planner, "Named::planner moved")
+        self.assertIn("Ok(through_fog(ai))", planner.group(1))
+        seat = (ROOT / "src" / "ai" / "player" / "scripted.rs").read_text(encoding="utf-8")
+        self.assertIn("fog_honest: true,", seat, "the scripted player is no longer seated through fog")
+        elo = (ROOT / "src" / "bin" / "strategy_elo.rs").read_text(encoding="utf-8")
+        self.assertIn('"fog_honest": fog_honest,', elo, "an Elo table no longer says how its seats read the board")
+        self.assertIn("game.set_fog_memory(fog_honest);", elo)
+
+
+if __name__ == "__main__":
+    unittest.main()

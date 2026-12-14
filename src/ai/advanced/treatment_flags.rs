@@ -215,6 +215,11 @@ impl AdvancedAi {
         /// Opt-in gene `besieged-capital-holds-the-chest`; see
         /// `advanced/besieged_capital_holds_the_chest.rs`.
         besieged_capital_holds_the_chest => enable_besieged_capital_holds_the_chest, disable_besieged_capital_holds_the_chest;
+        /// Opt-in gene `pressed-site-sends-the-governor`: a settle site whose
+        /// Loyalty forecast fails only by a Governor's 8 is held by the
+        /// Governor we can send, and it goes at once; see
+        /// `ai/pressed_site_sends_the_governor.rs`.
+        base.pressed_site_sends_the_governor => enable_pressed_site_sends_the_governor, disable_pressed_site_sends_the_governor;
         // ---- append: c-d --------------------------------------------
         /// Opt-in gene `city-rings-hold-the-one-blow`; see
         /// `advanced/city_rings_hold_the_one_blow.rs`.
@@ -512,11 +517,26 @@ impl AdvancedAi {
         /// its engines or a war party stand near; see
         /// `advanced/duel_war_learns_the_castle_2.rs`.
         duel_war_learns_the_castle_2 => enable_duel_war_learns_the_castle_2, disable_duel_war_learns_the_castle_2;
+        /// Opt-in gene `captives-come-home-3` (version 3, carrying versions
+        /// 1 and 2): the ransom counts Gold a turn while a rival races to
+        /// space; see `advanced/captives_come_home.rs`.
+        captives_come_home_3 => enable_captives_come_home_3, disable_captives_come_home_3;
         /// Opt-in gene `delegated-settler-asks-the-walker`: the delegated city
         /// governor starts a Settler only from a city the site gate admits
         /// one from; see `advanced/delegated_settler_asks_the_walker.rs`.
         delegated_settler_asks_the_walker => enable_delegated_settler_asks_the_walker, disable_delegated_settler_asks_the_walker;
+        /// Opt-in gene `duel-war-learns-the-castle-3`: version 3 of the family;
+        /// the duel capital climbs its walls at peace while the rival outguns
+        /// us; see `advanced/duel_war_learns_the_castle_3.rs`.
+        duel_war_learns_the_castle_3 => enable_duel_war_learns_the_castle_3, disable_duel_war_learns_the_castle_3;
+        /// Opt-in gene `capital-breach-reads-wing-and-robot`: late-game wall
+        /// breach counts Particle-Beam GDRs and in-range Bombers; see
+        /// `advanced/capital_breach_reads_wing_and_robot.rs`.
+        capital_breach_reads_wing_and_robot => enable_capital_breach_reads_wing_and_robot, disable_capital_breach_reads_wing_and_robot;
         // ---- append: e-f --------------------------------------------
+        /// Opt-in gene `fog-yields-to-a-stranded-settler-2`; see
+        /// [`Self::fog_yields_to_a_stranded_settler_2`].
+        fog_yields_to_a_stranded_settler_2 => enable_fog_yields_to_a_stranded_settler_2, disable_fog_yields_to_a_stranded_settler_2;
         /// Opt-in `faith-strike-wipes-the-spreaders`; see
         /// `AdvancedAi::faith_strike_wipes_the_spreaders`.
         faith_strike_wipes_the_spreaders => enable_faith_strike_wipes_the_spreaders, disable_faith_strike_wipes_the_spreaders;
@@ -604,10 +624,6 @@ impl AdvancedAi {
         /// for a unit that moved this turn; see
         /// `advanced/fortify_waits_a_turn.rs`.
         fortify_waits_a_turn => enable_fortify_waits_a_turn, disable_fortify_waits_a_turn;
-        /// Opt-in gene `frame-steps-past-a-refusal`: the turn's last frame
-        /// skips a refused order and runs the rest; see
-        /// `advanced/frame_steps_past_a_refusal.rs`.
-        frame_steps_past_a_refusal => enable_frame_steps_past_a_refusal, disable_frame_steps_past_a_refusal;
         /// Opt-in gene `founding-voyage-3`: version two's voyage holds one
         /// heading, follows the coast and sails for land once it was seen;
         /// see `advanced/maori_founds_from_the_sea.rs`.
@@ -652,6 +668,9 @@ impl AdvancedAi {
         /// Opt-in gene `fuel-units-wait-for-the-income`; see
         /// `advanced/fuel_units_wait_for_the_income.rs`.
         fuel_units_wait_for_the_income => enable_fuel_units_wait_for_the_income, disable_fuel_units_wait_for_the_income;
+        /// Opt-in gene `faith-bank-founds-the-plaza`; see
+        /// `advanced/faith_bank_founds_the_plaza.rs`.
+        faith_bank_founds_the_plaza => enable_faith_bank_founds_the_plaza, disable_faith_bank_founds_the_plaza;
         // ---- append: g-k --------------------------------------------
         /// Opt-in gene `heritage-tourism-takes-the-held-art`; see
         /// `advanced/heritage_tourism_takes_the_held_art.rs`.
@@ -702,6 +721,10 @@ impl AdvancedAi {
         /// Online turns at peace takes the next safe queue; see
         /// `advanced/holdable_land_outwaits_the_queue.rs`.
         holdable_land_outwaits_the_queue => enable_holdable_land_outwaits_the_queue, disable_holdable_land_outwaits_the_queue;
+        /// Opt-in gene `handed-lane-keeps-the-competition`: a seat handed the
+        /// Diplomatic lane keeps the racer's competition claim; see
+        /// `advanced/diplo_competition_claim.rs`.
+        handed_lane_keeps_the_competition => enable_handed_lane_keeps_the_competition, disable_handed_lane_keeps_the_competition;
         // ---- append: l-o --------------------------------------------
         /// Opt-in gene `opening-builder-keeps-the-defender-gold`; see
         /// `advanced/opening_builder_keeps_the_defender_gold.rs`.
@@ -831,6 +854,10 @@ impl AdvancedAi {
         /// peace arm, yielding on a Science seat once a rival has landed a
         /// space project; see `advanced/outgunned_peace_learns_the_upgrade_2.rs`.
         outgunned_peace_learns_the_upgrade_2 => enable_outgunned_peace_learns_the_upgrade_2, disable_outgunned_peace_learns_the_upgrade_2;
+        /// Opt-in gene `outgunned-peace-learns-the-upgrade-3`: version 1's
+        /// peace arm, also read for a neighbour five technologies ahead off a
+        /// Science race; see `advanced/outgunned_peace_learns_the_upgrade_3.rs`.
+        outgunned_peace_learns_the_upgrade_3 => enable_outgunned_peace_learns_the_upgrade_3, disable_outgunned_peace_learns_the_upgrade_3;
         /// Napoleon's maxim LVI: a policy card's production counts 1.5x in the
         /// choice of cards. Opt-in gene `napoleon-a-well-organised-system`;
         /// see `advanced/napoleon_campaign.rs`.
@@ -921,6 +948,11 @@ impl AdvancedAi {
         /// attacks, and no major is declared on. Opt-in gene `napoleon-turns-
         /// to-the-attack-with-care`; see `advanced/napoleon_campaign.rs`.
         napoleon_turns_to_the_attack_with_care => enable_napoleon_turns_to_the_attack_with_care, disable_napoleon_turns_to_the_attack_with_care;
+        /// Opt-in gene `outgrown-hold-lets-the-first-campus-through`: the
+        /// empire's first Campus passes the outgrown-army hold on a board of
+        /// three or more majors; see
+        /// `advanced/outgrown_hold_lets_the_first_campus_through.rs`.
+        outgrown_hold_lets_the_first_campus_through => enable_outgrown_hold_lets_the_first_campus_through, disable_outgrown_hold_lets_the_first_campus_through;
         // ---- append: p-r --------------------------------------------
         /// Opt-in gene `plaza-waits-for-the-backlog-builder`; see
         /// `advanced/plaza_waits_for_the_backlog_builder.rs`.
@@ -928,6 +960,9 @@ impl AdvancedAi {
         /// Opt-in gene `praetorium-holds-until-loyal`; see
         /// `advanced/praetorium_holds_until_loyal.rs`.
         praetorium_holds_until_loyal => enable_praetorium_holds_until_loyal, disable_praetorium_holds_until_loyal;
+        /// Opt-in gene `prophet-race-holds-the-queue`; see
+        /// `advanced/prophet_race_holds_the_queue.rs`.
+        prophet_race_holds_the_queue => enable_prophet_race_holds_the_queue, disable_prophet_race_holds_the_queue;
         /// Opt-in gene `purchases-and-founds-go-once-a-turn`: a Gold purchase
         /// waits for a board that shows the last one paid, and a FOUND_CITY
         /// goes once a turn; see `advanced/purchases_and_founds_go_once_a_turn.rs`.
@@ -1111,6 +1146,15 @@ impl AdvancedAi {
         /// Opt-in gene `religion-seat-builds-the-worship-house`; see
         /// `advanced/religion_seat_builds_the_worship_house.rs`.
         religion_seat_builds_the_worship_house => enable_religion_seat_builds_the_worship_house, disable_religion_seat_builds_the_worship_house;
+        /// Opt-in gene `religion-seat-enhances-before-the-inquisition`: a
+        /// Religion seat's Apostle evangelizes the missing beliefs before the
+        /// defensive Inquisition; see
+        /// `advanced/religion_seat_enhances_before_the_inquisition.rs`.
+        religion_seat_enhances_before_the_inquisition => enable_religion_seat_enhances_before_the_inquisition, disable_religion_seat_enhances_before_the_inquisition;
+        /// Opt-in gene `peace-upgrade-waits-for-writing`: the outgunned
+        /// peace arm names Writing before the army's upgrade while the seat
+        /// does not know it; see `advanced/peace_upgrade_waits_for_writing.rs`.
+        peace_upgrade_waits_for_writing => enable_peace_upgrade_waits_for_writing, disable_peace_upgrade_waits_for_writing;
         // ---- append: s-s --------------------------------------------
         /// Opt-in gene `space-person-is-worth-the-wait`; see
         /// `advanced/space_person_is_worth_the_wait.rs`.
@@ -1257,6 +1301,11 @@ impl AdvancedAi {
         /// claim their Monument from the third city; see
         /// `advanced/culture_monuments.rs`.
         science_seat_monuments => enable_science_seat_monuments, disable_science_seat_monuments;
+        /// Opt-in gene `science-seat-builds-the-culture-engine`: once a Science
+        /// seat's Campus core stands, safe Campus-complete cities claim up to
+        /// two Theater Squares and Amphitheaters ahead of routine filler work;
+        /// see `advanced/science_culture_engine.rs`.
+        science_seat_builds_the_culture_engine => enable_science_seat_builds_the_culture_engine, disable_science_seat_builds_the_culture_engine;
         /// Opt-in gene `settler-pump-leans-on-production`: a slow settler pump
         /// asks the host for a Production focus until the Settler is done;
         /// see `advanced/settler_pump_leans_on_production.rs`.
@@ -1347,6 +1396,17 @@ impl AdvancedAi {
         /// Opt-in gene `statue-claim-counts-to-twenty`; see
         /// `advanced/statue_claim_counts_to_twenty.rs`.
         statue_claim_counts_to_twenty => enable_statue_claim_counts_to_twenty, disable_statue_claim_counts_to_twenty;
+        /// `settler-claims-ask-the-site-gate`: the early floor and banked-Settler
+        /// claims ask the production arm's site gate first. Opt-in; see
+        /// `advanced/settler_claims_ask_the_site_gate.rs`.
+        settler_claims_ask_the_site_gate => enable_settler_claims_ask_the_site_gate, disable_settler_claims_ask_the_site_gate;
+        /// Opt-in gene `safe-capital-yields-the-falling-city`; see
+        /// `advanced/safe_capital_yields_the_falling_city.rs`.
+        safe_capital_yields_the_falling_city => enable_safe_capital_yields_the_falling_city, disable_safe_capital_yields_the_falling_city;
+        /// Opt-in gene `settler-card-needs-a-settler`: Colonization and
+        /// Expropriation require a queued Settler; see
+        /// `advanced/settler_card_needs_a_settler.rs`.
+        settler_card_needs_a_settler => enable_settler_card_needs_a_settler, disable_settler_card_needs_a_settler;
         // ---- append: t-z --------------------------------------------
         /// Opt-in gene `trader-braves-the-far-raid`; see
         /// `advanced/trader_braves_the_far_raid.rs`.
@@ -1436,6 +1496,23 @@ impl AdvancedAi {
         /// unique improvement closes a near-miss Dark Age; see
         /// `advanced/unique_improvement_closes_the_age.rs`.
         unique_improvement_closes_the_dark_age => enable_unique_improvement_closes_the_dark_age, disable_unique_improvement_closes_the_dark_age;
+        /// Opt-in gene `thin-majority-keeps-the-corps`: a converted major at
+        /// half plus one keeps the corps; see
+        /// `advanced/religion_majorities.rs`.
+        thin_majority_keeps_the_corps => enable_thin_majority_keeps_the_corps, disable_thin_majority_keeps_the_corps;
+        /// Opt-in gene `winning-capital-calls-every-taker`: the city whose
+        /// capture wins calls takers from any distance once its walls are
+        /// down; see `advanced/falling_city_takers.rs`.
+        winning_capital_calls_every_taker => enable_winning_capital_calls_every_taker, disable_winning_capital_calls_every_taker;
+        /// Opt-in gene `wanted-deposit-outruns-the-near-job`: the work that
+        /// opens a strategic deposit the army lacks keeps the untreated travel
+        /// price; see `advanced/wanted_deposit_outruns_the_near_job.rs`.
+        wanted_deposit_outruns_the_near_job => enable_wanted_deposit_outruns_the_near_job, disable_wanted_deposit_outruns_the_near_job;
+        /// Opt-in gene `upkeep-spares-the-amenity-repair`: an Amenity
+        /// building or district goes through the upkeep wait while a
+        /// widespread Amenity crisis holds; see
+        /// `advanced/upkeep_spares_the_amenity_repair.rs`.
+        upkeep_spares_the_amenity_repair => enable_upkeep_spares_the_amenity_repair, disable_upkeep_spares_the_amenity_repair;
     }
 
     toggles! {

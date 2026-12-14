@@ -45,9 +45,10 @@ def rated(elo: float, margin: float, games: int, wins: int, **more) -> dict:
 
 
 def elo_record() -> dict:
-    """ELO Rankings' record (`beta/elo_page.py`) as the ELO Rankings table on
-    this page reads it: two agents, two Firaxis levels and one person, in
-    each reading. Diplo off and Diplo on order them differently."""
+    """ELO Rankings' record (`beta/elo_page.py`): two agents, two Firaxis
+    levels and one person, in each reading, and the `scoreboard` this page's
+    ELO Leaderboard draws (Home's table, since 2026-12-13), built from a
+    reading of the verification games in two of its four kinds of game."""
     def reading(holy, jack, deity, king, dev):
         return {
             "strategies": {"rows": [
@@ -72,6 +73,18 @@ def elo_record() -> dict:
             rows.append({"kind": "agent", "id": "jack", "name": "JackOfAllTrades", "tilt": "Balanced", **rated(jack, 40, 100, 50)})
         return {"strategies": {"rows": rows, "tables": 120, "players": 6, "turns": 250, "runs": 1}, "firaxis": None, "people": []}
     on["setups"] = {"continents6_science": agents_only(1300, 1400), "pangaea2": agents_only(1200, None)}
+    prince = {"level": 4, "name": "Prince", **rated(1000.0, 0, 10, 10, bound=""), "baseline": True}
+    def verified(holy, moonshot, deity):
+        return {"days": 30, "games": 120, "rated": 120, "rivals": 5, "to": "2026-11-27T10:00:00Z", "baseline": 4,
+                "levels": [{"level": 8, "name": "Deity", **rated(deity, 170, 90, 12, bound="")}, prince],
+                "agents": [{"id": "holy", "name": "HolyRoller", "tilt": "Religion", **rated(holy, 175, 70, 20, bound=""), "levels": [[8, 60, 10], [4, 10, 10]]},
+                           {"id": "moonshot", "name": "MoonshotMaven", "tilt": "Science", **rated(moonshot, 240, 50, 11, bound=""), "levels": [[8, 50, 11]]}]}
+    none = {"days": 30, "games": 0, "rated": 0, "rivals": 5, "to": None, "baseline": 4, "levels": [], "agents": []}
+    on["verified"] = {"continents6": verified(1570, 1590, 1470), "continents6_no_diplo": verified(1710, 1540, 1720),
+                      "continents6_no_diplo_religion": none, "pangaea2_domination": dict(none, rivals=1)}
+    roster = {"jack": {"name": "JackOfAllTrades", "tilt": "Balanced"}, "moonshot": {"name": "MoonshotMaven", "tilt": "Science"},
+              "holy": {"name": "HolyRoller", "tilt": "Religion"}}
+    on["scoreboard"] = elo_page.scoreboard(on["verified"], roster, on["setups"])
     return on
 
 
@@ -651,14 +664,19 @@ class TournamentsPage(unittest.TestCase):
         self.assertEqual(order, sorted(order))
         for name in ("tournaments", "scheduled"):
             self.assertNotIn(f'id="tour-{name}"', main)
-        self.assertIn('>ELO Rankings</a></h2>', record)
-        # Since 2026-11-28 the table is the one Home and ELO Rankings show
-        # (operator: "merge the home elo ranking and the elo chart together
-        # into the same elo ranking table and replace both copies"): its
-        # columns and its rows are `beta/elo_table_test.py`'s, in one table.
+        # Since 2026-12-13 the table is a copy of Home's, its scoreboard
+        # (operator: "change the elo table in tournaments to be a copy of the
+        # elo table on home/"): the title that table's script writes, who is
+        # listed, the way to ELO Rankings, and the block itself, which
+        # `beta/elo_table_test.py` holds to Home's byte for byte. From
+        # 2026-11-28 it was the one table ELO Rankings shows.
         section = record[record.index('id="tour-elo"'):]
         section = section[:section.index("</section>")]
-        self.assertIn('<div class="elo-table" hidden>', section)
+        self.assertIn('<h2 class="rank-title" id="tour-elo-title" data-fair-title>ELO Leaderboard: Civ 6 no-cheat AI</h2>', section)
+        self.assertIn('title="ELO Rankings: the ratings now and over time">Elo over time</a>', section)
+        self.assertIn('<div class="fair-elo" hidden>', section)
+        for gone in ("elo-table: begin", 'class="elo-table"', " .elo-table"):
+            self.assertNotIn(gone, PAGE, gone)
         # Its figures are ELO Rankings' own record, written by the same
         # script into a slot of the same name, once.
         self.assertEqual(PAGE.count('<script type="application/json" id="elo-data">null</script>'), 1)
@@ -672,10 +690,17 @@ class TournamentsPage(unittest.TestCase):
         # `.rank-*` are not touched.
         style = re.sub(r"/\*.*?\*/", "", PAGE[:PAGE.index("</style>")], flags=re.S)
         rules = [part.rsplit("{", 1)[0].split("{")[-1].strip() for part in style.split("}") if "{" in part]
+        found = 0
         for rule in rules:
-            if any(name in rule for name in (".rank-sort", ".elo-kind", "tr.is-agent", "tr.is-level", "tr.is-person",
-                                             "td.is-value", "td.is-sorted", "td.is-split")):
-                self.assertTrue(all(part.strip().startswith((".elo-table", "#tour-elo")) for part in rule.split(",")), rule)
+            if any(name in rule for name in ("tr.is-agent", "tr.is-level", "tr.is-person", "tr.is-mod", "td.is-value", "td.is-sorted",
+                                             "td.is-cheat", "td.is-none")):
+                found += 1
+                self.assertTrue(all(part.strip().startswith((".fair-elo", "#tour-elo")) for part in rule.split(",")), rule)
+        self.assertGreater(found, 8)
+        # The card's own: its head, and no second inset round the table.
+        self.assertIn(".tour-elo-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; "
+                      "gap: 4px 16px; margin: 0 0 8px; }", PAGE)
+        self.assertIn("#tour-elo .fair-elo-card { padding: 0; }", PAGE)
 
     def test_without_a_ledger_the_page_says_it_has_no_record(self):
         with tempfile.TemporaryDirectory() as empty:
@@ -773,10 +798,6 @@ class TournamentsPage(unittest.TestCase):
             'title="One world, two timelines: the same game played two ways, side by side, on a timeline that branches.">Doctor Strange\'s CIVVIS</a>\n'
             '          <a class="site-link sub-link" href="../moneyball" '
             'title="Only the numbers: pick a player strategy by its stats, ten turns at a time, and try to play the best game.">CIVVIS: Moneyball</a>\n'
-            '          <a class="site-link sub-link" href="../three-fronts" '
-            'title="Watch one civilization of four, with a war correspondent on its three fronts and the wire for every other war.">CIVVIS: Three Fronts</a>\n'
-            '          <a class="site-link sub-link" href="../at-worlds-end" '
-            'title="Four civilizations on a Möbius strip of islands: sail east off the map and arrive in the west, upside down.">CIVVIS: At World\'s End</a>\n'
             '        </div>\n'
             '      </div>\n'
             "    </nav>",
@@ -815,8 +836,6 @@ class TournamentsPage(unittest.TestCase):
                       r'\s*<div class="site-menu">\s*<a class="site-link sub-link" href="\.\./edge-of-tomorrow"[^>]*>CIVVIS: Edge of Tomorrow</a>'
                       r'\s*<a class="site-link sub-link" href="\.\./doctor-strange"[^>]*>[^<]*</a>'
                       r'\s*<a class="site-link sub-link" href="\.\./moneyball"[^>]*>CIVVIS: Moneyball</a>'
-                      r'\s*<a class="site-link sub-link" href="\.\./three-fronts"[^>]*>CIVVIS: Three Fronts</a>'
-                      r'\s*<a class="site-link sub-link" href="\.\./at-worlds-end"[^>]*>CIVVIS: At World\'s End</a>'
                       r'\s*</div>\s*</div>\s*</nav>'),
             (VIEWER, r'id="homelink" href="/home" target="_top">Home</a>\s*'
                      r'<a class="home-link" id="tourlink" href="/tournaments" target="_top">Tournaments</a>\s*'
@@ -832,8 +851,6 @@ class TournamentsPage(unittest.TestCase):
                      r'<a class="home-link" id="tomorrowlink" href="edge-of-tomorrow" target="_top">[^<]*</a>\s*'
                      r'<a class="home-link" id="strangelink" href="doctor-strange" target="_top">[^<]*</a>\s*'
                      r'<a class="home-link" id="moneyballlink" href="moneyball" target="_top">[^<]*</a>\s*'
-                     r'<a class="home-link" id="frontslink" href="three-fronts" target="_top">[^<]*</a>\s*'
-                     r'<a class="home-link" id="worldsendlink" href="at-worlds-end" target="_top">[^<]*</a>\s*'
                      r'</div>\s*</div>\s*</nav>'),
         ):
             self.assertRegex(page, pattern)
@@ -1479,33 +1496,63 @@ class Drawn(unittest.TestCase):
         self.assertLess(abs(drawn["slides"][5]["right"] - drawn["width"]), 1.5)
         self.assertEqual(self.dev.console, [])
 
-    def test_elo_rankings_ranks_everyone_together_across_the_page_a_column_a_setup(self):
+    def test_the_elo_leaderboard_is_home_s_table_at_the_top_of_the_left_column(self):
         # The first thing in the left column, level with Scheduled at the
-        # top of the right, over the benchmark; its table drawn, one table
-        # with a row a player (`beta/elo_table_test.py` holds what it says).
+        # top of the right, over the benchmark; its table drawn, Home's
+        # scoreboard (operator 2026-12-13: "change the elo table in
+        # tournaments to be a copy of the elo table on home/";
+        # `beta/elo_table_test.py` holds what it says, and to Home's copy).
         self.rows(1500)
         drawn = self.dev.evaluate("""(() => { const card = document.getElementById('tour-elo');
           const box = id => document.getElementById(id).getBoundingClientRect();
           const record = box('tour-record'), elo = box('tour-elo');
+          const pane = card.querySelector('.fair-elo-scroll'), block = card.querySelector('.fair-elo'), head = card.querySelector('.tour-elo-head');
           return {hidden: card.hidden, tables: card.querySelectorAll('table').length,
             names: [...card.querySelectorAll('tbody tr')].map(row => row.children[1].firstChild.textContent),
             widths: [...card.querySelectorAll('tbody tr')].map(row => row.children.length),
+            title: card.querySelector('[data-fair-title]').textContent, scale: card.querySelector('[data-fair-scale]').textContent,
+            sorted: [...card.querySelectorAll('thead [aria-sort]')].map(h => h.dataset.fairCol),
+            cheat: [...card.querySelectorAll('tbody td.is-cheat')].map(cell => cell.textContent),
+            unsure: [...card.querySelectorAll('tbody td.is-value small.is-unsure')].map(s => s.textContent),
+            fits: [pane.scrollWidth <= pane.clientWidth, card.scrollWidth <= card.clientWidth + 1,
+              block.getBoundingClientRect().right <= elo.right, head.getBoundingClientRect().bottom <= block.getBoundingClientRect().top],
+            more: [...head.querySelectorAll('a')].map(a => [a.textContent, a.getAttribute('href')]),
             top: [Math.abs(elo.top - box('tour-scheduled').top) <= 1, elo.left === record.left && elo.right < box('tour-scheduled').left,
               elo.bottom <= box('tour-benchmark').top || box('tour-benchmark').height === 0, box('tour-scheduled').bottom <= box('tour-tournaments').top || box('tour-tournaments').height === 0]}; })()""")
         self.assertFalse(drawn["hidden"])
         self.assertEqual(drawn["top"], [True, True, True, True])
-        # This page's record has no six-player Diplo off fit: the levels and
-        # the person are read against the four-player one, and the agents,
-        # with no figure in the column it opens on, follow them.
-        self.assertEqual(drawn["names"][:2], ["Lv 8 Deity", "dev"])
-        self.assertEqual(drawn["names"][-1], "Mods")
-        # One table: every row runs from the player through Civilization
-        # VI's four columns, a category each (operator 2026-12-05: "games
-        # from this tourney should update the respective cateorgy for our elo
-        # scoring and win rates"), and the thirteen of CIVVIS self-play
-        # (with Diplo + Religion off since 2026-12-06).
+        # As Home's opens: the players given no bonus, ranked by 6P
+        # Continents with the Diplomatic victory off, each saying "(none)"
+        # on the Scale of Cheating, and a margin over 200 marked.
+        self.assertEqual((drawn["title"], drawn["scale"], drawn["sorted"]),
+                         ("ELO Leaderboard: Civ 6 no-cheat AI", "Firaxis play · Scale of Cheating: no stars", ["continents6_no_diplo"]))
+        self.assertEqual(drawn["names"][:3], ["HolyRoller", "MoonshotMaven", "Firaxis AI"])
+        self.assertEqual(set(drawn["cheat"]), {"(none)"})
+        self.assertEqual(drawn["unsure"], ["±240", "±240"])
+        self.assertEqual(drawn["more"], [["Elo over time", "../charts/elo-rankings/"]])
+        # One table: every row runs from the player and the scale through
+        # the four kinds of game, a column each, and in this column's width
+        # the four stand side by side: nothing scrolls, and nothing spills
+        # out of the card.
         self.assertEqual(drawn["tables"], 1)
-        self.assertEqual(set(drawn["widths"]), {3 + 4 + 13})
+        self.assertEqual(set(drawn["widths"]), {3 + 4})
+        self.assertEqual(drawn["fits"], [True, True, True, True])
+        self.assertEqual(self.dev.console, [])
+
+    def test_the_elo_leaderboard_s_four_columns_fit_the_left_column_on_a_laptop(self):
+        # The left column is narrower than Home's page gives the table,
+        # 690px of card in a 1280px window, so there a column's name takes
+        # more lines and the cells a little less padding (the scoreboard's
+        # own rules, `fair-elo`): the four kinds of game are all in sight
+        # with nothing to scroll, in two columns and in one.
+        for width in (1500, 1280, 1000, 768):
+            with self.subTest(width=width):
+                self.rows(width)
+                fits = self.dev.evaluate("""(() => { const card = document.getElementById('tour-elo'), pane = card.querySelector('.fair-elo-scroll');
+                  return [pane.scrollWidth <= pane.clientWidth, document.documentElement.scrollWidth <= innerWidth,
+                    Math.round(card.querySelector('.fair-elo').getBoundingClientRect().width)]; })()""")
+                self.assertGreaterEqual(fits[2], 600)
+                self.assertEqual(fits[:2], [True, True], f"the table scrolls sideways in a card {fits[2]}px wide")
         self.assertEqual(self.dev.console, [])
 
     def test_the_elo_table_scrolls_sideways_inside_its_card(self):
@@ -1514,7 +1561,7 @@ class Drawn(unittest.TestCase):
         # scroll sideways for it.
         self.rows(390)
         moved = self.dev.evaluate("""new Promise(done => {
-          const card = document.getElementById('tour-elo'), pane = card.querySelector('.elo-scroll');
+          const card = document.getElementById('tour-elo'), pane = card.querySelector('.fair-elo-scroll');
           const name = () => card.querySelector('tbody tr').children[1];
           const left = node => Math.round(node.getBoundingClientRect().left);
           const span = pane.scrollWidth - pane.clientWidth;

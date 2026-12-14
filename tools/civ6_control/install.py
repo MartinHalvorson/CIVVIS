@@ -476,6 +476,35 @@ def hotseat_seat_tag(tag: str | None, seat: int) -> str:
     return f"{tag or 'unset'}-p{int(seat)}"
 
 
+HOTSEAT_PERSON_BOARD = "CivvisPersonBoard"
+HOTSEAT_PERSON_BOARD_ACTION = """		<!-- The person's board only (install.py): their own seat's board, for a mirror. -->
+		<AddUserInterfaces id="CivvisPersonBoardUI">
+			<Properties>
+				<Context>InGame</Context>
+			</Properties>
+			<File>CivvisPersonBoard.xml</File>
+		</AddUserInterfaces>
+"""
+
+
+def hotseat_person_board_wanted(config: dict) -> bool:
+    """Whether this install writes the person's own board (CivvisPersonBoard.lua):
+    a harness-run hotseat game a person plays that asked for it
+    (`--person-board`). Never the person-facing `--manual-lobby` install, which
+    a person keeps and plays other games with."""
+    return bool(config.get("Hotseat") and config.get("HotseatPersonBoard") is True
+                and config.get("HotseatHumanSeats") and config.get("HotseatSeats")
+                and not config.get("RequireHarness"))
+
+
+def hotseat_person_tag(tag: str | None, seat: int) -> str:
+    """The run a person's own board is written under (`CivvisPersonBoard.run`
+    is the same words in the game). Not `-p<seat>`: that names a CIVVIS seat's
+    run, which a decider plays from and the readers of a game's seat folders
+    count."""
+    return f"{tag or 'unset'}-own{int(seat)}"
+
+
 def hotseat_agent_seats(config: dict) -> list[int]:
     """Every seat that gets an agent context: CIVVIS seats, then test stubs."""
     if not config.get("Hotseat"):
@@ -567,12 +596,13 @@ def hotseat_quick_deals_modinfo(text: str) -> str:
 
 def hotseat_modinfo(text: str, seats: list[int], cover: bool = False,
                     see_through: bool = False, watch: bool = False,
-                    handicap: bool = False) -> str:
+                    handicap: bool = False, person_board: bool = False) -> str:
     """The modinfo for a hotseat install: seat agents, the hand-over screen,
     with `cover` the person's cover context, with `see_through` the
     gameplay script that sets whose fog is drawn, with `watch` the
-    overlay that names every CIVVIS action, and with `handicap` the
-    opt-in gameplay actions for per-agent AI bonuses."""
+    overlay that names every CIVVIS action, with `handicap` the
+    opt-in gameplay actions for per-agent AI bonuses, and with `person_board`
+    the context that writes the person's own board."""
     names = [HOTSEAT_AGENT.format(seat=seat) for seat in seats]
     action = re.search(r'(<AddUserInterfaces id="CivvisControlAgentUI">.*?)'
                        r'(\t*<File>CivvisControlAgent\.xml</File>\n)(.*?</AddUserInterfaces>)',
@@ -586,7 +616,8 @@ def hotseat_modinfo(text: str, seats: list[int], cover: bool = False,
     # the action without a word (the note above <Files> in the modinfo).
     listed = "".join(f"\t\t<File>{name}.xml</File>\n\t\t<File>{name}.lua</File>\n"
                      for name in names + ([HOTSEAT_COVER] if cover else [])
-                     + ([HOTSEAT_WATCH] if watch else []))
+                     + ([HOTSEAT_WATCH] if watch else [])
+                     + ([HOTSEAT_PERSON_BOARD] if person_board else []))
     if see_through:
         listed += f"\t\t<File>{HOTSEAT_OBSERVER}.lua</File>\n\t\t<File>{HOTSEAT_VIEW}.lua</File>\n"
     if handicap:
@@ -598,6 +629,7 @@ def hotseat_modinfo(text: str, seats: list[int], cover: bool = False,
     actions = (HOTSEAT_PLAYER_CHANGE + HOTSEAT_EVENT_POPUP + (HOTSEAT_COVER_ACTION if cover else "")
                + (HOTSEAT_OBSERVER_ACTION + HOTSEAT_VIEW_ACTIONS if see_through else "")
                + (HOTSEAT_WATCH_ACTION if watch else "")
+               + (HOTSEAT_PERSON_BOARD_ACTION if person_board else "")
                + (HOTSEAT_HANDICAP_ACTIONS if handicap else ""))
     return text.replace("\t</InGameActions>", actions + "\t</InGameActions>", 1)
 
@@ -913,6 +945,14 @@ def _write_mod(target: Path, config: dict) -> None:
                 _write_script(target / src.name, text + installed_lua(src.read_text()))
             else:
                 shutil.copy2(src, target / src.name)
+        elif src.stem == HOTSEAT_PERSON_BOARD:
+            # In no install but a `--person-board` game's.
+            if not hotseat_person_board_wanted(config):
+                continue
+            if src.suffix == ".lua":
+                _write_script(target / src.name, text + installed_lua(src.read_text()))
+            else:
+                shutil.copy2(src, target / src.name)
         elif src.stem == HOTSEAT_COVER:
             # Only a game a person plays carries it; every other install is
             # exactly what it was before the cover existed.
@@ -958,7 +998,8 @@ def _write_mod(target: Path, config: dict) -> None:
         modinfo = target / "CivvisControl.modinfo"
         text = hotseat_modinfo((MOD_SOURCE / "CivvisControl.modinfo").read_text(), seats,
                                cover=cover, see_through=see_through,
-                               watch=hotseat_watch_wanted(config), handicap=handicap)
+                               watch=hotseat_watch_wanted(config), handicap=handicap,
+                               person_board=hotseat_person_board_wanted(config))
         if quick_deals:
             text = hotseat_quick_deals_modinfo(text)
         if config.get("RequireHarness"):

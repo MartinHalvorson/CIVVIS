@@ -184,8 +184,28 @@ fn only_one_idle_trader_reserves_each_missing_market() {
     let mut second = copy_order(&orders[0]);
     second.subject = Some(1001);
     orders.push(second);
+    let mut bought_first = copy_orders(&orders);
     assert_eq!(apply(&ai, &g, &units, &BTreeSet::new(), &mut orders), 1);
     assert_eq!(orders[1].verb.as_deref(), Some("TRADE_ROUTE"));
+
+    let mut state = civvis::mirror::StateSnapshot::default();
+    state.seat.moves_at_turn_start = true;
+    for (id, moves) in [(1000, 0.0), (1001, 2.0)] {
+        state.units.push(civvis::mirror::StateUnit {
+            id,
+            kind: "UNIT_TRADER".into(),
+            moves,
+            ..Default::default()
+        });
+    }
+    assert_eq!(
+        prepare(&ai, &g, &units, &BTreeSet::new(), &mut bought_first, &state),
+        (1, 1)
+    );
+    assert_eq!(bought_first.len(), 1);
+    assert_eq!(bought_first[0].subject, Some(1001));
+    assert_eq!(bought_first[0].verb.as_deref(), Some("TELEPORT_TO_CITY"));
+    assert_eq!(bought_first[0].pos, orders[0].pos);
 }
 
 #[test]
@@ -244,4 +264,83 @@ fn transfer_verification_needs_the_trader_at_an_owned_city() {
     assert!(matches!(check(&after), Verdict::Failed(_)));
     after.units.clear();
     assert!(matches!(check(&after), Verdict::Failed(_)));
+}
+
+#[test]
+fn science_trader_relocates_to_active_spaceport_city() {
+    let (_, mut g, units, mut orders, uid, origin, spaceport_city, dest) = fixture();
+    g.players[0].techs.insert(Name::new("rocketry"));
+    g.players[0].civics.insert(Name::new("foreign_trade"));
+    g.players[0].gold = 500.0;
+    g.players[0].gold_per_turn = 10.0;
+    Arc::make_mut(&mut g.observed_city_yield_adjustments).insert(
+        spaceport_city,
+        Yields {
+            production: 40.0,
+            ..Default::default()
+        },
+    );
+    let pad_pos = g.cities[&spaceport_city]
+        .owned_tiles
+        .iter()
+        .copied()
+        .find(|pos| *pos != g.cities[&spaceport_city].pos)
+        .unwrap();
+    g.map.tiles.get_mut(&pad_pos).unwrap().district = Some(Name::new("spaceport"));
+    g.cities
+        .get_mut(&spaceport_city)
+        .unwrap()
+        .districts
+        .insert(Name::new("spaceport"), pad_pos);
+    g.apply(
+        0,
+        &Action::Produce {
+            city: spaceport_city,
+            item: civvis::game::Item::Project {
+                project: Name::new("launch_earth_satellite"),
+            },
+        },
+    )
+    .unwrap();
+    Arc::make_mut(&mut g.observed_route_options).clear();
+    Arc::make_mut(&mut g.observed_route_options).insert(
+        (origin, dest),
+        Yields {
+            gold: 4.0,
+            ..Default::default()
+        },
+    );
+    Arc::make_mut(&mut g.observed_route_options).insert(
+        (spaceport_city, origin),
+        Yields {
+            production: 8.0,
+            food: 4.0,
+            ..Default::default()
+        },
+    );
+    orders[0].pos = Some(axial_to_offset(
+        g.cities[&dest].pos.0,
+        g.cities[&dest].pos.1,
+    ));
+
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.enable_trade_production_to_launch();
+    assert_eq!(apply(&ai, &g, &units, &BTreeSet::new(), &mut orders), 1);
+    assert_eq!(orders[0].verb.as_deref(), Some("TELEPORT_TO_CITY"));
+    assert_eq!(
+        orders[0].pos,
+        Some(axial_to_offset(
+            g.cities[&spaceport_city].pos.0,
+            g.cities[&spaceport_city].pos.1
+        ))
+    );
+
+    // Once the Trader is already standing in the Spaceport city, no transfer is needed.
+    g.units.get_mut(&uid).unwrap().pos = g.cities[&spaceport_city].pos;
+    orders[0].verb = Some("TRADE_ROUTE".into());
+    orders[0].pos = Some(axial_to_offset(
+        g.cities[&origin].pos.0,
+        g.cities[&origin].pos.1,
+    ));
+    assert_eq!(apply(&ai, &g, &units, &BTreeSet::new(), &mut orders), 0);
 }

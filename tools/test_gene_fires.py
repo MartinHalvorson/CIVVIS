@@ -12,6 +12,7 @@ is read as *never fired* rather than as a measurement, and that a waiver cannot
 outlive the reason it was written for.
 """
 
+import contextlib
 import json
 import copy
 import hashlib
@@ -192,18 +193,23 @@ class CapturedActionPairs(unittest.TestCase):
         return {"complete": True, "reads": [{"complete": True, "bytes": 123,
                 "sha256": "a" * 64, "arms": [off, on]}]}
 
-    def evidence(self, record, artifact_change=None, corrupt=False):
+    def evidence(self, record, artifact_change=None, corrupt=False, then=()):
+        """What the screens say of `record`, and of the records `then` that
+        the same screen names after it."""
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             archive = root / "raw.tar.xz"
-            raw = json.dumps(record).encode()
+            records = {"result.json": record}
+            records.update((f"then-{place}.json", later) for place, later in enumerate(then))
             with tarfile.open(archive, "w:xz") as tar:
-                info = tarfile.TarInfo("result.json")
-                info.size = len(raw)
-                tar.addfile(info, io.BytesIO(raw))
+                for name, each in records.items():
+                    raw = json.dumps(each).encode()
+                    info = tarfile.TarInfo(name)
+                    info.size = len(raw)
+                    tar.addfile(info, io.BytesIO(raw))
             artifact = {"kind": "captured_native_action_pairs_v1", "tag": "new",
                         "archive": {"path": "raw.tar.xz", "sha256": hashlib.sha256(archive.read_bytes()).hexdigest()},
-                        "members": ["result.json"]}
+                        "members": list(records)}
             if artifact_change:
                 artifact_change(artifact)
             screens = root / "screens"
@@ -252,6 +258,199 @@ class CapturedActionPairs(unittest.TestCase):
     def test_missing_member_fails_closed(self):
         with self.assertRaises(SystemExit):
             self.evidence(self.record(), lambda a: a.update(members=["missing.json"]))
+
+    def unchanged(self):
+        record = self.record()
+        record["reads"][0]["arms"][1]["payload"] = copy.deepcopy(record["reads"][0]["arms"][0]["payload"])
+        return record
+
+    def test_every_member_the_screen_names_is_judged_and_not_the_first_alone(self):
+        self.assertNotIn("new", self.evidence(self.unchanged(), then=[self.unchanged()])[0])
+        self.assertIn("new", self.evidence(self.unchanged(), then=[self.unchanged(), self.record()])[0])
+
+    def test_bad_controls_in_a_later_member_fail_closed_too(self):
+        bad = self.record()
+        bad["reads"][0]["arms"][1].update(exit=1)
+        with self.assertRaises(SystemExit):
+            self.evidence(self.record(), then=[self.record(), bad])
+
+
+class TheArchiveIsReadOnce(unittest.TestCase):
+    """`archive_members`: the members a screen names, from one walk of the
+    archive, and the same ones `getmember` would have given."""
+
+    def archive(self, *members, mode="w:xz"):
+        """A tar archive of `(name, content)` in this order. Content that is
+        one of `NOT_FILES` makes a member of that kind and not a regular file."""
+        made = io.BytesIO()
+        with tarfile.open(fileobj=made, mode=mode) as tar:
+            for name, content in members:
+                info = tarfile.TarInfo(name)
+                if content in self.NOT_FILES:
+                    info.type = content
+                    tar.addfile(info)
+                else:
+                    info.size = len(content)
+                    tar.addfile(info, io.BytesIO(content))
+        return made.getvalue()
+
+    NOT_FILES = (tarfile.DIRTYPE, tarfile.SYMTYPE, tarfile.FIFOTYPE)
+
+    FILLER = ("big.bin", b"\0" * 300_000)
+
+    def test_the_named_members_come_back_under_their_names(self):
+        raw = self.archive(("a.json", b"A"), self.FILLER, ("b.json", b"B"), ("c.json", b"C"))
+        self.assertEqual(gene_fires.archive_members(raw, ["a.json", "c.json"]),
+                         {"a.json": b"A", "c.json": b"C"})
+
+    def test_the_order_asked_for_is_the_order_given_whatever_the_archives(self):
+        raw = self.archive(("a.json", b"A"), self.FILLER, ("b.json", b"B"), ("c.json", b"C"))
+        self.assertEqual(list(gene_fires.archive_members(raw, ["c.json", "a.json", "b.json"])),
+                         ["c.json", "a.json", "b.json"])
+
+    def test_every_compression_the_archives_use_is_read(self):
+        for mode in ("w:xz", "w:gz", "w:bz2", "w:"):
+            with self.subTest(mode=mode):
+                raw = self.archive(self.FILLER, ("a.json", b"A"), mode=mode)
+                self.assertEqual(gene_fires.archive_members(raw, ["a.json"]), {"a.json": b"A"})
+
+    def test_the_last_member_of_a_name_is_the_one_as_getmember_had_it(self):
+        raw = self.archive(("a.json", b"first"), self.FILLER, ("a.json", b"last"))
+        with tarfile.open(fileobj=io.BytesIO(raw), mode="r:*") as tar:
+            before = tar.extractfile(tar.getmember("a.json")).read()
+        self.assertEqual(before, b"last")
+        self.assertEqual(gene_fires.archive_members(raw, ["a.json"]), {"a.json": b"last"})
+
+    def test_a_name_the_archive_does_not_hold_is_a_missing_key(self):
+        raw = self.archive(("a.json", b"A"))
+        with self.assertRaisesRegex(KeyError, "filename 'b.json' not found"):
+            gene_fires.archive_members(raw, ["a.json", "b.json"])
+
+    def test_a_member_that_is_not_a_regular_file_is_refused(self):
+        for kind in self.NOT_FILES:
+            with self.subTest(kind=kind):
+                raw = self.archive(("a.json", kind))
+                with self.assertRaises(ValueError):
+                    gene_fires.archive_members(raw, ["a.json"])
+
+    def test_it_is_the_last_member_of_the_name_that_must_be_a_file(self):
+        raw = self.archive(("a.json", tarfile.DIRTYPE), ("a.json", b"a file after all"))
+        self.assertEqual(gene_fires.archive_members(raw, ["a.json"]), {"a.json": b"a file after all"})
+        raw = self.archive(("a.json", b"a file at first"), ("a.json", tarfile.DIRTYPE))
+        with self.assertRaises(ValueError):
+            gene_fires.archive_members(raw, ["a.json"])
+
+    def test_a_member_over_the_limit_is_refused_and_one_at_it_is_read(self):
+        self.assertEqual(gene_fires.MEMBER_LIMIT, 16 * 1024 * 1024)
+        raw = self.archive(("a.json", b"12345678"))
+        with mock.patch.object(gene_fires, "MEMBER_LIMIT", 8):
+            self.assertEqual(gene_fires.archive_members(raw, ["a.json"]), {"a.json": b"12345678"})
+        with mock.patch.object(gene_fires, "MEMBER_LIMIT", 7), self.assertRaises(ValueError):
+            gene_fires.archive_members(raw, ["a.json"])
+
+    def test_a_member_over_the_limit_is_never_read(self):
+        raw = self.archive(("a.json", b"12345678"))
+        with mock.patch.object(gene_fires, "MEMBER_LIMIT", 7), \
+                mock.patch.object(tarfile.TarFile, "extractfile") as read, \
+                self.assertRaises(ValueError):
+            gene_fires.archive_members(raw, ["a.json"])
+        read.assert_not_called()
+
+    def test_a_member_nobody_asked_for_is_never_read(self):
+        raw = self.archive(self.FILLER, ("a.json", b"A"))
+        real = tarfile.TarFile.extractfile
+        read = []
+
+        def extractfile(tar, member):
+            read.append(member.name)
+            return real(tar, member)
+
+        with mock.patch.object(tarfile.TarFile, "extractfile", extractfile):
+            gene_fires.archive_members(raw, ["a.json"])
+        self.assertEqual(read, ["a.json"])
+
+    def test_the_archive_is_walked_and_not_asked_for_members_by_name(self):
+        """`getmember` lists the whole archive first, which leaves every
+        member behind the place the decompressor has reached."""
+        raw = self.archive(("a.json", b"A"), self.FILLER, ("b.json", b"B"))
+        with mock.patch.object(tarfile.TarFile, "getmember", side_effect=AssertionError("by name")), \
+                mock.patch.object(tarfile.TarFile, "getmembers", side_effect=AssertionError("listed")), \
+                mock.patch.object(tarfile.TarFile, "getnames", side_effect=AssertionError("listed")):
+            self.assertEqual(gene_fires.archive_members(raw, ["b.json", "a.json"]),
+                             {"b.json": b"B", "a.json": b"A"})
+
+    def test_the_decompressor_is_never_sent_back_to_the_start(self):
+        """The whole point. A member asked for out of the archive's order is
+        still read in the one walk."""
+        import lzma
+
+        raw = self.archive(("a.json", b"A"), self.FILLER, ("b.json", b"B"), self.FILLER, ("c.json", b"C"))
+        real = lzma.LZMAFile.seek
+        rewinds = []
+
+        def seek(stream, offset, whence=io.SEEK_SET):
+            if whence == io.SEEK_SET and offset < stream.tell():
+                rewinds.append((stream.tell(), offset))
+            return real(stream, offset, whence)
+
+        with mock.patch.object(lzma.LZMAFile, "seek", seek):
+            gene_fires.archive_members(raw, ["c.json", "a.json", "b.json"])
+        self.assertEqual(rewinds, [])
+        # And the reading it replaces did rewind, so the spy sees what it is for.
+        with mock.patch.object(lzma.LZMAFile, "seek", seek), \
+                tarfile.open(fileobj=io.BytesIO(raw), mode="r:*") as tar:
+            for name in ("c.json", "a.json", "b.json"):
+                tar.extractfile(tar.getmember(name)).read()
+        self.assertTrue(rewinds)
+
+    def test_it_is_not_the_mode_that_passes_over_members_in_python(self):
+        """`r|*` reads one pass too, and took 36 CPU seconds over an archive
+        this reads in one: see `archive_members`."""
+        raw = self.archive(("a.json", b"A"))
+        with mock.patch.object(tarfile, "open", wraps=tarfile.open) as opened:
+            gene_fires.archive_members(raw, ["a.json"])
+        self.assertEqual(opened.call_args.kwargs["mode"], "r:*")
+
+    def test_a_damaged_archive_is_invalid_evidence_and_not_a_traceback(self):
+        """One byte wrong, anywhere, under a screen whose hash agrees with it.
+        The decompressor's own error is not one of tarfile's, and it is the
+        error most of an archive's bytes give."""
+        import lzma
+
+        whole = self.archive(("big.bin", bytes(range(256)) * 2000), ("result.json", b"{}"))
+        errors = set()
+        for at in range(len(whole)):
+            damaged = bytearray(whole)
+            damaged[at] ^= 0xFF
+            damaged = bytes(damaged)
+            try:
+                gene_fires.archive_members(damaged, ["result.json"])
+            except Exception as error:  # noqa: BLE001 - which ones is the question
+                errors.add(type(error))
+            with TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                (root / "raw.tar.xz").write_bytes(damaged)
+                artifact = {"kind": "captured_native_action_pairs_v1", "tag": "new",
+                            "archive": {"path": "raw.tar.xz", "sha256": hashlib.sha256(damaged).hexdigest()},
+                            "members": ["result.json"]}
+                with mock.patch.object(gene_fires, "ROOT", root), \
+                        self.assertRaisesRegex(SystemExit, "invalid captured action-pair evidence"):
+                    gene_fires.captured_action_pair_fired(artifact)
+        self.assertIn(lzma.LZMAError, errors, "no byte of the archive reached the decompressor damaged")
+
+    def test_a_truncated_archive_is_invalid_evidence_and_not_a_traceback(self):
+        whole = self.archive(self.FILLER, ("result.json", b"{}"))
+        for cut in (len(whole) // 2, len(whole) - 8, 40):
+            with self.subTest(cut=cut), TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                (root / "raw.tar.xz").write_bytes(whole[:cut])
+                artifact = {"kind": "captured_native_action_pairs_v1", "tag": "new",
+                            "archive": {"path": "raw.tar.xz",
+                                        "sha256": hashlib.sha256(whole[:cut]).hexdigest()},
+                            "members": ["result.json"]}
+                with mock.patch.object(gene_fires, "ROOT", root), \
+                        self.assertRaisesRegex(SystemExit, "invalid captured action-pair evidence"):
+                    gene_fires.captured_action_pair_fired(artifact)
 
 
 class Waivers(unittest.TestCase):
@@ -309,13 +508,82 @@ class PruningProvenWaivers(unittest.TestCase):
             self.assertEqual(waivers.read_text(encoding="utf-8"), '{"waivers": {"a": "b"}}')
 
 
+def the_ratchet_run(*argv):
+    """Run the ratchet as CI does. Returns its verdict and what it said that
+    bears on it: each failure with its remedy first, then its count and the
+    genes and waivers it named.
+
+    ⚠ The verdict alone is `1 != 0`, and that was all a red run showed: the
+    gene and the command to run were printed somewhere else in the log. This
+    test failed on four branches on 2026-12-13, and each had to go and find
+    them. The zero-width rows the tool lists after those are a report, not a
+    failure, and are left out so that what failed is not buried under them.
+    """
+    printed, complained = io.StringIO(), io.StringIO()
+    with mock.patch("sys.argv", ["gene_fires.py", *argv]), \
+            contextlib.redirect_stdout(printed), contextlib.redirect_stderr(complained):
+        verdict = gene_fires.main()
+    said = complained.getvalue().splitlines()
+    for line in printed.getvalue().splitlines():
+        if "zero-width screen rows" in line:
+            break
+        said.append(line)
+    return verdict, "\n".join(said)
+
+
 class TheRatchet(unittest.TestCase):
     def test_the_ratchet_is_green_now(self):
         """The guard runs in the change that adds it. See the module docstring."""
         self.assertEqual(gene_fires.main.__module__, "gene_fires")
-        with mock.patch("sys.argv", ["gene_fires.py", "--max", "0"]):
-            self.assertEqual(gene_fires.main(), 0,
-                             "the repository does not satisfy its own ratchet")
+        verdict, said = the_ratchet_run("--max", "0")
+        self.assertEqual(verdict, 0, "the repository does not satisfy its own ratchet:\n" + said)
+
+    def test_a_failed_ratchet_says_what_failed_it_and_what_to_run(self):
+        found = {"genes": 3, "proven": ["a"], "waived": ["old"], "unproven": ["brand-new-gene"],
+                 "stale_waivers": [("old", "a committed screen now proves it")],
+                 "reasonless_waivers": ["terse"],
+                 "zero_width_rows": [("fires/never.json", "never-fired")]}
+        with mock.patch.object(gene_fires, "survey", return_value=found):
+            verdict, said = the_ratchet_run("--max", "0")
+        self.assertEqual(verdict, 1)
+        lines = said.splitlines()
+        # The remedies lead: a reader of a cut-short message still gets them.
+        self.assertEqual([line[:5] for line in lines[:3]], ["FAIL:"] * 3)
+        self.assertIn("gene_screen --genes <tag> --games 6", lines[0])
+        self.assertIn("must be deleted", lines[1])
+        self.assertIn("`python3 tools/gene_fires.py --prune-proven`", lines[1])
+        self.assertIn("give no reason", lines[2])
+        self.assertEqual(lines[3], "3 genes in the tables, 1 shown to fire, 1 waived, 1 with neither")
+        self.assertEqual([line.split()[0] for line in lines[4:]], ["brand-new-gene", "stale", "waiver"])
+        self.assertIn("stale waiver old", lines[5])
+        self.assertIn("a committed screen now proves it", lines[5])
+        self.assertTrue(lines[6].endswith("terse"))
+        self.assertNotIn("never-fired", said)
+        self.assertNotIn("zero-width", said)
+
+    def test_the_red_test_itself_carries_all_of_that(self):
+        """What a red run shows is this test's failure and nothing else of
+        the file, so the explanation has to be in it."""
+        found = {"genes": 2, "proven": ["a"], "waived": [], "unproven": ["brand-new-gene"],
+                 "stale_waivers": [], "reasonless_waivers": [], "zero_width_rows": []}
+        result = unittest.TestResult()
+        with mock.patch.object(gene_fires, "survey", return_value=found):
+            TheRatchet("test_the_ratchet_is_green_now").run(result)
+        self.assertEqual((len(result.failures), len(result.errors)), (1, 0))
+        failure = result.failures[0][1]
+        self.assertIn("the repository does not satisfy its own ratchet:\nFAIL: 1 genes have no evidence", failure)
+        self.assertIn("gene_screen --genes <tag> --games 6", failure)
+        self.assertIn("\n  brand-new-gene ", failure)
+
+    def test_a_green_ratchet_prints_nothing_into_the_run(self):
+        found = {"genes": 1, "proven": ["a"], "waived": [], "unproven": [], "stale_waivers": [],
+                 "reasonless_waivers": [], "zero_width_rows": []}
+        printed = io.StringIO()
+        with mock.patch.object(gene_fires, "survey", return_value=found), \
+                contextlib.redirect_stdout(printed), contextlib.redirect_stderr(printed):
+            verdict, said = the_ratchet_run("--max", "0")
+        self.assertEqual((verdict, said, printed.getvalue()),
+                         (0, "1 genes in the tables, 1 shown to fire, 0 waived, 0 with neither", ""))
 
     def test_an_unproven_gene_fails_the_ratchet(self):
         with mock.patch.object(gene_fires, "waivers", dict):

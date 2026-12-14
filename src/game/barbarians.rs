@@ -11,10 +11,15 @@
 //! methods stay public; the code is otherwise unchanged.
 
 use super::*;
-use crate::shared_sort::SharedSort;
 
 /// `TRIBE_CAVALRY`'s `ResourceRange` in `Barbarians.xml`.
 const BARBARIAN_CAVALRY_RESOURCE_RANGE: i32 = 3;
+
+/// Shipped `BARBARIAN_TECH_PERCENT`
+/// (`Base/Assets/Gameplay/Data/GlobalParameters.xml:68`,
+/// `<Replace Name="BARBARIAN_TECH_PERCENT" Value="50" />`): the share of the
+/// major civilizations that must know a technology before the Barbarians do.
+const BARBARIAN_TECH_PERCENT: usize = 50;
 
 /// The three `BarbarianTribes` rows in `Base/Assets/Gameplay/Data/Barbarians.xml`.
 /// A camp's tribe fixes which unit classes it raises.
@@ -259,6 +264,11 @@ impl Game {
                 continue;
             };
             self.barb_scout_homes.insert(unit, home);
+            if let Some(prize) = self.barbarian_scout_prize(unit) {
+                self.relocate(unit, prize);
+                self.resolve_entered_units(unit, prize);
+                continue;
+            }
             // A reported target is one raid, not a permanent alarm. The Scout
             // waits beside its camp while that party is raised, then goes back
             // out after the alert has expired. Without this hold it could see
@@ -358,6 +368,68 @@ impl Game {
         }
     }
 
+    /// ★ A BARBARIAN SCOUT TAKES THE WALKER BESIDE IT (2026-12-14).
+    ///
+    /// The scout phase moves its recon by `relocate`, which has no capture
+    /// hook, so a native barbarian scout walked past an undefended Settler
+    /// standing next to it. Civilization VI's do not: run
+    /// civvis-20260828T122324Z shows a barbarian scout standing on our
+    /// captured Settler at (46,25) on t22 and taking three more by t35, six of
+    /// that day's twenty-four captures; the live ledger still files 5 of its
+    /// 152 Deity captures since 2026-12-01 under `barbarian-scout`
+    /// (`tools/civ6_settler_captures.py`). The live seat already prices a
+    /// scout as a capture threat (`live-barbarian-scouts-capture`, a
+    /// host-only gene on in every native seat), so on the Deity proxy that
+    /// gene paid for caution against a threat the simulator never carried
+    /// out: in 203 games withholding it gave the measured seat +0.87 pp of
+    /// score share (z 2.7) and 1.3 more cities.
+    ///
+    /// The tile beside the scout holding an undefended Settler (first) or
+    /// Builder of a non-barbarian player, on passable land and not a city, in
+    /// coordinate order among equals. Undefended: no military unit of another
+    /// player stands on it, which is what `resolve_entered_units` takes.
+    /// Unconditional: a simulator gap, not a strategy (operator 2026-12-13,
+    /// "we very much want the simulator to reflect live games").
+    fn barbarian_scout_prize(&self, unit: u32) -> Option<Pos> {
+        let scout = self.units.get(&unit)?;
+        let owner = scout.owner;
+        self.nbrs(scout.pos)
+            .into_iter()
+            .filter(|tile| {
+                self.city_at(*tile).is_none()
+                    && self
+                        .map
+                        .get(*tile)
+                        .is_some_and(|t| self.rules.is_passable(t) && !self.rules.is_water(t))
+            })
+            .filter_map(|tile| {
+                let here = self.unit_ids_at(tile);
+                let guarded = here.iter().any(|id| {
+                    let other = &self.units[id];
+                    other.owner != owner && self.rules.units[other.kind].class == "military"
+                });
+                if guarded {
+                    return None;
+                }
+                here.iter()
+                    .filter_map(|id| {
+                        let other = &self.units[id];
+                        if other.owner == owner || self.players[other.owner].is_barbarian {
+                            return None;
+                        }
+                        match other.kind.as_str() {
+                            "settler" => Some(0),
+                            "builder" => Some(1),
+                            _ => None,
+                        }
+                    })
+                    .min()
+                    .map(|rank| (rank, tile))
+            })
+            .min()
+            .map(|(_, tile)| tile)
+    }
+
     /// Which tribe a camp belongs to. A camp the coastal roll made naval is
     /// `TRIBE_NAVAL`; otherwise `TRIBE_CAVALRY`'s `RequiredResource` decides:
     /// Horses within `ResourceRange`. Live games bear it out: of the Barbarian
@@ -416,33 +488,62 @@ impl Game {
         }
     }
 
-    /// What a tribe can field in one role. The shipped rule on technology:
-    /// Barbarians fight with half the leading civilization's
-    /// (BARBARIAN_TECH_PERCENT). Rank the tech tree the way research walks it
-    /// and take what the first half of the leader's tech count unlocks. The
-    /// two `UNIT_BARBARIAN_*` riders are nobody else's to build, and a Galley
+    /// The technologies the Barbarians fight with.
+    ///
+    /// The shipped rule: a technology is theirs once `BARBARIAN_TECH_PERCENT`
+    /// of the major civilizations know it (`GlobalParameters.xml:68`,
+    /// Value 50), so on a six-major board they learn it with the third major.
+    /// Read on 90 live Deity games (2026-12-13,
+    /// `tools/civ6_barbarian_field.py`): of 392 Barbarian units first sighted
+    /// on a turn when every major's technologies were on the row, 387 (98.7%)
+    /// needed a technology three or more of the six majors knew, and 326
+    /// (83%) one that four knew. Until that reading this took the first half,
+    /// in research order, of the *leading* major's technology count, which
+    /// admits 83 of the same 392 (21%): a live camp fields Men-at-Arms and
+    /// Crossbowmen by Online turn 50-74 and that rule was still on Swordsmen
+    /// at turn 100.
+    ///
+    /// Dead majors, city-states, the Free Cities and the Barbarians themselves
+    /// are not counted. With no major left alive nothing is known by this
+    /// half of the rule.
+    ///
+    /// The other half is the barbarian rung's field clock
+    /// (`DifficultySpec::barb_field_techs`): the Barbarians of a Deity table
+    /// know what half of five Deity AIs know by that turn, whoever sits at
+    /// this board. The clock is in Online turns; a slower speed reaches each
+    /// entry proportionally later (`GameSpeed::cost_percent`).
+    pub(crate) fn barbarian_known_techs(&self) -> BTreeSet<&'static str> {
+        let majors: Vec<&Player> = self
+            .players
+            .iter()
+            .filter(|p| p.alive && !p.is_minor && !p.is_barbarian)
+            .collect();
+        let field = &self.barbarian_spec().barb_field_techs;
+        let online_turn = self.turn * 50 / self.game_speed.cost_percent().max(1);
+        self.rules
+            .techs
+            .iter()
+            .filter(|(name, _)| {
+                let knowers = majors.iter().filter(|p| p.techs.contains(*name)).count();
+                (knowers > 0 && knowers * 100 >= majors.len() * BARBARIAN_TECH_PERCENT)
+                    || field
+                        .get(name.as_str())
+                        .is_some_and(|turn| *turn <= online_turn)
+            })
+            .map(|(name, _)| name.as_str())
+            .collect()
+    }
+
+    /// What a tribe can field in one role: the units of its classes whose
+    /// technology the Barbarians know (`barbarian_known_techs`). The two
+    /// `UNIT_BARBARIAN_*` riders are nobody else's to build, and a Galley
     /// is always eligible, even before any major has researched Sailing.
     pub(crate) fn barbarian_tribe_pool(
         &self,
         tribe: BarbarianTribe,
         role: BarbarianRole,
     ) -> Vec<Name> {
-        let leader_techs = self
-            .players
-            .iter()
-            .filter(|p| !p.is_minor)
-            .map(|p| p.techs.len())
-            .max()
-            .unwrap_or(0);
-        let mut ranked: Vec<(&Name, &crate::rules::TechSpec)> = self.rules.techs.iter().collect();
-        ranked.sort_by_shared(|a, b| {
-            (a.1.era, a.1.cost as i64, a.0).cmp(&(b.1.era, b.1.cost as i64, b.0))
-        });
-        let known: BTreeSet<&str> = ranked
-            .iter()
-            .take(leader_techs * 50 / 100)
-            .map(|(name, _)| name.as_str())
-            .collect();
+        let known = self.barbarian_known_techs();
         self.rules
             .units
             .iter()

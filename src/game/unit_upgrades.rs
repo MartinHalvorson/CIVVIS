@@ -79,7 +79,7 @@ impl Game {
             .units
             .get_interned(kind)
             .and_then(|spec| spec.obsolete_tech)
-            .is_some_and(|tech| self.players[pid].techs.contains(&tech))
+            .is_some_and(|tech| self.has_tech(pid, tech))
         {
             return true;
         }
@@ -171,11 +171,12 @@ impl Game {
     ) -> Option<(f64, f64)> {
         let kind = kind.as_name();
         let target = target.as_name();
-        let generic = self.rules.units.get_interned(kind)?.upgrade_to?;
+        let source = self.rules.units.get_interned(kind)?;
+        let generic = source.upgrade_to?;
         if self.player_unit_replacement(pid, generic) != target {
             return None;
         }
-        let from = self.rules.units.get_interned(kind)?.cost;
+        let from = source.cost;
         let spec = self.rules.units.get_interned(target)?;
         // BASE + NET_PRODUCTION_PERCENT / 100 * GOLD_EQUIVALENT * max(0, dProd).
         // The host differences two already speed-scaled Production costs and
@@ -190,8 +191,17 @@ impl Game {
             _ => 3.0,
         };
         let gold = self.game_speed.scale(Self::UPGRADE_BASE_COST + net) * bodies;
-        let (gold, resources) = self.upgrade_costs(pid, gold, spec.resource_cost * bodies);
-        Some((self.upgrade_bill_floor(gold), resources))
+        // UnitPanel_Expansion2.lua reads GetUpgradeResourceCost. The
+        // material already supplied carries through a same-resource
+        // upgrade, even when the new type costs more to build from scratch
+        // (civvis-t11-20261211T050021Z, turn 132, Tagma to Cuirassier).
+        let material = if source.requires_resource == spec.requires_resource {
+            0.0
+        } else {
+            self.unit_resource_base_cost(spec) * bodies
+        };
+        let (gold, resources) = self.upgrade_costs(pid, gold, material);
+        Some((self.upgrade_bill_floor(gold), resources.ceil()))
     }
 
     /// The last two steps of `GetUpgradeCost`, which run *after* the formation

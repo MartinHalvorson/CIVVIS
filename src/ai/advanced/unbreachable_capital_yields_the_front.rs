@@ -75,7 +75,9 @@ impl AdvancedAi {
             return None;
         }
         let reading = self.breakers_matched_to_walls(g, pid, capital_id)?;
-        if reading.ask.is_some() {
+        if reading.ask.is_some()
+            || self.wing_can_breach_capital(g, pid, capital_id, reading.target_turns)
+        {
             return None;
         }
         let eligible = |city: &City| {

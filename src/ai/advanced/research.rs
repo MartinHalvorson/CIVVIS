@@ -1238,8 +1238,8 @@ impl AdvancedAi {
             // a capital warning, when the priority ladder agrees.
             let pick = pick.filter(|tech| {
                 g.players[pid].research.is_none()
-                    || (revealed_launch_switch == Some(tech.as_str())
-                        && forced_goal == Some(tech.as_str()))
+                    || revealed_launch_switch
+                        .is_some_and(|(goal, step)| forced_goal == Some(goal) && *tech == step)
                     || (walls_switch == Some(tech.as_str()) && forced_goal == Some(tech.as_str()))
                     || (archers_switch.as_deref() == Some(tech.as_str())
                         && forced_goal == Some(tech.as_str()))

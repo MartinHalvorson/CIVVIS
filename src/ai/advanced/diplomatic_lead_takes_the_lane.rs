@@ -125,6 +125,9 @@ impl AdvancedAi {
                "Taking the Diplomatic lane from {}", target.as_str();
                "diplomatic-lead-takes-the-lane: {ours} Diplomatic Victory Points against the next rival's {best_rival}, and the {} lane trails the field",
                target.as_str());
+        // Read by `handed-lane-keeps-the-competition`
+        // (`advanced/diplo_competition_claim.rs`); nothing else reads it.
+        self.took_the_diplomatic_lane = true;
         self.retarget(VictoryTarget::Diplomacy);
     }
 }

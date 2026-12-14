@@ -7,7 +7,21 @@ use civvis::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 
-pub(super) fn apply(
+/// Count held orders and origin changes, in that order. A spent Trader
+/// cannot change cities or reserve a market ahead of one that can move.
+pub(super) fn prepare(
+    ai: &AdvancedAi,
+    game: &Game,
+    native_units: &BTreeMap<i64, u32>,
+    busy: &BTreeSet<i64>,
+    orders: &mut Vec<Order>,
+    state: &civvis::mirror::StateSnapshot,
+) -> (usize, usize) {
+    let held = super::spent_traders::hold_routes(orders, state);
+    (held, apply(ai, game, native_units, busy, orders))
+}
+
+fn apply(
     ai: &AdvancedAi,
     game: &Game,
     native_units: &BTreeMap<i64, u32>,
@@ -39,6 +53,11 @@ pub(super) fn apply(
             let (q, r) = game.cities[&origin].pos;
             order.pos = Some(axial_to_offset(q, r));
             covered.insert(owner); // Do not send two idle Traders to the same missing market.
+            transfers += 1;
+        } else if let Some(origin) = ai.native_science_trade_origin(game, 0, unit, destination) {
+            order.verb = Some("TELEPORT_TO_CITY".into());
+            let (q, r) = game.cities[&origin].pos;
+            order.pos = Some(axial_to_offset(q, r));
             transfers += 1;
         } else {
             covered.insert(game.cities[&destination].owner);

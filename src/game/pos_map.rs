@@ -27,13 +27,17 @@ impl CityIndex {
     #[inline]
     pub(crate) fn get(&self, grid: &crate::world::TileGrid, pos: crate::Pos) -> Option<u32> {
         match grid.index_of(pos) {
-            Some(index) => self
-                .slots
-                .get(index)
-                .copied()
-                .filter(|city| *city != Self::NONE),
+            Some(index) => self.get_index(index),
             None => self.off_grid.get(&pos).copied(),
         }
+    }
+
+    #[inline]
+    pub(super) fn get_index(&self, index: usize) -> Option<u32> {
+        self.slots
+            .get(index)
+            .copied()
+            .filter(|city| *city != Self::NONE)
     }
 
     pub(crate) fn insert(&mut self, grid: &crate::world::TileGrid, pos: crate::Pos, city: u32) {
@@ -108,25 +112,66 @@ impl super::Game {
 ///
 /// `unit_ids_at` is asked for every neighbour of every tile a movement flood,
 /// zone-of-control test or combat reach expands; hashed it was still near 3%
-/// of a late site game. The lists sit in a vector indexed the way the grid
-/// indexes its tiles, shared between the game's speculative clones until one
-/// of them moves, places or removes a unit, which copies it once. A position
-/// the grid has no index for is kept by position, so every position answers
-/// exactly the units put there and not taken away, in the order they came.
+/// of a late site game. Over 99% of occupied tiles hold a single unit, so each
+/// grid slot stores either [`Self::EMPTY`], a single unit id inline, or an
+/// index into [`Self::stacked`] (flagged by [`Self::STACK_BIT`]). That keeps
+/// the per-tile table a flat `Vec<u32>` (6x smaller than `Vec<Vec<u32>>`) and
+/// avoids hundreds of per-tile heap allocations whenever a speculative clone
+/// detaches `slots` to move or remove a unit. A position the grid has no index
+/// for is kept by position, so every position answers exactly the units put
+/// there and not taken away, in the order they came.
 #[derive(Clone, Default)]
 pub(crate) struct UnitIndex {
-    /// By `TileGrid::index_of`: the units on that tile.
-    slots: std::sync::Arc<Vec<Vec<u32>>>,
+    /// By `TileGrid::index_of`: `EMPTY`, an inline unit id (`< STACK_BIT`), or
+    /// `STACK_BIT | stack_idx` pointing into `stacked`.
+    slots: std::sync::Arc<Vec<u32>>,
+    /// Backing lists for tiles holding two or more units (or a unit whose id
+    /// has `STACK_BIT` set). Freed entries are left empty for reuse.
+    stacked: std::sync::Arc<Vec<Vec<u32>>>,
     /// Units on positions the grid has no index for.
     off_grid: PosMap<Vec<u32>>,
 }
 
 impl UnitIndex {
+    const EMPTY: u32 = u32::MAX;
+    const STACK_BIT: u32 = 1 << 31;
+
     #[inline]
     pub(crate) fn get(&self, grid: &crate::world::TileGrid, pos: crate::Pos) -> &[u32] {
         match grid.index_of(pos) {
-            Some(index) => self.slots.get(index).map_or(&[], Vec::as_slice),
+            Some(index) => self.get_index(index),
             None => self.off_grid.get(&pos).map_or(&[], Vec::as_slice),
+        }
+    }
+
+    #[inline]
+    pub(super) fn get_index(&self, index: usize) -> &[u32] {
+        match self.slots.get(index) {
+            None => &[],
+            Some(&slot) if slot == Self::EMPTY => &[],
+            Some(slot) if *slot & Self::STACK_BIT == 0 => std::slice::from_ref(slot),
+            Some(&slot) => {
+                let stack_idx = (slot & !Self::STACK_BIT) as usize;
+                self.stacked.get(stack_idx).map_or(&[], Vec::as_slice)
+            }
+        }
+    }
+
+    fn alloc_stack(stacked: &mut Vec<Vec<u32>>, initial: &[u32]) -> u32 {
+        if let Some(pos) = stacked.iter().position(Vec::is_empty) {
+            stacked[pos].extend_from_slice(initial);
+            debug_assert!(pos < Self::STACK_BIT as usize);
+            return Self::STACK_BIT | (pos as u32);
+        }
+        let pos = stacked.len();
+        debug_assert!(pos < Self::STACK_BIT as usize);
+        stacked.push(initial.to_vec());
+        Self::STACK_BIT | (pos as u32)
+    }
+
+    fn trim_trailing_empty(stacked: &mut Vec<Vec<u32>>) {
+        while stacked.last().is_some_and(Vec::is_empty) {
+            stacked.pop();
         }
     }
 
@@ -134,11 +179,33 @@ impl UnitIndex {
     pub(crate) fn push(&mut self, grid: &crate::world::TileGrid, pos: crate::Pos, unit: u32) {
         match grid.index_of(pos) {
             Some(index) => {
-                let slots = std::sync::Arc::make_mut(&mut self.slots);
-                if slots.len() <= index {
-                    slots.resize_with(grid.len().max(index + 1), Vec::new);
+                let existing = self.slots.get(index).copied().unwrap_or(Self::EMPTY);
+                if existing == Self::EMPTY {
+                    if unit & Self::STACK_BIT == 0 {
+                        let slots = std::sync::Arc::make_mut(&mut self.slots);
+                        if slots.len() <= index {
+                            slots.resize(grid.len().max(index + 1), Self::EMPTY);
+                        }
+                        slots[index] = unit;
+                    } else {
+                        let tag =
+                            Self::alloc_stack(std::sync::Arc::make_mut(&mut self.stacked), &[unit]);
+                        let slots = std::sync::Arc::make_mut(&mut self.slots);
+                        if slots.len() <= index {
+                            slots.resize(grid.len().max(index + 1), Self::EMPTY);
+                        }
+                        slots[index] = tag;
+                    }
+                } else if existing & Self::STACK_BIT == 0 {
+                    let tag = Self::alloc_stack(
+                        std::sync::Arc::make_mut(&mut self.stacked),
+                        &[existing, unit],
+                    );
+                    std::sync::Arc::make_mut(&mut self.slots)[index] = tag;
+                } else {
+                    let stack_idx = (existing & !Self::STACK_BIT) as usize;
+                    std::sync::Arc::make_mut(&mut self.stacked)[stack_idx].push(unit);
                 }
-                slots[index].push(unit);
             }
             None => self.off_grid.entry(pos).or_default().push(unit),
         }
@@ -148,8 +215,38 @@ impl UnitIndex {
     pub(crate) fn remove(&mut self, grid: &crate::world::TileGrid, pos: crate::Pos, unit: u32) {
         match grid.index_of(pos) {
             Some(index) => {
-                if self.slots.get(index).is_some_and(|ids| ids.contains(&unit)) {
-                    std::sync::Arc::make_mut(&mut self.slots)[index].retain(|id| *id != unit);
+                let Some(&existing) = self.slots.get(index) else {
+                    return;
+                };
+                if existing == Self::EMPTY {
+                    return;
+                }
+                if existing & Self::STACK_BIT == 0 {
+                    if existing == unit {
+                        std::sync::Arc::make_mut(&mut self.slots)[index] = Self::EMPTY;
+                    }
+                } else {
+                    let stack_idx = (existing & !Self::STACK_BIT) as usize;
+                    if !self
+                        .stacked
+                        .get(stack_idx)
+                        .is_some_and(|ids| ids.contains(&unit))
+                    {
+                        return;
+                    }
+                    let stacked = std::sync::Arc::make_mut(&mut self.stacked);
+                    let ids = &mut stacked[stack_idx];
+                    ids.retain(|id| *id != unit);
+                    let demote = match ids.as_slice() {
+                        [] => Some(Self::EMPTY),
+                        [only] if *only & Self::STACK_BIT == 0 => Some(*only),
+                        _ => None,
+                    };
+                    if let Some(replacement) = demote {
+                        ids.clear();
+                        Self::trim_trailing_empty(stacked);
+                        std::sync::Arc::make_mut(&mut self.slots)[index] = replacement;
+                    }
                 }
             }
             None => {
@@ -165,6 +262,7 @@ impl UnitIndex {
 
     pub(crate) fn clear(&mut self) {
         self.slots = std::sync::Arc::default();
+        self.stacked = std::sync::Arc::default();
         self.off_grid.clear();
     }
 }
@@ -272,5 +370,52 @@ mod tests {
         index.clear();
         reference.clear();
         check(&index, &reference);
+    }
+
+    /// Single-unit tiles stay inline with no stack storage; promoting,
+    /// demoting, reusing freed stacks, and handling high-bit unit ids all
+    /// preserve exact order and clone isolation.
+    #[test]
+    fn unit_index_inlines_single_units_and_demotes_stacks() {
+        let grid = crate::world::TileGrid::new(6, 4);
+        let a = (0, 0);
+        let b = (1, 0);
+        let c = (2, 0);
+        let mut index = UnitIndex::default();
+
+        index.push(&grid, a, 10);
+        index.push(&grid, b, 20);
+        assert_eq!(index.get(&grid, a), &[10]);
+        assert_eq!(index.get(&grid, b), &[20]);
+        assert!(index.stacked.is_empty(), "single-unit tiles use no stack");
+
+        // Promoting a tile allocates one stack; cloning isolates it.
+        index.push(&grid, a, 11);
+        index.push(&grid, b, 21);
+        assert_eq!(index.get(&grid, a), &[10, 11]);
+        assert_eq!(index.get(&grid, b), &[20, 21]);
+        assert_eq!(index.stacked.len(), 2);
+
+        let snapshot = index.clone();
+        // Removing back to one unit demotes to inline and trims/reuses stacks.
+        index.remove(&grid, a, 10);
+        assert_eq!(index.get(&grid, a), &[11]);
+        assert_eq!(snapshot.get(&grid, a), &[10, 11]);
+        index.remove(&grid, b, 21);
+        assert_eq!(index.get(&grid, b), &[20]);
+        assert!(index.stacked.is_empty(), "demoted stacks are trimmed");
+
+        // High-bit ids (including u32::MAX) stay valid via the overflow stack.
+        let high_a = UnitIndex::STACK_BIT;
+        let high_b = u32::MAX;
+        index.push(&grid, c, high_a);
+        assert_eq!(index.get(&grid, c), &[high_a]);
+        index.push(&grid, c, high_b);
+        assert_eq!(index.get(&grid, c), &[high_a, high_b]);
+        index.remove(&grid, c, high_a);
+        assert_eq!(index.get(&grid, c), &[high_b]);
+        index.remove(&grid, c, high_b);
+        assert_eq!(index.get(&grid, c), &[] as &[u32]);
+        assert!(index.stacked.is_empty());
     }
 }

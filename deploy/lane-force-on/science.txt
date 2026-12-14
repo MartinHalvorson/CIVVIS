@@ -67,7 +67,7 @@ science-specializes-earlier  # leave the development half at a third of the cloc
 # Campuses: the first Campus of each city, sooner and on better ground.
 campus-above-the-sea  # prefer a legal dry site for a new Campus, keeping placed work and lowland-only offers
 campus-adjacency-threshold-2  # settle sites credited for a Campus plot at Science adjacency 4 or more
-campus-before-the-army-2  # the delegated governor's first Campus and Library ahead of the army floor
+campus-before-the-army-3  # the delegated governor's first Campus, Library, University, and Research Lab ahead of the army floor
 campus-claims-the-free-slot-2  # a city with a free district slot puts a quick Campus at the head of its queue
 
 # Science buildings: Universities and Research Labs, and the Power the Labs need.
@@ -78,6 +78,7 @@ research-tier-premium  # a missing University or Research Lab owed more than a m
 # Research: the techs and Eurekas the space race waits on.
 chemistry-before-the-rocket  # with a University and Rocketry next, Chemistry (the Research Lab) first
 hidden-goal-opens-the-future-tree  # while Smart Materials or Offworld Mission is hidden, research opens the future tree toward it (LASERS lane, #6104)
+revealed-launch-tech-takes-the-slot  # leave a superseded path for the revealed milestone or its last prerequisite (#7458)
 spies-steal-the-lead  # the seat's Spies steal Eurekas from the rivals ahead instead of idling
 
 # Reconnaissance while an uncharted rival is still receptive.

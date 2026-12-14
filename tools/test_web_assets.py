@@ -2035,17 +2035,20 @@ eq(built(deep).filter(i => i > 2)[0], 22, "the list's rows shift every later sea
 const live = plan(100, 0, 320);
 eq(live.w.stale({scrollTop:0, clientHeight:320}), false, "top of a fresh window");
 eq(live.w.stale({scrollTop:15 * 32, clientHeight:320}), true, "two rows from the unbuilt part");
-// The masthead opens on four rows (operator 2026-12-06), in whole rows and
-// never more than its share of the map. Before a table is drawn its chrome
-// is the 50px guess.
-eq(playerHudSeatHeight(100, 900), 178, "four rows and the guessed chrome");
-eq(playerHudSeatHeight(8, 900), 178, "a longer table scrolls past the fourth row");
-// Once the drawn table is read, the fourth row ends at the masthead's edge.
+// The masthead opens on six rows (operator 2026-12-13: all of a six-player
+// world, the top six of a larger one), in whole rows and never more than its
+// share of the map. Before a table is drawn its chrome is the 50px guess.
+eq(playerHudSeatHeight(100, 900), 242, "six rows and the guessed chrome");
+eq(playerHudSeatHeight(8, 900), 242, "a longer table scrolls past the sixth row");
+// Once the drawn table is read, the last row ends at the masthead's edge.
 playerHudChrome = 32;
-eq(playerHudSeatHeight(4, 900), 160, "four seats, no room past the fourth row");
-eq(playerHudSeatHeight(12, 900), 160, "twelve seats open on four rows");
+eq(playerHudSeatHeight(6, 900), 224, "six seats, every one showing, no room past the sixth row");
+eq(playerHudSeatHeight(7, 900), 224, "seven seats open on the top six");
+eq(playerHudSeatHeight(12, 900), 224, "twelve seats open on six rows");
+eq(playerHudSeatHeight(4, 900), 160, "four seats end under the fourth row");
 eq(playerHudSeatHeight(3, 900), 128, "three seats take three rows");
-eq(playerHudSeatHeight(100, 300), 106, "a short map keeps its share, down to the two-seat floor");
+eq(playerHudSeatHeight(6, 500), 192, "a short map keeps its share: five whole rows of the six");
+eq(playerHudSeatHeight(100, 300), 106, "down to the two-seat floor");
 console.log("hud window checks passed");
 """
 
@@ -2384,6 +2387,51 @@ class AHundredSeatMastheadStaysOnItsShare(unittest.TestCase):
             [NODE, "-e", script], capture_output=True, text=True, timeout=60)
         self.assertEqual(done.returncode, 0, done.stderr.strip())
         self.assertIn("hud window checks passed", done.stdout)
+
+
+@unittest.skipUnless(NODE, "no node on this host; CI runners have one")
+class DefeatedCivilizationsStandLast(unittest.TestCase):
+    """Operator, 2026-12-13: with seven or more players the player HUD shows
+    "the active top 6". The masthead opens on its table's first six rows, and
+    a defeated civilization keeps a score, so the table lists every
+    civilization still playing above every defeated one."""
+
+    def test_the_order_under_any_sort(self):
+        source = (ASSETS / "app.js").read_text(encoding="utf-8")
+        block = source[source.index("function comparePlayerHudSortValues("):
+                       source.index("// ── The cities behind a count")]
+        scenarios = r"""
+let playerHudSort = {key:"score", direction:"desc"};
+const playerHudSortValue = (player, key) => player[key] ?? null;
+__BLOCK__
+const eq = (actual, wanted, note) => {
+  if (JSON.stringify(actual) !== JSON.stringify(wanted))
+    throw new Error(`${note}: got ${JSON.stringify(actual)}, wanted ${JSON.stringify(wanted)}`);
+};
+const order = players => sortedPlayerHudPlayers(players, new Map(), new Map()).map(p => p.id);
+// Eight seats; seat 2 fell holding the third-highest score, seat 6 the lowest.
+const table = [
+  {id:0, alive:true, score:300, civ:"Rome"}, {id:1, alive:true, score:250, civ:"Egypt"},
+  {id:2, alive:false, score:240, civ:"Aztec"}, {id:3, alive:true, score:200, civ:"Kongo"},
+  {id:4, alive:true, score:150, civ:"India"}, {id:5, alive:true, score:120, civ:"Maya"},
+  {id:6, alive:false, score:20, civ:"Zulu"}, {id:7, alive:true, score:90, civ:"Brazil"}];
+eq(order(table), [0, 1, 3, 4, 5, 7, 2, 6], "by score: the six rows showing are the six still playing");
+eq(order(table).slice(0, 6).every(id => table[id].alive), true, "no defeated seat in the first six");
+playerHudSort = {key:"score", direction:"asc"};
+eq(order(table), [7, 5, 4, 3, 1, 0, 6, 2], "reversed: the defeated are still last, in the sort's order");
+playerHudSort = {key:"civ", direction:"asc"};
+eq(order(table), [7, 1, 4, 3, 5, 0, 2, 6], "by name: the living in order, then the defeated in order");
+// A frame that does not say is a civilization still playing.
+playerHudSort = {key:"score", direction:"desc"};
+eq(order([{id:0, score:10}, {id:1, alive:false, score:90}, {id:2, score:50}]), [2, 0, 1], "no alive field");
+// With nobody defeated the order is the sort's own, as it always was.
+eq(order(table.map(p => ({...p, alive:true}))), [0, 1, 2, 3, 4, 5, 7, 6], "nobody defeated");
+console.log("defeated order checks passed");
+""".replace("__BLOCK__", block)
+        done = subprocess.run(
+            [NODE, "-e", scenarios], capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr.strip())
+        self.assertIn("defeated order checks passed", done.stdout)
 
 
 @unittest.skipUnless(NODE, "no node on this host; CI runners have one")

@@ -60,7 +60,8 @@ mod defender_gold_outlasts_the_full_garrison_tests;
 mod defensive_apostle;
 /// `fortify-waits-a-turn`: see `advanced/fortify_waits_a_turn.rs`.
 mod fortify_waits_a_turn;
-/// `frame-steps-past-a-refusal`: see `advanced/frame_steps_past_a_refusal.rs`.
+/// The simulated seat's last frame steps past a refused order: see
+/// `advanced/frame_steps_past_a_refusal.rs`.
 mod frame_steps_past_a_refusal;
 mod native_capital_air_cover;
 mod native_capital_workshop_commitment;
@@ -2058,6 +2059,10 @@ struct SettlementPrefilterMemo {
     scores: crate::fast_map::FastMap<Pos, f64>,
 }
 
+/// Look up a value by plot. Candidate lists, never the buckets here,
+/// determine the visit order and break ties.
+type SettlementScores = crate::fast_map::FastMap<Pos, f64>;
+
 /// The part of a settlement score that does not depend on the settler's
 /// origin or on live unit positions. It is safe to reuse for every city and
 /// settler while the map and city layout remain unchanged. Threat, support,
@@ -2075,7 +2080,7 @@ struct SettlementAtlas {
     /// Changes each time the atlas accepts a new view. A scan borrowing
     /// one immutable board can reuse its validation until the next restart.
     revision: u64,
-    values: BTreeMap<Pos, f64>,
+    values: SettlementScores,
     /// The ground the values were derived on, and every city as
     /// `(id, position, owner)`, as they stood at the last restart.
     ground: Option<SettlementGround>,
@@ -7519,16 +7524,26 @@ pub struct AdvancedAi {
     /// near the capital. See `advanced/duel_war_learns_the_castle_2.rs`.
     /// Opt-in.
     duel_war_learns_the_castle_2: bool,
+    /// `captives-come-home-3`: version 3 of the family, carrying versions 1
+    /// and 2. While a rival races to space, the ransom ceiling counts half our
+    /// net Gold a turn at the mod's 25-turn book. See
+    /// `advanced/captives_come_home.rs`. Off by default.
+    captives_come_home_3: bool,
     /// `delegated-settler-asks-the-walker`: the delegated city governor
     /// starts a Settler only from a city the site gate would admit one from.
     /// Opt-in gene; see `advanced/delegated_settler_asks_the_walker.rs`.
     delegated_settler_asks_the_walker: bool,
+    /// `duel-war-learns-the-castle-3`: version 3 of the family, carrying
+    /// version 2. In the live duel the capital climbs its wall tiers at peace
+    /// while the rival fields at least our power, with or without the watch,
+    /// Ancient Walls included. See `advanced/duel_war_learns_the_castle_3.rs`.
+    duel_war_learns_the_castle_3: bool,
+    /// `capital-breach-reads-wing-and-robot`: late-game wall-breach checks
+    /// recognize Particle-Beam Giant Death Robots (`advanced_power_cells`) and
+    /// fielded Bomber/Jet Bomber air wings reaching the target city. See
+    /// `advanced/capital_breach_reads_wing_and_robot.rs`. Opt-in.
+    capital_breach_reads_wing_and_robot: bool,
     // ---- append: e-f ------------------------------------------------
-    /// `frame-steps-past-a-refusal`: on the turn's last frame a refused
-    /// ordinary order is skipped and the rest of the frame runs, instead of
-    /// the refusal dropping every order behind it. See
-    /// `advanced/frame_steps_past_a_refusal.rs`. Off by default.
-    frame_steps_past_a_refusal: bool,
     /// `faith-strike-wipes-the-spreaders`: declare on a rival faith on the
     /// turn several of its spreaders can be condemned at once. See
     /// `advanced/faith_strike.rs`. Opt-in.
@@ -7562,6 +7577,10 @@ pub struct AdvancedAi {
     /// yields once a Settler has walked fifteen turns. See
     /// `advanced/fog_yields_stranded.rs`. Off by default.
     fog_yields_to_a_stranded_settler: bool,
+    /// `fog-yields-to-a-stranded-settler-2`: version one's yield, for the
+    /// sites around the stranded Settler only. See
+    /// `advanced/fog_yields_stranded.rs`. Off by default.
+    fog_yields_to_a_stranded_settler_2: bool,
     /// `early-route-feeds-production`: within about 100 Online turns a
     /// route's Production outbids the foreign-Gold premium. See
     /// `advanced/early_route_production.rs`. Off by default.
@@ -8507,6 +8526,10 @@ pub struct AdvancedAi {
     /// it for ten turns above the healing floor. See
     /// `advanced/fuel_units_wait_for_the_income.rs`. Opt-in.
     fuel_units_wait_for_the_income: bool,
+    /// `faith-bank-founds-the-plaza`: a Conquest or Recovery seat with a
+    /// stranded Faith bank and no Government Plaza founds one, for the
+    /// Chapel. See `advanced/faith_bank_founds_the_plaza.rs`. Opt-in.
+    faith_bank_founds_the_plaza: bool,
     // ---- append: g-k ------------------------------------------------
     /// Opt-in gene `heritage-tourism-takes-the-held-art`: a Culture seat that
     /// houses Art and Artifacts worth 8 or more Tourism a turn puts Heritage
@@ -8924,6 +8947,10 @@ pub struct AdvancedAi {
     /// `holdable-land-outwaits-the-queue`: the turn the claim's current run
     /// of queue-held refusals began. Kept only with the gene on.
     holdable_land_queue_wait: std::cell::Cell<Option<u32>>,
+    /// `handed-lane-keeps-the-competition`: a seat handed the Diplomatic
+    /// lane keeps the racer's competition claim. See
+    /// `advanced/diplo_competition_claim.rs`. Opt-in.
+    handed_lane_keeps_the_competition: bool,
     // ---- append: l-o ------------------------------------------------
     /// `opening-builder-keeps-the-defender-gold`: the opening Builder purchase
     /// leaves the watched capital's defender Gold in the bank. See
@@ -8935,6 +8962,9 @@ pub struct AdvancedAi {
     /// Paid native queues before the adapter releases foreign production.
     /// City IDs are valid only on this frame's planning clone.
     native_frontier_production_observation: Option<(u32, BTreeMap<u32, f64>)>,
+    /// Opening queues before the native adapter releases foreign production.
+    /// Consumed by this frame's Builder policy check.
+    native_builder_review: Option<builder_policy::BuilderReview>,
     /// Original capital's host queue before any production is paused on the
     /// planning clone. The interceptor only claims a genuinely open slot.
     native_capital_ground_queue_observation: Option<(u32, u32, bool)>,
@@ -9888,6 +9918,16 @@ pub struct AdvancedAi {
     /// The campaign maxims' state between turns: lent weights, the strategy in
     /// force, the wars' ages. See `advanced/napoleon_campaign.rs`.
     napoleon_campaign: napoleon_campaign::CampaignState,
+    /// `outgunned-peace-learns-the-upgrade-3`: version 1's peace arm, also
+    /// read for a neighbour whose public technology count leads ours by five,
+    /// off a Science race. See
+    /// `advanced/outgunned_peace_learns_the_upgrade_3.rs`. Opt-in.
+    outgunned_peace_learns_the_upgrade_3: bool,
+    /// `outgrown-hold-lets-the-first-campus-through`: under the outgrown-army
+    /// hold, on a board of three or more majors at peace, the empire's first
+    /// Campus is still claimed. See
+    /// `advanced/outgrown_hold_lets_the_first_campus_through.rs`. Opt-in.
+    outgrown_hold_lets_the_first_campus_through: bool,
     // ---- append: p-r ------------------------------------------------
     /// `plaza-waits-for-the-backlog-builder`: the Science Plaza's claims leave
     /// a city's queue to the worked backlog's held Builder. See
@@ -9898,6 +9938,11 @@ pub struct AdvancedAi {
     /// 75 Loyalty. See `advanced/praetorium_holds_until_loyal.rs`. Off by
     /// default.
     praetorium_holds_until_loyal: bool,
+    /// `prophet-race-holds-the-queue`: a Religion-target seat protects its
+    /// first Holy Site and Holy Site Prayers from opening distractions while
+    /// the Great Prophet race is open. See
+    /// `advanced/prophet_race_holds_the_queue.rs`. Off by default.
+    prophet_race_holds_the_queue: bool,
     /// `retainers-prices-the-coming-garrisons`: the policy review prices
     /// Retainers on the board the garrison walk will make. The behaviour lives
     /// on `BasicAi::retainers_coming_garrison_bonus`
@@ -10451,6 +10496,11 @@ pub struct AdvancedAi {
     /// spreaders kept home, and (faithless) the homeland pass. See
     /// `AdvancedAi::religion_seat_or_domination`. Off by default.
     religion_seat_defends_its_faith: bool,
+    /// `religion-seat-enhances-before-the-inquisition`: a Religion seat's
+    /// Apostle evangelizes the missing beliefs before the defensive
+    /// Inquisition while no rival faith holds a city of ours. See
+    /// `advanced/religion_seat_enhances_before_the_inquisition.rs`. Opt-in.
+    religion_seat_enhances_before_the_inquisition: bool,
     /// `retainers-garrison-the-short-cities`: with Retainers slotted, an idle
     /// soldier garrisons each Amenity-short city. The behaviour lives on
     /// `BasicAi::retainers_garrison_the_short_cities`. Off by default.
@@ -10698,6 +10748,11 @@ pub struct AdvancedAi {
     /// turn's Faith, first in the corps' purchase city. See
     /// `advanced/religion_seat_builds_the_worship_house.rs`. Opt-in.
     religion_seat_builds_the_worship_house: bool,
+    /// `peace-upgrade-waits-for-writing`: the outgunned peace arm names
+    /// Writing before the standing army's upgrade while the seat does not
+    /// know it. See `advanced/peace_upgrade_waits_for_writing.rs`.
+    /// Opt-in.
+    peace_upgrade_waits_for_writing: bool,
     // ---- append: s-s ------------------------------------------------
     /// Opt-in gene `space-person-is-worth-the-wait`: a Science seat passes on
     /// a non-space Atomic or Information era Engineer or Scientist while a
@@ -11758,6 +11813,12 @@ pub struct AdvancedAi {
     /// their Monument from the third city, through the Culture lane's claim.
     /// See `advanced/culture_monuments.rs`. Off by default.
     science_seat_monuments: bool,
+    /// `science-seat-builds-the-culture-engine`: once a Science seat has its
+    /// opening Campus core standing, safe Campus-complete cities claim up to
+    /// two Theater Squares and their Amphitheaters ahead of routine filler
+    /// work so mid-game civics reach Communism, Space Race and Globalization.
+    /// See `advanced/science_culture_engine.rs`. Off by default.
+    science_seat_builds_the_culture_engine: bool,
     /// `stacked-shooter-steps-out`: a City Center of ours where a shooter
     /// shares the tile with another of our soldiers, with an enemy soldier in
     /// sight nearby, keeps one shooter and steps the rest beside it, so the
@@ -11880,6 +11941,21 @@ pub struct AdvancedAi {
     /// points, with the Congress's before it lands, make twenty. See
     /// `advanced/statue_claim_counts_to_twenty.rs`. Off by default.
     statue_claim_counts_to_twenty: bool,
+    /// `safe-capital-yields-the-falling-city`: when our capital cannot fall
+    /// within two enemy turns, the Defend row of another city of ours that
+    /// can ranks ahead of the capital's. See
+    /// `advanced/safe_capital_yields_the_falling_city.rs`. Opt-in.
+    safe_capital_yields_the_falling_city: bool,
+    /// `settler-claims-ask-the-site-gate`: the early city floor's claim and the
+    /// banked-Settler claim pass over a city whose reach holds no free seat
+    /// the site gate accepts. See
+    /// `advanced/settler_claims_ask_the_site_gate.rs`. Off by default.
+    settler_claims_ask_the_site_gate: bool,
+    /// `settler-card-needs-a-settler`: `colonization` and `expropriation` take
+    /// or keep an economic policy slot only while at least one city is actively
+    /// training a Settler. See `advanced/settler_card_needs_a_settler.rs`.
+    /// Opt-in.
+    settler_card_needs_a_settler: bool,
     // ---- append: t-z ------------------------------------------------
     /// `unbreachable-capital-yields-the-front`: a finishing capital at full
     /// health behind full walls our land guns cannot breach yields the
@@ -12434,6 +12510,28 @@ pub struct AdvancedAi {
     /// queue. See `advanced/trade_district_spares_the_claimed_zone.rs`.
     /// Opt-in.
     trade_district_spares_the_claimed_zone: bool,
+    /// `winning-capital-calls-every-taker`: the city whose capture wins by
+    /// Domination calls takers from any distance once its walls are down. See
+    /// `advanced/falling_city_takers.rs`. Opt-in.
+    winning_capital_calls_every_taker: bool,
+    /// `diplomatic-lead-takes-the-lane` has handed this seat the Diplomatic
+    /// lane. Set on the retarget and never cleared, like the retarget;
+    /// read only by `handed-lane-keeps-the-competition`.
+    took_the_diplomatic_lane: bool,
+    /// `thin-majority-keeps-the-corps`: a rival major that follows our faith
+    /// by no more than half its cities plus one keeps its holdouts as campaign
+    /// targets. See `advanced/religion_majorities.rs`. Opt-in.
+    thin_majority_keeps_the_corps: bool,
+    /// `upkeep-spares-the-amenity-repair`: an Amenity building or district
+    /// goes through `upkeep-waits-for-the-income` while a widespread Amenity
+    /// crisis holds. See `advanced/upkeep_spares_the_amenity_repair.rs`.
+    /// Opt-in.
+    upkeep_spares_the_amenity_repair: bool,
+    /// `wanted-deposit-outruns-the-near-job`: the work that opens a
+    /// strategic deposit the army lacks keeps the untreated travel price on
+    /// a Domination seat or at war with a major. See
+    /// `advanced/wanted_deposit_outruns_the_near_job.rs`. Opt-in.
+    wanted_deposit_outruns_the_near_job: bool,
 }
 
 /// Science weight floor at the start of a game, and at its very end.
@@ -12892,6 +12990,8 @@ mod policies;
 /// What a settle site is worth: its growth forecast, static and atlas values,
 /// risk, and the site search. See `advanced/settlement_value.rs`.
 mod settlement_value;
+/// `settler-card-needs-a-settler`: see `advanced/settler_card_needs_a_settler.rs`.
+mod settler_card_needs_a_settler;
 /// Settling: site choice, the walk there, escorts and guards, and the Settler
 /// step. See `advanced/settling.rs`.
 mod settling;
@@ -12903,6 +13003,9 @@ mod tactics;
 mod units;
 /// `walls-for-the-war-front`: see `advanced/walls_for_the_war_front.rs`.
 mod walls_for_the_war_front;
+/// `wanted-deposit-outruns-the-near-job`: see
+/// `advanced/wanted_deposit_outruns_the_near_job.rs`.
+mod wanted_deposit_outruns_the_near_job;
 /// `war-defense-spends-the-runway`: see
 /// `advanced/war_defense_spends_the_runway.rs`.
 mod war_defense_spends_the_runway;
@@ -13063,6 +13166,8 @@ mod disrupt_waits_for_the_sources;
 /// `unchosen-war-takes-the-first-peace`: see `advanced/unchosen_war_peace.rs`.
 mod unchosen_war_peace;
 
+/// `upkeep-spares-the-amenity-repair`: see `advanced/upkeep_spares_the_amenity_repair.rs`.
+mod upkeep_spares_the_amenity_repair;
 /// `upkeep-waits-for-the-income`: see `advanced/upkeep_waits_for_the_income.rs`.
 mod upkeep_waits_for_the_income;
 
@@ -13183,6 +13288,8 @@ mod culture_pingala_first;
 mod culture_work_purchase;
 /// `curator-sits-with-the-works`: see `advanced/curator_sits_with_the_works.rs`.
 mod curator_sits_with_the_works;
+/// `science-seat-builds-the-culture-engine`: see `advanced/science_culture_engine.rs`.
+mod science_culture_engine;
 
 /// `city-rings-hold-the-one-blow`: see the module.
 mod city_rings_hold_the_one_blow;
@@ -13226,6 +13333,8 @@ mod duel_scout_charts_the_rival;
 mod duel_war_learns_the_castle;
 /// `duel-war-learns-the-castle-2`: see `advanced/duel_war_learns_the_castle_2.rs`.
 mod duel_war_learns_the_castle_2;
+/// `duel-war-learns-the-castle-3`: see `advanced/duel_war_learns_the_castle_3.rs`.
+mod duel_war_learns_the_castle_3;
 /// `recon-replacement`'s reach: the land eye it rebuilds keeps its queue, and
 /// an empire with none takes one from a working queue. No gene of its own; see
 /// `advanced/land_eye_keeps_its_queue.rs`.
@@ -13304,6 +13413,7 @@ mod chemistry_before_the_rocket;
 /// table and at most three committed side objectives. Opt-in gene
 /// `boost-planner`; see `advanced/boost_planner.rs`.
 mod boost_planner;
+mod builder_policy;
 /// `builder-prices-travel-in-turns`: a Builder prices a walk in the turns it
 /// costs, not in hexes. See `advanced/builder_travel_turns.rs`.
 mod builder_travel_turns;
@@ -13318,6 +13428,9 @@ mod chop_feeds_the_long_build;
 /// one. See `advanced/chop_for_expansion.rs`.
 mod chop_for_expansion;
 
+/// `safe-capital-yields-the-falling-city`: see
+/// `advanced/safe_capital_yields_the_falling_city.rs`.
+mod safe_capital_yields_the_falling_city;
 /// `saved-envoys-work-the-takeover`: see
 /// `advanced/saved_envoys_work_the_takeover.rs`.
 mod saved_envoys_work_the_takeover;
@@ -13433,12 +13546,19 @@ mod outgrown_army_holds_the_claims;
 /// also reaches a neighbour we cannot see within ten tiles. See
 /// `advanced/outgrown_army_holds_the_claims_2.rs`.
 mod outgrown_army_holds_the_claims_2;
+/// `outgrown-hold-lets-the-first-campus-through`: the empire's first Campus
+/// passes the outgrown-army hold on a board of three or more majors. One
+/// opt-in gene; see `advanced/outgrown_hold_lets_the_first_campus_through.rs`.
+mod outgrown_hold_lets_the_first_campus_through;
 /// `outgunned-peace-learns-the-upgrade`: see
 /// `advanced/outgunned_peace_learns_the_upgrade.rs`.
 mod outgunned_peace_learns_the_upgrade;
 /// `outgunned-peace-learns-the-upgrade-2`: see
 /// `advanced/outgunned_peace_learns_the_upgrade_2.rs`.
 mod outgunned_peace_learns_the_upgrade_2;
+/// `outgunned-peace-learns-the-upgrade-3`: see
+/// `advanced/outgunned_peace_learns_the_upgrade_3.rs`.
+mod outgunned_peace_learns_the_upgrade_3;
 /// `outmatched-war-prices-the-army`: see
 /// `advanced/outmatched_war_prices_the_army.rs`.
 mod outmatched_war_prices_the_army;
@@ -13446,6 +13566,9 @@ mod outmatched_war_prices_the_army;
 /// planned moves actually crossed. Opt-in gene `own-column-is-not-a-refusal`;
 /// see `advanced/own_column.rs`.
 mod own_column;
+/// `peace-upgrade-waits-for-writing`: see
+/// `advanced/peace_upgrade_waits_for_writing.rs`.
+mod peace_upgrade_waits_for_writing;
 /// `ranged-finish-on-the-mean`: a ranged-only finishing volley commits on
 /// its expected roll. See `advanced/ranged_finish.rs`.
 mod ranged_finish;
@@ -13930,6 +14053,11 @@ mod science_seat_campus_before_the_settler;
 
 mod barbarian_front_keeps_the_settlers;
 mod barbarian_research_prices_the_field;
+/// `unbreachable-capital-yields-the-front`: see
+/// `advanced/unbreachable_capital_yields_the_front.rs`.
+/// `capital-breach-reads-wing-and-robot`: see
+/// `advanced/capital_breach_reads_wing_and_robot.rs`.
+mod capital_breach_reads_wing_and_robot;
 /// `duel-peace-takes-the-bargain-wonders`: a Domination seat in a duel at
 /// peace takes the bargain wonders. See the module.
 mod duel_peace_takes_the_bargain_wonders;
@@ -13994,6 +14122,9 @@ mod settler_brake_counts_the_wanderer;
 /// `settler-brake-counts-the-wanderer-2`: see
 /// `advanced/settler_brake_counts_the_wanderer_2.rs`.
 mod settler_brake_counts_the_wanderer_2;
+/// `settler-claims-ask-the-site-gate`: see
+/// `advanced/settler_claims_ask_the_site_gate.rs`.
+mod settler_claims_ask_the_site_gate;
 mod settler_departure;
 mod settler_path_clear;
 /// `settler-pump-leans-on-production`: see
@@ -14086,8 +14217,6 @@ mod tribute_buys_the_friendship;
 /// `tribute-warms-the-neighbour`: see
 /// `advanced/tribute_warms_the_neighbour.rs`.
 mod tribute_warms_the_neighbour;
-/// `unbreachable-capital-yields-the-front`: see
-/// `advanced/unbreachable_capital_yields_the_front.rs`.
 mod unbreachable_capital_yields_the_front;
 mod universities_before_the_forge;
 /// `upgrade-card-for-the-backlog`: see
@@ -14164,6 +14293,9 @@ mod plaza_waits_for_the_backlog_builder;
 mod praetorium_holds_until_loyal;
 #[cfg(test)]
 mod praetorium_holds_until_loyal_tests;
+/// `prophet-race-holds-the-queue`: see
+/// `advanced/prophet_race_holds_the_queue.rs`.
+mod prophet_race_holds_the_queue;
 mod prophet_race_points;
 /// `prophet-builds-its-site`: a Great Prophet never waits for its Holy Site,
 /// and the race stops paying once the host has no Prophet left. See
@@ -14230,6 +14362,8 @@ mod early_conquest;
 mod edge_unit_takes_the_soft_city;
 /// `emptied-camp-is-taken`: see `advanced/emptied_camp_is_taken.rs`.
 mod emptied_camp_is_taken;
+/// `faith-bank-founds-the-plaza`: see `advanced/faith_bank_founds_the_plaza.rs`.
+mod faith_bank_founds_the_plaza;
 /// `faith-bank-raises-the-chapel`: see
 /// `advanced/faith_bank_raises_the_chapel.rs`.
 mod faith_bank_raises_the_chapel;
@@ -15068,7 +15202,6 @@ impl AdvancedAi {
             disrupt_from_the_first_landing: false,
             defender_gold_outlasts_the_full_garrison: false,
             // ---- append: e-f ----------------------------------------
-            frame_steps_past_a_refusal: false,
             early_cities_keep_their_distance: false,
             field_reads_the_tile_it_leaves: false,
             exalted_goddess_buys_the_coastal_guard: false,
@@ -17878,14 +18011,7 @@ impl AdvancedAi {
 
     fn expansion_pays_back_for(&self, g: &Game, pid: usize, cid: u32) -> bool {
         let remaining = g.max_turns.saturating_sub(g.turn) as f64;
-        let production = g.city_yields(cid).production.max(1.0);
-        let build = g.item_remaining_cost_for_city(
-            pid,
-            cid,
-            &Item::Unit {
-                unit: "settler".into(),
-            },
-        ) / production;
+        let build = self.settler_factory_turns(g, pid, cid);
         remaining > build + g.standard_duration(SETTLE_LAG + SETTLE_PAYBACK) as f64
     }
 
@@ -18006,7 +18132,7 @@ impl AdvancedAi {
         self.base.prefers_priced_melee = self.domination_spends_the_stock
             && self.active_victory_target(g) == Some(VictoryTarget::Domination);
         let restore_space_race = self.base.exclude_space_race;
-        self.base.exclude_space_race = self.space_race_excluded();
+        self.base.exclude_space_race = self.space_race_unavailable(g);
         // `culture-digs-one-museum`: the delegated governor picks this seat's
         // Museums. Lent for the call; see `advanced/culture_dig_museum.rs`.
         let restore_dig_museum = self.base.digs_one_museum;
@@ -18582,6 +18708,52 @@ impl AdvancedAi {
             0.0
         };
         spec.yields.science * pct / 100.0 + powered
+    }
+
+    /// Dynamic building yields derived from the parent district's adjacency
+    /// (`production_equal_industrial_adjacency` on Coal Power Plants,
+    /// `production_equal_harbor_adjacency` on Shipyards, etc.), matching
+    /// `Game::add_building_adjacency`.
+    pub(super) fn building_adjacency_yields(
+        g: &Game,
+        city: &crate::game::City,
+        spec: &crate::rules::BuildingSpec,
+    ) -> Yields {
+        let mut yields = Yields::default();
+        let Some(family) = spec.district else {
+            return yields;
+        };
+        let amount = |key| spec.effects.get_name(key).unwrap_or(0.0);
+        let harbor_production = amount(crate::name!("production_equal_harbor_adjacency"));
+        let industrial_production = amount(crate::name!("production_equal_industrial_adjacency"));
+        let campus_faith = amount(crate::name!("faith_equal_campus_adjacency"));
+        let harbor_science = amount(crate::name!("science_equal_harbor_adjacency"));
+        let campus_gold = amount(crate::name!("gold_equal_campus_adjacency"));
+        let commercial_culture = amount(crate::name!("culture_equal_commercial_adjacency"));
+        if harbor_production == 0.0
+            && industrial_production == 0.0
+            && campus_faith == 0.0
+            && harbor_science == 0.0
+            && campus_gold == 0.0
+            && commercial_culture == 0.0
+        {
+            return yields;
+        }
+        let Some(position) = g.city_district_family_position(city, family) else {
+            return yields;
+        };
+        let placed = g.map.tiles[&position].district.unwrap_or(family);
+        let paid = g.district_yields(placed, position);
+        let base = g.rules.districts[placed].yields;
+        let gold = (paid.gold - base.gold).max(0.0);
+        let science = (paid.science - base.science).max(0.0);
+        let production = (paid.production - base.production).max(0.0);
+        yields.production += harbor_production * gold + industrial_production * production;
+        yields.faith += campus_faith * science;
+        yields.science += harbor_science * gold;
+        yields.gold += campus_gold * science;
+        yields.culture += commercial_culture * gold;
+        yields
     }
 
     /// The yields a power plant would switch on in this city. See
@@ -19848,9 +20020,13 @@ impl AdvancedAi {
     fn advanced_great_people(&self, g: &mut Game, pid: usize, strategy: GrandStrategy) {
         let city_count = g.player_city_ids(pid).len() as f64;
         let gold_reserve = (150.0 + 50.0 * city_count).max(self.war_treasury_floor(g, pid));
+        let science_seat = strategy == GrandStrategy::Science
+            || self.active_victory_target(g) == Some(VictoryTarget::Science);
         let idle_faith = self.idle_faith_patronage
-            && g.players[pid].religion.is_none()
-            && g.players[pid].faith >= 600.0;
+            && g.players[pid].faith >= 600.0
+            && (g.players[pid].religion.is_none()
+                || (self.active_victory_target(g) == Some(VictoryTarget::Science)
+                    && !g.victory_conditions.religious));
         // `age-closer`: a few era points short of a Normal Age, every Great
         // Person the bank can carry is worth its moment; the closeness limit
         // below is lifted for both currencies. The reserves stand.
@@ -19956,7 +20132,7 @@ impl AdvancedAi {
             {
                 continue;
             }
-            let live_science_affinity = (strategy == GrandStrategy::Science)
+            let live_science_affinity = science_seat
                 .then(|| Self::science_live_great_person_affinity(g, pid, kind))
                 .flatten();
             // A fully named host offer lets a Science seat make this a real
@@ -19978,9 +20154,11 @@ impl AdvancedAi {
                 | (GrandStrategy::Culture, "writer" | "artist" | "musician")
                 | (GrandStrategy::Diplomacy, "merchant")
                 | (GrandStrategy::Conquest, "general" | "admiral") => 500.0,
+                (_, "scientist") if science_seat => 500.0,
                 (GrandStrategy::Religion, "prophet") if g.players[pid].religion.is_none() => 650.0,
                 (GrandStrategy::Expansion | GrandStrategy::Recovery, "engineer" | "merchant")
                 | (GrandStrategy::Science | GrandStrategy::Culture, "engineer") => 300.0,
+                (_, "engineer") if science_seat => 300.0,
                 // `enter-the-prophet-race-2`: the Prophet is this seat's lane
                 // great person while a slot is still open for it.
                 (_, "prophet") if self.prophet_race_enterable_for(g, pid, self.victory_target) => {
@@ -19989,7 +20167,7 @@ impl AdvancedAi {
                 (_, "prophet") if g.players[pid].religion.is_some() => -1_000.0,
                 _ => 100.0,
             };
-            let affinity = if strategy == GrandStrategy::Science {
+            let affinity = if science_seat {
                 live_science_affinity
                     .map(|value| value * 200.0)
                     .unwrap_or(class_affinity)
@@ -20070,7 +20248,17 @@ impl AdvancedAi {
                     continue;
                 }
                 let opportunity = price / (bank - reserve).max(1.0);
-                let score = (affinity + effect_value) * (1.0 - opportunity.min(0.95));
+                // Spending idle/banked Faith on a core lane Great Person (e.g.,
+                // Carl Sagan, Wernher von Braun, Isaac Newton) is what the
+                // Faith bank exists for; capping the opportunity discount at
+                // 0.35 prevents a cheap off-lane Admiral/General from beating
+                // a decisive lane Great Person that uses most of the bank.
+                let penalty = if currency == "faith" && affinity >= 500.0 {
+                    (opportunity * 0.35).min(0.35)
+                } else {
+                    opportunity.min(0.95)
+                };
+                let score = (affinity + effect_value) * (1.0 - penalty);
                 candidates.push((
                     closes_age,
                     score,
@@ -21580,6 +21768,79 @@ impl AdvancedAi {
         if self.conversion_culture_purchase(g, pid) {
             return;
         }
+        let has_cold_war = g.players[pid].civics.contains(&crate::name!("cold_war"));
+        let culture_target = self.active_victory_target(g) == Some(VictoryTarget::Culture);
+        let try_buy_rock_band = |g: &mut Game| -> bool {
+            if !has_cold_war {
+                return false;
+            }
+            let active_bands = g
+                .units
+                .values()
+                .filter(|unit| unit.owner == pid && unit.kind == "rock_band")
+                .count();
+            if active_bands >= 2 {
+                // An assigned Culture race spends its affordable Faith on usable
+                // tours. A fixed two-band ceiling can strand the whole treasury
+                // while both bands travel; an absent venue should still hold it.
+                let usable_tour = culture_target
+                    && g.units.values().any(|unit| {
+                        unit.owner == pid
+                            && unit.kind == "rock_band"
+                            && g.map.tiles.keys().any(|position| {
+                                g.rock_concert_ai_value(pid, unit.id, *position).is_some()
+                                    && g.route_distance(unit.id, *position, 0).is_some()
+                            })
+                    });
+                if !usable_tour {
+                    return false;
+                }
+            }
+            // `band-buys-near-the-stage`: see `advanced/band_buys_near_the_stage.rs`.
+            let band_cities = if self.band_buys_near_the_stage {
+                self.band_purchase_cities(g, pid)
+            } else {
+                g.player_city_ids(pid)
+            };
+            for city in band_cities {
+                // Same correction as the religious units above: the shipped rules
+                // cost is the Standard-speed rate, and a Rock Band's price also
+                // climbs 100 per band this player has already bought. Reading the
+                // raw spec was two errors that changed sign — too strict on the
+                // first band at Online, too loose once a few had been bought.
+                let price = if self.engine_faith_price {
+                    let Some(price) = g.unit_purchase_cost(pid, city, "rock_band", "faith") else {
+                        continue;
+                    };
+                    price
+                } else {
+                    g.rules.units["rock_band"].cost
+                };
+                if portfolio_budget + f64::EPSILON < price {
+                    continue;
+                }
+                if g.apply(
+                    pid,
+                    &Action::Buy {
+                        city,
+                        unit: crate::name!("rock_band"),
+                        formation: 0,
+                        currency: "faith".to_string(),
+                    },
+                )
+                .is_ok()
+                {
+                    return true;
+                }
+            }
+            false
+        };
+        // Once Cold War unlocks Rock Bands on a Culture seat, spend the Faith
+        // bank on Rock Bands before buying a Naturalist so the bank saved by
+        // `culture-banks-for-the-bands` actually buys concerts first.
+        if culture_target && has_cold_war && try_buy_rock_band(g) {
+            return;
+        }
         let active_naturalists = g
             .units
             .values()
@@ -21607,67 +21868,8 @@ impl AdvancedAi {
                 }
             }
         }
-        let active_bands = g
-            .units
-            .values()
-            .filter(|unit| unit.owner == pid && unit.kind == "rock_band")
-            .count();
-        if !g.players[pid].civics.contains(&crate::name!("cold_war")) {
-            return;
-        }
-        if active_bands >= 2 {
-            // An assigned Culture race spends its affordable Faith on usable
-            // tours. A fixed two-band ceiling can strand the whole treasury
-            // while both bands travel; an absent venue should still hold it.
-            let usable_tour = self.active_victory_target(g) == Some(VictoryTarget::Culture)
-                && g.units.values().any(|unit| {
-                    unit.owner == pid
-                        && unit.kind == "rock_band"
-                        && g.map.tiles.keys().any(|position| {
-                            g.rock_concert_ai_value(pid, unit.id, *position).is_some()
-                                && g.route_distance(unit.id, *position, 0).is_some()
-                        })
-                });
-            if !usable_tour {
-                return;
-            }
-        }
-        // `band-buys-near-the-stage`: see `advanced/band_buys_near_the_stage.rs`.
-        let band_cities = if self.band_buys_near_the_stage {
-            self.band_purchase_cities(g, pid)
-        } else {
-            g.player_city_ids(pid)
-        };
-        for city in band_cities {
-            // Same correction as the religious units above: the shipped rules
-            // cost is the Standard-speed rate, and a Rock Band's price also
-            // climbs 100 per band this player has already bought. Reading the
-            // raw spec was two errors that changed sign — too strict on the
-            // first band at Online, too loose once a few had been bought.
-            let price = if self.engine_faith_price {
-                let Some(price) = g.unit_purchase_cost(pid, city, "rock_band", "faith") else {
-                    continue;
-                };
-                price
-            } else {
-                g.rules.units["rock_band"].cost
-            };
-            if portfolio_budget + f64::EPSILON < price {
-                continue;
-            }
-            if g.apply(
-                pid,
-                &Action::Buy {
-                    city,
-                    unit: crate::name!("rock_band"),
-                    formation: 0,
-                    currency: "faith".to_string(),
-                },
-            )
-            .is_ok()
-            {
-                return;
-            }
+        if !(culture_target && has_cold_war) {
+            let _ = try_buy_rock_band(g);
         }
     }
 
@@ -23530,9 +23732,12 @@ impl AdvancedAi {
             });
             // `culture-seat-theater-first`: the claimed Theater Square finishes
             // while the Culture seat still wants it.
-            let culture_theater_commitment = committed
-                .as_ref()
-                .is_some_and(|(_, item)| self.culture_theater_holds(g, pid, cid, plan, item));
+            // `science-seat-builds-the-culture-engine`: so does a Science
+            // seat's claimed Theater Square or Amphitheater.
+            let culture_theater_commitment = committed.as_ref().is_some_and(|(_, item)| {
+                self.culture_theater_holds(g, pid, cid, plan, item)
+                    || self.science_culture_engine_holds(g, pid, cid, plan, item)
+            });
             // `diplo-seat-wonder-claim`: the claimed Diplomatic-point wonder
             // finishes while the Diplomatic seat still wants it.
             let diplo_wonder_commitment = committed
@@ -25360,7 +25565,8 @@ impl AdvancedAi {
         let settler = Item::Unit {
             unit: crate::name!("settler"),
         };
-        g.item_remaining_cost_for_city(pid, cid, &settler) / g.city_yields(cid).production.max(1.0)
+        g.item_remaining_cost_for_city(pid, cid, &settler)
+            / g.city_production_for_item(cid, &settler).max(1.0)
     }
 
     /// Whether `cid` should consume one of the still-open Settler slots.
@@ -25605,7 +25811,7 @@ impl AdvancedAi {
         {
             return turns;
         }
-        let production = g.city_yields(cid).production.max(1.0);
+        let production = g.city_production_for_item(cid, item).max(1.0);
         let rate = if self.victory_planning {
             (production * g.item_prod_mult(pid, cid, Some(item))).max(1.0)
         } else {
@@ -25987,7 +26193,7 @@ impl AdvancedAi {
                     .trade_capacity(pid)
                     .saturating_sub(g.active_routes(pid))
                     .max(0) as usize;
-                let usable_capacity = open_capacity.min(self.trade_route_opportunity_count(g, pid));
+                let usable_capacity = BasicAi::open_trade_pairs(g, pid, open_capacity);
                 if counts.traders < usable_capacity && barbarian_trade_safe {
                     let opportunity = self
                         .best_trade_route_origin(g, pid, city.pos, plan.strategy)
@@ -26687,7 +26893,16 @@ impl AdvancedAi {
                     } else {
                         0.0
                     };
+                    let adjacency_yields = if !spec.wonder {
+                        self.yield_value(
+                            Self::building_adjacency_yields(g, city, spec),
+                            pricing_lane,
+                        ) * 42.0
+                    } else {
+                        0.0
+                    };
                     self.yield_value(spec.yields, pricing_lane) * 42.0
+                        + adjacency_yields
                         + power_unlock
                         + powered_now
                         + multiplied_science
@@ -27111,7 +27326,7 @@ impl AdvancedAi {
         // rate behind `loyalty-rate-alarm`. Honor it on the ordinary live path
         // even when no rival city is visible, including move-and-found batches.
         if g.native_settlement_pressure(pid, site).is_some() {
-            if let Some((per_turn, turns)) = Self::site_forecast_revolt(g, pid, site, forecast) {
+            if let Some((per_turn, turns)) = self.unheld_site_revolt(g, pid, site, forecast) {
                 return Some(format!(
                     "the native nearby-city pressure would leave the city losing {:.1} Loyalty a turn and revolting in about {:.0} turns",
                     -per_turn, turns.ceil()
@@ -27122,7 +27337,7 @@ impl AdvancedAi {
         // turns lifts this clause. See `advanced/fog_yields_stranded.rs`.
         if self.frontier_loyalty
             && Self::beyond_loyalty_reach(g, pid, site)
-            && !self.fog_veto_yields(g, pid)
+            && !self.fog_veto_yields(g, pid, site)
         {
             return Some(
                 "it lies beyond the empire's Loyalty reach on ground the seat has not \
@@ -27157,7 +27372,7 @@ impl AdvancedAi {
         // radius used for an unresolved major border.
         if self.frontier_loyalty && Self::visible_major_city_near(g, pid, site) {
             if let Some((loyalty_per_turn, turns_to_flip)) =
-                Self::site_forecast_revolt(g, pid, site, forecast)
+                self.unheld_site_revolt(g, pid, site, forecast)
             {
                 return Some(format!(
                     "it is within five tiles of a visible rival city and would lose \
@@ -27195,6 +27410,27 @@ impl AdvancedAi {
         forecast: &SiteForecast,
     ) -> Option<(f64, f64)> {
         *forecast.get_or_init(|| Self::settle_site_forecast_revolt(g, pid, site))
+    }
+
+    /// [`Self::site_forecast_revolt`], less a revolt the Governor the empire
+    /// can send would stop (`pressed-site-sends-the-governor`, see
+    /// `ai/pressed_site_sends_the_governor.rs`). Exactly the forecast with the
+    /// gene off.
+    pub(super) fn unheld_site_revolt(
+        &self,
+        g: &Game,
+        pid: usize,
+        site: Pos,
+        forecast: &SiteForecast,
+    ) -> Option<(f64, f64)> {
+        Self::site_forecast_revolt(g, pid, site, forecast)
+            .filter(|(rate, _)| !self.base.pressed_site_held_by_a_governor(g, pid, *rate))
+    }
+
+    /// Whether `pressed-site-sends-the-governor` is on for this seat.
+    #[cfg(test)]
+    pub(crate) fn pressed_site_sends_the_governor_on(&self) -> bool {
+        self.base.pressed_site_sends_the_governor
     }
 
     /// The live mirror's prospective Loyalty result for a city founded at
@@ -27366,20 +27602,6 @@ impl AdvancedAi {
                     .total_cmp(&right.0)
                     .then_with(|| right.1.cmp(&left.1))
             })
-    }
-
-    /// Count destinations, not origin/destination pairs: final-patch Civ VI
-    /// permits only one active route to a destination per empire.
-    fn trade_route_opportunity_count(&self, g: &Game, pid: usize) -> usize {
-        let origins = g.player_city_ids(pid);
-        g.cities
-            .values()
-            .filter(|destination| {
-                origins
-                    .iter()
-                    .any(|origin| g.can_establish_trade_route(pid, *origin, destination.id))
-            })
-            .count()
     }
 
     /// Best city in which an idle or newly completed Trader can begin a
@@ -29175,6 +29397,10 @@ impl Ai for AdvancedAi {
         self.observed_player = on;
     }
 
+    fn kept_yields_mode(&self) -> crate::ai::player::ViewYields {
+        self.view_yields.mode
+    }
+
     fn strategy_label(&self) -> Option<&'static str> {
         self.plan.as_ref().map(|plan| plan.strategy.as_str())
     }
@@ -29370,21 +29596,30 @@ impl AdvancedAi {
         // `districts-price-the-improvement`: what a District could bulldoze.
         self.snapshot_bulldoze_sites(g, pid);
         // `breach-support-reads-the-wall-tier`: see `Game::observed_wall_tier_rules`.
-        g.observed_wall_tier_rules = self.breach_support_reads_the_wall_tier;
+        let next_wall_tier = self.breach_support_reads_the_wall_tier;
         // `builders-route-around-mountains`: see
         // `Game::observed_builders_avoid_mountains`.
-        g.observed_builders_avoid_mountains = self.builders_route_around_mountains;
+        let next_builders_avoid = self.builders_route_around_mountains;
         // `trade-quotes-pay-the-lump`: see `Game::lump_quote_viewer`.
-        g.lump_quote_viewer = self.trade_quotes_pay_the_lump.then_some(pid);
-        // The settings above are written on the board without an action.
-        // See `Game::keep_rival_yields`.
-        g.board_written();
+        let next_lump_viewer = self.trade_quotes_pay_the_lump.then_some(pid);
+        if g.observed_wall_tier_rules != next_wall_tier
+            || g.observed_builders_avoid_mountains != next_builders_avoid
+            || g.lump_quote_viewer != next_lump_viewer
+        {
+            g.observed_wall_tier_rules = next_wall_tier;
+            g.observed_builders_avoid_mountains = next_builders_avoid;
+            g.lump_quote_viewer = next_lump_viewer;
+            // The settings above are written on the board without an action.
+            // See `Game::keep_rival_yields`.
+            g.board_written();
+        }
         // `nusantara-reads-the-coast`: see `Game::nusantara_site_planner`.
         self.seat_nusantara_site_planner(g, pid);
         // See `defeated_majors` (`defeated-majors-leave-the-board`): before
         // any living-majors reading of this turn.
         self.retire_defeated_majors(g, pid);
         self.turn_start_policies = g.players[pid].policies.clone();
+        let builder_review = self.native_builder_review.take();
         let upkeep_review = self.host_upkeep_review(g, pid);
         let campus_review = self.host_campus_review(g, pid);
         // See `founder_faith` (`founder-spreads-only-its-faith`).
@@ -30028,7 +30263,7 @@ impl AdvancedAi {
         // foundations remain resumable. The named Domination seat also keeps
         // its existing exclusion of Spaceport production on this direct path.
         let restore_space_race = self.base.exclude_space_race;
-        self.base.exclude_space_race = self.space_race_excluded();
+        self.base.exclude_space_race = self.space_race_unavailable(g);
         self.base.prioritize_live_great_person_activation(g, pid);
         self.base.exclude_space_race = restore_space_race;
         // Native boards have no host need list, but the same blockers: a
@@ -30085,7 +30320,7 @@ impl AdvancedAi {
         if self.base.book_pos < 4 {
             self.conquest_opening_production(g, pid, &plan);
             let restore_space_race = self.base.exclude_space_race;
-            self.base.exclude_space_race = self.space_race_excluded();
+            self.base.exclude_space_race = self.space_race_unavailable(g);
             self.base.cities(g, pid);
             self.base.exclude_space_race = restore_space_race;
         } else {
@@ -30299,6 +30534,10 @@ impl AdvancedAi {
             // while the gene is off. See
             // `advanced/faith_bank_raises_the_chapel.rs`.
             self.claim_queue_for_the_chapel(g, pid, &plan);
+            // `faith-bank-founds-the-plaza`: with no Plaza for that Chapel, the
+            // bank founds one, war or not. Exact no-op while the gene is off.
+            // See `advanced/faith_bank_founds_the_plaza.rs`.
+            self.claim_queue_for_the_faith_plaza(g, pid, &plan);
             if !war_holds {
                 self.claim_capital_campus(g, pid, &plan);
             }
@@ -30400,6 +30639,11 @@ impl AdvancedAi {
         // Settler, before the band turn. Exact no-op while the gene is off.
         // See `advanced/religion_seat_third_city_first.rs`.
         self.claim_religion_seat_third_city(g, pid, &plan);
+        // `prophet-race-holds-the-queue`: protect the first Holy Site and Holy
+        // Site Prayers from opening distractions while the Prophet race is
+        // open. Exact no-op while the gene is off. See
+        // `advanced/prophet_race_holds_the_queue.rs`.
+        self.claim_prophet_race_holds_the_queue(g, pid, &plan);
         // `capital-walls-before-the-surprise`: the original capital's Walls,
         // or its defender, after every ordinary writer (the opening book and
         // both governors), before the paused finishes and the defence
@@ -30654,6 +30898,9 @@ impl AdvancedAi {
         // objective. The final queue and the projected post-movement screen
         // still have to qualify, so the claim cannot displace a defender.
         self.claim_screened_first_campus(g, pid, &plan, screened_first_campus);
+        if let Some(review) = builder_review {
+            self.finish_host_builder_review(g, pid, review);
+        }
         if let Some(review) = upkeep_review {
             self.finish_host_upkeep_review(g, pid, review);
         }
@@ -30841,6 +31088,9 @@ mod religion_seat_charts_the_rivals;
 mod religion_seat_counts_the_pressure;
 /// A drained founder uses upkeep relief before losing its standing army.
 mod religion_seat_cuts_the_upkeep;
+/// `religion-seat-enhances-before-the-inquisition`: see
+/// `advanced/religion_seat_enhances_before_the_inquisition.rs`.
+mod religion_seat_enhances_before_the_inquisition;
 /// `religion-seat-fields-apostles` and `religion-seat-takes-the-faith-beliefs`:
 /// see `advanced/religion_seat_fields_apostles.rs`.
 mod religion_seat_fields_apostles;

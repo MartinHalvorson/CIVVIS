@@ -19,6 +19,7 @@ use crate::shared_sort::SharedSort;
 
 #[cfg(test)]
 mod host_maintenance_tests;
+mod information_age;
 
 pub(super) const POLICY_PRIORITY: [&str; 20] = [
     "urban_planning",
@@ -291,10 +292,8 @@ pub(super) fn empire_terms(
 /// in Unity is the explicit exception and keeps the literal ranking in every
 /// age.
 ///
-/// Ties — including the all-zero tie of a civilization whose first age arrives
-/// before it has done anything the table counts — fall back to the alphabetical
-/// order this code has always used, so the choice only moves where there is
-/// evidence to move it.
+/// Ties fall back to alphabetical order. Banking can break a live Information
+/// Age tie with a Spy on the board when the host history has no usable tally.
 pub(crate) fn choose_dedications(g: &mut Game, pid: usize, choice: DedicationChoice) {
     loop {
         let mut offered = g.available_dedications(pid);
@@ -319,6 +318,9 @@ pub(crate) fn choose_dedications(g: &mut Game, pid: usize, choice: DedicationCho
                     .cmp(&g.projected_dedication_score(pid, left))
                     .then(left.cmp(right))
             });
+            if choice == DedicationChoice::Banking {
+                information_age::prefer_spy_on_tie(g, pid, &mut offered);
+            }
         }
         let mut progressed = false;
         for dedication in offered {
@@ -725,6 +727,7 @@ pub(super) fn reading_with_policy_trace(
     (reading, reads)
 }
 
+#[cfg(test)]
 pub(super) fn revise_policy_deck(
     g: &mut Game,
     pid: usize,
@@ -865,21 +868,26 @@ pub(super) fn revise_policy_deck_with_bonus(
             None => {
                 let parts = ReadingParts::new(g, pid, w, net_maintenance, player_income);
                 let current_reading = parts.reading(w);
-                candidates
-                    .iter()
-                    .map(|candidate| {
-                        policy_card_score_by_parts(
-                            g,
-                            pid,
-                            w,
-                            candidate,
-                            &parts,
-                            current_reading,
-                            net_maintenance,
-                            player_income,
-                        )
-                    })
-                    .collect()
+                // Candidate scoring temporarily toggles one card at a time and
+                // restores the deck before returning, so what was kept before
+                // the review still holds once scoring finishes.
+                g.keeping_yields_across(|g| {
+                    candidates
+                        .iter()
+                        .map(|candidate| {
+                            policy_card_score_by_parts(
+                                g,
+                                pid,
+                                w,
+                                candidate,
+                                &parts,
+                                current_reading,
+                                net_maintenance,
+                                player_income,
+                            )
+                        })
+                        .collect()
+                })
             }
         };
 

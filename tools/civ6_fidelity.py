@@ -1711,7 +1711,7 @@ ENGINE_PARAMETERS = {
     # may not be placed where any non-Barbarian unit or city is looking.
     "BARBARIAN_CAMP_FIRST_TURN_PERCENT_OF_TARGET_TO_ADD": 33,  # game.rs new_with
     "BARBARIAN_CAMP_ODDS_OF_NEW_CAMP_SPAWNING": 2,  # game.rs barbarian_phase
-    "BARBARIAN_TECH_PERCENT": 50,  # game.rs barbarian_phase unit pool
+    "BARBARIAN_TECH_PERCENT": 50,  # game/barbarians.rs barbarian_known_techs
     "BARBARIAN_NUM_RANDOM_UNIT_CHOICES": 3,
     # Verified against the engine during the 2026-07-26 tournament-rules sweep.
     # Each one is a value the engine reads today; pinning them here turns a

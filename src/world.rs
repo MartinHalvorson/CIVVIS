@@ -348,6 +348,28 @@ impl NeighborIndices {
     }
 }
 
+/// A sequence of indexed writes on an exclusive grid. The two Arc
+/// allocations only need their copy-on-write check when the walk begins.
+pub(crate) struct IndexedTileEdits<'a> {
+    tiles: &'a mut [Tile],
+    epoch: &'a mut u64,
+    chain: &'a mut u64,
+    log: &'a mut Vec<(u64, Option<Pos>)>,
+}
+
+impl IndexedTileEdits<'_> {
+    pub(crate) fn tiles(&self) -> &[Tile] {
+        self.tiles
+    }
+
+    #[inline]
+    pub(crate) fn open(&mut self, index: usize) -> &mut Tile {
+        let tile = &mut self.tiles[index];
+        TileGrid::record_write(self.epoch, self.chain, self.log, Some(tile.pos));
+        tile
+    }
+}
+
 impl TileGrid {
     pub fn new(width: i32, height: i32) -> TileGrid {
         let mut tiles = Vec::with_capacity((width.max(0) * height.max(0)) as usize);
@@ -431,23 +453,37 @@ impl TileGrid {
         self.epoch
     }
 
-    /// Every route that can write to a tile comes through here: it moves the
-    /// epoch, extends the chain and logs the tile (`None`: the whole map).
     #[inline]
     fn note_write(&mut self, at: Option<Pos>) {
+        Self::record_write(
+            &mut self.epoch,
+            &mut self.write_chain,
+            std::sync::Arc::make_mut(&mut self.writes),
+            at,
+        );
+    }
+
+    /// Every route that can write to a tile comes through here. Advance the
+    /// epoch, extend the chain and log the tile (`None` opens the whole map).
+    #[inline]
+    fn record_write(
+        epoch: &mut u64,
+        write_chain: &mut u64,
+        log: &mut Vec<(u64, Option<Pos>)>,
+        at: Option<Pos>,
+    ) {
         const SEED: u64 = 0x9E37_79B9_7F4A_7C15;
-        self.epoch += 1;
+        *epoch += 1;
         let tile = at.map_or(u64::MAX, |(q, r)| {
             (u64::from(q as u32) << 32) | u64::from(r as u32)
         });
-        let mut chain = (self.write_chain ^ self.epoch).wrapping_mul(SEED);
+        let mut chain = (*write_chain ^ *epoch).wrapping_mul(SEED);
         chain = (chain ^ tile).wrapping_mul(SEED);
-        self.write_chain = chain ^ (chain >> 29);
-        let log = std::sync::Arc::make_mut(&mut self.writes);
+        *write_chain = chain ^ (chain >> 29);
         if log.len() >= WRITE_LOG {
             log.drain(..WRITE_LOG / 2);
         }
-        log.push((self.write_chain, at));
+        log.push((*write_chain, at));
     }
 
     /// Where the grid's history stands. Pass it to [`Self::writes_since`]
@@ -972,6 +1008,31 @@ impl From<WorldMap> for WorldMapSer {
 }
 
 impl WorldMap {
+    /// Match the neighbor table to the grid before using tile indices for
+    /// writes. A hand-edited map can change its topology, swap its grid or
+    /// even keep a tile outside the coordinate index.
+    pub(crate) fn indexed_edits(&mut self) -> Option<(&[NeighborIndices], IndexedTileEdits<'_>)> {
+        let grid = &mut self.tiles;
+        if self.adjacency_topology != self.topology
+            || !std::sync::Arc::ptr_eq(&self.adjacency_slot, &grid.slot)
+            || grid
+                .values()
+                .enumerate()
+                .any(|(i, tile)| grid.index_of(tile.pos) != Some(i))
+        {
+            return None;
+        }
+        Some((
+            &self.adjacency_indices,
+            IndexedTileEdits {
+                tiles: std::sync::Arc::make_mut(&mut grid.tiles).as_mut_slice(),
+                epoch: &mut grid.epoch,
+                chain: &mut grid.write_chain,
+                log: std::sync::Arc::make_mut(&mut grid.writes),
+            },
+        ))
+    }
+
     pub fn new(width: i32, height: i32) -> WorldMap {
         WorldMap::from_parts(TileGrid::new(width, height), Topology::Cylinder, None)
     }
@@ -1218,16 +1279,11 @@ impl WorldMap {
             .collect()
     }
 
-    /// Steps between two tiles along the world's own shape.
-    #[inline]
-    pub fn distance(&self, a: Pos, b: Pos) -> i32 {
+    #[cold]
+    #[inline(never)]
+    fn distance_non_planar(&self, a: Pos, b: Pos) -> i32 {
         match self.sphere() {
             Some(sphere) => sphere.distance(a, b),
-            // Measured through the seam on a cylinder, and never through the
-            // wall on an arena: an archer on one edge of a battlefield is the
-            // width of the field away from the far edge, not two steps.
-            None if self.topology.wraps_east_west() => hex::wdistance(a, b, self.width),
-            // Through the seam of a strip, the same way.
             None if self.topology == Topology::Mobius => {
                 hex::mobius_distance(a, b, self.width, self.height)
             }
@@ -1235,15 +1291,36 @@ impl WorldMap {
         }
     }
 
+    #[cold]
+    #[inline(never)]
+    fn distance_capped_sphere(&self, a: Pos, b: Pos, cap: i32) -> i32 {
+        self.sphere()
+            .expect("distance_capped_sphere called without sphere")
+            .distance_capped(a, b, cap)
+    }
+
+    /// Steps between two tiles along the world's own shape.
+    #[inline]
+    pub fn distance(&self, a: Pos, b: Pos) -> i32 {
+        if self.globe.is_none() {
+            match self.topology {
+                Topology::Cylinder => return hex::wdistance(a, b, self.width),
+                Topology::Rectangle => return hex::distance(a, b),
+                _ => {}
+            }
+        }
+        self.distance_non_planar(a, b)
+    }
+
     /// [`Self::distance`] that stops measuring at `cap`: the true distance up
     /// to it, `cap + 1` beyond. Cheaper on a globe, and the same answer to any
     /// question that only compares the distance with `cap`.
     #[inline]
     pub fn distance_capped(&self, a: Pos, b: Pos, cap: i32) -> i32 {
-        match self.sphere() {
-            Some(sphere) => sphere.distance_capped(a, b, cap),
-            None => self.distance(a, b).min(cap.saturating_add(1)),
+        if self.globe.is_none() {
+            return self.distance(a, b).min(cap.saturating_add(1));
         }
+        self.distance_capped_sphere(a, b, cap)
     }
 
     /// On a flat map one hex step changes each offset coordinate by at
@@ -1358,16 +1435,16 @@ impl WorldMap {
 
     /// Whether any tile of [`Self::disk`] satisfies `wanted`, stopping at the
     /// first that does. A yes-or-no answer cannot depend on the order the
-    /// tiles are asked in, or on asking one twice, so on a flat map the cells
-    /// are walked where they lie: no `Vec`, no sort.
+    /// tiles are asked in, or on asking one twice. Walk the flat cells where
+    /// they lie or the globe's rings as they are discovered.
     pub(crate) fn disk_any(
         &self,
         center: Pos,
         radius: i32,
         wanted: impl FnMut(Pos) -> bool,
     ) -> bool {
-        if self.sphere().is_some() {
-            return self.disk(center, radius).into_iter().any(wanted);
+        if let Some(sphere) = self.sphere() {
+            return sphere.disk_any(center, radius, wanted);
         }
         self.flat_disk_any(center, radius, wanted)
     }
@@ -1398,17 +1475,17 @@ impl WorldMap {
 
     /// How many tiles of [`Self::disk`] satisfy `wanted`. A count does not
     /// depend on the order either. It would count a tile twice if two cells
-    /// folded onto it, which needs a disk at least half the world wide; such
-    /// a disk, and any globe, is counted off [`Self::disk`] itself.
+    /// folded onto it. A flat disk wide enough to wrap onto itself uses
+    /// [`Self::disk`] for deduplication. Globe rings already visit each tile once.
     pub(crate) fn disk_count(
         &self,
         center: Pos,
         radius: i32,
         mut wanted: impl FnMut(Pos) -> bool,
     ) -> usize {
-        if self.sphere().is_some()
-            || (self.topology.wraps_east_west() && 2 * radius >= self.width)
-            || (self.topology == Topology::Mobius && 2 * radius >= self.width)
+        if self.sphere().is_none()
+            && (self.topology.wraps_east_west() || self.topology == Topology::Mobius)
+            && 2 * radius >= self.width
         {
             return self
                 .disk(center, radius)
@@ -1417,7 +1494,10 @@ impl WorldMap {
                 .count();
         }
         let mut count = 0;
-        self.for_each_disk(center, radius, |pos| count += usize::from(wanted(pos)));
+        self.disk_any(center, radius, |pos| {
+            count += usize::from(wanted(pos));
+            false
+        });
         count
     }
 

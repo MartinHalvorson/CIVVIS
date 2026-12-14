@@ -303,6 +303,44 @@ impl BasicAi {
     }
 
     pub(super) fn siege_support_unit(&self, g: &Game, pid: usize, cid: u32) -> Option<String> {
+        let walled_enemy = g
+            .cities
+            .values()
+            .any(|city| city.wall_hp > 0 && g.is_at_war(pid, city.owner));
+        if walled_enemy {
+            let has_siege_gun = g.units.values().any(|unit| {
+                unit.owner == pid && g.rules.units[unit.kind].promotion_class == "siege"
+            }) || g.cities.values().filter(|c| c.owner == pid).any(|c| {
+                matches!(c.queue.first(), Some(Item::Unit { unit })
+                    if g.rules.units[*unit].promotion_class == "siege")
+            });
+            let has_range_support = g.units.values().any(|unit| {
+                unit.owner == pid
+                    && g.rules.units[unit.kind]
+                        .effects
+                        .get("adjacent_siege_range")
+                        .is_some_and(|v| *v > 0.0)
+            }) || g.cities.values().filter(|c| c.owner == pid).any(|c| {
+                matches!(c.queue.first(), Some(Item::Unit { unit })
+                    if g.rules.units[*unit]
+                        .effects
+                        .get("adjacent_siege_range")
+                        .is_some_and(|v| *v > 0.0))
+            });
+            if has_siege_gun && !has_range_support {
+                for unit in ["drone", "observation_balloon"] {
+                    if g.can_produce(
+                        pid,
+                        cid,
+                        &Item::Unit {
+                            unit: Name::new(unit),
+                        },
+                    ) {
+                        return Some(unit.to_string());
+                    }
+                }
+            }
+        }
         if !siege_support::has_attackers(g, pid) {
             return None;
         }
@@ -1212,6 +1250,7 @@ impl BasicAi {
             // producer. This step hands it to whichever city is being filled.
             // See `ai/first_pad_in_the_forge.rs`.
             if !self.exclude_space_race
+                && g.victory_conditions.science
                 && !has_spaceport
                 && g.players[pid].techs.contains(&crate::name!("rocketry"))
                 && self.first_pad_city_allowed(g, pid, cid)
@@ -1261,7 +1300,7 @@ impl BasicAi {
                             project.as_str(),
                             "lagrange_laser_station" | "terrestrial_laser_station"
                         ))
-                        && (!self.exclude_space_race
+                        && ((!self.exclude_space_race && g.victory_conditions.science)
                             || !matches!(
                                 project.as_str(),
                                 "launch_earth_satellite"

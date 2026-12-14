@@ -72,14 +72,14 @@ use civvis::setup::{self, BaseRuleset, GameSpeed, MapPoles, MapScript, MapSize, 
 /// catching everything, which is how it stopped being read. The targeted
 /// `*_cannot_reach_the_frozen_anchor` tests below remain the second line.
 #[cfg(test)]
-const ANCHOR_BEHAVIOUR_FNV: u64 = 0x349c_4164_fbad_2f23;
+const ANCHOR_BEHAVIOUR_FNV: u64 = 0xabb4_1d2a_f4a0_98f1;
 
 /// How many actions the anchor applies across `ANCHOR_PROFILES`. Pinned beside
 /// the hash because a fingerprint that moved tells you nothing about how far,
 /// and "9,256 decisions rather than 8,959" is a much better first sentence of a
 /// diagnosis than a changed 64-bit number.
 #[cfg(test)]
-const ANCHOR_DECISIONS: usize = 17_123;
+const ANCHOR_DECISIONS: usize = 17_417;
 
 fn arg(args: &[String], key: &str, default: i64) -> i64 {
     args.iter()
@@ -842,16 +842,14 @@ fn main() {
         // replay the recorded actions, see what else changed. See
         // `src/core_probe.rs`.
         "core-probe" => core_probe::command(args),
-        #[cfg(not(feature = "closed-experiments"))]
         "selfplay" => {
             eprintln!(
-                "selfplay is part of the closed training-data lane; rebuild with \
-                 --features closed-experiments to run the exporter"
+                "selfplay exported training data for the closed value-estimator \
+                 studies; it left the tree with the closed experiments \
+                 (docs/closed/README.md)"
             );
             std::process::exit(1);
         }
-        #[cfg(feature = "closed-experiments")]
-        "selfplay" => selfplay_command(args),
         "evolve" => evolve_command(args),
         "play" => play_command(args),
         "pedia" => pedia_command(args),
@@ -1782,55 +1780,6 @@ fn rollouts_command(args: Vec<String>) {
         1e6 / fast_end_us
     );
     let _ = sink;
-}
-
-/// `civvis selfplay`.
-#[cfg(feature = "closed-experiments")]
-fn selfplay_command(args: Vec<String>) {
-    let players = arg(&args, "--players", 4).max(2);
-    let options = game_options(
-        &args,
-        players,
-        arg(&args, "--seed", 0) as u64,
-        setup::TurnStructure::Sequential,
-    );
-    let counterfactual = args.iter().any(|arg| arg == "--counterfactual");
-    let cfg = civvis::selfplay::SelfPlayCfg {
-        games: arg(&args, "--games", 20) as usize,
-        players: players as usize,
-        width: options.width,
-        height: options.height,
-        city_states: options.city_states,
-        max_turns: options.max_turns,
-        seed: arg(&args, "--seed", 0) as u64,
-        every: arg(&args, "--every", if counterfactual { 40 } else { 10 }).max(1) as u32,
-        ai: arg_text(
-            &args,
-            "--ai",
-            if counterfactual {
-                "strategic_score"
-            } else {
-                "advanced"
-            },
-        ),
-        out: arg_text(&args, "--out", "selfplay"),
-        scalar_only: args.iter().any(|arg| arg == "--scalar-only"),
-        counterfactual,
-        counterfactual_roots: arg(&args, "--counterfactual-roots", 0).max(0) as usize,
-        decision_features: args.iter().any(|arg| arg == "--decision-features"),
-        jobs: jobs_arg(&args),
-    };
-    match civvis::selfplay::export(&cfg) {
-        Ok(stats) => println!(
-            "
-{} samples from {} games ({} decisive) -> {}",
-            stats.samples, stats.games, stats.decisive, cfg.out
-        ),
-        Err(error) => {
-            eprintln!("selfplay export failed: {error}");
-            std::process::exit(1);
-        }
-    }
 }
 
 /// `civvis evolve`.

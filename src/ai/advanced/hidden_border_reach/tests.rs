@@ -147,3 +147,76 @@ fn the_bar_admits_a_four_citizen_neighbour_five_tiles_off() {
         );
     }
 }
+
+fn hide_terrain(game: &mut Game, centre: Pos) {
+    std::sync::Arc::make_mut(&mut game.rules).enable_unknown_terrain();
+    game.map.tiles.get_mut(&centre).unwrap().terrain = crate::name!("unknown");
+}
+
+/// A city three tiles away can make the host refuse a founding even when
+/// our capital supplies plenty of Loyalty. Only the border is in view.
+#[test]
+fn domestic_pressure_does_not_override_a_likely_city_in_the_spacing_radius() {
+    let (mut game, home) = capital(6);
+    let site = site_beside_an_unseen_border(&mut game, home, 5);
+    let (centre, border) = game
+        .wdisk(site, 3)
+        .into_iter()
+        .filter(|&p| game.wdist(p, site) == 3 && game.wdist(p, home) > 5)
+        .find_map(|p| {
+            let border: Vec<_> = game
+                .nbrs(p)
+                .into_iter()
+                .filter(|&b| game.wdist(b, site) == 2)
+                .collect();
+            (border.len() == 2).then_some((p, border))
+        })
+        .expect("two tiles between the site and the fog");
+    game.unseen_major_borders = border.iter().copied().collect();
+    let ai = frontier(true);
+    let terrain = game.map.tiles[&centre].terrain;
+    assert!(ai.hidden_border_yields(&game, 0, site), "charted ground");
+    hide_terrain(&mut game, centre);
+    assert_eq!(AdvancedAi::own_loyalty_pressure(&game, 0, site), 30);
+    assert!(ai
+        .settle_site_frontier_loyalty_verdict(&game, 0, site)
+        .is_some_and(|why| why.contains("border whose city may be hidden")));
+    assert!(ai.exhaustion_site_unpriceable(&game, 0, site).is_some());
+    assert_eq!(ai.hidden_border_yield_before_founding(&game, 0, site), None);
+
+    game.unseen_major_borders.remove(&border[1]);
+    assert!(ai.hidden_border_yields(&game, 0, site), "one border tile");
+    let separate = game
+        .nbrs(site)
+        .into_iter()
+        .find(|&b| game.wdist(b, centre) > 1)
+        .unwrap();
+    game.unseen_major_borders.insert(separate);
+    assert!(ai.hidden_border_yields(&game, 0, site), "no shared fog");
+    game.unseen_major_borders.remove(&separate);
+    game.unseen_major_borders.insert(border[1]);
+    game.map.tiles.get_mut(&centre).unwrap().terrain = terrain;
+    assert_eq!(
+        ai.hidden_border_yield_before_founding(&game, 0, site),
+        Some(30)
+    );
+    assert!(ai.exhaustion_site_unpriceable(&game, 0, site).is_none());
+}
+
+#[test]
+fn a_hidden_centre_must_itself_clear_the_existing_cities() {
+    let (mut game, home) = capital(6);
+    let centre = game
+        .wdisk(home, 2)
+        .into_iter()
+        .find(|&p| game.wdist(home, p) == 2)
+        .unwrap();
+    hide_terrain(&mut game, centre);
+    game.unseen_major_borders = game.nbrs(centre).into_iter().collect();
+    let site = game
+        .wdisk(centre, 2)
+        .into_iter()
+        .find(|&p| game.wdist(home, p) == 4)
+        .unwrap();
+    assert!(frontier(true).hidden_border_yields(&game, 0, site));
+}

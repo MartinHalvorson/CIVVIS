@@ -6474,13 +6474,18 @@ end
 -- artifact; :79-81 chooses ActingPlayerID with CHOOSE_ARTIFACT_PLAYER.
 -- Notifications.xml:130 has AutoNotify="False", so the popup callback alone
 -- cannot guarantee this required choice gets answered on an unattended seat.
-CivvisChooseArtifactPlayer = function(pid)
+CivvisChooseArtifactPlayer = function(pid, preferTarget)
 	return try(function()
 		local unit = Players[pid]:GetUnits():GetNextExtractingArchaeologist();
 		if unit == nil then return false; end
 		local artifactIndex = unit:GetArchaeology():GetArtifactIndex();
 		local artifact = Game.GetArtifactByIndex(artifactIndex);
-		if artifact == nil or type(artifact.ActingPlayerID) ~= "number" then return false; end
+		if artifact == nil then return false; end
+		local chosen = artifact.ActingPlayerID;
+		if preferTarget and type(artifact.TargetPlayerID) == "number" then
+			chosen = artifact.TargetPlayerID;
+		end
+		if type(chosen) ~= "number" then return false; end
 		-- The engine has already extracted this unit's artifact. This witnesses
 		-- EXCAVATE, independently of whether the civilization choice below succeeds.
 		-- Telemetry must never prevent the required choice from being answered.
@@ -6493,7 +6498,7 @@ CivvisChooseArtifactPlayer = function(pid)
 			end
 		end);
 		local params = {};
-		params[PlayerOperations.PARAM_PLAYER_ONE] = artifact.ActingPlayerID;
+		params[PlayerOperations.PARAM_PLAYER_ONE] = chosen;
 		UI.RequestPlayerOperation(pid, PlayerOperations.CHOOSE_ARTIFACT_PLAYER, params);
 		return true;
 	end, false);
@@ -8932,6 +8937,77 @@ CivvisSpyMenu = {
 	end,
 };
 -- END CivvisSpyMenu.read
+
+-- BEGIN CivvisGoneCityStates
+-- City-states this seat met that have since been destroyed. `minors` below
+-- carries only alive, met city-states (GetAliveMinors and HasMet), while the
+-- mirror reserves a seat for every configured one (`seat.city_states`), so a
+-- met city-state that died came back as an alive, UNMET seat on every
+-- rebuild, and the contact fleet laid down a hull for it for the rest of the
+-- game: 203 hulls in 19 of 26 live duels of 2026-12-12/13, up to 37 in one.
+-- A human in the seat met it and watched it leave the City-States panel, so
+-- the count is seat-visible; a city-state never met is never counted, alive
+-- or dead. Two sources, joined by player id: HasMet on every minor that was
+-- ever alive, and the minors this session saw met and alive (`met`), in case
+-- the host forgets contact with the dead. Free Cities and Barbarians are not
+-- city-states. nil when the diplomacy object is missing.
+-- Bare global avoids the agent chunk's Lua 5.1 file-local limit.
+CivvisGoneCityStates = { met = {}, game = nil };
+function CivvisGoneCityStates.isCityState(mid)
+	local ok, civ = pcall(function()
+		return PlayerConfigurations[mid]:GetCivilizationTypeName();
+	end);
+	return ok and type(civ) == "string" and civ ~= ""
+		and civ ~= "CIVILIZATION_FREE_CITIES" and civ ~= "CIVILIZATION_BARBARIAN";
+end
+function CivvisGoneCityStates.count(diplomacy)
+	if diplomacy == nil then return nil; end
+	-- A restart in place keeps this script: the memory is one game's.
+	local okSeed, seed = pcall(function()
+		return GameConfiguration.GetValue("GAME_SYNC_RANDOM_SEED");
+	end);
+	seed = okSeed and seed or nil;
+	if seed ~= CivvisGoneCityStates.game then
+		CivvisGoneCityStates.met = {};
+		CivvisGoneCityStates.game = seed;
+	end
+	local function hasMet(mid)
+		local ok, met = pcall(function() return diplomacy:HasMet(mid); end);
+		return ok and met == true;
+	end
+	-- An unreadable player is not counted as gone.
+	local function gone(mid)
+		local ok, alive = pcall(function() return Players[mid]:IsAlive(); end);
+		return ok and alive == false;
+	end
+	local okAlive, alive = pcall(function() return PlayerManager.GetAliveMinors(); end);
+	if okAlive and type(alive) == "table" then
+		for _, minor in ipairs(alive) do
+			local okId, mid = pcall(function() return minor:GetID(); end);
+			if okId and type(mid) == "number" and mid >= 0
+				and hasMet(mid) and CivvisGoneCityStates.isCityState(mid) then
+				CivvisGoneCityStates.met[mid] = true;
+			end
+		end
+	end
+	local candidates = {};
+	for mid in pairs(CivvisGoneCityStates.met) do candidates[mid] = true; end
+	local okEver, ever = pcall(function() return PlayerManager.GetWasEverAliveMinorIDs(); end);
+	if okEver and type(ever) == "table" then
+		for _, mid in ipairs(ever) do
+			if type(mid) == "number" and mid >= 0
+				and hasMet(mid) and CivvisGoneCityStates.isCityState(mid) then
+				candidates[mid] = true;
+			end
+		end
+	end
+	local count = 0;
+	for mid in pairs(candidates) do
+		if gone(mid) then count = count + 1; end
+	end
+	return count;
+end
+-- END CivvisGoneCityStates
 
 local function exportState(player, pid, turn, frame, eventKind)
 	-- Victory uses a marked state export rather than a separate event type.
@@ -12293,6 +12369,8 @@ local function exportState(player, pid, turn, frame, eventKind)
 		-- them (`CivvisTrade.seatBoard`); nil, so absent, everywhere else.
 		deals = try(function() return CivvisTrade.seatBoard(player, pid, turn); end, nil),
 		minors = minors,
+		-- Met city-states since destroyed; see CivvisGoneCityStates.
+		city_states_gone = CivvisGoneCityStates.count(diplomacy),
 		-- ★★★★★ THE ENVOYS WE ARE HOLDING BUT NEVER SPEND.
 		--
 		-- `minors[].envoys` says where our envoys have LANDED. Nothing has ever
@@ -20860,7 +20938,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 			--     name, `move_unit_spent`, with no path read. Only in a
 			--     replan frame: the first frame's movement is read before
 			--     the host has finished restoring it on some turns.
-			if verb == "MOVE_TO" then
+			if verb == "MOVE_TO" or verb == "CAPTURE" then
 				local hereX = tonumber(try(function() return unit:GetX(); end, nil));
 				local hereY = tonumber(try(function() return unit:GetY(); end, nil));
 				if hereX == x and hereY == y then return true, verb; end
@@ -20868,6 +20946,29 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 				if left ~= nil and left <= 0 and CivvisFrames ~= nil
 						and (tonumber(CivvisFrames.current) or 0) >= 1 then
 					return false, "move_unit_spent";
+				end
+				-- A multi-hex CAPTURE chase that cannot finish this turn must
+				-- walk its reachable leg as a plain MOVE_TO rather than sending
+				-- an unreachable ATTACK-modified move that fails `not_captured`.
+				if verb == "CAPTURE" and cfg.CapMovesToReach ~= false
+						and hereX ~= nil and hereY ~= nil then
+					local dist = tonumber(try(function()
+						return Map.GetPlotDistance(hereX, hereY, x, y);
+					end, nil));
+					if dist ~= nil and dist > 1 then
+						local capped, why = CivvisBoard.capToTurn(unit, x, y);
+						if capped ~= nil and capped ~= false then
+							CivvisBoard.stats.capped = CivvisBoard.stats.capped + 1;
+							emit("move_capped", { turn = turn, unit = subject,
+							                      want = { x, y }, sent = { capped.x, capped.y },
+							                      turns = capped.turns });
+							row._civvis_move_want = { requestedX, requestedY };
+							x, y = capped.x, capped.y;
+							row.x, row.y = x, y;
+							verb = "MOVE_TO";
+							row.verb = "MOVE_TO";
+						end
+					end
 				end
 			end
 			if verb == "MOVE_TO" and row._civvis_stationary_exact == true then
@@ -23877,6 +23978,7 @@ CivvisWcJoinCast = function(q)
 	if entry == nil then rec.why = "no_review"; return nil, nil, nil, rec; end
 	local byOption, byTarget, rivals, ours = { [1] = 0, [2] = 0 }, { [1] = {}, [2] = {} }, 0, false;
 	local uncast = 0;
+	local castBy = type(q.finalMajors) == "table" and {} or nil;
 	for _, sel in pairs(type(entry.PlayerSelections) == "table" and entry.PlayerSelections or {}) do
 		if type(sel) == "table" then
 			local who, o, n, t = tonumber(sel.PlayerID), tonumber(sel.OptionChosen), tonumber(sel.Votes),
@@ -23889,6 +23991,7 @@ CivvisWcJoinCast = function(q)
 				rivals = rivals + 1;
 				byOption[o] = byOption[o] + n;
 				if t ~= nil and tostring(t) ~= "" then
+					if castBy then castBy[who] = true; end
 					byTarget[o][tostring(t)] = (byTarget[o][tostring(t)] or 0) + n;
 				end
 			end
@@ -23925,6 +24028,59 @@ CivvisWcJoinCast = function(q)
 	local mine = targets[selection] ~= nil and tostring(targets[selection]) or nil;
 	local keepOption, keepTarget = outcome(option, mine, votes);
 	rec.keep_option, rec.keep_target = keepOption, keepTarget;
+	-- With Diplomatic victory explicitly disabled, joining the leader can
+	-- give away an available route or wildcard. In T11 151653Z t93 the
+	-- seat had two Traders and capacity for two. Trade Policy went to
+	-- player 5 even though three votes on us would have won it outright.
+	-- Expansion2_Congress.xml: TARGET_ADD_TRADE_ROUTE, GOVT_ADD_WILDCARD_SLOT.
+	-- Only spend the remaining bank on the last row, never replace an
+	-- embargo, and require a strict win against the complete cast review.
+	local function complete()
+		if not castBy or uncast > 0 or rivals + 1 ~= #q.finalMajors then return false; end
+		for _, id in ipairs(q.finalMajors) do
+			if id ~= pid and not castBy[id] then return false; end
+		end
+		return true;
+	end
+	if armed and config.WcCarryOffered == true and option == 1 and type(q.costs) == "table"
+			and ((rtype == "WC_RES_TRADE_TREATY" and mine == tostring(pid))
+				or rtype == "WC_RES_WORLD_IDEOLOGY")
+			and complete()
+			and try(function() return Game.IsVictoryEnabled("VICTORY_DIPLOMATIC"); end, nil) == false then
+		local want = try(function()
+			if rtype == "WC_RES_WORLD_IDEOLOGY" then
+				local row = GameInfo.Governments[Players[pid]:GetCulture():GetCurrentGovernment()];
+				return row and row.Name;
+			end
+			-- Buy room for expansion only when we have Traders and at
+			-- most one unused slot. A Trader awaiting a route counts.
+			local player = Players[pid];
+			local capacity = player:GetTrade():GetOutgoingRouteCapacity();
+			local trader, count = GameInfo.Units["UNIT_TRADER"].Index, 0;
+			for _, unit in player:GetUnits():Members() do
+				if unit:GetUnitType() == trader then count = count + 1; end
+			end
+			if capacity >= 0 and count > 0 and count + 1 >= capacity then return mine; end
+			return nil;
+		end, nil);
+		local at, costs = index(want), q.costs;
+		local paid = votes == 1 and 0 or tonumber(costs[votes - 1]);
+		if at and paid and not (keepOption == 1 and keepTarget == want) then
+			local cap = math.min(tonumber(config.WcCarryOfferedMaxFavor) or 40,
+				(tonumber(q.favor) or 0) + paid);
+			for n = 1, tonumber(costs.MaxVotes) or 0 do
+				local price = n == 1 and 0 or tonumber(costs[n - 1]);
+				if price == nil or price > cap then break; end
+				local wo, wt = outcome(1, want, n);
+				if wo == 1 and wt == want then
+					rec.choice, rec.winner_option, rec.winner = "seat", 1, want;
+					rec.before_option, rec.before_target, rec.before_votes = option, mine, votes;
+					rec.seat_votes, rec.seat_price = n, price;
+					return 1, at, n, rec;
+				end
+			end
+		end
+	end
 	-- ★★ OPT-IN (`WcMilitaryEdge`, off unless set): MILITARY ADVISORY IN A
 	-- DUEL. Its option A gives one promotion class +5 Combat Strength, option
 	-- B takes 5, for every player's units of that class. Two-major games are
@@ -33298,6 +33454,10 @@ local function tick()
 							end, nil)),
 							rivalPoints = CivvisRivalPoints(candidates),
 							playerTargets = r.TargetType == "PlayerType",
+							finalMajors = entry == list[#list] and (rtype == "WC_RES_TRADE_TREATY"
+								or rtype == "WC_RES_WORLD_IDEOLOGY") and try(function()
+									return PlayerManager.GetAliveMajorIDs();
+								end, nil) or nil,
 							majors = rtype == "WC_RES_MILITARY_ADVISORY" and try(function()
 								return #PlayerManager.GetAliveMajorIDs(); end, nil) or nil,
 							unitClasses = rtype == "WC_RES_MILITARY_ADVISORY"
@@ -33561,8 +33721,18 @@ local function tick()
 					answered = CivvisChooseSpyEscapeRoute(pid)
 						and "escape_route:city_center" or nil;
 				elseif name == "ENDTURN_BLOCKING_ARTIFACT" then
-					answered = CivvisChooseArtifactPlayer(pid)
-						and "artifact_player:first" or nil;
+					local seen = softSeen[name];
+					local now = try(function() return Automation.GetTime(); end, nil);
+					if seen ~= nil and now ~= nil and seen.last_artifact_t ~= nil
+						and now - seen.last_artifact_t < 1 then
+						answered = "artifact_player:waiting";
+					elseif seen ~= nil and (seen.sightings or 0) % 2 == 1 then
+						answered = CivvisChooseArtifactPlayer(pid, true)
+							and "artifact_player:second" or nil;
+					else
+						answered = CivvisChooseArtifactPlayer(pid)
+							and "artifact_player:first" or nil;
+					end
 				elseif cfg.CivvisDecides then
 					-- CIVVIS has already made and applied its complete unit-order
 					-- pass in settleTurn. A soft blocker is only a UI reminder; the
@@ -33879,7 +34049,15 @@ local function tick()
 				and not same_pass_forced then
 				local seen = softSeen[name] or { sightings = 0, forfeits = 0 };
 				softSeen[name] = seen;
-				seen.sightings = seen.sightings + 1;
+				if name == "ENDTURN_BLOCKING_ARTIFACT" and answered == "artifact_player:waiting" then
+					-- Synchronous callback bursts in the same second must not burn
+					-- sightings or forfeit an in-flight CHOOSE_ARTIFACT_PLAYER.
+				else
+					if name == "ENDTURN_BLOCKING_ARTIFACT" and answered ~= nil then
+						seen.last_artifact_t = try(function() return Automation.GetTime(); end, nil);
+					end
+					seen.sightings = seen.sightings + 1;
+				end
 				-- How many sightings prove the answer did nothing. A
 				-- `civvis_complete` answer changed the board by construction
 				-- NOT AT ALL -- it means "CIVVIS has already ordered this

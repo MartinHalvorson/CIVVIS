@@ -255,9 +255,14 @@ impl AdvancedAi {
                 })
                 .filter(|(_, value)| *value >= here - slack)
                 .filter(|(site, _)| Self::keeps_the_coast_credit(g, pid, district, pos, *site))
+                .filter(|(site, _)| Self::keeps_dry_ground(g, cid, pos, *site))
                 .max_by(|left, right| {
                     left.1
                         .total_cmp(&right.1)
+                        .then_with(|| {
+                            Self::site_lowland_risk(g, right.0)
+                                .cmp(&Self::site_lowland_risk(g, left.0))
+                        })
                         .then_with(|| right.0.cmp(&left.0))
                 });
             let moved = clean.is_some_and(|(site, _)| {
@@ -408,6 +413,42 @@ impl AdvancedAi {
             }
         }
         true
+    }
+
+    /// `districts-price-the-improvement`: flood-exposure rank of a tile
+    /// (0 dry, 1 = 3m lowland, 2 = 2m lowland, 3 = 1m lowland, 4 flooded,
+    /// 5 submerged).
+    pub(super) fn site_lowland_risk(g: &Game, pos: Pos) -> u8 {
+        let Some(tile) = g.map.get(pos) else {
+            return 0;
+        };
+        if tile.submerged {
+            5
+        } else if tile.flooded {
+            4
+        } else if tile.coastal_lowland > 0 {
+            4u8.saturating_sub(tile.coastal_lowland.min(3))
+        } else {
+            0
+        }
+    }
+
+    /// `districts-price-the-improvement`: never re-site a fresh district from
+    /// dry ground onto floodable coastal lowland (or to a worse flood band)
+    /// while the city has no unpillaged Flood Barrier. In live Deity Science
+    /// `civvis-t12-20261213T231830Z` (t140), `spaceport-above-the-sea` placed
+    /// Tbilisi's Spaceport on dry inland `(52, 24)`, then
+    /// `resite_bulldozing_districts` moved it off a Mahavihara onto 2m coastal
+    /// lowland `(52, 27)` despite an equally clean dry plot `(53, 27)`; the
+    /// completed Spaceport submerged at t170 right after Moon Landing.
+    pub(super) fn keeps_dry_ground(g: &Game, cid: u32, from: Pos, to: Pos) -> bool {
+        let barrier = crate::name!("flood_barrier");
+        if g.cities.get(&cid).is_some_and(|city| {
+            city.buildings.contains(&barrier) && !city.pillaged_buildings.contains(&barrier)
+        }) {
+            return true;
+        }
+        Self::site_lowland_risk(g, to) <= Self::site_lowland_risk(g, from)
     }
 
     /// `districts-price-the-improvement`, interim guard for Indonesia's Great

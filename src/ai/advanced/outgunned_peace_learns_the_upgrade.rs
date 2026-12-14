@@ -45,7 +45,11 @@ impl AdvancedAi {
         // `outgunned-peace-learns-the-upgrade-2`: the same arm, yielding to a
         // rival's landed launch on a Science seat. See
         // `advanced/outgunned_peace_learns_the_upgrade_2.rs`.
-        if !(self.outgunned_peace_learns_the_upgrade || self.outgunned_peace_learns_the_upgrade_2)
+        // `peace-upgrade-waits-for-writing` opens the same arm. See
+        // `advanced/peace_upgrade_waits_for_writing.rs`.
+        if !(self.outgunned_peace_learns_the_upgrade
+            || self.outgunned_peace_learns_the_upgrade_2
+            || self.peace_upgrade_waits_for_writing)
             || self.outgunned_peace_yields_to_the_launch(g, pid)
             || g.turn < g.standard_duration(OUTGUNNED_UPGRADE_FROM)
             || Self::at_war_with_a_major(g, pid)
@@ -91,9 +95,20 @@ impl AdvancedAi {
 
     /// The standing army's upgrade while [`Self::outgunned_peace_rival`]
     /// reads a neighbour. `None` with the gene off.
+    ///
+    /// `outgunned-peace-learns-the-upgrade-3` also reads a neighbour's
+    /// technology lead. See `advanced/outgunned_peace_learns_the_upgrade_3.rs`.
+    /// `peace-upgrade-waits-for-writing` names Writing in the upgrade's
+    /// place until it is known. See
+    /// `advanced/peace_upgrade_waits_for_writing.rs`.
     pub(super) fn outgunned_peace_upgrade_tech(&self, g: &Game, pid: usize) -> Option<Name> {
-        self.outgunned_peace_rival(g, pid)?;
-        self.standing_army_upgrade_tech(g, pid)
+        if self.outgunned_peace_rival(g, pid).is_none()
+            && self.tech_lead_peace_rival(g, pid).is_none()
+        {
+            return None;
+        }
+        let upgrade = self.standing_army_upgrade_tech(g, pid)?;
+        Some(self.outgunned_peace_writes_first(g, pid).unwrap_or(upgrade))
     }
 
     /// The journal's reason when this gene, not a war, named the upgrade.
@@ -104,7 +119,12 @@ impl AdvancedAi {
         step: &str,
         goal: &str,
     ) -> Option<String> {
-        let (rival, ratio) = self.outgunned_peace_rival(g, pid)?;
+        if let Some(reason) = self.outgunned_peace_writes_first_reason(g, pid, step) {
+            return Some(reason);
+        }
+        let Some((rival, ratio)) = self.outgunned_peace_rival(g, pid) else {
+            return self.tech_lead_peace_upgrade_reason(g, pid, step, goal);
+        };
         Some(format!(
             "outgunned-peace-learns-the-upgrade: the {step} step toward {goal}, the standing army's upgrade; {} fields {ratio:.1}x our power within {DETERRENCE_NEAR_TILES} tiles at peace",
             g.players[rival].civ

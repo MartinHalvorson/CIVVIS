@@ -753,22 +753,26 @@ impl BasicAi {
                 // An unassigned Governor is free to move. An established one
                 // only leaves a city with a substantial Loyalty cushion.
                 (state.city.is_none()
-                    || (source_loyalty >= 90.0 && source_loyalty - target_loyalty >= 20.0))
-                    .then_some((
-                        if short_runway {
-                            governor == "victor"
-                        } else {
-                            state.city.is_none()
-                        },
-                        if short_runway {
-                            state.city.is_none()
-                        } else {
-                            governor == "victor"
-                        },
-                        source_loyalty,
-                        std::cmp::Reverse(*governor),
-                        action,
-                    ))
+                    || (source_loyalty >= 90.0 && source_loyalty - target_loyalty >= 20.0)
+                    // `pressed-site-sends-the-governor`: a pressed colony
+                    // takes a Governor its city can spare at once. False
+                    // with the gene off.
+                    || self.pressed_city_calls_the_governor(g, pid, target, state.city))
+                .then_some((
+                    if short_runway {
+                        governor == "victor"
+                    } else {
+                        state.city.is_none()
+                    },
+                    if short_runway {
+                        state.city.is_none()
+                    } else {
+                        governor == "victor"
+                    },
+                    source_loyalty,
+                    std::cmp::Reverse(*governor),
+                    action,
+                ))
             })
             .collect();
         // `curator-sits-with-the-works`: a Pingala holding Curator goes only

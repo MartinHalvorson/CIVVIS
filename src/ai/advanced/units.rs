@@ -329,13 +329,84 @@ impl AdvancedAi {
         if let Some(acted) = self.last_charge_missionary_explores(g, pid, uid, &religion, &sites) {
             return acted;
         }
-        for (_, _, _, target) in targets {
+        let mut march_ctx = None;
+        let mut idx = 0;
+        while idx < targets.len() {
+            let target = targets[idx].3;
             if g.wdist(current, target) <= 1 {
                 return g.apply(pid, &Action::Spread { unit: uid }).is_ok();
             }
-            if self.religious_step_toward_range(g, pid, uid, target, 1) {
+            let ctx = march_ctx.get_or_insert_with(|| self.religious_march_context(g, pid, uid));
+            if ctx.apostle.active || ctx.field_active {
+                // Keep one QueryMemo warm across consecutive read-only target
+                // probes until a step or adjacent spread is found.
+                let mut picked_spread = false;
+                let mut picked_apostle = None;
+                let mut picked_field = None;
+                let mut held_targets = Vec::new();
+                {
+                    let _memo = g.query_memo();
+                    while idx < targets.len() {
+                        let cand = targets[idx].3;
+                        idx += 1;
+                        if g.wdist(current, cand) <= 1 {
+                            picked_spread = true;
+                            break;
+                        }
+                        if ctx.apostle.active {
+                            if let Some(decision) =
+                                self.pick_apostle_aware_step(g, pid, uid, cand, 1, &ctx.apostle)
+                            {
+                                match decision {
+                                    Some(super::apostle_evasion::ApostleMarchDecision::Hold {
+                                        target,
+                                    }) => {
+                                        held_targets.push(target);
+                                    }
+                                    Some(move_decision) => {
+                                        picked_apostle = Some(move_decision);
+                                        break;
+                                    }
+                                    None => {}
+                                }
+                            }
+                        } else if let Some(next) =
+                            Self::pick_religious_field_step(g, uid, cand, 1, ctx)
+                        {
+                            picked_field = Some(next);
+                            break;
+                        }
+                    }
+                }
+                for held in held_targets {
+                    self.apply_apostle_march_decision(
+                        g,
+                        pid,
+                        uid,
+                        Some(super::apostle_evasion::ApostleMarchDecision::Hold { target: held }),
+                    );
+                }
+                if picked_spread {
+                    return g.apply(pid, &Action::Spread { unit: uid }).is_ok();
+                }
+                if let Some(decision) = picked_apostle {
+                    if self.apply_apostle_march_decision(g, pid, uid, Some(decision)) {
+                        return true;
+                    }
+                    continue;
+                }
+                if let Some(next) = picked_field {
+                    if self.base.path_move(g, pid, uid, next) {
+                        return true;
+                    }
+                    continue;
+                }
+                break;
+            }
+            if self.base.step_toward_range(g, pid, uid, target, 1) {
                 return true;
             }
+            idx += 1;
         }
         // `spreaders-spread-before-they-chart`: a city it was sent to is
         // still on its road, so the march was held, not finished: it waits
@@ -385,7 +456,7 @@ impl AdvancedAi {
         // A lost core city is more urgent than another enhancer or worship
         // belief. Preserve this Apostle until it reaches the Holy City, then
         // launch the inquisition before the rival can close out the match.
-        let needs_inquisition = unit.kind == "apostle"
+        let wants_inquisition = unit.kind == "apostle"
             && unit.religion == g.players[pid].religion
             && g.players[pid]
                 .counters
@@ -399,6 +470,18 @@ impl AdvancedAi {
                         .iter()
                         .any(|city| g.city_religion(&g.cities[city]) != Some(faith.as_str()))
                 }));
+        // `religion-seat-enhances-before-the-inquisition`: with no rival faith
+        // in our cities, the religion's missing beliefs come first. See
+        // `advanced/religion_seat_enhances_before_the_inquisition.rs`.
+        let enhance_first = wants_inquisition && self.enhancement_comes_first(g, pid, uid, &legal);
+        if enhance_first {
+            think!(self.journal(), Faith, Decision,
+                "Apostle {uid} evangelizes before the Inquisition";
+                "religion-seat-enhances-before-the-inquisition: the religion holds {} of {} beliefs and no city of ours follows a rival faith, so Holy Order and the worship belief come before the defensive Inquisition",
+                g.religion_belief_count(pid),
+                super::religion_seat_enhances_before_the_inquisition::FULL_RELIGION_BELIEFS);
+        }
+        let needs_inquisition = wants_inquisition && !enhance_first;
         if needs_inquisition {
             if let Some(action) = legal
                 .iter()

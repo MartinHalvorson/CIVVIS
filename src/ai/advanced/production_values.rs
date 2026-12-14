@@ -1047,13 +1047,23 @@ impl AdvancedAi {
                     .is_some_and(|amount| *amount > 0.0)
             })
         };
+        let range_support_count = existing_kinds
+            .iter()
+            .filter(|kind| {
+                g.rules.units[**kind]
+                    .effects
+                    .get("adjacent_siege_range")
+                    .is_some_and(|amount| *amount > 0.0)
+            })
+            .count();
+        let max_range_support = if counts.siege >= 4 { 2 } else { 1 };
         if (spec
             .effects
             .get("adjacent_siege_range")
             .copied()
             .unwrap_or(0.0)
             > 0.0
-            && has_capability("adjacent_siege_range"))
+            && range_support_count >= max_range_support)
             || (spec.effects.get("adjacent_heal").copied().unwrap_or(0.0) > 0.0
                 && has_capability("adjacent_heal"))
             || (is_breach
@@ -1084,7 +1094,7 @@ impl AdvancedAi {
             .copied()
             .unwrap_or(0.0);
         let siege_value = if counts.siege > 0 {
-            siege_range * 470.0 + siege_bombard * 38.0
+            siege_range * 820.0 + siege_bombard * 55.0
         } else {
             0.0
         };

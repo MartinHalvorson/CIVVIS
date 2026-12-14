@@ -108,15 +108,15 @@ Genes priced at both shapes. **A row whose two intervals do not overlap is not a
 | `unit-cost-efficiency` | +17 [-20, +55] | 81.7% | off | +17.6 | 55,043 |
 | `war-reinforcement` | +17 [-4, +37] | 94.7% | off | +16.8 | 24,014 |
 | `barbarian-bargain` | +16 [-5, +38] | 93.3% | off | +16.4 | 32,522 |
-| `garrison-under-fire` | +15 [-17, +48] | 82.6% | off | +15.5 | 68,721 |
 | `settlement-gap-target` | +14 [-23, +52] | 77.5% | off | +14.8 | 87,669 |
 | `lane-great-people` | +13 [-22, +48] | 77.0% | off | +13.6 | 103,314 |
 | `district-planning` | +12 [-25, +49] | 74.1% | off | +12.9 | 125,973 |
 | `lane-policy-deck` | +13 [-16, +42] | 80.9% | off | +12.9 | 103,406 |
-| `whole-turn-backtrack-guard` | +12 [-8, +31] | 88.2% | off | +11.8 | 96,625 |
+| `strike-opening` | +12 [-4, +29] | 92.5% | off | +12.2 | 65,525 |
 | `amenity-district-path` | +12 [-5, +28] | 91.2% | off | +11.5 | 83,886 |
 | `barbarian-ranged-answer` | +11 [-10, +32] | 85.1% | off | +10.9 | 126,996 |
 | `blind-objective-strength` | +11 [-10, +31] | 84.9% | off | +10.8 | 131,056 |
+| `research-tier-premium` | +10 [-24, +43] | 71.2% | off | +10.3 | 208,314 |
 | `relief-targets-the-siege` | +10 [-7, +26] | 87.0% | off | +9.6 | 153,392 |
 | `slot-kind-tiebreak` | +9 [-7, +26] | 87.4% | off | +9.4 | 156,019 |
 | `religious-units-heal-first` | +9 [-14, +33] | 78.0% | off | +9.3 | 208,321 |
@@ -126,34 +126,34 @@ Genes priced at both shapes. **A row whose two intervals do not overlap is not a
 | `pantheon-board` | +5 [-32, +43] | 61.0% | off | +7.5 | 728,917 |
 | `come-ashore` | +7 [-10, +24] | 79.3% | off | +7.0 | 353,593 |
 | `science-multiplier-payoff` | +6 [-24, +35] | 64.5% | off | +6.6 | 639,181 |
+| `religion-sues-peace` | +7 [-11, +24] | 77.2% | off | +6.6 | 421,343 |
 | `apostle-promotion-by-role` | +6 [-15, +27] | 71.4% | off | +6.2 | 520,461 |
 | `campus-adjacency-threshold` | +0 [-38, +38] | 50.3% | off | +4.5 | 829,756,465 |
 | `coordinated-finish` | -0 [-38, +37] | 49.1% | off | +4.1 | 110,743,705 |
 | `holy-site-where-the-threat-is` | -1 [-38, +36] | 47.7% | off | +3.8 | 17,424,370 |
 | `builder-barbarian-safety` | +3 [-16, +23] | 62.9% | off | +3.6 | 1,859,339 |
 | `enhancer-for-the-corps` | +3 [-21, +26] | 58.6% | off | +3.6 | 2,978,891 |
-| `amenity-project-preemption` | -1 [-26, +25] | 48.2% | on | +2.5 | 62,802,848 |
+| `naval-recon` | -3 [-19, +13] | 35.6% | on | +3.2 | 2,174,265 |
 | `power-the-laboratory` | +1 [-23, +24] | 52.0% | off | +2.2 | 57,902,647 |
 | `religious-defence-scales` | -0 [-24, +24] | 49.1% | on | +2.1 | 290,353,107 |
 | `housing-research` | +0 [-22, +23] | 51.6% | off | +1.9 | 97,478,820 |
+| `amenity-project-preemption` | -1 [-26, +25] | 48.2% | off | +1.9 | 62,802,848 |
 | `district-coverage` | +0 [-20, +20] | 50.8% | off | +1.5 | 558,338,216 |
 | `lane-space-race` | +1 [-22, +25] | 54.3% | on | +1.4 | 12,292,990 |
 | `one-shot-recovery` | -2 [-25, +22] | 43.7% | off | +1.1 | 5,846,162 |
 | `blind-objective-units` | +0 [-16, +16] | 51.4% | off | +1.1 | 245,127,417 |
 | `unit-objective-memory` | +10 [-28, +47] | 69.7% | on | +1.1 | 201,764 |
 | `settler-target-hysteresis` | +0 [-16, +16] | 50.7% | on | +0.9 | 1,036,197,883 |
-| `research-tier-premium` | +10 [-24, +43] | 71.2% | on | +0.7 | 208,314 |
 | `siege-commitment` | -2 [-18, +14] | 40.5% | off | +0.3 | 5,199,392 |
 | `competition-victory-points` | +16 [-19, +50] | 81.3% | on | +0.2 | 67,501 |
 | `army-target-weighs-enemy` | +5 [-16, +25] | 67.3% | on | +0.2 | 903,207 |
-| `naval-recon` | -3 [-19, +13] | 35.6% | off | +0.1 | 2,174,265 |
+| `garrison-under-fire` | +15 [-17, +48] | 82.6% | on | +0.1 | 68,721 |
 | `settler-guard-holds` | +3 [-13, +19] | 65.5% | on | +0.1 | 1,871,682 |
-| `religion-sues-peace` | +7 [-11, +24] | 77.2% | on | +0.0 | 421,343 |
+| `whole-turn-backtrack-guard` | +12 [-8, +31] | 88.2% | on | +0.0 | 96,625 |
 | `strategic-wonders` | +9 [-7, +25] | 85.6% | on | +0.0 | 192,886 |
 | `camp-party` | +22 [-3, +47] | 96.1% | on | +0.0 | 8,154 |
 | `stranded-settler-discount` | +11 [-5, +27] | 90.8% | on | +0.0 | 93,635 |
 | `one-launch-pad` | +11 [-5, +28] | 91.6% | on | +0.0 | 81,761 |
-| `strike-opening` | +12 [-4, +29] | 92.5% | on | +0.0 | 65,525 |
 
 The top 6 that one batch could actually resolve (≤ 60,000 seat pairs each), as an argument list:
 
@@ -185,30 +185,18 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | Gene | Default | Description | Best version \| Total versions |
 |---|---|---|---:|
 | `besieged-capital-holds-the-chest` | off (unmeasured) | Opt-in gene `besieged-capital-holds-the-chest`; see `advanced/besieged_capital_holds_the_chest.rs`. | 1 \| 1 |
-| `delegated-settler-asks-the-walker` | off (unmeasured) | Opt-in gene `delegated-settler-asks-the-walker`: the delegated city governor starts a Settler only from a city the site gate admits one from; see `advanced/delegated_settler_asks_the_walker.rs`. | 1 \| 1 |
-| `frame-steps-past-a-refusal` | off (unmeasured) | Opt-in gene `frame-steps-past-a-refusal`: the turn's last frame skips a refused order and runs the rest; see `advanced/frame_steps_past_a_refusal.rs`. | 1 \| 1 |
-| `napoleon-a-well-organised-system` | off (unmeasured) | Napoleon's maxim LVI: a policy card's production counts 1.5x in the choice of cards. | 1 \| 1 |
-| `napoleon-arms-support-each-other` | off (unmeasured) | Napoleon's maxim XLVII: with hostiles in the field, guns keep closer behind their screen and each arm holds its depth. | 1 \| 1 |
-| `napoleon-camps-away-from-the-enemy` | off (unmeasured) | Napoleon's maxim XXIV: a city site within seven tiles of an unfriendly major's city, or four of a hostile soldier, is debited. | 1 \| 1 |
-| `napoleon-camps-protect-each-other` | off (unmeasured) | Napoleon's maxim XXXV: a city site four or five tiles from a city of ours is credited, one beyond six debited. | 1 \| 1 |
-| `napoleon-carries-the-entrenching-tool` | off (unmeasured) | Napoleon's maxim LIX: at peace in the first 60% of the game, every city gets its Builder. | 1 \| 1 |
-| `napoleon-collects-when-surrounded` | off (unmeasured) | Napoleon's maxim XXIII: two major wars, or a threatened city, muster nine tenths of a force before it moves. | 1 \| 1 |
-| `napoleon-establishments-before-the-army` | off (unmeasured) | Napoleon's maxim LVII: at peace beside no stronger unfriendly neighbour, the army floor is 0.6 of itself. | 1 \| 1 |
-| `napoleon-fortresses-spare-the-army` | off (unmeasured) | Napoleon's maxim XL: at peace, the walled share of our cities lowers the army floor by up to 0.4 a city. | 1 \| 1 |
-| `napoleon-frontier-rests-on-nature` | off (unmeasured) | Napoleon's maxim I: at peace behind distance, water or mountains, the early army floor is halved. | 1 \| 1 |
-| `napoleon-inferior-avoids-the-battle` | off (unmeasured) | Napoleon's maxim X: against 1.25x our strength, in the field or in a major's army, soldiers keep out of reach and price the reply higher. | 1 \| 1 |
-| `napoleon-keeps-one-line` | off (unmeasured) | Napoleon's maxim XII: a peaceful strategy holds for 24 Standard turns before another replaces it. | 1 \| 1 |
-| `napoleon-leaves-no-intervals` | off (unmeasured) | Napoleon's maxim XXXIV: with hostiles in the field, a force's cohesion counts double. | 1 \| 1 |
-| `napoleon-makes-no-flank-march` | off (unmeasured) | Napoleon's maxim XXX: with hostiles in the field, a threatened tile costs a march 1.8x. | 1 \| 1 |
-| `napoleon-marches-to-meet-it` | off (unmeasured) | Napoleon's maxim XVIII: a threat the soldiers near the city outweigh 1.3 to 1 does not turn the plan to Recovery. | 1 \| 1 |
-| `napoleon-rallies-in-the-rear` | off (unmeasured) | Napoleon's maxim XXVII: against a stronger enemy, in the field or in a major's army, the wounded withdraw at 60 HP and rejoin at 90. | 1 \| 1 |
-| `napoleon-reserves-every-chance` | off (unmeasured) | Napoleon's maxim XXXI: in an even fight in the field a soldier keeps a friend beside it, and a declaration on a major waits for 1.5x its power. | 1 \| 1 |
-| `napoleon-sallies-from-the-lines` | off (unmeasured) | Napoleon's maxim XLII: with a city threatened and no enemy of twice our strength, the army attacks rather than waits. | 1 \| 1 |
-| `napoleon-studies-the-great-captains` | off (unmeasured) | Napoleon's maxim LXXVIII: a policy card's science counts 1.5x in the choice of cards. | 1 \| 1 |
-| `napoleon-sustains-the-offensive` | off (unmeasured) | Napoleon's maxim VI: with 1.3x the hostile strength in the field, or the power of the plan's target, the offensive does not pause to muster. | 1 \| 1 |
-| `napoleon-turns-to-the-attack-with-care` | off (unmeasured) | Napoleon's maxim XIX: for 16 Standard turns after a city was threatened, the wounded heal and the army gathers before it attacks, and no major is declared on. | 1 \| 1 |
-| `statue-claim-counts-to-twenty` | off (unmeasured) | Opt-in gene `statue-claim-counts-to-twenty`; see `advanced/statue_claim_counts_to_twenty.rs`. | 1 \| 1 |
-| `unique-improvement-closes-the-dark-age` | off (unmeasured) | Opt-in gene `unique-improvement-closes-the-dark-age`: the first unique improvement closes a near-miss Dark Age; see `advanced/unique_improvement_closes_the_age.rs`. | 1 \| 1 |
+| `capital-breach-reads-wing-and-robot` | off (unmeasured) | Opt-in gene `capital-breach-reads-wing-and-robot`: late-game wall breach counts Particle-Beam GDRs and in-range Bombers; see `advanced/capital_breach_reads_wing_and_robot.rs`. | 1 \| 1 |
+| `duel-war-learns-the-castle-3` | off (unmeasured) | Opt-in gene `duel-war-learns-the-castle-3`: version 3 of the family; the duel capital climbs its walls at peace while the rival outguns us; see `advanced/duel_war_learns_the_castle_3.rs`. | 2 \| 3 |
+| `faith-bank-founds-the-plaza` | off (unmeasured) | Opt-in gene `faith-bank-founds-the-plaza`; see `advanced/faith_bank_founds_the_plaza.rs`. | 1 \| 1 |
+| `outgrown-hold-lets-the-first-campus-through` | off (unmeasured) | Opt-in gene `outgrown-hold-lets-the-first-campus-through`: the empire's first Campus passes the outgrown-army hold on a board of three or more majors; see `advanced/outgrown_hold_lets_the_first_campus_through.rs`. | 1 \| 1 |
+| `peace-upgrade-waits-for-writing` | off (unmeasured) | Opt-in gene `peace-upgrade-waits-for-writing`: the outgunned peace arm names Writing before the army's upgrade while the seat does not know it; see `advanced/peace_upgrade_waits_for_writing.rs`. | 1 \| 1 |
+| `prophet-race-holds-the-queue` | off (unmeasured) | Opt-in gene `prophet-race-holds-the-queue`; see `advanced/prophet_race_holds_the_queue.rs`. | 1 \| 1 |
+| `safe-capital-yields-the-falling-city` | off (unmeasured) | Opt-in gene `safe-capital-yields-the-falling-city`; see `advanced/safe_capital_yields_the_falling_city.rs`. | 1 \| 1 |
+| `science-seat-builds-the-culture-engine` | off (unmeasured) | Opt-in gene `science-seat-builds-the-culture-engine`: once a Science seat's Campus core stands, safe Campus-complete cities claim up to two Theater Squares and Amphitheaters ahead of routine filler work; see `advanced/science_culture_engine.rs`. | 1 \| 1 |
+| `settler-card-needs-a-settler` | off (unmeasured) | Opt-in gene `settler-card-needs-a-settler`: Colonization and Expropriation require a queued Settler; see `advanced/settler_card_needs_a_settler.rs`. | 1 \| 1 |
+| `settler-claims-ask-the-site-gate` | off (unmeasured) | `settler-claims-ask-the-site-gate`: the early floor and banked-Settler claims ask the production arm's site gate first. | 1 \| 1 |
+| `upkeep-spares-the-amenity-repair` | off (unmeasured) | Opt-in gene `upkeep-spares-the-amenity-repair`: an Amenity building or district goes through the upkeep wait while a widespread Amenity crisis holds; see `advanced/upkeep_spares_the_amenity_repair.rs`. | 1 \| 1 |
+| `wanted-deposit-outruns-the-near-job` | off (unmeasured) | Opt-in gene `wanted-deposit-outruns-the-near-job`: the work that opens a strategic deposit the army lacks keeps the untreated travel price; see `advanced/wanted_deposit_outruns_the_near_job.rs`. | 1 \| 1 |
 
 ## Removed from the code
 
@@ -216,7 +204,9 @@ Genes whose code has left the repository (operator directive: the bottom of the 
 
 | Gene | Wins ±/10k seats (last tracked measurement) | Win rate (on) | Win rate (off) | Source |
 |---|---:|---:|---:|---|
+| `sim-seat-reads-the-settler-lens` | +53 | 17.20% | 16.49% | `2026-12-13-standard-continuous-60000-total-seats-20261213T194006Z-3926.json` |
 | `suzerain-cards` | +42 | 17.09% | 16.25% | `2026-08-22-p10-native-6p-allseats-17574-pairs-ended-early.json` |
+| `frame-steps-past-a-refusal` | +38 | 17.05% | 16.54% | `2026-12-13-standard-continuous-60000-total-seats-20261213T194006Z-3926.json` |
 | `wonder-prereq-reach` | +29 | 16.96% | 16.38% | `2026-08-22-p10-native-6p-allseats-17574-pairs-ended-early.json` |
 | `guru-heals-the-corps` | +24 | 16.91% | 16.43% | `2026-08-24-standard-continuous-38160-total-seats.json` |
 | `siege-is-progress` | +23 | 16.89% | 16.44% | `2026-08-24-standard-continuous-38160-total-seats.json` |
@@ -383,4 +373,4 @@ So the rule, for whoever culls next. A cull is not the symmetric opposite of a d
 
 PR #3258 removes only `requisitions`: current rank 286, default off, P(>0) 1.8%, pooled win difference -1.95 percentage points, and recent batch columns -50/-53/-5. Its production and purchase consumer is deleted; the Objective Board shortfall API and `war-policy-via-board` remain. The original proposal also removed three genes whose evidence changed while the PR waited. `peace-when-the-war-does-not-pay` now ships on; it, `coalition-before-war-2`, and `naval-recon-2` remain intact. Historical reporting batches keep their measured rows with an explicit removed-code provenance note.
 
-_Generated by `tools/genes.py` from the ledger's sources: `2026-08-20-p4-native-6p-allseats-13446-pairs.json` (legacy, 26,892 seats), `2026-08-20-s2-step-and-reassess-native-4p-1000-pairs.json` (legacy, 2,000 seats), `2026-08-21-s6-religion-genes-native-6p-allseats-6000-pairs.json` (legacy, 12,000 seats), `2026-08-21-s7-idle-faith-patronage-native-6p-allseats-6000-pairs.json` (legacy, 12,000 seats), `2026-08-21-p7-native-6p-allseats-15000-pairs.json` (legacy, 30,000 seats), `2026-08-22-p10-native-6p-allseats-17574-pairs-ended-early.json` (legacy, 35,148 seats), `2026-08-22-h1-holy-lane-parity-direct-6p-allseats-1200-pairs.json` (legacy, 14,400 seats), `2026-08-22-standard-10k-6p-allseats-23622-pairs.json` (standard, 47,244 seats), `2026-08-23-g1-governor-victory-lanes-direct-6p-allseats-3600-pairs.json` (standard, 7,200 seats), `2026-08-24-standard-continuous-38160-total-seats.json` (standard, 38,160 seats). The fixed display batches are: `2026-12-13-standard-continuous-60000-total-seats-20261213T093048Z-dfdf.json` (60,000 seats), `2026-12-13-standard-continuous-60000-total-seats-20261213T053748Z-243f.json` (60,000 seats), `2026-12-13-standard-continuous-58224-total-seats-20261213T012744Z-2ee9.json` (58,224 seats). The deployment defaults live in `docs/gene_ledger.json`; the table's batch cells are published evidence; this reporting-only rotation retains the selected deployment defaults._
+_Generated by `tools/genes.py` from the ledger's sources: `2026-08-20-p4-native-6p-allseats-13446-pairs.json` (legacy, 26,892 seats), `2026-08-20-s2-step-and-reassess-native-4p-1000-pairs.json` (legacy, 2,000 seats), `2026-08-21-s6-religion-genes-native-6p-allseats-6000-pairs.json` (legacy, 12,000 seats), `2026-08-21-s7-idle-faith-patronage-native-6p-allseats-6000-pairs.json` (legacy, 12,000 seats), `2026-08-21-p7-native-6p-allseats-15000-pairs.json` (legacy, 30,000 seats), `2026-08-22-p10-native-6p-allseats-17574-pairs-ended-early.json` (legacy, 35,148 seats), `2026-08-22-h1-holy-lane-parity-direct-6p-allseats-1200-pairs.json` (legacy, 14,400 seats), `2026-08-22-standard-10k-6p-allseats-23622-pairs.json` (standard, 47,244 seats), `2026-08-23-g1-governor-victory-lanes-direct-6p-allseats-3600-pairs.json` (standard, 7,200 seats), `2026-08-24-standard-continuous-38160-total-seats.json` (standard, 38,160 seats). The fixed display batches are: `2026-12-14-standard-continuous-60000-total-seats-20261213T225512Z-79b7.json` (60,000 seats), `2026-12-13-standard-continuous-60000-total-seats-20261213T194006Z-3926.json` (60,000 seats), `2026-12-13-standard-continuous-60000-total-seats-20261213T161620Z-b547.json` (60,000 seats). The deployment defaults live in `docs/gene_ledger.json`; the table's batch cells are published evidence; this reporting-only rotation retains the selected deployment defaults._

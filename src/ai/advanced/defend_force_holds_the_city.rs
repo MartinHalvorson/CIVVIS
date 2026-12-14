@@ -1289,6 +1289,19 @@ impl AdvancedAi {
         CAPTURE_TURNS * per_turn >= f64::from(city.hp.max(0) + city.wall_hp.max(0))
     }
 
+    /// Whether the visible capturers can take our city `cid` within
+    /// [`CAPTURE_TURNS`] enemy turns, read as version two reads it for its
+    /// ring posts (`capture_soon` over `hold_threats` with every reach).
+    /// `safe-capital-yields-the-falling-city` asks it of the board's Defend
+    /// rows; it reads nothing the hold does not.
+    pub(super) fn city_capture_soon(&self, g: &Game, pid: usize, cid: u32) -> bool {
+        let Some(at) = g.cities.get(&cid).map(|city| city.pos) else {
+            return false;
+        };
+        let threats = self.hold_threats(g, pid, at, true);
+        Self::capture_soon(g, cid, at, &threats)
+    }
+
     fn hold_one_city_v2(
         &mut self,
         g: &mut Game,

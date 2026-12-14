@@ -799,6 +799,11 @@ def hotseat_config(args: argparse.Namespace, run_dir: Path, orders_db: Path) -> 
         })
         config.pop("HotseatFastAnimations", None)
         config.pop("HotseatFastRollover", None)
+    # `--person-board` (off unless asked): the person's own board, for a mirror
+    # of the game as their seat sees it (CivvisPersonBoard.lua). Read by the
+    # installer (`install.hotseat_person_board_wanted`) and by that script.
+    if getattr(args, "person_board", False) and config["HotseatHumanSeats"]:
+        config["HotseatPersonBoard"] = True
     if args.auto_human:
         config["HotseatNames"][str(HUMAN_SEAT)] = "Test stub"
         # `--stand-in-deal` / `--stand-in-deal-hold`: the check games' deals
@@ -894,6 +899,29 @@ def keep_display_awake(args: argparse.Namespace, log) -> bool:
         return False
     log("--watch: the display is kept awake while this table runs (caffeinate -d -i)")
     return True
+
+
+def person_board_note(args: argparse.Namespace, config: dict, run_dir: Path | None = None) -> str | None:
+    """What the log says about `--person-board`, when it was asked for."""
+    if not getattr(args, "person_board", False):
+        return None
+    if not modinstall.hotseat_person_board_wanted(config):
+        return ("--person-board needs a game you play at a table this harness sets up (not "
+                "--self-play, a test stub or --manual-lobby): off for this game")
+    where = ", ".join(str((run_dir or Path()) / modinstall.hotseat_person_tag(config.get("RunTag"), seat))
+                      for seat in config["HotseatHumanSeats"])
+    return ("person board: your own seat's board is written for a mirror (the map you have "
+            f"revealed, your cities and units, what is in your sight): {where}")
+
+
+def person_board_bridges(config: dict, run_dir: Path) -> list:
+    """One relay per person's own board (`--person-board`): its records go to
+    `<run>/<tag>-own<seat>/events.jsonl`, where a mirror reads them."""
+    if not modinstall.hotseat_person_board_wanted(config):
+        return []
+    tags = [modinstall.hotseat_person_tag(config.get("RunTag"), seat)
+            for seat in config["HotseatHumanSeats"]]
+    return [watch.EventLogBridge(Path(run_dir) / tag, tag=tag) for tag in tags]
 
 
 def watch_note(args: argparse.Namespace, config: dict) -> str | None:
@@ -2134,7 +2162,7 @@ SAVE_OWN = ("players", "map", "map_size", "speed", "difficulty", "leader", "vict
 #: What the first run chose for the game: brought back unless asked again.
 CHOICES = ("name", "agents", "civvis_seats", "firaxis_seats", "auto_human", "victory", "max_turns",
            "save_every", "no_cover", "keep_handover", "cover_sound", "no_cover_timer",
-           "no_cover_queue", "play_flags")
+           "no_cover_queue", "play_flags", "person_board")
 #: How far back a `--resume` looks for the run that made a save.
 RUNS_LOOKED_AT = 60
 #: A save is read this far for the names its seats carry (they stand in the
@@ -4907,6 +4935,12 @@ def main(argv: list[str] | None = None) -> int:
                          "Works unattended (`--self-play --watch`). Give it again with --resume")
     ap.add_argument("--no-watch-round", action="store_true",
                     help="with --watch: no side-by-side panel at the end of each round")
+    ap.add_argument("--person-board", action="store_true",
+                    help="off by default: in a game you play, your own seat's board is written "
+                         "beside the CIVVIS seats' (the run's `<tag>-own0` folder), so a mirror "
+                         "can show the game as your seat sees it: the map you have revealed, "
+                         "your cities and units, and of everyone else only what is in your "
+                         "sight (`tools/hotseat_mirror.py`). It plays nothing. Kept by --resume")
     ap.add_argument("--no-cover-queue", action="store_true",
                     help="DIAGNOSTIC: under the cover, the jack seats' announcements keep "
                          "their shipped queueing (they wait until the cover stands aside)")
@@ -5250,6 +5284,7 @@ def run(args: argparse.Namespace) -> int:
         args.watch = (attach_config.get("HotseatWatchPace") or WATCH_PACE
                       if attach_config.get("HotseatWatch") is True else None)
         args.no_watch_round = attach_config.get("HotseatWatchRound") is False
+        args.person_board = attach_config.get("HotseatPersonBoard") is True
     elif env.game_pids():
         print("Civ VI is already running. Quit it first (this starts a fresh game), "
               "or pass --attach to drive a hotseat game you loaded.", file=sys.stderr)
@@ -5331,7 +5366,7 @@ def run(args: argparse.Namespace) -> int:
                 log(f"Firaxis AI rows raised to level, by seat: {config['HotseatFiraxisCheatLevels']} "
                     f"(over level {config.get('HotseatFiraxisBaseLevel')}, {args.difficulty}'s own)")
             for note in (fast_animations_note(args, config), see_through_note(args, config),
-                     watch_note(args, config)):
+                     watch_note(args, config), person_board_note(args, config, run_dir)):
                 if note:
                     log(note)
             if config.get("HotseatWatch") is True:
@@ -5374,6 +5409,9 @@ def run(args: argparse.Namespace) -> int:
             bridges.append(watch.EventLogBridge(
                 run_dir / modinstall.hotseat_seat_tag(args.tag, seat),
                 tag=modinstall.hotseat_seat_tag(args.tag, seat)))
+        # `--person-board`: the person's own board, relayed beside the seats'
+        # (an attached harness reads the install it attached to).
+        bridges += person_board_bridges(attach_config if args.attach else config, run_dir)
         # Whether START GAME was this harness's to press (and so to press again).
         ours_to_start = not args.attach and not getattr(args, "hold_start", False)
         # A setup the person finishes: what was left, and the workers wait for

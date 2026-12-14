@@ -400,7 +400,12 @@ impl AdvancedAi {
 
     /// One claim: the city that finishes its first Campus soonest. True when
     /// a Campus was put at the head of a queue.
-    fn claim_one_free_slot_campus(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) -> bool {
+    pub(super) fn claim_one_free_slot_campus(
+        &self,
+        g: &mut Game,
+        pid: usize,
+        plan: &StrategicPlan,
+    ) -> bool {
         let at_major_war = g.players.iter().any(|other| {
             other.id != pid
                 && other.alive

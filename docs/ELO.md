@@ -23,6 +23,14 @@ contract and a list of gene tags.
 | `Legacy` | `AdvancedAi::legacy()`, the first hierarchical agent |
 | `Basic` | `BasicAi`, the scripted baseline |
 
+Every row plans on what its civilization can see, whichever chassis it is on
+(`through_fog` in `src/strategies.rs`): the turn is planned on a fog-redacted
+copy of the board and the plan is replayed on the board, which may refuse an
+order. The three planner chassis use the planner's own executor
+(`ai::player::take_turn`) and the scripted one the same frames around its
+script (`ai::player::scripted::ScriptedSeat`). The city-states and the
+Barbarians are the game's own script and read the board.
+
 The tilt comes from the victory contract (`AdvancedAi::targeting`) and the
 genes. A row is frozen: to change what an agent is, add a row under a new id.
 Editing one in place leaves its logged games describing something else.
@@ -37,6 +45,45 @@ fresh tables (`--log` to a new file).
 Every table is a full game: four majors on the Tiny map, Online speed, 250
 turns, the gene screen's length of game. The winner is whoever the engine
 declares, including its own score victory at the turn limit.
+
+The Barbarians play Deity at every table, the gene screen's tournament rung
+(`TABLE_BARBARIANS`), whatever rung the majors play, so an agent is rated
+against the Barbarians its genes were priced against
+([DEITY_FIELD.md](DEITY_FIELD.md)). Until 2026-12-13 a table met the engine's
+default for a normal game, Emperor's. Each logged table says which it met
+(`"barbarians"`; a line without the field met Emperor's), and the fit reads
+both: the older tables leave with their runs as the window moves.
+
+Every major at a table plans through fog. Until 2026-12-13 it did not: a
+roster row was built to plan on the whole board, civvis.ai turned that over at
+its own tables and `strategy_elo` never did, so every rating was of agents
+that knew the unexplored map, where each rival's army stood and what a city
+they had never met was building. No seat was handed more than another. The
+operator's ruling when told: "we should abide by honest play at all times,
+even when testing. this will also ensure we are rewarding the right genes."
+The rows now come fog-honest from the roster, so no table has to ask, and
+each logged table says how its seats played, read back from the agents seated
+(`"fog_honest"`; a line without the field is a whole-board table). The fit
+reads both for the same reason it reads both kinds of Barbarians, and the
+whole-board tables leave with their runs. A rating moves while they do: a
+gene that paid by knowing what it could not have seen stops paying.
+`strategy_elo`'s `every_seat_at_a_table_plans_through_fog` holds the roster
+and the rung rivals to it.
+
+The same 30 pool tables played both ways (seed 4242, four majors, 2026-12-13;
+a scratch switch that is not in the tree turned the seats over):
+
+| | Whole board | Through fog |
+| --- | --- | --- |
+| Mean end turn | 167 | 175 |
+| Reference agent's mean score (12 seats) | 389 | 394 |
+| TrainingWheels' mean score (13 seats) | 375 | 507 |
+| OldGuard's mean score (11 seats) | 380 | 410 |
+| Processor time for the 30 tables | 147 s | 212 s |
+
+Thirty tables say that the tables play through and what they cost, 1.44
+times the processor time, and nothing about who gained: each agent sat ten to
+fifteen times. The ratings will say that as the window turns over.
 
 - **Pool tables** seat roster agents against each other at Prince, where the
   rules hand nobody anything. Each round shuffles the whole roster and deals it
@@ -407,9 +454,9 @@ HolyRoller, Diplomacy SwingVote, Domination SiegeTheDay, and no lane
 JackOfAllTrades. Those six are `elo_page.TESTABLE`. The roster's other four,
 ForwardSettle, ByTheBook, OldGuard and TrainingWheels, are genomes of the
 simulator alone: no game in Civilization VI seats one, so no game against the
-Firaxis AI can test its Elo, and it has no row on Home's scoreboard, none in
-the one table of Tournaments and ELO Rankings, and no line on the graph, in
-Firaxis play or in self-play. The record leaves them out of every reading
+Firaxis AI can test its Elo, and it has no row on the scoreboard of Home and
+Tournaments, none in the one table of ELO Rankings, and no line on the graph,
+in Firaxis play or in self-play. The record leaves them out of every reading
 (`elo_page.listed`, `agents`, `scoreboard`) and names them under `unlisted`;
 the table says who they are under "How it is counted". Nothing else changes:
 `strategy_elo` rates all ten in the simulator as before, the published files
@@ -522,13 +569,27 @@ here against a player at 1000. A category with no game against Prince in the
 window has no figures, because nothing in it can be measured from Prince:
 6P Continents with the Diplomatic and the Religious victory off had never met
 Prince on 2026-12-07. Home's scoreboard, below, is read from it.
-Tournaments and ELO Rankings keep the whole table. Home carried a copy of it
-too, limited to this reading's columns, until 2026-12-10 (operator: "drop the
-second elo table from home/").
+ELO Rankings keeps the whole table. Home carried a copy of it too, limited to
+this reading's columns, until 2026-12-10 (operator: "drop the second elo
+table from home/"), and Tournaments carried the whole table until 2026-12-13,
+when it took a copy of Home's scoreboard in its place (operator: "change the
+elo table in tournaments to be a copy of the elo table on home/"). That copy
+is the same block of rules, markup and script on both pages, byte for byte
+(`fair-elo: begin` to `fair-elo: end`; `beta/elo_table_test.py` holds the two
+to one another), so a change to Home's table is a change to Tournaments'.
+Tournaments gives the table a narrower column than Home's page does (690px
+on a 1280px laptop), so in a card narrower than the table's one line a
+column's name takes more lines and the cells a little less padding: the four
+kinds of game stand side by side with nothing to scroll in any card of 600px
+or more, on either page, and on a phone they scroll under the players' names.
 
-On every Elo table, a margin of error that rests on more than 200 games is
-white, as its figure is, and one on fewer stays grey (operator 2026-12-10:
-"we should highlight elo margins of error over 200 games in white too").
+On every Elo table, a margin of error over 200 is white, as its figure is,
+and one of 200 or under stays grey: the white ones mark the figures that are
+still uncertain (operator 2026-12-10: "we should highlight elo margins of
+error over 200 games in white too"). Until 2026-12-13 the rule was read the
+other way round, white for a margin that rested on more than 200 games, which
+marked the settled figures (operator: "right now we highlight the +- score
+uncertainty when under the limit, we should highlight the over").
 
 ### The scoreboard: non-cheating first, cheating on a check
 
@@ -543,11 +604,16 @@ the reading above, and three checks that say which rows are listed. A row's
 place on the Scale of Cheating is the steps of the AI bonuses its player is
 given: 0 for none, 1 at King's to 4 at Deity's. The page writes it in stars,
 a star a step and none no star (operator 2026-12-10: "lets use stars to
-denote cheat level"), here and in the table of ELO Rankings and Tournaments
-alike; a cell says its number to a reader who is read the page.
+denote cheat level"), here, on Tournaments' copy and in the table of ELO
+Rankings alike; a cell says its number to a reader who is read the page. A row at 0
+says "(none)" there, a little faint (operator 2026-12-13: "add a somewhat
+faint (none) to the scale of cheating col for strategies that don't cheat").
 **Non-cheating**, checked when the page opens, lists the rows at 0;
 **Cheating** lists the rows above it.
-Both checked rank every player together; a column's name ranks by it. The
+Both checked rank every player together; a column's name ranks by it, and
+the page opens ranked by **6P Continents · No Diplo** (operator 2026-12-13:
+"lets make 6p continents no diplo the default col to sort the elo table by"),
+or by the first column with a figure where that one has none. The
 third, **Include centaur games**, off when the page opens, lists the centaurs
 (below). The Scale of Cheating is a column of its own before the four,
 always (operator 2026-12-10: "add scale of cheating to the tpo elo chart

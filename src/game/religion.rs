@@ -107,10 +107,7 @@ impl Game {
         let Some((&effect, _)) = self.rules.effect_index.beliefs.get_key_value(effect) else {
             return 0.0;
         };
-        self.players[pid]
-            .pantheon
-            .as_ref()
-            .and_then(|belief| self.rules.beliefs.pantheon.get(belief))
+        self.player_pantheon_spec(pid)
             .and_then(|belief| belief.effects.get_name(effect))
             .unwrap_or(0.0)
     }

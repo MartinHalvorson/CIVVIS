@@ -2524,12 +2524,22 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
         "            <a class=\"home-link\" id=\"tomorrowlink\" href=\"edge-of-tomorrow\" target=\"_top\">CIVVIS: Edge of Tomorrow</a>\n",
         "            <a class=\"home-link\" id=\"strangelink\" href=\"doctor-strange\" target=\"_top\">Doctor Strange's CIVVIS</a>\n",
         "            <a class=\"home-link\" id=\"moneyballlink\" href=\"moneyball\" target=\"_top\">CIVVIS: Moneyball</a>\n",
-        "            <a class=\"home-link\" id=\"frontslink\" href=\"three-fronts\" target=\"_top\">CIVVIS: Three Fronts</a>\n",
-        "            <a class=\"home-link\" id=\"worldsendlink\" href=\"at-worlds-end\" target=\"_top\">CIVVIS: At World's End</a>\n",
         "          </div>\n",
         "        </div>\n",
         "      </nav>",
     )));
+    // CIVVIS: Three Fronts and CIVVIS: At World's End came off the list on
+    // 2026-12-13 (operator: "remove three fronts and at worlds end from the
+    // thought exercises"). The page still opens both at their addresses
+    // (`the_simulators_pages_route_to_the_embedded_page`); it links neither.
+    for gone in [
+        "frontslink",
+        "worldsendlink",
+        "href=\"three-fronts\"",
+        "href=\"at-worlds-end\"",
+    ] {
+        assert!(!EMBEDDED_INDEX.contains(gone), "the list still has {gone}");
+    }
     // The games' list is shut until the folder is pointed at, tabbed to or,
     // on a touch screen, tapped (the script after the list), and the
     // masthead is lifted over the sections under it, which otherwise lie
@@ -2548,7 +2558,7 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
     assert!(EMBEDDED_INDEX.contains("const folder = document.getElementById(\"gamesfolder\");"));
     // A game on screen rings its folder as well as itself.
     assert!(EMBEDDED_INDEX.contains(concat!(
-        "  html.seat-known:is(.strange, .tomorrow, .moneyball, .worldsend) body:not(.watching-sim) #gameslink ",
+        "  html.seat-known:is(.strange, .tomorrow, .moneyball) body:not(.watching-sim) #gameslink ",
         "{ border-color: #fff; box-shadow: inset 0 0 0 1px #fff; }\n",
     )));
     assert!(!EMBEDDED_INDEX.contains("CIVVIS AI Debugger"));
@@ -2710,9 +2720,7 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
         "  html.seat-known:not(.strange):not(.tomorrow):not(.moneyball):not(.worldsend) body:not(.watching-sim) #playlink,\n",
         "  html.seat-known.strange body:not(.watching-sim) #strangelink,\n",
         "  html.seat-known.tomorrow body:not(.watching-sim) #tomorrowlink,\n",
-        "  html.seat-known.moneyball body:not(.watching-sim) #moneyballlink,\n",
-        "  html.seat-known.worldsend body:not(.watching-sim) #worldsendlink,\n",
-        "  html.seat-known.fronts #frontslink {\n",
+        "  html.seat-known.moneyball body:not(.watching-sim) #moneyballlink {\n",
         "    border-color: #fff; box-shadow: inset 0 0 0 1px #fff;\n",
         "  }",
     )));
@@ -3194,10 +3202,6 @@ fn the_home_page_lists_the_sites_with_itself_ringed() {
             "title=\"One world, two timelines: the same game played two ways, side by side, on a timeline that branches.\">Doctor Strange's CIVVIS</a>\n",
             "          <a class=\"site-link sub-link\" href=\"../moneyball\" ",
             "title=\"Only the numbers: pick a player strategy by its stats, ten turns at a time, and try to play the best game.\">CIVVIS: Moneyball</a>\n",
-            "          <a class=\"site-link sub-link\" href=\"../three-fronts\" ",
-            "title=\"Watch one civilization of four, with a war correspondent on its three fronts and the wire for every other war.\">CIVVIS: Three Fronts</a>\n",
-            "          <a class=\"site-link sub-link\" href=\"../at-worlds-end\" ",
-            "title=\"Four civilizations on a Möbius strip of islands: sail east off the map and arrive in the west, upside down.\">CIVVIS: At World's End</a>\n",
             "        </div>\n",
             "      </div>\n",
             "    </nav>\n",
@@ -8226,20 +8230,21 @@ fn browser_orders_controls_interface_setup_and_logs() {
     // needs both offsets, staggered by one row per row held above it.
     assert!(EMBEDDED_INDEX.contains("top: calc(var(--pin-head, 0) * var(--hud-row-pitch));"));
     assert!(EMBEDDED_INDEX.contains("bottom: calc(var(--pin-tail, 0) * var(--hud-row-pitch));"));
-    // The standings grow a row a civilization up to four (operator
-    // 2026-12-06: "default the player hud height to show 4 rows of civs and
-    // no more space if there are just 4 civs in the game"), with a two-seat
+    // The standings grow a row a civilization up to six (operator
+    // 2026-12-13: "show up to 6 players visibly by default in 6p games. with
+    // 7 or more players, lets size the player hud to just show the active
+    // top 6"; four rows before that, from 2026-12-06), with a two-seat
     // floor that keeps the turn counter visible before a world arrives. The
     // default height ends under the last row it shows, with no room kept
     // past it, but a dragged height answers to nothing except the map area
     // itself: the old two-fifths ratio and roster-content ceilings are
     // deliberately absent from the players widget.
-    assert!(EMBEDDED_INDEX.contains("const PLAYER_HUD_DEFAULT_ROWS = 4;"));
+    assert!(EMBEDDED_INDEX.contains("const PLAYER_HUD_DEFAULT_ROWS = 6;"));
     assert!(EMBEDDED_INDEX.contains(
         "return playerHudContentHeight(Math.min(seats, PLAYER_HUD_DEFAULT_ROWS, Math.max(0, room)));"
     ));
     // What the masthead spends besides its rows is read off the drawn table,
-    // so a fourth row ends at the masthead's edge at every type size, and the
+    // so the last row ends at the masthead's edge at every type size, and the
     // horizontal scrollbar, while there is one, gets its room.
     assert!(EMBEDDED_INDEX.contains("let playerHudChrome = PLAYER_HUD_CHROME_HEIGHT;"));
     assert!(EMBEDDED_INDEX.contains("function measurePlayerHudChrome(hud) {"));
