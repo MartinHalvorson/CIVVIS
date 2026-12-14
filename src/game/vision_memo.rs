@@ -69,30 +69,23 @@ impl Game {
             if geometry.tiles.len() == grid.len() {
                 if let Some(written) = grid.writes_since(geometry.chain) {
                     let tiles = grid.values().as_slice();
-                    let any_changed = written.iter().any(|&position| {
-                        grid.index_of(position).is_some_and(|index| {
-                            Self::tile_geometry_key(&tiles[index]) != geometry.tiles[index]
-                        })
-                    });
-                    if any_changed {
+                    let mut changed = Vec::new();
+                    for position in written {
+                        let Some(index) = grid.index_of(position) else {
+                            continue;
+                        };
+                        let fresh = Self::tile_geometry_key(&tiles[index]);
+                        let prev = geometry.tiles[index];
+                        if fresh == prev {
+                            continue;
+                        }
                         let keys = Arc::make_mut(&mut geometry.tiles);
-                        let mut changed = Vec::new();
-                        for position in written {
-                            let Some(index) = grid.index_of(position) else {
-                                continue;
-                            };
-                            let fresh = Self::tile_geometry_key(&tiles[index]);
-                            if fresh == keys[index] {
-                                continue;
-                            }
-                            geometry.sum =
-                                geometry.sum.wrapping_sub(keys[index]).wrapping_add(fresh);
-                            keys[index] = fresh;
-                            changed.push((geometry.sum, position));
-                        }
-                        for (sum, position) in changed {
-                            geometry.note_change(sum, position);
-                        }
+                        geometry.sum = geometry.sum.wrapping_sub(prev).wrapping_add(fresh);
+                        keys[index] = fresh;
+                        changed.push((geometry.sum, position));
+                    }
+                    for (sum, position) in changed {
+                        geometry.note_change(sum, position);
                     }
                     geometry.epoch = epoch;
                     geometry.chain = chain;
@@ -100,8 +93,14 @@ impl Game {
                 }
             }
         }
-        let keys: Vec<u64> = grid.values().map(Self::tile_geometry_key).collect();
-        let sum = keys.iter().fold(0u64, |sum, key| sum.wrapping_add(*key));
+        let tiles = grid.values().as_slice();
+        let mut keys = Vec::with_capacity(tiles.len());
+        let mut sum = 0u64;
+        for tile in tiles {
+            let key = Self::tile_geometry_key(tile);
+            sum = sum.wrapping_add(key);
+            keys.push(key);
+        }
         let geometry = MapGeometry {
             epoch,
             chain,
@@ -118,6 +117,7 @@ impl Game {
     /// One tile's sight fields, the terms [`Self::map_vision_geometry_stamp`]
     /// sums. The position is part of the key, so two tiles trading contents
     /// still move the sum.
+    #[inline]
     fn tile_geometry_key(tile: &Tile) -> u64 {
         let district_and_owner = match tile.district {
             Some(district) => {
@@ -365,8 +365,9 @@ impl Game {
     /// unit's id is in its own key, so the sum names the same set of units
     /// as the chain did; the stamp is only ever compared with another value
     /// of this function.
-    fn collect_unit_vision_input_stamps(&self) -> Vec<u64> {
-        let mut sums = vec![0u64; self.players.len()];
+    fn fill_unit_vision_input_stamps(&self, sums: &mut Vec<u64>) {
+        sums.clear();
+        sums.resize(self.players.len(), 0u64);
         for unit in self.units.values() {
             let Some(sum) = sums.get_mut(unit.owner) else {
                 continue;
@@ -389,10 +390,9 @@ impl Game {
             }
             *sum = sum.wrapping_add(key);
         }
-        sums.into_iter()
-            .enumerate()
-            .map(|(viewer, sum)| vision_key(&[viewer as u64, sum]))
-            .collect()
+        for (viewer, sum) in sums.iter_mut().enumerate() {
+            *sum = vision_key(&[viewer as u64, *sum]);
+        }
     }
 
     /// Reuse the all-viewer unit stamp fan-out until any unit has been
@@ -410,8 +410,10 @@ impl Game {
             None => true,
         };
         if stale {
-            let stamps = self.collect_unit_vision_input_stamps();
-            *self.vision_frames.unit_stamps.borrow_mut() = Some((epoch, stamps));
+            let mut slot = self.vision_frames.unit_stamps.borrow_mut();
+            let mut stamps = slot.take().map(|(_, stamps)| stamps).unwrap_or_default();
+            self.fill_unit_vision_input_stamps(&mut stamps);
+            *slot = Some((epoch, stamps));
         }
         let cache = self.vision_frames.unit_stamps.borrow();
         let (_, stamps) = cache

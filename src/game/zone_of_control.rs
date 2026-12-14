@@ -10,19 +10,44 @@
 //! (2026-11-05). Methods the rest of `game` calls are `pub(super)`; public
 //! methods stay public; the code is otherwise unchanged.
 
+use std::sync::OnceLock;
+
 use super::*;
+
+struct ZocNames {
+    escort_mobility: Name,
+    zone_of_control: Name,
+    giant_death_robot: Name,
+    viking_longship: Name,
+    encampment: Name,
+}
+
+impl ZocNames {
+    #[inline]
+    fn get() -> &'static Self {
+        static NAMES: OnceLock<ZocNames> = OnceLock::new();
+        NAMES.get_or_init(|| Self {
+            escort_mobility: crate::name!("escort_mobility"),
+            zone_of_control: crate::name!("zone_of_control"),
+            giant_death_robot: crate::name!("giant_death_robot"),
+            viking_longship: crate::name!("viking_longship"),
+            encampment: crate::name!("encampment"),
+        })
+    }
+}
 
 impl Game {
     pub(super) fn unit_shares_escort_movement(&self, unit: &Unit) -> bool {
-        (!unit.promotions.is_empty()
-            && self.promotion_effect(unit, crate::name!("escort_mobility")) > 0.0)
+        let escort_mobility = ZocNames::get().escort_mobility;
+        (!unit.promotions.is_empty() && self.promotion_effect(unit, escort_mobility) > 0.0)
             || self.rules.units[unit.kind]
                 .effects
-                .get_name(crate::name!("escort_mobility"))
+                .get_name(escort_mobility)
                 .unwrap_or(0.0)
                 > 0.0
     }
 
+    #[inline]
     pub(crate) fn exerts_zoc(&self, u: &Unit) -> bool {
         let spec = &self.rules.units[u.kind];
         // Embarkation does not remove a land unit's ZOC. Its native domain
@@ -30,7 +55,7 @@ impl Game {
         // caller when comparing the target tile's domain.
         spec.zone_of_control
             || (!u.promotions.is_empty()
-                && self.promotion_effect(u, crate::name!("zone_of_control")) > 0.0)
+                && self.promotion_effect(u, ZocNames::get().zone_of_control) > 0.0)
     }
 
     /// Cavalry, Naval Raiders, the Viking Longship, and air units ignore
@@ -40,11 +65,12 @@ impl Game {
         let Some(unit) = self.units.get(&uid) else {
             return false;
         };
+        let longship = ZocNames::get().viking_longship;
         let spec = &self.rules.units[unit.kind];
         let innate = spec.cavalry
             || spec.promotion_class == "naval_raider"
             || spec.domain.as_deref() == Some("air")
-            || unit.kind == "viking_longship";
+            || unit.kind == longship;
         if innate {
             return true;
         }
@@ -58,7 +84,7 @@ impl Game {
                 peer_spec.cavalry
                     || peer_spec.promotion_class == "naval_raider"
                     || peer_spec.domain.as_deref() == Some("air")
-                    || peer.kind == "viking_longship"
+                    || peer.kind == longship
             })
     }
 
@@ -223,6 +249,7 @@ impl Game {
         if city.owner == mover_owner || !self.is_at_war(mover_owner, city.owner) {
             return false;
         }
+        let names = ZocNames::get();
         let has_zoc = self
             .rules
             .districts
@@ -231,7 +258,7 @@ impl Game {
         if !has_zoc {
             return false;
         }
-        let pillaged = if self.district_is_family(district, crate::name!("encampment")) {
+        let pillaged = if self.district_is_family(district, names.encampment) {
             city.encampment_pillaged
         } else {
             tile.pillaged
@@ -268,6 +295,9 @@ impl Game {
         let tiles = self.map.tiles.values().as_slice();
         let target = &tiles[index];
         let water = self.rules.is_water(target);
+        let names = ZocNames::get();
+        let gdr = names.giant_death_robot;
+        let zoc_eff = names.zone_of_control;
         for &n in self.map.neighbor_indices(index).as_slice() {
             let n = n as usize;
             let tile = &tiles[n];
@@ -276,24 +306,41 @@ impl Game {
                 if other.owner == mover.owner {
                     continue;
                 }
-                let other_spec = &self.rules.units[other.kind];
-                let other_water = other_spec.domain.as_deref() == Some("sea");
-                if other.kind != "giant_death_robot" && other_water != water {
+                if mover.religion.is_none() && !self.is_at_war(mover.owner, other.owner) {
                     continue;
                 }
-                let religious_zoc = mover.religion.is_some_and(|religion| {
-                    other_spec.class == "religious"
+                let other_spec = &self.rules.units[other.kind];
+                let other_water = other_spec.domain.as_deref() == Some("sea");
+                if other.kind != gdr && other_water != water {
+                    continue;
+                }
+                let exerted = if let Some(religion) = mover.religion {
+                    let religious_zoc = other_spec.class == "religious"
                         && other
                             .religion
                             .as_deref()
-                            .is_some_and(|faith| faith != religion)
-                });
-                if !(religious_zoc
-                    || (self.exerts_zoc(other) && self.is_at_war(mover.owner, other.owner)))
-                {
+                            .is_some_and(|faith| faith != religion);
+                    religious_zoc
+                        || ((other_spec.zone_of_control
+                            || (!other.promotions.is_empty()
+                                && self.promotion_effect(other, zoc_eff) > 0.0))
+                            && self.is_at_war(mover.owner, other.owner))
+                } else {
+                    other_spec.zone_of_control
+                        || (!other.promotions.is_empty()
+                            && self.promotion_effect(other, zoc_eff) > 0.0)
+                };
+                if !exerted {
                     continue;
                 }
-                if !self.crosses_river(tile.pos, target.pos) {
+                let crosses = tile.river_edges != [false; 6]
+                    && !water
+                    && !self.rules.is_water(tile)
+                    && self
+                        .map
+                        .direction_to(tile.pos, target.pos)
+                        .is_some_and(|d| tile.river_edges[d]);
+                if !crosses {
                     return true;
                 }
             }
