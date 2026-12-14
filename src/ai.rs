@@ -741,8 +741,10 @@ pub trait Ai {
 
     /// Plan this seat's turns on what its civilization can see (`true`), or
     /// on the whole board (`false`). An agent with only one way of planning
-    /// ignores it, which is what the default does: the scripted `BasicAi`
-    /// reads the board either way. Read back with
+    /// ignores it, which is what the default does: the bare `BasicAi` script,
+    /// which plays the city-states and the Barbarians, reads the board either
+    /// way (as a player it is seated in `player::scripted::ScriptedSeat`,
+    /// which does take this). Read back with
     /// [`Ai::uses_player_observation`], for the reason `site_shortcuts`
     /// gives.
     fn set_fog_honest(&mut self, _on: bool) {}

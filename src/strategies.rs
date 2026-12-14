@@ -13,6 +13,7 @@
 //! by seating the [`CIV6_REFERENCE`] agent with that rung's shipped handicap
 //! alone at a table of agents playing on the human's terms. `docs/ELO.md`
 //! says what that does and does not prove.
+use crate::ai::player::scripted::ScriptedSeat;
 use crate::ai::{AdvancedAi, Ai, BasicAi, VictoryTarget};
 use crate::shared_sort::SharedSort;
 use serde::Deserialize;
@@ -77,7 +78,8 @@ pub enum Chassis {
     Stock,
     /// `AdvancedAi::legacy()`, the first promoted hierarchical agent.
     Legacy,
-    /// `BasicAi`, the scripted baseline.
+    /// `BasicAi`, the scripted baseline, seated as a player
+    /// (`ScriptedSeat`).
     Basic,
 }
 
@@ -119,8 +121,9 @@ pub enum Chassis {
 /// agent.
 pub const DEPLOYMENT_CHASSIS_GENES: &[&str] = &["no-city-limit"];
 
-/// The deployment chassis on `ai`: the deployment genome on the authoritative
-/// board, then [`DEPLOYMENT_CHASSIS_GENES`].
+/// The deployment chassis on `ai`: the deployment genome, then
+/// [`DEPLOYMENT_CHASSIS_GENES`]. How the agent reads the board is not the
+/// chassis's to say: every row is seated through fog ([`through_fog`]).
 fn seat_deployment_chassis(ai: &mut AdvancedAi) {
     ai.enable_native_deployment();
     for tag in DEPLOYMENT_CHASSIS_GENES {
@@ -128,6 +131,29 @@ fn seat_deployment_chassis(ai: &mut AdvancedAi) {
             .unwrap_or_else(|| panic!("the deployment chassis names an unknown gene `{tag}`"));
         (gene.enable)(ai);
     }
+}
+
+/// Every roster agent plans on what its civilization can see.
+///
+/// Operator, 2026-12-13: "we should abide by honest play at all times, even
+/// when testing. this will also ensure we are rewarding the right genes."
+/// Until then a row was built to plan on the whole board, and it was the
+/// table that turned that over: civvis.ai did (`Session::set_fog_honest`),
+/// and the Elo tables (`strategy_elo`) did not, so every published rating
+/// was of agents that knew the unexplored map, every rival's army and every
+/// city they had never met. All of them did, and none was handed anything
+/// else, but a gene that wins by what it could not have known was being
+/// rewarded for it.
+///
+/// So the row itself is fog-honest and no table has to remember: a planner
+/// plans its turn on a fog-redacted copy of the board and replays the plan
+/// on the board (`ai::player::take_turn`), and the scripted player does the
+/// same (`ai::player::scripted::ScriptedSeat`). A tool that wants the other
+/// arm asks for it by name (`Ai::set_fog_honest(false)`, the site's
+/// `--no-fog-honest`).
+fn through_fog(mut ai: AdvancedAi) -> AdvancedAi {
+    Ai::set_fog_honest(&mut ai, true);
+    ai
 }
 
 /// One frozen genome a person can pick and a rating can be attached to.
@@ -265,8 +291,8 @@ impl PlayerStrategy {
     /// not hold; `every_roster_row_builds` keeps that from shipping.
     pub fn build(&self) -> Box<dyn Ai + Send> {
         match self.chassis {
-            Chassis::Basic => Box::new(BasicAi::new()),
-            Chassis::Legacy => Box::new(AdvancedAi::legacy()),
+            Chassis::Basic => Box::new(ScriptedSeat::new(BasicAi::new())),
+            Chassis::Legacy => Box::new(through_fog(AdvancedAi::legacy())),
             Chassis::Stock | Chassis::Deployment => {
                 let mut ai = match self.target {
                     Some(target) => AdvancedAi::targeting(target),
@@ -280,7 +306,7 @@ impl PlayerStrategy {
                         .unwrap_or_else(|| panic!("{}: unknown gene `{tag}`", self.id));
                     (gene.enable)(&mut ai);
                 }
-                Box::new(ai)
+                Box::new(through_fog(ai))
             }
         }
     }
@@ -412,7 +438,7 @@ impl Named {
                 (gene.disable)(&mut ai);
             }
         }
-        Ok(ai)
+        Ok(through_fog(ai))
     }
 
     /// The name written the one way: the row's id, the target, the switches.
@@ -958,6 +984,38 @@ mod tests {
         );
         // Already complete: nothing to play.
         assert_eq!(added_indices([(42, true), (43, true)], 2), 44..44);
+    }
+
+    /// No roster agent reads the whole board: every row as built, a row
+    /// named with a target and gene switches on top, and a copy of either,
+    /// whichever chassis it is on. A table can still turn one over.
+    #[test]
+    fn every_roster_agent_plans_through_fog() {
+        for row in ROSTER {
+            let mut agent = row.build();
+            assert!(
+                agent.uses_player_observation(),
+                "{} plans on the whole board",
+                row.handle
+            );
+            if let Some(copy) = agent.fork() {
+                assert!(copy.uses_player_observation(), "{}'s copy", row.handle);
+            }
+            agent.set_fog_honest(false);
+            assert!(
+                !agent.uses_player_observation(),
+                "{} cannot be turned over for a tool",
+                row.handle
+            );
+        }
+        for name in [
+            "jack@science+no-city-limit",
+            "siege!no-city-limit",
+            "stock@culture",
+        ] {
+            let (agent, written) = build_named(name).unwrap();
+            assert!(agent.uses_player_observation(), "{written}");
+        }
     }
 
     #[test]

@@ -94,8 +94,18 @@ back on for every Civ AI at a table (`Session::set_fog_honest`), because the
 operator asked that AI play there be fog honest "pretty much always". The turn
 box's **Fog-honest AI** row that could set a table to False for the world on
 screen came off on 2026-11-26 (operator: "this should alawys be true"), so
-every site world plays fog-honest; the engine's setting stays for the tools. City-states, barbarians and
-TrainingWheels are `BasicAi` and read the whole board either way.
+every site world plays fog-honest; the engine's setting stays for the tools.
+
+Since 2026-12-13 a roster agent is fog-honest as built, not only at a site
+table (`through_fog` in `src/strategies.rs`; operator: "we should abide by
+honest play at all times, even when testing"). The Elo tables
+(`strategy_elo`) seated the rows as built, on the whole board, and now seat
+them through fog like every other table; `enable_native_deployment` still
+names the whole-board arm and nothing rated plays it. TrainingWheels, the
+scripted `BasicAi`, plays through fog as well: its script writes the turn on
+the same fog-redacted view and the orders are replayed on the board
+(`ai::player::scripted::ScriptedSeat`). City-states and barbarians are the
+game's own `BasicAi` and read the whole board.
 
 ### Policy and envoy production default (2026-08-17)
 

@@ -23,6 +23,14 @@ contract and a list of gene tags.
 | `Legacy` | `AdvancedAi::legacy()`, the first hierarchical agent |
 | `Basic` | `BasicAi`, the scripted baseline |
 
+Every row plans on what its civilization can see, whichever chassis it is on
+(`through_fog` in `src/strategies.rs`): the turn is planned on a fog-redacted
+copy of the board and the plan is replayed on the board, which may refuse an
+order. The three planner chassis use the planner's own executor
+(`ai::player::take_turn`) and the scripted one the same frames around its
+script (`ai::player::scripted::ScriptedSeat`). The city-states and the
+Barbarians are the game's own script and read the board.
+
 The tilt comes from the victory contract (`AdvancedAi::targeting`) and the
 genes. A row is frozen: to change what an agent is, add a row under a new id.
 Editing one in place leaves its logged games describing something else.
@@ -45,6 +53,22 @@ against the Barbarians its genes were priced against
 default for a normal game, Emperor's. Each logged table says which it met
 (`"barbarians"`; a line without the field met Emperor's), and the fit reads
 both: the older tables leave with their runs as the window moves.
+
+Every major at a table plans through fog. Until 2026-12-13 it did not: a
+roster row was built to plan on the whole board, civvis.ai turned that over at
+its own tables and `strategy_elo` never did, so every rating was of agents
+that knew the unexplored map, where each rival's army stood and what a city
+they had never met was building. No seat was handed more than another. The
+operator's ruling when told: "we should abide by honest play at all times,
+even when testing. this will also ensure we are rewarding the right genes."
+The rows now come fog-honest from the roster, so no table has to ask, and
+each logged table says how its seats played, read back from the agents seated
+(`"fog_honest"`; a line without the field is a whole-board table). The fit
+reads both for the same reason it reads both kinds of Barbarians, and the
+whole-board tables leave with their runs. A rating moves while they do: a
+gene that paid by knowing what it could not have seen stops paying.
+`strategy_elo`'s `every_seat_at_a_table_plans_through_fog` holds the roster
+and the rung rivals to it.
 
 - **Pool tables** seat roster agents against each other at Prince, where the
   rules hand nobody anything. Each round shuffles the whole roster and deals it
