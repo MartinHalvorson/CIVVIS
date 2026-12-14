@@ -1760,10 +1760,19 @@ impl WorldMap {
         let Some(tile) = self.tiles.get(&a) else {
             return false;
         };
+        self.has_river_edge_from(tile, b)
+    }
+
+    /// As in `has_river_edge`, with the origin already in hand. The far
+    /// tile need not report the reverse edge on a partial observation.
+    #[inline]
+    pub(crate) fn has_river_edge_from(&self, tile: &Tile, to: Pos) -> bool {
         // Read the actual edges. An observed tile's riverside flag alone
         // cannot tell us which boundary, if any, carries a known river.
         tile.river_edges != [false; 6]
-            && self.direction_to(a, b).is_some_and(|d| tile.river_edges[d])
+            && self
+                .direction_to(tile.pos, to)
+                .is_some_and(|d| tile.river_edges[d])
     }
 
     /// Add or remove a coastal cliff on the shared edge between two tiles.

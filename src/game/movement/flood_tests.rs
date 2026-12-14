@@ -83,6 +83,45 @@ fn borrowed_tiles_keep_directional_road_prices_and_the_river_penalty() {
 }
 
 #[test]
+fn one_sided_river_observations_charge_only_the_outgoing_land_step() {
+    let mut game = plain();
+    let (a, b) = ((8, 7), (9, 7));
+    let uid = game.spawn_test_unit("warrior", 0, a);
+    let d = game.map.direction_to(a, b).unwrap();
+    game.map.tiles.get_mut(&b).unwrap().riverside = true;
+    assert_eq!(game.unit_step_cost(uid, a, b), 1.0);
+    game.map.tiles.get_mut(&a).unwrap().river_edges[d] = true;
+    assert!(game.crosses_river(a, b));
+    assert!(!game.crosses_river(b, a));
+    assert_eq!(game.unit_step_cost(uid, a, b), 3.0);
+    assert_eq!(game.unit_step_cost(uid, b, a), 1.0);
+    let unit = &game.units[&uid];
+    let mut terms = game.step_terms(unit);
+    terms.amphibious = 1.0;
+    assert_eq!(
+        game.price_step(
+            unit,
+            &terms,
+            game.step_position(unit, a),
+            game.step_position(unit, b)
+        ),
+        1.0
+    );
+
+    // A flooded shore can retain the river bit. Neither direction of a
+    // change of domain pays for it, even when both endpoints report it.
+    assert!(game.map.set_river_edge(a, b, true));
+    game.map.tiles.get_mut(&b).unwrap().terrain = crate::name!("coast");
+    assert!(!game.crosses_river(a, b));
+    assert!(!game.crosses_river(b, a));
+    let embarked = game.unit_step_cost(uid, a, b);
+    let landed = game.unit_step_cost(uid, b, a);
+    assert!(game.map.set_river_edge(a, b, false));
+    assert_eq!(game.unit_step_cost(uid, a, b), embarked);
+    assert_eq!(game.unit_step_cost(uid, b, a), landed);
+}
+
+#[test]
 fn terrain_queries_keep_the_domain_gate_in_both_call_orders() {
     let mut game = plain();
     let coast = (9, 7);

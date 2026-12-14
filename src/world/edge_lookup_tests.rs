@@ -49,6 +49,9 @@ fn edge_queries_agree_with_folding_every_direction() {
                 assert_eq!(map.direction_to(a, b), there, "{a:?} to {b:?}");
                 let river = there.is_some_and(|d| map.get(a).is_some_and(|t| t.river_edges[d]));
                 assert_eq!(map.has_river_edge(a, b), river, "{a:?} to {b:?}");
+                if let Some(origin) = map.get(a) {
+                    assert_eq!(map.has_river_edge_from(origin, b), river, "{a:?} to {b:?}");
+                }
                 let cliff = match (there, back, map.get(a), map.get(b)) {
                     (Some(i), Some(j), Some(x), Some(y)) => {
                         WorldMap::is_cliff_shore(x, y) && x.cliff_edges[i] && y.cliff_edges[j]
