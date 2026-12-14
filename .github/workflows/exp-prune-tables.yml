@@ -1,0 +1,158 @@
+# An experiment, not for merge (docs/VERSION_CONTROL.md, "An experiment on a
+# runner"). One runner, the arms one after the other.
+#
+# The browser engine is compiled from a copy of the source in which every
+# opt-in gene no browser seat can turn on reads as `false`
+# (tools/wasm_gene_prune.py). The tool keeps any gene that a string literal
+# names anywhere in shipping code, because something may switch it on by name.
+# 76 genes are kept only for being named in `gene_ledger.rs`, in two tables
+# that can only switch genes OFF: the arms of `cleared_treatments` and the
+# list `MUTUALLY_EXCLUSIVE_TREATMENT_FAMILY_BASES`.
+#
+# Arm a is the engine as it is published. Arm b does not count literals in
+# those two items. Both are built with publish.sh's own commands, shrunk the
+# same way, weighed, and then play the same full games, which must be the
+# same games frame for frame and save for save.
+name: exp-prune-tables
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/exp-prune-tables.yml
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 110
+    env:
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - name: The machine and the tools
+        run: |
+          bash .github/scripts/install-apt-packages.sh binaryen brotli
+          rustc -Vv
+          wasm-opt --version
+          node -v
+          nproc
+          free -m
+          df -h "$RUNNER_TEMP" | tail -1
+      - name: Two trees, two prunes
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os, pathlib
+          source = pathlib.Path("tools/wasm_gene_prune.py").read_text(encoding="utf-8")
+          old = '''            if code[found.start()] == " " and code[found.end() - 1] == " ":\n'''
+          new = '''            if code[found.start()] == " " and code[found.end() - 1] == " " and not in_off_table(path, text, found.start()):\n'''
+          helper = '''def in_off_table(path, text, at):
+              """Is this literal in one of the two tables that can only switch a gene off?"""
+              if path.name != "gene_ledger.rs":
+                  return False
+              for head, tail in (("pub(crate) fn cleared_treatments(", "\\n}\\n"),
+                                 ("const MUTUALLY_EXCLUSIVE_TREATMENT_FAMILY_BASES", "\\n];\\n")):
+                  begins = text.index(head)
+                  if begins <= at < text.index(tail, begins):
+                      return True
+              return False
+
+
+          def analyse('''
+          assert source.count(old) == 1 and source.count("\ndef analyse(") == 1, "the tool moved"
+          patched = source.replace(old, new).replace("def analyse(", helper, 1)
+          pathlib.Path(os.environ["RUNNER_TEMP"], "prune_tables.py").write_text(patched, encoding="utf-8")
+          PY
+          for arm in a b; do
+            mkdir -p "$RUNNER_TEMP/$arm"
+            rsync -a --exclude /target --exclude /.git --exclude /docs --exclude /beta/dist \
+              ./ "$RUNNER_TEMP/$arm/"
+          done
+          python3 tools/wasm_gene_prune.py "$RUNNER_TEMP/a" --report "$RUNNER_TEMP/a.json"
+          python3 "$RUNNER_TEMP/prune_tables.py" "$RUNNER_TEMP/b" --report "$RUNNER_TEMP/b.json"
+          python3 - <<'PY'
+          import hashlib, json, os
+          temp = os.environ["RUNNER_TEMP"]
+          a, b = (json.load(open(f"{temp}/{arm}.json")) for arm in "ab")
+          for arm, report in (("a", a), ("b", b)):
+              listed = "\n".join(report["pruned"]).encode()
+              print(f"PRUNE {arm} genes={report['pruned_genes']} reads={report['reads']} "
+                    f"files={report['files']} list_sha256={hashlib.sha256(listed).hexdigest()}")
+          more = sorted(set(b["pruned"]) - set(a["pruned"]))
+          fewer = sorted(set(a["pruned"]) - set(b["pruned"]))
+          print(f"PRUNE b leaves out {len(more)} more and {len(fewer)} fewer")
+          print("PRUNE more: " + " ".join(more))
+          assert not fewer and more
+          PY
+      - name: Arm a, the engine as it is published
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/build-arm" <<'BUILD'
+          #!/usr/bin/env bash
+          # publish.sh's engine build and shrink, for one arm.
+          set -euo pipefail
+          arm="$1"
+          inline_args=()
+          for knob in inline-threshold=250 inlinehint-threshold=325 inlinecold-threshold=45 \
+              hot-callsite-threshold=3000 locally-hot-callsite-threshold=525 \
+              inline-cold-callsite-threshold=45 inline-instr-cost=5 inline-call-penalty=25; do
+            inline_args+=(-C "llvm-args=-${knob%%=*}=$(( ${knob#*=} * 12 ))")
+          done
+          began=$(date +%s)
+          (
+            cd "$RUNNER_TEMP/$arm"
+            CIVVIS_COMMIT="$GITHUB_SHA" CIVVIS_COMMIT_TIME="2026-12-14T00:00:00+00:00" CIVVIS_BUILT_AT="" \
+              CARGO_TARGET_DIR="$RUNNER_TEMP/target-$arm" \
+              cargo rustc --lib --target wasm32-unknown-unknown --release --crate-type cdylib \
+              -- "${inline_args[@]}"
+          )
+          built=$(date +%s)
+          raw="$RUNNER_TEMP/target-$arm/wasm32-unknown-unknown/release/civvis.wasm"
+          wasm-opt -O3 -ocimfs=0 "$raw" -o "$RUNNER_TEMP/$arm.wasm"
+          brotli -q 11 --lgwin=24 -f -o "$RUNNER_TEMP/$arm.wasm.br" "$RUNNER_TEMP/$arm.wasm"
+          echo "ARM $arm raw_bytes=$(stat -c %s "$raw") wasm_bytes=$(stat -c %s "$RUNNER_TEMP/$arm.wasm") brotli_bytes=$(stat -c %s "$RUNNER_TEMP/$arm.wasm.br") build_seconds=$(( built - began )) shrink_seconds=$(( $(date +%s) - built ))"
+          rm -rf "$RUNNER_TEMP/target-$arm"
+          BUILD
+          chmod +x "$RUNNER_TEMP/build-arm"
+          "$RUNNER_TEMP/build-arm" a
+      - name: Arm b, without the genes named only in the two tables
+        run: |
+          "$RUNNER_TEMP/build-arm" b
+      - name: The weight
+        run: |
+          python3 - <<'PY'
+          import os
+          temp = os.environ["RUNNER_TEMP"]
+          size = lambda name: os.path.getsize(f"{temp}/{name}")
+          for label, a, b in (("wasm", size("a.wasm"), size("b.wasm")),
+                              ("brotli", size("a.wasm.br"), size("b.wasm.br"))):
+              print(f"WEIGHT {label} a={a} b={b} difference={b - a} ({100 * (b - a) / a:+.2f}%)")
+          PY
+      - name: The same games on both
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/compare_games.py" <<'PY'
+          import json, os
+          temp, seed, roster = os.environ["RUNNER_TEMP"], os.environ["SEED"], os.environ["ROSTER"]
+          a, b = (json.loads(open(f"{temp}/game-{arm}-{seed}.line").read()) for arm in "ab")
+          print(f"GAME seed={seed} roster={roster} turn={a['turn']}/{b['turn']} frames={a['frames']}/{b['frames']} "
+                f"winner={a['winner']}/{b['winner']} same_trace={a['traceHash'] == b['traceHash']} "
+                f"same_save={a['saveHash'] == b['saveHash']} cpu_ms={a['cpuMs']:.0f}/{b['cpuMs']:.0f} "
+                f"memory={a['memoryBytes']}/{b['memoryBytes']}")
+          print(f"GAME seed={seed} trace={a['traceHash'][:16]} save={a['saveHash'][:16]}")
+          assert a["finished"] and b["finished"]
+          assert a["traceHash"] == b["traceHash"] and a["saveHash"] == b["saveHash"], "the games differ"
+          PY
+          for spec in "7 default" "7311001 six" "8 default"; do
+            set -- $spec
+            for arm in a b; do
+              node tools/site_wasm_game.mjs "$RUNNER_TEMP/$arm.wasm" "$1" "$2" "$RUNNER_TEMP/game-$arm-$1.json" \
+                | tail -1 > "$RUNNER_TEMP/game-$arm-$1.line"
+            done
+            SEED="$1" ROSTER="$2" python3 "$RUNNER_TEMP/compare_games.py"
+          done
