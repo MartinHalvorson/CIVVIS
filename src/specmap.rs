@@ -237,11 +237,21 @@ impl<T> SpecMap<T> {
     /// Position of an interned key: one array read, no hashing and no string
     /// comparison.
     #[inline]
-    fn position_of(&self, key: Name) -> Option<usize> {
+    pub(crate) fn position_of(&self, key: Name) -> Option<usize> {
         match self.by_slot.get(key.slot()) {
             Some(&index) if index != EMPTY_INDEX => Some(index as usize),
             _ => None,
         }
+    }
+
+    #[inline]
+    pub(crate) fn position_str(&self, key: &str) -> Option<usize> {
+        self.position(key)
+    }
+
+    #[inline]
+    pub(crate) fn value_at(&self, index: usize) -> Option<&T> {
+        self.values.get(index)
     }
 
     #[inline]

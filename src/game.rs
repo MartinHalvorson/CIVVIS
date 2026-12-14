@@ -1479,7 +1479,20 @@ type SuzerainMapCache = std::cell::RefCell<Option<(u64, BTreeMap<usize, Option<u
 /// cities their governors sit in, and the turn their establishment counts
 /// from. Players and cities bump their counters at every mutable access.
 type SuzerainStamp = (u64, u64, u32);
-type SuzerainStable = std::cell::RefCell<Option<(SuzerainStamp, BTreeMap<usize, Option<usize>>)>>;
+type SuzerainStable = std::cell::RefCell<Option<(SuzerainStamp, Vec<Option<Option<usize>>>)>>;
+
+/// Per-seat derived rules indices, tech/civic bitsets, and pre-summed policy
+/// totals, keyed by per-seat non-sight mutation epoch and rules `Arc` identity.
+#[derive(Clone)]
+struct PlayerFastEntry {
+    epoch: u64,
+    rules: Arc<Rules>,
+    civ_idx: Option<usize>,
+    pantheon_idx: Option<usize>,
+    tech_bits: u128,
+    civic_bits: u128,
+    policy_totals: Option<Vec<(Name, f64)>>,
+}
 /// Per-pid shared-vision viewer sets, beside the diplomacy epoch they were
 /// built from. Indexed by pid; a pid nobody has asked about this epoch keeps
 /// its slot `None` rather than being folded speculatively.
@@ -2277,6 +2290,10 @@ pub struct QueryCache {
     /// Names that might be living city-states. Used only to rule out a
     /// unique bonus while the query guard holds the roster immutable.
     city_state_names: std::cell::Cell<Option<u64>>,
+    /// Epoch-validated copy of `city_state_names` for queries outside a memo.
+    city_state_names_stable: std::cell::Cell<Option<(u64, u64)>>,
+    /// Per-seat cached rules indices, tech/civic bitsets, and policy totals.
+    player_fast: std::cell::RefCell<Vec<Option<PlayerFastEntry>>>,
     // Every Great Work slot the empire owns, and whether one more work of a
     // kind would find a home. Deciding what a Builder or an Archaeologist may
     // do on a tile asks the second of these, and the answer is the same at
@@ -3265,7 +3282,7 @@ struct LoyaltyChange {
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(from = "Vec<Player>", into = "Vec<Player>")]
 pub struct Players(
-    Vec<Arc<Player>>,
+    Vec<(Arc<Player>, u64)>,
     /// Bumped by every route that can reach a `&mut Player`: `get_mut`,
     /// `IndexMut::index_mut`, `iter_mut`, and `push`. That is the whole
     /// mutation surface — the wrapped `Vec` is private and nothing else in
@@ -3290,8 +3307,8 @@ impl Players {
     }
 
     pub fn push(&mut self, player: Player) {
-        self.0.push(Arc::new(player));
         self.mark_written();
+        self.0.push((Arc::new(player), self.2));
     }
 
     /// Move both counters: every write route but [`Self::sight_mut`].
@@ -3301,13 +3318,18 @@ impl Players {
         self.2 = self.2.wrapping_add(1);
     }
 
+    #[inline]
     pub fn get(&self, index: usize) -> Option<&Player> {
-        self.0.get(index).map(|seat| &**seat)
+        self.0.get(index).map(|(seat, _)| &**seat)
     }
 
     pub fn get_mut(&mut self, index: usize) -> Option<&mut Player> {
         self.mark_written();
-        self.0.get_mut(index).map(Arc::make_mut)
+        let next = self.2;
+        self.0.get_mut(index).map(|(seat, epoch)| {
+            *epoch = next;
+            Arc::make_mut(seat)
+        })
     }
 
     /// What a sight sweep writes on seat `index`, and nothing else of it: the
@@ -3327,17 +3349,21 @@ impl Players {
         self.1 = self.1.wrapping_add(1);
         let Player {
             explored, aside, ..
-        } = Arc::make_mut(&mut self.0[index]);
+        } = Arc::make_mut(&mut self.0[index].0);
         PlayerSight { explored, aside }
     }
 
     pub fn iter(&self) -> impl DoubleEndedIterator<Item = &Player> + ExactSizeIterator {
-        self.0.iter().map(|seat| &**seat)
+        self.0.iter().map(|(seat, _)| &**seat)
     }
 
     pub fn iter_mut(&mut self) -> impl Iterator<Item = &mut Player> {
         self.mark_written();
-        self.0.iter_mut().map(Arc::make_mut)
+        let next = self.2;
+        self.0.iter_mut().map(move |(seat, epoch)| {
+            *epoch = next;
+            Arc::make_mut(seat)
+        })
     }
 
     /// Seat `player` at `index`, in place of whoever sat there.
@@ -3353,7 +3379,7 @@ impl Players {
     /// Panics when `index` is out of range, as the assignment does.
     pub fn replace(&mut self, index: usize, player: Player) {
         self.mark_written();
-        self.0[index] = Arc::new(player);
+        self.0[index] = (Arc::new(player), self.2);
     }
 
     /// See the tuple field's doc comment.
@@ -3367,6 +3393,13 @@ impl Players {
     #[inline]
     fn epoch_beyond_sight(&self) -> u64 {
         self.2
+    }
+
+    /// Per-seat non-sight write epoch: only changes when `index` itself is
+    /// mutably accessed outside [`Self::sight_mut`].
+    #[inline]
+    fn seat_epoch(&self, index: usize) -> Option<u64> {
+        self.0.get(index).map(|(_, epoch)| *epoch)
     }
 }
 
@@ -3408,7 +3441,7 @@ impl std::ops::Index<usize> for Players {
 
     #[inline]
     fn index(&self, index: usize) -> &Player {
-        &self.0[index]
+        &self.0[index].0
     }
 }
 
@@ -3416,23 +3449,35 @@ impl std::ops::IndexMut<usize> for Players {
     #[inline]
     fn index_mut(&mut self, index: usize) -> &mut Player {
         self.mark_written();
-        Arc::make_mut(&mut self.0[index])
+        let next = self.2;
+        let (seat, epoch) = &mut self.0[index];
+        *epoch = next;
+        Arc::make_mut(seat)
     }
 }
 
 impl<'a> IntoIterator for &'a Players {
     type Item = &'a Player;
-    type IntoIter =
-        std::iter::Map<std::slice::Iter<'a, Arc<Player>>, fn(&'a Arc<Player>) -> &'a Player>;
+    type IntoIter = std::iter::Map<
+        std::slice::Iter<'a, (Arc<Player>, u64)>,
+        fn(&'a (Arc<Player>, u64)) -> &'a Player,
+    >;
 
     fn into_iter(self) -> Self::IntoIter {
-        self.0.iter().map(|seat| &**seat)
+        self.0.iter().map(|(seat, _)| &**seat)
     }
 }
 
 impl From<Vec<Player>> for Players {
     fn from(players: Vec<Player>) -> Players {
-        Players(players.into_iter().map(Arc::new).collect(), 0, 0)
+        Players(
+            players
+                .into_iter()
+                .map(|seat| (Arc::new(seat), 0))
+                .collect(),
+            0,
+            0,
+        )
     }
 }
 
@@ -3441,14 +3486,21 @@ impl From<Players> for Vec<Player> {
         players
             .0
             .into_iter()
-            .map(|seat| Arc::try_unwrap(seat).unwrap_or_else(|shared| (*shared).clone()))
+            .map(|(seat, _)| Arc::try_unwrap(seat).unwrap_or_else(|shared| (*shared).clone()))
             .collect()
     }
 }
 
 impl FromIterator<Player> for Players {
     fn from_iter<I: IntoIterator<Item = Player>>(players: I) -> Players {
-        Players(players.into_iter().map(Arc::new).collect(), 0, 0)
+        Players(
+            players
+                .into_iter()
+                .map(|seat| (Arc::new(seat), 0))
+                .collect(),
+            0,
+            0,
+        )
     }
 }
 
@@ -12258,15 +12310,18 @@ impl Game {
         pid: usize,
         sources: Option<&crate::rules::TreeEffectSources>,
     ) -> f64 {
-        let player = &self.players[pid];
+        let Some(sources) = sources else {
+            // Match `std::iter::empty::<f64>().sum()`, which returns `-0.0`.
+            return -0.0;
+        };
         let researched = sources
-            .into_iter()
-            .flat_map(|sources| sources.techs.iter())
-            .filter(|(node, _)| player.techs.contains(node));
+            .techs
+            .iter()
+            .filter(|(node, _)| self.has_tech(pid, *node));
         let adopted = sources
-            .into_iter()
-            .flat_map(|sources| sources.civics.iter())
-            .filter(|(node, _)| player.civics.contains(node));
+            .civics
+            .iter()
+            .filter(|(node, _)| self.has_civic(pid, *node));
         // Node lists are in tree order, so this adds the same values in the
         // same sequence as walking the player's own trees did.
         researched.chain(adopted).map(|(_, value)| *value).sum()
@@ -12343,15 +12398,162 @@ impl Game {
                 .is_none_or(|leader| leader == "LEADER_BASIL")
     }
 
+    fn build_player_fast_entry(&self, pid: usize, epoch: u64) -> PlayerFastEntry {
+        let player = &self.players[pid];
+        let civ_idx = self.rules.civs.position_str(player.civ.as_str());
+        let pantheon_idx = player
+            .pantheon
+            .as_deref()
+            .and_then(|belief| self.rules.beliefs.pantheon.position_str(belief));
+        let mut tech_bits = 0u128;
+        for &tech in &player.techs {
+            if let Some(idx) = self.rules.techs.position_of(tech) {
+                if idx < 128 {
+                    tech_bits |= 1u128 << idx;
+                }
+            }
+        }
+        let mut civic_bits = 0u128;
+        for &civic in &player.civics {
+            if let Some(idx) = self.rules.civics.position_of(civic) {
+                if idx < 128 {
+                    civic_bits |= 1u128 << idx;
+                }
+            }
+        }
+        PlayerFastEntry {
+            epoch,
+            rules: Arc::clone(&self.rules),
+            civ_idx,
+            pantheon_idx,
+            tech_bits,
+            civic_bits,
+            policy_totals: None,
+        }
+    }
+
+    #[inline]
+    fn with_player_fast<R>(
+        &self,
+        pid: usize,
+        read: impl FnOnce(&PlayerFastEntry) -> R,
+    ) -> Option<R> {
+        let epoch = self.players.seat_epoch(pid)?;
+        {
+            let slots = self.query_memo.player_fast.borrow();
+            if let Some(Some(entry)) = slots.get(pid) {
+                if entry.epoch == epoch && Arc::ptr_eq(&entry.rules, &self.rules) {
+                    return Some(read(entry));
+                }
+            }
+        }
+        let fresh = self.build_player_fast_entry(pid, epoch);
+        let result = read(&fresh);
+        let mut slots = self.query_memo.player_fast.borrow_mut();
+        if slots.len() <= pid {
+            slots.resize(pid + 1, None);
+        }
+        slots[pid] = Some(fresh);
+        Some(result)
+    }
+
+    #[inline]
+    pub(in crate::game) fn player_civ_spec(&self, pid: usize) -> Option<&crate::rules::CivSpec> {
+        let idx = self.with_player_fast(pid, |entry| entry.civ_idx)??;
+        self.rules.civs.value_at(idx)
+    }
+
+    #[inline]
+    pub(in crate::game) fn player_pantheon_spec(
+        &self,
+        pid: usize,
+    ) -> Option<&crate::rules::BeliefSpec> {
+        let idx = self.with_player_fast(pid, |entry| entry.pantheon_idx)??;
+        self.rules.beliefs.pantheon.value_at(idx)
+    }
+
+    #[inline]
+    pub(in crate::game) fn has_tech(&self, pid: usize, tech: Name) -> bool {
+        if let Some(idx) = self.rules.techs.position_of(tech) {
+            if idx < 128 {
+                if let Some(bits) = self.with_player_fast(pid, |entry| entry.tech_bits) {
+                    return (bits & (1u128 << idx)) != 0;
+                }
+            }
+        }
+        self.players[pid].techs.contains(&tech)
+    }
+
+    #[inline]
+    pub(in crate::game) fn has_civic(&self, pid: usize, civic: Name) -> bool {
+        if let Some(idx) = self.rules.civics.position_of(civic) {
+            if idx < 128 {
+                if let Some(bits) = self.with_player_fast(pid, |entry| entry.civic_bits) {
+                    return (bits & (1u128 << idx)) != 0;
+                }
+            }
+        }
+        self.players[pid].civics.contains(&civic)
+    }
+
+    /// Pre-summed numeric policy-card total for an interned effect key across
+    /// `pid`'s slotted cards (summed in `BTreeSet` iteration order).
+    pub(in crate::game) fn player_policy_effect_sum(&self, pid: usize, named: Name) -> f64 {
+        let Some(epoch) = self.players.seat_epoch(pid) else {
+            return 0.0;
+        };
+        {
+            let slots = self.query_memo.player_fast.borrow();
+            if let Some(Some(entry)) = slots.get(pid) {
+                if entry.epoch == epoch && Arc::ptr_eq(&entry.rules, &self.rules) {
+                    if let Some(totals) = entry.policy_totals.as_ref() {
+                        return totals
+                            .iter()
+                            .find_map(|&(key, sum)| (key == named).then_some(sum))
+                            .unwrap_or(0.0);
+                    }
+                }
+            }
+        }
+        let mut totals: Vec<(Name, f64)> = Vec::new();
+        for &card in &self.players[pid].policies {
+            if let Some(spec) = self.rules.policies.get_interned(card) {
+                for (key, value) in spec.effects.iter_named() {
+                    if let Some((_, sum)) = totals.iter_mut().find(|(k, _)| *k == key) {
+                        *sum += value;
+                    } else {
+                        totals.push((key, value));
+                    }
+                }
+            }
+        }
+        let answer = totals
+            .iter()
+            .find_map(|&(key, sum)| (key == named).then_some(sum))
+            .unwrap_or(0.0);
+        let mut slots = self.query_memo.player_fast.borrow_mut();
+        if slots.len() <= pid {
+            slots.resize(pid + 1, None);
+        }
+        let valid = slots[pid]
+            .as_ref()
+            .is_some_and(|entry| entry.epoch == epoch && Arc::ptr_eq(&entry.rules, &self.rules));
+        if !valid {
+            slots[pid] = Some(self.build_player_fast_entry(pid, epoch));
+        }
+        if let Some(entry) = slots[pid].as_mut() {
+            entry.policy_totals = Some(totals);
+        }
+        answer
+    }
+
     /// Leader/civ ability check (data in civs.json, effects keyed by name).
     pub fn has_ability(&self, pid: usize, ability: &str) -> bool {
         // The seat's own ability is read before the roster boundary is
         // asked: almost every call names some other civilization's ability,
         // and that comparison is cheaper than the roster lookup it spares.
         (self
-            .players
-            .get(pid)
-            .and_then(|player| self.rules.civs.get(&player.civ))
+            .player_civ_spec(pid)
             .is_some_and(|c| c.ability == ability)
             && self.uses_civ6_content(pid))
             || self.modifier_grants_ability(pid, ability)
@@ -12373,7 +12575,7 @@ impl Game {
             .players
             .get(pid)
             .filter(|player| !player.is_minor && !player.is_barbarian)
-            .and_then(|player| self.rules.civs.get(player.civ.as_str()))
+            .and_then(|_| self.player_civ_spec(pid))
             .and_then(|civ| effect.in_effects(&civ.effects));
         match declared {
             Some(value) if self.uses_civ6_content(pid) => value,
@@ -13680,15 +13882,15 @@ impl Game {
             .sum()
     }
 
+    #[inline]
     fn unlocked(&self, pid: usize, tech: &Option<Name>, civic: &Option<Name>) -> bool {
-        let p = &self.players[pid];
         if let Some(t) = tech {
-            if !p.techs.contains(t) {
+            if !self.has_tech(pid, *t) {
                 return false;
             }
         }
         if let Some(c) = civic {
-            if !p.civics.contains(c) {
+            if !self.has_civic(pid, *c) {
                 return false;
             }
         }
