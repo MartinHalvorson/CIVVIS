@@ -291,18 +291,18 @@ impl Game {
     /// Era metadata lives on the tree nodes, so late-game progress cannot be
     /// capped by a hard-coded count table when the ruleset grows.
     pub(super) fn player_era(&self, pid: usize) -> usize {
-        self.players[pid]
-            .techs
-            .iter()
-            .filter_map(|name| self.rules.techs.get_interned(*name).map(|spec| spec.era))
-            .chain(
+        self.player_fast_era(pid)
+            .unwrap_or_else(|| {
                 self.players[pid]
-                    .civics
+                    .techs
                     .iter()
-                    .filter_map(|name| self.rules.civics.get_interned(*name).map(|spec| spec.era)),
-            )
-            .max()
-            .unwrap_or(0)
+                    .filter_map(|name| self.rules.techs.get_interned(*name).map(|spec| spec.era))
+                    .chain(self.players[pid].civics.iter().filter_map(|name| {
+                        self.rules.civics.get_interned(*name).map(|spec| spec.era)
+                    }))
+                    .max()
+                    .unwrap_or(0)
+            })
             // Nothing is ever before the era the world was set up to open in.
             // An Advanced Start hands out every tech of the eras *below* the
             // chosen one, so the most advanced thing known is one era short of

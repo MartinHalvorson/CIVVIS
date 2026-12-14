@@ -99,16 +99,26 @@ The question a player asks first, so the answer with its evidence:
    - **Windows** SmartScreen says "Windows protected your PC": choose
      *More info* then *Run anyway*. Expected, not measured.
 
-   **macOS, without that stop.** A copy fetched from a terminal carries no such
-   mark and opens at once (measured the same day: `open` on the unpacked
-   application with no mark started the window with no question asked; `unzip`
-   leaves the application's signature valid). This is the setup page's one
-   line (civvis.ai/battle-civvis-ai-in-civ-6/, `beta/battle.html`):
+   **Single-command install & launch (recommended, no browser security stop).**
+   A copy fetched from a terminal carries no browser quarantine/Mark-of-the-Web
+   flag and opens at once:
 
-   ```
-   curl -L https://civvis.ai/github/releases/download/hotseat/civvis-hotseat-macos-arm64.zip -o /tmp/civvis.zip && unzip -oq /tmp/civvis.zip -d /Applications && open /Applications/CIVVIS.app
-   ```
-4. The window says whether it found Civilization VI. Press **Play**.
+   - **macOS (Terminal)** — replaces any prior `/Applications/CIVVIS.app`
+     cleanly with `ditto -xk` (preserving bundle symlinks and signatures) and
+     opens the new copy:
+
+     ```sh
+     curl -fSL https://civvis.ai/github/releases/download/hotseat/civvis-hotseat-macos-arm64.zip -o /tmp/civvis.zip && rm -rf /Applications/CIVVIS.app && ditto -xk /tmp/civvis.zip /Applications && rm -f /tmp/civvis.zip && open -n /Applications/CIVVIS.app
+     ```
+
+   - **Windows (PowerShell)** — installs cleanly into `%LOCALAPPDATA%\CIVVIS`
+     and opens `CIVVIS.exe`:
+
+     ```powershell
+     $d="$env:LOCALAPPDATA\CIVVIS"; $z="$env:TEMP\civvis.zip"; Invoke-WebRequest "https://civvis.ai/github/releases/download/hotseat/civvis-hotseat-windows-x86_64.zip" -OutFile $z; Remove-Item "$d\civvis-hotseat" -Recurse -Force -EA 0; Expand-Archive $z $d -Force; Remove-Item $z; Start-Process "$d\civvis-hotseat\CIVVIS.exe"
+     ```
+4. The window says whether it found Civilization VI. Pick your leader/civ,
+   difficulty, speed, map, map size, and mods, then press **Play**.
 
 ### Playing a game
 
@@ -245,8 +255,33 @@ The question a player asks first, so the answer with its evidence:
 The choices under the Play button, kept for next time (each is a harness
 option, named in brackets):
 
-- **The game** (#6367): a quick game (`--quick-game`), the default, or your
-  own map and leader; step 3 above.
+- **The game** (#6367, #7598): a quick game (`--quick-game`), the default, or
+  your own map and leader in Civ VI; step 3 above. Under **Quick game**, Civ
+  VI's five top Create Game selections sit right on the initial screen so you
+  can customize a quick game before pressing Play:
+  - **Leader / Civ** (`--quick-leader`, searchable across all Gathering Storm
+    leaders, or Random Leader)
+  - **Difficulty** (`--quick-difficulty`, Settler through Deity; AI difficulty
+    bonuses match Civ VI's King–Deity tiers)
+  - **Game speed** (`--quick-speed`, Online through Marathon)
+  - **Map** (`--quick-map`, 15 Gathering Storm map scripts)
+  - **Map size** (`--quick-map-size`, Duel 2P through Huge 12P)
+- **Mods** (#7601):
+  - **Standard UI mods (7)** (`--standard-mods`, on by default): ensures the
+    seven community-standard Quality-of-Life UI mods are active (Quick Deals,
+    Detailed Map Tacks, Extended Policy Cards, Better Report Screen, Better
+    Trade Screen, Better Builder Charges Tracking, and Sukritact's Simple UI
+    Adjustments). None of them change game rules.
+  - **Better Balanced Starts (BBS)** (`--bbs`, optional toggle, off by
+    default): fairer starting locations and balanced maps across all 15 map
+    scripts.
+  - Third-party mod files are never bundled in CIVVIS. Instead, CIVVIS detects
+    any copy you already have in Steam Workshop (never duplicating mods already
+    enabled in `Mods.sqlite`), fetches missing ones on demand through your
+    running Steam client without subscribing your account (cached under
+    `~/civvis-civ6-player-mods/`), installs temporary `CivvisMod_*` copies
+    beside `CivvisControl`, and removes them when CIVVIS stops or uninstalls.
+    If Steam is offline or closed, CIVVIS logs a note and still launches cleanly.
 - **CIVVIS plays as** (the last two since #6273): the all-rounder in every
   seat; a mix of specialists (`--agents jack,holy,tourist,moonshot,siege`, in
   row order); the highest rated agent in every seat (`--agents strongest`, by
@@ -264,15 +299,22 @@ option, named in brackets):
   --fast-animations`).
 
 Since #6367 the last three sit under one line, **More options**,
-which shows what is chosen ("Hide the screen · Music only · Shorter waits")
+which shows what is chosen ("Keep my own map on screen · Music only · Shorter waits")
 and opens them; on a display too short for every choice the list scrolls.
+
+**Fast repeat launches & Turn 1 safety.** In the downloaded bundle, CIVVIS
+hard-links its bundled `civvis_orders` decider into each run folder instead of
+copying 34 MB each time, caches verified genome probes across launches of the
+same build, and wakes its status loop immediately when you press Play (#7603).
+On Turn 1, dismissing the Gathering Storm intro popup deselects units first so
+a stray click never issues an unintended Settler move (#7598).
 
 **Stop CIVVIS** in the window, or closing the window, stops CIVVIS and never
 the game: Civ VI and your game stay up, and within seconds every seat is a
 person's again (the mod acts only while it hears the harness). Along the bottom
 of the window: **Remove CIVVIS from Civ VI** (with the game closed), **Game
-records** (the folder below), **Details** (what the harness is saying) and
-**Help** (this document).
+records** (the folder below), **Details** (bundle build version and what the
+harness is saying) and **Help** (this document).
 
 ### From a terminal instead
 
@@ -304,6 +346,10 @@ civvis-hotseat\civvis-hotseat.exe doctor                           # Windows (Co
   another terminal. Without `--front-lobby` the game does not open its Hot
   Seat page by itself and the steps are the four by hand. `--status` says what is running, `uninstall` removes the mod, and
   `--help` lists every option.
+- `mods [status|fetch]` shows which of the 7 standard UI mods and Better
+  Balanced Starts (BBS) are available locally, or pre-fetches missing ones
+  through your running Steam client (`mods fetch --standard`, `mods fetch --bbs`,
+  `mods fetch --all`).
 - `app` opens the window; `app --smoke` draws every one of its screens once and
   closes.
 

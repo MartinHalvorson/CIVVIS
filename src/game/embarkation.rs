@@ -8,7 +8,41 @@
 //! (2026-11-05). Methods the rest of `game` calls are `pub(super)`; public
 //! methods stay public; the code is otherwise unchanged.
 
+use std::sync::OnceLock;
+
 use super::*;
+
+struct EmbarkationNames {
+    combat_all: Name,
+    friendly_combat: Name,
+    adjacent_combat_strength: Name,
+    combat_strength: Name,
+    nihang: Name,
+    barracks: Name,
+    armory: Name,
+    military_academy: Name,
+    lahore_suzerain_combat: Name,
+    levied_unit_combat_strength: Name,
+}
+
+impl EmbarkationNames {
+    #[inline]
+    fn get() -> &'static Self {
+        static NAMES: OnceLock<EmbarkationNames> = OnceLock::new();
+        NAMES.get_or_init(|| Self {
+            combat_all: Name::new("combat_all"),
+            friendly_combat: Name::new("friendly_combat"),
+            adjacent_combat_strength: Name::new("adjacent_combat_strength"),
+            combat_strength: Name::new("combat_strength"),
+            nihang: Name::new("nihang"),
+            barracks: Name::new("barracks"),
+            armory: Name::new("armory"),
+            military_academy: Name::new("military_academy"),
+            lahore_suzerain_combat: Name::new("lahore_suzerain_combat"),
+            levied_unit_combat_strength: Name::new("levied_unit_combat_strength"),
+        })
+    }
+}
 
 impl Game {
     /// Flat Combat Strength this seat receives from the difficulty setting.
@@ -106,6 +140,7 @@ impl Game {
     }
 
     pub(super) fn unit_unembarked_strength(&self, u: &Unit) -> f64 {
+        let names = EmbarkationNames::get();
         let spec = &self.rules.units[u.kind];
         let owner = &self.players[u.owner];
         let mut s = spec.strength.max(1.0)
@@ -118,9 +153,13 @@ impl Game {
             + if u.promotions.is_empty() {
                 0.0
             } else {
-                self.promotion_effect(u, crate::name!("combat_all"))
+                self.promotion_effect(u, names.combat_all)
             }
-            + self.congress_military_strength_bonus(u)
+            + if self.active_congress_effects.is_empty() {
+                0.0
+            } else {
+                self.congress_military_strength_bonus(u)
+            }
             + if owner.religion.is_some() {
                 self.religious_combat_belief_bonus(u)
             } else {
@@ -130,14 +169,14 @@ impl Game {
         let land_unit = !matches!(spec.domain.as_deref(), Some("sea" | "air"));
         let tracing_policies = self.query_memo.policy_reads_on.get();
         let friendly_bonus = if !tracing_policies {
-            self.policy_effect(u.owner, crate::name!("friendly_combat"))
+            self.policy_effect(u.owner, names.friendly_combat)
         } else {
             0.0
         };
         let need_friendly_scan = tracing_policies || friendly_bonus != 0.0;
         let mut friendly = false;
         if land_unit || need_friendly_scan {
-            let adj_effect = crate::name!("adjacent_combat_strength");
+            let adj_effect = names.adjacent_combat_strength;
             let mut adj_bonus = 0.0_f64;
             if let Some(center) = self.map.tiles.index_of(u.pos) {
                 let tiles = self.map.tiles.values().as_slice();
@@ -211,28 +250,24 @@ impl Game {
         if self.has_ability(u.owner, "gifts_for_the_tlatoani") {
             s += self.empire_luxuries(u.owner) as f64; // Montezuma
         }
-        s += self.civ_effect(u.owner, crate::name!("combat_strength"));
+        s += self.civ_effect(u.owner, names.combat_strength);
         s += self.mongolian_cavalry_strength(u);
         if u.levied_from.is_some() {
             s += self.levied_unit_combat_strength(u);
         }
-        if u.kind == crate::name!("nihang") {
-            let encampment_buildings = [
-                crate::name!("barracks"),
-                crate::name!("armory"),
-                crate::name!("military_academy"),
-            ]
-            .iter()
-            .filter(|&&family| {
-                self.cities
-                    .values()
-                    .filter(|city| city.owner == u.owner)
-                    .any(|city| self.city_has_building_family(city, family))
-            })
-            .count() as f64;
+        if u.kind == names.nihang {
+            let encampment_buildings = [names.barracks, names.armory, names.military_academy]
+                .iter()
+                .filter(|&&family| {
+                    self.cities
+                        .values()
+                        .filter(|city| city.owner == u.owner)
+                        .any(|city| self.city_has_building_family(city, family))
+                })
+                .count() as f64;
             s += 15.0 * encampment_buildings;
             if !u.promotions.is_empty() {
-                let lahore_bonus = self.promotion_effect(u, crate::name!("lahore_suzerain_combat"));
+                let lahore_bonus = self.promotion_effect(u, names.lahore_suzerain_combat);
                 if lahore_bonus > 0.0 && self.grants_city_state_unique_bonus(u.owner, "Lahore") {
                     s += lahore_bonus;
                 }
@@ -263,7 +298,7 @@ impl Game {
             None
         };
         if let Some(patron) = city_state_patron {
-            let levied_cs = crate::name!("levied_unit_combat_strength");
+            let levied_cs = names.levied_unit_combat_strength;
             s += self.empire_building_sum(patron, |building| {
                 if building.effects.is_empty() {
                     0.0
@@ -282,7 +317,7 @@ impl Game {
         }
         if friendly {
             if tracing_policies {
-                s += self.policy_effect(u.owner, crate::name!("friendly_combat"));
+                s += self.policy_effect(u.owner, names.friendly_combat);
             } else {
                 s += friendly_bonus;
             }

@@ -323,34 +323,45 @@ impl Game {
         &self,
         pid: usize,
     ) -> Vec<(u32, [Pos; 4])> {
-        let mut parks = Vec::new();
-        let mut used = BTreeSet::new();
         // Every established park has four owned tiles carrying the
         // `national_park` improvement. Derive the small set of possible tops
         // from those tiles instead of probing every tile on the map whenever
         // a city asks for its Amenities.
         let national_park = crate::name!("national_park");
-        let candidate_tops: BTreeSet<Pos> = self
-            .cities
-            .values()
-            .filter(|city| city.owner == pid)
-            .flat_map(|city| city.owned_tiles.iter().copied())
-            .filter(|position| self.map.tiles[position].improvement == Some(national_park))
-            .flat_map(|position| -> Vec<Pos> {
+        let mut candidate_tops: BTreeSet<Pos> = BTreeSet::new();
+        let tiles = self.map.tiles.values().as_slice();
+        for city in self.cities.values() {
+            if city.owner != pid {
+                continue;
+            }
+            for &position in &city.owned_tiles {
+                let Some(index) = self.map.tiles.index_of(position) else {
+                    continue;
+                };
+                if tiles[index].improvement != Some(national_park) {
+                    continue;
+                }
                 match self.map.sphere() {
                     // Any tile of a rhombus lies within two steps of its top.
-                    Some(_) => self.wdisk(position, 2),
-                    None => [
-                        position,
-                        (position.0 + 1, position.1 - 1),
-                        (position.0, position.1 - 1),
-                        (position.0 + 1, position.1 - 2),
-                    ]
-                    .map(|top| hex::canon(top, self.map.width))
-                    .to_vec(),
+                    Some(_) => candidate_tops.extend(self.wdisk(position, 2)),
+                    None => {
+                        for top in [
+                            position,
+                            (position.0 + 1, position.1 - 1),
+                            (position.0, position.1 - 1),
+                            (position.0 + 1, position.1 - 2),
+                        ] {
+                            candidate_tops.insert(hex::canon(top, self.map.width));
+                        }
+                    }
                 }
-            })
-            .collect();
+            }
+        }
+        if candidate_tops.is_empty() {
+            return Vec::new();
+        }
+        let mut parks = Vec::new();
+        let mut used = BTreeSet::new();
         for top in candidate_tops {
             let Some(positions) = self.national_park_diamond(top) else {
                 continue;
