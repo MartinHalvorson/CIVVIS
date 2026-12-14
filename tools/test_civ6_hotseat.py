@@ -194,6 +194,16 @@ class HotseatInstallTest(unittest.TestCase):
         self.assertEqual(served, ["CivvisControlAutoClose.lua"])
         self.assertNotIn("<LuaContext>EventPopup</LuaContext>",
                          (install.MOD_SOURCE / "CivvisControl.modinfo").read_text())
+        # Gathering Storm's Turn 1 ExpansionIntro popup is wrapped in hotseat
+        # only so clicking Next -> Continue cannot leak a double-click onto the
+        # Turn 1 Settler underneath.
+        self.assertIn("ExpansionIntro", replaced)
+        intro_served = [p.findtext("LuaReplace")
+                        for p in tree.findall("./InGameActions/ReplaceUIScript/Properties")
+                        if p.findtext("LuaContext") == "ExpansionIntro"]
+        self.assertEqual(intro_served, ["CivvisControlAutoClose.lua"])
+        self.assertNotIn("<LuaContext>ExpansionIntro</LuaContext>",
+                         (install.MOD_SOURCE / "CivvisControl.modinfo").read_text())
         # The leader screen's closer sits above Quick Deals' replacement of the same
         # context (LoadOrder 99999), in hotseat only.
         orders = {p.findtext("LuaContext"): p.findtext("LoadOrder") for p in
