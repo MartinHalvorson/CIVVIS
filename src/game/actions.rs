@@ -194,33 +194,48 @@ impl Game {
         if self.peaceful_foreign_unit_at(pid, pos) {
             return false;
         }
-        self.units.values().any(|unit| {
-            // Standing over the tile is the necessary condition, and it is two
-            // field reads; deciding a war is not. Ask it first, of a scan that
-            // covers every unit in the world.
-            (unit.pos == pos || (unit.air_patrol && unit.air_patrol_pos == Some(pos)))
-                && unit.owner != pid
+        if self.unit_ids_at(pos).iter().any(|oid| {
+            let unit = &self.units[oid];
+            unit.owner != pid
                 && self.is_at_war(pid, unit.owner)
-                && ((unit.air_patrol
+                && self.rules.units[unit.kind].class == "support"
+        }) {
+            return true;
+        }
+        let patrols = self.air_patrols();
+        !patrols.is_empty()
+            && patrols
+                .iter()
+                .any(|&(owner, at)| at == pos && owner != pid && self.is_at_war(pid, owner))
+            && self.units.values().any(|unit| {
+                unit.air_patrol
                     && unit.air_patrol_pos == Some(pos)
-                    && self.rules.units[unit.kind].promotion_class == "air_fighter")
-                    || (unit.pos == pos && self.rules.units[unit.kind].class == "support"))
-        })
+                    && unit.owner != pid
+                    && self.is_at_war(pid, unit.owner)
+                    && self.rules.units[unit.kind].promotion_class == "air_fighter"
+            })
     }
 
     pub(super) fn enemy_ranged_target_at(&self, pid: usize, pos: Pos) -> bool {
-        self.enemy_combat_target_at(pid, pos)
-            // An enemy fighter's patrol station is not a reason to shell the
-            // plot it covers when someone we are at peace with is standing
-            // on it: the host resolves the shot against the ground unit.
-            || (!self.peaceful_foreign_unit_at(pid, pos)
-                && self.units.values().any(|unit| {
-                    unit.air_patrol
-                        && unit.air_patrol_pos == Some(pos)
-                        && unit.owner != pid
-                        && self.is_at_war(pid, unit.owner)
-                        && self.rules.units[unit.kind].promotion_class == "air_fighter"
-                }))
+        if self.enemy_combat_target_at(pid, pos) {
+            return true;
+        }
+        // An enemy fighter's patrol station is not a reason to shell the
+        // plot it covers when someone we are at peace with is standing
+        // on it: the host resolves the shot against the ground unit.
+        let patrols = self.air_patrols();
+        !patrols.is_empty()
+            && !self.peaceful_foreign_unit_at(pid, pos)
+            && patrols
+                .iter()
+                .any(|&(owner, at)| at == pos && owner != pid && self.is_at_war(pid, owner))
+            && self.units.values().any(|unit| {
+                unit.air_patrol
+                    && unit.air_patrol_pos == Some(pos)
+                    && unit.owner != pid
+                    && self.is_at_war(pid, unit.owner)
+                    && self.rules.units[unit.kind].promotion_class == "air_fighter"
+            })
     }
 
     /// Whether the engine will accept `Ranged { unit: uid, target }` right
@@ -459,9 +474,7 @@ impl Game {
         // else a move writes (the unit itself, sight, trails, zone-of-control
         // flags) no city yield reads. `Fortify` writes only the unit.
         let ordinary = match action {
-            Action::Move { unit, .. } | Action::MoveTo { unit, .. } | Action::Fortify { unit } => {
-                Some(*unit)
-            }
+            Action::Move { unit, .. } | Action::MoveTo { unit, .. } => Some(*unit),
             _ => None,
         };
         //
@@ -523,7 +536,8 @@ impl Game {
         let unit_only_action = no_host_gate
             && matches!(
                 action,
-                Action::Research { .. }
+                Action::Fortify { .. }
+                    | Action::Research { .. }
                     | Action::Civic { .. }
                     | Action::LinkUnits { .. }
                     | Action::UnlinkUnits { .. }
@@ -849,18 +863,20 @@ impl Game {
         // is the exception: its reward may complete a technology and reveal a
         // luxury. Epic Quest makes a cleared Barbarian Outpost grant the same
         // reward, so remember either site before `do_move` removes it.
-        let monopoly_control_may_change = match action {
-            Action::Move { to, .. } => {
-                self.barb_camps.contains_key(to)
-                    || self.map.get(*to).is_some_and(|tile| {
-                        matches!(
-                            tile.improvement.as_deref(),
-                            Some("goody_hut" | "meteor_goody" | "barbarian_camp")
-                        )
-                    })
-            }
-            _ => true,
-        };
+        let monopoly_control_may_change = self.game_mode("monopolies")
+            && match action {
+                Action::Move { to, .. } => {
+                    (!self.barb_camps.is_empty() && self.barb_camps.contains_key(to))
+                        || self.map.get(*to).is_some_and(|tile| {
+                            tile.improvement.is_some_and(|imp| {
+                                imp == crate::name!("goody_hut")
+                                    || imp == crate::name!("meteor_goody")
+                                    || imp == crate::name!("barbarian_camp")
+                            })
+                        })
+                }
+                _ => true,
+            };
         // The first-monopoly detector still runs after actions that can alter
         // research visibility, but its expensive census only needs rebuilding
         // when the connected/world holdings or suzerainty can change. In a
@@ -1227,19 +1243,29 @@ impl Game {
         r
     }
 
-    pub(super) fn own_unit(&self, pid: usize, uid: u32) -> Result<Unit, String> {
+    #[inline]
+    pub(super) fn own_unit_ref(&self, pid: usize, uid: u32) -> Result<&Unit, String> {
         match self.units.get(&uid) {
-            Some(u) if u.owner == pid => Ok(u.clone()),
+            Some(u) if u.owner == pid => Ok(u),
             _ => Err("not your unit".into()),
         }
+    }
+
+    pub(super) fn own_unit(&self, pid: usize, uid: u32) -> Result<Unit, String> {
+        self.own_unit_ref(pid, uid).cloned()
     }
 
     pub(super) fn airlift_destinations(&self, pid: usize, uid: u32) -> Vec<Pos> {
         let Some(unit) = self.units.get(&uid) else {
             return vec![];
         };
-        let spec = &self.rules.units[unit.kind];
+        if unit.owner != pid || unit.moves_left <= 0.0 || unit.linked_to.is_some() {
+            return vec![];
+        }
         let Some(origin_tile) = self.map.get(unit.pos) else {
+            return vec![];
+        };
+        let Some(origin_district) = origin_tile.district else {
             return vec![];
         };
         let Some(origin) = origin_tile
@@ -1248,18 +1274,13 @@ impl Game {
         else {
             return vec![];
         };
-        let Some(origin_district) = origin_tile.district else {
-            return vec![];
-        };
-        if unit.owner != pid
-            || unit.moves_left <= 0.0
-            || unit.linked_to.is_some()
-            || spec
-                .domain
-                .as_deref()
-                .is_some_and(|domain| domain != "land")
+        let spec = &self.rules.units[unit.kind];
+        if spec
+            .domain
+            .as_deref()
+            .is_some_and(|domain| domain != "land")
             || self.tree_effect(pid, "airport_transfer") <= 0.0
-            || !self.district_is_family(Name::new(&origin_district), crate::name!("aerodrome"))
+            || !self.district_is_family(origin_district, crate::name!("aerodrome"))
             || !self.district_is_active(origin, origin_district, unit.pos)
             || self.city_building_effect(origin, crate::name!("airlift")) <= 0.0
         {
@@ -1300,14 +1321,23 @@ impl Game {
         to: Pos,
         stopping: bool,
     ) -> Result<(), String> {
-        let u = self.own_unit(pid, uid)?;
-        if u.moves_left <= 0.0 {
+        let (moves_left, from, linked_to, kind) = {
+            let u = self.own_unit_ref(pid, uid)?;
+            (u.moves_left, u.pos, u.linked_to, u.kind)
+        };
+        if moves_left <= 0.0 {
             return Err("no moves left".into());
         }
         if self.formation_movement_locked_by_zoc(uid) {
             return Err("stopped by zone of control".into());
         }
-        if self.airlift_destinations(pid, uid).contains(&to) {
+        if linked_to.is_none()
+            && self
+                .map
+                .get(from)
+                .is_some_and(|tile| tile.district.is_some())
+            && self.airlift_destinations(pid, uid).contains(&to)
+        {
             self.relocate(uid, to);
             let unit = self.units.get_mut(&uid).unwrap();
             unit.moves_left = 0.0;
@@ -1321,14 +1351,14 @@ impl Game {
             return Err("invalid move".into());
         }
         self.resolve_entered_units(uid, to);
-        let cost = self.unit_step_cost(uid, u.pos, to);
-        let linked = if self.is_linked_leader(uid) {
-            u.linked_to
+        let cost = self.unit_step_cost(uid, from, to);
+        let linked = if linked_to.is_some() && self.is_linked_leader(uid) {
+            linked_to
         } else {
             None
         };
-        let carrier_aircraft: Vec<u32> = if u.kind == "aircraft_carrier" {
-            self.unit_ids_at(u.pos)
+        let carrier_aircraft: Vec<u32> = if kind == crate::name!("aircraft_carrier") {
+            self.unit_ids_at(from)
                 .iter()
                 .filter(|other| {
                     **other != uid
@@ -1357,7 +1387,7 @@ impl Game {
             let peer_cost = if escort_speed {
                 cost
             } else {
-                self.unit_step_cost(peer, u.pos, to)
+                self.unit_step_cost(peer, from, to)
             };
             let peer_max = self.unit_max_moves(peer);
             let passenger = self.units.get_mut(&peer).unwrap();
@@ -1365,10 +1395,9 @@ impl Game {
             passenger.acted = true;
             passenger.moved = true;
         }
-        let remaining = (self.units[&uid].moves_left - cost)
-            .max(0.0)
-            .min(self.unit_max_moves(uid));
-        self.units.get_mut(&uid).unwrap().moves_left = remaining;
+        let max_moves = self.unit_max_moves(uid);
+        let mu = self.units.get_mut(&uid).unwrap();
+        mu.moves_left = (mu.moves_left - cost).max(0.0).min(max_moves);
         if self.formation_enters_enemy_zoc(uid, to) {
             // A linked formation stops when either member is affected. Apply
             // class-specific movement loss to both occupants so a passenger
@@ -1380,7 +1409,7 @@ impl Game {
         }
         self.maybe_clear_camp(uid);
         self.maybe_goody_hut(uid);
-        self.record_move_step(pid, uid, u.pos, to);
+        self.record_move_step_adjacent(pid, uid, from, to);
         Ok(())
     }
 
@@ -1394,6 +1423,10 @@ impl Game {
         if self.wdist(from, to) != 1 {
             return;
         }
+        self.record_move_step_adjacent(pid, uid, from, to);
+    }
+
+    fn record_move_step_adjacent(&mut self, pid: usize, uid: u32, from: Pos, to: Pos) {
         if let Some(last) = self.chronicle.unit_move_trails_mut().last_mut() {
             if last.unit == uid && last.turn == self.turn && last.path.last() == Some(&from) {
                 last.path.push(to);
@@ -1525,10 +1558,20 @@ impl Game {
     /// destroyed. Religious units are neither automatically captured nor
     /// destroyed (they use theological combat/Condemn Heretic instead).
     pub(super) fn resolve_entered_units(&mut self, uid: u32, pos: Pos) {
-        let owner = self.units[&uid].owner;
-        let mover_spec = &self.rules.units[self.units[&uid].kind];
-        let military = mover_spec.class == "military";
-        if !military {
+        if self.unit_ids_at(pos).is_empty() {
+            return;
+        }
+        let unit = &self.units[&uid];
+        let owner = unit.owner;
+        let mover_spec = &self.rules.units[unit.kind];
+        if mover_spec.class != "military" {
+            return;
+        }
+        if !self
+            .unit_ids_at(pos)
+            .iter()
+            .any(|&oid| oid != uid && self.units[&oid].owner != owner)
+        {
             return;
         }
         let can_capture = mover_spec.domain.as_deref() == Some("sea")
@@ -4849,8 +4892,8 @@ impl Game {
     }
 
     pub(super) fn do_fortify(&mut self, pid: usize, uid: u32) -> Result<(), String> {
-        let u = self.own_unit(pid, uid)?;
-        if !self.unit_can_fortify(&u) {
+        let u = self.own_unit_ref(pid, uid)?;
+        if !self.unit_can_fortify(u) {
             return Err("only unembarked land military units can fortify".into());
         }
         let mu = self.units.get_mut(&uid).unwrap();
@@ -4868,8 +4911,11 @@ impl Game {
         uid: u32,
         promotion: &str,
     ) -> Result<(), String> {
-        let unit = self.own_unit(pid, uid)?;
-        if unit.moves_left <= 0.0 {
+        let (moves_left, unit_kind) = {
+            let unit = self.own_unit_ref(pid, uid)?;
+            (unit.moves_left, unit.kind)
+        };
+        if moves_left <= 0.0 {
             return Err("unit has no movement left".into());
         }
         if !self
@@ -4889,7 +4935,7 @@ impl Game {
                 .get("natural_wonder_charges")
                 .copied()
                 .unwrap_or(0.0);
-        let rock_band = unit.kind == "rock_band";
+        let rock_band = unit_kind == crate::name!("rock_band");
         let promotion_keeps_moves =
             self.civ_effect(pid, crate::name!("promote_no_finish_moves")) > 0.0;
         let distinguished = {

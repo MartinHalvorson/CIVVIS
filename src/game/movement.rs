@@ -19,6 +19,85 @@
 //! and `pub(crate)` methods are unchanged; the code is otherwise unchanged.
 
 use super::*;
+use std::sync::OnceLock;
+
+struct MovementNames {
+    forest: Name,
+    jungle: Name,
+    golden_gate_bridge: Name,
+    war_cart: Name,
+    maryannu_chariot_archer: Name,
+    giant_death_robot: Name,
+    builder: Name,
+    military_engineer: Name,
+    guru: Name,
+    trader: Name,
+    rock_band: Name,
+    archaeologist: Name,
+    aircraft_carrier: Name,
+    mountain: Name,
+    ocean: Name,
+    shipbuilding: Name,
+    ski_resort: Name,
+    qhapaq_nan: Name,
+    mountain_tunnel: Name,
+    religious_flat_movement: Name,
+    amphibious: Name,
+    scale_cliffs: Name,
+    movement: Name,
+    unit_movement: Name,
+    levied_unit_movement: Name,
+    naval_movement: Name,
+    embarked_movement: Name,
+    guru_adjacent_religious_movement: Name,
+    gdr_movement: Name,
+    ocean_navigation: Name,
+    move_after_attack: Name,
+    archaeologist_open_borders: Name,
+    block_foreign_rock_bands: Name,
+    naval_passage: Name,
+}
+
+#[inline]
+fn movement_names() -> &'static MovementNames {
+    static NAMES: OnceLock<MovementNames> = OnceLock::new();
+    NAMES.get_or_init(|| MovementNames {
+        forest: Name::new("forest"),
+        jungle: Name::new("jungle"),
+        golden_gate_bridge: Name::new("golden_gate_bridge"),
+        war_cart: Name::new("war_cart"),
+        maryannu_chariot_archer: Name::new("maryannu_chariot_archer"),
+        giant_death_robot: Name::new("giant_death_robot"),
+        builder: Name::new("builder"),
+        military_engineer: Name::new("military_engineer"),
+        guru: Name::new("guru"),
+        trader: Name::new("trader"),
+        rock_band: Name::new("rock_band"),
+        archaeologist: Name::new("archaeologist"),
+        aircraft_carrier: Name::new("aircraft_carrier"),
+        mountain: Name::new("mountain"),
+        ocean: Name::new("ocean"),
+        shipbuilding: Name::new("shipbuilding"),
+        ski_resort: Name::new("ski_resort"),
+        qhapaq_nan: Name::new("qhapaq_nan"),
+        mountain_tunnel: Name::new("mountain_tunnel"),
+        religious_flat_movement: Name::new("religious_flat_movement"),
+        amphibious: Name::new("amphibious"),
+        scale_cliffs: Name::new("scale_cliffs"),
+        movement: Name::new("movement"),
+        unit_movement: Name::new("unit_movement"),
+        levied_unit_movement: Name::new("levied_unit_movement"),
+        naval_movement: Name::new("naval_movement"),
+        embarked_movement: Name::new("embarked_movement"),
+        guru_adjacent_religious_movement: Name::new("guru_adjacent_religious_movement"),
+        gdr_movement: Name::new("gdr_movement"),
+        ocean_navigation: Name::new("ocean_navigation"),
+        move_after_attack: Name::new("move_after_attack"),
+        archaeologist_open_borders: Name::new("archaeologist_open_borders"),
+        block_foreign_rock_bands: Name::new("block_foreign_rock_bands"),
+        naval_passage: Name::new("naval_passage"),
+    })
+}
 
 #[cfg(test)]
 mod flood_tests;
@@ -64,6 +143,7 @@ impl Game {
     /// asking `unit_can_traverse` of every neighbour it expands derived the
     /// same class hundreds of times. Such a flood reads this once and asks
     /// [`Game::class_can_enter`] per tile.
+    #[inline]
     pub(crate) fn unit_traversal(&self, uid: u32) -> Option<TraversalClass> {
         crate::game::remembered(&self.query_memo.traversal, uid, || {
             let unit = self.units.get(&uid)?;
@@ -78,6 +158,7 @@ impl Game {
     /// as `class` could stand on `pos`. Delegating to the class predicate
     /// keeps this answer and the cached connectivity regions incapable of
     /// disagreeing.
+    #[inline]
     pub(crate) fn class_can_enter(&self, class: TraversalClass, pos: Pos) -> bool {
         self.map
             .get(pos)
@@ -86,6 +167,7 @@ impl Game {
 
     /// The [`TraversalClass`] a unit moves as, folding its kind and its
     /// owner's unlocks into the flags the tile predicate reads.
+    #[inline]
     pub(crate) fn traversal_class(&self, uid: u32) -> TraversalClass {
         // Region queries take an existing unit and have always classified
         // aircraft as non-naval. That does not give them a surface step.
@@ -185,18 +267,18 @@ impl Game {
         {
             return terms;
         }
+        let names = movement_names();
         let spec = &self.rules.units[unit.kind];
         let terms = StepTerms {
             religious_flat_movement: spec.class == "religious"
                 && unit.religion.as_deref().is_some_and(|religion| {
-                    self.religion_belief_effect(religion, crate::name!("religious_flat_movement"))
-                        > 0.0
+                    self.religion_belief_effect(religion, names.religious_flat_movement) > 0.0
                 }),
             ignores_terrain_movement_cost: spec.ignores_terrain_movement_cost,
             ignores_river_movement_cost: spec.ignores_river_movement_cost,
             woods_move_cost: self.unit_effect(unit, "woods_move_cost"),
             hills_move_cost: self.unit_effect(unit, "hills_move_cost"),
-            amphibious: self.promotion_effect(unit, crate::name!("amphibious")),
+            amphibious: self.promotion_effect(unit, names.amphibious),
         };
         if let Some(memo) = self.query_memo.movement.borrow_mut().as_mut() {
             memo.entry(unit.id).or_default().step = Some(terms);
@@ -220,12 +302,13 @@ impl Game {
         {
             return terms;
         }
+        let names = movement_names();
         let spec = &self.rules.units[unit.kind];
         let terms = MoveTerms {
-            promotion_movement: self.promotion_effect(unit, crate::name!("movement")),
-            civilization_movement: self.civ_effect(unit.owner, crate::name!("unit_movement"))
+            promotion_movement: self.promotion_effect(unit, names.movement),
+            civilization_movement: self.civ_effect(unit.owner, names.unit_movement)
                 + if unit.levied_from.is_some() {
-                    self.civ_effect(unit.owner, crate::name!("levied_unit_movement"))
+                    self.civ_effect(unit.owner, names.levied_unit_movement)
                 } else {
                     0.0
                 },
@@ -235,7 +318,7 @@ impl Game {
                         self.occ.get_index(slot).iter().any(|other| {
                             let u = &self.units[other];
                             u.owner == unit.owner
-                                && u.kind == crate::name!("guru")
+                                && u.kind == names.guru
                                 && u.religion == unit.religion
                         })
                     };
@@ -247,7 +330,7 @@ impl Game {
                             .iter()
                             .any(|&neighbor| has_guru(neighbor as usize))
                 }),
-            monumentality_builder: unit.kind == crate::name!("builder")
+            monumentality_builder: unit.kind == names.builder
                 && self.dedication_active(unit.owner, "monumentality"),
             exodus_religious: spec.class == "religious"
                 && self.dedication_active(unit.owner, "exodus_of_the_evangelists"),
@@ -272,12 +355,12 @@ impl Game {
         {
             return terms;
         }
+        let names = movement_names();
         let terms = NavalMoveTerms {
-            naval_movement_tree: self.tree_effect(unit.owner, crate::name!("naval_movement")),
-            embarked_movement_tree: self.tree_effect(unit.owner, crate::name!("embarked_movement")),
+            naval_movement_tree: self.tree_effect(unit.owner, names.naval_movement),
+            embarked_movement_tree: self.tree_effect(unit.owner, names.embarked_movement),
             mana: self.has_ability(unit.owner, "mana"),
-            naval_movement_wonder: self
-                .empire_wonder_effect(unit.owner, crate::name!("naval_movement")),
+            naval_movement_wonder: self.empire_wonder_effect(unit.owner, names.naval_movement),
         };
         if let Some(memo) = self.query_memo.movement.borrow_mut().as_mut() {
             memo.entry(unit.id).or_default().naval = Some(terms);
@@ -289,47 +372,47 @@ impl Game {
     /// and civic it owns plus two improvement unlocks, and a route search
     /// asks for it once per tile it examines — hence the memo above.
     fn traversal_class_for(&self, unit: &Unit, sea: bool) -> TraversalClass {
+        let names = movement_names();
         // Cartography is the stock gate for every naval and embarked unit.
         // Knarr substitutes Shipbuilding for Norway; Mana lets Māori cross
         // Ocean from the opening turn.
         let crosses_without_research =
-            unit.kind == "giant_death_robot" || self.has_ability(unit.owner, "mana");
+            unit.kind == names.giant_death_robot || self.has_ability(unit.owner, "mana");
         let ocean = crosses_without_research
-            || self.tree_effect(unit.owner, crate::name!("ocean_navigation")) > 0.0
+            || self.tree_effect(unit.owner, names.ocean_navigation) > 0.0
             || (sea
                 && self.has_ability(unit.owner, "knarr")
-                && self.players[unit.owner]
-                    .techs
-                    .contains(&crate::name!("shipbuilding")));
+                && self.players[unit.owner].techs.contains(&names.shipbuilding));
+        let is_builder = unit.kind == names.builder;
         TraversalClass {
             sea,
             embark: !sea
                 && (crosses_without_research
                     || self.embarkation_from_research(unit.owner, &unit.kind)),
             ocean,
-            mountain: (unit.kind == "builder"
+            mountain: (is_builder
                 && !self.observed_builders_avoid_mountains
                 && self.unlocked(
                     unit.owner,
-                    &self.rules.improvements["ski_resort"].tech,
-                    &self.rules.improvements["ski_resort"].civic,
+                    &self.rules.improvements[names.ski_resort].tech,
+                    &self.rules.improvements[names.ski_resort].civic,
                 ))
                 // Qhapaq Nan is built by a Builder *on* a mountain. The
                 // ordinary mountain passage comes from the finished route,
                 // but an Incan Builder must be able to reach the first site
                 // when Foreign Trade unlocks it.
-                || (unit.kind == "builder"
+                || (is_builder
                     && self.players[unit.owner].civ == "Inca"
                     && self.unlocked(
                         unit.owner,
-                        &self.rules.improvements["qhapaq_nan"].tech,
-                        &self.rules.improvements["qhapaq_nan"].civic,
+                        &self.rules.improvements[names.qhapaq_nan].tech,
+                        &self.rules.improvements[names.qhapaq_nan].civic,
                     ))
-                || (unit.kind == "military_engineer"
+                || (unit.kind == names.military_engineer
                     && self.unlocked(
                         unit.owner,
-                        &self.rules.improvements["mountain_tunnel"].tech,
-                        &self.rules.improvements["mountain_tunnel"].civic,
+                        &self.rules.improvements[names.mountain_tunnel].tech,
+                        &self.rules.improvements[names.mountain_tunnel].civic,
                     )),
         }
     }
@@ -370,11 +453,12 @@ impl Game {
         if terrain.unknown {
             return tile.assumed_traversable || (class.sea && tile.assumed_navigable);
         }
+        let names = movement_names();
         let passable = terrain.passable
             && !tile
                 .feature
                 .is_some_and(|feature| self.rules.features[feature].impassable);
-        if !passable && !(tile.terrain == crate::name!("mountain") && class.mountain) {
+        if !passable && !(tile.terrain == names.mountain && class.mountain) {
             // Passage matters only when terrain would otherwise block the
             // mover. Ordinary improved tiles need no table lookup or Arc clone.
             let improvement_passage = !tile.pillaged
@@ -389,7 +473,7 @@ impl Game {
             }
         }
         let water = terrain.water;
-        if water && tile.terrain == crate::name!("ocean") && !class.ocean {
+        if water && tile.terrain == names.ocean && !class.ocean {
             return false;
         }
         if class.sea {
@@ -406,13 +490,10 @@ impl Game {
                 || tile.wonder.is_some_and(|wonder| {
                     let effects = &self.rules.wonders[wonder].effects;
                     !effects.is_empty()
-                        && effects
-                            .get_name(crate::name!("naval_passage"))
-                            .unwrap_or(0.0)
-                            > 0.0
+                        && effects.get_name(names.naval_passage).unwrap_or(0.0) > 0.0
                 })
         } else {
-            !water || class.embark || tile.wonder == Some(crate::name!("golden_gate_bridge"))
+            !water || class.embark || tile.wonder == Some(names.golden_gate_bridge)
         }
     }
 
@@ -483,8 +564,8 @@ impl Game {
             cost += 2.0;
         }
         if origin.road > 0 && tile.road > 0 {
-            let modern_bridge = origin.wonder.as_deref() == Some("golden_gate_bridge")
-                || tile.wonder.as_deref() == Some("golden_gate_bridge");
+            let ggb = Some(movement_names().golden_gate_bridge);
+            let modern_bridge = origin.wonder == ggb || tile.wonder == ggb;
             // The shipped route ladder, per tile: Ancient and Medieval roads
             // cost 1 MP, Industrial 0.75, Modern 0.5, Railroads 0.25.
             let mut route: f64 = match tile.road {
@@ -501,10 +582,14 @@ impl Game {
         if terms.religious_flat_movement {
             cost = 1.0;
         }
-        if terms.woods_move_cost > 0.0
-            && matches!(tile.feature.as_deref(), Some("forest" | "jungle"))
-        {
-            cost = 1.0;
+        if terms.woods_move_cost > 0.0 {
+            let names = movement_names();
+            if tile
+                .feature
+                .is_some_and(|f| f == names.forest || f == names.jungle)
+            {
+                cost = 1.0;
+            }
         }
         if terms.hills_move_cost > 0.0 && tile.hills {
             cost = 1.0;
@@ -584,24 +669,36 @@ impl Game {
         } else {
             to.pos
         };
-        from.wonder.as_deref() == Some("golden_gate_bridge")
-            || to.wonder.as_deref() == Some("golden_gate_bridge")
-            || self.promotion_effect(unit, crate::name!("scale_cliffs")) > 0.0
+        let names = movement_names();
+        let ggb = Some(names.golden_gate_bridge);
+        from.wonder == ggb
+            || to.wonder == ggb
+            || self.promotion_effect(unit, names.scale_cliffs) > 0.0
             || self.embarkation_facility_at(water_side)
     }
 
-    pub(super) fn unit_base_max_moves_at(&self, uid: u32, pos: Pos) -> f64 {
-        let u = &self.units[&uid];
+    #[inline]
+    pub(super) fn unit_base_max_moves_for(&self, u: &Unit, pos: Pos) -> f64 {
         self.unit_allowance(u, self.allowance_conditions(u, self.step_position(u, pos)))
     }
 
+    #[inline]
+    pub(super) fn unit_base_max_moves_at(&self, uid: u32, pos: Pos) -> f64 {
+        let u = &self.units[&uid];
+        self.unit_base_max_moves_for(u, pos)
+    }
+
+    #[inline]
     fn allowance_conditions(&self, u: &Unit, at: StepPosition<'_>) -> AllowanceConditions {
         let tile = at.tile;
+        let names = movement_names();
         let terrain = if at.embarked {
             AllowanceTerrain::Embarked
-        } else if matches!(u.kind.as_str(), "war_cart" | "maryannu_chariot_archer")
+        } else if (u.kind == names.war_cart || u.kind == names.maryannu_chariot_archer)
             && !tile.hills
-            && !matches!(tile.feature.as_deref(), Some("forest" | "jungle"))
+            && !tile
+                .feature
+                .is_some_and(|f| f == names.forest || f == names.jungle)
         {
             AllowanceTerrain::ClearChariot
         } else {
@@ -622,6 +719,7 @@ impl Game {
     }
 
     fn unit_allowance(&self, u: &Unit, conditions: AllowanceConditions) -> f64 {
+        let names = movement_names();
         let spec = &self.rules.units[u.kind];
         let terms = self.move_terms(u);
         let embarked = matches!(conditions.terrain, AllowanceTerrain::Embarked);
@@ -648,16 +746,17 @@ impl Game {
             moves += naval.naval_movement_wonder;
         }
         if terms.guru_adjacent {
-            moves += self
-                .empire_wonder_effect(u.owner, crate::name!("guru_adjacent_religious_movement"));
+            moves += self.empire_wonder_effect(u.owner, names.guru_adjacent_religious_movement);
         }
-        if u.kind == "giant_death_robot" {
-            moves += self.tree_effect(u.owner, crate::name!("gdr_movement"));
+        if u.kind == names.giant_death_robot {
+            moves += self.tree_effect(u.owner, names.gdr_movement);
         }
         if spec.clear_terrain_start_movement > 0.0
             && self.map.get(u.pos).is_some_and(|tile| {
                 !tile.hills
-                    && !matches!(tile.feature.as_deref(), Some("forest" | "jungle"))
+                    && !tile
+                        .feature
+                        .is_some_and(|f| f == names.forest || f == names.jungle)
                     && self.rules.is_passable(tile)
                     && !self.rules.is_water(tile)
             })
@@ -679,15 +778,16 @@ impl Game {
 
     #[cfg(test)]
     pub(super) fn unit_base_max_moves(&self, uid: u32) -> f64 {
-        self.unit_base_max_moves_at(uid, self.units[&uid].pos)
+        let u = &self.units[&uid];
+        self.unit_base_max_moves_for(u, u.pos)
     }
 
     /// Whose allowance [`Game::unit_max_moves_at`] reads on a tile, decided
     /// without naming one — a linked pair, an escort's mobility promotion and
     /// the unit's own class are all facts about the units, so a flood settles
     /// this once and then only reads tiles. See [`MovesCap`].
-    pub(super) fn unit_moves_cap(&self, uid: u32) -> MovesCap {
-        let unit = &self.units[&uid];
+    #[inline]
+    pub(super) fn unit_moves_cap_for(&self, unit: &Unit) -> MovesCap {
         let Some(linked) = unit.linked_to.and_then(|id| self.units.get(&id)) else {
             return MovesCap::Own;
         };
@@ -701,8 +801,15 @@ impl Game {
         }
     }
 
+    #[cfg(test)]
+    #[inline]
+    pub(super) fn unit_moves_cap(&self, uid: u32) -> MovesCap {
+        self.unit_moves_cap_for(&self.units[&uid])
+    }
+
     /// The tile half of [`Game::unit_max_moves_at`], once the unit half is
     /// settled.
+    #[inline]
     pub(super) fn capped_moves_at(&self, uid: u32, cap: &MovesCap, pos: Pos) -> f64 {
         match *cap {
             MovesCap::Own => self.unit_base_max_moves_at(uid, pos),
@@ -716,9 +823,12 @@ impl Game {
     /// Reuse the allowance only while the formation and board are fixed.
     /// A peer can have different embarkation or terrain bonuses at this very
     /// destination, so linked caps that read it still use the full rule.
-    pub(super) fn flood_allowance(&self, uid: u32) -> impl FnMut(StepPosition<'_>) -> f64 + '_ {
-        let unit = &self.units[&uid];
-        let cap = self.unit_moves_cap(uid);
+    pub(super) fn flood_allowance_for<'a>(
+        &'a self,
+        unit: &'a Unit,
+    ) -> impl FnMut(StepPosition<'_>) -> f64 + 'a {
+        let uid = unit.id;
+        let cap = self.unit_moves_cap_for(unit);
         let mut allowances = [[None; 3]; 2];
         move |at| {
             if !matches!(cap, MovesCap::Own) {
@@ -730,8 +840,45 @@ impl Game {
         }
     }
 
+    #[cfg(test)]
+    pub(super) fn flood_allowance(&self, uid: u32) -> impl FnMut(StepPosition<'_>) -> f64 + '_ {
+        self.flood_allowance_for(&self.units[&uid])
+    }
+
+    #[inline]
     pub(super) fn unit_max_moves_at(&self, uid: u32, pos: Pos) -> f64 {
-        self.capped_moves_at(uid, &self.unit_moves_cap(uid), pos)
+        let unit = &self.units[&uid];
+        match self.unit_moves_cap_for(unit) {
+            MovesCap::Own => self.unit_base_max_moves_for(unit, pos),
+            MovesCap::Peer(peer) => self.unit_base_max_moves_at(peer, pos),
+            MovesCap::Min(peer) => self
+                .unit_base_max_moves_for(unit, pos)
+                .min(self.unit_base_max_moves_at(peer, pos)),
+        }
+    }
+
+    #[inline]
+    pub(super) fn unit_max_moves_for(&self, unit: &Unit) -> f64 {
+        if !self.host_unit_facts.is_empty() {
+            if let Some(moves) = self
+                .host_unit_facts
+                .get(&unit.id)
+                .and_then(|facts| facts.max_moves)
+                .filter(|moves| *moves > 0.0)
+            {
+                return moves;
+            }
+        }
+        if unit.linked_to.is_none() {
+            return self.unit_base_max_moves_for(unit, unit.pos);
+        }
+        match self.unit_moves_cap_for(unit) {
+            MovesCap::Own => self.unit_base_max_moves_for(unit, unit.pos),
+            MovesCap::Peer(peer) => self.unit_base_max_moves_at(peer, unit.pos),
+            MovesCap::Min(peer) => self
+                .unit_base_max_moves_for(unit, unit.pos)
+                .min(self.unit_base_max_moves_at(peer, unit.pos)),
+        }
     }
 
     /// Full movement allowance for a fresh turn, including embarkation, tech,
@@ -739,20 +886,33 @@ impl Game {
     /// uses this after rebuilding a board because Civilization VI's exported
     /// movement field is a remaining-movement observation, not a fresh-turn
     /// allowance.
+    #[inline]
     pub(crate) fn unit_max_moves(&self, uid: u32) -> f64 {
         // `Unit:GetMaxMoves()` (`UnitPanel.lua:2242`) when the host exported
         // it: the allowance with every road, promotion, Great General, policy
         // and embarkation effect the host applies, in place of the board's
         // model of them. Zero or less is no reading, not an immobile unit.
-        if let Some(moves) = self
-            .host_unit_facts
-            .get(&uid)
-            .and_then(|facts| facts.max_moves)
-            .filter(|moves| *moves > 0.0)
-        {
-            return moves;
+        if !self.host_unit_facts.is_empty() {
+            if let Some(moves) = self
+                .host_unit_facts
+                .get(&uid)
+                .and_then(|facts| facts.max_moves)
+                .filter(|moves| *moves > 0.0)
+            {
+                return moves;
+            }
         }
-        self.unit_max_moves_at(uid, self.units[&uid].pos)
+        let unit = &self.units[&uid];
+        if unit.linked_to.is_none() {
+            return self.unit_base_max_moves_for(unit, unit.pos);
+        }
+        match self.unit_moves_cap_for(unit) {
+            MovesCap::Own => self.unit_base_max_moves_for(unit, unit.pos),
+            MovesCap::Peer(peer) => self.unit_base_max_moves_at(peer, unit.pos),
+            MovesCap::Min(peer) => self
+                .unit_base_max_moves_for(unit, unit.pos)
+                .min(self.unit_base_max_moves_at(peer, unit.pos)),
+        }
     }
 
     /// Whether `uid` could finish one observed host step from `from` at `to`.
@@ -831,20 +991,19 @@ impl Game {
             return false;
         }
         if u.attacks_left < self.unit_max_attacks(uid)
-            && self.promotion_effect(u, crate::name!("move_after_attack")) == 0.0
+            && self.promotion_effect(u, movement_names().move_after_attack) == 0.0
         {
             return false;
         }
         if !self.can_pay_step(uid, u.pos, pos) {
             return false;
         }
-        if !admits(self, uid, self.units[&uid].pos, pos) {
+        if !admits(self, uid, u.pos, pos) {
             return false;
         }
-        if self.is_linked_leader(uid) {
-            let peer = self.units[&uid].linked_to.unwrap();
-            return self.can_pay_step(peer, self.units[&peer].pos, pos)
-                && admits(self, peer, self.units[&peer].pos, pos);
+        if let Some(peer) = u.linked_to.filter(|_| self.is_linked_leader(uid)) {
+            let peer_pos = self.units[&peer].pos;
+            return self.can_pay_step(peer, peer_pos, pos) && admits(self, peer, peer_pos, pos);
         }
         true
     }
@@ -875,15 +1034,14 @@ impl Game {
     /// diplomatic grant. Traders and religious units always ignore closed
     /// borders; Rock Bands use Music Censorship instead; Terracotta Army gives
     /// the same exception to Archaeologists.
+    #[inline]
     fn unit_ignores_closed_borders(&self, unit: &Unit) -> bool {
-        let spec = &self.rules.units[unit.kind];
-        spec.class == "religious"
-            || unit.kind == "trader"
-            || unit.kind == "rock_band"
-            || (unit.kind == "archaeologist"
-                && self
-                    .empire_wonder_effect(unit.owner, crate::name!("archaeologist_open_borders"))
-                    > 0.0)
+        let names = movement_names();
+        unit.kind == names.trader
+            || unit.kind == names.rock_band
+            || self.rules.units[unit.kind].class == "religious"
+            || (unit.kind == names.archaeologist
+                && self.empire_wonder_effect(unit.owner, names.archaeologist_open_borders) > 0.0)
     }
 
     /// The complete territory gate shared by immediate movement, future route
@@ -893,11 +1051,14 @@ impl Game {
     /// is asked: Music Censorship holds at war and under Open Borders alike.
     /// It used to be checked only on the step itself, so a route planned
     /// straight through a censoring rival and the band froze at its border.
+    #[inline]
     pub(super) fn unit_has_territory_access(&self, unit: &Unit, territory_owner: usize) -> bool {
         if territory_owner == unit.owner {
             return true;
         }
-        if unit.kind == "rock_band" && self.bars_foreign_rock_bands(territory_owner, unit.owner) {
+        if unit.kind == movement_names().rock_band
+            && self.bars_foreign_rock_bands(territory_owner, unit.owner)
+        {
             return false;
         }
         self.unit_ignores_closed_borders(unit)
@@ -911,8 +1072,9 @@ impl Game {
     /// rival's policies.
     pub(crate) fn bars_foreign_rock_bands(&self, host: usize, owner: usize) -> bool {
         host != owner
-            && (self.policy_effect(host, crate::name!("block_foreign_rock_bands")) > 0.0
-                || self.rock_band_barred_hosts.contains(&(owner, host)))
+            && (self.policy_effect(host, movement_names().block_foreign_rock_bands) > 0.0
+                || (!self.rock_band_barred_hosts.is_empty()
+                    && self.rock_band_barred_hosts.contains(&(owner, host))))
     }
 
     /// Whether this unit may take a one-hex step onto `pos` **and finish
@@ -1120,10 +1282,11 @@ impl Game {
         let spec = &self.rules.units[u.kind];
         // A Great Person the host has on this plot but CIVVIS has no unit for
         // holds the civilian layer for its owner. See `great_person_plots`.
-        if self
-            .great_person_plots
-            .get(&pos)
-            .is_some_and(|owner| *owner == u.owner && spec.class == "civilian")
+        if !self.great_person_plots.is_empty()
+            && self
+                .great_person_plots
+                .get(&pos)
+                .is_some_and(|owner| *owner == u.owner && spec.class == "civilian")
         {
             return false;
         }
@@ -1290,11 +1453,13 @@ impl Game {
         // turns 193-195 at war with Babylon: the host left it where it stood
         // each turn and its ATTACK on the city struck nothing. One of ours
         // holds the civilian layer against arrival. See `great_person_plots`.
-        if let Some(owner) = self.great_person_plots.get(&pos) {
-            if *owner != u.owner {
-                return Entry::Blocked;
-            } else if spec.class == "civilian" {
-                stacked = true;
+        if !self.great_person_plots.is_empty() {
+            if let Some(owner) = self.great_person_plots.get(&pos) {
+                if *owner != u.owner {
+                    return Entry::Blocked;
+                } else if spec.class == "civilian" {
+                    stacked = true;
+                }
             }
         }
         // Read the occupancy list in place: `units_at` copies it into a fresh
@@ -1443,7 +1608,9 @@ impl Game {
             return;
         };
         let peer = self.units[&uid].linked_to;
-        let carried_aircraft: Vec<u32> = if self.units[&uid].kind == "aircraft_carrier" {
+        let carried_aircraft: Vec<u32> = if self.units[&uid].kind
+            == movement_names().aircraft_carrier
+        {
             self.unit_ids_at(self.units[&uid].pos)
                 .iter()
                 .filter(|other| {
