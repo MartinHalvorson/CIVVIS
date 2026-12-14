@@ -1,0 +1,73 @@
+# Experiment, not for merge (docs/VERSION_CONTROL.md, "An experiment on a
+# runner"). `published-build` runs every test script in `beta/` one after
+# another on a runner with four cores. How long do they take several at a
+# time, and does any of them fail beside the others?
+#
+# One runner, the arms one after the other on it. Each arm runs every script
+# as a push to `main` does (nothing stands down), each in its own process.
+name: exp-site-tests-side-by-side
+on:
+  pull_request:
+    paths:
+      - .github/workflows/exp-site-tests-side-by-side.yml
+
+permissions:
+  contents: read
+
+jobs:
+  one-runner:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: The runner
+        run: |
+          nproc; free -g | sed -n 2p; google-chrome --version || true
+          ls beta/test_*.py beta/*_test.py | wc -l
+      - name: Write the harness
+        run: |
+          cat > "$RUNNER_TEMP/arm.py" <<'PY'
+          import os, subprocess, sys, time, json, glob, resource
+          from concurrent.futures import ThreadPoolExecutor
+          jobs, label = int(sys.argv[1]), sys.argv[2]
+          os.chdir("beta")
+          scripts = sorted(set(glob.glob("test_*.py")) | set(glob.glob("*_test.py")))
+          first = ["wizard_chess_test.py", "debugger_test.py", "self_play_page_test.py", "shim_test.py",
+                   "homes_test.py", "engine_delta_test.py", "general_page_test.py", "tournaments_page_test.py"]
+          order = [s for s in first if s in scripts] + [s for s in scripts if s not in first]
+          def one(script):
+              began = time.monotonic()
+              ran = subprocess.run([sys.executable, script], capture_output=True, text=True, errors="replace")
+              return script, time.monotonic() - began, ran.returncode, (ran.stdout + ran.stderr)[-1500:]
+          cpu0 = time.process_time(); kids0 = resource.getrusage(resource.RUSAGE_CHILDREN)
+          began = time.monotonic()
+          with ThreadPoolExecutor(jobs) as pool:
+              results = list(pool.map(one, order))
+          wall = time.monotonic() - began
+          kids = resource.getrusage(resource.RUSAGE_CHILDREN)
+          cpu = (kids.ru_utime - kids0.ru_utime) + (kids.ru_stime - kids0.ru_stime)
+          failed = [(s, code) for s, _, code, _ in results if code]
+          slow = sorted(results, key=lambda r: -r[1])[:8]
+          print(f"ARM {label}: {jobs} at a time: wall {wall:.1f} s, one at a time they took {sum(r[1] for r in results):.1f} s, "
+                f"children's cpu {cpu:.0f} s, {len(results)} scripts, failed {failed}")
+          print("   slowest: " + "; ".join(f"{t:.1f} s {s}" for s, t, _, _ in slow))
+          for s, t, code, tail in results:
+              if code:
+                  print(f"--- {s} exit {code} after {t:.1f} s\n{tail}")
+          PY
+      - name: A one at a time
+        run: set +e; python3 "$RUNNER_TEMP/arm.py" 1 A; true
+      - name: B two at a time
+        run: set +e; python3 "$RUNNER_TEMP/arm.py" 2 B; true
+      - name: C three at a time
+        run: set +e; python3 "$RUNNER_TEMP/arm.py" 3 C; true
+      - name: D four at a time
+        run: set +e; python3 "$RUNNER_TEMP/arm.py" 4 D; true
+      - name: E six at a time
+        run: set +e; python3 "$RUNNER_TEMP/arm.py" 6 E; true
+      - name: F four at a time again
+        run: set +e; python3 "$RUNNER_TEMP/arm.py" 4 F; true
+      - name: G four at a time, a third time
+        run: set +e; python3 "$RUNNER_TEMP/arm.py" 4 G; true
+      - name: H one at a time again
+        run: set +e; python3 "$RUNNER_TEMP/arm.py" 1 H; true
