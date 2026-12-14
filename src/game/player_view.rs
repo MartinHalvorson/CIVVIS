@@ -125,20 +125,19 @@ impl Game {
                 None => personal(pos),
             }
         };
-        let unrevealed_resources: Vec<Name> = self
-            .rules
-            .resources
-            .iter()
-            .filter(|(_, spec)| {
-                (spec.tech.is_some() || spec.civic.is_some())
-                    && !self.unlocked(pid, &spec.tech, &spec.civic)
-            })
-            .map(|(&name, _)| name)
-            .collect();
-        let resource_hidden = |r: Name| {
-            (!unrevealed_resources.is_empty() && unrevealed_resources.contains(&r))
-                || !self.rules.resources.contains_key(r)
-        };
+        let mut hidden_res: Vec<bool> = Vec::new();
+        for (&name, spec) in &self.rules.resources {
+            let id = name.id() as usize;
+            if id >= hidden_res.len() {
+                hidden_res.resize(id + 1, true);
+            }
+            if (spec.tech.is_none() && spec.civic.is_none())
+                || self.unlocked(pid, &spec.tech, &spec.civic)
+            {
+                hidden_res[id] = false;
+            }
+        }
+        let resource_hidden = |r: Name| hidden_res.get(r.id() as usize).copied().unwrap_or(true);
         let mut remembered = BTreeMap::new();
         for &viewer in &viewers {
             for (id, city) in &self.players[viewer].remembered_cities {
@@ -216,30 +215,27 @@ impl Game {
                 // A probe is an assumption, never knowledge of hidden terrain.
             }
         }
-        let mut foreign_units: Vec<u32> = Vec::new();
-        view.units.retain(|id, unit| {
-            if unit.owner == pid {
-                true
-            } else if visible.sees_tile(unit.pos) && self.unit_visible_to(*id, pid) {
-                foreign_units.push(*id);
-                true
-            } else {
-                false
+        {
+            let mut kept_units: crate::idmap::IdMap<Arc<Unit>> = crate::idmap::IdMap::new();
+            for (&id, unit_arc) in self.units.0.iter() {
+                if unit_arc.owner == pid {
+                    kept_units.insert(id, Arc::clone(unit_arc));
+                } else if visible.sees_tile(unit_arc.pos) && self.unit_visible_to(id, pid) {
+                    let mut unit = (**unit_arc).clone();
+                    // Seeing a unit is not access to its owner's investment ledger,
+                    // training infrastructure, levy expiry, or hidden escort handle.
+                    unit.damage_dealt = 0;
+                    unit.production_cost = 0.0;
+                    unit.xp_bonus_pct = 0.0;
+                    unit.free_upkeep = false;
+                    unit.extra_first_promotion = false;
+                    unit.linked_to = None;
+                    unit.levied_from = None;
+                    unit.levied_until = 0;
+                    kept_units.insert(id, Arc::new(unit));
+                }
             }
-        });
-        for id in foreign_units {
-            if let Some(unit) = view.units.get_mut(&id) {
-                // Seeing a unit is not access to its owner's investment ledger,
-                // training infrastructure, levy expiry, or hidden escort handle.
-                unit.damage_dealt = 0;
-                unit.production_cost = 0.0;
-                unit.xp_bonus_pct = 0.0;
-                unit.free_upkeep = false;
-                unit.extra_first_promotion = false;
-                unit.linked_to = None;
-                unit.levied_from = None;
-                unit.levied_until = 0;
-            }
+            view.units = Units(Arc::new(kept_units), BTreeSet::new(), 0);
         }
         let own_cities = self.player_city_ids(pid);
         // Owners can read their city's total loyalty rate even when the
@@ -267,13 +263,25 @@ impl Game {
         // its turn with an empty queue and its Production lost. Carry the set,
         // never the owner, on the world-unique block the live bridge fills
         // from the host's own "no location anywhere" answer.
-        let built_anywhere = self
+        if self
             .cities
             .values()
             .flat_map(|city| city.wonders.keys().copied())
-            .chain(tile_wonders);
-        Arc::make_mut(&mut view.host_unavailable_wonders).extend(built_anywhere);
+            .chain(tile_wonders.iter().copied())
+            .any(|wonder| !view.host_unavailable_wonders.contains(&wonder))
+        {
+            let built_anywhere = self
+                .cities
+                .values()
+                .flat_map(|city| city.wonders.keys().copied())
+                .chain(tile_wonders);
+            Arc::make_mut(&mut view.host_unavailable_wonders).extend(built_anywhere);
+        }
+        let mut has_view_city = vec![false; self.players.len()];
         for city in remembered.values() {
+            if city.owner < has_view_city.len() {
+                has_view_city[city.owner] = true;
+            }
             view.cities.insert(city.id, public_city(city));
             Arc::make_mut(&mut view.observed_city_max_wall_hp).insert(city.id, city.wall_max);
             if visible.sees_tile(city.pos) {
@@ -288,6 +296,8 @@ impl Game {
         let spaceport = crate::name!("spaceport");
         let encampment = crate::name!("encampment");
         let mut foreign_spaceports: Vec<(u32, Pos)> = Vec::new();
+        let mut unseen_major_borders: Vec<Pos> = Vec::new();
+        let mut closed_borders: Vec<Pos> = Vec::new();
         for tile in view.map.tiles.values_mut() {
             let Some(cid) = tile.owner_city else {
                 continue;
@@ -315,15 +325,19 @@ impl Game {
                 };
                 tile.owner_city = None;
                 if let Some(owner) = owner.filter(|owner| *owner != pid) {
-                    let host = Arc::make_mut(&mut view.host);
                     if !self.players[owner].is_minor && !self.players[owner].is_barbarian {
-                        host.unseen_major_borders.insert(tile.pos);
+                        unseen_major_borders.push(tile.pos);
                     }
                     if !self.is_at_war(pid, owner) && !self.has_open_borders(pid, owner) {
-                        host.closed_borders.insert(tile.pos);
+                        closed_borders.push(tile.pos);
                     }
                 }
             }
+        }
+        if !unseen_major_borders.is_empty() || !closed_borders.is_empty() {
+            let host = Arc::make_mut(&mut view.host);
+            host.unseen_major_borders.extend(unseen_major_borders);
+            host.closed_borders.extend(closed_borders);
         }
         let foreign: Vec<_> = view
             .cities
@@ -402,24 +416,15 @@ impl Game {
                 player.science_projects = source.science_projects.clone();
                 player.exoplanet_distance = source.exoplanet_distance;
                 // These are bilateral facts known by the observing party.
-                player.friends_until = source
-                    .friends_until
-                    .iter()
-                    .filter(|(p, _)| **p == pid)
-                    .map(|(p, v)| (*p, *v))
-                    .collect();
-                player.open_borders_until = source
-                    .open_borders_until
-                    .iter()
-                    .filter(|(p, _)| **p == pid)
-                    .map(|(p, v)| (*p, *v))
-                    .collect();
-                player.alliances = source
-                    .alliances
-                    .iter()
-                    .filter(|(p, _)| **p == pid)
-                    .map(|(p, v)| (*p, v.clone()))
-                    .collect();
+                if let Some(&until) = source.friends_until.get(&pid) {
+                    player.friends_until.insert(pid, until);
+                }
+                if let Some(&until) = source.open_borders_until.get(&pid) {
+                    player.open_borders_until.insert(pid, until);
+                }
+                if let Some(alliance) = source.alliances.get(&pid) {
+                    player.alliances.insert(pid, alliance.clone());
+                }
             }
             // Not `view.players[other] = player`, which copies the seat it
             // is about to overwrite. See `Players::replace`.
@@ -435,7 +440,14 @@ impl Game {
                             .observed_public_empire_stats
                             .get(&other)
                             .and_then(|stats| stats.city_count)
-                            .or_else(|| Some(self.player_city_ids(other).len())),
+                            .or_else(|| {
+                                Some(
+                                    self.cities
+                                        .values()
+                                        .filter(|city| city.owner == other)
+                                        .count(),
+                                )
+                            }),
                         techs: Some(source.techs.len()),
                         tech_era: Some(self.player_tech_era(other)),
                         civics: Some(source.civics.len()),
@@ -523,7 +535,7 @@ impl Game {
                 }
             }
         }
-        view.grow_player_frontier(6);
+        view.grow_player_frontier_inner(6, false);
         // Own gross strategic income is public (shipped Gathering Storm
         // TopPanel_Expansion2.lua:50-64), even when a source's infrastructure
         // is redacted. Preserve the reading, not foreign owned-tile ledgers.
@@ -576,7 +588,15 @@ impl Game {
                 .collect();
             let others: Vec<(usize, (f64, f64))> = met_others
                 .iter()
-                .map(|&other| (other, view.public_science_and_culture(other)))
+                .map(|&other| {
+                    let rate = if has_view_city[other] {
+                        view.public_science_and_culture(other)
+                    } else {
+                        let extras = view.player_yield_extras_inner(other, false);
+                        (extras.science, extras.culture)
+                    };
+                    (other, rate)
+                })
                 .collect();
             (own, others)
         };
@@ -652,10 +672,12 @@ impl Game {
         let _memo = self.query_memo();
         let extras = self.player_yield_extras_inner(pid, false);
         let (mut science, mut culture) = (extras.science, extras.culture);
-        for id in self.player_city_ids(pid) {
-            let yields = self.city_yields(id);
-            science += yields.science;
-            culture += yields.culture;
+        for city in self.cities.values() {
+            if city.owner == pid {
+                let yields = self.city_yields(city.id);
+                science += yields.science;
+                culture += yields.culture;
+            }
         }
         (science, culture)
     }
@@ -674,46 +696,96 @@ impl Game {
     /// nothing. A query can depend on the order of those writes as well as
     /// on the final terrain. The ordered-set test compares both.
     pub fn grow_player_frontier(&mut self, depth: u32) {
+        self.grow_player_frontier_inner(depth, true);
+    }
+
+    fn grow_player_frontier_inner(&mut self, depth: u32, reset_unknowns: bool) {
         let unknown = crate::name!("unknown");
-        for tile in self.map.tiles.values_mut().filter(|t| t.terrain == unknown) {
-            tile.assumed_traversable = false;
-            tile.assumed_navigable = false;
+        if reset_unknowns {
+            for tile in self.map.tiles.values_mut().filter(|t| t.terrain == unknown) {
+                tile.assumed_traversable = false;
+                tile.assumed_navigable = false;
+            }
         }
         if depth == 0 {
             return;
         }
+        const T_UNKNOWN: u8 = 1;
+        const T_WATER: u8 = 2;
+        const T_PASSABLE: u8 = 4;
+        let mut terrain_flags: Vec<u8> = Vec::new();
+        for (&name, spec) in &self.rules.terrains {
+            let id = name.id() as usize;
+            if id >= terrain_flags.len() {
+                terrain_flags.resize(id + 1, 0);
+            }
+            let mut f = 0u8;
+            if spec.unknown {
+                f |= T_UNKNOWN;
+            }
+            if spec.water {
+                f |= T_WATER;
+            }
+            if spec.passable {
+                f |= T_PASSABLE;
+            }
+            terrain_flags[id] = f;
+        }
+        let mut impassable_feature: Vec<bool> = Vec::new();
+        for (&name, spec) in &self.rules.features {
+            if spec.impassable {
+                let id = name.id() as usize;
+                if id >= impassable_feature.len() {
+                    impassable_feature.resize(id + 1, false);
+                }
+                impassable_feature[id] = true;
+            }
+        }
         let Some((neighbors, mut edits)) = self.map.indexed_edits() else {
             return self.grow_frontier_by_position(depth);
         };
-        let mut land = Vec::new();
-        let mut sea = Vec::new();
-        let mut seen = vec![[false; 2]; edits.tiles().len()];
+        let tile_count = edits.tiles().len();
+        let mut land = Vec::with_capacity(tile_count / 2);
+        let mut sea = Vec::with_capacity(tile_count / 2);
+        let mut seen = vec![0u8; tile_count];
         for (index, tile) in edits.tiles().iter().enumerate() {
-            if self.rules.is_unknown(tile) {
+            let tf = terrain_flags
+                .get(tile.terrain.id() as usize)
+                .copied()
+                .unwrap_or(0);
+            if tf & T_UNKNOWN != 0 {
                 continue;
             }
-            if !self.rules.is_water(tile) {
-                seen[index][0] = true;
+            if tf & T_WATER == 0 {
+                seen[index] = 1;
                 land.push(index);
-            } else if self.rules.is_passable(tile) {
-                seen[index][1] = true;
+            } else if tf & T_PASSABLE != 0
+                && !tile.feature.is_some_and(|f| {
+                    impassable_feature
+                        .get(f.id() as usize)
+                        .copied()
+                        .unwrap_or(false)
+                })
+            {
+                seen[index] = 2;
                 sea.push(index);
             }
         }
-        let mut next = Vec::new();
+        let mut next = Vec::with_capacity(tile_count / 4);
         for (domain, mut edge) in [land, sea].into_iter().enumerate() {
+            let bit = 1u8 << domain;
             for _ in 0..depth {
                 next.clear();
                 for &index in &edge {
                     for &neighbor in neighbors[index].as_slice() {
                         let neighbor = neighbor as usize;
-                        if seen[neighbor][domain] {
+                        if seen[neighbor] & bit != 0 {
                             continue;
                         }
                         // A known tile of the other domain was opened on
                         // every visit, but was never put on the next edge.
                         let tile = edits.open(neighbor);
-                        if tile.terrain != crate::name!("unknown") {
+                        if tile.terrain != unknown {
                             continue;
                         }
                         if domain == 0 {
@@ -721,7 +793,7 @@ impl Game {
                         } else {
                             tile.assumed_navigable = true;
                         }
-                        seen[neighbor][domain] = true;
+                        seen[neighbor] |= bit;
                         next.push(neighbor);
                     }
                 }
