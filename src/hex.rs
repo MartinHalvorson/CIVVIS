@@ -3,6 +3,7 @@ use crate::Pos;
 
 pub const DIRS: [(i32, i32); 6] = [(1, 0), (1, -1), (0, -1), (-1, 0), (-1, 1), (0, 1)];
 
+#[inline]
 pub fn neighbors(p: Pos) -> [Pos; 6] {
     [
         (p.0 + 1, p.1),
@@ -27,6 +28,7 @@ pub struct Neighbors {
 }
 
 impl Neighbors {
+    #[inline]
     pub fn new() -> Neighbors {
         Neighbors::default()
     }
@@ -136,13 +138,26 @@ pub fn ring(c: Pos, radius: i32) -> Vec<Pos> {
     out
 }
 
+#[inline]
 pub fn offset_to_axial(col: i32, row: i32) -> Pos {
-    (col - (row - (row & 1)) / 2, row)
+    (col - (row >> 1), row)
 }
 
 /// Canonical position on an east-west wrapping (cylindrical) map.
+#[inline]
 pub fn canon(p: Pos, width: i32) -> Pos {
-    let col = p.0 + (p.1 - (p.1 & 1)) / 2;
+    let col = p.0 + (p.1 >> 1);
+    if (0..width).contains(&col) {
+        return p;
+    }
+    if width > 0 {
+        if col == width {
+            return (p.0 - width, p.1);
+        }
+        if col == -1 {
+            return (p.0 + width, p.1);
+        }
+    }
     let m = col.rem_euclid(width);
     (p.0 + (m - col), p.1)
 }
@@ -162,8 +177,9 @@ pub fn wdistance(a: Pos, b: Pos, width: i32) -> i32 {
     ((dr_abs + dr_abs.max(min_t)) >> 1) as i32
 }
 
+#[inline]
 pub fn axial_to_offset(q: i32, r: i32) -> (i32, i32) {
-    (q + (r - (r & 1)) / 2, r)
+    (q + (r >> 1), r)
 }
 
 /// Canonical position on a Möbius strip: a sheet of `width` columns whose
@@ -181,6 +197,7 @@ pub fn axial_to_offset(q: i32, r: i32) -> (i32, i32) {
 /// rows sit half a hex east of even ones, and turning the sheet over puts row
 /// `r` on row `height - 1 - r`, which is a row of the same kind only when
 /// `height - 1` is even.
+#[inline]
 pub fn mobius_canon(p: Pos, width: i32, height: i32) -> Pos {
     let (col, row) = axial_to_offset(p.0, p.1);
     if (0..width).contains(&col) {
@@ -197,6 +214,7 @@ pub fn mobius_canon(p: Pos, width: i32, height: i32) -> Pos {
 /// The two copies of a sheet position on the sheets unrolled west and east
 /// of it: the same tile, as it is met by walking off the west edge and off
 /// the east one.
+#[inline]
 pub fn mobius_images(p: Pos, width: i32, height: i32) -> [Pos; 2] {
     let (col, row) = axial_to_offset(p.0, p.1);
     let over = height - 1 - row;
@@ -213,6 +231,7 @@ pub fn mobius_images(p: Pos, width: i32, height: i32) -> [Pos; 2] {
 /// plain one to the nearest copy. Only the copies one sheet away can be
 /// nearer than the tile itself: the next ones stand in the tile's own row,
 /// further off.
+#[inline]
 pub fn mobius_distance(a: Pos, b: Pos, width: i32, height: i32) -> i32 {
     let [west, east] = mobius_images(b, width, height);
     distance(a, b).min(distance(a, west)).min(distance(a, east))
@@ -258,6 +277,22 @@ mod ring_tests {
                             );
                         }
                     }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn offset_and_canon_match_reference_formulas() {
+        for r in [-9, -2, -1, 0, 1, 2, 7, 45] {
+            for q in -20..=90 {
+                let ref_col = q + (r - (r & 1)) / 2;
+                assert_eq!(axial_to_offset(q, r), (ref_col, r));
+                assert_eq!(offset_to_axial(ref_col, r), (q, r));
+                for width in [1, 7, 74] {
+                    let ref_m = ref_col.rem_euclid(width);
+                    let ref_canon = (q + (ref_m - ref_col), r);
+                    assert_eq!(canon((q, r), width), ref_canon);
                 }
             }
         }

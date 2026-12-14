@@ -444,6 +444,29 @@ behind, where a merge would be a tree no CI run has approximated. It never
 invents a summary, checks validation boxes, resolves conflicts, or accepts a
 failed gate.
 
+Before any of that, `ship` asks of the PR what `collaboration-policy` will ask
+of it once it is ready, with the same function, and refuses in a second what
+the check would refuse a minute and a half later: an unticked box or an
+unwritten summary, a changed path that `Claimed paths:` does not cover, an
+ownership field left unfilled or not the branch's, and a title or description
+that names a person, a personal computer, a mailbox, a home directory or the
+repository's address (write `#123`, a run's number, or a `civvis.ai/github/…`
+link). It asks `main`'s copy of the overwrite guard too, which answers in a
+tenth of a second: a branch that deletes 25 lines another PR merged in the last
+week is refused until the body says `Supersedes: #N`. Fix the body with
+`gh pr edit` and run `ship` again. What only the checks can know is left to
+them: the overlap with other open PRs, and who GitHub would credit for the
+commits.
+
+**Never fetch with `--depth` in a clone you work in.** One
+`git fetch --depth=1 origin <commit>` of a commit that is already on `main`
+cuts the history of the whole clone at that commit, for every worktree that
+shares it and without a word: `git log`, `blame` and `merge-base` stop there,
+and every older line reads as that commit's. The gate's workflows fetch source
+revisions that way in a clone made for one run; copy the command without the
+`--depth`. `start` and `ship` mend a clone it has happened to when the history
+is still on disk (`mend_cut_history`), and say so.
+
 The same rule binds every agent and person: **while a PR's checks are in
 flight, do not push to it, merge `main` into it, or edit its body.** Each of
 those restarts the gate and, at fleet velocity, everyone else's merges too.
@@ -460,6 +483,17 @@ required checks are pending or successful and whose GitHub activity is within
 45 minutes. Failed/cancelled checks, drafts, closed PRs and inactive PRs yield
 their turn. Other files do not join this queue. This includes registry metadata
 edits because they share the same contended file.
+
+Older means both things: the lower number, and marked ready first. A pull
+request gets its number when its task starts and may be marked ready hours
+later, so the number alone made a pull request that was ready and green wait
+for every older draft that became ready after it, and for the gate each of
+them then ran: 83 minutes for #7378 on 2026-12-13, behind five. `ship` asks
+GitHub when each was marked ready and does not wait for one that came later,
+and says so once. When a time cannot be read, the number decides as before.
+The number is still part of the rule so that this `ship` and an earlier one
+can never each be waiting for the other (`ready_first` in
+`tools/civvis_collab.py`).
 
 Waiting preserves the task head and CI, and suspends an already armed
 auto-merge request until its turn arrives. Registry membership is cached by

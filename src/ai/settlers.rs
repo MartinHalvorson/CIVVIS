@@ -350,18 +350,20 @@ impl BasicAi {
         &self,
         g: &Game,
         pid: usize,
-        landmass: &BTreeSet<Pos>,
+        landmass: &crate::world::TileBits,
         wanted: usize,
     ) -> usize {
-        let mut sites = Vec::new();
-        for pos in landmass {
-            if self.valid_settle_site(g, pid, *pos)
-                && sites.iter().all(|taken| {
-                    let cap = self.w.min_city_dist.ceil() as i32;
-                    g.wdist_capped(*taken, *pos, cap) as f64 >= self.w.min_city_dist
-                })
+        let tiles = g.map.tiles.values().as_slice();
+        let cap = self.w.min_city_dist.ceil() as i32;
+        let mut sites = Vec::with_capacity(wanted);
+        for index in landmass.iter() {
+            let pos = tiles[index].pos;
+            if self.valid_settle_site(g, pid, pos)
+                && sites
+                    .iter()
+                    .all(|taken| g.wdist_capped(*taken, pos, cap) as f64 >= self.w.min_city_dist)
             {
-                sites.push(*pos);
+                sites.push(pos);
                 if sites.len() >= wanted {
                     break;
                 }

@@ -140,11 +140,26 @@ impl Game {
         let explored = &self.players[pid].explored;
         let tiles = self.map.tiles.values().as_slice();
         let tile_count = tiles.len();
-        let mut is_explored = vec![false; tile_count];
+        let mut eligible = vec![false; tile_count];
+        let mut any_eligible = false;
+        let mut has_off_grid = false;
         for &pos in explored {
             if let Some(index) = self.map.tiles.index_of(pos) {
-                is_explored[index] = true;
+                let tile = &tiles[index];
+                if !self.rules.is_water(tile) && self.rules.is_passable(tile) {
+                    eligible[index] = true;
+                    any_eligible = true;
+                }
+            } else {
+                has_off_grid = true;
             }
+        }
+        if !any_eligible && !has_off_grid {
+            return NativeSettlementPressure {
+                player: pid,
+                turn: self.turn,
+                plots: Vec::new(),
+            };
         }
         let mut felt = vec![(0.0f64, 0.0f64); tile_count];
         let mut off_grid_felt: crate::fast_map::FastMap<Pos, (f64, f64)> = Default::default();
@@ -159,6 +174,8 @@ impl Game {
             let Some((per_citizen, side)) = self.citizen_pressure_source(pid, source, None) else {
                 continue;
             };
+            let by_dist: [f64; 10] =
+                std::array::from_fn(|d| citizen_pressure_at(source.pop, d as i32, per_citizen));
             if flat_direct && self.map.folded(source.pos) == source.pos {
                 let center = source.pos;
                 let (col, row) = crate::hex::axial_to_offset(center.0, center.1);
@@ -175,11 +192,11 @@ impl Game {
                         let Some(index) = self.map.tiles.index_of(pos) else {
                             continue;
                         };
-                        if !is_explored[index] {
+                        if !eligible[index] {
                             continue;
                         }
-                        let distance = (dq.abs() + dr.abs() + (dq + dr).abs()) / 2;
-                        let pressure = citizen_pressure_at(source.pop, distance, per_citizen);
+                        let distance = ((dq.abs() + dr.abs() + (dq + dr).abs()) / 2) as usize;
+                        let pressure = by_dist[distance];
                         match side {
                             PressureSide::Domestic => felt[index].0 += pressure,
                             PressureSide::Foreign => felt[index].1 += pressure,
@@ -192,15 +209,15 @@ impl Game {
                         let Some(index) = self.map.tiles.index_of(pos) else {
                             return;
                         };
-                        if !is_explored[index] {
+                        if !eligible[index] {
                             return;
                         }
                         let distance =
                             dist.unwrap_or_else(|| self.wdist_capped(source.pos, pos, 9));
-                        if distance > 9 {
+                        if !(0..=9).contains(&distance) {
                             return;
                         }
-                        let pressure = citizen_pressure_at(source.pop, distance, per_citizen);
+                        let pressure = by_dist[distance as usize];
                         match side {
                             PressureSide::Domestic => felt[index].0 += pressure,
                             PressureSide::Foreign => felt[index].1 += pressure,
@@ -209,24 +226,24 @@ impl Game {
             } else {
                 for pos in self.wdisk(source.pos, 9) {
                     if let Some(index) = self.map.tiles.index_of(pos) {
-                        if !is_explored[index] {
+                        if !eligible[index] {
                             continue;
                         }
                         let distance = self.wdist_capped(source.pos, pos, 9);
-                        if distance > 9 {
+                        if !(0..=9).contains(&distance) {
                             continue;
                         }
-                        let pressure = citizen_pressure_at(source.pop, distance, per_citizen);
+                        let pressure = by_dist[distance as usize];
                         match side {
                             PressureSide::Domestic => felt[index].0 += pressure,
                             PressureSide::Foreign => felt[index].1 += pressure,
                         }
-                    } else if explored.contains(&pos) {
+                    } else if has_off_grid && explored.contains(&pos) {
                         let distance = self.wdist_capped(source.pos, pos, 9);
-                        if distance > 9 {
+                        if !(0..=9).contains(&distance) {
                             continue;
                         }
-                        let pressure = citizen_pressure_at(source.pop, distance, per_citizen);
+                        let pressure = by_dist[distance as usize];
                         let (domestic, foreign) = off_grid_felt.entry(pos).or_insert((0.0, 0.0));
                         match side {
                             PressureSide::Domestic => *domestic += pressure,
@@ -239,26 +256,42 @@ impl Game {
         // The new city's own first Citizen, at distance zero.
         let first_citizen = 10.0 * self.citizen_age_factor(pid);
         let mut plots: Vec<(Pos, f64)> = Vec::with_capacity(explored.len().min(tile_count));
-        for (index, tile) in tiles.iter().enumerate() {
-            let tile_explored = if self.map.tiles.index_of(tile.pos) == Some(index) {
-                is_explored[index]
-            } else {
-                explored.contains(&tile.pos)
-            };
-            if !tile_explored || self.rules.is_water(tile) || !self.rules.is_passable(tile) {
-                continue;
+        if !has_off_grid {
+            for (index, tile) in tiles.iter().enumerate() {
+                if !eligible[index] {
+                    continue;
+                }
+                let (domestic, foreign) = felt[index];
+                let domestic = domestic + first_citizen;
+                let pressure = (10.0 * (domestic - foreign) / (domestic.min(foreign) + 0.5))
+                    .clamp(-20.0, 20.0);
+                plots.push((tile.pos, pressure));
             }
-            let (domestic, foreign) = if self.map.tiles.index_of(tile.pos) == Some(index) {
-                felt[index]
-            } else {
-                off_grid_felt.get(&tile.pos).copied().unwrap_or((0.0, 0.0))
-            };
-            let domestic = domestic + first_citizen;
-            let pressure =
-                (10.0 * (domestic - foreign) / (domestic.min(foreign) + 0.5)).clamp(-20.0, 20.0);
-            plots.push((tile.pos, pressure));
+        } else {
+            for (index, tile) in tiles.iter().enumerate() {
+                let (domestic, foreign) = if self.map.tiles.index_of(tile.pos) == Some(index) {
+                    if !eligible[index] {
+                        continue;
+                    }
+                    felt[index]
+                } else {
+                    if !explored.contains(&tile.pos)
+                        || self.rules.is_water(tile)
+                        || !self.rules.is_passable(tile)
+                    {
+                        continue;
+                    }
+                    off_grid_felt.get(&tile.pos).copied().unwrap_or((0.0, 0.0))
+                };
+                let domestic = domestic + first_citizen;
+                let pressure = (10.0 * (domestic - foreign) / (domestic.min(foreign) + 0.5))
+                    .clamp(-20.0, 20.0);
+                plots.push((tile.pos, pressure));
+            }
         }
-        plots.sort_by_key_shared(|(pos, _)| *pos);
+        if plots.windows(2).any(|w| w[0].0 > w[1].0) {
+            plots.sort_by_key_shared(|(pos, _)| *pos);
+        }
         NativeSettlementPressure {
             player: pid,
             turn: self.turn,

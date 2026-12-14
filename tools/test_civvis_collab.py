@@ -121,6 +121,7 @@ class RegistryTurnTests(unittest.TestCase):
         with mock.patch.object(collab, "git", return_value=collab.REGISTRY_PATH) as git, \
                 mock.patch.object(collab, "gh_json", side_effect=[
                     [older], {"files": older["files"], "statusCheckRollup": []}]) as gh, \
+                mock.patch.object(collab, "ready_since", return_value=None) as readied, \
                 mock.patch.object(collab.time, "monotonic", return_value=1), \
                 mock.patch.object(collab.dt, "datetime", wraps=collab.dt.datetime) as clock:
             clock.now.return_value = self.now
@@ -128,6 +129,177 @@ class RegistryTurnTests(unittest.TestCase):
             self.assertEqual(collab.registry_turn_blocker(Path("/repo"), own, cache), 8)
             git.assert_called_once()
             self.assertEqual(gh.call_count, 2)
+            # One poll asked when each of the two was marked ready, once.
+            self.assertEqual([call.args[0] for call in readied.call_args_list], [8, 20])
+
+    # --- A lower number is not an earlier turn (`ready_first`) ---
+
+    def readied(self, number, at, **changes):
+        return self.candidate(number, readySince=at, **changes)
+
+    def test_an_older_number_marked_ready_later_does_not_take_the_turn(self):
+        own = self.readied(20, "2026-11-05T09:30:00Z")
+        self.assertIsNone(self.choose([self.readied(8, "2026-11-05T09:40:00Z")], own))
+        self.assertEqual(self.choose([self.readied(8, "2026-11-05T09:20:00Z")], own), 8)
+        # The oldest of those that were ready first, whatever else is open.
+        self.assertEqual(self.choose([self.readied(8, "2026-11-05T09:40:00Z"),
+                                      self.readied(12, "2026-11-05T09:10:00Z"),
+                                      self.readied(15, "2026-11-05T09:20:00Z"),
+                                      self.readied(22, "2026-11-05T09:00:00Z")], own), 12)
+
+    def test_the_afternoon_it_was_measured_on(self):
+        # #7378, ready at 14:55 and green at 15:10, merged at 16:33 behind these.
+        own = self.readied(7378, "2026-12-13T14:55:37Z", updatedAt="2026-12-13T15:10:00Z")
+        older = [self.readied(number, at, updatedAt="2026-12-13T16:00:00Z")
+                 for number, at in (
+            (7330, "2026-12-13T15:07:56Z"), (7331, "2026-12-13T15:10:02Z"),
+            (7339, "2026-12-13T15:34:11Z"), (7352, "2026-12-13T15:29:40Z"),
+            (7362, "2026-12-13T16:04:51Z"))]
+        now = collab.dt.datetime(2026, 12, 13, 16, 5, tzinfo=collab.dt.timezone.utc)
+        self.assertIsNone(collab.older_registry_turn(own, older, now=now))
+        by_number = [dict(row, readySince=None) for row in older]
+        self.assertEqual(collab.older_registry_turn(own, by_number, now=now), 7330)
+
+    def test_a_time_that_is_not_known_leaves_the_number_to_decide(self):
+        later = "2026-11-05T09:40:00Z"
+        self.assertEqual(self.choose([self.readied(8, later)], self.readied(20, None)), 8)
+        self.assertEqual(self.choose([self.readied(8, None)],
+                                     self.readied(20, "2026-11-05T09:30:00Z")), 8)
+        self.assertEqual(self.choose([self.readied(8, "")], self.readied(20, "")), 8)
+        self.assertEqual(self.choose([self.readied(8, later)], self.readied(20, "")), 8)
+        self.assertEqual(self.choose([self.candidate(8)], self.candidate(20)), 8)
+
+    def test_two_marked_ready_in_the_same_second_go_by_number(self):
+        at = "2026-11-05T09:30:00Z"
+        self.assertEqual(self.choose([self.readied(8, at)], self.readied(20, at)), 8)
+        self.assertIsNone(self.choose([self.readied(20, at)], self.readied(8, at)))
+
+    def test_a_younger_number_is_never_waited_for_however_early_it_was_ready(self):
+        self.assertIsNone(self.choose([self.readied(22, "2026-11-05T08:00:00Z")],
+                                      self.readied(20, "2026-11-05T09:30:00Z")))
+
+    def test_no_two_ships_wait_for_each_other_old_rule_or_new(self):
+        times = (None, "2026-11-05T09:20:00Z", "2026-11-05T09:30:00Z", "2026-11-05T09:40:00Z")
+
+        def waits(pr, other, knows_the_time):
+            if not knows_the_time:      # A `ship` from before this rule.
+                pr, other = dict(pr, readySince=None), dict(other, readySince=None)
+            return self.choose([other], pr) is not None
+
+        for mine in times:
+            for theirs in times:
+                a, b = self.readied(8, mine), self.readied(20, theirs)
+                for a_new in (False, True):
+                    for b_new in (False, True):
+                        self.assertFalse(
+                            waits(a, b, a_new) and waits(b, a, b_new),
+                            (mine, theirs, a_new, b_new),
+                        )
+                # And somebody still goes second when both were ready in order.
+                if mine and theirs and mine <= theirs:
+                    self.assertTrue(waits(b, a, True))
+
+    def poll(self, own, rows, readied, cache=None, at=1.0):
+        """One `registry_turn_blocker` poll over `rows`; what it said."""
+        cache = {} if cache is None else cache
+        answers = [list(rows)] + [
+            {"files": row["files"], "statusCheckRollup": row.get("statusCheckRollup") or []}
+            for row in rows if int(row["number"]) < int(own["number"])]
+        said = io.StringIO()
+        with mock.patch.object(collab, "git", return_value=collab.REGISTRY_PATH), \
+                mock.patch.object(collab, "gh_json", side_effect=answers), \
+                mock.patch.object(collab, "ready_since", side_effect=readied) as asked, \
+                mock.patch.object(collab.time, "monotonic", return_value=at), \
+                mock.patch.object(collab.dt, "datetime", wraps=collab.dt.datetime) as clock, \
+                contextlib.redirect_stdout(said):
+            clock.now.return_value = self.now
+            blocker = collab.registry_turn_blocker(Path("/repo"), own, cache)
+        return blocker, said.getvalue(), [call.args[0] for call in asked.call_args_list], cache
+
+    def test_ship_asks_when_each_was_ready_and_says_whom_it_does_not_wait_for(self):
+        own = self.candidate(20, headRefOid="our-head")
+        older = self.candidate(8, headRefOid="older-head")
+        times = {8: "2026-11-05T09:40:00Z", 20: "2026-11-05T09:30:00Z"}
+        blocker, said, asked, cache = self.poll(own, [older], lambda n, **_: times[n])
+        self.assertIsNone(blocker)
+        self.assertEqual(asked, [8, 20])
+        self.assertIn("not waiting for registry PR #8", said)
+        self.assertIn("2026-11-05T09:30:00Z", said)
+        # The next poll, a minute on: nothing has changed, nothing is asked
+        # or said again.
+        blocker, said, asked, cache = self.poll(own, [older], lambda n, **_: times[n],
+                                                cache, at=100.0)
+        self.assertIsNone(blocker)
+        self.assertEqual((said, asked), ("", []))
+
+    def test_a_pull_request_that_changed_is_asked_about_again(self):
+        own = self.candidate(20, headRefOid="our-head")
+        older = self.candidate(8, headRefOid="older-head")
+        times = {8: "2026-11-05T09:40:00Z", 20: "2026-11-05T09:30:00Z"}
+        _, _, _, cache = self.poll(own, [older], lambda n, **_: times[n])
+        # Back to draft and ready again would be one way; any change asks.
+        times[8] = "2026-11-05T09:20:00Z"
+        moved = dict(older, updatedAt="2026-11-05T09:50:00Z")
+        blocker, said, asked, _ = self.poll(own, [moved], lambda n, **_: times[n],
+                                            cache, at=100.0)
+        self.assertEqual((blocker, asked, said), (8, [8], ""))
+
+    def test_its_own_time_is_asked_for_until_it_is_known(self):
+        own = self.candidate(20, headRefOid="our-head")
+        older = self.candidate(8, headRefOid="older-head")
+        times = {8: "2026-11-05T09:40:00Z", 20: None}
+        blocker, said, asked, cache = self.poll(own, [older], lambda n, **_: times[n])
+        self.assertEqual((blocker, asked, said), (8, [8, 20], ""))   # By number.
+        times[20] = "2026-11-05T09:30:00Z"
+        blocker, said, asked, cache = self.poll(own, [older], lambda n, **_: times[n],
+                                                cache, at=100.0)
+        self.assertIsNone(blocker)
+        self.assertEqual(asked, [20])
+        blocker, _, asked, _ = self.poll(own, [older], lambda n, **_: times[n],
+                                         cache, at=200.0)
+        self.assertEqual((blocker, asked), (None, []))
+
+    def test_nothing_is_asked_when_no_older_registry_writer_is_open(self):
+        own = self.candidate(20, headRefOid="our-head")
+        younger = self.candidate(22, headRefOid="younger-head")
+        blocker, said, asked, _ = self.poll(own, [younger], lambda n, **_: self.fail(n))
+        self.assertEqual((blocker, said, asked), (None, "", []))
+
+    def test_it_still_waits_and_says_nothing_when_another_was_ready_first(self):
+        own = self.candidate(20, headRefOid="our-head")
+        rows = [self.candidate(8, headRefOid="h8"), self.candidate(12, headRefOid="h12")]
+        times = {8: "2026-11-05T09:40:00Z", 12: "2026-11-05T09:10:00Z",
+                 20: "2026-11-05T09:30:00Z"}
+        blocker, said, _, _ = self.poll(own, rows, lambda n, **_: times[n])
+        self.assertEqual((blocker, said), (12, ""))
+
+    def test_when_a_pull_request_was_marked_ready_is_one_read(self):
+        def answer(nodes):
+            return {"data": {"repository": {"pullRequest": {"timelineItems": {"nodes": nodes}}}}}
+        with mock.patch.object(collab, "gh_json", return_value=answer(
+                [{"createdAt": "2026-12-13T14:55:37Z"}])) as gh:
+            self.assertEqual(collab.ready_since(7378, cwd=Path("/repo")),
+                             "2026-12-13T14:55:37Z")
+        args = gh.call_args.args[0]
+        owner, name = collab.REPOSITORY.split("/")
+        self.assertEqual(args[:2], ("api", "graphql"))
+        self.assertIn("query=" + collab.READY_SINCE_QUERY, args)
+        self.assertIn("owner=" + owner, args)
+        self.assertIn("name=" + name, args)
+        self.assertEqual(args[args.index("number=7378") - 1], "-F")   # A number, typed.
+        self.assertIn("READY_FOR_REVIEW_EVENT", collab.READY_SINCE_QUERY)
+        self.assertIn("last:1", collab.READY_SINCE_QUERY)
+        self.assertEqual(gh.call_args.kwargs, {"cwd": Path("/repo")})
+
+    def test_a_time_that_cannot_be_read_is_not_known(self):
+        def answer(nodes):
+            return {"data": {"repository": {"pullRequest": {"timelineItems": {"nodes": nodes}}}}}
+        for said in (answer([]), answer([{}]), {"data": {"repository": {"pullRequest": None}}},
+                     {"data": None}, None, []):
+            with mock.patch.object(collab, "gh_json", return_value=said):
+                self.assertIsNone(collab.ready_since(7), said)
+        with mock.patch.object(collab, "gh_json", side_effect=collab.CommandError("HTTP 502")):
+            self.assertIsNone(collab.ready_since(7))
 
 
 class ShipResumeTests(unittest.TestCase):
@@ -136,7 +308,7 @@ class ShipResumeTests(unittest.TestCase):
                  rerun_ok=False, timeout_seconds=3600,
                  server_omits_local_gate=False, gate_name="cargo-test",
                  registry_turns=None, armed_auto_merge=False, disable_result=None,
-                 keepable=None, merge_main=False):
+                 keepable=None, merge_main=False, changed=""):
         branch = "agent/render-win-02/codex-47/resume-20260921T230000Z-abcd"
         ready = pr(branch, body() + "\n## What changed\nPreserve ready CI.\n",
                    draft=draft)
@@ -154,6 +326,8 @@ class ShipResumeTests(unittest.TestCase):
                 return "local-head"
             if args[:1] == ("rev-list",):
                 return str(collab.STALE_BASE_LIMIT if stale else 1)
+            if args == ("diff", "--name-only", "-M", "origin/main...HEAD"):
+                return changed        # What the branch changes, asked by `ship_policy_errors`.
             return ""
 
         merged_by_server = [False]
@@ -234,6 +408,35 @@ class ShipResumeTests(unittest.TestCase):
                          int("required checks failed" in (expected_error or "")))
         patches["elapsed"] = clock[0]
         return patches
+
+    def test_what_the_overwrite_guard_would_refuse_stops_ship_before_anything_is_sent(self):
+        refusal = "the overwrite guard refuses this: deletes 30 recent lines from #1109"
+        with mock.patch.object(collab, "ship_overwrite_errors", return_value=[refusal]):
+            calls = self.run_ship(draft=True, expected_error="deletes 30 recent lines from #1109")
+        self.assertEqual(calls["elapsed"], 0)
+        commands = [c.args[0] for c in calls["run"].call_args_list]
+        self.assertFalse(any(c[:3] == ("gh", "pr", "ready") for c in commands), commands)
+        self.assertFalse(any(c.args[1:2] == ("push",) for c in calls["git"].call_args_list))
+        calls["merge_current_main"].assert_not_called()
+        calls["wait_for_pr_head"].assert_not_called()
+
+    def test_what_the_required_check_would_refuse_stops_ship_before_anything_is_sent(self):
+        """Not marked ready, not pushed, not merged with `main`: the check
+        never runs on it, and the answer comes in the time it takes to ask."""
+        for draft in (True, False):
+            with self.subTest(draft=draft):
+                calls = self.run_ship(
+                    draft=draft, changed="src/game.rs\ntools/unclaimed.py",
+                    expected_error="changed path is not claimed: tools/unclaimed.py")
+                self.assertEqual(calls["elapsed"], 0)
+                commands = [c.args[0] for c in calls["run"].call_args_list]
+                self.assertFalse(any(c[:3] == ("gh", "pr", "ready") for c in commands), commands)
+                self.assertFalse(any(c[:3] == ("gh", "pr", "merge") for c in commands), commands)
+                self.assertFalse(any(c.args[1:2] == ("push",) for c in calls["git"].call_args_list))
+                calls["merge_current_main"].assert_not_called()
+                calls["wait_for_pr_head"].assert_not_called()
+        # The same branch with its paths claimed goes through.
+        self.run_ship(gate_state="pending", changed="src/game.rs\ndata/governments.json")
 
     def test_ready_same_head_resumes_without_merging_or_pushing(self):
         calls = self.run_ship(gate_state="pending")
@@ -587,16 +790,22 @@ class FreshnessTests(unittest.TestCase):
                 mock.patch.object(collab, "install_push_guard"), \
                 mock.patch.object(collab, "install_managed_services"), \
                 mock.patch.object(collab, "refresh_repository") as refresh, \
+                mock.patch.object(collab, "mend_cut_history") as mend, \
                 mock.patch.object(sys, "stderr"):
             args = ["start", "publish-continuous-batch", "--machine", "machine",
                     "--agent", "publisher", "--parent", directory, "--path", "report.json"]
             refresh.return_value = {"fetch_error": "cannot lock ref"}
             self.assertEqual(collab.main(args), collab.StartSyncError.exit_code)
             self.assertFalse(any("worktree" in call.args for call in git.call_args_list))
+            # A clone that could not be synchronized is not mended either:
+            # which commits are `main`'s is what the fetch says.
+            mend.assert_not_called()
             refresh.return_value = {}
             git.side_effect = ["machine", collab.CommandError("cannot lock ref")]
             self.assertEqual(collab.main(args), 2)
             self.assertEqual(git.call_args.args[1:3], ("worktree", "add"))
+            # Mended once, in the clone, before the worktree is made from it.
+            mend.assert_called_once_with(Path(directory))
 
     def git(self, repo, *args):
         return subprocess.run(
@@ -2350,14 +2559,28 @@ class AReadFromGitHubIsAskedAgain(unittest.TestCase):
                  and node.func.id == "gh_json"]
         self.assertGreaterEqual(len(calls), 10)
         reads = {("pr", "view"), ("pr", "list"), ("workflow", "list")}
+        asked_in_graphql = 0
         for call in calls:
             words = [node.value for node in ast.walk(call.args[0])
                      if isinstance(node, ast.Constant) and isinstance(node.value, str)]
             with self.subTest(line=call.lineno, words=words[:3]):
                 self.assertTrue(words[0] == "api" or tuple(words[:2]) in reads, words[:2])
+                fields = ("-f", "-F", "--field", "--raw-field", "graphql")
+                if words[:2] == ["api", "graphql"]:
+                    # A field makes `gh api` a POST, and GraphQL is always
+                    # one. It is a read when what it sends is a query, and
+                    # the query is a constant of the module that says so.
+                    asked_in_graphql += 1
+                    queries = [getattr(collab, node.id) for node in ast.walk(call.args[0])
+                               if isinstance(node, ast.Name) and node.id.endswith("_QUERY")]
+                    self.assertEqual(len(queries), 1)
+                    self.assertTrue(queries[0].startswith("query("), queries[0][:20])
+                    self.assertNotIn("mutation", queries[0])
+                    self.assertIn("query=", words)
+                    fields = ()
                 for word in words:
-                    self.assertNotIn(word, ("--method", "-X", "--input", "-f", "-F",
-                                            "--field", "--raw-field", "graphql"))
+                    self.assertNotIn(word, ("--method", "-X", "--input", *fields))
+        self.assertEqual(asked_in_graphql, 1)      # `ready_since`, and no other.
 
     def test_fetching_main_is_as_patient(self):
         slept = []
@@ -2395,6 +2618,406 @@ class ACommandWithABound(unittest.TestCase):
         quick = (sys.executable, "-c", "print('here')")
         self.assertEqual(collab.run(quick, timeout=60).stdout, "here\n")
         self.assertEqual(collab.run(quick).stdout, "here\n")
+
+
+class ShipAsksWhatTheRequiredCheckAsks(unittest.TestCase):
+    """`collaboration-policy` refused #7500's description 80 s after `ship`
+    had marked it ready, and `ship` exited on the red check. What the check
+    asks of a description, `ship` now asks first, with the check's function."""
+
+    branch = "agent/m4-air/codex-47/government-cleanup-20261213T203022Z-a31f"
+    finished = "\n## What changed\n\nThe cleanup is done.\n"
+
+    def asked(self, text, *, changed=("src/game.rs", "data/governments.json"),
+              subjects=("Fix government cleanup",), title="Fix the cleanup", draft=True):
+        def git(repo, *args, **kwargs):
+            if args[:1] == ("diff",):
+                self.assertEqual(args, ("diff", "--name-only", "-M", "origin/main...HEAD"))
+                return "\n".join(changed)
+            self.assertEqual(args, ("log", "--format=%s", "origin/main..HEAD"))
+            return "\n".join(subjects)
+
+        request = dict(pr(self.branch, text, draft=draft), state="OPEN", title=title)
+        before = dict(request)
+        with patch.object(collab, "git", side_effect=git):
+            errors = collab.ship_errors(Path("/repo"), request, self.branch)
+        self.assertEqual(request, before, "the pull request as read is not changed")
+        return errors
+
+    def test_a_finished_pull_request_is_taken(self):
+        for draft in (True, False):
+            self.assertEqual(self.asked(body(machine="m4-air") + self.finished, draft=draft), [])
+        # Nothing changed and no commits is not this check's to refuse.
+        self.assertEqual(self.asked(body(machine="m4-air") + self.finished,
+                                    changed=(), subjects=()), [])
+
+    def test_a_changed_path_nobody_claimed_is_refused_here(self):
+        errors = self.asked(body(machine="m4-air") + self.finished,
+                            changed=("src/game.rs", "tools/unclaimed.py"))
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("changed path is not claimed: tools/unclaimed.py", errors[0])
+        self.assertIn("Claimed paths:", errors[0])
+
+    def test_a_description_that_names_somebody_is_refused_here(self):
+        # Assembled from the check's own words: this file is public too.
+        lines = (body(machine="m4-air") + self.finished).split("\n")
+        lines.insert(4, f"- Computer: `{check_names.GIVEN.capitalize()}s-MacBook-Air`")
+        errors = self.asked("\n".join(lines))
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("names somebody in description line 5 (`Computer`)", errors[0])
+        self.assertNotIn(check_names.GIVEN, errors[0].lower())
+        errors = self.asked(body(machine="m4-air") + self.finished,
+                            title=f"Fix what {check_names.GIVEN.capitalize()} reported")
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("the title", errors[0])
+
+    def test_an_ownership_block_that_is_not_the_branchs_is_refused_here(self):
+        errors = self.asked(body(machine="other-host") + self.finished)
+        self.assertEqual(errors, ["Machine ID must match the branch machine component"])
+        errors = self.asked(body(machine="m4-air", agent="somebody-else") + self.finished)
+        self.assertEqual(errors, ["Agent/session ID must match the branch agent component"])
+        errors = self.asked(body(machine="m4-air", coordinated="TODO") + self.finished)
+        self.assertEqual(errors, ["PR body field 'Coordinated with' must be filled"])
+
+    def test_a_commit_the_check_forbids_is_refused_here(self):
+        errors = self.asked(body(machine="m4-air") + self.finished,
+                            subjects=("Fix government cleanup", "autosync: 3 files"))
+        self.assertEqual(errors, ["mutating autosync commit is forbidden: autosync: 3 files"])
+
+    def test_it_is_asked_as_a_ready_pull_request_and_each_reason_is_said_once(self):
+        """Still a draft when `ship` asks, and about to be made ready: a box
+        left unticked is a refusal now, and both askers know it."""
+        errors = self.asked(body(machine="m4-air", checked=False) + self.finished, draft=True)
+        self.assertTrue(errors)
+        self.assertTrue(all("checkbox" in error or "Validation" in error for error in errors),
+                        errors)
+        self.assertEqual(len(errors), len(set(errors)))
+        self.assertEqual(errors, collab.validation_errors(
+            body(machine="m4-air", checked=False) + self.finished))
+
+    def test_the_summary_is_still_asked_for(self):
+        errors = self.asked(body(machine="m4-air"))
+        self.assertEqual(errors, ["replace the draft 'What changed' text with the finished summary"])
+
+    def test_it_is_the_checks_own_function_with_this_worktrees_answers(self):
+        request = dict(pr(self.branch, body(machine="m4-air") + self.finished, draft=True),
+                       state="OPEN", title="t")
+        with patch.object(collab, "git", side_effect=["a.rs\n\nb.rs", "one\ntwo"]), \
+                patch.object(collab, "validate_pr", return_value=["said"]) as check:
+            self.assertEqual(collab.ship_policy_errors(Path("/repo"), request), ["said"])
+        (given,), named = check.call_args
+        self.assertEqual(given, dict(request, isDraft=False))
+        self.assertEqual(named, {"files": ["a.rs", "b.rs"], "commit_subjects": ["one", "two"]})
+
+    def test_every_refusal_the_check_can_make_from_a_description_is_made_here(self):
+        """One body with everything wrong at once: what `ship` says is what the
+        check says of the same pull request once it is ready."""
+        lines = body(machine="other-host", agent="TBD", checked=False).split("\n")
+        lines.insert(4, f"- Computer: `{check_names.GIVEN.capitalize()}s-MacBook-Air`")
+        text = "\n".join(lines) + self.finished
+        changed = ("src/game.rs", "tools/unclaimed.py")
+        subjects = ("autosync: 3 files",)
+        said = collab.validate_pr(pr(self.branch, text, draft=False), files=list(changed),
+                                  commit_subjects=list(subjects))
+        self.assertGreaterEqual(len(said), 6, said)
+        self.assertEqual(sorted(self.asked(text, changed=changed, subjects=subjects)),
+                         sorted(set(said)))
+
+
+class ShipAsksTheOverwriteGuard(unittest.TestCase):
+    """The guard's check met 13 branches red in a day, each already marked
+    ready. It reads only what the worktree has, so `ship` asks it first."""
+
+    REFUSAL = ("::error title=overwrite-guard::deletes 30 recent lines from #1109 "
+               "(Add the lens panel (#1109)). If replacing that work is intended, add "
+               "'Supersedes: #1109' to the PR body; otherwise rebuild on top of it.")
+
+    def asked(self, *, source=0, guard="GUARD = 1\n", verdict=0, said="", body_text="the description"):
+        seen = {}
+
+        def run(argv, **kwargs):
+            if argv[0] == "git":
+                seen["read"] = (tuple(argv), kwargs)
+                return subprocess.CompletedProcess(argv, source, stdout=guard, stderr="")
+            seen["ran"] = (tuple(argv), kwargs)
+            tool, described = Path(argv[1]), Path(argv[argv.index("--body-file") + 1])
+            seen["tool"] = tool.read_text(encoding="utf-8")
+            seen["described"] = described.read_text(encoding="utf-8")
+            seen["beside"] = tool.parent == described.parent
+            seen["directory"] = tool.parent
+            return subprocess.CompletedProcess(argv, verdict, stdout=said, stderr="")
+
+        note = io.StringIO()
+        with patch.object(collab, "run", side_effect=run), contextlib.redirect_stderr(note):
+            errors = collab.ship_overwrite_errors(Path("/repo"), {"number": 9, "body": body_text})
+        return errors, seen, note.getvalue()
+
+    def test_mains_copy_of_the_guard_judges_this_branch_and_this_description(self):
+        errors, seen, note = self.asked()
+        self.assertEqual((errors, note), ([], ""))
+        self.assertEqual(seen["read"], (
+            ("git", "-C", "/repo", "show", "origin/main:tools/overwrite_guard.py"),
+            {"check": False}))
+        argv, kwargs = seen["ran"]
+        self.assertEqual(argv[0], sys.executable)
+        self.assertEqual(Path(argv[1]).name, "overwrite_guard.py")
+        self.assertEqual(argv[2:7], ("--base", "origin/main", "--head", "HEAD", "--body-file"))
+        self.assertEqual(kwargs, {"cwd": Path("/repo"), "check": False,
+                                  "timeout": collab.OVERWRITE_SECONDS})
+        # What ran is what `main` has, from a directory of its own that is
+        # gone afterwards; the branch's copy is never the judge.
+        self.assertEqual(seen["tool"], "GUARD = 1\n")
+        self.assertEqual(seen["described"], "the description")
+        self.assertTrue(seen["beside"])
+        self.assertFalse(seen["directory"].exists())
+        self.assertNotEqual(Path(argv[1]).resolve(),
+                            (Path(collab.__file__).parent / "overwrite_guard.py").resolve())
+
+    def test_a_refusal_is_said_in_the_guards_words_one_for_each(self):
+        other = self.REFUSAL.replace("#1109", "#2200").replace("30", "41")
+        errors, _, note = self.asked(verdict=1, said=f"base: origin/main\n{self.REFUSAL}\n{other}\n")
+        self.assertEqual(note, "")
+        self.assertEqual(len(errors), 2)
+        self.assertEqual(errors[0], "the overwrite guard refuses this: "
+                         + self.REFUSAL.split("::", 2)[2])
+        self.assertIn("add 'Supersedes: #2200' to the PR body", errors[1])
+        # A refusal in words this does not know is still a refusal.
+        errors, _, _ = self.asked(verdict=1, said="something new\n")
+        self.assertEqual(len(errors), 1)
+        self.assertIn("the overwrite guard refuses this", errors[0])
+        self.assertIn("tools/overwrite_guard.py", errors[0])
+
+    def test_a_guard_that_cannot_judge_is_left_to_its_check(self):
+        for code in (2, 124, -9):
+            with self.subTest(code=code):
+                errors, _, note = self.asked(verdict=code, said=self.REFUSAL)
+                self.assertEqual(errors, [])
+                self.assertIn(f"could not be asked here (exit {code})", note)
+                self.assertEqual(note.count("\n"), 1)
+
+    def test_a_guard_that_cannot_be_read_is_left_to_its_check(self):
+        for changes in ({"source": 128}, {"guard": ""}, {"guard": "  \n"}):
+            with self.subTest(**changes):
+                errors, seen, note = self.asked(**changes)
+                self.assertEqual((errors, note), ([], ""))
+                self.assertNotIn("ran", seen)
+
+    def test_a_description_with_nothing_in_it_is_an_empty_file(self):
+        self.assertEqual(self.asked(body_text=None)[1]["described"], "")
+
+    def test_ship_stops_on_it_and_says_every_reason_once(self):
+        request = dict(pr("agent/m4-air/codex-47/government-cleanup-20261213T203022Z-a31f",
+                          body(machine="m4-air") + "\n## What changed\n\nDone.\n"),
+                       state="OPEN", title="t")
+        refusal = "the overwrite guard refuses this: deletes 30 recent lines from #1109"
+        with patch.object(collab, "git", return_value=""), \
+                patch.object(collab, "ship_overwrite_errors", return_value=[refusal, refusal]) as guard:
+            errors = collab.ship_errors(Path("/repo"), request, request["headRefName"])
+        self.assertEqual(errors, [refusal])
+        guard.assert_called_once_with(Path("/repo"), request)
+
+    @unittest.skipUnless(shutil.which("git"), "no git here")
+    def test_the_real_guard_on_a_real_branch(self):
+        """A repository made here: `main` gained forty lines in a pull request
+        a moment ago, and this branch deletes them."""
+        def git(*args):
+            done = subprocess.run(
+                ["git", "-C", str(tree), "-c", "user.name=CIVVIS", "-c",
+                 "user.email=civvis@users.noreply.github.com", "-c", "commit.gpgsign=false",
+                 *args], capture_output=True, text=True, timeout=60)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            return done.stdout.strip()
+
+        with tempfile.TemporaryDirectory() as raw:
+            tree = Path(raw) / "tree"
+            (tree / "tools").mkdir(parents=True)
+            git("init", "-q", "-b", "main")
+            shutil.copy(Path(collab.__file__).parent / "overwrite_guard.py", tree / "tools")
+            (tree / "kept.txt").write_text("kept\n")
+            git("add", "-A")
+            git("commit", "-q", "-m", "Start")
+            (tree / "lens.txt").write_text("".join(f"lens line {n}\n" for n in range(40)))
+            git("add", "-A")
+            git("commit", "-q", "-m", "Add the lens panel (#1109)")
+            git("update-ref", "refs/remotes/origin/main", "HEAD")
+            git("checkout", "-q", "-b", "task")
+            (tree / "lens.txt").write_text("another design\n")
+            git("commit", "-q", "-am", "Replace the lens panel")
+
+            with contextlib.redirect_stderr(io.StringIO()) as note:
+                errors = collab.ship_overwrite_errors(tree, {"body": "## What changed\n\nA new lens.\n"})
+                self.assertEqual(len(errors), 1, errors)
+                self.assertIn("deletes 40 recent lines from #1109", errors[0])
+                self.assertIn("add 'Supersedes: #1109' to the PR body", errors[0])
+                # Saying so is what the guard asks, and then it is taken.
+                self.assertEqual(collab.ship_overwrite_errors(
+                    tree, {"body": "## What changed\n\nA new lens.\n\nSupersedes: #1109\n"}), [])
+                # A branch that deletes nothing young is taken as it is.
+                git("checkout", "-q", "-b", "other", "origin/main")
+                (tree / "kept.txt").write_text("kept\nand more\n")
+                git("commit", "-q", "-am", "Add a line")
+                self.assertEqual(collab.ship_overwrite_errors(tree, {"body": ""}), [])
+            self.assertEqual(note.getvalue(), "")
+
+
+@unittest.skipUnless(shutil.which("git"), "no git here")
+class ACloneWhoseHistoryWasCut(unittest.TestCase):
+    """One `git fetch --depth=1 origin <a commit already on main>` in a whole
+    clone, as the gate's workflows do in theirs: made here for real."""
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory(prefix="civvis-cut-")
+        self.addCleanup(self.dir.cleanup)
+        self.root = Path(self.dir.name)
+        self.server = self.root / "server"
+        self.server.mkdir()
+        self.git(self.server, "init", "-q", "-b", "main")
+        self.git(self.server, "config", "uploadpack.allowAnySHA1InWant", "true")
+        for n in range(1, 9):
+            (self.server / "engine.txt").open("a").write(f"line {n}\n")
+            self.git(self.server, "add", "engine.txt")
+            self.git(self.server, "commit", "-q", "-m", f"commit {n}")
+        self.clone = self.root / "clone"
+        self.git(self.root, "clone", "-q", f"file://{self.server}", str(self.clone))
+
+    def git(self, where, *args, check=True):
+        done = subprocess.run(
+            ["git", "-C", str(where), "-c", "user.name=CIVVIS",
+             "-c", "user.email=civvis@users.noreply.github.com", "-c", "commit.gpgsign=false",
+             "-c", "protocol.file.allow=always", *args],
+            capture_output=True, text=True, timeout=120)
+        if check:
+            self.assertEqual(done.returncode, 0, done.stderr)
+        return done.stdout.strip()
+
+    def cut_at(self, revision):
+        # Named in the server: a commit behind an earlier cut has no name here.
+        commit = self.git(self.server, "rev-parse", revision.replace("origin/", ""))
+        self.git(self.clone, "fetch", "-q", "--no-tags", "--depth=1", "origin", commit)
+        return commit
+
+    def visible(self):
+        return int(self.git(self.clone, "rev-list", "--count", "origin/main"))
+
+    def mend(self, where=None):
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said):
+            removed = collab.mend_cut_history(where or self.clone)
+        return removed, said.getvalue()
+
+    def test_the_cut_is_what_one_depth_fetch_does(self):
+        self.assertEqual(self.visible(), 8)
+        self.cut_at("origin/main~3")
+        self.assertEqual(self.visible(), 4, "the premise: history stops at the fetched commit")
+        self.assertEqual(self.git(self.clone, "rev-parse", "--is-shallow-repository"), "true")
+
+    def test_it_is_mended_and_nothing_is_fetched(self):
+        self.cut_at("origin/main~3")
+        self.cut_at("origin/main~5")      # Hidden behind the first until that one is gone.
+        self.git(self.clone, "remote", "set-url", "origin", str(self.root / "nowhere"))
+        removed, said = self.mend()
+        self.assertEqual(removed, 2)
+        self.assertEqual(self.visible(), 8)
+        self.assertEqual(self.git(self.clone, "rev-parse", "--is-shallow-repository"), "false")
+        self.assertFalse((self.clone / ".git" / "shallow").exists())
+        self.assertFalse((self.clone / ".git" / "shallow.lock").exists())
+        self.assertIn("was cut at 2 commits", said)
+        self.assertIn("whole again: 8 commits", said)
+        self.assertIn("Do not fetch with --depth", said)
+        self.assertEqual(self.git(self.clone, "fsck", "--connectivity-only"), "")
+        # Whole: nothing to do, nothing said, as in a clone that never was cut.
+        self.assertEqual(self.mend(), (0, ""))
+
+    def test_every_worktree_of_the_clone_is_mended_from_any_of_them(self):
+        other = self.root / "worktree"
+        self.git(self.clone, "worktree", "add", "-q", "-b", "task", str(other), "origin/main")
+        self.cut_at("origin/main~2")
+        self.assertEqual(int(self.git(other, "rev-list", "--count", "HEAD")), 3)
+        removed, _ = self.mend(other)
+        self.assertEqual(removed, 1)
+        self.assertEqual(int(self.git(other, "rev-list", "--count", "HEAD")), 8)
+        self.assertEqual(self.visible(), 8)
+
+    def test_a_tip_that_is_not_mains_keeps_its_entry(self):
+        """A pull request fetched one commit deep: its history is not here,
+        and its entry is what says so."""
+        self.git(self.server, "checkout", "-q", "-b", "side")
+        for n in (1, 2):
+            (self.server / "side.txt").open("a").write(f"side {n}\n")
+            self.git(self.server, "add", "side.txt")
+            self.git(self.server, "commit", "-q", "-m", f"side {n}")
+        side = self.git(self.server, "rev-parse", "side")
+        self.git(self.clone, "fetch", "-q", "--no-tags", "--depth=1", "origin",
+                 "+refs/heads/side:refs/remotes/pr/1")
+        cut = self.cut_at("origin/main~4")
+        self.assertEqual(self.visible(), 5)
+        removed, said = self.mend()
+        self.assertEqual(removed, 1)
+        self.assertIn("was cut at 1 commit ", said)
+        self.assertEqual(self.visible(), 8)
+        self.assertEqual((self.clone / ".git" / "shallow").read_text().split(), [side])
+        self.assertNotIn(cut, (self.clone / ".git" / "shallow").read_text())
+        self.assertEqual(int(self.git(self.clone, "rev-list", "--count", "pr/1")), 1)
+
+    def test_a_clone_made_shallow_on_purpose_is_left_as_it_is(self):
+        shallow = self.root / "shallow"
+        self.git(self.root, "clone", "-q", "--depth", "3", f"file://{self.server}", str(shallow))
+        before = (shallow / ".git" / "shallow").read_text()
+        self.assertEqual(self.mend(shallow), (0, ""))
+        self.assertEqual((shallow / ".git" / "shallow").read_text(), before)
+        self.assertEqual(int(self.git(shallow, "rev-list", "--count", "origin/main")), 3)
+
+    def test_it_waits_when_git_holds_the_lock(self):
+        self.cut_at("origin/main~3")
+        lock = self.clone / ".git" / "shallow.lock"
+        lock.write_text("git is writing\n")
+        before = (self.clone / ".git" / "shallow").read_text()
+        self.assertEqual(self.mend(), (0, ""))
+        self.assertEqual((self.clone / ".git" / "shallow").read_text(), before)
+        self.assertEqual(lock.read_text(), "git is writing\n", "another writer's lock is not taken")
+        lock.unlink()
+        self.assertEqual(self.mend()[0], 1)
+        self.assertEqual(self.visible(), 8)
+
+    def test_a_walk_that_fails_or_never_ends_mends_nothing(self):
+        self.cut_at("origin/main~3")
+        before = (self.clone / ".git" / "shallow").read_text()
+        # A walk that died part of the way had still listed the cut commit.
+        failed = subprocess.CompletedProcess([], 128, stdout=before, stderr="fatal")
+        for what in ({"return_value": failed},
+                     {"side_effect": subprocess.TimeoutExpired("git", 1)},
+                     {"side_effect": OSError("no git")}):
+            with self.subTest(**what), patch.object(collab.subprocess, "run", **what) as walk:
+                with patch.object(collab, "git", return_value=str(self.clone / ".git" / "shallow")):
+                    self.assertEqual(self.mend(), (0, ""))
+                walk.assert_called_once()
+                self.assertEqual(walk.call_args.kwargs["timeout"], collab.MEND_SECONDS)
+                self.assertEqual(Path(walk.call_args.kwargs["env"]["GIT_SHALLOW_FILE"]).name, "shallow")
+            self.assertEqual((self.clone / ".git" / "shallow").read_text(), before)
+
+    def test_a_whole_clone_is_not_walked_at_all(self):
+        with patch.object(collab.subprocess, "run", wraps=subprocess.run) as ran:
+            self.assertEqual(self.mend(), (0, ""))
+        self.assertEqual([call.args[0][3:5] for call in ran.call_args_list],
+                         [["rev-parse", "--git-path"]])
+        self.assertEqual(self.mend(self.root / "nowhere"), (0, ""))   # Not a repository.
+        # Nor is a clone whose file names no commit.
+        (self.clone / ".git" / "shallow").write_text("\n")
+        with patch.object(collab.subprocess, "run", wraps=subprocess.run) as ran:
+            self.assertEqual(self.mend(), (0, ""))
+        self.assertEqual(len(ran.call_args_list), 1)
+
+    def test_ship_mends_before_it_asks_what_the_branch_changes(self):
+        source = Path(collab.__file__).read_text(encoding="utf-8")
+        ship = source[source.index("def ship_task("):]
+        ship = ship[:ship.index("\ndef ", 1)]
+        self.assertLess(ship.index("fetch_main(root)"), ship.index("mend_cut_history(root)"))
+        self.assertLess(ship.index("mend_cut_history(root)"), ship.index('"origin/main...HEAD"'))
+        self.assertLess(ship.index("mend_cut_history(root)"), ship.index("ship_errors(root, pr, branch)"))
+        start = source[source.index("def start_task("):]
+        start = start[:start.index("\ndef ", 1)]
+        self.assertLess(start.index("refresh_repository(root"), start.index("mend_cut_history(root)"))
+        self.assertLess(start.index("mend_cut_history(root)"), start.index('"worktree", "add"'))
 
 
 class ShipTests(unittest.TestCase):

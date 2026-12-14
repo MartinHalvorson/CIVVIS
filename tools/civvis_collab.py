@@ -2080,6 +2080,114 @@ def ship_pr_errors(pr: Dict[str, Any], branch: str) -> List[str]:
     return errors
 
 
+def ship_policy_errors(repo: Path, pr: Dict[str, Any]) -> List[str]:
+    """What the required check would refuse about this pull request as a
+    finished one, as far as this worktree can know it.
+
+    ★ THE REQUIRED CHECK'S OWN QUESTIONS, ASKED BEFORE THE PULL REQUEST IS
+    MARKED READY AND NOT A MINUTE AND A HALF AFTER. `ship` asked two things of
+    a description (every box ticked, a summary written) and left the rest to
+    `collaboration-policy`: a description that names somebody, a changed path
+    nobody claimed, an ownership field left as its placeholder, a machine or
+    agent that is not the branch's. Each of those was then a red required
+    check on a pull request already marked ready, a `ship` that had exited on
+    it, a log to read, and the whole thing started again. On 2026-12-14 that
+    was #7500: one link in its description spelled the repository's owner,
+    the check said so 80 s after the push, and `ship` was gone.
+
+    It is the same function the check calls (`validate_pr`), so the two cannot
+    come to disagree, with what is in this worktree for what the check reads
+    from GitHub: the paths this branch changes since it left `main`, and its
+    commits' subjects. Asked as a pull request that is ready, because that is
+    what `ship` is about to make it.
+
+    What the check knows and this does not is left to the check: the other
+    open pull requests' lines (the overlap rule), and who GitHub would credit
+    for the commits.
+    """
+    files = git(repo, "diff", "--name-only", "-M", "origin/main...HEAD").splitlines()
+    subjects = git(repo, "log", "--format=%s", "origin/main..HEAD").splitlines()
+    return validate_pr(
+        {**pr, "isDraft": False},
+        files=[name for name in files if name],
+        commit_subjects=[subject for subject in subjects if subject],
+    )
+
+
+#: `tools/overwrite_guard.py`'s exit code for a pull request that deletes
+#: recent work without saying so. Any other code that is not zero is the guard
+#: unable to judge, which is its check's to report and not a refusal here.
+OVERWRITE_REFUSED = 1
+
+#: One refusal as the guard prints it for the check's log.
+OVERWRITE_SAID = re.compile(r"^::error title=overwrite-guard::(.+)$", re.MULTILINE)
+
+#: The longest `ship` waits for the guard. It answers in a tenth of a second
+#: on a whole clone; a clone that has to fetch what it blames takes longer.
+OVERWRITE_SECONDS = 120.0
+
+
+def ship_overwrite_errors(repo: Path, pr: Dict[str, Any]) -> List[str]:
+    """What the `overwrite-guard` check would refuse about this branch.
+
+    ★ THE OTHER REQUIRED CHECK THAT ONLY READS WHAT IS ALREADY HERE. The guard
+    refuses a pull request that deletes 25 lines another pull request merged
+    in the last week unless the description says `Supersedes: #N`. It needs
+    the branch, `main` and the description, all of which this worktree has,
+    and it answers in a tenth of a second; `ship` used to mark the pull
+    request ready and let the check say it half a minute later, by which time
+    `ship` was waiting on a pull request that could not merge. From
+    2026-12-13 00:00 UTC to 2026-12-14 05:00, 13 branches met that check red.
+
+    `main`'s copy of the guard is what runs, as in the check's workflow: an
+    old branch may carry an older guard, and no branch chooses its own judge.
+    It is read with `git show` and run from a directory of its own, with the
+    description in a file beside it.
+
+    A guard that cannot be read or cannot judge is no refusal here. Its check
+    still runs, and a `ship` that stopped because the asking failed would be
+    worse than one that did not ask.
+    """
+    source = run(
+        ("git", "-C", str(repo), "show", f"origin/{DEFAULT_BRANCH}:tools/overwrite_guard.py"),
+        check=False,
+    )
+    if source.returncode or not (source.stdout or "").strip():
+        return []
+    with tempfile.TemporaryDirectory(prefix="civvis-ship-guard-") as raw:
+        tool = Path(raw) / "overwrite_guard.py"
+        tool.write_text(source.stdout, encoding="utf-8")
+        described = Path(raw) / "description.txt"
+        described.write_text(str(pr.get("body") or ""), encoding="utf-8")
+        verdict = run(
+            (sys.executable, str(tool), "--base", f"origin/{DEFAULT_BRANCH}",
+             "--head", "HEAD", "--body-file", str(described)),
+            cwd=repo, check=False, timeout=OVERWRITE_SECONDS,
+        )
+    if verdict.returncode != OVERWRITE_REFUSED:
+        if verdict.returncode:
+            print(
+                f"the overwrite guard could not be asked here (exit {verdict.returncode}); "
+                "its check on the pull request will say",
+                file=sys.stderr, flush=True,
+            )
+        return []
+    said = [line.strip() for line in OVERWRITE_SAID.findall(verdict.stdout or "")]
+    if not said:
+        said = ["deletes recent work from another pull request without saying so "
+                "(run `python3 tools/overwrite_guard.py --body-file <description>` to see which)"]
+    return [f"the overwrite guard refuses this: {line}" for line in said]
+
+
+def ship_errors(repo: Path, pr: Dict[str, Any], branch: str) -> List[str]:
+    """Every reason `ship` will not take this pull request further, each once."""
+    errors = ship_pr_errors(pr, branch)
+    for error in (*ship_policy_errors(repo, pr), *ship_overwrite_errors(repo, pr)):
+        if error not in errors:
+            errors.append(error)
+    return errors
+
+
 def ref_contains(repo: Path, ancestor: str, descendant: str = "HEAD") -> bool:
     return run(
         ("git", "-C", str(repo), "merge-base", "--is-ancestor", ancestor, descendant),
@@ -2130,10 +2238,73 @@ def recent_ready_predecessor(
         return False
 
 
+#: The one request that says when a pull request was last marked ready for
+#: review. `gh pr list` and `gh pr view` do not carry it.
+READY_SINCE_QUERY = (
+    "query($owner:String!,$name:String!,$number:Int!){"
+    "repository(owner:$owner,name:$name){pullRequest(number:$number){"
+    "timelineItems(itemTypes:[READY_FOR_REVIEW_EVENT],last:1){"
+    "nodes{... on ReadyForReviewEvent{createdAt}}}}}}"
+)
+
+
+def ready_since(number: int, *, cwd: Optional[Path] = None) -> Optional[str]:
+    """When pull request `number` was last marked ready, or ``None``.
+
+    ``None`` is every case in which that is not known: the request failed,
+    the pull request was opened ready and so has no such event, or GitHub has
+    not yet published the event for a transition made a moment ago. The
+    caller then falls back to the rule that needs no time (`ready_first`).
+    """
+    owner, _, name = REPOSITORY.partition("/")
+    try:
+        answer = gh_json(
+            ("api", "graphql", "-f", "query=" + READY_SINCE_QUERY,
+             "-f", "owner=" + owner, "-f", "name=" + name, "-F", f"number={number}"),
+            cwd=cwd,
+        )
+        nodes = answer["data"]["repository"]["pullRequest"]["timelineItems"]["nodes"]
+        return str(nodes[-1]["createdAt"]) if nodes else None
+    except (CommandError, KeyError, IndexError, TypeError, ValueError):
+        return None
+
+
+def ready_first(pr: Dict[str, Any], other: Dict[str, Any]) -> bool:
+    """Whether `other` was marked ready no later than `pr`, as far as is known.
+
+    ★ A LOWER NUMBER IS NOT AN EARLIER TURN. A pull request gets its number
+    when its task starts, as a draft, and may be marked ready hours later.
+    Read as a queue by number, a gene pull request that had been ready and
+    green since 15:10 on 2026-12-13 (#7378) stood aside for five older
+    numbers that were marked ready at 15:07, 15:10, 15:29, 15:34 and 16:04,
+    each of which then ran its own gate, and merged at 16:33: 83 minutes for
+    one that asked for nothing. Over the 114 gene pull requests merged from
+    2026-12-06 to 12-14, nine waited that way, about 190 minutes between them.
+
+    The turn was built so that a pull request which is ready cannot be passed
+    again and again by ones that came later (`older_registry_turn`). An older
+    number that was marked ready afterwards is one that came later.
+
+    Both times must be known for the answer to be no. With either missing
+    (`ready_since`) the number alone decides, as it did before. Two marked
+    ready in the same second go by number too.
+
+    The number is still required, and that is what lets this rule and the
+    one before it run side by side: a `ship` from before this change waits
+    for every older number, this one waits for an older number that was
+    also ready first, so no two pull requests can each be waiting for the
+    other. (Ordering by the time alone would be the fairer queue, and with an
+    older `ship` in the fleet two of them could wait for each other until the
+    45 minutes ran out.)
+    """
+    mine, theirs = pr.get("readySince"), other.get("readySince")
+    return not (mine and theirs) or str(theirs) <= str(mine)
+
+
 def older_registry_turn(
     pr: Dict[str, Any], candidates: Sequence[Dict[str, Any]], *, now: dt.datetime
 ) -> Optional[int]:
-    """Oldest recently active, ready registry writer with no failed gate.
+    """Oldest recently active registry writer that was ready first, gate not failed.
 
     Missing/pending checks include the short interval after a push. Failed or
     cancelled heads must recover before taking a turn; stale/abandoned ready
@@ -2146,6 +2317,8 @@ def older_registry_turn(
     for other in candidates:
         number = int(other["number"])
         if not recent_ready_predecessor(pr, other, now) or not writes_registry(other):
+            continue
+        if not ready_first(pr, other):
             continue
         state, _ = required_check_state(other.get("statusCheckRollup") or [])
         if state in {"pending", "success"}:
@@ -2183,14 +2356,37 @@ def registry_turn_blocker(
             if other_head not in registry_heads:
                 registry_heads[other_head] = writes_registry(details)
             if registry_heads[other_head]:
+                # Asked again only when the pull request has changed: going
+                # back to draft and ready again moves the time, and moves
+                # `updatedAt` with it.
+                seen = (int(other["number"]), str(other.get("updatedAt") or ""))
+                readied = cache.setdefault("readied", {})
+                if seen not in readied:
+                    readied[seen] = ready_since(seen[0], cwd=repo)
                 candidates.append(dict(other, files=[{"path": REGISTRY_PATH}],
-                                       statusCheckRollup=details.get("statusCheckRollup") or []))
+                                       statusCheckRollup=details.get("statusCheckRollup") or [],
+                                       readySince=readied[seen]))
+        if candidates and not cache.get("own_ready"):
+            # Not kept while unknown: `ship` marked this pull request ready a
+            # moment ago, and GitHub publishes the event a little later.
+            cache["own_ready"] = ready_since(int(pr["number"]), cwd=repo)
         cache["candidates"] = candidates
         cache["expires"] = time.monotonic() + REGISTRY_TURN_POLL_SECONDS
-    return older_registry_turn(
-        dict(pr, files=[{"path": REGISTRY_PATH}]), cache["candidates"],
-        now=dt.datetime.now(dt.timezone.utc)
-    )
+    own = dict(pr, files=[{"path": REGISTRY_PATH}], readySince=cache.get("own_ready"))
+    now = dt.datetime.now(dt.timezone.utc)
+    blocker = older_registry_turn(own, cache["candidates"], now=now)
+    if blocker is None:
+        # Said once for each, and only where the answer is new: by number
+        # alone this `ship` would be waiting for it.
+        by_number = older_registry_turn(dict(own, readySince=None), cache["candidates"],
+                                        now=now)
+        said = cache.setdefault("passed", set())
+        if by_number is not None and by_number not in said:
+            said.add(by_number)
+            print(f"not waiting for registry PR #{by_number}: it has the older number "
+                  f"but was marked ready after this one (which was ready at "
+                  f"{own['readySince']})")
+    return blocker
 
 
 def pr_merge_sha(pr: Dict[str, Any]) -> str:
@@ -3134,6 +3330,7 @@ def ship_task(args: argparse.Namespace) -> int:
 
     install_push_guard(root)
     fetch_main(root)
+    mend_cut_history(root)
     if run(
         ("git", "-C", str(root), "diff", "--quiet", "origin/main...HEAD"),
         check=False,
@@ -3141,7 +3338,7 @@ def ship_task(args: argparse.Namespace) -> int:
         raise CommandError("the task has no file changes relative to main")
 
     pr = current_pr(root)
-    errors = ship_pr_errors(pr, branch)
+    errors = ship_errors(root, pr, branch)
     if errors:
         raise CommandError("; ".join(errors))
 
@@ -3215,7 +3412,7 @@ def ship_task(args: argparse.Namespace) -> int:
         )
         if (finished := finish_merged(pr)) is not None:
             return finished
-        errors = ship_pr_errors(pr, branch)
+        errors = ship_errors(root, pr, branch)
         if errors:
             raise CommandError("; ".join(errors))
         if pr.get("isDraft"):
@@ -3652,6 +3849,120 @@ def fetch_main(repo: Path) -> None:
     raise last_error
 
 
+#: The longest the walk of `main`'s whole history may take before the mending
+#: gives up for this time. It takes a quarter of a second on 7,600 commits.
+MEND_SECONDS = 120.0
+
+
+def mend_cut_history(repo: Path) -> int:
+    """Make `main`'s whole history visible again in a clone that still holds
+    it; the number of cuts removed.
+
+    ★ ONE FETCH WITH `--depth` OF A COMMIT ALREADY ON `main` CUTS THE WHOLE
+    CLONE'S HISTORY THERE, WITHOUT A WORD. Git writes the commit into the
+    clone's `shallow` file and from then on treats it as having no parents,
+    for every worktree that shares the clone: `git log`, `blame` and
+    `merge-base` stop at it. Nothing is deleted and nothing says so. On
+    2026-12-14 the clone the engineers of one computer share showed 86 of
+    `main`'s 7,627 commits, cut at eight commits over a day and a half (the
+    gate's workflows fetch source revisions that way, rightly, in a clone
+    made for one run; done in a clone people work in it is this). Blame gave
+    every older line to the newest cut, so the overwrite guard run there
+    refused 41 of the last 150 merged pull requests, and a branch started
+    before the cut has no merge base with `main` at all.
+
+    Mended only when it costs nothing and cannot be wrong:
+
+    - the walk of `origin/main` with the `shallow` file ignored
+      (`GIT_SHALLOW_FILE` names an empty one) finds every commit, tree and
+      file on disk. A clone that is shallow because somebody made it so has
+      objects missing, and is left exactly as it is;
+    - only the entries that lie on `main`'s own history are removed. An entry
+      for another branch's tip (a pull request fetched one commit deep) stays;
+    - the file is replaced the way Git replaces it: written as `shallow.lock`,
+      which must not exist, and renamed over. If Git holds that lock now, the
+      mending waits for the next `start` or `ship`.
+
+    Nothing is fetched. `git fetch --unshallow` would mend it too, by
+    downloading the history that is already there.
+    """
+    named = git(repo, "rev-parse", "--git-path", "shallow", check=False)
+    if not named:
+        return 0
+    shallow = Path(named) if Path(named).is_absolute() else Path(repo) / named
+    try:
+        cuts = shallow.read_text(encoding="utf-8").split()
+    except OSError:
+        return 0
+    if not cuts:
+        return 0
+    main = f"origin/{DEFAULT_BRANCH}"
+    with tempfile.TemporaryDirectory(prefix="civvis-mend-") as raw:
+        nothing = Path(raw) / "shallow"
+        nothing.write_text("", encoding="utf-8")
+        try:
+            walk = subprocess.run(
+                ["git", "-C", str(repo), "rev-list", "--objects", "--missing=print", main],
+                env={**os.environ, "GIT_SHALLOW_FILE": str(nothing)},
+                capture_output=True, text=True, check=False, timeout=MEND_SECONDS,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            return 0
+    if walk.returncode:
+        return 0
+    seen = walk.stdout.split("\n")
+    if any(line.startswith("?") for line in seen):
+        return 0  # Shallow on purpose: the history is not here to show.
+    on_main = {line for line in seen if len(line) == 40}  # Commits have no path after them.
+    mine = [cut for cut in cuts if cut in on_main]
+    if not mine:
+        return 0
+    lock = shallow.with_name("shallow.lock")
+    try:
+        held = os.open(lock, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+    except OSError:
+        return 0
+    try:
+        try:
+            now = shallow.read_text(encoding="utf-8").split()
+        except OSError:
+            now = []
+        kept = [cut for cut in now if cut not in on_main]
+        removed = len(now) - len(kept)
+        if not removed:
+            os.close(held)
+            held = -1
+            os.unlink(lock)
+            return 0
+        if kept:
+            os.write(held, ("\n".join(kept) + "\n").encode("utf-8"))
+            os.fsync(held)
+            os.close(held)
+            held = -1
+            os.replace(lock, shallow)
+        else:
+            # No entry left is a clone that is not shallow, which has no file.
+            os.close(held)
+            held = -1
+            os.unlink(shallow)
+            os.unlink(lock)
+    finally:
+        if held >= 0:
+            os.close(held)
+            try:
+                os.unlink(lock)
+            except OSError:
+                pass
+    print(
+        f"this clone's history of {DEFAULT_BRANCH} was cut at {removed} "
+        f"commit{'s' if removed != 1 else ''} (a fetch with --depth of a commit already on "
+        f"{DEFAULT_BRANCH} does that to every worktree of a clone); all of it was still on "
+        f"disk, and it is whole again: {len(on_main):,} commits. "
+        f"Do not fetch with --depth in a clone you work in."
+    )
+    return removed
+
+
 def common_git_dir(repo: Path) -> Path:
     raw = Path(git(repo, "rev-parse", "--git-common-dir"))
     return raw.resolve() if raw.is_absolute() else (repo / raw).resolve()
@@ -3924,6 +4235,7 @@ def start_task(args: argparse.Namespace) -> int:
         raise StartSyncError(
             "cannot start from a synchronized origin/main: " + str(failure)
         )
+    mend_cut_history(root)
     # Every managed service, not the two that existed when this line was
     # written: a host bootstrapped before a service was added never got it, and
     # the ladder keeper was missing from a Civilization VI seat for that reason.
