@@ -136,8 +136,12 @@ impl Game {
     /// and the host showed one each. A tied remainder goes to the greater
     /// Pressure, then to a faith ahead of the religionless row.
     fn city_row_followers(&self, city: &City, row: Option<&str>) -> i32 {
-        let pop = city.pop.max(0);
         let total = self.city_total_pressure(city);
+        self.city_row_followers_with_total(city, row, total)
+    }
+
+    fn city_row_followers_with_total(&self, city: &City, row: Option<&str>, total: f64) -> i32 {
+        let pop = city.pop.max(0);
         if pop == 0 || total <= f64::EPSILON {
             return 0;
         }
@@ -197,38 +201,47 @@ impl Game {
     /// quotas rise with Pressure and a remainder seat never lifts a row past
     /// one with a larger quota.
     pub fn city_religion<'a>(&self, city: &'a City) -> Option<&'a str> {
-        let total = self.city_total_pressure(city);
+        if city.pressure.is_empty() {
+            return None;
+        }
+        // Single pass in `BTreeMap` key order preserves exact float summation
+        // and breaks tied Pressure in favor of the earlier (smaller) faith name.
+        let mut pressure_sum = 0.0;
+        let mut best: Option<(&'a str, f64)> = None;
+        for (name, &value) in &city.pressure {
+            if value > 0.0 {
+                pressure_sum += value;
+                if best.is_none_or(|(_, best_pressure)| value > best_pressure) {
+                    best = Some((name.as_str(), value));
+                }
+            }
+        }
+        let (name, pressure) = best?;
+        let total = pressure_sum + city.atheist_pressure.max(0.0);
         if total <= f64::EPSILON {
             return None;
         }
-        let (name, pressure) = city
-            .pressure
-            .iter()
-            .filter(|(_, v)| **v > 0.0)
-            // The faiths' names are compared only on tied Pressure: `then`
-            // compared them for every pair.
-            .max_by(|a, b| a.1.partial_cmp(b.1).unwrap().then_with(|| b.0.cmp(a.0)))?;
         let pop = city.pop.max(0);
         if pop == 0 {
             // No Citizens to seat: keep the Pressure share reading.
-            return (*pressure * 2.0 > total).then_some(name.as_str());
+            return (pressure * 2.0 > total).then_some(name);
         }
         // The whole part of the quota settles most cities without seating
         // anyone: already past half, or unable to reach half with one more.
-        let whole = (pop as f64 * *pressure / total).floor() as i32;
+        let whole = (pop as f64 * pressure / total).floor() as i32;
         if whole * 2 > pop {
-            return Some(name.as_str());
+            return Some(name);
         }
         if (whole + 1) * 2 < pop {
             return None;
         }
-        let followers = self.city_row_followers(city, Some(name.as_str()));
+        let followers = self.city_row_followers_with_total(city, Some(name), total);
         if followers * 2 > pop {
-            return Some(name.as_str());
+            return Some(name);
         }
-        let tied_and_out_pressed =
-            city.atheist_pressure > *pressure && self.city_row_followers(city, None) == followers;
-        (followers * 2 == pop && !tied_and_out_pressed).then_some(name.as_str())
+        let tied_and_out_pressed = city.atheist_pressure > pressure
+            && self.city_row_followers_with_total(city, None, total) == followers;
+        (followers * 2 == pop && !tied_and_out_pressed).then_some(name)
     }
 
     pub(super) fn religion_founder(&self, religion: &str) -> Option<usize> {
@@ -238,21 +251,15 @@ impl Game {
             .map(|p| p.id)
     }
 
-    pub(super) fn religion_belief_effect(
-        &self,
-        religion: &str,
-        effect: impl crate::effect_map::EffectKey,
-    ) -> f64 {
-        // See `pantheon_effect`: absent from the index is zero, and present
-        // comes back interned.
-        let Some((&effect, _)) = self.rules.effect_index.beliefs.get_key_value(effect) else {
-            return 0.0;
-        };
+    fn religion_belief_effect_interned(&self, religion: &str, effect: Name) -> f64 {
         let Some(founder) = self.religion_founder(religion) else {
             return 0.0;
         };
-        self.players[founder]
-            .religion_beliefs
+        let beliefs = &self.players[founder].religion_beliefs;
+        if beliefs.is_empty() {
+            return 0.0;
+        }
+        beliefs
             .iter()
             .filter_map(|belief| {
                 self.rules
@@ -267,13 +274,32 @@ impl Game {
             .sum()
     }
 
+    pub(super) fn religion_belief_effect(
+        &self,
+        religion: &str,
+        effect: impl crate::effect_map::EffectKey,
+    ) -> f64 {
+        // See `pantheon_effect`: absent from the index is zero, and present
+        // comes back interned.
+        let Some((&effect, _)) = self.rules.effect_index.beliefs.get_key_value(effect) else {
+            return 0.0;
+        };
+        self.religion_belief_effect_interned(religion, effect)
+    }
+
     pub(super) fn city_religion_belief_effect(
         &self,
         city: &City,
         effect: impl crate::effect_map::EffectKey,
     ) -> f64 {
+        if city.pressure.is_empty() {
+            return 0.0;
+        }
+        let Some((&effect, _)) = self.rules.effect_index.beliefs.get_key_value(effect) else {
+            return 0.0;
+        };
         self.city_religion(city)
-            .map(|religion| self.religion_belief_effect(religion, effect))
+            .map(|religion| self.religion_belief_effect_interned(religion, effect))
             .unwrap_or(0.0)
     }
 

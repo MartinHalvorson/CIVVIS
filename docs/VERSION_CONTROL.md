@@ -484,6 +484,17 @@ required checks are pending or successful and whose GitHub activity is within
 their turn. Other files do not join this queue. This includes registry metadata
 edits because they share the same contended file.
 
+Older means both things: the lower number, and marked ready first. A pull
+request gets its number when its task starts and may be marked ready hours
+later, so the number alone made a pull request that was ready and green wait
+for every older draft that became ready after it, and for the gate each of
+them then ran: 83 minutes for #7378 on 2026-12-13, behind five. `ship` asks
+GitHub when each was marked ready and does not wait for one that came later,
+and says so once. When a time cannot be read, the number decides as before.
+The number is still part of the rule so that this `ship` and an earlier one
+can never each be waiting for the other (`ready_first` in
+`tools/civvis_collab.py`).
+
 Waiting preserves the task head and CI, and suspends an already armed
 auto-merge request until its turn arrives. Registry membership is cached by
 head; older PR status is refreshed once a minute. This courtesy applies to

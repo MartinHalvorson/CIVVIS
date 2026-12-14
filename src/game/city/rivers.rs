@@ -68,14 +68,6 @@ impl Game {
         }
     }
 
-    pub(in crate::game) fn river_edges_at(&self, position: Pos) -> BTreeSet<(Pos, Pos)> {
-        self.nbrs(position)
-            .into_iter()
-            .filter(|neighbor| self.map.has_river_edge(position, *neighbor))
-            .map(|neighbor| Self::canonical_river_edge(position, neighbor))
-            .collect()
-    }
-
     /// River segments meet at the vertices of their shared hex edges. The
     /// generated map stores only edge masks, so recovering this connected
     /// component is the save-compatible equivalent of Civ VI's named river
@@ -87,7 +79,7 @@ impl Game {
         let mut component = BTreeSet::from([origin]);
         let mut frontier = VecDeque::from([origin]);
         while let Some((a, b)) = frontier.pop_front() {
-            let b_neighbors: BTreeSet<Pos> = self.nbrs(b).into_iter().collect();
+            let b_neighbors = self.nbrs(b);
             for common in self
                 .nbrs(a)
                 .into_iter()
@@ -110,41 +102,60 @@ impl Game {
         &self,
         component: &BTreeSet<(Pos, Pos)>,
     ) -> bool {
-        self.map.tiles.iter().any(|(position, tile)| {
-            let is_dam = tile
-                .district
-                .is_some_and(|district| self.district_is_family(district, crate::name!("dam")))
-                || tile.district_foundation.as_ref().is_some_and(|foundation| {
-                    self.district_is_family(foundation.district, crate::name!("dam"))
-                });
-            is_dam
-                && self
-                    .river_edges_at(*position)
-                    .iter()
-                    .any(|edge| component.contains(edge))
-        })
+        let dam = crate::name!("dam");
+        let tile_is_dam = |position: Pos| {
+            self.map.get(position).is_some_and(|tile| {
+                tile.district
+                    .is_some_and(|district| self.district_is_family(district, dam))
+                    || tile
+                        .district_foundation
+                        .as_ref()
+                        .is_some_and(|foundation| self.district_is_family(foundation.district, dam))
+            })
+        };
+        // A tile has a river edge in `component` if and only if it is one of
+        // the two endpoints of an active river edge in `component`. Checking
+        // those endpoints directly avoids scanning every tile on the map.
+        component
+            .iter()
+            .any(|&(a, b)| self.map.has_river_edge(a, b) && (tile_is_dam(a) || tile_is_dam(b)))
     }
 
     /// A Dam needs two edges belonging to the same river, and that river is
     /// reserved as soon as another Dam foundation is placed anywhere on it.
     pub(in crate::game) fn dam_has_available_river(&self, position: Pos) -> bool {
-        let incident = self.river_edges_at(position);
+        let Some(tile) = self.map.get(position) else {
+            return false;
+        };
+        if tile.river_edges.iter().filter(|&&present| present).count() < 2 {
+            return false;
+        }
+        let mut incident = [((0, 0), (0, 0)); 6];
+        let mut incident_len = 0usize;
+        for neighbor in self.nbrs(position) {
+            if self.map.has_river_edge(position, neighbor) {
+                incident[incident_len] = Self::canonical_river_edge(position, neighbor);
+                incident_len += 1;
+            }
+        }
+        let incident = &incident[..incident_len];
+        if incident.len() < 2 {
+            return false;
+        }
         let mut examined = BTreeSet::new();
-        for origin in incident.iter().copied() {
+        for &origin in incident {
             if examined.contains(&origin) {
                 continue;
             }
             let component = self.river_component(origin);
-            examined.extend(component.iter().copied());
-            if incident
+            let matching = incident
                 .iter()
                 .filter(|edge| component.contains(edge))
-                .count()
-                >= 2
-                && !self.river_component_has_dam(&component)
-            {
+                .count();
+            if matching >= 2 && !self.river_component_has_dam(&component) {
                 return true;
             }
+            examined.extend(component.iter().copied());
         }
         false
     }

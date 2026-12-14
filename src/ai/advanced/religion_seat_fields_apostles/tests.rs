@@ -67,7 +67,7 @@ fn corps_budget(delegated: bool, enabled: bool) -> (Game, AdvancedAi) {
     }
     assert_eq!(
         g.unit_purchase_cost(0, home, "missionary", "faith"),
-        Some(200.0)
+        Some(150.0)
     );
     assert_eq!(
         g.unit_purchase_cost(0, home, "apostle", "faith"),
@@ -112,7 +112,7 @@ fn the_managed_corps_still_buys_for_a_converted_home_city() {
         .insert("Hinduism".into(), 500.0);
     crate::ai::Ai::take_turn(&mut ai, &mut g, 0);
     assert!(bought_corps_unit(&g, "missionary"));
-    assert_eq!(g.players[0].faith, 100.0);
+    assert_eq!(g.players[0].faith, 150.0);
 }
 
 #[test]

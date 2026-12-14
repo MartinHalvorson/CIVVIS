@@ -3347,16 +3347,25 @@ fn a_founding_is_priced_on_the_ground_the_settler_stood_on() {
     candidates.sort_unstable();
     let start = candidates[0];
     let settler = game.spawn_test_unit("settler", 0, start);
+    let mut live = AdvancedAi::new();
+    live.enable_live_bridge();
+    // Pick a foundable plot the deployed genome will actually found on rather
+    // than walk off for a higher-ranked neighbour (e.g. a nearby site reranked
+    // by `campus-adjacency-threshold-2`).
     let site = candidates
         .into_iter()
         .find(|p| {
             game.units.get_mut(&settler).unwrap().pos = *p;
-            game.can_found_city(settler)
+            if !game.can_found_city(settler) {
+                return false;
+            }
+            let current_value = live.settle_value(&game, 0, *p);
+            !live
+                .best_reachable_settle_site_except(&game, 0, settler, 2, None)
+                .is_some_and(|(best, value)| best != *p && value > current_value + 3.0)
         })
-        .expect("the fixture map offers foundable ground");
+        .expect("the fixture map offers foundable ground the live seat settles in place");
     game.units.get_mut(&settler).unwrap().pos = site;
-    let mut live = AdvancedAi::new();
-    live.enable_live_bridge();
     let before = live.settle_value(&game, 0, site);
     let journal = crate::reasoning::Journal::recording();
     live.attach_journal(journal.handle());

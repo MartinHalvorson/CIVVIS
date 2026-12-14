@@ -3566,28 +3566,31 @@ impl Game {
         Ok(())
     }
 
+    /// `GlobalParameters.PURCHASE_DIVISOR = 5`: unit purchases round down to
+    /// a multiple of five after conversion and discounts.
+    pub(super) fn round_purchase_cost(cost: f64) -> f64 {
+        (cost / 5.0 + 1e-9).floor() * 5.0
+    }
+
+    #[cfg(test)]
     pub(super) fn rock_band_purchase_cost(&self, pid: usize) -> f64 {
-        self.game_speed.scale(
-            self.rules.units["rock_band"].cost
-                + 100.0
-                    * self.players[pid]
-                        .counters
-                        .get("purchased:rock_band")
-                        .copied()
-                        .unwrap_or(0) as f64,
-        )
+        let base = self.item_cost_for(
+            pid,
+            &Item::Unit {
+                unit: crate::name!("rock_band"),
+            },
+        );
+        Self::round_purchase_cost(base * 2.0)
     }
 
     pub(crate) fn naturalist_purchase_cost(&self, pid: usize) -> f64 {
-        self.game_speed.scale(
-            self.rules.units["naturalist"].cost
-                + 100.0
-                    * self.players[pid]
-                        .counters
-                        .get("purchased:naturalist")
-                        .copied()
-                        .unwrap_or(0) as f64,
-        )
+        let base = self.item_cost_for(
+            pid,
+            &Item::Unit {
+                unit: crate::name!("naturalist"),
+            },
+        );
+        Self::round_purchase_cost(base * 2.0)
     }
 
     /// Firaxis buys ordinary land-combat units into the City Center's combat
@@ -3830,21 +3833,27 @@ impl Game {
             purchase_discount -= self.policy_effect(pid, crate::name!("unit_purchase_cost_pct"));
         }
         if religious && currency == "faith" {
-            if let Some(religion) = self.city_religion(city) {
-                purchase_discount += self.religion_belief_effect(
-                    religion,
-                    crate::name!("religious_unit_faith_discount_pct"),
-                );
+            // `HOLY_ORDER_MISSIONARY_DISCOUNT_MODIFIER` and
+            // `HOLY_ORDER_APOSTLE_DISCOUNT_MODIFIER` target only Missionaries
+            // and Apostles, not Inquisitors or Gurus.
+            if matches!(unit, "missionary" | "apostle") {
+                if let Some(religion) = self.city_religion(city) {
+                    purchase_discount += self.religion_belief_effect(
+                        religion,
+                        crate::name!("religious_unit_faith_discount_pct"),
+                    );
+                }
             }
             if unit == "guru" {
                 purchase_discount +=
                     self.empire_wonder_effect(pid, crate::name!("guru_purchase_discount_pct"));
             }
         }
-        if currency == "faith"
-            && matches!(unit, "builder" | "settler")
-            && self.dedication_active(pid, "monumentality")
-        {
+        // `COMMEMORATION_INFRASTRUCTURE_BUILDER_DISCOUNT_MODIFIER` and
+        // `COMMEMORATION_INFRASTRUCTURE_SETTLER_DISCOUNT_MODIFIER` use
+        // `MODIFIER_PLAYER_CITIES_ADJUST_UNIT_PURCHASE_COST` (Amount = 30),
+        // discounting both Gold and Faith purchases.
+        if matches!(unit, "builder" | "settler") && self.dedication_active(pid, "monumentality") {
             purchase_discount += 30.0;
         }
         if self.grants_city_state_unique_bonus(pid, "Ngazargamu")
@@ -3872,17 +3881,9 @@ impl Game {
             purchase_discount += 20.0 * encampment_buildings;
         }
 
-        let (base_cost, multiplier) = if rock_band {
-            (self.rock_band_purchase_cost(pid), 1.0)
-        } else if naturalist {
-            (self.naturalist_purchase_cost(pid), 1.0)
-        } else {
-            let item = Item::Unit { unit: *unit_name };
-            (
-                self.item_cost_for(pid, &item),
-                if currency == "gold" { 4.0 } else { 2.0 },
-            )
-        };
+        let item = Item::Unit { unit: *unit_name };
+        let base_cost = self.item_cost_for(pid, &item);
+        let multiplier = if currency == "gold" { 4.0 } else { 2.0 };
         // Buying a formation pays for every constituent. Direct Production
         // instead uses the separate 150%/200% formation cost.
         let formation_multiplier = match formation {
@@ -3901,13 +3902,12 @@ impl Game {
                 cost *= 0.5;
             }
         }
-        // The purchase menu rounds the converted and discounted price
-        // down to five. A Trader costing 47 Production was offered for
-        // 185 Gold in civvis-t11-20261212T012206Z on turn 128. A native
-        // purchase quote has already returned above.
-        if matches!(unit, "trader" | "nihang") {
-            cost = (cost / 5.0 + 1e-9).floor() * 5.0;
-        }
+        // `GlobalParameters.PURCHASE_DIVISOR = 5`: the purchase menu rounds
+        // every converted and discounted unit price down to a multiple of
+        // five (e.g. Online Builders 100/105/115/120/130, Online Missionaries
+        // 70/80/85, Online Slinger 65, Online Trader 47 Prod -> 185 Gold). A
+        // native purchase quote has already returned above.
+        cost = Self::round_purchase_cost(cost);
         Some(cost)
     }
 

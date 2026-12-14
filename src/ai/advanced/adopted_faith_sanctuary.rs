@@ -259,18 +259,19 @@ impl AdvancedAi {
     /// A city that owns a Holy Site, queues one, or holds paid progress on one.
     fn sanctuary_district_investment(g: &Game, cid: u32) -> bool {
         let city = &g.cities[&cid];
-        let holy_site =
-            |district: &str| g.district_family(Name::new(district)).as_str() == "holy_site";
-        g.city_has_district_family(city, crate::name!("holy_site"))
+        let holy_site_name = crate::name!("holy_site");
+        let holy_site_str =
+            |district: &str| g.district_family(Name::new(district)) == holy_site_name;
+        g.city_has_district_family(city, holy_site_name)
             || city.queue.iter().any(|item| {
-                matches!(item, Item::District { district, .. } if holy_site(district.as_str()))
+                matches!(item, Item::District { district, .. } if g.district_family(*district) == holy_site_name)
             })
             || city.production_progress.iter().any(|(key, paid)| {
                 *paid > 0.0
                     && key
                         .strip_prefix("district:")
                         .and_then(|rest| rest.split(':').next())
-                        .is_some_and(holy_site)
+                        .is_some_and(holy_site_str)
             })
     }
 
@@ -392,6 +393,9 @@ impl AdvancedAi {
                 .filter(|cid| free(cid) && g.city_religion(&g.cities[cid]).is_none())
                 .collect();
         }
+        if eligible.is_empty() {
+            return None;
+        }
         // See `founder_wants_a_second_source`: under the gene a founder stops
         // at two sources, not at the first.
         let second_source = founded.is_some() && self.founder_wants_a_second_source(g, pid);
@@ -415,8 +419,10 @@ impl AdvancedAi {
                 return Some((*cid, item.clone()));
             }
         }
+        let shrine_name = crate::name!("shrine");
+        let holy_site_name = crate::name!("holy_site");
         let shrine = Item::Building {
-            building: crate::name!("shrine"),
+            building: shrine_name,
         };
         // `one-sanctuary`: ★★ THE SANCTUARY CHASED EVERY CONVERSION. The
         // shrine check above only counts cities that still hold the
@@ -429,28 +435,82 @@ impl AdvancedAi {
         let invested = |cid: u32| Self::sanctuary_district_investment(g, cid);
         let empire_invested =
             self.one_sanctuary && g.player_city_ids(pid).into_iter().any(invested);
+        let shrine_buildings: Vec<Name> = g
+            .rules
+            .buildings
+            .keys()
+            .copied()
+            .filter(|&b| g.building_is_family(b, shrine_name))
+            .collect();
+        let player = &g.players[pid];
+        let holy_site_districts: Vec<Name> = g
+            .rules
+            .districts
+            .iter()
+            .filter_map(|(&d, spec)| {
+                (g.district_family(d) == holy_site_name
+                    && spec.buildable
+                    && spec
+                        .unique_to
+                        .as_deref()
+                        .is_none_or(|civ| g.owns_civ_unique(pid, civ))
+                    && spec.tech.as_ref().is_none_or(|t| player.techs.contains(t))
+                    && spec
+                        .civic
+                        .as_ref()
+                        .is_none_or(|c| player.civics.contains(c)))
+                .then_some(d)
+            })
+            .collect();
         let mut best: Option<(f64, u32, Item)> = None;
         for cid in eligible {
-            let production = g.city_yields(cid).production.max(1.0);
-            for item in g
-                .producible_items(pid, cid)
-                .into_iter()
-                .filter(|item| Self::sanctuary_item(g, item))
-                .filter(|item| {
-                    !(empire_invested && matches!(item, Item::District { .. }) && !invested(cid))
-                })
-            {
+            let allow_district = !(empire_invested && !invested(cid));
+            let city = &g.cities[&cid];
+            let may_place_holy_site = allow_district
+                && !holy_site_districts.is_empty()
+                && (!g.host_district_sites.is_empty()
+                    || holy_site_districts.iter().any(|&d| {
+                        g.city_accepts_new_district_site(city, d)
+                            || city.owned_tiles.iter().any(|pos| {
+                                g.map.tiles[pos]
+                                    .district_foundation
+                                    .as_ref()
+                                    .is_some_and(|f| f.district == d)
+                            })
+                    }));
+            let mut consider = |item: Item, production: &mut Option<f64>| {
+                let prod =
+                    *production.get_or_insert_with(|| g.city_yields(cid).production.max(1.0));
                 let remaining = g.item_remaining_cost_for_city(pid, cid, &item)
                     + if matches!(item, Item::District { .. }) {
                         g.item_remaining_cost_for_city(pid, cid, &shrine)
                     } else {
                         0.0
                     };
-                let turns = remaining / production;
+                let turns = remaining / prod;
                 if best.as_ref().is_none_or(|(old, old_city, _)| {
                     turns.total_cmp(old).then(cid.cmp(old_city)).is_lt()
                 }) {
                     best = Some((turns, cid, item));
+                }
+            };
+            let mut production: Option<f64> = None;
+            if may_place_holy_site {
+                for item in g
+                    .producible_items(pid, cid)
+                    .into_iter()
+                    .filter(|item| Self::sanctuary_item(g, item))
+                {
+                    consider(item, &mut production);
+                }
+            } else {
+                // No Holy Site can be produced here: check only the shrine
+                // building family instead of enumerating the full city menu.
+                for &building in &shrine_buildings {
+                    let item = Item::Building { building };
+                    if g.can_produce(pid, cid, &item) {
+                        consider(item, &mut production);
+                    }
                 }
             }
         }

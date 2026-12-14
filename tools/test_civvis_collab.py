@@ -121,6 +121,7 @@ class RegistryTurnTests(unittest.TestCase):
         with mock.patch.object(collab, "git", return_value=collab.REGISTRY_PATH) as git, \
                 mock.patch.object(collab, "gh_json", side_effect=[
                     [older], {"files": older["files"], "statusCheckRollup": []}]) as gh, \
+                mock.patch.object(collab, "ready_since", return_value=None) as readied, \
                 mock.patch.object(collab.time, "monotonic", return_value=1), \
                 mock.patch.object(collab.dt, "datetime", wraps=collab.dt.datetime) as clock:
             clock.now.return_value = self.now
@@ -128,6 +129,177 @@ class RegistryTurnTests(unittest.TestCase):
             self.assertEqual(collab.registry_turn_blocker(Path("/repo"), own, cache), 8)
             git.assert_called_once()
             self.assertEqual(gh.call_count, 2)
+            # One poll asked when each of the two was marked ready, once.
+            self.assertEqual([call.args[0] for call in readied.call_args_list], [8, 20])
+
+    # --- A lower number is not an earlier turn (`ready_first`) ---
+
+    def readied(self, number, at, **changes):
+        return self.candidate(number, readySince=at, **changes)
+
+    def test_an_older_number_marked_ready_later_does_not_take_the_turn(self):
+        own = self.readied(20, "2026-11-05T09:30:00Z")
+        self.assertIsNone(self.choose([self.readied(8, "2026-11-05T09:40:00Z")], own))
+        self.assertEqual(self.choose([self.readied(8, "2026-11-05T09:20:00Z")], own), 8)
+        # The oldest of those that were ready first, whatever else is open.
+        self.assertEqual(self.choose([self.readied(8, "2026-11-05T09:40:00Z"),
+                                      self.readied(12, "2026-11-05T09:10:00Z"),
+                                      self.readied(15, "2026-11-05T09:20:00Z"),
+                                      self.readied(22, "2026-11-05T09:00:00Z")], own), 12)
+
+    def test_the_afternoon_it_was_measured_on(self):
+        # #7378, ready at 14:55 and green at 15:10, merged at 16:33 behind these.
+        own = self.readied(7378, "2026-12-13T14:55:37Z", updatedAt="2026-12-13T15:10:00Z")
+        older = [self.readied(number, at, updatedAt="2026-12-13T16:00:00Z")
+                 for number, at in (
+            (7330, "2026-12-13T15:07:56Z"), (7331, "2026-12-13T15:10:02Z"),
+            (7339, "2026-12-13T15:34:11Z"), (7352, "2026-12-13T15:29:40Z"),
+            (7362, "2026-12-13T16:04:51Z"))]
+        now = collab.dt.datetime(2026, 12, 13, 16, 5, tzinfo=collab.dt.timezone.utc)
+        self.assertIsNone(collab.older_registry_turn(own, older, now=now))
+        by_number = [dict(row, readySince=None) for row in older]
+        self.assertEqual(collab.older_registry_turn(own, by_number, now=now), 7330)
+
+    def test_a_time_that_is_not_known_leaves_the_number_to_decide(self):
+        later = "2026-11-05T09:40:00Z"
+        self.assertEqual(self.choose([self.readied(8, later)], self.readied(20, None)), 8)
+        self.assertEqual(self.choose([self.readied(8, None)],
+                                     self.readied(20, "2026-11-05T09:30:00Z")), 8)
+        self.assertEqual(self.choose([self.readied(8, "")], self.readied(20, "")), 8)
+        self.assertEqual(self.choose([self.readied(8, later)], self.readied(20, "")), 8)
+        self.assertEqual(self.choose([self.candidate(8)], self.candidate(20)), 8)
+
+    def test_two_marked_ready_in_the_same_second_go_by_number(self):
+        at = "2026-11-05T09:30:00Z"
+        self.assertEqual(self.choose([self.readied(8, at)], self.readied(20, at)), 8)
+        self.assertIsNone(self.choose([self.readied(20, at)], self.readied(8, at)))
+
+    def test_a_younger_number_is_never_waited_for_however_early_it_was_ready(self):
+        self.assertIsNone(self.choose([self.readied(22, "2026-11-05T08:00:00Z")],
+                                      self.readied(20, "2026-11-05T09:30:00Z")))
+
+    def test_no_two_ships_wait_for_each_other_old_rule_or_new(self):
+        times = (None, "2026-11-05T09:20:00Z", "2026-11-05T09:30:00Z", "2026-11-05T09:40:00Z")
+
+        def waits(pr, other, knows_the_time):
+            if not knows_the_time:      # A `ship` from before this rule.
+                pr, other = dict(pr, readySince=None), dict(other, readySince=None)
+            return self.choose([other], pr) is not None
+
+        for mine in times:
+            for theirs in times:
+                a, b = self.readied(8, mine), self.readied(20, theirs)
+                for a_new in (False, True):
+                    for b_new in (False, True):
+                        self.assertFalse(
+                            waits(a, b, a_new) and waits(b, a, b_new),
+                            (mine, theirs, a_new, b_new),
+                        )
+                # And somebody still goes second when both were ready in order.
+                if mine and theirs and mine <= theirs:
+                    self.assertTrue(waits(b, a, True))
+
+    def poll(self, own, rows, readied, cache=None, at=1.0):
+        """One `registry_turn_blocker` poll over `rows`; what it said."""
+        cache = {} if cache is None else cache
+        answers = [list(rows)] + [
+            {"files": row["files"], "statusCheckRollup": row.get("statusCheckRollup") or []}
+            for row in rows if int(row["number"]) < int(own["number"])]
+        said = io.StringIO()
+        with mock.patch.object(collab, "git", return_value=collab.REGISTRY_PATH), \
+                mock.patch.object(collab, "gh_json", side_effect=answers), \
+                mock.patch.object(collab, "ready_since", side_effect=readied) as asked, \
+                mock.patch.object(collab.time, "monotonic", return_value=at), \
+                mock.patch.object(collab.dt, "datetime", wraps=collab.dt.datetime) as clock, \
+                contextlib.redirect_stdout(said):
+            clock.now.return_value = self.now
+            blocker = collab.registry_turn_blocker(Path("/repo"), own, cache)
+        return blocker, said.getvalue(), [call.args[0] for call in asked.call_args_list], cache
+
+    def test_ship_asks_when_each_was_ready_and_says_whom_it_does_not_wait_for(self):
+        own = self.candidate(20, headRefOid="our-head")
+        older = self.candidate(8, headRefOid="older-head")
+        times = {8: "2026-11-05T09:40:00Z", 20: "2026-11-05T09:30:00Z"}
+        blocker, said, asked, cache = self.poll(own, [older], lambda n, **_: times[n])
+        self.assertIsNone(blocker)
+        self.assertEqual(asked, [8, 20])
+        self.assertIn("not waiting for registry PR #8", said)
+        self.assertIn("2026-11-05T09:30:00Z", said)
+        # The next poll, a minute on: nothing has changed, nothing is asked
+        # or said again.
+        blocker, said, asked, cache = self.poll(own, [older], lambda n, **_: times[n],
+                                                cache, at=100.0)
+        self.assertIsNone(blocker)
+        self.assertEqual((said, asked), ("", []))
+
+    def test_a_pull_request_that_changed_is_asked_about_again(self):
+        own = self.candidate(20, headRefOid="our-head")
+        older = self.candidate(8, headRefOid="older-head")
+        times = {8: "2026-11-05T09:40:00Z", 20: "2026-11-05T09:30:00Z"}
+        _, _, _, cache = self.poll(own, [older], lambda n, **_: times[n])
+        # Back to draft and ready again would be one way; any change asks.
+        times[8] = "2026-11-05T09:20:00Z"
+        moved = dict(older, updatedAt="2026-11-05T09:50:00Z")
+        blocker, said, asked, _ = self.poll(own, [moved], lambda n, **_: times[n],
+                                            cache, at=100.0)
+        self.assertEqual((blocker, asked, said), (8, [8], ""))
+
+    def test_its_own_time_is_asked_for_until_it_is_known(self):
+        own = self.candidate(20, headRefOid="our-head")
+        older = self.candidate(8, headRefOid="older-head")
+        times = {8: "2026-11-05T09:40:00Z", 20: None}
+        blocker, said, asked, cache = self.poll(own, [older], lambda n, **_: times[n])
+        self.assertEqual((blocker, asked, said), (8, [8, 20], ""))   # By number.
+        times[20] = "2026-11-05T09:30:00Z"
+        blocker, said, asked, cache = self.poll(own, [older], lambda n, **_: times[n],
+                                                cache, at=100.0)
+        self.assertIsNone(blocker)
+        self.assertEqual(asked, [20])
+        blocker, _, asked, _ = self.poll(own, [older], lambda n, **_: times[n],
+                                         cache, at=200.0)
+        self.assertEqual((blocker, asked), (None, []))
+
+    def test_nothing_is_asked_when_no_older_registry_writer_is_open(self):
+        own = self.candidate(20, headRefOid="our-head")
+        younger = self.candidate(22, headRefOid="younger-head")
+        blocker, said, asked, _ = self.poll(own, [younger], lambda n, **_: self.fail(n))
+        self.assertEqual((blocker, said, asked), (None, "", []))
+
+    def test_it_still_waits_and_says_nothing_when_another_was_ready_first(self):
+        own = self.candidate(20, headRefOid="our-head")
+        rows = [self.candidate(8, headRefOid="h8"), self.candidate(12, headRefOid="h12")]
+        times = {8: "2026-11-05T09:40:00Z", 12: "2026-11-05T09:10:00Z",
+                 20: "2026-11-05T09:30:00Z"}
+        blocker, said, _, _ = self.poll(own, rows, lambda n, **_: times[n])
+        self.assertEqual((blocker, said), (12, ""))
+
+    def test_when_a_pull_request_was_marked_ready_is_one_read(self):
+        def answer(nodes):
+            return {"data": {"repository": {"pullRequest": {"timelineItems": {"nodes": nodes}}}}}
+        with mock.patch.object(collab, "gh_json", return_value=answer(
+                [{"createdAt": "2026-12-13T14:55:37Z"}])) as gh:
+            self.assertEqual(collab.ready_since(7378, cwd=Path("/repo")),
+                             "2026-12-13T14:55:37Z")
+        args = gh.call_args.args[0]
+        owner, name = collab.REPOSITORY.split("/")
+        self.assertEqual(args[:2], ("api", "graphql"))
+        self.assertIn("query=" + collab.READY_SINCE_QUERY, args)
+        self.assertIn("owner=" + owner, args)
+        self.assertIn("name=" + name, args)
+        self.assertEqual(args[args.index("number=7378") - 1], "-F")   # A number, typed.
+        self.assertIn("READY_FOR_REVIEW_EVENT", collab.READY_SINCE_QUERY)
+        self.assertIn("last:1", collab.READY_SINCE_QUERY)
+        self.assertEqual(gh.call_args.kwargs, {"cwd": Path("/repo")})
+
+    def test_a_time_that_cannot_be_read_is_not_known(self):
+        def answer(nodes):
+            return {"data": {"repository": {"pullRequest": {"timelineItems": {"nodes": nodes}}}}}
+        for said in (answer([]), answer([{}]), {"data": {"repository": {"pullRequest": None}}},
+                     {"data": None}, None, []):
+            with mock.patch.object(collab, "gh_json", return_value=said):
+                self.assertIsNone(collab.ready_since(7), said)
+        with mock.patch.object(collab, "gh_json", side_effect=collab.CommandError("HTTP 502")):
+            self.assertIsNone(collab.ready_since(7))
 
 
 class ShipResumeTests(unittest.TestCase):
@@ -2387,14 +2559,28 @@ class AReadFromGitHubIsAskedAgain(unittest.TestCase):
                  and node.func.id == "gh_json"]
         self.assertGreaterEqual(len(calls), 10)
         reads = {("pr", "view"), ("pr", "list"), ("workflow", "list")}
+        asked_in_graphql = 0
         for call in calls:
             words = [node.value for node in ast.walk(call.args[0])
                      if isinstance(node, ast.Constant) and isinstance(node.value, str)]
             with self.subTest(line=call.lineno, words=words[:3]):
                 self.assertTrue(words[0] == "api" or tuple(words[:2]) in reads, words[:2])
+                fields = ("-f", "-F", "--field", "--raw-field", "graphql")
+                if words[:2] == ["api", "graphql"]:
+                    # A field makes `gh api` a POST, and GraphQL is always
+                    # one. It is a read when what it sends is a query, and
+                    # the query is a constant of the module that says so.
+                    asked_in_graphql += 1
+                    queries = [getattr(collab, node.id) for node in ast.walk(call.args[0])
+                               if isinstance(node, ast.Name) and node.id.endswith("_QUERY")]
+                    self.assertEqual(len(queries), 1)
+                    self.assertTrue(queries[0].startswith("query("), queries[0][:20])
+                    self.assertNotIn("mutation", queries[0])
+                    self.assertIn("query=", words)
+                    fields = ()
                 for word in words:
-                    self.assertNotIn(word, ("--method", "-X", "--input", "-f", "-F",
-                                            "--field", "--raw-field", "graphql"))
+                    self.assertNotIn(word, ("--method", "-X", "--input", *fields))
+        self.assertEqual(asked_in_graphql, 1)      # `ready_since`, and no other.
 
     def test_fetching_main_is_as_patient(self):
         slept = []

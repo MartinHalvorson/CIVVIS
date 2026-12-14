@@ -10069,7 +10069,10 @@ fn surplus_faith_keeps_a_founded_secondary_campaign_in_motion() {
     game.players[0].faith = reserve;
     assert!(!ai.religious_offensive_posture(&game, 0, GrandStrategy::Science));
 
-    game.players[0].faith = game.game_speed.scale(2_000.0);
+    // Two Apostles cost 400 + 430 = 830 Faith at Standard speed under
+    // `COST_PROGRESSION_PREVIOUS_COPIES` (`Param1 = 15`), so 2,030 leaves
+    // the 1,200 reserve intact after fielding both.
+    game.players[0].faith = game.game_speed.scale(2_030.0);
     assert!(ai.religious_offensive_posture(&game, 0, GrandStrategy::Science));
     for _ in 0..3 {
         ai.religious_spending_with_reserve(&mut game, 0, true, reserve);
