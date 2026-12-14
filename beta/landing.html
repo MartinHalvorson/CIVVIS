@@ -772,11 +772,21 @@
   .fair-elo-table thead th[aria-sort] button small { color: color-mix(in srgb, var(--accent) 45%, var(--muted)); }
   .fair-elo-table thead th button b { font-weight: 600; }
   .fair-elo-table td { height: 32px; border-top: 1px solid color-mix(in srgb, var(--border) 82%, transparent); background: var(--fair-ink, transparent); }
-  .fair-elo-table tr.is-agent { --fair-ink: color-mix(in srgb, #f0be40 24%, transparent); }
-  .fair-elo-table tr.is-agent td.is-ident { color: #f6dc8a; }
-  .fair-elo-table tr.is-agent td.is-ident small { color: #d8c690; }
-  .fair-elo-table tr.is-level { --fair-ink: color-mix(in srgb, #e5534b 15%, transparent); }
-  .fair-elo-table tr.is-mod { --fair-ink: color-mix(in srgb, #a78bfa 15%, transparent); }
+  .fair-elo-table tr.is-agent { --fair-ink: color-mix(in srgb, #74cbff 28%, transparent); }
+  .fair-elo-table tr.is-agent td.is-ident { color: #bfe9ff; }
+  .fair-elo-table tr.is-agent td.is-ident small { color: #96cde8; }
+  .fair-elo-table tr.is-level { --fair-ink: color-mix(in srgb, #f0be40 24%, transparent); }
+  .fair-elo-table tr.is-level td.is-ident { color: #f6dc8a; }
+  .fair-elo-table tr.is-level td.is-ident small { color: #d8c690; }
+  .fair-elo-table tr.is-mod { --fair-ink: color-mix(in srgb, #a78bfa 16%, transparent); }
+  .fair-elo-table tr.is-mod td.is-ident { color: #d8c8ff; }
+  .fair-elo-table tr.is-mod td.is-ident small { color: #b3a4d9; }
+  .fair-elo-table tr.is-mod[data-mod="real-strategy"] { --fair-ink: color-mix(in srgb, #38c958 22%, transparent); }
+  .fair-elo-table tr.is-mod[data-mod="real-strategy"] td.is-ident { color: #a3f0b3; }
+  .fair-elo-table tr.is-mod[data-mod="real-strategy"] td.is-ident small { color: #85c795; }
+  .fair-elo-table tr.is-mod[data-mod="ai-plus"] { --fair-ink: color-mix(in srgb, #ff8826 26%, transparent); }
+  .fair-elo-table tr.is-mod[data-mod="ai-plus"] td.is-ident { color: #ffc48a; }
+  .fair-elo-table tr.is-mod[data-mod="ai-plus"] td.is-ident small { color: #d9a87c; }
   .fair-elo-table tr.is-person, .fair-elo-table tr.is-centaur { --fair-ink: color-mix(in srgb, var(--accent) 16%, transparent); }
   .fair-elo-table .is-n { width: 1%; color: var(--faint); font-size: 11.5px; text-align: center; }
   .fair-elo-table .fair-elo-medal {
@@ -1840,21 +1850,35 @@
       });
       body.textContent = "";
       const MEDALS = { 1: ["gold", "Gold medal"], 2: ["silver", "Silver medal"], 3: ["bronze", "Bronze medal"] };
-      let place = 0;
+      // If a person (Dev) ranks first, leave them unmedaled above the podium
+      // and give gold/silver/bronze starting at the first AI model (operator
+      // 2026-12-14: "no medal for dev ranking if dev is first. give gold to
+      // the first ai model").
+      const isAiModel = (r) => r.kind !== "person" && r.kind !== "centaur";
+      let place = 0, personLeads = null;
       for (const r of listed) {
         const row = make("tr", "is-" + r.kind);
         row.dataset.cheat = String(r.cheat);
+        if (r.kind === "mod" && r.id) row.dataset.mod = r.id;
         const rankCell = make("td", "is-n");
         if (rated(r, state.sort)) {
-          const n = ++place;
-          const medal = MEDALS[n];
-          if (medal) {
-            const badge = make("span", "fair-elo-medal is-" + medal[0], String(n));
-            badge.setAttribute("aria-label", n + " (" + medal[1] + ")");
-            rankCell.title = medal[1];
-            rankCell.append(badge);
+          if (personLeads === null) personLeads = r.kind === "person";
+          if (personLeads && place === 0 && !isAiModel(r)) {
+            rankCell.textContent = "–";
+            rankCell.title = r.kind === "person"
+              ? "No medal while first; gold goes to the first AI model"
+              : "No medal before the first AI model";
           } else {
-            rankCell.textContent = String(n);
+            const n = ++place;
+            const medal = MEDALS[n];
+            if (medal) {
+              const badge = make("span", "fair-elo-medal is-" + medal[0], String(n));
+              badge.setAttribute("aria-label", n + " (" + medal[1] + ")");
+              rankCell.title = medal[1];
+              rankCell.append(badge);
+            } else {
+              rankCell.textContent = String(n);
+            }
           }
         }
         row.append(rankCell);

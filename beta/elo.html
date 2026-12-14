@@ -463,8 +463,8 @@
   .elo-table .elo-sub { margin: 2px 0 8px; color: var(--faint); font-size: 12px; line-height: 1.45; }
   .elo-table .elo-kinds { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0 0 6px; color: var(--muted); font-size: 11.5px; }
   .elo-table .elo-kind::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 5px; border-radius: 2px; vertical-align: -1px; }
-  .elo-table .elo-kind.is-agent::before { background: color-mix(in srgb, #f0be40 65%, transparent); }
-  .elo-table .elo-kind.is-level::before { background: color-mix(in srgb, #e5534b 50%, transparent); }
+  .elo-table .elo-kind.is-agent::before { background: color-mix(in srgb, #74cbff 70%, transparent); }
+  .elo-table .elo-kind.is-level::before { background: color-mix(in srgb, #f0be40 65%, transparent); }
   .elo-table .elo-kind.is-person::before { background: color-mix(in srgb, var(--accent) 50%, transparent); }
   .elo-table .elo-scroll { min-width: 0; overflow-x: auto; }
   .elo-table table { width: 100%; border-collapse: separate; border-spacing: 0; font-variant-numeric: tabular-nums; }
@@ -487,10 +487,12 @@
   .elo-table .elo-scroll.is-scrolled .is-ident::after { opacity: 1; }
   .elo-table tbody tr { height: 34px; background: var(--elo-ink, transparent); }
   .elo-table tbody td { height: 34px; line-height: 33px; border-top: 1px solid var(--border); }
-  .elo-table tbody tr.is-agent { --elo-ink: color-mix(in srgb, #f0be40 24%, transparent); }
-  .elo-table tbody tr.is-agent td.is-ident { color: #f6dc8a; }
-  .elo-table tbody tr.is-agent td.is-ident small { color: #d8c690; }
-  .elo-table tbody tr.is-level { --elo-ink: color-mix(in srgb, #e5534b 15%, transparent); }
+  .elo-table tbody tr.is-agent { --elo-ink: color-mix(in srgb, #74cbff 28%, transparent); }
+  .elo-table tbody tr.is-agent td.is-ident { color: #bfe9ff; }
+  .elo-table tbody tr.is-agent td.is-ident small { color: #96cde8; }
+  .elo-table tbody tr.is-level { --elo-ink: color-mix(in srgb, #f0be40 24%, transparent); }
+  .elo-table tbody tr.is-level td.is-ident { color: #f6dc8a; }
+  .elo-table tbody tr.is-level td.is-ident small { color: #d8c690; }
   .elo-table tbody tr.is-person { --elo-ink: color-mix(in srgb, var(--accent) 16%, transparent); }
   .elo-table tbody td.is-ident { background: linear-gradient(var(--elo-ink, transparent), var(--elo-ink, transparent)), var(--panel); }
   .elo-table tbody tr.is-mods td, .elo-table tbody tr.is-beyond td { color: var(--faint); font-weight: 400; }
@@ -1399,24 +1401,34 @@
     };
     const show = (sort) => {
       const MEDALS = { 1: ["gold", "Gold medal"], 2: ["silver", "Silver medal"], 3: ["bronze", "Bronze medal"] };
-      let place = 0;
+      // Every rated player numbered in one ranking; gold, silver and bronze
+      // medals for 1, 2, 3 — except when a person (Dev) ranks first, leave
+      // them unmedaled and start gold at the first AI model (operator
+      // 2026-12-14: "no medal for dev ranking if dev is first. give gold to
+      // the first ai model").
+      let place = 0, personLeads = null;
       body.textContent = "";
       for (const r of [...order(sort), ...BEYOND, MODS]) {
         const row = el("tr", "is-" + r.kind);
         row.title = r.kind === "mods" ? "Mods of Civilization VI’s AI: none is rated yet"
           : [r.name, helped(r), ...SIDES.flatMap((side) => columnsOf[side].map((column) => said(r, side, column)))].filter(Boolean).join("\n");
-        // Every rated player numbered in one ranking; gold, silver and bronze medals for 1, 2, 3.
         const rankCell = el("td", "is-n");
         if (r.kind !== "mods" && rated(r)) {
-          const n = ++place;
-          const medal = MEDALS[n];
-          if (medal) {
-            const badge = el("span", "elo-medal is-" + medal[0], String(n));
-            badge.setAttribute("aria-label", n + " (" + medal[1] + ")");
-            rankCell.title = medal[1];
-            rankCell.append(badge);
+          if (personLeads === null) personLeads = r.kind === "person";
+          if (personLeads && place === 0 && r.kind === "person") {
+            rankCell.textContent = "–";
+            rankCell.title = "No medal while first; gold goes to the first AI model";
           } else {
-            rankCell.textContent = String(n);
+            const n = ++place;
+            const medal = MEDALS[n];
+            if (medal) {
+              const badge = el("span", "elo-medal is-" + medal[0], String(n));
+              badge.setAttribute("aria-label", n + " (" + medal[1] + ")");
+              rankCell.title = medal[1];
+              rankCell.append(badge);
+            } else {
+              rankCell.textContent = String(n);
+            }
           }
         }
         row.append(rankCell);

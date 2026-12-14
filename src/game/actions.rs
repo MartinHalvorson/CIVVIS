@@ -516,15 +516,107 @@ impl Game {
             }
             _ => None,
         };
+        // Actions that cannot alter any rival's city yields keep `rival_yields`
+        // alive across replan passes and across non-wrapping `EndTurn` steps
+        // (verified by `Game::audit_rival_yields`).
+        let no_host_gate = self.host_gate.is_none();
+        let unit_only_action = no_host_gate
+            && matches!(
+                action,
+                Action::Research { .. }
+                    | Action::Civic { .. }
+                    | Action::LinkUnits { .. }
+                    | Action::UnlinkUnits { .. }
+                    | Action::Promote { .. }
+                    | Action::CongressVote { .. }
+                    | Action::AssignSpy { .. }
+                    | Action::PromoteSpy { .. }
+                    | Action::RejectDeal { .. }
+                    | Action::ProposeDeal { .. }
+                    | Action::Denounce { .. }
+                    | Action::RequestPromise { .. }
+            );
+        let own_only_action = no_host_gate
+            && matches!(
+                action,
+                Action::Government { .. }
+                    | Action::ChooseDedication { .. }
+                    | Action::Upgrade { .. }
+                    | Action::UpgradeUnit { .. }
+                    | Action::Buy { .. }
+                    | Action::BuyBuilding { .. }
+                    | Action::SendDelegation { .. }
+                    | Action::SendEmbassy { .. }
+                    | Action::AppointGovernor { .. }
+                    | Action::ReassignGovernor { .. }
+                    | Action::PromoteGovernor { .. }
+            )
+            && !matches!(
+                action,
+                Action::AppointGovernor { governor, .. }
+                    | Action::ReassignGovernor { governor, .. }
+                    | Action::PromoteGovernor { governor, .. }
+                    if governor == "amani"
+            );
+        // Non-wrapping `EndTurn` advances `current` from `pid` to `nxt` and
+        // ticks only `nxt` via `begin_turn(nxt)`. Snapshot every cross-player
+        // input a rival's `city_yields` can read so untouched rivals stay warm
+        // across all seats of the turn whenever nothing cross-player changed.
+        let end_turn_watch = if matches!(action, Action::EndTurn)
+            && self.query_memo.keeps_rival_yields.get()
+            && self.planning_role != PlanningRole::Seat
+            && !self.is_finished()
+        {
+            let n = self.players.len();
+            let nxt = (1..=n)
+                .map(|i| (self.current + i) % n)
+                .find(|&cand| self.players[cand].alive);
+            match nxt {
+                Some(nxt) if nxt > self.current => Some((
+                    nxt,
+                    self.turn,
+                    self.own_settings_stamp_for(self.current),
+                    self.end_turn_rival_watch(nxt),
+                )),
+                _ => None,
+            }
+        } else {
+            None
+        };
         let reach = match action {
             Action::Produce { city, .. } if produce_watch.is_some() => ActionReach::OwnCity(*city),
             Action::Produce { .. } => ActionReach::OwnCities,
-            _ if ordinary.is_some() || deck_card => ActionReach::UnitOnly,
+            _ if ordinary.is_some()
+                || deck_card
+                || unit_only_action
+                || end_turn_watch.is_some() =>
+            {
+                ActionReach::UnitOnly
+            }
+            _ if own_only_action => ActionReach::OwnCities,
             _ => ActionReach::Board,
         };
         let watch = ordinary.map(|uid| self.ordinary_move_watch(uid));
         self.query_memo.action_begins(reach);
         let result = self.apply_unbracketed(pid, action);
+        if let Some((nxt, turn_before, ending_own_stamp, before_watch)) = end_turn_watch {
+            if result.is_ok()
+                && !self.is_finished()
+                && self.current == nxt
+                && self.turn == turn_before
+                && self.end_turn_rival_watch(nxt) == before_watch
+            {
+                self.query_memo.finish_end_turn_transition(
+                    nxt,
+                    &self.cities,
+                    ending_own_stamp,
+                    self.map.tiles.epoch(),
+                );
+            } else {
+                self.query_memo.action_ends(ActionReach::Board);
+            }
+            return result;
+        }
         let reached = match (ordinary, watch) {
             (Some(uid), Some(before)) => {
                 let after = self.ordinary_move_watch(uid);
@@ -546,6 +638,118 @@ impl Game {
         };
         self.query_memo.action_ends(reached);
         result
+    }
+
+    /// Mirrors `Game::own_settings_stamp` for an explicit player id so
+    /// `EndTurn` can check whether `ending`'s `own_yields` are still valid
+    /// before promoting them into `rival_yields`.
+    fn own_settings_stamp_for(&self, pid: usize) -> u64 {
+        let Some(seat) = self.players.get(pid) else {
+            return 0;
+        };
+        let mut stamp = 0xcbf2_9ce4_8422_2325_u64;
+        let mut fold = |value: u64| {
+            stamp = (stamp ^ value).wrapping_mul(0x0000_0100_0000_01b3);
+        };
+        for card in &seat.policies {
+            fold(u64::from(card.id()));
+        }
+        fold(seat.policies.len() as u64);
+        fold(seat.citizen_food_bias.to_bits());
+        fold(seat.city_directives.len() as u64);
+        stamp
+    }
+
+    /// Snapshot of every board and diplomatic field read by `city_yields`,
+    /// citizen plans, and luxury splits for seats other than `skip_pid`.
+    /// Checked before and after a non-wrapping `do_end_turn()`.
+    fn end_turn_rival_watch(&self, skip_pid: usize) -> u64 {
+        const SEED: u64 = 0x9E37_79B9_7F4A_7C15;
+        let mix = |hash: u64, value: u64| {
+            let state = (hash ^ value).wrapping_mul(SEED);
+            state ^ (state >> 29)
+        };
+        let mut h = self.map.tiles.epoch();
+        h = mix(h, self.turn as u64);
+        h = mix(h, self.cities.len() as u64);
+        h = mix(h, self.at_war.len() as u64);
+        for &(a, b) in &self.at_war {
+            h = mix(h, ((a as u64) << 16) | b as u64);
+        }
+        h = mix(h, self.active_trade_deals.len() as u64);
+        for deal in &self.active_trade_deals {
+            h = mix(h, u64::from(deal.id));
+        }
+        h = mix(h, self.routes.len() as u64);
+        for route in &self.routes {
+            h = mix(
+                h,
+                ((route.owner as u64) << 40)
+                    | ((u64::from(route.origin)) << 20)
+                    | u64::from(route.dest),
+            );
+        }
+        h = mix(h, self.active_congress_effects.len() as u64);
+        h = mix(h, self.active_emergencies.len() as u64);
+        for p in &self.players {
+            h = mix(h, u64::from(p.alive));
+            h = mix(h, p.envoys.len() as u64);
+            for &(cs, count) in &p.envoys {
+                h = mix(h, ((cs as u64) << 32) ^ (count as u64));
+            }
+            h = mix(h, p.governor_roster.len() as u64);
+            for (gname, gstate) in &p.governor_roster {
+                h = mix(h, u64::from(gname.id()));
+                h = mix(h, u64::from(gstate.city.unwrap_or(u32::MAX)));
+                h = mix(h, gstate.promotions.len() as u64);
+                h = mix(h, u64::from(gstate.disabled_until));
+            }
+            h = mix(h, p.alliances.len() as u64);
+            for (&partner, state) in &p.alliances {
+                h = mix(h, ((partner as u64) << 32) | (state.level as u64));
+            }
+            h = mix(h, u64::from(p.religion.is_some()));
+            h = mix(h, p.religion_beliefs.len() as u64);
+            if p.id != skip_pid {
+                h = mix(h, p.war_weariness.to_bits());
+                h = mix(h, u64::from(p.gold < 0.0));
+                h = mix(h, p.policies.len() as u64);
+                h = mix(h, u64::from(p.pantheon.is_some()));
+                h = mix(h, p.techs.len() as u64);
+                h = mix(h, p.civics.len() as u64);
+                h = mix(h, p.counters.len() as u64);
+                h = mix(h, p.open_borders_until.len() as u64);
+                h = mix(h, p.age.len() as u64);
+                h = mix(h, u64::from(p.anarchy_turns));
+            }
+        }
+        for c in self.cities.values() {
+            if c.owner != skip_pid {
+                h = mix(h, u64::from(c.id));
+                h = mix(h, c.owner as u64);
+                h = mix(h, c.pop as u64);
+                h = mix(h, c.loyalty.to_bits());
+                h = mix(h, c.buildings.len() as u64);
+                h = mix(h, c.districts.len() as u64);
+                h = mix(h, c.pillaged_buildings.len() as u64);
+                h = mix(h, u64::from(c.encampment_pillaged));
+                h = mix(h, c.pressure.len() as u64);
+                for (rel, &val) in &c.pressure {
+                    h = mix(h, rel.len() as u64);
+                    h = mix(h, val.to_bits());
+                }
+                h = mix(h, c.atheist_pressure.to_bits());
+                h = mix(h, c.occupied_from.unwrap_or(usize::MAX) as u64);
+                let occ = self.unit_ids_at(c.pos);
+                h = mix(h, occ.len() as u64);
+                for &uid in occ {
+                    h = mix(h, u64::from(uid));
+                }
+            } else {
+                h = mix(h, c.great_person_foreign_route_gold.to_bits());
+            }
+        }
+        h
     }
 
     /// What a `Produce` must leave alone for its seat's other cities' kept

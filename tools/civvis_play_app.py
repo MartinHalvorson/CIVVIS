@@ -42,6 +42,7 @@ import subprocess
 import sys
 import threading
 import time
+import unicodedata
 from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
@@ -177,6 +178,77 @@ SEAT_KEYS = tuple(AGENTS)
 #: checkout's `tools/`, or under the unpacked program in the bundle.
 PUBLISHED_ELO = ((Path(getattr(sys, "_MEIPASS", HERE)) if FROZEN else HERE.parent)
                  / "data" / "strategy_elo.json")
+#: Playable Gathering Storm leaders (`data/civ6_leader_picker_labels.json`),
+#: bundled in the same `data/` folder as `PUBLISHED_ELO`.
+LEADERS_DATA = ((Path(getattr(sys, "_MEIPASS", HERE)) if FROZEN else HERE.parent)
+                / "data" / "civ6_leader_picker_labels.json")
+RANDOM_LEADER = "random"
+#: The five top selections of Civ VI's normal Create Game screen
+#: (`Base/Assets/UI/FrontEnd/AdvancedSetup.xml:39-114`): Leader/Civ,
+#: Difficulty, Game Speed, Map Type, and Map Size.
+DIFFICULTIES = (
+    ("DIFFICULTY_SETTLER", "Settler (Lv 1)"),
+    ("DIFFICULTY_CHIEFTAIN", "Chieftain (Lv 2)"),
+    ("DIFFICULTY_WARLORD", "Warlord (Lv 3)"),
+    ("DIFFICULTY_PRINCE", "Prince (Lv 4)"),
+    ("DIFFICULTY_KING", "King (Lv 5)"),
+    ("DIFFICULTY_EMPEROR", "Emperor (Lv 6)"),
+    ("DIFFICULTY_IMMORTAL", "Immortal (Lv 7)"),
+    ("DIFFICULTY_DEITY", "Deity (Lv 8)"),
+)
+GAME_SPEEDS = (
+    ("GAMESPEED_ONLINE", "Online"),
+    ("GAMESPEED_QUICK", "Quick"),
+    ("GAMESPEED_STANDARD", "Standard"),
+    ("GAMESPEED_EPIC", "Epic"),
+    ("GAMESPEED_MARATHON", "Marathon"),
+)
+#: Base + Gathering Storm Lua map scripts (`StandardMaps.xml`,
+#: `Expansion2_StandardMaps.xml`, plus `Expansion1`'s Archipelago).
+MAPS = (
+    ("Continents.lua", "Continents"),
+    ("Pangaea.lua", "Pangaea"),
+    ("Continents_Islands.lua", "Continents and Islands"),
+    ("Fractal.lua", "Fractal"),
+    ("Small_Continents.lua", "Small Continents"),
+    ("Seven_Seas.lua", "Seven Seas"),
+    ("Island_Plates.lua", "Island Plates"),
+    ("Archipelago_XP2.lua", "Archipelago"),
+    ("InlandSea.lua", "Inland Sea"),
+    ("Lakes.lua", "Lakes"),
+    ("Primordial.lua", "Primordial"),
+    ("Shuffle.lua", "Shuffle"),
+    ("Splintered_Fractal.lua", "Splintered Fractal"),
+    ("Terra.lua", "Terra"),
+    ("Tilted_Axis.lua", "Tilted Axis"),
+)
+MAP_SIZES = (
+    ("MAPSIZE_DUEL", "Duel (2 players)"),
+    ("MAPSIZE_TINY", "Tiny (4 players)"),
+    ("MAPSIZE_SMALL", "Small (6 players)"),
+    ("MAPSIZE_STANDARD", "Standard (8 players)"),
+    ("MAPSIZE_LARGE", "Large (10 players)"),
+    ("MAPSIZE_HUGE", "Huge (12 players)"),
+)
+MAP_SIZE_PLAYERS = {
+    "MAPSIZE_DUEL": 2,
+    "MAPSIZE_TINY": 4,
+    "MAPSIZE_SMALL": 6,
+    "MAPSIZE_STANDARD": 8,
+    "MAPSIZE_LARGE": 10,
+    "MAPSIZE_HUGE": 12,
+}
+#: Defaults for the quick game: our single-player table (`civ6_hotseat.QUICK_TABLE`).
+QUICK_DEFAULTS = {
+    "leader": RANDOM_LEADER,
+    "difficulty": "DIFFICULTY_DEITY",
+    "speed": "GAMESPEED_ONLINE",
+    "map_script": "Continents.lua",
+    "map_size": "MAPSIZE_SMALL",
+}
+AI_BONUS_DIFFICULTIES = frozenset({
+    "DIFFICULTY_KING", "DIFFICULTY_EMPEROR", "DIFFICULTY_IMMORTAL", "DIFFICULTY_DEITY",
+})
 #: (key, what the player reads), the default first. `map` is the harness's
 #: see-through wait, its default; `cover` asks it for `--no-see-through`.
 WAITS = (
@@ -216,6 +288,63 @@ def published_ratings(path: Path) -> dict[str, float]:
         return {}
 
 
+def _sort_key(text: str) -> str:
+    folded = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode("ascii")
+    return folded.lower()
+
+
+def load_leaders(path: Path = LEADERS_DATA) -> list[tuple[str, str]]:
+    """(leader_type, display_label) for the Leader/Civ picker, Random first,
+    then every Gathering Storm leader sorted alphabetically."""
+    out = [(RANDOM_LEADER, "Random Leader")]
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8")).get("leaders") or {}
+    except (OSError, ValueError, AttributeError):
+        return out
+    rows = []
+    for key, info in raw.items():
+        if not isinstance(info, dict):
+            continue
+        rulesets = info.get("rows") or {}
+        if rulesets and not any("RULESET_EXPANSION_2" in rs for rs in rulesets.values()):
+            continue
+        label = str(info.get("label") or key)
+        civ = str(info.get("civilization_name") or "")
+        display = f"{label} · {civ}" if civ else label
+        rows.append((key, display))
+    rows.sort(key=lambda item: (_sort_key(item[1]), item[0]))
+    return out + rows
+
+
+def quick_note(options: "Options", leaders: dict[str, str] | None = None) -> str:
+    """One short description of the quick game the player configured."""
+    if (options.leader == QUICK_DEFAULTS["leader"]
+            and options.difficulty == QUICK_DEFAULTS["difficulty"]
+            and options.speed == QUICK_DEFAULTS["speed"]
+            and options.map_script == QUICK_DEFAULTS["map_script"]
+            and options.map_size == QUICK_DEFAULTS["map_size"]):
+        return QUICK_NOTE
+    players = MAP_SIZE_PLAYERS.get(options.map_size, 6)
+    size_word = dict(MAP_SIZES).get(options.map_size, options.map_size).split(" (", 1)[0]
+    map_word = dict(MAPS).get(options.map_script, options.map_script)
+    speed_word = dict(GAME_SPEEDS).get(options.speed, options.speed)
+    diff_word = dict(DIFFICULTIES).get(options.difficulty, options.difficulty).split(" (", 1)[0]
+    if options.leader == RANDOM_LEADER:
+        who = "with a random leader for you"
+    else:
+        named = (leaders or {}).get(options.leader) or options.leader
+        who = f"playing as {named}"
+    text = (f"{players} players on a {size_word} {map_word} map at {speed_word} speed, "
+            f"every row at {diff_word}, no game modes, {who}.")
+    if options.difficulty in AI_BONUS_DIFFICULTIES:
+        text += f" Each CIVVIS seat plays with the bonuses Civ VI gives its own AI at {diff_word}."
+    else:
+        text += f" No AI difficulty bonuses are added at {diff_word}."
+    if players > SEATS + 1:
+        text += f" CIVVIS takes up to {SEATS} opponent rows; the rest play as Civ VI's own AI."
+    return text
+
+
 @dataclass
 class Options:
     """What the player chose, as the harness is told it."""
@@ -228,6 +357,12 @@ class Options:
     seats: list[str] = field(default_factory=lambda: ["jack"] * SEATS)
     #: `SETUPS`: "quick" (the game sets itself up and starts) or "mine".
     setup: str = SETUPS[0][0]
+    #: Top selections of Civ VI's Create Game screen (used when `setup` is "quick").
+    leader: str = QUICK_DEFAULTS["leader"]
+    difficulty: str = QUICK_DEFAULTS["difficulty"]
+    speed: str = QUICK_DEFAULTS["speed"]
+    map_script: str = QUICK_DEFAULTS["map_script"]
+    map_size: str = QUICK_DEFAULTS["map_size"]
 
     def seat_plan(self) -> list[str]:
         """Each of the five rows after the player's: an agent, "strongest", or
@@ -242,6 +377,16 @@ class Options:
         flags: list[str] = [FRONT_LOBBY]
         if self.setup == SETUPS[0][0]:
             flags.append(QUICK_GAME)
+            if self.leader != QUICK_DEFAULTS["leader"]:
+                flags += ["--quick-leader", self.leader]
+            if self.difficulty != QUICK_DEFAULTS["difficulty"]:
+                flags += ["--quick-difficulty", self.difficulty]
+            if self.speed != QUICK_DEFAULTS["speed"]:
+                flags += ["--quick-speed", self.speed]
+            if self.map_script != QUICK_DEFAULTS["map_script"]:
+                flags += ["--quick-map", self.map_script]
+            if self.map_size != QUICK_DEFAULTS["map_size"]:
+                flags += ["--quick-map-size", self.map_size]
         plan = self.seat_plan()
         # A row left to Civ VI still holds a place in `--agents`, which names
         # the five rows in order (`manual_seat_agents`): jack, never played.
@@ -272,10 +417,18 @@ class Options:
         options = cls()
         allowed = {"opponents": {key for key, *_ in OPPONENTS},
                    "wait": {key for key, _ in WAITS}, "sound": {key for key, _ in SOUNDS},
-                   "setup": {key for key, _ in SETUPS}}
+                   "setup": {key for key, _ in SETUPS},
+                   "difficulty": {key for key, _ in DIFFICULTIES},
+                   "speed": {key for key, _ in GAME_SPEEDS},
+                   "map_script": {key for key, _ in MAPS},
+                   "map_size": {key for key, _ in MAP_SIZES}}
         for name, keys in allowed.items():
             if saved.get(name) in keys:
                 setattr(options, name, saved[name])
+        leader = saved.get("leader")
+        if isinstance(leader, str) and (leader == RANDOM_LEADER
+                                        or re.fullmatch(r"LEADER_[A-Z0-9_]+", leader)):
+            options.leader = leader
         if isinstance(saved.get("fast"), bool):
             options.fast = saved["fast"]
         seats = saved.get("seats")
@@ -695,8 +848,8 @@ def derive_screen(snapshot: Snapshot, want: Want) -> View:
             # The game says each press it makes, and each it leaves, within
             # seconds; silence past `QUICK_LATE_S` and the steps are shown.
             return View("quick", "Starting your game",
-                        "Civilization VI is setting up a Hot Seat game with its default "
-                        "settings and starting it by itself. Nothing to press.",
+                        "Civilization VI is setting up your Hot Seat game and starting it "
+                        "by itself. Nothing to press.",
                         secondary=stop, busy=True)
         steps = lobby_steps(opened, snapshot.front_seated)
         if snapshot.quick == "start_yours" and snapshot.front_seated:
@@ -948,7 +1101,14 @@ class Reader:
         for event in self._journal.read():
             kind = event.get("kind")
             if kind == "hotseat_lobby":
-                self._lobby, self._turn = event, None
+                # On Turn 1 `hotseat_turn` (PlayerChange) arrives ~1 s before
+                # the first `hotseat_lobby` (TopPanel heartbeat). Keep that
+                # opening turn so the window says "Your turn" instead of
+                # sticking on "The game is starting"; only a subsequent lobby
+                # (a different game) clears the previous game's turn.
+                if self._lobby is not None:
+                    self._turn = None
+                self._lobby = event
             elif kind == "hotseat_turn" and event.get("phase") == "begin":
                 self._turn = {"turn": event.get("turn"), "player": event.get("player"),
                               "human": bool(event.get("human"))}
@@ -1492,12 +1652,18 @@ class App:
         buttons, which are grey on grey on this background."""
         tk = self.tk
         self.vars = {"setup": tk.StringVar(value=self.options.setup),
+                     "leader": tk.StringVar(value=self.options.leader),
+                     "difficulty": tk.StringVar(value=self.options.difficulty),
+                     "speed": tk.StringVar(value=self.options.speed),
+                     "map_script": tk.StringVar(value=self.options.map_script),
+                     "map_size": tk.StringVar(value=self.options.map_size),
                      "opponents": tk.StringVar(value=self.options.opponents),
                      "wait": tk.StringVar(value=self.options.wait),
                      "sound": tk.StringVar(value=self.options.sound),
                      "fast": tk.BooleanVar(value=self.options.fast)}
         #: (canvas, option name, key or None for the one tick box).
         self.marks: list[tuple] = []
+        self._leader_popup = None
 
         def heading(text: str, into=None) -> None:
             tk.Label(into or parent, text=text, bg=INK, fg=MUTED, font=self.fonts["small"],
@@ -1527,8 +1693,7 @@ class App:
         heading("THE GAME")
         for key, label in SETUPS:
             choice("setup", key, label)
-        tk.Label(parent, text=QUICK_NOTE, bg=INK, fg=MUTED, font=self.fonts["small"],
-                 anchor="w", justify="left", wraplength=WIDTH - 80).pack(fill="x", padx=(25, 0))
+        self.build_quick_setup(parent)
         heading("CIVVIS PLAYS AS")
         for key, label, _agents in OPPONENTS:
             choice("opponents", key, label)
@@ -1550,9 +1715,210 @@ class App:
                 choice(name, key, label, row)
         heading("SPEED", self.more)
         choice("fast", None, "Shorter waits: CIVVIS's turns run faster", into=self.more)
+        self.paint_quick()
         self.paint_more()
         self.paint_marks()
         self.paint_seats()
+
+    def build_quick_setup(self, parent) -> None:
+        """The top selections of Civ VI's Create Game screen (Leader/Civ,
+        Difficulty, Game Speed, Map Type, Map Size), shown under Quick game."""
+        tk = self.tk
+        self.leader_options = load_leaders()
+        self.leader_names = dict(self.leader_options)
+        self.quick_frame = tk.Frame(parent, bg=INK)
+        self.quick_pickers: dict[str, tuple] = {}
+
+        def make_picker(container, label: str, var_name: str, items, opener):
+            col = tk.Frame(container, bg=INK)
+            tk.Label(col, text=label, bg=INK, fg=MUTED, font=self.fonts["small"],
+                     anchor="w").pack(fill="x", pady=(0, 2))
+            box = tk.Frame(col, bg=PANEL, highlightbackground=LINE, highlightthickness=1,
+                           cursor="hand2")
+            box.pack(fill="x")
+            shown = tk.Label(box, text="", bg=PANEL, fg=GOLD, font=self.fonts["body"],
+                             anchor="w", padx=8, pady=3)
+            shown.pack(side="left", fill="x", expand=True)
+            arrow = tk.Label(box, text="▾", bg=PANEL, fg=MUTED, font=self.fonts["small"],
+                             padx=7, pady=3)
+            arrow.pack(side="right")
+
+            def enter(_e=None):
+                box.configure(highlightbackground=GOLD)
+
+            def leave(_e=None):
+                box.configure(highlightbackground=LINE)
+
+            def open_it(_e=None):
+                opener(box, var_name, items)
+
+            for widget in (box, shown, arrow):
+                widget.bind("<Enter>", enter)
+                widget.bind("<Leave>", leave)
+                widget.bind("<Button-1>", open_it)
+            self.quick_pickers[var_name] = (shown, dict(items))
+            return col
+
+        lead_row = make_picker(self.quick_frame, "Leader / Civ", "leader",
+                               self.leader_options, self.open_leader_picker)
+        lead_row.pack(fill="x", padx=(25, 0), pady=(3, 4))
+
+        row2 = tk.Frame(self.quick_frame, bg=INK)
+        row2.pack(fill="x", padx=(25, 0), pady=(0, 4))
+        row2.columnconfigure(0, weight=1, uniform="quick")
+        row2.columnconfigure(1, weight=1, uniform="quick")
+        make_picker(row2, "Difficulty", "difficulty", DIFFICULTIES,
+                    self.open_menu_picker).grid(row=0, column=0, sticky="ew", padx=(0, 5))
+        make_picker(row2, "Game speed", "speed", GAME_SPEEDS,
+                    self.open_menu_picker).grid(row=0, column=1, sticky="ew", padx=(5, 0))
+
+        row3 = tk.Frame(self.quick_frame, bg=INK)
+        row3.pack(fill="x", padx=(25, 0), pady=(0, 4))
+        row3.columnconfigure(0, weight=1, uniform="quick")
+        row3.columnconfigure(1, weight=1, uniform="quick")
+        make_picker(row3, "Map", "map_script", MAPS,
+                    self.open_menu_picker).grid(row=0, column=0, sticky="ew", padx=(0, 5))
+        make_picker(row3, "Map size", "map_size", MAP_SIZES,
+                    self.open_menu_picker).grid(row=0, column=1, sticky="ew", padx=(5, 0))
+
+        self.quick_note_label = tk.Label(self.quick_frame, text=QUICK_NOTE, bg=INK, fg=MUTED,
+                                         font=self.fonts["small"], anchor="w", justify="left",
+                                         wraplength=WIDTH - 80)
+        self.quick_note_label.pack(fill="x", padx=(25, 0), pady=(0, 2))
+
+    def select_quick(self, var_name: str, value: str) -> None:
+        self.vars[var_name].set(value)
+        self.chose()
+
+    def open_menu_picker(self, box, var_name: str, items) -> None:
+        tk = self.tk
+        self.close_leader_picker()
+        menu = tk.Menu(self.root, tearoff=0)
+        current = self.vars[var_name].get()
+        for key, label in items:
+            prefix = "✓ " if key == current else "   "
+            menu.add_command(label=prefix + label,
+                             command=lambda k=key: self.select_quick(var_name, k))
+        try:
+            menu.tk_popup(box.winfo_rootx(), box.winfo_rooty() + box.winfo_height())
+        finally:
+            menu.grab_release()
+
+    def close_leader_picker(self) -> None:
+        popup = self._leader_popup
+        self._leader_popup = None
+        if popup is not None:
+            try:
+                popup.destroy()
+            except Exception:  # noqa: BLE001
+                pass
+
+    def open_leader_picker(self, box, var_name: str, items) -> None:
+        """Searchable Leader / Civ picker dialog: keeps keyboard focus working
+        natively on macOS and Windows without overflowing a 78-row menu."""
+        tk = self.tk
+        if self._leader_popup is not None:
+            self.close_leader_picker()
+            return
+        popup = tk.Toplevel(self.root)
+        self._leader_popup = popup
+        popup.title("Choose Leader / Civ")
+        popup.configure(bg=PANEL)
+        popup.transient(self.root)
+        popup.resizable(False, False)
+        popup.protocol("WM_DELETE_WINDOW", self.close_leader_picker)
+        width = max(box.winfo_width(), 380)
+        height = 360
+        x = box.winfo_rootx()
+        y = box.winfo_rooty() + box.winfo_height() + 4
+        screen_h = self.root.winfo_screenheight()
+        if y + height > screen_h - 48:
+            y = max(24, box.winfo_rooty() - height - 4)
+        popup.geometry(f"{width}x{height}+{x}+{y}")
+
+        shell = tk.Frame(popup, bg=PANEL)
+        shell.pack(fill="both", expand=True, padx=10, pady=10)
+        tk.Label(shell, text="Filter by leader or civilization", bg=PANEL, fg=MUTED,
+                 font=self.fonts["small"], anchor="w").pack(fill="x", pady=(0, 4))
+        query = tk.StringVar()
+        search = tk.Entry(shell, textvariable=query, bg=INK, fg=TEXT, insertbackground=GOLD,
+                          font=self.fonts["body"], relief="flat", highlightbackground=LINE,
+                          highlightcolor=GOLD, highlightthickness=1)
+        search.pack(fill="x", pady=(0, 8))
+
+        body = tk.Frame(shell, bg=PANEL)
+        body.pack(fill="both", expand=True)
+        scroll = tk.Scrollbar(body, orient="vertical")
+        listbox = tk.Listbox(body, bg=INK, fg=TEXT, selectbackground=GOLD,
+                             selectforeground=GOLD_INK, activestyle="none",
+                             font=self.fonts["body"], relief="flat", highlightthickness=0,
+                             yscrollcommand=scroll.set)
+        scroll.configure(command=listbox.yview)
+        listbox.pack(side="left", fill="both", expand=True)
+        scroll.pack(side="right", fill="y")
+
+        shown_keys: list[str] = []
+
+        def populate(*_args) -> None:
+            needle = _sort_key(query.get().strip())
+            listbox.delete(0, "end")
+            shown_keys.clear()
+            current = self.vars[var_name].get()
+            pick_at = 0
+            for key, label in items:
+                if needle and needle not in _sort_key(label):
+                    continue
+                if key == current:
+                    pick_at = len(shown_keys)
+                shown_keys.append(key)
+                listbox.insert("end", label)
+            if shown_keys:
+                listbox.selection_clear(0, "end")
+                listbox.selection_set(pick_at)
+                listbox.see(pick_at)
+
+        def commit(_event=None) -> str:
+            sel = listbox.curselection()
+            if sel and sel[0] < len(shown_keys):
+                self.select_quick(var_name, shown_keys[sel[0]])
+            self.close_leader_picker()
+            return "break"
+
+        def move(delta: int) -> str:
+            if not shown_keys:
+                return "break"
+            sel = listbox.curselection()
+            at = (sel[0] + delta) % len(shown_keys) if sel else 0
+            listbox.selection_clear(0, "end")
+            listbox.selection_set(at)
+            listbox.see(at)
+            return "break"
+
+        query.trace_add("write", populate)
+        populate()
+        listbox.bind("<ButtonRelease-1>", commit)
+        listbox.bind("<Return>", commit)
+        search.bind("<Return>", commit)
+        search.bind("<Down>", lambda _e: move(1))
+        search.bind("<Up>", lambda _e: move(-1))
+        popup.bind("<Escape>", lambda _e: (self.close_leader_picker(), "break")[1])
+        search.focus_set()
+
+    def paint_quick(self) -> None:
+        for var_name, (label_widget, names) in self.quick_pickers.items():
+            value = self.vars[var_name].get()
+            label_widget.configure(text=names.get(value, value))
+        self.quick_note_label.configure(text=quick_note(self.options, self.leader_names))
+        showing = bool(self.quick_frame.winfo_manager())
+        want = self.vars["setup"].get() == SETUPS[0][0]
+        if want and not showing:
+            self.quick_frame.pack(after=self.choice_holder("setup", SETUPS[0][0]),
+                                  anchor="w", fill="x")
+            self.fit()
+        elif not want and showing:
+            self.close_leader_picker()
+            self.quick_frame.pack_forget()
+            self.fit()
 
     def toggle_more(self) -> None:
         self.more_open = not self.more_open
@@ -1561,6 +1927,7 @@ class App:
         if self.more_open:
             # What was opened is the last thing on the screen: show it.
             self.root.update_idletasks()
+            self.choices_view.configure(scrollregion=self.choices_view.bbox("all"))
             self.choices_view.yview_moveto(1.0)
 
     def paint_more(self) -> None:
@@ -1670,12 +2037,16 @@ class App:
             self.seat_frame.pack_forget()
             self.fit()
 
+    def choice_holder(self, option: str, key: str):
+        """The line of the choice `(option, key)`."""
+        for mark, name, choice_key in self.marks:
+            if name == option and choice_key == key:
+                return mark.master
+        raise KeyError((option, key))
+
     def marks_holder(self, key: str):
         """The line of the opponents choice `key`."""
-        for mark, name, choice_key in self.marks:
-            if name == "opponents" and choice_key == key:
-                return mark.master
-        raise KeyError(key)
+        return self.choice_holder("opponents", key)
 
     def paint_marks(self) -> None:
         for mark, name, key in self.marks:
@@ -1695,10 +2066,16 @@ class App:
     def chose(self) -> None:
         self.options = Options(self.vars["opponents"].get(), self.vars["wait"].get(),
                                self.vars["sound"].get(), bool(self.vars["fast"].get()),
-                               list(self.options.seats), setup=self.vars["setup"].get())
+                               list(self.options.seats), setup=self.vars["setup"].get(),
+                               leader=self.vars["leader"].get(),
+                               difficulty=self.vars["difficulty"].get(),
+                               speed=self.vars["speed"].get(),
+                               map_script=self.vars["map_script"].get(),
+                               map_size=self.vars["map_size"].get())
         self.session.options = self.options
         self.options.save(self.options_path)
         self.paint_marks()
+        self.paint_quick()
         self.paint_seats()
         self.paint_more()
 
@@ -1749,6 +2126,7 @@ class App:
             if view.options:
                 self.choices_box.pack(fill="both", expand=True, padx=(24, 13), pady=(6, 0))
             else:
+                self.close_leader_picker()
                 self.choices_box.pack_forget()
             self.fit()
         snapshot = self.session.snapshot
@@ -2007,6 +2385,36 @@ def smoke(report: Path | None, shots: Path | None = None) -> int:
             drawn.append(name)
             if shots:
                 pictures += shoot(root, shots / f"{len(drawn):02d}-{name}.png")
+        # The top selections under Quick game: visible on "quick", hidden on "mine",
+        # tested on a screen that shows the choices (the last sample, "failed", does not).
+        name, snapshot, want = next(s for s in sample_screens() if s[0] == PICKER_SCREEN)
+        app.session.snapshot = snapshot
+        app.draw(derive(snapshot, want))
+        root.update()
+        if not app.quick_frame.winfo_ismapped():
+            raise SystemExit("app smoke: the quick game setup selectors are not on screen")
+        app.open_leader_picker(app.quick_pickers["leader"][0].master, "leader", app.leader_options)
+        root.update()
+        app.close_leader_picker()
+        root.update()
+        app.select_quick("leader", "LEADER_TRAJAN")
+        app.select_quick("speed", "GAMESPEED_STANDARD")
+        app.select_quick("difficulty", "DIFFICULTY_EMPEROR")
+        root.update()
+        if "Trajan" not in app.quick_note_label.cget("text"):
+            raise SystemExit("app smoke: choosing a leader did not update the game note")
+        app.vars["setup"].set("mine")
+        app.chose()
+        root.update()
+        if app.quick_frame.winfo_ismapped():
+            raise SystemExit("app smoke: the quick game selectors stayed under 'mine'")
+        app.vars["setup"].set(SETUPS[0][0])
+        app.select_quick("leader", QUICK_DEFAULTS["leader"])
+        app.select_quick("speed", QUICK_DEFAULTS["speed"])
+        app.select_quick("difficulty", QUICK_DEFAULTS["difficulty"])
+        root.update()
+        if not app.quick_frame.winfo_ismapped():
+            raise SystemExit("app smoke: the quick game selectors did not return under 'quick'")
         # The seat picker open, with a row left to Civ VI and one stepped by a click,
         # on a screen that shows the choices (the first sample, "checking", does not).
         name, snapshot, want = next(s for s in sample_screens() if s[0] == PICKER_SCREEN)

@@ -59,6 +59,9 @@ What goes in, each found rather than listed:
 * The published Elo of the roster's agents, `data/strategy_elo.json` and the
   named setup fits beside it. `--agents strongest` reads the matching setup
   fit when it can, and the general fit otherwise.
+* The leader picker's roster, `data/civ6_leader_picker_labels.json`, shipped as
+  `data/civ6_leader_picker_labels.json` so the window's leader picker lists
+  every Gathering Storm leader.
 * `civ6_control/workshop_loader.lua`, beside where the frozen
   `civ6_control/workshop.py` looks for it: the head of every script of a Steam
   Workshop copy of the mod.
@@ -133,6 +136,9 @@ DEFAULT_WORK = REPO / "target" / "hotseat-bundle"
 #: The roster's published Elo (`civ6_hotseat.PUBLISHED_ELO`), shipped as
 #: `data/strategy_elo.json`.
 ELO = REPO / "data" / "strategy_elo.json"
+#: The Gathering Storm leader roster (`civvis_play_app.LEADERS_DATA`), shipped
+#: as `data/civ6_leader_picker_labels.json`.
+LEADERS = REPO / "data" / "civ6_leader_picker_labels.json"
 #: What every script of a Workshop copy of the mod starts with
 #: (`civ6_control/workshop.py` `LOADER`, read beside that module), shipped as
 #: `civ6_control/workshop_loader.lua`. Only building or side-loading such a
@@ -259,7 +265,7 @@ def spec_text(*, pinned: Path, manifest_file: Path, mod: list[Path], deploy: lis
               lanes: list[Path], version: str, system: str = sys.platform) -> str:
     """The PyInstaller spec: one analysis, and per system the programs over it."""
     datas = [(str(manifest_file), "."), (str(FIXTURE), "fixtures"), (str(ELO), "data"),
-             (str(WORKSHOP_LOADER), "civ6_control")]
+             (str(LEADERS), "data"), (str(WORKSHOP_LOADER), "civ6_control")]
     datas += [(str(path), "data") for path, _ in named_profiles(ELO.parent)]
     datas += [(str(path), "civ6_control/mod") for path in mod]
     datas += [(str(path), "deploy") for path in deploy]
@@ -423,6 +429,8 @@ def build(orders: Path, work: Path, archive: bool, *, identity: str | None = Non
     mod = mod_files()
     deploy = deploy_files()
     lanes = lane_files()
+    if not LEADERS.is_file():
+        raise SystemExit(f"{LEADERS.relative_to(REPO)} missing; the leader picker would be empty")
     icons = [ICONS / "civvis.icns", ICONS / "civvis.ico"]
     missing = [str(path.relative_to(REPO)) for path in icons if not path.is_file()]
     if missing:
@@ -452,6 +460,7 @@ def build(orders: Path, work: Path, archive: bool, *, identity: str | None = Non
         "fixture": sha256(FIXTURE),
         "elo": sha256(ELO),
         "elo_profiles": {path.name: sha256(path) for path, _ in named_profiles(ELO.parent)},
+        "leaders": sha256(LEADERS),
     }
     (stage / "bundle.json").write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n",
                                        encoding="utf-8")

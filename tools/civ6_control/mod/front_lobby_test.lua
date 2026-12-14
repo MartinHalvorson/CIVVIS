@@ -134,7 +134,30 @@ local function world(opts)
 		end
 	end
 	if role == "room" and not opts.no_handler then
-		env.OnReadyButton = function() note("OnReadyButton") end
+		env.OnReadyButton = function()
+			note("OnReadyButton")
+			if opts.player_parameters then
+				local p = opts.player_parameters.Parameters
+				w.launched_with = {}
+				for pid, parameter in pairs(p) do
+					local value = parameter.Value
+					w.launched_with[pid] = type(value) == "table" and value.Value or value
+				end
+			end
+		end
+	end
+	if role == "room" and opts.player_parameters then
+		if opts.create_player_parameters then
+			env.GetPlayerParameters = function() return nil end
+			env.CreatePlayerParameters = function(id)
+				note("CreatePlayerParameters:" .. tostring(id))
+				return id == 0 and opts.player_parameters or nil
+			end
+		else
+			env.GetPlayerParameters = function(id)
+				return id == 0 and opts.player_parameters or nil
+			end
+		end
 	end
 	-- The shipped input handlers, each in its own script's shape.
 	if role == "setup" then
@@ -356,7 +379,9 @@ local function launch(over)
 		controls = { ConfirmButton = button(l.confirm) }, press_raises = over.press_raises,
 		no_update = over.no_update, parameters = over.parameters, values = over.values })
 	l.room = world({ config = config("room"), now = now, bus = l.bus, rows = rows,
-		controls = { ReadyButton = button(l.ready) } })
+		controls = { ReadyButton = button(l.ready) },
+		player_parameters = over.player_parameters,
+		create_player_parameters = over.create_player_parameters })
 	return l
 end
 local function raise(w)
@@ -704,6 +729,95 @@ do
 	l.menu.staging()
 	check(#P.order == 0 and l.menu.rows[0].values.HANDICAP_TYPE_ID == nil
 		and count(l.setup, "OnConfirmClick") == 1, "no table: the game's own defaults, as before")
+end
+
+-- 7: row 0's leader in the staging room (`Table.Leader`), before Start Game.
+local function room_params(over)
+	over = over or {}
+	local P = { Parameters = {}, order = {} }
+	local values = {}
+	for _, value in ipairs(over.offered or { "RANDOM", "LEADER_TRAJAN", "LEADER_GANDHI" }) do
+		values[#values + 1] = { Value = value }
+	end
+	P.Parameters.PlayerLeader = { ParameterId = "PlayerLeader",
+		Value = { Value = over.now or "RANDOM" }, Values = values }
+	P.Parameters.PlayerColorAlternate = { ParameterId = "PlayerColorAlternate", Value = 2 }
+	function P:SetParameterValue(parameter, value)
+		self.order[#self.order + 1] = parameter.ParameterId
+		parameter.Value = value
+	end
+	return P
+end
+do
+	local RP = room_params()
+	local tbl = { Map = "Continents.lua", MapSize = "MAPSIZE_SMALL", StartPosition = 2,
+		GameSpeed = "GAMESPEED_ONLINE", Difficulty = "DIFFICULTY_DEITY",
+		Leader = "LEADER_TRAJAN", ModesOff = true }
+	local l = launch({ table = tbl, parameters = page(), player_parameters = RP, values = {} })
+	raise(l.menu)
+	raise(l.setup)
+	ticks(l.setup, 2)
+	l.menu.staging()
+	raise(l.room)
+	ticks(l.room, 1.0)
+	check(#RP.order == 0, "leader is not set while the room wait is still running")
+	ticks(l.room, 1.0)
+	check(count(l.room, "OnReadyButton") == 1, "Start Game is pressed after setting leader")
+	check((l.room.launched_with or {}).PlayerLeader == "LEADER_TRAJAN",
+		"row 0 launches with the chosen leader")
+	check((l.room.launched_with or {}).PlayerColorAlternate == 0,
+		"jersey color alternate is reset alongside PlayerLeader")
+	check(RP.order[1] == "PlayerLeader" and RP.order[2] == "PlayerColorAlternate",
+		"leader set before color reset")
+	check(said(l.room, "leader ok=true PlayerLeader=set"), "leader choice is logged")
+end
+-- CreatePlayerParameters(0) fallback when GetPlayerParameters(0) returns nil.
+do
+	local RP = room_params()
+	local tbl = { Map = "Continents.lua", MapSize = "MAPSIZE_SMALL", StartPosition = 2,
+		GameSpeed = "GAMESPEED_ONLINE", Difficulty = "DIFFICULTY_DEITY",
+		Leader = "LEADER_GANDHI", ModesOff = true }
+	local l = launch({ table = tbl, parameters = page(), player_parameters = RP,
+		create_player_parameters = true, values = {} })
+	raise(l.menu)
+	raise(l.setup)
+	ticks(l.setup, 2)
+	l.menu.staging()
+	raise(l.room)
+	ticks(l.room, 2)
+	check(count(l.room, "CreatePlayerParameters:0") == 1, "falls back to CreatePlayerParameters(0)")
+	check((l.room.launched_with or {}).PlayerLeader == "LEADER_GANDHI",
+		"and sets the chosen leader")
+end
+-- Unoffered leader: logged cleanly, Start Game still proceeds.
+do
+	local RP = room_params({ offered = { "RANDOM", "LEADER_TRAJAN" } })
+	local tbl = { Leader = "LEADER_UNKNOWN" }
+	local l = launch({ table = tbl, parameters = page(), player_parameters = RP, values = {} })
+	raise(l.menu)
+	raise(l.setup)
+	ticks(l.setup, 2)
+	l.menu.staging()
+	raise(l.room)
+	ticks(l.room, 2)
+	check(count(l.room, "OnReadyButton") == 1 and said(l.room, "PlayerLeader=not-offered:RANDOM"),
+		"an unoffered leader is logged and does not block Start Game")
+end
+-- Player touches the staging room before the press: leader is left to the player.
+do
+	local RP = room_params()
+	local tbl = { Leader = "LEADER_TRAJAN" }
+	local l = launch({ table = tbl, parameters = page(), player_parameters = RP, values = {} })
+	raise(l.menu)
+	raise(l.setup)
+	ticks(l.setup, 2)
+	l.menu.staging()
+	raise(l.room)
+	ticks(l.room, 0.5)
+	l.room.input(struct(513))
+	ticks(l.room, 3)
+	check(#RP.order == 0 and count(l.room, "OnReadyButton") == 0,
+		"player input in the room leaves both leader and Start Game to the player")
 end
 
 if failures > 0 then
