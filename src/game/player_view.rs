@@ -5,6 +5,13 @@ use super::*;
 use std::cell::RefCell;
 use std::sync::Weak;
 
+type ViewIndexScratch = (Vec<usize>, Vec<usize>, Vec<(usize, bool, Option<usize>)>);
+
+thread_local! {
+    static VIEW_INDEX_SCRATCH: RefCell<ViewIndexScratch> =
+        const { RefCell::new((Vec::new(), Vec::new(), Vec::new())) };
+}
+
 const VIEW_T_UNKNOWN: u8 = 1;
 const VIEW_T_WATER: u8 = 2;
 const VIEW_T_PASSABLE: u8 = 4;
@@ -270,9 +277,11 @@ impl Game {
         // Redacting a copy preserves its tile order. Read the corresponding
         // sight bit directly, including when a hand-built grid has holes.
         let mut tile_wonders: Vec<Name> = Vec::new();
-        let mut unknown_indices: Vec<usize> = Vec::new();
-        let mut known_indices: Vec<usize> = Vec::new();
-        let mut owned_tiles: Vec<(usize, bool, Option<usize>)> = Vec::new();
+        let (mut unknown_indices, mut known_indices, mut owned_tiles) =
+            VIEW_INDEX_SCRATCH.with(|s| std::mem::take(&mut *s.borrow_mut()));
+        unknown_indices.clear();
+        known_indices.clear();
+        owned_tiles.clear();
         let unknown_terrain = crate::name!("unknown");
         for (index, tile) in view.map.tiles.values_mut().enumerate() {
             if let Some(wonder) = tile.wonder {
@@ -328,6 +337,11 @@ impl Game {
             view.units = Units::from_shared_map(kept_units);
         }
         let own_cities = self.player_city_ids(pid);
+        // Hold one memo on the immutable authoritative board across the
+        // loyalty sweep, public empire reads, and final own/rival yield
+        // calibration so `self.city_yields` derived for loyalty is reused
+        // verbatim and empire-wide luxury/regional tables are computed once.
+        let _self_memo = self.query_memo();
         // Owners can read their city's total loyalty rate even when the
         // population producing its pressure is outside their observations.
         // Capture that readback before removing hidden cities and rival data.
@@ -391,7 +405,7 @@ impl Game {
         if !owned_tiles.is_empty() {
             let mut tiles_iter = view.map.tiles.values_mut();
             let mut cursor = 0usize;
-            for (tile_idx, is_seen, remembered_owner) in owned_tiles {
+            for &(tile_idx, is_seen, remembered_owner) in &owned_tiles {
                 let tile = tiles_iter.nth(tile_idx - cursor).unwrap();
                 cursor = tile_idx + 1;
                 let Some(cid) = tile.owner_city else {
@@ -630,6 +644,9 @@ impl Game {
             }
         }
         view.grow_decision_view_frontier(6, &known_indices, &unknown_indices);
+        VIEW_INDEX_SCRATCH.with(|s| {
+            *s.borrow_mut() = (unknown_indices, known_indices, owned_tiles);
+        });
         // Own gross strategic income is public (shipped Gathering Storm
         // TopPanel_Expansion2.lua:50-64), even when a source's infrastructure
         // is redacted. Preserve the reading, not foreign owned-tile ledgers.
@@ -710,6 +727,7 @@ impl Game {
                 .collect();
             (own, others, religions)
         };
+        drop(_self_memo);
         for ((id, modeled), observed) in modeled_own.into_iter().zip(observed_own) {
             let had_prior = view.observed_city_yield_adjustments.contains_key(&id);
             let applied = {

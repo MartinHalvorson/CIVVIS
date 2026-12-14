@@ -8852,24 +8852,36 @@ impl BasicAi {
     }
 
     fn build_patrol_posts(&self, g: &Game, pid: usize, uid: u32) -> Vec<Pos> {
-        let mut posts: Vec<Pos> = g
-            .map
-            .tiles
-            .keys()
-            .copied()
-            .filter(|pos| self.patrol_tile(g, pid, uid, *pos))
-            .filter(|pos| {
-                // A frontier post borders land or water outside this empire.
-                // Interior city centers remain fallback destinations below.
-                g.nbrs(*pos).into_iter().any(|neighbor| {
-                    g.map.get(neighbor).is_some_and(|tile| {
-                        tile.owner_city
-                            .and_then(|cid| g.cities.get(&cid))
-                            .is_none_or(|city| city.owner != pid)
-                    })
-                })
-            })
-            .collect();
+        let sea_unit = g.rules.units[g.units[&uid].kind].domain.as_deref() == Some("sea");
+        let tiles = g.map.tiles.values().as_slice();
+        let mut posts: Vec<Pos> = Vec::new();
+        for (idx, tile) in tiles.iter().enumerate() {
+            let Some(cid) = tile.owner_city else {
+                continue;
+            };
+            if g.rules.is_water(tile) != sea_unit {
+                continue;
+            }
+            if !g.cities.get(&cid).is_some_and(|city| city.owner == pid) {
+                continue;
+            }
+            // A frontier post borders land or water outside this empire.
+            // Interior city centers remain fallback destinations below.
+            let on_frontier = g
+                .map
+                .neighbor_indices(idx)
+                .as_slice()
+                .iter()
+                .any(|&nb_idx| {
+                    tiles[nb_idx as usize]
+                        .owner_city
+                        .and_then(|nb_cid| g.cities.get(&nb_cid))
+                        .is_none_or(|city| city.owner != pid)
+                });
+            if on_frontier && g.unit_can_traverse(uid, tile.pos) {
+                posts.push(tile.pos);
+            }
+        }
         if posts.is_empty() {
             posts = g
                 .player_city_ids(pid)
