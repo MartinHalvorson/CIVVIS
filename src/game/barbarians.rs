@@ -264,6 +264,11 @@ impl Game {
                 continue;
             };
             self.barb_scout_homes.insert(unit, home);
+            if let Some(prize) = self.barbarian_scout_prize(unit) {
+                self.relocate(unit, prize);
+                self.resolve_entered_units(unit, prize);
+                continue;
+            }
             // A reported target is one raid, not a permanent alarm. The Scout
             // waits beside its camp while that party is raised, then goes back
             // out after the alert has expired. Without this hold it could see
@@ -361,6 +366,68 @@ impl Game {
                 self.relocate(unit, step);
             }
         }
+    }
+
+    /// ★ A BARBARIAN SCOUT TAKES THE WALKER BESIDE IT (2026-12-14).
+    ///
+    /// The scout phase moves its recon by `relocate`, which has no capture
+    /// hook, so a native barbarian scout walked past an undefended Settler
+    /// standing next to it. Civilization VI's do not: run
+    /// civvis-20260828T122324Z shows a barbarian scout standing on our
+    /// captured Settler at (46,25) on t22 and taking three more by t35, six of
+    /// that day's twenty-four captures; the live ledger still files 5 of its
+    /// 152 Deity captures since 2026-12-01 under `barbarian-scout`
+    /// (`tools/civ6_settler_captures.py`). The live seat already prices a
+    /// scout as a capture threat (`live-barbarian-scouts-capture`, a
+    /// host-only gene on in every native seat), so on the Deity proxy that
+    /// gene paid for caution against a threat the simulator never carried
+    /// out: in 203 games withholding it gave the measured seat +0.87 pp of
+    /// score share (z 2.7) and 1.3 more cities.
+    ///
+    /// The tile beside the scout holding an undefended Settler (first) or
+    /// Builder of a non-barbarian player, on passable land and not a city, in
+    /// coordinate order among equals. Undefended: no military unit of another
+    /// player stands on it, which is what `resolve_entered_units` takes.
+    /// Unconditional: a simulator gap, not a strategy (operator 2026-12-13,
+    /// "we very much want the simulator to reflect live games").
+    fn barbarian_scout_prize(&self, unit: u32) -> Option<Pos> {
+        let scout = self.units.get(&unit)?;
+        let owner = scout.owner;
+        self.nbrs(scout.pos)
+            .into_iter()
+            .filter(|tile| {
+                self.city_at(*tile).is_none()
+                    && self
+                        .map
+                        .get(*tile)
+                        .is_some_and(|t| self.rules.is_passable(t) && !self.rules.is_water(t))
+            })
+            .filter_map(|tile| {
+                let here = self.unit_ids_at(tile);
+                let guarded = here.iter().any(|id| {
+                    let other = &self.units[id];
+                    other.owner != owner && self.rules.units[other.kind].class == "military"
+                });
+                if guarded {
+                    return None;
+                }
+                here.iter()
+                    .filter_map(|id| {
+                        let other = &self.units[id];
+                        if other.owner == owner || self.players[other.owner].is_barbarian {
+                            return None;
+                        }
+                        match other.kind.as_str() {
+                            "settler" => Some(0),
+                            "builder" => Some(1),
+                            _ => None,
+                        }
+                    })
+                    .min()
+                    .map(|rank| (rank, tile))
+            })
+            .min()
+            .map(|(_, tile)| tile)
     }
 
     /// Which tribe a camp belongs to. A camp the coastal roll made naval is
