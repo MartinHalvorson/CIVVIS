@@ -442,6 +442,39 @@ class TheWorkflowKeepsTheBargain(unittest.TestCase):
                 self.assertIn(environment.group(0), jobs[name])
                 self.assertIn("uses: ./.github/actions/rust-gate-toolchain", jobs[name])
 
+    def test_the_compiling_jobs_ask_for_no_linker_and_install_none(self):
+        """The compiler links with its own LLD on the runners' target, ahead
+        of anything on PATH. The flag that asked for LLD and the package
+        installed for it changed nothing in a paired measurement (#7512), and
+        the install had failed `main`'s gate when an unrelated package
+        repository was down. A linker setting that comes back has to come
+        with a measurement that says it is the linker."""
+        jobs = workflow_jobs()
+        compiling = ("cargo-test", *gate_arguments("--rust-lane"))
+        for name in compiling:
+            with self.subTest(job=name):
+                self.assertNotIn("RUSTFLAGS", jobs[name])
+                self.assertNotIn("fuse-ld", jobs[name])
+                self.assertNotIn("install-apt-packages", jobs[name])
+                self.assertNotRegex(jobs[name], r"\bapt(?:-get)?\b")
+        action = (ROOT / ".github" / "actions" / "rust-gate-toolchain"
+                  / "action.yml").read_text(encoding="utf-8")
+        steps = [line.partition("#")[0].rstrip() for line in action.splitlines()]
+        steps = "\n".join(line for line in steps if line.strip())
+        self.assertNotIn("install-apt-packages", steps)
+        self.assertNotRegex(steps, r"\bapt(?:-get)?\b")
+        self.assertNotIn("lld", steps)
+        self.assertIn("uses: dtolnay/rust-toolchain@stable", steps)
+        # The profile and the crate's cargo configuration name no linker
+        # either, so the compiler's default is what every one of them gets.
+        manifest = (ROOT / "Cargo.toml").read_text(encoding="utf-8")
+        self.assertNotRegex(manifest, r"(?m)^\s*linker\s*=")
+        for config in (ROOT / ".cargo" / "config.toml", ROOT / ".cargo" / "config"):
+            if config.is_file():
+                text = config.read_text(encoding="utf-8")
+                self.assertNotIn("fuse-ld", text)
+                self.assertNotRegex(text, r"(?m)^\s*linker\s*=")
+
     def test_every_rust_job_compiles_without_local_lto(self):
         """`lto = false` still runs ThinLTO over the crate's own codegen
         units; only `"off"` stops it, and a bare `off` is YAML for false."""
@@ -629,7 +662,9 @@ class OneBuildForTheSmallerTests(unittest.TestCase):
                 self.assertNotIn("--release", command)
                 self.assertNotIn("--all-features", command)
         # And nothing in the job's own environment sets one of them apart.
-        self.assertEqual(jobs["rust-target-tests"].count("RUSTFLAGS:"), 1)
+        # (No compiler flag is set at all since the linker flag went; one on
+        # a single step would rebuild the library for that step.)
+        self.assertNotIn("RUSTFLAGS", jobs["rust-target-tests"])
         self.assertNotIn("CARGO_TARGET_DIR", jobs["rust-target-tests"])
 
     def test_the_tools_are_tested_whatever_the_steps_before_them_said(self):

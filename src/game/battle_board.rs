@@ -35,7 +35,9 @@ impl Game {
         let defender_is_sea = self.rules.units[defender.kind].domain.as_deref() == Some("sea");
         let mut att = self.unit_ranged_attack_strength(shooter)
             + self.matchup_bonus(uid, defender, true)
-            + if defender_is_sea {
+            + if shooter.promotions.is_empty() {
+                0.0
+            } else if defender_is_sea {
                 self.promotion_effect(shooter, crate::name!("ranged_vs_units"))
                     + self.promotion_effect(shooter, crate::name!("ranged_vs_naval"))
                     + self.promotion_effect(shooter, crate::name!("siege_vs_naval"))
@@ -68,7 +70,11 @@ impl Game {
         let spec = &self.rules.units[unit.kind];
         let melee = self.melee_strength_against_district(unit, city.owner);
         let mut ranged = self.unit_ranged_attack_strength(unit)
-            + self.promotion_effect(unit, crate::name!("ranged_vs_district"))
+            + if unit.promotions.is_empty() {
+                0.0
+            } else {
+                self.promotion_effect(unit, crate::name!("ranged_vs_district"))
+            }
             + self.gdr_siege_bonus(unit)
             + self.vs_bonus(unit.owner, city.owner);
         if spec.ranged_strength > 0.0 && spec.domain.as_deref() != Some("sea") {

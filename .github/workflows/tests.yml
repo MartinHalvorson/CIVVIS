@@ -165,14 +165,18 @@ jobs:
       actions: read
     env:
       CARGO_INCREMENTAL: 0
-      # lld instead of GNU ld for the test binaries. Six test executables each
-      # link the ~85 MB libcivvis rlib, and the default linker does that work
-      # serially per binary on a 4-core runner; lld is the one compile-time
-      # lever a 2026-08-06 local A/B could not measure on macOS (codegen-units
-      # 256 and opt-level 2 both measured as noise there and were dropped).
-      # If the gate's compile phase does not measurably improve, revert this —
-      # the flag is not worth carrying for free.
-      RUSTFLAGS: -C link-arg=-fuse-ld=lld
+      # ★ NO LINKER FLAG AND NO LINKER PACKAGE. From 2026-08-06 the compiling
+      # jobs set `RUSTFLAGS: -C link-arg=-fuse-ld=lld` and installed Ubuntu's
+      # `lld` for it, to link the test binaries with LLD and not GNU ld.
+      # Stable Rust has linked with its own copy of LLD on this target since
+      # 1.90, and it names that copy's directory to `cc` ahead of anything on
+      # PATH, so by now neither did anything. Measured 2026-12-14 on one
+      # runner (#7512): the unit-test build was linked by the compiler's LLD
+      # 23.1.5 without the flag, with it, and with it after Ubuntu's LLD
+      # 21.1.8 was installed, in 515, 520 and 518 s, the same 139 MB binary
+      # each time. What the install did do was take 11 to 20 s of every
+      # compiling job and put the gate one package repository away from
+      # failing, which it did on `main` on 2026-12-13.
       # No ThinLTO across the crate's own codegen units. `lto = false` in the
       # `ci` profile does not mean none: Cargo still runs "thin local" LTO
       # over the sixteen units, and `"off"` is the setting that stops it.
@@ -455,7 +459,6 @@ jobs:
     timeout-minutes: 45
     env:
       CARGO_INCREMENTAL: 0
-      RUSTFLAGS: -C link-arg=-fuse-ld=lld
       CARGO_PROFILE_CI_LTO: "off"
     steps:
       - uses: actions/checkout@v4
@@ -507,7 +510,6 @@ jobs:
     timeout-minutes: 20
     env:
       CARGO_INCREMENTAL: 0
-      RUSTFLAGS: -C link-arg=-fuse-ld=lld
       CARGO_PROFILE_CI_LTO: "off"
     steps:
       - uses: actions/checkout@v4
