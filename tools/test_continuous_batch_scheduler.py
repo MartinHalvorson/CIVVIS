@@ -412,6 +412,80 @@ class MachineSharing(unittest.TestCase):
         self.assertEqual(between(None, {760: 130.0}, 20.0), 0.0)
         self.assertEqual(between({760: 100.0}, {760: 130.0}, 0.0), 0.0)
 
+    def test_group_cores_between_ignores_exited_worker_lifetime_drop(self):
+        between = scheduler.group_cores_between
+        # Worker 11 had 900 s of lifetime CPU and exited; workers 12-14 each
+        # burned 2 s during the 2 s window, and replacement worker 15 burned 1 s.
+        before = {11: 900.0, 12: 500.0, 13: 400.0, 14: 300.0}
+        after = {12: 502.0, 13: 402.0, 14: 302.0, 15: 1.0}
+        self.assertAlmostEqual(between(before, after, 2.0), 3.5)
+        # No reading or non-positive window returns 0.
+        self.assertEqual(between(None, after, 2.0), 0.0)
+        self.assertEqual(between(before, None, 2.0), 0.0)
+        self.assertEqual(between(before, after, 0.0), 0.0)
+
+    def test_governor_keeps_workers_running_when_a_finished_worker_exits(self):
+        import threading
+        import time
+
+        class Host:
+            busy = 0
+            idle = 0
+
+            def ticks(self):
+                # 4 of 10 cores busy (40%): all 4 game workers, 0 foreign load.
+                Host.busy += 4
+                Host.idle += 6
+                return (Host.busy, Host.idle)
+
+        exited = threading.Event()
+        seen_after_exit = threading.Event()
+        state = {"t": 0.0}
+
+        def table():
+            # Each probe advances synthetic worker CPU by ~window seconds so
+            # group_cores stays near the live worker count.
+            now = time.monotonic()
+            dt = 0.0 if state["t"] == 0.0 else now - state["t"]
+            state["t"] = now
+            state["cpu"] = state.get("cpu", 0.0) + dt
+            c = state["cpu"]
+            if not exited.is_set():
+                return [
+                    self.worker(11, 900.0 + c),
+                    self.worker(12, 500.0 + c),
+                    self.worker(13, 400.0 + c),
+                    self.worker(14, 300.0 + c),
+                ]
+            seen_after_exit.set()
+            state["c15"] = state.get("c15", 0.0) + dt
+            return [
+                self.worker(12, 500.0 + c),
+                self.worker(13, 400.0 + c),
+                self.worker(14, 300.0 + c),
+                self.worker(15, state["c15"]),
+            ]
+
+        governor = scheduler.CpuGovernor(
+            90, cores=10, host=Host(), processes=table,
+            send=lambda _group, _which: None, send_one=lambda _pid, _which: None)
+        with mock.patch.object(scheduler, "GOVERNOR_WINDOW_SECONDS", 0.02):
+            governor.govern(77)
+            deadline = time.monotonic() + 3.0
+            while governor.snapshot().get("workers_running") != 4 and time.monotonic() < deadline:
+                time.sleep(0.01)
+            self.assertEqual(governor.snapshot().get("workers_running"), 4)
+            exited.set()
+            self.assertTrue(seen_after_exit.wait(2.0))
+            # Let at least two windows close across and after the worker exit.
+            time.sleep(0.08)
+            snapshot = governor.snapshot()
+            governor.release()
+        self.assertGreater(snapshot["games_cores"], 2.0,
+                           f"exited worker's lifetime CPU must not collapse games_cores: {snapshot}")
+        self.assertGreaterEqual(snapshot["workers_next"], 3,
+                                f"worker exit must not slash workers_next to 1: {snapshot}")
+
     def test_process_table_names_a_row_by_the_last_part_of_its_path(self):
         rows = scheduler.parse_process_table(
             "  14687 14683  20 RN     64:33.53 /Users/a/sources/abc/target/release/gene_screen\n"

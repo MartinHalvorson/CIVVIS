@@ -658,6 +658,26 @@ def governed_workers(*, ceiling: float, cores: int, busy: float, group_cores: fl
     return max(0, min(total, target))
 
 
+def group_cores_between(before: dict[int, float] | None, after: dict[int, float] | None,
+                        window: float) -> float:
+    """Cores our process group burned over ``window`` seconds, counted per PID.
+
+    ``before`` and ``after`` map pid to cumulative CPU seconds for processes in
+    the games' group at each probe. Subtracting the raw sums of all live group
+    processes collapses to zero whenever a worker finishes its chunk and exits,
+    taking its hundreds of lifetime CPU seconds out of the sum; the governor
+    then misclassifies the remaining running workers as foreign host load and
+    slashes concurrency from a full pool down to 1-3 workers until it climbs
+    back one worker per window. Counting per PID keeps every surviving worker's
+    CPU delta and every newly spawned child's CPU time intact.
+    """
+    if before is None or after is None or window <= 0:
+        return 0.0
+    burned = sum(max(0.0, seconds - before.get(pid, 0.0))
+                 for pid, seconds in after.items())
+    return burned / window
+
+
 def background_cores_between(before: dict[int, float] | None, after: dict[int, float] | None,
                              window: float) -> float:
     """Cores the darwin-background band burned over ``window`` seconds.
@@ -829,6 +849,8 @@ class CpuGovernor:
         self.background_priority = BACKGROUND_PRIORITY if sys.platform == "darwin" else None
         # pid -> CPU seconds of the band outside the games, at the last probe.
         self.background_cpu: dict[int, float] | None = None
+        # pid -> CPU seconds of processes in our group, at the last probe.
+        self.group_cpu_by_pid: dict[int, float] | None = None
         # Re-entrant: the SIGTERM handler releases from the main thread, which
         # may be interrupted while it already holds the lock.
         self.lock = threading.RLock()
@@ -907,6 +929,9 @@ class CpuGovernor:
                     and row.priority <= self.background_priority}
             if ours:
                 cpu = sum(row.cpu_seconds for row in ours)
+                self.group_cpu_by_pid = {row.pid: row.cpu_seconds for row in ours}
+            else:
+                self.group_cpu_by_pid = None
             now = time.monotonic()
             for name in {row.name for row in table} & set(self.beside):
                 self.last_seen[name] = (now, self.beside[name], self.beside_loads.get(name))
@@ -927,6 +952,7 @@ class CpuGovernor:
                 default=None)
         if self.group_cpu is not None:
             cpu = self.group_cpu(group)
+            self.group_cpu_by_pid = None
         return self.host.ticks(), cpu, workers, foreground
 
     def _load(self) -> float | None:
@@ -1011,6 +1037,7 @@ class CpuGovernor:
         return sum(1 for row in workers if row.pid not in self.held)
 
     def _serve(self, group: int, stop: threading.Event) -> None:
+        self.group_cpu_by_pid = None
         host_before: tuple[int, ...] | None = None
         cpu_before: float | None = None
         workers: list[ProcessRow] = []
@@ -1097,6 +1124,7 @@ class CpuGovernor:
             # The window's closing sample opens the next one: two probes per
             # window would double the ``ps`` cost for no information.
             background_before = self.background_cpu
+            group_before = self.group_cpu_by_pid
             host_after, cpu_after, workers_after, foreground_after = self._probe(group)
             busy = (busy_fraction(host_before, host_after)
                     if host_after is not None else None)
@@ -1105,7 +1133,10 @@ class CpuGovernor:
             workers, foreground_now, foreground = workers_after, foreground, foreground_after
             if busy is None or cpu_after is None or window <= 0:
                 continue
-            group_cores = max(0.0, cpu_after - cpu_before_window) / window
+            if group_before is not None and self.group_cpu_by_pid is not None:
+                group_cores = group_cores_between(group_before, self.group_cpu_by_pid, window)
+            else:
+                group_cores = max(0.0, cpu_after - cpu_before_window) / window
             background = min(max(0.0, busy * self.cores - group_cores),
                              background_cores_between(background_before,
                                                       self.background_cpu, window))
