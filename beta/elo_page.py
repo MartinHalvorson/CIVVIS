@@ -941,7 +941,7 @@ def fit_tables(tables: list[tuple[list[tuple[tuple, int]], tuple]], anchor: tupl
     return ratings, kept
 
 
-def fit_verified(games: list[dict]) -> dict | None:
+def fit_verified(games: list[dict], cross_people: list[dict] | None = None) -> dict | None:
     """Every player rated together from their games in Civilization VI
     alone, Lv 4 Prince held at `BASELINE`: `None` when no game in `games`
     was against Prince. Each game is a table (`table_of`): our agent
@@ -954,7 +954,11 @@ def fit_verified(games: list[dict]) -> dict | None:
     games say nothing of where it stands from Prince. A table with a person
     at it (`PEOPLE`) rates the person alone: the others are rated from the
     rest, and the person placed against their figures (see the comment
-    below). Returns the levels
+    below). When `cross_people` is given (a person's official games from
+    other categories in the window), any person not already placed by
+    `games` is placed onto this category's `held` scale from those games
+    with `cross: True`, moving nobody else and adding nothing to `tables`.
+    Returns the levels
     highest first and the agents that play with no bonus strongest first
     (`agents`), each `elo`, `margin`, `bound`, `games` and `wins`, a level's
     wins being our seats' against it, and an agent's record level by level,
@@ -990,6 +994,29 @@ def fit_verified(games: list[dict]) -> dict | None:
         ratings.update({p_: figure for p_, figure in placed[0].items() if p_[0] in PEOPLE})
     elif fitted is None:
         return None
+    # When a person has official games in other categories but none in this
+    # one yet, place them onto this category's Prince-anchored scale against
+    # the rivals rated here (operator 2026-12-13: "please add dev value for
+    # all the cols"). Moves nobody else and adds nothing to this column's
+    # game counts; native games in this category always take precedence.
+    native_people = {p_ for p_ in ratings if p_[0] == "person"}
+    cross_theirs = []
+    cross_placed: set[tuple] = set()
+    if fitted is not None and cross_people:
+        for g in cross_people:
+            groups, winner = table_of(g)
+            stage = bool(g.get("stage"))
+            if not any(p_[0] == "person" and p_ not in native_people for p_, _ in groups):
+                continue
+            rated = [(p_, n) for p_, n in groups if p_ in held or (p_[0] == "person" and p_ not in native_people)]
+            if winner in dict(rated) and len(rated) > 1:
+                cross_theirs.append((rated, winner, stage, groups))
+        placed_cross = fit_tables([table[:3] for table in cross_theirs], anchor, held) if cross_theirs else None
+        if placed_cross is not None:
+            for p_, figure in placed_cross[0].items():
+                if p_[0] == "person" and p_ not in native_people:
+                    ratings[p_] = figure
+                    cross_placed.add(p_)
     # Whether a person ever won or lost a table the fit read them at, a
     # standing's later choices too (the place they took ahead of the rest is
     # a table they won): what says their figure is a bound.
@@ -1000,6 +1027,12 @@ def fit_verified(games: list[dict]) -> dict | None:
                 tally = reckoned.setdefault(p_, [0, 0])
                 tally[0] += 1
                 tally[1] += 1 if p_ == winner else 0
+    for rated, winner, _, _ in cross_theirs:
+        for p_, _ in rated:
+            if p_ in cross_placed:
+                tally = reckoned.setdefault(p_, [0, 0])
+                tally[0] += 1
+                tally[1] += 1 if p_ == winner else 0
     played: dict[tuple, list[int]] = {}
     record: dict[tuple, dict[int, list[int]]] = {}
     # A person's game counts in their own record (the whole table, the
@@ -1007,7 +1040,9 @@ def fit_verified(games: list[dict]) -> dict | None:
     shown = [(groups, winner, None) for groups, winner in tables]
     shown += [(whole, winner, [p_ for p_, _ in whole if p_[0] in PEOPLE and p_ in ratings])
               for _, winner, stage, whole in theirs if not stage]
-    for groups, winner, only in shown:
+    cross_shown = [(whole, winner, [p_ for p_, _ in whole if p_ in cross_placed])
+                   for _, winner, stage, whole in cross_theirs if not stage]
+    for groups, winner, only in [*shown, *cross_shown]:
         if only == []:
             continue
         ours_won = winner[0] not in ("level", "mod")
@@ -1055,7 +1090,8 @@ def fit_verified(games: list[dict]) -> dict | None:
         "boosted": strongest([{"id": p_[1], "cheat": p_[2], **rating(p_), "levels": met(p_)}
                               for p_ in of("agent") if p_[2]], "id", "cheat"),
         "mods": strongest([{"id": p_[1], "level": p_[2], **rating(p_)} for p_ in of("mod")], "id", "level"),
-        "people": strongest([{"name": p_[1], **rating(p_), "levels": met(p_)} for p_ in of("person")], "name"),
+        "people": strongest([{"name": p_[1], **rating(p_), "levels": met(p_),
+                              **({"cross": True} if p_ in cross_placed else {})} for p_ in of("person")], "name"),
         "centaurs": strongest([{"person": p_[1], "turn": p_[2], "id": p_[3], **rating(p_), "levels": met(p_)}
                                for p_ in of("centaur")], "person", "turn", "id"),
         "tables": len([only for _, _, only in shown if only != []]),
@@ -1072,14 +1108,18 @@ def verified(games: list[dict], names: dict[str, dict[str, str]] | None = None) 
         return {key: None for key in VERIFIED}
     to = max(g["at"] for g in games)
     since = to - datetime.timedelta(days=VERIFIED_DAYS)
+    window = [g for g in games if since < g["at"] <= to]
+    all_people = [g for g in window if any(p_[0] == "person" for p_, _ in table_of(g)[0])]
     out: dict[str, dict | None] = {}
     for key, table in VERIFIED.items():
-        mine = [g for g in games if g.get("table") == table and since < g["at"] <= to]
+        mine = [g for g in window if g.get("table") == table]
         if not mine:
             out[key] = None
             continue
-        fitted = fit_verified(mine) or {"levels": [], "agents": [], "boosted": [], "mods": [], "people": [],
-                                        "centaurs": [], "tables": 0}
+        other_people = [g for g in all_people if g.get("table") != table]
+        fitted = fit_verified(mine, cross_people=other_people) or {
+            "levels": [], "agents": [], "boosted": [], "mods": [], "people": [], "centaurs": [], "tables": 0,
+        }
         for agent in [*fitted["agents"], *fitted["boosted"], *fitted["centaurs"]]:
             shown = (names or {}).get(agent["id"], {"name": agent["id"], "tilt": ""})
             agent["name"], agent["tilt"] = shown["name"], shown["tilt"]
@@ -1480,7 +1520,7 @@ def scoreboard(fits: dict | None, names: dict[str, dict[str, str]] | None = None
                 cheat=mod["level"] - BASELINE_LEVEL)["elo"][key] = figure(mod)
         for person in fit.get("people") or []:
             row(("person", person["name"]), kind="person", id=person["name"], name=shown_person(person["name"]),
-                note="", cheat=0)["elo"][key] = figure(person)
+                note="", cheat=0)["elo"][key] = {**figure(person), **({"cross": True} if person.get("cross") else {})}
         for centaur in fit.get("centaurs") or []:
             closer = named(centaur["id"])
             row(("centaur", centaur["person"], centaur.get("turn"), centaur["id"]), kind="centaur",
