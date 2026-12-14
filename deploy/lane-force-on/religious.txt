@@ -41,6 +41,7 @@ founder-keeps-two-sources  # the sanctuary keeps two cities that follow our fait
 religion-seat-builds-the-worship-house  # the worship building is bought before the corps spends, first in the city the corps buys from (12-game religion-mix probe seed 99391700: win +0.9pp z+0.10, share +0.43 z+0.58, techs@150 +1.1 z+1.72, nothing harmful)
 religion-seat-defends-its-faith  # the founder defences the Domination lane has: the Inquisition, the Holy City guard, spreaders kept home
 religion-seat-reaches-reformed-church  # a founder beelines Reformed Church after Theology
+religion-seat-takes-the-faith-beliefs  # founds on Pilgrimage / Lay Ministry ahead of Tithe so the Apostle corps pays for itself (192 strictly out-of-sample calibrated 6P seeds: Lv 8 Deity 74/128 -> 89/128, +11.7pp, paired +24/-9, p=0.0135, elims 8 -> 6, Faith@t100 97.3 -> 121.1 +24.5%; Lv 7 Immortal 56/64 -> 55/64, paired +2/-3 p=1.00, Faith@t100 +18.6%; pooled 130/192 -> 144/192, +26/-12, p=0.0336)
 
 # Basil's timing may still leave the lane, once his army can take the target.
 tagma-timing-needs-the-edge  # leave the founder's plan in place when no elective war clears the army's power bar
