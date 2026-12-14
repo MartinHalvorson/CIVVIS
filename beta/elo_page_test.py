@@ -160,16 +160,17 @@ class Benchmark(unittest.TestCase):
         rows = [
             self.row("20261122T010000Z", "DIFFICULTY_KING", "win"),
             self.row("20261122T020000Z", "DIFFICULTY_PRINCE", "defeat"),
+            self.row("20261122T050000Z", "DIFFICULTY_DEITY", "defeat"),
             # Several mods, or one the scoreboard does not rate: no game.
             self.row("20261122T030000Z", "DIFFICULTY_KING", "win"),
             self.row("20261122T040000Z", "DIFFICULTY_KING", "win"),
         ]
         tags = [row["tag"] for row in rows]
-        told = {tags[1]: ("rhai",), tags[2]: ("rhai", "real-strategy"), tags[3]: ("not-a-rated-mod",)}
+        told = {tags[1]: ("rhai",), tags[2]: ("rhai-5",), tags[3]: ("rhai", "real-strategy"), tags[4]: ("not-a-rated-mod",)}
         games = elo_page.benchmark_games(self.source(rows), rows, lambda asked: {}, lambda asked: {},
                                          lambda asked: {tag: told[tag] for tag in asked if tag in told})
-        self.assertEqual([(g["at"].hour, g.get("mod")) for g in games], [(1, None), (2, "rhai")])
-        self.assertEqual([elo_page.rival(g) for g in games], [("level", 5), ("mod", "rhai", 4)])
+        self.assertEqual([(g["at"].hour, g.get("mod")) for g in games], [(1, None), (2, "rhai"), (5, "rhai-5")])
+        self.assertEqual([elo_page.rival(g) for g in games], [("level", 5), ("mod", "rhai", 4), ("mod", "rhai-5", 8)])
         self.assertEqual(elo_page.said_of({"rival_mods": ["rhai"]})[2], ("rhai",))
         self.assertEqual(elo_page.said_of({})[2], ())
 
@@ -538,21 +539,25 @@ class Scoreboard(unittest.TestCase):
     def test_the_mods_series_is_read_by_its_tags_each_game_against_the_mod_its_summary_names(self):
         rows = [self.row("20261206T030000Z", "DIFFICULTY_DEITY", "rival_victory"),
                 self.row("20261206T040000Z", "DIFFICULTY_PRINCE", "win", target="science"),
+                self.row("20261206T043000Z", "DIFFICULTY_EMPEROR", "rival_victory", target="religious"),
                 self.row("20261206T050000Z", "DIFFICULTY_DEITY", "win"),              # a difficulty mod: no reading
                 self.row("20261206T060000Z", "DIFFICULTY_DEITY", "win"),              # no summary: nothing says what it met
                 self.row("20261206T070000Z", "DIFFICULTY_KING", "win", players=2),    # Firaxis' own AI in that series
                 self.row("20261206T080000Z", "DIFFICULTY_DEITY", "unfinished"),
                 self.row("20261206T090000Z", "DIFFICULTY_DEITY", "win", prefix="civvis-t11-")]
         told = {"civvis-t12-20261206T030000Z": ("off", ["real-strategy"]), "civvis-t12-20261206T040000Z": ("on", ["rhai"]),
+                "civvis-t12-20261206T043000Z": ("off", ["rhai-5"]),
                 "civvis-t12-20261206T050000Z": ("on", ["deity-plus-plus"]), "civvis-t12-20261206T070000Z": ("duel", []),
                 "civvis-t12-20261206T080000Z": ("on", ["rhai"]), "civvis-t11-20261206T090000Z": ("on", ["rhai"])}
         games = elo_page.mod_games(ROOT, rows, [], said=lambda tags: {tag: told[tag] for tag in tags if tag in told})
         self.assertEqual([(g["at"], g["level"], g["won"], g["twin"], g["rivals"], g["table"], g["mod"]) for g in games], [
             (at("2026-12-06T03:00:00Z"), 8, False, "holy", 5, "off", "real-strategy"),
             (at("2026-12-06T04:00:00Z"), 4, True, "moonshot", 5, "on", "rhai"),
+            (at("2026-12-06T04:30:00Z"), 6, False, "holy", 5, "off", "rhai-5"),
             (at("2026-12-06T07:00:00Z"), 5, True, "holy", 1, "duel", None)])
         self.assertEqual(elo_page.rival(games[0]), ("mod", "real-strategy", 8))
-        self.assertEqual(elo_page.rival(games[2]), ("level", 5))
+        self.assertEqual(elo_page.rival(games[2]), ("mod", "rhai-5", 6))
+        self.assertEqual(elo_page.rival(games[3]), ("level", 5))
         # A tournament the site lists that holds those tags has them as the benchmark's games.
         self.assertEqual(elo_page.mod_games(ROOT, rows, [{"start": "civvis-t12-"}], said=lambda tags: told), [])
         self.assertEqual(elo_page.mod_games(ROOT, None, []), [])
@@ -725,7 +730,7 @@ class Scoreboard(unittest.TestCase):
         self.assertEqual([(r["level"], r["cheat"], r["note"]) for r in board["rows"] if r["kind"] == "level"],
                          [(4, 0, "Lv 4 Prince"), (5, 1, "Lv 5 King"), (6, 2, "Lv 6 Emperor"), (7, 3, "Lv 7 Immortal"), (8, 4, "Lv 8 Deity")])
         self.assertEqual([(r["id"], r["level"], r["cheat"]) for r in board["rows"] if r["kind"] == "mod"],
-                         [(mod, level, level - 4) for mod in ("rhai", "real-strategy") for level in (4, 5, 6, 7, 8)] + [("ai-plus", 8, 4)])
+                         [(mod, level, level - 4) for mod in ("rhai", "rhai-5", "real-strategy") for level in (4, 5, 6, 7, 8)] + [("ai-plus", 8, 4)])
         self.assertEqual({r["name"] for r in board["rows"] if r["kind"] == "level"}, {"Firaxis AI"})
         # A figure where the player's games in the category lead to Prince's, and nowhere else.
         holy = rows["agent", "holy", 0]
