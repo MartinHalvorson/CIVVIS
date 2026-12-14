@@ -3125,6 +3125,13 @@ impl AdvancedAi {
             ai.plan_pad_raids(g, pid, plan, &air_assault_units)
         });
         air_assault_units.extend(pad_raiders);
+        // Active wartime naval coastal raiding (`Action::CoastalRaid`): naval
+        // raiders and Norwegian naval melee hunt enemy coastal Spaceports,
+        // Campuses, Theater Squares, and improvements during any major war.
+        let coastal_raiders = self.owned_pass(g, pid, OrderStep::Raids, |ai, g| {
+            ai.plan_coastal_raids(g, pid, &air_assault_units)
+        });
+        air_assault_units.extend(coastal_raiders);
         // `pass-picket`: this turn's recon orders, drawn once from the
         // start-of-turn board so units planned in parallel agree on them.
         // Nothing is read with the gene off. See

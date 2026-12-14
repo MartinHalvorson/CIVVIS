@@ -37,6 +37,7 @@
 use super::army_edge_raids_the_neighbour::RAID_EDGE_MIN_VALUE;
 use super::{AdvancedAi, GrandStrategy, StrategicPlan, VictoryTarget};
 use crate::game::{Action, ActionFamilies, Game};
+use crate::shared_sort::SharedSort;
 use crate::think;
 use crate::Pos;
 
@@ -804,32 +805,66 @@ impl AdvancedAi {
             reach: RAID_PURSUIT_RADIUS,
             lone_garrison: Self::lone_garrison(g, pid, uid),
         }];
-        let goal = self
+        let mut candidates: Vec<(f64, Pos)> = self
             .raid_prizes_against(g, pid, raid.target, &strikers)
             .into_iter()
             .filter(|prize| !(decline_settlers && matches!(prize, RaidPrize::Settler { .. })))
             .map(|prize| {
                 let distance = g.wdist(unit.pos, prize.pos());
-                (prize.value() / (distance as f64 + 1.0), prize.pos())
+                let strategic_weight = match prize {
+                    RaidPrize::Pillage { pos, .. } => g
+                        .map
+                        .get(pos)
+                        .and_then(|t| t.improvement.is_none().then_some(t.district).flatten())
+                        .map_or(1.0, |d| match g.district_family(d).as_str() {
+                            "spaceport" => 3.0,
+                            "campus" | "theater_square" => 1.5,
+                            _ => 1.0,
+                        }),
+                    _ => 1.0,
+                };
+                (
+                    prize.value() * strategic_weight / (distance as f64 + 1.0),
+                    prize.pos(),
+                )
             })
-            .max_by(|a, b| a.0.total_cmp(&b.0).then_with(|| b.1.cmp(&a.1)))
-            .map(|(_, pos)| pos)?;
-        let next = g
-            .route_step(uid, goal, 0)
-            .filter(|next| g.can_move(uid, *next))?;
-        // A prize does not justify walking a soldier onto a tile where the
-        // visible response is expected to kill it next turn. Keep this a
-        // lethal-only gate: non-lethal fire can still be the right price for
-        // a fast capture, while a dead raider turns the bounded war into a
-        // gift to the defender.
-        let kind = unit.kind.as_str();
-        let incoming = super::battle_planner::danger(g, pid, next, uid);
-        if incoming >= f64::from(unit.hp) {
-            think!(self.journal(), Military, Decision,
-                   "{kind} {uid} holds before a raid prize";
-                   "visible return fire is expected to kill it on {next:?} ({incoming:.1} damage against {} hp)", unit.hp);
+            .collect();
+        if candidates.is_empty() {
             return None;
         }
+        candidates.sort_by_shared(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+        // Walk through ranked prizes and take the highest-value prize whose
+        // next step is legal and survivable, mirroring `raid_has_survivable_prize`
+        // so a defended inner-ring tile does not stall raids on safe outer tiles.
+        let mut danger = super::battle_planner::DangerField::new(g, pid);
+        let mut selected: Option<(Pos, Pos)> = None;
+        let mut blocked_step: Option<(Pos, f64)> = None;
+        for (_, pos) in candidates {
+            let Some(next) = g
+                .route_step(uid, pos, 0)
+                .filter(|next| g.can_move(uid, *next))
+            else {
+                continue;
+            };
+            let incoming = danger.danger(next, uid);
+            if incoming >= f64::from(unit.hp) {
+                if blocked_step.is_none() {
+                    blocked_step = Some((next, incoming));
+                }
+                continue;
+            }
+            selected = Some((pos, next));
+            break;
+        }
+        let kind = unit.kind.as_str();
+        let Some((goal, next)) = selected else {
+            if let Some((next, incoming)) = blocked_step {
+                think!(self.journal(), Military, Decision,
+                       "{kind} {uid} holds before a raid prize";
+                       "visible return fire is expected to kill it on {next:?} ({incoming:.1} damage against {} hp)", unit.hp);
+            }
+            return None;
+        };
         think!(self.journal(), Military, Decision,
                "{kind} {uid} marches on a raid prize";
                "{} has something unguarded {} tiles away", g.players[raid.target].civ, g.wdist(unit.pos, goal);
