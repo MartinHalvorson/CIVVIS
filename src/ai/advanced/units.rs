@@ -3053,21 +3053,28 @@ impl AdvancedAi {
         // `owned_pass`: each pre-pass below runs under `one-owner-per-unit`
         // and credits its orders; with the gene off it is the pass and the
         // credit. See `advanced/unit_owner.rs`.
-        let early_band_hunters = self.owned_pass(g, pid, OrderStep::Hunts, |ai, g| {
-            if ai.war_kills_the_bands_2 {
+        let early_band_hunters = if self.war_kills_the_bands_2 && g.victory_conditions.culture {
+            self.owned_pass(g, pid, OrderStep::Hunts, |ai, g| {
                 ai.plan_band_hunt(g, pid, plan, &BTreeSet::new())
-            } else {
-                BTreeSet::new()
-            }
-        });
+            })
+        } else {
+            self.credit_orders(g, OrderStep::Hunts);
+            BTreeSet::new()
+        };
         // `stacked-shooter-steps-out`: a City Center where a shooter shares
         // the tile with another soldier of ours, an enemy soldier in sight
         // nearby, keeps one shooter and steps the others beside it, before
         // the capital's shooters are called and the battle is planned.
         // Nothing with the gene off. See `advanced/stacked_shooter_steps_out.rs`.
-        let (_, breached_keepers) = self.owned_pass(g, pid, OrderStep::CentreGarrison, |ai, g| {
-            ai.unstack_city_centres(g, pid)
-        });
+        let (_, breached_keepers) =
+            if self.stacked_shooter_steps_out && !self.base.minor && !self.base.barb {
+                self.owned_pass(g, pid, OrderStep::CentreGarrison, |ai, g| {
+                    ai.unstack_city_centres(g, pid)
+                })
+            } else {
+                self.credit_orders(g, OrderStep::CentreGarrison);
+                (0, Vec::new())
+            };
         for &uid in &breached_keepers {
             if let Some(unit) = g.units.get_mut(&uid) {
                 held_readiness.push((uid, unit.moves_left, unit.attacks_left));
@@ -3081,9 +3088,14 @@ impl AdvancedAi {
         // plan, the later pre-passes and the ladder leave them where they
         // stand). Nothing with the gene off. See
         // `advanced/shooters_man_the_capital.rs`.
-        let manning = self.owned_pass(g, pid, OrderStep::CentreGarrison, |ai, g| {
-            ai.plan_shooters_man_the_capital(g, pid)
-        });
+        let manning = if self.shooters_man_the_capital && !self.base.minor && !self.base.barb {
+            self.owned_pass(g, pid, OrderStep::CentreGarrison, |ai, g| {
+                ai.plan_shooters_man_the_capital(g, pid)
+            })
+        } else {
+            self.credit_orders(g, OrderStep::CentreGarrison);
+            BTreeSet::new()
+        };
         for uid in &manning {
             if let Some(unit) = g.units.get_mut(uid) {
                 held_readiness.push((*uid, unit.moves_left, unit.attacks_left));
@@ -3093,9 +3105,14 @@ impl AdvancedAi {
         }
         // The capital's posts get first choice. One unclaimed frontier
         // defender can then walk early enough to meet a visible prewar mass.
-        let frontier_post = self.owned_pass(g, pid, OrderStep::CentreGarrison, |ai, g| {
-            ai.stage_native_frontier_prewar(g, pid, &held_readiness)
-        });
+        let frontier_post = if !g.host_observed.is_empty() && (16..=44).contains(&g.turn) {
+            self.owned_pass(g, pid, OrderStep::CentreGarrison, |ai, g| {
+                ai.stage_native_frontier_prewar(g, pid, &held_readiness)
+            })
+        } else {
+            self.credit_orders(g, OrderStep::CentreGarrison);
+            None
+        };
         if let Some(unit) = frontier_post.and_then(|uid| g.units.get_mut(&uid)) {
             held_readiness.push((unit.id, unit.moves_left, unit.attacks_left));
             unit.moves_left = 0.0;
@@ -3114,12 +3131,23 @@ impl AdvancedAi {
             }
             self.fire_plan_orders = fire_plan::FirePlan::default();
         } else {
-            withdrawn = self.owned_pass(g, pid, OrderStep::Withdraw, |ai, g| {
-                ai.withdraw_before_kill_prepass(g, pid, plan)
-            });
-            let killed = self.owned_pass(g, pid, OrderStep::ImmediateKills, |ai, g| {
-                ai.victory_planning && ai.prioritize_immediate_kills(g, pid, plan, &withdrawn) > 0
-            });
+            withdrawn =
+                if (self.wounded_out_of_reach || self.wounded_out_of_reach_2) && !g.is_arena() {
+                    self.owned_pass(g, pid, OrderStep::Withdraw, |ai, g| {
+                        ai.withdraw_before_kill_prepass(g, pid, plan)
+                    })
+                } else {
+                    self.credit_orders(g, OrderStep::Withdraw);
+                    BTreeSet::new()
+                };
+            let killed = if self.victory_planning {
+                self.owned_pass(g, pid, OrderStep::ImmediateKills, |ai, g| {
+                    ai.prioritize_immediate_kills(g, pid, plan, &withdrawn) > 0
+                })
+            } else {
+                self.credit_orders(g, OrderStep::ImmediateKills);
+                false
+            };
             if killed || !withdrawn.is_empty() {
                 self.rebuild_force_groups(g, pid, plan);
                 self.force_groups_dirty = false;
@@ -3141,10 +3169,16 @@ impl AdvancedAi {
         // Nothing with the gene off. See `advanced/priced_risk.rs`.
         self.mark_priced_risk(g, pid, plan);
         self.mark_gun_lethal_tiles(g, pid);
-        self.owned_pass(g, pid, OrderStep::GunsOutOfReach, |ai, g| {
-            ai.guns_step_out_of_reach(g, pid);
-            ai.priced_risk_guns_step_out(g, pid);
-        });
+        if !self.base.gun_lethal_tiles.is_empty()
+            || (self.risk_is_priced && !self.base.priced_risk.is_empty())
+        {
+            self.owned_pass(g, pid, OrderStep::GunsOutOfReach, |ai, g| {
+                ai.guns_step_out_of_reach(g, pid);
+                ai.priced_risk_guns_step_out(g, pid);
+            });
+        } else {
+            self.credit_orders(g, OrderStep::GunsOutOfReach);
+        }
         let mut air_assault_units = self.owned_pass(g, pid, OrderStep::Air, |ai, g| {
             ai.plan_air_city_assault(g, pid, plan)
         });
@@ -3166,24 +3200,43 @@ impl AdvancedAi {
         // `falling-city-calls-the-takers`: a falling city is taken, or its
         // nearest fit bodies close in. Nothing with the gene off. See
         // `advanced/falling_city_takers.rs`.
-        let falling_takers = self.owned_pass(g, pid, OrderStep::FallingCity, |ai, g| {
-            ai.plan_falling_city_takers(g, pid, plan, &air_assault_units)
-        });
+        let falling_takers =
+            if self.falling_city_calls_the_takers || self.winning_capital_calls_every_taker {
+                self.owned_pass(g, pid, OrderStep::FallingCity, |ai, g| {
+                    ai.plan_falling_city_takers(g, pid, plan, &air_assault_units)
+                })
+            } else {
+                self.credit_orders(g, OrderStep::FallingCity);
+                BTreeSet::new()
+            };
         air_assault_units.extend(falling_takers);
         // `air-surge-2` raiders: spare surge cavalry pillage behind the wing.
         // Nothing is read outside a Domination surge at war. See
         // `advanced/air_surge/raids.rs`.
         // `invest-keeps-its-cavalry`: see `assess_sieges_before_the_raids`.
         self.assess_sieges_before_the_raids(g, pid, plan);
-        let raiders = self.owned_pass(g, pid, OrderStep::Raids, |ai, g| {
-            ai.plan_air_surge_raids(g, pid, plan, &air_assault_units)
-        });
+        let raiders = if self.air_surge_2
+            && self.active_victory_target(g) == Some(VictoryTarget::Domination)
+            && !self.air_surge_status.denial_elsewhere
+        {
+            self.owned_pass(g, pid, OrderStep::Raids, |ai, g| {
+                ai.plan_air_surge_raids(g, pid, plan, &air_assault_units)
+            })
+        } else {
+            self.credit_orders(g, OrderStep::Raids);
+            BTreeSet::new()
+        };
         air_assault_units.extend(raiders);
         // A faithless Domination seat condemns the spreaders converting it.
         // See `advanced/air_surge/heretic_hunt.rs`.
-        let hunters = self.owned_pass(g, pid, OrderStep::Hunts, |ai, g| {
-            ai.plan_heretic_hunt(g, pid, &air_assault_units)
-        });
+        let hunters = if g.victory_conditions.religious && self.heretic_hunt_runs(g) {
+            self.owned_pass(g, pid, OrderStep::Hunts, |ai, g| {
+                ai.plan_heretic_hunt(g, pid, &air_assault_units)
+            })
+        } else {
+            self.credit_orders(g, OrderStep::Hunts);
+            BTreeSet::new()
+        };
         air_assault_units.extend(hunters);
         // `war-kills-the-bands`: an enemy Rock Band in reach is run down.
         // Nothing with the gene off. See `advanced/band_hunt.rs`.
@@ -3191,18 +3244,26 @@ impl AdvancedAi {
         let band_hunters = if self.war_kills_the_bands_2 {
             self.credit_orders(g, OrderStep::Hunts);
             early_band_hunters
-        } else {
+        } else if g.victory_conditions.culture && self.war_kills_the_bands {
             self.owned_pass(g, pid, OrderStep::Hunts, |ai, g| {
                 ai.plan_band_hunt(g, pid, plan, &air_assault_units)
             })
+        } else {
+            self.credit_orders(g, OrderStep::Hunts);
+            BTreeSet::new()
         };
         air_assault_units.extend(band_hunters);
         // `war-raids-the-pads`: a decisive space racer's standing pads are
         // pillaged from the air or on foot. Nothing with the gene off. See
         // `advanced/launcher_war.rs`.
-        let pad_raiders = self.owned_pass(g, pid, OrderStep::Raids, |ai, g| {
-            ai.plan_pad_raids(g, pid, plan, &air_assault_units)
-        });
+        let pad_raiders = if self.war_raids_the_pads {
+            self.owned_pass(g, pid, OrderStep::Raids, |ai, g| {
+                ai.plan_pad_raids(g, pid, plan, &air_assault_units)
+            })
+        } else {
+            self.credit_orders(g, OrderStep::Raids);
+            BTreeSet::new()
+        };
         air_assault_units.extend(pad_raiders);
         // `pass-picket`: this turn's recon orders, drawn once from the
         // start-of-turn board so units planned in parallel agree on them.
