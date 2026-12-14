@@ -57,20 +57,26 @@ impl Game {
     /// not heal this army. No id in this belief appears in
     /// `Expansion2_RemoveData.xml`.
     pub(super) fn pantheon_holy_site_heal(&self, unit: &Unit) -> i32 {
-        let amount = self.pantheon_effect(unit.owner, crate::name!("holy_site_heal"));
+        static NAMES: std::sync::OnceLock<(Name, Name)> = std::sync::OnceLock::new();
+        let &(holy_site_heal, holy_site) =
+            NAMES.get_or_init(|| (crate::name!("holy_site_heal"), crate::name!("holy_site")));
+        let amount = self.pantheon_effect(unit.owner, holy_site_heal);
         if amount == 0.0 {
             return 0;
         }
-        let beside_a_holy_site = self.wdisk(unit.pos, 1).into_iter().any(|position| {
-            self.map.get(position).is_some_and(|tile| {
-                tile.district.is_some_and(|district| {
-                    self.district_is_family(district, crate::name!("holy_site"))
-                }) && tile
-                    .owner_city
-                    .and_then(|city_id| self.cities.get(&city_id))
-                    .is_some_and(|city| city.owner == unit.owner)
-            })
-        });
+        let beside_a_holy_site =
+            std::iter::once(unit.pos)
+                .chain(self.nbrs(unit.pos))
+                .any(|position| {
+                    self.map.get(position).is_some_and(|tile| {
+                        tile.district
+                            .is_some_and(|district| self.district_is_family(district, holy_site))
+                            && tile
+                                .owner_city
+                                .and_then(|city_id| self.cities.get(&city_id))
+                                .is_some_and(|city| city.owner == unit.owner)
+                    })
+                });
         if beside_a_holy_site {
             amount.round() as i32
         } else {
@@ -197,23 +203,36 @@ impl Game {
     /// The faith with the most Pressure is the faith with the most followers:
     /// quotas rise with Pressure and a remainder seat never lifts a row past
     /// one with a larger quota.
+    #[inline]
     pub fn city_religion<'a>(&self, city: &'a City) -> Option<&'a str> {
         if city.pressure.is_empty() {
             return None;
         }
-        // Single pass in `BTreeMap` key order preserves exact float summation
-        // and breaks tied Pressure in favor of the earlier (smaller) faith name.
-        let mut pressure_sum = 0.0;
-        let mut best: Option<(&'a str, f64)> = None;
-        for (name, &value) in &city.pressure {
-            if value > 0.0 {
-                pressure_sum += value;
-                if best.is_none_or(|(_, best_pressure)| value > best_pressure) {
-                    best = Some((name.as_str(), value));
+        let (name, pressure, pressure_sum) = if city.pressure.len() == 1 {
+            let (name, &value) = city.pressure.first_key_value()?;
+            if value <= 0.0 {
+                return None;
+            }
+            if city.atheist_pressure <= 0.0 && value > f64::EPSILON {
+                return Some(name.as_str());
+            }
+            (name.as_str(), value, value)
+        } else {
+            // Single pass in `BTreeMap` key order preserves exact float summation
+            // and breaks tied Pressure in favor of the earlier (smaller) faith name.
+            let mut pressure_sum = 0.0;
+            let mut best: Option<(&'a str, f64)> = None;
+            for (name, &value) in &city.pressure {
+                if value > 0.0 {
+                    pressure_sum += value;
+                    if best.is_none_or(|(_, best_pressure)| value > best_pressure) {
+                        best = Some((name.as_str(), value));
+                    }
                 }
             }
-        }
-        let (name, pressure) = best?;
+            let (name, pressure) = best?;
+            (name, pressure, pressure_sum)
+        };
         let total = pressure_sum + city.atheist_pressure.max(0.0);
         if total <= f64::EPSILON {
             return None;
@@ -241,6 +260,7 @@ impl Game {
         (followers * 2 == pop && !tied_and_out_pressed).then_some(name)
     }
 
+    #[inline]
     pub(super) fn religion_founder(&self, religion: &str) -> Option<usize> {
         self.players
             .iter()

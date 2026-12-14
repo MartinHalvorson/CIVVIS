@@ -20,7 +20,7 @@ pub struct DistrictFoundation {
 /// vector copies as one block when a game cloned to look ahead first writes
 /// a tile — the Loyalty forecast founds a city on such a clone for every
 /// site it prices — and drops without visiting each tile.
-#[derive(Clone, Copy, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Copy, Serialize, Deserialize)]
 pub struct Tile {
     pub pos: Pos,
     pub terrain: Name,
@@ -117,6 +117,79 @@ pub struct Tile {
     /// belonging to the tile.
     #[serde(default)]
     pub storm: Option<Name>,
+}
+
+impl Tile {
+    /// Compare every field except `pos` with minimal branching; callers like
+    /// `TileGrid::differing_positions` have already checked `pos` and nearly
+    /// every pair compared is equal.
+    #[inline]
+    fn same_contents(&self, other: &Tile) -> bool {
+        let Tile {
+            pos: _,
+            terrain,
+            assumed_traversable,
+            assumed_navigable,
+            feature,
+            hills,
+            resource,
+            improvement,
+            improvement_owner,
+            pillaged,
+            district,
+            district_foundation,
+            wonder,
+            owner_city,
+            river_edges,
+            riverside,
+            cliff_edges,
+            road,
+            continent,
+            disaster_faith,
+            disaster_food,
+            disaster_production,
+            drought,
+            coastal_lowland,
+            flooded,
+            submerged,
+            fallout_until,
+            storm,
+        } = self;
+        (*terrain == other.terrain)
+            & (*feature == other.feature)
+            & (*resource == other.resource)
+            & (*improvement == other.improvement)
+            & (*district == other.district)
+            & (*wonder == other.wonder)
+            & (*owner_city == other.owner_city)
+            & (*storm == other.storm)
+            & (*road == other.road)
+            & (*coastal_lowland == other.coastal_lowland)
+            & (*fallout_until == other.fallout_until)
+            & (*hills == other.hills)
+            & (*pillaged == other.pillaged)
+            & (*riverside == other.riverside)
+            & (*drought == other.drought)
+            & (*flooded == other.flooded)
+            & (*submerged == other.submerged)
+            & (*assumed_traversable == other.assumed_traversable)
+            & (*assumed_navigable == other.assumed_navigable)
+            & (*improvement_owner == other.improvement_owner)
+            & (*continent == other.continent)
+            & (*river_edges == other.river_edges)
+            & (*cliff_edges == other.cliff_edges)
+            & (*disaster_faith == other.disaster_faith)
+            & (*disaster_food == other.disaster_food)
+            & (*disaster_production == other.disaster_production)
+            & (*district_foundation == other.district_foundation)
+    }
+}
+
+impl PartialEq for Tile {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        self.pos == other.pos && self.same_contents(other)
+    }
 }
 
 /// Last tile state actually observed by one player. `owner` is snapshotted
@@ -678,7 +751,7 @@ impl TileGrid {
                     if tile.pos != before.pos {
                         return None;
                     }
-                    if tile != before {
+                    if !tile.same_contents(before) {
                         changed.push(tile.pos);
                     }
                 }
@@ -690,7 +763,7 @@ impl TileGrid {
             if tile.pos != before.pos {
                 return None;
             }
-            if tile != before {
+            if !tile.same_contents(before) {
                 changed.push(tile.pos);
             }
         }
@@ -1698,8 +1771,20 @@ impl WorldMap {
         let row_hi = self.height - 1 - center.1;
         let mut folded = false;
         let mut out = Vec::with_capacity(((6 * radius) as usize).min(self.tiles.len()));
+        let complete_cylinder = self.topology == Topology::Cylinder
+            && self.tiles.complete
+            && self.width == self.tiles.width
+            && self.height == self.tiles.height;
+        let width = self.width;
+        let height = self.height;
         let mut push_cell = |pos: Pos| {
-            if clamp_rows && (pos.1 < 0 || pos.1 >= self.height) {
+            if clamp_rows && (pos.1 < 0 || pos.1 >= height) {
+                return;
+            }
+            if complete_cylinder {
+                let canonical = hex::canon(pos, width);
+                folded |= canonical != pos;
+                out.push(canonical);
                 return;
             }
             let canonical = self.fold(pos);
@@ -1944,10 +2029,14 @@ pub(crate) struct SharedSight {
 }
 
 impl SharedSight {
+    #[inline]
     pub(crate) fn new(bits: std::sync::Arc<TileBits>) -> Self {
         let words = &bits.words;
         let span = match words.iter().position(|&word| word != 0) {
-            Some(first) => first..words.iter().rposition(|&word| word != 0).unwrap() + 1,
+            Some(first) => {
+                let last = first + words[first..].iter().rposition(|&word| word != 0).unwrap();
+                first..last + 1
+            }
             None => 0..0,
         };
         Self { bits, span }
