@@ -51,6 +51,34 @@ class EveryUnitColumnHasAnAnswer(unittest.TestCase):
         self.assertIn("WMDCapable", civ6_fidelity.UNIT_COLUMNS_PROJECTED)
         self.assertIn("wmd_capable", civ6_fidelity.UNIT_DEFAULTS)
 
+    def test_unit_cost_progression_and_must_purchase_cost_are_compared(self):
+        self.assertIn("CostProgressionModel", civ6_fidelity.UNIT_COLUMNS_PROJECTED)
+        self.assertIn("CostProgressionParam1", civ6_fidelity.UNIT_COLUMNS_PROJECTED)
+        db = database_with({
+            "Units": [
+                {
+                    "UnitType": "UNIT_MISSIONARY",
+                    "Cost": "75",
+                    "MustPurchase": "1",
+                    "CostProgressionModel": "COST_PROGRESSION_PREVIOUS_COPIES",
+                    "CostProgressionParam1": "6",
+                },
+                {
+                    "UnitType": "UNIT_TRADER",
+                    "Cost": "40",
+                    "CostProgressionModel": "COST_PROGRESSION_GAME_PROGRESS",
+                    "CostProgressionParam1": "400",
+                },
+            ]
+        })
+        projected = civ6_fidelity.project_units(db)
+        self.assertEqual(projected["missionary"]["cost"], 75)
+        self.assertEqual(projected["missionary"]["cost_per_copy"], 6)
+        self.assertEqual(projected["missionary"]["cost_progression_max_pct"], 0)
+        self.assertEqual(projected["trader"]["cost"], 40)
+        self.assertEqual(projected["trader"]["cost_per_copy"], 0)
+        self.assertEqual(projected["trader"]["cost_progression_max_pct"], 400)
+
 
 class TheReferenceIsChecked(unittest.TestCase):
     def test_a_gathering_storm_reference_is_accepted(self):

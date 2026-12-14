@@ -59,7 +59,7 @@ fn a_funded_culture_tour_opens_before_a_later_government() {
     let host = g.player_city_ids(1)[0];
     let stage = crate::game::install_test_district(&mut g, host, "theater_square");
     g.players[0].explored.insert(stage);
-    let first_band = g.game_speed.scale(g.rules.units["rock_band"].cost);
+    let first_band = g.game_speed.scale(g.rules.units["rock_band"].cost * 2.0);
     g.players[0].faith = first_band;
     let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
     ai.enable_government_ladder_2();

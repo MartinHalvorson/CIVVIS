@@ -21818,7 +21818,7 @@ impl AdvancedAi {
                     };
                     price
                 } else {
-                    g.rules.units["rock_band"].cost
+                    g.rules.units["rock_band"].cost * 2.0
                 };
                 if portfolio_budget + f64::EPSILON < price {
                     continue;
