@@ -144,12 +144,33 @@ class SetupPage(unittest.TestCase):
         windows, mac = (steps(os)[1] for os, _ in SYSTEMS)
         self.assertIn(f'href="{RELEASE}civvis-hotseat-windows-x86_64.zip"', windows)
         self.assertIn(f'href="{RELEASE}civvis-hotseat-macos-arm64.zip"', mac)
-        # The Mac's one line, which skips the security stop, with a button
-        # that copies it.
+        # Both platforms offer a single copyable terminal/PowerShell install command
+        # that fetches cleanly without browser quarantine/Mark-of-the-Web.
         self.assertIn(
-            f"curl -L {RELEASE}civvis-hotseat-macos-arm64.zip -o /tmp/civvis.zip &amp;&amp; "
-            "unzip -oq /tmp/civvis.zip -d /Applications &amp;&amp; open /Applications/CIVVIS.app", mac)
+            f'Invoke-WebRequest "{RELEASE}civvis-hotseat-windows-x86_64.zip" -OutFile $z; '
+            'Remove-Item "$d\\civvis-hotseat" -Recurse -Force -EA 0; '
+            'Expand-Archive $z $d -Force; Remove-Item $z; '
+            'Start-Process "$d\\civvis-hotseat\\CIVVIS.exe"', windows)
+        self.assertIn('<button type="button" class="bt-copy" data-copy="bt-win-line">Copy</button>', windows)
+        self.assertIn(
+            f"curl -fSL {RELEASE}civvis-hotseat-macos-arm64.zip -o /tmp/civvis.zip &amp;&amp; "
+            "rm -rf /Applications/CIVVIS.app &amp;&amp; ditto -xk /tmp/civvis.zip /Applications &amp;&amp; "
+            "rm -f /tmp/civvis.zip &amp;&amp; open -n /Applications/CIVVIS.app", mac)
         self.assertIn('<button type="button" class="bt-copy" data-copy="bt-mac-line">Copy</button>', mac)
+
+    def test_setup_selections_standard_mods_and_bbs_are_described(self):
+        for os_name, _ in SYSTEMS:
+            with self.subTest(os=os_name):
+                step = said(steps(os_name)[2])
+                for phrase in ("Leader / Civ", "Difficulty", "Game speed", "Map", "Map size",
+                               "7 standard UI mods", "Better Balanced Starts (BBS)"):
+                    self.assertIn(phrase, step)
+        more = said(PAGE[PAGE.index('<details class="bt-more">'):PAGE.index("</details>")])
+        for phrase in ("Quick Deals", "Detailed Map Tacks", "Extended Policy Cards",
+                       "Better Report Screen", "Better Trade Screen",
+                       "Better Builder Charges Tracking", "Sukritact's Simple UI Adjustments",
+                       "Better Balanced Starts (BBS)"):
+            self.assertIn(phrase, more)
 
     def test_the_mac_asks_no_permission_for_the_mod(self):
         """The download installs the mod in the user Mods folder Civ VI scans

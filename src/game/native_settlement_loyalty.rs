@@ -15,8 +15,10 @@ use std::sync::{Arc, Weak};
 
 #[derive(Default)]
 struct LensScratch {
-    eligible: Vec<bool>,
-    row_has_eligible: Vec<bool>,
+    gen: u32,
+    eligible_gen: Vec<u32>,
+    row_min_col: Vec<i32>,
+    row_max_col: Vec<i32>,
     felt_domestic: Vec<f64>,
     felt_foreign: Vec<f64>,
 }
@@ -164,16 +166,36 @@ impl Game {
             && map_height > 0
             && self.map.tiles.slot_slice().len() == (map_width * map_height) as usize;
         let mut scratch = LENS_SCRATCH.with(|cell| cell.take());
-        scratch.eligible.clear();
-        scratch.eligible.resize(tile_count, false);
-        scratch.row_has_eligible.clear();
-        if dense {
-            scratch.row_has_eligible.resize(map_height as usize, false);
+        scratch.gen = scratch.gen.wrapping_add(1);
+        if scratch.gen == 0 {
+            scratch.eligible_gen.fill(0);
+            scratch.gen = 1;
         }
-        let eligible = &mut scratch.eligible;
-        let row_has_eligible = &mut scratch.row_has_eligible;
+        let cur_gen = scratch.gen;
+        if scratch.eligible_gen.len() < tile_count {
+            scratch.eligible_gen.resize(tile_count, 0);
+            scratch.felt_domestic.resize(tile_count, 0.0);
+            scratch.felt_foreign.resize(tile_count, 0.0);
+        }
+        if dense {
+            let h = map_height as usize;
+            if scratch.row_min_col.len() < h {
+                scratch.row_min_col.resize(h, i32::MAX);
+                scratch.row_max_col.resize(h, -1);
+            } else {
+                scratch.row_min_col[..h].fill(i32::MAX);
+                scratch.row_max_col[..h].fill(-1);
+            }
+        }
+        let eligible_gen = &mut scratch.eligible_gen;
+        let felt_domestic = &mut scratch.felt_domestic;
+        let felt_foreign = &mut scratch.felt_foreign;
+        let row_min_col = &mut scratch.row_min_col;
+        let row_max_col = &mut scratch.row_max_col;
         let mut min_eligible_row = map_height;
         let mut max_eligible_row = -1i32;
+        let mut min_eligible_idx = tile_count;
+        let mut max_eligible_idx = 0usize;
         let mut any_eligible = false;
         let mut has_off_grid = false;
         {
@@ -200,10 +222,27 @@ impl Game {
                             tf & LENS_T_PASSABLE != 0
                         }
                     {
-                        eligible[index] = true;
+                        if eligible_gen[index] != cur_gen {
+                            eligible_gen[index] = cur_gen;
+                            felt_domestic[index] = 0.0;
+                            felt_foreign[index] = 0.0;
+                        }
                         any_eligible = true;
+                        if index < min_eligible_idx {
+                            min_eligible_idx = index;
+                        }
+                        if index > max_eligible_idx {
+                            max_eligible_idx = index;
+                        }
                         if dense {
-                            row_has_eligible[pos.1 as usize] = true;
+                            let row = pos.1 as usize;
+                            let col = pos.0 + (pos.1 >> 1);
+                            if col < row_min_col[row] {
+                                row_min_col[row] = col;
+                            }
+                            if col > row_max_col[row] {
+                                row_max_col[row] = col;
+                            }
                             if pos.1 < min_eligible_row {
                                 min_eligible_row = pos.1;
                             }
@@ -225,14 +264,9 @@ impl Game {
                 plots: Vec::new(),
             };
         }
-        scratch.felt_domestic.clear();
-        scratch.felt_domestic.resize(tile_count, 0.0);
-        scratch.felt_foreign.clear();
-        scratch.felt_foreign.resize(tile_count, 0.0);
-        let felt_domestic = &mut scratch.felt_domestic;
-        let felt_foreign = &mut scratch.felt_foreign;
-        let eligible = &scratch.eligible;
-        let row_has_eligible = &scratch.row_has_eligible;
+        let eligible_gen = &scratch.eligible_gen;
+        let row_min_col = &scratch.row_min_col;
+        let row_max_col = &scratch.row_max_col;
         let mut off_grid_felt: crate::fast_map::FastMap<Pos, (f64, f64)> = Default::default();
         let is_sphere = self.map.sphere().is_some();
         // On a cylinder (or flat map) wider than 2 * 9 = 18 tiles, every cell
@@ -266,19 +300,23 @@ impl Game {
                     .min(max_eligible_row - center.1);
                 for dr in dr_lo..=dr_hi {
                     let row = (center.1 + dr) as usize;
-                    if !row_has_eligible[row] {
+                    let r_min = row_min_col[row];
+                    if r_min == i32::MAX {
                         continue;
                     }
+                    let r_max = row_max_col[row];
                     let row_base = row * map_width as usize;
                     let col_base = center.0 + ((center.1 + dr) >> 1);
                     let dq_lo = (-9i32).max(-dr - 9);
                     let dq_hi = 9i32.min(-dr + 9);
                     let abs_dr = dr.abs();
                     if col_base + dq_lo >= 0 && col_base + dq_hi < map_width {
-                        for dq in dq_lo..=dq_hi {
+                        let clamped_lo = dq_lo.max(r_min - col_base);
+                        let clamped_hi = dq_hi.min(r_max - col_base);
+                        for dq in clamped_lo..=clamped_hi {
                             let col = (col_base + dq) as usize;
                             let index = slots[row_base + col] as usize;
-                            if !eligible[index] {
+                            if eligible_gen[index] != cur_gen {
                                 continue;
                             }
                             let distance = ((dq.abs() + abs_dr + (dq + dr).abs()) >> 1) as usize;
@@ -298,8 +336,11 @@ impl Game {
                                 }
                                 col -= map_width;
                             }
+                            if col < r_min || col > r_max {
+                                continue;
+                            }
                             let index = slots[row_base + col as usize] as usize;
-                            if !eligible[index] {
+                            if eligible_gen[index] != cur_gen {
                                 continue;
                             }
                             let distance = ((dq.abs() + abs_dr + (dq + dr).abs()) >> 1) as usize;
@@ -323,7 +364,7 @@ impl Game {
                         let Some(index) = self.map.tiles.index_of(pos) else {
                             continue;
                         };
-                        if !eligible[index] {
+                        if eligible_gen[index] != cur_gen {
                             continue;
                         }
                         let distance = ((dq.abs() + dr.abs() + (dq + dr).abs()) / 2) as usize;
@@ -336,7 +377,7 @@ impl Game {
                         let Some(index) = self.map.tiles.index_of(pos) else {
                             return;
                         };
-                        if !eligible[index] {
+                        if eligible_gen[index] != cur_gen {
                             return;
                         }
                         let distance =
@@ -349,7 +390,7 @@ impl Game {
             } else {
                 for pos in self.wdisk(source.pos, 9) {
                     if let Some(index) = self.map.tiles.index_of(pos) {
-                        if !eligible[index] {
+                        if eligible_gen[index] != cur_gen {
                             continue;
                         }
                         let distance = self.wdist_capped(source.pos, pos, 9);
@@ -376,20 +417,26 @@ impl Game {
         let first_citizen = 10.0 * self.citizen_age_factor(pid);
         let mut plots: Vec<(Pos, f64)> = Vec::with_capacity(explored.len().min(tile_count));
         if !has_off_grid {
-            for (index, tile) in tiles.iter().enumerate() {
-                if !eligible[index] {
-                    continue;
+            if any_eligible {
+                for (offset, tile) in tiles[min_eligible_idx..=max_eligible_idx]
+                    .iter()
+                    .enumerate()
+                {
+                    let index = min_eligible_idx + offset;
+                    if eligible_gen[index] != cur_gen {
+                        continue;
+                    }
+                    let (domestic, foreign) = (felt_domestic[index], felt_foreign[index]);
+                    let domestic = domestic + first_citizen;
+                    let pressure = (10.0 * (domestic - foreign) / (domestic.min(foreign) + 0.5))
+                        .clamp(-20.0, 20.0);
+                    plots.push((tile.pos, pressure));
                 }
-                let (domestic, foreign) = (felt_domestic[index], felt_foreign[index]);
-                let domestic = domestic + first_citizen;
-                let pressure = (10.0 * (domestic - foreign) / (domestic.min(foreign) + 0.5))
-                    .clamp(-20.0, 20.0);
-                plots.push((tile.pos, pressure));
             }
         } else {
             for (index, tile) in tiles.iter().enumerate() {
                 let (domestic, foreign) = if self.map.tiles.index_of(tile.pos) == Some(index) {
-                    if !eligible[index] {
+                    if eligible_gen[index] != cur_gen {
                         continue;
                     }
                     (felt_domestic[index], felt_foreign[index])
