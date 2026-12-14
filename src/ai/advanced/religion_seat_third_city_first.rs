@@ -97,6 +97,17 @@ impl AdvancedAi {
                         && g.turn.saturating_sub(city.last_attacked) <= THIRD_CITY_ATTACK_MEMORY)
                     || !g.can_produce(pid, cid, &item)
                     || self.second_city_head_keeps(g, pid, cid).is_some()
+                    || (self.prophet_race_holds_the_queue_active(g, pid)
+                        && (matches!(
+                            city.queue.first(),
+                            Some(Item::District { district, .. })
+                                if g.district_family(*district) == "holy_site"
+                        ) || (Self::prophet_race_claimed_slots(g) >= 1
+                            && (g.city_has_district_family(city, crate::name!("holy_site"))
+                                || matches!(
+                                    city.queue.first(),
+                                    Some(Item::Project { project }) if *project == "holy_site_prayers"
+                                )))))
                 {
                     return None;
                 }

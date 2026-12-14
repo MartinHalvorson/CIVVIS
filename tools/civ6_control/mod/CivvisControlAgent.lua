@@ -6474,13 +6474,18 @@ end
 -- artifact; :79-81 chooses ActingPlayerID with CHOOSE_ARTIFACT_PLAYER.
 -- Notifications.xml:130 has AutoNotify="False", so the popup callback alone
 -- cannot guarantee this required choice gets answered on an unattended seat.
-CivvisChooseArtifactPlayer = function(pid)
+CivvisChooseArtifactPlayer = function(pid, preferTarget)
 	return try(function()
 		local unit = Players[pid]:GetUnits():GetNextExtractingArchaeologist();
 		if unit == nil then return false; end
 		local artifactIndex = unit:GetArchaeology():GetArtifactIndex();
 		local artifact = Game.GetArtifactByIndex(artifactIndex);
-		if artifact == nil or type(artifact.ActingPlayerID) ~= "number" then return false; end
+		if artifact == nil then return false; end
+		local chosen = artifact.ActingPlayerID;
+		if preferTarget and type(artifact.TargetPlayerID) == "number" then
+			chosen = artifact.TargetPlayerID;
+		end
+		if type(chosen) ~= "number" then return false; end
 		-- The engine has already extracted this unit's artifact. This witnesses
 		-- EXCAVATE, independently of whether the civilization choice below succeeds.
 		-- Telemetry must never prevent the required choice from being answered.
@@ -6493,7 +6498,7 @@ CivvisChooseArtifactPlayer = function(pid)
 			end
 		end);
 		local params = {};
-		params[PlayerOperations.PARAM_PLAYER_ONE] = artifact.ActingPlayerID;
+		params[PlayerOperations.PARAM_PLAYER_ONE] = chosen;
 		UI.RequestPlayerOperation(pid, PlayerOperations.CHOOSE_ARTIFACT_PLAYER, params);
 		return true;
 	end, false);
@@ -33693,8 +33698,18 @@ local function tick()
 					answered = CivvisChooseSpyEscapeRoute(pid)
 						and "escape_route:city_center" or nil;
 				elseif name == "ENDTURN_BLOCKING_ARTIFACT" then
-					answered = CivvisChooseArtifactPlayer(pid)
-						and "artifact_player:first" or nil;
+					local seen = softSeen[name];
+					local now = try(function() return Automation.GetTime(); end, nil);
+					if seen ~= nil and now ~= nil and seen.last_artifact_t ~= nil
+						and now - seen.last_artifact_t < 1 then
+						answered = "artifact_player:waiting";
+					elseif seen ~= nil and (seen.sightings or 0) % 2 == 1 then
+						answered = CivvisChooseArtifactPlayer(pid, true)
+							and "artifact_player:second" or nil;
+					else
+						answered = CivvisChooseArtifactPlayer(pid)
+							and "artifact_player:first" or nil;
+					end
 				elseif cfg.CivvisDecides then
 					-- CIVVIS has already made and applied its complete unit-order
 					-- pass in settleTurn. A soft blocker is only a UI reminder; the
@@ -34011,7 +34026,15 @@ local function tick()
 				and not same_pass_forced then
 				local seen = softSeen[name] or { sightings = 0, forfeits = 0 };
 				softSeen[name] = seen;
-				seen.sightings = seen.sightings + 1;
+				if name == "ENDTURN_BLOCKING_ARTIFACT" and answered == "artifact_player:waiting" then
+					-- Synchronous callback bursts in the same second must not burn
+					-- sightings or forfeit an in-flight CHOOSE_ARTIFACT_PLAYER.
+				else
+					if name == "ENDTURN_BLOCKING_ARTIFACT" and answered ~= nil then
+						seen.last_artifact_t = try(function() return Automation.GetTime(); end, nil);
+					end
+					seen.sightings = seen.sightings + 1;
+				end
 				-- How many sightings prove the answer did nothing. A
 				-- `civvis_complete` answer changed the board by construction
 				-- NOT AT ALL -- it means "CIVVIS has already ordered this

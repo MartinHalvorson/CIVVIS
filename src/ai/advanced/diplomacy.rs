@@ -341,6 +341,7 @@ impl AdvancedAi {
                     self.culture_deal_allowed(deal, &culture_threats)
                         && self.science_denial_deal_allowed(deal, &science_threats)
                         && Self::passage_deal_allowed(deal, &passage_holds)
+                        && self.military_strategic_deal_allowed(g, pid, deal)
                 })
                 .filter(|deal| {
                     deal.item == "open_borders"
@@ -373,6 +374,7 @@ impl AdvancedAi {
                     self.culture_deal_allowed(deal, &culture_threats)
                         && self.science_denial_deal_allowed(deal, &science_threats)
                         && Self::passage_deal_allowed(deal, &passage_holds)
+                        && self.military_strategic_deal_allowed(g, pid, deal)
                 })
                 .filter(|deal| {
                     deal.category == "great_work"
@@ -408,6 +410,7 @@ impl AdvancedAi {
                     self.culture_deal_allowed(deal, &culture_threats)
                         && self.science_denial_deal_allowed(deal, &science_threats)
                         && Self::passage_deal_allowed(deal, &passage_holds)
+                        && self.military_strategic_deal_allowed(g, pid, deal)
                 })
                 .filter(|deal| {
                     !(deal.category == "great_work" && deal.direction == "sell")
@@ -425,10 +428,7 @@ impl AdvancedAi {
             }
             return;
         }
-        if culture_threats.is_empty() && science_threats.is_empty() && passage_holds.is_empty() {
-            self.base
-                .bilateral_trade_excluding(g, pid, excluded_partner);
-        } else if !self.base.minor && !self.base.barb && g.turn % 6 == pid as u32 % 6 {
+        if !self.base.minor && !self.base.barb && g.turn % 6 == pid as u32 % 6 {
             let best = g
                 .quick_deals(pid)
                 .into_iter()
@@ -437,6 +437,7 @@ impl AdvancedAi {
                     self.culture_deal_allowed(deal, &culture_threats)
                         && self.science_denial_deal_allowed(deal, &science_threats)
                         && Self::passage_deal_allowed(deal, &passage_holds)
+                        && self.military_strategic_deal_allowed(g, pid, deal)
                 })
                 .max_by(|left, right| {
                     self.base
