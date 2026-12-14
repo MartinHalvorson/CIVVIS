@@ -370,7 +370,7 @@ impl AdvancedAi {
         let Some(tile) = g.map.get(pos) else {
             return Narrows::default();
         };
-        if !explored.contains(&pos) {
+        if !g.rules.is_passable(tile) || !explored.contains(&pos) {
             return Narrows::default();
         }
         // ⚠ Fog-honest: unknown ground reads as a wall to both floods below,
@@ -395,11 +395,6 @@ impl AdvancedAi {
                     .get(at)
                     .is_some_and(|tile| g.rules.is_water(tile) && g.rules.is_passable(tile))
         };
-        if !g.rules.is_passable(tile) {
-            // Ground nothing may enter — a mountain, the ice — is what MAKES
-            // the narrows beside it. It is never one itself.
-            return Narrows::default();
-        }
         if g.rules.is_water(tile) {
             return Narrows {
                 sea: Self::gate_detour(g, pos, &sea),

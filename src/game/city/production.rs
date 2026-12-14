@@ -618,6 +618,7 @@ impl Game {
         tech_civic_bits: Option<(u128, u128)>,
     ) -> bool {
         let names = ProductionNames::get();
+        let player = &self.players[pid];
         if !spec.buildable
             || spec.class == "religious"
             || unit == names.rock_band
@@ -639,9 +640,7 @@ impl Game {
         // than an AI preference so captured, granted, and externally commanded
         // minor Settlers cannot turn it into an ordinary empire.
         if unit == names.settler
-            && (self.players[pid].is_minor
-                || city.pop < 2
-                || self.policy_effect(pid, names.no_settling) > 0.0)
+            && (player.is_minor || city.pop < 2 || self.policy_effect(pid, names.no_settling) > 0.0)
         {
             return false;
         }
@@ -660,8 +659,9 @@ impl Game {
         {
             return false;
         }
+        let minor_or_barb = player.is_minor || player.is_barbarian;
         // A civilization with a unique replacement cannot train the base.
-        if self.player_unit_replacement(pid, unit) != unit {
+        if !minor_or_barb && self.player_unit_replacement(pid, unit) != unit {
             return false;
         }
         if check_obsolete {
@@ -671,8 +671,27 @@ impl Game {
             {
                 return false;
             }
-            if self.unit_is_obsolete(pid, unit) {
-                return false;
+            if let Some(base) = spec.upgrade_to {
+                let target = if minor_or_barb {
+                    base
+                } else {
+                    self.player_unit_replacement(pid, base)
+                };
+                if let Some(target_spec) = self.rules.units.get_interned(target) {
+                    if target_spec.buildable
+                        && self.unlocked_with_bits(
+                            pid,
+                            tech_civic_bits,
+                            &target_spec.tech,
+                            &target_spec.civic,
+                        )
+                        && target_spec
+                            .requires_resource
+                            .is_none_or(|resource| self.strategic_stockpile(pid, resource) > 0.0)
+                    {
+                        return false;
+                    }
+                }
             }
         }
         if unit == names.spy {
@@ -1113,12 +1132,17 @@ impl Game {
                         }
                     }
                 }
+                let minor_or_barb = self.players[pid].is_minor || self.players[pid].is_barbarian;
+                if minor_or_barb && player_society.is_none() {
+                    return true;
+                }
                 !self.rules.buildings.values().any(|candidate| {
                     candidate.replaces == Some(*building)
-                        && (candidate
-                            .unique_to
-                            .as_deref()
-                            .is_some_and(|owner| self.owns_civ_unique(pid, owner))
+                        && ((!minor_or_barb
+                            && candidate
+                                .unique_to
+                                .as_deref()
+                                .is_some_and(|owner| self.owns_civ_unique(pid, owner)))
                             || player_society.is_some_and(|ps| {
                                 Self::building_required_society(candidate) == Some(ps)
                             }))
@@ -1129,19 +1153,21 @@ impl Game {
                     Some(s) => s,
                     None => return false,
                 };
+                let minor_or_barb = self.players[pid].is_minor || self.players[pid].is_barbarian;
                 if !self.unlocked(pid, &spec.tech, &spec.civic)
                     || !spec.buildable
                     || spec
                         .unique_to
                         .as_deref()
-                        .is_some_and(|civ| !self.owns_civ_unique(pid, civ))
-                    || self.rules.districts.values().any(|candidate| {
-                        candidate.replaces == Some(*district)
-                            && candidate
-                                .unique_to
-                                .as_deref()
-                                .is_some_and(|owner| self.owns_civ_unique(pid, owner))
-                    })
+                        .is_some_and(|civ| minor_or_barb || !self.owns_civ_unique(pid, civ))
+                    || (!minor_or_barb
+                        && self.rules.districts.values().any(|candidate| {
+                            candidate.replaces == Some(*district)
+                                && candidate
+                                    .unique_to
+                                    .as_deref()
+                                    .is_some_and(|owner| self.owns_civ_unique(pid, owner))
+                        }))
                 {
                     return false;
                 }
@@ -1578,19 +1604,23 @@ impl Game {
                 built_families.push(replaces);
             }
         }
+        let minor_or_barb = player.is_minor || player.is_barbarian;
         let mut replaced_buildings: Vec<Name> = Vec::new();
-        for candidate in self.rules.buildings.values() {
-            let Some(base) = candidate.replaces else {
-                continue;
-            };
-            let owned = candidate
-                .unique_to
-                .as_deref()
-                .is_some_and(&mut owns_civ_unique)
-                || player_society
-                    .is_some_and(|ps| Self::building_required_society(candidate) == Some(ps));
-            if owned {
-                replaced_buildings.push(base);
+        if !minor_or_barb || player_society.is_some() {
+            for candidate in self.rules.buildings.values() {
+                let Some(base) = candidate.replaces else {
+                    continue;
+                };
+                let owned = (!minor_or_barb
+                    && candidate
+                        .unique_to
+                        .as_deref()
+                        .is_some_and(&mut owns_civ_unique))
+                    || player_society
+                        .is_some_and(|ps| Self::building_required_society(candidate) == Some(ps));
+                if owned {
+                    replaced_buildings.push(base);
+                }
             }
         }
         let has_congress = !self.active_congress_effects.is_empty();
@@ -1733,8 +1763,9 @@ impl Game {
             items.push(it);
         }
 
-        if !player.is_minor {
+        if !player.is_minor && city_owned {
             let has_host_wonder_sites = !self.host_wonder_sites.is_empty();
+            let mut wonder_candidates: Vec<(Name, &crate::rules::WonderSpec)> = Vec::new();
             for (&name, spec) in &self.rules.wonders {
                 if !self.unlocked_with_bits(pid, tech_civic_bits, &spec.tech, &spec.civic) {
                     continue;
@@ -1753,9 +1784,6 @@ impl Game {
                 {
                     continue;
                 }
-                if self.wonder_built(name.as_str()) {
-                    continue;
-                }
                 // `production_key` / `production_block_key` for `Item::Wonder`
                 // depends only on the wonder name, not on `pos`.
                 if !host_allows(&Item::Wonder {
@@ -1764,27 +1792,60 @@ impl Game {
                 }) {
                     continue;
                 }
-                // `wonder_sites_for` returns sites already sorted by `Pos`.
-                let sites = self.wonder_sites_for(cid, name, spec, !has_host_wonder_sites);
-                if sites.is_empty() {
-                    continue;
+                wonder_candidates.push((name, spec));
+            }
+            if !wonder_candidates.is_empty() {
+                // Filter already-built wonders under a single `world_stamp()`
+                // and `vision` cache borrow instead of repeating both per wonder.
+                let stamp = self.world_stamp();
+                {
+                    let mut cache = self.vision.borrow_mut();
+                    let built = cache.wonders(stamp, || {
+                        let mut built: BTreeSet<Name> = BTreeSet::new();
+                        for city in self.cities.values() {
+                            built.extend(city.wonders.keys().cloned());
+                        }
+                        for tile in self.map.tiles.values() {
+                            if let Some(wonder) = &tile.wonder {
+                                built.insert(*wonder);
+                            }
+                        }
+                        built
+                    });
+                    wonder_candidates.retain(|(name, _)| !built.contains(name));
                 }
-                for pos in sites.into_iter().take(2) {
-                    // `wonder_sites` plus the unlock/world-unique/host gates
-                    // above are the complete `Item::Wonder` validation from
-                    // `can_produce`.
-                    items.push(Item::Wonder { wonder: name, pos });
+                for (name, spec) in wonder_candidates {
+                    // `wonder_sites_for` returns sites already sorted by `Pos`.
+                    let sites = self.wonder_sites_for(cid, name, spec, !has_host_wonder_sites);
+                    if sites.is_empty() {
+                        continue;
+                    }
+                    for pos in sites.into_iter().take(2) {
+                        // `wonder_sites` plus the unlock/world-unique/host gates
+                        // above are the complete `Item::Wonder` validation from
+                        // `can_produce`.
+                        items.push(Item::Wonder { wonder: name, pos });
+                    }
                 }
             }
         }
         self.push_producible_repairs(pid, cid, &mut items);
-        let minor_or_barb = player.is_minor || player.is_barbarian;
-        for (&name, spec) in &self.rules.projects {
-            let is_repair = name == names.repair_outer_defenses || name == names.repair_encampment;
-            if minor_or_barb && !is_repair {
-                continue;
-            }
-            if !is_repair {
+        if city_owned {
+            let mut has_laser_projects: Option<bool> = None;
+            let mut power_plant: Option<Option<Name>> = None;
+            for (&name, spec) in &self.rules.projects {
+                let is_repair =
+                    name == names.repair_outer_defenses || name == names.repair_encampment;
+                if minor_or_barb && !is_repair {
+                    continue;
+                }
+                let it = Item::Project { project: name };
+                if is_repair {
+                    if self.can_produce(pid, cid, &it) {
+                        items.push(it);
+                    }
+                    continue;
+                }
                 if !self.unlocked_with_bits(pid, tech_civic_bits, &spec.tech, &spec.civic)
                     || (!spec.repeatable && player.science_projects.contains(name.as_str()))
                 {
@@ -1803,13 +1864,62 @@ impl Game {
                         continue;
                     }
                 }
-            }
-            let it = Item::Project { project: name };
-            if self.can_produce(pid, cid, &it) {
+                if !self.space_project_tech_floor_met(pid, name.as_str()) {
+                    continue;
+                }
+                if spec.requires_host_competition()
+                    && !spec
+                        .host_competition_kinds()
+                        .any(|kind| self.host_competition(pid, kind).is_some())
+                {
+                    continue;
+                }
+                if matches!(
+                    name.as_str(),
+                    "lagrange_laser_station" | "terrestrial_laser_station"
+                ) && !*has_laser_projects.get_or_insert_with(|| {
+                    self.tree_effect(pid, crate::name!("laser_station_projects")) > 0.0
+                }) {
+                    continue;
+                }
+                if !spec
+                    .requires
+                    .iter()
+                    .all(|required| player.science_projects.contains(required.as_str()))
+                {
+                    continue;
+                }
+                if !spec
+                    .requires_buildings
+                    .iter()
+                    .chain(&spec.consumes_buildings)
+                    .all(|building| built_families.contains(&Name::new(building)))
+                {
+                    continue;
+                }
+                if let Some(target) = Self::converted_power_plant(&name) {
+                    let current = *power_plant.get_or_insert_with(|| {
+                        city.buildings
+                            .iter()
+                            .find(|building| {
+                                matches!(
+                                    building.as_str(),
+                                    "coal_power_plant" | "oil_power_plant" | "nuclear_power_plant"
+                                )
+                            })
+                            .copied()
+                    });
+                    if current.is_none_or(|plant| plant == target) {
+                        continue;
+                    }
+                }
+                if !host_allows(&it) {
+                    continue;
+                }
                 items.push(it);
             }
         }
-        if !minor_or_barb {
+        if !minor_or_barb && !self.game_modes.is_empty() {
             if let Some((resource, true)) = self.city_active_economic_improvement(city) {
                 let product = Item::Product { product: resource };
                 if self.can_produce(pid, cid, &product) {
@@ -1818,14 +1928,16 @@ impl Game {
             }
         }
         let mut replaced_districts: Vec<Name> = Vec::new();
-        for candidate in self.rules.districts.values() {
-            if let Some(base) = candidate.replaces {
-                if candidate
-                    .unique_to
-                    .as_deref()
-                    .is_some_and(&mut owns_civ_unique)
-                {
-                    replaced_districts.push(base);
+        if !minor_or_barb {
+            for candidate in self.rules.districts.values() {
+                if let Some(base) = candidate.replaces {
+                    if candidate
+                        .unique_to
+                        .as_deref()
+                        .is_some_and(&mut owns_civ_unique)
+                    {
+                        replaced_districts.push(base);
+                    }
                 }
             }
         }
