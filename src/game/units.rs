@@ -350,17 +350,28 @@ impl Game {
     /// `units_at` then hands out an id that `units` no longer contains — the
     /// panic surfaces much later, in whatever next reads a neighbouring tile.
     pub(crate) fn relocate(&mut self, uid: u32, pos: Pos) {
-        let (old, owner) = {
-            let u = &self.units[&uid];
-            (u.pos, u.owner)
+        let fortification = self
+            .map
+            .get(pos)
+            .filter(|tile| !tile.pillaged && tile.improvement.is_some())
+            .map_or(0, |_| self.improvement_fortification_at(pos));
+        let (old, owner, kind, has_promos) = {
+            let unit = self.units.get_mut(&uid).unwrap();
+            let old = unit.pos;
+            let owner = unit.owner;
+            let kind = unit.kind;
+            let has_promos = !unit.promotions.is_empty();
+            unit.pos = pos;
+            unit.fortify_turns = unit.fortify_turns.max(fortification);
+            (old, owner, kind, has_promos)
         };
         self.occ.remove(&self.map.tiles, old, uid);
-        let fortification = self.improvement_fortification_at(pos);
-        let unit = self.units.get_mut(&uid).unwrap();
-        unit.pos = pos;
-        unit.fortify_turns = unit.fortify_turns.max(fortification);
         self.occ.push(&self.map.tiles, pos, uid);
-        let sight = self.unit_sight(uid);
+        let sight = if has_promos {
+            self.unit_sight(uid)
+        } else {
+            self.rules.units[kind].sight
+        };
         self.reveal(owner, pos, sight);
         // Taking the ENEMY's flag decides a capture-the-flag battle on the
         // spot. Every way a unit changes tiles — a march, a melee advance,
@@ -368,9 +379,10 @@ impl Game {
         // place the objective needs to be watched from. A side standing on
         // its own flag has captured nothing; that is a garrison, and it is
         // how a flag gets defended.
-        if self
-            .arena_flag_holder(pos)
-            .is_some_and(|held| !self.same_side(held, owner))
+        if !self.arena_flags.is_empty()
+            && self
+                .arena_flag_holder(pos)
+                .is_some_and(|held| !self.same_side(held, owner))
         {
             self.set_winner(owner, FLAG_VICTORY);
         }

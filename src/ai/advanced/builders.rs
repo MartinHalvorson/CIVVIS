@@ -588,13 +588,22 @@ impl AdvancedAi {
         uid: u32,
         target: Pos,
     ) -> bool {
+        self.builder_step_toward_barbarian_safe_with_routed(g, pid, uid, target, None)
+    }
+
+    pub(super) fn builder_step_toward_barbarian_safe_with_routed(
+        &self,
+        g: &mut Game,
+        pid: usize,
+        uid: u32,
+        target: Pos,
+        precomputed_routed: Option<Option<Pos>>,
+    ) -> bool {
         if !self.builder_barbarian_safety {
             return self.base.step_toward(g, pid, uid, target);
         }
-        let Some(next) = g
-            .route_step(uid, target, 0)
-            .filter(|position| g.can_move(uid, *position))
-        else {
+        let routed = precomputed_routed.unwrap_or_else(|| g.route_step(uid, target, 0));
+        let Some(next) = routed.filter(|position| g.can_move(uid, *position)) else {
             return self.base.step_toward(g, pid, uid, target);
         };
         let visible = self.battlefront_visibility(g, pid);
@@ -997,10 +1006,17 @@ impl AdvancedAi {
         } else {
             None
         };
+        let precomputed_routed = track_progress.then_some(routed);
         let stepped = if self.builder_reach_safety_on() {
-            self.builder_step_out_of_reach(game, pid, uid, target)
+            self.builder_step_out_of_reach_with_routed(game, pid, uid, target, precomputed_routed)
         } else {
-            self.builder_step_toward_barbarian_safe(game, pid, uid, target)
+            self.builder_step_toward_barbarian_safe_with_routed(
+                game,
+                pid,
+                uid,
+                target,
+                precomputed_routed,
+            )
         };
         if stepped {
             let after = game.units[&uid].pos;
@@ -1044,10 +1060,14 @@ impl AdvancedAi {
         let _memo = g.query_memo();
         let active_victory = self.active_victory_target(g).is_some();
         let mut scored: Vec<(f64, Pos)> = Vec::new();
-        for cid in g.player_city_ids(pid) {
+        for city in g.cities.values() {
+            if city.owner != pid {
+                continue;
+            }
+            let cid = city.id;
             // Read on the first tile that prices a job, as above.
             let mut city_shortfall: Option<f64> = None;
-            for pos in &g.cities[&cid].owned_tiles {
+            for pos in &city.owned_tiles {
                 if reserved.contains(pos) {
                     continue;
                 }
