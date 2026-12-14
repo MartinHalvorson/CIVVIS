@@ -3152,11 +3152,13 @@ impl Session {
     /// A major played by an `AdvancedAi` (every Civ AI on the roster but
     /// TrainingWheels) then plans its turn on a fog-redacted copy of the
     /// board and replays the plan on the board (`ai::player::take_turn`), as
-    /// `gene_screen`'s players do. The scripted `BasicAi` — city-states,
-    /// barbarians and TrainingWheels — reads the board either way. Every
-    /// roster row and the house fleet are built to plan on the board
-    /// (`PlayerStrategy::build`, `enable_site_deployment`); this turns that
-    /// over at the table.
+    /// `gene_screen`'s players do, and TrainingWheels' script writes its
+    /// turn on the same view (`ai::player::scripted::ScriptedSeat`). The
+    /// city-states and the barbarians are the game's own `BasicAi` and read
+    /// the board either way. A roster row is fog-honest as built
+    /// (`PlayerStrategy::build`) and the house fleet is built to plan on
+    /// the board (`enable_site_deployment`); this puts the table's setting
+    /// on both.
     pub fn set_fog_honest(&mut self, on: bool) {
         self.fog_honest = on;
         self.seat_fog();
