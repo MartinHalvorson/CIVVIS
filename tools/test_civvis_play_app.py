@@ -400,6 +400,35 @@ class HarnessWordsTest(unittest.TestCase):
             fallback = window.Options.load(path)
             self.assertEqual((fallback.standard_mods, fallback.bbs), (True, False))
 
+        # Steam-closed hint when companion mods are missing
+        self.assertIn("start Steam to fetch 1 on Play",
+                      window.mods_status_text(True, False, partial, steam_running=False))
+        self.assertIn("Start Steam to fetch it on Play",
+                      window.mods_status_text(False, True, partial, steam_running=False))
+        self.assertIn("All 7 ready locally",
+                      window.mods_status_text(True, False, all_ready, steam_running=False))
+
+    def test_poll_interval_and_bundle_info_line(self):
+        for phase in ("checking", "quit_civ", "installing", "launching",
+                      "opening", "quick", "stopping", "starting"):
+            self.assertEqual(window.poll_interval(phase), window.FAST_POLL_S, phase)
+        for phase in ("ready", "stopped", "your_turn", "civvis_turn", "failed", None):
+            self.assertEqual(window.poll_interval(phase), window.POLL_S, phase)
+        self.assertLess(window.FAST_POLL_S, window.POLL_S)
+
+        with tempfile.TemporaryDirectory() as temporary:
+            missing = Path(temporary) / "bundle.json"
+            self.assertEqual(window.bundle_info_line(missing), "CIVVIS checkout (dev)")
+            missing.write_text(json.dumps({
+                "built_utc": "2026-12-14T11:20:00Z",
+                "revision": "124e28e45f99999",
+                "platform": "macos-arm64",
+            }), encoding="utf-8")
+            self.assertEqual(window.bundle_info_line(missing),
+                             "CIVVIS bundle (2026-12-14, rev 124e28e4, macos-arm64)")
+            missing.write_text("{not-json", encoding="utf-8")
+            self.assertEqual(window.bundle_info_line(missing), "CIVVIS bundle")
+
     def test_a_quick_game_shows_no_steps_until_the_game_leaves_one(self):
         game = dict(install="x", civ_running=True, menu_ready=True, mod_installed=True,
                     child_running=True, harness_installed=True, front_installed=True,
