@@ -1093,6 +1093,8 @@ impl Game {
             if let Some(value) = memo.get(&pid) {
                 return value.get(&city.id).copied().unwrap_or(0);
             }
+        } else if let Some(amenities) = self.kept_luxury_for_city(pid, city.id) {
+            return amenities;
         }
         // The split is the empire's, not the city's: every city of `pid`
         // asks for the same one. It is kept beside the yields from one
@@ -1282,8 +1284,8 @@ impl Game {
         // `kept_luxury_split` at most once.
         let (_memo, luxury) = if self.query_memo.lux_alloc.borrow().is_some() {
             (None, self.city_luxury_amenities(city))
-        } else if let Some(kept) = self.kept_luxury_split(city.owner) {
-            (None, kept.get(&city.id).copied().unwrap_or(0))
+        } else if let Some(amenities) = self.kept_luxury_for_city(city.owner, city.id) {
+            (None, amenities)
         } else {
             let memo = self.query_memo();
             let value = self.luxury_amenity_allocations_uncached(city.owner);
