@@ -255,9 +255,10 @@ class HarnessWordsTest(unittest.TestCase):
         # the other seats' turns.
         self.assertEqual(window.Options().wait, "map")
         command = window.harness_command(window.Options(), "tag-1")
-        self.assertEqual(command[-8:], [hotseat.SCREEN_FREE_FLAG, "--tag", "tag-1", "--no-notify",
+        self.assertEqual(command[-9:], [hotseat.SCREEN_FREE_FLAG, "--tag", "tag-1", "--no-notify",
                                         window.FRONT_LOBBY, window.QUICK_GAME,
-                                        "--fast-turns", "--fast-animations"])
+                                        "--fast-turns", "--fast-animations",
+                                        window.STANDARD_MODS_FLAG])
 
     def test_a_quick_game_is_the_first_choice_and_one_more_flag(self):
         """The player who presses Play and nothing else gets a game: the
@@ -353,6 +354,51 @@ class HarnessWordsTest(unittest.TestCase):
                              (window.RANDOM_LEADER, window.QUICK_DEFAULTS["difficulty"],
                               "GAMESPEED_QUICK", window.QUICK_DEFAULTS["map_script"],
                               "MAPSIZE_TINY"))
+
+    def test_standard_mods_and_bbs_options_align_with_player_mods_and_harness(self):
+        from civ6_control import player_mods  # noqa: PLC0415
+
+        self.assertEqual(window.STANDARD_MOD_NAMES, player_mods.STANDARD_UI_NAMES)
+        self.assertEqual(window.BBS_MOD_NAME, player_mods.BBS_NAME)
+        self.assertTrue(window.Options().standard_mods)
+        self.assertFalse(window.Options().bbs)
+        self.assertIn(window.STANDARD_MODS_FLAG, window.Options().flags())
+        self.assertNotIn(window.BBS_FLAG, window.Options().flags())
+        self.assertIn(window.STANDARD_MODS_FLAG, window.Options(setup="mine").flags())
+        self.assertIn(window.BBS_FLAG, window.Options(setup="mine", bbs=True).flags())
+        self.assertNotIn(window.STANDARD_MODS_FLAG, window.Options(standard_mods=False).flags())
+
+        bbs_flags = window.Options(standard_mods=True, bbs=True).flags()
+        argv = [hotseat.SCREEN_FREE_FLAG, "--tag", "t", *bbs_flags]
+        with mock.patch.object(hotseat, "run_manual", side_effect=lambda a: a), \
+                mock.patch.object(hotseat.screen_free, "engaged", return_value=True), \
+                mock.patch.object(hotseat, "read_current", return_value=None):
+            args = hotseat.main(argv)
+        self.assertNotIsInstance(args, int)
+        self.assertTrue(args.standard_mods)
+        self.assertTrue(args.bbs)
+
+        self.assertIn("Better Balanced Starts", window.quick_note(window.Options(bbs=True)))
+        self.assertIn("vanilla", window.mods_status_text(False, False).lower())
+        self.assertIn("Quick Deals", window.mods_status_text(True, False))
+        self.assertIn("Better Balanced Starts", window.mods_status_text(False, True))
+        all_ready = {name: "cached" for name in player_mods.REGISTRY}
+        self.assertIn("All 7 ready locally", window.mods_status_text(True, False, all_ready))
+        self.assertIn("All 8 ready locally", window.mods_status_text(True, True, all_ready))
+        partial = {**all_ready, "quick-deals": "missing", "bbs": "missing"}
+        self.assertIn("6/7 ready; Steam fetches 1 on Play",
+                      window.mods_status_text(True, False, partial))
+        self.assertIn("Steam fetches it on Play", window.mods_status_text(False, True, partial))
+
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "player-app.json"
+            chosen = window.Options(standard_mods=False, bbs=True)
+            chosen.save(path)
+            loaded = window.Options.load(path)
+            self.assertEqual((loaded.standard_mods, loaded.bbs), (False, True))
+            path.write_text(json.dumps({"standard_mods": "yes", "bbs": 1}))
+            fallback = window.Options.load(path)
+            self.assertEqual((fallback.standard_mods, fallback.bbs), (True, False))
 
     def test_a_quick_game_shows_no_steps_until_the_game_leaves_one(self):
         game = dict(install="x", civ_running=True, menu_ready=True, mod_installed=True,
@@ -1016,7 +1062,8 @@ class SessionTest(unittest.TestCase):
         self.assertEqual(self.take(), "installing")
         self.assertEqual(self.started, [[window.FRONT_LOBBY, window.QUICK_GAME,
                                          "--cover-sound", "silent",
-                                         "--fast-turns", "--fast-animations"]])
+                                         "--fast-turns", "--fast-animations",
+                                         window.STANDARD_MODS_FLAG]])
         self.assertEqual(self.take(), "installing")
         self.assertEqual(self.launched, [])
         self.assertEqual(self.take(harness_installed=True, mod_installed=True), "launching")
