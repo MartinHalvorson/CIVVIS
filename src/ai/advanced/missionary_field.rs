@@ -269,6 +269,82 @@ impl AdvancedAi {
         }
         Some(self.base.path_move(g, pid, uid, position))
     }
+}
+
+/// Threat and safe-neighbor context hoisted once across the target loop of
+/// `advanced_missionary_step` so multi-target religious marches do not rebuild
+/// raider and Apostle threat reaches on every target city.
+pub(super) struct ReligiousMarchContext {
+    pub(super) apostle: super::apostle_evasion::ApostleMarchContext,
+    pub(super) field_active: bool,
+    pub(super) field_safe_legal_nbrs: Vec<Pos>,
+}
+
+impl AdvancedAi {
+    pub(super) fn religious_march_context(
+        &self,
+        g: &Game,
+        pid: usize,
+        uid: u32,
+    ) -> ReligiousMarchContext {
+        let apostle = self.apostle_march_context(g, pid, uid);
+        if apostle.active || (!self.missionary_evades_raiders && !self.corps_comes_home_alive) {
+            return ReligiousMarchContext {
+                apostle,
+                field_active: false,
+                field_safe_legal_nbrs: Vec::new(),
+            };
+        }
+        let threats = self.religious_field_threats(g, pid, uid);
+        if threats.is_empty() {
+            return ReligiousMarchContext {
+                apostle,
+                field_active: false,
+                field_safe_legal_nbrs: Vec::new(),
+            };
+        }
+        let current = g.units[&uid].pos;
+        let field_safe_legal_nbrs = g
+            .nbrs(current)
+            .into_iter()
+            .filter(|&position| {
+                g.can_move(uid, position)
+                    && !Self::religious_tile_in_reach(g, pid, position, &threats)
+            })
+            .collect();
+        ReligiousMarchContext {
+            apostle,
+            field_active: true,
+            field_safe_legal_nbrs,
+        }
+    }
+
+    pub(super) fn pick_religious_field_step(
+        g: &Game,
+        uid: u32,
+        target: Pos,
+        stop_range: i32,
+        ctx: &ReligiousMarchContext,
+    ) -> Option<Pos> {
+        let current = g.units[&uid].pos;
+        let here = g.wdist(current, target);
+        if here <= stop_range || ctx.field_safe_legal_nbrs.is_empty() {
+            return None;
+        }
+        if let Some(next) = g
+            .route_step(uid, target, stop_range)
+            .filter(|next| ctx.field_safe_legal_nbrs.contains(next))
+        {
+            return Some(next);
+        }
+        ctx.field_safe_legal_nbrs
+            .iter()
+            .copied()
+            .map(|position| (g.wdist(position, target), position))
+            .filter(|(distance, _)| *distance < here)
+            .min()
+            .map(|(_, position)| position)
+    }
 
     /// `missionary_evades_raiders`, the march: `BasicAi::step_toward_range`
     /// for a religious unit that never steps into a visible raider's reach.
@@ -284,39 +360,31 @@ impl AdvancedAi {
         target: Pos,
         stop_range: i32,
     ) -> bool {
+        let ctx = self.religious_march_context(g, pid, uid);
+        self.religious_step_toward_range_with_context(g, pid, uid, target, stop_range, &ctx)
+    }
+
+    pub(super) fn religious_step_toward_range_with_context(
+        &self,
+        g: &mut Game,
+        pid: usize,
+        uid: u32,
+        target: Pos,
+        stop_range: i32,
+        ctx: &ReligiousMarchContext,
+    ) -> bool {
         // `spreader-steps-out-of-the-apostle`: never walk into a rival
         // Apostle's reach. `None` off or with no such rival in sight.
-        if let Some(acted) = self.apostle_aware_step(g, pid, uid, target, stop_range) {
-            return acted;
+        if let Some(decision) =
+            self.pick_apostle_aware_step(g, pid, uid, target, stop_range, &ctx.apostle)
+        {
+            return self.apply_apostle_march_decision(g, pid, uid, decision);
         }
-        if !self.missionary_evades_raiders && !self.corps_comes_home_alive {
+        if !ctx.field_active {
             return self.base.step_toward_range(g, pid, uid, target, stop_range);
         }
-        let threats = self.religious_field_threats(g, pid, uid);
-        if threats.is_empty() {
-            return self.base.step_toward_range(g, pid, uid, target, stop_range);
-        }
-        let current = g.units[&uid].pos;
-        let here = g.wdist(current, target);
-        if here <= stop_range {
-            return false;
-        }
-        let route = g
-            .route_step(uid, target, stop_range)
-            .filter(|next| g.can_move(uid, *next))
-            .filter(|next| !Self::religious_tile_in_reach(g, pid, *next, &threats));
-        if let Some(next) = route {
-            return self.base.path_move(g, pid, uid, next);
-        }
-        let sidestep = g
-            .nbrs(current)
-            .into_iter()
-            .filter(|position| g.can_move(uid, *position))
-            .filter(|position| !Self::religious_tile_in_reach(g, pid, *position, &threats))
-            .map(|position| (g.wdist(position, target), position))
-            .filter(|(distance, _)| *distance < here)
-            .min();
-        sidestep.is_some_and(|(_, position)| self.base.path_move(g, pid, uid, position))
+        Self::pick_religious_field_step(g, uid, target, stop_range, ctx)
+            .is_some_and(|position| self.base.path_move(g, pid, uid, position))
     }
 
     /// The fog tile a version-one last-charge Missionary walks toward: the
@@ -361,18 +429,24 @@ impl AdvancedAi {
         uid: u32,
         threats: &[BarbarianCaptureThreat],
     ) -> Option<Pos> {
+        let _memo = g.query_memo();
         let origin = g.units[&uid].pos;
         let explored = &g.players[pid].explored;
         let mut candidates: Vec<Pos> = g
-            .wdisk(origin, MISSIONARY_EXPEDITION_RADIUS)
-            .into_iter()
-            .filter(|position| *position != origin && !explored.contains(position))
-            .filter(|position| {
-                g.map
-                    .get(*position)
-                    .is_some_and(|tile| g.rules.is_passable(tile) && !g.rules.is_water(tile))
+            .map
+            .tiles
+            .values()
+            .filter(|tile| {
+                tile.pos != origin
+                    && !explored.contains(&tile.pos)
+                    && g.rules.is_passable(tile)
+                    && !g.rules.is_water(tile)
+                    && g.wdist_capped(origin, tile.pos, MISSIONARY_EXPEDITION_RADIUS)
+                        <= MISSIONARY_EXPEDITION_RADIUS
+                    && g.unit_can_traverse(uid, tile.pos)
+                    && !Self::religious_tile_in_reach(g, pid, tile.pos, threats)
             })
-            .filter(|position| !Self::religious_tile_in_reach(g, pid, *position, threats))
+            .map(|tile| tile.pos)
             .collect();
         // Each key reads the fog around its tile, and a comparison sort asks
         // for a key at every comparison: on a Religion seat's charting turns

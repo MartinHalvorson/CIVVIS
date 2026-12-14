@@ -335,6 +335,13 @@ impl AdvancedAi {
             .flatten();
         let item = Self::early_settler_item();
         let max_turns = g.standard_duration(EARLY_SETTLER_MAX_BUILD) as f64;
+        // The Settlers alive or queued, for the site gate; not counted with
+        // the gene off.
+        let gate_settlers = if self.settler_claims_ask_the_site_gate {
+            self.counts(g, pid).settlers
+        } else {
+            0
+        };
         let mut best: Option<(f64, u32)> = None;
         for &cid in &city_ids {
             let city = &g.cities[&cid];
@@ -385,6 +392,12 @@ impl AdvancedAi {
                     / wide.map_or(1.0, |_| g.item_prod_mult(pid, cid, Some(&item)).max(0.1))
             });
             if turns > max_turns {
+                continue;
+            }
+            // `settler-claims-ask-the-site-gate`: a free seat in this city's
+            // reach, as the production arm asks. False with the gene off. See
+            // `advanced/settler_claims_ask_the_site_gate.rs`.
+            if self.settler_claim_gate_holds(g, pid, cid, gate_settlers, "floor") {
                 continue;
             }
             // Leave the other cities in contention for the next Settler.

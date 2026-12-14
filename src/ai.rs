@@ -741,8 +741,10 @@ pub trait Ai {
 
     /// Plan this seat's turns on what its civilization can see (`true`), or
     /// on the whole board (`false`). An agent with only one way of planning
-    /// ignores it, which is what the default does: the scripted `BasicAi`
-    /// reads the board either way. Read back with
+    /// ignores it, which is what the default does: the bare `BasicAi` script,
+    /// which plays the city-states and the Barbarians, reads the board either
+    /// way (as a player it is seated in `player::scripted::ScriptedSeat`,
+    /// which does take this). Read back with
     /// [`Ai::uses_player_observation`], for the reason `site_shortcuts`
     /// gives.
     fn set_fog_honest(&mut self, _on: bool) {}
@@ -792,6 +794,12 @@ pub trait Ai {
     fn fork(&self) -> Option<Box<dyn Ai + Send>> {
         None
     }
+
+    /// How headless play (`run_game_observed`) keeps city yields across passes
+    /// of this seat's turn.
+    fn kept_yields_mode(&self) -> player::ViewYields {
+        player::ViewYields::Kept
+    }
 }
 
 impl<T: Ai + ?Sized> Ai for Box<T> {
@@ -837,6 +845,10 @@ impl<T: Ai + ?Sized> Ai for Box<T> {
     fn set_fog_honest(&mut self, on: bool) {
         (**self).set_fog_honest(on);
     }
+
+    fn kept_yields_mode(&self) -> player::ViewYields {
+        (**self).kept_yields_mode()
+    }
 }
 
 /// Play a game out headlessly. The turn bound is not belt-and-braces: the only
@@ -876,7 +888,27 @@ pub fn run_game_observed<A: Ai>(g: &mut Game, ais: &mut [A], mut observe: impl F
             observe(g);
         }
         let pid = g.current;
+        // For the length of this seat's turn keep city yields across passes
+        // (and across observed replan frames on the authoritative board),
+        // matching the server stepper (`server.rs`). Off again before
+        // `EndTurn` and before the next turn's observer reads the world.
+        let mode = ais[pid].kept_yields_mode();
+        let keep = mode != player::ViewYields::Derived;
+        if keep {
+            if mode == player::ViewYields::Audited {
+                g.audit_rival_yields(true);
+            }
+            g.keep_rival_yields(true);
+            g.keep_own_yields(true);
+        }
         ais[pid].take_turn(g, pid);
+        if keep {
+            g.keep_own_yields(false);
+            g.keep_rival_yields(false);
+            if mode == player::ViewYields::Audited {
+                g.audit_rival_yields(false);
+            }
+        }
         if g.winner.is_none() && g.current == pid {
             let _ = g.apply(pid, &Action::EndTurn);
         }

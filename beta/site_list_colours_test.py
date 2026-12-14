@@ -203,10 +203,6 @@ def ground(href: str, folder: bool = False, *, home: bool = False) -> str:
         return "tomorrow"
     if href.endswith("/moneyball"):
         return "moneyball"
-    if href.endswith("/three-fronts"):
-        return "fronts"
-    if href.endswith("/at-worlds-end"):
-        return "worldsend"
     if href.endswith("/doctor-strange"):
         return "strange"
     if href.startswith("https://store.steampowered.com/"):
@@ -272,8 +268,12 @@ class Pages(unittest.TestCase):
                 # weight it is the one its link wears, and before the ring.
                 self.assertLess(page.index(STRANGE), page.index(FOLDER))
                 self.assertLess(page.index('  .site-link[href$="/moneyball"]:focus-visible {'), page.index(FOLDER))
-                self.assertLess(page.index('  .site-link[href$="/three-fronts"]:focus-visible {'), page.index(FOLDER))
-                self.assertLess(page.index('  .site-link[href$="/at-worlds-end"]:focus-visible {'), page.index(FOLDER))
+                # CIVVIS: Three Fronts and CIVVIS: At World's End came off
+                # the list on 2026-12-13 (operator: "remove three fronts and
+                # at worlds end from the thought exercises"): no page links
+                # them or keeps the colours they wore.
+                self.assertNotIn("three-fronts", page)
+                self.assertNotIn("at-worlds-end", page)
                 self.assertLess(page.index(FOLDER), page.index(RING))
                 # Edge of Tomorrow no longer wears AI Debugger's black.
                 self.assertNotIn("#050607", TOMORROW)
@@ -322,8 +322,8 @@ class Pages(unittest.TestCase):
                 self.assertEqual({name for name, kind in worn.items() if kind == "folder"}, {"Thought exercises/"})
                 self.assertEqual({name for name, kind in worn.items() if kind == "tomorrow"}, {"CIVVIS: Edge of Tomorrow"})
                 self.assertEqual({name for name, kind in worn.items() if kind == "moneyball"}, {"CIVVIS: Moneyball"})
-                self.assertEqual({name for name, kind in worn.items() if kind == "fronts"}, {"CIVVIS: Three Fronts"})
-                self.assertEqual({name for name, kind in worn.items() if kind == "worldsend"}, {"CIVVIS: At World's End"})
+                self.assertNotIn("CIVVIS: Three Fronts", worn)
+                self.assertNotIn("CIVVIS: At World's End", worn)
                 # The list in the operator's order: Tournaments before
                 # Charts/, and CIVVIS just above AI Debugger (2026-11-28:
                 # "move tournaments above charts in the ordering", "move
@@ -338,15 +338,13 @@ class Pages(unittest.TestCase):
                 # order in the minigames should be edge ..., doc....,
                 # moneyball...").
                 self.assertEqual(listed_under(source, '<div class="site-folder game-folder">'),
-                                 ["CIVVIS: Edge of Tomorrow", "Doctor Strange's CIVVIS", "CIVVIS: Moneyball",
-                                  "CIVVIS: Three Fronts", "CIVVIS: At World's End"])
+                                 ["CIVVIS: Edge of Tomorrow", "Doctor Strange's CIVVIS", "CIVVIS: Moneyball"])
                 self.assertEqual({name for name, kind in worn.items() if kind == "strange"}, {"Doctor Strange's CIVVIS"})
                 self.assertEqual({name for name, kind in worn.items() if kind == "steam"}, {"Civ 6"})
                 # The list ends at the folder and its three games: Wizard
                 # Chess, which stood last, below Civ 6, is set aside.
-                self.assertEqual(list(worn)[-6:], ["Thought exercises/", "CIVVIS: Edge of Tomorrow",
-                                                   "Doctor Strange's CIVVIS", "CIVVIS: Moneyball",
-                                                   "CIVVIS: Three Fronts", "CIVVIS: At World's End"])
+                self.assertEqual(list(worn)[-4:], ["Thought exercises/", "CIVVIS: Edge of Tomorrow",
+                                                   "Doctor Strange's CIVVIS", "CIVVIS: Moneyball"])
                 self.assertNotIn("Wizard Chess", worn)
                 self.assertEqual({name for name, kind in worn.items() if kind == "battle"}, {beta_label})
                 blue = {name for name, kind in worn.items() if kind == "blue"}
@@ -361,8 +359,7 @@ class Pages(unittest.TestCase):
                 self.assertGreaterEqual(len(under), 6)
                 self.assertEqual(blue - {"Home", "Charts/", "Tournaments"}, under)
                 self.assertEqual(under_names(source) - under,
-                                 {"CIVVIS: Edge of Tomorrow", "Doctor Strange's CIVVIS", "CIVVIS: Moneyball",
-                              "CIVVIS: Three Fronts", "CIVVIS: At World's End"})
+                                 {"CIVVIS: Edge of Tomorrow", "Doctor Strange's CIVVIS", "CIVVIS: Moneyball"})
 
     def test_the_simulator_is_never_the_page_on_screen_here(self):
         # The page on screen here is always one of the blue pages, or the
@@ -392,8 +389,6 @@ class Simulator(unittest.TestCase):
             ("tomorrowlink", "CIVVIS: Edge of Tomorrow"),
             ("strangelink", "Doctor Strange's CIVVIS"),
             ("moneyballlink", "CIVVIS: Moneyball"),
-            ("frontslink", "CIVVIS: Three Fronts"),
-            ("worldsendlink", "CIVVIS: At World's End"),
         ):
             self.assertRegex(VIEWER, rf'<a class="home-link" id="{mark}" [^>]*>{re.escape(name)}</a>')
 
@@ -461,7 +456,14 @@ class Simulator(unittest.TestCase):
         self.assertEqual(
             re.findall(r'<a class="home-link" id="([a-z0-9]+)"', nav),
             ["homelink", "tourlink", "chartslink", "watchlink", "playlink", "civ6link", "civ6betalink",
-             "gameslink", "tomorrowlink", "strangelink", "moneyballlink", "frontslink", "worldsendlink"])
+             "gameslink", "tomorrowlink", "strangelink", "moneyballlink"])
+        # Off the list since 2026-12-13 (operator: "remove three fronts and
+        # at worlds end from the thought exercises"). The viewer still opens
+        # both at their addresses; it no longer links either.
+        self.assertNotIn("frontslink", VIEWER)
+        self.assertNotIn("worldsendlink", VIEWER)
+        self.assertNotIn('href="three-fronts"', VIEWER)
+        self.assertNotIn('href="at-worlds-end"', VIEWER)
         self.assertNotRegex(VIEWER, SET_ASIDE)
 
     def test_thought_exercises_is_a_folder_that_drops_the_three_games_down(self):
@@ -478,8 +480,6 @@ class Simulator(unittest.TestCase):
             '            <a class="home-link" id="tomorrowlink" href="edge-of-tomorrow" target="_top">CIVVIS: Edge of Tomorrow</a>\n'
             '            <a class="home-link" id="strangelink" href="doctor-strange" target="_top">Doctor Strange\'s CIVVIS</a>\n'
             '            <a class="home-link" id="moneyballlink" href="moneyball" target="_top">CIVVIS: Moneyball</a>\n'
-            '            <a class="home-link" id="frontslink" href="three-fronts" target="_top">CIVVIS: Three Fronts</a>\n'
-            '            <a class="home-link" id="worldsendlink" href="at-worlds-end" target="_top">CIVVIS: At World\'s End</a>\n'
             '          </div>\n'
             '        </div>\n'
             '      </nav>\n',
@@ -529,7 +529,7 @@ class Simulator(unittest.TestCase):
         # A game on screen rings its folder as well as itself, as a page of
         # Charts/ rings Charts/ on the pages.
         self.assertIn(
-            "  html.seat-known:is(.strange, .tomorrow, .moneyball, .worldsend) body:not(.watching-sim) #gameslink "
+            "  html.seat-known:is(.strange, .tomorrow, .moneyball) body:not(.watching-sim) #gameslink "
             "{ border-color: #fff; box-shadow: inset 0 0 0 1px #fff; }\n",
             VIEWER,
         )
@@ -631,9 +631,7 @@ class Simulator(unittest.TestCase):
             "  html.seat-known:not(.strange):not(.tomorrow):not(.moneyball):not(.worldsend) body:not(.watching-sim) #playlink,\n"
             "  html.seat-known.strange body:not(.watching-sim) #strangelink,\n"
             "  html.seat-known.tomorrow body:not(.watching-sim) #tomorrowlink,\n"
-            "  html.seat-known.moneyball body:not(.watching-sim) #moneyballlink,\n"
-            "  html.seat-known.worldsend body:not(.watching-sim) #worldsendlink,\n"
-            "  html.seat-known.fronts #frontslink {\n"
+            "  html.seat-known.moneyball body:not(.watching-sim) #moneyballlink {\n"
             "    border-color: #fff; box-shadow: inset 0 0 0 1px #fff;\n"
             "  }\n",
             VIEWER,

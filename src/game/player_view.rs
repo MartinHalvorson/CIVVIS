@@ -494,18 +494,44 @@ impl Game {
         // hidden infrastructure that caused it.
         //
         // A city's modelled yields read only that city's own correction
-        // (`city_yields_inner`), so every reading can be taken under one memo
-        // before any correction is written: the view's luxury allocation is
-        // then valued once for the empire rather than once per city.
-        let modeled_own: Vec<(u32, crate::rules::Yields)> = {
+        // (`city_yields_inner`), and each met rival's public science/culture
+        // reads only that rival's cities (`player_yield_extras_inner(..., false)`),
+        // so both the own-city readings and every met rival's public rates can
+        // share one memo on `view` (and one on `self`) before any correction is
+        // written. That computes luxury allocations, national parks, regional
+        // slots, and suzerains once per view instead of once per met rival.
+        let met_others: Vec<usize> = (0..view.players.len())
+            .filter(|&other| other != pid && self.has_met(pid, other))
+            .collect();
+        let (modeled_own, modeled_others) = {
             let _memo = view.query_memo();
-            own_cities
+            let own: Vec<(u32, crate::rules::Yields)> = own_cities
                 .iter()
                 .map(|id| (*id, view.city_yields(*id)))
-                .collect()
+                .collect();
+            let others: Vec<(usize, (f64, f64))> = met_others
+                .iter()
+                .map(|&other| (other, view.public_science_and_culture(other)))
+                .collect();
+            (own, others)
         };
-        for (id, modeled) in modeled_own {
-            let observed = self.city_yields(id);
+        let (observed_own, observed_others, rival_religions) = {
+            let _memo = self.query_memo();
+            let own: Vec<crate::rules::Yields> = modeled_own
+                .iter()
+                .map(|(id, _)| self.city_yields(*id))
+                .collect();
+            let others: Vec<(f64, f64)> = met_others
+                .iter()
+                .map(|&other| self.public_science_and_culture(other))
+                .collect();
+            let religions: Vec<Option<String>> = met_others
+                .iter()
+                .map(|&other| self.majority_religion_of(other).map(str::to_string))
+                .collect();
+            (own, others, religions)
+        };
+        for ((id, modeled), observed) in modeled_own.into_iter().zip(observed_own) {
             let correction = Arc::make_mut(&mut view.observed_city_yield_adjustments)
                 .entry(id)
                 .or_default();
@@ -516,20 +542,19 @@ impl Game {
             correction.gold += observed.gold - modeled.gold;
             correction.faith += observed.faith - modeled.faith;
         }
-        for other in 0..view.players.len() {
-            if other == pid || !self.has_met(pid, other) {
-                continue;
-            }
-            let (science, culture) = self.public_science_and_culture(other);
-            let (modeled_science, modeled_culture) = view.public_science_and_culture(other);
+        for (((other, (modeled_science, modeled_culture)), (science, culture)), religion) in
+            modeled_others
+                .into_iter()
+                .zip(observed_others)
+                .zip(rival_religions)
+        {
             let correction = Arc::make_mut(&mut view.observed_yield_adjustments)
                 .entry(other)
                 .or_default();
             correction.science += science - modeled_science;
             correction.culture += culture - modeled_culture;
-            if let Some(religion) = self.majority_religion_of(other) {
-                Arc::make_mut(&mut view.observed_majority_religion)
-                    .insert(other, religion.to_string());
+            if let Some(religion) = religion {
+                Arc::make_mut(&mut view.observed_majority_religion).insert(other, religion);
             }
         }
         view.set_fog_memory(false);

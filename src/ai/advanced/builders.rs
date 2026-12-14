@@ -812,7 +812,14 @@ impl AdvancedAi {
         // the gene is on and this Builder has a charge to spare. See
         // `advanced/builder_travel_turns.rs`.
         let travel = self.builder_travel(g, uid);
+        // `wanted-deposit-outruns-the-near-job`: the deposits whose work
+        // keeps the untreated price. Empty with the gene off. See
+        // `advanced/wanted_deposit_outruns_the_near_job.rs`.
+        let wanted = self.builder_wanted_deposits(g, pid);
         let mut untreated_pick: Option<(f64, Pos)> = None;
+        // The pick the per-turn price alone would make, to say when the
+        // wanted deposit changed it.
+        let mut per_turn_pick: Option<(f64, Pos)> = None;
         let best = {
             let _memo = g.query_memo();
             let current_target = self.builder_targets.get(&uid).copied().filter(|pos| {
@@ -848,12 +855,29 @@ impl AdvancedAi {
                                     }),
                                 );
                                 let distance = g.wdist(current, *pos);
-                                let score = travel.score(value, distance);
+                                let score = Self::builder_job_score(
+                                    g,
+                                    *pos,
+                                    &improvement,
+                                    travel,
+                                    &wanted,
+                                    value,
+                                    distance,
+                                );
                                 if best
                                     .map(|(old, bp)| score > old || (score == old && *pos < bp))
                                     .unwrap_or(true)
                                 {
                                     best = Some((score, *pos));
+                                }
+                                if !wanted.is_empty() {
+                                    let plain = travel.score(value, distance);
+                                    if per_turn_pick
+                                        .map(|(old, bp)| plain > old || (plain == old && *pos < bp))
+                                        .unwrap_or(true)
+                                    {
+                                        per_turn_pick = Some((plain, *pos));
+                                    }
                                 }
                                 // Only to say when the gene changed the pick.
                                 if travel.priced_in_turns() {
@@ -875,6 +899,18 @@ impl AdvancedAi {
                 }
             }
         };
+        if let (Err(Some(pos)), Some((_, nearer))) = (best, per_turn_pick) {
+            if pos != nearer {
+                let resource = g
+                    .map
+                    .get(pos)
+                    .and_then(|tile| tile.resource)
+                    .map_or_else(String::new, |resource| resource.as_str().to_string());
+                think!(self.journal(), Expansion, Decision, "Builder walks to the deposit the army lacks";
+                    "wanted-deposit-outruns-the-near-job: the {resource} at {pos:?} is {} turn(s) off and the job at {nearer:?} {}; the empire draws no {resource} and a unit we can train needs it, so the deposit keeps the untreated price",
+                    travel.turns(g.wdist(current, pos)), travel.turns(g.wdist(current, nearer)); pos);
+            }
+        }
         if let (Err(Some(pos)), Some((_, farther))) = (best, untreated_pick) {
             if pos != farther {
                 think!(self.journal(), Expansion, Decision, "Builder takes the nearer work";
@@ -949,6 +985,8 @@ impl AdvancedAi {
         let current = g.units[&uid].pos;
         // `builder-prices-travel-in-turns`; untreated while the gene is off.
         let travel = self.builder_travel(g, uid);
+        // `wanted-deposit-outruns-the-near-job`; empty while the gene is off.
+        let wanted = self.builder_wanted_deposits(g, pid);
         let _memo = g.query_memo();
         let mut scored: Vec<(f64, Pos)> = Vec::new();
         for cid in g.player_city_ids(pid) {
@@ -960,17 +998,23 @@ impl AdvancedAi {
                 }
                 let mut here: Option<f64> = None;
                 for improvement in self.worthwhile_improvements(g, pid, *pos, strategy) {
-                    let score = travel.score(
-                        self.production_foundation_improvement_value(
-                            g,
-                            pid,
-                            *pos,
-                            &improvement,
-                            strategy,
-                            *city_shortfall.get_or_insert_with(|| {
-                                self.city_production_foundation_shortfall(g, pid, cid)
-                            }),
-                        ),
+                    let value = self.production_foundation_improvement_value(
+                        g,
+                        pid,
+                        *pos,
+                        &improvement,
+                        strategy,
+                        *city_shortfall.get_or_insert_with(|| {
+                            self.city_production_foundation_shortfall(g, pid, cid)
+                        }),
+                    );
+                    let score = Self::builder_job_score(
+                        g,
+                        *pos,
+                        &improvement,
+                        travel,
+                        &wanted,
+                        value,
                         g.wdist(current, *pos),
                     );
                     if here.is_none_or(|old| score > old) {

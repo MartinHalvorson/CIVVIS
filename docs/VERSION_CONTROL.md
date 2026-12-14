@@ -389,7 +389,7 @@ Before marking the PR ready:
 
 ```bash
 git diff --check origin/main...
-CARGO_PROFILE_CI_LTO=off cargo test --profile ci --locked
+CARGO_PROFILE_CI_LTO=off CARGO_PROFILE_CI_CODEGEN_UNITS=256 cargo test --profile ci --locked
 ```
 
 `CARGO_PROFILE_CI_LTO=off` is how the gate's test jobs build. Without it the
@@ -398,6 +398,20 @@ speed needs and the tests do not: on a gate runner the test binaries took
 16.9 minutes to build with it and 11.4 without, and the whole run is about a
 quarter shorter although the unit tests then run an eighth slower (#7327,
 #7409). Leave it out when building a simulator to measure.
+
+`CARGO_PROFILE_CI_CODEGEN_UNITS=256` is for the build after the first, and the
+gate does not set it. A local build keeps the compiler's incremental cache,
+which reuses a codegen unit whole or not at all, and the profile's 16 units
+are each a sixteenth of the crate. Measured on one gate runner with the cache
+on, the two settings one after the other (#7410): after each of four edits,
+two of a gene's module and two of its tests, building and running that gene's
+tests took 118 to 201 s with 256 units and 212 to 518 s with 16. The first
+build was the same (705 and 710 s), and the whole suite runs in the same
+time. The gate builds from nothing, where more units do not help (#7327),
+and the profile also builds the simulators that are measured and played, so
+the setting is on this command and nowhere else. Use the one command for the
+whole of a task, with a test filter after it while iterating: a build with a
+different setting is a second build from nothing.
 
 Also run the soak validation required by `CONTRIBUTING.md` for engine changes.
 Record exact commands and results in the PR. CI is a required independent gate,
@@ -537,9 +551,10 @@ line is in the job log.
 The Rust gate is several jobs of `tests.yml` that compile side by side, and
 `cargo-test` is still the only name `main` requires for them. `cargo-test`
 runs the library's unit tests; `rust-target-tests` runs the binaries' own
-tests, the integration tests and the doc-tests; `rust-tool-tests` runs the
-developer tools' tests; `rust-warnings` holds the crate at zero compiler
-warnings. The last step of `cargo-test` (`tools/ci_gate.py`) reads the other
+tests, the integration tests, the doc-tests and the developer tools' tests,
+all from one build with the `developer-tools` feature on; `rust-warnings`
+compiles every target without that feature and holds the crate at zero
+compiler warnings. The last step of `cargo-test` (`tools/ci_gate.py`) reads the other
 jobs of the same run and fails unless each passed, so a red sibling is a red
 `cargo-test`. When a pull request's `cargo-test` fails on its last step, the
 failure to read is the sibling job it names. A red run of the Rust tests
@@ -610,6 +625,18 @@ static test holds the page to the inputs it names, as
 `beta/changed_paths_test.py` does for that one: a skip is sound only while
 nothing outside the list can change the answer.
 
+The job runs every test script in `beta/` with `python3 beta/run_tests.py`:
+each as `python3 <script>` in a process of its own, four at a time, and a red
+run names every script that failed. It was a loop that ran them one after
+another and stopped at the first failure; side by side the suite takes about
+230 s of the runner where it took 370 to 390 (#7497). Several scripts drive a
+browser, and one that is short of processor can miss a wait it meets alone,
+so a script that fails beside the others is run again by itself and that
+verdict counts: red then green is a warning that names the script. Run it the
+same way before pushing a change to the site, or with names
+(`python3 beta/run_tests.py debugger_test 'elo_*'`); `--jobs 1` is the old
+order.
+
 For about an hour on 2026-07-25 this ran on two self-hosted runners instead.
 That was a workaround for the repository being *private* with unpaid metered
 minutes, when every hosted job died in three seconds on *"recent account
@@ -620,6 +647,34 @@ casually**: on a public repo it would execute pull-request code from strangers
 on somebody's own machine. Workflow runs from outside contributors already
 require approval (`Settings → Actions → Fork pull request workflows`), and that
 setting should stay on.
+
+### An experiment on a runner
+
+To measure something that needs a hosted runner (a build's time, a setting,
+what GitHub does with a workflow), use a pull request made for it and never
+merged:
+
+- `start` a task whose one claimed path is a new workflow,
+  `.github/workflows/exp-<name>.yml`, triggered `on: pull_request` with a
+  `paths:` filter that names that file. Title the pull request
+  `Experiment (not for merge): <the question>` and leave it a draft.
+- A pull request that changes nothing else does not start the Rust suite
+  (`tools/ci_scope.py`), and it cannot merge: `tools/test_ci_scope.py` fails on
+  a tree that holds such a file, so its `collaboration-policy` is red. That is
+  expected. If the experiment also needs a change outside `docs/` and `tools/`,
+  the Rust suite starts as for any pull request; cancel that run by hand when
+  it tells you nothing.
+- Use **one runner**, with the arms one after the other on it. Runners differ
+  by a third on the same build, so arms on separate runners need many repeats
+  to say what one machine says once, and the account runs forty jobs at a
+  time for the whole fleet: four runners held for forty-five minutes is a
+  tenth of it. Check that a figure measures what it claims before repeating
+  it (a build with the cache off is not a rebuild: cargo from 1.100 on ignores
+  a profile's `incremental = true` when `CI` is set).
+- Close it with the figures in a comment written from the runs' logs, run by
+  run, including the runs that measured nothing and why, and delete the
+  branch. The comment is the record: link it from the pull request that acts
+  on it.
 
 ### Quality and queue hygiene
 
