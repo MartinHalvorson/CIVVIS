@@ -18,6 +18,63 @@ fn plain() -> Game {
 }
 
 #[test]
+fn flood_borders_share_only_the_access_of_a_known_city() {
+    let mut game = plain();
+    let home = game.found_city_for(0, (4, 7), None);
+    let away = game.found_city_for(1, (16, 7), None);
+    let start = (10, 7);
+    let ring = game.nbrs(start);
+    let uid = game.spawn_test_unit("warrior", 0, start);
+    for (i, city) in [away, away, home, home, u32::MAX, u32::MAX]
+        .into_iter()
+        .enumerate()
+    {
+        game.map.tiles.get_mut(&ring[i]).unwrap().owner_city = Some(city);
+    }
+    // Authoritative local ownership wins on ring[2]. An unresolved ID
+    // says nothing about whether the host closed the adjacent plot.
+    game.closed_borders.extend([ring[2], ring[4]]);
+    for open in [false, true, false] {
+        game.players[1].borders_enforced = Some(!open);
+        let _memo = game.query_memo();
+        for through in [false, true] {
+            let pass = game.neighbor_passer(uid, through);
+            for i in [0, 1, 2, 3, 4, 5, 1, 5, 4, 0, 3, 2] {
+                let tile = ring[i];
+                let actual = pass(start, tile);
+                assert_eq!(actual, [open, open, true, true, false, true][i]);
+                assert_eq!(
+                    actual,
+                    game.entry_at_neighbor(uid, start, tile, through) != Entry::Blocked
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn flood_patrols_expire_between_queries_and_apply_only_at_the_patrolled_tile() {
+    let mut game = plain();
+    let start = (10, 7);
+    let ring = game.nbrs(start);
+    let uid = game.spawn_test_unit("warrior", 0, start);
+    let fighter = game.spawn_test_unit("fighter", 1, (15, 7));
+    game.at_war.insert(pair(0, 1));
+    for target in [None, Some(ring[3]), Some(ring[5]), None] {
+        let unit = game.units.get_mut(&fighter).unwrap();
+        unit.air_patrol = target.is_some();
+        unit.air_patrol_pos = target;
+        let _memo = game.query_memo();
+        for through in [false, true] {
+            let pass = game.neighbor_passer(uid, through);
+            for &pos in ring.iter().chain(ring.iter().rev()) {
+                assert_eq!(pass(start, pos), target != Some(pos));
+            }
+        }
+    }
+}
+
+#[test]
 fn flood_positions_use_the_observation_only_on_its_own_tile() {
     let mut game = plain();
     let ground = (8, 7);
