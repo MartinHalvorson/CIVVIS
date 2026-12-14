@@ -353,7 +353,7 @@ fn spaceport_district_construction_earns_launch_premium_above_alliance_bonus() {
         .get_mut(&origin)
         .unwrap()
         .districts
-        .remove(&crate::name!("spaceport"))
+        .remove(crate::name!("spaceport"))
         .unwrap()[0];
     {
         let tile = g.map.tiles.get_mut(&spaceport_pos).unwrap();
