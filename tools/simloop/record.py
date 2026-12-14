@@ -15,6 +15,10 @@ import argparse
 import json
 import pathlib
 
+#: The most a published lane may weigh: `beta/publish.sh` fails a build over
+#: it, and `tools/test_bundle_budget.py` holds the two to one number.
+BUNDLE_BUDGET_BYTES = 27 * 1024 * 1024
+
 
 def parse_report(text):
     """Read the harness's own JSON. Both arms are driven by it, so both speak it."""
@@ -187,12 +191,13 @@ def main():
         row["publish"] = args.publish
         if args.publish_bytes:
             row["publish_bytes"] = args.publish_bytes
-            budget = 26214400
+            budget = BUNDLE_BUDGET_BYTES
             row["publish_pct_of_budget"] = round(100 * args.publish_bytes / budget, 1)
             if args.publish_bytes > budget * 0.9:
                 notes.append(
                     f"the published bundle is {args.publish_bytes:,} bytes, "
-                    f"{row['publish_pct_of_budget']}% of the 25 MiB budget that fails the build"
+                    f"{row['publish_pct_of_budget']}% of the {budget // 1048576} MiB budget "
+                    "that fails the build"
                 )
         if args.publish != "ok":
             notes.append(
@@ -205,7 +210,7 @@ def main():
     if args.raw_wasm_bytes and row.get("wasm_bytes"):
         row["raw_wasm_bytes"] = args.raw_wasm_bytes
         row["shrunk_pct"] = round(100 - 100 * row["wasm_bytes"] / args.raw_wasm_bytes, 1)
-        # `beta/publish.sh` fails the build over a 25 MiB bundle, and the module
+        # `beta/publish.sh` fails the build over its bundle budget, and the module
         # is the part of it that grows every week. Noticing here costs nothing
         # and is a great deal earlier than noticing at a publish.
         previous = None
