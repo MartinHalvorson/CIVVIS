@@ -700,7 +700,7 @@ class TournamentsPage(unittest.TestCase):
         # The card's own: its head, and no second inset round the table.
         self.assertIn(".tour-elo-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; "
                       "gap: 4px 16px; margin: 0 0 8px; }", PAGE)
-        self.assertIn("#tour-elo .fair-elo-card { padding: 0; }", PAGE)
+        self.assertIn("#tour-elo .fair-elo-card { padding: 0; border: 0; border-radius: 0; background: none; }", PAGE)
 
     def test_without_a_ledger_the_page_says_it_has_no_record(self):
         with tempfile.TemporaryDirectory() as empty:
@@ -1104,9 +1104,11 @@ class TournamentsPage(unittest.TestCase):
             "    const playing = (t) => series(t, false);",
         ):
             self.assertIn(piece, PAGE)
-        for gone in ('el("tr", "is-title")', "tr.is-title", '<th scope="col">Notes</th>', '"is-note"', "rank-table",
+        for gone in ('el("tr", "is-title")', "tr.is-title", '<th scope="col">Notes</th>', '"is-note"',
                      "ident.rowSpan", "cell.colSpan", "dataset.label", 'id="tour-finished"', 'id="tour-running"', "Newest first"):
             self.assertNotIn(gone, PAGE)
+        # Tournament cards still never use rank-table (only the moved #bench win-rate tables do).
+        self.assertNotIn("rank-table", PAGE[PAGE.index('<div class="tour-record"'):PAGE.index('<section class="res-block tour-win-rates"')])
 
     def test_a_row_of_games_says_where_it_starts_and_ends(self):
         # Operator 2026-11-24: "in tourneys we should label the first game
@@ -1263,8 +1265,21 @@ class Drawn(unittest.TestCase):
         record["categories"] = bench["categories"]
         record["finished"] = record["finished"] + [single]
         cls.record = record
+        bench_slot = {
+            "to": "2026-12-13 12:00Z", "days": [2, 7, 30, None], "games": 40,
+            "rungs": {"8": "Deity", "7": "Immortal", "6": "Emperor", "5": "King", "4": "Prince"},
+            "tables": {
+                name: {"games": 10, "levels": [
+                    {"level": level, "windows": [{"days": d, "games": 6, "wins": 3} for d in (2, 7, 30, None)]}
+                    for level in (8, 7, 6, 5, 4)
+                ]}
+                for name in ("on", "off", "religion_off", "duel")
+            },
+        }
         page = cls.stage / "index.html"
-        page.write_text(elo_page.fill(tournaments_page.fill(PAGE, record), elo_record()), encoding="utf-8")
+        filled_page = elo_page.fill(tournaments_page.fill(PAGE, record), elo_record())
+        filled_page = home_rankings.fill(filled_page, bench_slot, home_rankings.BENCHMARK_SLOT)
+        page.write_text(filled_page, encoding="utf-8")
         cls.address = page.as_uri()
         # The row of tournaments, on a page of its own: five that have
         # finished, which the record lists newest first, the third of them a
@@ -1651,6 +1666,30 @@ class Drawn(unittest.TestCase):
                         self.assertTrue(apart, where)
             # The long row is wrapped at every one of these widths.
             self.assertGreater(rows["Bench"]["lines"], 1, width)
+
+    def test_the_firaxis_benchmark_renders_at_the_bottom_without_double_elo_border(self):
+        for width in (1500, 1280, 390):
+            self.rows(width)
+            seen = self.dev.evaluate("""(() => {
+              const bench = document.getElementById("bench");
+              const record = document.getElementById("tour-record");
+              const eloCard = document.querySelector("#tour-elo .fair-elo-card");
+              const root = document.documentElement;
+              return {
+                hidden: bench.hidden,
+                belowRecord: bench.getBoundingClientRect().top >= record.getBoundingClientRect().bottom - 1,
+                tables: [...bench.querySelectorAll("table.res-rates")].map((t) => [t.id, t.querySelectorAll("tbody tr").length]),
+                eloBorder: getComputedStyle(eloCard).borderTopWidth,
+                page: [root.scrollWidth, root.clientWidth],
+              }; })()""")
+            self.assertFalse(seen["hidden"], width)
+            self.assertTrue(seen["belowRecord"], width)
+            self.assertEqual(seen["tables"], [
+                ["res-rates-on", 5], ["res-rates-off", 5], ["res-rates-religion_off", 5], ["res-rates-duel", 5]
+            ], width)
+            self.assertEqual(seen["eloBorder"], "0px", width)
+            self.assertEqual(seen["page"][0], seen["page"][1], width)
+        self.assertEqual(self.dev.console, [])
 
 
 if __name__ == "__main__":

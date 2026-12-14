@@ -487,7 +487,7 @@ class Lanes(unittest.TestCase):
 
     def test_a_page_is_filled_by_its_own_revisions_script_from_its_own_revisions_data(self):
         for name, script in (("landing", "home_rankings.py"), ("tournaments", "tournaments_page.py"),
-                             ("tournaments", "self_play_page.py"),
+                             ("tournaments", "self_play_page.py"), ("tournaments", "home_rankings.py"),
                              ("research", "research_page.py"), ("research", "home_rankings.py")):
             before = "home" if name == "landing" else name
             self.assertIn(f"<!-- {script}: script promoted, data promoted -->",
