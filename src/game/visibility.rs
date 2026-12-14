@@ -1700,7 +1700,7 @@ impl Game {
         // and the changed are cloned; the rest are only named as in sight.
         let viewers = self.visibility_viewers(pid);
         let recorded = &self.players[pid].turn_units;
-        let mut in_sight: BTreeSet<u32> = BTreeSet::new();
+        let mut in_sight: Vec<u32> = Vec::new();
         let mut changed: Vec<Unit> = Vec::new();
         for unit in self.units.values().filter(|unit| unit.owner != pid) {
             let position = unit.air_patrol_pos.unwrap_or(unit.pos);
@@ -1711,40 +1711,60 @@ impl Game {
             {
                 continue;
             }
-            in_sight.insert(unit.id);
+            in_sight.push(unit.id);
             if recorded.get(&unit.id) != Some(unit) {
                 changed.push(unit.clone());
             }
         }
+        debug_assert!(in_sight.windows(2).all(|pair| pair[0] < pair[1]));
         let tiles = &self.map.tiles;
-        let player = self.players.sight_mut(pid).memory();
-        player.turn_units.retain(|id, unit| {
+        let seat = &self.players[pid];
+        let needs_retain = seat.turn_units.iter().any(|(id, unit)| {
             let position = unit.air_patrol_pos.unwrap_or(unit.pos);
-            !tiles
+            tiles
                 .index_of(position)
                 .is_some_and(|index| visible.contains(index))
-                || in_sight.contains(id)
+                && in_sight.binary_search(id).is_err()
         });
-        player
-            .turn_units
-            .extend(changed.into_iter().map(|unit| (unit.id, unit)));
+        let needs_visible_update = seat.turn_visible_bits.len != seat.turn_visible.len()
+            || !visible.is_subset_of(&seat.turn_visible_bits.bits);
+        if !needs_retain && changed.is_empty() && !needs_visible_update {
+            return;
+        }
+        let player = self.players.sight_mut(pid).memory();
+        if needs_retain {
+            player.turn_units.retain(|id, unit| {
+                let position = unit.air_patrol_pos.unwrap_or(unit.pos);
+                !tiles
+                    .index_of(position)
+                    .is_some_and(|index| visible.contains(index))
+                    || in_sight.binary_search(id).is_ok()
+            });
+        }
+        if !changed.is_empty() {
+            player
+                .turn_units
+                .extend(changed.into_iter().map(|unit| (unit.id, unit)));
+        }
         // Every action reports the seat's whole sight again, and nearly all
         // of it is in the union already: each hex of it used to be looked up
         // in the ordered set once an action. The bits answer that instead, so
         // only the hexes the union lacks are added.
-        let (union, known) = (player.turn_visible, player.turn_visible_bits);
-        if known.len != union.len() {
-            known.bits = TileBits::with_capacity(tiles.len());
-            for index in union
-                .iter()
-                .filter_map(|position| tiles.index_of(*position))
-            {
-                known.bits.insert(index);
+        if needs_visible_update {
+            let (union, known) = (player.turn_visible, player.turn_visible_bits);
+            if known.len != union.len() {
+                known.bits = TileBits::with_capacity(tiles.len());
+                for index in union
+                    .iter()
+                    .filter_map(|position| tiles.index_of(*position))
+                {
+                    known.bits.insert(index);
+                }
             }
+            union.extend(tiles.positions_except(visible, Some(&known.bits)));
+            known.bits.union_with(visible);
+            known.len = union.len();
         }
-        union.extend(tiles.positions_except(visible, Some(&known.bits)));
-        known.bits.union_with(visible);
-        known.len = union.len();
     }
 
     /// Meet everyone standing in `pid`'s sight.
@@ -1770,6 +1790,92 @@ impl Game {
             return;
         }
         let seats = self.players.len();
+        if seats <= 64 && self.players.iter().all(|other| other.id < seats) {
+            let mut unmet_mask: u64 = 0;
+            for other in self.players.iter() {
+                if other.id != pid && !other.is_barbarian && !other.is_free_city {
+                    unmet_mask |= 1u64 << other.id;
+                }
+            }
+            for &known in &self.players[pid].met {
+                if known < seats {
+                    unmet_mask &= !(1u64 << known);
+                }
+            }
+            if unmet_mask == 0 {
+                return;
+            }
+            let mut found_mask: u64 = 0;
+            match roster {
+                Some(roster) => {
+                    let (cities, units) = roster.entries.split_at(roster.cities);
+                    for entries in [cities, units] {
+                        if unmet_mask == 0 {
+                            break;
+                        }
+                        for &(owner, tile) in entries {
+                            let Some(bit) = 1u64.checked_shl(owner) else {
+                                continue;
+                            };
+                            if unmet_mask & bit != 0 && visible.contains(tile as usize) {
+                                found_mask |= bit;
+                                unmet_mask &= !bit;
+                                if unmet_mask == 0 {
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+                None => {
+                    // Cities first: there are two orders of magnitude fewer of
+                    // them than units, and skipping already-met owners before
+                    // computing tile indices avoids materializing a whole-world
+                    // contact roster on every single-seat refresh.
+                    let tiles = &self.map.tiles;
+                    for city in self.cities.values() {
+                        let Some(bit) = (city.owner < seats).then(|| 1u64 << city.owner) else {
+                            continue;
+                        };
+                        if unmet_mask & bit != 0
+                            && tiles
+                                .index_of(city.pos)
+                                .is_some_and(|tile| visible.contains(tile))
+                        {
+                            found_mask |= bit;
+                            unmet_mask &= !bit;
+                            if unmet_mask == 0 {
+                                break;
+                            }
+                        }
+                    }
+                    if unmet_mask != 0 {
+                        for unit in self.units.values() {
+                            let Some(bit) = (unit.owner < seats).then(|| 1u64 << unit.owner) else {
+                                continue;
+                            };
+                            if unmet_mask & bit != 0
+                                && tiles
+                                    .index_of(unit.pos)
+                                    .is_some_and(|tile| visible.contains(tile))
+                            {
+                                found_mask |= bit;
+                                unmet_mask &= !bit;
+                                if unmet_mask == 0 {
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            while found_mask != 0 {
+                let other = found_mask.trailing_zeros() as usize;
+                found_mask &= found_mask - 1;
+                self.record_contact(pid, other);
+            }
+            return;
+        }
         let mut unmet = vec![false; seats];
         for other in self.players.iter() {
             unmet[other.id] = other.id != pid && !other.is_barbarian && !other.is_free_city;
@@ -1783,28 +1889,59 @@ impl Game {
         if unmet_count == 0 {
             return;
         }
-        let built;
-        let roster = match roster {
-            Some(roster) => roster,
-            None => {
-                built = self.contact_roster();
-                &built
-            }
-        };
         // Cities first: there are two orders of magnitude fewer of them than
         // units, and a civilization with a city in sight needs no second look.
         let mut found = vec![false; seats];
         let mut found_count = 0;
-        let (cities, units) = roster.entries.split_at(roster.cities);
-        for entries in [cities, units] {
-            if found_count == unmet_count {
-                break;
+        match roster {
+            Some(roster) => {
+                let (cities, units) = roster.entries.split_at(roster.cities);
+                for entries in [cities, units] {
+                    if found_count == unmet_count {
+                        break;
+                    }
+                    for &(owner, tile) in entries {
+                        let owner = owner as usize;
+                        if unmet[owner] && !found[owner] && visible.contains(tile as usize) {
+                            found[owner] = true;
+                            found_count += 1;
+                        }
+                    }
+                }
             }
-            for &(owner, tile) in entries {
-                let owner = owner as usize;
-                if unmet[owner] && !found[owner] && visible.contains(tile as usize) {
-                    found[owner] = true;
-                    found_count += 1;
+            None => {
+                let tiles = &self.map.tiles;
+                for city in self.cities.values() {
+                    if found_count == unmet_count {
+                        break;
+                    }
+                    let owner = city.owner;
+                    if unmet.get(owner).copied().unwrap_or(false)
+                        && !found[owner]
+                        && tiles
+                            .index_of(city.pos)
+                            .is_some_and(|tile| visible.contains(tile))
+                    {
+                        found[owner] = true;
+                        found_count += 1;
+                    }
+                }
+                if found_count < unmet_count {
+                    for unit in self.units.values() {
+                        if found_count == unmet_count {
+                            break;
+                        }
+                        let owner = unit.owner;
+                        if unmet.get(owner).copied().unwrap_or(false)
+                            && !found[owner]
+                            && tiles
+                                .index_of(unit.pos)
+                                .is_some_and(|tile| visible.contains(tile))
+                        {
+                            found[owner] = true;
+                            found_count += 1;
+                        }
+                    }
                 }
             }
         }
@@ -1813,18 +1950,58 @@ impl Game {
         }
     }
 
-    /// Where every city and unit stands, for a pass that asks each seat what it
-    /// can see. Walking two id-keyed trees once per seat was most of what a
-    /// full visibility refresh cost on a world with hundreds of seats.
+    fn any_unmet_contact(&self) -> bool {
+        let seats = self.players.len();
+        if seats > 64 || !self.players.iter().all(|other| other.id < seats) {
+            return true;
+        }
+        let mut meetable: u64 = 0;
+        for other in self.players.iter() {
+            if !other.is_barbarian && !other.is_free_city {
+                meetable |= 1u64 << other.id;
+            }
+        }
+        for seat in self.players.iter() {
+            let bit = 1u64 << seat.id;
+            if meetable & bit == 0 {
+                continue;
+            }
+            let mut remaining = meetable & !bit;
+            for &known in &seat.met {
+                if known < seats {
+                    remaining &= !(1u64 << known);
+                }
+            }
+            if remaining != 0 {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Where every meetable city and unit stands, for a pass that asks each
+    /// seat what it can see. Walking two id-keyed trees once per seat was most
+    /// of what a full visibility refresh cost on a world with hundreds of seats.
     fn contact_roster(&self) -> ContactRoster {
         let tiles = &self.map.tiles;
+        let is_meetable = |owner: usize| {
+            self.players
+                .get(owner)
+                .is_some_and(|seat| !seat.is_barbarian && !seat.is_free_city)
+        };
         let mut entries = Vec::with_capacity(self.cities.len() + self.units.len());
         entries.extend(self.cities.values().filter_map(|city| {
+            if !is_meetable(city.owner) {
+                return None;
+            }
             let tile = tiles.index_of(city.pos)?;
             Some((city.owner as u32, tile as u32))
         }));
         let cities = entries.len();
         entries.extend(self.units.values().filter_map(|unit| {
+            if !is_meetable(unit.owner) {
+                return None;
+            }
             let tile = tiles.index_of(unit.pos)?;
             Some((unit.owner as u32, tile as u32))
         }));
@@ -1848,11 +2025,15 @@ impl Game {
         // explored, as a seat's whole sight is on the first refresh of every
         // turn, so it walked everything the seat had ever seen, every time.
         let explored = &self.players[pid].explored;
-        let newly_explored: Vec<Pos> = fresh
-            .iter()
-            .filter(|position| !explored.contains(position))
-            .copied()
-            .collect();
+        let newly_explored: Vec<Pos> = if fresh.is_empty() {
+            Vec::new()
+        } else {
+            fresh
+                .iter()
+                .filter(|position| !explored.contains(position))
+                .copied()
+                .collect()
+        };
         // The fogged-tile and remembered-city memory is only for
         // observations, so a search that never observes leaves it be. What
         // remains — explored ground and, below, Natural-Wonder discovery —
@@ -1865,11 +2046,17 @@ impl Game {
         let observed_seat = !self.players[pid].is_minor && !self.players[pid].is_barbarian;
         if self.track_fog_memory && observed_seat {
             let turn = self.turn;
-            let tiles: Vec<(Pos, RememberedTile)> = fresh
-                .iter()
-                .filter(|position| !self.remembered_tile_is_current(pid, **position))
-                .filter_map(|position| self.snapshot_tile(*position).map(|tile| (*position, tile)))
-                .collect();
+            let tiles: Vec<(Pos, RememberedTile)> = if fresh.is_empty() {
+                Vec::new()
+            } else {
+                fresh
+                    .iter()
+                    .filter(|position| !self.remembered_tile_is_current(pid, **position))
+                    .filter_map(|position| {
+                        self.snapshot_tile(*position).map(|tile| (*position, tile))
+                    })
+                    .collect()
+            };
             // A city founded on ground the seat has already explored is a map
             // change Civilization VI reports through fog. Give it an initial
             // memory even though no unit currently has sight of it. Existing
@@ -1896,13 +2083,23 @@ impl Game {
                 .values()
                 .filter(|memory| !visible.sees_tile(memory.pos))
             {
+                let Some(city) = self
+                    .cities
+                    .get(&previous.id)
+                    .filter(|city| city.owner == previous.owner)
+                else {
+                    continue;
+                };
+                if previous.defending_districts.is_empty() && city.defending_districts.is_empty() {
+                    continue;
+                }
                 let mut memory = previous.clone();
                 self.refresh_defending_district_memory(&mut memory, visible);
                 if memory.defending_districts != previous.defending_districts {
                     cities.push(memory);
                 }
             }
-            let live_city_ids: BTreeSet<u32> = self.cities.keys().copied().collect();
+            let live_cities = &self.cities;
             let grid = &self.map.tiles;
             let player = self.players.sight_mut(pid).memory();
             // Only reach for the memory mutably when a stamp actually has to
@@ -1919,17 +2116,19 @@ impl Game {
                     player.remembered_tiles.mark_seen(*position, turn);
                 }
             }
-            player.explored.extend(newly_explored.iter().copied());
+            if !newly_explored.is_empty() {
+                player.explored.extend(newly_explored.iter().copied());
+            }
             for (position, tile) in tiles {
                 player.remembered_tiles.remember(position, tile, turn);
             }
             player.remembered_cities.retain(|city, memory| {
-                !visible.sees_tile(memory.pos) || live_city_ids.contains(city)
+                !visible.sees_tile(memory.pos) || live_cities.contains_key(city)
             });
             for city in cities {
                 player.remembered_cities.insert(city.id, city);
             }
-        } else {
+        } else if !newly_explored.is_empty() {
             // Explored ground is kept for every seat either way: minor
             // civilizations steer their own exploration by it, and it decides
             // Natural-Wonder discovery.
@@ -1939,7 +2138,8 @@ impl Game {
                 .extend(newly_explored.iter().copied());
         }
 
-        if self.players[pid].is_minor || self.players[pid].is_barbarian {
+        if newly_explored.is_empty() || self.players[pid].is_minor || self.players[pid].is_barbarian
+        {
             return;
         }
 
@@ -2131,9 +2331,14 @@ impl Game {
         };
         self.with_suzerain_memo(|game| {
             let mut heights = game.height_field();
-            let roster = game.contact_roster();
+            let roster = game.any_unmet_contact().then(|| game.contact_roster());
             for pid in 0..game.players.len() {
-                game.refresh_player_visibility_via(pid, &mut heights, memory_world, Some(&roster));
+                game.refresh_player_visibility_via(
+                    pid,
+                    &mut heights,
+                    memory_world,
+                    roster.as_ref(),
+                );
             }
         });
     }
