@@ -3659,6 +3659,9 @@ impl AdvancedAi {
         /// Opt-in gene `medina-yields-to-the-amenities`; see
         /// `advanced/medina_quarter.rs`.
         medina_yields_to_the_amenities => enable_medina_yields_to_the_amenities, disable_medina_yields_to_the_amenities;
+        /// Opt-in gene `medina-spares-the-lane-multipliers`; see
+        /// `advanced/medina_quarter.rs`.
+        medina_spares_the_lane_multipliers => enable_medina_spares_the_lane_multipliers, disable_medina_spares_the_lane_multipliers;
         /// Opt-in gene `war-defense-spends-the-runway`; see
         /// `advanced/war_defense_spends_the_runway.rs`.
         war_defense_spends_the_runway => enable_war_defense_spends_the_runway, disable_war_defense_spends_the_runway;
