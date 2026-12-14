@@ -149,3 +149,41 @@ fn version_two_upgrades_the_siege_train_against_medieval_walls() {
         );
     }
 }
+
+#[test]
+fn version_two_reveals_oil_before_deadlocking_bombards_against_heavy_walls() {
+    let (mut g, mut ai, plan) = board();
+    ai.enable_domination_siege_research_2();
+    let ancestors = g.rules.tech_ancestors["metal_casting"].clone();
+    g.players[0]
+        .techs
+        .extend(ancestors.iter().map(|tech| Name::new(tech)));
+    g.players[0].techs.insert(name!("metal_casting"));
+    let target = plan.target_city.unwrap();
+    g.cities.get_mut(&target).unwrap().wall_hp = 400;
+
+    // Oil is unrevealed before Refining, so live mirrors carry no Oil tile or stock.
+    assert!(!g.resource_visible_to(0, "oil"));
+    assert_eq!(
+        ai.domination_siege_research_goal(&g, 0, &plan),
+        Some(name!("refining")),
+        "Bombard seat facing heavy walls must research Refining to reveal Oil"
+    );
+
+    // Once Refining reveals Oil and no deposit or stock is held, Artillery stays skipped.
+    g.players[0].techs.insert(name!("refining"));
+    assert!(g.resource_visible_to(0, "oil"));
+    for tile in g.map.tiles.values_mut() {
+        if tile.resource == Some(name!("oil")) {
+            tile.resource = None;
+        }
+    }
+    assert_eq!(ai.domination_siege_research_goal(&g, 0, &plan), None);
+
+    // With Oil stocked, Artillery (Steel) becomes the research goal.
+    g.players[0].strategic_resources.insert(name!("oil"), 10.0);
+    assert_eq!(
+        ai.domination_siege_research_goal(&g, 0, &plan),
+        Some(name!("steel"))
+    );
+}
