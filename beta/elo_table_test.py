@@ -1286,6 +1286,36 @@ class Drawn(unittest.TestCase):
         self.assertLess(head, 40)
         self.assertLess(card, 600)
 
+    def test_the_active_sort_column_stands_in_focus_with_larger_bolder_figures(self):
+        # The column the scoreboard is ranked by stands out with ~50% larger,
+        # bolder hero numerals inside its accent spotlight lane, and switching
+        # the sort column moves that focus cleanly without overflowing the card.
+        read = """(() => {
+          const sorted = document.querySelector('.fair-elo-table tbody td.is-sorted.is-value');
+          const other = document.querySelector('.fair-elo-table tbody td.is-value:not(.is-sorted)');
+          const head = document.querySelector('.fair-elo-table thead th[aria-sort]');
+          const pane = document.querySelector('.fair-elo-scroll');
+          return {
+            col: head ? head.dataset.fairCol : null,
+            sortedSize: parseFloat(getComputedStyle(sorted).fontSize),
+            sortedWeight: Number(getComputedStyle(sorted).fontWeight),
+            otherSize: parseFloat(getComputedStyle(other).fontSize),
+            otherWeight: Number(getComputedStyle(other).fontWeight),
+            headWeight: Number(getComputedStyle(head.querySelector('b')).fontWeight),
+            fits: pane.scrollWidth <= pane.clientWidth,
+          }; })()"""
+        self.scored("full", 1280, "home")
+        for col in ("continents6_no_diplo", "continents6", "pangaea2_domination"):
+            if col != "continents6_no_diplo":
+                self.dev.evaluate(f"document.querySelector('[data-fair-col={col}] button').click()")
+            seen = self.dev.evaluate(read)
+            self.assertEqual(seen["col"], col)
+            self.assertGreaterEqual(seen["sortedSize"] / seen["otherSize"], 1.45, seen)
+            self.assertGreater(seen["sortedWeight"], seen["otherWeight"], seen)
+            self.assertGreaterEqual(seen["headWeight"], 800, seen)
+            self.assertTrue(seen["fits"], seen)
+        self.assertEqual(self.dev.console, [])
+
     def test_on_a_phone_the_columns_scroll_under_the_players_names(self):
         # The table is wider than a phone: it scrolls sideways inside its
         # card, the page itself does not, and the player's name stays at the
