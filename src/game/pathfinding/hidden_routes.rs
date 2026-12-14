@@ -1,4 +1,4 @@
-//! Find the closest reachable fog without building a set of all hidden plots.
+//! Route to fog or recovery ground without collecting a map of destinations.
 
 use super::*;
 
@@ -7,9 +7,25 @@ impl Game {
     /// time it runs. Search from the legal first steps instead of collecting,
     /// sorting and seeding a reverse field with every eligible hidden tile.
     pub(crate) fn route_step_to_hidden(&self, uid: u32, pid: usize, dry_only: bool) -> Option<Pos> {
+        let explored = &self.players[pid].explored;
+        self.route_step_to_plots(uid, |tile, traversable| {
+            traversable
+                && !explored.contains(&tile.pos)
+                && (!dry_only || !self.rules.is_water(tile))
+        })
+    }
+
+    /// The first step `route_step_to_any` would give if we collected all
+    /// matching tiles. A nonzero region is exactly `class_can_traverse`.
+    /// Exploration filters by this when building its set. Healing includes
+    /// even inaccessible plots, which count for the singleton shortcut.
+    pub(crate) fn route_step_to_plots(
+        &self,
+        uid: u32,
+        matches: impl Fn(&crate::world::Tile, bool) -> bool,
+    ) -> Option<Pos> {
         let unit = self.units.get(&uid)?;
         let start = self.map.tiles.index_of(unit.pos)?;
-        let explored = &self.players[pid].explored;
         let _memo = self.query_memo();
         let class = self.unit_traversal(uid)?;
         if self.formation_movement_locked_by_zoc(uid) {
@@ -17,32 +33,24 @@ impl Game {
         }
         let zones = self.routing_zones(class);
         let tiles = self.map.tiles.values().as_slice();
-        let hidden = |index: usize| {
-            let tile = &tiles[index];
-            !explored.contains(&tile.pos) && (!dry_only || !self.rules.is_water(tile))
-        };
+        let eligible = |index: usize| matches(&tiles[index], zones[index] != 0);
         let here = zones[start];
         if here == 0 {
             // A scenario can start the unit outside its traversal class.
-            return self.first_route_step(uid, |p| {
-                self.map
-                    .tiles
-                    .index_of(p)
-                    .is_some_and(|i| zones[i] != 0 && hidden(i))
-            });
+            return self
+                .first_route_step(uid, |p| self.map.tiles.index_of(p).is_some_and(eligible));
         }
-        if hidden(start) {
+        if eligible(start) {
             return None;
         }
 
-        // A nonzero label is exactly class_can_traverse. Preserve both
-        // shortcuts from route_step_to_any. A singleton anywhere uses the
-        // forward route, and a region without a goal needs no flood at all.
+        // A singleton anywhere uses the forward route. A region without
+        // a goal needs no flood at all.
         let mut goal = None;
         let mut multiple = false;
         let mut in_region = false;
         for (i, &zone) in zones.iter().enumerate() {
-            if zone == 0 || (multiple && zone != here) || !hidden(i) {
+            if (multiple && zone != here) || !eligible(i) {
                 continue;
             }
             in_region |= zone == here;
@@ -76,7 +84,7 @@ impl Game {
             let i = step as usize;
             let pos = tiles[i].pos;
             if open(i) && self.can_enter_neighbor(uid, unit.pos, pos) {
-                if hidden(i) {
+                if eligible(i) {
                     return Some(pos);
                 }
                 seen.insert(i);
@@ -93,7 +101,7 @@ impl Game {
                 }
                 seen.insert(i);
                 if open(i) {
-                    if hidden(i) {
+                    if eligible(i) {
                         return Some(step);
                     }
                     queue.push_back((step, i));

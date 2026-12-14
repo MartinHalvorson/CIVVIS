@@ -1,11 +1,17 @@
 use super::*;
 use std::sync::Arc;
 
+struct AllHealingPlots {
+    cities: crate::fast_map::FastSet<Pos>,
+    friendly_tiles: crate::fast_map::FastSet<Pos>,
+    neutral_tiles: crate::fast_map::FastSet<Pos>,
+}
+
 /// Classify every plot from the rules, without the neutral shortcut or
 /// either of the precomputed sets of places a hostile can reach.
-fn check_healing_targets(g: &Game, pid: usize, envelopes: Arc<AttackEnvelopes>) {
+fn all_healing_plots(g: &Game, pid: usize, envelopes: &AttackEnvelopes) -> AllHealingPlots {
     let _memo = g.query_memo();
-    let mut expected = SafeHealingTargets {
+    let mut expected = AllHealingPlots {
         cities: Default::default(),
         friendly_tiles: Default::default(),
         neutral_tiles: Default::default(),
@@ -40,8 +46,34 @@ fn check_healing_targets(g: &Game, pid: usize, envelopes: Arc<AttackEnvelopes>) 
             expected.neutral_tiles.insert(pos);
         }
     }
-    let targets = BasicAi::new().safe_healing_targets(g, pid, &envelopes);
-    assert_eq!(*targets, expected);
+    expected
+}
+
+fn check_healing_targets(g: &Game, pid: usize, envelopes: Arc<AttackEnvelopes>) {
+    let _memo = g.query_memo();
+    let ai = BasicAi::new();
+    let expected = all_healing_plots(g, pid, &envelopes);
+    let targets = ai.safe_healing_targets(g, pid, &envelopes);
+    for &pos in g.map.tiles.keys() {
+        for (priority, plots) in [
+            (HealingPriority::Friendly, &expected.friendly_tiles),
+            (HealingPriority::Neutral, &expected.neutral_tiles),
+        ] {
+            assert_eq!(
+                BasicAi::safe_healing_plot(g, pid, &targets, priority, pos),
+                plots.contains(&pos),
+                "seat {pid} at {pos:?}"
+            );
+        }
+    }
+    for uid in g.player_unit_ids(pid) {
+        let step = g
+            .route_step_to_any(uid, &expected.cities)
+            .or_else(|| g.route_step_to_any(uid, &expected.friendly_tiles))
+            .or_else(|| g.route_step_to_any(uid, &expected.neutral_tiles))
+            .filter(|pos| g.can_move(uid, *pos));
+        assert_eq!(ai.safe_healing_step(g, pid, uid, &envelopes), step);
+    }
     assert_eq!(BasicAi::healing_cities(g, pid), expected.cities);
     assert!(g.indexed_city_positions().eq(g
         .map
@@ -80,7 +112,7 @@ fn city_routes_skip_the_other_healing_sites_only_when_the_first_search_succeeds(
                 g.relocate(uid, nearby);
             }
             for board in [&g, &g.player_decision_view(0)] {
-                let targets = BasicAi::new().safe_healing_targets(board, 0, &envelopes);
+                let targets = all_healing_plots(board, 0, &envelopes);
                 assert!(targets.cities.contains(&centre));
                 let first = board.route_step_to_any(uid, &targets.cities);
                 assert_eq!(first, (!inside).then_some(centre));
@@ -101,7 +133,7 @@ fn city_routes_skip_the_other_healing_sites_only_when_the_first_search_succeeds(
         g.map.tiles.get_mut(&centre).unwrap().pos = nearby;
         g.map.tiles.get_mut(&nearby).unwrap().pos = centre;
         assert!(g.indexed_city_positions().any(|p| p.is_none()));
-        let targets = BasicAi::new().safe_healing_targets(&g, 0, &envelopes);
+        let targets = all_healing_plots(&g, 0, &envelopes);
         assert!(targets.cities.contains(&centre));
         assert_eq!(BasicAi::healing_cities(&g, 0), targets.cities);
     }
