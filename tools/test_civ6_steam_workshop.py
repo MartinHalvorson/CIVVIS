@@ -188,6 +188,26 @@ class CrossPlatformHelperTest(unittest.TestCase):
             self.assertEqual(win_frozen[0], str(cli))
             self.assertEqual(win_frozen[1:3], ["steam-workshop", "_child"])
 
+    def test_child_reports_dll_load_failure_as_structured_error(self) -> None:
+        result = steam_workshop._child("/nonexistent/libsteam_api.dylib", [1], 5.0)
+        self.assertIn("error", result)
+        self.assertIn("could not load Steam API library", result["error"])
+
+    def test_windows_download_passes_create_no_window(self) -> None:
+        seen = {}
+
+        def runner(argv, **kwargs):
+            seen.update(kwargs)
+            return subprocess.CompletedProcess(
+                argv, 0, json.dumps({"items": {"5": {"folder": "/steam/5"}}}), "")
+
+        with mock.patch.object(steam_workshop.env, "on_windows", return_value=True), \
+                mock.patch.object(steam_workshop.subprocess, "CREATE_NO_WINDOW", 0x08000000, create=True):
+            got = steam_workshop.download_many([5], game_pids=lambda: [], runner=runner,
+                                               library=Path(__file__), lock=contextlib.nullcontext)
+        self.assertEqual(got[5]["folder"], "/steam/5")
+        self.assertEqual(seen.get("creationflags"), 0x08000000)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1490,6 +1490,8 @@ struct PlayerFastEntry {
     rules: Arc<Rules>,
     civ_idx: Option<usize>,
     pantheon_idx: Option<usize>,
+    gov_idx: Option<usize>,
+    era: usize,
     tech_bits: u128,
     civic_bits: u128,
     policy_totals: Option<Vec<(Name, f64)>>,
@@ -1687,10 +1689,12 @@ impl HeightField {
 
 /// Mix a few numbers into one, for cache keys that must change whenever any
 /// of their parts does.
+#[inline]
 fn vision_key(parts: &[u64]) -> u64 {
     vision_key_iter(parts.iter().copied())
 }
 
+#[inline]
 fn vision_key_iter(parts: impl IntoIterator<Item = u64>) -> u64 {
     const SEED: u64 = 0x9E37_79B9_7F4A_7C15;
     let mut key = SEED;
@@ -12175,23 +12179,35 @@ impl Game {
         }
         let pa = self.players.get(a);
         let pb = self.players.get(b);
-        if pa
-            .zip(pb)
-            .is_some_and(|(pa, pb)| pa.team.is_some() && pa.team == pb.team)
-        {
-            return false;
+        if let (Some(pa), Some(pb)) = (pa, pb) {
+            if pa.team.is_some() && pa.team == pb.team {
+                return false;
+            }
+            if self.barb_pid == Some(a) || self.barb_pid == Some(b) {
+                return true;
+            }
+            if pa.is_free_city || pb.is_free_city || self.is_arena() {
+                return true;
+            }
+            if self.plays_to_the_last_civ() && self.major_diplomatic_counterpart(a, b) {
+                return true;
+            }
+            if self.at_war.is_empty() {
+                return false;
+            }
+            if self.at_war.contains(&pair(a, b)) {
+                return true;
+            }
+            let a_client = pa.is_minor && !pa.is_barbarian;
+            let b_client = pb.is_minor && !pb.is_barbarian;
+            if !a_client && !b_client {
+                return false;
+            }
+            return self.is_at_war_via_suzerain(a, b);
         }
-        // Two armies are dropped onto an arena to fight each other. There is
-        // nothing else on a battlefield to do and nothing to negotiate over —
-        // no borders, no cities, no trade — so a Tactics game is at war from
-        // its first turn and stays there. Nobody has to declare it and nobody
-        // can sign it away, which is why this is the war state itself rather
-        // than a declaration written into `at_war` at setup.
         if self.is_arena() {
             return true;
         }
-        // The same is true of a world played on to its last civilization:
-        // the war is the rule of the extension, so it cannot be signed away.
         if self.plays_to_the_last_civ() && self.major_diplomatic_counterpart(a, b) {
             return true;
         }
@@ -12209,10 +12225,6 @@ impl Game {
         if self.at_war.contains(&pair(a, b)) {
             return true;
         }
-        // What follows can only find a war that one of these two was dragged
-        // into by a patron, so it needs a city-state to drag and a war to
-        // drag it into. Deciding a city-state's patron is expensive, and this
-        // is asked tens of millions of times in a long game.
         let a_client = pa.is_some_and(|seat| seat.is_minor && !seat.is_barbarian);
         let b_client = pb.is_some_and(|seat| seat.is_minor && !seat.is_barbarian);
         if !a_client && !b_client {
@@ -12369,17 +12381,22 @@ impl Game {
             // Match `std::iter::empty::<f64>().sum()`, which returns `-0.0`.
             return -0.0;
         };
-        let researched = sources
-            .techs
-            .iter()
-            .filter(|(node, _)| self.has_tech(pid, *node));
-        let adopted = sources
-            .civics
-            .iter()
-            .filter(|(node, _)| self.has_civic(pid, *node));
+        let bits = self.player_tech_civic_bits(pid);
         // Node lists are in tree order, so this adds the same values in the
-        // same sequence as walking the player's own trees did.
-        researched.chain(adopted).map(|(_, value)| *value).sum()
+        // same sequence as walking the player's own trees did, starting from
+        // `-0.0` to match `Iterator::sum::<f64>()`.
+        let mut total = -0.0;
+        for &(node, value) in &sources.techs {
+            if self.has_tech_with_bits(pid, bits, node) {
+                total += value;
+            }
+        }
+        for &(node, value) in &sources.civics {
+            if self.has_civic_with_bits(pid, bits, node) {
+                total += value;
+            }
+        }
+        total
     }
 
     fn city_has_established_governor(&self, pid: usize, cid: u32) -> bool {
@@ -12460,9 +12477,17 @@ impl Game {
             .pantheon
             .as_deref()
             .and_then(|belief| self.rules.beliefs.pantheon.position_str(belief));
+        let gov_idx = player
+            .government
+            .as_deref()
+            .and_then(|gov| self.rules.governments.position_str(gov));
+        let mut era = 0usize;
         let mut tech_bits = 0u128;
         for &tech in &player.techs {
             if let Some(idx) = self.rules.techs.position_of(tech) {
+                if let Some(spec) = self.rules.techs.value_at(idx) {
+                    era = era.max(spec.era);
+                }
                 if idx < 128 {
                     tech_bits |= 1u128 << idx;
                 }
@@ -12471,6 +12496,9 @@ impl Game {
         let mut civic_bits = 0u128;
         for &civic in &player.civics {
             if let Some(idx) = self.rules.civics.position_of(civic) {
+                if let Some(spec) = self.rules.civics.value_at(idx) {
+                    era = era.max(spec.era);
+                }
                 if idx < 128 {
                     civic_bits |= 1u128 << idx;
                 }
@@ -12481,6 +12509,8 @@ impl Game {
             rules: Arc::clone(&self.rules),
             civ_idx,
             pantheon_idx,
+            gov_idx,
+            era,
             tech_bits,
             civic_bits,
             policy_totals: None,
@@ -12528,6 +12558,73 @@ impl Game {
     }
 
     #[inline]
+    pub(in crate::game) fn player_gov_spec(&self, pid: usize) -> Option<&crate::rules::GovSpec> {
+        let idx = self.with_player_fast(pid, |entry| entry.gov_idx)??;
+        self.rules.governments.value_at(idx)
+    }
+
+    #[inline]
+    pub(in crate::game) fn player_fast_era(&self, pid: usize) -> Option<usize> {
+        self.with_player_fast(pid, |entry| entry.era)
+    }
+
+    #[inline]
+    pub(in crate::game) fn player_tech_civic_bits(&self, pid: usize) -> Option<(u128, u128)> {
+        self.with_player_fast(pid, |entry| (entry.tech_bits, entry.civic_bits))
+    }
+
+    #[inline]
+    pub(in crate::game) fn has_tech_with_bits(
+        &self,
+        pid: usize,
+        bits: Option<(u128, u128)>,
+        tech: Name,
+    ) -> bool {
+        if let (Some((tech_bits, _)), Some(idx)) = (bits, self.rules.techs.position_of(tech)) {
+            if idx < 128 {
+                return (tech_bits & (1u128 << idx)) != 0;
+            }
+        }
+        self.players[pid].techs.contains(&tech)
+    }
+
+    #[inline]
+    pub(in crate::game) fn has_civic_with_bits(
+        &self,
+        pid: usize,
+        bits: Option<(u128, u128)>,
+        civic: Name,
+    ) -> bool {
+        if let (Some((_, civic_bits)), Some(idx)) = (bits, self.rules.civics.position_of(civic)) {
+            if idx < 128 {
+                return (civic_bits & (1u128 << idx)) != 0;
+            }
+        }
+        self.players[pid].civics.contains(&civic)
+    }
+
+    #[inline]
+    pub(in crate::game) fn unlocked_with_bits(
+        &self,
+        pid: usize,
+        bits: Option<(u128, u128)>,
+        tech: &Option<Name>,
+        civic: &Option<Name>,
+    ) -> bool {
+        if let Some(t) = tech {
+            if !self.has_tech_with_bits(pid, bits, *t) {
+                return false;
+            }
+        }
+        if let Some(c) = civic {
+            if !self.has_civic_with_bits(pid, bits, *c) {
+                return false;
+            }
+        }
+        true
+    }
+
+    #[inline]
     pub(in crate::game) fn has_tech(&self, pid: usize, tech: Name) -> bool {
         if let Some(idx) = self.rules.techs.position_of(tech) {
             if idx < 128 {
@@ -12554,6 +12651,13 @@ impl Game {
     /// Pre-summed numeric policy-card total for an interned effect key across
     /// `pid`'s slotted cards (summed in `BTreeSet` iteration order).
     pub(in crate::game) fn player_policy_effect_sum(&self, pid: usize, named: Name) -> f64 {
+        if self
+            .players
+            .get(pid)
+            .is_none_or(|player| player.policies.is_empty())
+        {
+            return 0.0;
+        }
         let Some(epoch) = self.players.seat_epoch(pid) else {
             return 0.0;
         };
@@ -13692,17 +13796,22 @@ impl Game {
         pid: usize,
         f: impl Fn(&crate::rules::BuildingSpec) -> f64,
     ) -> f64 {
-        self.cities
-            .values()
-            .filter(|c| c.owner == pid)
-            .flat_map(|c| {
-                c.buildings.iter().filter(|building| {
-                    !c.pillaged_buildings.contains(*building)
-                        && self.building_district_is_active(c, building)
-                })
-            })
-            .map(|b| f(&self.rules.buildings[b]))
-            .sum()
+        let mut total = 0.0;
+        for c in self.cities.values() {
+            if c.owner != pid {
+                continue;
+            }
+            for building in &c.buildings {
+                let value = f(&self.rules.buildings[building]);
+                if value != 0.0
+                    && !c.pillaged_buildings.contains(building)
+                    && self.building_district_is_active(c, building)
+                {
+                    total += value;
+                }
+            }
+        }
+        total
     }
 
     fn city_building_effect(&self, city: &City, effect: impl crate::effect_map::EffectKey) -> f64 {
@@ -13939,17 +14048,15 @@ impl Game {
 
     #[inline]
     fn unlocked(&self, pid: usize, tech: &Option<Name>, civic: &Option<Name>) -> bool {
-        if let Some(t) = tech {
-            if !self.has_tech(pid, *t) {
-                return false;
+        match (tech, civic) {
+            (None, None) => true,
+            (Some(t), None) => self.has_tech(pid, *t),
+            (None, Some(c)) => self.has_civic(pid, *c),
+            (Some(t), Some(c)) => {
+                let bits = self.player_tech_civic_bits(pid);
+                self.has_tech_with_bits(pid, bits, *t) && self.has_civic_with_bits(pid, bits, *c)
             }
         }
-        if let Some(c) = civic {
-            if !self.has_civic(pid, *c) {
-                return false;
-            }
-        }
-        true
     }
 
     /// Whose borders a tile is inside, if anybody's.
