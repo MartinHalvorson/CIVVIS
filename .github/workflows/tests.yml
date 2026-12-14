@@ -55,9 +55,12 @@ jobs:
   #
   #   cargo-test          the library's unit tests (`--lib`), then the
   #                       repository ratchets, then the verdict below
-  #   rust-target-tests   every other test target, and the doc-tests
-  #   rust-tool-tests     the developer tools' own tests
-  #   rust-warnings       the crate compiles without warnings
+  #   rust-target-tests   every other test target, the doc-tests, and the
+  #                       developer tools' own tests
+  #   rust-warnings       the crate compiles, and without warnings
+  #
+  # (Four jobs until 2026-12-13, when the tools' tests had one of their own:
+  # the note on `rust-target-tests` says why they now share its build.)
   #
   # Every command that ran before still runs, with the flags it had; only
   # nextest's targets are divided between two jobs, and
@@ -72,7 +75,7 @@ jobs:
   # `cargo-test` is still the one name `main` requires. Its last step reads
   # the other jobs of the run and fails unless each passed
   # (`tools/ci_gate.py`), so nothing in branch protection or in `ship` has to
-  # know there are four. It is deliberately NOT an empty job that `needs:` the
+  # know how many there are. It is deliberately NOT an empty job that `needs:` the
   # rest: such a job has no check run until they finish, so during a re-run
   # the required name would still be showing the previous attempt's verdict.
   scope:
@@ -302,7 +305,6 @@ jobs:
             --needs repository-ratchets \
             --pull-request-only scope \
             --rust-lane rust-target-tests \
-            --rust-lane rust-tool-tests \
             --rust-lane rust-warnings \
             --advisory published-build \
             --advisory control-mod
@@ -459,27 +461,43 @@ jobs:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/rust-gate-toolchain
       - uses: taiki-e/install-action@nextest
+      # ★ ONE BUILD OF THE LIBRARY FOR THE THREE STEPS BELOW. The developer
+      # tools' tests had a job of their own, `rust-tool-tests`, which compiled
+      # the library a second time on a second runner because the tools are
+      # built with the `developer-tools` feature and a feature changes the
+      # library's fingerprint. The feature adds two functions to the library
+      # and changes nothing else in it, so the steps here all pass it and the
+      # library is compiled once.
+      #
+      # Measured 2026-12-13 on one runner, both arrangements one after the
+      # other (#7491): 337 s for the three steps as they are here, the tools'
+      # tests building in 18 s on top of the first step's build; 477 s for the
+      # same commands as two builds, and a second job's checkout and toolchain
+      # besides. About three runner-minutes less on every run of the gate, on
+      # an account whose forty runners are all taken on a busy afternoon, and
+      # the job is still half the length of `cargo-test`. Peak memory 5.9 GB.
+      #
+      # What that leaves to the other jobs. The shipping binaries and the
+      # integration tests are not built here without the feature any more.
+      # `rust-warnings` compiles every target without it and now fails on an
+      # error as well as on a warning, `cargo-test` builds and tests the
+      # library without it, and `tools/test_ci_gate.py` holds the feature to
+      # adding functions and nothing else, which is what makes a build with
+      # it a fair stand-in for one without.
+      #
       # Everything `cargo nextest run` selects by default except the library's
-      # unit tests: the test harness of each binary and every integration
-      # test under `tests/`.
+      # unit tests: the test harness of each shipping binary and every
+      # integration test under `tests/`. The binaries are named, because with
+      # the feature on `--bins` would be the fifteen developer tools as well;
+      # the same test fails when the crate gains a binary this does not name.
       - name: Run the binaries' own tests and the integration tests
-        run: cargo nextest run --cargo-profile ci --locked --bins --test '*' --no-fail-fast
+        run: cargo nextest run --cargo-profile ci --locked --features developer-tools --bin civvis --bin civvis_orders --test '*' --no-fail-fast
       - name: Validate Rust documentation examples
-        run: cargo test --doc --profile ci --locked --no-fail-fast
-
-  rust-tool-tests:
-    needs: scope
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.scope.outputs.rust_gate == 'true') }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    env:
-      CARGO_INCREMENTAL: 0
-      RUSTFLAGS: -C link-arg=-fuse-ld=lld
-      CARGO_PROFILE_CI_LTO: "off"
-    steps:
-      - uses: actions/checkout@v4
-      - uses: ./.github/actions/rust-gate-toolchain
+        run: cargo test --doc --profile ci --locked --no-fail-fast --features developer-tools
+      # Run whatever the steps above said, as it was when this was a job of
+      # its own: a failing integration test does not hide a failing tool.
       - name: Tournament settings, provenance, and isolated live-action regressions
+        if: ${{ !cancelled() }}
         run: cargo test --profile ci --locked --no-fail-fast --features developer-tools --bin gene_screen --bin live_divergence --bin victory_eval --bin science_race
 
   rust-warnings:
@@ -509,17 +527,32 @@ jobs:
       # the crate is at zero, so the whole crate can be held there. Restricted
       # to `src/` on purpose — a future dependency's warning is not this
       # repository's build to break.
+      #
+      # ★ And it fails when the crate does not compile, which it used to leave
+      # to the test jobs (`|| true`). This is the gate's one build of every
+      # target WITHOUT the `developer-tools` feature: the test jobs build the
+      # shipping binaries and the integration tests with it, beside the tools
+      # (`rust-target-tests` has the measurement). A target that compiles with
+      # the feature and not without it, because it calls what the feature
+      # adds, stops here and nowhere else.
       - name: The crate compiles without warnings
         run: |
           set -o pipefail
+          compiled=0
           cargo check --profile ci --locked --all-targets --message-format short \
-            2>&1 | tee /tmp/check.txt || true
-          if grep -E '^src/[^:]*:[0-9]+:[0-9]+: warning:' /tmp/check.txt; then
+            2>&1 | tee "$RUNNER_TEMP/check.txt" || compiled=$?
+          if grep -E '^src/[^:]*:[0-9]+:[0-9]+: warning:' "$RUNNER_TEMP/check.txt"; then
             echo
             echo "The compiler reported the warnings above and nothing was failing on"
             echo "them. Fix them, or if one is genuinely wanted, say so with a scoped"
             echo "#[allow(..)] carrying the reason."
             exit 1
+          fi
+          if [ "$compiled" -ne 0 ]; then
+            echo
+            echo "The crate does not compile without the developer-tools feature"
+            echo "(cargo check: exit $compiled). The errors are above."
+            exit "$compiled"
           fi
           echo "no rustc warnings in src/"
 
