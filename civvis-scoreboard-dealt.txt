@@ -156,3 +156,6 @@ civvis-t12-20261214T023017Z -> science duel DIFFICULTY_PRINCE rhai
 civvis-t12-20261214T024536Z -> religious c6ndr DIFFICULTY_KING rhai
 civvis-t12-20261214T030002Z -> civvis c6 DIFFICULTY_DEITY rhai
 civvis-t12-20261214T031902Z -> science duel DIFFICULTY_PRINCE real-strategy
+civvis-t12-20261214T033329Z -> diplomatic duel DIFFICULTY_KING real-strategy
+civvis-t12-20261214T034407Z -> religious c6ndr DIFFICULTY_DEITY real-strategy
+civvis-t12-20261214T035618Z -> diplomatic c6 DIFFICULTY_KING rhai
