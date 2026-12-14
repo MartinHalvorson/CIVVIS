@@ -230,18 +230,27 @@ impl Game {
                     0.0
                 },
             guru_adjacent: spec.class == "religious"
-                // The tile and its neighbours, without building the disk's Vec.
-                && std::iter::once(unit.pos).chain(self.nbrs(unit.pos)).any(|position| {
-                    self.unit_ids_at(position).iter().any(|other| {
-                        self.units[other].owner == unit.owner
-                            && self.units[other].kind == "guru"
-                            && self.units[other].religion == unit.religion
-                    })
+                && self.map.tiles.index_of(unit.pos).is_some_and(|origin| {
+                    let has_guru = |slot: usize| {
+                        self.occ.get_index(slot).iter().any(|other| {
+                            let u = &self.units[other];
+                            u.owner == unit.owner
+                                && u.kind == crate::name!("guru")
+                                && u.religion == unit.religion
+                        })
+                    };
+                    has_guru(origin)
+                        || self
+                            .map
+                            .neighbor_indices(origin)
+                            .as_slice()
+                            .iter()
+                            .any(|&neighbor| has_guru(neighbor as usize))
                 }),
-            monumentality_builder: self.dedication_active(unit.owner, "monumentality")
-                && unit.kind == "builder",
-            exodus_religious: self.dedication_active(unit.owner, "exodus_of_the_evangelists")
-                && spec.class == "religious",
+            monumentality_builder: unit.kind == crate::name!("builder")
+                && self.dedication_active(unit.owner, "monumentality"),
+            exodus_religious: spec.class == "religious"
+                && self.dedication_active(unit.owner, "exodus_of_the_evangelists"),
             adjacent_movement: self.adjacent_support_effect(unit, "adjacent_movement"),
         };
         if let Some(memo) = self.query_memo.movement.borrow_mut().as_mut() {
@@ -329,24 +338,43 @@ impl Game {
     /// static half of [`Game::unit_can_traverse`], and the predicate the
     /// cached connectivity regions are flooded from.
     pub(super) fn class_can_traverse(&self, class: TraversalClass, tile: &Tile) -> bool {
-        // A mirror frontier is an invitation to discover the tile, not a claim
-        // that it is land or water. Until the host reveals it, either movement
-        // domain may plan toward it; the next authoritative sync replaces the
-        // unknown with its real terrain before subsequent orders are chosen.
-        //
-        // The land prior (`assumed_traversable`) is grown from revealed land
-        // and read by every domain — it is what `is_passable` answers for an
-        // unknown tile; the sea prior (`assumed_navigable`) is grown from
-        // revealed water and read by ships alone, here, ahead of the
-        // passability test that would otherwise refuse it. Without the second
-        // one a coast revealed to the horizon walls the fleet in: the fog
-        // beyond it is reached from no land tile, so no ship can plan toward
-        // it, and the empire's naval eye has nowhere to look. See
-        // `mirror::grow_frontier`.
-        if self.rules.is_unknown(tile) {
+        self.class_can_traverse_with_city(class, tile, || self.city_at(tile.pos).is_some())
+    }
+
+    /// [`Self::class_can_traverse`] for a caller that already holds `index`
+    /// and the grid's city slots, avoiding a coordinate lookup on land tiles
+    /// when checking naval city passage.
+    #[inline]
+    pub(super) fn class_can_traverse_at(
+        &self,
+        class: TraversalClass,
+        index: usize,
+        tile: &Tile,
+        city_slots: &[u32],
+    ) -> bool {
+        self.class_can_traverse_with_city(class, tile, || {
+            pos_map::CityIndex::names_a_city(city_slots.get(index))
+        })
+    }
+
+    #[inline]
+    fn class_can_traverse_with_city(
+        &self,
+        class: TraversalClass,
+        tile: &Tile,
+        has_city: impl FnOnce() -> bool,
+    ) -> bool {
+        // Read the terrain spec once instead of three separate map lookups
+        // through `is_unknown`, `is_passable`, and `is_water`.
+        let terrain = &self.rules.terrains[tile.terrain];
+        if terrain.unknown {
             return tile.assumed_traversable || (class.sea && tile.assumed_navigable);
         }
-        if !self.rules.is_passable(tile) && !(tile.terrain == "mountain" && class.mountain) {
+        let passable = terrain.passable
+            && !tile
+                .feature
+                .is_some_and(|feature| self.rules.features[feature].impassable);
+        if !passable && !(tile.terrain == crate::name!("mountain") && class.mountain) {
             // Passage matters only when terrain would otherwise block the
             // mover. Ordinary improved tiles need no table lookup or Arc clone.
             let improvement_passage = !tile.pillaged
@@ -360,34 +388,31 @@ impl Game {
                 return false;
             }
         }
-        let water = self.rules.is_water(tile);
-        if water && tile.terrain == "ocean" && !class.ocean {
+        let water = terrain.water;
+        if water && tile.terrain == crate::name!("ocean") && !class.ocean {
             return false;
         }
         if class.sea {
             // Naval units may use water, City Centers, and Canals. This also
             // lets naval melee units attack and capture coastal cities.
             water
-                || self.city_at(tile.pos).is_some()
+                || has_city()
                 || (!tile.pillaged
                     && tile.district.is_some_and(|district| {
-                        self.rules.districts[district]
-                            .effects
-                            .get("naval_passage")
-                            .copied()
+                        let effects = &self.rules.districts[district].effects;
+                        !effects.is_empty()
+                            && effects.get("naval_passage").copied().unwrap_or(0.0) > 0.0
+                    }))
+                || tile.wonder.is_some_and(|wonder| {
+                    let effects = &self.rules.wonders[wonder].effects;
+                    !effects.is_empty()
+                        && effects
+                            .get_name(crate::name!("naval_passage"))
                             .unwrap_or(0.0)
                             > 0.0
-                    }))
-                || tile.wonder.as_deref().is_some_and(|wonder| {
-                    self.rules.wonders[wonder]
-                        .effects
-                        .get("naval_passage")
-                        .copied()
-                        .unwrap_or(0.0)
-                        > 0.0
                 })
         } else {
-            !water || tile.wonder.as_deref() == Some("golden_gate_bridge") || class.embark
+            !water || class.embark || tile.wonder == Some(crate::name!("golden_gate_bridge"))
         }
     }
 
@@ -439,18 +464,11 @@ impl Game {
         let (origin, tile) = (source.tile, destination.tile);
         let (from, to) = (origin.pos, tile.pos);
         // Medieval and later routes bridge rivers (SupportsBridges); Ancient
-        // roads leave the crossing penalty in place. Bridging has to withhold
-        // the surcharge rather than refund it afterwards: the route ladder
-        // below caps the step at the route's own cost, which already discards
-        // the surcharge, so a refund taken after that cancels nothing and
-        // drives the step negative instead.
-        // The crossing is read once; `step_cost` read it a second time for
-        // the unbridged step that pays it.
-        let river = self.river_between_tiles(origin, tile);
-        let bridged = river && origin.road >= 2 && tile.road >= 2;
-        // Waive the river penalty before pricing the route. Applying
-        // Amphibious afterwards would overwrite a valid road discount.
-        let waived = bridged || terms.amphibious > 0.0 || terms.ignores_river_movement_cost;
+        // roads leave the crossing penalty in place. Skip the river lookup
+        // completely when the crossing penalty is already waived.
+        let river_waived = (origin.road >= 2 && tile.road >= 2)
+            || terms.amphibious > 0.0
+            || terms.ignores_river_movement_cost;
         // Civ VI's CLASS_HELICOPTER ignores terrain and river costs, not
         // passability or the embark/disembark surcharge. Native Tomyris at
         // Amsterdam (20261203T154247Z, t215) landed on wooded hills with two
@@ -461,7 +479,7 @@ impl Game {
         } else {
             self.rules.move_cost(tile)
         };
-        if river && !waived {
+        if !river_waived && self.river_between_tiles(origin, tile) {
             cost += 2.0;
         }
         if origin.road > 0 && tile.road > 0 {
@@ -526,8 +544,18 @@ impl Game {
         self.river_between_tiles(a, b)
     }
 
+    #[inline]
     fn river_between_tiles(&self, a: &Tile, b: &Tile) -> bool {
-        !self.rules.is_water(a) && !self.rules.is_water(b) && self.map.has_river_edge(a.pos, b.pos)
+        // Most hexes have no river edges at all; check the inline 6-byte flag
+        // array before terrain lookups or `direction_to`, and read `a.river_edges`
+        // directly instead of re-looking up `a.pos` inside `has_river_edge`.
+        a.river_edges != [false; 6]
+            && !self.rules.is_water(a)
+            && !self.rules.is_water(b)
+            && self
+                .map
+                .direction_to(a.pos, b.pos)
+                .is_some_and(|d| a.river_edges[d])
     }
 
     fn crosses_cliff(&self, from: &Tile, to: &Tile) -> bool {
@@ -919,6 +947,7 @@ impl Game {
     /// once per neighbour, which is exact because a flood runs over a board
     /// it cannot change. Build it inside the flood's memo scope so the
     /// traversal class is that scope's.
+    #[cfg(test)]
     pub(super) fn neighbor_passer(
         &self,
         uid: u32,
@@ -932,6 +961,117 @@ impl Game {
                 None => self.entry_at_neighbor(uid, from, pos, through_units),
             };
             entry != Entry::Blocked
+        }
+    }
+
+    /// Indexed version of [`Self::neighbor_passer`] for movement floods that
+    /// already hold both tile slots and `&Tile` references. Hoists unit-level
+    /// patrol, territory-access, city-slot, and stacking invariants once per
+    /// flood instead of re-deriving them and hashing coordinates per neighbor.
+    pub(super) fn neighbor_passer_indexed(
+        &self,
+        uid: u32,
+        through_units: bool,
+    ) -> impl Fn(usize, usize, &Tile, &Tile) -> bool + '_ {
+        let unit = self.units.get(&uid);
+        let traversal = self.unit_traversal(uid);
+        let patrols = self.air_patrols();
+        let territory_access = unit.map(|u| self.unit_territory_access(u));
+        let any_territory_denied = territory_access
+            .as_ref()
+            .is_some_and(|access| access.iter().any(|&ok| !ok));
+        let check_closed_borders = !self.closed_borders.is_empty()
+            && unit.is_some_and(|u| !self.unit_ignores_closed_borders(u));
+        let city_slots = self.city_by_pos.slots().as_slice();
+        let has_great_person_plots = !self.great_person_plots.is_empty();
+        let spec = unit.map(|u| &self.rules.units[u.kind]);
+        let unit_is_religious = spec.is_some_and(|s| s.class == "religious");
+        let unit_is_military = spec.is_some_and(|s| s.class == "military");
+        move |_from_index, to_index, from_tile, to_tile| {
+            let Some(u) = unit else {
+                return self.entry_at_neighbor(uid, from_tile.pos, to_tile.pos, through_units)
+                    != Entry::Blocked;
+            };
+            let Some(class) = traversal else {
+                return false;
+            };
+            if !self.class_can_traverse_at(class, to_index, to_tile, city_slots) {
+                return false;
+            }
+            let pos = to_tile.pos;
+            if !patrols.is_empty()
+                && patrols.iter().any(|&(owner, at)| {
+                    at == pos && owner != u.owner && self.is_at_war(u.owner, owner)
+                })
+            {
+                return false;
+            }
+            if from_tile.cliff_edges != [false; 6]
+                && !self.unit_can_cross_cliff_between(uid, from_tile, to_tile)
+            {
+                return false;
+            }
+            if any_territory_denied || check_closed_borders {
+                match to_tile
+                    .owner_city
+                    .and_then(|cid| self.cities.get(&cid))
+                    .map(|city| city.owner)
+                {
+                    Some(owner) => {
+                        if territory_access
+                            .as_ref()
+                            .is_some_and(|access| !access[owner])
+                        {
+                            return false;
+                        }
+                    }
+                    None => {
+                        if check_closed_borders && self.closed_borders.contains(&pos) {
+                            return false;
+                        }
+                    }
+                }
+            }
+            let city_slot = city_slots.get(to_index);
+            if pos_map::CityIndex::names_a_city(city_slot)
+                && self.cities[city_slot.unwrap()].owner != u.owner
+            {
+                return false;
+            }
+            if to_tile.district.is_some() && !to_tile.pillaged {
+                if let Some(cid) = self.defending_district_at(pos) {
+                    if self.cities[&cid].owner != u.owner {
+                        return false;
+                    }
+                }
+            }
+            if through_units {
+                return true;
+            }
+            if has_great_person_plots
+                && self
+                    .great_person_plots
+                    .get(&pos)
+                    .is_some_and(|&owner| owner != u.owner)
+            {
+                return false;
+            }
+            for oid in self.occ.get_index(to_index) {
+                let o = &self.units[oid];
+                if o.owner == u.owner || !self.is_at_war(u.owner, o.owner) {
+                    continue;
+                }
+                let ospec = &self.rules.units[o.kind];
+                if ospec.domain.as_deref() == Some("air")
+                    || unit_is_religious != (ospec.class == "religious")
+                {
+                    continue;
+                }
+                if ospec.class == "military" || !unit_is_military {
+                    return false;
+                }
+            }
+            true
         }
     }
 
