@@ -1020,11 +1020,11 @@ impl<'b> Sim<'b> {
             0.0f32
         };
         let mut best: Option<(u16, Aim)> = None;
-        let max_shoot_steps = if self.cheapest_edge > 0 {
-            (me.mp.saturating_sub(1) / self.cheapest_edge) as i32
-        } else {
-            i32::MAX
-        };
+        let max_shoot_steps = me
+            .mp
+            .saturating_sub(1)
+            .checked_div(self.cheapest_edge)
+            .map_or(i32::MAX, i32::from);
         if me.attacks > 0 {
             for j in 0..self.s.units.len() {
                 let other = self.s.units[j];
