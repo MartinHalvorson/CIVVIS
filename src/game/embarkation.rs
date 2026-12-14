@@ -8,13 +8,11 @@
 //! (2026-11-05). Methods the rest of `game` calls are `pub(super)`; public
 //! methods stay public; the code is otherwise unchanged.
 
-use std::cell::RefCell;
-use std::sync::{Arc, OnceLock, Weak};
+use std::sync::OnceLock;
 
 use super::*;
 
-struct EmbarkUnitTables {
-    owner: Weak<Rules>,
+pub(crate) struct EmbarkUnitTables {
     base_strength: Vec<f64>,
     land_unit: Vec<bool>,
     adj_combat: Vec<f64>,
@@ -23,11 +21,7 @@ struct EmbarkUnitTables {
 }
 
 impl EmbarkUnitTables {
-    fn matches(&self, rules: &Arc<Rules>) -> bool {
-        self.owner.strong_count() > 0 && std::ptr::eq(self.owner.as_ptr(), Arc::as_ptr(rules))
-    }
-
-    fn build(rules: &Arc<Rules>) -> Self {
+    fn build(rules: &Rules) -> Self {
         let adj_effect = EmbarkationNames::get().adjacent_combat_strength;
         let mut base_strength = Vec::new();
         let mut land_unit = Vec::new();
@@ -57,7 +51,6 @@ impl EmbarkUnitTables {
             }
         }
         Self {
-            owner: Arc::downgrade(rules),
             base_strength,
             land_unit,
             adj_combat,
@@ -67,19 +60,11 @@ impl EmbarkUnitTables {
     }
 }
 
-thread_local! {
-    static EMBARK_UNIT_TABLES: RefCell<Option<EmbarkUnitTables>> = const { RefCell::new(None) };
-}
-
 #[inline]
-fn with_embark_unit_tables<R>(rules: &Arc<Rules>, f: impl FnOnce(&EmbarkUnitTables) -> R) -> R {
-    EMBARK_UNIT_TABLES.with(|cell| {
-        let mut slot = cell.borrow_mut();
-        if !slot.as_ref().is_some_and(|cached| cached.matches(rules)) {
-            *slot = Some(EmbarkUnitTables::build(rules));
-        }
-        f(slot.as_ref().unwrap())
-    })
+fn with_embark_unit_tables<R>(rules: &Rules, f: impl FnOnce(&EmbarkUnitTables) -> R) -> R {
+    f(rules
+        .embark_tables
+        .get_or_init(|| EmbarkUnitTables::build(rules)))
 }
 
 struct EmbarkationNames {
