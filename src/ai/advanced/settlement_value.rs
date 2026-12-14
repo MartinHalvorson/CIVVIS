@@ -44,7 +44,7 @@ struct SiteThreatUnit<'a> {
 
 /// One immutable settlement scan. Keep roster order so even the order
 /// of floating point additions is the same as for a single site.
-struct SiteThreats<'a> {
+pub(super) struct SiteThreats<'a> {
     units: Vec<SiteThreatUnit<'a>>,
     posts: Vec<(Pos, f64)>,
     support: Vec<Pos>,
@@ -58,7 +58,10 @@ struct SiteThreats<'a> {
 }
 
 enum SettlementRiskRead<'a> {
-    Sites(&'a SiteThreats<'a>),
+    Sites {
+        threats: &'a SiteThreats<'a>,
+        discount_support: bool,
+    },
     Route {
         discount_support: bool,
     },
@@ -918,6 +921,124 @@ impl AdvancedAi {
         )
     }
 
+    /// Pre-filter visible threats, posts, and own land escorts once for a batch
+    /// of immutable settlement tile/route risk queries on the same board.
+    pub(super) fn site_threats<'a>(
+        &self,
+        g: &'a Game,
+        pid: usize,
+        visible: &TileBits,
+    ) -> SiteThreats<'a> {
+        let mut units = Vec::new();
+        let mut war = crate::ai::WarMemo::new(g, pid);
+        for unit in g.units.values() {
+            if unit.owner == pid || !g.sees(visible, unit.pos) {
+                continue;
+            }
+            let at_war = war.at_war_with(unit.owner);
+            let threat = at_war || self.person_threatens_civilians(g, pid, unit.owner);
+            if !(threat && g.unit_visible_to(unit.id, pid)) {
+                continue;
+            }
+            let spec = &g.rules.units[unit.kind];
+            let domain = spec.domain.as_deref();
+            if spec.class != "military" || domain == Some("air") {
+                continue;
+            }
+            let is_barb_recon =
+                g.players[unit.owner].is_barbarian && spec.promotion_class == "recon";
+            if self.barbarian_scouts_are_scouts && is_barb_recon {
+                continue;
+            }
+            let is_sea = domain == Some("sea");
+            let capture_reach = spec.moves.ceil() as i32;
+            let attack_range = if spec.has_ranged_attack() {
+                g.unit_attack_range(unit.id)
+            } else {
+                1
+            };
+            units.push(SiteThreatUnit {
+                unit,
+                at_war,
+                is_sea,
+                is_barb_recon,
+                capture_reach,
+                attack_range,
+                approach_range: attack_range + capture_reach,
+            });
+        }
+        let barb_posts: Vec<Pos> = g
+            .barb_camps
+            .keys()
+            .copied()
+            .chain(
+                g.cities
+                    .values()
+                    .filter(|city| g.players[city.owner].is_barbarian)
+                    .map(|city| city.pos),
+            )
+            .collect();
+        let own_land_military: Vec<(Pos, i32)> = g
+            .units
+            .values()
+            .filter(|unit| {
+                unit.owner == pid && {
+                    let spec = &g.rules.units[unit.kind];
+                    spec.class == "military"
+                        && !matches!(spec.domain.as_deref(), Some("air" | "sea"))
+                }
+            })
+            .map(|unit| (unit.pos, unit.hp))
+            .collect();
+        let has_foreign_major_cities = self.settlement_safety
+            && g.cities.values().any(|city| {
+                city.owner != pid
+                    && g.players
+                        .get(city.owner)
+                        .is_some_and(|p| p.alive && !p.is_minor && !p.is_barbarian)
+            });
+        let support: Vec<Pos> = g
+            .cities
+            .values()
+            .filter(|city| city.owner == pid)
+            .map(|city| city.pos)
+            .collect();
+        let early_rival_cities = if self.early_cities_keep_their_distance
+            && support.len() < super::early_city_distance::EARLY_CITY_COUNT
+        {
+            if let Some(seat) = g.players.get(pid) {
+                g.cities
+                    .values()
+                    .filter(|city| {
+                        city.owner != pid
+                            && seat.explored.contains(&city.pos)
+                            && g.players.get(city.owner).is_some_and(|owner| {
+                                owner.alive && !owner.is_minor && !owner.is_barbarian
+                            })
+                    })
+                    .map(|city| city.pos)
+                    .collect()
+            } else {
+                Vec::new()
+            }
+        } else {
+            Vec::new()
+        };
+        let napoleon_unfriendly_cities = self.napoleon_unfriendly_cities(g, pid);
+        SiteThreats {
+            units,
+            posts: Self::settlement_posts(g, pid, visible).collect(),
+            support,
+            barb_posts,
+            own_land_military,
+            has_foreign_major_cities,
+            border_queries: std::cell::Cell::new(0),
+            foreign_border_counts: std::cell::OnceCell::new(),
+            early_rival_cities,
+            napoleon_unfriendly_cities,
+        }
+    }
+
     /// A site scan can ask about hundreds of plots without moving anything.
     /// Only the ranges, coastline and local support depend on the plot.
     /// This closure borrows the board and this seat's visibility together.
@@ -930,114 +1051,17 @@ impl AdvancedAi {
         let threats = std::cell::OnceCell::new();
         let checked = std::cell::Cell::new(None);
         move |pos| {
-            let threats = threats.get_or_init(|| {
-                let mut units = Vec::new();
-                for (unit, at_war) in self.settlement_threats(g, pid, visible, true) {
-                    let spec = &g.rules.units[unit.kind];
-                    let domain = spec.domain.as_deref();
-                    if spec.class != "military" || domain == Some("air") {
-                        continue;
-                    }
-                    let is_barb_recon =
-                        g.players[unit.owner].is_barbarian && spec.promotion_class == "recon";
-                    if self.barbarian_scouts_are_scouts && is_barb_recon {
-                        continue;
-                    }
-                    let is_sea = domain == Some("sea");
-                    let capture_reach = spec.moves.ceil() as i32;
-                    let attack_range = if spec.has_ranged_attack() {
-                        g.unit_attack_range(unit.id)
-                    } else {
-                        1
-                    };
-                    units.push(SiteThreatUnit {
-                        unit,
-                        at_war,
-                        is_sea,
-                        is_barb_recon,
-                        capture_reach,
-                        attack_range,
-                        approach_range: attack_range + capture_reach,
-                    });
-                }
-                let barb_posts: Vec<Pos> = g
-                    .barb_camps
-                    .keys()
-                    .copied()
-                    .chain(
-                        g.cities
-                            .values()
-                            .filter(|city| g.players[city.owner].is_barbarian)
-                            .map(|city| city.pos),
-                    )
-                    .collect();
-                let own_land_military: Vec<(Pos, i32)> = g
-                    .units
-                    .values()
-                    .filter(|unit| {
-                        unit.owner == pid && {
-                            let spec = &g.rules.units[unit.kind];
-                            spec.class == "military"
-                                && !matches!(spec.domain.as_deref(), Some("air" | "sea"))
-                        }
-                    })
-                    .map(|unit| (unit.pos, unit.hp))
-                    .collect();
-                let has_foreign_major_cities = self.settlement_safety
-                    && g.cities.values().any(|city| {
-                        city.owner != pid
-                            && g.players
-                                .get(city.owner)
-                                .is_some_and(|p| p.alive && !p.is_minor && !p.is_barbarian)
-                    });
-                let support: Vec<Pos> = g
-                    .cities
-                    .values()
-                    .filter(|city| city.owner == pid)
-                    .map(|city| city.pos)
-                    .collect();
-                let early_rival_cities = if self.early_cities_keep_their_distance
-                    && support.len() < super::early_city_distance::EARLY_CITY_COUNT
-                {
-                    if let Some(seat) = g.players.get(pid) {
-                        g.cities
-                            .values()
-                            .filter(|city| {
-                                city.owner != pid
-                                    && seat.explored.contains(&city.pos)
-                                    && g.players.get(city.owner).is_some_and(|owner| {
-                                        owner.alive && !owner.is_minor && !owner.is_barbarian
-                                    })
-                            })
-                            .map(|city| city.pos)
-                            .collect()
-                    } else {
-                        Vec::new()
-                    }
-                } else {
-                    Vec::new()
-                };
-                let napoleon_unfriendly_cities = self.napoleon_unfriendly_cities(g, pid);
-                SiteThreats {
-                    units,
-                    posts: Self::settlement_posts(g, pid, visible).collect(),
-                    support,
-                    barb_posts,
-                    own_land_military,
-                    has_foreign_major_cities,
-                    border_queries: std::cell::Cell::new(0),
-                    foreign_border_counts: std::cell::OnceCell::new(),
-                    early_rival_cities,
-                    napoleon_unfriendly_cities,
-                }
-            });
+            let threats = threats.get_or_init(|| self.site_threats(g, pid, visible));
             let risk = self.settlement_tile_risk_for(
                 g,
                 pid,
                 None,
                 pos,
                 visible,
-                SettlementRiskRead::Sites(threats),
+                SettlementRiskRead::Sites {
+                    threats,
+                    discount_support: true,
+                },
             );
             let distance = threats.support.iter().map(|&city| g.wdist(pos, city)).min();
             // A different scan may have used the same controller between
@@ -1199,6 +1223,30 @@ impl AdvancedAi {
         self.settlement_tile_risk_with_support(g, pid, uid, pos, visible, true)
     }
 
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn settlement_tile_risk_with_threats(
+        &self,
+        g: &Game,
+        pid: usize,
+        uid: Option<u32>,
+        pos: Pos,
+        visible: &TileBits,
+        threats: &SiteThreats<'_>,
+        discount_support: bool,
+    ) -> f64 {
+        self.settlement_tile_risk_for(
+            g,
+            pid,
+            uid,
+            pos,
+            visible,
+            SettlementRiskRead::Sites {
+                threats,
+                discount_support,
+            },
+        )
+    }
+
     pub(super) fn settlement_tile_risk_with_support(
         &self,
         g: &Game,
@@ -1314,7 +1362,9 @@ impl AdvancedAi {
         read: SettlementRiskRead<'_>,
     ) -> f64 {
         let discount_support = match read {
-            SettlementRiskRead::Sites(_) => true,
+            SettlementRiskRead::Sites {
+                discount_support, ..
+            } => discount_support,
             SettlementRiskRead::Route { discount_support } => discount_support,
             SettlementRiskRead::NativeScoutRetreat | SettlementRiskRead::RetreatFromWarOnly => true,
         };
@@ -1483,7 +1533,7 @@ impl AdvancedAi {
             }
         };
         match read {
-            SettlementRiskRead::Sites(threats) => {
+            SettlementRiskRead::Sites { threats, .. } => {
                 for &info in &threats.units {
                     add_unit_info(info);
                 }
@@ -1556,7 +1606,9 @@ impl AdvancedAi {
             }
         };
         match read {
-            SettlementRiskRead::Sites(threats) => threats.posts.iter().copied().for_each(add_post),
+            SettlementRiskRead::Sites { threats, .. } => {
+                threats.posts.iter().copied().for_each(add_post)
+            }
             _ => Self::settlement_posts(g, pid, visible).for_each(add_post),
         }
         // With nothing to discount, no search for an escort is needed.
@@ -1571,7 +1623,7 @@ impl AdvancedAi {
             && (stacked_guard
                 || ((!civilian_mover || !self.settler_guard_holds_on())
                     && match read {
-                        SettlementRiskRead::Sites(threats) => {
+                        SettlementRiskRead::Sites { threats, .. } => {
                             threats.own_land_military.iter().any(|&(upos, hp)| {
                                 (!civilian_mover || hp >= STACKED_GUARD_MIN_HP)
                                     && g.wdist(upos, pos) <= escort_reach

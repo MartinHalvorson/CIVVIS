@@ -60,8 +60,9 @@ fn loyalty_names() -> &'static LoyaltyNames {
 }
 
 /// Empire-wide loyalty terms invariant across all cities of `pid` within one
-/// read-only sweep (`player_decision_view_inner`, `process_loyalty`).
-pub(super) struct LoyaltyEmpireCtx {
+/// read-only sweep (`player_decision_view_inner`, `process_loyalty`, settler
+/// loyalty forecasting).
+pub(crate) struct LoyaltyEmpireCtx {
     no_gov_loyalty: f64,
     victor: Option<(Pos, f64)>,
     amani_sources: Vec<(Pos, f64)>,
@@ -78,6 +79,18 @@ pub(super) struct LoyaltyEmpireCtx {
     city_loyalty_policy: f64,
     garrison_loyalty_civ: f64,
     formation_garrison_loyalty_civ: f64,
+}
+
+/// Clone-free exact bounds on [`Game::settlement_loyalty_per_turn`] for a
+/// speculative city founding.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum SpeculativeLoyaltyBounds {
+    /// Regional full-loyalty wonder locks the city at 100 (`delta == 0.0`).
+    LockedZero,
+    /// Exact loyalty rate lies in `[base - 10.0, base + 6.0]`.
+    Range { base: f64 },
+    /// Caller must run the exact forecast (e.g. policy-read tracing active).
+    Unknown,
 }
 
 /// Which side of a city's Loyalty balance a nearby city's Citizens weigh on.
@@ -357,7 +370,7 @@ impl Game {
         self.loyalty_change_for_city_inner(pid, cid, population_pressure, true)
     }
 
-    pub(super) fn loyalty_empire_ctx(&self, pid: usize) -> LoyaltyEmpireCtx {
+    pub(crate) fn loyalty_empire_ctx(&self, pid: usize) -> LoyaltyEmpireCtx {
         let names = loyalty_names();
         let player = &self.players[pid];
         let trace_policy_reads = self.query_memo.policy_reads_on.get();
@@ -838,7 +851,7 @@ impl Game {
         )
     }
 
-    fn loyalty_change_for_city_with_ctx(
+    pub(super) fn loyalty_change_for_city_with_ctx(
         &self,
         pid: usize,
         cid: u32,
@@ -963,6 +976,352 @@ impl Game {
         }
         self.loyalty_change_for_city_with_ctx(city.owner, city.id, None, false, ctx)
             .delta
+    }
+
+    /// Exact clone-free bounds on [`Game::settlement_loyalty_per_turn`] for a
+    /// hypothetical city founded by `pid` at `site`.
+    ///
+    /// Every term of [`Game::loyalty_change_for_city_with_ctx`] except
+    /// `happiness_loyalty_delta` (always in `[-6.0, +6.0]`) and starvation
+    /// (`0.0` or `-4.0`) can be read directly on `&self` without cloning the
+    /// board or founding a speculative city. Callers whose decision threshold
+    /// lies outside `[base - 10.0, base + 6.0]` skip `speculative_clone()`.
+    pub(crate) fn speculative_settlement_loyalty_bounds(
+        &self,
+        pid: usize,
+        site: Pos,
+        ctx: &LoyaltyEmpireCtx,
+    ) -> SpeculativeLoyaltyBounds {
+        if ctx.trace_policy_reads
+            || self.map.tiles.get(&site).is_none()
+            || self
+                .observed_city_loyalty_per_turn
+                .contains_key(&self.next_id)
+        {
+            return SpeculativeLoyaltyBounds::Unknown;
+        }
+        let player = &self.players[pid];
+        let next_id = self.next_id;
+        if !player.governor_roster.is_empty() && self.city_governor_active(pid, next_id) {
+            return SpeculativeLoyaltyBounds::Unknown;
+        }
+        if self.loyalty_is_wonder_protected(pid, site, Some(ctx)) {
+            return SpeculativeLoyaltyBounds::LockedZero;
+        }
+        let names = loyalty_names();
+        let tf_table = super::player_view::TerrainFlagsTable::get(&self.rules);
+        let is_minor = player.is_minor;
+        let is_free_city = player.is_free_city;
+        let foreign_continent = self.on_foreign_continent(pid, site);
+
+        let mut delta = if let Some(pressure) = self.native_settlement_pressure(pid, site) {
+            pressure
+        } else {
+            let (mut domestic, foreign, _) = self.citizen_pressures_inner(pid, site, None, false);
+            if !(player.is_barbarian && !is_free_city) {
+                let is_capital = !is_minor
+                    && !self
+                        .cities
+                        .values()
+                        .any(|c| c.original_owner == pid && c.is_capital);
+                let pop = if !is_minor
+                    && self.dedication_active(pid, "hic_sunt_dracones")
+                    && foreign_continent
+                {
+                    3
+                } else {
+                    1
+                };
+                let mut per_citizen = self.citizen_age_factor(pid);
+                let is_palace = if !self.observed_city_palaces.is_empty() {
+                    self.observed_city_palaces
+                        .get(&next_id)
+                        .copied()
+                        .unwrap_or(is_capital)
+                } else {
+                    is_capital
+                };
+                if is_palace {
+                    per_citizen += 1.0;
+                }
+                domestic += citizen_pressure_at(pop, 0, per_citizen);
+            }
+            (10.0 * (domestic - foreign) / (domestic.min(foreign) + 0.5)).clamp(-20.0, 20.0)
+        };
+
+        if is_free_city {
+            delta += 10.0;
+        } else if is_minor {
+            delta += 20.0;
+        }
+
+        // Post-starvation terms for a freshly founded city (no governor,
+        // no occupation, no districts, no wonders, optional Trajan monument).
+        let has_trajan_monument = !is_minor && self.has_ability(pid, "trajans_column");
+        delta += ctx.no_gov_loyalty;
+        if has_trajan_monument {
+            let monument = crate::name!("monument");
+            if let Some(spec) = self.rules.buildings.get(monument) {
+                if !spec.effects.is_empty() {
+                    if let Some(val) = spec.effects.get_name(names.no_governor_loyalty) {
+                        delta += val;
+                    }
+                }
+            }
+        }
+        if let Some((victor_pos, bonus)) = ctx.victor {
+            if self.wdist_capped(victor_pos, site, 9) <= 9 {
+                delta += bonus;
+            }
+        }
+        let tile_units = self.unit_ids_at(site);
+        let garrison_formation = if tile_units.is_empty() {
+            None
+        } else {
+            tile_units
+                .iter()
+                .filter(|uid| {
+                    let u = &self.units[uid];
+                    u.owner == pid && self.rules.units[u.kind].class == "military"
+                })
+                .map(|uid| self.units[uid].formation)
+                .max()
+        };
+        if let Some(formation) = garrison_formation {
+            if ctx.has_policy_effects {
+                delta += ctx.garrison_loyalty_policy;
+            }
+            delta += if formation > 0 {
+                ctx.formation_garrison_loyalty_civ
+            } else {
+                ctx.garrison_loyalty_civ
+            };
+        }
+        if let Some(founded_religion) = player.religion.as_deref() {
+            if self.religion_belief_effect(founded_religion, crate::name!("new_city_religion"))
+                > 0.0
+            {
+                delta += 3.0;
+            }
+        }
+        if !ctx.amani_sources.is_empty() {
+            delta += ctx
+                .amani_sources
+                .iter()
+                .filter(|&&(src_pos, _)| self.wdist_capped(src_pos, site, 9) <= 9)
+                .map(|&(_, bonus)| bonus)
+                .sum::<f64>();
+        }
+        if has_trajan_monument {
+            let monument = crate::name!("monument");
+            if let Some(&val) = tf_table
+                .building_loyalty_per_turn
+                .get(monument.id() as usize)
+            {
+                if val != 0.0 {
+                    delta += val;
+                }
+            }
+        }
+        // `prepare_city_center` clears improvements on `site`; only unowned
+        // first-ring neighbors can contribute improvement loyalty or Missions.
+        if !tf_table.improvement_city_loyalty.is_empty() {
+            if let Some(cidx) = self.map.tiles.index_of(site) {
+                let tiles = self.map.tiles.values().as_slice();
+                for &nb_idx in self.map.neighbor_indices(cidx).as_slice() {
+                    let tile = &tiles[nb_idx as usize];
+                    if tile.owner_city.is_some() || tile.pillaged {
+                        continue;
+                    }
+                    if let Some(imp) = tile.improvement {
+                        if let Some(&val) = tf_table.improvement_city_loyalty.get(imp.id() as usize)
+                        {
+                            if val != 0.0 {
+                                delta += val;
+                            }
+                        }
+                    }
+                }
+            } else {
+                for nb in self.nbrs(site) {
+                    if let Some(tile) = self.map.tiles.get(&nb) {
+                        if tile.owner_city.is_some() || tile.pillaged {
+                            continue;
+                        }
+                        if let Some(imp) = tile.improvement {
+                            if let Some(&val) =
+                                tf_table.improvement_city_loyalty.get(imp.id() as usize)
+                            {
+                                if val != 0.0 {
+                                    delta += val;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if foreign_continent {
+            let mission_name = names.mission;
+            let mission_count = if let Some(cidx) = self.map.tiles.index_of(site) {
+                let tiles = self.map.tiles.values().as_slice();
+                self.map
+                    .neighbor_indices(cidx)
+                    .as_slice()
+                    .iter()
+                    .filter(|&&nb_idx| {
+                        let tile = &tiles[nb_idx as usize];
+                        tile.owner_city.is_none()
+                            && !tile.pillaged
+                            && tile.improvement == Some(mission_name)
+                    })
+                    .count()
+            } else {
+                0
+            };
+            if mission_count > 0 {
+                let per_mission = self.rules.improvements[mission_name]
+                    .effects
+                    .get("foreign_continent_city_loyalty")
+                    .copied()
+                    .unwrap_or(0.0);
+                for _ in 0..mission_count {
+                    delta += per_mission;
+                }
+            }
+            if ctx.has_policy_effects {
+                delta += ctx.foreign_continent_city_loyalty_policy;
+            }
+        }
+        if ctx.has_policy_effects {
+            delta += ctx.city_loyalty_policy;
+        }
+        if !ctx.regional_wonders.is_empty() {
+            delta += ctx
+                .regional_wonders
+                .iter()
+                .filter(|&&(src_pos, range, _)| self.wdist_capped(src_pos, site, range) <= range)
+                .map(|&(_, _, val)| val)
+                .sum::<f64>();
+        }
+        delta += ctx.congress_delta;
+        if ctx.has_active_emergency
+            && self.active_emergencies.iter().any(|emergency| {
+                emergency.ends > self.turn && emergency.target == pid && emergency.city == next_id
+            })
+        {
+            delta += 20.0;
+        }
+
+        SpeculativeLoyaltyBounds::Range { base: delta }
+    }
+
+    /// Exact [`Game::settlement_loyalty_per_turn`] for a speculative city
+    /// founded by `pid` at `site`. Skips observer-only founding side effects
+    /// (`reveal`, `note`, historic moments, city naming) that cannot affect
+    /// loyalty, amenities, or city yields, avoiding a deep clone of
+    /// `players[pid]` and its fog memory on every forecast.
+    pub(crate) fn speculative_settlement_loyalty_per_turn(
+        &self,
+        pid: usize,
+        site: Pos,
+        ctx: Option<&LoyaltyEmpireCtx>,
+    ) -> f64 {
+        let mut forecast = self.speculative_clone();
+        let cid = forecast.found_city_for_loyalty_forecast(pid, site);
+        let _memo = forecast.query_memo();
+        forecast.settlement_loyalty_per_turn_with_ctx(&forecast.cities[&cid], ctx)
+    }
+
+    /// Minimal city founding used only by
+    /// [`Game::speculative_settlement_loyalty_per_turn`]. Produces the exact
+    /// same `City`, claimed tiles, and `city_by_pos` state as `found_city_for`
+    /// while skipping `reveal`, `note`, and historic-moment bookkeeping.
+    fn found_city_for_loyalty_forecast(&mut self, pid: usize, pos: Pos) -> u32 {
+        let is_minor = self.players[pid].is_minor;
+        let is_capital = !is_minor
+            && !self
+                .cities
+                .values()
+                .any(|c| c.original_owner == pid && c.is_capital);
+        let cid = self.next_id;
+        self.next_id += 1;
+        let mut city = City {
+            id: cid,
+            name: String::new(),
+            owner: pid,
+            pos,
+            pop: 1,
+            food: 0.0,
+            production: 0.0,
+            production_progress: BTreeMap::new(),
+            strategic_resource_commitments: BTreeMap::new(),
+            border_culture: 0.0,
+            hp: 200,
+            buildings: Vec::new(),
+            products: Vec::new(),
+            building_eras: BTreeMap::new(),
+            pillaged_buildings: BTreeSet::new(),
+            atheist_pressure: starting_atheist_pressure(),
+            districts: Districts::default(),
+            wonders: BTreeMap::new(),
+            owned_tiles: Vec::new(),
+            queue: Vec::new(),
+            original_owner: pid,
+            is_capital,
+            struck: false,
+            extra_strikes_used: 0,
+            wall_hp: 0,
+            encampment_hp: 0,
+            encampment_wall_hp: 0,
+            encampment_struck: false,
+            encampment_extra_strikes_used: 0,
+            encampment_last_attacked: 0,
+            encampment_pillaged: false,
+            defending_districts: Vec::new(),
+            last_attacked: 0,
+            pressure: BTreeMap::new(),
+            loyalty: 100.0,
+            free_city_pressure: BTreeMap::new(),
+            captured_from: None,
+            religion_next_seen: None,
+            occupied_from: None,
+            occupation_grievance: None,
+            reactor_age: 0,
+            great_person_foreign_route_gold: 0.0,
+        };
+        city.wall_hp = self.city_max_wall_hp(&city);
+        if !is_minor
+            && self.dedication_active(pid, "hic_sunt_dracones")
+            && self.on_foreign_continent(pid, pos)
+        {
+            city.pop = 3;
+        }
+        if let Some(religion) = self.players[pid].religion.clone() {
+            if self.religion_belief_effect(&religion, crate::name!("new_city_religion")) > 0.0 {
+                city.pressure.insert(religion, 1000.0);
+            }
+        }
+        Self::prepare_city_center(self.map.tiles.get_mut(&pos).unwrap());
+        let mut claim = Vec::with_capacity(7);
+        claim.push(pos);
+        claim.extend(self.nbrs(pos));
+        for tpos in claim {
+            if let Some(t) = self.map.tiles.get_mut(&tpos) {
+                if t.owner_city.is_none() {
+                    t.owner_city = Some(cid);
+                    city.owned_tiles.push(tpos);
+                }
+            }
+        }
+        if self.has_ability(pid, "trajans_column") && !is_minor {
+            city.buildings.push(crate::name!("monument"));
+            city.building_eras
+                .insert(crate::name!("monument"), self.world_era);
+        }
+        self.city_by_pos.insert(&self.map.tiles, pos, cid);
+        self.cities.insert(cid, city);
+        cid
     }
 
     /// Free Cities immediately field current, generic melee defenders, two for
@@ -1137,4 +1496,82 @@ impl Game {
     }
 
     // -------------------------------------------------- world congress
+}
+
+#[cfg(test)]
+mod speculative_loyalty_tests {
+    use super::*;
+
+    #[test]
+    fn speculative_loyalty_per_turn_and_bounds_match_full_founding() {
+        for seed in [42u64, 918, 2025] {
+            let mut game = Game::new_full(4, 32, 22, seed, 250, 0, false);
+            let sites: Vec<Pos> = game
+                .map
+                .tiles
+                .values()
+                .filter(|tile| {
+                    !game.rules.is_water(tile)
+                        && game.rules.is_passable(tile)
+                        && tile.owner_city.is_none()
+                        && game.city_at(tile.pos).is_none()
+                })
+                .map(|tile| tile.pos)
+                .take(12)
+                .collect();
+            for pid in 0..2 {
+                let ctx = game.loyalty_empire_ctx(pid);
+                for &site in &sites {
+                    let mut full = game.speculative_clone();
+                    let cid = full.found_city_for(pid, site, None);
+                    let expected = full.settlement_loyalty_per_turn(&full.cities[&cid]);
+                    let fast = game.speculative_settlement_loyalty_per_turn(pid, site, Some(&ctx));
+                    assert_eq!(
+                        fast.to_bits(),
+                        expected.to_bits(),
+                        "seed={seed} pid={pid} site={site:?}: fast={fast} expected={expected}"
+                    );
+                    match game.speculative_settlement_loyalty_bounds(pid, site, &ctx) {
+                        SpeculativeLoyaltyBounds::LockedZero => {
+                            assert_eq!(expected, 0.0);
+                        }
+                        SpeculativeLoyaltyBounds::Range { base } => {
+                            assert!(
+                                expected >= base - 10.0 - 1e-9 && expected <= base + 6.0 + 1e-9,
+                                "seed={seed} pid={pid} site={site:?}: expected={expected} outside [{}, {}]",
+                                base - 10.0,
+                                base + 6.0
+                            );
+                        }
+                        SpeculativeLoyaltyBounds::Unknown => {}
+                    }
+                }
+            }
+            // Also verify with native settler lens populated.
+            let lens = Arc::new(game.board_settler_lens(0));
+            game.observed_settlement_loyalty = Some(lens);
+            let ctx = game.loyalty_empire_ctx(0);
+            for &site in sites.iter().take(6) {
+                let mut full = game.speculative_clone();
+                let cid = full.found_city_for(0, site, None);
+                let expected = full.settlement_loyalty_per_turn(&full.cities[&cid]);
+                let fast = game.speculative_settlement_loyalty_per_turn(0, site, Some(&ctx));
+                assert_eq!(
+                    fast.to_bits(),
+                    expected.to_bits(),
+                    "with-lens seed={seed} site={site:?}: fast={fast} expected={expected}"
+                );
+                if let SpeculativeLoyaltyBounds::Range { base } =
+                    game.speculative_settlement_loyalty_bounds(0, site, &ctx)
+                {
+                    assert!(
+                        expected >= base - 10.0 - 1e-9 && expected <= base + 6.0 + 1e-9,
+                        "with-lens seed={seed} site={site:?}: expected={expected} outside [{}, {}]",
+                        base - 10.0,
+                        base + 6.0
+                    );
+                }
+            }
+        }
+    }
 }

@@ -583,6 +583,7 @@ mod housing;
 /// Loyalty: city loyalty, its pressures and effects, and Free Cities. See
 /// `game/loyalty.rs`.
 mod loyalty;
+pub(crate) use loyalty::{LoyaltyEmpireCtx, SpeculativeLoyaltyBounds};
 /// Modifiers: government and policy effects, and attached modifiers. See
 /// `game/modifiers.rs`.
 mod modifiers;
