@@ -1902,6 +1902,10 @@ pub struct Rules {
     pub(crate) worked_yield_tables: DerivedRuleCache<crate::game::WorkedYieldTables>,
     pub(crate) district_adj_cache: DerivedRuleCache<crate::game::CachedDistrictAdj>,
     pub(crate) tech_civic_era_table: DerivedRuleCache<crate::game::TechCivicEraTable>,
+    pub(crate) amenity_rule_tables: DerivedRuleCache<crate::game::AmenityRuleTables>,
+    pub(crate) cs_type_cache: DerivedRuleCache<crate::game::CachedCityStateTypes>,
+    pub(crate) terrain_flags_table: DerivedRuleCache<crate::game::TerrainFlagsTable>,
+    pub(crate) unit_vision_table: DerivedRuleCache<crate::game::UnitVisionTable>,
 }
 
 /// What a district adjacency key (`DistrictSpec::adjacency`) counts among
@@ -3224,6 +3228,10 @@ impl Rules {
             worked_yield_tables: DerivedRuleCache::default(),
             district_adj_cache: DerivedRuleCache::default(),
             tech_civic_era_table: DerivedRuleCache::default(),
+            amenity_rule_tables: DerivedRuleCache::default(),
+            cs_type_cache: DerivedRuleCache::default(),
+            terrain_flags_table: DerivedRuleCache::default(),
+            unit_vision_table: DerivedRuleCache::default(),
         };
         let effects: TreeEffectsData = take(&mut files, "tree_effects")?;
         for (node, values) in effects.techs {

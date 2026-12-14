@@ -16,6 +16,73 @@ use std::sync::OnceLock;
 use super::*;
 use crate::shared_sort::SharedSort;
 
+const UV_PRESENT: u8 = 1;
+const UV_SEE_THROUGH_WOODS: u8 = 2;
+const UV_FLYING: u8 = 4;
+const UV_SUPPORT: u8 = 8;
+
+#[derive(Clone, Copy, Default)]
+pub(super) struct UnitVisionEntry {
+    pub(super) sight: i32,
+    pub(super) flags: u8,
+}
+
+pub(crate) struct UnitVisionTable {
+    entries: Vec<UnitVisionEntry>,
+}
+
+impl UnitVisionTable {
+    #[inline]
+    pub(super) fn get(rules: &Rules) -> &Self {
+        rules.unit_vision_table.get_or_init(|| Self::build(rules))
+    }
+
+    fn build(rules: &Rules) -> Self {
+        let names = VisibilityNames::get();
+        let mut max_id = 0usize;
+        for (name, _) in &rules.units {
+            max_id = max_id.max(name.id() as usize);
+        }
+        let mut entries = vec![UnitVisionEntry::default(); max_id + 1];
+        for (name, spec) in &rules.units {
+            let mut flags = UV_PRESENT;
+            if !spec.effects.is_empty()
+                && spec
+                    .effects
+                    .get_name(names.see_through_woods)
+                    .unwrap_or(0.0)
+                    > 0.0
+            {
+                flags |= UV_SEE_THROUGH_WOODS;
+            }
+            if spec.domain.as_deref() == Some("air") {
+                flags |= UV_FLYING;
+            }
+            if spec.class == "support" {
+                flags |= UV_SUPPORT;
+            }
+            entries[name.id() as usize] = UnitVisionEntry {
+                sight: spec.sight,
+                flags,
+            };
+        }
+        Self { entries }
+    }
+
+    #[inline]
+    pub(super) fn entry(&self, kind: Name) -> UnitVisionEntry {
+        self.entries
+            .get(kind.id() as usize)
+            .copied()
+            .unwrap_or_default()
+    }
+
+    #[inline]
+    pub(super) fn is_support(&self, kind: Name) -> bool {
+        self.entry(kind).flags & UV_SUPPORT != 0
+    }
+}
+
 struct VisibilityNames {
     mountain: Name,
     forest: Name,
@@ -1343,37 +1410,46 @@ impl Game {
         let stamp = heights.stamp;
         let grid = &self.map.tiles;
         let tiles = grid.values().as_slice();
+        let unit_vis = UnitVisionTable::get(&self.rules);
+        let by_owner = self.units.by_owner_arc();
+        let Some(owner_uids) = by_owner.get(pid) else {
+            return;
+        };
+        if owner_uids.is_empty() {
+            return;
+        }
         let mut cache = self.vision.borrow_mut();
-        for unit in self.units.values() {
-            if unit.owner != pid {
+        for &uid in owner_uids {
+            let Some(unit) = self.units.get(&uid) else {
                 continue;
-            }
-            let uid = unit.id;
-            let spec = &self.rules.units[unit.kind];
+            };
+            let entry = unit_vis.entry(unit.kind);
             let origin = unit.air_patrol_pos.unwrap_or(unit.pos);
             let has_promotions = !unit.promotions.is_empty();
-            let sight = spec.sight
+            let (base_sight, base_stw, flying) = if entry.flags & UV_PRESENT != 0 {
+                (
+                    entry.sight,
+                    entry.flags & UV_SEE_THROUGH_WOODS != 0,
+                    entry.flags & UV_FLYING != 0,
+                )
+            } else {
+                let spec = &self.rules.units[unit.kind];
+                let stw = !spec.effects.is_empty()
+                    && spec
+                        .effects
+                        .get_name(names.see_through_woods)
+                        .unwrap_or(0.0)
+                        > 0.0;
+                (spec.sight, stw, spec.domain.as_deref() == Some("air"))
+            };
+            let sight = base_sight
                 + if has_promotions {
                     self.promotion_effect(unit, names.sight) as i32
                 } else {
                     0
                 };
-            let see_through_woods = {
-                let base = if spec.effects.is_empty() {
-                    0.0
-                } else {
-                    spec.effects
-                        .get_name(names.see_through_woods)
-                        .unwrap_or(0.0)
-                };
-                let promo = if has_promotions {
-                    self.promotion_effect(unit, names.see_through_woods)
-                } else {
-                    0.0
-                };
-                base + promo > 0.0
-            };
-            let flying = spec.domain.as_deref() == Some("air");
+            let see_through_woods = base_stw
+                || (has_promotions && self.promotion_effect(unit, names.see_through_woods) > 0.0);
             let viewer_height = grid
                 .index_of(origin)
                 .map_or(0, |idx| self.see_from_level_at(idx, &tiles[idx]));
@@ -2338,20 +2414,23 @@ impl Game {
                             }
                         }
                         if unmet_mask != 0 {
-                            for unit in self.units.values() {
-                                if unit.owner >= seats {
-                                    continue;
-                                }
-                                let bit = 1u64 << unit.owner;
-                                if unmet_mask & bit != 0
-                                    && tiles
-                                        .index_of(unit.pos)
-                                        .is_some_and(|tile| visible.contains(tile))
-                                {
-                                    found_mask |= bit;
-                                    unmet_mask &= !bit;
-                                    if unmet_mask == 0 {
-                                        break;
+                            let by_owner = self.units.by_owner_arc();
+                            let mut rem = unmet_mask;
+                            while rem != 0 {
+                                let owner = rem.trailing_zeros() as usize;
+                                let bit = 1u64 << owner;
+                                rem &= !bit;
+                                if let Some(uids) = by_owner.get(owner) {
+                                    for &uid in uids {
+                                        if let Some(unit) = self.units.get(&uid) {
+                                            if tiles
+                                                .index_of(unit.pos)
+                                                .is_some_and(|tile| visible.contains(tile))
+                                            {
+                                                found_mask |= bit;
+                                                break;
+                                            }
+                                        }
                                     }
                                 }
                             }
