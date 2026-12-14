@@ -373,6 +373,23 @@ HOTSEAT_EVENT_POPUP = """		<!-- Hotseat only (install.py): the scenarios' event 
 		</ReplaceUIScript>
 """
 
+#: Hotseat only (install.py): Gathering Storm's 12-slide intro popup
+#: (DLC/Expansion2/UI/Additions/ExpansionIntro.lua). On a person's turn the
+#: closer leaves it to the player and deselects any auto-selected unit on close
+#: so clicking rapidly through Next -> Continue cannot leak a double-click into
+#: WorldInput.lua:3904/1474 (`OnSelectionDoubleTap` -> `MoveUnitToCursorPlot`)
+#: and march the Turn 1 Settler off its starting tile. Never in single-player.
+HOTSEAT_EXPANSION_INTRO = """		<!-- Hotseat only (install.py): Gathering Storm's Turn 1 intro popup.
+		     On a person's turn it stays theirs and deselects on close so rapid
+		     Next -> Continue clicks cannot double-click-move the Settler. -->
+		<ReplaceUIScript id="CivvisControlHotseatExpansionIntro">
+			<Properties>
+				<LuaContext>ExpansionIntro</LuaContext>
+				<LuaReplace>CivvisControlAutoClose.lua</LuaReplace>
+			</Properties>
+		</ReplaceUIScript>
+"""
+
 
 #: Hotseat with a person at the Mac only: the cover over every turn that is not
 #: theirs, and the view kept across those turns (CivvisHotseatCover.lua). A
@@ -626,7 +643,8 @@ def hotseat_modinfo(text: str, seats: list[int], cover: bool = False,
         text = text.replace("Changes no rules.", "Includes this table's CIVVIS AI bonuses.", 1)
     text = text.replace("\t</Files>", listed + "\t</Files>", 1)
     text = hotseat_load_order(text)
-    actions = (HOTSEAT_PLAYER_CHANGE + HOTSEAT_EVENT_POPUP + (HOTSEAT_COVER_ACTION if cover else "")
+    actions = (HOTSEAT_PLAYER_CHANGE + HOTSEAT_EVENT_POPUP + HOTSEAT_EXPANSION_INTRO
+               + (HOTSEAT_COVER_ACTION if cover else "")
                + (HOTSEAT_OBSERVER_ACTION + HOTSEAT_VIEW_ACTIONS if see_through else "")
                + (HOTSEAT_WATCH_ACTION if watch else "")
                + (HOTSEAT_PERSON_BOARD_ACTION if person_board else "")

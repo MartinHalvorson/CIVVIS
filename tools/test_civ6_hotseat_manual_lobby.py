@@ -600,9 +600,72 @@ class PersonFacingInstallTest(unittest.TestCase):
                           "speed ? (ours GAMESPEED_ONLINE)"])
         self.assertEqual(hotseat.quick_table_read_back(lobby(start=None)), ["start ? (ours 2)"],
                          "a game that does not say its start position is not taken as ours")
+        custom_table = {"Map": "Pangaea.lua", "MapSize": "MAPSIZE_TINY", "StartPosition": 2,
+                        "GameSpeed": "GAMESPEED_STANDARD", "Difficulty": "DIFFICULTY_PRINCE",
+                        "Leader": "LEADER_TRAJAN", "ModesOff": True}
+        custom_lobby = lobby(map="Pangaea.lua", size="MAPSIZE_TINY", speed="GAMESPEED_STANDARD")
+        for row in custom_lobby["players"]:
+            row["difficulty"] = "DIFFICULTY_PRINCE"
+        custom_lobby["players"][0]["leader"] = "LEADER_TRAJAN"
+        self.assertEqual(hotseat.quick_table_read_back(custom_lobby, custom_table), [])
+        custom_lobby["players"][0]["leader"] = "LEADER_GANDHI"
+        self.assertEqual(hotseat.quick_table_read_back(custom_lobby, custom_table),
+                         ["leader LEADER_GANDHI (ours LEADER_TRAJAN)"])
         source = Path(hotseat.__file__).read_text(encoding="utf-8")
-        self.assertIn("differs = quick_table_read_back(event)", source,
+        self.assertIn('differs = quick_table_read_back(event, config["FrontLobbyTable"])', source,
                       "the manual run reads it back when the game's record arrives")
+
+    def test_a_quick_game_takes_the_top_setup_selections_and_caps_small_maps(self) -> None:
+        """The initial screen exposes Civ VI's five top Create Game selections:
+        leader, difficulty, speed, map type, and map size."""
+        for bad in (
+            dict(quick_game=False, quick_speed="GAMESPEED_QUICK"),
+            dict(quick_game=True, quick_leader="not-a-leader"),
+            dict(quick_game=True, quick_map="no_extension"),
+        ):
+            self.assertIsNotNone(hotseat.read_front_seats(manual_args(front_lobby=True, **bad)), bad)
+        random_leader = manual_args(front_lobby=True, quick_game=True, quick_leader="random")
+        self.assertIsNone(hotseat.read_front_seats(random_leader))
+        self.assertIsNone(random_leader.quick_leader)
+
+        custom = manual_args(front_lobby=True, quick_game=True, quick_leader="LEADER_TRAJAN",
+                             quick_difficulty="DIFFICULTY_PRINCE", quick_speed="GAMESPEED_STANDARD",
+                             quick_map="Pangaea.lua", quick_map_size="MAPSIZE_TINY")
+        self.assertIsNone(hotseat.read_front_seats(custom))
+        config = hotseat.manual_lobby_config(custom, Path("/r"), Path("/r/o"))
+        self.assertEqual(config["FrontLobbyTable"], {
+            "Map": "Pangaea.lua", "MapSize": "MAPSIZE_TINY", "StartPosition": 2,
+            "GameSpeed": "GAMESPEED_STANDARD", "Difficulty": "DIFFICULTY_PRINCE",
+            "Leader": "LEADER_TRAJAN", "ModesOff": True, "Modes": list(hotseat.play.GAME_MODES),
+        })
+        self.assertEqual(config["FrontLobbySeats"], [1, 2, 3],
+                         "Tiny has 4 players (rows 0..3), so seats past row 3 are omitted")
+        self.assertEqual(config["HotseatAgentCheatLevels"], {"1": "row", "2": "row", "3": "row"})
+
+        duel = manual_args(front_lobby=True, quick_game=True, quick_map_size="MAPSIZE_DUEL")
+        self.assertIsNone(hotseat.read_front_seats(duel))
+        duel_cfg = hotseat.manual_lobby_config(duel, Path("/r"), Path("/r/o"))
+        self.assertEqual(duel_cfg["FrontLobbySeats"], [1], "Duel has 2 players (rows 0..1)")
+        self.assertEqual(duel_cfg["HotseatAgentCheatLevels"], {"1": "row"})
+
+        huge = manual_args(front_lobby=True, quick_game=True, quick_map_size="MAPSIZE_HUGE")
+        self.assertIsNone(hotseat.read_front_seats(huge))
+        huge_cfg = hotseat.manual_lobby_config(huge, Path("/r"), Path("/r/o"))
+        self.assertNotIn("FrontLobbySeats", huge_cfg, "Huge keeps all 5 CIVVIS seats")
+        self.assertEqual(huge_cfg["HotseatAgentCheatLevels"],
+                         {str(seat): "row" for seat in hotseat.MANUAL_SEATS})
+
+        out, _ = self.quick_install(self.STOCK_SETUP, self.STOCK_ROOM,
+                                    quick_leader="LEADER_TRAJAN",
+                                    quick_speed="GAMESPEED_QUICK",
+                                    quick_map="Pangaea.lua",
+                                    quick_map_size="MAPSIZE_TINY",
+                                    quick_difficulty="DIFFICULTY_KING")
+        room = (out / install.FRONT_ROOM).read_text(encoding="utf-8")
+        self.assertIn('["Leader"] = "LEADER_TRAJAN"', room)
+        self.assertIn('["GameSpeed"] = "GAMESPEED_QUICK"', room)
+        self.assertIn('["Difficulty"] = "DIFFICULTY_KING"', room)
+        self.assertIn("Seats = { 1, 2, 3 }", room)
 
     def test_a_quick_game_installs_its_ai_bonuses_only_with_its_table(self) -> None:
         out, _ = self.quick_install(self.STOCK_SETUP, self.STOCK_ROOM)
