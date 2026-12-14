@@ -9910,6 +9910,11 @@ pub struct AdvancedAi {
     /// off a Science race. See
     /// `advanced/outgunned_peace_learns_the_upgrade_3.rs`. Opt-in.
     outgunned_peace_learns_the_upgrade_3: bool,
+    /// `outgrown-hold-lets-the-first-campus-through`: under the outgrown-army
+    /// hold, on a board of three or more majors at peace, the empire's first
+    /// Campus is still claimed. See
+    /// `advanced/outgrown_hold_lets_the_first_campus_through.rs`. Opt-in.
+    outgrown_hold_lets_the_first_campus_through: bool,
     // ---- append: p-r ------------------------------------------------
     /// `plaza-waits-for-the-backlog-builder`: the Science Plaza's claims leave
     /// a city's queue to the worked backlog's held Builder. See
@@ -13503,6 +13508,10 @@ mod outgrown_army_holds_the_claims;
 /// also reaches a neighbour we cannot see within ten tiles. See
 /// `advanced/outgrown_army_holds_the_claims_2.rs`.
 mod outgrown_army_holds_the_claims_2;
+/// `outgrown-hold-lets-the-first-campus-through`: the empire's first Campus
+/// passes the outgrown-army hold on a board of three or more majors. One
+/// opt-in gene; see `advanced/outgrown_hold_lets_the_first_campus_through.rs`.
+mod outgrown_hold_lets_the_first_campus_through;
 /// `outgunned-peace-learns-the-upgrade`: see
 /// `advanced/outgunned_peace_learns_the_upgrade.rs`.
 mod outgunned_peace_learns_the_upgrade;

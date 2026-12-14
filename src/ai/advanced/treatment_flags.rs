@@ -941,6 +941,11 @@ impl AdvancedAi {
         /// attacks, and no major is declared on. Opt-in gene `napoleon-turns-
         /// to-the-attack-with-care`; see `advanced/napoleon_campaign.rs`.
         napoleon_turns_to_the_attack_with_care => enable_napoleon_turns_to_the_attack_with_care, disable_napoleon_turns_to_the_attack_with_care;
+        /// Opt-in gene `outgrown-hold-lets-the-first-campus-through`: the
+        /// empire's first Campus passes the outgrown-army hold on a board of
+        /// three or more majors; see
+        /// `advanced/outgrown_hold_lets_the_first_campus_through.rs`.
+        outgrown_hold_lets_the_first_campus_through => enable_outgrown_hold_lets_the_first_campus_through, disable_outgrown_hold_lets_the_first_campus_through;
         // ---- append: p-r --------------------------------------------
         /// Opt-in gene `plaza-waits-for-the-backlog-builder`; see
         /// `advanced/plaza_waits_for_the_backlog_builder.rs`.
