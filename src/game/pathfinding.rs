@@ -217,12 +217,12 @@ struct CachedZoneEntry {
 #[inline]
 fn hash_traversable(bytes: &[u8]) -> u64 {
     let mut h: u64 = 0xcbf29ce484222325;
-    let mut chunks = bytes.chunks_exact(8);
-    for chunk in &mut chunks {
-        let word = u64::from_ne_bytes(chunk.try_into().unwrap());
+    let (chunks, remainder) = bytes.as_chunks::<8>();
+    for chunk in chunks {
+        let word = u64::from_ne_bytes(*chunk);
         h = (h.rotate_left(5) ^ word).wrapping_mul(0x517cc1b727220a95);
     }
-    for &b in chunks.remainder() {
+    for &b in remainder {
         h = (h.rotate_left(5) ^ u64::from(b)).wrapping_mul(0x517cc1b727220a95);
     }
     h
