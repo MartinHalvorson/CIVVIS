@@ -10730,6 +10730,11 @@ pub struct AdvancedAi {
     /// turn's Faith, first in the corps' purchase city. See
     /// `advanced/religion_seat_builds_the_worship_house.rs`. Opt-in.
     religion_seat_builds_the_worship_house: bool,
+    /// `peace-upgrade-waits-for-writing`: the outgunned peace arm names
+    /// Writing before the standing army's upgrade while the seat does not
+    /// know it. See `advanced/peace_upgrade_waits_for_writing.rs`.
+    /// Opt-in.
+    peace_upgrade_waits_for_writing: bool,
     // ---- append: s-s ------------------------------------------------
     /// Opt-in gene `space-person-is-worth-the-wait`: a Science seat passes on
     /// a non-space Atomic or Information era Engineer or Scientist while a
@@ -13528,6 +13533,9 @@ mod outmatched_war_prices_the_army;
 /// planned moves actually crossed. Opt-in gene `own-column-is-not-a-refusal`;
 /// see `advanced/own_column.rs`.
 mod own_column;
+/// `peace-upgrade-waits-for-writing`: see
+/// `advanced/peace_upgrade_waits_for_writing.rs`.
+mod peace_upgrade_waits_for_writing;
 /// `ranged-finish-on-the-mean`: a ranged-only finishing volley commits on
 /// its expected roll. See `advanced/ranged_finish.rs`.
 mod ranged_finish;
