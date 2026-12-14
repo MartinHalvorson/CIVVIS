@@ -2,18 +2,21 @@
   "settler": {
     "class": "civilian",
     "cost": 80,
+    "cost_per_copy": 30,
     "moves": 2,
     "sight": 3
   },
   "builder": {
     "class": "civilian",
     "cost": 50,
+    "cost_per_copy": 4,
     "moves": 2,
     "charges": 3
   },
   "spy": {
     "class": "espionage",
     "cost": 225,
+    "cost_per_copy": 75,
     "maintenance": 4,
     "moves": 1,
     "sight": 3,
@@ -439,13 +442,15 @@
   "trader": {
     "class": "civilian",
     "cost": 40,
+    "cost_progression_max_pct": 400,
     "moves": 2,
     "civic": "foreign_trade",
     "sight": 2
   },
   "missionary": {
     "class": "religious",
-    "cost": 100,
+    "cost": 75,
+    "cost_per_copy": 6,
     "moves": 4,
     "tech": "astrology",
     "charges": 3,
@@ -456,6 +461,7 @@
   "apostle": {
     "class": "religious",
     "cost": 200,
+    "cost_per_copy": 15,
     "moves": 4,
     "civic": "theology",
     "charges": 3,
@@ -467,6 +473,7 @@
   "guru": {
     "class": "religious",
     "cost": 120,
+    "cost_per_copy": 12,
     "moves": 4,
     "civic": "theology",
     "charges": 3,
@@ -476,6 +483,7 @@
   "inquisitor": {
     "class": "religious",
     "cost": 75,
+    "cost_per_copy": 6,
     "moves": 4,
     "civic": "theology",
     "charges": 3,
@@ -1157,11 +1165,11 @@
     "promotion_class": "warrior_monk", "zone_of_control": true
   },
   "nihang": {
-    "class": "military", "cost": 100, "maintenance": 2, "moves": 2, "strength": 25,
+    "class": "military", "cost": 100, "cost_progression_max_pct": 400, "maintenance": 2, "moves": 2, "strength": 25,
     "buildable": false, "promotion_class": "nihang", "zone_of_control": true
   },
   "naturalist": {
-    "class": "civilian", "cost": 600, "moves": 4, "charges": 1, "buildable": false,
+    "class": "civilian", "cost": 300, "cost_per_copy": 50, "moves": 4, "charges": 1, "buildable": false,
     "sight": 3,
     "civic": "conservation", "builds": ["national_park"]
   },
@@ -1171,7 +1179,7 @@
     "builds": ["archaeological_dig", "shipwreck_excavation"]
   },
   "rock_band": {
-    "class": "civilian", "cost": 600, "moves": 4, "charges": 0,
+    "class": "civilian", "cost": 300, "cost_per_copy": 50, "moves": 4, "charges": 0,
     "civic": "cold_war", "promotion_class": "rock_band", "builds": ["rock_concert"]
   }
 }

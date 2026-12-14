@@ -2516,6 +2516,34 @@ decisions / `0x60d7_e1cf_30b1_23fc`** to **17,084 decisions /
 five anchor profiles are unchanged. This re-pin records a rules boundary
 and does not establish stronger play.
 
+## v74 (2026-12-14) — Religious units scale per copy and unit purchases round down to five
+
+`GameplayDB.Units` sets `COST_PROGRESSION_PREVIOUS_COPIES` on all four
+religious units (`UNIT_MISSIONARY` Cost 75 / Param1 6, `UNIT_APOSTLE`
+200 / 15, `UNIT_INQUISITOR` 75 / 6, `UNIT_GURU` 120 / 12), and
+`GameplayDB.GlobalParameters` sets `PURCHASE_DIVISOR = 5` across unit
+purchases after speed-scaled Production truncation, conversion and
+discounts. CIVVIS previously stored `missionary` at 100, never scaled
+any of the four religious units per copy, rounded down to five only on
+Traders and Nihang, applied Monumentality's 30% Builder/Settler
+discount only to Faith (not Gold), and applied Holy Order to Inquisitors
+and Gurus as well as Missionaries and Apostles.
+
+All eleven scaling unit rows are now data-driven from `data/units.json`
+and audited by `tools/civ6_fidelity.py`, all unit purchases round down
+to five after discounts (matching live Online quotes such as Builders
+100/105/115/120/130, Missionaries 70/80/85/110, Apostles 200/210/230/240,
+Inquisitors 70/80/85/90, and Slingers 65), and Monumentality / Holy
+Order match their `ModifierArguments`. Because these are engine pricing
+rules, every simulated game that buys scaling or discounted units
+changes, `AdvancedAi::legacy()` included.
+
+The engine before this change measures **17,417 decisions /
+`0xabb4_1d2a_f4a0_98f1`**. The corrected engine measures **17,494
+decisions / `0xaa5e_847c_f6a5_aa41`**. The legacy planning configuration
+and the five anchor profiles are unchanged. This re-pin records a rules
+boundary and does not establish stronger play.
+
 ## v73 (2026-12-14) — A barbarian scout takes the walker beside it
 
 The engine's barbarian scout phase (`Game::barbarian_scout_phase`,

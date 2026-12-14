@@ -393,9 +393,12 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // and Faith follow the desert beside the City Center. Remove the flat
     // city payments from civs.json. TRAIT_LESS_BUILDING_PRODUCTION
     // applies -30% to non-Wonder buildings.
+    // Units now carry `GameplayDB.Units` `Cost` for all MustPurchase units
+    // (`missionary` 75, `naturalist`/`rock_band` 300) and `cost_per_copy` /
+    // `cost_progression_max_pct` from `CostProgressionModel`/`Param1`.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:a96ed0e0281179da"
+        "fnv1a64:c5c5532ef0621be4"
     );
 }
 
