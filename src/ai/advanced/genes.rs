@@ -7056,6 +7056,16 @@ pub const GENES: &[Gene] = &[
     // attacks, and no major is declared on. See
     // `advanced/napoleon_campaign.rs`.
     Gene { tag: "napoleon-turns-to-the-attack-with-care", field: "napoleon_turns_to_the_attack_with_care", kind: Kind::OptIn, enable: AdvancedAi::enable_napoleon_turns_to_the_attack_with_care, disable: AdvancedAi::disable_napoleon_turns_to_the_attack_with_care },
+    // Live Small 2026-12-10..13, Emperor and above: the outgrown-army hold
+    // stood a mean 8.7 turns before the first Campus was placed in the 10
+    // Science losses and 1.2 in the 12 wins; first Campus median t56 in the
+    // 19 losses, t36 in the 14 wins. About 8 of 45 neighbours that raised the
+    // hold declared within 30 turns (the hold came from Deity duels, 7 of 8).
+    // Deity 162503Z: Portugal held it t26-109, never declared; first Campus
+    // t77. With the gene, on a board of 3+ majors at peace, the free-slot
+    // claim still takes the empire's first Campus through the hold. Opt-in;
+    // see `advanced/outgrown_hold_lets_the_first_campus_through.rs`.
+    Gene { tag: "outgrown-hold-lets-the-first-campus-through", field: "outgrown_hold_lets_the_first_campus_through", kind: Kind::OptIn, enable: AdvancedAi::enable_outgrown_hold_lets_the_first_campus_through, disable: AdvancedAi::disable_outgrown_hold_lets_the_first_campus_through },
     // ---- append: p-r ------------------------------------------------
     // Live T11/T12 2026-12-05/06: in 42 games the Science Plaza's tier claim
     // (the Ancestral Hall, then the Intelligence Agency) went back over the
