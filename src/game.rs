@@ -14094,10 +14094,17 @@ impl Game {
         if self.is_arena() && !self.tactics.fog {
             return TileBits::all(self.map.tiles.len());
         }
-        let mut visible = TileBits::with_capacity(self.map.tiles.len());
-        for viewer in self.visibility_viewers(pid) {
-            visible.union_with(&self.base_player_visibility(heights, viewer));
-        }
+        let mut visible = self.with_visibility_viewers(pid, |viewers| {
+            let mut iter = viewers.iter().copied();
+            let Some(first) = iter.next() else {
+                return TileBits::with_capacity(self.map.tiles.len());
+            };
+            let mut visible = self.base_player_visibility(heights, first);
+            for viewer in iter {
+                self.union_base_player_visibility(&mut visible, heights, viewer);
+            }
+            visible
+        });
         // What the HOST says this seat can see, added to what we derive. See
         // [`Game::host_observed`]: the derivation runs on a reconstructed map and
         // loses ground the export was explicit about, and the tactical layer reads
