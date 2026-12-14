@@ -3,6 +3,7 @@ from unittest import mock
 import concurrent.futures
 import ast
 import contextlib
+import datetime as dt
 import io
 import plistlib
 import re
@@ -5698,6 +5699,7 @@ class StartSharesTheCheckoutTests(unittest.TestCase):
                 mock.patch.object(collab, "install_managed_services"), \
                 mock.patch.object(collab, "refresh_repository", return_value={}), \
                 mock.patch.object(collab, "red_on_main", return_value=["note: main is red"]), \
+                mock.patch.object(collab, "site_not_publishing", return_value=self.site), \
                 mock.patch.object(collab, "populate_worktree", side_effect=populate), \
                 contextlib.redirect_stdout(out):
             code = collab.main(["start", "share-it", "--machine", "machine", "--agent", "tester",
@@ -5706,6 +5708,12 @@ class StartSharesTheCheckoutTests(unittest.TestCase):
         return order, out.getvalue().splitlines()
 
     shared = "disk:     shared"
+    site: list = []
+
+    def test_start_ends_with_what_is_wrong_on_main_and_then_on_the_site(self):
+        self.site = ["note: civvis.ai is not publishing"]
+        _, lines = self.start("--path", "src/game.rs")
+        self.assertEqual(lines[-2:], ["note: main is red", "note: civvis.ai is not publishing"])
 
     def test_start_fills_an_empty_worktree_and_says_so_with_the_rest(self):
         for paths in (("--path", "src/game.rs"), ("--path", "docs/a.md", "--path", "tools/x.py")):
@@ -5813,11 +5821,125 @@ class RedOnMainTests(unittest.TestCase):
         request, which a unit test should not."""
         source = Path(collab.__file__).read_text(encoding="utf-8")
         start = source[source.index("def start_task("):source.index("\n\n\n", source.index("def start_task("))]
-        self.assertIn("    for line in red_on_main():\n"
+        self.assertIn("    for line in (*red_on_main(), *site_not_publishing()):\n"
                       "        print(line)\n"
                       "    return 0", start)
         self.assertLess(start.index('    print(f"draft PR: {result.stdout.strip()}")\n'),
-                        start.index("    for line in red_on_main():\n"))
+                        start.index("    for line in (*red_on_main(), *site_not_publishing()):\n"))
+
+
+class SiteNotPublishingTests(unittest.TestCase):
+    """`start` says when civvis.ai has stopped publishing."""
+
+    NOW = dt.datetime(2026, 12, 14, 21, 45, tzinfo=dt.timezone.utc)
+
+    @staticmethod
+    def runs(*conclusions, first_id=900, newest="2026-12-14T20:41:36Z"):
+        """Finished runs, newest first, half an hour apart."""
+        at = dt.datetime.fromisoformat(newest.replace("Z", "+00:00"))
+        return [{"id": first_id - index, "status": "completed", "conclusion": conclusion,
+                 "created_at": f"{at - dt.timedelta(minutes=30 * index):%Y-%m-%dT%H:%M:%SZ}"}
+                for index, conclusion in enumerate(conclusions)]
+
+    def ask(self, answer, now=None):
+        asked = []
+
+        def api(path):
+            asked.append(path)
+            return answer
+
+        with patch.object(collab, "gh_api_optional", side_effect=api):
+            return collab.site_not_publishing(now or self.NOW), asked
+
+    def said(self, *conclusions, **how):
+        lines, _ = self.ask((0, {"workflow_runs": self.runs(*conclusions, **how)}))
+        return lines
+
+    def test_a_site_that_publishes_says_nothing_and_is_asked_once(self):
+        lines, asked = self.ask((0, {"workflow_runs": self.runs(*["success"] * 6)}))
+        self.assertEqual(lines, [])
+        (path,) = asked
+        self.assertIn("/actions/workflows/to-test-auto-30.yml/runs?", path)
+        # Finished runs only: one at work is no verdict.
+        self.assertIn("status=completed", path)
+        self.assertIn(f"per_page={collab.PUBLISH_RUNS_READ}", path)
+        self.assertGreaterEqual(collab.PUBLISH_RUNS_READ, 30)
+
+    def test_three_failures_in_a_row_are_said_with_when_it_began_and_how_to_read_why(self):
+        (line,) = self.said("failure", "failure", "failure", "success", "failure")
+        self.assertEqual(
+            line,
+            "note: civvis.ai is not publishing: all 3 runs of to-test-auto-30 since "
+            "2026-12-14 19:41Z failed (2 h 3 min), so nothing merged since then is on the site. "
+            "`python3 tools/civvis_collab.py why --run 900` says what failed. "
+            "If no pull request repairs it (open, or merged within the hour: the runs "
+            "that began before a repair still fail), that repair is worth a task of its own.")
+
+    def test_one_or_two_failures_are_not_yet_a_fault(self):
+        self.assertEqual(collab.PUBLISH_FAILURES_TO_SAY, 3)
+        self.assertEqual(self.said("failure", "success", "success"), [])
+        self.assertEqual(self.said("failure", "failure", "success", "failure", "failure", "failure"), [])
+        self.assertEqual(self.said("failure", "failure"), [])
+        self.assertEqual(self.said(), [])
+
+    def test_one_success_is_the_end_of_it(self):
+        self.assertEqual(self.said("success", *["failure"] * 19), [])
+
+    def test_a_cancelled_run_says_nothing_either_way(self):
+        # Neither a break in the failures nor one of them.
+        (line,) = self.said("cancelled", "failure", "cancelled", "skipped", "failure", "failure",
+                            "success")
+        self.assertIn("all 3 runs of to-test-auto-30 since 2026-12-14 18:11Z failed (3 h 33 min)", line)
+        self.assertIn("why --run 899`", line)          # The newest that failed, not the cancelled one.
+        self.assertEqual(self.said("cancelled", "failure", "failure", "cancelled", "success"), [])
+        self.assertEqual(self.said("timed_out", "failure", "failure", None, "success"), [])
+
+    def test_with_no_success_in_sight_it_does_not_claim_to_know_the_first(self):
+        (line,) = self.said(*["failure"] * 5)
+        self.assertIn("at least 5 runs of to-test-auto-30 since 2026-12-14 18:41Z failed", line)
+
+    def test_under_an_hour_is_said_in_minutes(self):
+        now = dt.datetime(2026, 12, 14, 20, 30, tzinfo=dt.timezone.utc)
+        runs = self.runs("failure", "failure", "failure", "success", newest="2026-12-14T20:20:00Z")
+        for run, minutes in zip(runs, (0, 10, 20, 30)):
+            run["created_at"] = f"{dt.datetime(2026, 12, 14, 20, 20, tzinfo=dt.timezone.utc) - dt.timedelta(minutes=minutes):%Y-%m-%dT%H:%M:%SZ}"
+        (line,) = self.ask((0, {"workflow_runs": runs}), now)[0]
+        self.assertIn("since 2026-12-14 20:00Z failed (30 min)", line)
+
+    def test_the_day_it_was_built_for(self):
+        """The runs of 2026-12-14 as GitHub listed them at 21:45Z: nineteen
+        failed from 09:24Z with five cancelled among them."""
+        day = (["failure"] * 2 + ["cancelled"] * 4 + ["failure"] * 12 + ["cancelled"]
+               + ["failure"] * 5 + ["success"] * 4)
+        runs = self.runs(*day)
+        runs[-5]["created_at"] = "2026-12-14T09:24:25Z"
+        (line,) = self.ask((0, {"workflow_runs": runs}))[0]
+        self.assertIn("all 19 runs of to-test-auto-30 since 2026-12-14 09:24Z failed (12 h 20 min)", line)
+        # And three runs into it, an hour and a half after it began, it was already said.
+        early = self.runs("failure", "failure", "failure", "success", newest="2026-12-14T10:18:52Z")
+        early[2]["created_at"] = "2026-12-14T09:24:25Z"
+        (line,) = self.ask((0, {"workflow_runs": early}),
+                           dt.datetime(2026, 12, 14, 11, 2, tzinfo=dt.timezone.utc))[0]
+        self.assertIn("all 3 runs of to-test-auto-30 since 2026-12-14 09:24Z failed (1 h 37 min)", line)
+
+    def test_a_question_github_does_not_answer_is_silence(self):
+        for answer in ((1, None), (0, None), (0, {}), (0, {"workflow_runs": []}), (0, []), (0, "no"),
+                       (1, {"workflow_runs": self.runs(*["failure"] * 5)}),
+                       (0, {"workflow_runs": [{"conclusion": "failure"}] * 3}),
+                       (0, {"workflow_runs": [{"conclusion": "failure", "id": 1, "created_at": "soon"}] * 3})):
+            with self.subTest(answer=answer):
+                self.assertEqual(self.ask(answer)[0], [])
+        with patch.object(collab, "gh_api_optional", side_effect=OSError("no gh")):
+            self.assertEqual(collab.site_not_publishing(self.NOW), [])
+        with patch.object(collab, "gh_api_optional", side_effect=json.JSONDecodeError("x", "y", 0)):
+            self.assertEqual(collab.site_not_publishing(self.NOW), [])
+
+    def test_the_workflow_it_reads_is_the_one_that_publishes(self):
+        workflow = (Path(collab.__file__).resolve().parents[1] / ".github" / "workflows"
+                    / collab.PUBLISH_WORKFLOW)
+        text = workflow.read_text(encoding="utf-8")
+        self.assertIn("schedule:", text)
+        self.assertIn("beta/publish.sh", text)
 
 
 class NameSetMergeTests(unittest.TestCase):
