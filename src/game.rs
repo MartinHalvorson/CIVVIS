@@ -2603,6 +2603,50 @@ impl QueryCache {
             self.rival_yields.borrow_mut().clear();
         }
     }
+
+    /// Finish a non-wrapping `Action::EndTurn` when nothing visible to other
+    /// seats' city yields changed during `begin_turn(next)`: drop `next`'s
+    /// cities (just ticked), promote `ending`'s still-valid `own_yields` into
+    /// `rival_yields`, and keep every untouched rival's derivations warm.
+    fn finish_end_turn_transition(
+        &self,
+        next: usize,
+        cities: &city_roster::Cities,
+        ending_own_stamp: u64,
+        map_epoch: u64,
+    ) {
+        self.acting.set(self.acting.get().saturating_sub(1));
+        if !self.keeps_rival_yields.get() {
+            return;
+        }
+        if self.rival_yields_epoch.get() != map_epoch {
+            self.own_yields.borrow_mut().clear();
+            self.rival_yields.borrow_mut().clear();
+            self.rival_yields_epoch.set(map_epoch);
+            return;
+        }
+        let mut rival = self.rival_yields.borrow_mut();
+        rival
+            .yields
+            .retain(|cid, _| cities.get(cid).is_some_and(|c| c.owner != next));
+        rival
+            .plans
+            .retain(|cid, _| cities.get(cid).is_some_and(|c| c.owner != next));
+        rival.luxuries.remove(&next);
+        let mut own = self.own_yields.borrow_mut();
+        if self.keeps_own_yields.get() && self.own_yields_stamp.get() == ending_own_stamp {
+            while let Some((cid, ys)) = own.yields.pop_first() {
+                rival.yields.insert(cid, ys);
+            }
+            while let Some((cid, plan)) = own.plans.pop_first() {
+                rival.plans.insert(cid, plan);
+            }
+            while let Some((owner, split)) = own.luxuries.pop_first() {
+                rival.luxuries.insert(owner, split);
+            }
+        }
+        own.clear();
+    }
 }
 
 impl Clone for QueryCache {
