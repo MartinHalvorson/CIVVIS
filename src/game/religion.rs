@@ -100,16 +100,13 @@ impl Game {
         pid: usize,
         effect: impl crate::effect_map::EffectKey,
     ) -> f64 {
-        // The effect index holds every key a belief of any kind declares, so
-        // an effect it lacks is zero for every pantheon, and one it holds
-        // comes back interned: the pantheon's effects are then searched by
-        // integer, not by text.
-        let Some((&effect, _)) = self.rules.effect_index.beliefs.get_key_value(effect) else {
+        let Some(belief) = self.player_pantheon_spec(pid) else {
             return 0.0;
         };
-        self.player_pantheon_spec(pid)
-            .and_then(|belief| belief.effects.get_name(effect))
-            .unwrap_or(0.0)
+        if belief.effects.is_empty() {
+            return 0.0;
+        }
+        effect.in_effects(&belief.effects).unwrap_or(0.0)
     }
 
     /// Total Pressure competing for this city's Citizens, atheists included.
@@ -251,7 +248,11 @@ impl Game {
             .map(|p| p.id)
     }
 
-    fn religion_belief_effect_interned(&self, religion: &str, effect: Name) -> f64 {
+    pub(super) fn religion_belief_effect(
+        &self,
+        religion: &str,
+        effect: impl crate::effect_map::EffectKey,
+    ) -> f64 {
         let Some(founder) = self.religion_founder(religion) else {
             return 0.0;
         };
@@ -259,32 +260,23 @@ impl Game {
         if beliefs.is_empty() {
             return 0.0;
         }
-        beliefs
-            .iter()
-            .filter_map(|belief| {
-                self.rules
-                    .beliefs
-                    .founder
-                    .get(belief)
-                    .or_else(|| self.rules.beliefs.follower.get(belief))
-                    .or_else(|| self.rules.beliefs.enhancer.get(belief))
-                    .or_else(|| self.rules.beliefs.worship.get(belief))
-            })
-            .filter_map(|belief| belief.effects.get_name(effect))
-            .sum()
-    }
-
-    pub(super) fn religion_belief_effect(
-        &self,
-        religion: &str,
-        effect: impl crate::effect_map::EffectKey,
-    ) -> f64 {
-        // See `pantheon_effect`: absent from the index is zero, and present
-        // comes back interned.
-        let Some((&effect, _)) = self.rules.effect_index.beliefs.get_key_value(effect) else {
-            return 0.0;
-        };
-        self.religion_belief_effect_interned(religion, effect)
+        let mut total = 0.0;
+        for belief in beliefs {
+            if let Some(spec) = self
+                .rules
+                .beliefs
+                .founder
+                .get_interned(*belief)
+                .or_else(|| self.rules.beliefs.follower.get_interned(*belief))
+                .or_else(|| self.rules.beliefs.enhancer.get_interned(*belief))
+                .or_else(|| self.rules.beliefs.worship.get_interned(*belief))
+            {
+                if let Some(value) = effect.in_effects(&spec.effects) {
+                    total += value;
+                }
+            }
+        }
+        total
     }
 
     pub(super) fn city_religion_belief_effect(
@@ -295,12 +287,10 @@ impl Game {
         if city.pressure.is_empty() {
             return 0.0;
         }
-        let Some((&effect, _)) = self.rules.effect_index.beliefs.get_key_value(effect) else {
+        let Some(religion) = self.city_religion(city) else {
             return 0.0;
         };
-        self.city_religion(city)
-            .map(|religion| self.religion_belief_effect_interned(religion, effect))
-            .unwrap_or(0.0)
+        self.religion_belief_effect(religion, effect)
     }
 
     /// The map stores religious pressure rather than a separate follower

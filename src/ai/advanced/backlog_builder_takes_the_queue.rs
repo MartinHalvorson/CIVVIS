@@ -202,20 +202,22 @@ impl AdvancedAi {
     /// Builders afield plus cities with a Builder at the head of the queue,
     /// `except` excluded.
     fn backlog_builders_in_hand(g: &Game, pid: usize, except: Option<u32>) -> usize {
+        let builder = crate::name!("builder");
         let afield = g
-            .player_unit_ids(pid)
-            .into_iter()
-            .filter(|uid| g.units[uid].kind == "builder")
+            .units
+            .values()
+            .filter(|unit| unit.owner == pid && unit.kind == builder)
             .count();
         let training = g
-            .player_city_ids(pid)
-            .into_iter()
-            .filter(|cid| Some(*cid) != except)
-            .filter(|cid| {
-                matches!(
-                    g.cities[cid].queue.first(),
-                    Some(Item::Unit { unit }) if *unit == "builder"
-                )
+            .cities
+            .values()
+            .filter(|city| {
+                city.owner == pid
+                    && Some(city.id) != except
+                    && matches!(
+                        city.queue.first(),
+                        Some(Item::Unit { unit }) if *unit == builder
+                    )
             })
             .count();
         afield + training
@@ -224,6 +226,7 @@ impl AdvancedAi {
     /// The Builder `cid` would train for the backlog and how long it takes,
     /// under the backlog gate of `builders-cover-the-worked-backlog`.
     /// `None` with this gene off.
+    #[cfg(test)]
     fn backlog_builder_item(
         &self,
         g: &Game,
@@ -234,6 +237,38 @@ impl AdvancedAi {
         if !self.backlog_builder_takes_the_queue {
             return None;
         }
+        let counts = self.counts(g, pid);
+        let n_cities = g.cities.values().filter(|city| city.owner == pid).count();
+        let builders = Self::backlog_builders_in_hand(g, pid, Some(cid));
+        self.backlog_builder_item_with_counts(
+            g,
+            pid,
+            cid,
+            plan,
+            n_cities,
+            counts.settlers,
+            builders,
+            counts.military,
+            crate::name!("builder"),
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn backlog_builder_item_with_counts(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        plan: &StrategicPlan,
+        n_cities: usize,
+        settlers: usize,
+        builders: usize,
+        military: usize,
+        builder: Name,
+    ) -> Option<(Item, f64)> {
+        if builders >= n_cities {
+            return None;
+        }
         let city = g.cities.get(&cid)?;
         if city.owner != pid
             || plan.threatened_city == Some(cid)
@@ -241,24 +276,10 @@ impl AdvancedAi {
         {
             return None;
         }
-        let counts = self.counts(g, pid);
-        let n_cities = g.player_city_ids(pid).len();
-        let builders = Self::backlog_builders_in_hand(g, pid, Some(cid));
-        let turns = self.base.worked_backlog_claim_turns(
-            g,
-            pid,
-            cid,
-            n_cities,
-            counts.settlers,
-            builders,
-            counts.military,
-        )?;
-        Some((
-            Item::Unit {
-                unit: crate::name!("builder"),
-            },
-            turns,
-        ))
+        let turns = self
+            .base
+            .worked_backlog_claim_turns(g, pid, cid, n_cities, settlers, builders, military)?;
+        Some((Item::Unit { unit: builder }, turns))
     }
 
     /// Whether `item` at the head of `cid` is the Builder this gene claims
@@ -288,7 +309,7 @@ impl AdvancedAi {
         }
         // The gate as `worked_backlog_builder` reads it, with this city's own
         // queued Builder taken back out of the cover and the count.
-        let n_cities = g.player_city_ids(pid).len();
+        let n_cities = g.cities.values().filter(|city| city.owner == pid).count();
         if n_cities < 2 || Self::backlog_builders_in_hand(g, pid, Some(cid)) >= n_cities {
             return false;
         }
@@ -408,9 +429,38 @@ impl AdvancedAi {
         plan: &StrategicPlan,
         exclude: Option<u32>,
     ) -> Option<(f64, u32, Item)> {
-        if !self.backlog_builder_takes_the_queue {
+        if !self.backlog_builder_takes_the_queue
+            || !self.base.builders_cover_the_worked_backlog
+            || self.base.minor
+            || self.base.barb
+        {
             return None;
         }
+        let city_ids = g.player_city_ids(pid);
+        let n_cities = city_ids.len();
+        if n_cities < 2 {
+            return None;
+        }
+        let builder_name = crate::name!("builder");
+        let afield_builders = g
+            .units
+            .values()
+            .filter(|unit| unit.owner == pid && unit.kind == builder_name)
+            .count();
+        let training_builders = city_ids
+            .iter()
+            .filter(|cid| {
+                matches!(
+                    g.cities[cid].queue.first(),
+                    Some(Item::Unit { unit }) if *unit == builder_name
+                )
+            })
+            .count();
+        let total_builders = afield_builders + training_builders;
+        if total_builders > n_cities {
+            return None;
+        }
+        let counts = self.counts(g, pid);
         let at_major_war = g.players.iter().any(|other| {
             other.id != pid
                 && other.alive
@@ -432,7 +482,7 @@ impl AdvancedAi {
         // and nothing below can write to the board while it lives.
         let _memo = g.query_memo();
         let mut best: Option<(f64, u32, Item)> = None;
-        for cid in g.player_city_ids(pid) {
+        for cid in city_ids {
             // `rear-cities-grow-through-the-war-hold`: under the war's hold,
             // only a rear city. Always open while the gene is off.
             if !self.claim_open_behind_the_front(cid) {
@@ -441,7 +491,22 @@ impl AdvancedAi {
             if exclude == Some(cid) {
                 continue;
             }
-            let Some((builder, turns)) = self.backlog_builder_item(g, pid, cid, plan) else {
+            let own_queued = usize::from(matches!(
+                g.cities[&cid].queue.first(),
+                Some(Item::Unit { unit }) if *unit == builder_name
+            ));
+            let builders = total_builders - own_queued;
+            let Some((builder, turns)) = self.backlog_builder_item_with_counts(
+                g,
+                pid,
+                cid,
+                plan,
+                n_cities,
+                counts.settlers,
+                builders,
+                counts.military,
+                builder_name,
+            ) else {
                 continue;
             };
             if self.early_settler_floor_holds(g, pid, cid, plan) {
@@ -492,14 +557,34 @@ impl AdvancedAi {
     }
 
     pub(super) fn claim_backlog_builder(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
-        let best = self.backlog_builder_claim_candidate(g, pid, plan, None);
+        let wants_decision = self.journal().wants(crate::reasoning::Level::Decision);
+        let wants_detail = self.journal().wants(crate::reasoning::Level::Detail);
+        let (best, journal_counts) = {
+            let _memo = g.query_memo();
+            let best = self.backlog_builder_claim_candidate(g, pid, plan, None);
+            let journal_counts = if best.is_some() && (wants_decision || wants_detail) {
+                Some((
+                    BasicAi::unimproved_worked_tiles(g, pid),
+                    BasicAi::builder_charge_cover(g, pid),
+                ))
+            } else {
+                None
+            };
+            (best, journal_counts)
+        };
         let Some((turns, cid, builder)) = best else {
             return;
         };
-        let head = g.cities[&cid].queue.first().cloned();
-        let name = g.cities[&cid].name.clone();
-        let backlog = BasicAi::unimproved_worked_tiles(g, pid);
-        let cover = BasicAi::builder_charge_cover(g, pid);
+        let head = if wants_decision {
+            g.cities[&cid].queue.first().cloned()
+        } else {
+            None
+        };
+        let name = if wants_decision || wants_detail {
+            g.cities[&cid].name.clone()
+        } else {
+            String::new()
+        };
         if g.apply(
             pid,
             &Action::Produce {
@@ -509,19 +594,23 @@ impl AdvancedAi {
         )
         .is_ok()
         {
-            think!(self.journal(), Economy, Decision,
-                   "{name} trains a Builder for the worked backlog";
-                   "backlog-builder-takes-the-queue: {backlog} worked tiles unimproved against \
-                    {cover} charges, {turns:.1} turns, ahead of {}",
-                   head.map_or_else(|| "an idle queue".to_string(), |item| format!(
-                       "{} (it keeps its progress)", Self::plain_item(&item))));
-            if let Some(note) = self.base.production_tile_quota_note(g, pid) {
-                think!(self.journal(), Economy, Detail,
-                       "{name}'s Builder answers the production ground"; "{note}");
-            }
-            if let Some(note) = self.worked_backlog_first_note(backlog, cover) {
-                think!(self.journal(), Economy, Detail,
-                       "{name}'s Builder answers the whole worked backlog"; "{note}");
+            if let Some((backlog, cover)) = journal_counts {
+                think!(self.journal(), Economy, Decision,
+                       "{name} trains a Builder for the worked backlog";
+                       "backlog-builder-takes-the-queue: {backlog} worked tiles unimproved against \
+                        {cover} charges, {turns:.1} turns, ahead of {}",
+                       head.map_or_else(|| "an idle queue".to_string(), |item| format!(
+                           "{} (it keeps its progress)", Self::plain_item(&item))));
+                if wants_detail {
+                    if let Some(note) = self.base.production_tile_quota_note(g, pid) {
+                        think!(self.journal(), Economy, Detail,
+                               "{name}'s Builder answers the production ground"; "{note}");
+                    }
+                    if let Some(note) = self.worked_backlog_first_note(backlog, cover) {
+                        think!(self.journal(), Economy, Detail,
+                               "{name}'s Builder answers the whole worked backlog"; "{note}");
+                    }
+                }
             }
         }
     }
