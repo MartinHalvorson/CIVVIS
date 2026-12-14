@@ -109,8 +109,8 @@ fn a_lab_and_factory_city_is_credited_where_the_stock_read_pays_nothing() {
     let credited = credit(&ai, &g, first, "oil_power_plant");
     assert_eq!(credited.science, 5.0, "the Lab's powered half");
     assert_eq!(
-        credited.production, 0.0,
-        "a Factory is regional, so its powered half is left out, as in the stock read"
+        credited.production, 6.0,
+        "first's Factory radiates +3 powered Production to both cities in range"
     );
 }
 
@@ -265,4 +265,42 @@ fn a_diplomacy_seat_keeps_its_refusal_of_fossil_power() {
     stock(&mut g, "oil", 60.0);
     ai.retarget(VictoryTarget::Diplomacy);
     assert_eq!(credit(&ai, &g, first, "oil_power_plant"), Yields::default());
+}
+
+#[test]
+fn coal_power_plant_prices_industrial_zone_adjacency_production() {
+    let (mut g, _, first, _) = board();
+    let iz_pos = g
+        .city_district_family_position(&g.cities[&first], crate::name!("industrial_zone"))
+        .expect("fixture IZ");
+    let adj_neighbors = g.map.neighbors(iz_pos);
+    // Place mines/aqueduct/dam-like improvements around the IZ to guarantee positive adjacency.
+    for pos in adj_neighbors.iter().take(2) {
+        if g.city_at(*pos).is_none() {
+            if let Some(tile) = g.map.tiles.get_mut(pos) {
+                if tile.district.is_none() {
+                    tile.terrain = crate::name!("plains");
+                    tile.hills = true;
+                    tile.feature = None;
+                    tile.improvement = Some(crate::name!("mine"));
+                }
+            }
+        }
+    }
+    let placed = g.map.tiles[&iz_pos]
+        .district
+        .unwrap_or(crate::name!("industrial_zone"));
+    let expected_adj = (g.district_yields(placed, iz_pos).production
+        - g.rules.districts[placed].yields.production)
+        .max(0.0);
+    assert!(
+        expected_adj > 0.0,
+        "fixture IZ should have positive adjacency"
+    );
+    let priced = AdvancedAi::building_adjacency_yields(
+        &g,
+        &g.cities[&first],
+        &g.rules.buildings["coal_power_plant"],
+    );
+    assert_eq!(priced.production, expected_adj);
 }

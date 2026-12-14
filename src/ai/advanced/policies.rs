@@ -539,7 +539,8 @@ impl AdvancedAi {
                     Some(Item::Unit { unit }) if unit == "builder"
                 )
             });
-            let expansion_active = settler_queued || city_ids.len() + settlers < city_goal;
+            let expansion_active = settler_queued
+                || (!self.settler_card_needs_a_settler && city_ids.len() + settlers < city_goal);
             // `colonization-earns-its-slot`: an expansion phase with no
             // Settler worth half Urban Planning's yield in production leaves
             // the slot to Urban Planning this turn.
@@ -976,6 +977,16 @@ impl AdvancedAi {
             think!(self.journal(), Policies, Detail, "Rationalism waits";
                    "no active Campus building in a city of 15 Population or with 4 base Campus adjacency");
         }
+        // `settler-card-needs-a-settler`: drop dead Expropriation/Colonization
+        // when no city is training a Settler (e.g. after Urban Planning
+        // obsoletes or under an Expansion strategy fallback).
+        self.defer_idle_settler_cards(
+            g,
+            pid,
+            &city_ids,
+            &mut desired,
+            &mut unproductive_economic_cards,
+        );
         let craftsmen_production = if desired.contains(&"logistics") {
             self.domination_craftsmen_production(g, pid, &city_ids, at_major_war)
         } else {
