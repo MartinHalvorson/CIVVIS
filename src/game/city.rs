@@ -3399,14 +3399,13 @@ impl Game {
                     .rules
                     .improvements
                     .get_interned(current)
-                    .is_some_and(|spec| spec.resources.iter().any(|r| *r == resource));
+                    .is_some_and(|spec| spec.resources.contains(&resource));
             (deposit.class == "strategic" && !connected_by_current)
                 .then_some((resource, deposit.improvement.as_str()))
         });
         let connects_strategic = |candidate: Name, spec: &crate::rules::ImprovementSpec| {
             replaceable_deposit.is_some_and(|(resource, deposit_improvement)| {
-                deposit_improvement == candidate.as_str()
-                    || spec.resources.iter().any(|r| *r == resource)
+                deposit_improvement == candidate.as_str() || spec.resources.contains(&resource)
             })
         };
         // Only a park may enclose a natural wonder. On improved ground
@@ -3503,9 +3502,7 @@ impl Game {
                         .is_some_and(|civic| self.players[pid].civics.contains(civic))
             });
             let resource_route = visible_resource.is_some_and(|resource| {
-                spec.resources
-                    .iter()
-                    .any(|candidate| *candidate == resource)
+                spec.resources.contains(&resource)
                     || self.rules.resources[resource].improvement == *name
             });
             let unrestricted =
@@ -3574,12 +3571,7 @@ impl Game {
             match visible_resource {
                 Some(resource) => {
                     let stock_improvement = &self.rules.resources[resource].improvement;
-                    if !spec
-                        .resources
-                        .iter()
-                        .any(|candidate| *candidate == resource)
-                        && stock_improvement != name
-                    {
+                    if !spec.resources.contains(&resource) && stock_improvement != name {
                         continue;
                     }
                 }
