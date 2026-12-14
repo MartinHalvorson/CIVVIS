@@ -225,3 +225,129 @@ fn warrior_monks_require_the_belief_and_temple_and_use_faith() {
     assert_eq!(monk.religion.as_deref(), Some("Home Faith"));
     assert_eq!(game.players[0].faith, 800.0);
 }
+
+#[test]
+fn religious_units_scale_per_copy_and_round_down_to_five() {
+    use crate::setup::GameSpeed;
+
+    let (mut game, city) = founded_two_cities();
+    enable_faith_purchase(&mut game, city);
+    game.cities
+        .get_mut(&city)
+        .unwrap()
+        .buildings
+        .push(crate::name!("temple"));
+    game.players[0].civics.insert(crate::name!("theology"));
+    game.players[0].religion = Some("Home Faith".to_string());
+    game.players[0].counters.insert("inquisition".into(), 1);
+    game.cities
+        .get_mut(&city)
+        .unwrap()
+        .pressure
+        .insert("Home Faith".to_string(), 1_000.0);
+
+    // Online speed (`0.5x`), floored before x2 Faith and rounded down to 5:
+    // matches live Online quotes (Missionary 70/80/.../110, Apostle 200/.../240,
+    // Inquisitor 70/.../90, Guru 120).
+    game.game_speed = GameSpeed::Online;
+    let online_cases: &[(&str, &[f64])] = &[
+        ("missionary", &[70.0, 80.0, 85.0, 90.0, 95.0, 100.0, 110.0]),
+        ("apostle", &[200.0, 210.0, 230.0, 240.0, 260.0]),
+        ("inquisitor", &[70.0, 80.0, 85.0, 90.0]),
+        ("guru", &[120.0, 130.0, 140.0, 155.0]),
+    ];
+    for &(unit, expected) in online_cases {
+        for (copies, &price) in expected.iter().enumerate() {
+            game.players[0]
+                .counters
+                .insert(format!("trained:{unit}"), copies as i64);
+            assert_eq!(
+                game.unit_purchase_cost(0, city, unit, "faith"),
+                Some(price),
+                "online {unit} copy #{copies}"
+            );
+        }
+    }
+
+    // Standard speed (`1.0x`):
+    game.game_speed = GameSpeed::Standard;
+    let standard_cases: &[(&str, &[f64])] = &[
+        ("missionary", &[150.0, 160.0, 170.0, 185.0]),
+        ("apostle", &[400.0, 430.0, 460.0, 490.0]),
+        ("inquisitor", &[150.0, 160.0, 170.0, 185.0]),
+        ("guru", &[240.0, 260.0, 285.0, 310.0]),
+    ];
+    for &(unit, expected) in standard_cases {
+        for (copies, &price) in expected.iter().enumerate() {
+            game.players[0]
+                .counters
+                .insert(format!("trained:{unit}"), copies as i64);
+            assert_eq!(
+                game.unit_purchase_cost(0, city, unit, "faith"),
+                Some(price),
+                "standard {unit} copy #{copies}"
+            );
+        }
+    }
+
+    // Buying an Apostle debits the exact quote and bumps the next Apostle's price.
+    game.game_speed = GameSpeed::Online;
+    game.players[0].counters.remove("trained:apostle");
+    game.players[0].faith = 500.0;
+    assert_eq!(game.unit_purchase_cost(0, city, "apostle", "faith"), Some(200.0));
+    game.apply(
+        0,
+        &Action::Buy {
+            city,
+            unit: crate::name!("apostle"),
+            formation: 0,
+            currency: "faith".to_string(),
+        },
+    )
+    .expect("first apostle purchase");
+    assert_eq!(game.players[0].faith, 300.0);
+    assert_eq!(game.unit_purchase_cost(0, city, "apostle", "faith"), Some(210.0));
+    game.apply(
+        0,
+        &Action::Buy {
+            city,
+            unit: crate::name!("apostle"),
+            formation: 0,
+            currency: "faith".to_string(),
+        },
+    )
+    .expect("second apostle purchase");
+    assert_eq!(game.players[0].faith, 90.0);
+    assert_eq!(game.unit_purchase_cost(0, city, "apostle", "faith"), Some(230.0));
+}
+
+#[test]
+fn holy_order_discounts_only_missionaries_and_apostles() {
+    use crate::setup::GameSpeed;
+
+    let (mut game, city) = founded_two_cities();
+    enable_faith_purchase(&mut game, city);
+    game.cities
+        .get_mut(&city)
+        .unwrap()
+        .buildings
+        .push(crate::name!("temple"));
+    game.players[0].civics.insert(crate::name!("theology"));
+    game.players[0].religion = Some("Home Faith".to_string());
+    game.players[0].religion_beliefs = vec!["holy_order".into()];
+    game.players[0].counters.insert("inquisition".into(), 1);
+    game.cities
+        .get_mut(&city)
+        .unwrap()
+        .pressure
+        .insert("Home Faith".to_string(), 1_000.0);
+    game.game_speed = GameSpeed::Online;
+
+    // Missionary: floor(75 * 0.5) = 37 -> 37 * 2 * 0.70 = 51.8 -> 50.
+    assert_eq!(game.unit_purchase_cost(0, city, "missionary", "faith"), Some(50.0));
+    // Apostle: floor(200 * 0.5) = 100 -> 100 * 2 * 0.70 = 140 -> 140.
+    assert_eq!(game.unit_purchase_cost(0, city, "apostle", "faith"), Some(140.0));
+    // Inquisitor and Guru are unaffected by Holy Order.
+    assert_eq!(game.unit_purchase_cost(0, city, "inquisitor", "faith"), Some(70.0));
+    assert_eq!(game.unit_purchase_cost(0, city, "guru", "faith"), Some(120.0));
+}

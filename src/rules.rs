@@ -628,6 +628,16 @@ pub struct UnitSpec {
     /// and the Nuclear Submarine (`Base/Assets/Gameplay/Data/Units.xml`).
     #[serde(default)]
     pub wmd_capable: bool,
+    /// `Units.CostProgressionParam1` when `CostProgressionModel` is
+    /// `COST_PROGRESSION_PREVIOUS_COPIES`: flat Standard-speed Production step
+    /// added per prior copy trained or purchased by the player.
+    #[serde(default)]
+    pub cost_per_copy: f64,
+    /// `Units.CostProgressionParam1` when `CostProgressionModel` is
+    /// `COST_PROGRESSION_GAME_PROGRESS`: maximum percentage of base cost at
+    /// 100% leading-tree progress (400 for Trader and Lahore Nihang).
+    #[serde(default)]
+    pub cost_progression_max_pct: f64,
 }
 
 impl UnitSpec {

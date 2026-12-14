@@ -666,7 +666,8 @@ fn democracy_discounts_gold_unit_building_and_district_purchases() {
     let warrior = Item::Unit {
         unit: crate::name!("warrior"),
     };
-    let unit_cost = game.item_cost_for(0, &warrior) * 4.0 * 0.85;
+    // 40 * 4 * 0.85 = 136, rounded down to PURCHASE_DIVISOR = 5 -> 135.
+    let unit_cost = ((game.item_cost_for(0, &warrior) * 4.0 * 0.85) / 5.0 + 1e-9).floor() * 5.0;
     let gold_before = game.players[0].gold;
     game.do_buy(0, city, "warrior", "gold").unwrap();
     assert!((gold_before - game.players[0].gold - unit_cost).abs() < 1e-9);

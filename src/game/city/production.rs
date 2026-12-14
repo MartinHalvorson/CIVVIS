@@ -62,41 +62,68 @@ impl Game {
         }
     }
 
+    /// Number of prior copies counted by `COST_PROGRESSION_PREVIOUS_COPIES`
+    /// for `unit`. Spies use `previous_spies` (covering the Intelligence
+    /// Agency grant and older saves); Naturalists and Rock Bands also check
+    /// their legacy `purchased:*` counters for save/test compatibility.
+    pub(in crate::game) fn previous_unit_copies(&self, pid: usize, unit: &str) -> i64 {
+        if unit == "spy" {
+            return self.previous_spies(pid);
+        }
+        let counters = &self.players[pid].counters;
+        let copies = match unit {
+            "settler" => counters.get("trained:settler").copied().unwrap_or(0),
+            "builder" => counters.get("trained:builder").copied().unwrap_or(0),
+            "missionary" => counters.get("trained:missionary").copied().unwrap_or(0),
+            "apostle" => counters.get("trained:apostle").copied().unwrap_or(0),
+            "inquisitor" => counters.get("trained:inquisitor").copied().unwrap_or(0),
+            "guru" => counters.get("trained:guru").copied().unwrap_or(0),
+            "naturalist" => counters
+                .get("trained:naturalist")
+                .copied()
+                .unwrap_or(0)
+                .max(counters.get("purchased:naturalist").copied().unwrap_or(0)),
+            "rock_band" => counters
+                .get("trained:rock_band")
+                .copied()
+                .unwrap_or(0)
+                .max(counters.get("purchased:rock_band").copied().unwrap_or(0)),
+            other => counters
+                .get(&format!("trained:{other}"))
+                .copied()
+                .unwrap_or(0),
+        };
+        copies.max(0)
+    }
+
     pub fn item_cost_for(&self, pid: usize, item: &Item) -> f64 {
         let standard = self.base_item_cost(item);
         match item {
-            // Units.CostProgressionModel = COST_PROGRESSION_GAME_PROGRESS,
-            // Param1 = 400 for UNIT_TRADER and UNIT_LAHORE_NIHANG. Their
-            // price runs from 1x to 4x as the leading tree advances.
-            Item::Unit { unit } if matches!(unit.as_str(), "trader" | "nihang") => {
-                let percent = (100.0 * self.game_progress_ratio(pid)).round();
-                let progressed = (standard * (100.0 + 3.0 * percent) / 100.0).floor();
-                self.game_speed.scale(progressed).floor()
+            Item::Unit { unit } => {
+                let spec = &self.rules.units[unit];
+                if spec.cost_progression_max_pct > 0.0 {
+                    // Units.CostProgressionModel = COST_PROGRESSION_GAME_PROGRESS,
+                    // Param1 = 400 for UNIT_TRADER and UNIT_LAHORE_NIHANG. Their
+                    // price runs from 1x to 4x as the leading tree advances.
+                    let percent = (100.0 * self.game_progress_ratio(pid)).round();
+                    let progressed = (standard
+                        * (100.0 + (spec.cost_progression_max_pct / 100.0 - 1.0) * percent)
+                        / 100.0)
+                        .floor();
+                    self.game_speed.scale(progressed).floor()
+                } else if spec.cost_per_copy > 0.0 {
+                    // Units.CostProgressionModel = COST_PROGRESSION_PREVIOUS_COPIES:
+                    // Settler (+30), Builder (+4), Spy (+75), Missionary (+6),
+                    // Apostle (+15), Inquisitor (+6), Guru (+12), Naturalist (+50),
+                    // Rock Band (+50).
+                    let copies = self.previous_unit_copies(pid, unit.as_str());
+                    self.game_speed
+                        .scale(standard + spec.cost_per_copy * copies as f64)
+                        .floor()
+                } else {
+                    self.game_speed.scale(standard).floor()
+                }
             }
-            Item::Unit { unit } if unit == "settler" => self.game_speed.scale(
-                standard
-                    + 30.0
-                        * self.players[pid]
-                            .counters
-                            .get("trained:settler")
-                            .copied()
-                            .unwrap_or(0) as f64,
-            ),
-            Item::Unit { unit } if unit == "builder" => self.game_speed.scale(
-                standard
-                    + 4.0
-                        * self.players[pid]
-                            .counters
-                            .get("trained:builder")
-                            .copied()
-                            .unwrap_or(0) as f64,
-            ),
-            // UNIT_SPY, COST_PROGRESSION_PREVIOUS_COPIES, Param1 = 75.
-            // Online quotes alternate a 38 and a 37 Production increase.
-            Item::Unit { unit } if unit == "spy" => self
-                .game_speed
-                .scale(standard + 75.0 * self.previous_spies(pid) as f64)
-                .floor(),
             Item::Project { project } => {
                 // `GameOptions::ai_space_project_cost_pct`: 1 unless set.
                 let standard = standard * self.space_project_cost_scale(pid, project.as_str());

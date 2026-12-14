@@ -340,9 +340,12 @@ fn theocracy_faith_purchase_quote_applies_its_discount_once() {
             unit: crate::name!("warrior"),
         },
     );
+    // 40 * 2 * 0.85 = 68, rounded down to PURCHASE_DIVISOR = 5 -> 65.
+    let expected = ((base * 2.0 * 0.85) / 5.0 + 1e-9).floor() * 5.0;
+    assert_eq!(expected, 65.0);
     assert_eq!(
         game.unit_purchase_cost(0, city, "warrior", "faith"),
-        Some(base * 2.0 * 0.85)
+        Some(expected)
     );
 }
 
