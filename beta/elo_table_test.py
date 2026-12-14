@@ -98,7 +98,7 @@ def rated(elo: float, margin: float, games: int, wins: int, **more) -> dict:
     return {"elo": elo, "margin": margin, "games": games, "wins": wins, "bound": "", **more}
 
 
-def elo_record(ledger: bool = True, no_diplo: bool = True) -> dict:
+def elo_record(ledger: bool = True, no_diplo: bool = True, dev_first: bool = False) -> dict:
     """ELO Rankings' record (`beta/elo_page.py`) as the table reads it.
 
     The four-player fits the ratings began with, the record itself (every
@@ -137,7 +137,7 @@ def elo_record(ledger: bool = True, no_diplo: bool = True) -> dict:
     record = four(holy=1547, jack=1155, deity=1955)
     record["off"] = four(holy=1543, jack=1191, deity=1940)
     record["setups"] = {
-        "continents6_no_diplo": six(holy=1837, jack=1351, deity=1830, king=1064, dev=1100, seats=[
+        "continents6_no_diplo": six(holy=1837, jack=1351, deity=1830, king=1064, dev=2000 if dev_first else 1100, seats=[
             {"id": "holy", "name": "HolyRoller", "tilt": "Religion", "now": rated(1700, 110, 25, 6), "levels": [[8, 20, 3], [5, 5, 3]]}]),
         "continents6": six(holy=1920, jack=1412, deity=1402, king=978, dev=1210, seats=[
             {"id": "holy", "name": "HolyRoller", "tilt": "Religion", "now": rated(1500, 120, 15, 5), "levels": [[8, 15, 5]]},
@@ -175,13 +175,16 @@ def elo_record(ledger: bool = True, no_diplo: bool = True) -> dict:
             # 54, HolyRoller closing the game out.
             "boosted": [{"id": "holy", "name": "HolyRoller", "tilt": "Religion", "cheat": 2, **rated(1900, 260, 6, 5), "levels": [[8, 6, 5]]}],
             "mods": [{"id": "real-strategy", "name": "Real Strategy v2.3.1", "level": 8, **rated(1460, 300, 8, 1)},
-                     {"id": "rhai", "name": "RHAI v3.2.8", "level": 4, **rated(1080, 240, 9, 6)}],
-            "people": [{"name": "dev", **rated(1330, 280, 4, 2), "levels": [[8, 4, 2]]}],
-            "centaurs": [{"person": "dev", "turn": 54, "id": "holy", "name": "HolyRoller", "tilt": "Religion", **rated(1650, 290, 3, 2, bound="lower"), "levels": [[8, 3, 2]]}]},
+                     {"id": "rhai", "name": "RHAI v3.2.8", "level": 4, **rated(1080, 240, 9, 6)},
+                     *([{"id": "ai-plus", "name": "AI+ (2019-03-15)", "level": 4, **rated(950, 240, 9, 4)}] if dev_first else [])],
+            "people": [{"name": "dev", **rated(1950 if dev_first else 1330, 280, 4, 2), "levels": [[8, 4, 2]]}],
+            "centaurs": [{"person": "dev", "turn": 54, "id": "holy", "name": "HolyRoller", "tilt": "Religion",
+                          **rated(1750 if dev_first else 1650, 290, 3, 2, bound="lower"), "levels": [[8, 3, 2]]}]},
         "continents6": {"days": 30, "games": 100, "rated": 100, "rivals": 5, "to": "2026-11-27T10:00:00Z", "baseline": 4,
             "levels": [{"level": 8, "name": "Deity", **rated(1470, 165, 90, 25)}, prince],
             "agents": [{"id": "moonshot", "name": "MoonshotMaven", "tilt": "Science", **rated(1590, 160, 260, 20), "levels": [[8, 250, 15], [4, 10, 5]]},
-                       {"id": "holy", "name": "HolyRoller", "tilt": "Religion", **rated(1570, 170, 40, 15), "levels": [[8, 40, 10]]}]},
+                       {"id": "holy", "name": "HolyRoller", "tilt": "Religion", **rated(1570, 170, 40, 15), "levels": [[8, 40, 10]]}],
+            **({"people": [{"name": "dev", **rated(1400, 280, 4, 2), "levels": [[8, 4, 2]]}]} if dev_first else {})},
         "continents6_no_diplo_religion": {"days": 30, "games": 22, "rated": 0, "rivals": 5, "to": "2026-11-27T09:00:00Z", "baseline": 4,
                                           "levels": [], "agents": []},
         "pangaea2_domination": {"days": 30, "games": 50, "rated": 50, "rivals": 1, "to": "2026-11-27T11:00:00Z", "baseline": 4,
@@ -331,10 +334,9 @@ class Copies(unittest.TestCase):
         for selector in selectors:
             for one in selector.split(","):
                 self.assertTrue(one.strip().startswith(".elo-table"), one)
-        # Each kind its colour ("we can highlight dev blue, civvis gold, and
-        # firaxis red in the elo table", with CIVVIS AI warmed to a richer
-        # goldish tint on 2026-12-13), with a key.
-        for kind, ink in (("agent", "#f0be40 24%"), ("level", "#e5534b 15%"), ("person", "var(--accent) 16%")):
+        # Each kind its colour (operator 2026-12-14: CIVVIS AI light blue,
+        # original Firaxis AI pale gold, Dev accent blue), with a key.
+        for kind, ink in (("agent", "#74cbff 28%"), ("level", "#f0be40 24%"), ("person", "var(--accent) 16%")):
             self.assertIn(f".elo-table tbody tr.is-{kind} {{ --elo-ink: color-mix(in srgb, {ink}, transparent); }}", RULES)
         self.assertIn(".elo-table tbody tr { height: 34px; background: var(--elo-ink, transparent); }", RULES)
         self.assertIn('<p class="elo-kinds"><span class="elo-kind is-agent">CIVVIS AI</span>'
@@ -525,7 +527,8 @@ class Drawn(unittest.TestCase):
         cls.chrome = None
         cls.pages = {}
         for name, page in PAGES.items():
-            for kind, record in (("full", elo_record()), ("bare", elo_record(ledger=False)), ("early", elo_record(no_diplo=False))):
+            for kind, record in (("full", elo_record()), ("bare", elo_record(ledger=False)),
+                                 ("early", elo_record(no_diplo=False)), ("dev_first", elo_record(dev_first=True))):
                 path = cls.stage / f"{name}-{kind}.html"
                 path.write_text(elo_page.fill(page, record), encoding="utf-8")
                 cls.pages[name, kind] = path.as_uri()
@@ -930,7 +933,7 @@ class Drawn(unittest.TestCase):
         # number to a reader who is read the page.
         self.assertEqual(read["stars"], ["0"] * 9)
         # Gold, silver and bronze medals mark ranks 1, 2, 3 on the scoreboard,
-        # and CIVVIS AI rows carry a noticeably goldish tint and warm gold name.
+        # and CIVVIS AI rows carry a light blue tint and luminous light blue name.
         medals = self.dev.evaluate("""[...document.querySelectorAll('.fair-elo tbody tr')].map(row => {
           const m = row.cells[0].querySelector('.fair-elo-medal');
           return m ? [m.className, m.textContent, row.cells[0].title] : null;
@@ -945,7 +948,7 @@ class Drawn(unittest.TestCase):
           const row = document.querySelector('.fair-elo tbody tr.is-agent');
           return [getComputedStyle(row.cells[3]).backgroundColor, getComputedStyle(row.cells[1]).color];
         })()""")
-        self.assertEqual(agent_style[1], "rgb(246, 220, 138)")
+        self.assertEqual(agent_style[1], "rgb(191, 233, 255)")
         self.assertNotIn(agent_style[0], ("rgba(0, 0, 0, 0)", "transparent"))
         self.assertEqual(len(read["none"]), 1)
         said, ink = read["none"][0].split(" ", 1)
@@ -1356,6 +1359,105 @@ class Drawn(unittest.TestCase):
         self.assertIn("linear-gradient", after["under"], moved)
         self.assertEqual(moved["back"], {"at": 0, "scrolled": False}, moved)
         self.assertFalse(moved["wide"], moved)
+        self.assertEqual(self.dev.console, [])
+
+    def test_dev_gets_no_medal_when_first_and_gold_goes_to_first_ai_model(self):
+        # Operator 2026-12-14: "no medal for dev ranking if dev is first. give
+        # gold to the first ai model". When Dev sits first on either table, Dev
+        # carries a faint dash and no medal, and Gold/Silver/Bronze start at the
+        # first AI model; when Dev is not first, the podium stays 1, 2, 3.
+        read_fair_medals = """[...document.querySelectorAll('.fair-elo tbody tr')].map(row => {
+          const cell = row.cells[0], m = cell.querySelector('.fair-elo-medal');
+          return [row.className, row.cells[1].textContent.trim(), cell.textContent.trim(),
+            m ? m.className : null, cell.title];
+        })"""
+        for page in BOARDS:
+            self.scored("dev_first", 1280, page)
+            self.assertEqual(self.dev.evaluate(read_fair_medals)[:5], [
+                ["is-person", "Dev", self.DASH, None, "No medal while first; gold goes to the first AI model"],
+                ["is-agent", "HolyRollerReligion", "1", "fair-elo-medal is-gold", "Gold medal"],
+                ["is-agent", "MoonshotMavenScience", "2", "fair-elo-medal is-silver", "Silver medal"],
+                ["is-mod", "RHAI v3.2.8Lv 4 Prince", "3", "fair-elo-medal is-bronze", "Bronze medal"],
+                ["is-level", "Firaxis AILv 4 Prince", "4", None, ""],
+            ], page)
+        # With Cheating checked on Home, Dev still leads unmedaled and the top
+        # three AI models (including Firaxis AI Deity) receive Gold, Silver, Bronze.
+        self.scored("dev_first", 1280, "home")
+        self.dev.evaluate("document.querySelector('[data-fair-check=cheat]').click()")
+        self.assertEqual(self.dev.evaluate(read_fair_medals)[:5], [
+            ["is-person", "Dev", self.DASH, None, "No medal while first; gold goes to the first AI model"],
+            ["is-agent", "HolyRollerReligion", "1", "fair-elo-medal is-gold", "Gold medal"],
+            ["is-level", "Firaxis AILv 8 Deity", "2", "fair-elo-medal is-silver", "Silver medal"],
+            ["is-agent", "HolyRollerReligion", "3", "fair-elo-medal is-bronze", "Bronze medal"],
+            ["is-agent", "MoonshotMavenScience", "4", None, ""],
+        ])
+        self.dev.evaluate("document.querySelector('[data-fair-check=cheat]').click()")
+        # With Include centaur games checked and a centaur sitting between Dev
+        # and HolyRoller, Gold still skips to the first AI model.
+        self.dev.evaluate("document.querySelector('[data-fair-check=centaur]').click()")
+        self.assertEqual(self.dev.evaluate(read_fair_medals)[:6], [
+            ["is-person", "Dev", self.DASH, None, "No medal while first; gold goes to the first AI model"],
+            ["is-centaur", "dev-54-holyrollerReligion", self.DASH, None, "No medal before the first AI model"],
+            ["is-agent", "HolyRollerReligion", "1", "fair-elo-medal is-gold", "Gold medal"],
+            ["is-agent", "MoonshotMavenScience", "2", "fair-elo-medal is-silver", "Silver medal"],
+            ["is-mod", "RHAI v3.2.8Lv 4 Prince", "3", "fair-elo-medal is-bronze", "Bronze medal"],
+            ["is-level", "Firaxis AILv 4 Prince", "4", None, ""],
+        ])
+        self.dev.evaluate("document.querySelector('[data-fair-check=centaur]').click()")
+        # Sorting by a column where Dev is not first keeps normal 1, 2, 3 medals.
+        self.dev.evaluate("document.querySelector('[data-fair-col=continents6] button').click()")
+        self.assertEqual(self.dev.evaluate(read_fair_medals)[:4], [
+            ["is-agent", "MoonshotMavenScience", "1", "fair-elo-medal is-gold", "Gold medal"],
+            ["is-agent", "HolyRollerReligion", "2", "fair-elo-medal is-silver", "Silver medal"],
+            ["is-person", "Dev", "3", "fair-elo-medal is-bronze", "Bronze medal"],
+            ["is-level", "Firaxis AILv 4 Prince", "4", None, ""],
+        ])
+        # The ELO Rankings table follows the exact same rule when Dev is first.
+        self.drawn("elo", "dev_first")
+        elo_medals = self.dev.evaluate("""[...document.querySelectorAll('.elo-table tbody tr')].map(row => {
+          const cell = row.children[0], m = cell.querySelector('.elo-medal');
+          return [row.className, row.children[1].firstChild.textContent.trim(), cell.textContent.trim(),
+            m ? m.className : null, cell.title];
+        })""")
+        self.assertEqual(elo_medals[:5], [
+            ["is-person", "dev", self.DASH, None, "No medal while first; gold goes to the first AI model"],
+            ["is-agent", "HolyRoller", "1", "elo-medal is-gold", "Gold medal"],
+            ["is-level", "Lv 8 Deity", "2", "elo-medal is-silver", "Silver medal"],
+            ["is-agent", "JackOfAllTrades", "3", "elo-medal is-bronze", "Bronze medal"],
+            ["is-level", "Lv 5 King", "4", None, ""],
+        ])
+        # Operator 2026-12-14 row colour scheme on the scoreboard: CIVVIS AI
+        # light blue, original Firaxis AI pale gold, RHAI (v3 & v5) purple,
+        # Real Strategy green, and AI+ orange — each with distinct ink and
+        # harmonious name colour.
+        self.scored("dev_first", 1280, "home")
+        palette = self.dev.evaluate("""(() => {
+          const pick = sel => {
+            const row = document.querySelector('.fair-elo tbody ' + sel);
+            return [getComputedStyle(row.cells[3]).backgroundColor, getComputedStyle(row.cells[1]).color];
+          };
+          return {
+            agent: pick('tr.is-agent'),
+            level: pick('tr.is-level'),
+            rhai: pick('tr.is-mod[data-mod="rhai"]'),
+            rhai5: pick('tr.is-mod[data-mod="rhai-5"]'),
+            real_strategy: pick('tr.is-mod[data-mod="real-strategy"]'),
+            ai_plus: pick('tr.is-mod[data-mod="ai-plus"]'),
+          };
+        })()""")
+        self.assertEqual({k: v[1] for k, v in palette.items()}, {
+            "agent": "rgb(191, 233, 255)",
+            "level": "rgb(246, 220, 138)",
+            "rhai": "rgb(216, 200, 255)",
+            "rhai5": "rgb(216, 200, 255)",
+            "real_strategy": "rgb(163, 240, 179)",
+            "ai_plus": "rgb(255, 196, 138)",
+        })
+        self.assertEqual(palette["rhai"][0], palette["rhai5"][0])
+        bgs = {palette[k][0] for k in ("agent", "level", "rhai", "real_strategy", "ai_plus")}
+        self.assertEqual(len(bgs), 5, palette)
+        for bg in bgs:
+            self.assertNotIn(bg, ("rgba(0, 0, 0, 0)", "transparent"))
         self.assertEqual(self.dev.console, [])
 
 
