@@ -670,10 +670,12 @@ impl Game {
         let housed_works = self.housed_great_works(pid);
         let housed_pieces = self.housed_great_work_pieces(pid);
         let counters = &self.players[pid].counters;
+        let (games_campus, venue) = self.world_games_tourism(pid);
         let campus = counters
             .get("great_person:campus_tourism")
             .copied()
-            .unwrap_or(0);
+            .unwrap_or(0)
+            + games_campus;
         let industrial = counters
             .get("great_person:industrial_zone_tourism")
             .copied()
@@ -698,11 +700,23 @@ impl Game {
             // Tata and Ibuka grant permanent player modifiers. Their district
             // type tests track completed holdings, including later builds,
             // replacements and pillaged districts. Use the actual source tile.
-            if campus != 0 || industrial != 0 {
+            // World Games also checks the building in the district's city.
+            if campus != 0 || industrial != 0 || venue != 0 {
                 for (district, &pos) in city.districts.iter() {
                     let amount = match self.district_family(*district).as_str() {
                         "campus" => campus,
                         "industrial_zone" => industrial,
+                        "entertainment_complex"
+                            if venue != 0 && city.buildings.contains(&crate::name!("stadium")) =>
+                        {
+                            venue
+                        }
+                        "water_park"
+                            if venue != 0
+                                && city.buildings.contains(&crate::name!("aquatics_center")) =>
+                        {
+                            venue
+                        }
                         _ => continue,
                     };
                     Self::add_tourism_source(&mut tourism, &mut by_tile, pos, amount as f64);
