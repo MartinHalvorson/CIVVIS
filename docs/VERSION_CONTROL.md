@@ -625,6 +625,18 @@ static test holds the page to the inputs it names, as
 `beta/changed_paths_test.py` does for that one: a skip is sound only while
 nothing outside the list can change the answer.
 
+The job runs every test script in `beta/` with `python3 beta/run_tests.py`:
+each as `python3 <script>` in a process of its own, four at a time, and a red
+run names every script that failed. It was a loop that ran them one after
+another and stopped at the first failure; side by side the suite takes about
+230 s of the runner where it took 370 to 390 (#7497). Several scripts drive a
+browser, and one that is short of processor can miss a wait it meets alone,
+so a script that fails beside the others is run again by itself and that
+verdict counts: red then green is a warning that names the script. Run it the
+same way before pushing a change to the site, or with names
+(`python3 beta/run_tests.py debugger_test 'elo_*'`); `--jobs 1` is the old
+order.
+
 For about an hour on 2026-07-25 this ran on two self-hosted runners instead.
 That was a workaround for the repository being *private* with unpaid metered
 minutes, when every hosted job died in three seconds on *"recent account
