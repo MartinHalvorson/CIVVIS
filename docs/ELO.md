@@ -70,6 +70,21 @@ gene that paid by knowing what it could not have seen stops paying.
 `strategy_elo`'s `every_seat_at_a_table_plans_through_fog` holds the roster
 and the rung rivals to it.
 
+The same 30 pool tables played both ways (seed 4242, four majors, 2026-12-13;
+a scratch switch that is not in the tree turned the seats over):
+
+| | Whole board | Through fog |
+| --- | --- | --- |
+| Mean end turn | 167 | 175 |
+| Reference agent's mean score (12 seats) | 389 | 394 |
+| TrainingWheels' mean score (13 seats) | 375 | 507 |
+| OldGuard's mean score (11 seats) | 380 | 410 |
+| Processor time for the 30 tables | 147 s | 212 s |
+
+Thirty tables say that the tables play through and what they cost, 1.44
+times the processor time, and nothing about who gained: each agent sat ten to
+fifteen times. The ratings will say that as the window turns over.
+
 - **Pool tables** seat roster agents against each other at Prince, where the
   rules hand nobody anything. Each round shuffles the whole roster and deals it
   into tables, so every agent sits equally often.
