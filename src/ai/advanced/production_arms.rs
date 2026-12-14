@@ -207,7 +207,7 @@ impl AdvancedAi {
             return -10_000.0;
         }
         if family == "spaceport" {
-            if self.space_race_excluded()
+            if self.space_race_unavailable(g)
                 || Self::modeled_spaceport_avoids_lowland(g, pid, cid, *pos)
             {
                 return -10_000.0;
@@ -1018,16 +1018,17 @@ impl AdvancedAi {
             spec.repeatable && (!spec.completion_gpp.is_empty() || !spec.ongoing_yields.is_empty());
         let forbidden_project = (strategic_land_force_gap && repeatable_economic_project)
             || (space_race
-                && self.victory_target.is_some()
-                && self.victory_target != Some(VictoryTarget::Science)
-            // See `lane_release_when_hopeless`. The live King seat
-            // stood a Spaceport at turn 225 and launched nothing from
-            // it: on `--victory diplomatic` every launch project this
-            // arm can offer is refused here, whatever the seat's
-            // science lead. A lost lane does not get to forbid the
-            // victory that is still open.
-                && (self.victory_target == Some(VictoryTarget::Domination)
-                    || !self.lane_lost))
+                && (!g.victory_conditions.science
+                    || (self.victory_target.is_some()
+                        && self.victory_target != Some(VictoryTarget::Science)
+                        // See `lane_release_when_hopeless`. The live King seat
+                        // stood a Spaceport at turn 225 and launched nothing from
+                        // it: on `--victory diplomatic` every launch project this
+                        // arm can offer is refused here, whatever the seat's
+                        // science lead. A lost lane does not get to forbid the
+                        // victory that is still open.
+                        && (self.victory_target == Some(VictoryTarget::Domination)
+                            || !self.lane_lost))))
             || turns > remaining_turns * 0.8;
         if forbidden_project {
             -10_000.0

@@ -63,6 +63,7 @@ impl Game {
         // Espionage checks the city's districts, not just its map tiles.
         // Restore only pads already on the redacted map with a known parent
         // city. Neither a hidden city nor a pad under unexplored fog is read.
+        let mut invalidated_rivals: Vec<(u32, usize)> = Vec::new();
         for tile in view.map.tiles.values() {
             let Some(kind) = tile
                 .district
@@ -72,8 +73,23 @@ impl Game {
             };
             if let Some(city) = tile.owner_city.and_then(|cid| view.cities.get_mut(&cid)) {
                 if city.owner != pid {
+                    let had = city
+                        .districts
+                        .iter()
+                        .any(|(d, p)| *d == kind && *p == tile.pos);
                     city.districts.insert(kind, tile.pos);
+                    if !had {
+                        invalidated_rivals.push((city.id, city.owner));
+                    }
                 }
+            }
+        }
+        if !invalidated_rivals.is_empty() {
+            let mut rival = view.query_memo.rival_yields.borrow_mut();
+            for (cid, owner) in invalidated_rivals {
+                rival.yields.remove(&cid);
+                rival.plans.remove(&cid);
+                rival.luxuries.remove(&owner);
             }
         }
         view
@@ -153,7 +169,7 @@ impl Game {
                 // Strategic resources below our discovery technology must not
                 // become visible merely because the model knows their type.
                 if let Some(resource) = tile.resource {
-                    if !self.resource_visible_to(pid, resource.as_str()) {
+                    if !self.resource_visible_to(pid, resource) {
                         tile.resource = None;
                     }
                 }
@@ -452,7 +468,7 @@ impl Game {
         for tile in view.map.tiles.values_mut() {
             if tile
                 .resource
-                .is_some_and(|r| !self.resource_visible_to(pid, r.as_str()))
+                .is_some_and(|r| !self.resource_visible_to(pid, r))
             {
                 tile.resource = None;
             }
@@ -461,7 +477,7 @@ impl Game {
             if tile
                 .tile
                 .resource
-                .is_some_and(|r| !self.resource_visible_to(pid, r.as_str()))
+                .is_some_and(|r| !self.resource_visible_to(pid, r))
             {
                 tile.tile.resource = None;
             }
@@ -503,6 +519,14 @@ impl Game {
         let met_others: Vec<usize> = (0..view.players.len())
             .filter(|&other| other != pid && self.has_met(pid, other))
             .collect();
+        // Populate `view`'s kept city yields, citizen plans, and luxury splits
+        // during this mandatory calibration sweep so `ViewYieldKeeping::begin`
+        // can reuse them instead of re-deriving every city on pass one.
+        let carry_yields = view.current == pid;
+        if carry_yields {
+            view.keep_rival_yields(true);
+            view.keep_own_yields(true);
+        }
         let (modeled_own, modeled_others) = {
             let _memo = view.query_memo();
             let own: Vec<(u32, crate::rules::Yields)> = own_cities
@@ -532,15 +556,29 @@ impl Game {
             (own, others, religions)
         };
         for ((id, modeled), observed) in modeled_own.into_iter().zip(observed_own) {
-            let correction = Arc::make_mut(&mut view.observed_city_yield_adjustments)
-                .entry(id)
-                .or_default();
-            correction.food += observed.food - modeled.food;
-            correction.production += observed.production - modeled.production;
-            correction.science += observed.science - modeled.science;
-            correction.culture += observed.culture - modeled.culture;
-            correction.gold += observed.gold - modeled.gold;
-            correction.faith += observed.faith - modeled.faith;
+            let had_prior = view.observed_city_yield_adjustments.contains_key(&id);
+            let applied = {
+                let correction = Arc::make_mut(&mut view.observed_city_yield_adjustments)
+                    .entry(id)
+                    .or_default();
+                correction.food += observed.food - modeled.food;
+                correction.production += observed.production - modeled.production;
+                correction.science += observed.science - modeled.science;
+                correction.culture += observed.culture - modeled.culture;
+                correction.gold += observed.gold - modeled.gold;
+                correction.faith += observed.faith - modeled.faith;
+                *correction
+            };
+            if carry_yields {
+                let mut own = view.query_memo.own_yields.borrow_mut();
+                if !had_prior {
+                    let mut adjusted = modeled;
+                    adjusted.add(applied);
+                    own.yields.insert(id, adjusted);
+                } else {
+                    own.yields.remove(&id);
+                }
+            }
         }
         for (((other, (modeled_science, modeled_culture)), (science, culture)), religion) in
             modeled_others
@@ -558,6 +596,12 @@ impl Game {
             }
         }
         view.set_fog_memory(false);
+        if carry_yields {
+            // Pause keeping until the caller opts in (`ViewYieldKeeping::begin`),
+            // while keeping the calibrated yields, citizen plans, and luxury splits.
+            view.query_memo.keeps_rival_yields.set(false);
+            view.query_memo.keeps_own_yields.set(false);
+        }
         view
     }
 
@@ -589,12 +633,8 @@ impl Game {
     /// nothing. A query can depend on the order of those writes as well as
     /// on the final terrain. The ordered-set test compares both.
     pub fn grow_player_frontier(&mut self, depth: u32) {
-        for tile in self
-            .map
-            .tiles
-            .values_mut()
-            .filter(|t| t.terrain == "unknown")
-        {
+        let unknown = crate::name!("unknown");
+        for tile in self.map.tiles.values_mut().filter(|t| t.terrain == unknown) {
             tile.assumed_traversable = false;
             tile.assumed_navigable = false;
         }

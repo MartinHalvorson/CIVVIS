@@ -1279,16 +1279,11 @@ impl WorldMap {
             .collect()
     }
 
-    /// Steps between two tiles along the world's own shape.
-    #[inline]
-    pub fn distance(&self, a: Pos, b: Pos) -> i32 {
+    #[cold]
+    #[inline(never)]
+    fn distance_non_planar(&self, a: Pos, b: Pos) -> i32 {
         match self.sphere() {
             Some(sphere) => sphere.distance(a, b),
-            // Measured through the seam on a cylinder, and never through the
-            // wall on an arena: an archer on one edge of a battlefield is the
-            // width of the field away from the far edge, not two steps.
-            None if self.topology.wraps_east_west() => hex::wdistance(a, b, self.width),
-            // Through the seam of a strip, the same way.
             None if self.topology == Topology::Mobius => {
                 hex::mobius_distance(a, b, self.width, self.height)
             }
@@ -1296,15 +1291,36 @@ impl WorldMap {
         }
     }
 
+    #[cold]
+    #[inline(never)]
+    fn distance_capped_sphere(&self, a: Pos, b: Pos, cap: i32) -> i32 {
+        self.sphere()
+            .expect("distance_capped_sphere called without sphere")
+            .distance_capped(a, b, cap)
+    }
+
+    /// Steps between two tiles along the world's own shape.
+    #[inline]
+    pub fn distance(&self, a: Pos, b: Pos) -> i32 {
+        if self.globe.is_none() {
+            match self.topology {
+                Topology::Cylinder => return hex::wdistance(a, b, self.width),
+                Topology::Rectangle => return hex::distance(a, b),
+                _ => {}
+            }
+        }
+        self.distance_non_planar(a, b)
+    }
+
     /// [`Self::distance`] that stops measuring at `cap`: the true distance up
     /// to it, `cap + 1` beyond. Cheaper on a globe, and the same answer to any
     /// question that only compares the distance with `cap`.
     #[inline]
     pub fn distance_capped(&self, a: Pos, b: Pos, cap: i32) -> i32 {
-        match self.sphere() {
-            Some(sphere) => sphere.distance_capped(a, b, cap),
-            None => self.distance(a, b).min(cap.saturating_add(1)),
+        if self.globe.is_none() {
+            return self.distance(a, b).min(cap.saturating_add(1));
         }
+        self.distance_capped_sphere(a, b, cap)
     }
 
     /// On a flat map one hex step changes each offset coordinate by at
