@@ -614,3 +614,98 @@ fn version_two_spares_the_unit_holding_the_front() {
     one.enable_bankruptcy_exits_the_drain();
     assert!(!one.drain_spares_the_front(&g, 0, front_knight));
 }
+
+#[test]
+fn military_strategic_deal_blocks_uranium_and_duel_or_target_modern_fuel() {
+    use crate::game::{DealItems, QuickDeal};
+
+    let make_deal = |partner: usize, category: &str, item: &str, direction: &str| QuickDeal {
+        partner,
+        category: category.to_string(),
+        item: item.to_string(),
+        direction: direction.to_string(),
+        offer: DealItems::default(),
+        request: DealItems::default(),
+        my_value: 20.0,
+        partner_value: 20.0,
+    };
+
+    // 2P duel: Uranium, Oil, and Aluminum sales to the sole rival are all blocked;
+    // early Iron, luxuries, and buying Uranium remain allowed.
+    let (mut duel, _, _) = fixture();
+    duel.victory_conditions.domination = true;
+    let ai_neutral = AdvancedAi::new();
+    assert!(!ai_neutral.military_strategic_deal_allowed(
+        &duel,
+        0,
+        &make_deal(1, "strategic", "uranium", "sell")
+    ));
+    assert!(!ai_neutral.military_strategic_deal_allowed(
+        &duel,
+        0,
+        &make_deal(1, "strategic", "oil", "sell")
+    ));
+    assert!(!ai_neutral.military_strategic_deal_allowed(
+        &duel,
+        0,
+        &make_deal(1, "strategic", "aluminum", "sell")
+    ));
+    assert!(ai_neutral.military_strategic_deal_allowed(
+        &duel,
+        0,
+        &make_deal(1, "strategic", "iron", "sell")
+    ));
+    assert!(ai_neutral.military_strategic_deal_allowed(
+        &duel,
+        0,
+        &make_deal(1, "luxury", "wine", "sell")
+    ));
+    assert!(ai_neutral.military_strategic_deal_allowed(
+        &duel,
+        0,
+        &make_deal(1, "strategic", "uranium", "buy")
+    ));
+
+    // Multi-player game (3 majors): Uranium is still blocked whenever Domination
+    // is enabled, Oil/Aluminum are allowed to non-targets on a Science seat,
+    // and blocked on a Domination seat or to an active Conquest target.
+    let mut multi = Game::new(3, 28, 18, 42, 250, 0);
+    multi.victory_conditions.domination = true;
+    let science = AdvancedAi::targeting(VictoryTarget::Science);
+    assert!(!science.military_strategic_deal_allowed(
+        &multi,
+        0,
+        &make_deal(1, "strategic", "uranium", "sell")
+    ));
+    assert!(science.military_strategic_deal_allowed(
+        &multi,
+        0,
+        &make_deal(1, "strategic", "oil", "sell")
+    ));
+    let domination = AdvancedAi::targeting(VictoryTarget::Domination);
+    assert!(!domination.military_strategic_deal_allowed(
+        &multi,
+        0,
+        &make_deal(1, "strategic", "oil", "sell")
+    ));
+    let mut targeting_one = AdvancedAi::targeting(VictoryTarget::Science);
+    targeting_one.plan = Some(StrategicPlan {
+        strategy: GrandStrategy::Conquest,
+        target_player: Some(1),
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 6,
+        assessed_turn: multi.turn,
+        rush: false,
+    });
+    assert!(!targeting_one.military_strategic_deal_allowed(
+        &multi,
+        0,
+        &make_deal(1, "strategic", "aluminum", "sell")
+    ));
+    assert!(targeting_one.military_strategic_deal_allowed(
+        &multi,
+        0,
+        &make_deal(2, "strategic", "aluminum", "sell")
+    ));
+}

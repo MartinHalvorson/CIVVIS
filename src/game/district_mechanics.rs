@@ -1716,6 +1716,61 @@ fn barbarian_scout_reports_a_city_and_alerts_its_home_camp() {
     assert!(game.barb_camps[&home] <= game.turn + 1);
 }
 
+/// A barbarian scout beside an undefended Settler takes it in the scout
+/// phase; a Settler with a soldier on its tile is left alone.
+#[test]
+fn barbarian_scout_takes_the_settler_beside_it() {
+    let board = |guarded: bool| {
+        let mut game = Game::new_full(2, 26, 16, 88_101, 100, 0, true);
+        let barbarian = game.barb_pid.unwrap();
+        let home = *game.barb_camps.keys().next().unwrap();
+        let settler = game
+            .player_unit_ids(0)
+            .into_iter()
+            .find(|unit| game.units[unit].kind == "settler")
+            .unwrap();
+        // The start's other units would guard it; only the Settler stays.
+        for unit in game.player_unit_ids(0) {
+            if unit != settler {
+                game.remove_unit(unit);
+            }
+        }
+        let at = game.units[&settler].pos;
+        if guarded {
+            game.spawn_unit("warrior", 0, at);
+        }
+        let scout_position = game
+            .nbrs(at)
+            .into_iter()
+            .find(|position| {
+                game.unit_ids_at(*position).is_empty()
+                    && game.map.get(*position).is_some_and(|tile| {
+                        game.rules.is_passable(tile) && !game.rules.is_water(tile)
+                    })
+            })
+            .unwrap();
+        let scout = game.spawn_unit("scout", barbarian, scout_position);
+        game.barb_scout_homes.insert(scout, home);
+        game.barbarian_scout_phase(barbarian);
+        (game, barbarian, scout, settler, at)
+    };
+
+    let (game, barbarian, scout, settler, at) = board(false);
+    assert_eq!(game.units[&settler].owner, barbarian, "the walker is taken");
+    assert_eq!(game.units[&scout].pos, at, "the scout stands on it");
+    assert_eq!(
+        game.players[0].counters.get("lost_to_barbarians:settler"),
+        Some(&1)
+    );
+
+    let (game, _, scout, settler, at) = board(true);
+    assert_eq!(
+        game.units[&settler].owner, 0,
+        "a guarded Settler stays ours"
+    );
+    assert_ne!(game.units[&scout].pos, at);
+}
+
 /// ★★★★★ A SETTLER WALKING PAST THE CAMP WAS NOT A SIGHTING.
 ///
 /// The report accepted only a CITY, so a camp's whole raid throughput was one
@@ -1767,24 +1822,40 @@ fn a_barbarian_scout_reports_the_settler_it_sees_with_no_city_anywhere() {
             .min()
             .expect("open ground away from the camp");
     let settler = game.spawn_unit("settler", 0, road);
-    let scout_position = game
-        .nbrs(road)
-        .into_iter()
-        .find(|position| {
-            game.map
-                .get(*position)
-                .is_some_and(|tile| game.rules.is_passable(tile) && !game.rules.is_water(tile))
-                && game.unit_ids_at(*position).is_empty()
-        })
-        .expect("open ground beside the Settler");
-    let scout = game.spawn_unit("scout", barbarian, scout_position);
+    // Two tiles off, inside its sight: a Scout BESIDE the Settler takes it
+    // (`barbarian_scout_takes_the_settler_beside_it`), so the sighting is
+    // read from a step further out.
+    let mut two_off: Vec<Pos> =
+        game.map
+            .tiles
+            .keys()
+            .copied()
+            .filter(|position| {
+                game.wdist(*position, road) == 2
+                    && game.map.get(*position).is_some_and(|tile| {
+                        game.rules.is_passable(tile) && !game.rules.is_water(tile)
+                    })
+                    && game.unit_ids_at(*position).is_empty()
+            })
+            .collect();
+    two_off.sort_unstable();
+    let mut scout = None;
+    for position in two_off {
+        let candidate = game.spawn_unit("scout", barbarian, position);
+        if game.unit_visible_tiles(candidate).contains(&road) {
+            scout = Some(candidate);
+            break;
+        }
+        game.remove_unit(candidate);
+    }
+    let scout = scout.expect("open ground two tiles off that sees the Settler");
     game.barb_scout_homes.insert(scout, home);
 
     game.barbarian_scout_phase(barbarian);
     assert_eq!(
         game.barb_scout_targets.get(&scout),
         Some(&road),
-        "a Scout standing next to an undefended Settler has seen something worth raiding"
+        "a Scout that sees an undefended Settler has seen something worth raiding"
     );
 
     // And the report still has to be carried home before the camp raises anybody.

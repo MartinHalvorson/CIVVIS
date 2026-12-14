@@ -72,6 +72,9 @@ pub(super) struct HostMoveRefusals {
     /// pending or cooling down across same-turn frames. An identical
     /// `sell`/`buy` in a later frame therefore cannot be a new deal request.
     same_turn_deal_orders: std::collections::BTreeSet<i64>,
+    /// `CivvisMuseumSwaps.lastTurn` allows at most one Great Work transfer
+    /// (`museum_swap` or `palace_rehang`) per turn across all replan frames.
+    same_turn_museum_swap_sent: bool,
     /// A failed long route gets individually planned steps on the next turn.
     /// This does not label known terrain impassable after a transient failure.
     pub(super) local_retry: std::collections::BTreeMap<i64, (u32, (i32, i32))>,
@@ -156,6 +159,7 @@ impl HostMoveRefusals {
             self.same_turn_orders.clear();
             self.same_turn_chained_moves.clear();
             self.same_turn_deal_orders.clear();
+            self.same_turn_museum_swap_sent = false;
             self.same_turn_production_orders.clear();
         }
         // A planner may revise a queue several times before this batch is
@@ -271,6 +275,15 @@ impl HostMoveRefusals {
                     dropped += 1;
                     return false;
                 }
+            }
+
+            if matches!(order.kind, "museum_swap" | "palace_rehang") {
+                if self.same_turn_museum_swap_sent {
+                    dropped += 1;
+                    return false;
+                }
+                self.same_turn_museum_swap_sent = true;
+                return true;
             }
 
             if matches!(order.kind, "sell" | "buy") {
@@ -840,4 +853,71 @@ pub(super) fn defer_host_peace_retries(
         }
     }
     (allowed, deferred)
+}
+
+#[cfg(test)]
+mod museum_swap_tests {
+    use super::*;
+
+    #[test]
+    fn suppress_same_turn_replays_caps_museum_transfers_to_one_per_turn() {
+        let mut refusals = HostMoveRefusals::default();
+        let mut ours = std::collections::BTreeMap::new();
+        let state_f0 = civvis::mirror::StateSnapshot {
+            turn: 134,
+            frame: 0,
+            ..Default::default()
+        };
+        let mut batch = vec![
+            Order {
+                kind: "museum_swap",
+                subject: Some(10),
+                verb: Some("GREATWORK_A".to_string()),
+                pos: Some((20, 0)),
+            },
+            Order {
+                kind: "museum_swap",
+                subject: Some(10),
+                verb: Some("GREATWORK_B".to_string()),
+                pos: Some((20, 1)),
+            },
+        ];
+        let dropped = refusals.suppress_same_turn_replays(&mut batch, &state_f0, &mut ours);
+        assert_eq!(dropped, 1);
+        assert_eq!(batch.len(), 1);
+
+        // A later replan frame on the same turn must not emit a second transfer.
+        let state_f1 = civvis::mirror::StateSnapshot {
+            turn: 134,
+            frame: 1,
+            ..Default::default()
+        };
+        let mut second_frame = vec![Order {
+            kind: "palace_rehang",
+            subject: Some(10),
+            verb: Some("GREATWORK_C".to_string()),
+            pos: Some((20, 2)),
+        }];
+        let dropped_f1 =
+            refusals.suppress_same_turn_replays(&mut second_frame, &state_f1, &mut ours);
+        assert_eq!(dropped_f1, 1);
+        assert!(second_frame.is_empty());
+
+        // The next turn re-opens the one-per-turn Great Work move budget.
+        let state_next = civvis::mirror::StateSnapshot {
+            turn: 135,
+            frame: 0,
+            ..Default::default()
+        };
+        let mut next_turn = vec![Order {
+            kind: "museum_swap",
+            subject: Some(10),
+            verb: Some("GREATWORK_B".to_string()),
+            pos: Some((20, 1)),
+        }];
+        let dropped_next =
+            refusals.suppress_same_turn_replays(&mut next_turn, &state_next, &mut ours);
+        assert_eq!(dropped_next, 0);
+        assert_eq!(next_turn.len(), 1);
+    }
 }

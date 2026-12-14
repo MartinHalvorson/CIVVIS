@@ -526,6 +526,10 @@ impl AdvancedAi {
         /// the duel capital climbs its walls at peace while the rival outguns
         /// us; see `advanced/duel_war_learns_the_castle_3.rs`.
         duel_war_learns_the_castle_3 => enable_duel_war_learns_the_castle_3, disable_duel_war_learns_the_castle_3;
+        /// Opt-in gene `capital-breach-reads-wing-and-robot`: late-game wall
+        /// breach counts Particle-Beam GDRs and in-range Bombers; see
+        /// `advanced/capital_breach_reads_wing_and_robot.rs`.
+        capital_breach_reads_wing_and_robot => enable_capital_breach_reads_wing_and_robot, disable_capital_breach_reads_wing_and_robot;
         // ---- append: e-f --------------------------------------------
         /// Opt-in gene `fog-yields-to-a-stranded-settler-2`; see
         /// [`Self::fog_yields_to_a_stranded_settler_2`].
@@ -953,6 +957,9 @@ impl AdvancedAi {
         /// Opt-in gene `praetorium-holds-until-loyal`; see
         /// `advanced/praetorium_holds_until_loyal.rs`.
         praetorium_holds_until_loyal => enable_praetorium_holds_until_loyal, disable_praetorium_holds_until_loyal;
+        /// Opt-in gene `prophet-race-holds-the-queue`; see
+        /// `advanced/prophet_race_holds_the_queue.rs`.
+        prophet_race_holds_the_queue => enable_prophet_race_holds_the_queue, disable_prophet_race_holds_the_queue;
         /// Opt-in gene `purchases-and-founds-go-once-a-turn`: a Gold purchase
         /// waits for a board that shows the last one paid, and a FOUND_CITY
         /// goes once a turn; see `advanced/purchases_and_founds_go_once_a_turn.rs`.
@@ -1141,6 +1148,10 @@ impl AdvancedAi {
         /// defensive Inquisition; see
         /// `advanced/religion_seat_enhances_before_the_inquisition.rs`.
         religion_seat_enhances_before_the_inquisition => enable_religion_seat_enhances_before_the_inquisition, disable_religion_seat_enhances_before_the_inquisition;
+        /// Opt-in gene `peace-upgrade-waits-for-writing`: the outgunned
+        /// peace arm names Writing before the army's upgrade while the seat
+        /// does not know it; see `advanced/peace_upgrade_waits_for_writing.rs`.
+        peace_upgrade_waits_for_writing => enable_peace_upgrade_waits_for_writing, disable_peace_upgrade_waits_for_writing;
         // ---- append: s-s --------------------------------------------
         /// Opt-in gene `space-person-is-worth-the-wait`; see
         /// `advanced/space_person_is_worth_the_wait.rs`.
@@ -1384,6 +1395,10 @@ impl AdvancedAi {
         /// Opt-in gene `safe-capital-yields-the-falling-city`; see
         /// `advanced/safe_capital_yields_the_falling_city.rs`.
         safe_capital_yields_the_falling_city => enable_safe_capital_yields_the_falling_city, disable_safe_capital_yields_the_falling_city;
+        /// Opt-in gene `settler-card-needs-a-settler`: Colonization and
+        /// Expropriation require a queued Settler; see
+        /// `advanced/settler_card_needs_a_settler.rs`.
+        settler_card_needs_a_settler => enable_settler_card_needs_a_settler, disable_settler_card_needs_a_settler;
         // ---- append: t-z --------------------------------------------
         /// Opt-in gene `trader-braves-the-far-raid`; see
         /// `advanced/trader_braves_the_far_raid.rs`.

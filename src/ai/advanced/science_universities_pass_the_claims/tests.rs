@@ -306,3 +306,27 @@ fn the_university_passes_the_economy_items_only() {
         );
     }
 }
+
+#[test]
+fn research_labs_also_pass_routine_economy_claims_on_a_science_seat() {
+    let (mut g, ranked, ai, plan) = board(25.0, true);
+    g.players[0].techs.insert(crate::name!("chemistry"));
+    for cid in &ranked {
+        g.cities
+            .get_mut(cid)
+            .unwrap()
+            .buildings
+            .push(crate::name!("university"));
+        set_head(&mut g, *cid, &building("market"), 0.0);
+    }
+    ai.claim_campus_building(&mut g, 0, &plan);
+    let claimed = ranked
+        .iter()
+        .filter(|cid| head(&g, **cid) == Some(building("research_lab")))
+        .count();
+    assert_eq!(
+        claimed,
+        ranked.len(),
+        "every ready Campus city on a Science seat claims its Research Lab in parallel"
+    );
+}

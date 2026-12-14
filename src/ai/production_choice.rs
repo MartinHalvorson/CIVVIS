@@ -1212,6 +1212,7 @@ impl BasicAi {
             // producer. This step hands it to whichever city is being filled.
             // See `ai/first_pad_in_the_forge.rs`.
             if !self.exclude_space_race
+                && g.victory_conditions.science
                 && !has_spaceport
                 && g.players[pid].techs.contains(&crate::name!("rocketry"))
                 && self.first_pad_city_allowed(g, pid, cid)
@@ -1261,7 +1262,7 @@ impl BasicAi {
                             project.as_str(),
                             "lagrange_laser_station" | "terrestrial_laser_station"
                         ))
-                        && (!self.exclude_space_race
+                        && ((!self.exclude_space_race && g.victory_conditions.science)
                             || !matches!(
                                 project.as_str(),
                                 "launch_earth_satellite"
