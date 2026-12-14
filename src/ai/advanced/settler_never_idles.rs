@@ -65,13 +65,14 @@
 
 use super::civilian_safety::{BarbarianReach, REACH_SCAN_RADIUS};
 use super::{
-    AdvancedAi, SettlerWalkCosts, VictoryTarget, EARLY_SETTLER_HOME_RADIUS,
+    AdvancedAi, SettlerWalkCosts, SiteForecast, VictoryTarget, EARLY_SETTLER_HOME_RADIUS,
     SETTLEMENT_GLOBAL_PREFILTER_LIMIT, SETTLER_DEAD_SITE_AVOID_TURNS, SETTLER_STEP_RISK_LIMIT,
 };
 use crate::ai::BasicAi;
 use crate::game::{Action, Game};
 use crate::shared_sort::SharedSort;
 use crate::think;
+use crate::world::TileBits;
 use crate::Pos;
 use std::collections::HashSet;
 
@@ -173,8 +174,14 @@ impl AdvancedAi {
     /// contract. `settle_site_forecast_revolt` already limits the result to
     /// the ordinary forty-turn growth horizon, so Science refuses every
     /// forecasted revolt while other lanes only refuse the urgent half.
-    fn exhaustion_site_revolt(&self, g: &Game, pid: usize, site: Pos) -> Option<(f64, f64)> {
-        Self::settle_site_forecast_revolt(g, pid, site)
+    fn exhaustion_site_revolt_with(
+        &self,
+        g: &Game,
+        pid: usize,
+        site: Pos,
+        forecast: &SiteForecast,
+    ) -> Option<(f64, f64)> {
+        Self::site_forecast_revolt(g, pid, site, forecast)
             .filter(|(_, turns)| self.science_targeted(g) || *turns < STRANDED_SITE_MIN_HOLD_TURNS)
             // `pressed-site-sends-the-governor`: less a revolt the Governor we
             // can send would stop. Unchanged with the gene off.
@@ -191,8 +198,19 @@ impl AdvancedAi {
         site: Pos,
         price_present: bool,
     ) -> Option<String> {
+        self.exhaustion_site_hold_verdict_with(g, pid, site, price_present, &SiteForecast::new())
+    }
+
+    fn exhaustion_site_hold_verdict_with(
+        &self,
+        g: &Game,
+        pid: usize,
+        site: Pos,
+        price_present: bool,
+        forecast: &SiteForecast,
+    ) -> Option<String> {
         if price_present {
-            if let Some((rate, turns)) = self.exhaustion_site_revolt(g, pid, site) {
+            if let Some((rate, turns)) = self.exhaustion_site_revolt_with(g, pid, site, forecast) {
                 return Some(format!(
                     "the city would lose {:.1} Loyalty a turn and revolt in about {:.0} turns",
                     -rate,
@@ -437,12 +455,58 @@ impl AdvancedAi {
         let science_targeted = self.science_targeted(g);
         let live_fallback_loyalty = science_targeted
             || (live_fallback_safety && (self.base.loyalty_rate_alarm || self.frontier_loyalty));
+        // Deferring `settle_site_loyalty_verdict` out of the full-map filter
+        // pass into the sorted reachable loop avoids running hundreds of
+        // speculative city foundings on unreachable or low-ranked sites while
+        // returning the exact same reachable site. Keep eager filtering only
+        // when Detail journaling is recording `set_aside_unpriceable_sites`
+        // counts so journal detail messages stay byte-for-byte identical too.
+        let defer_loyalty =
+            live_fallback_loyalty && !self.journal().wants(crate::reasoning::Level::Detail);
         let visible = live_fallback_safety.then(|| self.battlefront_visibility(g, pid));
+        // Precompute the city-founding exclusion ring once as a tile bitset so
+        // full-map scans avoid an O(cities) `wdist_capped` loop per plot.
+        let min_dist = self.base.w.min_city_dist;
+        let exclude_radius = if min_dist.is_finite() {
+            min_dist.ceil() as i32 - 1
+        } else {
+            -1
+        };
+        let city_exclusion = (exclude_radius >= 0 && !g.cities.is_empty()).then(|| {
+            let mut bits = TileBits::with_capacity(g.map.tiles.len());
+            for city in g.cities.values() {
+                g.map.for_each_disk(city.pos, exclude_radius, |pos| {
+                    if let Some(index) = g.map.tiles.index_of(pos) {
+                        bits.insert(index);
+                    }
+                });
+            }
+            bits
+        });
+        let tiles = g.map.tiles.values().as_slice();
         let mut legal: Vec<(Pos, f64)> = g
             .wdisk(from, radius)
             .into_iter()
             .filter(|pos| {
-                self.base.valid_settle_site(g, pid, *pos)
+                let valid = if let Some(index) = g.map.tiles.index_of(*pos) {
+                    if city_exclusion
+                        .as_ref()
+                        .is_some_and(|bits| bits.contains(index))
+                    {
+                        false
+                    } else {
+                        let tile = &tiles[index];
+                        !g.rules.is_water(tile)
+                            && g.rules.is_passable(tile)
+                            && !g.tile_is_natural_wonder(tile)
+                            && tile.owner_city.is_none_or(|cid| {
+                                g.cities.get(&cid).is_some_and(|city| city.owner == pid)
+                            })
+                    }
+                } else {
+                    self.base.valid_settle_site(g, pid, *pos)
+                };
+                valid
                     && !g.blocked_city_sites.contains(pos)
                     && self.early_settler_site_allowed(g, pid, uid, *pos)
                     && !self.settler_site_is_dead(uid, *pos)
@@ -456,7 +520,10 @@ impl AdvancedAi {
             })
             .filter_map(|pos| {
                 if !live_fallback_safety {
-                    if science_targeted && self.settle_site_loyalty_verdict(g, pid, pos).is_some() {
+                    if live_fallback_loyalty
+                        && !defer_loyalty
+                        && self.settle_site_loyalty_verdict(g, pid, pos).is_some()
+                    {
                         return None;
                     }
                     return Some((pos, -(g.wdist(from, pos) as f64)));
@@ -473,11 +540,24 @@ impl AdvancedAi {
                 if tile_risk > SETTLER_STEP_RISK_LIMIT {
                     return None;
                 }
+                // When Detail journaling is silent, `set_aside_unpriceable_sites`
+                // drops unpriceable / rival-sphere plots without emitting notes;
+                // rejecting them here also skips `settle_value_visible` and
+                // `path_to` on plots that can never survive the shortlist.
+                if defer_loyalty
+                    && (self.exhaustion_site_unpriceable(g, pid, pos).is_some()
+                        || ((self.exhaustion_loyalty_guard || science_targeted)
+                            && Self::inside_rival_sphere(g, pid, pos)))
+                {
+                    return None;
+                }
                 // The ranked exhaustion tier already forecasts Loyalty.  Keep
                 // that same guard on the live nearest/legal fallback: otherwise
                 // exhausting the ranked list would make the bridge deliberately
                 // choose a site the forecast just proved would revolt.
-                if live_fallback_loyalty && self.settle_site_loyalty_verdict(g, pid, pos).is_some()
+                if live_fallback_loyalty
+                    && !defer_loyalty
+                    && self.settle_site_loyalty_verdict(g, pid, pos).is_some()
                 {
                     return None;
                 }
@@ -498,18 +578,37 @@ impl AdvancedAi {
             })
             .collect();
         legal.sort_by_shared(|a, b| b.1.partial_cmp(&a.1).unwrap().then(a.0.cmp(&b.0)));
-        self.set_aside_unpriceable_sites(g, pid, &mut legal);
+        if !(defer_loyalty && live_fallback_safety) {
+            self.set_aside_unpriceable_sites(g, pid, &mut legal);
+        }
         // The prior present-age forecast remains optional. Price the imminent
         // age on the nearest reachable shortlist even without that option.
         let price_present = self.exhaustion_loyalty_guard || science_targeted;
-        for _ in 0..=STRANDED_FORECAST_RETRIES {
-            let (site, _) = BasicAi::first_reachable_settle_site(g, uid, &legal)?;
-            if let Some(why) = self.exhaustion_site_hold_verdict(g, pid, site, price_present) {
+        let mut remaining = legal.as_slice();
+        let mut retries = 0usize;
+        while retries <= STRANDED_FORECAST_RETRIES {
+            let (site, _) = BasicAi::first_reachable_settle_site(g, uid, remaining)?;
+            let idx = remaining
+                .iter()
+                .position(|(pos, _)| *pos == site)
+                .expect("reachable site must belong to remaining slice");
+            remaining = &remaining[idx + 1..];
+            let forecast = SiteForecast::new();
+            if defer_loyalty
+                && self
+                    .settle_site_loyalty_verdict_with(g, pid, site, &forecast)
+                    .is_some()
+            {
+                continue;
+            }
+            if let Some(why) =
+                self.exhaustion_site_hold_verdict_with(g, pid, site, price_present, &forecast)
+            {
                 think!(self.journal(), Expansion, Detail,
                        "Settler skips a doomed nearest site at {site:?}";
                        "no ranked site is reachable and the nearest legal one would be taken, but {why}";
                        site);
-                legal.retain(|(pos, _)| *pos != site);
+                retries += 1;
                 continue;
             }
             if live_fallback_safety {
