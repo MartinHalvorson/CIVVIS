@@ -136,7 +136,7 @@ class ShipResumeTests(unittest.TestCase):
                  rerun_ok=False, timeout_seconds=3600,
                  server_omits_local_gate=False, gate_name="cargo-test",
                  registry_turns=None, armed_auto_merge=False, disable_result=None,
-                 keepable=None, merge_main=False):
+                 keepable=None, merge_main=False, changed=""):
         branch = "agent/render-win-02/codex-47/resume-20260921T230000Z-abcd"
         ready = pr(branch, body() + "\n## What changed\nPreserve ready CI.\n",
                    draft=draft)
@@ -154,6 +154,8 @@ class ShipResumeTests(unittest.TestCase):
                 return "local-head"
             if args[:1] == ("rev-list",):
                 return str(collab.STALE_BASE_LIMIT if stale else 1)
+            if args == ("diff", "--name-only", "-M", "origin/main...HEAD"):
+                return changed        # What the branch changes, asked by `ship_policy_errors`.
             return ""
 
         merged_by_server = [False]
@@ -234,6 +236,35 @@ class ShipResumeTests(unittest.TestCase):
                          int("required checks failed" in (expected_error or "")))
         patches["elapsed"] = clock[0]
         return patches
+
+    def test_what_the_overwrite_guard_would_refuse_stops_ship_before_anything_is_sent(self):
+        refusal = "the overwrite guard refuses this: deletes 30 recent lines from #1109"
+        with mock.patch.object(collab, "ship_overwrite_errors", return_value=[refusal]):
+            calls = self.run_ship(draft=True, expected_error="deletes 30 recent lines from #1109")
+        self.assertEqual(calls["elapsed"], 0)
+        commands = [c.args[0] for c in calls["run"].call_args_list]
+        self.assertFalse(any(c[:3] == ("gh", "pr", "ready") for c in commands), commands)
+        self.assertFalse(any(c.args[1:2] == ("push",) for c in calls["git"].call_args_list))
+        calls["merge_current_main"].assert_not_called()
+        calls["wait_for_pr_head"].assert_not_called()
+
+    def test_what_the_required_check_would_refuse_stops_ship_before_anything_is_sent(self):
+        """Not marked ready, not pushed, not merged with `main`: the check
+        never runs on it, and the answer comes in the time it takes to ask."""
+        for draft in (True, False):
+            with self.subTest(draft=draft):
+                calls = self.run_ship(
+                    draft=draft, changed="src/game.rs\ntools/unclaimed.py",
+                    expected_error="changed path is not claimed: tools/unclaimed.py")
+                self.assertEqual(calls["elapsed"], 0)
+                commands = [c.args[0] for c in calls["run"].call_args_list]
+                self.assertFalse(any(c[:3] == ("gh", "pr", "ready") for c in commands), commands)
+                self.assertFalse(any(c[:3] == ("gh", "pr", "merge") for c in commands), commands)
+                self.assertFalse(any(c.args[1:2] == ("push",) for c in calls["git"].call_args_list))
+                calls["merge_current_main"].assert_not_called()
+                calls["wait_for_pr_head"].assert_not_called()
+        # The same branch with its paths claimed goes through.
+        self.run_ship(gate_state="pending", changed="src/game.rs\ndata/governments.json")
 
     def test_ready_same_head_resumes_without_merging_or_pushing(self):
         calls = self.run_ship(gate_state="pending")
@@ -2395,6 +2426,246 @@ class ACommandWithABound(unittest.TestCase):
         quick = (sys.executable, "-c", "print('here')")
         self.assertEqual(collab.run(quick, timeout=60).stdout, "here\n")
         self.assertEqual(collab.run(quick).stdout, "here\n")
+
+
+class ShipAsksWhatTheRequiredCheckAsks(unittest.TestCase):
+    """`collaboration-policy` refused #7500's description 80 s after `ship`
+    had marked it ready, and `ship` exited on the red check. What the check
+    asks of a description, `ship` now asks first, with the check's function."""
+
+    branch = "agent/m4-air/codex-47/government-cleanup-20261213T203022Z-a31f"
+    finished = "\n## What changed\n\nThe cleanup is done.\n"
+
+    def asked(self, text, *, changed=("src/game.rs", "data/governments.json"),
+              subjects=("Fix government cleanup",), title="Fix the cleanup", draft=True):
+        def git(repo, *args, **kwargs):
+            if args[:1] == ("diff",):
+                self.assertEqual(args, ("diff", "--name-only", "-M", "origin/main...HEAD"))
+                return "\n".join(changed)
+            self.assertEqual(args, ("log", "--format=%s", "origin/main..HEAD"))
+            return "\n".join(subjects)
+
+        request = dict(pr(self.branch, text, draft=draft), state="OPEN", title=title)
+        before = dict(request)
+        with patch.object(collab, "git", side_effect=git):
+            errors = collab.ship_errors(Path("/repo"), request, self.branch)
+        self.assertEqual(request, before, "the pull request as read is not changed")
+        return errors
+
+    def test_a_finished_pull_request_is_taken(self):
+        for draft in (True, False):
+            self.assertEqual(self.asked(body(machine="m4-air") + self.finished, draft=draft), [])
+        # Nothing changed and no commits is not this check's to refuse.
+        self.assertEqual(self.asked(body(machine="m4-air") + self.finished,
+                                    changed=(), subjects=()), [])
+
+    def test_a_changed_path_nobody_claimed_is_refused_here(self):
+        errors = self.asked(body(machine="m4-air") + self.finished,
+                            changed=("src/game.rs", "tools/unclaimed.py"))
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("changed path is not claimed: tools/unclaimed.py", errors[0])
+        self.assertIn("Claimed paths:", errors[0])
+
+    def test_a_description_that_names_somebody_is_refused_here(self):
+        # Assembled from the check's own words: this file is public too.
+        lines = (body(machine="m4-air") + self.finished).split("\n")
+        lines.insert(4, f"- Computer: `{check_names.GIVEN.capitalize()}s-MacBook-Air`")
+        errors = self.asked("\n".join(lines))
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("names somebody in description line 5 (`Computer`)", errors[0])
+        self.assertNotIn(check_names.GIVEN, errors[0].lower())
+        errors = self.asked(body(machine="m4-air") + self.finished,
+                            title=f"Fix what {check_names.GIVEN.capitalize()} reported")
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("the title", errors[0])
+
+    def test_an_ownership_block_that_is_not_the_branchs_is_refused_here(self):
+        errors = self.asked(body(machine="other-host") + self.finished)
+        self.assertEqual(errors, ["Machine ID must match the branch machine component"])
+        errors = self.asked(body(machine="m4-air", agent="somebody-else") + self.finished)
+        self.assertEqual(errors, ["Agent/session ID must match the branch agent component"])
+        errors = self.asked(body(machine="m4-air", coordinated="TODO") + self.finished)
+        self.assertEqual(errors, ["PR body field 'Coordinated with' must be filled"])
+
+    def test_a_commit_the_check_forbids_is_refused_here(self):
+        errors = self.asked(body(machine="m4-air") + self.finished,
+                            subjects=("Fix government cleanup", "autosync: 3 files"))
+        self.assertEqual(errors, ["mutating autosync commit is forbidden: autosync: 3 files"])
+
+    def test_it_is_asked_as_a_ready_pull_request_and_each_reason_is_said_once(self):
+        """Still a draft when `ship` asks, and about to be made ready: a box
+        left unticked is a refusal now, and both askers know it."""
+        errors = self.asked(body(machine="m4-air", checked=False) + self.finished, draft=True)
+        self.assertTrue(errors)
+        self.assertTrue(all("checkbox" in error or "Validation" in error for error in errors),
+                        errors)
+        self.assertEqual(len(errors), len(set(errors)))
+        self.assertEqual(errors, collab.validation_errors(
+            body(machine="m4-air", checked=False) + self.finished))
+
+    def test_the_summary_is_still_asked_for(self):
+        errors = self.asked(body(machine="m4-air"))
+        self.assertEqual(errors, ["replace the draft 'What changed' text with the finished summary"])
+
+    def test_it_is_the_checks_own_function_with_this_worktrees_answers(self):
+        request = dict(pr(self.branch, body(machine="m4-air") + self.finished, draft=True),
+                       state="OPEN", title="t")
+        with patch.object(collab, "git", side_effect=["a.rs\n\nb.rs", "one\ntwo"]), \
+                patch.object(collab, "validate_pr", return_value=["said"]) as check:
+            self.assertEqual(collab.ship_policy_errors(Path("/repo"), request), ["said"])
+        (given,), named = check.call_args
+        self.assertEqual(given, dict(request, isDraft=False))
+        self.assertEqual(named, {"files": ["a.rs", "b.rs"], "commit_subjects": ["one", "two"]})
+
+    def test_every_refusal_the_check_can_make_from_a_description_is_made_here(self):
+        """One body with everything wrong at once: what `ship` says is what the
+        check says of the same pull request once it is ready."""
+        lines = body(machine="other-host", agent="TBD", checked=False).split("\n")
+        lines.insert(4, f"- Computer: `{check_names.GIVEN.capitalize()}s-MacBook-Air`")
+        text = "\n".join(lines) + self.finished
+        changed = ("src/game.rs", "tools/unclaimed.py")
+        subjects = ("autosync: 3 files",)
+        said = collab.validate_pr(pr(self.branch, text, draft=False), files=list(changed),
+                                  commit_subjects=list(subjects))
+        self.assertGreaterEqual(len(said), 6, said)
+        self.assertEqual(sorted(self.asked(text, changed=changed, subjects=subjects)),
+                         sorted(set(said)))
+
+
+class ShipAsksTheOverwriteGuard(unittest.TestCase):
+    """The guard's check met 13 branches red in a day, each already marked
+    ready. It reads only what the worktree has, so `ship` asks it first."""
+
+    REFUSAL = ("::error title=overwrite-guard::deletes 30 recent lines from #1109 "
+               "(Add the lens panel (#1109)). If replacing that work is intended, add "
+               "'Supersedes: #1109' to the PR body; otherwise rebuild on top of it.")
+
+    def asked(self, *, source=0, guard="GUARD = 1\n", verdict=0, said="", body_text="the description"):
+        seen = {}
+
+        def run(argv, **kwargs):
+            if argv[0] == "git":
+                seen["read"] = (tuple(argv), kwargs)
+                return subprocess.CompletedProcess(argv, source, stdout=guard, stderr="")
+            seen["ran"] = (tuple(argv), kwargs)
+            tool, described = Path(argv[1]), Path(argv[argv.index("--body-file") + 1])
+            seen["tool"] = tool.read_text(encoding="utf-8")
+            seen["described"] = described.read_text(encoding="utf-8")
+            seen["beside"] = tool.parent == described.parent
+            seen["directory"] = tool.parent
+            return subprocess.CompletedProcess(argv, verdict, stdout=said, stderr="")
+
+        note = io.StringIO()
+        with patch.object(collab, "run", side_effect=run), contextlib.redirect_stderr(note):
+            errors = collab.ship_overwrite_errors(Path("/repo"), {"number": 9, "body": body_text})
+        return errors, seen, note.getvalue()
+
+    def test_mains_copy_of_the_guard_judges_this_branch_and_this_description(self):
+        errors, seen, note = self.asked()
+        self.assertEqual((errors, note), ([], ""))
+        self.assertEqual(seen["read"], (
+            ("git", "-C", "/repo", "show", "origin/main:tools/overwrite_guard.py"),
+            {"check": False}))
+        argv, kwargs = seen["ran"]
+        self.assertEqual(argv[0], sys.executable)
+        self.assertEqual(Path(argv[1]).name, "overwrite_guard.py")
+        self.assertEqual(argv[2:7], ("--base", "origin/main", "--head", "HEAD", "--body-file"))
+        self.assertEqual(kwargs, {"cwd": Path("/repo"), "check": False,
+                                  "timeout": collab.OVERWRITE_SECONDS})
+        # What ran is what `main` has, from a directory of its own that is
+        # gone afterwards; the branch's copy is never the judge.
+        self.assertEqual(seen["tool"], "GUARD = 1\n")
+        self.assertEqual(seen["described"], "the description")
+        self.assertTrue(seen["beside"])
+        self.assertFalse(seen["directory"].exists())
+        self.assertNotEqual(Path(argv[1]).resolve(),
+                            (Path(collab.__file__).parent / "overwrite_guard.py").resolve())
+
+    def test_a_refusal_is_said_in_the_guards_words_one_for_each(self):
+        other = self.REFUSAL.replace("#1109", "#2200").replace("30", "41")
+        errors, _, note = self.asked(verdict=1, said=f"base: origin/main\n{self.REFUSAL}\n{other}\n")
+        self.assertEqual(note, "")
+        self.assertEqual(len(errors), 2)
+        self.assertEqual(errors[0], "the overwrite guard refuses this: "
+                         + self.REFUSAL.split("::", 2)[2])
+        self.assertIn("add 'Supersedes: #2200' to the PR body", errors[1])
+        # A refusal in words this does not know is still a refusal.
+        errors, _, _ = self.asked(verdict=1, said="something new\n")
+        self.assertEqual(len(errors), 1)
+        self.assertIn("the overwrite guard refuses this", errors[0])
+        self.assertIn("tools/overwrite_guard.py", errors[0])
+
+    def test_a_guard_that_cannot_judge_is_left_to_its_check(self):
+        for code in (2, 124, -9):
+            with self.subTest(code=code):
+                errors, _, note = self.asked(verdict=code, said=self.REFUSAL)
+                self.assertEqual(errors, [])
+                self.assertIn(f"could not be asked here (exit {code})", note)
+                self.assertEqual(note.count("\n"), 1)
+
+    def test_a_guard_that_cannot_be_read_is_left_to_its_check(self):
+        for changes in ({"source": 128}, {"guard": ""}, {"guard": "  \n"}):
+            with self.subTest(**changes):
+                errors, seen, note = self.asked(**changes)
+                self.assertEqual((errors, note), ([], ""))
+                self.assertNotIn("ran", seen)
+
+    def test_a_description_with_nothing_in_it_is_an_empty_file(self):
+        self.assertEqual(self.asked(body_text=None)[1]["described"], "")
+
+    def test_ship_stops_on_it_and_says_every_reason_once(self):
+        request = dict(pr("agent/m4-air/codex-47/government-cleanup-20261213T203022Z-a31f",
+                          body(machine="m4-air") + "\n## What changed\n\nDone.\n"),
+                       state="OPEN", title="t")
+        refusal = "the overwrite guard refuses this: deletes 30 recent lines from #1109"
+        with patch.object(collab, "git", return_value=""), \
+                patch.object(collab, "ship_overwrite_errors", return_value=[refusal, refusal]) as guard:
+            errors = collab.ship_errors(Path("/repo"), request, request["headRefName"])
+        self.assertEqual(errors, [refusal])
+        guard.assert_called_once_with(Path("/repo"), request)
+
+    @unittest.skipUnless(shutil.which("git"), "no git here")
+    def test_the_real_guard_on_a_real_branch(self):
+        """A repository made here: `main` gained forty lines in a pull request
+        a moment ago, and this branch deletes them."""
+        def git(*args):
+            done = subprocess.run(
+                ["git", "-C", str(tree), "-c", "user.name=CIVVIS", "-c",
+                 "user.email=civvis@users.noreply.github.com", "-c", "commit.gpgsign=false",
+                 *args], capture_output=True, text=True, timeout=60)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            return done.stdout.strip()
+
+        with tempfile.TemporaryDirectory() as raw:
+            tree = Path(raw) / "tree"
+            (tree / "tools").mkdir(parents=True)
+            git("init", "-q", "-b", "main")
+            shutil.copy(Path(collab.__file__).parent / "overwrite_guard.py", tree / "tools")
+            (tree / "kept.txt").write_text("kept\n")
+            git("add", "-A")
+            git("commit", "-q", "-m", "Start")
+            (tree / "lens.txt").write_text("".join(f"lens line {n}\n" for n in range(40)))
+            git("add", "-A")
+            git("commit", "-q", "-m", "Add the lens panel (#1109)")
+            git("update-ref", "refs/remotes/origin/main", "HEAD")
+            git("checkout", "-q", "-b", "task")
+            (tree / "lens.txt").write_text("another design\n")
+            git("commit", "-q", "-am", "Replace the lens panel")
+
+            with contextlib.redirect_stderr(io.StringIO()) as note:
+                errors = collab.ship_overwrite_errors(tree, {"body": "## What changed\n\nA new lens.\n"})
+                self.assertEqual(len(errors), 1, errors)
+                self.assertIn("deletes 40 recent lines from #1109", errors[0])
+                self.assertIn("add 'Supersedes: #1109' to the PR body", errors[0])
+                # Saying so is what the guard asks, and then it is taken.
+                self.assertEqual(collab.ship_overwrite_errors(
+                    tree, {"body": "## What changed\n\nA new lens.\n\nSupersedes: #1109\n"}), [])
+                # A branch that deletes nothing young is taken as it is.
+                git("checkout", "-q", "-b", "other", "origin/main")
+                (tree / "kept.txt").write_text("kept\nand more\n")
+                git("commit", "-q", "-am", "Add a line")
+                self.assertEqual(collab.ship_overwrite_errors(tree, {"body": ""}), [])
+            self.assertEqual(note.getvalue(), "")
 
 
 class ShipTests(unittest.TestCase):
