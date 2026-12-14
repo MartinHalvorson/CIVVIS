@@ -1029,6 +1029,31 @@ impl Game {
         R: FnMut(Pos, Pos),
         O: MovementFloodOutput<V>,
     {
+        let map_tiles = self.map.tiles.values().as_slice();
+        self.relax_movement_indexed_core(
+            uid,
+            start,
+            moves,
+            passable,
+            |n_idx, cur_idx| record_parent(map_tiles[n_idx].pos, map_tiles[cur_idx].pos),
+            output,
+        );
+    }
+
+    fn relax_movement_indexed_core<V, P, R, O>(
+        &self,
+        uid: u32,
+        start: Pos,
+        moves: f64,
+        passable: P,
+        mut record_parent_index: R,
+        output: &mut O,
+    ) where
+        V: FloodArrival,
+        P: Fn(usize, usize, &Tile, &Tile) -> bool,
+        R: FnMut(usize, usize),
+        O: MovementFloodOutput<V>,
+    {
         // One formation on an immutable board. Only the endpoints change
         // between steps, and the source is shared by all its neighbours.
         let unit = &self.units[&uid];
@@ -1039,6 +1064,14 @@ impl Game {
         let zoc = self.formation_zoc_test(uid);
         const UNSEEN: f64 = f64::NEG_INFINITY;
         let tile_count = self.map.tiles.len();
+        thread_local! {
+            static MOVEMENT_EXPANDED: std::cell::RefCell<Vec<f64>> =
+                const { std::cell::RefCell::new(Vec::new()) };
+        }
+        let mut expanded = MOVEMENT_EXPANDED.with(|cell| std::mem::take(&mut *cell.borrow_mut()));
+        if expanded.len() < tile_count {
+            expanded.resize(tile_count, UNSEEN);
+        }
         let mut scratch = self.route_scratch.borrow_mut();
         if scratch.movement_score.len() < tile_count {
             scratch.movement_score.resize(tile_count, UNSEEN);
@@ -1063,9 +1096,15 @@ impl Game {
         }
         let map_tiles = self.map.tiles.values().as_slice();
         while let Some(cur_index) = scratch.movement_frontier.pop() {
-            let cur_tile = &map_tiles[cur_index];
-            let cur = cur_tile.pos;
             let rem = scratch.movement_score[cur_index];
+            // A tile improved twice can sit on the LIFO stack twice; once it
+            // has been expanded at `rem`, any older duplicate entry pops with
+            // the same score and cannot improve any neighbor.
+            if expanded[cur_index] >= rem {
+                continue;
+            }
+            expanded[cur_index] = rem;
+            let cur_tile = &map_tiles[cur_index];
             debug_assert!(rem > 0.0 && scratch.movement_zoc[cur_index] != Some(true));
             let source = position(cur_tile);
             let fresh = cur_index == start_index && rem >= max_moves;
@@ -1144,7 +1183,7 @@ impl Game {
                         scratch.movement_touched.push(index);
                     }
                     scratch.movement_score[index] = score;
-                    record_parent(n, cur);
+                    record_parent_index(index, cur_index);
                     if score > 0.0 && !arrival.stopped() {
                         scratch.movement_frontier.push(index);
                     }
@@ -1153,6 +1192,7 @@ impl Game {
         }
         output.reserve_reached(scratch.movement_touched.len());
         for &index in &scratch.movement_touched {
+            expanded[index] = UNSEEN;
             let value = if index == start_index {
                 V::start(moves)
             } else {
@@ -1165,6 +1205,12 @@ impl Game {
             };
             output.push_reached(map_tiles[index].pos, value);
         }
+        MOVEMENT_EXPANDED.with(|cell| {
+            let mut slot = cell.borrow_mut();
+            if expanded.capacity() > slot.capacity() {
+                *slot = expanded;
+            }
+        });
     }
 
     #[cfg(test)]
@@ -1195,7 +1241,96 @@ impl Game {
     /// execute together, not a list of places the unit may be left standing.
     /// `Action::MoveTo` is the only thing that may execute it.
     pub(crate) fn path_to(&self, uid: u32, to: Pos) -> Option<Vec<Pos>> {
-        self.path_to_in(uid, to, &mut None)
+        let (start, moves) = {
+            let u = self.units.get(&uid)?;
+            (u.pos, u.moves_left)
+        };
+        if start == to {
+            return Some(vec![]);
+        }
+        if !self.can_stop(uid, to) {
+            return None;
+        }
+        if self.wdist_capped(start, to, 1) == 1 {
+            return self.can_move(uid, to).then_some(vec![to]);
+        }
+        if self.formation_movement_locked_by_zoc(uid) {
+            return None;
+        }
+        let start_idx = self.map.tiles.index_of(start)?;
+        let to_idx = self.map.tiles.index_of(to)?;
+        struct FlatParentScratch {
+            gen: u32,
+            seen_gen: Vec<u32>,
+            parent: Vec<u32>,
+        }
+        thread_local! {
+            static PATH_TO_PARENTS: std::cell::RefCell<FlatParentScratch> =
+                const {
+                    std::cell::RefCell::new(FlatParentScratch {
+                        gen: 0,
+                        seen_gen: Vec::new(),
+                        parent: Vec::new(),
+                    })
+                };
+        }
+        let mut flat = PATH_TO_PARENTS.with(|cell| {
+            std::mem::replace(
+                &mut *cell.borrow_mut(),
+                FlatParentScratch {
+                    gen: 0,
+                    seen_gen: Vec::new(),
+                    parent: Vec::new(),
+                },
+            )
+        });
+        let tile_count = self.map.tiles.len();
+        if flat.seen_gen.len() < tile_count {
+            flat.seen_gen.resize(tile_count, 0);
+            flat.parent.resize(tile_count, 0);
+        }
+        flat.gen = flat.gen.wrapping_add(1);
+        if flat.gen == 0 {
+            flat.seen_gen.fill(0);
+            flat.gen = 1;
+        }
+        let cur_gen = flat.gen;
+        let _memo = self.query_memo();
+        self.relax_movement_indexed_core::<f64, _, _, _>(
+            uid,
+            start,
+            moves,
+            self.neighbor_passer_indexed(uid, false),
+            |n_idx, cur_idx| {
+                flat.seen_gen[n_idx] = cur_gen;
+                flat.parent[n_idx] = cur_idx as u32;
+            },
+            &mut DiscardReached,
+        );
+        let result = if flat.seen_gen[to_idx] == cur_gen {
+            let map_tiles = self.map.tiles.values().as_slice();
+            let mut path = vec![to];
+            let mut cur = to_idx;
+            while flat.seen_gen[cur] == cur_gen {
+                let p = flat.parent[cur] as usize;
+                if p == start_idx {
+                    break;
+                }
+                path.push(map_tiles[p].pos);
+                cur = p;
+            }
+            path.reverse();
+            Some(path)
+        } else {
+            None
+        };
+        PATH_TO_PARENTS.with(|cell| {
+            let mut slot = cell.borrow_mut();
+            if flat.seen_gen.capacity() >= slot.seen_gen.capacity() {
+                *slot = flat;
+            }
+        });
+        result
     }
 
     /// [`Game::path_to`], keeping the unit's flood in `flood` for the next
@@ -1400,10 +1535,24 @@ impl Game {
         let Some((start, moves)) = self.fresh_turn_approach(uid) else {
             return (Vec::new(), vec![unit.pos]);
         };
-        let flood = self.approach_flood(uid, start, moves);
-        let mut relaxed: Vec<Pos> = flood.iter().map(|(pos, _)| *pos).collect();
-        relaxed.push(start);
-        (self.approach_stops(uid, start, flood), relaxed)
+        let _memo = self.query_memo();
+        let mut sink = ApproachWithFloodSink {
+            game: self,
+            uid,
+            start,
+            stops: Vec::new(),
+            relaxed: Vec::new(),
+        };
+        self.relax_movement_indexed_into(
+            uid,
+            start,
+            moves,
+            self.neighbor_passer_indexed(uid, false),
+            |_, _| {},
+            &mut sink,
+        );
+        sink.relaxed.push(start);
+        (sink.stops, sink.relaxed)
     }
 
     /// Where a fresh turn's approach starts and with how much movement, or
@@ -1418,11 +1567,26 @@ impl Game {
     /// The flood both of the above run, once each has settled where the unit
     /// starts and with how much movement.
     fn approach_arrivals_with(&self, uid: u32, start: Pos, moves: f64) -> Vec<(Pos, f64)> {
-        let flood = self.approach_flood(uid, start, moves);
-        self.approach_stops(uid, start, flood)
+        let _memo = self.query_memo();
+        let mut sink = ApproachStopsSink {
+            game: self,
+            uid,
+            start,
+            stops: Vec::new(),
+        };
+        self.relax_movement_indexed_into(
+            uid,
+            start,
+            moves,
+            self.neighbor_passer_indexed(uid, false),
+            |_, _| {},
+            &mut sink,
+        );
+        sink.stops
     }
 
     /// Every tile the approach relaxes, with the movement it keeps there.
+    #[cfg(test)]
     fn approach_flood(&self, uid: u32, start: Pos, moves: f64) -> Vec<(Pos, (f64, bool))> {
         let _memo = self.query_memo();
         let mut arrivals: Vec<(Pos, (f64, bool))> = Vec::new();
@@ -1435,20 +1599,6 @@ impl Game {
             &mut arrivals,
         );
         arrivals
-    }
-
-    /// The tiles of an approach flood the unit may end on.
-    fn approach_stops(
-        &self,
-        uid: u32,
-        start: Pos,
-        flood: Vec<(Pos, (f64, bool))>,
-    ) -> Vec<(Pos, f64)> {
-        flood
-            .into_iter()
-            .filter(|(pos, _)| *pos != start && self.can_stop(uid, *pos))
-            .map(|(pos, (kept, _))| (pos, kept))
-            .collect()
     }
 
     /// Where to walk toward `target` when the way forward is blocked by
@@ -2478,6 +2628,47 @@ impl MovementFloodOutput<(f64, bool)> for StrikeStands<'_> {
     fn push_reached(&mut self, pos: Pos, (kept, _): (f64, bool)) {
         if pos != self.start && kept > 0.0 && self.game.can_stop(self.uid, pos) {
             self.stands.push((pos, kept));
+        }
+    }
+}
+
+struct ApproachWithFloodSink<'a> {
+    game: &'a Game,
+    uid: u32,
+    start: Pos,
+    stops: Vec<(Pos, f64)>,
+    relaxed: Vec<Pos>,
+}
+
+impl MovementFloodOutput<(f64, bool)> for ApproachWithFloodSink<'_> {
+    fn reserve_reached(&mut self, count: usize) {
+        self.relaxed.reserve(count + 1);
+        self.stops.reserve(count.saturating_sub(1));
+    }
+
+    fn push_reached(&mut self, pos: Pos, (kept, _): (f64, bool)) {
+        self.relaxed.push(pos);
+        if pos != self.start && self.game.can_stop(self.uid, pos) {
+            self.stops.push((pos, kept));
+        }
+    }
+}
+
+struct ApproachStopsSink<'a> {
+    game: &'a Game,
+    uid: u32,
+    start: Pos,
+    stops: Vec<(Pos, f64)>,
+}
+
+impl MovementFloodOutput<(f64, bool)> for ApproachStopsSink<'_> {
+    fn reserve_reached(&mut self, count: usize) {
+        self.stops.reserve(count.saturating_sub(1));
+    }
+
+    fn push_reached(&mut self, pos: Pos, (kept, _): (f64, bool)) {
+        if pos != self.start && self.game.can_stop(self.uid, pos) {
+            self.stops.push((pos, kept));
         }
     }
 }
