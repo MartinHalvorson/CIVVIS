@@ -4030,6 +4030,7 @@ fn same_unit_arc(left: &Arc<Unit>, right: &Arc<Unit>) -> bool {
 impl std::ops::Index<&u32> for Units {
     type Output = Unit;
 
+    #[inline]
     fn index(&self, id: &u32) -> &Unit {
         self.get(id)
             .unwrap_or_else(|| panic!("unit {id} is not present"))
@@ -4037,6 +4038,7 @@ impl std::ops::Index<&u32> for Units {
 }
 
 impl std::ops::IndexMut<&u32> for Units {
+    #[inline]
     fn index_mut(&mut self, id: &u32) -> &mut Unit {
         self.get_mut(id)
             .unwrap_or_else(|| panic!("unit {id} is not present"))
@@ -14141,12 +14143,16 @@ impl Game {
     /// tile. Effects of the same family do not stack, so a maximum also
     /// handles a Medic beside a Supply Convoy or a Balloon beside a Drone.
     fn adjacent_support_effect(&self, unit: &Unit, effect: &str) -> f64 {
+        self.adjacent_support_effect_at(unit.owner, unit.pos, effect)
+    }
+
+    pub(super) fn adjacent_support_effect_at(&self, owner: usize, pos: Pos, effect: &str) -> f64 {
         // The tile and its neighbours, without building the disk's Vec; the
         // max of the effects is the same whatever order they arrive in.
-        std::iter::once(unit.pos)
-            .chain(self.nbrs(unit.pos))
+        std::iter::once(pos)
+            .chain(self.nbrs(pos))
             .flat_map(|position| self.unit_ids_at(position))
-            .filter(|other| self.units[other].owner == unit.owner)
+            .filter(|other| self.units[other].owner == owner)
             .filter_map(|other| {
                 let support = &self.rules.units[self.units[other].kind];
                 (support.class == "support")

@@ -6259,12 +6259,18 @@ impl Game {
             .count()
     }
 
+    #[inline]
     pub(super) fn building_district_is_active(&self, city: &City, building: impl AsName) -> bool {
         let Some(family) = self.rules.buildings[building.as_name()].district else {
             return true;
         };
-        if family == crate::name!("city_center") {
+        static CITY_CENTER: std::sync::OnceLock<Name> = std::sync::OnceLock::new();
+        let city_center = *CITY_CENTER.get_or_init(|| crate::name!("city_center"));
+        if family == city_center {
             return true;
+        }
+        if city.districts.is_empty() {
+            return false;
         }
         // The district listed on a building is usually present by that
         // exact name. Its family necessarily matches, even for a replacement.

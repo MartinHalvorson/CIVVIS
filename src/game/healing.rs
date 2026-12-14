@@ -7,7 +7,37 @@
 //! (2026-11-05). Methods the rest of `game` calls are `pub(super)`; public
 //! methods stay public; the code is otherwise unchanged.
 
+use std::sync::OnceLock;
+
 use super::*;
+
+struct HealingNames {
+    holy_site: Name,
+    holy_site_heal: Name,
+    holy_waters_heal: Name,
+    unit_heal_full: Name,
+    monastery: Name,
+    adjacent_heal: Name,
+    heal_enemy_territory: Name,
+    heal_neutral_territory: Name,
+}
+
+impl HealingNames {
+    #[inline]
+    fn get() -> &'static Self {
+        static NAMES: OnceLock<HealingNames> = OnceLock::new();
+        NAMES.get_or_init(|| Self {
+            holy_site: crate::name!("holy_site"),
+            holy_site_heal: crate::name!("holy_site_heal"),
+            holy_waters_heal: crate::name!("holy_waters_heal"),
+            unit_heal_full: crate::name!("unit_heal_full"),
+            monastery: crate::name!("monastery"),
+            adjacent_heal: crate::name!("adjacent_heal"),
+            heal_enemy_territory: crate::name!("heal_enemy_territory"),
+            heal_neutral_territory: crate::name!("heal_neutral_territory"),
+        })
+    }
+}
 
 /// Gathering Storm's `STRATEGIC_RESOURCE_MINIMUM_FOR_UNIT_HEALING`: the
 /// stockpile of its fuel a unit's owner must hold for the unit to heal.
@@ -18,22 +48,36 @@ impl Game {
     /// Districts use the district rate, while any foreign civilization's
     /// territory is rival territory even when Open Borders or peace applies.
     pub fn healing_location(&self, owner: usize, pos: Pos) -> HealingLocation {
-        let tile = self.map.get(pos);
-        let territory_owner = tile
-            .and_then(|tile| tile.owner_city)
-            .and_then(|cid| self.cities.get(&cid))
-            .map(|city| city.owner);
-        if self.city_at(pos).is_some() || tile.and_then(|tile| tile.district.as_ref()).is_some() {
+        let Some(index) = self.map.tiles.index_of(pos) else {
+            return if self.city_at(pos).is_some() {
+                HealingLocation::District
+            } else {
+                HealingLocation::NeutralTerritory
+            };
+        };
+        let tile = &self.map.tiles.values().as_slice()[index];
+        if tile.district.is_some() || self.city_by_pos.get_index(index).is_some() {
             return HealingLocation::District;
         }
-        match territory_owner {
-            Some(tile_owner) if tile_owner == owner => HealingLocation::FriendlyTerritory,
-            Some(tile_owner) if self.suzerain_of(tile_owner) == Some(owner) => {
-                HealingLocation::FriendlyTerritory
-            }
-            Some(_) => HealingLocation::EnemyTerritory,
-            None => HealingLocation::NeutralTerritory,
+        let Some(cid) = tile.owner_city else {
+            return HealingLocation::NeutralTerritory;
+        };
+        let Some(city) = self.cities.get(&cid) else {
+            return HealingLocation::NeutralTerritory;
+        };
+        let tile_owner = city.owner;
+        if tile_owner == owner {
+            return HealingLocation::FriendlyTerritory;
         }
+        if self
+            .players
+            .get(tile_owner)
+            .is_some_and(|player| player.is_minor)
+            && self.suzerain_of(tile_owner) == Some(owner)
+        {
+            return HealingLocation::FriendlyTerritory;
+        }
+        HealingLocation::EnemyTerritory
     }
 
     /// Generations for every mutable input to the cached safe-healing target
@@ -70,31 +114,56 @@ impl Game {
     /// corridor and live.
     pub const FALLOUT_UNIT_DAMAGE: i32 = 20;
 
+    fn pantheon_holy_site_heal_at(&self, owner: usize, pos: Pos) -> i32 {
+        let names = HealingNames::get();
+        let amount = self.pantheon_effect(owner, names.holy_site_heal);
+        if amount == 0.0 {
+            return 0;
+        }
+        let beside_a_holy_site = std::iter::once(pos).chain(self.nbrs(pos)).any(|position| {
+            self.map.get(position).is_some_and(|tile| {
+                tile.district
+                    .is_some_and(|district| self.district_is_family(district, names.holy_site))
+                    && tile
+                        .owner_city
+                        .and_then(|city_id| self.cities.get(&city_id))
+                        .is_some_and(|city| city.owner == owner)
+            })
+        });
+        if beside_a_holy_site {
+            amount.round() as i32
+        } else {
+            0
+        }
+    }
+
     /// Holy Waters: `HOLY_WATERS_HEALING` attaches a +10 healing modifier to
     /// every Holy Site in a city following the religion, and
     /// `MODIFIER_ALL_UNITS_ADJUST_HEAL_RELIGION_PER_TURN` applies it to that
     /// religion's units on the district's own plot or its adjacent ring.
-    fn holy_waters_heal(&self, unit: &Unit) -> i32 {
+    fn holy_waters_heal_at(&self, unit: &Unit, pos: Pos) -> i32 {
         if self.rules.units[unit.kind].class != "religious" {
             return 0;
         }
         let Some(religion) = unit.religion.as_deref() else {
             return 0;
         };
-        let amount = self.religion_belief_effect(religion, crate::name!("holy_waters_heal"));
+        let names = HealingNames::get();
+        let amount = self.religion_belief_effect(religion, names.holy_waters_heal);
         if amount == 0.0 {
             return 0;
         }
-        let beside_a_qualifying_holy_site = self.wdisk(unit.pos, 1).into_iter().any(|position| {
-            self.map.get(position).is_some_and(|tile| {
-                tile.district.is_some_and(|district| {
-                    self.district_is_family(district, crate::name!("holy_site"))
-                }) && tile
-                    .owner_city
-                    .and_then(|city_id| self.cities.get(&city_id))
-                    .is_some_and(|city| self.city_religion(city) == Some(religion))
-            })
-        });
+        let beside_a_qualifying_holy_site =
+            std::iter::once(pos).chain(self.nbrs(pos)).any(|position| {
+                self.map.get(position).is_some_and(|tile| {
+                    tile.district
+                        .is_some_and(|district| self.district_is_family(district, names.holy_site))
+                        && tile
+                            .owner_city
+                            .and_then(|city_id| self.cities.get(&city_id))
+                            .is_some_and(|city| self.city_religion(city) == Some(religion))
+                })
+            });
         if beside_a_qualifying_holy_site {
             amount.round() as i32
         } else {
@@ -131,22 +200,23 @@ impl Game {
     }
 
     pub fn unit_heal_rate(&self, uid: u32) -> i32 {
-        self.unit_heal_rate_for(&self.units[&uid])
+        let unit = &self.units[&uid];
+        self.unit_heal_rate_for_at(unit, unit.pos)
     }
 
     /// Evaluate a recovery destination without moving the live unit. The
     /// projected position controls embarkation, territory and nearby support.
     pub(crate) fn unit_heal_rate_at(&self, uid: u32, pos: Pos) -> i32 {
-        let mut unit = self.units[&uid].clone();
-        unit.pos = pos;
-        self.unit_heal_rate_for(&unit)
+        self.unit_heal_rate_for_at(&self.units[&uid], pos)
     }
 
-    fn unit_heal_rate_for(&self, unit: &Unit) -> i32 {
+    fn unit_heal_rate_for_at(&self, unit: &Unit, pos: Pos) -> i32 {
         let spec = &self.rules.units[unit.kind];
+        let owner = unit.owner;
+        let player = &self.players[owner];
         // Barbarian units never recover passively in Civ VI. They can still
         // receive an immediate healing plunder reward, such as from a Farm.
-        if self.players[unit.owner].is_barbarian {
+        if player.is_barbarian {
             return 0;
         }
         // Nothing recovers on an arena. A Tactics game is one engagement, not
@@ -166,11 +236,11 @@ impl Game {
         }
         // Nothing recovers in fallout. A blast that only cost yields would make
         // ground zero the safest place on the map to park a wounded army.
-        if self.fallout_at(unit.pos) {
+        if self.fallout_at(pos) {
             return 0;
         }
-        if spec.domain.as_deref() == Some("air") && self.air_capacity_at(unit.owner, unit.pos) <= 0
-        {
+        let domain = spec.domain.as_deref();
+        if domain == Some("air") && self.air_capacity_at(owner, pos) <= 0 {
             return 0;
         }
         // Nothing recovers on an empty fuel stockpile. A unit that burns a
@@ -183,53 +253,54 @@ impl Game {
         // Bound once, below the guards that mean "cannot recover at all" — a
         // barbarian, an arena, fallout, a grounded aircraft — because a
         // healing modifier lifts a rate, it does not create one.
-        let holy_site_heal = self.pantheon_holy_site_heal(unit);
-        let holy_waters_heal = self.holy_waters_heal(unit);
-        if self
-            .map
-            .get(unit.pos)
+        let names = HealingNames::get();
+        let holy_site_heal = if pos == unit.pos {
+            self.pantheon_holy_site_heal(unit)
+        } else {
+            self.pantheon_holy_site_heal_at(owner, pos)
+        };
+        let holy_waters_heal = self.holy_waters_heal_at(unit, pos);
+        let tile = self.map.get(pos);
+        let owner_city = tile
             .and_then(|tile| tile.owner_city)
-            .and_then(|city_id| self.cities.get(&city_id))
-            .is_some_and(|city| {
-                city.owner == unit.owner
-                    && self.governor_effect(unit.owner, city.id, crate::name!("unit_heal_full"))
-                        > 0.0
+            .and_then(|city_id| self.cities.get(&city_id));
+        if !player.governor_roster.is_empty()
+            && owner_city.is_some_and(|city| {
+                city.owner == owner
+                    && self.governor_effect(owner, city.id, names.unit_heal_full) > 0.0
             })
         {
             return 100;
         }
         if spec.class == "religious" {
             let mut best: f64 = 0.0;
-            if self.map.get(unit.pos).is_some_and(|tile| {
-                tile.improvement.as_deref() == Some("monastery") && !tile.pillaged
-            }) {
+            if tile.is_some_and(|tile| tile.improvement == Some(names.monastery) && !tile.pillaged)
+            {
                 best = best.max(
-                    self.rules.improvements["monastery"]
+                    self.rules.improvements[names.monastery]
                         .effects
                         .get("religious_unit_heal_rate")
                         .copied()
                         .unwrap_or(0.0),
                 );
             }
-            for position in self.wdisk(unit.pos, 1) {
+            for position in std::iter::once(pos).chain(self.nbrs(pos)) {
                 let Some(tile) = self.map.get(position) else {
                     continue;
                 };
                 let Some(district) = tile.district else {
                     continue;
                 };
-                if !self.district_is_family(district, crate::name!("holy_site")) {
+                if !self.district_is_family(district, names.holy_site) {
                     continue;
                 }
                 let Some(city) = tile.owner_city.and_then(|cid| self.cities.get(&cid)) else {
                     continue;
                 };
-                if city.owner != unit.owner {
+                if city.owner != owner {
                     continue;
                 }
-                let mut faith = self
-                    .district_yields(Name::new(district.as_str()), position)
-                    .faith;
+                let mut faith = self.district_yields(district, position).faith;
                 faith += city
                     .buildings
                     .iter()
@@ -238,84 +309,81 @@ impl Game {
                         building
                             .district
                             .is_some_and(|district| {
-                                self.district_is_family(district, crate::name!("holy_site"))
+                                self.district_is_family(district, names.holy_site)
                             })
                             .then_some(building.yields.faith)
                     })
                     .sum::<f64>();
                 best = best.max(3.0 * faith);
             }
-            let chaplain = self
-                .wdisk(unit.pos, 1)
-                .into_iter()
+            let chaplain = std::iter::once(pos)
+                .chain(self.nbrs(pos))
                 .flat_map(|position| self.unit_ids_at(position).iter().copied())
-                .filter(|other| self.units[other].owner == unit.owner)
-                .map(|other| {
-                    self.promotion_effect(&self.units[&other], crate::name!("adjacent_heal"))
-                })
+                .filter(|other| self.units[other].owner == owner)
+                .map(|other| self.promotion_effect(&self.units[&other], names.adjacent_heal))
                 .fold(0.0, f64::max);
             best = best.max(chaplain);
             return best.round() as i32 + holy_site_heal + holy_waters_heal;
         }
-        if spec.domain.as_deref() == Some("sea")
-            && self
-                .map
-                .get(unit.pos)
-                .and_then(|tile| tile.owner_city)
-                .and_then(|city_id| self.cities.get(&city_id))
-                .is_some_and(|city| {
-                    city.owner == unit.owner
-                        && self.city_district_effect(city, "naval_heal_full") > 0.0
-                })
+        if domain == Some("sea")
+            && owner_city.is_some_and(|city| {
+                city.owner == owner && self.city_district_effect(city, "naval_heal_full") > 0.0
+            })
         {
             return 100;
         }
-        let emergency_heal = if spec.class == "military" {
-            self.map
-                .get(unit.pos)
-                .and_then(|tile| tile.owner_city)
-                .and_then(|city| self.cities.get(&city))
+        let emergency_heal = if spec.class == "military" && !player.counters.is_empty() {
+            owner_city
                 .and_then(|city| {
-                    self.players[unit.owner]
-                        .counters
-                        .get(&format!("emergency_heal_in:{}", city.owner))
+                    use std::io::Write;
+                    let mut buf = [0u8; 40];
+                    let mut cursor = std::io::Cursor::new(&mut buf[..]);
+                    let _ = write!(cursor, "emergency_heal_in:{}", city.owner);
+                    let len = cursor.position() as usize;
+                    let key = std::str::from_utf8(&buf[..len]).ok()?;
+                    player.counters.get(key)
                 })
                 .copied()
                 .unwrap_or(0) as i32
         } else {
             0
         };
-        let location = self.healing_location(unit.owner, unit.pos);
-        let naval_or_embarked = spec.domain.as_deref() == Some("sea") || self.is_embarked(unit);
+        let location = self.healing_location(owner, pos);
+        let naval_or_embarked = domain == Some("sea") || self.unit_is_embarked_at(unit, pos);
         let support_heal = if spec.class == "military" {
-            self.adjacent_support_effect(unit, "adjacent_heal").round() as i32
+            self.adjacent_support_effect_at(owner, pos, "adjacent_heal")
+                .round() as i32
         } else {
             0
         };
         if naval_or_embarked {
-            let friendly = self
-                .map
-                .get(unit.pos)
-                .and_then(|tile| tile.owner_city)
-                .and_then(|cid| self.cities.get(&cid))
-                .is_some_and(|city| {
-                    city.owner == unit.owner || self.suzerain_of(city.owner) == Some(unit.owner)
-                });
+            let friendly = owner_city.is_some_and(|city| {
+                city.owner == owner
+                    || (self
+                        .players
+                        .get(city.owner)
+                        .is_some_and(|seat| seat.is_minor)
+                        && self.suzerain_of(city.owner) == Some(owner))
+            });
             if friendly {
                 20 + emergency_heal + support_heal + holy_site_heal
             } else {
                 // Auxiliary Ships, Supply Fleet and Supercarrier do not heal a
                 // ship as if it were home: they pay 5 in enemy territory and
                 // 10 in neutral.
-                let promoted = match location {
-                    HealingLocation::EnemyTerritory => {
-                        self.promotion_effect(unit, crate::name!("heal_enemy_territory"))
+                let promoted = if unit.promotions.is_empty() {
+                    0
+                } else {
+                    match location {
+                        HealingLocation::EnemyTerritory => {
+                            self.promotion_effect(unit, names.heal_enemy_territory) as i32
+                        }
+                        HealingLocation::NeutralTerritory => {
+                            self.promotion_effect(unit, names.heal_neutral_territory) as i32
+                        }
+                        _ => 0,
                     }
-                    HealingLocation::NeutralTerritory => {
-                        self.promotion_effect(unit, crate::name!("heal_neutral_territory"))
-                    }
-                    _ => 0.0,
-                } as i32;
+                };
                 promoted + emergency_heal + support_heal + holy_site_heal
             }
         } else {

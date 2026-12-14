@@ -53,6 +53,8 @@ struct SiteThreats<'a> {
     has_foreign_major_cities: bool,
     border_queries: std::cell::Cell<u32>,
     foreign_border_counts: std::cell::OnceCell<Vec<u8>>,
+    early_rival_cities: Vec<Pos>,
+    napoleon_unfriendly_cities: Vec<(Pos, f64)>,
 }
 
 enum SettlementRiskRead<'a> {
@@ -905,20 +907,45 @@ impl AdvancedAi {
                                 .get(city.owner)
                                 .is_some_and(|p| p.alive && !p.is_minor && !p.is_barbarian)
                     });
+                let support: Vec<Pos> = g
+                    .cities
+                    .values()
+                    .filter(|city| city.owner == pid)
+                    .map(|city| city.pos)
+                    .collect();
+                let early_rival_cities = if self.early_cities_keep_their_distance
+                    && support.len() < super::early_city_distance::EARLY_CITY_COUNT
+                {
+                    if let Some(seat) = g.players.get(pid) {
+                        g.cities
+                            .values()
+                            .filter(|city| {
+                                city.owner != pid
+                                    && seat.explored.contains(&city.pos)
+                                    && g.players.get(city.owner).is_some_and(|owner| {
+                                        owner.alive && !owner.is_minor && !owner.is_barbarian
+                                    })
+                            })
+                            .map(|city| city.pos)
+                            .collect()
+                    } else {
+                        Vec::new()
+                    }
+                } else {
+                    Vec::new()
+                };
+                let napoleon_unfriendly_cities = self.napoleon_unfriendly_cities(g, pid);
                 SiteThreats {
                     units,
                     posts: Self::settlement_posts(g, pid, visible).collect(),
-                    support: g
-                        .cities
-                        .values()
-                        .filter(|city| city.owner == pid)
-                        .map(|city| city.pos)
-                        .collect(),
+                    support,
                     barb_posts,
                     own_land_military,
                     has_foreign_major_cities,
                     border_queries: std::cell::Cell::new(0),
                     foreign_border_counts: std::cell::OnceCell::new(),
+                    early_rival_cities,
+                    napoleon_unfriendly_cities,
                 }
             });
             let risk = self.settlement_tile_risk_for(
@@ -948,13 +975,13 @@ impl AdvancedAi {
                 }
                 value
             });
-            self.settle_value_with_safety_and_defensibility(
+            self.settle_value_with_safety_and_scan(
                 g,
                 pid,
                 pos,
                 base,
                 self.site_safety_penalty_for_scan(g, pid, pos, risk, distance, threats),
-                Some((&threats.barb_posts, distance.unwrap_or(0))),
+                Some((threats, distance)),
             )
         }
     }
@@ -967,25 +994,47 @@ impl AdvancedAi {
         value: f64,
         safety: f64,
     ) -> f64 {
-        self.settle_value_with_safety_and_defensibility(g, pid, pos, value, safety, None)
+        self.settle_value_with_safety_and_scan(g, pid, pos, value, safety, None)
     }
 
-    fn settle_value_with_safety_and_defensibility(
+    fn settle_value_with_safety_and_scan(
         &self,
         g: &Game,
         pid: usize,
         pos: Pos,
         mut value: f64,
         safety: f64,
-        precomputed_def: Option<(&[Pos], i32)>,
+        scan: Option<(&SiteThreats<'_>, Option<i32>)>,
     ) -> f64 {
         value -= safety;
         // `early-cities-keep-their-distance`: zero with the gene off and from
         // the third city on. See `advanced/early_city_distance.rs`.
-        value -= self.early_city_rival_penalty(g, pid, pos);
+        value -= match scan {
+            Some((threats, _)) => {
+                if !self.early_cities_keep_their_distance || threats.early_rival_cities.is_empty() {
+                    0.0
+                } else {
+                    threats
+                        .early_rival_cities
+                        .iter()
+                        .map(|&rival| g.wdist(rival, pos))
+                        .min()
+                        .map_or(0.0, |distance| {
+                            f64::from(
+                                (super::early_city_distance::EARLY_CITY_RIVAL_BUFFER - distance)
+                                    .max(0),
+                            ) * super::early_city_distance::EARLY_CITY_TILE_PENALTY
+                        })
+                }
+            }
+            None => self.early_city_rival_penalty(g, pid, pos),
+        };
         // `capital-leaves-the-frost`: the first city's frozen ground. Zero
         // with the gene off and once the empire holds a city.
-        value -= self.frost_capital_penalty(g, pid, pos);
+        value -= match scan {
+            Some((threats, _)) if !threats.support.is_empty() => 0.0,
+            _ => self.frost_capital_penalty(g, pid, pos),
+        };
         // `camp-stall-goes-home`: a camp the army gave up clearing. Zero
         // with the gene off. See `advanced/camp_stall_goes_home.rs`.
         value -= self.camp_stall_site_penalty(g, pos);
@@ -993,9 +1042,10 @@ impl AdvancedAi {
         // while the army can hold it. Zero with the gene off.
         value += self.contested_land_credit(g, pid, pos);
         if self.defensible_sites {
-            value += match precomputed_def {
-                Some((barb_posts, support_distance)) => {
-                    let camp_distance = barb_posts
+            value += match scan {
+                Some((threats, distance)) => {
+                    let camp_distance = threats
+                        .barb_posts
                         .iter()
                         .map(|&camp| g.wdist_capped(pos, camp, 6))
                         .min()
@@ -1005,6 +1055,7 @@ impl AdvancedAi {
                     } else {
                         0.0
                     };
+                    let support_distance = distance.unwrap_or(0);
                     let isolation = if support_distance > 6 {
                         (support_distance - 6).min(6) as f64 * 5.0
                     } else {
@@ -1023,7 +1074,15 @@ impl AdvancedAi {
         // `napoleon-camps-protect-each-other` and
         // `napoleon-camps-away-from-the-enemy`: zero with both off. See
         // `advanced/napoleon_campaign.rs`.
-        value += self.napoleon_site_credit(g, pid, pos);
+        value += match scan {
+            Some((threats, distance)) => self.napoleon_site_credit_for_scan(
+                g,
+                pos,
+                distance,
+                &threats.napoleon_unfriendly_cities,
+            ),
+            None => self.napoleon_site_credit(g, pid, pos),
+        };
         value + Self::menelik_hill_site_credit(g, pid, pos)
     }
 
@@ -1464,17 +1523,28 @@ impl AdvancedAi {
             || (!g.map.topology.wraps_east_west()
                 && g.map.topology != crate::world::Topology::Mobius)
             || g.map.width > 2 * FOREIGN_BORDER_RADIUS;
+        let mut last_city: Option<(u32, bool)> = None;
         for tile in g.map.tiles.values() {
-            let is_foreign_major = tile
-                .owner_city
-                .and_then(|cid| g.cities.get(&cid))
-                .map(|city| city.owner)
-                .is_some_and(|owner| {
-                    owner != pid
-                        && g.players
-                            .get(owner)
-                            .is_some_and(|p| p.alive && !p.is_minor && !p.is_barbarian)
-                });
+            let Some(cid) = tile.owner_city else {
+                continue;
+            };
+            let is_foreign_major = match last_city {
+                Some((prev, ok)) if prev == cid => ok,
+                _ => {
+                    let ok = g
+                        .cities
+                        .get(&cid)
+                        .map(|city| city.owner)
+                        .is_some_and(|owner| {
+                            owner != pid
+                                && g.players
+                                    .get(owner)
+                                    .is_some_and(|p| p.alive && !p.is_minor && !p.is_barbarian)
+                        });
+                    last_city = Some((cid, ok));
+                    ok
+                }
+            };
             if !is_foreign_major {
                 continue;
             }

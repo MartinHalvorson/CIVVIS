@@ -63,7 +63,7 @@ impl AdvancedAi {
     /// abilities are built to work frozen land.
     fn frost_capital_applies(&self, g: &Game, pid: usize) -> bool {
         self.capital_leaves_the_frost
-            && g.player_city_ids(pid).is_empty()
+            && !g.cities.values().any(|city| city.owner == pid)
             && !matches!(g.players[pid].civ.as_str(), "Russia" | "Canada")
     }
 

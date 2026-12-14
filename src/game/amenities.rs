@@ -10,11 +10,81 @@
 //! (2026-11-05). Methods the rest of `game` calls are `pub(super)`; public
 //! methods stay public; the code is otherwise unchanged.
 
-use std::cell::Cell;
-use std::sync::OnceLock;
+use std::cell::{Cell, RefCell};
+use std::sync::{Arc, OnceLock, Weak};
 
 use super::*;
 use crate::shared_sort::SharedSort;
+
+struct AmenityRuleTables {
+    rules: Weak<crate::rules::Rules>,
+    feature_city_amenity: Vec<f64>,
+    feature_ent_adj_amenity: Vec<f64>,
+    improvement_amenity: Vec<f64>,
+    improvement_adj_water_amenity: Vec<f64>,
+}
+
+thread_local! {
+    static AMENITY_RULE_TABLES: RefCell<Option<AmenityRuleTables>> = const { RefCell::new(None) };
+}
+
+fn with_amenity_rule_tables<R>(
+    rules: &Arc<crate::rules::Rules>,
+    f: impl FnOnce(&AmenityRuleTables) -> R,
+) -> R {
+    let rules_ptr = Arc::as_ptr(rules);
+    AMENITY_RULE_TABLES.with(|cell| {
+        let mut slot = cell.borrow_mut();
+        let hit = slot.as_ref().is_some_and(|t| {
+            t.rules.strong_count() > 0 && std::ptr::eq(t.rules.as_ptr(), rules_ptr)
+        });
+        if !hit {
+            let mut max_feat = 0usize;
+            for (name, _) in &rules.features {
+                max_feat = max_feat.max(name.id() as usize);
+            }
+            let mut feature_city_amenity = vec![0.0; max_feat + 1];
+            let mut feature_ent_adj_amenity = vec![0.0; max_feat + 1];
+            for (name, spec) in &rules.features {
+                if !spec.effects.is_empty() {
+                    let idx = name.id() as usize;
+                    feature_city_amenity[idx] =
+                        spec.effects.get("city_amenity").copied().unwrap_or(0.0);
+                    feature_ent_adj_amenity[idx] = spec
+                        .effects
+                        .get("entertainment_complex_adjacent_amenity")
+                        .copied()
+                        .unwrap_or(0.0);
+                }
+            }
+            let mut max_imp = 0usize;
+            for (name, _) in &rules.improvements {
+                max_imp = max_imp.max(name.id() as usize);
+            }
+            let mut improvement_amenity = vec![0.0; max_imp + 1];
+            let mut improvement_adj_water_amenity = vec![0.0; max_imp + 1];
+            for (name, spec) in &rules.improvements {
+                if !spec.effects.is_empty() {
+                    let idx = name.id() as usize;
+                    improvement_amenity[idx] = spec.effects.get("amenity").copied().unwrap_or(0.0);
+                    improvement_adj_water_amenity[idx] = spec
+                        .effects
+                        .get("adjacent_water_amenity")
+                        .copied()
+                        .unwrap_or(0.0);
+                }
+            }
+            *slot = Some(AmenityRuleTables {
+                rules: Arc::downgrade(rules),
+                feature_city_amenity,
+                feature_ent_adj_amenity,
+                improvement_amenity,
+                improvement_adj_water_amenity,
+            });
+        }
+        f(slot.as_ref().expect("amenity rule tables installed"))
+    })
+}
 
 #[cfg(test)]
 mod tests;
@@ -636,6 +706,7 @@ impl Game {
         } else {
             0.0
         };
+        let has_governor_roster = !self.players[pid].governor_roster.is_empty();
         // REQUIREMENT_CITY_HAS_X_SPECIALTY_DISTRICTS counts functioning
         // districts for Classical Republic, Liberalism, Zen Meditation and
         // New Deal. A pillaged one still occupies its population slot.
@@ -645,7 +716,7 @@ impl Game {
                 specialty_districts += usize::from(self.rules.districts[district].specialty);
                 let family = self.district_family(*district);
                 supply += self.district_amenity_for_family(*district, family, *position);
-                if family == names.canal || family == names.dam {
+                if has_governor_roster && (family == names.canal || family == names.dam) {
                     supply += self.governor_effect(pid, city.id, names.canal_dam_amenity);
                 }
                 if family == names.commercial_hub {
@@ -732,19 +803,23 @@ impl Game {
         let mound_name = names.mound;
         let city_park_name = names.city_park;
         let national_park_name = names.national_park;
-        for position in &city.owned_tiles {
-            let tile = &self.map.tiles[position];
-            if let Some(feature) = tile.feature {
-                if feature == geothermal_fissure {
-                    has_geothermal = true;
-                }
-                let effects = &self.rules.features[feature].effects;
-                if !effects.is_empty() {
-                    feature_supply += effects.get("city_amenity").copied().unwrap_or(0.0);
+        with_amenity_rule_tables(&self.rules, |tables| {
+            for position in &city.owned_tiles {
+                let tile = &self.map.tiles[position];
+                if let Some(feature) = tile.feature {
+                    if feature == geothermal_fissure {
+                        has_geothermal = true;
+                    }
+                    let fid = feature.id() as usize;
+                    let ca = tables.feature_city_amenity.get(fid).copied().unwrap_or(0.0);
+                    if ca != 0.0 {
+                        feature_supply += ca;
+                    }
                     // Pamukkale grants one more Amenity while its plot is adjacent to
                     // an Entertainment Complex.
-                    let adjacent = effects
-                        .get("entertainment_complex_adjacent_amenity")
+                    let adjacent = tables
+                        .feature_ent_adj_amenity
+                        .get(fid)
                         .copied()
                         .unwrap_or(0.0);
                     if adjacent != 0.0
@@ -757,35 +832,40 @@ impl Game {
                         feature_supply += adjacent;
                     }
                 }
-            }
-            if let Some(improvement) = tile.improvement {
-                if improvement == national_park_name {
-                    *saw_national_park = true;
-                }
-                if !tile.pillaged {
-                    if improvement == mound_name {
-                        mound_count += 1;
+                if let Some(improvement) = tile.improvement {
+                    if improvement == national_park_name {
+                        *saw_national_park = true;
                     }
-                    let effects = &self.rules.improvements[improvement].effects;
-                    if !effects.is_empty() {
-                        improvement_supply += effects.get("amenity").copied().unwrap_or(0.0);
-                        if improvement == city_park_name
-                            && (tile.has_river()
-                                || self.nbrs(*position).iter().any(|neighbor| {
-                                    self.map
-                                        .get(*neighbor)
-                                        .is_some_and(|tile| self.rules.is_water(tile))
-                                }))
-                        {
-                            improvement_supply += effects
-                                .get("adjacent_water_amenity")
+                    if !tile.pillaged {
+                        if improvement == mound_name {
+                            mound_count += 1;
+                        }
+                        let iid = improvement.id() as usize;
+                        let ia = tables.improvement_amenity.get(iid).copied().unwrap_or(0.0);
+                        if ia != 0.0 {
+                            improvement_supply += ia;
+                        }
+                        if improvement == city_park_name {
+                            let water_a = tables
+                                .improvement_adj_water_amenity
+                                .get(iid)
                                 .copied()
                                 .unwrap_or(0.0);
+                            if water_a != 0.0
+                                && (tile.has_river()
+                                    || self.nbrs(*position).iter().any(|neighbor| {
+                                        self.map
+                                            .get(*neighbor)
+                                            .is_some_and(|tile| self.rules.is_water(tile))
+                                    }))
+                            {
+                                improvement_supply += water_a;
+                            }
                         }
                     }
                 }
             }
-        }
+        });
         supply += feature_supply;
         if has_geothermal && !city.buildings.is_empty() {
             supply += self.city_building_effect(city, names.geothermal_fissure_amenity);
