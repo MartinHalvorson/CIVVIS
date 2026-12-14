@@ -459,6 +459,9 @@ impl Game {
     /// World-wonder yields whose Civilopedia text names a radius are emitted
     /// from the wonder tile, not duplicated as an ordinary local yield.
     pub(super) fn regional_wonder_effects(&self, city: &City) -> (Yields, f64) {
+        if !self.cities.player_has_any_wonder(city.owner) {
+            return (Yields::default(), 0.0);
+        }
         let names = AmenityNames::get();
         let mut yields = Yields::default();
         let mut amenities = 0.0;
@@ -650,14 +653,20 @@ impl Game {
             }
         };
         let mut regional_amenity_wonders = Vec::new();
-        for source in cities {
-            if source.wonders.is_empty() {
-                continue;
-            }
-            for (wonder, &position) in &source.wonders {
-                let spec = &self.rules.wonders[wonder];
-                if spec.regional_range > 0 {
-                    regional_amenity_wonders.push((position, spec.regional_range, spec.amenity));
+        if self.cities.player_has_any_wonder(pid) {
+            for source in cities {
+                if source.wonders.is_empty() {
+                    continue;
+                }
+                for (wonder, &position) in &source.wonders {
+                    let spec = &self.rules.wonders[wonder];
+                    if spec.regional_range > 0 {
+                        regional_amenity_wonders.push((
+                            position,
+                            spec.regional_range,
+                            spec.amenity,
+                        ));
+                    }
                 }
             }
         }
