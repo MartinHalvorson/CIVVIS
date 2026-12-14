@@ -184,6 +184,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 
 | Gene | Default | Description | Best version \| Total versions |
 |---|---|---|---:|
+| `besieged-capital-holds-the-chest` | off (unmeasured) | Opt-in gene `besieged-capital-holds-the-chest`; see `advanced/besieged_capital_holds_the_chest.rs`. | 1 \| 1 |
 | `capital-breach-reads-wing-and-robot` | off (unmeasured) | Opt-in gene `capital-breach-reads-wing-and-robot`: late-game wall breach counts Particle-Beam GDRs and in-range Bombers; see `advanced/capital_breach_reads_wing_and_robot.rs`. | 1 \| 1 |
 | `duel-war-learns-the-castle-3` | off (unmeasured) | Opt-in gene `duel-war-learns-the-castle-3`: version 3 of the family; the duel capital climbs its walls at peace while the rival outguns us; see `advanced/duel_war_learns_the_castle_3.rs`. | 2 \| 3 |
 | `faith-bank-founds-the-plaza` | off (unmeasured) | Opt-in gene `faith-bank-founds-the-plaza`; see `advanced/faith_bank_founds_the_plaza.rs`. | 1 \| 1 |

@@ -1556,6 +1556,13 @@ pub struct BasicAi {
     /// cannot spend the defender money on a Market in the city being shelled
     /// (run civvis-20260827T113726Z, t162). 0.0 everywhere else.
     pub(crate) reserve_floor: f64,
+    /// `besieged-capital-holds-the-chest`: while set, `spend_gold` keeps its
+    /// barbarian-gap and wartime military purchases and buys no Builder,
+    /// Trader, Settler, building or tile, and the worked backlog buys no
+    /// Builder. The deployed controller sets it from its siege reading
+    /// through the baseline buyer's call, and clears it after. `false`
+    /// everywhere else. See `advanced/besieged_capital_holds_the_chest.rs`.
+    pub(crate) civil_purchases_held: bool,
     /// Preserve pre-repair defender buying only in the frozen advanced_v1 control.
     legacy_defender_purchases: bool,
     /// `gold-unit-buys-read-the-host-quote`: `buy_gold_unit` (the Builder,
@@ -4536,6 +4543,7 @@ impl BasicAi {
             raid_yields_to_a_due_settler: false,
             weather_damage_is_not_a_siege: false,
             reserve_floor: 0.0,
+            civil_purchases_held: false,
             legacy_defender_purchases: false,
             gold_unit_buys_read_the_host_quote: false,
             district_coverage: false,

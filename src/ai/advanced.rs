@@ -34,6 +34,9 @@ mod assessment;
 mod attack_goes_once_a_turn;
 /// `banked-settler-resumes`: see `advanced/banked_settler_resumes.rs`.
 mod banked_settler_resumes;
+/// `besieged-capital-holds-the-chest`: see
+/// `advanced/besieged_capital_holds_the_chest.rs`.
+mod besieged_capital_holds_the_chest;
 /// `bombed-city-raises-its-anti-air`: see
 /// `advanced/bombed_city_raises_its_anti_air.rs`.
 mod bombed_city_raises_its_anti_air;
@@ -5896,6 +5899,11 @@ pub struct AdvancedAi {
     /// power, or 1.5 times its steady power against a rival we out-produce).
     /// See `advanced/air_surge_needs_the_edge.rs`. Opt-in.
     air_surge_needs_the_edge: bool,
+    /// `besieged-capital-holds-the-chest`: while our original capital stands
+    /// besieged, the peacetime buyers and the baseline buyer's civil and
+    /// building branches stand down, so the Gold is kept for the war. See
+    /// `advanced/besieged_capital_holds_the_chest.rs`. Opt-in.
+    besieged_capital_holds_the_chest: bool,
     // ---- append: c-d ------------------------------------------------
     /// `city-rings-hold-the-one-blow`: at war with a major, the heal rotation
     /// leaves a healthy land soldier within two of any city of ours on its
@@ -29969,11 +29977,21 @@ impl AdvancedAi {
         // `capital-archers-before-the-surprise`: the Trader, Builder and tile
         // purchases wait while a 2.5x major is watched at the unwalled
         // capital. `false` with the gene off.
-        if !emergency_city_defense
+        // `besieged-capital-holds-the-chest`: the capital's siege holds every
+        // peacetime buy below; the watched capital's Slinger upgrade still
+        // runs. `false` with the gene off.
+        let besieged_capital_chest = self.besieged_capital_holds_the_chest(g, pid);
+        // The baseline buyer's civil branches and the worked backlog's
+        // Builder purchase read the same hold until the baseline buyer has
+        // run below.
+        self.base.civil_purchases_held = besieged_capital_chest;
+        let peacetime_purchases = !emergency_city_defense
             && !surprise_defense_purchase
-            && !self.capital_archers_hold_the_chest(g, pid)
-        {
+            && !self.capital_archers_hold_the_chest(g, pid);
+        if peacetime_purchases {
             self.capital_watch_slinger_upgrade(g, pid);
+        }
+        if peacetime_purchases && !besieged_capital_chest {
             // `gold-buys-the-opening-builder`: a builderless opening's Builder
             // before the route slot's Trader. See
             // `advanced/gold_buys_the_opening_builder.rs`.
@@ -30815,6 +30833,7 @@ impl AdvancedAi {
             );
             self.base.reserve_floor = 0.0;
         }
+        self.base.civil_purchases_held = false;
         Self::release_culture_acropolis_site(g, held_acropolis_site);
         if self.victory_planning {
             self.advanced_command_actions(g, pid, &plan);
