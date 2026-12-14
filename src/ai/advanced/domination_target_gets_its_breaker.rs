@@ -147,10 +147,15 @@ impl AdvancedAi {
         if capitals.is_empty() {
             return None;
         }
-        let landmass = BasicAi::capital_landmass(g, pid);
+        let landmass = BasicAi::capital_landmass_bits(g, pid)?;
         capitals
             .into_iter()
-            .filter(|(_, _, pos)| landmass.contains(pos))
+            .filter(|(_, _, pos)| {
+                g.map
+                    .tiles
+                    .index_of(*pos)
+                    .is_some_and(|index| landmass.contains(index))
+            })
             .min()
             .map(|(_, cid, _)| cid)
     }

@@ -2114,10 +2114,75 @@ def ship_policy_errors(repo: Path, pr: Dict[str, Any]) -> List[str]:
     )
 
 
+#: `tools/overwrite_guard.py`'s exit code for a pull request that deletes
+#: recent work without saying so. Any other code that is not zero is the guard
+#: unable to judge, which is its check's to report and not a refusal here.
+OVERWRITE_REFUSED = 1
+
+#: One refusal as the guard prints it for the check's log.
+OVERWRITE_SAID = re.compile(r"^::error title=overwrite-guard::(.+)$", re.MULTILINE)
+
+#: The longest `ship` waits for the guard. It answers in a tenth of a second
+#: on a whole clone; a clone that has to fetch what it blames takes longer.
+OVERWRITE_SECONDS = 120.0
+
+
+def ship_overwrite_errors(repo: Path, pr: Dict[str, Any]) -> List[str]:
+    """What the `overwrite-guard` check would refuse about this branch.
+
+    ★ THE OTHER REQUIRED CHECK THAT ONLY READS WHAT IS ALREADY HERE. The guard
+    refuses a pull request that deletes 25 lines another pull request merged
+    in the last week unless the description says `Supersedes: #N`. It needs
+    the branch, `main` and the description, all of which this worktree has,
+    and it answers in a tenth of a second; `ship` used to mark the pull
+    request ready and let the check say it half a minute later, by which time
+    `ship` was waiting on a pull request that could not merge. From
+    2026-12-13 00:00 UTC to 2026-12-14 05:00, 13 branches met that check red.
+
+    `main`'s copy of the guard is what runs, as in the check's workflow: an
+    old branch may carry an older guard, and no branch chooses its own judge.
+    It is read with `git show` and run from a directory of its own, with the
+    description in a file beside it.
+
+    A guard that cannot be read or cannot judge is no refusal here. Its check
+    still runs, and a `ship` that stopped because the asking failed would be
+    worse than one that did not ask.
+    """
+    source = run(
+        ("git", "-C", str(repo), "show", f"origin/{DEFAULT_BRANCH}:tools/overwrite_guard.py"),
+        check=False,
+    )
+    if source.returncode or not (source.stdout or "").strip():
+        return []
+    with tempfile.TemporaryDirectory(prefix="civvis-ship-guard-") as raw:
+        tool = Path(raw) / "overwrite_guard.py"
+        tool.write_text(source.stdout, encoding="utf-8")
+        described = Path(raw) / "description.txt"
+        described.write_text(str(pr.get("body") or ""), encoding="utf-8")
+        verdict = run(
+            (sys.executable, str(tool), "--base", f"origin/{DEFAULT_BRANCH}",
+             "--head", "HEAD", "--body-file", str(described)),
+            cwd=repo, check=False, timeout=OVERWRITE_SECONDS,
+        )
+    if verdict.returncode != OVERWRITE_REFUSED:
+        if verdict.returncode:
+            print(
+                f"the overwrite guard could not be asked here (exit {verdict.returncode}); "
+                "its check on the pull request will say",
+                file=sys.stderr, flush=True,
+            )
+        return []
+    said = [line.strip() for line in OVERWRITE_SAID.findall(verdict.stdout or "")]
+    if not said:
+        said = ["deletes recent work from another pull request without saying so "
+                "(run `python3 tools/overwrite_guard.py --body-file <description>` to see which)"]
+    return [f"the overwrite guard refuses this: {line}" for line in said]
+
+
 def ship_errors(repo: Path, pr: Dict[str, Any], branch: str) -> List[str]:
     """Every reason `ship` will not take this pull request further, each once."""
     errors = ship_pr_errors(pr, branch)
-    for error in ship_policy_errors(repo, pr):
+    for error in (*ship_policy_errors(repo, pr), *ship_overwrite_errors(repo, pr)):
         if error not in errors:
             errors.append(error)
     return errors
@@ -3177,6 +3242,7 @@ def ship_task(args: argparse.Namespace) -> int:
 
     install_push_guard(root)
     fetch_main(root)
+    mend_cut_history(root)
     if run(
         ("git", "-C", str(root), "diff", "--quiet", "origin/main...HEAD"),
         check=False,
@@ -3695,6 +3761,120 @@ def fetch_main(repo: Path) -> None:
     raise last_error
 
 
+#: The longest the walk of `main`'s whole history may take before the mending
+#: gives up for this time. It takes a quarter of a second on 7,600 commits.
+MEND_SECONDS = 120.0
+
+
+def mend_cut_history(repo: Path) -> int:
+    """Make `main`'s whole history visible again in a clone that still holds
+    it; the number of cuts removed.
+
+    ★ ONE FETCH WITH `--depth` OF A COMMIT ALREADY ON `main` CUTS THE WHOLE
+    CLONE'S HISTORY THERE, WITHOUT A WORD. Git writes the commit into the
+    clone's `shallow` file and from then on treats it as having no parents,
+    for every worktree that shares the clone: `git log`, `blame` and
+    `merge-base` stop at it. Nothing is deleted and nothing says so. On
+    2026-12-14 the clone the engineers of one computer share showed 86 of
+    `main`'s 7,627 commits, cut at eight commits over a day and a half (the
+    gate's workflows fetch source revisions that way, rightly, in a clone
+    made for one run; done in a clone people work in it is this). Blame gave
+    every older line to the newest cut, so the overwrite guard run there
+    refused 41 of the last 150 merged pull requests, and a branch started
+    before the cut has no merge base with `main` at all.
+
+    Mended only when it costs nothing and cannot be wrong:
+
+    - the walk of `origin/main` with the `shallow` file ignored
+      (`GIT_SHALLOW_FILE` names an empty one) finds every commit, tree and
+      file on disk. A clone that is shallow because somebody made it so has
+      objects missing, and is left exactly as it is;
+    - only the entries that lie on `main`'s own history are removed. An entry
+      for another branch's tip (a pull request fetched one commit deep) stays;
+    - the file is replaced the way Git replaces it: written as `shallow.lock`,
+      which must not exist, and renamed over. If Git holds that lock now, the
+      mending waits for the next `start` or `ship`.
+
+    Nothing is fetched. `git fetch --unshallow` would mend it too, by
+    downloading the history that is already there.
+    """
+    named = git(repo, "rev-parse", "--git-path", "shallow", check=False)
+    if not named:
+        return 0
+    shallow = Path(named) if Path(named).is_absolute() else Path(repo) / named
+    try:
+        cuts = shallow.read_text(encoding="utf-8").split()
+    except OSError:
+        return 0
+    if not cuts:
+        return 0
+    main = f"origin/{DEFAULT_BRANCH}"
+    with tempfile.TemporaryDirectory(prefix="civvis-mend-") as raw:
+        nothing = Path(raw) / "shallow"
+        nothing.write_text("", encoding="utf-8")
+        try:
+            walk = subprocess.run(
+                ["git", "-C", str(repo), "rev-list", "--objects", "--missing=print", main],
+                env={**os.environ, "GIT_SHALLOW_FILE": str(nothing)},
+                capture_output=True, text=True, check=False, timeout=MEND_SECONDS,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            return 0
+    if walk.returncode:
+        return 0
+    seen = walk.stdout.split("\n")
+    if any(line.startswith("?") for line in seen):
+        return 0  # Shallow on purpose: the history is not here to show.
+    on_main = {line for line in seen if len(line) == 40}  # Commits have no path after them.
+    mine = [cut for cut in cuts if cut in on_main]
+    if not mine:
+        return 0
+    lock = shallow.with_name("shallow.lock")
+    try:
+        held = os.open(lock, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+    except OSError:
+        return 0
+    try:
+        try:
+            now = shallow.read_text(encoding="utf-8").split()
+        except OSError:
+            now = []
+        kept = [cut for cut in now if cut not in on_main]
+        removed = len(now) - len(kept)
+        if not removed:
+            os.close(held)
+            held = -1
+            os.unlink(lock)
+            return 0
+        if kept:
+            os.write(held, ("\n".join(kept) + "\n").encode("utf-8"))
+            os.fsync(held)
+            os.close(held)
+            held = -1
+            os.replace(lock, shallow)
+        else:
+            # No entry left is a clone that is not shallow, which has no file.
+            os.close(held)
+            held = -1
+            os.unlink(shallow)
+            os.unlink(lock)
+    finally:
+        if held >= 0:
+            os.close(held)
+            try:
+                os.unlink(lock)
+            except OSError:
+                pass
+    print(
+        f"this clone's history of {DEFAULT_BRANCH} was cut at {removed} "
+        f"commit{'s' if removed != 1 else ''} (a fetch with --depth of a commit already on "
+        f"{DEFAULT_BRANCH} does that to every worktree of a clone); all of it was still on "
+        f"disk, and it is whole again: {len(on_main):,} commits. "
+        f"Do not fetch with --depth in a clone you work in."
+    )
+    return removed
+
+
 def common_git_dir(repo: Path) -> Path:
     raw = Path(git(repo, "rev-parse", "--git-common-dir"))
     return raw.resolve() if raw.is_absolute() else (repo / raw).resolve()
@@ -3967,6 +4147,7 @@ def start_task(args: argparse.Namespace) -> int:
         raise StartSyncError(
             "cannot start from a synchronized origin/main: " + str(failure)
         )
+    mend_cut_history(root)
     # Every managed service, not the two that existed when this line was
     # written: a host bootstrapped before a service was added never got it, and
     # the ladder keeper was missing from a Civilization VI seat for that reason.
