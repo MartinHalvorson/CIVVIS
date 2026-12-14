@@ -588,8 +588,8 @@ impl Game {
         if !has_adjacency && owner_city.is_none() {
             return ys;
         }
-        let neighbor_indices = self.map.neighbor_indices(index);
         if has_adjacency {
+            let neighbor_indices = self.map.neighbor_indices(index);
             let mut neighbors = [None; 6];
             for (slot, &neighbor_index) in neighbor_indices.as_slice().iter().enumerate() {
                 neighbors[slot] = Some(&tiles[neighbor_index as usize]);
@@ -608,15 +608,20 @@ impl Game {
                     }
                 }
             }
-            let names = AdjacencyNames::get();
-            let coast_or_lake = tile.terrain == names.coast
-                || tile.terrain == names.lake
-                || neighbor_indices.as_slice().iter().any(|&neighbor_index| {
-                    let terrain = tiles[neighbor_index as usize].terrain;
-                    terrain == names.coast || terrain == names.lake
-                });
-            if coast_or_lake && self.grants_city_state_unique_bonus(owner, "Nan Madol") {
-                ys.culture += 2.0;
+            if self.grants_city_state_unique_bonus(owner, "Nan Madol") {
+                let names = AdjacencyNames::get();
+                let coast_or_lake =
+                    tile.terrain == names.coast
+                        || tile.terrain == names.lake
+                        || self.map.neighbor_indices(index).as_slice().iter().any(
+                            |&neighbor_index| {
+                                let terrain = tiles[neighbor_index as usize].terrain;
+                                terrain == names.coast || terrain == names.lake
+                            },
+                        );
+                if coast_or_lake {
+                    ys.culture += 2.0;
+                }
             }
         }
         ys
@@ -1202,6 +1207,7 @@ impl Game {
                         && (family == names.commercial_hub
                             || family == names.industrial_zone
                             || family == names.theater_square)
+                        && self.cities.player_has_any_wonder(pid)
                         && self.empire_wonder_effect(pid, names.mountain_wonder_adj) > 0.0
                     {
                         let mut paid = Yields::default();
@@ -1309,28 +1315,37 @@ impl Game {
                     if include_percent_bonus
                         && (adj != Yields::default() || self.query_memo.policy_reads_on.get())
                     {
-                        let mut percent = if family == names.campus {
-                            self.policy_effect(pid, names.campus_adj_pct)
-                        } else if family == names.holy_site {
-                            self.policy_effect(pid, names.holy_site_adj_pct)
-                        } else if family == names.commercial_hub {
-                            self.policy_effect(pid, names.commercial_hub_adj_pct)
-                        } else if family == names.harbor {
-                            self.policy_effect(pid, names.harbor_adj_pct)
-                        } else if family == names.theater_square {
-                            self.policy_effect(pid, names.theater_square_adj_pct)
-                        } else if family == names.industrial_zone {
-                            self.policy_effect(pid, names.industrial_zone_adj_pct)
+                        let player = &self.players[pid];
+                        let mut percent = if !player.policies.is_empty()
+                            || !player.attached_modifiers.is_empty()
+                            || self.query_memo.policy_reads_on.get()
+                        {
+                            if family == names.campus {
+                                self.policy_effect(pid, names.campus_adj_pct)
+                            } else if family == names.holy_site {
+                                self.policy_effect(pid, names.holy_site_adj_pct)
+                            } else if family == names.commercial_hub {
+                                self.policy_effect(pid, names.commercial_hub_adj_pct)
+                            } else if family == names.harbor {
+                                self.policy_effect(pid, names.harbor_adj_pct)
+                            } else if family == names.theater_square {
+                                self.policy_effect(pid, names.theater_square_adj_pct)
+                            } else if family == names.industrial_zone {
+                                self.policy_effect(pid, names.industrial_zone_adj_pct)
+                            } else {
+                                0.0
+                            }
                         } else {
                             0.0
                         };
                         if (family == names.commercial_hub || family == names.harbor)
-                            && !self.players[pid].governor_roster.is_empty()
+                            && !player.governor_roster.is_empty()
                         {
                             percent +=
                                 self.governor_effect(pid, city.id, names.commercial_harbor_adj_pct);
                         }
                         if family == names.theater_square
+                            && !player.alliances.is_empty()
                             && self.grants_city_state_unique_bonus(pid, "Vilnius")
                         {
                             percent += 50.0 * self.highest_active_alliance_level(pid) as f64;
