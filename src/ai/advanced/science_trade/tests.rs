@@ -343,3 +343,97 @@ fn host_alliance_yields_are_counted_once_and_native_yields_still_get_the_bonus()
         assert!((native - ai.yield_value(observed, GrandStrategy::Science) - 45.0).abs() < 1e-9);
     }
 }
+
+#[test]
+fn spaceport_district_construction_earns_launch_premium_above_alliance_bonus() {
+    let (mut g, origin, _, _) = board();
+    // Clear the completed Spaceport and queue constructing one instead.
+    let spaceport_pos = g
+        .cities
+        .get_mut(&origin)
+        .unwrap()
+        .districts
+        .remove(&crate::name!("spaceport"))
+        .unwrap()[0];
+    {
+        let tile = g.map.tiles.get_mut(&spaceport_pos).unwrap();
+        tile.district = None;
+        tile.terrain = crate::name!("plains");
+        tile.hills = false;
+        tile.feature = None;
+        tile.resource = None;
+    }
+    g.cities.get_mut(&origin).unwrap().queue.clear();
+    let build_pad = Item::District {
+        district: crate::name!("spaceport"),
+        pos: spaceport_pos,
+    };
+    g.game_speed = GameSpeed::Online;
+    g.apply(
+        0,
+        &Action::Produce {
+            city: origin,
+            item: build_pad.clone(),
+        },
+    )
+    .unwrap();
+    // 1800 * 0.5 = 900 cost at Online; 30 Prod/t = 30 turns; +10 Prod/t = 23 turns (7 turns saved).
+    // At Online speed, 7 / 0.5 * 4.0 = 56.0 (> +45.0 alliance bonus, capped at 64.0).
+    let bonus = premium(&g, origin, 10.0);
+    assert!(
+        bonus > 45.0 && bonus <= 64.0,
+        "Spaceport construction should earn launch premium above +45 alliance bonus, got {bonus}"
+    );
+}
+
+#[test]
+fn science_faith_patronage_prefers_space_person_over_cheap_admiral_and_uses_idle_faith() {
+    let (mut g, origin, _, _) = board();
+    let campus = g.cities[&origin]
+        .owned_tiles
+        .iter()
+        .copied()
+        .find(|pos| *pos != g.cities[&origin].pos && g.map.tiles[pos].district.is_none())
+        .unwrap();
+    g.map.tiles.get_mut(&campus).unwrap().district = Some(crate::name!("campus"));
+    g.cities
+        .get_mut(&origin)
+        .unwrap()
+        .districts
+        .insert(crate::name!("campus"), campus);
+    g.victory_conditions.religious = false;
+    g.players[0].religion = Some("Science Faith".into());
+    g.players[0].gold = 0.0;
+    // Offer Carl Sagan (scientist, expensive) alongside a cheap Admiral.
+    let sci_cost = g.gp_cost(0, "scientist");
+    let adm_cost = g.gp_cost(0, "admiral");
+    g.players[0].gpp.insert("scientist".into(), sci_cost * 0.2);
+    g.players[0].gpp.insert("admiral".into(), adm_cost * 0.8);
+    g.players[0].live_great_person_offers = Some(
+        ["scientist", "admiral"]
+            .into_iter()
+            .map(str::to_string)
+            .collect(),
+    );
+    g.players[0]
+        .live_great_person_offer_individuals
+        .insert("scientist".into(), "carl_sagan".into());
+    let sci_price = g
+        .great_person_patronage_price(0, "scientist", "faith")
+        .unwrap();
+    // Bank just enough above reserve to afford Carl Sagan (~95% of spendable Faith).
+    g.players[0].faith = (sci_price + 120.0).max(700.0);
+
+    let mut ai = AdvancedAi::targeting(crate::ai::VictoryTarget::Science);
+    ai.enable_idle_faith_patronage();
+    ai.advanced_great_people(&mut g, 0, GrandStrategy::Expansion);
+    assert_eq!(
+        g.players[0].gp_claimed.get("scientist").copied().unwrap_or(0),
+        1,
+        "Science seat must spend idle Faith on Carl Sagan over a cheap Admiral even during Expansion"
+    );
+    assert_eq!(
+        g.players[0].gp_claimed.get("admiral").copied().unwrap_or(0),
+        0
+    );
+}
