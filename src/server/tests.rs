@@ -3301,11 +3301,12 @@ fn the_home_page_lists_the_sites_with_itself_ringed() {
         );
     }
     // What the game menu took with it: the cards, their verbs and tags,
-    // the world picker with its lenses and catalogs, the page-wide column
-    // the rankings stood in beside them, and the photographs. The page
-    // has pictures again since 2026-11-22, its videos' own, and they
-    // are YouTube's: none is a file of the site, so `assets/` stays gone
-    // and every picture is asked of `i.ytimg.com`.
+    // the world picker with its lenses and catalogs, and the page-wide column
+    // the rankings stood in beside them. The page carries YouTube video
+    // thumbnails plus the two Home `#games` comparison screenshots in
+    // `beta/assets/` (`firaxis-civ6.webp` on the left margin and
+    // `civvis-sim.webp` on the right side to illustrate the simulator's
+    // zoomed-out abstraction).
     for gone in [
         "class=\"quadrants\"",
         "class=\"mode-card\"",
@@ -3321,25 +3322,40 @@ fn the_home_page_lists_the_sites_with_itself_ringed() {
         "picker-",
         "?setup=1",
         "has-rankings",
-        "assets/",
     ] {
         assert!(
             !landing.contains(gone),
             "the home page still carries {gone}"
         );
     }
-    assert!(
-        !std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("beta/assets")
-            .exists(),
-        "beta/assets holds photographs the home page no longer shows"
+    let home_assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("beta/assets");
+    for asset in ["firaxis-civ6.webp", "civvis-sim.webp"] {
+        assert!(
+            home_assets.join(asset).is_file(),
+            "beta/assets/{asset} is missing"
+        );
+        assert!(
+            landing.contains(&format!("src=\"assets/{asset}\"")),
+            "the home page no longer references assets/{asset}"
+        );
+    }
+    let youtube_imgs = landing
+        .matches("<img alt=\"\" width=\"1280\" height=\"720\" decoding=\"async\" referrerpolicy=\"no-referrer\" src=\"https://i.ytimg.com/vi_webp/")
+        .count();
+    let local_imgs = landing
+        .matches("<img src=\"assets/firaxis-civ6.webp\"")
+        .count()
+        + landing
+            .matches("<img src=\"assets/civvis-sim.webp\"")
+            .count();
+    assert_eq!(
+        local_imgs, 2,
+        "expected the Firaxis Civ 6 and CIVVIS Home visuals"
     );
     assert_eq!(
         landing.matches("<img").count(),
-        landing
-            .matches("<img alt=\"\" width=\"1280\" height=\"720\" decoding=\"async\" referrerpolicy=\"no-referrer\" src=\"https://i.ytimg.com/vi_webp/")
-            .count(),
-        "the home page shows a picture that is not a video's own"
+        youtube_imgs + local_imgs,
+        "the home page shows an unexpected picture"
     );
     // What the Tactics row took with it. The battle catalog was a copy of
     // `historical_scenarios::all()` kept in step by `tools/landing_battles.py`
