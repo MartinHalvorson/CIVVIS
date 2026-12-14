@@ -233,7 +233,9 @@ impl BasicAi {
             .units
             .values()
             .filter(|unit| {
-                unit.owner == pid && Self::unit_doctrine(g, unit.id) == UnitDoctrine::Recon
+                unit.owner == pid
+                    && g.rules.units[unit.kind].promotion_class == "recon"
+                    && Self::unit_doctrine(g, unit.id) == UnitDoctrine::Recon
             })
             .count();
         // ★★★★ A SCOUT ALREADY ON THE WAY IS AN EYE. This counted only recon
@@ -242,25 +244,29 @@ impl BasicAi {
         // and answered it: run civvis-20260816T213447Z, t139, five cities
         // start Skirmishers; t140, all seven start Rangers, and seven Rangers
         // are built. One in a queue anywhere is the arm being rebuilt.
-        let queued_recon = g
-            .player_city_ids(pid)
-            .into_iter()
-            .filter(|cid| holding.is_none_or(|held| *cid < held))
-            .filter(|cid| {
-                g.cities[cid].queue.iter().any(|item| {
+        let mut city_count = 0usize;
+        let mut queued_recon = 0usize;
+        for city in g.cities.values() {
+            if city.owner != pid {
+                continue;
+            }
+            city_count += 1;
+            if holding.is_none_or(|held| city.id < held)
+                && city.queue.iter().any(|item| {
                     matches!(item, Item::Unit { unit }
                     if g.rules.units.get(unit.as_str()).is_some_and(|spec| {
                         spec.class == "military" && spec.promotion_class == "recon"
                     }))
                 })
-            })
-            .count();
+            {
+                queued_recon += 1;
+            }
+        }
         // A one-city empire gets the original single opening Scout. Once it
         // has two cities, retain one spare explorer: the last live match had
         // eleven city-states but met only five after its only Scout spent the
         // closing turns retreating around a hostile coast. The city gate keeps
         // that redundancy from stealing the initial Settler/Builder cadence.
-        let city_count = g.player_city_ids(pid).len();
         let recon_arm_target =
             if Self::city_state_sweep_needs_third_eye(g, pid, city_count, owned_recon) {
                 RECON_CITY_STATE_SWEEP_ARM_MAX
@@ -276,10 +282,19 @@ impl BasicAi {
         // ground it could actually walk to rather than the whole globe —
         // otherwise an empire that has charted its continent keeps building
         // scouts to stare at an ocean.
-        g.map.tiles.iter().any(|(pos, tile)| {
-            !g.players[pid].explored.contains(pos)
-                && g.rules.is_passable(tile)
-                && !g.rules.is_water(tile)
+        let explored = &g.players[pid].explored;
+        g.map.tiles.values().any(|tile| {
+            if explored.contains(&tile.pos) {
+                return false;
+            }
+            let terrain = &g.rules.terrains[tile.terrain];
+            !terrain.water
+                && (if terrain.unknown {
+                    tile.assumed_traversable
+                } else {
+                    terrain.passable
+                })
+                && tile.feature.is_none_or(|f| !g.rules.features[f].impassable)
         })
     }
 
@@ -299,9 +314,9 @@ impl BasicAi {
                             .get(unit.pos)
                             .is_some_and(|tile| g.rules.is_water(tile))
                 }) || (!enemy.is_barbarian
-                    && g.player_city_ids(enemy.id)
-                        .into_iter()
-                        .any(|cid| Self::city_is_coastal(g, cid))))
+                    && g.cities.values().any(|city| {
+                        city.owner == enemy.id && Self::city_pos_is_coastal(g, city.pos)
+                    })))
         })
     }
 
@@ -317,12 +332,26 @@ impl BasicAi {
             && self.recon_is_the_missing_arm(g, pid)
     }
 
-    pub(crate) fn city_is_coastal(g: &Game, cid: u32) -> bool {
-        g.cities.get(&cid).is_some_and(|city| {
-            g.nbrs(city.pos)
+    #[inline]
+    pub(super) fn city_pos_is_coastal(g: &Game, pos: Pos) -> bool {
+        if let Some(idx) = g.map.tiles.index_of(pos) {
+            let tiles = g.map.tiles.values().as_slice();
+            g.map
+                .neighbor_indices(idx)
+                .as_slice()
+                .iter()
+                .any(|&nb| g.rules.is_water(&tiles[nb as usize]))
+        } else {
+            g.nbrs(pos)
                 .into_iter()
-                .any(|pos| g.map.get(pos).is_some_and(|tile| g.rules.is_water(tile)))
-        })
+                .any(|p| g.map.get(p).is_some_and(|tile| g.rules.is_water(tile)))
+        }
+    }
+
+    pub(crate) fn city_is_coastal(g: &Game, cid: u32) -> bool {
+        g.cities
+            .get(&cid)
+            .is_some_and(|city| Self::city_pos_is_coastal(g, city.pos))
     }
 
     /// ★★★★★ WHETHER A HULL BUILT HERE HAS ANYWHERE TO SAIL.
@@ -391,11 +420,22 @@ impl BasicAi {
     /// `assumed_navigable`. Native boards never set that flag, so their
     /// answer is exactly the old one. See `mirror::grow_frontier`.
     pub(crate) fn unseen_water_remains(g: &Game, pid: usize) -> bool {
-        g.map.tiles.iter().any(|(pos, tile)| {
-            (g.rules.is_unknown(tile) && tile.assumed_navigable)
-                || (!g.players[pid].explored.contains(pos)
-                    && g.rules.is_passable(tile)
-                    && g.rules.is_water(tile))
+        let explored = &g.players[pid].explored;
+        g.map.tiles.values().any(|tile| {
+            if tile.assumed_navigable && g.rules.is_unknown(tile) {
+                return true;
+            }
+            if explored.contains(&tile.pos) {
+                return false;
+            }
+            let terrain = &g.rules.terrains[tile.terrain];
+            terrain.water
+                && (if terrain.unknown {
+                    tile.assumed_traversable
+                } else {
+                    terrain.passable
+                })
+                && tile.feature.is_none_or(|f| !g.rules.features[f].impassable)
         })
     }
 
@@ -475,72 +515,7 @@ impl BasicAi {
     where
         I: IntoIterator<Item = Pos>,
     {
-        let can_cross_ocean = Self::naval_recon_can_cross_ocean(g, pid);
-        // ★★★★ THE VISITED SET WAS 8.3% OF THE MAIN THREAD, ALL BY ITSELF.
-        // A `BTreeSet<Pos>` here paid a node allocation and a tree descent per
-        // ocean tile, and the walk's worst case — a charted body with no
-        // frontier, which is most of a settled game — has to exhaust the
-        // component to say "no". `sample` on the standard screen shape put
-        // `BTreeSet<Pos>::insert` at 9.02% of the main thread and **92% of
-        // those samples were this line**, not the attack envelopes
-        // `docs/SIMULATOR_PERFORMANCE.md` had attributed the row to.
-        //
-        // `TileGrid::index_of` is documented for exactly this: "callers that
-        // keep their own per-tile table index it by this, so the table is
-        // dense and in the same order as the map itself". The walk is
-        // unchanged — `seen` is only ever tested and set, never iterated, so
-        // the frontier order, the `tiles` count and the early exit are the
-        // ones a set gave.
-        let mut seen = vec![false; g.map.tiles.len()];
-        let grid_tiles = g.map.tiles.values().as_slice();
-        let ocean = crate::name!("ocean");
-        let coast = crate::name!("coast");
-        let has_unknown_terrain = g.rules.terrains.values().any(|spec| spec.unknown);
-        let is_navigable = |tile: &crate::world::Tile| {
-            g.rules.is_passable(tile)
-                && g.rules.is_water(tile)
-                && (tile.terrain != ocean || can_cross_ocean)
-        };
-        let mut frontier = VecDeque::new();
-        for pos in starts {
-            if let Some(index) = g.map.tiles.index_of(pos) {
-                if !seen[index] && is_navigable(&grid_tiles[index]) {
-                    seen[index] = true;
-                    frontier.push_back(index);
-                }
-            }
-        }
-        let explored = &g.players[pid].explored;
-        let mut tiles = 0usize;
-        let mut reaches_open_water = false;
-        let mut charts_something = false;
-        while let Some(index) = frontier.pop_front() {
-            let tile = &grid_tiles[index];
-            tiles += 1;
-            if !reaches_open_water {
-                reaches_open_water = tile.terrain == coast || tile.terrain == ocean;
-            }
-            if !charts_something {
-                charts_something = !explored.contains(&tile.pos)
-                    || (has_unknown_terrain
-                        && g.map
-                            .neighbor_indices(index)
-                            .as_slice()
-                            .iter()
-                            .any(|&nb| Self::is_sea_frontier(g, &grid_tiles[nb as usize])));
-            }
-            if tiles >= NAVAL_RECON_MIN_WATERWAY_TILES && reaches_open_water && charts_something {
-                return true;
-            }
-            for &nb in g.map.neighbor_indices(index).as_slice() {
-                let next = nb as usize;
-                if !seen[next] && is_navigable(&grid_tiles[next]) {
-                    seen[next] = true;
-                    frontier.push_back(next);
-                }
-            }
-        }
-        tiles >= NAVAL_RECON_MIN_WATERWAY_TILES && reaches_open_water && charts_something
+        WaterwayCharts::new(g, pid).can_chart_from(g, starts)
     }
 
     /// `city_has_naval_recon_launch`, answered through one question's
@@ -876,12 +851,21 @@ thread_local! {
         const { std::cell::RefCell::new(None) };
 }
 
+#[derive(Clone, Copy)]
+enum UnknownTerrainCheck {
+    None,
+    Single(Name),
+    Multiple,
+}
+
 pub(super) struct WaterwayCharts {
     pid: usize,
     can_cross_ocean: bool,
-    has_unknown_terrain: bool,
+    standard_water_terrains: bool,
+    unknown_check: UnknownTerrainCheck,
     ocean: Name,
     coast: Name,
+    lake: Name,
     /// Generation tag marking entries in `buf.component_of` that belong to this instance.
     active_comp_gen: u32,
     buf: Option<WaterwayBuffers>,
@@ -929,12 +913,37 @@ impl WaterwayTotals {
 
 impl WaterwayCharts {
     pub(super) fn new(g: &Game, pid: usize) -> Self {
+        let ocean = crate::name!("ocean");
+        let coast = crate::name!("coast");
+        let lake = crate::name!("lake");
+        let mut unknown_check = UnknownTerrainCheck::None;
+        let mut standard_water_terrains = true;
+        for (&name, spec) in &g.rules.terrains {
+            if spec.unknown {
+                unknown_check = match unknown_check {
+                    UnknownTerrainCheck::None => UnknownTerrainCheck::Single(name),
+                    UnknownTerrainCheck::Single(_) | UnknownTerrainCheck::Multiple => {
+                        UnknownTerrainCheck::Multiple
+                    }
+                };
+            }
+            let is_std = name == coast || name == ocean || name == lake;
+            if is_std {
+                if !spec.water || !spec.passable || spec.unknown {
+                    standard_water_terrains = false;
+                }
+            } else if spec.water {
+                standard_water_terrains = false;
+            }
+        }
         WaterwayCharts {
             pid,
             can_cross_ocean: BasicAi::naval_recon_can_cross_ocean(g, pid),
-            has_unknown_terrain: g.rules.terrains.values().any(|spec| spec.unknown),
-            ocean: crate::name!("ocean"),
-            coast: crate::name!("coast"),
+            standard_water_terrains,
+            unknown_check,
+            ocean,
+            coast,
+            lake,
             active_comp_gen: 0,
             buf: None,
             components: Vec::new(),
@@ -943,9 +952,25 @@ impl WaterwayCharts {
 
     #[inline]
     fn navigable_tile(&self, g: &Game, tile: &crate::world::Tile) -> bool {
-        g.rules.is_passable(tile)
-            && g.rules.is_water(tile)
-            && (tile.terrain != self.ocean || self.can_cross_ocean)
+        if self.standard_water_terrains {
+            let t = tile.terrain;
+            if !(t == self.coast || t == self.lake || (self.can_cross_ocean && t == self.ocean)) {
+                return false;
+            }
+            tile.feature.is_none_or(|f| !g.rules.features[f].impassable)
+        } else {
+            if !self.can_cross_ocean && tile.terrain == self.ocean {
+                return false;
+            }
+            let terrain = &g.rules.terrains[tile.terrain];
+            terrain.water
+                && (if terrain.unknown {
+                    tile.assumed_traversable
+                } else {
+                    terrain.passable
+                })
+                && tile.feature.is_none_or(|f| !g.rules.features[f].impassable)
+        }
     }
 
     fn ensure_buffers(&mut self, tile_count: usize) {
@@ -1022,9 +1047,11 @@ impl WaterwayCharts {
     ) -> Option<u32> {
         let comp_gen = self.active_comp_gen;
         let can_cross_ocean = self.can_cross_ocean;
-        let has_unknown_terrain = self.has_unknown_terrain;
+        let standard_water_terrains = self.standard_water_terrains;
+        let unknown_check = self.unknown_check;
         let ocean = self.ocean;
         let coast = self.coast;
+        let lake = self.lake;
         let explored = &g.players[self.pid].explored;
         let buf = self.buf.as_mut().unwrap();
         buf.next_walk_gen = buf.next_walk_gen.wrapping_add(1);
@@ -1047,12 +1074,26 @@ impl WaterwayCharts {
             }
             if !totals.charts_something {
                 totals.charts_something = !explored.contains(&tile.pos)
-                    || (has_unknown_terrain
-                        && g.map
+                    || match unknown_check {
+                        UnknownTerrainCheck::None => false,
+                        UnknownTerrainCheck::Single(unknown) => {
+                            g.map.neighbor_indices(index).as_slice().iter().any(|&nb| {
+                                let nb_tile = &grid_tiles[nb as usize];
+                                nb_tile.terrain == unknown
+                                    && (nb_tile.assumed_navigable
+                                        || (nb_tile.assumed_traversable
+                                            && nb_tile
+                                                .feature
+                                                .is_none_or(|f| !g.rules.features[f].impassable)))
+                            })
+                        }
+                        UnknownTerrainCheck::Multiple => g
+                            .map
                             .neighbor_indices(index)
                             .as_slice()
                             .iter()
-                            .any(|&nb| BasicAi::is_sea_frontier(g, &grid_tiles[nb as usize])));
+                            .any(|&nb| BasicAi::is_sea_frontier(g, &grid_tiles[nb as usize])),
+                    };
             }
             if before.with(totals).can_chart() {
                 // ★★ REMEMBER A WATERWAY THAT CAN CHART ON ITS OWN. The walk
@@ -1077,11 +1118,31 @@ impl WaterwayCharts {
             }
             for &nb in g.map.neighbor_indices(index).as_slice() {
                 let next = nb as usize;
+                if buf.queued_by[next] == walk {
+                    continue;
+                }
                 let nb_tile = &grid_tiles[next];
-                if !(g.rules.is_passable(nb_tile)
-                    && g.rules.is_water(nb_tile)
-                    && (nb_tile.terrain != ocean || can_cross_ocean))
-                {
+                let navigable = if standard_water_terrains {
+                    let t = nb_tile.terrain;
+                    (t == coast || t == lake || (can_cross_ocean && t == ocean))
+                        && nb_tile
+                            .feature
+                            .is_none_or(|f| !g.rules.features[f].impassable)
+                } else {
+                    (can_cross_ocean || nb_tile.terrain != ocean) && {
+                        let terrain = &g.rules.terrains[nb_tile.terrain];
+                        terrain.water
+                            && (if terrain.unknown {
+                                nb_tile.assumed_traversable
+                            } else {
+                                terrain.passable
+                            })
+                            && nb_tile
+                                .feature
+                                .is_none_or(|f| !g.rules.features[f].impassable)
+                    }
+                };
+                if !navigable {
                     continue;
                 }
                 // A finished component holds every navigable tile beside
@@ -1101,10 +1162,8 @@ impl WaterwayCharts {
                         return None;
                     }
                 }
-                if buf.queued_by[next] != walk {
-                    buf.queued_by[next] = walk;
-                    buf.frontier.push_back(next);
-                }
+                buf.queued_by[next] = walk;
+                buf.frontier.push_back(next);
             }
         }
         let id = self.components.len() as u32;

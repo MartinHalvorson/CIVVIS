@@ -22,6 +22,7 @@ use super::model::{
     Aim, Board, Line, Objective, Posture, Sim, State, Weights, F_MELEE, NO_TILE, NO_UNIT, OURS,
     THEIRS,
 };
+use crate::fast_map::FastMap;
 use crate::shared_sort::SharedSort;
 
 /// How much search a decision gets.
@@ -268,7 +269,8 @@ impl<'b> Searcher<'b> {
                 } else if me.has(F_MELEE) {
                     let (att, def) = self.sim.melee_strengths(i, j);
                     let (dealt, taken) = (mean_damage(att, def), mean_damage(def, att));
-                    let mut stands: Vec<(u16, f32)> = Vec::new();
+                    let mut stands = [(0u16, 0.0f32); 6];
+                    let mut stand_len = 0usize;
                     for t in b.nbrs[other.tile as usize] {
                         if t == NO_TILE {
                             continue;
@@ -277,11 +279,13 @@ impl<'b> Searcher<'b> {
                             || (keeps(t).is_some_and(|k| k > 0)
                                 && self.init.occ[t as usize] == NO_UNIT);
                         if usable {
-                            stands.push((t, stand_cost(t)));
+                            stands[stand_len] = (t, stand_cost(t));
+                            stand_len += 1;
                         }
                     }
+                    let stands = &mut stands[..stand_len];
                     stands.sort_by_shared(|a, b| a.1.total_cmp(&b.1));
-                    for (t, cost) in stands.into_iter().take(self.budget.melee_stands) {
+                    for &(t, cost) in stands.iter().take(self.budget.melee_stands) {
                         let value = blow_prior(dealt, taken, other, me) - cost;
                         lines.push((
                             Line {
@@ -445,6 +449,11 @@ impl<'b> Searcher<'b> {
         let mut plan = Self::plan_of(choices, &picks);
         let seeded = self.sample_scores(&plan, posture, coarse, Vec::new());
         let mut best = seeded.clone();
+        let cache_on = self.budget.passes > 1;
+        let mut coarse_cache: FastMap<Vec<usize>, Vec<f32>> = FastMap::default();
+        if cache_on {
+            coarse_cache.insert(picks.clone(), best.clone());
+        }
         for _ in 0..self.budget.passes {
             let mut improved = false;
             let mut plan_slot = 0usize;
@@ -460,13 +469,27 @@ impl<'b> Searcher<'b> {
                     let prev_line = plan[plan_slot].1;
                     picks[u] = k;
                     plan[plan_slot].1 = choices[u].lines[k].0;
-                    let scores = self.sample_scores(&plan, posture, coarse, Vec::new());
-                    if paired_gain(&scores, &best) {
-                        best = scores;
-                        improved = true;
+                    if let Some(cached) = cache_on.then(|| coarse_cache.get(&picks)).flatten() {
+                        self.used += coarse;
+                        if paired_gain(cached, &best) {
+                            best = cached.clone();
+                            improved = true;
+                        } else {
+                            picks[u] = keep;
+                            plan[plan_slot].1 = prev_line;
+                        }
                     } else {
-                        picks[u] = keep;
-                        plan[plan_slot].1 = prev_line;
+                        let scores = self.sample_scores(&plan, posture, coarse, Vec::new());
+                        if cache_on {
+                            coarse_cache.insert(picks.clone(), scores.clone());
+                        }
+                        if paired_gain(&scores, &best) {
+                            best = scores;
+                            improved = true;
+                        } else {
+                            picks[u] = keep;
+                            plan[plan_slot].1 = prev_line;
+                        }
                     }
                 }
                 plan_slot += 1;

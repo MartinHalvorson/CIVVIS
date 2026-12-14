@@ -19,9 +19,7 @@
 //! and `pub(crate)` methods are unchanged; the code is otherwise unchanged.
 
 use super::*;
-use std::cell::RefCell;
-use std::rc::Rc;
-use std::sync::{Arc, OnceLock, Weak};
+use std::sync::OnceLock;
 
 const MOV_T_UNKNOWN: u8 = 1;
 const MOV_T_PASSABLE: u8 = 2;
@@ -35,9 +33,7 @@ const MOV_U_AIR: u8 = 1;
 const MOV_U_RELIGIOUS: u8 = 2;
 const MOV_U_MILITARY: u8 = 4;
 
-struct MovementTables {
-    owner: Weak<crate::rules::Rules>,
-    counts: (usize, usize, usize, usize, usize),
+pub(crate) struct MovementTables {
     terrain_flags: Vec<u8>,
     terrain_move_cost: Vec<f64>,
     feature_impassable: Vec<bool>,
@@ -48,20 +44,7 @@ struct MovementTables {
 }
 
 impl MovementTables {
-    fn matches(&self, rules: &Arc<crate::rules::Rules>) -> bool {
-        self.owner.strong_count() > 0
-            && std::ptr::eq(self.owner.as_ptr(), Arc::as_ptr(rules))
-            && self.counts
-                == (
-                    rules.terrains.len(),
-                    rules.features.len(),
-                    rules.districts.len(),
-                    rules.wonders.len(),
-                    rules.units.len(),
-                )
-    }
-
-    fn build(rules: &Arc<crate::rules::Rules>) -> Self {
+    fn build(rules: &crate::rules::Rules) -> Self {
         let names = movement_names();
         let city_center = crate::name!("city_center");
 
@@ -150,14 +133,6 @@ impl MovementTables {
         }
 
         Self {
-            owner: Arc::downgrade(rules),
-            counts: (
-                rules.terrains.len(),
-                rules.features.len(),
-                rules.districts.len(),
-                rules.wonders.len(),
-                rules.units.len(),
-            ),
             terrain_flags,
             terrain_move_cost,
             feature_impassable,
@@ -285,37 +260,16 @@ impl MovementTables {
     }
 }
 
-thread_local! {
-    static MOVEMENT_TABLES: RefCell<Option<Rc<MovementTables>>> = const { RefCell::new(None) };
+#[inline]
+fn movement_tables(rules: &crate::rules::Rules) -> &MovementTables {
+    rules
+        .movement_tables
+        .get_or_init(|| MovementTables::build(rules))
 }
 
 #[inline]
-fn movement_tables(rules: &Arc<crate::rules::Rules>) -> Rc<MovementTables> {
-    MOVEMENT_TABLES.with(|cell| {
-        let mut slot = cell.borrow_mut();
-        if let Some(tables) = slot.as_ref() {
-            if tables.matches(rules) {
-                return Rc::clone(tables);
-            }
-        }
-        let tables = Rc::new(MovementTables::build(rules));
-        *slot = Some(Rc::clone(&tables));
-        tables
-    })
-}
-
-#[inline]
-fn with_movement_tables<R>(
-    rules: &Arc<crate::rules::Rules>,
-    f: impl FnOnce(&MovementTables) -> R,
-) -> R {
-    MOVEMENT_TABLES.with(|cell| {
-        let mut slot = cell.borrow_mut();
-        if !slot.as_ref().is_some_and(|tables| tables.matches(rules)) {
-            *slot = Some(Rc::new(MovementTables::build(rules)));
-        }
-        f(slot.as_ref().unwrap())
-    })
+fn with_movement_tables<R>(rules: &crate::rules::Rules, f: impl FnOnce(&MovementTables) -> R) -> R {
+    f(movement_tables(rules))
 }
 
 struct MovementNames {

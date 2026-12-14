@@ -1,5 +1,6 @@
 //! From the board to a battle: which fights exist, and what each one is.
 
+use crate::fast_map::{FastMap, FastSet};
 use crate::shared_sort::SharedSort;
 use std::collections::BTreeMap;
 
@@ -66,6 +67,9 @@ pub(super) fn theaters(ai: &AdvancedAi, g: &Game, pid: usize) -> Vec<Theater> {
             mine.push(uid);
         }
     }
+    if mine.is_empty() {
+        return Vec::new();
+    }
     let mut hostile = Vec::new();
     for unit in g.units.values() {
         if unit.owner != pid
@@ -75,6 +79,9 @@ pub(super) fn theaters(ai: &AdvancedAi, g: &Game, pid: usize) -> Vec<Theater> {
         {
             hostile.push(unit.id);
         }
+    }
+    if hostile.is_empty() {
+        return Vec::new();
     }
     hostile.sort_unstable();
     let total = mine.len() + hostile.len();
@@ -198,12 +205,11 @@ pub(super) fn snapshot(
         ground.truncate(MAX_TILES);
         ground.sort_unstable();
     }
-    let index: BTreeMap<Pos, u16> = ground
-        .iter()
-        .enumerate()
-        .map(|(k, p)| (*p, k as u16))
-        .collect();
     let tiles = ground.len();
+    let mut index: FastMap<Pos, u16> = FastMap::with_capacity_and_hasher(tiles, Default::default());
+    for (k, &p) in ground.iter().enumerate() {
+        index.insert(p, k as u16);
+    }
 
     // Everyone on this ground.
     let mut unit_ids: Vec<u32> = members.clone();
@@ -296,12 +302,16 @@ pub(super) fn snapshot(
         }
         defense[t] = g.tile_defense_bonus(*pos) as f32;
         land[t] = g.map.get(*pos).is_some_and(|tile| !g.rules.is_water(tile));
-        blocked[t] = g.unit_ids_at(*pos).iter().any(|id| {
-            let other = &g.units[id];
-            other.owner != pid
-                && !g.is_at_war(pid, other.owner)
-                && g.rules.units[other.kind].class == "military"
-        });
+    }
+    for other in g.units.values() {
+        if other.owner != pid
+            && !g.is_at_war(pid, other.owner)
+            && g.rules.units[other.kind].class == "military"
+        {
+            if let Some(&t) = index.get(&other.pos) {
+                blocked[t as usize] = true;
+            }
+        }
     }
     let mut edge = vec![IMPASSABLE; classes_n * tiles * 6];
     for (c, (_, rep)) in classes.iter().enumerate() {
@@ -320,8 +330,12 @@ pub(super) fn snapshot(
     }
     let mut dist = vec![0u8; tiles * tiles];
     for a in 0..tiles {
-        for b in 0..tiles {
-            dist[a * tiles + b] = g.wdist(ground[a], ground[b]).min(250) as u8;
+        let pa = ground[a];
+        let row_a = a * tiles;
+        for b in (a + 1)..tiles {
+            let d = g.wdist(pa, ground[b]).min(250) as u8;
+            dist[row_a + b] = d;
+            dist[b * tiles + a] = d;
         }
     }
 
@@ -394,7 +408,7 @@ pub(super) fn snapshot(
                 melee_att[i * n + j] = att as f32;
                 melee_def[i * n + j] = def as f32;
             }
-            if units[i].flags & (F_RANGED | F_SIEGE) != 0 {
+            if units[i].side != units[j].side && units[i].flags & (F_RANGED | F_SIEGE) != 0 {
                 if let Some((att, def)) = g.ranged_pair_bases(*a, *d) {
                     ranged_att[i * n + j] = att as f32;
                     ranged_def[i * n + j] = def as f32;
@@ -412,6 +426,7 @@ pub(super) fn snapshot(
     // First-turn reach and line of sight, exactly as the engine reads them.
     let mut reach0 = vec![Vec::new(); n];
     let mut los0 = Vec::new();
+    let mut los_checked: FastSet<(u16, u16)> = FastSet::default();
     for (i, uid) in members.iter().enumerate() {
         let u = &g.units[uid];
         let mut reach = vec![(index[&u.pos], (u.moves_left * MP as f64).round() as u16)];
@@ -431,6 +446,7 @@ pub(super) fn snapshot(
                     }
                     let to = units[j].tile;
                     if dist[*t as usize * tiles + to as usize] <= range
+                        && los_checked.insert((*t, to))
                         && g.battle_line_of_sight(ground[*t as usize], ground[to as usize])
                     {
                         los0.push((*t, to));
@@ -438,6 +454,7 @@ pub(super) fn snapshot(
                 }
                 for city in &cities {
                     if dist[*t as usize * tiles + city.tile as usize] <= range
+                        && los_checked.insert((*t, city.tile))
                         && g.battle_line_of_sight(ground[*t as usize], ground[city.tile as usize])
                     {
                         los0.push((*t, city.tile));
@@ -448,8 +465,19 @@ pub(super) fn snapshot(
         reach0[i] = reach;
     }
     los0.sort_unstable();
-    los0.dedup();
 
+    let own_flank = if g.battle_flanks_unlocked(pid) {
+        2.0
+    } else {
+        0.0
+    };
+    let their_flank = rep_theirs.map_or(0.0, |uid| {
+        if g.battle_flanks_unlocked(g.units[&uid].owner) {
+            2.0
+        } else {
+            0.0
+        }
+    });
     let board = Board {
         tiles,
         nbrs,
@@ -461,34 +489,8 @@ pub(super) fn snapshot(
         city_at,
         cities,
         heal,
-        flank: [
-            if g.battle_flanks_unlocked(pid) {
-                2.0
-            } else {
-                0.0
-            },
-            rep_theirs.map_or(0.0, |uid| {
-                if g.battle_flanks_unlocked(g.units[&uid].owner) {
-                    2.0
-                } else {
-                    0.0
-                }
-            }),
-        ],
-        support: [
-            if g.battle_flanks_unlocked(pid) {
-                2.0
-            } else {
-                0.0
-            },
-            rep_theirs.map_or(0.0, |uid| {
-                if g.battle_flanks_unlocked(g.units[&uid].owner) {
-                    2.0
-                } else {
-                    0.0
-                }
-            }),
-        ],
+        flank: [own_flank, their_flank],
+        support: [own_flank, their_flank],
         n,
         melee_att,
         melee_def,
