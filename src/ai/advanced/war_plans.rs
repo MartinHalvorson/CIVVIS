@@ -12,16 +12,44 @@
 //! (2026-11-05). Methods the rest of the controller calls are `pub(super)`;
 //! the code is otherwise unchanged.
 
+use std::cell::RefCell;
+use std::sync::{Arc, Weak};
+
 use super::*;
 use crate::shared_sort::SharedSort;
 
+struct CachedUnitCatalog {
+    rules: Weak<crate::rules::Rules>,
+    civ: String,
+    uses_civ6_content: bool,
+    allow_uniques: bool,
+    units: Arc<Vec<Name>>,
+}
+
+thread_local! {
+    static UNIT_CATALOG_CACHE: RefCell<Vec<CachedUnitCatalog>> = const { RefCell::new(Vec::new()) };
+}
+
 impl AdvancedAi {
-    /// Actual unit names available to this civilization, with generic units
-    /// replaced by their uniques and foreign uniques removed. Keeping this in
-    /// one catalog makes breakthrough selection, predecessor discovery,
-    /// production, and upgrade reservation agree on the same upgrade graph.
-    pub(super) fn player_unit_catalog(g: &Game, pid: usize) -> Vec<Name> {
-        let civ = g.players[pid].civ.as_str();
+    fn cached_player_unit_catalog(g: &Game, pid: usize) -> Arc<Vec<Name>> {
+        let civ_str = g.players[pid].civ.as_str();
+        let uses_civ6_content = g.uses_civ6_content(pid);
+        let allow_uniques = !(g.is_arena() && !g.tactics.unique_units);
+        let rules_ptr = Arc::as_ptr(&g.rules);
+        let hit = UNIT_CATALOG_CACHE.with(|cache| {
+            let cache = cache.borrow();
+            cache.iter().find_map(|entry| {
+                (entry.civ == civ_str
+                    && entry.uses_civ6_content == uses_civ6_content
+                    && entry.allow_uniques == allow_uniques
+                    && entry.rules.strong_count() > 0
+                    && std::ptr::eq(entry.rules.as_ptr(), rules_ptr))
+                .then(|| Arc::clone(&entry.units))
+            })
+        });
+        if let Some(units) = hit {
+            return units;
+        }
         // `Game::player_unit_replacement` answers one unit by scanning the
         // whole roster, so asking it for every unit made the catalog
         // quadratic. One pass records, for each base unit, the first unique
@@ -29,10 +57,10 @@ impl AdvancedAi {
         // function's `find` walks, under its same arena rule: every entry
         // resolves to the unit it would have named.
         let mut replacements: BTreeMap<Name, Name> = BTreeMap::new();
-        if !(g.is_arena() && !g.tactics.unique_units) {
+        if allow_uniques && uses_civ6_content {
             for (name, spec) in &g.rules.units {
                 if let (Some(base), Some(owner)) = (spec.replaces, spec.unique_to.as_deref()) {
-                    if g.owns_civ_unique(pid, owner) {
+                    if owner == civ_str {
                         replacements.entry(base).or_insert(*name);
                     }
                 }
@@ -40,7 +68,12 @@ impl AdvancedAi {
         }
         let mut units = BTreeSet::new();
         for (name, spec) in &g.rules.units {
-            if !spec.buildable || spec.unique_to.as_deref().is_some_and(|owner| owner != civ) {
+            if !spec.buildable
+                || spec
+                    .unique_to
+                    .as_deref()
+                    .is_some_and(|owner| owner != civ_str)
+            {
                 continue;
             }
             let actual = replacements.get(name).copied().unwrap_or(*name);
@@ -49,12 +82,35 @@ impl AdvancedAi {
                 && actual_spec
                     .unique_to
                     .as_deref()
-                    .is_none_or(|owner| owner == civ)
+                    .is_none_or(|owner| owner == civ_str)
             {
                 units.insert(actual);
             }
         }
-        units.into_iter().collect()
+        let units = Arc::new(units.into_iter().collect::<Vec<_>>());
+        UNIT_CATALOG_CACHE.with(|cache| {
+            let mut cache = cache.borrow_mut();
+            cache.retain(|entry| entry.rules.strong_count() > 0);
+            if cache.len() >= 128 {
+                cache.remove(0);
+            }
+            cache.push(CachedUnitCatalog {
+                rules: Arc::downgrade(&g.rules),
+                civ: civ_str.to_owned(),
+                uses_civ6_content,
+                allow_uniques,
+                units: Arc::clone(&units),
+            });
+        });
+        units
+    }
+
+    /// Actual unit names available to this civilization, with generic units
+    /// replaced by their uniques and foreign uniques removed. Keeping this in
+    /// one catalog makes breakthrough selection, predecessor discovery,
+    /// production, and upgrade reservation agree on the same upgrade graph.
+    pub(super) fn player_unit_catalog(g: &Game, pid: usize) -> Vec<Name> {
+        Self::cached_player_unit_catalog(g, pid).as_ref().clone()
     }
 
     pub(super) fn war_unit_unlocked(g: &Game, pid: usize, unit: Name) -> bool {
@@ -68,8 +124,9 @@ impl AdvancedAi {
     }
 
     pub(super) fn war_direct_predecessor(g: &Game, pid: usize, assault: Name) -> Option<Name> {
-        Self::player_unit_catalog(g, pid)
-            .into_iter()
+        Self::cached_player_unit_catalog(g, pid)
+            .iter()
+            .copied()
             .filter(|unit| Self::war_unit_unlocked(g, pid, *unit))
             .filter(|unit| Self::war_unit_successor(g, pid, *unit) == Some(assault))
             .max_by(|left, right| {
@@ -81,8 +138,9 @@ impl AdvancedAi {
     }
 
     fn war_strongest_current_melee(g: &Game, pid: usize) -> Option<Name> {
-        Self::player_unit_catalog(g, pid)
-            .into_iter()
+        Self::cached_player_unit_catalog(g, pid)
+            .iter()
+            .copied()
             .filter(|unit| {
                 let spec = &g.rules.units[*unit];
                 spec.class == "military"
@@ -167,8 +225,9 @@ impl AdvancedAi {
             .remembered_city(city.id)
             .map(|sighting| sighting.strength)
             .unwrap_or_else(|| g.city_strength(city.id));
-        Self::player_unit_catalog(g, pid)
-            .into_iter()
+        Self::cached_player_unit_catalog(g, pid)
+            .iter()
+            .copied()
             .filter(|unit| {
                 let spec = &g.rules.units[*unit];
                 spec.class == "military"
@@ -323,7 +382,7 @@ impl AdvancedAi {
         }
         let science = Self::war_science_per_turn(g, pid);
         let production = Self::war_production_per_turn(g, pid);
-        let catalog = Self::player_unit_catalog(g, pid);
+        let catalog = Self::cached_player_unit_catalog(g, pid);
         let current_body = Self::war_strongest_current_melee(g, pid)?;
         let horizon = g
             .max_turns
