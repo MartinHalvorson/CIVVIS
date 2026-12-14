@@ -163,31 +163,60 @@ impl AdvancedAi {
             .count()
     }
 
+    fn spaceport_family_unlocked(g: &Game, pid: usize) -> bool {
+        let pad = crate::name!("spaceport");
+        let player = &g.players[pid];
+        g.rules.districts.iter().any(|(&district, spec)| {
+            g.district_family(district) == pad
+                && spec.buildable
+                && spec
+                    .unique_to
+                    .as_deref()
+                    .is_none_or(|civ| g.owns_civ_unique(pid, civ))
+                && spec.tech.as_ref().is_none_or(|t| player.techs.contains(t))
+                && spec
+                    .civic
+                    .as_ref()
+                    .is_none_or(|c| player.civics.contains(c))
+        })
+    }
+
     /// Cities that can carry the still-unfilled Spaceport slots, in production
     /// order. A queued or placed pad counts as a candidate so an already-good
     /// commitment is retained; a completed pad is permanent and therefore
     /// outside this list.
     fn science_spaceport_candidates(&self, g: &Game, pid: usize) -> Vec<u32> {
         let pad = crate::name!("spaceport");
+        let player = &g.players[pid];
+        let pad_unlocked = g.rules.districts.get_interned(pad).is_some_and(|spec| {
+            spec.buildable
+                && spec.tech.as_ref().is_none_or(|t| player.techs.contains(t))
+                && spec
+                    .civic
+                    .as_ref()
+                    .is_none_or(|c| player.civics.contains(c))
+        });
         let _memo = g.query_memo();
-        let mut candidates: Vec<u32> = g
+        let mut candidates: Vec<(f64, u32)> = g
             .player_city_ids(pid)
             .into_iter()
             .filter(|cid| {
                 !Self::city_has_spaceport(g, *cid)
                     && (Self::city_has_spaceport_commitment(g, *cid)
-                        || g.district_sites(*cid, pad).into_iter().any(|pos| {
-                            g.can_produce(pid, *cid, &Item::District { district: pad, pos })
-                        }))
+                        || (pad_unlocked
+                            && g.district_sites(*cid, pad).into_iter().any(|pos| {
+                                g.can_produce(pid, *cid, &Item::District { district: pad, pos })
+                            })))
             })
+            .map(|cid| (g.city_yields(cid).production, cid))
             .collect();
         candidates.sort_by_shared(|left, right| {
-            g.city_yields(*right)
-                .production
-                .total_cmp(&g.city_yields(*left).production)
-                .then_with(|| left.cmp(right))
+            right
+                .0
+                .total_cmp(&left.0)
+                .then_with(|| left.1.cmp(&right.1))
         });
-        candidates
+        candidates.into_iter().map(|(_, cid)| cid).collect()
     }
 
     /// The unfinished launch-site cities the plan should retain. Completed
@@ -253,6 +282,16 @@ impl AdvancedAi {
         plan: &StrategicPlan,
     ) {
         let pad = crate::name!("spaceport");
+        let has_queued_spaceport = g.cities.values().any(|city| {
+            city.owner == pid
+                && matches!(
+                    city.queue.first(),
+                    Some(Item::District { district, .. }) if g.district_family(*district) == pad
+                )
+        });
+        if !has_queued_spaceport {
+            return;
+        }
         let retained = self.science_spaceport_retained_cities(g, pid);
         let completed = g
             .player_city_ids(pid)
@@ -394,11 +433,6 @@ impl AdvancedAi {
     /// the project's progress by its normal item key, repairs the launch site,
     /// and lets the next science pass resume the same rung.
     pub(super) fn repair_stalled_science_project_queues(&self, g: &mut Game, pid: usize) {
-        if self.raced_target() != Some(VictoryTarget::Science)
-            && !self.science_endgame_committed(g, pid)
-        {
-            return;
-        }
         let is_science_project = |project: &str| {
             matches!(
                 project,
@@ -410,6 +444,20 @@ impl AdvancedAi {
                     | "terrestrial_laser_station"
             )
         };
+        if !g.cities.values().any(|city| {
+            city.owner == pid
+                && matches!(
+                    city.queue.first(),
+                    Some(Item::Project { project }) if is_science_project(project)
+                )
+        }) {
+            return;
+        }
+        if self.raced_target() != Some(VictoryTarget::Science)
+            && !self.science_endgame_committed(g, pid)
+        {
+            return;
+        }
         for cid in g.player_city_ids(pid) {
             let Some(Item::Project { project }) = g.cities[&cid].queue.first() else {
                 continue;
@@ -464,6 +512,15 @@ impl AdvancedAi {
             return;
         }
         if self.schedule_science_endgame(g, pid) {
+            self.science_spaceport_production(g, pid);
+            return;
+        }
+        let spaceport = crate::name!("spaceport");
+        let has_standing_spaceport = g
+            .cities
+            .values()
+            .any(|city| city.owner == pid && city.districts.contains_key(spaceport));
+        if !has_standing_spaceport {
             self.science_spaceport_production(g, pid);
             return;
         }
@@ -551,6 +608,9 @@ impl AdvancedAi {
     }
 
     fn science_spaceport_production(&self, g: &mut Game, pid: usize) {
+        if !Self::spaceport_family_unlocked(g, pid) {
+            return;
+        }
         // Choosing the pad is a read: one memo for the whole sweep, dropped
         // before the claim below writes. See `Game::query_memo`.
         let memo = g.query_memo();
@@ -570,12 +630,13 @@ impl AdvancedAi {
         if Self::science_spaceport_commitments(g, pid) >= self.science_spaceport_target(g, pid) {
             return;
         }
+        let retained = self.science_spaceport_retained_cities(g, pid);
         let mut best: Option<(f64, u32, Pos)> = None;
         for cid in city_ids {
             if Self::city_has_spaceport_commitment(g, cid) {
                 continue;
             }
-            if !self.science_spaceport_city_is_admitted(g, pid, cid) {
+            if !retained.contains(&cid) {
                 continue;
             }
             if self.raced_target() != Some(VictoryTarget::Science)

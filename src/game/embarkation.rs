@@ -107,16 +107,25 @@ impl Game {
 
     pub(super) fn unit_unembarked_strength(&self, u: &Unit) -> f64 {
         let spec = &self.rules.units[u.kind];
+        let owner = &self.players[u.owner];
         let mut s = spec.strength.max(1.0)
             + self.government_combat_bonus(u, true)
-            + self.unit_formation_bonus(u)
+            + if u.formation > 0 {
+                self.unit_formation_bonus(u)
+            } else {
+                0.0
+            }
             + if u.promotions.is_empty() {
                 0.0
             } else {
                 self.promotion_effect(u, crate::name!("combat_all"))
             }
             + self.congress_military_strength_bonus(u)
-            + self.religious_combat_belief_bonus(u)
+            + if owner.religion.is_some() {
+                self.religious_combat_belief_bonus(u)
+            } else {
+                0.0
+            }
             + self.handicap_combat_strength(u.owner);
         let land_unit = !matches!(spec.domain.as_deref(), Some("sea" | "air"));
         let tracing_policies = self.query_memo.policy_reads_on.get();
@@ -128,37 +137,72 @@ impl Game {
         let need_friendly_scan = tracing_policies || friendly_bonus != 0.0;
         let mut friendly = false;
         if land_unit || need_friendly_scan {
-            let nbrs = self.nbrs(u.pos);
             let adj_effect = crate::name!("adjacent_combat_strength");
             let mut adj_bonus = 0.0_f64;
-            for position in std::iter::once(u.pos).chain(nbrs.iter().copied()) {
-                if land_unit {
-                    for &other in self.unit_ids_at(position) {
-                        if other == u.id {
-                            continue;
-                        }
-                        let other_u = &self.units[&other];
-                        if other_u.owner != u.owner {
-                            continue;
-                        }
-                        let effects = &self.rules.units[other_u.kind].effects;
-                        if !effects.is_empty() {
-                            if let Some(val) = effects.get_name(adj_effect) {
-                                adj_bonus = adj_bonus.max(val);
+            if let Some(center) = self.map.tiles.index_of(u.pos) {
+                let tiles = self.map.tiles.values().as_slice();
+                let nbrs = self.map.neighbor_indices(center);
+                for index in
+                    std::iter::once(center).chain(nbrs.as_slice().iter().map(|&n| n as usize))
+                {
+                    if land_unit {
+                        for &other in self.occ.get_index(index) {
+                            if other == u.id {
+                                continue;
+                            }
+                            let other_u = &self.units[&other];
+                            if other_u.owner != u.owner {
+                                continue;
+                            }
+                            let effects = &self.rules.units[other_u.kind].effects;
+                            if !effects.is_empty() {
+                                if let Some(val) = effects.get_name(adj_effect) {
+                                    adj_bonus = adj_bonus.max(val);
+                                }
                             }
                         }
                     }
+                    if need_friendly_scan
+                        && !friendly
+                        && tiles[index]
+                            .owner_city
+                            .and_then(|cid| self.cities.get(&cid))
+                            .is_some_and(|city| city.owner == u.owner)
+                    {
+                        friendly = true;
+                    }
                 }
-                if need_friendly_scan
-                    && !friendly
-                    && self
-                        .map
-                        .get(position)
-                        .and_then(|tile| tile.owner_city)
-                        .and_then(|cid| self.cities.get(&cid))
-                        .is_some_and(|city| city.owner == u.owner)
-                {
-                    friendly = true;
+            } else {
+                let nbrs = self.nbrs(u.pos);
+                for position in std::iter::once(u.pos).chain(nbrs.iter().copied()) {
+                    if land_unit {
+                        for &other in self.unit_ids_at(position) {
+                            if other == u.id {
+                                continue;
+                            }
+                            let other_u = &self.units[&other];
+                            if other_u.owner != u.owner {
+                                continue;
+                            }
+                            let effects = &self.rules.units[other_u.kind].effects;
+                            if !effects.is_empty() {
+                                if let Some(val) = effects.get_name(adj_effect) {
+                                    adj_bonus = adj_bonus.max(val);
+                                }
+                            }
+                        }
+                    }
+                    if need_friendly_scan
+                        && !friendly
+                        && self
+                            .map
+                            .get(position)
+                            .and_then(|tile| tile.owner_city)
+                            .and_then(|cid| self.cities.get(&cid))
+                            .is_some_and(|city| city.owner == u.owner)
+                    {
+                        friendly = true;
+                    }
                 }
             }
             s += adj_bonus;
@@ -199,10 +243,22 @@ impl Game {
         // `BUILDING_GOV_CITYSTATES_UNIT_STRENGTH` for the units a city-state
         // still holds and `_LEVERAGED_UNIT_STRENGTH` for a levied one, whose
         // `owner` is the Suzerain while `levied_from` names the city-state.
+        let owner_is_minor = owner.is_minor;
+        let city_state_origin = u.levied_from.or_else(|| owner_is_minor.then_some(u.owner));
+        let minor_suzerain = city_state_origin.and_then(|minor| {
+            self.players
+                .get(minor)
+                .filter(|state| state.alive && state.is_minor && !state.is_barbarian)
+                .and_then(|_| self.suzerain_of(minor))
+        });
         let city_state_patron = if u.levied_from.is_some() {
             Some(u.owner)
-        } else if self.players[u.owner].is_minor {
-            self.suzerain_of(u.owner)
+        } else if owner_is_minor {
+            minor_suzerain.or_else(|| {
+                (!owner.alive || owner.is_barbarian)
+                    .then(|| self.suzerain_of(u.owner))
+                    .flatten()
+            })
         } else {
             None
         };
@@ -216,17 +272,10 @@ impl Game {
                 }
             });
         }
-        let city_state_origin = u
-            .levied_from
-            .or_else(|| self.players[u.owner].is_minor.then_some(u.owner));
-        if let Some(minor) = city_state_origin {
-            s += self.city_state_envoy_strength(minor);
+        if let (Some(minor), Some(suzerain)) = (city_state_origin, minor_suzerain) {
+            s += self.envoys_at(suzerain, minor) as f64;
         }
-        if spec.resource_maintenance > 0.0
-            && !self.players[u.owner]
-                .strategic_resource_shortages
-                .is_empty()
-        {
+        if spec.resource_maintenance > 0.0 && !owner.strategic_resource_shortages.is_empty() {
             if let Some(resource) = spec.requires_resource {
                 s -= self.strategic_shortage_penalty(u.owner, resource) as f64;
             }
@@ -264,16 +313,19 @@ impl Game {
     /// Harbors and coastal City Centers remove the embark/disembark
     /// surcharge. A pillaged Harbor no longer provides that service.
     pub(super) fn embarkation_facility_at(&self, pos: Pos) -> bool {
-        if self.city_at(pos).is_some() {
-            return self.nbrs(pos).into_iter().any(|neighbor| {
-                self.map
-                    .get(neighbor)
-                    .is_some_and(|tile| self.rules.is_water(tile))
-            });
-        }
-        let Some(tile) = self.map.get(pos) else {
+        let Some(index) = self.map.tiles.index_of(pos) else {
             return false;
         };
+        let tiles = self.map.tiles.values().as_slice();
+        if self.city_by_pos.get_index(index).is_some() {
+            return self
+                .map
+                .neighbor_indices(index)
+                .as_slice()
+                .iter()
+                .any(|&neighbor| self.rules.is_water(&tiles[neighbor as usize]));
+        }
+        let tile = &tiles[index];
         !tile.pillaged
             && tile
                 .district
