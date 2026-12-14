@@ -149,6 +149,8 @@ def _child(library: str, item_ids: list[int], timeout_s: float) -> dict:
             dll_dir = None
     try:
         lib = ctypes.CDLL(library)
+    except OSError as error:
+        return {"error": f"could not load Steam API library {library}: {error}"}
     finally:
         if dll_dir is not None:
             dll_dir.close()
@@ -172,18 +174,21 @@ def _child(library: str, item_ids: list[int], timeout_s: float) -> dict:
             ugc = accessor()
             tried["SteamAPI_SteamUGC_v015"] = bool(ugc)
         if not ugc:
-            find = lib.SteamInternal_FindOrCreateUserInterface
-            find.restype = ctypes.c_void_p
-            find.argtypes = [ctypes.c_int32, ctypes.c_char_p]
-            ugc = find(user, UGC_INTERFACE)
-            tried["SteamInternal_FindOrCreateUserInterface"] = bool(ugc)
+            find = getattr(lib, "SteamInternal_FindOrCreateUserInterface", None)
+            if find is not None:
+                find.restype = ctypes.c_void_p
+                find.argtypes = [ctypes.c_int32, ctypes.c_char_p]
+                ugc = find(user, UGC_INTERFACE)
+                tried["SteamInternal_FindOrCreateUserInterface"] = bool(ugc)
         if not ugc:
-            lib.SteamClient.restype = ctypes.c_void_p
-            get_ugc = lib.SteamAPI_ISteamClient_GetISteamUGC
-            get_ugc.restype = ctypes.c_void_p
-            get_ugc.argtypes = [ctypes.c_void_p, ctypes.c_int32, ctypes.c_int32, ctypes.c_char_p]
-            ugc = get_ugc(lib.SteamClient(), user, pipe, UGC_INTERFACE)
-            tried["ISteamClient_GetISteamUGC"] = bool(ugc)
+            client_fn = getattr(lib, "SteamClient", None)
+            get_ugc = getattr(lib, "SteamAPI_ISteamClient_GetISteamUGC", None)
+            if client_fn is not None and get_ugc is not None:
+                client_fn.restype = ctypes.c_void_p
+                get_ugc.restype = ctypes.c_void_p
+                get_ugc.argtypes = [ctypes.c_void_p, ctypes.c_int32, ctypes.c_int32, ctypes.c_char_p]
+                ugc = get_ugc(client_fn(), user, pipe, UGC_INTERFACE)
+                tried["ISteamClient_GetISteamUGC"] = bool(ugc)
         if not ugc:
             return {"error": f"Steam has no {UGC_INTERFACE.decode()} interface "
                              f"(user {user}, pipe {pipe}, tried {tried})"}
@@ -267,8 +272,11 @@ def download_many(item_ids, *, timeout_s: float = SESSION_S, game_pids=env.game_
         if game_pids():
             raise RuntimeError("a Civilization VI game started; the download waits for no game")
         Path(tmp, "steam_appid.txt").write_text(env.STEAM_APP_ID + "\n")
+        extra = {}
+        if env.on_windows():
+            extra["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
         done = runner(child_command(library, timeout_s, ids),
-                      cwd=tmp, capture_output=True, text=True, timeout=timeout_s + 4)
+                      cwd=tmp, capture_output=True, text=True, timeout=timeout_s + 4, **extra)
     lines = [line for line in (done.stdout or "").splitlines() if line.startswith("{")]
     if not lines:
         raise RuntimeError(f"the Steam helper said nothing (exit {done.returncode}): "
