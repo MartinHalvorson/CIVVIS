@@ -148,7 +148,10 @@ jobs:
           assert a["finished"] and b["finished"]
           assert a["traceHash"] == b["traceHash"] and a["saveHash"] == b["saveHash"], "the games differ"
           PY
-          for spec in "7 default" "7311001 six" "8 default"; do
+          # The driver's `default` roster expects the four-major world the
+          # engine opened on before 2026-12-07 and refuses today's (first run
+          # of this experiment); `six` asks for its world by name.
+          for spec in "7311001 six" "7311002 six" "7311003 six"; do
             set -- $spec
             for arm in a b; do
               node tools/site_wasm_game.mjs "$RUNNER_TEMP/$arm.wasm" "$1" "$2" "$RUNNER_TEMP/game-$arm-$1.json" \
