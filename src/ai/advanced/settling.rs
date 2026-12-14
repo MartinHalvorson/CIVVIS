@@ -417,12 +417,20 @@ impl AdvancedAi {
         if any
             && self.air_surge_enabled()
             && self.active_victory_target(g) == Some(VictoryTarget::Domination)
-            && self.air_resource_shortfall(g, pid).is_some()
         {
-            let excluded: BTreeSet<Pos> = g.map.tiles.positions(&bits).collect();
-            for site in self.air_resource_settlement_sites(g, pid, &excluded) {
-                if let Some(index) = g.map.tiles.index_of(site) {
-                    bits.remove(index);
+            if let Some(resource) = self.air_resource_shortfall(g, pid) {
+                let any_matching = g.map.tiles.positions(&bits).any(|pos| {
+                    g.map
+                        .get(pos)
+                        .is_some_and(|tile| tile.resource == Some(resource))
+                });
+                if any_matching {
+                    let excluded: BTreeSet<Pos> = g.map.tiles.positions(&bits).collect();
+                    for site in self.air_resource_settlement_sites(g, pid, &excluded) {
+                        if let Some(index) = g.map.tiles.index_of(site) {
+                            bits.remove(index);
+                        }
+                    }
                 }
             }
         }
@@ -865,6 +873,7 @@ impl AdvancedAi {
             }
         }
         let score_visible = self.settlement_scan_scorer(g, pid, visible);
+        let mut stop_at_first_scored = 0u32;
         let mut score_site = |pos| {
             // The local and global radius passes in `best_settler_target` can
             // contain the same plot. Their distance penalties differ, but
@@ -877,9 +886,14 @@ impl AdvancedAi {
             {
                 value
             } else {
+                // Short existence scans usually return on the first one or two
+                // plots without paying for `SiteThreats`; longer scans on
+                // crowded boards switch to `score_visible` so threats and
+                // foreign-border counts are shared across the remaining plots.
                 let value = if !self.settlement_safety {
                     self.legacy_settle_value(g, pid, pos)
-                } else if stop_at_first {
+                } else if stop_at_first && stop_at_first_scored < 2 {
+                    stop_at_first_scored += 1;
                     self.settle_value_visible(g, pid, pos, visible)
                 } else {
                     score_visible(pos)
