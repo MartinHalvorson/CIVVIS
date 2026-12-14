@@ -53,6 +53,9 @@ REVEAL = "// ---- The exhibition's stage appears once its first world is in plac
 AFTER = "// ---- A finished move is let go of, drawn or not"
 MINI_CORNERS = "// ---- The minimap projects each corner of the planet once a redraw"
 SHED = "// ---- A page that cannot hold its frame rate sheds what the reader barely sees"
+CITY_BADGE = "// ---- On a lean page a city's badge is stamped from one sheet"
+ACTIVE_TAILS = "// ---- Active movement tails resolve their planet cells once per turn"
+DEFERRED_INIT = "// ── deferred cross-file init"
 
 
 def cut(script: str, begin: str, end: str) -> str:
@@ -991,6 +994,131 @@ class WorldSpinPace(unittest.TestCase):
                       f"  const spinDt = worldSpinStep({elapsed});\n  cameraMotionLast = now;", motion)
         self.assertIn("if (advanceWorldSpin(spinDt)) active = true;", motion)
         self.assertEqual(motion.count("spinDt"), 2)
+
+
+@unittest.skipUnless(shutil.which("node"), "needs node to run the page's code")
+class GlobeOverlayFastPaths(unittest.TestCase):
+    """Per-frame globe overlay reductions measured on win-arm-4gb (2026-12-14)."""
+
+    def test_set_rot_skips_unchanged_compass_needle_style_writes(self):
+        out = node(
+            "const SUN = Math.PI * 1.25, YS = 0.7;\n"
+            "let LITF = 1, SHX = 0, SHY = 0, compassNeedleTransform = null;\n"
+            "const cam = {rot: 0};\n"
+            "let writes = 0;\n"
+            "const compassNeedle = {style: {set transform(v) { writes++; this._t = v; }, get transform() { return this._t; }}};\n"
+            "const rememberCameraBearing = () => {};\n"
+            + function("app.js", "setRot") + "\n}\n"
+            "setRot(0, false); setRot(0, false); setRot(0, false);\n"
+            "const afterInitial = writes;\n"
+            "setRot(0.5, false); setRot(0.5, false); setRot(0.5, false);\n"
+            "console.log(JSON.stringify({afterInitial, total: writes, value: compassNeedle.style._t}));\n"
+        )
+        self.assertEqual(out["afterInitial"], 1)
+        self.assertEqual(out["total"], 2)
+        self.assertEqual(out["value"], "rotate(0.5rad)")
+
+    def test_city_badge_sheet_paints_once_and_stamps_on_lean_pages(self):
+        stand_in = (
+            "const CITY_GLOW_BLUR = 7;\n"
+            "let lean = true;\n"
+            "const leanEffects = () => lean;\n"
+            "let drawPlanetCityStamp = () => false;\n"
+            "const painted = [], arcs = [], stamps = [];\n"
+            "const makeCtx = (canvas) => { const stack = []; return {\n"
+            "  canvas, strokeStyle: null, lineWidth: 0, shadowColor: null, shadowBlur: 0, shadowOffsetX: 0,\n"
+            "  save() { stack.push([this.shadowColor, this.shadowBlur, this.shadowOffsetX]); },\n"
+            "  restore() { const s = stack.pop(); if (s) [this.shadowColor, this.shadowBlur, this.shadowOffsetX] = s; },\n"
+            "  setTransform() {}, clearRect() {}, beginPath() {}, rect() {}, clip() {},\n"
+            "  arc(x, y, r) { arcs.push({x, y, r, color: this.strokeStyle}); }, stroke() {},\n"
+            "  getTransform() { return {a: 1.25, b: 0}; },\n"
+            "  drawImage(img, sx, sy, sw, sh, dx, dy, dw, dh) { stamps.push({sx, sy, sw, sh, dx, dy, dw, dh}); },\n"
+            "}; };\n"
+            "const document = {createElement() { const c = {width: 0, height: 0}; c.ctx = makeCtx(c); c.getContext = () => c.ctx; return c; }};\n"
+            "function drawCityIcon(g, x, y, r, color, outline, cs, cap) { painted.push({x, y, r, color, outline, cs, cap, blur: g.shadowBlur}); }\n"
+            "const screen = makeCtx(null);\n"
+        )
+        out = node(
+            stand_in + cut("app_setup.js", CITY_BADGE, ACTIVE_TAILS) + "\n"
+            "const a = drawPlanetCityStamp(screen, 100, 80, 6.6, '#c03030', '#ffe08a', false, true);\n"
+            "const b = drawPlanetCityStamp(screen, 140, 90, 6.6, '#c03030', '#ffe08a', false, true);\n"
+            "const cs = drawPlanetCityStamp(screen, 200, 120, 3.8, '#8844aa', '#10151d', true, false);\n"
+            "lean = false;\n"
+            "const off = drawPlanetCityStamp(screen, 100, 80, 6.6, '#c03030', '#ffe08a', false, true);\n"
+            "console.log(JSON.stringify({a, b, cs, off, painted, arcs, stamps: stamps.length, places: cityBadgeSheet.places.size}));\n"
+        )
+        self.assertTrue(out["a"] and out["b"] and out["cs"])
+        self.assertFalse(out["off"])
+        # Major city painted glow (blur 7) + crisp icon once, plus 1 outer ring; city-state painted icon only (no glow/ring).
+        self.assertEqual(len(out["painted"]), 3)
+        self.assertEqual(out["painted"][0]["blur"], 7)
+        self.assertEqual(out["painted"][1]["blur"], 0)
+        self.assertTrue(out["painted"][2]["cs"])
+        self.assertEqual(len(out["arcs"]), 1)
+        self.assertEqual(out["stamps"], 3)
+        self.assertEqual(out["places"], 2)
+
+    def test_planet_frame_cell_index_projects_centers_without_full_corners(self):
+        out = node(
+            "let planetFrameCellStamp = 0;\n"
+            "const c1 = {pos: [0, 0], center: [1, 0, 0]};\n"
+            "const PLANET = {cells: new Map([['0,0', c1]])};\n"
+            "const TMAP = new Map([['0,0', {pos: [0, 0]}]]);\n"
+            "let fullCalls = 0, centerCalls = 0;\n"
+            + function("app.js", "planetFrameCellIndex") + "\n}\n"
+            "const idx = planetFrameCellIndex([], () => { fullCalls++; return {center: {x: 1, y: 2, z: 0.9}}; },"
+            " cell => { centerCalls++; return {x: 1, y: 2, z: 0.9}; });\n"
+            "const p1 = idx.center('0,0'); const p2 = idx.centerOf(c1); const p3 = idx.center('0,0');\n"
+            "console.log(JSON.stringify({fullCalls, centerCalls, same: p1.center === p2 && p3.center === p2}));\n"
+        )
+        self.assertEqual(out["fullCalls"], 0)
+        self.assertEqual(out["centerCalls"], 1)
+        self.assertTrue(out["same"])
+
+    def test_active_movement_tails_resolve_cells_once_per_turn(self):
+        stand_in = (
+            "let UNIT_TAIL_TURNS = 3;\n"
+            "const c0 = {center: [0, 0, 1]}, c1 = {center: [0.1, 0, 1]}, c2 = {center: [0.2, 0, -0.5]};\n"
+            "const PLANET = {cells: new Map([['0,0', c0], ['1,0', c1], ['2,0', c2]])};\n"
+            "const TMAP = new Map([['0,0', {}], ['1,0', {}], ['2,0', {}]]);\n"
+            "let keyCalls = 0;\n"
+            "const key = p => { keyCalls++; return `${p[0]},${p[1]}`; };\n"
+            "const pcol = o => `#c${o}`, pcol2 = o => `#t${o}`;\n"
+            "let state = {turn: 10, unit_move_trails: ["
+            "{turn: 4, owner: 0, path: [[0,0],[1,0]]},"
+            "{turn: 9, owner: 1, path: [[0,0],[1,0],[2,0]]}"
+            "]};\n"
+            "const strokes = [];\n"
+            "const strokePlanetTailRoute = (run, color, trim, alpha) => strokes.push({len: run.length, color, trim, alpha});\n"
+            "let drawPlanetUnitMovementTails = () => { throw new Error('fallback'); };\n"
+            "const planetProject = () => ({x: 0, y: 0, z: 1});\n"
+            "const planetChartAntipodeFloor = () => -1;\n"
+        )
+        out = node(
+            stand_in + cut("app_setup.js", ACTIVE_TAILS, DEFERRED_INIT) + "\n"
+            "let centerCalls = 0;\n"
+            "const cellByKey = {centerOf(c) { centerCalls++; return {x: c.center[0] * 10, y: 0, z: c.center[2]}; }};\n"
+            "drawPlanetUnitMovementTails(cellByKey, null, 1);\n"
+            "const keysAfter1 = keyCalls;\n"
+            "drawPlanetUnitMovementTails(cellByKey, null, 1);\n"
+            "drawPlanetUnitMovementTails(cellByKey, null, 1);\n"
+            "const keysAfter3 = keyCalls;\n"
+            "state = {...state, turn: 11};\n"
+            "drawPlanetUnitMovementTails(cellByKey, null, 1);\n"
+            "console.log(JSON.stringify({keysAfter1, keysAfter3, keysAfterTurn11: keyCalls, centerCalls, strokes}));\n"
+        )
+        # Active trail has 3 points; old trail (turn 4) is skipped; frames 2 and 3 reuse cached cells without key().
+        self.assertEqual(out["keysAfter1"], 3)
+        self.assertEqual(out["keysAfter3"], 3)
+        self.assertEqual(out["keysAfterTurn11"], 6)
+        self.assertEqual(len(out["strokes"]), 4)
+        self.assertEqual(out["strokes"][0]["len"], 2)  # third cell is behind the limb (z = -0.5)
+
+    def test_draw_planet_map_guards_zero_radius_and_exact_hex_clips(self):
+        frame = function("app.js", "drawPlanetMap")
+        self.assertIn("if (!drawPlanetCityStamp(cx, cell.center.x, cell.center.y, r, bannerColor, cityOutline, cityState, isCapital))", frame)
+        self.assertIn("if (!(r > 0)) continue;", frame)
+        self.assertIn("Math.hypot(stack.x, stack.y) + r + outline / 2 > inradius;", frame)
 
 
 if __name__ == "__main__":

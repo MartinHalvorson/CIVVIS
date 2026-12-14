@@ -2216,31 +2216,37 @@ function wipeUnitFlagSheet() {
       held = {style, fill, ink, tokenInk, outline, type: unit.type, made, dpr: DPR,
               reach: CIV6_FLAG_PLATE_REACH, shaped, plated, iconed,
               key: [style, fill, ink, tokenInk, outline, unit.type, made, DPR, CIV6_FLAG_PLATE_REACH,
-                    shaped, plated, iconed].join("|")};
+                    shaped, plated, iconed].join("|"),
+              picture: null, wiped: -1};
       keys.set(unit, held);
     }
-    const key = held.key;
-    let picture = sheet.places.get(key);
+    let picture = held.wiped === sheet.wiped ? held.picture : null;
     if (!picture) {
-      if (!sheet.canvas) {
-        sheet.canvas = document.createElement("canvas");
-        sheet.canvas.width = sheet.canvas.height = UNIT_FLAG_SHEET_SIDE;
-        sheet.context = sheet.canvas.getContext("2d");
+      const key = held.key;
+      picture = sheet.places.get(key);
+      if (!picture) {
+        if (!sheet.canvas) {
+          sheet.canvas = document.createElement("canvas");
+          sheet.canvas.width = sheet.canvas.height = UNIT_FLAG_SHEET_SIDE;
+          sheet.context = sheet.canvas.getContext("2d");
+        }
+        // The plate's art reaches furthest: its box is the radius over the reach.
+        const half = Math.ceil((Math.max(1, 1 / CIV6_FLAG_PLATE_REACH) * made + outline + 1) * DPR);
+        let place = unitFlagSheetPlace(half * 2);
+        if (!place && half * 2 <= UNIT_FLAG_SHEET_SIDE) { wipeUnitFlagSheet(); place = unitFlagSheetPlace(half * 2); }
+        if (!place) return paint(unit, x, y, r, outline);
+        const g = sheet.context, page = cx;
+        g.save();
+        g.setTransform(1, 0, 0, 1, 0, 0);
+        g.beginPath(); g.rect(place.x, place.y, half * 2, half * 2); g.clip();
+        g.setTransform(DPR, 0, 0, DPR, place.x + half, place.y + half);
+        cx = g;
+        try { paint(unit, 0, 0, made, outline); } finally { cx = page; g.restore(); }
+        picture = {x: place.x, y: place.y, side: half * 2, half: half / DPR, made};
+        sheet.places.set(key, picture);
       }
-      // The plate's art reaches furthest: its box is the radius over the reach.
-      const half = Math.ceil((Math.max(1, 1 / CIV6_FLAG_PLATE_REACH) * made + outline + 1) * DPR);
-      let place = unitFlagSheetPlace(half * 2);
-      if (!place && half * 2 <= UNIT_FLAG_SHEET_SIDE) { wipeUnitFlagSheet(); place = unitFlagSheetPlace(half * 2); }
-      if (!place) return paint(unit, x, y, r, outline);
-      const g = sheet.context, page = cx;
-      g.save();
-      g.setTransform(1, 0, 0, 1, 0, 0);
-      g.beginPath(); g.rect(place.x, place.y, half * 2, half * 2); g.clip();
-      g.setTransform(DPR, 0, 0, DPR, place.x + half, place.y + half);
-      cx = g;
-      try { paint(unit, 0, 0, made, outline); } finally { cx = page; g.restore(); }
-      picture = {x: place.x, y: place.y, side: half * 2, half: half / DPR, made};
-      sheet.places.set(key, picture);
+      held.picture = picture;
+      held.wiped = sheet.wiped;
     }
     const half = picture.half * r / picture.made;
     cx.drawImage(sheet.canvas, picture.x, picture.y, picture.side, picture.side,
@@ -2291,6 +2297,150 @@ function wipeUnitFlagSheet() {
       }
     }
     return side.apply(this, given);
+  };
+}
+
+// ---- On a lean page a city's badge is stamped from one sheet
+//
+// Each city on the globe drew a cached glow sprite plus a 21-vertex castle
+// silhouette, arched gate, capital pennant, and outer ring (~37 canvas calls
+// per city, ~865 calls per frame on a 50-city world). On a lean page each
+// distinct (scale, radius, owner, capital, city-state) badge is painted once
+// into a slot on one compact 512x512 sheet and stamped with a single drawImage.
+const CITY_BADGE_SHEET_SIDE = 512;
+const cityBadgeSheet = {canvas: null, context: null, places: new Map(), shelves: new Map(), below: 0, wiped: 0};
+function cityBadgeSheetPlace(side) {
+  const sheet = cityBadgeSheet;
+  let shelf = sheet.shelves.get(side);
+  if (!shelf || shelf.x + side > CITY_BADGE_SHEET_SIDE) {
+    if (side > CITY_BADGE_SHEET_SIDE || sheet.below + side > CITY_BADGE_SHEET_SIDE) return null;
+    shelf = {x: 0, y: sheet.below};
+    sheet.below += side;
+    sheet.shelves.set(side, shelf);
+  }
+  const place = {x: shelf.x, y: shelf.y};
+  shelf.x += side;
+  return place;
+}
+function wipeCityBadgeSheet() {
+  const sheet = cityBadgeSheet;
+  sheet.places.clear();
+  sheet.shelves.clear();
+  sheet.below = 0;
+  sheet.wiped++;
+  sheet.context.setTransform(1, 0, 0, 1, 0, 0);
+  sheet.context.clearRect(0, 0, CITY_BADGE_SHEET_SIDE, CITY_BADGE_SHEET_SIDE);
+}
+drawPlanetCityStamp = function (context, x, y, radius, color, outline, cityState, capital) {
+  if (!leanEffects() || !(radius > 0)) return false;
+  const m = context.getTransform();
+  const scale = Math.hypot(m.a, m.b) || 1;
+  const r = Math.max(.75, radius);
+  const step = Math.max(.5, Math.round(r * scale * 2) / 2);
+  const key = `${scale}|${step}|${color}|${outline}|${cityState ? 1 : 0}|${capital ? 1 : 0}`;
+  const sheet = cityBadgeSheet;
+  let picture = sheet.places.get(key);
+  if (!picture) {
+    const r0 = step / scale;
+    const half = cityState
+      ? Math.ceil(step * 1.2 + 2)
+      : Math.ceil(Math.max(step * 1.1 + CITY_GLOW_BLUR * 2, (r0 + 3 + 1.2) * scale) + 1);
+    const side = half * 2;
+    if (side > CITY_BADGE_SHEET_SIDE) return false;
+    if (!sheet.canvas) {
+      sheet.canvas = document.createElement("canvas");
+      sheet.canvas.width = sheet.canvas.height = CITY_BADGE_SHEET_SIDE;
+      sheet.context = sheet.canvas.getContext("2d");
+    }
+    let place = cityBadgeSheetPlace(side);
+    if (!place) { wipeCityBadgeSheet(); place = cityBadgeSheetPlace(side); }
+    if (!place) return false;
+    const g = sheet.context;
+    g.save();
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.beginPath(); g.rect(place.x, place.y, side, side); g.clip();
+    g.setTransform(scale, 0, 0, scale, place.x + half, place.y + half);
+    if (!cityState) {
+      const away = CITY_BADGE_SHEET_SIDE * 2;
+      g.save();
+      g.shadowColor = color;
+      g.shadowBlur = CITY_GLOW_BLUR;
+      g.shadowOffsetX = away;
+      drawCityIcon(g, -away / scale, 0, r0, color, outline, false, capital);
+      g.restore();
+    }
+    drawCityIcon(g, 0, 0, r0, color, outline, cityState, capital);
+    if (!cityState) {
+      g.strokeStyle = color; g.lineWidth = 1.2;
+      g.beginPath(); g.arc(0, 0, r0 + 3, 0, 7); g.stroke();
+    }
+    g.restore();
+    picture = {x: place.x, y: place.y, side, half: half / scale, step};
+    sheet.places.set(key, picture);
+  }
+  const half = picture.half * (r * scale / picture.step);
+  context.drawImage(sheet.canvas, picture.x, picture.y, picture.side, picture.side,
+                    x - half, y - half, half * 2, half * 2);
+  return true;
+};
+
+// ---- Active movement tails resolve their planet cells once per turn
+//
+// `state.unit_move_trails` carries up to ~512 routes while only the last
+// `UNIT_TAIL_TURNS` turns are drawn. Pre-filtering the active routes and
+// resolving each position to its PLANET cell once per turn avoids walking all
+// 512 routes, concatenating coordinate keys, and building full 6-corner cell
+// geometry on every frame of a turning globe.
+function planetCellCenter(cell, camera, scale, centerX, centerY, behind = -Infinity) {
+  if (camera.solid && !camera.chart) {
+    const g = solidCellGeometry(cell, camera, scale, centerX, centerY, behind);
+    return g ? g.center : null;
+  }
+  const center = planetProject(cell.center, camera, scale, centerX, centerY);
+  if (camera.chart && center.z < planetChartAntipodeFloor()) return null;
+  return center.z <= behind ? null : center;
+}
+{
+  const fallback = drawPlanetUnitMovementTails;
+  let kept = null;
+  drawPlanetUnitMovementTails = function (cellByKey, onSheet, unitAlpha) {
+    if (UNIT_TAIL_TURNS <= 0) return;
+    const trails = state.unit_move_trails;
+    if (!Array.isArray(trails) || !trails.length) return;
+    if (!cellByKey?.centerOf || !PLANET?.cells) return fallback(cellByKey, onSheet, unitAlpha);
+    if (!kept || kept.trails !== trails || kept.turn !== state.turn ||
+        kept.span !== UNIT_TAIL_TURNS || kept.planet !== PLANET || kept.tmap !== TMAP) {
+      const active = [];
+      for (const trail of trails) {
+        const age = state.turn - trail.turn;
+        if (age < 0 || age >= UNIT_TAIL_TURNS) continue;
+        const path = trail.path;
+        if (!Array.isArray(path) || path.length < 2) continue;
+        const cells = new Array(path.length);
+        for (let i = 0; i < path.length; i++) {
+          const tileKey = key(path[i]);
+          cells[i] = TMAP.has(tileKey) ? (PLANET.cells.get(tileKey) || null) : null;
+        }
+        active.push({cells, alpha: 0.6 * (1 - age / UNIT_TAIL_TURNS),
+                     color: pcol(trail.owner), trim: pcol2(trail.owner)});
+      }
+      kept = {trails, turn: state.turn, span: UNIT_TAIL_TURNS, planet: PLANET, tmap: TMAP, active};
+    }
+    const minZ = onSheet ?? .025;
+    for (const trail of kept.active) {
+      const alpha = unitAlpha * trail.alpha;
+      let run = [];
+      const flush = () => {
+        if (run.length > 1) strokePlanetTailRoute(run, trail.color, trail.trim, alpha);
+        run = [];
+      };
+      for (const cell of trail.cells) {
+        const center = cell && cellByKey.centerOf(cell);
+        if (!center || center.z < minZ) { flush(); continue; }
+        run.push(center);
+      }
+      flush();
+    }
   };
 }
 

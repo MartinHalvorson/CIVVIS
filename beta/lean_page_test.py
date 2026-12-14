@@ -141,6 +141,19 @@ class TheStylesheetLeavesOutWhatEveryFramePaysFor(unittest.TestCase):
         self.assertGreater(len(blurs), 20)
         self.assertEqual([blur for blur in blurs if "!important" in blur], ["none !important"])
 
+    def test_lean_pages_stop_per_frame_chrome_animations_and_hud_transitions(self):
+        index = text(WEB / "index.html")
+        # The spin button's animated meridian has specificity (2,2,1); the lean
+        # override must match or exceed it so the animation stops even while
+        # aria-pressed="true" and enabled.
+        self.assertIn(
+            'html.lean-fx #spin[aria-pressed="true"]:not(:disabled) #spin-globe::after,',
+            index,
+        )
+        self.assertIn("html.lean-fx .notice.blocking { animation: none; }", index)
+        self.assertIn("html.lean-fx .turn-gauge,", index)
+        self.assertIn("html.lean-fx #playerhud .ribbon-stat { transition: none; }", index)
+
     def test_display_settings_says_which_it_is(self):
         index = text(WEB / "index.html")
         slow = index.index('id="performance-slow-value"')

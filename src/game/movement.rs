@@ -25,6 +25,7 @@ const MOV_T_UNKNOWN: u8 = 1;
 const MOV_T_PASSABLE: u8 = 2;
 const MOV_T_WATER: u8 = 4;
 const MOV_T_OCEAN: u8 = 8;
+const MOV_T_MOUNTAIN: u8 = 16;
 
 const MOV_D_NAVAL_PASSAGE: u8 = 1;
 const MOV_D_DEFENSIBLE: u8 = 2;
@@ -38,9 +39,11 @@ pub(crate) struct MovementTables {
     terrain_move_cost: Vec<f64>,
     feature_impassable: Vec<bool>,
     feature_move_cost: Vec<f64>,
+    passage_improvement: Vec<bool>,
     district_flags: Vec<u8>,
     wonder_naval_passage: Vec<bool>,
     unit_class_flags: Vec<u8>,
+    golden_gate_bridge: Name,
 }
 
 impl MovementTables {
@@ -69,6 +72,9 @@ impl MovementTables {
             if name == names.ocean {
                 flags |= MOV_T_OCEAN;
             }
+            if name == names.mountain {
+                flags |= MOV_T_MOUNTAIN;
+            }
             terrain_flags[id] = flags;
             terrain_move_cost[id] = spec.move_cost;
         }
@@ -83,6 +89,17 @@ impl MovementTables {
             }
             feature_impassable[id] = spec.impassable;
             feature_move_cost[id] = spec.move_cost;
+        }
+
+        let mut passage_improvement = Vec::new();
+        for (&name, spec) in &rules.improvements {
+            if spec.effects.get("passage").copied().unwrap_or(0.0) > 0.0 {
+                let id = name.id() as usize;
+                if id >= passage_improvement.len() {
+                    passage_improvement.resize(id + 1, false);
+                }
+                passage_improvement[id] = true;
+            }
         }
 
         let mut district_flags = Vec::new();
@@ -137,9 +154,11 @@ impl MovementTables {
             terrain_move_cost,
             feature_impassable,
             feature_move_cost,
+            passage_improvement,
             district_flags,
             wonder_naval_passage,
             unit_class_flags,
+            golden_gate_bridge: names.golden_gate_bridge,
         }
     }
 
@@ -198,7 +217,7 @@ impl MovementTables {
     #[inline]
     fn class_can_traverse_with_city(
         &self,
-        game: &Game,
+        game: Option<&Game>,
         class: TraversalClass,
         tile: &Tile,
         has_city: impl FnOnce() -> bool,
@@ -211,7 +230,6 @@ impl MovementTables {
         if tf & MOV_T_UNKNOWN != 0 {
             return tile.assumed_traversable || (class.sea && tile.assumed_navigable);
         }
-        let names = movement_names();
         let passable = (tf & MOV_T_PASSABLE != 0)
             && !tile.feature.is_some_and(|feature| {
                 self.feature_impassable
@@ -219,13 +237,19 @@ impl MovementTables {
                     .copied()
                     .unwrap_or(false)
             });
-        if !passable && !(tile.terrain == names.mountain && class.mountain) {
+        if !passable && !((tf & MOV_T_MOUNTAIN != 0) && class.mountain) {
             let improvement_passage = !tile.pillaged
-                && tile.improvement.is_some_and(|improvement| {
-                    game.passage_improvements()
+                && tile.improvement.is_some_and(|improvement| match game {
+                    Some(game) => game
+                        .passage_improvements()
                         .get(improvement.id() as usize)
                         .copied()
-                        .unwrap_or(false)
+                        .unwrap_or(false),
+                    None => self
+                        .passage_improvement
+                        .get(improvement.id() as usize)
+                        .copied()
+                        .unwrap_or(false),
                 });
             if !improvement_passage {
                 return false;
@@ -255,13 +279,26 @@ impl MovementTables {
                         .unwrap_or(false)
                 })
         } else {
-            !water || class.embark || tile.wonder == Some(names.golden_gate_bridge)
+            !water || class.embark || tile.wonder == Some(self.golden_gate_bridge)
         }
+    }
+
+    #[inline]
+    pub(super) fn can_traverse_indexed(
+        &self,
+        class: TraversalClass,
+        index: usize,
+        tile: &Tile,
+        city_slots: &[u32],
+    ) -> bool {
+        self.class_can_traverse_with_city(None, class, tile, || {
+            pos_map::CityIndex::names_a_city(city_slots.get(index))
+        })
     }
 }
 
 #[inline]
-fn movement_tables(rules: &crate::rules::Rules) -> &MovementTables {
+pub(super) fn movement_tables(rules: &crate::rules::Rules) -> &MovementTables {
     rules
         .movement_tables
         .get_or_init(|| MovementTables::build(rules))
@@ -683,7 +720,7 @@ impl Game {
         has_city: impl FnOnce() -> bool,
     ) -> bool {
         with_movement_tables(&self.rules, |tables| {
-            tables.class_can_traverse_with_city(self, class, tile, has_city)
+            tables.class_can_traverse_with_city(Some(self), class, tile, has_city)
         })
     }
 
@@ -745,28 +782,24 @@ impl Game {
         // Amsterdam (20261203T154247Z, t215) landed on wooded hills with two
         // moves and entered a second hill with one left to finish the city.
         // Set the base before the route ladder so a faster road still works.
-        let mut cost = with_movement_tables(&self.rules, |tables| {
-            let mut cost = if terms.ignores_terrain_movement_cost {
-                1.0
-            } else {
-                tables.move_cost(&self.rules, tile)
-            };
-            if !river_waived
-                && origin.river_edges != [false; 6]
-                && !tables.is_water(origin)
-                && !tables.is_water(tile)
-                && self
-                    .map
-                    .direction_to(from, to)
-                    .is_some_and(|d| origin.river_edges[d])
-            {
-                cost += 2.0;
-            }
-            cost
-        });
+        let tables = movement_tables(&self.rules);
+        let mut cost = if terms.ignores_terrain_movement_cost {
+            1.0
+        } else {
+            tables.move_cost(&self.rules, tile)
+        };
+        if !river_waived
+            && origin.river_edges != [false; 6]
+            && !tables.is_water(origin)
+            && !tables.is_water(tile)
+            && self
+                .map
+                .direction_to(from, to)
+                .is_some_and(|d| origin.river_edges[d])
+        {
+            cost += 2.0;
+        }
         if origin.road > 0 && tile.road > 0 {
-            let ggb = Some(movement_names().golden_gate_bridge);
-            let modern_bridge = origin.wonder == ggb || tile.wonder == ggb;
             // The shipped route ladder, per tile: Ancient and Medieval roads
             // cost 1 MP, Industrial 0.75, Modern 0.5, Railroads 0.25.
             let mut route: f64 = match tile.road {
@@ -775,7 +808,10 @@ impl Game {
                 3 => 0.75,
                 _ => 1.0,
             };
-            if modern_bridge {
+            if (origin.wonder.is_some() || tile.wonder.is_some())
+                && (origin.wonder == Some(tables.golden_gate_bridge)
+                    || tile.wonder == Some(tables.golden_gate_bridge))
+            {
                 route = route.min(0.5);
             }
             cost = cost.min(route);
@@ -1331,6 +1367,79 @@ impl Game {
     /// already hold both tile slots and `&Tile` references. Hoists unit-level
     /// patrol, territory-access, city-slot, and stacking invariants once per
     /// flood instead of re-deriving them and hashing coordinates per neighbor.
+    /// Bitmask of every player `pid` is currently at war with (when
+    /// `self.players.len() <= 64`). Scans `self.at_war` once instead of
+    /// hashing `at_war` and probing city-state suzerains for every opponent.
+    #[inline]
+    fn war_mask_for(&self, pid: usize) -> Option<u64> {
+        let n = self.players.len();
+        if n > 64 || pid >= n {
+            return None;
+        }
+        let p = &self.players[pid];
+        let mut mask = 0u64;
+        if p.is_free_city || self.barb_pid == Some(pid) || self.is_arena() {
+            for other in 0..n {
+                if other != pid && !(p.team.is_some() && p.team == self.players[other].team) {
+                    mask |= 1u64 << other;
+                }
+            }
+            return Some(mask);
+        }
+        let p_client = p.is_minor && !p.is_barbarian;
+        let mut direct_mask = 0u64;
+        let mut ctrl_mask = 0u64;
+        let pid_ctrl = if !self.at_war.is_empty() && p_client {
+            self.suzerain_of(pid).unwrap_or(pid)
+        } else {
+            pid
+        };
+        if !self.at_war.is_empty() {
+            for &(a, b) in &self.at_war {
+                if a == pid && b < n {
+                    direct_mask |= 1u64 << b;
+                } else if b == pid && a < n {
+                    direct_mask |= 1u64 << a;
+                }
+                if a == pid_ctrl && b < n {
+                    ctrl_mask |= 1u64 << b;
+                } else if b == pid_ctrl && a < n {
+                    ctrl_mask |= 1u64 << a;
+                }
+            }
+        }
+        let last_civ = self.plays_to_the_last_civ();
+        for other in 0..n {
+            if other == pid {
+                continue;
+            }
+            let op = &self.players[other];
+            if p.team.is_some() && p.team == op.team {
+                continue;
+            }
+            let at_war = self.barb_pid == Some(other)
+                || op.is_free_city
+                || (last_civ && self.major_diplomatic_counterpart(pid, other))
+                || (direct_mask & (1u64 << other)) != 0
+                || (ctrl_mask != 0 && {
+                    let other_client = op.is_minor && !op.is_barbarian;
+                    if other_client {
+                        let other_ctrl = self.suzerain_of(other).unwrap_or(other);
+                        pid_ctrl != other_ctrl
+                            && (pid_ctrl != pid || other_ctrl != other)
+                            && other_ctrl < n
+                            && (ctrl_mask & (1u64 << other_ctrl)) != 0
+                    } else {
+                        pid_ctrl != pid && pid_ctrl != other && (ctrl_mask & (1u64 << other)) != 0
+                    }
+                });
+            if at_war {
+                mask |= 1u64 << other;
+            }
+        }
+        Some(mask)
+    }
+
     pub(super) fn neighbor_passer_indexed(
         &self,
         uid: u32,
@@ -1340,17 +1449,7 @@ impl Game {
         let unit = self.units.get(&uid);
         let traversal = self.unit_traversal(uid);
         let patrols = self.air_patrols();
-        let war_mask = unit.and_then(|u| {
-            (self.players.len() <= 64).then(|| {
-                let mut mask = 0u64;
-                for other in 0..self.players.len() {
-                    if self.is_at_war(u.owner, other) {
-                        mask |= 1u64 << other;
-                    }
-                }
-                mask
-            })
-        });
+        let war_mask = unit.and_then(|u| self.war_mask_for(u.owner));
         let has_enemy_patrols = !patrols.is_empty()
             && unit.is_some_and(|u| {
                 patrols.iter().any(|&(owner, _)| {
@@ -1380,7 +1479,7 @@ impl Game {
             let Some(class) = traversal else {
                 return false;
             };
-            if !tables.class_can_traverse_with_city(self, class, to_tile, || {
+            if !tables.class_can_traverse_with_city(None, class, to_tile, || {
                 pos_map::CityIndex::names_a_city(city_slots.get(to_index))
             }) {
                 return false;
@@ -1432,8 +1531,10 @@ impl Game {
             }
             if let Some(district) = to_tile.district {
                 if !to_tile.pillaged && tables.district_is_defensible(district) {
-                    if let Some(cid) = self.defending_district_at(pos) {
-                        if self.cities[&cid].owner != u.owner {
+                    if let Some(cid) = to_tile.owner_city {
+                        if self.cities.get(&cid).is_some_and(|c| c.owner != u.owner)
+                            && self.defending_district_at(pos).is_some()
+                        {
                             return false;
                         }
                     }
