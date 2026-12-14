@@ -49,13 +49,19 @@ impl BasicAi {
         // The evaluator deliberately uses an incomplete key, so preserve its
         // old hit path. Production's key is complete and can double as the
         // raw-reach key on a miss instead of hashing every unit a second time.
+        let belligerence = Self::envelope_belligerence_fingerprint(g);
         let (key, production_reach_key) = if self.envelope_cache_across_own_moves {
             (
-                (g.turn, pid, Self::attack_envelope_fingerprint(g, Some(pid))),
+                (
+                    g.turn,
+                    pid,
+                    Self::attack_envelope_fingerprint_with_belligerence(g, Some(pid), belligerence),
+                ),
                 None,
             )
         } else {
-            let full_fingerprint = Self::attack_envelope_fingerprint(g, None);
+            let full_fingerprint =
+                Self::attack_envelope_fingerprint_with_belligerence(g, None, belligerence);
             (
                 (g.turn, pid, full_fingerprint),
                 Some((g.turn, full_fingerprint)),
@@ -106,11 +112,15 @@ impl BasicAi {
         // evaluator prices stale own moves. Production already formed that
         // exact key above; reusing it removes one complete roster hash per
         // outer-cache miss.
-        let reach_key = production_reach_key
-            .unwrap_or_else(|| (g.turn, Self::attack_envelope_fingerprint(g, None)));
+        let reach_key = production_reach_key.unwrap_or_else(|| {
+            (
+                g.turn,
+                Self::attack_envelope_fingerprint_with_belligerence(g, None, belligerence),
+            )
+        });
         let envelopes = std::sync::Arc::new({
             let _memo = g.query_memo();
-            self.compute_enemy_attack_envelopes(g, pid, reach_key)
+            self.compute_enemy_attack_envelopes(g, pid, reach_key, belligerence)
         });
         let mut slot = self
             .attack_envelope_cache
@@ -144,7 +154,20 @@ impl BasicAi {
     /// that different boards keep giving different values. The units and
     /// cities each supply a roster fold. Moving a unit leaves the cities'
     /// answer intact, including on speculative boards.
+    #[cfg(test)]
     pub(super) fn attack_envelope_fingerprint(g: &Game, skip_owner: Option<usize>) -> u64 {
+        Self::attack_envelope_fingerprint_with_belligerence(
+            g,
+            skip_owner,
+            Self::envelope_belligerence_fingerprint(g),
+        )
+    }
+
+    fn attack_envelope_fingerprint_with_belligerence(
+        g: &Game,
+        skip_owner: Option<usize>,
+        belligerence: u64,
+    ) -> u64 {
         let mut hash = FINGERPRINT_SEED;
         let mut mix = |value: u64| {
             hash = (hash ^ value).wrapping_mul(FINGERPRINT_SEED);
@@ -161,7 +184,7 @@ impl BasicAi {
         // reads `is_at_war` between the mover and every unit beside its path,
         // and a city-state's belligerence follows its suzerain. The same
         // reading the per-enemy board stamps itself with.
-        mix(Self::envelope_belligerence_fingerprint(g));
+        mix(belligerence);
         // The seat to act: an enemy's reach reads its owner's own state, which
         // only its owner's turn changes (see `EnvelopeBoard::stamp`).
         mix(g.current as u64);
@@ -219,15 +242,26 @@ impl BasicAi {
 
     /// The tiles a board change must touch before an envelope is worth
     /// recomputing: the unit's movement flood and every neighbour of it.
+    #[cfg(test)]
     pub(super) fn envelope_sensitive_tiles(
         g: &Game,
         unit: &crate::game::Unit,
         flood: &[Pos],
     ) -> EnvelopeReach {
+        let mut marked = crate::world::TileBits::with_capacity(g.map.tiles.len());
+        Self::envelope_sensitive_tiles_with_scratch(g, unit, flood, &mut marked)
+    }
+
+    fn envelope_sensitive_tiles_with_scratch(
+        g: &Game,
+        unit: &crate::game::Unit,
+        flood: &[Pos],
+        marked: &mut crate::world::TileBits,
+    ) -> EnvelopeReach {
         // Adjacent stands repeatedly mark the same tiles. Deduplicate by
         // index while this map is in hand, then keep positions so a later
         // board never has to interpret indices from another tile grid.
-        let mut marked = crate::world::TileBits::with_capacity(g.map.tiles.len());
+        marked.clear();
         let mut extra = Vec::new();
         // ★★★★★ AN EMPTY FLOOD IS NOT AN EMPTY SENSITIVITY. `flow_past` returns
         // nothing at all when `formation_movement_locked_by_zoc` holds, and a
@@ -421,13 +455,27 @@ impl BasicAi {
     /// fresh turn its strike reach can walk where its attack reach cannot.
     /// A history that cannot be followed back (a whole-map write, another
     /// branch of a cloned game, a log overrun) is "everything changed".
+    #[cfg(test)]
     pub(super) fn envelope_board_change(&self, g: &Game, asker: Option<usize>) -> EnvelopeChange {
+        self.envelope_board_change_with_belligerence(
+            g,
+            asker,
+            Self::envelope_belligerence_fingerprint(g),
+        )
+    }
+
+    fn envelope_board_change_with_belligerence(
+        &self,
+        g: &Game,
+        asker: Option<usize>,
+        belligerence: u64,
+    ) -> EnvelopeChange {
         let mut previous = self
             .envelope_board
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let stamp = (
-            Self::envelope_belligerence_fingerprint(g),
+            belligerence,
             Self::envelope_city_fingerprint(g),
             g.turn,
             g.current,
@@ -438,21 +486,102 @@ impl BasicAi {
                 && g.rules.units[unit.kind].class != "military"
                 && !g.exerts_zoc(unit)
         };
-        let mut skipped_for = None;
-        let mut units: Vec<(u32, EnvelopeUnit)> = Vec::with_capacity(g.units.len());
         let written = previous
             .as_ref()
             .filter(|prior| {
                 prior.stamp == stamp && prior.skipped_for.is_none_or(|seat| Some(seat) == asker)
             })
             .and_then(|prior| g.map.tiles.writes_since(prior.map_chain));
-        let change = match (previous.as_ref(), written) {
-            (Some(prior), Some(mut written)) => {
+        if let (Some(prior), Some(mut written)) = (previous.as_mut(), written) {
+            if written.len() > 1 {
                 written.sort_unstable();
                 written.dedup();
-                skipped_for = prior.skipped_for;
-                let mut touched = Vec::new();
-                let mut removed = false;
+            }
+            let mut skipped_for = prior.skipped_for;
+            let mut touched = Vec::new();
+            let mut removed = false;
+            // Common case: the same unit roster with one or more units moved
+            // or updated. Diff and update `prior.units` in place without
+            // allocating a replacement vector.
+            if prior.units.len() == g.units.len() {
+                let mut mismatch = None;
+                for (index, ((old_id, was), (id, unit))) in
+                    prior.units.iter_mut().zip(g.units.iter()).enumerate()
+                {
+                    if *old_id != *id {
+                        mismatch = Some(index);
+                        break;
+                    }
+                    let now = EnvelopeUnit::of(unit);
+                    if *was != now {
+                        if was.owner == now.owner
+                            && was.kind == now.kind
+                            && was.patrol.is_none()
+                            && now.patrol.is_none()
+                            && inert(unit)
+                        {
+                            skipped_for = asker;
+                        } else {
+                            touched.push(was.pos);
+                            touched.push(now.pos);
+                            touched.extend(was.patrol);
+                            touched.extend(now.patrol);
+                        }
+                        *was = now;
+                    }
+                }
+                if let Some(split) = mismatch {
+                    let tail = prior.units.split_off(split);
+                    prior
+                        .units
+                        .reserve(g.units.len().saturating_sub(prior.units.len()));
+                    let mut before = tail.iter().peekable();
+                    for (id, unit) in g.units.iter().skip(split) {
+                        let now = EnvelopeUnit::of(unit);
+                        while before.peek().is_some_and(|(gone, _)| gone < id) {
+                            let (_, gone) = before.next().expect("peeked");
+                            removed = true;
+                            touched.push(gone.pos);
+                            touched.extend(gone.patrol);
+                        }
+                        match before.peek() {
+                            Some((same, was)) if same == id => {
+                                if *was != now {
+                                    if was.owner == now.owner
+                                        && was.kind == now.kind
+                                        && was.patrol.is_none()
+                                        && now.patrol.is_none()
+                                        && inert(unit)
+                                    {
+                                        skipped_for = asker;
+                                    } else {
+                                        touched.push(was.pos);
+                                        touched.push(now.pos);
+                                        touched.extend(was.patrol);
+                                        touched.extend(now.patrol);
+                                    }
+                                }
+                                before.next();
+                            }
+                            _ => {
+                                if now.patrol.is_none() && inert(unit) {
+                                    skipped_for = asker;
+                                } else {
+                                    touched.push(now.pos);
+                                    touched.extend(now.patrol);
+                                }
+                            }
+                        }
+                        prior.units.push((*id, now));
+                    }
+                    for (_, gone) in before {
+                        removed = true;
+                        touched.push(gone.pos);
+                        touched.extend(gone.patrol);
+                    }
+                }
+            } else {
+                let mut units: Vec<(u32, EnvelopeUnit)> = Vec::with_capacity(g.units.len());
                 let mut before = prior.units.iter().peekable();
                 for (id, unit) in g.units.iter() {
                     let now = EnvelopeUnit::of(unit);
@@ -499,34 +628,43 @@ impl BasicAi {
                     touched.push(gone.pos);
                     touched.extend(gone.patrol);
                 }
-                EnvelopeChange {
-                    touched: Some(touched),
-                    written,
-                    removed,
-                }
+                prior.units = units;
             }
-            _ => {
-                units.extend(
-                    g.units
-                        .iter()
-                        .map(|(id, unit)| (*id, EnvelopeUnit::of(unit))),
-                );
-                // Nothing is known about what left the board, so the store's
-                // cleanup must run.
-                EnvelopeChange {
-                    touched: None,
-                    written: Vec::new(),
-                    removed: true,
-                }
-            }
-        };
+            prior.stamp = stamp;
+            prior.map_chain = map_chain;
+            prior.skipped_for = skipped_for;
+            return EnvelopeChange {
+                touched: Some(touched),
+                written,
+                removed,
+            };
+        }
+        let mut units = previous
+            .take()
+            .map(|mut prior| {
+                prior.units.clear();
+                prior.units
+            })
+            .unwrap_or_default();
+        units.reserve(g.units.len().saturating_sub(units.capacity()));
+        units.extend(
+            g.units
+                .iter()
+                .map(|(id, unit)| (*id, EnvelopeUnit::of(unit))),
+        );
         *previous = Some(EnvelopeBoard {
             stamp,
             map_chain,
             units,
-            skipped_for,
+            skipped_for: None,
         });
-        change
+        // Nothing is known about what left the board, so the store's
+        // cleanup must run.
+        EnvelopeChange {
+            touched: None,
+            written: Vec::new(),
+            removed: true,
+        }
     }
 
     /// Who is at war with whom, as `attack_reach` sees it.
@@ -576,6 +714,7 @@ impl BasicAi {
         g: &Game,
         pid: usize,
         reach_key: (u32, u64),
+        belligerence: u64,
     ) -> AttackEnvelopes {
         let mut store = self
             .enemy_envelope_cache
@@ -585,7 +724,7 @@ impl BasicAi {
             touched: delta,
             written,
             removed,
-        } = self.envelope_board_change(g, Some(pid));
+        } = self.envelope_board_change_with_belligerence(g, Some(pid), belligerence);
         // The next query will only see changes since this one. Invalidate
         // the old entries before adding any new ones, including enemies
         // temporarily out of sight (see exactness_tests). This way even an
@@ -611,6 +750,7 @@ impl BasicAi {
             });
         }
         let mut war = crate::ai::WarMemo::new(g, pid);
+        let mut sensitive_scratch: Option<crate::world::TileBits> = None;
         g.units
             .values()
             .filter(|unit| {
@@ -673,13 +813,21 @@ impl BasicAi {
                             .unwrap_or(0);
                         (unit.pos, farthest + g.unit_attack_range(unit.id).max(1))
                     });
+                    let marked = sensitive_scratch.get_or_insert_with(|| {
+                        crate::world::TileBits::with_capacity(g.map.tiles.len())
+                    });
                     store.insert(
                         unit.id,
                         EnemyEnvelope {
                             sight,
                             air,
                             reach: std::sync::Arc::clone(&reach),
-                            sensitive: Self::envelope_sensitive_tiles(g, unit, cached.flood()),
+                            sensitive: Self::envelope_sensitive_tiles_with_scratch(
+                                g,
+                                unit,
+                                cached.flood(),
+                                marked,
+                            ),
                         },
                     );
                 }
