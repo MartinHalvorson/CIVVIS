@@ -1542,6 +1542,7 @@ struct VisionFrameCache {
     /// lookups are far more frequent than unit writes, so retain that fan-out
     /// until a mutable unit access can have changed one of its inputs.
     unit_stamps: std::cell::RefCell<Option<(u64, Vec<u64>)>>,
+    unit_sight_epoch: std::cell::Cell<Option<u64>>,
     /// Every minor's current suzerain, folded once per diplomacy epoch
     /// instead of once per single-seat vision ask.  `suzerain_of` is cheap
     /// once the relationship is known, but `suzerain_input_map` used to
@@ -1645,6 +1646,7 @@ impl Clone for VisionFrameCache {
             input_stamps: std::cell::RefCell::new(self.input_stamps.borrow().clone()),
             map_geometry: std::cell::RefCell::new(self.map_geometry.borrow().clone()),
             unit_stamps: std::cell::RefCell::new(self.unit_stamps.borrow().clone()),
+            unit_sight_epoch: std::cell::Cell::new(self.unit_sight_epoch.get()),
             suzerain_map: std::cell::RefCell::new(self.suzerain_map.borrow().clone()),
             viewers: std::cell::RefCell::new(self.viewers.borrow().clone()),
             // Keyed by the content it was drawn from, so a branch may read
@@ -3844,6 +3846,7 @@ pub struct Units(
     u64,
     u64,
     std::cell::RefCell<Option<Arc<Vec<Vec<u32>>>>>,
+    u64,
 );
 
 impl Clone for Units {
@@ -3857,6 +3860,7 @@ impl Clone for Units {
             self.3,
             self.4,
             std::cell::RefCell::new(self.5.borrow().clone()),
+            self.6,
         )
     }
 }
@@ -3871,6 +3875,7 @@ impl Units {
             0,
             0,
             std::cell::RefCell::new(None),
+            0,
         )
     }
 
@@ -3881,6 +3886,7 @@ impl Units {
         self.3 = self.3.wrapping_add(1);
         self.4 = self.4.wrapping_add(1);
         *self.5.get_mut() = None;
+        self.6 = self.6.wrapping_add(1);
     }
 
     #[inline]
@@ -3902,9 +3908,16 @@ impl Units {
         self.4
     }
 
+    /// Epoch bumped only when a unit's sight-relevant fields (`owner`, `kind`,
+    /// `pos`, `air_patrol_pos`, or `promotions`) may have changed.
+    #[inline]
+    pub(super) fn sight_epoch(&self) -> u64 {
+        self.6
+    }
+
     /// Mutate one unit in place, bumping `vision_epoch` unconditionally and
-    /// bumping `roster_epoch` / `patrol_epoch` only if ownership or patrol
-    /// state actually changed.
+    /// bumping `roster_epoch` / `patrol_epoch` / `sight_epoch` only when their
+    /// respective fields actually changed.
     #[inline]
     pub(super) fn update_in_place<R>(
         &mut self,
@@ -3919,13 +3932,37 @@ impl Units {
         let unit = Arc::make_mut(Arc::make_mut(&mut self.0).get_mut(id)?);
         let old_owner = unit.owner;
         let old_patrol = (unit.air_patrol, unit.air_patrol_pos);
+        let old_sight = (unit.kind, unit.pos, unit.promotions.len());
+        let old_promo_sum: u64 = if unit.promotions.is_empty() {
+            0
+        } else {
+            unit.promotions
+                .iter()
+                .map(|p| u64::from(p.id()).wrapping_add(1))
+                .sum()
+        };
         let out = f(unit);
-        if unit.owner != old_owner {
+        let owner_changed = unit.owner != old_owner;
+        if owner_changed {
             self.3 = self.3.wrapping_add(1);
             *self.5.get_mut() = None;
         }
-        if (unit.air_patrol, unit.air_patrol_pos) != old_patrol {
+        let patrol_changed = (unit.air_patrol, unit.air_patrol_pos) != old_patrol;
+        if patrol_changed {
             self.4 = self.4.wrapping_add(1);
+        }
+        let sight_changed = owner_changed
+            || unit.air_patrol_pos != old_patrol.1
+            || (unit.kind, unit.pos, unit.promotions.len()) != old_sight
+            || (!unit.promotions.is_empty()
+                && unit
+                    .promotions
+                    .iter()
+                    .map(|p| u64::from(p.id()).wrapping_add(1))
+                    .sum::<u64>()
+                    != old_promo_sum);
+        if sight_changed {
+            self.6 = self.6.wrapping_add(1);
         }
         Some(out)
     }
@@ -4033,6 +4070,7 @@ impl Units {
         self.2 = self.2.wrapping_add(1);
         self.3 = self.3.wrapping_add(1);
         *self.5.get_mut() = None;
+        self.6 = self.6.wrapping_add(1);
         let prev = Arc::make_mut(&mut self.0)
             .insert(id, Arc::new(unit))
             .map(arc_into_unit);
@@ -4048,6 +4086,7 @@ impl Units {
         self.2 = self.2.wrapping_add(1);
         self.3 = self.3.wrapping_add(1);
         *self.5.get_mut() = None;
+        self.6 = self.6.wrapping_add(1);
         let prev = Arc::make_mut(&mut self.0).remove(id).map(arc_into_unit);
         if prev.as_ref().is_some_and(|u| u.air_patrol) {
             self.4 = self.4.wrapping_add(1);
@@ -4211,6 +4250,7 @@ impl FromIterator<(u32, Unit)> for Units {
             0,
             0,
             std::cell::RefCell::new(None),
+            0,
         )
     }
 }

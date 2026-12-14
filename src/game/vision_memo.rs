@@ -366,32 +366,49 @@ impl Game {
     /// as the chain did; the stamp is only ever compared with another value
     /// of this function.
     fn fill_unit_vision_input_stamps(&self, sums: &mut Vec<u64>) {
+        const SEED: u64 = 0x9E37_79B9_7F4A_7C15;
+        #[inline(always)]
+        fn mix2(a: u64, b: u64) -> u64 {
+            let mut key = (SEED ^ a).wrapping_mul(SEED);
+            key ^= key >> 29;
+            key = (key ^ b).wrapping_mul(SEED);
+            key ^ (key >> 29)
+        }
+        #[inline(always)]
+        fn mix3(a: u64, b: u64, c: u64) -> u64 {
+            let mut key = (SEED ^ a).wrapping_mul(SEED);
+            key ^= key >> 29;
+            key = (key ^ b).wrapping_mul(SEED);
+            key ^= key >> 29;
+            key = (key ^ c).wrapping_mul(SEED);
+            key ^ (key >> 29)
+        }
         sums.clear();
         sums.resize(self.players.len(), 0u64);
         for unit in self.units.values() {
             let Some(sum) = sums.get_mut(unit.owner) else {
                 continue;
             };
-            let mut key = vision_key(&[
+            let mut key = mix2(
                 (u64::from(unit.id) << 32) | u64::from(unit.kind.id()),
                 (u64::from(unit.pos.0 as u32) << 32) | u64::from(unit.pos.1 as u32),
-            ]);
+            );
             if let Some(patrol) = unit.air_patrol_pos {
-                key = vision_key(&[
+                key = mix3(
                     key,
                     1,
                     (u64::from(patrol.0 as u32) << 32) | u64::from(patrol.1 as u32),
-                ]);
+                );
             }
             if !unit.promotions.is_empty() {
                 for promotion in &unit.promotions {
-                    key = vision_key(&[key, 2, u64::from(promotion.id())]);
+                    key = mix3(key, 2, u64::from(promotion.id()));
                 }
             }
             *sum = sum.wrapping_add(key);
         }
         for (viewer, sum) in sums.iter_mut().enumerate() {
-            *sum = vision_key(&[viewer as u64, *sum]);
+            *sum = mix2(viewer as u64, *sum);
         }
     }
 
@@ -403,17 +420,30 @@ impl Game {
     /// the actual sight inputs are unchanged.
     fn with_unit_vision_input_stamps<R>(&self, read: impl FnOnce(&[u64]) -> R) -> R {
         let epoch = self.units.vision_epoch();
-        let stale = match self.vision_frames.unit_stamps.borrow().as_ref() {
-            Some((cached_epoch, stamps)) => {
-                *cached_epoch != epoch || stamps.len() != self.players.len()
+        let sight_epoch = self.units.sight_epoch();
+        let n_players = self.players.len();
+        let state = match self.vision_frames.unit_stamps.borrow().as_ref() {
+            Some((cached_epoch, stamps)) if stamps.len() == n_players => {
+                if *cached_epoch == epoch {
+                    0u8
+                } else if self.vision_frames.unit_sight_epoch.get() == Some(sight_epoch) {
+                    1u8
+                } else {
+                    2u8
+                }
             }
-            None => true,
+            _ => 2u8,
         };
-        if stale {
+        if state == 1 {
+            if let Some((cached_epoch, _)) = self.vision_frames.unit_stamps.borrow_mut().as_mut() {
+                *cached_epoch = epoch;
+            }
+        } else if state == 2 {
             let mut slot = self.vision_frames.unit_stamps.borrow_mut();
             let mut stamps = slot.take().map(|(_, stamps)| stamps).unwrap_or_default();
             self.fill_unit_vision_input_stamps(&mut stamps);
             *slot = Some((epoch, stamps));
+            self.vision_frames.unit_sight_epoch.set(Some(sight_epoch));
         }
         let cache = self.vision_frames.unit_stamps.borrow();
         let (_, stamps) = cache
