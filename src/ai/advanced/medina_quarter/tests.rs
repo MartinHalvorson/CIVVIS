@@ -346,3 +346,64 @@ fn medina_yields_while_two_cities_are_short_of_amenities() {
     assert_eq!(AdvancedAi::medina_amenity_short_cities(&game, 0), 0);
     assert_eq!(ai.medina_quarter_wanted(&game, 0), Some(2));
 }
+
+#[test]
+fn medina_spares_the_lane_multipliers_is_opt_in() {
+    super::super::test_support::opt_in_off_in_both_controllers(
+        "medina-spares-the-lane-multipliers",
+        |ai| ai.medina_spares_the_lane_multipliers,
+    );
+}
+
+#[test]
+fn medina_spares_lane_multipliers_and_lets_them_reclaim_its_slot() {
+    let (mut game, mut ai) = empire(2, 2);
+    // Keep cities content so `medina-yields-to-the-amenities` does not fire.
+    let ids = game.player_city_ids(0);
+    let adjustments = std::sync::Arc::make_mut(&mut game.observed_city_amenity_adjustments);
+    for cid in ids {
+        adjustments.insert(cid, 40);
+    }
+    full_deck(&mut game);
+    ai.enable_medina_quarter_houses_the_districts();
+
+    // Off: Medina Quarter may displace core multipliers (Natural Philosophy,
+    // Scripture, Rationalism, Civil Prestige).
+    for card in [
+        "natural_philosophy",
+        "rationalism",
+        "scripture",
+        "civil_prestige",
+        "liberalism",
+    ] {
+        assert!(ai.medina_quarter_may_displace_for(&game, card));
+        assert!(!ai.lane_multiplier_reclaims_medina_quarter(card, "medina_quarter"));
+    }
+
+    // On: core multipliers and Amenity cards are spared and may reclaim Medina
+    // Quarter's slot, while routine Economic cards (Insulae, Town Charters)
+    // remain displaceable.
+    ai.enable_medina_spares_the_lane_multipliers();
+    for card in [
+        "natural_philosophy",
+        "rationalism",
+        "scripture",
+        "simultaneum",
+        "aesthetics",
+        "grand_opera",
+        "civil_prestige",
+        "liberalism",
+        "new_deal",
+    ] {
+        assert!(
+            !ai.medina_quarter_may_displace_for(&game, card),
+            "{card} must be spared"
+        );
+        assert!(
+            ai.lane_multiplier_reclaims_medina_quarter(card, "medina_quarter"),
+            "{card} may reclaim medina_quarter"
+        );
+    }
+    assert!(ai.medina_quarter_may_displace_for(&game, "insulae"));
+    assert!(ai.medina_quarter_may_displace_for(&game, "town_charters"));
+}

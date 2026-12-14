@@ -34,6 +34,9 @@ mod assessment;
 mod attack_goes_once_a_turn;
 /// `banked-settler-resumes`: see `advanced/banked_settler_resumes.rs`.
 mod banked_settler_resumes;
+/// `besieged-capital-holds-the-chest`: see
+/// `advanced/besieged_capital_holds_the_chest.rs`.
+mod besieged_capital_holds_the_chest;
 /// `bombed-city-raises-its-anti-air`: see
 /// `advanced/bombed_city_raises_its_anti_air.rs`.
 mod bombed_city_raises_its_anti_air;
@@ -5896,6 +5899,11 @@ pub struct AdvancedAi {
     /// power, or 1.5 times its steady power against a rival we out-produce).
     /// See `advanced/air_surge_needs_the_edge.rs`. Opt-in.
     air_surge_needs_the_edge: bool,
+    /// `besieged-capital-holds-the-chest`: while our original capital stands
+    /// besieged, the peacetime buyers and the baseline buyer's civil and
+    /// building branches stand down, so the Gold is kept for the war. See
+    /// `advanced/besieged_capital_holds_the_chest.rs`. Opt-in.
+    besieged_capital_holds_the_chest: bool,
     // ---- append: c-d ------------------------------------------------
     /// `city-rings-hold-the-one-blow`: at war with a major, the heal rotation
     /// leaves a healthy land soldier within two of any city of ours on its
@@ -9008,6 +9016,10 @@ pub struct AdvancedAi {
     /// `medina-yields-to-the-amenities`: the housing card is not wanted while
     /// two or more cities are short of Amenities. See `advanced/medina_quarter.rs`.
     medina_yields_to_the_amenities: bool,
+    /// `medina-spares-the-lane-multipliers`: Medina Quarter never evicts core
+    /// victory-lane Economic multipliers or Amenity cards, and desired cards in
+    /// that set may reclaim Medina Quarter's slot. See `advanced/medina_quarter.rs`.
+    medina_spares_the_lane_multipliers: bool,
     /// `luxury-asks-pay-in-strategics`: with no spare copy that fits, the
     /// luxury slot asks a partner for a type we lack and pays in strategics
     /// the army does not need. See `advanced/luxury_asks_pay_in_strategics.rs`.
@@ -20012,9 +20024,13 @@ impl AdvancedAi {
     fn advanced_great_people(&self, g: &mut Game, pid: usize, strategy: GrandStrategy) {
         let city_count = g.player_city_ids(pid).len() as f64;
         let gold_reserve = (150.0 + 50.0 * city_count).max(self.war_treasury_floor(g, pid));
+        let science_seat = strategy == GrandStrategy::Science
+            || self.active_victory_target(g) == Some(VictoryTarget::Science);
         let idle_faith = self.idle_faith_patronage
-            && g.players[pid].religion.is_none()
-            && g.players[pid].faith >= 600.0;
+            && g.players[pid].faith >= 600.0
+            && (g.players[pid].religion.is_none()
+                || (self.active_victory_target(g) == Some(VictoryTarget::Science)
+                    && !g.victory_conditions.religious));
         // `age-closer`: a few era points short of a Normal Age, every Great
         // Person the bank can carry is worth its moment; the closeness limit
         // below is lifted for both currencies. The reserves stand.
@@ -20120,7 +20136,7 @@ impl AdvancedAi {
             {
                 continue;
             }
-            let live_science_affinity = (strategy == GrandStrategy::Science)
+            let live_science_affinity = science_seat
                 .then(|| Self::science_live_great_person_affinity(g, pid, kind))
                 .flatten();
             // A fully named host offer lets a Science seat make this a real
@@ -20142,9 +20158,11 @@ impl AdvancedAi {
                 | (GrandStrategy::Culture, "writer" | "artist" | "musician")
                 | (GrandStrategy::Diplomacy, "merchant")
                 | (GrandStrategy::Conquest, "general" | "admiral") => 500.0,
+                (_, "scientist") if science_seat => 500.0,
                 (GrandStrategy::Religion, "prophet") if g.players[pid].religion.is_none() => 650.0,
                 (GrandStrategy::Expansion | GrandStrategy::Recovery, "engineer" | "merchant")
                 | (GrandStrategy::Science | GrandStrategy::Culture, "engineer") => 300.0,
+                (_, "engineer") if science_seat => 300.0,
                 // `enter-the-prophet-race-2`: the Prophet is this seat's lane
                 // great person while a slot is still open for it.
                 (_, "prophet") if self.prophet_race_enterable_for(g, pid, self.victory_target) => {
@@ -20153,7 +20171,7 @@ impl AdvancedAi {
                 (_, "prophet") if g.players[pid].religion.is_some() => -1_000.0,
                 _ => 100.0,
             };
-            let affinity = if strategy == GrandStrategy::Science {
+            let affinity = if science_seat {
                 live_science_affinity
                     .map(|value| value * 200.0)
                     .unwrap_or(class_affinity)
@@ -20234,7 +20252,17 @@ impl AdvancedAi {
                     continue;
                 }
                 let opportunity = price / (bank - reserve).max(1.0);
-                let score = (affinity + effect_value) * (1.0 - opportunity.min(0.95));
+                // Spending idle/banked Faith on a core lane Great Person (e.g.,
+                // Carl Sagan, Wernher von Braun, Isaac Newton) is what the
+                // Faith bank exists for; capping the opportunity discount at
+                // 0.35 prevents a cheap off-lane Admiral/General from beating
+                // a decisive lane Great Person that uses most of the bank.
+                let penalty = if currency == "faith" && affinity >= 500.0 {
+                    (opportunity * 0.35).min(0.35)
+                } else {
+                    opportunity.min(0.95)
+                };
+                let score = (affinity + effect_value) * (1.0 - penalty);
                 candidates.push((
                     closes_age,
                     score,
@@ -29953,11 +29981,21 @@ impl AdvancedAi {
         // `capital-archers-before-the-surprise`: the Trader, Builder and tile
         // purchases wait while a 2.5x major is watched at the unwalled
         // capital. `false` with the gene off.
-        if !emergency_city_defense
+        // `besieged-capital-holds-the-chest`: the capital's siege holds every
+        // peacetime buy below; the watched capital's Slinger upgrade still
+        // runs. `false` with the gene off.
+        let besieged_capital_chest = self.besieged_capital_holds_the_chest(g, pid);
+        // The baseline buyer's civil branches and the worked backlog's
+        // Builder purchase read the same hold until the baseline buyer has
+        // run below.
+        self.base.civil_purchases_held = besieged_capital_chest;
+        let peacetime_purchases = !emergency_city_defense
             && !surprise_defense_purchase
-            && !self.capital_archers_hold_the_chest(g, pid)
-        {
+            && !self.capital_archers_hold_the_chest(g, pid);
+        if peacetime_purchases {
             self.capital_watch_slinger_upgrade(g, pid);
+        }
+        if peacetime_purchases && !besieged_capital_chest {
             // `gold-buys-the-opening-builder`: a builderless opening's Builder
             // before the route slot's Trader. See
             // `advanced/gold_buys_the_opening_builder.rs`.
@@ -30799,6 +30837,7 @@ impl AdvancedAi {
             );
             self.base.reserve_floor = 0.0;
         }
+        self.base.civil_purchases_held = false;
         Self::release_culture_acropolis_site(g, held_acropolis_site);
         if self.victory_planning {
             self.advanced_command_actions(g, pid, &plan);

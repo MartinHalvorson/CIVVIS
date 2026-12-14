@@ -184,9 +184,11 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 
 | Gene | Default | Description | Best version \| Total versions |
 |---|---|---|---:|
+| `besieged-capital-holds-the-chest` | off (unmeasured) | Opt-in gene `besieged-capital-holds-the-chest`; see `advanced/besieged_capital_holds_the_chest.rs`. | 1 \| 1 |
 | `capital-breach-reads-wing-and-robot` | off (unmeasured) | Opt-in gene `capital-breach-reads-wing-and-robot`: late-game wall breach counts Particle-Beam GDRs and in-range Bombers; see `advanced/capital_breach_reads_wing_and_robot.rs`. | 1 \| 1 |
 | `duel-war-learns-the-castle-3` | off (unmeasured) | Opt-in gene `duel-war-learns-the-castle-3`: version 3 of the family; the duel capital climbs its walls at peace while the rival outguns us; see `advanced/duel_war_learns_the_castle_3.rs`. | 2 \| 3 |
 | `faith-bank-founds-the-plaza` | off (unmeasured) | Opt-in gene `faith-bank-founds-the-plaza`; see `advanced/faith_bank_founds_the_plaza.rs`. | 1 \| 1 |
+| `medina-spares-the-lane-multipliers` | off (unmeasured) | Opt-in gene `medina-spares-the-lane-multipliers`; see `advanced/medina_quarter.rs`. | 1 \| 1 |
 | `outgrown-hold-lets-the-first-campus-through` | off (unmeasured) | Opt-in gene `outgrown-hold-lets-the-first-campus-through`: the empire's first Campus passes the outgrown-army hold on a board of three or more majors; see `advanced/outgrown_hold_lets_the_first_campus_through.rs`. | 1 \| 1 |
 | `peace-upgrade-waits-for-writing` | off (unmeasured) | Opt-in gene `peace-upgrade-waits-for-writing`: the outgunned peace arm names Writing before the army's upgrade while the seat does not know it; see `advanced/peace_upgrade_waits_for_writing.rs`. | 1 \| 1 |
 | `prophet-race-holds-the-queue` | off (unmeasured) | Opt-in gene `prophet-race-holds-the-queue`; see `advanced/prophet_race_holds_the_queue.rs`. | 1 \| 1 |

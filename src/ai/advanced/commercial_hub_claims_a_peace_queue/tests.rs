@@ -169,3 +169,93 @@ fn a_score_seat_claims_its_first_hub_and_other_targets_do_not() {
         }
     }
 }
+
+#[test]
+fn thin_wartime_gold_claims_hub_in_safe_rear_city_but_healthy_gold_holds() {
+    let catapult = unit("catapult");
+    let (mut game, ranked) = empire("WARHUBGOLD", &catapult);
+    let found = game
+        .players
+        .iter()
+        .find(|p| p.id != 0 && p.alive && !p.is_barbarian && !p.is_minor)
+        .map(|p| p.id);
+    let rival = match found {
+        Some(id) => id,
+        None => {
+            game.players[1].alive = true;
+            game.players[1].is_minor = false;
+            game.players[1].is_barbarian = false;
+            1
+        }
+    };
+    game.at_war.insert((0, rival));
+    game.at_war.insert((rival, 0));
+
+    // Healthy wartime income (>= 10 GPT) keeps military queues intact.
+    game.players[0].gold_per_turn = 25.0;
+    let before = heads(&game, &ranked);
+    controller(true).claim_peace_queue_for_the_commercial_hub(&mut game, 0, &plan());
+    assert_eq!(heads(&game, &ranked), before);
+
+    // Thin wartime income (< 10 GPT) allows a safe rear city to claim the first Hub.
+    game.players[0].gold_per_turn = 2.0;
+    controller(true).claim_peace_queue_for_the_commercial_hub(&mut game, 0, &plan());
+    let after = heads(&game, &ranked);
+    let hubs = after.iter().filter(|head| is_hub(&game, head)).count();
+    assert_eq!(
+        hubs, 1,
+        "thin wartime income must claim a Hub in a safe rear city: {after:?}"
+    );
+}
+
+#[test]
+fn balloon_and_drone_siege_support_build_and_escort_siege_guns() {
+    let mut g = Game::new_full(2, 24, 16, 42_771, 250, 0, false);
+    for pid in 0..2 {
+        let settler = g
+            .player_unit_ids(pid)
+            .into_iter()
+            .find(|u| g.units[u].kind == "settler")
+            .unwrap();
+        g.current = pid;
+        g.apply(pid, &Action::FoundCity { unit: settler }).unwrap();
+    }
+    g.current = 0;
+    let home = g.player_city_ids(0)[0];
+    let enemy_city = g.player_city_ids(1)[0];
+    g.at_war.insert((0, 1));
+    g.at_war.insert((1, 0));
+    g.cities.get_mut(&enemy_city).unwrap().wall_hp = 300;
+    g.cities
+        .get_mut(&enemy_city)
+        .unwrap()
+        .buildings
+        .push(Name::new("renaissance_walls"));
+    g.players[0].techs.insert(Name::new("steel"));
+    g.players[0].techs.insert(Name::new("flight"));
+    let home_pos = g.cities[&home].pos;
+    let art_pos = g.nbrs(home_pos)[0];
+    g.spawn_unit("artillery", 0, art_pos);
+    let ai = AdvancedAi::targeting(VictoryTarget::Domination);
+    assert_eq!(
+        ai.base.siege_support_unit(&g, 0, home).as_deref(),
+        Some("observation_balloon")
+    );
+    g.players[0].techs.insert(Name::new("computers"));
+    assert_eq!(
+        ai.base.siege_support_unit(&g, 0, home).as_deref(),
+        Some("drone")
+    );
+    // Escort step moves a spawned Balloon toward the Artillery rather than stalling.
+    let balloon_pos = g
+        .nbrs(home_pos)
+        .into_iter()
+        .find(|p| {
+            *p != art_pos
+                && g.rules.is_passable(&g.map.tiles[p])
+                && !g.rules.is_water(&g.map.tiles[p])
+        })
+        .unwrap();
+    let balloon = g.spawn_unit("observation_balloon", 0, balloon_pos);
+    assert!(ai.base.siege_support_step(&mut g, 0, balloon));
+}

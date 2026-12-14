@@ -1,15 +1,43 @@
 # Added to the native host's resolved treatments for the assigned Culture lane.
-# Portugal t117-163 kept buying Heavy Chariots in a late Deity war. Use the
-# own-technology floor, not the Online world-era clock. Its native wartime
-# bank holds one reachable modern defender instead of a discretionary building.
-# Not armed since 2026-12-11: deploy/live-force-on.txt arms version one of this
-# family for every lane, as every fleet host's own list has, and a launch drops
-# a lane tag whose family the run already plays ("the run already plays ...").
-# No fleet Culture game played version three (129 Lv 8 six-player games since
-# 11-27, all on version one); the 22 that did, on 12-10, came from one host on
-# the repository's then 290-tag list. To arm it beside version one, name the
-# pair in lane_force.ADDITIVE_LANE_PAIRS (version three carries version one).
-# parity-upgrades-before-it-buys-3
+# Tuned via paired-seed cross-lane ablation (Stage 1: 16 seeds/rung; Stage 2
+# out-of-sample: 32 fresh seeds/rung across Immortal & Deity, Culture +14/-4,
+# p=0.031, on-target Culture 8/64 -> 19/64, Deity Culture 2/32 -> 6/32, 0 elims).
+#
+# Arms the focused Culture faith/museum/tourism/civic/band pack specifically for
+# Culture seats (leaving `culture-keeps-every-border-open` v1 default=on intact
+# instead of downgrading to v2, and adding held-art & tourism land reservation).
+
+# Civic road, inspirations, and early Culture tempo.
+culture-road-builds-its-triggers
+culture-road-earns-its-inspirations
+culture-road-takes-the-unique-first
+culture-seat-drama-before-government
+culture-seat-appoints-pingala-first
+culture-seat-builds-past-the-deterrent
+culture-seat-allies
+culture-keeps-its-aesthetics
+cold-war-before-conservation
+
+# Faith sources, creator patronage, and Rock Band bank/tours.
+culture-faith-braves-the-barbarians
+culture-faith-opens-at-the-theaters
+culture-faith-patronizes-the-creators
+culture-faith-site-per-theater-3
+culture-bank-holds-the-counterweight
+culture-bank-opens-at-nationalism
+band-bank-bars-people-under-fire
+band-buys-near-the-stage
+band-plays-its-stage
+band-plays-what-it-can-reach
+band-stall-bars-no-host
+war-kills-the-bands-2
+
+# Museums, Archaeology, Heritage Tourism, National Parks, and international routes.
+culture-digs-every-site
+culture-digs-one-museum
+culture-routes-reach-every-rival
+heritage-tourism-takes-the-held-art
+tourism-land-reservation
 
 # Native replans keep the first diplomatic request, deal, or trade route.
 asks-go-once-a-turn

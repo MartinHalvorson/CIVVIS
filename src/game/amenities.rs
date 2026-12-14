@@ -182,11 +182,12 @@ impl Game {
                         {
                             return false;
                         }
-                        let powered = if self.city_is_powered(&self.cities[&slot.source]) {
+                        let powered = if !existing.effects.is_empty()
+                            && self.city_is_powered(&self.cities[&slot.source])
+                        {
                             existing
                                 .effects
-                                .get("powered_amenity")
-                                .copied()
+                                .get_name(crate::name!("powered_amenity"))
                                 .unwrap_or(0.0)
                         } else {
                             0.0
@@ -215,10 +216,14 @@ impl Game {
         // fold is bit-identical. `Name::as_str` returns `&'static str` (the
         // interning registry leaks its text) and `spec.regional_group` lives as
         // long as the `&self` borrow, so both sources outlive the map.
+        let slots = self.regional_slots(city.owner);
+        if slots.is_empty() {
+            return (Yields::default(), 0.0);
+        }
         let mut groups: BTreeMap<&str, (Yields, f64)> = BTreeMap::new();
         let integrate_industry =
             self.governor_effect(city.owner, city.id, crate::name!("regional_industry_all")) > 0.0;
-        for slot in self.regional_slots(city.owner).iter() {
+        for slot in slots.iter() {
             if self.wdist(slot.origin, city.pos) > slot.range {
                 continue;
             }
@@ -235,7 +240,12 @@ impl Game {
             let mut source_amenity = spec.amenity;
             if self.city_is_powered(source) {
                 Self::add_powered_building_yields(spec, &mut source_yields);
-                source_amenity += spec.effects.get("powered_amenity").copied().unwrap_or(0.0);
+                if !spec.effects.is_empty() {
+                    source_amenity += spec
+                        .effects
+                        .get_name(crate::name!("powered_amenity"))
+                        .unwrap_or(0.0);
+                }
             }
             entry.0.food = entry.0.food.max(source_yields.food);
             if integrate_this_group {
@@ -275,14 +285,20 @@ impl Game {
                     yields.add(spec.yields);
                     amenities += spec.amenity;
                 }
-                let faith = spec.effects.get("regional_faith").copied().unwrap_or(0.0);
-                let range = spec
-                    .effects
-                    .get("regional_faith_range")
-                    .copied()
-                    .unwrap_or(0.0) as i32;
-                if faith != 0.0 && self.wdist(*position, city.pos) <= range {
-                    yields.faith += faith;
+                if !spec.effects.is_empty() {
+                    let faith = spec
+                        .effects
+                        .get_name(crate::name!("regional_faith"))
+                        .unwrap_or(0.0);
+                    if faith != 0.0 {
+                        let range = spec
+                            .effects
+                            .get_name(crate::name!("regional_faith_range"))
+                            .unwrap_or(0.0) as i32;
+                        if self.wdist(*position, city.pos) <= range {
+                            yields.faith += faith;
+                        }
+                    }
                 }
             }
         }
@@ -395,14 +411,14 @@ impl Game {
                 specialty_districts += usize::from(self.rules.districts[district].specialty);
                 supply += self.district_amenity(district, *position);
                 let family = self.district_family(*district);
-                if matches!(family.as_str(), "canal" | "dam") {
+                if family == crate::name!("canal") || family == crate::name!("dam") {
                     supply += self.governor_effect(
                         city.owner,
                         city.id,
                         crate::name!("canal_dam_amenity"),
                     );
                 }
-                if family == "commercial_hub"
+                if family == crate::name!("commercial_hub")
                     && self.grants_city_state_unique_bonus(city.owner, "Muscat")
                 {
                     supply += 1.0;
@@ -419,12 +435,16 @@ impl Game {
             }
             let spec = &self.rules.buildings[b];
             supply += spec.amenity;
-            if b == "stadium" {
+            if *b == crate::name!("stadium") {
                 supply += self.policy_effect(city.owner, crate::name!("stadium_amenity"));
             }
-            if let Some(powered_amenity) = spec.effects.get_name(crate::name!("powered_amenity")) {
-                if self.city_is_powered(city) {
-                    supply += powered_amenity;
+            if !spec.effects.is_empty() {
+                if let Some(powered_amenity) =
+                    spec.effects.get_name(crate::name!("powered_amenity"))
+                {
+                    if self.city_is_powered(city) {
+                        supply += powered_amenity;
+                    }
                 }
             }
         }
@@ -440,35 +460,72 @@ impl Game {
         if governor_active {
             supply += self.city_building_effect(city, crate::name!("governor_city_amenity"));
         }
+        // Scan owned tiles once, accumulating feature, geothermal, improvement,
+        // and mound contributions separately so floating-point addition order
+        // stays identical to the separate passes.
+        let mut feature_supply = 0.0_f64;
+        let mut has_geothermal = false;
+        let mut improvement_supply = 0.0_f64;
+        let mut mound_count = 0_usize;
+        let geothermal_fissure = crate::name!("geothermal_fissure");
+        let ent_complex = crate::name!("entertainment_complex");
+        let mound_name = crate::name!("mound");
+        let city_park_name = crate::name!("city_park");
         for position in &city.owned_tiles {
-            let Some(feature) = self.map.tiles[position].feature else {
-                continue;
-            };
-            let effects = &self.rules.features[feature].effects;
-            supply += effects.get("city_amenity").copied().unwrap_or(0.0);
-            // Pamukkale grants one more Amenity while its plot is adjacent to
-            // an Entertainment Complex.
-            let adjacent = effects
-                .get("entertainment_complex_adjacent_amenity")
-                .copied()
-                .unwrap_or(0.0);
-            if adjacent != 0.0
-                && self.nbrs(*position).iter().any(|neighbour| {
-                    self.map.get(*neighbour).is_some_and(|tile| {
-                        tile.district == Some(crate::name!("entertainment_complex"))
-                    })
-                })
-            {
-                supply += adjacent;
+            let tile = &self.map.tiles[position];
+            if let Some(feature) = tile.feature {
+                if feature == geothermal_fissure {
+                    has_geothermal = true;
+                }
+                let effects = &self.rules.features[feature].effects;
+                if !effects.is_empty() {
+                    feature_supply += effects.get("city_amenity").copied().unwrap_or(0.0);
+                    // Pamukkale grants one more Amenity while its plot is adjacent to
+                    // an Entertainment Complex.
+                    let adjacent = effects
+                        .get("entertainment_complex_adjacent_amenity")
+                        .copied()
+                        .unwrap_or(0.0);
+                    if adjacent != 0.0
+                        && self.nbrs(*position).iter().any(|neighbour| {
+                            self.map
+                                .get(*neighbour)
+                                .is_some_and(|tile| tile.district == Some(ent_complex))
+                        })
+                    {
+                        feature_supply += adjacent;
+                    }
+                }
+            }
+            if !tile.pillaged {
+                if let Some(improvement) = tile.improvement {
+                    if improvement == mound_name {
+                        mound_count += 1;
+                    }
+                    let effects = &self.rules.improvements[improvement].effects;
+                    if !effects.is_empty() {
+                        improvement_supply += effects.get("amenity").copied().unwrap_or(0.0);
+                        if improvement == city_park_name
+                            && (tile.has_river()
+                                || self.nbrs(*position).iter().any(|neighbor| {
+                                    self.map
+                                        .get(*neighbor)
+                                        .is_some_and(|tile| self.rules.is_water(tile))
+                                }))
+                        {
+                            improvement_supply += effects
+                                .get("adjacent_water_amenity")
+                                .copied()
+                                .unwrap_or(0.0);
+                        }
+                    }
+                }
             }
         }
+        supply += feature_supply;
         let geothermal =
             self.city_building_effect(city, crate::name!("geothermal_fissure_amenity"));
-        if geothermal != 0.0
-            && city.owned_tiles.iter().any(|position| {
-                self.map.tiles[position].feature.as_deref() == Some("geothermal_fissure")
-            })
-        {
+        if geothermal != 0.0 && has_geothermal {
             supply += geothermal;
         }
         let per_luxury = self.city_building_effect(city, crate::name!("city_luxury_amenity"));
@@ -489,9 +546,15 @@ impl Game {
         }
         for (wonder, position) in &city.wonders {
             let spec = &self.rules.wonders[wonder];
-            if let Some(range) = spec.effects.get("improvement_amenity_range") {
+            if spec.effects.is_empty() {
+                continue;
+            }
+            if let Some(range) = spec
+                .effects
+                .get_name(crate::name!("improvement_amenity_range"))
+            {
                 supply += self
-                    .wdisk(*position, *range as i32)
+                    .wdisk(*position, range as i32)
                     .into_iter()
                     .filter(|candidate| {
                         self.map.get(*candidate).is_some_and(|tile| {
@@ -509,8 +572,7 @@ impl Game {
             }
             let lake_amenity = spec
                 .effects
-                .get("adjacent_lake_amenity")
-                .copied()
+                .get_name(crate::name!("adjacent_lake_amenity"))
                 .unwrap_or(0.0);
             if lake_amenity != 0.0 {
                 supply += lake_amenity
@@ -521,91 +583,71 @@ impl Game {
                         .count() as f64;
             }
         }
-        let mut mound_count = 0_usize;
-        for position in &city.owned_tiles {
-            let tile = &self.map.tiles[position];
-            if tile.pillaged {
-                continue;
-            }
-            if let Some(improvement) = tile.improvement {
-                mound_count += usize::from(improvement == crate::name!("mound"));
-                supply += self.rules.improvements[improvement]
+        supply += improvement_supply;
+        if mound_count > 0 {
+            let mound = &self.rules.improvements[mound_name];
+            let mound_limit = if self.players[city.owner]
+                .civics
+                .contains(&crate::name!("natural_history"))
+            {
+                mound
                     .effects
-                    .get("amenity")
+                    .get("city_amenity_limit_after_natural_history")
                     .copied()
-                    .unwrap_or(0.0);
-                if improvement == crate::name!("city_park")
-                    && (tile.has_river()
-                        || self.nbrs(*position).iter().any(|neighbor| {
-                            self.map
-                                .get(*neighbor)
-                                .is_some_and(|tile| self.rules.is_water(tile))
-                        }))
-                {
-                    supply += self.rules.improvements[improvement]
-                        .effects
-                        .get("adjacent_water_amenity")
-                        .copied()
-                        .unwrap_or(0.0);
-                }
-            }
+                    .unwrap_or(0.0)
+            } else {
+                mound
+                    .effects
+                    .get("city_amenity_limit")
+                    .copied()
+                    .unwrap_or(0.0)
+            };
+            supply += (mound_count as f64).min(mound_limit)
+                * mound.effects.get("city_amenity").copied().unwrap_or(0.0);
         }
-        let mound = &self.rules.improvements[crate::name!("mound")];
-        let mound_limit = if self.players[city.owner]
-            .civics
-            .contains(&crate::name!("natural_history"))
-        {
-            mound
-                .effects
-                .get("city_amenity_limit_after_natural_history")
-                .copied()
-                .unwrap_or(0.0)
-        } else {
-            mound
-                .effects
-                .get("city_amenity_limit")
-                .copied()
-                .unwrap_or(0.0)
-        };
-        supply += (mound_count as f64).min(mound_limit)
-            * mound.effects.get("city_amenity").copied().unwrap_or(0.0);
         if specialty_districts >= 2 {
             supply += self.city_religion_belief_effect(city, crate::name!("amenity_two_specialty"));
         }
-        for (source_city, positions) in self.established_national_parks(city.owner) {
-            let effects = &self.rules.improvements["national_park"].effects;
-            if source_city == city.id {
-                supply += effects.get("host_city_amenity").copied().unwrap_or(0.0);
-                continue;
-            }
-            let mut nearest: Vec<(i32, u32)> = self
-                .cities
-                .values()
-                .filter(|candidate| candidate.owner == city.owner && candidate.id != source_city)
-                .map(|candidate| {
-                    (
-                        positions
-                            .iter()
-                            .map(|position| self.wdist(candidate.pos, *position))
-                            .min()
-                            .unwrap_or(i32::MAX),
-                        candidate.id,
-                    )
-                })
-                .collect();
-            nearest.sort();
-            if nearest
-                .into_iter()
-                .take(
-                    effects
-                        .get("nearby_city_count")
-                        .copied()
-                        .unwrap_or(0.0)
-                        .max(0.0) as usize,
-                )
-                .any(|(_, candidate)| candidate == city.id)
-            {
-                supply += effects.get("nearby_city_amenity").copied().unwrap_or(0.0);
+        let parks = self.established_national_parks(city.owner);
+        if !parks.is_empty() {
+            let effects = &self.rules.improvements[crate::name!("national_park")].effects;
+            let host_amenity = effects.get("host_city_amenity").copied().unwrap_or(0.0);
+            let nearby_count = effects
+                .get("nearby_city_count")
+                .copied()
+                .unwrap_or(0.0)
+                .max(0.0) as usize;
+            let nearby_amenity = effects.get("nearby_city_amenity").copied().unwrap_or(0.0);
+            for (source_city, positions) in parks {
+                if source_city == city.id {
+                    supply += host_amenity;
+                    continue;
+                }
+                let mut nearest: Vec<(i32, u32)> = self
+                    .cities
+                    .values()
+                    .filter(|candidate| {
+                        candidate.owner == city.owner && candidate.id != source_city
+                    })
+                    .map(|candidate| {
+                        (
+                            positions
+                                .iter()
+                                .map(|position| self.wdist(candidate.pos, *position))
+                                .min()
+                                .unwrap_or(i32::MAX),
+                            candidate.id,
+                        )
+                    })
+                    .collect();
+                nearest.sort();
+                if nearest
+                    .into_iter()
+                    .take(nearby_count)
+                    .any(|(_, candidate)| candidate == city.id)
+                {
+                    supply += nearby_amenity;
+                }
             }
         }
         if city.pop >= 10 {
@@ -689,21 +731,24 @@ impl Game {
             .filter(|city| city.owner == pid)
             .collect();
         let mut reaches = Vec::new();
+        let has_congress = !self.active_congress_effects.is_empty();
+        let tlatoani = self.has_ability(pid, "gifts_for_the_tlatoani");
+        let cinnamon = crate::name!("cinnamon");
+        let cloves = crate::name!("cloves");
         for luxury in self.empire_luxury_names(pid) {
-            if self.congress_effect_active("luxury_policy", "B", &luxury) {
+            if has_congress && self.congress_effect_active("luxury_policy", "B", &luxury) {
                 continue;
             }
-            let copies = if self.congress_effect_active("luxury_policy", "A", &luxury) {
-                self.resource_access_count(pid, &luxury).max(1) as usize
-            } else {
-                1_usize
-            };
+            let copies =
+                if has_congress && self.congress_effect_active("luxury_policy", "A", &luxury) {
+                    self.resource_access_count(pid, &luxury).max(1) as usize
+                } else {
+                    1_usize
+                };
             // Cinnamon and Cloves each provide six Amenities. The Aztec
             // ability independently raises every ordinary Luxury to the same
             // six-city reach.
-            let reach = if matches!(luxury.as_str(), "cinnamon" | "cloves")
-                || self.has_ability(pid, "gifts_for_the_tlatoani")
-            {
+            let reach = if luxury == cinnamon || luxury == cloves || tlatoani {
                 6
             } else {
                 4
@@ -743,13 +788,15 @@ impl Game {
     /// exactly once.
     pub fn city_amenities(&self, city: &City) -> i64 {
         let luxury = self.city_luxury_amenities(city);
-        self.city_local_amenities(city)
-            + luxury
-            + self
-                .observed_city_amenity_adjustments
+        let adj = if self.observed_city_amenity_adjustments.is_empty() {
+            0
+        } else {
+            self.observed_city_amenity_adjustments
                 .get(&city.id)
                 .copied()
                 .unwrap_or(0)
+        };
+        self.city_local_amenities(city) + luxury + adj
     }
 
     pub fn city_amenity_surplus(&self, city: &City) -> i64 {

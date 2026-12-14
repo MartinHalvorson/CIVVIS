@@ -1719,8 +1719,8 @@ class Page(unittest.TestCase):
         self.assertIn('const body = document.querySelector("#res-rates-" + name + " tbody");', PAGE)
         # A row is named by its level's number and rung, "8 Deity", with no
         # "Lv" before it (operator 2026-12-10: "drop Lv from ecah row label
-        # in the firaxis civ 6 ai benchmarks"), here and on Home's copy.
-        for page in (PAGE, (pathlib.Path(__file__).parent / "landing.html").read_text()):
+        # in the firaxis civ 6 ai benchmarks"), here and on Tournaments' copy.
+        for page in (PAGE, (pathlib.Path(__file__).parent / "tournaments.html").read_text()):
             self.assertIn('const level = el("td", "", String(row.level));', page)
             self.assertNotIn('"Lv " + row.level', page)
         self.assertIn('const td = el("td", rated ? "is-rate" : games ? "is-few" : "is-zero", rated ? pct(wins / games) : "—");', PAGE)
@@ -1978,7 +1978,7 @@ class Page(unittest.TestCase):
             '          <a class="site-link sub-link" href="../project-chronology/" '
             'title="The project&#8217;s milestones along a timeline: AI capability, simulator performance, new features.">Project Chronology</a>\n'
             '          <a class="site-link sub-link" href="../general/" '
-            'title="How many games are played, over time: the testing games inside Civilization VI and the CIVVIS self-play games.">General</a>\n'
+            'title="How many games are played, over time: CIVVIS self-play, Firaxis Benchmarking, CIVVIS AI x Firaxis Testing and Dev Playtesting.">General</a>\n'
             '        </div>\n'
             '      </div>\n'
             '      <a class="site-link" href="../../" title="Every civilization is played by a CIVVIS AI agent.">CIVVIS</a>\n',
