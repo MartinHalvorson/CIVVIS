@@ -2524,12 +2524,22 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
         "            <a class=\"home-link\" id=\"tomorrowlink\" href=\"edge-of-tomorrow\" target=\"_top\">CIVVIS: Edge of Tomorrow</a>\n",
         "            <a class=\"home-link\" id=\"strangelink\" href=\"doctor-strange\" target=\"_top\">Doctor Strange's CIVVIS</a>\n",
         "            <a class=\"home-link\" id=\"moneyballlink\" href=\"moneyball\" target=\"_top\">CIVVIS: Moneyball</a>\n",
-        "            <a class=\"home-link\" id=\"frontslink\" href=\"three-fronts\" target=\"_top\">CIVVIS: Three Fronts</a>\n",
-        "            <a class=\"home-link\" id=\"worldsendlink\" href=\"at-worlds-end\" target=\"_top\">CIVVIS: At World's End</a>\n",
         "          </div>\n",
         "        </div>\n",
         "      </nav>",
     )));
+    // CIVVIS: Three Fronts and CIVVIS: At World's End came off the list on
+    // 2026-12-13 (operator: "remove three fronts and at worlds end from the
+    // thought exercises"). The page still opens both at their addresses
+    // (`the_simulators_pages_route_to_the_embedded_page`); it links neither.
+    for gone in [
+        "frontslink",
+        "worldsendlink",
+        "href=\"three-fronts\"",
+        "href=\"at-worlds-end\"",
+    ] {
+        assert!(!EMBEDDED_INDEX.contains(gone), "the list still has {gone}");
+    }
     // The games' list is shut until the folder is pointed at, tabbed to or,
     // on a touch screen, tapped (the script after the list), and the
     // masthead is lifted over the sections under it, which otherwise lie
@@ -2548,7 +2558,7 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
     assert!(EMBEDDED_INDEX.contains("const folder = document.getElementById(\"gamesfolder\");"));
     // A game on screen rings its folder as well as itself.
     assert!(EMBEDDED_INDEX.contains(concat!(
-        "  html.seat-known:is(.strange, .tomorrow, .moneyball, .worldsend) body:not(.watching-sim) #gameslink ",
+        "  html.seat-known:is(.strange, .tomorrow, .moneyball) body:not(.watching-sim) #gameslink ",
         "{ border-color: #fff; box-shadow: inset 0 0 0 1px #fff; }\n",
     )));
     assert!(!EMBEDDED_INDEX.contains("CIVVIS AI Debugger"));
@@ -2710,9 +2720,7 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
         "  html.seat-known:not(.strange):not(.tomorrow):not(.moneyball):not(.worldsend) body:not(.watching-sim) #playlink,\n",
         "  html.seat-known.strange body:not(.watching-sim) #strangelink,\n",
         "  html.seat-known.tomorrow body:not(.watching-sim) #tomorrowlink,\n",
-        "  html.seat-known.moneyball body:not(.watching-sim) #moneyballlink,\n",
-        "  html.seat-known.worldsend body:not(.watching-sim) #worldsendlink,\n",
-        "  html.seat-known.fronts #frontslink {\n",
+        "  html.seat-known.moneyball body:not(.watching-sim) #moneyballlink {\n",
         "    border-color: #fff; box-shadow: inset 0 0 0 1px #fff;\n",
         "  }",
     )));
@@ -3194,10 +3202,6 @@ fn the_home_page_lists_the_sites_with_itself_ringed() {
             "title=\"One world, two timelines: the same game played two ways, side by side, on a timeline that branches.\">Doctor Strange's CIVVIS</a>\n",
             "          <a class=\"site-link sub-link\" href=\"../moneyball\" ",
             "title=\"Only the numbers: pick a player strategy by its stats, ten turns at a time, and try to play the best game.\">CIVVIS: Moneyball</a>\n",
-            "          <a class=\"site-link sub-link\" href=\"../three-fronts\" ",
-            "title=\"Watch one civilization of four, with a war correspondent on its three fronts and the wire for every other war.\">CIVVIS: Three Fronts</a>\n",
-            "          <a class=\"site-link sub-link\" href=\"../at-worlds-end\" ",
-            "title=\"Four civilizations on a Möbius strip of islands: sail east off the map and arrive in the west, upside down.\">CIVVIS: At World's End</a>\n",
             "        </div>\n",
             "      </div>\n",
             "    </nav>\n",

@@ -657,15 +657,21 @@ address in a lane that has it, and a lane built before (its `build.json` has
 no `simulator_pages`) forwards the new address to the old. A new page of the
 simulator gets an address of this form, not a `?mode=`.
 
-Five of them are games, and since 2026-11-28 the site list keeps those in a
-folder of its own, Thought exercises/, the last name in the list, after Civ 6
+Five of them are games, and since 2026-11-28 the site list keeps three of
+those in a folder of its own, Thought exercises/, the last name in the list,
+after Civ 6
 (operator: "move our minigames into a new folder: minigames/ that can sit
 below civ 6 in the list. the order in the minigames should be edge ...,
 doc...., moneyball..."). It drops CIVVIS: Edge of Tomorrow, Doctor Strange's
 CIVVIS and CIVVIS: Moneyball down in that order, on the pages and in the
 simulator's own list, and its own link opens the first of them, as Charts/
 opens its first page. The folder is the list's, not the site's: each game
-keeps the address it has above.
+keeps the address it has above. The other two games, CIVVIS: Three Fronts and
+CIVVIS: At World's End, stood under it too until 2026-12-13 (operator:
+"remove three fronts and at worlds end from the thought exercises"). They
+came off every list, the pages' and the simulator's own, and nothing links
+them; each still opens at its address, where the simulator's list rings no
+name, because the page on screen is not one it names.
 
 `/doctor-strange` is Doctor Strange's CIVVIS, listed just above AI Debugger from
 2026-11-23 (operator: "lest move dr strange civ 6 above ai debugger") and
@@ -686,7 +692,8 @@ four-civilization Pangaea (`docs/SIM_DEBUGGER.md`, "CIVVIS: Moneyball").
 `/three-fronts` is CIVVIS: Three Fronts, since 2026-12-02 (operator: "civ
 mode where we watch one civ in 4p tetrahedron or whatever. game
 commentary on the 3 separate battles, and any news between the others of a
-battle"), under Thought exercises/: a watched game of four,
+battle"), under Thought exercises/ until 2026-12-13 and on no list since:
+a watched game of four,
 followed from one civilization, with a card for each of its three rivals,
 the shape of the fighting (3 v 1, 2 v 2, 1 v 1 v 1 v 1) and the wire for
 every other war (`docs/SIM_DEBUGGER.md`, "CIVVIS: Three Fronts").
@@ -694,7 +701,8 @@ every other war (`docs/SIM_DEBUGGER.md`, "CIVVIS: Three Fronts").
 `/at-worlds-end` is CIVVIS: At World's End, since 2026-12-03 (operator:
 "add a minigame - CIVVIS: At World's End that plays a 4P game on a Mobius
 strip. small continents / islands type map where players sail around"),
-the last game under Thought exercises/: a game of four played from the first seat
+the last game under Thought exercises/ until 2026-12-13 and on no list
+since: a game of four played from the first seat
 on the Möbius Strip world, where off the east side of the map is its west
 side, upside down, with a log of who has been seen going over the edge
 (`docs/SIM_DEBUGGER.md`, "CIVVIS: At World's End").
