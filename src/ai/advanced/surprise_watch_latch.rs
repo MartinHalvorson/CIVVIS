@@ -49,7 +49,18 @@ impl AdvancedAi {
     /// that major fields twice our power. The key is `None` for the original
     /// capital and `Some(city)` for a frontier city. Expired latches are
     /// dropped. Nothing with the gene off.
+    #[cfg(test)]
     pub(super) fn remember_surprise_watch_latches(&mut self, g: &Game, pid: usize) {
+        let mut visible = None;
+        self.remember_surprise_watch_latches_with_vision(g, pid, &mut visible);
+    }
+
+    pub(super) fn remember_surprise_watch_latches_with_vision(
+        &mut self,
+        g: &Game,
+        pid: usize,
+        visible: &mut Option<std::sync::Arc<TileBits>>,
+    ) {
         if !self.surprise_watch_holds_its_ratio {
             return;
         }
@@ -57,11 +68,6 @@ impl AdvancedAi {
             g.standard_duration(super::capital_walls_before_the_surprise::CAPITAL_WATCH_STANDARD);
         self.surprise_watch_latches
             .retain(|_, seen| *seen <= g.turn && g.turn - *seen <= window);
-        let ours = g.military_power(pid).max(1.0);
-        let strong = |owner: usize| {
-            g.military_power(owner) / ours
-                >= super::capital_walls_before_the_surprise::CAPITAL_WALLS_RATIO
-        };
         let mut watched: Vec<(Option<u32>, Pos)> = Vec::new();
         if self.capital_walls_before_the_surprise {
             if let Some(capital) = Self::capital_watch_city(g, pid) {
@@ -69,22 +75,48 @@ impl AdvancedAi {
             }
         }
         if self.frontier_walls_before_the_surprise {
-            for cid in g.player_city_ids(pid) {
-                if Self::frontier_watch_city(g, pid, cid) {
-                    watched.push((Some(cid), g.cities[&cid].pos));
+            for city in g.cities.values() {
+                if city.owner == pid && Self::frontier_watch_city(g, pid, city.id) {
+                    watched.push((Some(city.id), city.pos));
                 }
             }
         }
-        let mut latched: Vec<((Option<u32>, usize), u32)> = Vec::new();
-        for (key, at) in watched {
-            for unit in Self::capital_watch_seen(g, pid, at, LATCH_TILES) {
-                if strong(unit.owner) {
-                    latched.push(((key, unit.owner), g.turn));
+        if watched.is_empty() {
+            return;
+        }
+        let ours = g.military_power(pid).max(1.0);
+        let strong_owners: Vec<bool> = (0..g.players.len())
+            .map(|owner| {
+                Self::capital_watch_suspect(g, pid, owner)
+                    && g.military_power(owner) / ours
+                        >= super::capital_walls_before_the_surprise::CAPITAL_WALLS_RATIO
+            })
+            .collect();
+        if !strong_owners.iter().any(|strong| *strong) {
+            return;
+        }
+        for unit in g.units.values() {
+            if !strong_owners.get(unit.owner).copied().unwrap_or(false)
+                || !Self::capital_watch_soldier(g, unit)
+            {
+                continue;
+            }
+            if !watched
+                .iter()
+                .any(|(_, at)| g.wdist(unit.pos, *at) <= LATCH_TILES)
+            {
+                continue;
+            }
+            let visible_ref = visible.get_or_insert_with(|| g.player_vision_frame(pid));
+            if !g.sees(visible_ref, unit.pos) || !g.unit_visible_to(unit.id, pid) {
+                continue;
+            }
+            for &(key, at) in &watched {
+                if g.wdist(unit.pos, at) <= LATCH_TILES {
+                    self.surprise_watch_latches
+                        .insert((key, unit.owner), g.turn);
                 }
             }
-        }
-        for (key, turn) in latched {
-            self.surprise_watch_latches.insert(key, turn);
         }
     }
 

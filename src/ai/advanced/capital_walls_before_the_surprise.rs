@@ -78,15 +78,15 @@ struct CapitalWallWarning {
 impl AdvancedAi {
     /// The original capital we still hold.
     pub(super) fn capital_watch_city(g: &Game, pid: usize) -> Option<u32> {
-        g.player_city_ids(pid).into_iter().find(|cid| {
-            let city = &g.cities[cid];
-            city.is_capital && city.original_owner == pid
-        })
+        g.cities
+            .values()
+            .find(|city| city.owner == pid && city.is_capital && city.original_owner == pid)
+            .map(|city| city.id)
     }
 
     /// A met major, including one whose watched approach became a war.
     /// Declaring war does not remove the army or the need to finish walls.
-    fn capital_watch_suspect(g: &Game, pid: usize, other: usize) -> bool {
+    pub(super) fn capital_watch_suspect(g: &Game, pid: usize, other: usize) -> bool {
         g.players.get(other).is_some_and(|player| {
             other != pid
                 && player.alive
@@ -98,7 +98,7 @@ impl AdvancedAi {
     }
 
     /// A land combat unit that is not a scout.
-    fn capital_watch_soldier(g: &Game, unit: &crate::game::Unit) -> bool {
+    pub(super) fn capital_watch_soldier(g: &Game, unit: &crate::game::Unit) -> bool {
         let spec = &g.rules.units[unit.kind];
         spec.class == "military"
             && spec.domain.as_deref().is_none_or(|domain| domain == "land")
@@ -107,18 +107,23 @@ impl AdvancedAi {
     }
 
     /// The watched majors' soldiers the seat sees within `radius` of `at`.
+    /// Computes the player vision frame lazily so calls with no suspect soldier
+    /// in range skip full-map line-of-sight projection.
     pub(super) fn capital_watch_seen(
         g: &Game,
         pid: usize,
         at: Pos,
         radius: i32,
     ) -> impl Iterator<Item = &crate::game::Unit> {
-        let visible = g.player_vision_frame(pid);
+        let mut visible: Option<std::sync::Arc<TileBits>> = None;
         g.units.values().filter(move |unit| {
             Self::capital_watch_suspect(g, pid, unit.owner)
                 && Self::capital_watch_soldier(g, unit)
                 && g.wdist(unit.pos, at) <= radius
-                && g.sees(&visible, unit.pos)
+                && g.sees(
+                    visible.get_or_insert_with(|| g.player_vision_frame(pid)),
+                    unit.pos,
+                )
                 && g.unit_visible_to(unit.id, pid)
         })
     }
@@ -127,7 +132,18 @@ impl AdvancedAi {
     /// [`CAPITAL_WATCH_TILES`] of the original capital. Runs at turn start
     /// with the hostile memory; the wall or Slinger-upgrade policy can ask
     /// for this observation without enabling the other policy's actions.
+    #[cfg(test)]
     pub(super) fn remember_capital_watch_sightings(&mut self, g: &Game, pid: usize) {
+        let mut visible = None;
+        self.remember_capital_watch_sightings_with_vision(g, pid, &mut visible);
+    }
+
+    pub(super) fn remember_capital_watch_sightings_with_vision(
+        &mut self,
+        g: &Game,
+        pid: usize,
+        visible: &mut Option<std::sync::Arc<TileBits>>,
+    ) {
         // `near-rival-deterrence-opens-early`,
         // `watched-capital-keeps-its-defender-gold` and
         // `watched-capital-trains-its-defender` read the same watch.
@@ -144,15 +160,20 @@ impl AdvancedAi {
             return;
         };
         let at = g.cities[&capital].pos;
-        let owners: Vec<usize> = Self::capital_watch_seen(g, pid, at, CAPITAL_WATCH_TILES)
-            .map(|unit| unit.owner)
-            .collect();
-        for owner in owners {
-            self.capital_watch_sightings.insert(owner, g.turn);
+        for unit in g.units.values() {
+            if Self::capital_watch_suspect(g, pid, unit.owner)
+                && Self::capital_watch_soldier(g, unit)
+                && g.wdist(unit.pos, at) <= CAPITAL_WATCH_TILES
+            {
+                let visible_ref = visible.get_or_insert_with(|| g.player_vision_frame(pid));
+                if g.sees(visible_ref, unit.pos) && g.unit_visible_to(unit.id, pid) {
+                    self.capital_watch_sightings.insert(unit.owner, g.turn);
+                }
+            }
         }
         // `capital-archers-before-the-surprise-2`: the nearer door. No-op
         // with the version off.
-        self.remember_capital_archers_door(g, pid, at);
+        self.remember_capital_archers_door_with_vision(g, pid, at, visible);
     }
 
     fn capital_walls_warning(&self, g: &Game, pid: usize) -> Option<CapitalWallWarning> {

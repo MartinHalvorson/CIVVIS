@@ -70,7 +70,18 @@ impl AdvancedAi {
     /// Record this frame's enemy soldiers near our unwalled cities (and,
     /// under `war-front-walls-climb-the-tiers`, near a walled city that can
     /// raise its next tier). No-op with both genes off.
+    #[cfg(test)]
     pub(super) fn remember_war_front_sightings(&mut self, g: &Game, pid: usize) {
+        let mut visible = None;
+        self.remember_war_front_sightings_with_vision(g, pid, &mut visible);
+    }
+
+    pub(super) fn remember_war_front_sightings_with_vision(
+        &mut self,
+        g: &Game,
+        pid: usize,
+        visible: &mut Option<std::sync::Arc<TileBits>>,
+    ) {
         if !self.walls_for_the_war_front && !self.war_front_walls_climb_the_tiers {
             return;
         }
@@ -81,22 +92,36 @@ impl AdvancedAi {
         if !Self::at_war_with_a_major(g, pid) {
             return;
         }
-        let visible = g.player_vision_frame(pid);
-        for cid in g.player_city_ids(pid) {
-            let watched = (self.walls_for_the_war_front && Self::war_front_city(g, pid, cid))
-                || (self.war_front_walls_climb_the_tiers
-                    && Self::war_front_next_wall(g, pid, cid).is_some());
-            if !watched {
+        let watched: Vec<Pos> = g
+            .cities
+            .values()
+            .filter(|city| {
+                city.owner == pid
+                    && ((self.walls_for_the_war_front && Self::war_front_city(g, pid, city.id))
+                        || (self.war_front_walls_climb_the_tiers
+                            && Self::war_front_next_wall(g, pid, city.id).is_some()))
+            })
+            .map(|city| city.pos)
+            .collect();
+        if watched.is_empty() {
+            return;
+        }
+        for unit in g.units.values() {
+            if !Self::war_front_enemy(g, pid, unit.owner) || !Self::war_front_soldier(g, unit) {
                 continue;
             }
-            let at = g.cities[&cid].pos;
-            for unit in g.units.values() {
-                if Self::war_front_enemy(g, pid, unit.owner)
-                    && Self::war_front_soldier(g, unit)
-                    && g.wdist(at, unit.pos) <= WAR_FRONT_TILES
-                    && g.sees(&visible, unit.pos)
-                    && g.unit_visible_to(unit.id, pid)
-                {
+            if !watched
+                .iter()
+                .any(|&at| g.wdist(at, unit.pos) <= WAR_FRONT_TILES)
+            {
+                continue;
+            }
+            let visible_ref = visible.get_or_insert_with(|| g.player_vision_frame(pid));
+            if !g.sees(visible_ref, unit.pos) || !g.unit_visible_to(unit.id, pid) {
+                continue;
+            }
+            for &at in &watched {
+                if g.wdist(at, unit.pos) <= WAR_FRONT_TILES {
                     self.war_front_sightings.insert((at, unit.owner), g.turn);
                 }
             }

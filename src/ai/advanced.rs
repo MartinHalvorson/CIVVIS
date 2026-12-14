@@ -15289,6 +15289,7 @@ impl AdvancedAi {
     /// the live bridge calls it before its finishing volley, `take_turn`
     /// calls it as a fallback. A no-op unless `settler_stack_discipline`.
     pub fn observe_turn_start_hostiles(&mut self, g: &Game, pid: usize) {
+        let mut visible: Option<std::sync::Arc<TileBits>> = None;
         // Hostile memory rides the same observation point and nothing else:
         // this is the one call every seat makes before it has moved anything,
         // so it is the only place on the board where "what the seat could see
@@ -15302,39 +15303,34 @@ impl AdvancedAi {
             || self.live_settler_capture_lessons
             || self.staging_gun_remembers_hostiles
         {
-            self.remember_visible_hostiles(g, pid);
+            self.remember_visible_hostiles(g, pid, &mut visible);
         }
         // `capital-walls-before-the-surprise`: the watched majors' soldiers
         // near the original capital, from the same turn-start frame.
-        self.remember_capital_watch_sightings(g, pid);
+        self.remember_capital_watch_sightings_with_vision(g, pid, &mut visible);
         // `threatened-capital-trains-its-shooters`: the enemy at the capital's
         // door, from the same frame. No-op with the gene off.
-        self.remember_threatened_capital(g, pid);
-        self.remember_frontier_watch_sightings(g, pid);
+        self.remember_threatened_capital_with_vision(g, pid, &mut visible);
+        self.remember_frontier_watch_sightings_with_vision(g, pid, &mut visible);
         // `outgrown-army-holds-the-claims-2`: a neighbour's soldiers near our
         // cities, from the same frame. No-op with the gene off.
-        self.remember_outgrown_door_sightings(g, pid);
+        self.remember_outgrown_door_sightings_with_vision(g, pid, &mut visible);
         // `walls-for-the-war-front`: the enemy's soldiers near our unwalled
         // cities, from the same frame. No-op with the gene off.
-        self.remember_war_front_sightings(g, pid);
+        self.remember_war_front_sightings_with_vision(g, pid, &mut visible);
         // `raided-city-builds-its-walls`: barbarian strikes on our unwalled
         // cities, from the same frame. No-op with the gene off.
-        self.remember_raided_cities(g, pid);
+        self.remember_raided_cities_with_vision(g, pid, &mut visible);
         // `surprise-watch-holds-its-ratio`: see `advanced/surprise_watch_latch.rs`.
-        self.remember_surprise_watch_latches(g, pid);
+        self.remember_surprise_watch_latches_with_vision(g, pid, &mut visible);
         if !self.live_formationless_settler_shadow || self.turn_start_hostiles_turn == Some(g.turn)
         {
             return;
         }
         self.turn_start_hostiles_turn = Some(g.turn);
         self.turn_start_hostiles.clear();
-        let visible = g.player_vision_frame(pid);
         for unit in g.units.values() {
-            if unit.owner == pid
-                || !g.is_at_war(pid, unit.owner)
-                || !g.sees(&visible, unit.pos)
-                || !g.unit_visible_to(unit.id, pid)
-            {
+            if unit.owner == pid || !g.is_at_war(pid, unit.owner) {
                 continue;
             }
             let spec = &g.rules.units[unit.kind];
@@ -15346,6 +15342,10 @@ impl AdvancedAi {
                 && g.players[unit.owner].is_barbarian
                 && spec.promotion_class == "recon"
             {
+                continue;
+            }
+            let visible_ref = visible.get_or_insert_with(|| g.player_vision_frame(pid));
+            if !g.sees(visible_ref, unit.pos) || !g.unit_visible_to(unit.id, pid) {
                 continue;
             }
             self.turn_start_hostiles.push(TurnStartHostile {
@@ -15371,23 +15371,27 @@ impl AdvancedAi {
     /// turn, owner and unit kind. `barbarian_reach` projects the envelope from
     /// that tile and never asks the unit where it really is, which is the
     /// difference between remembering a raider and reading the fog.
-    fn remember_visible_hostiles(&mut self, g: &Game, pid: usize) {
+    fn remember_visible_hostiles(
+        &mut self,
+        g: &Game,
+        pid: usize,
+        visible: &mut Option<std::sync::Arc<TileBits>>,
+    ) {
         self.hostile_last_seen.retain(|_, record| {
             record.when <= g.turn && g.turn - record.when <= civilian_safety::HOSTILE_MEMORY_TURNS
         });
         // `unit_visible_to` checks stealth detection, not tile visibility.
         // The native board also contains ordinary enemies still in the fog.
-        let visible = g.player_vision_frame(pid);
         for unit in g.units.values() {
-            if unit.owner == pid
-                || !g.is_at_war(pid, unit.owner)
-                || !g.sees(&visible, unit.pos)
-                || !g.unit_visible_to(unit.id, pid)
-            {
+            if unit.owner == pid || !g.is_at_war(pid, unit.owner) {
                 continue;
             }
             let spec = &g.rules.units[unit.kind];
             if spec.class != "military" || spec.domain.as_deref() == Some("air") {
+                continue;
+            }
+            let visible_ref = visible.get_or_insert_with(|| g.player_vision_frame(pid));
+            if !g.sees(visible_ref, unit.pos) || !g.unit_visible_to(unit.id, pid) {
                 continue;
             }
             let key = hostile_memory_key(g, unit);
@@ -15401,8 +15405,9 @@ impl AdvancedAi {
                 },
             );
         }
-        if self.hostile_memory_3 {
-            self.forget_cleared_hostile_sightings(g, &visible);
+        if self.hostile_memory_3 && !self.hostile_last_seen.is_empty() {
+            let visible_ref = visible.get_or_insert_with(|| g.player_vision_frame(pid));
+            self.forget_cleared_hostile_sightings(g, visible_ref);
         }
     }
 
@@ -19294,6 +19299,9 @@ impl AdvancedAi {
                 _ => None,
             })
             .collect();
+        if candidates.is_empty() {
+            return;
+        }
         let baseline = self.product_layout_value(g, pid, strategy);
         let mut best: Option<(f64, u32, u32, Name)> = None;
         for (from, to, product) in candidates {
