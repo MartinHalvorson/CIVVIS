@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#171d25">
+<meta name="theme-color" content="#10161f">
 <title>CIVVIS Performance · CIVVIS.ai</title>
 <meta name="description" content="How fast the CIVVIS simulator plays: how many times faster than a game played by hand, the fastest complete game on video, how long a self-play game takes at the 1st, 10th, 50th, 90th and 99th percentile, and game time batch by batch.">
 <link rel="canonical" href="https://civvis.ai/charts/civvis-performance/">
@@ -15,14 +15,14 @@
      what they share is repeated here. */
   :root {
     color-scheme: dark;
-    --bg: #171d25;
-    --panel: #1f2733;
-    --panel-raised: #242f3d;
-    --border: #2e3a4a;
-    --border-strong: #46566a;
-    --text: #e2e8ef;
-    --muted: #93a3b5;
-    --faint: #67788b;
+    --bg: #10161f;
+    --panel: #18202c;
+    --panel-raised: #202b3b;
+    --border: #283548;
+    --border-strong: #3d5068;
+    --text: #e6edf5;
+    --muted: #9aaabf;
+    --faint: #788ba2;
     --accent: #66c0f4;
     --action-bg: #274b66;
     --action-fg: #a8d8f5;
@@ -31,6 +31,11 @@
     --yt: #b3261e;
     --yt-edge: #d9534a;
     --yt-mark: #ff6257;
+    --shadow-card: 0 8px 24px rgba(0, 0, 0, 0.26), inset 0 1px 0 rgba(255, 255, 255, 0.045);
+    --shadow-raise: 0 12px 30px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.075);
+    --radius-sm: 6px;
+    --radius-md: 10px;
+    --display: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
     --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
     /* Every chart of the page draws one thing, game time, so every mark is
        this one blue: the first of the Charts page's chart colours, checked
@@ -48,13 +53,22 @@
   * { box-sizing: border-box; }
   html { background: var(--bg); }
   body {
-    min-width: 320px;
+    min-width: 0;
+    min-height: 100vh;
     margin: 0;
     overflow-x: hidden;
     color: var(--text);
-    background: var(--bg);
+    background:
+      radial-gradient(ellipse 90% 420px at 18% -80px, rgba(102, 192, 244, 0.11), transparent 70%),
+      radial-gradient(ellipse 70% 340px at 84% -60px, rgba(215, 182, 106, 0.08), transparent 72%),
+      linear-gradient(180deg, #131c28 0%, var(--bg) 340px);
     font: 15px/1.55 var(--sans);
     -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  ::selection { background: rgba(102, 192, 244, 0.28); color: #fff; }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { transition-duration: 0.01ms !important; }
   }
   /* 1120px, up from 1060px on 2026-11-22: the header's row of links grew
      when GitHub and YouTube were made to stand out, and at 1060px it no
@@ -63,18 +77,41 @@
   main { padding-bottom: 48px; }
 
   .site-header {
+    position: relative;
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 14px 18px;
     flex-wrap: wrap;
-    padding-top: 22px;
-    padding-bottom: 16px;
-    border-bottom: 1px solid var(--border);
+    padding-top: 20px;
+    padding-bottom: 18px;
+    border-bottom: 1px solid rgba(102, 192, 244, 0.14);
   }
-  .site-title { margin: 0; color: #fff; font-size: 26px; font-weight: 700; letter-spacing: 0.04em; }
-  .site-title span { color: var(--accent); font-weight: 600; }
-  .site-tagline { margin: 3px 0 0; color: var(--muted); font-size: 13.5px; }
+  .site-header::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 1px;
+    pointer-events: none;
+    background: linear-gradient(90deg, rgba(102, 192, 244, 0.50), rgba(215, 182, 106, 0.34) 44%, transparent 100%);
+  }
+  .site-title {
+    margin: 0;
+    color: #f4f7fb;
+    font: 700 29px/1.12 var(--display);
+    letter-spacing: 0.06em;
+    text-shadow: 0 2px 18px rgba(102, 192, 244, 0.18);
+  }
+  .site-title span {
+    color: var(--accent);
+    font-family: var(--sans);
+    font-size: 0.82em;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+  }
+  .site-tagline { margin: 5px 0 0; color: var(--muted); font-size: 13px; line-height: 1.45; }
   .site-tagline span { display: block; }
   .utility-nav { display: flex; flex-wrap: wrap; align-items: stretch; justify-content: flex-end; gap: 8px; margin-left: auto; }
   .utility-nav > .utility-link { min-height: 40px; }
@@ -85,18 +122,26 @@
     min-height: 36px;
     padding: 0 11px;
     border: 1px solid var(--border-strong);
-    border-radius: 3px;
-    background: var(--panel);
+    border-radius: var(--radius-sm);
+    background: linear-gradient(180deg, var(--panel-raised) 0%, var(--panel) 100%);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.06);
     color: var(--text);
     font-family: inherit;
     font-size: 12.5px;
     font-weight: 600;
     white-space: nowrap;
     text-decoration: none;
+    transition: background 140ms ease, border-color 140ms ease, color 140ms ease, box-shadow 140ms ease, transform 140ms ease;
   }
   .utility-link svg { width: 15px; height: 15px; flex: none; }
   .utility-link:hover,
-  .utility-link:focus-visible { background: var(--panel-raised); border-color: var(--accent); color: #fff; }
+  .utility-link:focus-visible {
+    background: var(--panel-raised);
+    border-color: var(--accent);
+    color: #fff;
+    box-shadow: 0 6px 16px rgba(0, 0, 0, 0.30), inset 0 1px 0 rgba(255, 255, 255, 0.10);
+    transform: translateY(-1px);
+  }
   .utility-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   /* The project's two homes stand out from the row (operator, 2026-11-22:
      "make the GitHub, dev progress stand out a bit more"): GitHub filled in
@@ -107,13 +152,30 @@
   .utility-link.is-github svg,
   .utility-link.is-youtube svg { width: 18px; height: 18px; }
   .utility-link.is-github { border-color: var(--accent); background: var(--action-bg); }
+  .utility-link.is-github {
+    border-color: color-mix(in srgb, var(--accent) 75%, var(--border-strong));
+    background-image: linear-gradient(180deg, #2e597a 0%, var(--action-bg) 100%);
+    box-shadow: 0 4px 14px rgba(39, 75, 102, 0.42), inset 0 1px 0 rgba(168, 216, 245, 0.24);
+  }
   .utility-link.is-github:hover,
-  .utility-link.is-github:focus-visible { background: var(--action-hover); border-color: #fff; }
+  .utility-link.is-github:focus-visible {
+    background: linear-gradient(180deg, #37688d 0%, var(--action-hover) 100%);
+    border-color: var(--accent);
+    box-shadow: 0 6px 18px rgba(39, 75, 102, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.24);
+  }
   .utility-link.is-github span { display: grid; line-height: 1.2; }
   .utility-link.is-github small { color: var(--action-fg); font-size: 10.5px; font-weight: 500; white-space: nowrap; }
   .utility-link.is-youtube { border-color: var(--yt-edge); background: var(--yt); }
+  .utility-link.is-youtube {
+    background-image: linear-gradient(180deg, #c62f26 0%, var(--yt) 100%);
+    box-shadow: 0 4px 14px rgba(179, 38, 30, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  }
   .utility-link.is-youtube:hover,
-  .utility-link.is-youtube:focus-visible { background: #c9342b; border-color: #fff; }
+  .utility-link.is-youtube:focus-visible {
+    background: linear-gradient(180deg, #d73a30 0%, #bf2a21 100%);
+    border-color: #ff8a82;
+    box-shadow: 0 6px 18px rgba(179, 38, 30, 0.46), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  }
   /* With YouTube, the channel's top playlists, one to a line (operator,
      2026-11-22: "list top playlists under youtube. maybe in a vertical
      list"). Since 2026-12-04 the list stands at the button's right, joined
@@ -124,7 +186,17 @@
      same height. */
   .utility-group { display: flex; align-items: stretch; }
   .utility-group > .utility-link.is-youtube { border-radius: 3px 0 0 3px; }
+  .utility-group > .utility-link.is-youtube { border-radius: var(--radius-sm) 0 0 var(--radius-sm); }
+  .utility-group > .utility-link.is-youtube:hover,
+  .utility-group > .utility-link.is-youtube:focus-visible { transform: none; }
   .utility-lists { display: grid; align-content: center; gap: 0; margin: 0; padding: 0 7px 0 4px; border: 1px solid var(--yt-edge); border-left: 0; border-radius: 0 3px 3px 0; background: var(--panel); list-style: none; }
+  .utility-lists {
+    padding: 0 8px 0 5px;
+    border-color: color-mix(in srgb, var(--yt-edge) 75%, var(--border-strong));
+    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+    background-image: linear-gradient(180deg, #1b2431 0%, #151c27 100%);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  }
   .utility-list {
     display: flex; align-items: center; gap: 5px; padding: 1px 3px; border-radius: 2px;
     color: var(--text); font-size: 11.5px; font-weight: 600; line-height: 1.3; text-decoration: none; white-space: nowrap;
@@ -162,16 +234,18 @@
   .site-link {
     display: inline-flex;
     align-items: center;
-    padding: 4px 7px;
-    border-radius: 3px;
+    padding: 4.5px 7px;
+    border-radius: 5px;
     background: var(--action-bg);
     color: var(--action-fg);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.11), 0 1px 2px rgba(0, 0, 0, 0.24);
     font-size: 11px;
     font-weight: 700;
     letter-spacing: 0.06em;
     line-height: 1.35;
     white-space: nowrap;
     text-decoration: none;
+    transition: background 140ms ease, color 140ms ease, box-shadow 140ms ease;
     text-transform: uppercase;
   }
   .site-link:hover,
@@ -294,9 +368,10 @@
   .site-folder > .site-link::after { content: "\25BE"; margin-left: 4px; letter-spacing: 0; }
   .site-menu {
     position: absolute; top: calc(100% + 6px); left: 0; z-index: 30;
-    display: none; gap: 4px; width: max-content; min-width: 100%; padding: 6px;
-    border: 1px solid var(--border-strong); border-radius: 4px; background: var(--panel);
-    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
+    display: none; gap: 5px; width: max-content; min-width: 100%; padding: 7px;
+    border: 1px solid var(--border-strong); border-radius: 8px;
+    background: linear-gradient(180deg, #1d2736 0%, #161e2b 100%);
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.60), inset 0 1px 0 rgba(255, 255, 255, 0.06);
   }
   .site-menu::before { content: ""; position: absolute; left: 0; right: 0; top: -7px; height: 7px; }
   .site-folder:hover > .site-menu,
@@ -321,14 +396,14 @@
   .site-link[aria-current="page"],
   .site-folder:has([aria-current="page"]) > .site-link { box-shadow: inset 0 0 0 2px #fff; }
 
-  .intro { max-width: 860px; margin: 18px 0 22px; color: var(--muted); font-size: 14.5px; line-height: 1.6; }
+  .intro { max-width: 860px; margin: 22px 0 26px; color: var(--muted); font-size: 15px; line-height: 1.65; }
   .intro a { color: var(--accent); }
 
   .res-empty { margin: 0; color: var(--faint); font-size: 13px; }
   .res-record { display: grid; gap: 16px; min-width: 0; }
   .res-record[hidden], .res-empty[hidden], .res-section[hidden] { display: none; }
-  .res-section { min-width: 0; padding: 12px 14px 12px; border: 1px solid var(--border); border-radius: 4px; background: var(--panel); }
-  .rank-title { margin: 0; color: #fff; font-size: 13.5px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+  .res-section { min-width: 0; padding: 14px 16px 14px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--panel); box-shadow: var(--shadow-card); }
+  .rank-title { margin: 0; color: #fff; font-size: 13.5px; font-weight: 700; letter-spacing: 0.09em; text-transform: uppercase; }
   .rank-sub { max-width: 900px; margin: 2px 0 8px; color: var(--faint); font-size: 12px; line-height: 1.45; }
   .rank-note { margin: 10px 0 0; padding-top: 8px; border-top: 1px solid var(--border); color: var(--faint); font-size: 11.5px; line-height: 1.5; }
   .rank-note a { color: var(--accent); }
@@ -349,17 +424,21 @@
   @media (max-width: 719px) { .perf-video { grid-template-columns: minmax(0, 1fr); } }
   .perf-poster {
     position: relative; display: block; aspect-ratio: 16 / 9; overflow: hidden;
-    border: 1px solid var(--border-strong); border-radius: 4px; background: #0d1117;
+    border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: #0c1118;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35); transition: border-color 140ms ease;
   }
+  .perf-poster:hover { border-color: var(--accent); }
   .perf-poster img, .perf-poster iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
   .perf-poster img { object-fit: cover; }
   .perf-poster:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .perf-play {
     position: absolute; left: 50%; top: 50%; display: grid; place-items: center; width: 68px; height: 48px; margin: -24px 0 0 -34px;
-    border-radius: 12px; background: rgba(13, 17, 23, 0.82); color: #fff;
+    border-radius: 14px; background: rgba(12, 17, 24, 0.86); color: #fff;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.55), inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+    transition: background-color 140ms ease, transform 140ms ease;
   }
   .perf-play svg { width: 22px; height: 22px; }
-  .perf-poster:hover .perf-play, .perf-poster:focus-visible .perf-play { background: var(--action-hover); }
+  .perf-poster:hover .perf-play, .perf-poster:focus-visible .perf-play { background: var(--action-hover); transform: scale(1.06); }
   .perf-record { min-width: 0; }
   /* The one large figure of the page: the record's time, as its video's
      title words it. */
@@ -380,15 +459,16 @@
   .res-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; margin: 10px 0 4px; }
   .res-control { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
   .res-control > span { color: var(--faint); font-size: 12px; }
-  .res-seg { display: inline-flex; border: 1px solid var(--border-strong); border-radius: 3px; overflow: hidden; }
+  .res-seg { display: inline-flex; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); overflow: hidden; background: rgba(16, 22, 31, 0.55); }
   .res-seg button {
     min-height: 28px; padding: 0 10px; border: 0; border-left: 1px solid var(--border-strong); white-space: nowrap;
-    background: var(--panel); color: var(--muted); font: 600 12.5px/1 var(--sans); cursor: pointer;
+    background: transparent; color: var(--muted); font: 600 12.5px/1 var(--sans); cursor: pointer;
+    transition: background-color 120ms ease, color 120ms ease;
   }
   .res-seg button:first-child { border-left: 0; }
   .res-seg button[hidden] { display: none; }
   .res-seg button:hover { background: var(--panel-raised); color: #fff; }
-  .res-seg button[aria-pressed="true"] { background: var(--action-bg); color: #fff; }
+  .res-seg button[aria-pressed="true"] { background: linear-gradient(180deg, var(--action-hover) 0%, var(--action-bg) 100%); color: #fff; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14); }
   .res-seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
   .res-counted { margin: 4px 0 0; color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
   .res-counted b { color: #fff; font-weight: 700; }
@@ -401,7 +481,7 @@
      across; three and two on a phone. */
   .perf-tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin: 10px 0 0; }
   @media (max-width: 639px) { .perf-tiles { grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); } }
-  .perf-tile { min-width: 0; padding: 8px 10px 9px; border: 1px solid var(--border); border-radius: 4px; background: var(--panel-raised); }
+  .perf-tile { min-width: 0; padding: 10px 12px 11px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: linear-gradient(180deg, rgba(255, 255, 255, 0.03) 0%, transparent 50%), var(--panel-raised); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05); }
   .perf-tile-label { display: block; color: var(--muted); font-size: 12px; font-weight: 700; letter-spacing: 0.04em; }
   .perf-tile-value { display: block; color: #fff; font-size: clamp(19px, 2.6vw, 26px); font-weight: 700; line-height: 1.25; white-space: nowrap; }
   .perf-tile-clock { display: block; min-height: 1.45em; color: var(--text); font-size: 12px; }
@@ -413,7 +493,7 @@
   .perf-control-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   @media (max-width: 639px) { .perf-control-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   .perf-control-tiles .perf-tile-value { font-size: clamp(22px, 3.3vw, 34px); }
-  .perf-control-tiles .perf-tile.is-measured { border-color: var(--series); }
+  .perf-control-tiles .perf-tile.is-measured { border-color: var(--series); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 0 0 1px rgba(57, 135, 229, 0.25); }
   .perf-now { fill: #fff; font: 700 12px var(--sans); font-variant-numeric: tabular-nums; }
   .perf-facts b { color: #fff; font-weight: 700; }
 
@@ -435,7 +515,7 @@
   .perf-speed-tiles .perf-tile-value { font-size: clamp(22px, 3.3vw, 34px); }
   .perf-speed-tiles .perf-tile-clock { min-height: 0; }
   /* The run that was measured is the one in the page's blue. */
-  .perf-speed-tiles .perf-tile.is-measured { border-color: var(--series); }
+  .perf-speed-tiles .perf-tile.is-measured { border-color: var(--series); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 0 0 1px rgba(57, 135, 229, 0.25); }
   /* A table of sums. The first column is the way of playing with what it
      is under its name, and wraps; the sum is read as a line of text, so it
      is set left, and the multiplier it gives is the row's bright figure. */
@@ -448,7 +528,7 @@
   /* What a row of the throughput table is, beside its name: a run, a
      calculation or a goal. It has no column of its own, so that on a phone
      the multiplier is the first thing beside the name. */
-  .perf-kind { display: inline-block; margin-left: 4px; padding: 1px 6px; vertical-align: 1px; border: 1px solid var(--border-strong); border-radius: 3px; color: var(--muted); font-size: 11px; font-weight: 700; letter-spacing: 0.04em; line-height: 1.4; text-transform: uppercase; }
+  .perf-kind { display: inline-block; margin-left: 4px; padding: 1px 6px; vertical-align: 1px; border: 1px solid var(--border-strong); border-radius: 4px; color: var(--muted); font-size: 11px; font-weight: 700; letter-spacing: 0.04em; line-height: 1.4; text-transform: uppercase; }
   .perf-kind.is-measured { border-color: var(--series); background: rgba(57, 135, 229, 0.18); color: #fff; }
   .perf-kind.is-goal { border-color: var(--gold); color: var(--gold); }
   /* An estimate is neither a run nor a sum of readings alone: what renting
@@ -459,7 +539,7 @@
      each on its own scale of seconds. */
   .perf-trends { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 10px 0 0; }
   @media (max-width: 759px) { .perf-trends { grid-template-columns: minmax(0, 1fr); } }
-  .perf-trend { min-width: 0; padding: 10px 12px 8px; border: 1px solid var(--border); border-radius: 4px; background: var(--panel-raised); }
+  .perf-trend { min-width: 0; padding: 12px 14px 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: linear-gradient(180deg, rgba(255, 255, 255, 0.02) 0%, transparent 45%), var(--panel-raised); }
   .perf-trend-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 12px; }
   .perf-trend-name { color: var(--text); font-size: 14px; font-weight: 700; }
   .perf-trend-now { color: #fff; font-size: 20px; font-weight: 700; white-space: nowrap; }
@@ -486,13 +566,13 @@
      them every game is a bar for each figure. A latency bar is a time, so
      the short one is the fast one; a throughput bar is a rate. */
   .perf-headless-tiles .perf-tile-value { font-size: clamp(22px, 3.3vw, 34px); }
-  .perf-headless-tiles .perf-tile.is-measured { border-color: var(--series); }
+  .perf-headless-tiles .perf-tile.is-measured { border-color: var(--series); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 0 0 1px rgba(57, 135, 229, 0.25); }
   .perf-headless-tiles .perf-tile.is-measured .perf-tile-value { color: var(--gold); }
   .perf-headless-tiles .perf-tile-unit { margin-left: 4px; font-size: 0.5em; }
   .perf-hbars { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content; gap: 6px 10px; align-items: center; margin: 8px 0 0; font-size: 12.5px; font-variant-numeric: tabular-nums; }
   .perf-hbars-name { color: var(--muted); }
-  .perf-hbars-track { height: 12px; border-radius: 2px; background: var(--panel-raised); }
-  .perf-hbars-fill { display: block; min-width: 2px; height: 100%; border-radius: 2px; background: var(--series); }
+  .perf-hbars-track { height: 12px; border-radius: 4px; background: var(--panel-raised); }
+  .perf-hbars-fill { display: block; min-width: 2px; height: 100%; border-radius: 4px; background: var(--series); }
   .perf-hbars-fill.is-second { background: var(--series-2); }
   .perf-hbars-fill.is-third { background: var(--series-3); }
   .perf-hbars-value { color: #fff; font-weight: 700; text-align: right; white-space: nowrap; }
@@ -923,10 +1003,10 @@
 
   /* One tooltip for both charts: the value first, then what it is. */
   .res-tip {
-    position: absolute; z-index: 10; min-width: 180px; max-width: 280px; padding: 7px 9px 6px;
-    border: 1px solid var(--border-strong); border-radius: 4px; background: #121820;
+    position: absolute; z-index: 10; min-width: 180px; max-width: 280px; padding: 8px 11px 7px;
+    border: 1px solid var(--border-strong); border-radius: 8px; background: #0e141d;
     color: var(--text); font-size: 12px; line-height: 1.45; pointer-events: none;
-    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35); font-variant-numeric: tabular-nums;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.06); font-variant-numeric: tabular-nums;
   }
   .res-tip[hidden] { display: none; }
   .res-tip p { margin: 0 0 3px; color: var(--muted); font-weight: 600; }
