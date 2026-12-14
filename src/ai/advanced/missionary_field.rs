@@ -61,7 +61,6 @@
 use std::collections::BTreeMap;
 
 use super::{AdvancedAi, BarbarianCaptureThreat};
-use crate::ai::BasicAi;
 use crate::game::Game;
 use crate::Pos;
 
@@ -399,18 +398,41 @@ impl AdvancedAi {
     ) -> Option<Pos> {
         let origin = g.units[&uid].pos;
         let explored = &g.players[pid].explored;
+        let mut explored_bits = crate::world::TileBits::with_capacity(g.map.tiles.len());
+        let mut explored_on_map = 0usize;
+        for &pos in explored {
+            if let Some(idx) = g.map.tiles.index_of(pos) {
+                if !explored_bits.contains(idx) {
+                    explored_bits.insert(idx);
+                    explored_on_map += 1;
+                }
+            }
+        }
+        if explored_on_map >= g.map.tiles.len() {
+            return None;
+        }
+        let sight = g.unit_sight(uid);
         g.wdisk(origin, MISSIONARY_EXPLORE_RADIUS)
             .into_iter()
-            .filter(|position| *position != origin && !explored.contains(position))
             .filter(|position| {
-                g.map
-                    .get(*position)
-                    .is_some_and(|tile| g.rules.is_passable(tile) && !g.rules.is_water(tile))
+                *position != origin
+                    && g.map.tiles.index_of(*position).is_some_and(|idx| {
+                        !explored_bits.contains(idx) && {
+                            let tile = &g.map.tiles.values().as_slice()[idx];
+                            g.rules.is_passable(tile) && !g.rules.is_water(tile)
+                        }
+                    })
             })
             .filter(|position| !Self::religious_tile_in_reach(g, pid, *position, threats))
             .max_by_key(|position| {
+                let reveal = g.map.disk_count(*position, sight, |pos| {
+                    !g.map
+                        .tiles
+                        .index_of(pos)
+                        .is_some_and(|idx| explored_bits.contains(idx))
+                });
                 (
-                    BasicAi::frontier_reveal_value(g, pid, uid, *position),
+                    reveal,
                     std::cmp::Reverse(g.wdist(origin, *position)),
                     std::cmp::Reverse(*position),
                 )
@@ -432,37 +454,61 @@ impl AdvancedAi {
         let _memo = g.query_memo();
         let origin = g.units[&uid].pos;
         let explored = &g.players[pid].explored;
-        let mut candidates: Vec<Pos> = g
+        let mut explored_bits = crate::world::TileBits::with_capacity(g.map.tiles.len());
+        let mut explored_on_map = 0usize;
+        for &pos in explored {
+            if let Some(idx) = g.map.tiles.index_of(pos) {
+                if !explored_bits.contains(idx) {
+                    explored_bits.insert(idx);
+                    explored_on_map += 1;
+                }
+            }
+        }
+        if explored_on_map >= g.map.tiles.len() {
+            return None;
+        }
+        let mut candidates: Vec<(Pos, i32)> = g
             .map
             .tiles
             .values()
-            .filter(|tile| {
-                tile.pos != origin
-                    && !explored.contains(&tile.pos)
-                    && g.rules.is_passable(tile)
-                    && !g.rules.is_water(tile)
-                    && g.wdist_capped(origin, tile.pos, MISSIONARY_EXPEDITION_RADIUS)
-                        <= MISSIONARY_EXPEDITION_RADIUS
-                    && g.unit_can_traverse(uid, tile.pos)
-                    && !Self::religious_tile_in_reach(g, pid, tile.pos, threats)
+            .enumerate()
+            .filter_map(|(idx, tile)| {
+                if tile.pos == origin || explored_bits.contains(idx) {
+                    return None;
+                }
+                let dist = g.wdist_capped(origin, tile.pos, MISSIONARY_EXPEDITION_RADIUS);
+                if dist > MISSIONARY_EXPEDITION_RADIUS
+                    || !g.rules.is_passable(tile)
+                    || g.rules.is_water(tile)
+                    || !g.unit_can_traverse(uid, tile.pos)
+                    || Self::religious_tile_in_reach(g, pid, tile.pos, threats)
+                {
+                    return None;
+                }
+                Some((tile.pos, dist))
             })
-            .map(|tile| tile.pos)
             .collect();
+        if candidates.is_empty() {
+            return None;
+        }
         // Each key reads the fog around its tile, and a comparison sort asks
         // for a key at every comparison: on a Religion seat's charting turns
         // that re-reading was most of this function. Read once per tile. The
         // order is the same, because the key ends in the tile itself and no
         // two candidates share one.
-        candidates.sort_by_cached_key(|position| {
-            std::cmp::Reverse((
-                BasicAi::frontier_reveal_value(g, pid, uid, *position),
-                g.wdist(origin, *position),
-                std::cmp::Reverse(*position),
-            ))
+        let sight = g.unit_sight(uid);
+        candidates.sort_by_cached_key(|&(position, dist)| {
+            let reveal = g.map.disk_count(position, sight, |pos| {
+                !g.map
+                    .tiles
+                    .index_of(pos)
+                    .is_some_and(|idx| explored_bits.contains(idx))
+            });
+            std::cmp::Reverse((reveal, dist, std::cmp::Reverse(position)))
         });
         candidates
             .into_iter()
-            .find(|position| g.route_step(uid, *position, 0).is_some())
+            .find_map(|(position, _)| g.route_step(uid, position, 0).is_some().then_some(position))
     }
 
     /// `missionary_last_charge_explores`: a Missionary on its last charge

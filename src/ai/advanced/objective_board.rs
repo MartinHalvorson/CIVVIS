@@ -1824,8 +1824,8 @@ impl AdvancedAi {
             };
             let remembered =
                 self.hostile_strength_near(g, pid, unit.pos, THREAT_RELIEF_RADIUS, visible) > 0.0;
-            let reach = self.barbarian_reach(g, pid, unit.pos, THREAT_RELIEF_RADIUS + 2);
-            let nearest = reach.nearest(g, unit.pos);
+            let nearest =
+                self.nearest_barbarian_distance(g, pid, unit.pos, THREAT_RELIEF_RADIUS + 2);
             let deadline =
                 (nearest < i32::MAX).then(|| ((f64::from(nearest) / 2.0).ceil() as u32).max(1));
             // A guard already bound to the settler serves the row.
@@ -1892,6 +1892,24 @@ impl AdvancedAi {
             let mut sectors: Vec<(i32, u32, Pos)> = Vec::new();
             for row in 0..(g.map.height + SECTOR - 1) / SECTOR {
                 for column in 0..columns {
+                    let centre = crate::hex::offset_to_axial(
+                        (column * SECTOR + SECTOR / 2).min(g.map.width - 1),
+                        (row * SECTOR + SECTOR / 2).min(g.map.height - 1),
+                    );
+                    let home = our_cities
+                        .iter()
+                        .map(|(_, pos)| g.wdist(*pos, centre))
+                        .min()
+                        .unwrap_or(i32::MAX);
+                    if home > RECON_REACH {
+                        continue;
+                    }
+                    if scouts
+                        .iter()
+                        .any(|pos| g.wdist(*pos, centre) <= RECON_HOLD_RADIUS)
+                    {
+                        continue;
+                    }
                     let mut tiles = 0usize;
                     let mut land = 0usize;
                     let mut seen = 0usize;
@@ -1914,24 +1932,6 @@ impl AdvancedAi {
                         continue;
                     }
                     if seen as f64 >= SECTOR_EXPLORED_SHARE * tiles as f64 {
-                        continue;
-                    }
-                    let centre = crate::hex::offset_to_axial(
-                        (column * SECTOR + SECTOR / 2).min(g.map.width - 1),
-                        (row * SECTOR + SECTOR / 2).min(g.map.height - 1),
-                    );
-                    let home = our_cities
-                        .iter()
-                        .map(|(_, pos)| g.wdist(*pos, centre))
-                        .min()
-                        .unwrap_or(i32::MAX);
-                    if home > RECON_REACH {
-                        continue;
-                    }
-                    if scouts
-                        .iter()
-                        .any(|pos| g.wdist(*pos, centre) <= RECON_HOLD_RADIUS)
-                    {
                         continue;
                     }
                     sectors.push((home, (row * columns + column) as u32, centre));
