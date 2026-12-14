@@ -69,8 +69,17 @@ EXTRA_FLAGS_ENV = "CIVVIS_PLAY_EXTRA_FLAGS"
 #: A file the window appends each screen it shows to (time, phase, title), so
 #: a check game can say what a person would have seen while Civ VI covered it.
 TRACE_ENV = "CIVVIS_PLAY_TRACE"
-#: How often the machine is read while the window is open.
+#: How often the machine is read while the window is open, and the faster
+#: cadence used during startup and stop transitions so Play -> Civ VI launch
+#: has no 1-second polling lag.
 POLL_S = 1.0
+FAST_POLL_S = 0.25
+FAST_POLL_PHASES = frozenset({
+    "checking", "quit_civ", "installing", "launching",
+    "opening", "quick", "stopping", "starting",
+})
+#: Written by `tools/package_hotseat.py` inside a frozen bundle.
+BUNDLE_MANIFEST = Path(getattr(sys, "_MEIPASS", HERE)) / "bundle.json"
 #: Seconds between reads of another harness's command line (`harness_running`).
 HARNESS_RECHECK_S = 30.0
 #: A launch this old with no game process: say how to start the game by hand.
@@ -335,8 +344,33 @@ def load_leaders(path: Path = LEADERS_DATA) -> list[tuple[str, str]]:
     return out + rows
 
 
+def poll_interval(phase: str | None) -> float:
+    """Seconds between machine readings: snappy during startup/transitions,
+    quiet once idle or in-game."""
+    return FAST_POLL_S if phase in FAST_POLL_PHASES else POLL_S
+
+
+def bundle_info_line(path: Path | None = None) -> str:
+    """One short line identifying the running bundle build for Details."""
+    manifest_path = BUNDLE_MANIFEST if path is None else path
+    if not manifest_path.is_file():
+        return "CIVVIS checkout (dev)"
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return "CIVVIS bundle"
+    if not isinstance(manifest, dict):
+        return "CIVVIS bundle"
+    built = str(manifest.get("built_utc") or "")[:10]
+    rev = str(manifest.get("revision") or "")[:8]
+    plat = str(manifest.get("platform") or "")
+    parts = [p for p in (built, f"rev {rev}" if rev else "", plat) if p]
+    return "CIVVIS bundle" + (f" ({', '.join(parts)})" if parts else "")
+
+
 def mods_status_text(standard_mods: bool, bbs: bool,
-                     states: dict[str, str] | None = None) -> str:
+                     states: dict[str, str] | None = None, *,
+                     steam_running: bool | None = None) -> str:
     """One short line describing the selected companion mods and local readiness."""
     if not standard_mods and not bbs:
         return "No extra UI or map mods added — vanilla Gathering Storm."
@@ -361,8 +395,14 @@ def mods_status_text(standard_mods: bool, bbs: bool,
     if missing == 0:
         suffix = "Ready locally." if len(known) == 1 else f"All {len(known)} ready locally."
     elif ready == 0:
-        suffix = ("Steam fetches them on Play (no subscription)." if len(known) > 1
-                  else "Steam fetches it on Play (no subscription).")
+        if steam_running is False:
+            suffix = ("Start Steam to fetch them on Play (no subscription)." if len(known) > 1
+                      else "Start Steam to fetch it on Play (no subscription).")
+        else:
+            suffix = ("Steam fetches them on Play (no subscription)." if len(known) > 1
+                      else "Steam fetches it on Play (no subscription).")
+    elif steam_running is False:
+        suffix = f"{ready}/{len(known)} ready; start Steam to fetch {missing} on Play."
     else:
         suffix = f"{ready}/{len(known)} ready; Steam fetches {missing} on Play."
     return f"{base} {suffix}"
@@ -1601,7 +1641,7 @@ class Session:
 INK, PANEL, LINE = "#07110f", "#0d1817", "#29413b"
 GOLD, GOLD_HI, GOLD_INK = "#d7b66a", "#f6e4ac", "#15221c"
 TEXT, MUTED, GOOD, WARN = "#e6efe9", "#8fa69d", "#8fd6a4", "#f0b072"
-WIDTH, HEIGHT = 620, 650
+WIDTH, HEIGHT = 660, 650
 
 
 class App:
@@ -1620,8 +1660,10 @@ class App:
         self.details_open = False
         self.note = ""
         self.results: queue.Queue = queue.Queue()
+        self._poll_wake = threading.Event()
         self.closing = False
         self.bar_at = 0.0
+        self.bundle_line = bundle_info_line()
         #: What is drawn around the card (the checks, the note, Details).
         self.around: tuple | None = None
 
@@ -1778,8 +1820,10 @@ class App:
             self.marks.append((mark, name, key))
 
         heading("THE GAME")
+        self.setup_row = tk.Frame(parent, bg=INK)
+        self.setup_row.pack(fill="x")
         for key, label in SETUPS:
-            choice("setup", key, label)
+            choice("setup", key, label, row=self.setup_row)
         self.build_quick_setup(parent)
         heading("MODS")
         mods_row = tk.Frame(parent, bg=INK)
@@ -2008,8 +2052,7 @@ class App:
         showing = bool(self.quick_frame.winfo_manager())
         want = self.vars["setup"].get() == SETUPS[0][0]
         if want and not showing:
-            self.quick_frame.pack(after=self.choice_holder("setup", SETUPS[0][0]),
-                                  anchor="w", fill="x")
+            self.quick_frame.pack(after=self.setup_row, anchor="w", fill="x")
             self.fit()
         elif not want and showing:
             self.close_leader_picker()
@@ -2120,10 +2163,13 @@ class App:
         self.chose()
 
     def paint_mods(self) -> None:
-        states = self.session.snapshot.mods_ready if self.session else None
+        snap = self.session.snapshot if self.session else None
+        states = snap.mods_ready if snap else None
+        steam = snap.steam if snap else None
         self.mods_note_label.configure(
             text=mods_status_text(bool(self.vars["standard_mods"].get()),
-                                  bool(self.vars["bbs"].get()), states))
+                                  bool(self.vars["bbs"].get()), states,
+                                  steam_running=steam))
 
     def paint_seats(self) -> None:
         names = dict(self.seat_options)
@@ -2258,7 +2304,7 @@ class App:
         lines = ((snapshot.log_tail or self.session.own_output())
                  if self.details_open else None)
         mods_text = mods_status_text(self.options.standard_mods, self.options.bbs,
-                                     snapshot.mods_ready)
+                                     snapshot.mods_ready, steam_running=snapshot.steam)
         around = ("   ·   ".join(marks), self.note, lines, mods_text)
         if around == self.around:
             return
@@ -2271,9 +2317,10 @@ class App:
         else:
             self.message.pack_forget()
         if lines is not None:
+            body_text = "\n".join(lines) or "Nothing yet."
             self.details.configure(state="normal")
             self.details.delete("1.0", "end")
-            self.details.insert("1.0", "\n".join(lines) or "Nothing yet.")
+            self.details.insert("1.0", f"{self.bundle_line}\n{body_text}")
             self.details.configure(state="disabled")
             self.details.see("end")
 
@@ -2291,14 +2338,18 @@ class App:
 
     def poll_machine(self) -> None:
         """Off the window's thread: reading the machine starts a `ps` and the
-        first reading imports the harness."""
+        first reading imports the harness. Wakes immediately on user actions
+        and polls faster during startup/transition phases."""
         while not self.closing:
             started = time.monotonic()
             try:
                 self.results.put(("snapshot", self.session.reader.read()))
             except (Exception, SystemExit) as error:  # noqa: BLE001 - shown, never fatal
                 self.results.put(("note", f"{type(error).__name__}: {error}"))
-            time.sleep(max(0.2, POLL_S - (time.monotonic() - started)))
+            phase = self.view.phase if self.view is not None else "checking"
+            wait = max(0.05, poll_interval(phase) - (time.monotonic() - started))
+            self._poll_wake.wait(wait)
+            self._poll_wake.clear()
 
     def tick(self) -> None:
         if self.closing:
@@ -2327,14 +2378,19 @@ class App:
         self.note = ""
         if action == "play":
             self.session.play()
+            self._poll_wake.set()
         elif action == "cancel":
             self.session.cancel()
+            self._poll_wake.set()
         elif action == "stop":
             self.session.stop()
+            self._poll_wake.set()
         elif action == "launch":
             self.session.launch()
+            self._poll_wake.set()
         elif action == "refresh":
             self.note = "Looking again."
+            self._poll_wake.set()
         elif action == "settings":
             open_url(APP_MANAGEMENT_URL)
         elif action == "help":
@@ -2351,11 +2407,13 @@ class App:
             self.fit()
         elif action == "stop_other":
             self.note = "Stopping it."
-            threading.Thread(target=lambda: self.results.put(("note", stop_other())),
+            threading.Thread(target=lambda: (self.results.put(("note", stop_other())),
+                                             self._poll_wake.set()),
                              daemon=True).start()
         elif action == "remove":
             self.note = "Removing CIVVIS from Civilization VI."
-            threading.Thread(target=lambda: self.results.put(("note", remove_mod())),
+            threading.Thread(target=lambda: (self.results.put(("note", remove_mod())),
+                                             self._poll_wake.set()),
                              daemon=True).start()
 
     def close(self) -> None:
@@ -2370,6 +2428,7 @@ class App:
                 "Civilization VI stays open, and every seat becomes a person's."):
             return
         self.closing = True
+        self._poll_wake.set()
         if running:
             session.stop()
             try:
