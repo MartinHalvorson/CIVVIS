@@ -1,0 +1,182 @@
+use super::*;
+
+/// Two majors who have met: our founded capital, the rival's city 9-12
+/// tiles off, every unit removed, everything within nine tiles in sight.
+/// Returns the game and our capital.
+fn board() -> (Game, u32) {
+    let mut game = Game::new_full(2, 32, 20, 936_221, 200, 0, false);
+    let settler = game
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|uid| game.units[uid].kind == "settler")
+        .expect("fixture: a Settler");
+    game.apply(0, &Action::FoundCity { unit: settler })
+        .expect("fixture: the capital");
+    for pid in 0..2 {
+        for uid in game.player_unit_ids(pid) {
+            game.remove_unit(uid);
+        }
+    }
+    let capital = game.player_city_ids(0)[0];
+    let home = game.cities[&capital].pos;
+    let mut sites: Vec<Pos> = game
+        .map
+        .tiles
+        .iter()
+        .filter(|(pos, tile)| {
+            (9..=12).contains(&game.wdist(**pos, home)) && !game.rules.is_water(tile)
+        })
+        .map(|(pos, _)| *pos)
+        .collect();
+    sites.sort();
+    game.place_city(1, sites[0], None);
+    game.players[0].met.insert(1);
+    game.players[1].met.insert(0);
+    game.turn = 60;
+    game.host_observed = Arc::new(game.wdisk(home, 9).into_iter().collect());
+    (game, capital)
+}
+
+/// A land tile exactly `gap` tiles from the capital not yet holding a unit;
+/// `skip` passes over that many earlier candidates.
+fn ground(game: &Game, capital: u32, gap: i32, skip: usize) -> Pos {
+    let home = game.cities[&capital].pos;
+    let mut tiles: Vec<Pos> = game
+        .map
+        .tiles
+        .iter()
+        .filter(|(pos, tile)| {
+            game.wdist(**pos, home) == gap
+                && !game.rules.is_water(tile)
+                && !game.units.values().any(|unit| unit.pos == **pos)
+        })
+        .map(|(pos, _)| *pos)
+        .collect();
+    tiles.sort();
+    tiles[skip]
+}
+
+fn armed() -> AdvancedAi {
+    let mut ai = AdvancedAi::new();
+    ai.enable_besieged_capital_holds_the_chest();
+    ai
+}
+
+#[test]
+fn besieged_capital_holds_the_chest_is_opt_in() {
+    assert!(!AdvancedAi::new().besieged_capital_holds_the_chest);
+    let (mut game, capital) = board();
+    game.at_war.insert((0, 1));
+    for skip in 0..2 {
+        let at = ground(&game, capital, 2, skip);
+        game.spawn_unit("warrior", 1, at);
+    }
+    assert!(!AdvancedAi::new().besieged_capital_holds_the_chest(&game, 0));
+    assert!(armed().besieged_capital_holds_the_chest(&game, 0));
+}
+
+#[test]
+fn two_enemy_soldiers_at_the_door_hold_the_chest_but_one_does_not() {
+    let (mut game, capital) = board();
+    game.at_war.insert((0, 1));
+    let at = ground(&game, capital, 3, 0);
+    game.spawn_unit("warrior", 1, at);
+    let ai = armed();
+    assert!(!ai.besieged_capital_holds_the_chest(&game, 0));
+
+    let at = ground(&game, capital, 1, 0);
+    game.spawn_unit("archer", 1, at);
+    assert!(ai.besieged_capital_holds_the_chest(&game, 0));
+}
+
+#[test]
+fn a_struck_capital_holds_the_chest_with_its_attackers_out_of_sight() {
+    let (mut game, capital) = board();
+    game.at_war.insert((0, 1));
+    let ai = armed();
+    game.cities.get_mut(&capital).unwrap().hp = SIEGE_HEALTH + 1;
+    assert!(!ai.besieged_capital_holds_the_chest(&game, 0));
+    game.cities.get_mut(&capital).unwrap().hp = SIEGE_HEALTH;
+    assert!(ai.besieged_capital_holds_the_chest(&game, 0));
+
+    // The same lost health at peace is weather or an old war: no hold.
+    game.at_war.clear();
+    assert!(!ai.besieged_capital_holds_the_chest(&game, 0));
+}
+
+#[test]
+fn soldiers_at_peace_or_barbarians_do_not_hold_the_chest() {
+    let (mut game, capital) = board();
+    for skip in 0..2 {
+        let at = ground(&game, capital, 2, skip);
+        game.spawn_unit("warrior", 1, at);
+    }
+    let ai = armed();
+    assert!(!ai.besieged_capital_holds_the_chest(&game, 0));
+
+    let (mut game, capital) = board();
+    let barbarian = game
+        .players
+        .iter()
+        .find(|player| player.is_barbarian)
+        .map(|player| player.id);
+    if let Some(barbarian) = barbarian {
+        for skip in 0..2 {
+            let at = ground(&game, capital, 1, skip);
+            game.spawn_unit("warrior", barbarian, at);
+        }
+        assert!(!ai.besieged_capital_holds_the_chest(&game, 0));
+    }
+}
+
+/// One founded city with explicit Builder work and the Gold for one
+/// Builder above the baseline reserve (`gold_spending_fills_worker_gap_but_keeps_reserve`).
+fn builder_purchase_board() -> (Game, u32) {
+    let mut g = Game::new_full(1, 20, 14, 32, 30, 0, false);
+    let settler = g
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|id| g.units[id].kind == "settler")
+        .unwrap();
+    g.apply(0, &Action::FoundCity { unit: settler }).unwrap();
+    let cid = g.player_city_ids(0)[0];
+    let work = g.cities[&cid]
+        .owned_tiles
+        .iter()
+        .copied()
+        .find(|position| *position != g.cities[&cid].pos)
+        .unwrap();
+    {
+        let tile = g.map.tiles.get_mut(&work).unwrap();
+        tile.terrain = crate::name!("plains");
+        tile.hills = false;
+        tile.feature = None;
+        tile.resource = None;
+        tile.improvement = None;
+    }
+    g.players[0].gold = 325.0;
+    (g, cid)
+}
+
+fn builders(g: &Game) -> usize {
+    g.units
+        .values()
+        .filter(|unit| unit.owner == 0 && unit.kind == "builder")
+        .count()
+}
+
+#[test]
+fn a_held_baseline_buyer_buys_no_builder_and_keeps_the_gold() {
+    let (mut g, cid) = builder_purchase_board();
+    let mut ai = crate::ai::BasicAi::new();
+    ai.civil_purchases_held = true;
+    assert!(!ai.spend_gold(&mut g, 0, &[cid], 0, 0, 0, 1, 1, 0));
+    assert_eq!(g.players[0].gold, 325.0);
+    assert_eq!(builders(&g), 0);
+
+    // Released, the same buyer spends on the missing Builder as before.
+    ai.civil_purchases_held = false;
+    assert!(ai.spend_gold(&mut g, 0, &[cid], 0, 0, 0, 1, 1, 0));
+    assert_eq!(g.players[0].gold, 125.0);
+    assert_eq!(builders(&g), 1);
+}

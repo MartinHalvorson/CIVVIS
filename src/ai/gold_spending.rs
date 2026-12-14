@@ -487,6 +487,12 @@ impl BasicAi {
             return true;
         }
 
+        // `besieged-capital-holds-the-chest`: the capital's siege keeps the
+        // rest of the treasury for the war; no civilian, building or tile.
+        if self.civil_purchases_held {
+            return false;
+        }
+
         let desired_builders = (self.w.builder_per_city * n_cities as f64).ceil() as usize;
         if builders < desired_builders
             && Self::has_builder_work(g, pid)
@@ -548,7 +554,10 @@ impl BasicAi {
         builders: usize,
     ) -> bool {
         let n_cities = city_ids.len();
+        // `besieged-capital-holds-the-chest`: no Builder is bought while the
+        // original capital stands besieged; `false` with that gene off.
         if !self.builders_cover_the_worked_backlog
+            || self.civil_purchases_held
             || self.minor
             || self.barb
             || n_cities < 2
