@@ -1,15 +1,16 @@
 name: Rust toolchain for the gate's compile jobs
 description: >-
-  The stable toolchain, lld, and the cached dependency registry, the same in
-  every job of tests.yml that compiles the crate natively.
+  The stable toolchain and the cached dependency registry, the same in every
+  job of tests.yml that compiles the crate natively.
 
 runs:
   using: composite
   steps:
+    # Nothing is installed with apt here: the compiler links with its own
+    # LLD, and the `lld` package this step used to install was never the
+    # linker (the note on `cargo-test`'s environment in tests.yml has the
+    # measurement). `tools/test_ci_gate.py` holds it that way.
     - uses: dtolnay/rust-toolchain@stable
-    - name: Install lld with a resilient Ubuntu mirror
-      shell: bash
-      run: bash .github/scripts/install-apt-packages.sh lld
     # Only the dependency registry is cached. `target` was cached here too,
     # but against this crate's shape it could not help: the workspace is a
     # single crate with CARGO_INCREMENTAL pinned to 0, so any source change
