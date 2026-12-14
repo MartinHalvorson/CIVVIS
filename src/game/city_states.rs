@@ -351,9 +351,15 @@ impl Game {
     /// to rule out names that cannot be present. Names can share a bit,
     /// so a hit always goes through the exact name and eligibility checks.
     fn may_have_city_state(&self, name: &str) -> bool {
-        let bit = |name: &str| {
-            let first = name.as_bytes().first().copied().unwrap_or_default();
-            1_u64.wrapping_shl((u32::from(first) << 2) ^ name.len() as u32)
+        let mask = |name: &str| -> u64 {
+            let bytes = name.as_bytes();
+            let first = u32::from(bytes.first().copied().unwrap_or_default());
+            let last = u32::from(bytes.last().copied().unwrap_or_default());
+            let mid = u32::from(bytes.get(bytes.len() >> 1).copied().unwrap_or_default());
+            let len = bytes.len() as u32;
+            let h1 = first.wrapping_mul(31) ^ last ^ len;
+            let h2 = mid.wrapping_mul(17) ^ first.wrapping_add(len.wrapping_mul(7));
+            (1_u64.wrapping_shl(h1)) | (1_u64.wrapping_shl(h2))
         };
         let held = &self.query_memo.city_state_names;
         let names = match held.get() {
@@ -370,7 +376,7 @@ impl Game {
                             .players
                             .iter()
                             .filter(|seat| seat.alive && seat.is_minor && !seat.is_barbarian)
-                            .fold(0, |bits, seat| bits | bit(&seat.civ));
+                            .fold(0, |bits, seat| bits | mask(&seat.civ));
                         self.query_memo
                             .city_state_names_stable
                             .set(Some((epoch, bits)));
@@ -383,12 +389,13 @@ impl Game {
                     .players
                     .iter()
                     .filter(|seat| seat.alive && seat.is_minor && !seat.is_barbarian)
-                    .fold(0, |bits, seat| bits | bit(&seat.civ));
+                    .fold(0, |bits, seat| bits | mask(&seat.civ));
                 held.set(Some(names));
                 names
             }
         };
-        names & bit(name) != 0
+        let bits = mask(name);
+        (names & bits) == bits
     }
 
     /// A civilization receives a city-state's unique bonus either by being
@@ -399,47 +406,42 @@ impl Game {
         if !self.may_have_city_state(city_state) {
             return false;
         }
-        let mut minors = self
+        // Check suzerainty (and any Level-3 Economic Alliance relay) before
+        // scanning the city-state roster table or Congress resolutions: even
+        // when a named city-state is in the game, most seats are not its
+        // Suzerain.
+        let mut economic_partner: Option<Option<usize>> = None;
+        let has_alliances = self
             .players
-            .iter()
-            .filter(|minor| {
-                minor.alive && minor.is_minor && !minor.is_barbarian && minor.civ == city_state
-            })
-            .peekable();
-        // ★★ Ask the seats before the roster. Most city-states a caller names
-        // (every unique improvement on every tile a Builder weighs, each trade
-        // route's Chinguetti/Hunza/Kumasi/Venice) are not in this game, and
-        // `cs_bonus` answered that by comparing the name against the whole
-        // shipped roster first: about a third of this function's time was
-        // `memcmp`. Neither test has a side effect, so asking the seats first
-        // is the same answer.
-        if minors.peek().is_none() {
+            .get(pid)
+            .is_some_and(|player| !player.alliances.is_empty());
+        let mut suzerain_matched = false;
+        for minor in &self.players {
+            if !minor.alive || !minor.is_minor || minor.is_barbarian || minor.civ != city_state {
+                continue;
+            }
+            let suzerain = self.suzerain_of(minor.id);
+            if suzerain == Some(pid) {
+                suzerain_matched = true;
+                break;
+            }
+            if has_alliances && suzerain.is_some() {
+                let partner = *economic_partner
+                    .get_or_insert_with(|| self.alliance_partner(pid, "economic", 3));
+                if partner.is_some() && suzerain == partner {
+                    suzerain_matched = true;
+                    break;
+                }
+            }
+        }
+        if !suzerain_matched {
             return false;
         }
         let Some((kind, _)) = self.city_state_type_and_bonus(city_state) else {
             return false;
         };
-        if self.congress_effect_active("sovereignty", "B", kind) {
-            return false;
-        }
-        // The Economic Alliance walk is only needed by the second arm, and the
-        // first arm -- we are the suzerain ourselves -- answers most calls. It
-        // is a pure `find` over this player's alliances, so deferring it is the
-        // same answer; computing it eagerly paid for it on every call that
-        // never asked.
-        let mut economic_partner: Option<Option<usize>> = None;
-        for minor in minors {
-            let suzerain = self.suzerain_of(minor.id);
-            if suzerain == Some(pid) {
-                return true;
-            }
-            let partner =
-                *economic_partner.get_or_insert_with(|| self.alliance_partner(pid, "economic", 3));
-            if partner.is_some_and(|partner| suzerain == Some(partner)) {
-                return true;
-            }
-        }
-        false
+        self.active_congress_effects.is_empty()
+            || !self.congress_effect_active("sovereignty", "B", kind)
     }
 
     /// Whether this civilization can currently send one of its Envoys to a

@@ -586,7 +586,7 @@ impl Game {
             AdjacencyCount::Forest => summary.forests,
             AdjacencyCount::Jungle => summary.jungles,
             AdjacencyCount::NaturalWonder => {
-                if !summary.has_feature {
+                if !summary.has_possible_natural_wonder {
                     0
                 } else {
                     neighbors
@@ -830,16 +830,16 @@ impl Game {
                 let n = tiles as f64;
                 // Every source has its own TilesRequired bucket in Civ VI.
                 // Fractions from different sources therefore never combine.
-                let paid = Yields {
-                    food: (n * bonus.food).trunc(),
-                    production: (n * bonus.production).trunc(),
-                    gold: (n * bonus.gold).trunc(),
-                    science: (n * bonus.science).trunc(),
-                    culture: (n * bonus.culture).trunc(),
-                    faith: (n * bonus.faith).trunc(),
-                };
-                adj.add(paid);
                 if let Some(detail) = detail.as_mut() {
+                    let paid = Yields {
+                        food: (n * bonus.food).trunc(),
+                        production: (n * bonus.production).trunc(),
+                        gold: (n * bonus.gold).trunc(),
+                        science: (n * bonus.science).trunc(),
+                        culture: (n * bonus.culture).trunc(),
+                        faith: (n * bonus.faith).trunc(),
+                    };
+                    adj.add(paid);
                     detail.push(AdjacencySource {
                         source: key.clone(),
                         count: tiles,
@@ -857,6 +857,25 @@ impl Game {
                             faith: n * bonus.faith,
                         },
                     });
+                } else {
+                    if bonus.food != 0.0 {
+                        adj.food += (n * bonus.food).trunc();
+                    }
+                    if bonus.production != 0.0 {
+                        adj.production += (n * bonus.production).trunc();
+                    }
+                    if bonus.gold != 0.0 {
+                        adj.gold += (n * bonus.gold).trunc();
+                    }
+                    if bonus.science != 0.0 {
+                        adj.science += (n * bonus.science).trunc();
+                    }
+                    if bonus.culture != 0.0 {
+                        adj.culture += (n * bonus.culture).trunc();
+                    }
+                    if bonus.faith != 0.0 {
+                        adj.faith += (n * bonus.faith).trunc();
+                    }
                 }
             }
             if let Some(city) = owner_city {
@@ -1012,7 +1031,9 @@ impl Game {
                     } else {
                         0.0
                     };
-                    if family == names.commercial_hub || family == names.harbor {
+                    if (family == names.commercial_hub || family == names.harbor)
+                        && !self.players[pid].governor_roster.is_empty()
+                    {
                         percent +=
                             self.governor_effect(pid, city.id, names.commercial_harbor_adj_pct);
                     }

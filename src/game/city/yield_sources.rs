@@ -355,10 +355,36 @@ impl Game {
         if self.routes.is_empty() {
             return;
         }
+        let mut routes = self.routes.iter().filter(|r| r.origin == cid).peekable();
+        if routes.peek().is_none() {
+            return;
+        }
         let has_observed_routes = !self.observed_route_yields.is_empty();
         let has_city_buildings = !city.buildings.is_empty();
         let has_city_wonders = !city.wonders.is_empty();
-        for r in self.routes.iter().filter(|r| r.origin == cid) {
+        let owner = city.owner;
+        let skip_policies =
+            self.players[owner].policies.is_empty() && !self.query_memo.policy_reads_on.get();
+        let mut common_pol: Option<(f64, f64, f64, f64)> = None;
+        let mut domestic_pol: Option<(f64, f64, f64)> = None;
+        let mut domestic_same_cont_pol: Option<(f64, f64)> = None;
+        let mut intl_pol: Option<[f64; 6]> = None;
+        let mut cs_route_pol: Option<f64> = None;
+        let mut cs_route_emergency: Option<f64> = None;
+        let mut allied_pol: Option<(f64, f64)> = None;
+        let mut chinguetti_faith: Option<f64> = None;
+        let mut has_hunza: Option<bool> = None;
+        let mut kumasi_specialty: Option<f64> = None;
+        let mut has_venice: Option<bool> = None;
+        let mut trading_dome_gold: Option<f64> = None;
+        let mut religious_community_gold: Option<f64> = None;
+        let mut has_reform_coinage: Option<bool> = None;
+        let mut domestic_building_gold: Option<f64> = None;
+        let mut intl_building_prod: Option<f64> = None;
+        let mut great_zimbabwe_gold: Option<f64> = None;
+        let mut torre_per_luxury: Option<f64> = None;
+        let mut gov_cache = None;
+        for r in routes {
             if let Some(dc) = self.cities.get(&r.dest) {
                 // Trade Overview's CalculateOriginYields… already includes
                 // every bonus, even from hidden districts (Ostia's +1 Science
@@ -369,40 +395,53 @@ impl Game {
                         continue;
                     }
                 }
-                let domestic = dc.owner == city.owner;
-                let mut rys = self.trade_route_yields(city.owner, r.dest);
-                rys.gold += self.trading_post_route_gold(city.owner, cid, r.dest);
-                if self.grants_city_state_unique_bonus(city.owner, "Chinguetti") {
-                    if let Some(religion) = self.players[city.owner]
+                let domestic = dc.owner == owner;
+                let mut rys = self.trade_route_yields(owner, r.dest);
+                rys.gold += self.trading_post_route_gold(owner, cid, r.dest);
+                let chinguetti = *chinguetti_faith.get_or_insert_with(|| {
+                    if !self.grants_city_state_unique_bonus(owner, "Chinguetti") {
+                        return 0.0;
+                    }
+                    self.players[owner]
                         .religion
                         .as_deref()
                         .or_else(|| self.city_religion(city))
-                    {
-                        rys.faith += self.religious_followers_in_city(city, religion);
-                    }
+                        .map_or(0.0, |religion| {
+                            self.religious_followers_in_city(city, religion)
+                        })
+                });
+                if chinguetti != 0.0 {
+                    rys.faith += chinguetti;
                 }
-                if self.grants_city_state_unique_bonus(city.owner, "Hunza") {
+                if *has_hunza
+                    .get_or_insert_with(|| self.grants_city_state_unique_bonus(owner, "Hunza"))
+                {
                     rys.gold += (self.wdist(city.pos, dc.pos) / 5) as f64;
                 }
                 if !domestic
                     && self.players[dc.owner].is_minor
                     && !self.players[dc.owner].is_barbarian
-                    && self.grants_city_state_unique_bonus(city.owner, "Kumasi")
                 {
-                    let specialty_districts = city
-                        .districts
-                        .iter()
-                        .filter(|(district, position)| {
-                            self.district_is_active(city, district, **position)
-                                && self
-                                    .rules
-                                    .districts
-                                    .get(district)
-                                    .is_some_and(|spec| spec.specialty)
-                        })
-                        .count() as f64;
-                    rys.culture += 2.0 * specialty_districts;
-                    rys.gold += specialty_districts;
+                    let specialty_districts = *kumasi_specialty.get_or_insert_with(|| {
+                        if !self.grants_city_state_unique_bonus(owner, "Kumasi") {
+                            return 0.0;
+                        }
+                        city.districts
+                            .iter()
+                            .filter(|(district, position)| {
+                                self.district_is_active(city, district, **position)
+                                    && self
+                                        .rules
+                                        .districts
+                                        .get(district)
+                                        .is_some_and(|spec| spec.specialty)
+                            })
+                            .count() as f64
+                    });
+                    if specialty_districts != 0.0 {
+                        rys.culture += 2.0 * specialty_districts;
+                        rys.gold += specialty_districts;
+                    }
                 }
                 let route_multiplier = self.route_district_gold_multiplier(city.pos, dc.pos);
                 if route_multiplier > 1.0 {
@@ -422,30 +461,68 @@ impl Game {
                         .sum::<f64>();
                     rys.gold += district_gold * (route_multiplier - 1.0);
                 }
-                rys.gold += self.policy_effect(city.owner, crate::name!("trade_gold"));
-                rys.food += self.policy_effect(city.owner, crate::name!("trade_food"));
-                rys.production += self.policy_effect(city.owner, crate::name!("trade_production"));
+                let (trade_gold, trade_food, trade_prod, trade_faith) = *common_pol
+                    .get_or_insert_with(|| {
+                        if skip_policies {
+                            (0.0, 0.0, 0.0, 0.0)
+                        } else {
+                            (
+                                self.policy_effect(owner, crate::name!("trade_gold")),
+                                self.policy_effect(owner, crate::name!("trade_food")),
+                                self.policy_effect(owner, crate::name!("trade_production")),
+                                self.policy_effect(owner, crate::name!("trade_faith")),
+                            )
+                        }
+                    });
+                rys.gold += trade_gold;
+                rys.food += trade_food;
+                rys.production += trade_prod;
                 if domestic {
                     // Isolationism pays only at home, and pays all three.
-                    rys.food += self.policy_effect(city.owner, crate::name!("domestic_trade_food"));
+                    let (dom_food, dom_prod, dom_gold) = *domestic_pol.get_or_insert_with(|| {
+                        if skip_policies {
+                            (0.0, 0.0, 0.0)
+                        } else {
+                            (
+                                self.policy_effect(owner, crate::name!("domestic_trade_food")),
+                                self.policy_effect(
+                                    owner,
+                                    crate::name!("domestic_trade_production"),
+                                ),
+                                self.policy_effect(owner, crate::name!("domestic_trade_gold")),
+                            )
+                        }
+                    });
+                    rys.food += dom_food;
                     // Isolationism's rows carry `Intercontinental=0`: only a
                     // domestic route that stays on one continent pays them.
                     if self.same_continent(city.pos, dc.pos) {
-                        rys.food += self.policy_effect(
-                            city.owner,
-                            crate::name!("domestic_same_continent_trade_food"),
-                        );
-                        rys.production += self.policy_effect(
-                            city.owner,
-                            crate::name!("domestic_same_continent_trade_production"),
-                        );
+                        let (sc_food, sc_prod) = *domestic_same_cont_pol.get_or_insert_with(|| {
+                            if skip_policies {
+                                (0.0, 0.0)
+                            } else {
+                                (
+                                    self.policy_effect(
+                                        owner,
+                                        crate::name!("domestic_same_continent_trade_food"),
+                                    ),
+                                    self.policy_effect(
+                                        owner,
+                                        crate::name!("domestic_same_continent_trade_production"),
+                                    ),
+                                )
+                            }
+                        });
+                        rys.food += sc_food;
+                        rys.production += sc_prod;
                     }
-                    rys.production +=
-                        self.policy_effect(city.owner, crate::name!("domestic_trade_production"));
-                    rys.gold += self.policy_effect(city.owner, crate::name!("domestic_trade_gold"));
+                    rys.production += dom_prod;
+                    rys.gold += dom_gold;
                 }
                 if !domestic {
-                    if self.grants_city_state_unique_bonus(city.owner, "Venice") {
+                    if *has_venice
+                        .get_or_insert_with(|| self.grants_city_state_unique_bonus(owner, "Venice"))
+                    {
                         rys.gold +=
                             dc.owned_tiles
                                 .iter()
@@ -456,51 +533,74 @@ impl Game {
                                 })
                                 .count() as f64;
                     }
-                    rys.gold += self.trading_dome_origin_route_gold(cid);
+                    rys.gold += *trading_dome_gold
+                        .get_or_insert_with(|| self.trading_dome_origin_route_gold(cid));
                     // E-Commerce pays only on international routes.
-                    rys.gold +=
-                        self.policy_effect(city.owner, crate::name!("international_trade_gold"));
-                    rys.production += self
-                        .policy_effect(city.owner, crate::name!("international_trade_production"));
-                    // Trade Confederation and Market Economy both ship as
-                    // ADJUST_TRADE_ROUTE_YIELD_FOR_INTERNATIONAL, and they are
-                    // the only owners of these two yields anywhere in the
-                    // policy tree, so no domestic route earns either.
-                    rys.culture +=
-                        self.policy_effect(city.owner, crate::name!("international_trade_culture"));
-                    rys.science +=
-                        self.policy_effect(city.owner, crate::name!("international_trade_science"));
+                    let [ig, ip, ic, is, luxury, strategic] = *intl_pol.get_or_insert_with(|| {
+                        if skip_policies {
+                            [0.0; 6]
+                        } else {
+                            [
+                                self.policy_effect(owner, crate::name!("international_trade_gold")),
+                                self.policy_effect(
+                                    owner,
+                                    crate::name!("international_trade_production"),
+                                ),
+                                self.policy_effect(
+                                    owner,
+                                    crate::name!("international_trade_culture"),
+                                ),
+                                self.policy_effect(
+                                    owner,
+                                    crate::name!("international_trade_science"),
+                                ),
+                                self.policy_effect(
+                                    owner,
+                                    crate::name!("international_luxury_gold"),
+                                ),
+                                self.policy_effect(
+                                    owner,
+                                    crate::name!("international_strategic_gold"),
+                                ),
+                            ]
+                        }
+                    });
+                    rys.gold += ig;
+                    rys.production += ip;
+                    rys.culture += ic;
+                    rys.science += is;
                     // Market Economy's Gold is not a flat amount: it ships as
                     // PER_DESTINATION_LUXURY_RESOURCE and
                     // PER_DESTINATION_STRATEGIC_RESOURCE, one Gold each, so it
                     // is worth what the far city actually owns.
-                    let luxury =
-                        self.policy_effect(city.owner, crate::name!("international_luxury_gold"));
-                    let strategic = self
-                        .policy_effect(city.owner, crate::name!("international_strategic_gold"));
                     if luxury != 0.0 || strategic != 0.0 {
-                        let owned = |class: &str| {
-                            dc.owned_tiles
-                                .iter()
-                                .filter(|position| {
-                                    self.map.tiles[position].resource.as_ref().is_some_and(
-                                        |resource| self.rules.resources[resource].class == class,
-                                    )
-                                })
-                                .count() as f64
-                        };
-                        rys.gold += luxury * owned("luxury") + strategic * owned("strategic");
+                        let (mut lux_n, mut strat_n) = (0usize, 0usize);
+                        for position in &dc.owned_tiles {
+                            if let Some(resource) = self.map.tiles[position].resource {
+                                let class = self.rules.resources[resource].class.as_str();
+                                if class == "luxury" {
+                                    lux_n += 1;
+                                } else if class == "strategic" {
+                                    strat_n += 1;
+                                }
+                            }
+                        }
+                        rys.gold += luxury * lux_n as f64 + strategic * strat_n as f64;
                     }
                 }
-                rys.faith += self.policy_effect(city.owner, crate::name!("trade_faith"));
-                if !domestic
-                    && self.city_has_active_district_family(city, crate::name!("holy_site"))
-                {
-                    let religious_community = self.city_religion_belief_effect(
-                        city,
-                        crate::name!("trade_gold_per_holy_building"),
-                    );
-                    if religious_community > 0.0 {
+                rys.faith += trade_faith;
+                if !domestic {
+                    let rc_gold = *religious_community_gold.get_or_insert_with(|| {
+                        if !self.city_has_active_district_family(city, crate::name!("holy_site")) {
+                            return 0.0;
+                        }
+                        let religious_community = self.city_religion_belief_effect(
+                            city,
+                            crate::name!("trade_gold_per_holy_building"),
+                        );
+                        if religious_community <= 0.0 {
+                            return 0.0;
+                        }
                         let holy_site_buildings = city
                             .buildings
                             .iter()
@@ -516,18 +616,24 @@ impl Game {
                                     })
                             })
                             .count();
-                        rys.gold += religious_community * (1 + holy_site_buildings) as f64;
+                        religious_community * (1 + holy_site_buildings) as f64
+                    });
+                    if rc_gold != 0.0 {
+                        rys.gold += rc_gold;
                     }
                 }
                 // Reform the Coinage's Golden Age half is
                 // `COMMEMORATION_ECONOMIC_GA_TRADE_ROUTE_YIELDS`: +3 Gold PER
                 // SPECIALTY DISTRICT in the destination, international routes
                 // only — not a flat 3 on every route.
-                if !domestic && self.dedication_active(city.owner, "reform_the_coinage") {
+                if !domestic
+                    && *has_reform_coinage
+                        .get_or_insert_with(|| self.dedication_active(owner, "reform_the_coinage"))
+                {
                     rys.gold += 3.0 * self.city_specialty_district_count(dc) as f64;
                 }
                 if !domestic {
-                    if let Some(alliance) = self.alliance_with(city.owner, dc.owner) {
+                    if let Some(alliance) = self.alliance_with(owner, dc.owner) {
                         match alliance.kind.as_str() {
                             "research" => rys.science += 2.0,
                             "cultural" => rys.culture += 2.0,
@@ -538,23 +644,33 @@ impl Game {
                     }
                 }
                 if self.players[dc.owner].is_minor {
-                    rys.gold +=
-                        self.policy_effect(city.owner, crate::name!("city_state_route_gold"));
-                    rys.gold += self.players[city.owner]
-                        .counters
-                        .get("emergency_city_state_route_gold")
-                        .copied()
-                        .unwrap_or(0) as f64;
+                    rys.gold += *cs_route_pol.get_or_insert_with(|| {
+                        if skip_policies {
+                            0.0
+                        } else {
+                            self.policy_effect(owner, crate::name!("city_state_route_gold"))
+                        }
+                    });
+                    rys.gold += *cs_route_emergency.get_or_insert_with(|| {
+                        self.players[owner]
+                            .counters
+                            .get("emergency_city_state_route_gold")
+                            .copied()
+                            .unwrap_or(0) as f64
+                    });
                 }
                 if has_city_buildings {
                     if domestic {
-                        rys.gold +=
-                            self.city_building_effect(city, crate::name!("domestic_route_gold"));
+                        rys.gold += *domestic_building_gold.get_or_insert_with(|| {
+                            self.city_building_effect(city, crate::name!("domestic_route_gold"))
+                        });
                     } else {
-                        rys.production += self.city_building_effect(
-                            city,
-                            crate::name!("international_route_production"),
-                        );
+                        rys.production += *intl_building_prod.get_or_insert_with(|| {
+                            self.city_building_effect(
+                                city,
+                                crate::name!("international_route_production"),
+                            )
+                        });
                     }
                 }
                 if !dc.wonders.is_empty()
@@ -577,17 +693,20 @@ impl Game {
                             .unwrap_or(0.0);
                     }
                 }
-                if has_city_wonders && city.wonders.contains_key(&crate::name!("great_zimbabwe")) {
-                    let spec = &self.rules.wonders[crate::name!("great_zimbabwe")];
-                    let range = spec
-                        .effects
-                        .get_name(crate::name!("origin_route_bonus_resource_range"))
-                        .unwrap_or(0.0) as i32;
-                    let per_resource = spec
-                        .effects
-                        .get_name(crate::name!("origin_route_bonus_resource_gold"))
-                        .unwrap_or(0.0);
-                    rys.gold +=
+                if has_city_wonders {
+                    let gz_gold = *great_zimbabwe_gold.get_or_insert_with(|| {
+                        if !city.wonders.contains_key(&crate::name!("great_zimbabwe")) {
+                            return 0.0;
+                        }
+                        let spec = &self.rules.wonders[crate::name!("great_zimbabwe")];
+                        let range = spec
+                            .effects
+                            .get_name(crate::name!("origin_route_bonus_resource_range"))
+                            .unwrap_or(0.0) as i32;
+                        let per_resource = spec
+                            .effects
+                            .get_name(crate::name!("origin_route_bonus_resource_gold"))
+                            .unwrap_or(0.0);
                         per_resource
                             * city
                                 .owned_tiles
@@ -598,43 +717,64 @@ impl Game {
                                         |resource| self.rules.resources[resource].class == "bonus",
                                     )
                                 })
-                                .count() as f64;
+                                .count() as f64
+                    });
+                    if gz_gold != 0.0 {
+                        rys.gold += gz_gold;
+                    }
+                    if !domestic {
+                        let per_resource = *torre_per_luxury.get_or_insert_with(|| {
+                            if !city.wonders.contains_key(&crate::name!("torre_de_belem")) {
+                                return 0.0;
+                            }
+                            self.rules.wonders[crate::name!("torre_de_belem")]
+                                .effects
+                                .get_name(crate::name!("origin_international_luxury_gold"))
+                                .unwrap_or(0.0)
+                        });
+                        if per_resource != 0.0 {
+                            rys.gold += per_resource
+                                * dc.owned_tiles
+                                    .iter()
+                                    .filter(|position| {
+                                        self.map.tiles[position].resource.as_ref().is_some_and(
+                                            |resource| {
+                                                self.rules.resources[resource].class == "luxury"
+                                            },
+                                        )
+                                    })
+                                    .count() as f64;
+                        }
+                    }
                 }
-                if !domestic
-                    && has_city_wonders
-                    && city.wonders.contains_key(&crate::name!("torre_de_belem"))
-                {
-                    let per_resource = self.rules.wonders[crate::name!("torre_de_belem")]
-                        .effects
-                        .get_name(crate::name!("origin_international_luxury_gold"))
-                        .unwrap_or(0.0);
-                    rys.gold +=
-                        per_resource
-                            * dc.owned_tiles
-                                .iter()
-                                .filter(|position| {
-                                    self.map.tiles[position].resource.as_ref().is_some_and(
-                                        |resource| self.rules.resources[resource].class == "luxury",
-                                    )
-                                })
-                                .count() as f64;
-                }
-                let government = self.gov_effects(city.owner);
+                let government = gov_cache.get_or_insert_with(|| self.gov_effects(owner));
                 rys.food += government.trade_food;
                 rys.production += government.trade_production;
-                if self.government_trade_partner(city.owner, dc.owner) {
+                if self.government_trade_partner(owner, dc.owner) {
                     rys.food += government.allied_suzerain_trade_food;
                     rys.production += government.allied_suzerain_trade_production;
                     // Wisselbanken is Democracy's policy twin at half rate: it
                     // ships the same eight rows, ORIGIN and DESTINATION halves
                     // of _FOR_ALLY_ROUTE and _FOR_SUZERAIN_ROUTE. This is the
                     // origin half, paid to the city sending the route.
-                    rys.food +=
-                        self.policy_effect(city.owner, crate::name!("allied_suzerain_trade_food"));
-                    rys.production += self.policy_effect(
-                        city.owner,
-                        crate::name!("allied_suzerain_trade_production"),
-                    );
+                    let (allied_food, allied_prod) = *allied_pol.get_or_insert_with(|| {
+                        if skip_policies {
+                            (0.0, 0.0)
+                        } else {
+                            (
+                                self.policy_effect(
+                                    owner,
+                                    crate::name!("allied_suzerain_trade_food"),
+                                ),
+                                self.policy_effect(
+                                    owner,
+                                    crate::name!("allied_suzerain_trade_production"),
+                                ),
+                            )
+                        }
+                    });
+                    rys.food += allied_food;
+                    rys.production += allied_prod;
                 }
                 ys.add(rys);
             }
