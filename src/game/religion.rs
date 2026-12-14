@@ -243,9 +243,10 @@ impl Game {
             return (pressure * 2.0 > total).then_some(name);
         }
         // The whole part of the quota settles most cities without seating
-        // anyone: already past half, or unable to reach half with one more.
+        // anyone: already past half, exactly half without being out-pressed
+        // by atheist pressure, or unable to reach half with one more.
         let whole = (pop as f64 * pressure / total).floor() as i32;
-        if whole * 2 > pop {
+        if whole * 2 > pop || (whole * 2 == pop && city.atheist_pressure <= pressure) {
             return Some(name);
         }
         if (whole + 1) * 2 < pop {

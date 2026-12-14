@@ -150,6 +150,223 @@ impl CityYieldNames {
     }
 }
 
+#[derive(Clone, Copy)]
+struct FeatureYieldInfo {
+    yields: Yields,
+    adjacent_yields: Yields,
+    natural_wonder: bool,
+}
+
+struct WorkedYieldTables {
+    owner: std::sync::Weak<crate::rules::Rules>,
+    counts: (usize, usize, usize, usize),
+    terrain_yields: Vec<Option<Yields>>,
+    feature_has_adj: Vec<bool>,
+    feature_info: Vec<Option<FeatureYieldInfo>>,
+    resource_yields: Vec<Option<Yields>>,
+    improvement_yields: Vec<Option<Yields>>,
+    land_improvements: Vec<(Name, usize)>,
+    water_improvements: Vec<(Name, usize)>,
+    improvement_has_replacement: Vec<bool>,
+    improvement_replacements: Vec<(usize, String)>,
+}
+
+impl WorkedYieldTables {
+    fn matches(&self, rules: &Arc<crate::rules::Rules>) -> bool {
+        self.owner.strong_count() > 0
+            && std::ptr::eq(self.owner.as_ptr(), Arc::as_ptr(rules))
+            && self.counts
+                == (
+                    rules.terrains.len(),
+                    rules.features.len(),
+                    rules.resources.len(),
+                    rules.improvements.len(),
+                )
+    }
+
+    fn build(rules: &Arc<crate::rules::Rules>) -> Self {
+        let mut terrain_yields = Vec::new();
+        for (&name, spec) in &rules.terrains {
+            let id = name.id() as usize;
+            if id >= terrain_yields.len() {
+                terrain_yields.resize(id + 1, None);
+            }
+            terrain_yields[id] = Some(spec.yields);
+        }
+
+        let mut feature_has_adj = Vec::new();
+        let mut feature_info = Vec::new();
+        for (&name, spec) in &rules.features {
+            let id = name.id() as usize;
+            if id >= feature_info.len() {
+                feature_info.resize(id + 1, None);
+                feature_has_adj.resize(id + 1, false);
+            }
+            let adj = spec.adjacent_yields;
+            let has_adj = adj.food != 0.0
+                || adj.production != 0.0
+                || adj.gold != 0.0
+                || adj.science != 0.0
+                || adj.culture != 0.0
+                || adj.faith != 0.0;
+            feature_has_adj[id] = has_adj;
+            feature_info[id] = Some(FeatureYieldInfo {
+                yields: spec.yields,
+                adjacent_yields: adj,
+                natural_wonder: spec.natural_wonder,
+            });
+        }
+
+        let mut resource_yields = Vec::new();
+        for (&name, spec) in &rules.resources {
+            let id = name.id() as usize;
+            if id >= resource_yields.len() {
+                resource_yields.resize(id + 1, None);
+            }
+            resource_yields[id] = Some(spec.yields);
+        }
+
+        let mut improvement_yields = Vec::new();
+        let mut land_improvements = Vec::new();
+        let mut water_improvements = Vec::new();
+        let industry = crate::name!("industry");
+        let park = crate::name!("national_park");
+        let mut improvement_has_replacement = vec![false; rules.improvements.len()];
+        let mut improvement_replacements = Vec::new();
+        for (spec_idx, (&name, spec)) in rules.improvements.iter().enumerate() {
+            let id = name.id() as usize;
+            if id >= improvement_yields.len() {
+                improvement_yields.resize(id + 1, None);
+            }
+            improvement_yields[id] = Some(spec.yields);
+            if name == industry || name == park {
+                land_improvements.push((name, spec_idx));
+                water_improvements.push((name, spec_idx));
+            } else if !spec.unbuildable {
+                if spec.water {
+                    water_improvements.push((name, spec_idx));
+                } else {
+                    land_improvements.push((name, spec_idx));
+                }
+            }
+            if let (Some(replaced), Some(unique_owner)) = (spec.replaces, spec.unique_to.as_deref())
+            {
+                if let Some(target_idx) = rules.improvements.position_of(replaced) {
+                    improvement_has_replacement[target_idx] = true;
+                    improvement_replacements.push((target_idx, unique_owner.to_string()));
+                }
+            }
+        }
+        land_improvements.sort();
+        water_improvements.sort();
+
+        Self {
+            owner: Arc::downgrade(rules),
+            counts: (
+                rules.terrains.len(),
+                rules.features.len(),
+                rules.resources.len(),
+                rules.improvements.len(),
+            ),
+            terrain_yields,
+            feature_has_adj,
+            feature_info,
+            resource_yields,
+            improvement_yields,
+            land_improvements,
+            water_improvements,
+            improvement_has_replacement,
+            improvement_replacements,
+        }
+    }
+
+    #[inline]
+    fn worked_tile_yields(&self, rules: &crate::rules::Rules, t: &crate::world::Tile) -> Yields {
+        let mut ys = if let Some(f) = t.feature {
+            let feat = self
+                .feature_info
+                .get(f.id() as usize)
+                .and_then(|entry| *entry);
+            match feat {
+                Some(info) if info.natural_wonder => {
+                    let mut base = Yields::default();
+                    base.add(info.yields);
+                    base
+                }
+                Some(info) => {
+                    let mut base = self
+                        .terrain_yields
+                        .get(t.terrain.id() as usize)
+                        .and_then(|entry| *entry)
+                        .unwrap_or_else(|| rules.terrains[t.terrain].yields);
+                    if t.hills {
+                        base.production += 1.0;
+                    }
+                    base.add(info.yields);
+                    base
+                }
+                None => return rules.worked_tile_yields(t),
+            }
+        } else {
+            let mut base = self
+                .terrain_yields
+                .get(t.terrain.id() as usize)
+                .and_then(|entry| *entry)
+                .unwrap_or_else(|| rules.terrains[t.terrain].yields);
+            if t.hills {
+                base.production += 1.0;
+            }
+            base
+        };
+        if let Some(r) = t.resource {
+            let ry = self
+                .resource_yields
+                .get(r.id() as usize)
+                .and_then(|entry| *entry)
+                .unwrap_or_else(|| rules.resources[r].yields);
+            ys.add(ry);
+        }
+        if let Some(i) = t.improvement {
+            let iy = self
+                .improvement_yields
+                .get(i.id() as usize)
+                .and_then(|entry| *entry)
+                .unwrap_or_else(|| rules.improvements[i].yields);
+            ys.add(iy);
+        }
+        ys
+    }
+}
+
+thread_local! {
+    static WORKED_YIELD_TABLES: std::cell::RefCell<Option<std::rc::Rc<WorkedYieldTables>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+#[inline]
+fn worked_yield_tables(rules: &Arc<crate::rules::Rules>) -> std::rc::Rc<WorkedYieldTables> {
+    WORKED_YIELD_TABLES.with(|cell| {
+        let mut slot = cell.borrow_mut();
+        if let Some(tables) = slot.as_ref() {
+            if tables.matches(rules) {
+                return std::rc::Rc::clone(tables);
+            }
+        }
+        let tables = std::rc::Rc::new(WorkedYieldTables::build(rules));
+        *slot = Some(std::rc::Rc::clone(&tables));
+        tables
+    })
+}
+
+#[inline]
+fn with_worked_yield_tables<R>(
+    rules: &Arc<crate::rules::Rules>,
+    f: impl FnOnce(&WorkedYieldTables) -> R,
+) -> R {
+    let tables = worked_yield_tables(rules);
+    f(&tables)
+}
+
 #[derive(Default)]
 pub(super) struct CityTileYieldContext {
     reeds_production: f64,
@@ -487,27 +704,32 @@ impl Game {
         tile: &crate::world::Tile,
         mut visit: impl FnMut(&crate::world::Tile),
     ) -> Yields {
-        let mut yields = self.rules.worked_tile_yields(tile);
-        let mut adjacent = |neighbor: &crate::world::Tile| {
-            if let Some(spec) = neighbor
-                .feature
-                .and_then(|feature| self.rules.features.get_interned(feature))
-            {
-                yields.add(spec.adjacent_yields);
+        let mut yields = with_worked_yield_tables(&self.rules, |tables| {
+            let mut yields = tables.worked_tile_yields(&self.rules, tile);
+            let mut adjacent = |neighbor: &crate::world::Tile| {
+                if let Some(feature) = neighbor.feature {
+                    let id = feature.id() as usize;
+                    if tables.feature_has_adj.get(id).copied().unwrap_or(false) {
+                        if let Some(info) = tables.feature_info[id] {
+                            yields.add(info.adjacent_yields);
+                        }
+                    }
+                }
+                visit(neighbor);
+            };
+            if let Some(index) = self.map.tiles.index_of(pos) {
+                let tiles = self.map.tiles.values().as_slice();
+                for &neighbor in self.map.neighbor_indices(index).as_slice() {
+                    adjacent(&tiles[neighbor as usize]);
+                }
+            } else {
+                // A projection can supply a center outside the stored grid.
+                for neighbor in self.nbrs(pos) {
+                    adjacent(&self.map.tiles[&neighbor]);
+                }
             }
-            visit(neighbor);
-        };
-        if let Some(index) = self.map.tiles.index_of(pos) {
-            let tiles = self.map.tiles.values().as_slice();
-            for &neighbor in self.map.neighbor_indices(index).as_slice() {
-                adjacent(&tiles[neighbor as usize]);
-            }
-        } else {
-            // A projection can supply a center outside the stored grid.
-            for neighbor in self.nbrs(pos) {
-                adjacent(&self.map.tiles[&neighbor]);
-            }
-        }
+            yields
+        });
         yields.faith += tile.disaster_faith;
         // What a storm's silt left behind. Gathering Storm's disasters are a
         // trade, not a pure loss: the ground they wreck comes back richer.
@@ -2380,11 +2602,9 @@ impl Game {
             *self.query_memo.amenities.borrow_mut() = Some(Default::default());
             *self.query_memo.housing.borrow_mut() = Some(Default::default());
             *self.query_memo.purchase_price.borrow_mut() = Some(PurchasePriceMemo::default());
-            *self.query_memo.unit_ids.borrow_mut() = Some(Default::default());
             *self.query_memo.worked_backlog.borrow_mut() = Some(Default::default());
             *self.query_memo.production_backlog.borrow_mut() = Some(Default::default());
             *self.query_memo.unit_territory_access.borrow_mut() = Some(Default::default());
-            *self.query_memo.city_ids.borrow_mut() = Some(Default::default());
             *self.query_memo.lux_alloc.borrow_mut() = Some(Default::default());
             *self.query_memo.lux_names.borrow_mut() = Some(Default::default());
             *self.query_memo.housed_works.borrow_mut() = Some(Default::default());
@@ -4199,10 +4419,16 @@ impl Game {
             }
             None => (None, None),
         };
-        let visible_resource = t
-            .resource
-            .as_deref()
-            .filter(|resource| self.resource_visible_to(pid, resource));
+        let unlock_bits = self.player_tech_civic_bits(pid);
+        let visible_resource = t.resource.filter(|&resource| {
+            self.rules
+                .resources
+                .get_interned(resource)
+                .is_some_and(|spec| {
+                    self.unlocked_with_bits(pid, unlock_bits, &spec.tech, &spec.civic)
+                })
+        });
+        let visible_resource_str = visible_resource.map(Name::as_str);
         let visible_resource_stock =
             visible_resource.map(|resource| self.rules.resources[resource].improvement.as_str());
         let water = self.rules.is_water(t);
@@ -4218,17 +4444,18 @@ impl Game {
         // improvement stands, which is the only place the loop asks. The
         // candidate's own term reads the spec the loop already holds; looking
         // the candidate up by its name found that same spec.
-        let replaceable_deposit = t.improvement.as_deref().and_then(|current| {
+        let replaceable_deposit = t.improvement.and_then(|current| {
             let resource = visible_resource?;
             let deposit = &self.rules.resources[resource];
-            let connected_by_current = deposit.improvement == current
+            let resource_str = resource.as_str();
+            let connected_by_current = deposit.improvement == current.as_str()
                 || self
                     .rules
                     .improvements
-                    .get(current)
-                    .is_some_and(|spec| spec.resources.iter().any(|r| r == resource));
+                    .get_interned(current)
+                    .is_some_and(|spec| spec.resources.iter().any(|r| r == resource_str));
             (deposit.class == "strategic" && !connected_by_current)
-                .then_some((resource, deposit.improvement.as_str()))
+                .then_some((resource_str, deposit.improvement.as_str()))
         });
         let connects_strategic = |candidate: &str, spec: &crate::rules::ImprovementSpec| {
             replaceable_deposit.is_some_and(|(resource, deposit_improvement)| {
@@ -4275,258 +4502,258 @@ impl Game {
         let seaside_resort_name = crate::name!("seaside_resort");
         let volcanic_soil_name = crate::name!("volcanic_soil");
         let farm_name = crate::name!("farm");
+        let archaeological_dig_name = crate::name!("archaeological_dig");
+        let shipwreck_excavation_name = crate::name!("shipwreck_excavation");
         let player = &self.players[pid];
         // Whether another Artifact has a slot anywhere in the empire — an
         // empire-wide Great Work assignment, so it is asked once for this
         // tile rather than once per excavation improvement on it.
         let mut artifact_home: Option<bool> = None;
-        for (name, spec) in &self.rules.improvements {
-            if !keep(*name, Some(spec)) || host_refused(name) {
-                continue;
-            }
-            if *name == industry || *name == park {
-                if special_site(*name) {
-                    out.push(*name);
+        with_worked_yield_tables(&self.rules, |tables| {
+            let candidates = if water {
+                &tables.water_improvements
+            } else {
+                &tables.land_improvements
+            };
+            for &(name, spec_idx) in candidates {
+                let spec = self.rules.improvements.value_at(spec_idx).unwrap();
+                if !keep(name, Some(spec)) || host_refused(&name) {
+                    continue;
                 }
-                continue;
-            }
-            // Two of the disqualifiers below need nothing but the spec and
-            // whether the tile is water, and between them they refuse about a
-            // third of the ruleset on any tile: the fifteen kinds no Builder
-            // makes (goody huts, barbarian camps, traps) and the water kinds
-            // on land or the land kinds on water. They are asked first, ahead
-            // of the strategic-deposit, governor and siting reads, which only
-            // ever `continue` too: the order of pure disqualifiers cannot
-            // change the answer, only the work.
-            if spec.unbuildable || water != spec.water {
-                continue;
-            }
-            // Territory and resource-only gates are pure disqualifiers that
-            // eliminate most non-matching improvements before terrain/feature,
-            // unlock, or neighbor scans.
-            if spec.requires_foreign_territory {
-                if foreign_hostile_or_self
-                    || (spec.requires_open_borders
-                        && territory_owner.is_none_or(|owner| !self.has_open_borders(pid, owner)))
+                if name == industry || name == park {
+                    if special_site(name) {
+                        out.push(name);
+                    }
+                    continue;
+                }
+                // Territory and resource-only gates are pure disqualifiers that
+                // eliminate most non-matching improvements before terrain/feature,
+                // unlock, or neighbor scans.
+                if spec.requires_foreign_territory {
+                    if foreign_hostile_or_self
+                        || (spec.requires_open_borders
+                            && territory_owner
+                                .is_none_or(|owner| !self.has_open_borders(pid, owner)))
+                    {
+                        continue;
+                    }
+                } else if let Some(allowed) = may_improve_territory {
+                    if !allowed {
+                        continue;
+                    }
+                } else if !spec.can_build_outside_territory || blocked_outside_site {
+                    continue;
+                }
+                match (visible_resource_str, visible_resource_stock) {
+                    (Some(resource), Some(stock_improvement)) => {
+                        if stock_improvement != name.as_str()
+                            && !spec.resources.iter().any(|candidate| candidate == resource)
+                        {
+                            continue;
+                        }
+                    }
+                    (None, _) if spec.resource_only => continue,
+                    // An undiscovered deposit cannot veto an otherwise legal
+                    // improvement: the player's observed board has no resource
+                    // here and must agree with execution until it is revealed.
+                    _ => {}
+                }
+                // A Builder works on bare ground. The host refuses to build over
+                // another improvement: across 101 live logs (2026-11-10), 98 such
+                // orders failed and 7 worked. Removing one first is a separate
+                // operation, which the agent performs only for a strategic deposit.
+                if t.improvement.is_some() && !connects_strategic(name.as_str(), spec) {
+                    continue;
+                }
+                if (name == fishery_name || name == city_park_name)
+                    && oc.is_none_or(|city| self.governor_effect(pid, city, name) <= 0.0)
                 {
                     continue;
                 }
-            } else if let Some(allowed) = may_improve_territory {
-                if !allowed {
+                // Every disqualifier below is a pure read of this tile, this
+                // improvement and the empire, so the order they are asked in
+                // cannot change the answer, only the work. The tile-local siting
+                // tests refuse most (tile, improvement) pairs outright and run
+                // first; the empire lookups (the unlock state, the city-state
+                // unique-bonus walk) and the six-neighbour scans run only for a
+                // pair that could stand here at all. Before this staging the
+                // neighbour scans ran for every improvement on every tile, and
+                // `grants_city_state_unique_bonus` for every unique improvement
+                // on every tile a Builder considered.
+                let seaside_volcanic =
+                    name == seaside_resort_name && t.feature == Some(volcanic_soil_name);
+                // Civ 6 sites an improvement through any one of three routes —
+                // a valid terrain, a valid feature, or a valid resource. Farms
+                // stand on grassland OR on desert floodplains OR on wheat;
+                // Lumber Mills list no terrain at all, so only their feature
+                // route exists. An improvement listing none of the three is
+                // unrestricted (governor and appeal specials gate elsewhere).
+                let feature_route = t.feature.as_ref().is_some_and(|feature| {
+                    spec.feature.contains(feature)
+                        || (!spec.feature_after_civic.is_empty()
+                            && spec
+                                .feature_after_civic
+                                .get(feature.as_str())
+                                .is_some_and(|civic| player.civics.contains(civic)))
+                });
+                let resource_route = visible_resource_str.is_some_and(|resource| {
+                    visible_resource_stock == Some(name.as_str())
+                        || spec.resources.iter().any(|candidate| candidate == resource)
+                });
+                let unrestricted =
+                    spec.terrain.is_empty() && spec.feature.is_empty() && spec.resources.is_empty();
+                let sited = unrestricted
+                    || spec.terrain.contains(&t.terrain)
+                    || feature_route
+                    || resource_route;
+                // Firaxis evaluates a featured plot through Improvement_ValidFeatures
+                // (or a compatible resource), not through the terrain hidden below it.
+                // Treating the underlying Hills as sufficient offered Mines on Woods;
+                // the live engine refused both attempts in the turn-150 Poland trace.
+                let incompatible_feature = t.feature.is_some() && !feature_route && !resource_route;
+                if t.improvement == Some(name)
+                    || (spec.requires_hills && !t.hills)
+                    || (spec.hills_or_resource && !t.hills && visible_resource.is_none())
+                    || (spec.hills_or_resource_or_feature
+                        && !t.hills
+                        && visible_resource.is_none()
+                        && !feature_route)
+                    || (spec.hills_or_feature && !t.hills && !feature_route)
+                    || incompatible_feature
+                    || (!sited && !seaside_volcanic)
+                {
                     continue;
                 }
-            } else if !spec.can_build_outside_territory || blocked_outside_site {
-                continue;
-            }
-            match (visible_resource, visible_resource_stock) {
-                (Some(resource), Some(stock_improvement)) => {
-                    if stock_improvement != name.as_str()
-                        && !spec.resources.iter().any(|candidate| candidate == resource)
+                if !self.unlocked_with_bits(pid, unlock_bits, &spec.tech, &spec.civic)
+                    || spec.unique_to.as_deref().is_some_and(|owner| {
+                        !self.owns_civ_unique(pid, owner)
+                            && !self.grants_city_state_unique_bonus(pid, owner)
+                    })
+                    || (spec.requires_flat
+                        && t.hills
+                        && !seaside_volcanic
+                        && !(name == farm_name
+                            && self.tree_effect(pid, crate::name!("hill_farms")) > 0.0))
+                    || (spec.removes_feature
+                        && !feature_route
+                        && t.feature
+                            .as_deref()
+                            .is_some_and(|feature| !self.feature_removal_unlocked(pid, feature)))
+                {
+                    continue;
+                }
+                if let Some(minimum) = spec.min_appeal {
+                    let appeal = *cached_appeal.get_or_insert_with(|| self.tile_appeal(pos));
+                    if appeal < minimum {
+                        continue;
+                    }
+                }
+                if name == seaside_resort_name {
+                    let appeal = *cached_appeal.get_or_insert_with(|| self.tile_appeal(pos));
+                    if appeal < 4
+                        || !neighbor_indices
+                            .as_slice()
+                            .iter()
+                            .any(|&idx| self.rules.is_water(&map_tiles[idx as usize]))
                     {
                         continue;
                     }
                 }
-                (None, _) if spec.resource_only => continue,
-                // An undiscovered deposit cannot veto an otherwise legal
-                // improvement: the player's observed board has no resource
-                // here and must agree with execution until it is revealed.
-                _ => {}
-            }
-            // A Builder works on bare ground. The host refuses to build over
-            // another improvement: across 101 live logs (2026-11-10), 98 such
-            // orders failed and 7 worked. Removing one first is a separate
-            // operation, which the agent performs only for a strategic deposit.
-            if t.improvement.is_some() && !connects_strategic(name.as_str(), spec) {
-                continue;
-            }
-            if (*name == fishery_name || *name == city_park_name)
-                && oc.is_none_or(|city| self.governor_effect(pid, city, name) <= 0.0)
-            {
-                continue;
-            }
-            // Every disqualifier below is a pure read of this tile, this
-            // improvement and the empire, so the order they are asked in
-            // cannot change the answer, only the work. The tile-local siting
-            // tests refuse most (tile, improvement) pairs outright and run
-            // first; the empire lookups (the unlock state, the city-state
-            // unique-bonus walk) and the six-neighbour scans run only for a
-            // pair that could stand here at all. Before this staging the
-            // neighbour scans ran for every improvement on every tile, and
-            // `grants_city_state_unique_bonus` for every unique improvement
-            // on every tile a Builder considered.
-            let seaside_volcanic =
-                *name == seaside_resort_name && t.feature == Some(volcanic_soil_name);
-            // Civ 6 sites an improvement through any one of three routes —
-            // a valid terrain, a valid feature, or a valid resource. Farms
-            // stand on grassland OR on desert floodplains OR on wheat;
-            // Lumber Mills list no terrain at all, so only their feature
-            // route exists. An improvement listing none of the three is
-            // unrestricted (governor and appeal specials gate elsewhere).
-            let feature_route = t.feature.as_ref().is_some_and(|feature| {
-                spec.feature.contains(feature)
-                    || (!spec.feature_after_civic.is_empty()
-                        && spec
-                            .feature_after_civic
-                            .get(feature.as_str())
-                            .is_some_and(|civic| player.civics.contains(civic)))
-            });
-            let resource_route = visible_resource.is_some_and(|resource| {
-                visible_resource_stock == Some(name.as_str())
-                    || spec.resources.iter().any(|candidate| candidate == resource)
-            });
-            let unrestricted =
-                spec.terrain.is_empty() && spec.feature.is_empty() && spec.resources.is_empty();
-            let sited = unrestricted
-                || spec.terrain.contains(&t.terrain)
-                || feature_route
-                || resource_route;
-            // Firaxis evaluates a featured plot through Improvement_ValidFeatures
-            // (or a compatible resource), not through the terrain hidden below it.
-            // Treating the underlying Hills as sufficient offered Mines on Woods;
-            // the live engine refused both attempts in the turn-150 Poland trace.
-            let incompatible_feature = t.feature.is_some() && !feature_route && !resource_route;
-            if t.improvement == Some(*name)
-                || (spec.requires_hills && !t.hills)
-                || (spec.hills_or_resource && !t.hills && visible_resource.is_none())
-                || (spec.hills_or_resource_or_feature
-                    && !t.hills
-                    && visible_resource.is_none()
-                    && !feature_route)
-                || (spec.hills_or_feature && !t.hills && !feature_route)
-                || incompatible_feature
-                || (!sited && !seaside_volcanic)
-            {
-                continue;
-            }
-            if !self.unlocked(pid, &spec.tech, &spec.civic)
-                || spec.unique_to.as_deref().is_some_and(|owner| {
-                    !self.owns_civ_unique(pid, owner)
-                        && !self.grants_city_state_unique_bonus(pid, owner)
-                })
-                || (spec.requires_flat
-                    && t.hills
-                    && !seaside_volcanic
-                    && !(*name == farm_name
-                        && self.tree_effect(pid, crate::name!("hill_farms")) > 0.0))
-                || (spec.removes_feature
-                    && !feature_route
-                    && t.feature
-                        .as_deref()
-                        .is_some_and(|feature| !self.feature_removal_unlocked(pid, feature)))
-            {
-                continue;
-            }
-            if let Some(minimum) = spec.min_appeal {
-                let appeal = *cached_appeal.get_or_insert_with(|| self.tile_appeal(pos));
-                if appeal < minimum {
-                    continue;
-                }
-            }
-            if *name == seaside_resort_name {
-                let appeal = *cached_appeal.get_or_insert_with(|| self.tile_appeal(pos));
-                if appeal < 4
-                    || !neighbor_indices
+                if !spec.same_adjacent_valid
+                    && neighbor_indices
                         .as_slice()
                         .iter()
-                        .any(|&idx| self.rules.is_water(&map_tiles[idx as usize]))
+                        .any(|&idx| map_tiles[idx as usize].improvement == Some(name))
                 {
                     continue;
                 }
-            }
-            if !spec.same_adjacent_valid
-                && neighbor_indices
-                    .as_slice()
-                    .iter()
-                    .any(|&idx| map_tiles[idx as usize].improvement == Some(*name))
-            {
-                continue;
-            }
-            if !spec.requires_adjacent_resource_classes.is_empty()
-                && !neighbor_indices.as_slice().iter().any(|&idx| {
-                    map_tiles[idx as usize]
-                        .resource
-                        .as_ref()
-                        .filter(|resource| self.resource_visible_to(pid, resource))
-                        .and_then(|resource| self.rules.resources.get_interned(*resource))
-                        .is_some_and(|resource| {
-                            spec.requires_adjacent_resource_classes
-                                .iter()
-                                .any(|class| class == &resource.class)
-                        })
-                })
-            {
-                continue;
-            }
-            if spec.requires_adjacent_passable_land > 0
-                && neighbor_indices
-                    .as_slice()
-                    .iter()
-                    .filter(|&&idx| {
-                        let tile = &map_tiles[idx as usize];
-                        !self.rules.is_water(tile) && self.rules.is_passable(tile)
-                    })
-                    .count()
-                    < spec.requires_adjacent_passable_land
-            {
-                continue;
-            }
-            if spec.requires_adjacent_water_resource
-                && !neighbor_indices.as_slice().iter().any(|&idx| {
-                    let tile = &map_tiles[idx as usize];
-                    self.rules.is_water(tile)
-                        && tile
+                if !spec.requires_adjacent_resource_classes.is_empty()
+                    && !neighbor_indices.as_slice().iter().any(|&idx| {
+                        map_tiles[idx as usize]
                             .resource
-                            .as_deref()
-                            .is_some_and(|resource| self.resource_visible_to(pid, resource))
-                })
-            {
-                continue;
-            }
-            if !spec.forbids_adjacent_features.is_empty()
-                && neighbor_indices.as_slice().iter().any(|&idx| {
-                    map_tiles[idx as usize]
-                        .feature
-                        .is_some_and(|feature| spec.forbids_adjacent_features.contains(&feature))
-                })
-            {
-                continue;
-            }
-            if spec.one_per_city
-                && oc.is_none_or(|city| {
-                    self.cities[&city]
-                        .owned_tiles
+                            .as_ref()
+                            .filter(|resource| self.resource_visible_to(pid, resource))
+                            .and_then(|resource| self.rules.resources.get_interned(*resource))
+                            .is_some_and(|resource| {
+                                spec.requires_adjacent_resource_classes
+                                    .iter()
+                                    .any(|class| class == &resource.class)
+                            })
+                    })
+                {
+                    continue;
+                }
+                if spec.requires_adjacent_passable_land > 0
+                    && neighbor_indices
+                        .as_slice()
                         .iter()
-                        .any(|position| self.map.tiles[position].improvement == Some(*name))
-                })
-            {
-                continue;
+                        .filter(|&&idx| {
+                            let tile = &map_tiles[idx as usize];
+                            !self.rules.is_water(tile) && self.rules.is_passable(tile)
+                        })
+                        .count()
+                        < spec.requires_adjacent_passable_land
+                {
+                    continue;
+                }
+                if spec.requires_adjacent_water_resource
+                    && !neighbor_indices.as_slice().iter().any(|&idx| {
+                        let tile = &map_tiles[idx as usize];
+                        self.rules.is_water(tile)
+                            && tile
+                                .resource
+                                .is_some_and(|resource| self.resource_visible_to(pid, resource))
+                    })
+                {
+                    continue;
+                }
+                if !spec.forbids_adjacent_features.is_empty()
+                    && neighbor_indices.as_slice().iter().any(|&idx| {
+                        map_tiles[idx as usize].feature.is_some_and(|feature| {
+                            spec.forbids_adjacent_features.contains(&feature)
+                        })
+                    })
+                {
+                    continue;
+                }
+                if spec.one_per_city
+                    && oc.is_none_or(|city| {
+                        self.cities[&city]
+                            .owned_tiles
+                            .iter()
+                            .any(|position| self.map.tiles[position].improvement == Some(name))
+                    })
+                {
+                    continue;
+                }
+                // Unique replacements suppress their base improvement for that civ.
+                if tables.improvement_has_replacement[spec_idx]
+                    && tables
+                        .improvement_replacements
+                        .iter()
+                        .any(|(target_idx, owner)| {
+                            *target_idx == spec_idx && self.owns_civ_unique(pid, owner)
+                        })
+                {
+                    continue;
+                }
+                // Whether the empire has a slot for another Artifact is asked
+                // last, of a tile a dig could stand on. It assigns every Great
+                // Work the player owns across every slot it has, twice, and asked
+                // before the siting tests it ran for every bare tile a Builder
+                // considered (0.7% of a late site game). It is a pure read like
+                // the rest, so where it stands changes only the work.
+                if (name == archaeological_dig_name || name == shipwreck_excavation_name)
+                    && !*artifact_home.get_or_insert_with(|| {
+                        self.can_house_additional_great_work(pid, "artifact")
+                    })
+                {
+                    continue;
+                }
+                out.push(name);
             }
-            // Unique replacements suppress their base improvement for that civ.
-            if self.rules.improvements.values().any(|candidate| {
-                candidate.replaces == Some(*name)
-                    && candidate
-                        .unique_to
-                        .as_deref()
-                        .is_some_and(|owner| self.owns_civ_unique(pid, owner))
-            }) {
-                continue;
-            }
-            // Whether the empire has a slot for another Artifact is asked
-            // last, of a tile a dig could stand on. It assigns every Great
-            // Work the player owns across every slot it has, twice, and asked
-            // before the siting tests it ran for every bare tile a Builder
-            // considered (0.7% of a late site game). It is a pure read like
-            // the rest, so where it stands changes only the work.
-            if (*name == crate::name!("archaeological_dig")
-                || *name == crate::name!("shipwreck_excavation"))
-                && !*artifact_home
-                    .get_or_insert_with(|| self.can_house_additional_great_work(pid, "artifact"))
-            {
-                continue;
-            }
-            out.push(*name);
-        }
-        out.sort();
+        });
+        debug_assert!(out.windows(2).all(|w| w[0] <= w[1]));
         out
     }
 
