@@ -23,6 +23,54 @@ use crate::Pos;
 /// Sentinel start index in [`PlotAdjacencies::slots`] for an uncached plot.
 const PLOT_UNSET: u32 = u32::MAX;
 
+/// Pre-decoded placement rule for one adjacency-bearing district in a
+/// settlement scan, avoiding per-plot `rules.districts` lookups and string
+/// matching inside [`Game::settlement_plot_adjacencies_indexed`].
+#[derive(Clone, Copy)]
+enum SettlementPlacement {
+    CoastOrWaterPark,
+    FlatLand,
+    Hills,
+    HillsAdjacentCity,
+    NotAdjacentCity,
+    Forest,
+    VietnamFeature,
+    Never,
+    Land,
+    WaterMatch(bool),
+}
+
+impl SettlementPlacement {
+    fn of(spec: &crate::rules::DistrictSpec) -> Self {
+        match spec.placement.as_str() {
+            "coast" | "water_park" => Self::CoastOrWaterPark,
+            "flat_land" => Self::FlatLand,
+            "hills" => Self::Hills,
+            "hills_adjacent_city" => Self::HillsAdjacentCity,
+            "not_adjacent_city" => Self::NotAdjacentCity,
+            "forest" => Self::Forest,
+            "vietnam_feature" => Self::VietnamFeature,
+            "aqueduct" | "dam" | "canal" => Self::Never,
+            "land" | "" => {
+                if spec.water {
+                    Self::Never
+                } else {
+                    Self::Land
+                }
+            }
+            _ => Self::WaterMatch(spec.water),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct PlannableDistrict {
+    district: Name,
+    family: Name,
+    placement: SettlementPlacement,
+    specialty: bool,
+}
+
 /// District adjacency one settlement scan has already priced, by plot and
 /// district. See [`Game::settlement_adjacency_summary_from_positions`].
 /// What one plot of a settlement scan pays: each placeable district's index
@@ -38,18 +86,18 @@ const PLOT_UNSET: u32 = u32::MAX;
 pub(crate) struct PlotAdjacencies {
     pid: Option<usize>,
     vietnam: bool,
-    districts: Vec<(Name, Name)>,
+    gaul: bool,
+    districts: Vec<PlannableDistrict>,
     bests: Vec<(f64, Yields)>,
     centers_seen: u32,
     /// Flat range `(start, len)` into `entries` indexed by `TileGrid::index_of`.
     /// Allocated lazily on the second center of a scan.
     slots: Vec<(u32, u32)>,
-    /// Non-adjacent plots cached during the first center before `slots` exists.
-    first_center: Vec<(Pos, u32, u32)>,
+    /// Non-adjacent plots cached during the first center before `slots` exists,
+    /// keyed directly by tile index.
+    first_center: Vec<(usize, u32, u32)>,
     /// Flat packed adjacency entries across all cached plots.
     entries: Vec<(usize, Yields)>,
-    /// Fallback for positions outside `TileGrid::index_of`.
-    off_grid: crate::fast_map::FastMap<Pos, (u32, u32)>,
     #[cfg(test)]
     cached_plots: usize,
 }
@@ -59,11 +107,21 @@ impl PlotAdjacencies {
         let tile_count = game.map.tiles.len();
         if self.pid != Some(pid) || (!self.slots.is_empty() && self.slots.len() != tile_count) {
             self.pid = Some(pid);
-            self.vietnam = game.players[pid].civ == "Vietnam";
+            let civ = game.players[pid].civ.as_str();
+            self.vietnam = civ == "Vietnam";
+            self.gaul = civ == "Gaul";
             self.districts = game
                 .plannable_districts(pid, true)
                 .into_iter()
-                .map(|district| (district, game.district_family(district)))
+                .map(|district| {
+                    let spec = &game.rules.districts[district];
+                    PlannableDistrict {
+                        district,
+                        family: game.district_family(district),
+                        placement: SettlementPlacement::of(spec),
+                        specialty: spec.specialty,
+                    }
+                })
                 .collect();
             self.bests
                 .resize(self.districts.len(), (0.0, Yields::default()));
@@ -71,20 +129,14 @@ impl PlotAdjacencies {
             self.slots.clear();
             self.first_center.clear();
             self.entries.clear();
-            self.off_grid.clear();
             #[cfg(test)]
             {
                 self.cached_plots = 0;
             }
         } else if self.centers_seen == 1 && self.slots.is_empty() {
             self.slots.resize(tile_count, (PLOT_UNSET, 0));
-            for (pos, start, len) in self.first_center.drain(..) {
-                match game.map.tiles.index_of(pos) {
-                    Some(index) => self.slots[index] = (start, len),
-                    None => {
-                        self.off_grid.insert(pos, (start, len));
-                    }
-                }
+            for (index, start, len) in self.first_center.drain(..) {
+                self.slots[index] = (start, len);
             }
         }
         self.centers_seen = self.centers_seen.saturating_add(1);
@@ -281,17 +333,28 @@ impl Game {
         };
         plots.prepare(self, pid);
         let vietnam = plots.vietnam;
+        let gaul = plots.gaul;
         let use_slots = !plots.slots.is_empty();
+        let tiles = self.map.tiles.values().as_slice();
+        let center_idx = self.map.tiles.index_of(center).map(|idx| idx as u32);
         for pos in positions.iter().copied().filter(|pos| *pos != center) {
-            let candidate_neighbors = self.nbrs(pos);
-            if candidate_neighbors.contains(&center) {
-                self.settlement_plot_adjacencies(
+            let Some(tile_idx) = self.map.tiles.index_of(pos) else {
+                continue;
+            };
+            let neighbor_indices = self.map.neighbor_indices(tile_idx);
+            let adjacent_center = match center_idx {
+                Some(ci) => neighbor_indices.as_slice().contains(&ci),
+                None => self.nbrs(pos).contains(&center),
+            };
+            if adjacent_center {
+                self.settlement_plot_adjacencies_indexed(
                     pid,
                     vietnam,
-                    pos,
-                    center,
+                    gaul,
+                    &tiles[tile_idx],
+                    &neighbor_indices,
+                    tiles,
                     true,
-                    &candidate_neighbors,
                     &plots.districts,
                     &assume,
                     &mut |index, yields| {
@@ -304,78 +367,53 @@ impl Game {
                 continue;
             }
             let range = if use_slots {
-                match self.map.tiles.index_of(pos) {
-                    Some(tile_idx) => {
-                        let entry = plots.slots[tile_idx];
-                        if entry.0 != PLOT_UNSET {
-                            entry
-                        } else {
-                            let start = plots.entries.len() as u32;
-                            self.settlement_plot_adjacencies(
-                                pid,
-                                vietnam,
-                                pos,
-                                center,
-                                false,
-                                &candidate_neighbors,
-                                &plots.districts,
-                                &assume,
-                                &mut |index, yields| plots.entries.push((index, yields)),
-                            );
-                            let len = plots.entries.len() as u32 - start;
-                            plots.slots[tile_idx] = (start, len);
-                            #[cfg(test)]
-                            {
-                                plots.cached_plots += 1;
-                            }
-                            (start, len)
-                        }
+                let entry = plots.slots[tile_idx];
+                if entry.0 != PLOT_UNSET {
+                    entry
+                } else {
+                    let start = plots.entries.len() as u32;
+                    self.settlement_plot_adjacencies_indexed(
+                        pid,
+                        vietnam,
+                        gaul,
+                        &tiles[tile_idx],
+                        &neighbor_indices,
+                        tiles,
+                        false,
+                        &plots.districts,
+                        &assume,
+                        &mut |index, yields| plots.entries.push((index, yields)),
+                    );
+                    let len = plots.entries.len() as u32 - start;
+                    plots.slots[tile_idx] = (start, len);
+                    #[cfg(test)]
+                    {
+                        plots.cached_plots += 1;
                     }
-                    None => {
-                        if let Some(&entry) = plots.off_grid.get(&pos) {
-                            entry
-                        } else {
-                            let start = plots.entries.len() as u32;
-                            self.settlement_plot_adjacencies(
-                                pid,
-                                vietnam,
-                                pos,
-                                center,
-                                false,
-                                &candidate_neighbors,
-                                &plots.districts,
-                                &assume,
-                                &mut |index, yields| plots.entries.push((index, yields)),
-                            );
-                            let len = plots.entries.len() as u32 - start;
-                            plots.off_grid.insert(pos, (start, len));
-                            #[cfg(test)]
-                            {
-                                plots.cached_plots += 1;
-                            }
-                            (start, len)
-                        }
-                    }
+                    (start, len)
                 }
-            } else if let Some(&(_, start, len)) =
-                plots.first_center.iter().find(|(p, _, _)| *p == pos)
+            } else if let Some(&(_, start, len)) = plots
+                .first_center
+                .iter()
+                .find(|(idx, _, _)| *idx == tile_idx)
             {
                 (start, len)
             } else {
                 let start = plots.entries.len() as u32;
-                self.settlement_plot_adjacencies(
+                self.settlement_plot_adjacencies_indexed(
                     pid,
                     vietnam,
-                    pos,
-                    center,
+                    gaul,
+                    &tiles[tile_idx],
+                    &neighbor_indices,
+                    tiles,
                     false,
-                    &candidate_neighbors,
                     &plots.districts,
                     &assume,
                     &mut |index, yields| plots.entries.push((index, yields)),
                 );
                 let len = plots.entries.len() as u32 - start;
-                plots.first_center.push((pos, start, len));
+                plots.first_center.push((tile_idx, start, len));
                 #[cfg(test)]
                 {
                     plots.cached_plots += 1;
@@ -398,91 +436,134 @@ impl Game {
         summary
     }
 
-    /// Every district of `districts` that fits at `pos` for a city at
-    /// `center`, with the adjacency it would pay there, in list order.
-    /// `pos` reaches `center` only through `neighbors`: a plot that does not
-    /// neighbour the center gets the same answer for every center of a scan.
+    /// Every district of `districts` that fits at `tile` for a city at
+    /// `assume.city_center`, with the adjacency it would pay there, in list
+    /// order. Uses precomputed `neighbor_indices` directly against `tiles`
+    /// without constructing axial `Neighbors` or calling `map.get`.
     #[allow(clippy::too_many_arguments)]
-    fn settlement_plot_adjacencies(
+    fn settlement_plot_adjacencies_indexed(
         &self,
         pid: usize,
         vietnam: bool,
-        pos: Pos,
-        _center: Pos,
+        gaul: bool,
+        tile: &crate::world::Tile,
+        neighbor_indices: &crate::world::NeighborIndices,
+        tiles: &[crate::world::Tile],
         adjacent_center: bool,
-        neighbors: &crate::hex::Neighbors,
-        districts: &[(Name, Name)],
+        districts: &[PlannableDistrict],
         assume: &PlanAssumption,
         visit: &mut impl FnMut(usize, Yields),
     ) {
-        let Some(tile) = self.map.get(pos) else {
-            return;
-        };
         if !self.tile_could_hold_a_district(tile) {
             return;
         }
+        let nslice = neighbor_indices.as_slice();
         let mut neighbor_tiles = [None; 6];
-        for (index, neighbor) in neighbors.iter().copied().enumerate() {
-            neighbor_tiles[index] = self.map.get(neighbor);
+        for (index, &ni) in nslice.iter().enumerate() {
+            neighbor_tiles[index] = Some(&tiles[ni as usize]);
         }
-        let districts_nearby = self.neighbor_districts(Some(pid), &neighbor_tiles, Some(assume));
         let is_water = self.rules.is_water(tile);
         let vietnam_feature =
             matches!(tile.feature.as_deref(), Some("forest" | "jungle" | "marsh"));
         let has_adjacent_land = is_water
-            && neighbor_tiles
+            && nslice
                 .iter()
-                .flatten()
-                .any(|neighbor| !self.rules.is_water(neighbor));
+                .any(|&ni| !self.rules.is_water(&tiles[ni as usize]));
         let mut has_adjacent_city: Option<bool> = None;
-        for (index, (district, family)) in districts.iter().copied().enumerate() {
-            let spec = &self.rules.districts[district];
-            if vietnam && spec.specialty && !vietnam_feature {
+        let mut districts_nearby: Option<NeighborDistricts> = None;
+        for (index, entry) in districts.iter().copied().enumerate() {
+            if vietnam && entry.specialty && !vietnam_feature {
                 continue;
             }
-            let fits = match spec.placement.as_str() {
-                "coast" | "water_park" => {
+            let fits = match entry.placement {
+                SettlementPlacement::CoastOrWaterPark => {
                     is_water
                         && matches!(tile.terrain.as_str(), "coast" | "lake")
                         && tile.feature.as_deref() != Some("reef")
                         && has_adjacent_land
                 }
-                "flat_land" => !is_water && !tile.hills,
-                "hills" => !is_water && tile.hills,
-                "hills_adjacent_city" => !is_water && tile.hills && adjacent_center,
-                "not_adjacent_city" => {
+                SettlementPlacement::FlatLand => !is_water && !tile.hills,
+                SettlementPlacement::Hills => !is_water && tile.hills,
+                SettlementPlacement::HillsAdjacentCity => {
+                    !is_water && tile.hills && adjacent_center
+                }
+                SettlementPlacement::NotAdjacentCity => {
                     !is_water
                         && !adjacent_center
                         && !*has_adjacent_city.get_or_insert_with(|| {
-                            neighbors
+                            nslice
                                 .iter()
-                                .any(|neighbor| self.city_at(*neighbor).is_some())
+                                .any(|&ni| self.city_by_pos.get_index(ni as usize).is_some())
                         })
                 }
-                "forest" => {
+                SettlementPlacement::Forest => {
                     !is_water && matches!(tile.feature.as_deref(), Some("forest" | "jungle"))
                 }
-                "vietnam_feature" => !is_water && vietnam_feature,
-                "aqueduct" | "dam" | "canal" => false,
-                "land" | "" => !is_water && !spec.water,
-                _ => is_water == spec.water,
+                SettlementPlacement::VietnamFeature => !is_water && vietnam_feature,
+                SettlementPlacement::Never => false,
+                SettlementPlacement::Land => !is_water,
+                SettlementPlacement::WaterMatch(water) => is_water == water,
             };
             if !fits {
                 continue;
             }
+            let nearby = *districts_nearby.get_or_insert_with(|| {
+                self.neighbor_districts_indexed(pid, gaul, nslice, tiles, assume)
+            });
             visit(
                 index,
                 self.district_adjacency_with_neighbors(
-                    district,
-                    pos,
+                    entry.district,
+                    tile.pos,
                     Some(assume),
                     None,
-                    family,
+                    entry.family,
                     &neighbor_tiles,
-                    Some(districts_nearby),
+                    Some(nearby),
                 ),
             );
         }
+    }
+
+    fn neighbor_districts_indexed(
+        &self,
+        pid: usize,
+        gaul: bool,
+        neighbor_indices: &[u32],
+        tiles: &[crate::world::Tile],
+        assume: &PlanAssumption,
+    ) -> NeighborDistricts {
+        let mut nearby = NeighborDistricts::default();
+        for &ni in neighbor_indices {
+            let ni = ni as usize;
+            let tile = &tiles[ni];
+            let named = (tile.district.is_some() && !tile.pillaged)
+                || (assume.foundations && tile.district_foundation.is_some());
+            nearby.has_named |= named;
+            if gaul {
+                continue;
+            }
+            if assume.treats_as_city_center(tile.pos) {
+                nearby.general += 1;
+                continue;
+            }
+            let city = if named {
+                tile.owner_city
+            } else {
+                let Some(center) = self.city_by_pos.get_index(ni) else {
+                    continue;
+                };
+                Some(center)
+            };
+            if city
+                .and_then(|cid| self.cities.get(&cid))
+                .is_some_and(|other| other.owner != pid)
+            {
+                continue;
+            }
+            nearby.general += 1;
+        }
+        nearby
     }
 
     /// Count the same six tiles for settlement, planned sites and live
