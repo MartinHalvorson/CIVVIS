@@ -294,7 +294,10 @@ fn religious_units_scale_per_copy_and_round_down_to_five() {
     game.game_speed = GameSpeed::Online;
     game.players[0].counters.remove("trained:apostle");
     game.players[0].faith = 500.0;
-    assert_eq!(game.unit_purchase_cost(0, city, "apostle", "faith"), Some(200.0));
+    assert_eq!(
+        game.unit_purchase_cost(0, city, "apostle", "faith"),
+        Some(200.0)
+    );
     game.apply(
         0,
         &Action::Buy {
@@ -306,7 +309,10 @@ fn religious_units_scale_per_copy_and_round_down_to_five() {
     )
     .expect("first apostle purchase");
     assert_eq!(game.players[0].faith, 300.0);
-    assert_eq!(game.unit_purchase_cost(0, city, "apostle", "faith"), Some(210.0));
+    assert_eq!(
+        game.unit_purchase_cost(0, city, "apostle", "faith"),
+        Some(210.0)
+    );
     game.apply(
         0,
         &Action::Buy {
@@ -318,7 +324,10 @@ fn religious_units_scale_per_copy_and_round_down_to_five() {
     )
     .expect("second apostle purchase");
     assert_eq!(game.players[0].faith, 90.0);
-    assert_eq!(game.unit_purchase_cost(0, city, "apostle", "faith"), Some(230.0));
+    assert_eq!(
+        game.unit_purchase_cost(0, city, "apostle", "faith"),
+        Some(230.0)
+    );
 }
 
 #[test]
@@ -344,10 +353,22 @@ fn holy_order_discounts_only_missionaries_and_apostles() {
     game.game_speed = GameSpeed::Online;
 
     // Missionary: floor(75 * 0.5) = 37 -> 37 * 2 * 0.70 = 51.8 -> 50.
-    assert_eq!(game.unit_purchase_cost(0, city, "missionary", "faith"), Some(50.0));
+    assert_eq!(
+        game.unit_purchase_cost(0, city, "missionary", "faith"),
+        Some(50.0)
+    );
     // Apostle: floor(200 * 0.5) = 100 -> 100 * 2 * 0.70 = 140 -> 140.
-    assert_eq!(game.unit_purchase_cost(0, city, "apostle", "faith"), Some(140.0));
+    assert_eq!(
+        game.unit_purchase_cost(0, city, "apostle", "faith"),
+        Some(140.0)
+    );
     // Inquisitor and Guru are unaffected by Holy Order.
-    assert_eq!(game.unit_purchase_cost(0, city, "inquisitor", "faith"), Some(70.0));
-    assert_eq!(game.unit_purchase_cost(0, city, "guru", "faith"), Some(120.0));
+    assert_eq!(
+        game.unit_purchase_cost(0, city, "inquisitor", "faith"),
+        Some(70.0)
+    );
+    assert_eq!(
+        game.unit_purchase_cost(0, city, "guru", "faith"),
+        Some(120.0)
+    );
 }
