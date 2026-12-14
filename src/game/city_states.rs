@@ -438,12 +438,11 @@ impl Game {
         let held = &self.query_memo.city_state_names;
         let names = match held.get() {
             Some(names) => names,
-            // Outside a memo scope, use the epoch-keyed bloom mask so
-            // `city_state_names` keeps its memo-scoped lifecycle while avoiding
-            // repeated linear scans over all seats.
-            None if self.query_memo.yields.borrow().is_none() => {
+            None => {
+                // Always reuse the epoch-validated bloom mask across memo scopes
+                // while keeping `city_state_names` populated inside a memo.
                 let epoch = self.players.epoch_beyond_sight();
-                match self.query_memo.city_state_names_stable.get() {
+                let bits = match self.query_memo.city_state_names_stable.get() {
                     Some((held_epoch, bits)) if held_epoch == epoch => bits,
                     _ => {
                         let bits = self
@@ -456,16 +455,11 @@ impl Game {
                             .set(Some((epoch, bits)));
                         bits
                     }
+                };
+                if self.query_memo.yields.borrow().is_some() {
+                    held.set(Some(bits));
                 }
-            }
-            None => {
-                let names = self
-                    .players
-                    .iter()
-                    .filter(|seat| seat.alive && seat.is_minor && !seat.is_barbarian)
-                    .fold(0, |bits, seat| bits | mask(&seat.civ));
-                held.set(Some(names));
-                names
+                bits
             }
         };
         let bits = mask(name);
@@ -484,14 +478,21 @@ impl Game {
         // scanning the city-state roster table or Congress resolutions: even
         // when a named city-state is in the game, most seats are not its
         // Suzerain.
+        let Some(player) = self.players.get(pid) else {
+            return false;
+        };
+        let has_alliances = !player.alliances.is_empty();
+        if !has_alliances
+            && (player.is_minor
+                || !player.alive
+                || (player.envoys.is_empty() && player.governor_roster.is_empty()))
+        {
+            return false;
+        }
         let mut economic_partner: Option<Option<usize>> = None;
-        let has_alliances = self
-            .players
-            .get(pid)
-            .is_some_and(|player| !player.alliances.is_empty());
         let mut suzerain_matched = false;
         for minor in &self.players {
-            if !minor.alive || !minor.is_minor || minor.is_barbarian || minor.civ != city_state {
+            if !minor.is_minor || !minor.alive || minor.is_barbarian || minor.civ != city_state {
                 continue;
             }
             let suzerain = self.suzerain_of(minor.id);
