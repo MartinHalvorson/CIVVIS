@@ -25258,6 +25258,7 @@ function drawPlanetUnitFlag(unit, x, y, r, outline) {
   return style;
 }
 function drawPlanetCityStamp() { return false; }
+function drawPlanetMiniCityStamp() { return false; }
 function drawPlanetMap() {
   cityPlateBoxes = [];
   if (!planetMap()) { planetGpuHide(); return false; }
@@ -27284,7 +27285,7 @@ function paintMiniViewportFootprint(points, clip = null) {
   }
   miniViewportPath(points);
   mx2.fillStyle = "rgba(255, 223, 133, .18)"; mx2.fill();
-  mx2.lineJoin = "round"; mx2.shadowColor = "rgba(0,0,0,.78)"; mx2.shadowBlur = 2;
+  mx2.lineJoin = "round"; mx2.shadowColor = "rgba(0,0,0,.78)"; mx2.shadowBlur = typeof leanEffects === "function" && leanEffects() ? 0 : 2;
   mx2.strokeStyle = "rgba(8,14,17,.88)"; mx2.lineWidth = 2.4; mx2.stroke();
   mx2.shadowBlur = 0; mx2.strokeStyle = "#ffe4a2"; mx2.lineWidth = 1.35; mx2.stroke();
   mx2.restore();
@@ -27430,7 +27431,7 @@ function drawPlanetMini() {
   // the active chart or globe rather than allowed to spill past the frame.
   mx2.save();
   planetMiniClipPath(projection); mx2.clip();
-  mx2.lineJoin = "round";
+  mx2.lineJoin = (typeof leanEffects === "function" && leanEffects()) ? "miter" : "round";
   for (const [packed, cells] of batches) {
     const style = `rgb(${packed >> 16 & 255},${packed >> 8 & 255},${packed & 255})`;
     mx2.fillStyle = style; mx2.strokeStyle = style; mx2.lineWidth = 1;
@@ -27457,9 +27458,12 @@ function drawPlanetMini() {
     if (!center || !planetMiniContains(center, projection, cityRadius)) continue;
     const [x, y] = center;
     mx2.globalAlpha = cityState ? MAP_CIV_HIERARCHY.cityStateMarker : 1;
-    drawCityIcon(mx2, x, y, cityRadius, cityBannerColor(city.owner),
-                 cityState ? "#0b0e13" : "#f8edca", cityState,
-                 Boolean(city.is_capital));
+    if (!drawPlanetMiniCityStamp(mx2, x, y, cityRadius, cityBannerColor(city.owner),
+                                 cityState ? "#0b0e13" : "#f8edca", cityState,
+                                 Boolean(city.is_capital)))
+      drawCityIcon(mx2, x, y, cityRadius, cityBannerColor(city.owner),
+                   cityState ? "#0b0e13" : "#f8edca", cityState,
+                   Boolean(city.is_capital));
     mx2.globalAlpha = 1;
   }
   // Detonations use the same flash and ring vocabulary as the flat minimap.
