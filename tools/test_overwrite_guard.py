@@ -489,6 +489,110 @@ GIT = tuple(int(n) for n in re.findall(r"\d+", subprocess.run(
 NEEDS_2_45 = unittest.skipIf(GIT < (2, 45), "needs git 2.45 (GIT_NO_LAZY_FETCH)")
 
 
+class AClonesCutHistoryTests(unittest.TestCase):
+    """A clone cut at a commit from this week reads every older line as that
+    commit's. `server` has a month-old file, a young pull request that wrote
+    thirty lines of another, and a young tip that wrote neither."""
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory(prefix="civvis-guard-cut-")
+        self.addCleanup(self.dir.cleanup)
+        root = pathlib.Path(self.dir.name)
+        self.server = root / "server"
+        self.server.mkdir()
+        run(self.server, "init", "-q", "-b", "main")
+        run(self.server, "config", "user.email", "guard@test")
+        run(self.server, "config", "user.name", "guard")
+        (self.server / "engine.txt").write_text(
+            "\n".join(f"engine line {i}" for i in range(60)) + "\n")
+        run(self.server, "add", "engine.txt")
+        run(self.server, "commit", "-q", "-m", "Ancient foundation", date=OLD)
+        (self.server / "panel.txt").write_text(
+            "\n".join(f"lens panel line {i}" for i in range(30)) + "\n")
+        run(self.server, "add", "panel.txt")
+        run(self.server, "commit", "-q", "-m", "Add the lens panel (#1109)", date=YOUNG)
+        self.panel = run(self.server, "rev-parse", "HEAD")
+        (self.server / "notes.txt").write_text("a note\n")
+        run(self.server, "add", "notes.txt")
+        run(self.server, "commit", "-q", "-m", "Add a note (#1200)", date=NOW - 3600)
+        self.tip = run(self.server, "rev-parse", "HEAD")
+
+    def clone(self, name: str, *how: str) -> pathlib.Path:
+        clone = pathlib.Path(self.dir.name) / name
+        subprocess.run(["git", "clone", "-q", *how, f"file://{self.server}", str(clone)],
+                       check=True, capture_output=True)
+        run(clone, "config", "user.email", "guard@test")
+        run(clone, "config", "user.name", "guard")
+        return clone
+
+    def verdict(self, clone: pathlib.Path, delete: str, keep: int = 0):
+        """The guard's answer to a branch of `clone` that cuts `delete` to
+        its first `keep` lines."""
+        lines = (clone / delete).read_text().splitlines()
+        (clone / delete).write_text("".join(f"{line}\n" for line in lines[:keep]))
+        run(clone, "commit", "-q", "-am", f"Cut {delete}", date=NOW)
+        out, err = io.StringIO(), io.StringIO()
+        with inside(clone), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            victims = overwrite_guard.young_victims(self.tip, "HEAD", NOW)
+            code = overwrite_guard.main(["--base", self.tip, "--head", "HEAD", "--now", str(NOW)])
+        return victims, code, out.getvalue(), err.getvalue()
+
+    def test_old_lines_are_not_blamed_on_the_commit_the_clone_is_cut_at(self):
+        clone = self.clone("cut", "--depth", "1")
+        self.assertEqual(overwrite_guard.git("-C", str(clone), "rev-parse",
+                                             "--is-shallow-repository").strip(), "true")
+        victims, code, out, err = self.verdict(clone, "engine.txt")
+        # Sixty lines a month old, which blame here gives to an hour-old tip.
+        self.assertEqual(victims, {})
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("no young deletions", out)
+        self.assertIn("note: 60 deleted lines end where this clone's history is cut", err)
+        self.assertIn("The check on the pull request reads the whole history", err)
+
+    def test_the_whole_clone_says_what_it_always_said(self):
+        clone = self.clone("whole")
+        self.assertEqual(overwrite_guard.git("-C", str(clone), "rev-parse",
+                                             "--is-shallow-repository").strip(), "false")
+        with inside(clone):
+            self.assertEqual(overwrite_guard.edge_of_history(), frozenset())
+        victims, code, out, err = self.verdict(clone, "engine.txt")
+        self.assertEqual((victims, code), ({}, 0))
+        self.assertNotIn("history is cut", err)
+        victims, code, out, err = self.verdict(clone, "panel.txt")
+        self.assertEqual(victims, {self.panel: 30})
+        self.assertEqual(code, 1)
+        self.assertIn("deletes 30 recent lines from #1109", out)
+        self.assertNotIn("history is cut", err)
+
+    def test_young_work_this_side_of_the_cut_is_still_counted(self):
+        """Cut one commit further back: the pull request that wrote the panel
+        is inside the clone, and deleting its lines is refused as ever."""
+        clone = self.clone("deeper", "--depth", "2")
+        with inside(clone):
+            self.assertEqual(overwrite_guard.edge_of_history(), frozenset({self.panel}))
+        # ...but the edge is that very commit here, so its own lines are the
+        # ones nobody can date: counted as unknown, said, not refused.
+        victims, code, out, err = self.verdict(clone, "panel.txt")
+        self.assertEqual((victims, code), ({}, 0))
+        self.assertIn("note: 30 deleted lines end where this clone's history is cut", err)
+        # The note written an hour ago, by the tip this side of the edge.
+        (clone / "notes.txt").write_text("".join(f"note {i}\n" for i in range(40)))
+        run(clone, "commit", "-q", "-am", "Forty notes (#1300)", date=NOW - 60)
+        inner = run(clone, "rev-parse", "HEAD")
+        (clone / "notes.txt").write_text("")
+        run(clone, "commit", "-q", "-am", "No notes", date=NOW)
+        with inside(clone), contextlib.redirect_stderr(io.StringIO()) as err:
+            victims = overwrite_guard.young_victims(inner, "HEAD", NOW)
+        self.assertEqual(victims, {inner: 40})
+        self.assertEqual(err.getvalue(), "")
+
+    def test_a_clone_with_no_shallow_file_has_no_edge(self):
+        with inside(self.server):
+            self.assertEqual(overwrite_guard.edge_of_history(), frozenset())
+        with inside(pathlib.Path(self.dir.name)):          # not a repository at all
+            self.assertEqual(overwrite_guard.edge_of_history(), frozenset())
+
+
 @contextlib.contextmanager
 def inside(repo: pathlib.Path):
     cwd = os.getcwd()
