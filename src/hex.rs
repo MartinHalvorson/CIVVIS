@@ -84,6 +84,7 @@ impl FromIterator<Pos> for Neighbors {
     }
 }
 
+#[inline]
 pub fn distance(a: Pos, b: Pos) -> i32 {
     let dq = a.0 - b.0;
     let dr = a.1 - b.1;
@@ -147,12 +148,18 @@ pub fn canon(p: Pos, width: i32) -> Pos {
 }
 
 /// Hex distance on a cylinder of the given width.
+#[inline]
 pub fn wdistance(a: Pos, b: Pos, width: i32) -> i32 {
-    let mut best = i32::MAX;
-    for s in [-width, 0, width] {
-        best = best.min(distance((a.0 + s, a.1), b));
-    }
-    best
+    // For any integers x and dr, max(|x|, |x + dr|) = (|2x + dr| + |dr|) / 2,
+    // so distance((a.0 + s, a.1), b) = (|dr| + max(|dr|, |2(dq + s) + dr|)) / 2.
+    // All three shifted values share parity with `dr`, so the sum is even.
+    let dq = i64::from(a.0) - i64::from(b.0);
+    let dr = i64::from(a.1) - i64::from(b.1);
+    let dr_abs = dr.abs();
+    let t = (dq << 1) + dr;
+    let w2 = i64::from(width) << 1;
+    let min_t = t.abs().min((t - w2).abs()).min((t + w2).abs());
+    ((dr_abs + dr_abs.max(min_t)) >> 1) as i32
 }
 
 pub fn axial_to_offset(q: i32, r: i32) -> (i32, i32) {
@@ -227,6 +234,32 @@ mod ring_tests {
             let walked: BTreeSet<Pos> = ring((3, -7), radius).into_iter().collect();
             assert_eq!(walked, shell, "radius {radius}");
             assert_eq!(ring((3, -7), radius).len(), 6 * radius as usize);
+        }
+    }
+
+    #[test]
+    fn wdistance_matches_three_shift_reference() {
+        for width in [0, 1, 7, 16, 74] {
+            for aq in -12..=12 {
+                for ar in -6..=6 {
+                    for bq in [-15, -3, 0, 5, 19] {
+                        for br in [-5, 0, 4] {
+                            let a = (aq, ar);
+                            let b = (bq, br);
+                            let expected = [-width, 0, width]
+                                .into_iter()
+                                .map(|s| distance((a.0 + s, a.1), b))
+                                .min()
+                                .unwrap();
+                            assert_eq!(
+                                wdistance(a, b, width),
+                                expected,
+                                "a={a:?} b={b:?} width={width}"
+                            );
+                        }
+                    }
+                }
+            }
         }
     }
 }
