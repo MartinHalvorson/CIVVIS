@@ -5,8 +5,11 @@
 //! keep recovering until full health, apart from a guaranteed, survivable
 //! adjacent city occupation. Off, the original turn is untouched.
 
-use super::battle_planner::{melee_health_floor, DangerField};
+use super::battle_planner::{
+    fresh_turn_stands, melee_health_floor, DangerField, HostileReach, HostileStructure,
+};
 use super::AdvancedAi;
+use crate::fast_map::FastMap;
 use crate::game::{expected_damage, Action, Game, Unit};
 use crate::shared_sort::SharedSort;
 use crate::think;
@@ -24,15 +27,17 @@ fn damage_floor(att: f64, def: f64) -> i32 {
 }
 
 mod trial_reach;
-use trial_reach::TrialReach;
+use trial_reach::{first_reaches_fresh, second_turn_hitting_hostiles_fresh, TrialReach};
 
 /// Share the enemy movement forecasts among units on the same proposed board.
-/// Both fields are built lazily: a peacetime unit with no visible hostile,
-/// nearby enemy city, or tile hazard needs neither field, and the second field
-/// is built only when an immediate reply is survivable.
+/// First-turn reaches and second-turn per-tile hitting sets are built lazily,
+/// and a mutable board probe is cloned only when a blow actually lands or an
+/// escape flood is needed.
 struct ReplyForecast<'m> {
-    first: Option<DangerField>,
-    second: Option<DangerField>,
+    first: Option<Vec<(u32, HostileReach)>>,
+    structures: Option<Vec<HostileStructure>>,
+    second_hits: FastMap<Pos, Vec<u32>>,
+    probe: Option<Game>,
     /// Visibility is shared by all the units on this one proposed board.
     visible_hostile: Option<bool>,
     /// The retreat loop's reaches, when this board is one of its trials.
@@ -43,7 +48,9 @@ impl ReplyForecast<'static> {
     fn new(_g: &Game, _pid: usize) -> Self {
         Self {
             first: None,
-            second: None,
+            structures: None,
+            second_hits: FastMap::default(),
+            probe: None,
             visible_hostile: None,
             trials: None,
         }
@@ -56,7 +63,9 @@ impl<'m> ReplyForecast<'m> {
     fn for_trial(trials: &'m std::cell::RefCell<TrialReach>) -> Self {
         Self {
             first: None,
-            second: None,
+            structures: None,
+            second_hits: FastMap::default(),
+            probe: None,
             visible_hostile: None,
             trials: Some(trials),
         }
@@ -73,36 +82,196 @@ impl<'m> ReplyForecast<'m> {
         })
     }
 
-    /// The immediate-reply field on `g`, built on first use.
-    fn first(&mut self, g: &Game, pid: usize) -> &mut DangerField {
-        let Self { first, trials, .. } = self;
-        first.get_or_insert_with(|| match trials {
-            Some(trials) => trials.borrow_mut().first_field(g),
-            None => DangerField::with_reach(g, pid, true),
-        })
+    fn ensure_first(&mut self, g: &Game, pid: usize) {
+        if self.first.is_none() {
+            let reaches = match self.trials {
+                Some(trials) => trials.borrow_mut().first_reaches(g),
+                None => first_reaches_fresh(g, pid),
+            };
+            self.first = Some(reaches);
+        }
+        if self.structures.is_none() {
+            self.structures = Some(DangerField::collect_hostile_structures(g, pid));
+        }
     }
 
-    /// The second-turn field on `g`, the board this forecast is for.
-    fn second(&mut self, g: &Game, pid: usize) -> &mut DangerField {
-        let Self {
-            first,
-            second,
-            trials,
-            ..
-        } = self;
-        second.get_or_insert_with(|| match trials {
-            Some(trials) => {
-                let mut t = trials.borrow_mut();
-                let f = first.get_or_insert_with(|| t.first_field(g));
-                t.second_field(f, g)
-            }
-            None => DangerField::second_turn(g, pid),
-        })
+    fn first_reply_damage(&mut self, g: &Game, pid: usize, pos: Pos, uid: u32, hp: i32) -> f64 {
+        self.ensure_first(g, pid);
+        let hitting = collect_first_hits(self.first.as_deref().unwrap(), g, pos);
+        let structures = self.structures.as_deref().unwrap();
+        reply_damage_lazy_probe(&mut self.probe, g, pid, structures, pos, uid, hp, &hitting)
     }
+
+    fn second_reply_damage(&mut self, g: &Game, pid: usize, pos: Pos, uid: u32, hp: i32) -> f64 {
+        self.ensure_first(g, pid);
+        if !self.second_hits.contains_key(&pos) {
+            let first = self.first.as_deref().unwrap();
+            let hits = match self.trials {
+                Some(trials) => trials
+                    .borrow_mut()
+                    .second_turn_hitting_hostiles(first, g, pos),
+                None => second_turn_hitting_hostiles_fresh(first, g, pid, pos),
+            };
+            self.second_hits.insert(pos, hits);
+        }
+        let hitting = self.second_hits.get(&pos).unwrap();
+        let structures = self.structures.as_deref().unwrap();
+        reply_damage_lazy_probe(&mut self.probe, g, pid, structures, pos, uid, hp, hitting)
+    }
+
+    fn fresh_turn_escape_stands(&mut self, g: &Game, uid: u32) -> Vec<Pos> {
+        let probe = self.probe.get_or_insert_with(|| g.speculative_clone());
+        fresh_turn_stands(probe, uid, None)
+    }
+}
+
+#[inline]
+fn collect_first_hits(first: &[(u32, HostileReach)], g: &Game, pos: Pos) -> Vec<u32> {
+    let mut out = Vec::new();
+    for (id, reach) in first {
+        if reach.contains(&pos) && g.units.contains_key(id) {
+            out.push(*id);
+        }
+    }
+    out
+}
+
+#[inline]
+fn hazard_only_damage(g: &Game, pid: usize, pos: Pos) -> f64 {
+    let hazard = crate::ai::BasicAi::movement_hazard_damage(g, pid, pos);
+    if hazard <= 0.0 {
+        0.0
+    } else {
+        f64::from((hazard * crate::ai::COMBAT_ROLL_MAX).ceil().min(100.0) as i32)
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn reply_damage_lazy_probe(
+    probe_slot: &mut Option<Game>,
+    g: &Game,
+    pid: usize,
+    hostile_structures: &[HostileStructure],
+    pos: Pos,
+    uid: u32,
+    hp: i32,
+    hitting_enemies: &[u32],
+) -> f64 {
+    if !g.units.contains_key(&uid) {
+        return 0.0;
+    }
+    let garrisoned = g.city_at(pos).is_some() || g.defending_district_at(pos).is_some();
+    if garrisoned
+        || (hitting_enemies.is_empty()
+            && !hostile_structures.iter().any(|s| g.wdist(s.pos, pos) <= 2))
+    {
+        return hazard_only_damage(g, pid, pos);
+    }
+    let probe = probe_slot.get_or_insert_with(|| g.speculative_clone());
+    reply_damage_on_board(
+        probe,
+        pid,
+        hostile_structures,
+        pos,
+        uid,
+        hp,
+        hitting_enemies,
+    )
 }
 
 /// Count each source once and price later blows at the health left by earlier
 /// ones. Damage rolls are bounded independently, including their rounding.
+fn reply_damage_on_board(
+    probe: &mut Game,
+    pid: usize,
+    hostile_structures: &[HostileStructure],
+    pos: Pos,
+    uid: u32,
+    hp: i32,
+    hitting_enemies: &[u32],
+) -> f64 {
+    if !probe.units.contains_key(&uid) {
+        return 0.0;
+    }
+    let garrisoned = probe.city_at(pos).is_some() || probe.defending_district_at(pos).is_some();
+    if garrisoned
+        || (hitting_enemies.is_empty()
+            && !hostile_structures
+                .iter()
+                .any(|s| probe.wdist(s.pos, pos) <= 2))
+    {
+        return hazard_only_damage(probe, pid, pos);
+    }
+    let blows = DangerField::price_blows_for_enemies(
+        probe,
+        pid,
+        hostile_structures,
+        pos,
+        uid,
+        hp,
+        hitting_enemies,
+    );
+    let n = blows.len();
+    if n == 0 {
+        return 0.0;
+    }
+    if n == 1 {
+        let mean = if hp >= 1 {
+            blows[0].1
+        } else {
+            let current = DangerField::price_blows_for_enemies(
+                probe,
+                pid,
+                hostile_structures,
+                pos,
+                uid,
+                1,
+                hitting_enemies,
+            );
+            current.first().map_or(blows[0].1, |(_, blow)| *blow)
+        };
+        let damage = (mean * crate::ai::COMBAT_ROLL_MAX).ceil().min(100.0) as i32;
+        return f64::from(damage);
+    }
+    let mut stack = [0usize; 16];
+    let mut heap: Vec<usize>;
+    let order: &mut [usize] = if n <= stack.len() {
+        for (i, slot) in stack[..n].iter_mut().enumerate() {
+            *slot = i;
+        }
+        &mut stack[..n]
+    } else {
+        heap = (0..n).collect();
+        &mut heap
+    };
+    order.sort_by_shared(|a, b| blows[*b].1.total_cmp(&blows[*a].1).then(a.cmp(b)));
+    let mut left = hp;
+    for &index in order.iter() {
+        let query_hp = left.max(1);
+        let mean = if query_hp == hp {
+            blows[index].1
+        } else {
+            let current = DangerField::price_blows_for_enemies(
+                probe,
+                pid,
+                hostile_structures,
+                pos,
+                uid,
+                query_hp,
+                hitting_enemies,
+            );
+            current.get(index).map_or(blows[index].1, |(_, blow)| *blow)
+        };
+        let damage = (mean * crate::ai::COMBAT_ROLL_MAX).ceil().min(100.0) as i32;
+        left -= damage;
+        if left <= 0 {
+            break;
+        }
+    }
+    f64::from(hp - left)
+}
+
+#[cfg(test)]
 fn reply_damage(field: &mut DangerField, pos: Pos, uid: u32, hp: i32) -> f64 {
     let blows = field.contributions_at_hp(pos, uid, hp);
     let n = blows.len();
@@ -564,30 +733,65 @@ impl AdvancedAi {
     ) -> bool {
         // Refreshing moves changes which other tiles we can reach, but
         // neither occupancy nor damage on this tile at the remaining hp.
-        let second = forecast.second(g, pid);
-        let mut safe = |stand| {
+        let safe = |forecast: &mut ReplyForecast, stand: Pos| {
             // Enemy-occupied endpoints are attacks, not retreat routes.
             !g.unit_ids_at(stand)
                 .iter()
                 .any(|other| g.is_at_war(pid, g.units[other].owner))
                 && {
-                    let damage = reply_damage(second, stand, uid, left).ceil() as i32;
+                    let damage = forecast
+                        .second_reply_damage(g, pid, stand, uid, left)
+                        .ceil() as i32;
                     left - damage > 0 && (damage == 0 || left - damage >= RESERVE_HP)
                 }
         };
-        if safe(pos) {
+        if safe(forecast, pos) {
             return true;
         }
-        let mut next = g.speculative_clone();
-        let moves = next.unit_max_moves(uid);
-        let survivor = next.units.get_mut(&uid).expect("present above");
-        survivor.hp = left;
-        survivor.moves_left = moves;
-        survivor.moved = false;
-        survivor.acted = false;
-        survivor.zoc_stopped = false;
-        survivor.started_turn_in_zoc = false;
-        next.reachable(uid).into_iter().any(safe)
+        let stands = forecast.fresh_turn_escape_stands(g, uid);
+        stands.into_iter().any(|stand| safe(forecast, stand))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn unit_second_turn_is_safe_on_trial(
+        trial: &mut Game,
+        pid: usize,
+        uid: u32,
+        pos: Pos,
+        left: i32,
+        first_reaches: &[(u32, HostileReach)],
+        hostile_structures: &[HostileStructure],
+        trials: &std::cell::RefCell<TrialReach>,
+    ) -> bool {
+        let safe = |trial: &mut Game, stand: Pos| {
+            !trial
+                .unit_ids_at(stand)
+                .iter()
+                .any(|other| trial.is_at_war(pid, trial.units[other].owner))
+                && {
+                    let hitting = trials.borrow_mut().second_turn_hitting_hostiles(
+                        first_reaches,
+                        trial,
+                        stand,
+                    );
+                    let damage = reply_damage_on_board(
+                        trial,
+                        pid,
+                        hostile_structures,
+                        stand,
+                        uid,
+                        left,
+                        &hitting,
+                    )
+                    .ceil() as i32;
+                    left - damage > 0 && (damage == 0 || left - damage >= RESERVE_HP)
+                }
+        };
+        if safe(trial, pos) {
+            return true;
+        }
+        let stands = fresh_turn_stands(trial, uid, None);
+        stands.into_iter().any(|stand| safe(trial, stand))
     }
 
     fn unit_reply_with_forecast(
@@ -613,7 +817,7 @@ impl AdvancedAi {
         {
             return true;
         }
-        let incoming = reply_damage(forecast.first(g, pid), unit.pos, uid, unit.hp);
+        let incoming = forecast.first_reply_damage(g, pid, unit.pos, uid, unit.hp);
         let left = unit.hp - incoming.ceil() as i32;
         if left <= 0 || (incoming > 0.0 && left < RESERVE_HP) {
             return false;
@@ -798,6 +1002,21 @@ impl AdvancedAi {
             }
             break (kept, after.board);
         };
+        let hostile_structures = if !blocked.is_empty() {
+            DangerField::collect_hostile_structures(&board, pid)
+        } else {
+            Vec::new()
+        };
+        let enemy_city_positions: Vec<Pos> = if blocked.is_empty() {
+            Vec::new()
+        } else {
+            board
+                .cities
+                .values()
+                .filter(|city| board.is_at_war(pid, city.owner))
+                .map(|city| city.pos)
+                .collect()
+        };
         for uid in blocked {
             // Companions move only with their guard's selected retreat.
             if !military(&board, pid, uid) {
@@ -833,7 +1052,7 @@ impl AdvancedAi {
                 std::cell::RefCell::new(TrialReach::new(&vacated, pid))
             };
             type ChoiceKey = (bool, bool, i32, bool, i32, i32, Pos);
-            struct PendingStand<'m> {
+            struct PendingStand {
                 lb: ChoiceKey,
                 inc_ceil: i32,
                 together: bool,
@@ -841,15 +1060,67 @@ impl AdvancedAi {
                 dist: i32,
                 stand: Pos,
                 left: i32,
-                trial: Game,
-                forecast: ReplyForecast<'m>,
+                trial: Box<Game>,
+                first_reaches: Vec<(u32, HostileReach)>,
             }
             let mut best: Option<ChoiceKey> = None;
-            let mut pending: Vec<PendingStand<'_>> = Vec::new();
+            let mut pending: Vec<PendingStand> = Vec::new();
+            let direct_move_allowed = board.host_gate.is_none() && unit.linked_to.is_none();
             for stand in stands {
-                let mut trial = board.speculative_clone();
-                if stand != unit.pos
-                    && trial
+                let pre_path = if stand != unit.pos {
+                    let Some(p) = board.path_to(uid, stand) else {
+                        continue;
+                    };
+                    if p.is_empty() {
+                        continue;
+                    }
+                    Some(p)
+                } else {
+                    None
+                };
+                let mut trial = Box::new(board.speculative_clone());
+                if let Some(path) = pre_path {
+                    let can_step_directly = direct_move_allowed
+                        && (path.len() == 1
+                            || path[..path.len() - 1].iter().all(|&step| {
+                                board.unit_ids_at(step).is_empty()
+                                    && board.can_stop(uid, step)
+                                    && !board.barb_camps.contains_key(&step)
+                                    && board
+                                        .map
+                                        .get(step)
+                                        .is_none_or(|tile| tile.improvement.is_none())
+                            }));
+                    if can_step_directly {
+                        if path.len() == 1 {
+                            let _ = trial.apply(
+                                pid,
+                                &Action::Move {
+                                    unit: uid,
+                                    to: stand,
+                                },
+                            );
+                        } else {
+                            trial.with_deferred_visibility(|t| {
+                                for &step in &path {
+                                    if t.units.get(&uid).is_none_or(|u| u.moves_left <= 0.0) {
+                                        break;
+                                    }
+                                    if t.apply(
+                                        pid,
+                                        &Action::Move {
+                                            unit: uid,
+                                            to: step,
+                                        },
+                                    )
+                                    .is_err()
+                                    {
+                                        break;
+                                    }
+                                }
+                            });
+                        }
+                    } else if trial
                         .apply(
                             pid,
                             &Action::MoveTo {
@@ -858,8 +1129,9 @@ impl AdvancedAi {
                             },
                         )
                         .is_err()
-                {
-                    continue;
+                    {
+                        continue;
+                    }
                 }
                 let Some(trial_unit) = trial.units.get(&uid) else {
                     continue;
@@ -871,7 +1143,7 @@ impl AdvancedAi {
                     if trial.units[&settler].pos == stand {
                         return true;
                     }
-                    let mut joint = trial.speculative_clone();
+                    let mut joint = Box::new(trial.speculative_clone());
                     if joint
                         .apply(
                             pid,
@@ -895,33 +1167,81 @@ impl AdvancedAi {
                 // Vacating the origin can open an enemy route; assess and rank
                 // the destination on the board after that actual move. Use an
                 // exact two-pass branch-and-bound: Pass 1 scores immediate
-                // replies (reusing `TrialReach::first` and never invoking
-                // `second_turn`); Pass 2 sorts remaining candidates by their
-                // exact optimistic key lower bound and stops on the first
-                // stand that survives the second turn.
+                // replies (reusing `TrialReach::first_reaches` and pricing
+                // directly on `trial` without cloning a `DangerField`); Pass 2
+                // sorts remaining candidates by their exact optimistic key
+                // lower bound and stops on the first stand that survives the
+                // second turn.
                 let trial_hp = trial.units[&uid].hp;
                 let trial_air =
                     trial.rules.units[trial.units[&uid].kind].domain.as_deref() == Some("air");
-                let mut forecast = ReplyForecast::for_trial(&trials);
-                let visible_hostile = forecast.visible_hostile(&trial, pid);
+                let visible_hostile = trial.units.values().any(|enemy| {
+                    trial.is_at_war(pid, enemy.owner)
+                        && trial.rules.units[enemy.kind].class == "military"
+                        && trial.unit_visible_to(enemy.id, pid)
+                });
                 let trivial_safe = trial_hp > 0
                     && !visible_hostile
-                    && !trial.cities.values().any(|city| {
-                        trial.is_at_war(pid, city.owner) && trial.wdist(city.pos, stand) <= 5
-                    })
+                    && !enemy_city_positions
+                        .iter()
+                        .any(|&cpos| trial.wdist(cpos, stand) <= 5)
                     && crate::ai::BasicAi::movement_hazard_damage(&trial, pid, stand) <= 0.0;
+                let mut first_reaches = Vec::new();
                 let (known_safe, left, incoming) = if trial_hp <= 0 {
-                    let inc = reply_damage(forecast.first(&trial, pid), stand, uid, unit.hp);
+                    first_reaches = trials.borrow_mut().first_reaches(&trial);
+                    let hits = collect_first_hits(&first_reaches, &trial, stand);
+                    let inc = reply_damage_on_board(
+                        &mut trial,
+                        pid,
+                        &hostile_structures,
+                        stand,
+                        uid,
+                        unit.hp,
+                        &hits,
+                    );
                     (Some(false), 0, inc)
                 } else if trivial_safe {
-                    let inc = reply_damage(forecast.first(&trial, pid), stand, uid, unit.hp);
+                    let inc = if hostile_structures
+                        .iter()
+                        .any(|s| trial.wdist(s.pos, stand) <= 2)
+                    {
+                        reply_damage_on_board(
+                            &mut trial,
+                            pid,
+                            &hostile_structures,
+                            stand,
+                            uid,
+                            unit.hp,
+                            &[],
+                        )
+                    } else {
+                        0.0
+                    };
                     (Some(true), trial_hp, inc)
                 } else {
-                    let inc_trial = reply_damage(forecast.first(&trial, pid), stand, uid, trial_hp);
+                    first_reaches = trials.borrow_mut().first_reaches(&trial);
+                    let hits = collect_first_hits(&first_reaches, &trial, stand);
+                    let inc_trial = reply_damage_on_board(
+                        &mut trial,
+                        pid,
+                        &hostile_structures,
+                        stand,
+                        uid,
+                        trial_hp,
+                        &hits,
+                    );
                     let inc = if trial_hp == unit.hp {
                         inc_trial
                     } else {
-                        reply_damage(forecast.first(&trial, pid), stand, uid, unit.hp)
+                        reply_damage_on_board(
+                            &mut trial,
+                            pid,
+                            &hostile_structures,
+                            stand,
+                            uid,
+                            unit.hp,
+                            &hits,
+                        )
                     };
                     let left = trial_hp - inc_trial.ceil() as i32;
                     if left <= 0 || (inc_trial > 0.0 && left < RESERVE_HP) {
@@ -962,7 +1282,7 @@ impl AdvancedAi {
                             stand,
                             left,
                             trial,
-                            forecast,
+                            first_reaches,
                         });
                     }
                 }
@@ -972,13 +1292,15 @@ impl AdvancedAi {
                 if best.is_some_and(|b| cand.lb >= b) {
                     break;
                 }
-                if Self::unit_second_turn_is_safe(
-                    &cand.trial,
+                if Self::unit_second_turn_is_safe_on_trial(
+                    &mut cand.trial,
                     pid,
                     uid,
                     cand.stand,
                     cand.left,
-                    &mut cand.forecast,
+                    &cand.first_reaches,
+                    &hostile_structures,
+                    &trials,
                 ) {
                     best = Some(cand.lb);
                     break;

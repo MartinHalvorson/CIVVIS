@@ -641,6 +641,7 @@ pub(super) fn fresh_turn_stands(
 
 /// Mark [`strike_reach_from`] directly into `acc` (returning `false` if the
 /// unit is an air unit whose reach can contain off-grid or air-origin tiles).
+#[cfg(test)]
 pub(super) fn strike_reach_from_into_bits(
     probe: &mut Game,
     pid: usize,
@@ -943,7 +944,7 @@ pub(super) const STRUCTURE_SOURCE: u32 = 1 << 31;
 const ENCAMPMENT_SOURCE: u32 = 1 << 30;
 
 #[derive(Clone)]
-struct HostileReach {
+pub(super) struct HostileReach {
     tiles: Arc<[Pos]>,
     bounds: (i32, i32, i32, i32),
 }
@@ -969,13 +970,23 @@ impl HostileReach {
         (min_q, max_q, min_r, max_r)
     }
 
-    fn new(tiles: Arc<[Pos]>) -> Self {
+    pub(super) fn new(tiles: Arc<[Pos]>) -> Self {
         let bounds = Self::compute_bounds(&tiles);
         Self { tiles, bounds }
     }
 
     #[inline]
-    fn contains(&self, pos: &Pos) -> bool {
+    pub(super) fn is_empty(&self) -> bool {
+        self.tiles.is_empty()
+    }
+
+    #[inline]
+    pub(super) fn tiles(&self) -> &[Pos] {
+        &self.tiles
+    }
+
+    #[inline]
+    pub(super) fn contains(&self, pos: &Pos) -> bool {
         let (min_q, max_q, min_r, max_r) = self.bounds;
         pos.0 >= min_q
             && pos.0 <= max_q
@@ -988,8 +999,8 @@ impl HostileReach {
 pub(super) type SharedHostile = (u32, Arc<[Pos]>, Option<Arc<[Pos]>>);
 
 #[derive(Clone, Copy)]
-struct HostileStructure {
-    pos: Pos,
+pub(super) struct HostileStructure {
+    pub(super) pos: Pos,
     source: u32,
     att: f64,
 }
@@ -1124,6 +1135,7 @@ impl DangerField {
 
     /// Possible replies after a visible enemy has had one turn to reposition.
     /// Each source remains one source even when several routes cover a tile.
+    #[cfg(test)]
     pub(super) fn second_turn(g: &Game, pid: usize) -> Self {
         let mut field = Self::with_reach(g, pid, true);
         let mut probe = g.speculative_clone();
@@ -1147,6 +1159,7 @@ impl DangerField {
     /// `with_reach(g, pid, true)` builds, with `widen` doing for each hostile
     /// what [`widen_to_the_second_turn`] does. The new field shares nothing
     /// mutable with `first`: its probe is a fresh copy and its blows unpriced.
+    #[cfg(test)]
     pub(super) fn second_turn_from(
         first: &DangerField,
         g: &Game,
@@ -1193,7 +1206,7 @@ impl DangerField {
         Self::from_shared_hostiles(g, pid, hostiles)
     }
 
-    fn collect_hostile_structures(g: &Game, pid: usize) -> Vec<HostileStructure> {
+    pub(super) fn collect_hostile_structures(g: &Game, pid: usize) -> Vec<HostileStructure> {
         let mut structures = Vec::new();
         let mut war = crate::ai::WarMemo::new(g, pid);
         for city in g.cities.values() {
@@ -1505,7 +1518,7 @@ impl DangerField {
         uid: u32,
         hp: i32,
     ) -> Vec<(Option<u32>, BlowPair)> {
-        let Some((saved_pos, saved_fortified, saved_fortify_turns, saved_hp)) = self
+        let Some(saved) = self
             .probe
             .units
             .get(&uid)
@@ -1523,6 +1536,7 @@ impl DangerField {
         let garrisoned =
             self.probe.city_at(tile).is_some() || self.probe.defending_district_at(tile).is_some();
         if !garrisoned {
+            let saved_pos = saved.0;
             let mut hitting_enemies: Vec<u32> = Vec::new();
             for (enemy, entry) in &self.reaches {
                 if (entry.contains(&tile)
@@ -1532,122 +1546,190 @@ impl DangerField {
                     hitting_enemies.push(*enemy);
                 }
             }
-            let mut structure_hits = 0usize;
-            let mut single_structure: Option<HostileStructure> = None;
-            for &s in &self.hostile_structures {
-                if self.probe.wdist(s.pos, tile) <= 2 {
-                    structure_hits += 1;
-                    single_structure = Some(s);
-                }
+            Self::price_ungarrisoned_blow_pairs(
+                &mut self.probe,
+                self.pid,
+                &self.hostile_structures,
+                tile,
+                uid,
+                hp,
+                saved,
+                &hitting_enemies,
+                &mut out,
+            );
+        }
+        out
+    }
+
+    /// Price expected blows at `(tile, uid, hp)` directly on a mutable board
+    /// for an explicit ascending list of hitting hostile IDs. Restores `probe`
+    /// identically before returning so callers avoid cloning `Game` per stand.
+    pub(super) fn price_blows_for_enemies(
+        probe: &mut Game,
+        pid: usize,
+        hostile_structures: &[HostileStructure],
+        tile: Pos,
+        uid: u32,
+        hp: i32,
+        hitting_enemies: &[u32],
+    ) -> Vec<(Option<u32>, f64)> {
+        let Some(saved) = probe
+            .units
+            .get(&uid)
+            .map(|u| (u.pos, u.fortified, u.fortify_turns, u.hp))
+        else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        let hazard = crate::ai::BasicAi::movement_hazard_damage(probe, pid, tile);
+        if hazard > 0.0 {
+            out.push((None, BlowPair::Hazard(hazard)));
+        }
+        let garrisoned =
+            probe.city_at(tile).is_some() || probe.defending_district_at(tile).is_some();
+        if !garrisoned {
+            Self::price_ungarrisoned_blow_pairs(
+                probe,
+                pid,
+                hostile_structures,
+                tile,
+                uid,
+                hp,
+                saved,
+                hitting_enemies,
+                &mut out,
+            );
+        }
+        out.into_iter()
+            .map(|(source, pair)| (source, pair.expected()))
+            .collect()
+    }
+
+    #[inline(always)]
+    #[allow(clippy::too_many_arguments)]
+    fn price_ungarrisoned_blow_pairs(
+        probe: &mut Game,
+        pid: usize,
+        hostile_structures: &[HostileStructure],
+        tile: Pos,
+        uid: u32,
+        hp: i32,
+        saved: (Pos, bool, i32, i32),
+        hitting_enemies: &[u32],
+        out: &mut Vec<(Option<u32>, BlowPair)>,
+    ) {
+        let (saved_pos, saved_fortified, saved_fortify_turns, saved_hp) = saved;
+        let mut structure_hits = 0usize;
+        let mut single_structure: Option<HostileStructure> = None;
+        for &s in hostile_structures {
+            if probe.wdist(s.pos, tile) <= 2 {
+                structure_hits += 1;
+                single_structure = Some(s);
             }
-            if hitting_enemies.is_empty() && structure_hits == 0 {
-                return out;
+        }
+        if hitting_enemies.is_empty() && structure_hits == 0 {
+            return;
+        }
+        let moved = tile != saved_pos;
+        if moved {
+            probe.relocate(uid, tile);
+        }
+        let stats_changed = saved_fortified || saved_fortify_turns != 0 || saved_hp != hp;
+        if stats_changed {
+            if let Some(unit) = probe.units.get_mut(&uid) {
+                unit.fortified = false;
+                unit.fortify_turns = 0;
+                unit.hp = hp;
             }
-            let moved = tile != saved_pos;
-            if moved {
-                self.probe.relocate(uid, tile);
+        }
+        for &enemy in hitting_enemies {
+            let Some(attacker) = probe.units.get(&enemy) else {
+                continue;
+            };
+            let pair = if probe.rules.units[attacker.kind].has_ranged_attack() {
+                probe.ranged_strike_strengths(enemy, uid, tile)
+            } else {
+                probe.melee_exchange_strengths(enemy, uid)
+            };
+            if let Some((att, def)) = pair {
+                out.push((Some(enemy), BlowPair::Strike { att, def }));
             }
-            let stats_changed = saved_fortified || saved_fortify_turns != 0 || saved_hp != hp;
-            if stats_changed {
-                if let Some(unit) = self.probe.units.get_mut(&uid) {
-                    unit.fortified = false;
-                    unit.fortify_turns = 0;
-                    unit.hp = hp;
-                }
-            }
-            for enemy in hitting_enemies {
-                let Some(attacker) = self.probe.units.get(&enemy) else {
-                    continue;
-                };
-                let pair = if self.probe.rules.units[attacker.kind].has_ranged_attack() {
-                    self.probe.ranged_strike_strengths(enemy, uid, tile)
-                } else {
-                    self.probe.melee_exchange_strengths(enemy, uid)
-                };
-                if let Some((att, def)) = pair {
-                    out.push((Some(enemy), BlowPair::Strike { att, def }));
-                }
-            }
-            // A walled city or a standing defending district strikes within
-            // two tiles next turn whether or not it fired this one. The defence
-            // is `do_city_strike`'s: the unit's own strength on the tile plus
-            // the tile's defence.
-            if structure_hits > 0 {
-                let defence = {
-                    let standing = &self.probe.units[&uid];
-                    effective_strength(
-                        self.probe.unit_strength(standing, true)
-                            + self.probe.tile_defense_bonus(tile),
-                        standing.hp,
-                    )
-                };
-                if structure_hits == 1 {
-                    let s = single_structure.expect("single structure");
-                    out.push((
-                        Some(s.source),
-                        BlowPair::Strike {
-                            att: s.att,
-                            def: defence,
-                        },
-                    ));
-                } else {
-                    let mut cities = BTreeSet::new();
-                    let mut encampments = BTreeSet::new();
-                    for pos in self.probe.wdisk(tile, 2) {
-                        if let Some(cid) = self.probe.city_at(pos) {
-                            let city = &self.probe.cities[&cid];
-                            if city.owner != self.pid
-                                && self.probe.is_at_war(self.pid, city.owner)
-                                && city.wall_hp > 0
-                                && cities.insert(cid)
-                            {
-                                out.push((
-                                    Some(STRUCTURE_SOURCE | cid),
-                                    BlowPair::Strike {
-                                        att: self.probe.city_ranged_strength(cid),
-                                        def: defence,
-                                    },
-                                ));
-                            }
+        }
+        // A walled city or a standing defending district strikes within
+        // two tiles next turn whether or not it fired this one. The defence
+        // is `do_city_strike`'s: the unit's own strength on the tile plus
+        // the tile's defence.
+        if structure_hits > 0 {
+            let defence = {
+                let standing = &probe.units[&uid];
+                effective_strength(
+                    probe.unit_strength(standing, true) + probe.tile_defense_bonus(tile),
+                    standing.hp,
+                )
+            };
+            if structure_hits == 1 {
+                let s = single_structure.expect("single structure");
+                out.push((
+                    Some(s.source),
+                    BlowPair::Strike {
+                        att: s.att,
+                        def: defence,
+                    },
+                ));
+            } else {
+                let mut cities = BTreeSet::new();
+                let mut encampments = BTreeSet::new();
+                for pos in probe.wdisk(tile, 2) {
+                    if let Some(cid) = probe.city_at(pos) {
+                        let city = &probe.cities[&cid];
+                        if city.owner != pid
+                            && probe.is_at_war(pid, city.owner)
+                            && city.wall_hp > 0
+                            && cities.insert(cid)
+                        {
+                            out.push((
+                                Some(STRUCTURE_SOURCE | cid),
+                                BlowPair::Strike {
+                                    att: probe.city_ranged_strength(cid),
+                                    def: defence,
+                                },
+                            ));
                         }
-                        if let Some(cid) = self.probe.defending_district_at(pos) {
-                            let city = &self.probe.cities[&cid];
-                            if city.owner != self.pid
-                                && self.probe.is_at_war(self.pid, city.owner)
-                                && self.probe.defending_district_state(cid, pos).is_some_and(
-                                    |district| {
-                                        // The enemy's turn resets its shot budget.
-                                        district.hp > 0
-                                            && district.wall_hp > 0
-                                            && !district.pillaged
-                                    },
-                                )
-                                && encampments.insert((cid, pos))
-                            {
-                                out.push((
-                                    Some(STRUCTURE_SOURCE | ENCAMPMENT_SOURCE | cid),
-                                    BlowPair::Strike {
-                                        att: self.probe.city_ranged_strength(cid),
-                                        def: defence,
-                                    },
-                                ));
-                            }
+                    }
+                    if let Some(cid) = probe.defending_district_at(pos) {
+                        let city = &probe.cities[&cid];
+                        if city.owner != pid
+                            && probe.is_at_war(pid, city.owner)
+                            && probe
+                                .defending_district_state(cid, pos)
+                                .is_some_and(|district| {
+                                    // The enemy's turn resets its shot budget.
+                                    district.hp > 0 && district.wall_hp > 0 && !district.pillaged
+                                })
+                            && encampments.insert((cid, pos))
+                        {
+                            out.push((
+                                Some(STRUCTURE_SOURCE | ENCAMPMENT_SOURCE | cid),
+                                BlowPair::Strike {
+                                    att: probe.city_ranged_strength(cid),
+                                    def: defence,
+                                },
+                            ));
                         }
                     }
                 }
             }
-            if moved {
-                self.probe.relocate(uid, saved_pos);
-            }
-            if stats_changed {
-                if let Some(unit) = self.probe.units.get_mut(&uid) {
-                    unit.fortified = saved_fortified;
-                    unit.fortify_turns = saved_fortify_turns;
-                    unit.hp = saved_hp;
-                }
+        }
+        if moved {
+            probe.relocate(uid, saved_pos);
+        }
+        if stats_changed {
+            if let Some(unit) = probe.units.get_mut(&uid) {
+                unit.fortified = saved_fortified;
+                unit.fortify_turns = saved_fortify_turns;
+                unit.hp = saved_hp;
             }
         }
-        out
     }
 
     /// Whether any visible hostile's strike reach holds `tile` — the only
