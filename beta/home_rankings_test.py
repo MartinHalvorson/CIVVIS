@@ -34,6 +34,7 @@ CHARTS = (BETA / "research.html").read_text(encoding="utf-8")
 ELO = (BETA / "elo.html").read_text(encoding="utf-8")
 CIVS = (BETA / "civs.html").read_text(encoding="utf-8")
 LANDING = (BETA / "landing.html").read_text(encoding="utf-8")
+TOURNAMENTS = (BETA / "tournaments.html").read_text(encoding="utf-8")
 PAGES = {
     name: (BETA / f"{name}.html").read_text(encoding="utf-8")
     for name in ("landing", "research", "elo", "civs", "performance", "tournaments")
@@ -682,31 +683,26 @@ class HomeRankings(unittest.TestCase):
         ):
             self.assertIn(line, LANDING)
 
-    def test_the_firaxis_benchmark_stands_over_the_videos_as_win_analytics_has_it(self):
-        # Operator 2026-11-24: "above the videos, lets copy the Firaxis Civ 6
-        # Benchmarks showing our win rate (both diplo on and off), same as
-        # the chart is now. then the videos below".
-        # It was the page's first part from the day the speed timeline
-        # that stood over it went to CIVVIS Performance, later that day
-        # ("move the civvis performance timeline thing from home/ to the
-        # civvis performance section"; `beta/speedup_timeline_test.py`),
-        # until 2026-11-27, when ELO Rankings went over it ("put the elo
-        # chart at the top of home/ too, above the benchmarks").
-        places = [LANDING.index(mark) for mark in (
-            '<p class="intro">',
-            '<section class="res-block home-elo" id="elo" aria-labelledby="home-elo-title" hidden>',
-            '<section class="res-block home-bench" id="bench" aria-labelledby="res-title-tourney" hidden>',
-            '<section class="watch"',
-        )]
-        self.assertEqual(places, sorted(places))
-        main = LANDING[LANDING.index('<main class="shell">'):LANDING.index("</main>")]
-        # Over them all, since 2026-12-11, the week's two counts of games
-        # (`beta/general_page_test.py`).
-        self.assertEqual(re.findall(r"<section [^>]*\bid=\"([\w-]+)\"", main), ["games", "elo", "bench", "watch"])
-        section = LANDING[places[2]:places[3]]
+    def test_the_firaxis_benchmark_stands_at_the_bottom_of_tournaments_as_win_analytics_has_it(self):
+        # Moved from Home to the bottom of Tournaments on 2026-12-13.
+        # Home opens on the ELO Leaderboard, then the four vertically stacked
+        # game-count rows, then the six videos, with no benchmark section.
+        home_main = LANDING[LANDING.index('<main class="shell">'):LANDING.index("</main>")]
+        self.assertEqual(re.findall(r"<section [^>]*\bid=\"([\w-]+)\"", home_main), ["elo", "games", "watch"])
+        self.assertNotIn('id="bench"', LANDING)
+        self.assertNotIn('id="home-benchmark"', LANDING)
+
+        # Tournaments places the Firaxis Civ 6 AI benchmark at the bottom,
+        # after Self-play tournaments and before </main>.
+        tour_main = TOURNAMENTS[TOURNAMENTS.index('<main class="shell">'):TOURNAMENTS.index("</main>")]
+        self.assertLess(
+            tour_main.index('<section class="tour-section self-play" id="self-play"'),
+            tour_main.index('<section class="res-block tour-win-rates" id="bench" aria-labelledby="res-title-tourney" hidden>'),
+        )
+        section = tour_main[tour_main.index('<section class="res-block tour-win-rates" id="bench"'):]
         bare = lambda text: [line.strip() for line in text.strip().split("\n")]  # noqa: E731
         # The benchmark keeps Win Analytics' section header and table
-        # structure, but Home puts the qualifiers first in its table titles.
+        # structure, with qualifiers first in its Continents table titles.
         for line in (
             '<h2 class="res-side-title" id="res-title-tourney">Firaxis Civ 6 AI benchmark: win rate by level</h2>',
             '<p class="res-counted" id="res-counted-tourney">Tournament games against Civilization VI&#8217;s own AI.</p>',
@@ -727,17 +723,11 @@ class HomeRankings(unittest.TestCase):
                 ("duel", "2P Pangaea Online, only Domination, Score (T9, T11)"),
             ],
         )
-        # The note of the 1/6 par is gone from the copy too (operator,
-        # 2026-11-26: "drop the expected win rate thing warning message").
-        for page in (LANDING, CHARTS):
+        for page in (TOURNAMENTS, CHARTS):
             self.assertNotIn("res-bench-par", page)
             self.assertNotIn("Expected win rate", page)
         self.assertEqual(ours.count("<table"), 4)
-        # Two rows of two at every desktop width, here and on Win Analytics
-        # (operator, 2026-12-04: "our 4 tables on home/ should be 2 rows of
-        # 2 tables each"): no wider screen sets the four in one row, and
-        # only a narrow one stacks them.
-        for page in (LANDING, CHARTS):
+        for page in (TOURNAMENTS, CHARTS):
             self.assertIn(".res-bench-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; min-width: 0; }", page)
             self.assertIn("@media (max-width: 859px) { .res-bench-pair { grid-template-columns: minmax(0, 1fr); } }", page)
             self.assertEqual(len(re.findall(r"\.res-bench-pair\b[^{]*\{[^}]*grid-template-columns", page)), 2)
@@ -751,12 +741,12 @@ class HomeRankings(unittest.TestCase):
             next(match[3] for match in title.finditer(theirs) if match[2] == "duel"),
         )
         # How the games are counted stays on Win Analytics, a link away.
-        self.assertIn('<p class="home-bench-more"><a href="../charts/win-analytics/">Win Analytics</a></p>', section)
+        self.assertIn('<p class="tour-win-rates-more"><a href="../charts/win-analytics/">Win Analytics</a></p>', section)
         self.assertNotIn("<details", section)
         # The look is that page's too: every rule of the copy is a line of
         # its stylesheet, and no rule of its benchmark is missing here.
-        style = LANDING[LANDING.index("<style>") : LANDING.index("</style>")]
-        copied = style[style.index("  .res-block { display: grid;") : style.index("  /* This page's own: the room under the benchmark")]
+        style = TOURNAMENTS[TOURNAMENTS.index("<style>") : TOURNAMENTS.index("</style>")]
+        copied = style[style.index("  .res-block { display: grid;") : style.index("  /* This page's own: the room over the benchmark")]
         theirs = CHARTS[CHARTS.index("<style>") : CHARTS.index("</style>")]
         rules = [line for line in copied.split("\n") if line.strip()]
         self.assertGreater(len(rules), 30)
@@ -769,8 +759,9 @@ class HomeRankings(unittest.TestCase):
             if re.match(r"\s*(@media [^{]+\{ )?\.res-(rates|bench)", line):
                 self.assertIn("\n" + line + "\n", style, line.strip())
         # And the drawing: the shade of a cell against the 1/6 par, the
-        # words of a rate, and the loop that fills the three tables are that
+        # words of a rate, and the loop that fills the four tables are that
         # page's own lines.
+        bench_script = TOURNAMENTS[TOURNAMENTS.index('<script type="application/json" id="home-benchmark">'):]
         def cut(page: str, start: str, end: str) -> list[str]:
             at = page.index(start)
             return bare(page[at : page.index(end, at) + len(end)])
@@ -783,14 +774,19 @@ class HomeRankings(unittest.TestCase):
             ("const count = (n, one, many) =>", '.replace("Z", " UTC");'),
             ('for (const name of ["on", "off", "religion_off", "duel"]) {', "body.append(tr);"),
         ):
-            self.assertEqual(cut(LANDING, start, end), cut(CHARTS, start, end), start)
-        self.assertNotIn("innerHTML", LANDING)
-        # Shown only when the page was given the record.
-        self.assertIn("if (!section || !BENCH || !BENCH.tables) return;", LANDING)
-        self.assertIn("section.hidden = false;", LANDING[LANDING.index('document.getElementById("home-benchmark")'):LANDING.index("// The video tiles.")])
+            self.assertEqual(cut(bench_script, start, end), cut(CHARTS, start, end), start)
+        self.assertNotIn("innerHTML", bench_script)
+        self.assertIn("if (!section || !BENCH || !BENCH.tables) return;", bench_script)
+        self.assertIn("section.hidden = false;", bench_script)
+        self.assertLess(
+            TOURNAMENTS.index('<script type="application/json" id="home-benchmark">null</script>'),
+            TOURNAMENTS.index('<span id="slots-read" hidden></span>'),
+        )
+        publish = (BETA / "publish.sh").read_text(encoding="utf-8")
+        self.assertIn('  fill home_rankings.py "$out/$tournaments_at/index.html"\n', publish)
 
     def test_the_benchmark_s_record_is_the_one_win_analytics_is_given(self):
-        self.assertEqual(LANDING.count('<script type="application/json" id="home-benchmark">null</script>'), 1)
+        self.assertEqual(TOURNAMENTS.count('<script type="application/json" id="home-benchmark">null</script>'), 1)
         rates = research_page.tournament_rates(ROOT, home_rankings.results(ROOT))
         shown = home_rankings.benchmark(ROOT)
         if rates is None:
@@ -813,7 +809,7 @@ class HomeRankings(unittest.TestCase):
                 self.assertRegex(CHARTS, rf'data-level="{level}" data-rung="{name}"')
             with tempfile.TemporaryDirectory() as scratch:
                 page = pathlib.Path(scratch) / "index.html"
-                page.write_text(LANDING, encoding="utf-8")
+                page.write_text(TOURNAMENTS, encoding="utf-8")
                 with contextlib.redirect_stderr(io.StringIO()) as said:
                     self.assertEqual(home_rankings.main(["home_rankings.py", str(ROOT), str(page)]), 0)
                 self.assertIn("the Firaxis AI benchmark", said.getvalue())
@@ -822,7 +818,7 @@ class HomeRankings(unittest.TestCase):
             self.assertIsNone(home_rankings.benchmark(ROOT))
             with tempfile.TemporaryDirectory() as scratch:
                 page = pathlib.Path(scratch) / "index.html"
-                page.write_text(LANDING, encoding="utf-8")
+                page.write_text(TOURNAMENTS, encoding="utf-8")
                 with contextlib.redirect_stderr(io.StringIO()) as said:
                     self.assertEqual(home_rankings.main(["home_rankings.py", str(ROOT), str(page)]), 0)
                 self.assertIn("no Firaxis AI benchmark", said.getvalue())
@@ -881,26 +877,33 @@ class HomeRankings(unittest.TestCase):
             self.assertIn(".utility-group { display: flex; align-items: stretch; }", page, name)
             self.assertIn(".utility-group > .utility-link.is-youtube { border-radius: 3px 0 0 3px; }", page, name)
             self.assertIn(
-                ".utility-lists { display: grid; align-content: center; gap: 0; margin: 0; padding: 0 9px 0 5px; "
+                ".utility-lists { display: grid; align-content: center; gap: 0; margin: 0; padding: 0 7px 0 4px; "
                 "border: 1px solid var(--yt-edge); border-left: 0; border-radius: 0 3px 3px 0; background: var(--panel); list-style: none; }",
                 page,
                 name,
             )
             self.assertIn(
-                ".utility-nav { display: flex; flex-wrap: wrap; align-items: stretch; justify-content: flex-end; gap: 10px; margin-left: auto; }",
+                ".utility-nav { display: flex; flex-wrap: wrap; align-items: stretch; justify-content: flex-end; gap: 8px; margin-left: auto; }",
                 page,
                 name,
             )
             self.assertNotIn("align-items: flex-start; justify-content: flex-end", page, name)
             self.assertNotIn(".utility-group { display: grid;", page, name)
-            # Where the row no longer fits it is a grid the page's width, so
-            # no link is left alone on a ragged line: GitHub and YouTube over
-            # Suggest Feature, and on a phone one under another.
+            # When the utility row drops under the title it aligns flush-left
+            # before becoming a 2-over-1 grid on narrow tablets and 1 column on phones.
             self.assertIn(
-                "  @media (max-width: 819px) {\n"
+                "  @media (max-width: 979px) {\n"
+                "    .utility-nav { flex: 1 0 100%; justify-content: flex-start; margin-left: 0; }\n"
+                "  }\n",
+                page,
+                name,
+            )
+            self.assertIn(
+                "  @media (max-width: 759px) {\n"
                 "    .utility-nav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); flex: 1 0 100%; margin-left: 0; }\n"
                 "    .utility-nav > .utility-link { justify-content: center; }\n"
-                "    .utility-nav > #report-open { grid-column: 1 / -1; }\n",
+                "    .utility-nav > #report-open,\n"
+                "    .utility-nav > .utility-link:last-child { grid-column: 1 / -1; }\n",
                 page,
                 name,
             )
@@ -1096,7 +1099,7 @@ class HomeRankings(unittest.TestCase):
         # titles on this page say: T7 and T11, and for the duels T9 and T11.
         self.assertEqual(research_page.rated_specs(specs), [committed, *t11])
         self.assertIs(t11[0].get("win_rates"), True)
-        self.assertEqual(re.findall(r'id="res-title-rates-\w+">[^<(]+\(([^)]+)\)', LANDING), ["T7, T11"] * 3 + ["T9, T11"])
+        self.assertEqual(re.findall(r'id="res-title-rates-\w+">[^<(]+\(([^)]+)\)', TOURNAMENTS), ["T7, T11"] * 3 + ["T9, T11"])
         self.assertEqual([(c.get("prefix"), c["match"], c["victories"]) for c in t11[0]["categories"]], [
             ("civvis-t11-", {"players": 6, "map": "Continents.lua"}, {"diplomatic": True, "religious": True}),
             ("civvis-t11-", {"players": 6, "map": "Continents.lua"}, {"diplomatic": False, "religious": True}),

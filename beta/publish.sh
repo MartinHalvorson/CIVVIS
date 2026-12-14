@@ -353,33 +353,20 @@ fill() {
 if [ -f "$landing_page" ]; then
   mkdir -p "$out/$home_at"
   cp "$landing_page" "$out/$home_at/index.html"
-  # The home page is six videos, and its fastest game is whichever record
-  # leads the lane's data/performance/fastest_game_videos.json: it is written
-  # into the page here rather than committed as a copy that could drift.
-  # Over the videos stands the Firaxis Civ 6 AI benchmark, the win rates by
-  # level that Win Analytics opens on, written into the page's own slot by
-  # the same run from the run ledger. A
-  # home page from before 2026-11-22 carries the two rankings instead (the
-  # winningest civs of the verification games, the Civ AI Agents by Elo) and
-  # is filled with those, the civs from the run ledger and the agents from
-  # the lane's own revision; a page with neither slot is left as it is. A
-  # home page from before the speed timeline went to CIVVIS Performance
-  # (2026-11-24) still carries it, and its own revision's copy of the script
-  # fills it; since then it is written with that page's record, below.
+  # The home page carries six videos (its fastest game from
+  # data/performance/fastest_game_videos.json, written into `home-videos`),
+  # and older pinned revisions also carried the Firaxis Civ 6 AI benchmark or
+  # rankings slots filled here; a page without a slot is left as it is.
   fill home_rankings.py "$out/$home_at/index.html"
-  # Over the benchmark stands ELO Rankings, the table Tournaments carries
-  # (operator 2026-11-27: "put the elo chart at the top of home/ too, above
-  # the benchmarks"): ELO Rankings' own record, written by the same script
-  # into a slot of the same name; a revision whose home page has no such
-  # slot is left as it is.
+  # At the top of Home stands the ELO Leaderboard: ELO Rankings' own record,
+  # written by the same script into a slot of the same name; a revision whose
+  # home page has no such slot is left as it is.
   fill elo_page.py "$out/$home_at/index.html"
-  # At the top of the page stand the week's two counts, the testing games in
-  # Civilization VI and the self-play games (operator 2026-12-11: "top of
-  # home add: CIVVIS->Firaxis Civ 6 Testing games and the count (for the
-  # week) and to the right of that add CIVVIS self-play games count for the
-  # week"): General's own record, written by the same script into a slot of
-  # the same name; a revision whose home page has no such slot is left as it
-  # is.
+  # Under the ELO Leaderboard stand the four game-count rows (CIVVIS
+  # self-play games, Firaxis Benchmarking, CIVVIS AI x Firaxis Testing and
+  # Dev Playtesting): General's own record, written by the same script into a
+  # slot of the same name; a revision whose home page has no such slot is
+  # left as it is.
   fill general_page.py "$out/$home_at/index.html"
   pages+=("$home_at")
 else
@@ -404,6 +391,11 @@ if [ -f "$tournaments_page" ]; then
   # off the lane's own reports under docs/gene_screens, into a slot of
   # their own; a revision whose page has no such slot is left as it is.
   fill self_play_page.py "$out/$tournaments_at/index.html"
+  # At the bottom of Tournaments stands the Firaxis Civ 6 AI benchmark: win
+  # rate by level (moved from Home on 2026-12-13), written into its
+  # `home-benchmark` slot from the run ledger; older revisions without the
+  # slot are left as they are.
+  fill home_rankings.py "$out/$tournaments_at/index.html"
   pages+=("$tournaments_at")
 else
   without+=(tournaments)
@@ -540,14 +532,11 @@ if [ -f "$chronology_page" ]; then
 else
   without+=(project-chronology)
 fi
-# General, the last page under Charts/ (operator 2026-12-11: "Add the live
-# charts for these over time a new chart/General"): how many games are
-# played, through time, the testing games in Civilization VI and the
-# self-play games, the two counts the home page shows for the week. The
-# testing games are counted off the run ledger and the self-play games off
-# the lane's own reports under docs/gene_screens, as of the build
-# (`beta/general_page.py`), so the page moves with every publish. A
-# revision without the page is published without it.
+# General, the last page under Charts/: how many games are played through
+# time — CIVVIS self-play games, Firaxis Benchmarking, CIVVIS AI x Firaxis
+# Testing, and Dev Playtesting — counted off the lane's self-play reports
+# and the run/hotseat/people ledgers as of the build (`beta/general_page.py`).
+# A revision without the page is published without it.
 if [ -f "$general_page" ]; then
   mkdir -p "$out/$general_at"
   cp "$general_page" "$out/$general_at/index.html"
