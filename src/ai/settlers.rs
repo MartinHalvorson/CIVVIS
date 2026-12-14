@@ -331,16 +331,21 @@ impl BasicAi {
         let Some(tile) = g.map.get(pos) else {
             return false;
         };
+        if tile
+            .owner_city
+            .is_some_and(|cid| !g.cities.get(&cid).is_some_and(|city| city.owner == pid))
+        {
+            return false;
+        }
+        let min_dist = self.w.min_city_dist;
+        let cap = min_dist.ceil() as i32;
         !g.rules.is_water(tile)
             && g.rules.is_passable(tile)
             && !g.tile_is_natural_wonder(tile)
-            && !g.cities.values().any(|city| {
-                let cap = self.w.min_city_dist.ceil() as i32;
-                (g.wdist_capped(city.pos, pos, cap) as f64) < self.w.min_city_dist
-            })
-            && tile
-                .owner_city
-                .is_none_or(|cid| g.cities.get(&cid).is_some_and(|city| city.owner == pid))
+            && !g
+                .cities
+                .values()
+                .any(|city| (g.wdist_capped(city.pos, pos, cap) as f64) < min_dist)
     }
 
     /// Count only mutually usable city sites on the capital's connected dry
@@ -353,15 +358,45 @@ impl BasicAi {
         landmass: &crate::world::TileBits,
         wanted: usize,
     ) -> usize {
+        if wanted == 0 {
+            return 0;
+        }
         let tiles = g.map.tiles.values().as_slice();
-        let cap = self.w.min_city_dist.ceil() as i32;
+        let min_dist = self.w.min_city_dist;
+        let cap = min_dist.ceil() as i32;
+        // A tile at integer hex distance `d` fails `d < min_dist` iff
+        // `d <= cap - 1` (for `min_dist > 0.0`). Precomputing the union of
+        // city exclusion disks turns O(|landmass| * |cities|) into O(1) bit checks.
+        let excl_radius = cap - 1;
+        let mut city_excluded = crate::world::TileBits::with_capacity(tiles.len());
+        if excl_radius >= 0 && min_dist > 0.0 {
+            for city in g.cities.values() {
+                g.map.for_each_disk(city.pos, excl_radius, |p| {
+                    if let Some(idx) = g.map.tiles.index_of(p) {
+                        city_excluded.insert(idx);
+                    }
+                });
+            }
+        }
         let mut sites = Vec::with_capacity(wanted);
         for index in landmass.iter() {
-            let pos = tiles[index].pos;
-            if self.valid_settle_site(g, pid, pos)
-                && sites
-                    .iter()
-                    .all(|taken| g.wdist_capped(*taken, pos, cap) as f64 >= self.w.min_city_dist)
+            if city_excluded.contains(index) {
+                continue;
+            }
+            let tile = &tiles[index];
+            if tile
+                .owner_city
+                .is_some_and(|cid| !g.cities.get(&cid).is_some_and(|city| city.owner == pid))
+            {
+                continue;
+            }
+            if !g.rules.is_passable(tile) || g.tile_is_natural_wonder(tile) {
+                continue;
+            }
+            let pos = tile.pos;
+            if sites
+                .iter()
+                .all(|taken| g.wdist_capped(*taken, pos, cap) as f64 >= min_dist)
             {
                 sites.push(pos);
                 if sites.len() >= wanted {
