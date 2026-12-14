@@ -330,12 +330,17 @@ impl Game {
     }
 
     #[inline]
-    pub(super) fn see_from_level_at(&self, index: usize, tile: &Tile) -> i32 {
+    pub(crate) fn unit_sees_through_woods(&self, unit: &super::Unit) -> bool {
+        self.unit_effect(unit, "see_through_woods") > 0.0
+    }
+
+    #[inline]
+    pub(crate) fn see_from_level_at(&self, index: usize, tile: &Tile) -> i32 {
         Self::terrain_sight_level(tile) + self.district_viewpoint_bonus_at(index, tile)
     }
 
     #[inline]
-    pub(super) fn strike_target_height_at(&self, tile: &Tile) -> i32 {
+    pub(crate) fn strike_target_height_at(&self, tile: &Tile) -> i32 {
         let base = Self::terrain_sight_level(tile);
         match tile.feature {
             Some(_) => base + self.feature_sight_through_name(tile.feature),
@@ -351,7 +356,7 @@ impl Game {
     }
 
     #[inline]
-    pub(super) fn blocker_height_at(
+    pub(crate) fn blocker_height_at(
         &self,
         index: usize,
         tile: &Tile,

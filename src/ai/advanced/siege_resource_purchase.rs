@@ -144,6 +144,9 @@ impl AdvancedAi {
             if let (Some(tech), Some(field), Some(resource)) =
                 (spec.tech, spec.requires_district, spec.requires_resource)
             {
+                if !g.resource_visible_to(pid, resource.as_str()) {
+                    return None;
+                }
                 let has_field = g.cities.values().filter(|c| c.owner == pid).any(|c| {
                     c.districts.iter().any(|(district, pos)| {
                         g.district_family(*district) == g.district_family(field)
@@ -162,9 +165,8 @@ impl AdvancedAi {
                             if g.district_family(*district) == g.district_family(field))
                         })
                     });
-                if ((g.players[pid].techs.contains(&tech) && has_field)
-                    || (preparing && field_committed))
-                    && g.resource_visible_to(pid, resource.as_str())
+                if (g.players[pid].techs.contains(&tech) && has_field)
+                    || (preparing && field_committed)
                 {
                     let mut bombers = 0usize;
                     let mut demand = 0.0;

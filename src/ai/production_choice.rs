@@ -221,58 +221,99 @@ impl BasicAi {
         {
             return false;
         }
-        if !Self::unseen_water_remains(g, pid) {
+        let mut has_coastal_city = false;
+        let mut has_queued_ship = false;
+        for city in g.cities.values() {
+            if city.owner != pid || !Self::city_pos_is_coastal(g, city.pos) {
+                continue;
+            }
+            has_coastal_city = true;
+            if !has_queued_ship
+                && city.queue.iter().any(|item| {
+                    matches!(item,
+                        Item::Unit { unit } | Item::Formation { unit, .. }
+                            if g.rules.units.get(unit.as_str()).is_some_and(|spec| {
+                                spec.class == "military" && spec.domain.as_deref() == Some("sea")
+                            })
+                    )
+                })
+            {
+                has_queued_ship = true;
+            }
+        }
+        if !has_coastal_city || !Self::unseen_water_remains(g, pid) {
             return false;
         }
         // Every hull and every city below asks about the same seas.
         let mut charts = super::naval::WaterwayCharts::new(g, pid);
-        let naval_eyes = g
-            .units
-            .values()
-            .filter(|unit| {
-                unit.owner == pid
-                    && g.rules.units[unit.kind].class == "military"
-                    && g.rules.units[unit.kind].domain.as_deref() == Some("sea")
-                    && unit.linked_to.is_none()
-                    && Self::naval_recon_ship_can_chart_charted(g, unit.id, &mut charts)
-            })
-            .count();
-        // A ship already in a viable coastal queue is the arm being rebuilt.
-        // Without this, every city inspected on the same production pass can
-        // read the one-hull wartime gap and start another Galley.
-        let queued_naval_eyes = g
-            .player_city_ids(pid)
-            .into_iter()
-            .filter(|cid| Self::city_has_naval_recon_launch_charted(g, *cid, &mut charts))
-            .flat_map(|cid| g.cities[&cid].queue.iter())
-            .filter(|item| {
-                matches!(item,
-                    Item::Unit { unit } | Item::Formation { unit, .. }
-                        if g.rules.units.get(unit.as_str()).is_some_and(|spec| {
-                            spec.class == "military" && spec.domain.as_deref() == Some("sea")
-                        })
-                )
-            })
-            .count();
-        // A barbarian raider counts when the flag asks it to: `desired_navy`'s
-        // own `naval_war` test has always included barbarians, but this arm
-        // excluded them — so the second wartime eye never arrived during
-        // exactly the sea raid that sinks a lone explorer. See `sea_answers`.
-        let major_naval_war = self.naval_recon_major_war(g, pid);
-        let arm_target = if major_naval_war {
-            NAVAL_RECON_WARTIME_ARM_MAX
-        } else if self.naval_recon_2 {
-            // See `naval_recon_2`: a second peacetime eye.
-            2
-        } else {
-            1
-        };
-        if naval_eyes + queued_naval_eyes >= arm_target {
-            return false;
+        let mut arm_target: Option<usize> = None;
+        let mut eyes = 0usize;
+        for unit in g.units.values() {
+            if unit.owner != pid || unit.linked_to.is_some() {
+                continue;
+            }
+            let spec = &g.rules.units[unit.kind];
+            if spec.class != "military" || spec.domain.as_deref() != Some("sea") {
+                continue;
+            }
+            if Self::naval_recon_ship_can_chart_charted(g, unit.id, &mut charts) {
+                eyes += 1;
+                let target = *arm_target.get_or_insert_with(|| {
+                    if self.naval_recon_2 {
+                        // `NAVAL_RECON_WARTIME_ARM_MAX` is 2, so v2 always targets 2.
+                        2
+                    } else if self.naval_recon_major_war(g, pid) {
+                        NAVAL_RECON_WARTIME_ARM_MAX
+                    } else {
+                        1
+                    }
+                });
+                if eyes >= target {
+                    return false;
+                }
+            }
         }
-        g.player_city_ids(pid)
-            .into_iter()
-            .any(|cid| Self::city_has_naval_recon_launch_charted(g, cid, &mut charts))
+        if has_queued_ship {
+            for city in g.cities.values() {
+                if city.owner != pid || !Self::city_pos_is_coastal(g, city.pos) {
+                    continue;
+                }
+                let queued_ships = city
+                    .queue
+                    .iter()
+                    .filter(|item| {
+                        matches!(item,
+                            Item::Unit { unit } | Item::Formation { unit, .. }
+                                if g.rules.units.get(unit.as_str()).is_some_and(|spec| {
+                                    spec.class == "military" && spec.domain.as_deref() == Some("sea")
+                                })
+                        )
+                    })
+                    .count();
+                if queued_ships > 0
+                    && Self::city_has_naval_recon_launch_charted(g, city.id, &mut charts)
+                {
+                    eyes += queued_ships;
+                    let target = *arm_target.get_or_insert_with(|| {
+                        if self.naval_recon_2 {
+                            2
+                        } else if self.naval_recon_major_war(g, pid) {
+                            NAVAL_RECON_WARTIME_ARM_MAX
+                        } else {
+                            1
+                        }
+                    });
+                    if eyes >= target {
+                        return false;
+                    }
+                }
+            }
+        }
+        g.cities.values().any(|city| {
+            city.owner == pid
+                && Self::city_pos_is_coastal(g, city.pos)
+                && Self::city_has_naval_recon_launch_charted(g, city.id, &mut charts)
+        })
     }
 
     /// The cheapest ship this city can lay down. Exploration wants a hull
@@ -1142,78 +1183,96 @@ impl BasicAi {
         // the run that measured it charted 23% of the world and met the
         // eventual winner on turn 215. Recon is an arm in exactly the sense
         // siege is, and it goes missing the same silent way.
-        let missing_recon_arm = self.recon_is_the_missing_arm(g, pid);
-        // And the sea has its own eye. See `naval_recon`.
-        let missing_naval_recon_arm = self.naval_recon_is_the_missing_arm(g, pid);
-        if can_add_military
-            && ((military as f64) < military_floor || missing_recon_arm || missing_naval_recon_arm)
-        {
-            // A capability gap is an invitation to build that capability, not
-            // a permanent waiver of the standing-army ceiling. A city without
-            // oil cannot answer a missing artillery arm; falling through to a
-            // Machine Gun there made every idle city repeat the same unrelated
-            // defender while the wall-breaker remained impossible. Try the
-            // concrete gaps in order, then use ordinary force production only
-            // while the actual headcount is below its floor.
+        if can_add_military {
+            let journal_on = self.journal.is_recording();
+            let missing_recon_arm = self.recon_is_the_missing_arm(g, pid);
             let recon_pick = missing_recon_arm
                 .then(|| self.best_recon(g, pid, cid))
                 .flatten();
-            let naval_recon_pick = missing_naval_recon_arm
-                .then(|| self.best_naval_recon(g, pid, cid))
-                .flatten();
-            let force_pick = if (military as f64) < military_floor {
-                if rushing && melee < self.rush_military_floor {
-                    self.best_military(g, pid, cid, Some(false))
-                        .or_else(|| self.combined_arms_unit(g, pid, cid, melee, ranged))
-                } else {
-                    self.combined_arms_unit(g, pid, cid, melee, ranged)
-                }
-            } else {
-                None
-            };
-            // See `lent_military_floor_base`: a slow city leaves the lent
-            // margin above the genome's own floor to the fast cities.
-            let force_pick = force_pick.filter(|unit| {
-                self.lent_military_floor_base.is_none_or(|base| {
-                    (military as f64) < base * n_cities as f64
-                        || Self::unit_build_turns(g, pid, cid, unit)
-                            <= g.standard_duration(LENT_FLOOR_MAX_BUILD_TURNS) as f64
-                })
-            });
-            // `front-weighted-floor`: leave the unit to a city that puts it at
-            // the front sooner.
-            let force_pick = force_pick.filter(|unit| {
-                let keeps = !self.front_weighted_floor
-                    || (military as f64) < FRONT_FLOOR_SHARE * military_floor
-                    || self.front_objective.is_none_or(|objective| {
-                        !Self::another_city_arrives_sooner(g, pid, cid, unit, objective)
+            if !journal_on {
+                if let Some(m) = recon_pick {
+                    return Some(Item::Unit {
+                        unit: Name::new(&m),
                     });
-                if !keeps {
-                    think!(self.journal, Cities, Detail,
-                           "Military floor leaves the {unit} to a city nearer the front";
-                           "{} is {} tiles from the campaign's target; another city puts the unit \
-                            there sooner", g.cities[&cid].name,
-                           self.front_objective.map_or(0, |objective| g.wdist(g.cities[&cid].pos, objective)));
                 }
-                keeps
-            });
-            let picked = recon_pick.or(naval_recon_pick).or(force_pick);
-            if let Some(m) = picked {
-                // ⚠ THE BRANCH THAT WINS MUST SAY SO.
-                //
-                // A one-city run built 18 heavy chariots across 90 turns while its
-                // own plan asked for seven cities, and NOTHING in the journal said
-                // which branch of `pick_item` took the choice. An offline probe with
-                // the deployment genome returned a settler for the same board, so
-                // the two disagreed with no way to tell which was wrong.
-                think!(self.journal, Cities, Detail,
-                       "Military floor takes the build";
-                       "holding {military} against a floor of {military_floor:.1}{}{}",
-                       if missing_recon_arm { ", and the empire has no eyes" } else { "" },
-                       if missing_naval_recon_arm { ", and no ship to chart the sea" } else { "" });
-                return Some(Item::Unit {
-                    unit: Name::new(&m),
+            }
+            // And the sea has its own eye. See `naval_recon`.
+            let missing_naval_recon_arm = (journal_on
+                || ((self.naval_recon_on() || self.island_exploration_active(g, pid))
+                    && Self::city_is_coastal(g, cid)))
+                && self.naval_recon_is_the_missing_arm(g, pid);
+            if (military as f64) < military_floor || missing_recon_arm || missing_naval_recon_arm {
+                // A capability gap is an invitation to build that capability, not
+                // a permanent waiver of the standing-army ceiling. A city without
+                // oil cannot answer a missing artillery arm; falling through to a
+                // Machine Gun there made every idle city repeat the same unrelated
+                // defender while the wall-breaker remained impossible. Try the
+                // concrete gaps in order, then use ordinary force production only
+                // while the actual headcount is below its floor.
+                let naval_recon_pick = missing_naval_recon_arm
+                    .then(|| self.best_naval_recon(g, pid, cid))
+                    .flatten();
+                if !journal_on {
+                    if let Some(m) = naval_recon_pick {
+                        return Some(Item::Unit {
+                            unit: Name::new(&m),
+                        });
+                    }
+                }
+                let force_pick = if (military as f64) < military_floor {
+                    if rushing && melee < self.rush_military_floor {
+                        self.best_military(g, pid, cid, Some(false))
+                            .or_else(|| self.combined_arms_unit(g, pid, cid, melee, ranged))
+                    } else {
+                        self.combined_arms_unit(g, pid, cid, melee, ranged)
+                    }
+                } else {
+                    None
+                };
+                // See `lent_military_floor_base`: a slow city leaves the lent
+                // margin above the genome's own floor to the fast cities.
+                let force_pick = force_pick.filter(|unit| {
+                    self.lent_military_floor_base.is_none_or(|base| {
+                        (military as f64) < base * n_cities as f64
+                            || Self::unit_build_turns(g, pid, cid, unit)
+                                <= g.standard_duration(LENT_FLOOR_MAX_BUILD_TURNS) as f64
+                    })
                 });
+                // `front-weighted-floor`: leave the unit to a city that puts it at
+                // the front sooner.
+                let force_pick = force_pick.filter(|unit| {
+                    let keeps = !self.front_weighted_floor
+                        || (military as f64) < FRONT_FLOOR_SHARE * military_floor
+                        || self.front_objective.is_none_or(|objective| {
+                            !Self::another_city_arrives_sooner(g, pid, cid, unit, objective)
+                        });
+                    if !keeps {
+                        think!(self.journal, Cities, Detail,
+                               "Military floor leaves the {unit} to a city nearer the front";
+                               "{} is {} tiles from the campaign's target; another city puts the unit \
+                                there sooner", g.cities[&cid].name,
+                               self.front_objective.map_or(0, |objective| g.wdist(g.cities[&cid].pos, objective)));
+                    }
+                    keeps
+                });
+                let picked = recon_pick.or(naval_recon_pick).or(force_pick);
+                if let Some(m) = picked {
+                    // ⚠ THE BRANCH THAT WINS MUST SAY SO.
+                    //
+                    // A one-city run built 18 heavy chariots across 90 turns while its
+                    // own plan asked for seven cities, and NOTHING in the journal said
+                    // which branch of `pick_item` took the choice. An offline probe with
+                    // the deployment genome returned a settler for the same board, so
+                    // the two disagreed with no way to tell which was wrong.
+                    think!(self.journal, Cities, Detail,
+                           "Military floor takes the build";
+                           "holding {military} against a floor of {military_floor:.1}{}{}",
+                           if missing_recon_arm { ", and the empire has no eyes" } else { "" },
+                           if missing_naval_recon_arm { ", and no ship to chart the sea" } else { "" });
+                    return Some(Item::Unit {
+                        unit: Name::new(&m),
+                    });
+                }
             }
         }
         if !self.minor && can_add_military && siege_support == 0 && melee >= 2 {
