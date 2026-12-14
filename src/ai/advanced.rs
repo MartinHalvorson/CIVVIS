@@ -29216,6 +29216,10 @@ impl Ai for AdvancedAi {
         self.observed_player = on;
     }
 
+    fn kept_yields_mode(&self) -> crate::ai::player::ViewYields {
+        self.view_yields.mode
+    }
+
     fn strategy_label(&self) -> Option<&'static str> {
         self.plan.as_ref().map(|plan| plan.strategy.as_str())
     }
@@ -29411,15 +29415,23 @@ impl AdvancedAi {
         // `districts-price-the-improvement`: what a District could bulldoze.
         self.snapshot_bulldoze_sites(g, pid);
         // `breach-support-reads-the-wall-tier`: see `Game::observed_wall_tier_rules`.
-        g.observed_wall_tier_rules = self.breach_support_reads_the_wall_tier;
+        let next_wall_tier = self.breach_support_reads_the_wall_tier;
         // `builders-route-around-mountains`: see
         // `Game::observed_builders_avoid_mountains`.
-        g.observed_builders_avoid_mountains = self.builders_route_around_mountains;
+        let next_builders_avoid = self.builders_route_around_mountains;
         // `trade-quotes-pay-the-lump`: see `Game::lump_quote_viewer`.
-        g.lump_quote_viewer = self.trade_quotes_pay_the_lump.then_some(pid);
-        // The settings above are written on the board without an action.
-        // See `Game::keep_rival_yields`.
-        g.board_written();
+        let next_lump_viewer = self.trade_quotes_pay_the_lump.then_some(pid);
+        if g.observed_wall_tier_rules != next_wall_tier
+            || g.observed_builders_avoid_mountains != next_builders_avoid
+            || g.lump_quote_viewer != next_lump_viewer
+        {
+            g.observed_wall_tier_rules = next_wall_tier;
+            g.observed_builders_avoid_mountains = next_builders_avoid;
+            g.lump_quote_viewer = next_lump_viewer;
+            // The settings above are written on the board without an action.
+            // See `Game::keep_rival_yields`.
+            g.board_written();
+        }
         // `nusantara-reads-the-coast`: see `Game::nusantara_site_planner`.
         self.seat_nusantara_site_planner(g, pid);
         // See `defeated_majors` (`defeated-majors-leave-the-board`): before
