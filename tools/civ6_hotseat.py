@@ -578,9 +578,34 @@ def read_people_flags(args: argparse.Namespace) -> str | None:
 
 
 def read_front_seats(args: argparse.Namespace) -> str | None:
-    """`--front-seats` checked and read into seat numbers; what is wrong, if anything."""
+    """`--front-seats` and `--quick-*` checked; what is wrong, if anything."""
     if getattr(args, "quick_game", False) and not getattr(args, "front_lobby", False):
         return "--quick-game is the front lobby pressing its two buttons: give --front-lobby too"
+    quick_overrides = [flag for flag, attr in (
+        ("--quick-leader", "quick_leader"),
+        ("--quick-difficulty", "quick_difficulty"),
+        ("--quick-speed", "quick_speed"),
+        ("--quick-map", "quick_map"),
+        ("--quick-map-size", "quick_map_size"),
+    ) if getattr(args, attr, None) is not None]
+    if quick_overrides and not getattr(args, "quick_game", False):
+        return f"{', '.join(quick_overrides)} sets the quick game's table: give --quick-game too"
+    leader = getattr(args, "quick_leader", None)
+    if leader is not None:
+        raw = str(leader).strip()
+        if raw.lower() == play.RANDOM_LEADER or raw == "":
+            args.quick_leader = None
+        else:
+            upper = raw.upper()
+            if not re.fullmatch(r"LEADER_[A-Z0-9_]+", upper):
+                return f"--quick-leader: {leader!r} must be 'random' or a LEADER_* type"
+            args.quick_leader = upper
+    map_script = getattr(args, "quick_map", None)
+    if map_script is not None:
+        raw = str(map_script).strip()
+        if not re.fullmatch(r"[A-Za-z0-9_./-]+\.(?:lua|Civ6Map)", raw) or ".." in raw:
+            return f"--quick-map: {map_script!r} must be a Civ VI map script filename"
+        args.quick_map = raw
     given = getattr(args, "front_seats", None)
     if given is None or isinstance(given, list):
         return None
@@ -4119,9 +4144,56 @@ QUICK_MODES = tuple(play.GAME_MODES)
 #: (`modinstall.ROW_LEVEL`, which the installer drops when the quick game
 #: itself cannot be installed).
 QUICK_AI_BONUSES = modinstall.ROW_LEVEL
+#: Civ VI's standard map sizes (`Base/Assets/Configuration/Data/MapSizes.xml`)
+#: and each size's `DefaultPlayers`.
+MAP_SIZE_PLAYERS = {
+    "MAPSIZE_DUEL": 2,
+    "MAPSIZE_TINY": 4,
+    "MAPSIZE_SMALL": 6,
+    "MAPSIZE_STANDARD": 8,
+    "MAPSIZE_LARGE": 10,
+    "MAPSIZE_HUGE": 12,
+}
 #: The table as the player reads it (the CIVVIS window's `QUICK_NOTE` too).
 QUICK_TABLE_WORDS = ("6 players on a Small Continents map at Online speed, every row at "
                      "Deity, no game modes")
+
+
+def quick_table_for(args: argparse.Namespace) -> dict:
+    """The quick game's table: `QUICK_TABLE` with any `--quick-*` overrides."""
+    table = dict(QUICK_TABLE)
+    if getattr(args, "quick_map", None):
+        table["Map"] = args.quick_map
+    if getattr(args, "quick_map_size", None):
+        table["MapSize"] = args.quick_map_size
+    if getattr(args, "quick_speed", None):
+        table["GameSpeed"] = args.quick_speed
+    if getattr(args, "quick_difficulty", None):
+        table["Difficulty"] = args.quick_difficulty
+    leader = getattr(args, "quick_leader", None)
+    if leader and str(leader).lower() != play.RANDOM_LEADER:
+        table["Leader"] = str(leader)
+    return table
+
+
+def quick_table_words(table: dict) -> str:
+    """A quick-game table as one readable phrase (`QUICK_TABLE_WORDS` for `QUICK_TABLE`)."""
+    size = table.get("MapSize") or QUICK_TABLE["MapSize"]
+    players = MAP_SIZE_PLAYERS.get(size, 6)
+    size_word = size.removeprefix("MAPSIZE_").title()
+    map_raw = Path(str(table.get("Map") or QUICK_TABLE["Map"])).stem
+    map_word = {
+        "Continents_Islands": "Continents and Islands",
+        "InlandSea": "Inland Sea",
+        "Archipelago_XP2": "Archipelago",
+    }.get(map_raw, map_raw.replace("_XP2", "").replace("_", " "))
+    speed = (table.get("GameSpeed") or QUICK_TABLE["GameSpeed"]).removeprefix("GAMESPEED_").title()
+    diff = (table.get("Difficulty") or QUICK_TABLE["Difficulty"]).removeprefix("DIFFICULTY_").title()
+    words = (f"{players} players on a {size_word} {map_word} map at {speed} speed, "
+             f"every row at {diff}, no game modes")
+    if table.get("Leader"):
+        words += f", leader {table['Leader']}"
+    return words
 #: The same with `--quick-game` installed (`modinstall.front_scripts`): the game
 #: also sets our single-player table, confirms it and starts.
 QUICK_STEPS = """\
@@ -4180,12 +4252,23 @@ def manual_lobby_config(args: argparse.Namespace, run_dir: Path, orders_db: Path
             # (`modinstall.front_scripts`: all three scripts, or the plain
             # front lobby).
             config["FrontLobbyQuick"] = True
-            # Our single-player table (`QUICK_TABLE`), and the CIVVIS rows'
-            # AI bonuses at their rows' Difficulty: a row the player gave to
+            # Our single-player table (`QUICK_TABLE`), with any `--quick-*`
+            # overrides from the initial screen, and the CIVVIS rows' AI
+            # bonuses at their rows' Difficulty: a row the player gave to
             # Civ VI's own AI gets that AI's own, so it is not listed.
-            config["FrontLobbyTable"] = {**QUICK_TABLE, "Modes": list(QUICK_MODES)}
+            table_cfg = quick_table_for(args)
+            config["FrontLobbyTable"] = {**table_cfg, "Modes": list(QUICK_MODES)}
+            # Duel (2) and Tiny (4) tables have fewer rows than `MANUAL_SEATS`;
+            # ask the staging room to seat only the rows that exist on this size
+            # so Start Game is not declined for absent seats.
+            table_players = MAP_SIZE_PLAYERS.get(table_cfg["MapSize"], len(MANUAL_SEATS) + 1)
+            requested = seats or list(MANUAL_SEATS)
+            fitted = [seat for seat in requested if seat < table_players]
+            if fitted and fitted != requested:
+                config["FrontLobbySeats"] = fitted
+            cheat_seats = fitted or requested
             config["HotseatAgentCheatLevels"] = {
-                str(seat): QUICK_AI_BONUSES for seat in (seats or MANUAL_SEATS)}
+                str(seat): QUICK_AI_BONUSES for seat in cheat_seats}
             config["HotseatAgentCheatNewGame"] = True
     return config
 
@@ -4407,26 +4490,31 @@ def describe_lobby(lobby: dict, civvis: list[int], stub: bool = False,
             + "; ".join(seats))
 
 
-def quick_table_read_back(lobby: dict) -> list[str]:
-    """What of `QUICK_TABLE` the started game does not hold, from its own
-    record (`hotseat_lobby`): the map, size, start position, speed and every
-    row's Difficulty as the game reports them. [] when the game is the quick
-    game's table. The
-    game modes are not in the record; the setup page's own line says what it
-    switched off (`CIVVIS_FRONT_LOBBY table ...` in Automation.log)."""
+def quick_table_read_back(lobby: dict, table: dict | None = None) -> list[str]:
+    """What of `table` (default `QUICK_TABLE`) the started game does not hold,
+    from its own record (`hotseat_lobby`): the map, size, start position, speed,
+    every row's Difficulty, and row 1's Leader when requested. [] when the game
+    matches. The game modes are not in the record; the setup page's own line
+    says what it switched off (`CIVVIS_FRONT_LOBBY table ...` in Automation.log)."""
+    want = table or QUICK_TABLE
     differs = []
     script = str(lobby.get("map") or "")
-    if not script.endswith(QUICK_TABLE["Map"]):
-        differs.append(f"map {script or '?'} (ours {QUICK_TABLE['Map']})")
+    if not script.endswith(want["Map"]):
+        differs.append(f"map {script or '?'} (ours {want['Map']})")
     for key, field in (("MapSize", "size"), ("StartPosition", "start"), ("GameSpeed", "speed")):
-        if lobby.get(field) != QUICK_TABLE[key]:
-            differs.append(f"{field} {lobby.get(field) or '?'} (ours {QUICK_TABLE[key]})")
+        if lobby.get(field) != want[key]:
+            differs.append(f"{field} {lobby.get(field) or '?'} (ours {want[key]})")
     players = [p for p in lobby.get("players") or [] if isinstance(p, dict)]
     off = sorted(int(p.get("id", -1)) + 1 for p in players
-                 if p.get("difficulty") != QUICK_TABLE["Difficulty"])
+                 if p.get("difficulty") != want["Difficulty"])
     if off:
         differs.append(f"row{'s' if len(off) > 1 else ''} {', '.join(map(str, off))} not at "
-                       f"{QUICK_TABLE['Difficulty']}")
+                       f"{want['Difficulty']}")
+    wanted_leader = want.get("Leader")
+    if wanted_leader:
+        person = next((p for p in players if p.get("id") == HUMAN_SEAT), {})
+        if person.get("leader") != wanted_leader:
+            differs.append(f"leader {person.get('leader') or '?'} (ours {wanted_leader})")
     return differs
 
 
@@ -4618,15 +4706,16 @@ def run_manual(args: argparse.Namespace) -> int:
                 "seated" if front else
                 "front lobby: not installed (this Civ VI's main menu script was not found or "
                 "is not the one CIVVIS knows); the game is set up by hand")
+        table_words = quick_table_words(config.get("FrontLobbyTable") or QUICK_TABLE)
         if config.get("FrontLobbyQuick"):
-            log(f"quick game: Civ VI will set our single-player game ({QUICK_TABLE_WORDS}), "
+            log(f"quick game: Civ VI will set {table_words}, "
                 "confirm it and start the game by itself" if quick else
                 "quick game: not installed (this Civ VI's setup or staging room script was not "
                 "found or is not the one CIVVIS knows); Confirm Settings and Start Game are "
                 "yours")
         steps = QUICK_STEPS if quick else FRONT_STEPS if front else MANUAL_STEPS
         print("\n" + steps.format(start=RESTART_CIV if restart_wanted else START_CIV,
-                                  most=len(MANUAL_SEATS), table=QUICK_TABLE_WORDS), flush=True)
+                                  most=len(MANUAL_SEATS), table=table_words), flush=True)
         bridges = [watch.EventLogBridge(run_dir, tag=args.tag)]
         for seat in agents:
             bridges.append(watch.EventLogBridge(
@@ -4680,10 +4769,10 @@ def run_manual(args: argparse.Namespace) -> int:
                                    manual_seat_agents(args, civvis)))
                 if quick and config.get("FrontLobbyTable"):
                     # The quick game's table, read back from the game itself.
-                    differs = quick_table_read_back(event)
-                    log(f"quick game: our single-player game, as the game reports it "
-                        f"({QUICK_TABLE_WORDS})" if not differs else
-                        "⚠ quick game: the game is not our single-player game in "
+                    differs = quick_table_read_back(event, config["FrontLobbyTable"])
+                    log(f"quick game: table verified as the game reports it "
+                        f"({table_words})" if not differs else
+                        "⚠ quick game: the game differs from the requested table in "
                         + "; ".join(differs) + " (set up by hand, or the setup page took "
                         "only part of it: Automation.log's CIVVIS_FRONT_LOBBY lines say which)")
                 for problem in problems:
@@ -4922,6 +5011,16 @@ def main(argv: list[str] | None = None) -> int:
                          "once and only when the button is enabled; what could not be pressed "
                          "is left to you. It rides on copies of this install's own setup page "
                          "and staging room scripts")
+    ap.add_argument("--quick-leader", default=None, metavar="LEADER",
+                    help="with --quick-game: your leader (row 1), e.g. LEADER_TRAJAN, or 'random'")
+    ap.add_argument("--quick-difficulty", default=None, choices=play.LADDER,
+                    help="with --quick-game: every row's Difficulty (default DIFFICULTY_DEITY)")
+    ap.add_argument("--quick-speed", default=None, choices=sorted(SPEED_TURNS),
+                    help="with --quick-game: Game Speed (default GAMESPEED_ONLINE)")
+    ap.add_argument("--quick-map", default=None, metavar="SCRIPT",
+                    help="with --quick-game: Map script, e.g. Continents.lua or Pangaea.lua")
+    ap.add_argument("--quick-map-size", default=None, choices=list(MAP_SIZE_PLAYERS),
+                    help="with --quick-game: Map Size (default MAPSIZE_SMALL)")
     ap.add_argument("--front-seats", default=None, metavar="ROWS",
                     help="with --front-lobby: the rows CIVVIS takes, as seat numbers 1-5 "
                          "(the second row is 1), comma separated; the rows left out stay Civ "
