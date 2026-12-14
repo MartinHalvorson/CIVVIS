@@ -55,16 +55,12 @@ struct YieldSourceNames {
     gold_equal_campus_adjacency: Name,
     culture_equal_commercial_adjacency: Name,
     trade_gold: Name,
-    trade_food: Name,
     trade_production: Name,
     trade_faith: Name,
     domestic_trade_food: Name,
     domestic_trade_production: Name,
-    domestic_trade_gold: Name,
     domestic_same_continent_trade_food: Name,
     domestic_same_continent_trade_production: Name,
-    international_trade_gold: Name,
-    international_trade_production: Name,
     international_trade_culture: Name,
     international_trade_science: Name,
     international_luxury_gold: Name,
@@ -134,18 +130,14 @@ fn yield_source_names() -> &'static YieldSourceNames {
         gold_equal_campus_adjacency: Name::new("gold_equal_campus_adjacency"),
         culture_equal_commercial_adjacency: Name::new("culture_equal_commercial_adjacency"),
         trade_gold: Name::new("trade_gold"),
-        trade_food: Name::new("trade_food"),
         trade_production: Name::new("trade_production"),
         trade_faith: Name::new("trade_faith"),
         domestic_trade_food: Name::new("domestic_trade_food"),
         domestic_trade_production: Name::new("domestic_trade_production"),
-        domestic_trade_gold: Name::new("domestic_trade_gold"),
         domestic_same_continent_trade_food: Name::new("domestic_same_continent_trade_food"),
         domestic_same_continent_trade_production: Name::new(
             "domestic_same_continent_trade_production",
         ),
-        international_trade_gold: Name::new("international_trade_gold"),
-        international_trade_production: Name::new("international_trade_production"),
         international_trade_culture: Name::new("international_trade_culture"),
         international_trade_science: Name::new("international_trade_science"),
         international_luxury_gold: Name::new("international_luxury_gold"),
@@ -638,7 +630,7 @@ impl Game {
                         } else {
                             (
                                 self.policy_effect(owner, names.trade_gold),
-                                self.policy_effect(owner, names.trade_food),
+                                self.policy_effect(owner, crate::name!("trade_food")),
                                 self.policy_effect(owner, names.trade_production),
                                 self.policy_effect(owner, names.trade_faith),
                             )
@@ -656,7 +648,7 @@ impl Game {
                             (
                                 self.policy_effect(owner, names.domestic_trade_food),
                                 self.policy_effect(owner, names.domestic_trade_production),
-                                self.policy_effect(owner, names.domestic_trade_gold),
+                                self.policy_effect(owner, crate::name!("domestic_trade_gold")),
                             )
                         }
                     });
@@ -708,8 +700,11 @@ impl Game {
                             [0.0; 6]
                         } else {
                             [
-                                self.policy_effect(owner, names.international_trade_gold),
-                                self.policy_effect(owner, names.international_trade_production),
+                                self.policy_effect(owner, crate::name!("international_trade_gold")),
+                                self.policy_effect(
+                                    owner,
+                                    crate::name!("international_trade_production"),
+                                ),
                                 self.policy_effect(owner, names.international_trade_culture),
                                 self.policy_effect(owner, names.international_trade_science),
                                 self.policy_effect(owner, names.international_luxury_gold),
