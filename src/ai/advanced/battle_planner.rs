@@ -527,16 +527,17 @@ fn strikes_from_stands(g: &Game, pid: usize, uid: u32, stands: Vec<(Pos, f64)>) 
     let unit = &g.units[&uid];
     let spec = &g.rules.units[unit.kind];
     let melee = spec.is_melee_capable();
-    let ranged = spec.has_ranged_attack();
-    let siege = spec.siege;
     let sea = spec.domain.as_deref() == Some("sea");
-    let range = if ranged {
-        g.unit_attack_range(uid).max(1)
-    } else {
-        0
-    };
-    let after_move = g.promotion_effect(unit, "attack_after_move") > 0.0;
-    let host_sight = mirrored_board(g, pid);
+    let ranged = spec.has_ranged_attack().then(|| {
+        (
+            g.ranged_targets(
+                unit,
+                g.unit_attack_range(uid).max(1),
+                mirrored_board(g, pid),
+            ),
+            !spec.siege || g.siege_may_attack_after_moving(unit),
+        )
+    });
     // A reached tile belongs to the union whether the blow came from
     // melee or range. Read the bits in Pos order just as attack_reach does.
     let mut shot = crate::world::TileBits::with_capacity(g.map.tiles.len());
@@ -558,17 +559,10 @@ fn strikes_from_stands(g: &Game, pid: usize, uid: u32, stands: Vec<(Pos, f64)>) 
                 }
             }
         }
-        if ranged && (!siege || from == unit.pos || after_move) {
-            g.map.for_each_disk(from, range, |target| {
-                if let Some(index) = g.map.tiles.index_of(target) {
-                    if target != from
-                        && !shot.contains(index)
-                        && (host_sight || g.unit_has_line_of_sight_from(uid, from, target))
-                    {
-                        shot.insert(index);
-                    }
-                }
-            });
+        if let Some((mark, after_move)) = &ranged {
+            if from == unit.pos || *after_move {
+                mark(from, &mut shot);
+            }
         }
     }
     g.map.tiles.positions(&shot).collect()
