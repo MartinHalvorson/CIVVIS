@@ -45,7 +45,7 @@ impl Game {
                     Some(position),
                 );
             } else {
-                self.units.get_mut(&uid).unwrap().hp = hp;
+                self.units.update_in_place(&uid, |u| u.hp = hp);
             }
         }
     }
@@ -86,66 +86,73 @@ impl Game {
         self.irradiate_units(pid);
         let turn_unit_ids = self.player_unit_ids(pid);
         for uid in turn_unit_ids.iter().copied() {
-            let (kind, hp, acted, attacks_left, air_patrol) = {
+            let (kind, pos, hp, acted, attacks_left, air_patrol, moves, attacks, embarked, heal) = {
                 let u = &self.units[&uid];
-                (u.kind, u.hp, u.acted, u.attacks_left, u.air_patrol)
+                let start_owner = self.map.tiles[&u.pos]
+                    .owner_city
+                    .and_then(|city| self.cities.get(&city))
+                    .map(|city| city.owner);
+                let territory_bonus = if start_owner == Some(pid) {
+                    self.policy_effect(pid, crate::name!("friendly_start_movement"))
+                } else if start_owner.is_some_and(|owner| owner != pid) {
+                    self.policy_effect(pid, crate::name!("enemy_start_movement"))
+                } else {
+                    0.0
+                };
+                let moves = self.unit_max_moves_for(u) + territory_bonus;
+                let attacks = self.unit_max_attacks(uid);
+                let embarked = self.is_embarked(u);
+                let heal = if u.hp < 100
+                    && (!u.acted
+                        || (u.attacks_left < attacks
+                            && self.promotion_effect(u, crate::name!("heal_after_attack")) > 0.0)
+                        || (u.air_patrol
+                            && self.promotion_effect(u, crate::name!("heal_on_patrol")) > 0.0))
+                {
+                    self.unit_heal_rate(uid)
+                } else {
+                    0
+                };
+                (
+                    u.kind,
+                    u.pos,
+                    u.hp,
+                    u.acted,
+                    u.attacks_left,
+                    u.air_patrol,
+                    moves,
+                    attacks,
+                    embarked,
+                    heal,
+                )
             };
-            let start_owner = self.map.tiles[&self.units[&uid].pos]
-                .owner_city
-                .and_then(|city| self.cities.get(&city))
-                .map(|city| city.owner);
-            let territory_bonus = if start_owner == Some(pid) {
-                self.policy_effect(pid, crate::name!("friendly_start_movement"))
-            } else if start_owner.is_some_and(|owner| owner != pid) {
-                self.policy_effect(pid, crate::name!("enemy_start_movement"))
-            } else {
-                0.0
-            };
-            let moves = self.unit_max_moves(uid) + territory_bonus;
-            let attacks = self.unit_max_attacks(uid);
+            let _ = (hp, attacks_left, air_patrol);
             let spec = &self.rules.units[kind];
-            let embarked = self.is_embarked(&self.units[&uid]);
-            let improvement_fortification = self.improvement_fortification_at(self.units[&uid].pos);
-            let heal = if hp < 100
-                && (!acted
-                    || (attacks_left < attacks
-                        && self.promotion_effect(
-                            &self.units[&uid],
-                            crate::name!("heal_after_attack"),
-                        ) > 0.0)
-                    || (air_patrol
-                        && self
-                            .promotion_effect(&self.units[&uid], crate::name!("heal_on_patrol"))
-                            > 0.0))
-            {
-                self.unit_heal_rate(uid)
-            } else {
-                0
-            };
-            let u = self.units.get_mut(&uid).unwrap();
-            u.moves_left = moves;
-            u.attacks_left = attacks;
-            u.moved = false;
-            u.zoc_stopped = false;
-            u.hp = (u.hp + heal).min(100);
-            if spec.class == "military"
-                && spec.domain.as_deref() != Some("sea")
-                && !embarked
-                && (u.fortified || !acted)
-            {
-                u.fortify_turns = (u.fortify_turns + 1).min(2);
-            } else if acted {
-                u.fortify_turns = 0;
-            }
-            u.fortify_turns = u.fortify_turns.max(improvement_fortification);
-            u.acted = false;
+            let improvement_fortification = self.improvement_fortification_at(pos);
+            let land_military =
+                spec.class == "military" && spec.domain.as_deref() != Some("sea") && !embarked;
+            self.units.update_in_place(&uid, |u| {
+                u.moves_left = moves;
+                u.attacks_left = attacks;
+                u.moved = false;
+                u.zoc_stopped = false;
+                u.hp = (u.hp + heal).min(100);
+                if land_military && (u.fortified || !acted) {
+                    u.fortify_turns = (u.fortify_turns + 1).min(2);
+                } else if acted {
+                    u.fortify_turns = 0;
+                }
+                u.fortify_turns = u.fortify_turns.max(improvement_fortification);
+                u.acted = false;
+            });
         }
         // Snapshot ZOC after every per-turn stop flag has been cleared. This
         // distinguishes beginning a turn in ZOC from entering one mid-turn.
         for uid in turn_unit_ids.iter().copied() {
             let started_in_zoc =
                 !self.unit_ignores_zoc(uid) && self.in_enemy_zoc_for(uid, self.units[&uid].pos);
-            self.units.get_mut(&uid).unwrap().started_turn_in_zoc = started_in_zoc;
+            self.units
+                .update_in_place(&uid, |u| u.started_turn_in_zoc = started_in_zoc);
         }
         let mut sci = 0.0;
         let mut cul = 0.0;

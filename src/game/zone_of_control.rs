@@ -10,9 +10,91 @@
 //! (2026-11-05). Methods the rest of `game` calls are `pub(super)`; public
 //! methods stay public; the code is otherwise unchanged.
 
-use std::sync::OnceLock;
+use std::cell::RefCell;
+use std::sync::{Arc, OnceLock, Weak};
 
 use super::*;
+
+const ZOC_U_SEA: u8 = 1;
+const ZOC_U_RELIGIOUS: u8 = 2;
+const ZOC_U_EXERTS: u8 = 4;
+
+struct ZocTables {
+    owner: Weak<Rules>,
+    terrain_water: Vec<bool>,
+    unit_flags: Vec<u8>,
+    district_zoc: Vec<bool>,
+}
+
+impl ZocTables {
+    fn matches(&self, rules: &Arc<Rules>) -> bool {
+        self.owner.strong_count() > 0 && std::ptr::eq(self.owner.as_ptr(), Arc::as_ptr(rules))
+    }
+
+    fn build(rules: &Arc<Rules>) -> Self {
+        let mut terrain_water = Vec::new();
+        for (&name, spec) in &rules.terrains {
+            if spec.water {
+                let id = name.id() as usize;
+                if id >= terrain_water.len() {
+                    terrain_water.resize(id + 1, false);
+                }
+                terrain_water[id] = true;
+            }
+        }
+        let mut unit_flags = Vec::new();
+        for (&name, spec) in &rules.units {
+            let mut f = 0u8;
+            if spec.domain.as_deref() == Some("sea") {
+                f |= ZOC_U_SEA;
+            }
+            if spec.class == "religious" {
+                f |= ZOC_U_RELIGIOUS;
+            }
+            if spec.zone_of_control {
+                f |= ZOC_U_EXERTS;
+            }
+            if f != 0 {
+                let id = name.id() as usize;
+                if id >= unit_flags.len() {
+                    unit_flags.resize(id + 1, 0);
+                }
+                unit_flags[id] = f;
+            }
+        }
+        let mut district_zoc = Vec::new();
+        for (&name, spec) in &rules.districts {
+            if spec.effects.get("zone_of_control").copied().unwrap_or(0.0) > 0.0 {
+                let id = name.id() as usize;
+                if id >= district_zoc.len() {
+                    district_zoc.resize(id + 1, false);
+                }
+                district_zoc[id] = true;
+            }
+        }
+        Self {
+            owner: Arc::downgrade(rules),
+            terrain_water,
+            unit_flags,
+            district_zoc,
+        }
+    }
+}
+
+thread_local! {
+    static ZOC_TABLES: RefCell<Option<ZocTables>> = const { RefCell::new(None) };
+}
+
+#[inline]
+fn with_zoc_tables<R>(rules: &Arc<Rules>, f: impl FnOnce(&ZocTables) -> R) -> R {
+    ZOC_TABLES.with(|cell| {
+        let mut slot = cell.borrow_mut();
+        if !slot.as_ref().is_some_and(|cached| cached.matches(rules)) {
+            *slot = Some(ZocTables::build(rules));
+        }
+        f(slot.as_ref().unwrap())
+    })
+}
 
 struct ZocNames {
     escort_mobility: Name,
@@ -294,61 +376,87 @@ impl Game {
     fn in_enemy_zoc_at(&self, mover: ZocMover<'_>, index: usize) -> bool {
         let tiles = self.map.tiles.values().as_slice();
         let target = &tiles[index];
-        let water = self.rules.is_water(target);
         let names = ZocNames::get();
         let gdr = names.giant_death_robot;
         let zoc_eff = names.zone_of_control;
-        for &n in self.map.neighbor_indices(index).as_slice() {
-            let n = n as usize;
-            let tile = &tiles[n];
-            for oid in self.occ.get_index(n) {
-                let other = &self.units[oid];
-                if other.owner == mover.owner {
-                    continue;
+        let city_slots = self.city_by_pos.slots().as_slice();
+        with_zoc_tables(&self.rules, |tables| {
+            let water = tables
+                .terrain_water
+                .get(target.terrain.id() as usize)
+                .copied()
+                .unwrap_or(false);
+            for &n in self.map.neighbor_indices(index).as_slice() {
+                let n = n as usize;
+                let tile = &tiles[n];
+                let occupants = self.occ.get_index(n);
+                if !occupants.is_empty() {
+                    for oid in occupants {
+                        let other = &self.units[oid];
+                        if other.owner == mover.owner {
+                            continue;
+                        }
+                        if mover.religion.is_none() && !self.is_at_war(mover.owner, other.owner) {
+                            continue;
+                        }
+                        let uf = tables
+                            .unit_flags
+                            .get(other.kind.id() as usize)
+                            .copied()
+                            .unwrap_or(0);
+                        let other_water = uf & ZOC_U_SEA != 0;
+                        if other.kind != gdr && other_water != water {
+                            continue;
+                        }
+                        let exerted = if let Some(religion) = mover.religion {
+                            let religious_zoc = (uf & ZOC_U_RELIGIOUS != 0)
+                                && other
+                                    .religion
+                                    .as_deref()
+                                    .is_some_and(|faith| faith != religion);
+                            religious_zoc
+                                || (((uf & ZOC_U_EXERTS != 0)
+                                    || (!other.promotions.is_empty()
+                                        && self.promotion_effect(other, zoc_eff) > 0.0))
+                                    && self.is_at_war(mover.owner, other.owner))
+                        } else {
+                            (uf & ZOC_U_EXERTS != 0)
+                                || (!other.promotions.is_empty()
+                                    && self.promotion_effect(other, zoc_eff) > 0.0)
+                        };
+                        if !exerted {
+                            continue;
+                        }
+                        let crosses = tile.river_edges != [false; 6]
+                            && !water
+                            && !tables
+                                .terrain_water
+                                .get(tile.terrain.id() as usize)
+                                .copied()
+                                .unwrap_or(false)
+                            && self
+                                .map
+                                .direction_to(tile.pos, target.pos)
+                                .is_some_and(|d| tile.river_edges[d]);
+                        if !crosses {
+                            return true;
+                        }
+                    }
                 }
-                if mover.religion.is_none() && !self.is_at_war(mover.owner, other.owner) {
-                    continue;
-                }
-                let other_spec = &self.rules.units[other.kind];
-                let other_water = other_spec.domain.as_deref() == Some("sea");
-                if other.kind != gdr && other_water != water {
-                    continue;
-                }
-                let exerted = if let Some(religion) = mover.religion {
-                    let religious_zoc = other_spec.class == "religious"
-                        && other
-                            .religion
-                            .as_deref()
-                            .is_some_and(|faith| faith != religion);
-                    religious_zoc
-                        || ((other_spec.zone_of_control
-                            || (!other.promotions.is_empty()
-                                && self.promotion_effect(other, zoc_eff) > 0.0))
-                            && self.is_at_war(mover.owner, other.owner))
-                } else {
-                    other_spec.zone_of_control
-                        || (!other.promotions.is_empty()
-                            && self.promotion_effect(other, zoc_eff) > 0.0)
-                };
-                if !exerted {
-                    continue;
-                }
-                let crosses = tile.river_edges != [false; 6]
-                    && !water
-                    && !self.rules.is_water(tile)
-                    && self
-                        .map
-                        .direction_to(tile.pos, target.pos)
-                        .is_some_and(|d| tile.river_edges[d]);
-                if !crosses {
+                let maybe_defensible = pos_map::CityIndex::names_a_city(city_slots.get(n))
+                    || tile.district.is_some_and(|d| {
+                        tables
+                            .district_zoc
+                            .get(d.id() as usize)
+                            .copied()
+                            .unwrap_or(false)
+                    });
+                if maybe_defensible && self.enemy_defensible_district_at(mover.owner, n, tile) {
                     return true;
                 }
             }
-            if self.enemy_defensible_district_at(mover.owner, n, tile) {
-                return true;
-            }
-        }
-        false
+            false
+        })
     }
 }
 
