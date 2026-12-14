@@ -234,12 +234,14 @@ impl Game {
                         .unwrap_or(0.0);
             }
         }
-        yields.gold += self.players[owner]
+        let gp_strategic_gold = self.players[owner]
             .counters
             .get("great_person:strategic_destination_trade_gold")
             .copied()
-            .unwrap_or(0) as f64
-            * self.city_connected_strategic_resources(city) as f64;
+            .unwrap_or(0) as f64;
+        if gp_strategic_gold != 0.0 {
+            yields.gold += gp_strategic_gold * self.city_connected_strategic_resources(city) as f64;
+        }
         yields
     }
 
@@ -247,14 +249,20 @@ impl Game {
     /// Gold to that city's outgoing international routes.
     pub(super) fn trading_dome_origin_route_gold(&self, origin: u32) -> f64 {
         let city = &self.cities[&origin];
-        city.owned_tiles
+        let dome = crate::name!("trading_dome");
+        let count = city
+            .owned_tiles
             .iter()
             .filter(|position| {
                 let tile = &self.map.tiles[position];
-                tile.improvement.as_deref() == Some("trading_dome") && !tile.pillaged
+                !tile.pillaged && tile.improvement == Some(dome)
             })
-            .count() as f64
-            * self.rules.improvements["trading_dome"]
+            .count();
+        if count == 0 {
+            return 0.0;
+        }
+        count as f64
+            * self.rules.improvements[dome]
                 .effects
                 .get("international_trade_gold_at_origin")
                 .copied()
@@ -302,13 +310,15 @@ impl Game {
         if self.is_at_war(pid, dc.owner) {
             return Err("cannot trade with an enemy".into());
         }
-        if self
-            .blocked_trade_routes
-            .contains(&(origin_city.pos, dc.pos))
+        if !self.blocked_trade_routes.is_empty()
+            && self
+                .blocked_trade_routes
+                .contains(&(origin_city.pos, dc.pos))
         {
             return Err("host rejected that trade route".into());
         }
-        if origin_city.owner != dc.owner
+        if !self.active_congress_effects.is_empty()
+            && origin_city.owner != dc.owner
             && (self.congress_effect_active("trade_policy", "B", &pid.to_string())
                 || self.congress_effect_active("trade_policy", "B", &dc.owner.to_string()))
         {
@@ -318,7 +328,8 @@ impl Game {
         // range and trading posts. A current offer for this exact pair is
         // stronger evidence than the simulator's fixed distance limit.
         if self.wdist(origin_city.pos, dc.pos) > 15
-            && !self.observed_route_options.contains_key(&(origin, dest))
+            && (self.observed_route_options.is_empty()
+                || !self.observed_route_options.contains_key(&(origin, dest)))
         {
             return Err("destination out of range".into());
         }
@@ -437,13 +448,14 @@ impl Game {
         let mut multiplier: f64 = 1.0;
         for current in std::iter::once(from).chain(walk.iter().copied().take(39)) {
             if let Some(wonder) = self.map.tiles[&current].wonder.as_deref() {
-                multiplier = multiplier.max(
-                    self.rules.wonders[wonder]
-                        .effects
-                        .get("route_district_gold_multiplier")
-                        .copied()
-                        .unwrap_or(1.0),
-                );
+                let effects = &self.rules.wonders[wonder].effects;
+                if !effects.is_empty() {
+                    multiplier = multiplier.max(
+                        effects
+                            .get_name(crate::name!("route_district_gold_multiplier"))
+                            .unwrap_or(1.0),
+                    );
+                }
             }
         }
         multiplier
@@ -560,12 +572,12 @@ impl Game {
                 return stands;
             }
         }
+        let route_mult_key = crate::name!("route_district_gold_multiplier");
         let stands = self.map.tiles.values().any(|tile| {
             tile.wonder.is_some_and(|wonder| {
-                self.rules
-                    .wonders
-                    .get_interned(wonder)
-                    .is_some_and(|spec| spec.effects.contains_key("route_district_gold_multiplier"))
+                self.rules.wonders.get_interned(wonder).is_some_and(|spec| {
+                    !spec.effects.is_empty() && spec.effects.get_name(route_mult_key).is_some()
+                })
             })
         });
         kept.set(Some((epoch, stands)));
@@ -578,25 +590,50 @@ impl Game {
         else {
             return 0.0;
         };
-        // `TRADING_POST_GOLD_IN_FOREIGN_CITY`, a shipped GlobalParameter, and
-        // Bandar Brunei's `MODIFIER_PLAYER_ADJUST_TRADE_ROUTE_YIELD_PER_POST_IN_FOREIGN_CITY`
-        // (`MINOR_CIV_JAKARTA_TRADING_POST_BONUS`, 1 Gold), which pays again
-        // for each of the same posts: the owner's, anywhere on the route.
-        let foreign_post_gold = if self.grants_city_state_unique_bonus(owner, "Bandar Brunei") {
-            2.0
-        } else {
-            1.0
-        };
         let own_post_gold = self.civ_effect(owner, crate::name!("own_trading_post_route_gold"));
         // Where the host has told the mirror which posts its own path
         // crosses, that answer stands in for the walk below: the pathfinder
         // follows roads (Ostia -> Aquileia by way of Cumae, run
         // civvis-20260816T200454Z t144-154) and a straight line does not.
-        if let Some(&(own, foreign)) = self.observed_route_posts.get(&(origin, dest)) {
+        if let Some(&(own, foreign)) = (!self.observed_route_posts.is_empty())
+            .then(|| self.observed_route_posts.get(&(origin, dest)))
+            .flatten()
+        {
+            let foreign_post_gold = if self.grants_city_state_unique_bonus(owner, "Bandar Brunei") {
+                2.0
+            } else {
+                1.0
+            };
             return own as f64 * own_post_gold + foreign as f64 * foreign_post_gold;
         }
-        let free_own_posts = self.civ_effect(owner, crate::name!("free_trading_posts")) > 0.0;
+        let free_own_posts = own_post_gold != 0.0
+            && self.civ_effect(owner, crate::name!("free_trading_posts")) > 0.0;
+        let counters = &self.players[owner].counters;
+        let has_foreign_posts = counters
+            .rules
+            .range::<str, _>((
+                std::ops::Bound::Included("trading_post_city:"),
+                std::ops::Bound::Excluded("trading_post_city;"),
+            ))
+            .next()
+            .is_some();
+        if !free_own_posts && !has_foreign_posts {
+            return 0.0;
+        }
+        // `TRADING_POST_GOLD_IN_FOREIGN_CITY`, a shipped GlobalParameter, and
+        // Bandar Brunei's `MODIFIER_PLAYER_ADJUST_TRADE_ROUTE_YIELD_PER_POST_IN_FOREIGN_CITY`
+        // (`MINOR_CIV_JAKARTA_TRADING_POST_BONUS`, 1 Gold), which pays again
+        // for each of the same posts: the owner's, anywhere on the route.
+        let foreign_post_gold =
+            if has_foreign_posts && self.grants_city_state_unique_bonus(owner, "Bandar Brunei") {
+                2.0
+            } else {
+                1.0
+            };
         let mut gold = 0.0;
+        let mut key_buf = [0u8; 32];
+        const PREFIX: &[u8] = b"trading_post_city:";
+        key_buf[..PREFIX.len()].copy_from_slice(PREFIX);
         for cid in self.route_path_cities(origin_city.pos, dest_city.pos) {
             let Some(city) = self.cities.get(&cid) else {
                 continue;
@@ -607,11 +644,26 @@ impl Game {
                 if free_own_posts {
                     gold += own_post_gold;
                 }
-            } else if self.players[owner]
-                .counters
-                .contains_key(&format!("trading_post_city:{cid}"))
-            {
-                gold += foreign_post_gold;
+            } else if has_foreign_posts {
+                let mut digits = [0u8; 10];
+                let mut n = cid;
+                let mut pos = digits.len();
+                loop {
+                    pos -= 1;
+                    digits[pos] = b'0' + (n % 10) as u8;
+                    n /= 10;
+                    if n == 0 {
+                        break;
+                    }
+                }
+                let digit_len = digits.len() - pos;
+                let total = PREFIX.len() + digit_len;
+                key_buf[PREFIX.len()..total].copy_from_slice(&digits[pos..]);
+                if std::str::from_utf8(&key_buf[..total])
+                    .is_ok_and(|key| counters.contains_key(key))
+                {
+                    gold += foreign_post_gold;
+                }
             }
         }
         gold

@@ -253,12 +253,15 @@ impl Game {
         // that base before the distance falloff is applied to the total.
         let mut pressure_per_citizen = self.citizen_age_factor(source.owner)
             + self.city_active_project_effect(source, "citizen_loyalty_pressure");
-        if self
-            .observed_city_palaces
-            .get(&source.id)
-            .copied()
-            .unwrap_or(source.is_capital && source.original_owner == source.owner)
-        {
+        let is_palace = if !self.observed_city_palaces.is_empty() {
+            self.observed_city_palaces
+                .get(&source.id)
+                .copied()
+                .unwrap_or(source.is_capital && source.original_owner == source.owner)
+        } else {
+            source.is_capital && source.original_owner == source.owner
+        };
+        if is_palace {
             pressure_per_citizen += 1.0;
         }
         Some((pressure_per_citizen, side))
@@ -282,13 +285,14 @@ impl Game {
         let protected = self
             .cities
             .values()
-            .filter(|source| source.owner == pid)
+            .filter(|source| source.owner == pid && !source.wonders.is_empty())
             .flat_map(|source| source.wonders.iter())
             .any(|(wonder, position)| {
-                self.rules.wonders[wonder]
-                    .effects
-                    .get("regional_full_loyalty_range")
-                    .is_some_and(|range| self.wdist(*position, cpos) <= *range as i32)
+                let effects = &self.rules.wonders[wonder].effects;
+                !effects.is_empty()
+                    && effects
+                        .get_name(crate::name!("regional_full_loyalty_range"))
+                        .is_some_and(|range| self.wdist(*position, cpos) <= range as i32)
             });
         if protected {
             return LoyaltyChange {
@@ -325,7 +329,7 @@ impl Game {
             delta += self
                 .cities
                 .values()
-                .filter(|source| source.owner == pid)
+                .filter(|source| source.owner == pid && !source.buildings.is_empty())
                 .map(|source| {
                     self.city_building_effect(source, crate::name!("no_governor_loyalty"))
                 })
@@ -406,18 +410,23 @@ impl Game {
             .filter(|(district, position)| self.district_is_active(city, district, **position))
             .map(|(district, position)| {
                 let spec = &self.rules.districts[district];
-                spec.loyalty
-                    + if self.on_foreign_continent(pid, *position) {
-                        spec.effects
-                            .get("foreign_continent_loyalty")
-                            .copied()
-                            .unwrap_or(0.0)
+                let foreign_bonus = if spec.effects.is_empty() {
+                    0.0
+                } else if let Some(&bonus) = spec.effects.get("foreign_continent_loyalty") {
+                    if bonus != 0.0 && self.on_foreign_continent(pid, *position) {
+                        bonus
                     } else {
                         0.0
                     }
+                } else {
+                    0.0
+                };
+                spec.loyalty + foreign_bonus
             })
             .sum::<f64>();
-        delta += self.city_building_effect(city, crate::name!("loyalty_per_turn"));
+        if !city.buildings.is_empty() {
+            delta += self.city_building_effect(city, crate::name!("loyalty_per_turn"));
+        }
         // Preslav, as the expansions rewrote it: `ADJUST_IDENTITY_PER_TURN` 2
         // for its Suzerain, one row for a Barracks or a Stable (`TEST_ANY`),
         // one for an Armory and one for a Military Academy.
@@ -439,33 +448,37 @@ impl Game {
             .filter(|position| !self.map.tiles[position].pillaged)
             .filter_map(|position| self.map.tiles[position].improvement)
             .map(|improvement| {
-                self.rules.improvements[improvement]
-                    .effects
-                    .get("city_loyalty")
-                    .copied()
-                    .unwrap_or(0.0)
+                let effects = &self.rules.improvements[improvement].effects;
+                if effects.is_empty() {
+                    0.0
+                } else {
+                    effects.get("city_loyalty").copied().unwrap_or(0.0)
+                }
             })
             .sum::<f64>();
-        if self.on_foreign_continent(pid, cpos) {
-            delta += self
+        let foreign_continent = self.on_foreign_continent(pid, cpos);
+        if foreign_continent {
+            let mission_name = crate::name!("mission");
+            let mission_count = self
                 .nbrs(cpos)
                 .iter()
                 .filter(|position| {
                     let tile = &self.map.tiles[position];
                     tile.owner_city == Some(cid)
                         && !tile.pillaged
-                        && tile.improvement.as_deref() == Some("mission")
+                        && tile.improvement == Some(mission_name)
                 })
-                .map(|_| {
-                    self.rules.improvements["mission"]
-                        .effects
-                        .get("foreign_continent_city_loyalty")
-                        .copied()
-                        .unwrap_or(0.0)
-                })
-                .sum::<f64>();
-        }
-        if self.on_foreign_continent(pid, cpos) {
+                .count();
+            if mission_count > 0 {
+                let per_mission = self.rules.improvements[mission_name]
+                    .effects
+                    .get("foreign_continent_city_loyalty")
+                    .copied()
+                    .unwrap_or(0.0);
+                for _ in 0..mission_count {
+                    delta += per_mission;
+                }
+            }
             delta += self.policy_effect(pid, crate::name!("foreign_continent_city_loyalty"));
         }
         // Automated Workforce's ADJUST_IDENTITY_PER_TURN (-5), every city.
@@ -473,7 +486,7 @@ impl Game {
         delta += self
             .cities
             .values()
-            .filter(|source| source.owner == pid)
+            .filter(|source| source.owner == pid && !source.wonders.is_empty())
             .flat_map(|source| source.wonders.keys().map(move |wonder| (source, wonder)))
             .map(|(source, wonder)| {
                 let spec = &self.rules.wonders[wonder];
@@ -487,10 +500,13 @@ impl Game {
                 }
             })
             .sum::<f64>();
-        if self.congress_effect_active("migration_treaty", "A", &pid.to_string()) {
-            delta -= 5.0;
-        } else if self.congress_effect_active("migration_treaty", "B", &pid.to_string()) {
-            delta += 5.0;
+        if !self.active_congress_effects.is_empty() {
+            let pid_str = pid.to_string();
+            if self.congress_effect_active("migration_treaty", "A", &pid_str) {
+                delta -= 5.0;
+            } else if self.congress_effect_active("migration_treaty", "B", &pid_str) {
+                delta += 5.0;
+            }
         }
         if self.active_emergencies.iter().any(|emergency| {
             emergency.ends > self.turn && emergency.target == pid && emergency.city == cid
@@ -506,7 +522,10 @@ impl Game {
     }
 
     pub fn city_loyalty_per_turn(&self, city: &City) -> f64 {
-        if let Some(delta) = self.observed_city_loyalty_per_turn.get(&city.id) {
+        if let Some(delta) = (!self.observed_city_loyalty_per_turn.is_empty())
+            .then(|| self.observed_city_loyalty_per_turn.get(&city.id))
+            .flatten()
+        {
             return *delta;
         }
         self.loyalty_change_for_city(city.owner, city.id).delta
