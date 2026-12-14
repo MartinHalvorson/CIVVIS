@@ -28,6 +28,9 @@ pub(in crate::game) struct AdjacencyNames {
     pub(in crate::game) forest: Name,
     pub(in crate::game) jungle: Name,
     pub(in crate::game) marsh: Name,
+    pub(in crate::game) floodplains: Name,
+    pub(in crate::game) ice: Name,
+    pub(in crate::game) oasis: Name,
     pub(in crate::game) coast: Name,
     pub(in crate::game) lake: Name,
     pub(in crate::game) reef: Name,
@@ -62,6 +65,9 @@ impl AdjacencyNames {
             forest: Name::new("forest"),
             jungle: Name::new("jungle"),
             marsh: Name::new("marsh"),
+            floodplains: Name::new("floodplains"),
+            ice: Name::new("ice"),
+            oasis: Name::new("oasis"),
             coast: Name::new("coast"),
             lake: Name::new("lake"),
             reef: Name::new("reef"),
@@ -102,7 +108,7 @@ pub(in crate::game) struct NeighborAdjacencySummary {
     pub(in crate::game) pamukkales: usize,
     pub(in crate::game) wonders: usize,
     pub(in crate::game) resources: usize,
-    pub(in crate::game) has_feature: bool,
+    pub(in crate::game) has_possible_natural_wonder: bool,
     pub(in crate::game) has_improvement: bool,
     pub(in crate::game) has_district_or_foundation: bool,
     pub(in crate::game) has_owner_city: bool,
@@ -120,7 +126,6 @@ impl NeighborAdjacencySummary {
                 s.mountains += 1;
             }
             if let Some(feature) = t.feature {
-                s.has_feature = true;
                 if feature == names.forest {
                     s.forests += 1;
                 } else if feature == names.jungle {
@@ -130,10 +135,18 @@ impl NeighborAdjacencySummary {
                 } else if feature == names.great_barrier_reef {
                     s.reefs += 1;
                     s.gbrs += 1;
+                    s.has_possible_natural_wonder = true;
                 } else if feature == names.geothermal_fissure {
                     s.geothermals += 1;
                 } else if feature == names.pamukkale {
                     s.pamukkales += 1;
+                    s.has_possible_natural_wonder = true;
+                } else if feature != names.marsh
+                    && feature != names.floodplains
+                    && feature != names.ice
+                    && feature != names.oasis
+                {
+                    s.has_possible_natural_wonder = true;
                 }
             }
             if t.wonder.is_some() {
