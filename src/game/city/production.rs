@@ -1550,8 +1550,26 @@ impl Game {
         }
 
         if !player.is_minor {
+            let has_host_wonder_sites = !self.host_wonder_sites.is_empty();
             for (&name, spec) in &self.rules.wonders {
-                if !self.unlocked(pid, &spec.tech, &spec.civic) || self.wonder_built(&name) {
+                if !self.unlocked(pid, &spec.tech, &spec.civic) {
+                    continue;
+                }
+                if !has_host_wonder_sites
+                    && ((spec.founded_religion && player.religion.is_none())
+                        || !spec
+                            .requires_buildings
+                            .iter()
+                            .all(|req| built_families.contains(req))
+                        || (!spec.requires_any_buildings.is_empty()
+                            && !spec
+                                .requires_any_buildings
+                                .iter()
+                                .any(|req| built_families.contains(req))))
+                {
+                    continue;
+                }
+                if self.wonder_built(name.as_str()) {
                     continue;
                 }
                 // `production_key` / `production_block_key` for `Item::Wonder`
@@ -1562,11 +1580,11 @@ impl Game {
                 }) {
                     continue;
                 }
-                let mut sites = self.wonder_sites(cid, name.as_str());
+                // `wonder_sites_for` returns sites already sorted by `Pos`.
+                let sites = self.wonder_sites_for(cid, name, spec, !has_host_wonder_sites);
                 if sites.is_empty() {
                     continue;
                 }
-                sites.sort();
                 for pos in sites.into_iter().take(2) {
                     // `wonder_sites` plus the unlock/world-unique/host gates
                     // above are the complete `Item::Wonder` validation from
