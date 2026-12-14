@@ -543,6 +543,8 @@ impl Game {
         let mut great_zimbabwe_gold: Option<f64> = None;
         let mut torre_per_luxury: Option<f64> = None;
         let mut gov_cache = None;
+        let mut trading_post_ctx = None;
+        let mut route_gold_wonder: Option<bool> = None;
         for r in routes {
             if let Some(dc) = self.cities.get(&r.dest) {
                 // Trade Overview's CalculateOriginYields… already includes
@@ -555,8 +557,10 @@ impl Game {
                     }
                 }
                 let domestic = dc.owner == owner;
-                let mut rys = self.trade_route_yields(owner, r.dest);
-                rys.gold += self.trading_post_route_gold(owner, cid, r.dest);
+                let mut rys = self.trade_route_yields_for_city(owner, dc, domestic);
+                let post_ctx =
+                    *trading_post_ctx.get_or_insert_with(|| self.trading_post_route_ctx(owner));
+                rys.gold += self.trading_post_route_gold_with_ctx(owner, city, dc, post_ctx);
                 let chinguetti = *chinguetti_faith.get_or_insert_with(|| {
                     if !self.grants_city_state_unique_bonus(owner, "Chinguetti") {
                         return 0.0;
@@ -602,7 +606,12 @@ impl Game {
                         rys.gold += specialty_districts;
                     }
                 }
-                let route_multiplier = self.route_district_gold_multiplier(city.pos, dc.pos);
+                let route_multiplier =
+                    if *route_gold_wonder.get_or_insert_with(|| self.route_gold_wonder_stands()) {
+                        self.route_district_gold_multiplier(city.pos, dc.pos)
+                    } else {
+                        1.0
+                    };
                 if route_multiplier > 1.0 {
                     let district_gold = dc
                         .districts
