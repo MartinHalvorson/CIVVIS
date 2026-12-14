@@ -1,0 +1,85 @@
+# An experiment, not for merge (docs/VERSION_CONTROL.md, "An experiment on a
+# runner"). One runner, the arms one after the other: what `actions/checkout`
+# costs with the whole tree, and without the two evidence directories that are
+# 88% of it (docs/eval 572 MB, docs/gene_screens 549 MB of 1,280 MB).
+name: exp-sparse-checkout
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/exp-sparse-checkout.yml
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: A1 the whole tree, as every job has it now
+        uses: actions/checkout@v4
+        with:
+          path: a1
+      - name: B1 without the two evidence directories
+        uses: actions/checkout@v4
+        with:
+          path: b1
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/eval/
+            !/docs/gene_screens/
+            /docs/eval/2026-11-05-same-turn-wall-handoff.native.json
+      - name: A2 the whole tree again
+        uses: actions/checkout@v4
+        with:
+          path: a2
+      - name: B2 without them again
+        uses: actions/checkout@v4
+        with:
+          path: b2
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/eval/
+            !/docs/gene_screens/
+            /docs/eval/2026-11-05-same-turn-wall-handoff.native.json
+      - name: C cone mode, only the directories a Rust build reads
+        uses: actions/checkout@v4
+        with:
+          path: c
+          sparse-checkout: |
+            src
+            data
+            tools
+            tests
+            benches
+            .github
+            docs/performance
+      - name: What each holds
+        if: ${{ !cancelled() }}
+        run: |
+          set +e
+          for d in a1 b1 a2 b2 c; do
+            echo "== $d: $(find "$d" -type f -not -path '*/.git/*' | wc -l) files," \
+                 "$(du -sm --exclude=.git "$d" | cut -f1) MB of tree," \
+                 "$(du -sm "$d/.git" | cut -f1) MB of .git"
+          done
+          echo "--- b1: the one file a test includes from docs/eval"
+          ls -la b1/docs/eval/ 2>&1 | head -5
+          test -f b1/docs/eval/2026-11-05-same-turn-wall-handoff.native.json && echo "present" || echo "ABSENT"
+          echo "--- b1: what else is under docs"
+          ls b1/docs | head -40
+          ls b1/docs/gene_screens 2>&1 | head -3
+          echo "--- b1: git's own account"
+          git -C b1 sparse-checkout list
+          git -C b1 status --short | head -5
+          git -C b1 config --get-regexp 'remote\.origin\.(promisor|partialclonefilter)'
+          echo "--- c: top level"
+          ls -a c | head -40
+          echo "--- every path Rust names under docs, and whether b1 and c have it"
+          grep -rhoE '"[./]*(/)?docs/[A-Za-z0-9_./-]+"' a1/src a1/tests a1/build.rs 2>/dev/null \
+            | tr -d '"' | sed -E 's#^(\.\./)+##; s#^/##' | sort -u | while read -r p; do
+              printf '%s  b1:%s c:%s\n' "$p" "$(test -e "b1/$p" && echo yes || echo NO)" "$(test -e "c/$p" && echo yes || echo NO)"
+            done | head -60
