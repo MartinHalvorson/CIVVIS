@@ -25,178 +25,7 @@
 use super::*;
 use crate::shared_sort::SharedSort;
 use std::cell::RefCell;
-use std::sync::{Arc, Weak};
-
-const TR_UNKNOWN: u8 = 1;
-const TR_PASSABLE: u8 = 2;
-const TR_WATER: u8 = 4;
-const TR_MOUNTAIN: u8 = 8;
-const TR_OCEAN: u8 = 16;
-
-struct CachedTraverseTables {
-    owner: Weak<Rules>,
-    terrain_flags: Vec<u8>,
-    impassable_feature: Vec<bool>,
-    passage_improvement: Vec<bool>,
-    naval_passage_district: Vec<bool>,
-    naval_passage_wonder: Vec<bool>,
-    golden_gate_bridge: Name,
-}
-
-impl CachedTraverseTables {
-    fn matches(&self, rules: &Arc<Rules>) -> bool {
-        self.owner.strong_count() > 0 && std::ptr::eq(self.owner.as_ptr(), Arc::as_ptr(rules))
-    }
-
-    fn build(rules: &Arc<Rules>) -> Self {
-        let mountain = Name::new("mountain");
-        let ocean = Name::new("ocean");
-        let naval_passage = Name::new("naval_passage");
-        let golden_gate_bridge = Name::new("golden_gate_bridge");
-
-        let mut terrain_flags = Vec::new();
-        for (&name, spec) in &rules.terrains {
-            let id = name.id() as usize;
-            if id >= terrain_flags.len() {
-                terrain_flags.resize(id + 1, 0);
-            }
-            let mut f = 0u8;
-            if spec.unknown {
-                f |= TR_UNKNOWN;
-            }
-            if spec.passable {
-                f |= TR_PASSABLE;
-            }
-            if spec.water {
-                f |= TR_WATER;
-            }
-            if name == mountain {
-                f |= TR_MOUNTAIN;
-            }
-            if name == ocean {
-                f |= TR_OCEAN;
-            }
-            terrain_flags[id] = f;
-        }
-
-        let mut impassable_feature = Vec::new();
-        for (&name, spec) in &rules.features {
-            if spec.impassable {
-                let id = name.id() as usize;
-                if id >= impassable_feature.len() {
-                    impassable_feature.resize(id + 1, false);
-                }
-                impassable_feature[id] = true;
-            }
-        }
-
-        let mut passage_improvement = Vec::new();
-        for (&name, spec) in &rules.improvements {
-            if spec.effects.get("passage").copied().unwrap_or(0.0) > 0.0 {
-                let id = name.id() as usize;
-                if id >= passage_improvement.len() {
-                    passage_improvement.resize(id + 1, false);
-                }
-                passage_improvement[id] = true;
-            }
-        }
-
-        let mut naval_passage_district = Vec::new();
-        for (&name, spec) in &rules.districts {
-            if !spec.effects.is_empty()
-                && spec.effects.get("naval_passage").copied().unwrap_or(0.0) > 0.0
-            {
-                let id = name.id() as usize;
-                if id >= naval_passage_district.len() {
-                    naval_passage_district.resize(id + 1, false);
-                }
-                naval_passage_district[id] = true;
-            }
-        }
-
-        let mut naval_passage_wonder = Vec::new();
-        for (&name, spec) in &rules.wonders {
-            if !spec.effects.is_empty() && spec.effects.get_name(naval_passage).unwrap_or(0.0) > 0.0
-            {
-                let id = name.id() as usize;
-                if id >= naval_passage_wonder.len() {
-                    naval_passage_wonder.resize(id + 1, false);
-                }
-                naval_passage_wonder[id] = true;
-            }
-        }
-
-        Self {
-            owner: Arc::downgrade(rules),
-            terrain_flags,
-            impassable_feature,
-            passage_improvement,
-            naval_passage_district,
-            naval_passage_wonder,
-            golden_gate_bridge,
-        }
-    }
-
-    #[inline]
-    fn can_traverse(
-        &self,
-        class: TraversalClass,
-        index: usize,
-        tile: &Tile,
-        city_slots: &[u32],
-    ) -> bool {
-        let tf = self
-            .terrain_flags
-            .get(tile.terrain.id() as usize)
-            .copied()
-            .unwrap_or(0);
-        if tf & TR_UNKNOWN != 0 {
-            return tile.assumed_traversable || (class.sea && tile.assumed_navigable);
-        }
-        let passable = (tf & TR_PASSABLE != 0)
-            && !tile.feature.is_some_and(|feature| {
-                self.impassable_feature
-                    .get(feature.id() as usize)
-                    .copied()
-                    .unwrap_or(false)
-            });
-        if !passable && !((tf & TR_MOUNTAIN != 0) && class.mountain) {
-            let improvement_passage = !tile.pillaged
-                && tile.improvement.is_some_and(|improvement| {
-                    self.passage_improvement
-                        .get(improvement.id() as usize)
-                        .copied()
-                        .unwrap_or(false)
-                });
-            if !improvement_passage {
-                return false;
-            }
-        }
-        let water = tf & TR_WATER != 0;
-        if water && (tf & TR_OCEAN != 0) && !class.ocean {
-            return false;
-        }
-        if class.sea {
-            water
-                || pos_map::CityIndex::names_a_city(city_slots.get(index))
-                || (!tile.pillaged
-                    && tile.district.is_some_and(|district| {
-                        self.naval_passage_district
-                            .get(district.id() as usize)
-                            .copied()
-                            .unwrap_or(false)
-                    }))
-                || tile.wonder.is_some_and(|wonder| {
-                    self.naval_passage_wonder
-                        .get(wonder.id() as usize)
-                        .copied()
-                        .unwrap_or(false)
-                })
-        } else {
-            !water || class.embark || tile.wonder == Some(self.golden_gate_bridge)
-        }
-    }
-}
+use std::sync::Arc;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct ZoneCacheKey {
@@ -231,18 +60,7 @@ fn hash_traversable(bytes: &[u8]) -> u64 {
 const ZONE_CACHE_CAPACITY: usize = 32;
 
 thread_local! {
-    static TRAVERSE_TABLES: RefCell<Option<CachedTraverseTables>> = const { RefCell::new(None) };
     static ZONE_CACHE: RefCell<Vec<CachedZoneEntry>> = const { RefCell::new(Vec::new()) };
-}
-
-fn with_traverse_tables<R>(rules: &Arc<Rules>, f: impl FnOnce(&CachedTraverseTables) -> R) -> R {
-    TRAVERSE_TABLES.with(|cell| {
-        let mut slot = cell.borrow_mut();
-        if !slot.as_ref().is_some_and(|cached| cached.matches(rules)) {
-            *slot = Some(CachedTraverseTables::build(rules));
-        }
-        f(slot.as_ref().unwrap())
-    })
 }
 
 mod hidden_routes;
@@ -2222,16 +2040,15 @@ impl Game {
         let mut moved = false;
         if !stale.is_empty() {
             let city_slots = cities.as_slice();
-            with_traverse_tables(&self.rules, |tables| {
-                for index in stale {
-                    let fresh =
-                        tables.can_traverse(kept.class, index, &tiles[index], city_slots) as u8;
-                    if kept.traversable[index] != fresh {
-                        Arc::make_mut(&mut kept.traversable)[index] = fresh;
-                        moved = true;
-                    }
+            let tables = movement::movement_tables(&self.rules);
+            for index in stale {
+                let fresh =
+                    tables.can_traverse_indexed(kept.class, index, &tiles[index], city_slots) as u8;
+                if kept.traversable[index] != fresh {
+                    Arc::make_mut(&mut kept.traversable)[index] = fresh;
+                    moved = true;
                 }
-            });
+            }
         }
         if moved {
             kept.zones = self.label_routing_zones_arc(&kept.traversable);
@@ -2260,13 +2077,12 @@ impl Game {
     fn routing_traversable(&self, class: TraversalClass) -> Vec<u8> {
         let city_slots = self.city_by_pos.slots().as_slice();
         let tiles = self.map.tiles.values().as_slice();
-        with_traverse_tables(&self.rules, |tables| {
-            let mut out = Vec::with_capacity(tiles.len());
-            for (index, tile) in tiles.iter().enumerate() {
-                out.push(tables.can_traverse(class, index, tile, city_slots) as u8);
-            }
-            out
-        })
+        let tables = movement::movement_tables(&self.rules);
+        let mut out = Vec::with_capacity(tiles.len());
+        for (index, tile) in tiles.iter().enumerate() {
+            out.push(tables.can_traverse_indexed(class, index, tile, city_slots) as u8);
+        }
+        out
     }
 
     /// Cached region labeling for dense maps with exact byte-for-byte

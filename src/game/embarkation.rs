@@ -15,16 +15,23 @@ use super::*;
 pub(crate) struct EmbarkUnitTables {
     base_strength: Vec<f64>,
     land_unit: Vec<bool>,
+    embarks_unit: Vec<bool>,
+    terrain_water: Vec<bool>,
     adj_combat: Vec<f64>,
     maintenance_resource: Vec<Option<Name>>,
     any_adj_combat: bool,
+    has_taxis_effect: bool,
+    has_tlatoani_effect: bool,
 }
 
 impl EmbarkUnitTables {
     fn build(rules: &Rules) -> Self {
-        let adj_effect = EmbarkationNames::get().adjacent_combat_strength;
+        let names = EmbarkationNames::get();
+        let adj_effect = names.adjacent_combat_strength;
+        let gdr = names.giant_death_robot;
         let mut base_strength = Vec::new();
         let mut land_unit = Vec::new();
+        let mut embarks_unit = Vec::new();
         let mut adj_combat = Vec::new();
         let mut maintenance_resource = Vec::new();
         let mut any_adj_combat = false;
@@ -33,11 +40,14 @@ impl EmbarkUnitTables {
             if id >= base_strength.len() {
                 base_strength.resize(id + 1, 1.0);
                 land_unit.resize(id + 1, true);
+                embarks_unit.resize(id + 1, true);
                 adj_combat.resize(id + 1, 0.0);
                 maintenance_resource.resize(id + 1, None);
             }
+            let is_land = !matches!(spec.domain.as_deref(), Some("sea" | "air"));
             base_strength[id] = spec.strength.max(1.0);
-            land_unit[id] = !matches!(spec.domain.as_deref(), Some("sea" | "air"));
+            land_unit[id] = is_land;
+            embarks_unit[id] = is_land && name != gdr;
             if spec.resource_maintenance > 0.0 {
                 maintenance_resource[id] = spec.requires_resource;
             }
@@ -50,21 +60,40 @@ impl EmbarkUnitTables {
                 }
             }
         }
+        let mut terrain_water = Vec::new();
+        for (&name, spec) in &rules.terrains {
+            if spec.water {
+                let id = name.id() as usize;
+                if id >= terrain_water.len() {
+                    terrain_water.resize(id + 1, false);
+                }
+                terrain_water[id] = true;
+            }
+        }
+        let has_taxis_effect = rules.effect_index.any.contains_key("taxis");
+        let has_tlatoani_effect = rules
+            .effect_index
+            .any
+            .contains_key("gifts_for_the_tlatoani");
         Self {
             base_strength,
             land_unit,
+            embarks_unit,
+            terrain_water,
             adj_combat,
             maintenance_resource,
             any_adj_combat,
+            has_taxis_effect,
+            has_tlatoani_effect,
         }
     }
 }
 
 #[inline]
-fn with_embark_unit_tables<R>(rules: &Rules, f: impl FnOnce(&EmbarkUnitTables) -> R) -> R {
-    f(rules
+fn embark_unit_tables(rules: &Rules) -> &EmbarkUnitTables {
+    rules
         .embark_tables
-        .get_or_init(|| EmbarkUnitTables::build(rules)))
+        .get_or_init(|| EmbarkUnitTables::build(rules))
 }
 
 struct EmbarkationNames {
@@ -78,6 +107,10 @@ struct EmbarkationNames {
     military_academy: Name,
     lahore_suzerain_combat: Name,
     levied_unit_combat_strength: Name,
+    giant_death_robot: Name,
+    golden_gate_bridge: Name,
+    no_wounded_penalty: Name,
+    wounded_penalty_reduction_pct: Name,
 }
 
 impl EmbarkationNames {
@@ -95,6 +128,10 @@ impl EmbarkationNames {
             military_academy: Name::new("military_academy"),
             lahore_suzerain_combat: Name::new("lahore_suzerain_combat"),
             levied_unit_combat_strength: Name::new("levied_unit_combat_strength"),
+            giant_death_robot: Name::new("giant_death_robot"),
+            golden_gate_bridge: Name::new("golden_gate_bridge"),
+            no_wounded_penalty: Name::new("no_wounded_penalty"),
+            wounded_penalty_reduction_pct: Name::new("wounded_penalty_reduction_pct"),
         })
     }
 }
@@ -136,8 +173,17 @@ impl Game {
     /// when the host's tile export is missing or several turns old.
     pub(super) fn embarkation_test(&self, unit: &Unit) -> impl Fn(Pos, Option<&Tile>) -> bool + '_ {
         let observed = unit.host_embarked;
-        let domain = self.rules.units[unit.kind].domain.as_deref();
-        let embarks = !matches!(domain, Some("sea" | "air")) && unit.kind != "giant_death_robot";
+        let tables = embark_unit_tables(&self.rules);
+        let ggb = EmbarkationNames::get().golden_gate_bridge;
+        let embarks = tables
+            .embarks_unit
+            .get(unit.kind.id() as usize)
+            .copied()
+            .unwrap_or_else(|| {
+                let domain = self.rules.units[unit.kind].domain.as_deref();
+                !matches!(domain, Some("sea" | "air"))
+                    && unit.kind != EmbarkationNames::get().giant_death_robot
+            });
         move |pos, tile| {
             if let Some((observed_at, embarked)) = observed {
                 if observed_at == pos {
@@ -146,8 +192,12 @@ impl Game {
             }
             embarks
                 && tile.is_some_and(|tile| {
-                    self.rules.is_water(tile)
-                        && tile.wonder.as_deref() != Some("golden_gate_bridge")
+                    tables
+                        .terrain_water
+                        .get(tile.terrain.id() as usize)
+                        .copied()
+                        .unwrap_or(false)
+                        && tile.wonder != Some(ggb)
                 })
         }
     }
@@ -196,16 +246,12 @@ impl Game {
 
     pub(super) fn unit_unembarked_strength(&self, u: &Unit) -> f64 {
         let names = EmbarkationNames::get();
-        let (base_strength, land_unit, maintenance_resource, any_adj_combat) =
-            with_embark_unit_tables(&self.rules, |tables| {
-                let id = u.kind.id() as usize;
-                (
-                    tables.base_strength.get(id).copied().unwrap_or(1.0),
-                    tables.land_unit.get(id).copied().unwrap_or(true),
-                    tables.maintenance_resource.get(id).copied().flatten(),
-                    tables.any_adj_combat,
-                )
-            });
+        let tables = embark_unit_tables(&self.rules);
+        let id = u.kind.id() as usize;
+        let base_strength = tables.base_strength.get(id).copied().unwrap_or(1.0);
+        let land_unit = tables.land_unit.get(id).copied().unwrap_or(true);
+        let maintenance_resource = tables.maintenance_resource.get(id).copied().flatten();
+        let any_adj_combat = tables.any_adj_combat;
         let owner = &self.players[u.owner];
         let mut s = base_strength
             + if owner.government.is_some() {
@@ -246,50 +292,17 @@ impl Game {
         let mut friendly = false;
         if need_adj_scan || need_friendly_scan {
             let mut adj_bonus = 0.0_f64;
-            with_embark_unit_tables(&self.rules, |tables| {
-                let adj_combat = &tables.adj_combat;
-                if let Some(center) = self.map.tiles.index_of(u.pos) {
-                    let tiles = self.map.tiles.values().as_slice();
-                    let nbrs = self.map.neighbor_indices(center);
-                    for index in
-                        std::iter::once(center).chain(nbrs.as_slice().iter().map(|&n| n as usize))
-                    {
-                        if need_adj_scan {
-                            let occupants = self.occ.get_index(index);
-                            if !(index == center && occupants.len() <= 1) {
-                                for &other in occupants {
-                                    if other == u.id {
-                                        continue;
-                                    }
-                                    let other_u = &self.units[&other];
-                                    if other_u.owner != u.owner {
-                                        continue;
-                                    }
-                                    let val = adj_combat
-                                        .get(other_u.kind.id() as usize)
-                                        .copied()
-                                        .unwrap_or(0.0);
-                                    if val > adj_bonus {
-                                        adj_bonus = val;
-                                    }
-                                }
-                            }
-                        }
-                        if need_friendly_scan
-                            && !friendly
-                            && tiles[index]
-                                .owner_city
-                                .and_then(|cid| self.cities.get(&cid))
-                                .is_some_and(|city| city.owner == u.owner)
-                        {
-                            friendly = true;
-                        }
-                    }
-                } else {
-                    let nbrs = self.nbrs(u.pos);
-                    for position in std::iter::once(u.pos).chain(nbrs.iter().copied()) {
-                        if need_adj_scan {
-                            for &other in self.unit_ids_at(position) {
+            let adj_combat = &tables.adj_combat;
+            if let Some(center) = self.map.tiles.index_of(u.pos) {
+                let tiles = self.map.tiles.values().as_slice();
+                let nbrs = self.map.neighbor_indices(center);
+                for index in
+                    std::iter::once(center).chain(nbrs.as_slice().iter().map(|&n| n as usize))
+                {
+                    if need_adj_scan {
+                        let occupants = self.occ.get_index(index);
+                        if !(index == center && occupants.len() <= 1) {
+                            for &other in occupants {
                                 if other == u.id {
                                     continue;
                                 }
@@ -306,20 +319,51 @@ impl Game {
                                 }
                             }
                         }
-                        if need_friendly_scan
-                            && !friendly
-                            && self
-                                .map
-                                .get(position)
-                                .and_then(|tile| tile.owner_city)
-                                .and_then(|cid| self.cities.get(&cid))
-                                .is_some_and(|city| city.owner == u.owner)
-                        {
-                            friendly = true;
-                        }
+                    }
+                    if need_friendly_scan
+                        && !friendly
+                        && tiles[index]
+                            .owner_city
+                            .and_then(|cid| self.cities.get(&cid))
+                            .is_some_and(|city| city.owner == u.owner)
+                    {
+                        friendly = true;
                     }
                 }
-            });
+            } else {
+                let nbrs = self.nbrs(u.pos);
+                for position in std::iter::once(u.pos).chain(nbrs.iter().copied()) {
+                    if need_adj_scan {
+                        for &other in self.unit_ids_at(position) {
+                            if other == u.id {
+                                continue;
+                            }
+                            let other_u = &self.units[&other];
+                            if other_u.owner != u.owner {
+                                continue;
+                            }
+                            let val = adj_combat
+                                .get(other_u.kind.id() as usize)
+                                .copied()
+                                .unwrap_or(0.0);
+                            if val > adj_bonus {
+                                adj_bonus = val;
+                            }
+                        }
+                    }
+                    if need_friendly_scan
+                        && !friendly
+                        && self
+                            .map
+                            .get(position)
+                            .and_then(|tile| tile.owner_city)
+                            .and_then(|cid| self.cities.get(&cid))
+                            .is_some_and(|city| city.owner == u.owner)
+                    {
+                        friendly = true;
+                    }
+                }
+            }
             s += adj_bonus;
         }
         // Collapse the four per-civ checks (Taxis, Gifts for the Tlatoani,
@@ -351,15 +395,11 @@ impl Game {
                 s += self.mongolian_cavalry_strength(u);
             }
         }
-        if !checked_taxis && self.rules.effect_index.any.contains_key("taxis") {
+        if !checked_taxis && tables.has_taxis_effect {
             s += self.taxis_holy_city_strength(u.owner);
         }
         if !checked_tlatoani
-            && self
-                .rules
-                .effect_index
-                .any
-                .contains_key("gifts_for_the_tlatoani")
+            && tables.has_tlatoani_effect
             && self.has_ability(u.owner, "gifts_for_the_tlatoani")
         {
             s += self.empire_luxuries(u.owner) as f64;
@@ -436,14 +476,13 @@ impl Game {
         }
         if u.hp < 100 || tracing_policies {
             let wounded_penalty = (10.0 - u.hp.clamp(0, 100) as f64 / 10.0).round();
-            if !u.promotions.is_empty()
-                && self.promotion_effect(u, crate::name!("no_wounded_penalty")) > 0.0
+            if !u.promotions.is_empty() && self.promotion_effect(u, names.no_wounded_penalty) > 0.0
             {
                 s += wounded_penalty;
             }
             if has_policies || tracing_policies {
                 s += wounded_penalty
-                    * self.policy_effect(u.owner, crate::name!("wounded_penalty_reduction_pct"))
+                    * self.policy_effect(u.owner, names.wounded_penalty_reduction_pct)
                     / 100.0;
             }
         }
