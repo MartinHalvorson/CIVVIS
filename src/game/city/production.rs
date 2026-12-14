@@ -695,26 +695,32 @@ impl Game {
             }
         }
         if unit == names.spy {
+            let capacity = self.spy_capacity(pid).max(0) as usize;
+            if capacity == 0 {
+                return false;
+            }
             // Counts mirrored `UNIT_SPY` units too — see `spy_agents`.
             let existing = self.spy_agents(pid);
+            if existing >= capacity {
+                return false;
+            }
             // Spies queued in the empire's OTHER cities. A `Produce` order
             // replaces the asking city's whole queue, so a Spy already at the
             // head of this city's queue is the claim being asked about, not a
             // second one: counting it made a queued Spy illegal the moment the
             // empire had exactly one free slot, and the AI then replaced it and
             // queued it again every turn without ever finishing it.
-            let queued = self
-                .cities
-                .values()
-                .filter(|candidate| candidate.owner == pid && candidate.id != cid)
-                .filter(|candidate| {
-                    candidate
-                        .queue
-                        .iter()
-                        .any(|queued| matches!(queued, Item::Unit { unit } if unit == "spy"))
-                })
-                .count();
-            if existing + queued >= self.spy_capacity(pid).max(0) as usize {
+            let queued =
+                self.cities
+                    .values()
+                    .filter(|candidate| candidate.owner == pid && candidate.id != cid)
+                    .filter(|candidate| {
+                        candidate.queue.iter().any(
+                            |queued| matches!(queued, Item::Unit { unit } if *unit == names.spy),
+                        )
+                    })
+                    .count();
+            if existing + queued >= capacity {
                 return false;
             }
         }
@@ -960,7 +966,7 @@ impl Game {
         }
         match item {
             Item::Formation { unit, formation } => {
-                let Some(spec) = self.rules.units.get(unit) else {
+                let Some(spec) = self.rules.units.get_interned(*unit) else {
                     return false;
                 };
                 if self.players[pid].is_minor
@@ -1745,11 +1751,18 @@ impl Game {
                 {
                     let fresh = *has_fresh_water.get_or_insert_with(|| {
                         city_has_river
-                            || self.nbrs(city.pos).iter().any(|neighbor| {
-                                self.map.get(*neighbor).is_some_and(|tile| {
-                                    tile.terrain == "lake"
-                                        || tile.feature.as_deref() == Some("oasis")
-                                })
+                            || self.map.tiles.index_of(city.pos).is_some_and(|index| {
+                                let tiles = self.map.tiles.values().as_slice();
+                                let lake = crate::name!("lake");
+                                let oasis = crate::name!("oasis");
+                                self.map
+                                    .neighbor_indices(index)
+                                    .as_slice()
+                                    .iter()
+                                    .any(|&nb| {
+                                        let tile = &tiles[nb as usize];
+                                        tile.terrain == lake || tile.feature == Some(oasis)
+                                    })
                             })
                     });
                     if !fresh {
@@ -1899,13 +1912,13 @@ impl Game {
                 }
                 if let Some(target) = Self::converted_power_plant(&name) {
                     let current = *power_plant.get_or_insert_with(|| {
+                        let coal = crate::name!("coal_power_plant");
+                        let oil = crate::name!("oil_power_plant");
+                        let nuclear = crate::name!("nuclear_power_plant");
                         city.buildings
                             .iter()
-                            .find(|building| {
-                                matches!(
-                                    building.as_str(),
-                                    "coal_power_plant" | "oil_power_plant" | "nuclear_power_plant"
-                                )
+                            .find(|&&building| {
+                                building == coal || building == oil || building == nuclear
                             })
                             .copied()
                     });

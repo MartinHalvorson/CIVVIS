@@ -13,7 +13,39 @@
 //! (2026-11-05). Methods the rest of `game` calls are `pub(super)`; public
 //! and `pub(crate)` methods are unchanged; the code is otherwise unchanged.
 
+use std::cell::RefCell;
+use std::sync::{Arc, OnceLock, Weak};
+
 use super::*;
+
+struct CachedCityStateTypes {
+    owner: Weak<crate::rules::Rules>,
+    by_name: crate::fast_map::FastMap<String, usize>,
+}
+
+impl CachedCityStateTypes {
+    #[inline]
+    fn matches(&self, rules: &Arc<crate::rules::Rules>) -> bool {
+        self.owner.strong_count() > 0 && std::ptr::eq(self.owner.as_ptr(), Arc::as_ptr(rules))
+    }
+
+    fn build(rules: &Arc<crate::rules::Rules>) -> Self {
+        let mut by_name = crate::fast_map::FastMap::default();
+        by_name.reserve(rules.city_states.roster.len());
+        for (idx, seat) in rules.city_states.roster.iter().enumerate() {
+            // Preserve `Iterator::find` first-match semantics if a name repeats.
+            by_name.entry(seat.name.clone()).or_insert(idx);
+        }
+        Self {
+            owner: Arc::downgrade(rules),
+            by_name,
+        }
+    }
+}
+
+thread_local! {
+    static CS_TYPE_CACHE: RefCell<Option<CachedCityStateTypes>> = const { RefCell::new(None) };
+}
 
 impl Game {
     /// The shipped `MinorCivBonuses` type a city-state pays its 1/3/6 Envoy
@@ -21,6 +53,22 @@ impl Game {
     /// roster does not know (a mod's own city-state) falls back to Trade,
     /// which is the only type whose bonus needs no matching building tier.
     pub fn cs_type<'a>(&'a self, civ: &str) -> &'a str {
+        if Arc::strong_count(&self.rules) > 1 {
+            let index = CS_TYPE_CACHE.with(|cell| {
+                let guard = cell.borrow();
+                if let Some(cache) = guard.as_ref().filter(|c| c.matches(&self.rules)) {
+                    return cache.by_name.get(civ).copied();
+                }
+                drop(guard);
+                *cell.borrow_mut() = Some(CachedCityStateTypes::build(&self.rules));
+                cell.borrow()
+                    .as_ref()
+                    .and_then(|c| c.by_name.get(civ).copied())
+            });
+            return index.map_or("trade", |idx| {
+                self.rules.city_states.roster[idx].kind.as_str()
+            });
+        }
         self.rules
             .city_states
             .roster
@@ -917,89 +965,50 @@ impl Game {
         options
     }
 
+    #[inline]
     fn envoy_building_bit(name: Name) -> u32 {
-        const BIT_LIBRARY: u32 = 1 << 0;
-        const BIT_UNIVERSITY: u32 = 1 << 1;
-        const BIT_RESEARCH_LAB: u32 = 1 << 2;
-        const BIT_AMPHITHEATER: u32 = 1 << 3;
-        const BIT_ART_MUSEUM: u32 = 1 << 4;
-        const BIT_ARCHAEOLOGICAL_MUSEUM: u32 = 1 << 5;
-        const BIT_BROADCAST_CENTER: u32 = 1 << 6;
-        const BIT_SHRINE: u32 = 1 << 7;
-        const BIT_TEMPLE: u32 = 1 << 8;
-        const BIT_BARRACKS: u32 = 1 << 9;
-        const BIT_STABLE: u32 = 1 << 10;
-        const BIT_ARMORY: u32 = 1 << 11;
-        const BIT_MILITARY_ACADEMY: u32 = 1 << 12;
-        const BIT_WORKSHOP: u32 = 1 << 13;
-        const BIT_FACTORY: u32 = 1 << 14;
-        const BIT_COAL_POWER_PLANT: u32 = 1 << 15;
-        const BIT_OIL_POWER_PLANT: u32 = 1 << 16;
-        const BIT_NUCLEAR_POWER_PLANT: u32 = 1 << 17;
-        const BIT_MARKET: u32 = 1 << 18;
-        const BIT_LIGHTHOUSE: u32 = 1 << 19;
-        const BIT_BANK: u32 = 1 << 20;
-        const BIT_SHIPYARD: u32 = 1 << 21;
-        const BIT_STOCK_EXCHANGE: u32 = 1 << 22;
-        const BIT_SEAPORT: u32 = 1 << 23;
-        const BIT_CONSULATE: u32 = 1 << 24;
-        const BIT_CHANCERY: u32 = 1 << 25;
-
-        if name == crate::name!("library") {
-            BIT_LIBRARY
-        } else if name == crate::name!("university") {
-            BIT_UNIVERSITY
-        } else if name == crate::name!("research_lab") {
-            BIT_RESEARCH_LAB
-        } else if name == crate::name!("amphitheater") {
-            BIT_AMPHITHEATER
-        } else if name == crate::name!("art_museum") {
-            BIT_ART_MUSEUM
-        } else if name == crate::name!("archaeological_museum") {
-            BIT_ARCHAEOLOGICAL_MUSEUM
-        } else if name == crate::name!("broadcast_center") {
-            BIT_BROADCAST_CENTER
-        } else if name == crate::name!("shrine") {
-            BIT_SHRINE
-        } else if name == crate::name!("temple") {
-            BIT_TEMPLE
-        } else if name == crate::name!("barracks") {
-            BIT_BARRACKS
-        } else if name == crate::name!("stable") {
-            BIT_STABLE
-        } else if name == crate::name!("armory") {
-            BIT_ARMORY
-        } else if name == crate::name!("military_academy") {
-            BIT_MILITARY_ACADEMY
-        } else if name == crate::name!("workshop") {
-            BIT_WORKSHOP
-        } else if name == crate::name!("factory") {
-            BIT_FACTORY
-        } else if name == crate::name!("coal_power_plant") {
-            BIT_COAL_POWER_PLANT
-        } else if name == crate::name!("oil_power_plant") {
-            BIT_OIL_POWER_PLANT
-        } else if name == crate::name!("nuclear_power_plant") {
-            BIT_NUCLEAR_POWER_PLANT
-        } else if name == crate::name!("market") {
-            BIT_MARKET
-        } else if name == crate::name!("lighthouse") {
-            BIT_LIGHTHOUSE
-        } else if name == crate::name!("bank") {
-            BIT_BANK
-        } else if name == crate::name!("shipyard") {
-            BIT_SHIPYARD
-        } else if name == crate::name!("stock_exchange") {
-            BIT_STOCK_EXCHANGE
-        } else if name == crate::name!("seaport") {
-            BIT_SEAPORT
-        } else if name == crate::name!("consulate") {
-            BIT_CONSULATE
-        } else if name == crate::name!("chancery") {
-            BIT_CHANCERY
-        } else {
-            0
-        }
+        static TABLE: OnceLock<Vec<u32>> = OnceLock::new();
+        let table = TABLE.get_or_init(|| {
+            let entries: [(Name, u32); 26] = [
+                (crate::name!("library"), 1 << 0),
+                (crate::name!("university"), 1 << 1),
+                (crate::name!("research_lab"), 1 << 2),
+                (crate::name!("amphitheater"), 1 << 3),
+                (crate::name!("art_museum"), 1 << 4),
+                (crate::name!("archaeological_museum"), 1 << 5),
+                (crate::name!("broadcast_center"), 1 << 6),
+                (crate::name!("shrine"), 1 << 7),
+                (crate::name!("temple"), 1 << 8),
+                (crate::name!("barracks"), 1 << 9),
+                (crate::name!("stable"), 1 << 10),
+                (crate::name!("armory"), 1 << 11),
+                (crate::name!("military_academy"), 1 << 12),
+                (crate::name!("workshop"), 1 << 13),
+                (crate::name!("factory"), 1 << 14),
+                (crate::name!("coal_power_plant"), 1 << 15),
+                (crate::name!("oil_power_plant"), 1 << 16),
+                (crate::name!("nuclear_power_plant"), 1 << 17),
+                (crate::name!("market"), 1 << 18),
+                (crate::name!("lighthouse"), 1 << 19),
+                (crate::name!("bank"), 1 << 20),
+                (crate::name!("shipyard"), 1 << 21),
+                (crate::name!("stock_exchange"), 1 << 22),
+                (crate::name!("seaport"), 1 << 23),
+                (crate::name!("consulate"), 1 << 24),
+                (crate::name!("chancery"), 1 << 25),
+            ];
+            let max_id = entries
+                .iter()
+                .map(|(n, _)| n.id() as usize)
+                .max()
+                .unwrap_or(0);
+            let mut bits = vec![0u32; max_id + 1];
+            for (n, bit) in entries {
+                bits[n.id() as usize] = bit;
+            }
+            bits
+        });
+        table.get(name.id() as usize).copied().unwrap_or(0)
     }
 
     /// Tally the active envoy-paying buildings in `city` once so `envoy_yields`

@@ -476,13 +476,6 @@ impl BasicAi {
         I: IntoIterator<Item = Pos>,
     {
         let can_cross_ocean = Self::naval_recon_can_cross_ocean(g, pid);
-        let navigable_water = |pos: Pos| {
-            g.map.get(pos).is_some_and(|tile| {
-                g.rules.is_passable(tile)
-                    && g.rules.is_water(tile)
-                    && (tile.terrain != "ocean" || can_cross_ocean)
-            })
-        };
         // ★★★★ THE VISITED SET WAS 8.3% OF THE MAIN THREAD, ALL BY ITSELF.
         // A `BTreeSet<Pos>` here paid a node allocation and a tree descent per
         // ocean tile, and the walk's worst case — a charted body with no
@@ -499,44 +492,51 @@ impl BasicAi {
         // the frontier order, the `tiles` count and the early exit are the
         // ones a set gave.
         let mut seen = vec![false; g.map.tiles.len()];
-        let mut first_visit = |pos: Pos| match g.map.tiles.index_of(pos) {
-            Some(index) if !seen[index] => {
-                seen[index] = true;
-                true
-            }
-            _ => false,
+        let grid_tiles = g.map.tiles.values().as_slice();
+        let ocean = crate::name!("ocean");
+        let coast = crate::name!("coast");
+        let has_unknown_terrain = g.rules.terrains.values().any(|spec| spec.unknown);
+        let is_navigable = |tile: &crate::world::Tile| {
+            g.rules.is_passable(tile)
+                && g.rules.is_water(tile)
+                && (tile.terrain != ocean || can_cross_ocean)
         };
         let mut frontier = VecDeque::new();
         for pos in starts {
-            if navigable_water(pos) && first_visit(pos) {
-                frontier.push_back(pos);
+            if let Some(index) = g.map.tiles.index_of(pos) {
+                if !seen[index] && is_navigable(&grid_tiles[index]) {
+                    seen[index] = true;
+                    frontier.push_back(index);
+                }
             }
         }
+        let explored = &g.players[pid].explored;
         let mut tiles = 0usize;
         let mut reaches_open_water = false;
         let mut charts_something = false;
-        while let Some(pos) = frontier.pop_front() {
+        while let Some(index) = frontier.pop_front() {
+            let tile = &grid_tiles[index];
             tiles += 1;
             if !reaches_open_water {
-                reaches_open_water = g
-                    .map
-                    .get(pos)
-                    .is_some_and(|tile| matches!(tile.terrain.as_str(), "coast" | "ocean"));
+                reaches_open_water = tile.terrain == coast || tile.terrain == ocean;
             }
             if !charts_something {
-                charts_something = !g.players[pid].explored.contains(&pos)
-                    || g.nbrs(pos).into_iter().any(|neighbor| {
-                        g.map
-                            .get(neighbor)
-                            .is_some_and(|tile| Self::is_sea_frontier(g, tile))
-                    });
+                charts_something = !explored.contains(&tile.pos)
+                    || (has_unknown_terrain
+                        && g.map
+                            .neighbor_indices(index)
+                            .as_slice()
+                            .iter()
+                            .any(|&nb| Self::is_sea_frontier(g, &grid_tiles[nb as usize])));
             }
             if tiles >= NAVAL_RECON_MIN_WATERWAY_TILES && reaches_open_water && charts_something {
                 return true;
             }
-            for neighbor in g.nbrs(pos) {
-                if navigable_water(neighbor) && first_visit(neighbor) {
-                    frontier.push_back(neighbor);
+            for &nb in g.map.neighbor_indices(index).as_slice() {
+                let next = nb as usize;
+                if !seen[next] && is_navigable(&grid_tiles[next]) {
+                    seen[next] = true;
+                    frontier.push_back(next);
                 }
             }
         }
@@ -658,9 +658,9 @@ impl BasicAi {
     }
 
     pub(crate) fn empire_is_coastal(g: &Game, pid: usize) -> bool {
-        g.player_city_ids(pid)
-            .into_iter()
-            .any(|cid| Self::city_is_coastal(g, cid))
+        g.cities
+            .values()
+            .any(|city| city.owner == pid && Self::city_is_coastal(g, city.id))
     }
 
     /// Navigation is treated as a capability chain rather than an incidental
@@ -794,7 +794,7 @@ impl BasicAi {
 
     pub(crate) fn naval_counts(g: &Game, pid: usize) -> (usize, usize, usize, usize, usize) {
         let mut counts = (0, 0, 0, 0, 0);
-        let mut add = |kind: &str| {
+        let mut add = |kind: Name| {
             let spec = &g.rules.units[kind];
             if spec.class != "military" || spec.domain.as_deref() != Some("sea") {
                 return;
@@ -808,12 +808,16 @@ impl BasicAi {
                 _ => {}
             }
         };
-        for uid in g.player_unit_ids(pid) {
-            add(&g.units[&uid].kind);
+        for unit in g.units.values() {
+            if unit.owner == pid {
+                add(unit.kind);
+            }
         }
-        for cid in g.player_city_ids(pid) {
-            if let Some(Item::Unit { unit }) = g.cities[&cid].queue.first() {
-                add(unit);
+        for city in g.cities.values() {
+            if city.owner == pid {
+                if let Some(Item::Unit { unit }) = city.queue.first() {
+                    add(*unit);
+                }
             }
         }
         counts
@@ -839,15 +843,65 @@ impl BasicAi {
 /// only valid for the `&Game` they were built against, so a `WaterwayCharts`
 /// lives for one question and is dropped with it.
 /// `naval_recon_early_exit_agrees_with_the_full_walk` asserts the agreement.
+struct WaterwayBuffers {
+    /// Per map tile: generation tag for `component_of`.
+    comp_gen: Vec<u32>,
+    /// Per map tile: component id when `comp_gen[i] == active_gen`.
+    component_of: Vec<u32>,
+    /// Per map tile: walk generation tag that last queued it.
+    queued_by: Vec<u32>,
+    /// Reusable BFS buffers across walks.
+    members: Vec<usize>,
+    frontier: VecDeque<usize>,
+    next_comp_gen: u32,
+    next_walk_gen: u32,
+}
+
+impl WaterwayBuffers {
+    const fn new() -> Self {
+        Self {
+            comp_gen: Vec::new(),
+            component_of: Vec::new(),
+            queued_by: Vec::new(),
+            members: Vec::new(),
+            frontier: VecDeque::new(),
+            next_comp_gen: 0,
+            next_walk_gen: 0,
+        }
+    }
+}
+
+thread_local! {
+    static WATERWAY_POOL: std::cell::RefCell<Option<WaterwayBuffers>> =
+        const { std::cell::RefCell::new(None) };
+}
+
 pub(super) struct WaterwayCharts {
     pid: usize,
     can_cross_ocean: bool,
-    /// Per map tile: 1 + the remembered component it belongs to, or 0.
-    component_of: Vec<u32>,
-    /// Per map tile: the walk that last queued it.
-    queued_by: Vec<u32>,
-    walks: u32,
+    has_unknown_terrain: bool,
+    ocean: Name,
+    coast: Name,
+    /// Generation tag marking entries in `buf.component_of` that belong to this instance.
+    active_comp_gen: u32,
+    buf: Option<WaterwayBuffers>,
     components: Vec<WaterwayTotals>,
+}
+
+impl Drop for WaterwayCharts {
+    fn drop(&mut self) {
+        if let Some(buf) = self.buf.take() {
+            WATERWAY_POOL.with(|cell| {
+                if let Ok(mut slot) = cell.try_borrow_mut() {
+                    if slot.as_ref().is_none_or(|existing| {
+                        buf.component_of.capacity() >= existing.component_of.capacity()
+                    }) {
+                        *slot = Some(buf);
+                    }
+                }
+            });
+        }
+    }
 }
 
 #[derive(Clone, Copy, Default)]
@@ -878,19 +932,41 @@ impl WaterwayCharts {
         WaterwayCharts {
             pid,
             can_cross_ocean: BasicAi::naval_recon_can_cross_ocean(g, pid),
-            component_of: Vec::new(),
-            queued_by: Vec::new(),
-            walks: 0,
+            has_unknown_terrain: g.rules.terrains.values().any(|spec| spec.unknown),
+            ocean: crate::name!("ocean"),
+            coast: crate::name!("coast"),
+            active_comp_gen: 0,
+            buf: None,
             components: Vec::new(),
         }
     }
 
-    fn navigable_water(&self, g: &Game, pos: Pos) -> bool {
-        g.map.get(pos).is_some_and(|tile| {
-            g.rules.is_passable(tile)
-                && g.rules.is_water(tile)
-                && (tile.terrain != "ocean" || self.can_cross_ocean)
-        })
+    #[inline]
+    fn navigable_tile(&self, g: &Game, tile: &crate::world::Tile) -> bool {
+        g.rules.is_passable(tile)
+            && g.rules.is_water(tile)
+            && (tile.terrain != self.ocean || self.can_cross_ocean)
+    }
+
+    fn ensure_buffers(&mut self, tile_count: usize) {
+        if self.buf.is_none() {
+            let mut buf = WATERWAY_POOL
+                .with(|cell| cell.borrow_mut().take())
+                .unwrap_or_else(WaterwayBuffers::new);
+            buf.next_comp_gen = buf.next_comp_gen.wrapping_add(1);
+            if buf.next_comp_gen == 0 {
+                buf.comp_gen.fill(0);
+                buf.next_comp_gen = 1;
+            }
+            self.active_comp_gen = buf.next_comp_gen;
+            self.buf = Some(buf);
+        }
+        let buf = self.buf.as_mut().unwrap();
+        if buf.comp_gen.len() < tile_count {
+            buf.comp_gen.resize(tile_count, 0);
+            buf.component_of.resize(tile_count, 0);
+            buf.queued_by.resize(tile_count, 0);
+        }
     }
 
     /// `BasicAi::naval_recon_can_chart_from(g, self.pid, starts)`.
@@ -898,25 +974,32 @@ impl WaterwayCharts {
     where
         I: IntoIterator<Item = Pos>,
     {
-        if self.component_of.len() != g.map.tiles.len() {
-            self.component_of = vec![0; g.map.tiles.len()];
-            self.queued_by = vec![0; g.map.tiles.len()];
-        }
+        let grid_tiles = g.map.tiles.values().as_slice();
+        self.ensure_buffers(grid_tiles.len());
+        let comp_gen = self.active_comp_gen;
         let mut union = WaterwayTotals::default();
         let mut counted: Vec<u32> = Vec::new();
         for start in starts {
-            if !self.navigable_water(g, start) {
-                continue;
-            }
             let Some(index) = g.map.tiles.index_of(start) else {
                 continue;
             };
-            let id = match self.component_of[index] {
-                0 => match self.walk(g, start, index, union) {
+            if !self.navigable_tile(g, &grid_tiles[index]) {
+                continue;
+            }
+            let known = {
+                let buf = self.buf.as_ref().unwrap();
+                if buf.comp_gen[index] == comp_gen {
+                    Some(buf.component_of[index])
+                } else {
+                    None
+                }
+            };
+            let id = match known {
+                None => match self.walk(g, grid_tiles, index, union) {
                     Some(id) => id,
                     None => return true,
                 },
-                known => known - 1,
+                Some(known) => known,
             };
             if !counted.contains(&id) {
                 counted.push(id);
@@ -930,31 +1013,46 @@ impl WaterwayCharts {
     /// holds. `None` when `before` plus a prefix of the walk already charts
     /// (the component is then not remembered); otherwise the new component's
     /// id.
-    fn walk(&mut self, g: &Game, start: Pos, index: usize, before: WaterwayTotals) -> Option<u32> {
-        self.walks += 1;
-        let walk = self.walks;
+    fn walk(
+        &mut self,
+        g: &Game,
+        grid_tiles: &[crate::world::Tile],
+        start_index: usize,
+        before: WaterwayTotals,
+    ) -> Option<u32> {
+        let comp_gen = self.active_comp_gen;
+        let can_cross_ocean = self.can_cross_ocean;
+        let has_unknown_terrain = self.has_unknown_terrain;
+        let ocean = self.ocean;
+        let coast = self.coast;
         let explored = &g.players[self.pid].explored;
+        let buf = self.buf.as_mut().unwrap();
+        buf.next_walk_gen = buf.next_walk_gen.wrapping_add(1);
+        if buf.next_walk_gen == 0 {
+            buf.queued_by.fill(0);
+            buf.next_walk_gen = 1;
+        }
+        let walk = buf.next_walk_gen;
+        buf.members.clear();
+        buf.frontier.clear();
         let mut totals = WaterwayTotals::default();
-        let mut members = Vec::new();
-        let mut frontier = VecDeque::new();
-        self.queued_by[index] = walk;
-        frontier.push_back((start, index));
-        while let Some((pos, index)) = frontier.pop_front() {
-            members.push(index);
+        buf.queued_by[start_index] = walk;
+        buf.frontier.push_back(start_index);
+        while let Some(index) = buf.frontier.pop_front() {
+            let tile = &grid_tiles[index];
+            buf.members.push(index);
             totals.tiles += 1;
             if !totals.reaches_open_water {
-                totals.reaches_open_water = g
-                    .map
-                    .get(pos)
-                    .is_some_and(|tile| matches!(tile.terrain.as_str(), "coast" | "ocean"));
+                totals.reaches_open_water = tile.terrain == coast || tile.terrain == ocean;
             }
             if !totals.charts_something {
-                totals.charts_something = !explored.contains(&pos)
-                    || g.nbrs(pos).into_iter().any(|neighbor| {
-                        g.map
-                            .get(neighbor)
-                            .is_some_and(|tile| BasicAi::is_sea_frontier(g, tile))
-                    });
+                totals.charts_something = !explored.contains(&tile.pos)
+                    || (has_unknown_terrain
+                        && g.map
+                            .neighbor_indices(index)
+                            .as_slice()
+                            .iter()
+                            .any(|&nb| BasicAi::is_sea_frontier(g, &grid_tiles[nb as usize])));
             }
             if before.with(totals).can_chart() {
                 // ★★ REMEMBER A WATERWAY THAT CAN CHART ON ITS OWN. The walk
@@ -964,56 +1062,58 @@ impl WaterwayCharts {
                 // so far already licenses the whole component: mark what was
                 // reached (visited and queued) as one chartable component.
                 if totals.can_chart() {
-                    self.mark_chartable(totals, members, frontier.into_iter().map(|(_, i)| i));
+                    let id = self.components.len() as u32;
+                    self.components.push(totals);
+                    for &member in &buf.members {
+                        buf.comp_gen[member] = comp_gen;
+                        buf.component_of[member] = id;
+                    }
+                    for &queued in &buf.frontier {
+                        buf.comp_gen[queued] = comp_gen;
+                        buf.component_of[queued] = id;
+                    }
                 }
                 return None;
             }
-            for neighbor in g.nbrs(pos) {
-                if !self.navigable_water(g, neighbor) {
+            for &nb in g.map.neighbor_indices(index).as_slice() {
+                let next = nb as usize;
+                let nb_tile = &grid_tiles[next];
+                if !(g.rules.is_passable(nb_tile)
+                    && g.rules.is_water(nb_tile)
+                    && (nb_tile.terrain != ocean || can_cross_ocean))
+                {
                     continue;
                 }
-                if let Some(next) = g.map.tiles.index_of(neighbor) {
-                    // A finished component holds every navigable tile beside
-                    // it, so the only marked tile a fresh walk can reach is a
-                    // chartable part kept above: this water is that water.
-                    let known = self.component_of[next];
-                    if known != 0 && self.components[known as usize - 1].can_chart() {
-                        let known = known - 1;
-                        for index in members
-                            .into_iter()
-                            .chain(frontier.into_iter().map(|(_, i)| i))
-                        {
-                            self.component_of[index] = known + 1;
+                // A finished component holds every navigable tile beside
+                // it, so the only marked tile a fresh walk can reach is a
+                // chartable part kept above: this water is that water.
+                if buf.comp_gen[next] == comp_gen {
+                    let known = buf.component_of[next];
+                    if self.components[known as usize].can_chart() {
+                        for &member in &buf.members {
+                            buf.comp_gen[member] = comp_gen;
+                            buf.component_of[member] = known;
+                        }
+                        for &queued in &buf.frontier {
+                            buf.comp_gen[queued] = comp_gen;
+                            buf.component_of[queued] = known;
                         }
                         return None;
                     }
-                    if self.queued_by[next] != walk {
-                        self.queued_by[next] = walk;
-                        frontier.push_back((neighbor, next));
-                    }
+                }
+                if buf.queued_by[next] != walk {
+                    buf.queued_by[next] = walk;
+                    buf.frontier.push_back(next);
                 }
             }
         }
         let id = self.components.len() as u32;
         self.components.push(totals);
-        for member in members {
-            self.component_of[member] = id + 1;
+        for &member in &buf.members {
+            buf.comp_gen[member] = comp_gen;
+            buf.component_of[member] = id;
         }
         Some(id)
-    }
-
-    /// Keep a partly walked waterway whose `totals` can already chart.
-    fn mark_chartable(
-        &mut self,
-        totals: WaterwayTotals,
-        members: Vec<usize>,
-        queued: impl Iterator<Item = usize>,
-    ) {
-        let id = self.components.len() as u32;
-        self.components.push(totals);
-        for index in members.into_iter().chain(queued) {
-            self.component_of[index] = id + 1;
-        }
     }
 }
 
