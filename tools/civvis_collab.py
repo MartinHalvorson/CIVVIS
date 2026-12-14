@@ -218,6 +218,42 @@ FOLDED_CHECKS = {
     "scope": "cargo-test",
 }
 
+#: Jobs a required check holds a pull request to with one way out: a failure
+#: that `main` itself has is not held against the change. Mapped to the check
+#: that reads them, and to nothing in `FOLDED_CHECKS`: a failed job here does
+#: not doom its check (`doomed_checks`), because the check may yet excuse it.
+#:
+#: `published-build` was advisory, on the note "Never observed red on a
+#: merged pull request; promote it when there is evidence it can be". The
+#: evidence, from the 334 pull requests merged between 2026-12-12 and the
+#: morning of 2026-12-14: 18 merged with it red. Four had broken it
+#: themselves, on the file they changed, and `main` stayed red for hours
+#: each time: #7025 and #7027 (the deploy lists, counted by
+#: `beta/self_play_page_test.py`; #7034 still met that sixteen hours later),
+#: #7258 (the README, read by `beta/battle_page_test.py`; seven hours) and
+#: #7560 (the Home page against its own test; 2 h 47 min, 24 of `main`'s
+#: runs). Eleven more had only met one of those on `main`. Three failed once
+#: for nothing the change did (#7049, #7181, #7429), before
+#: `beta/run_tests.py` ran a failed test a second time (#7500); in the 21
+#: hours and 369 pull request runs after it, 28 had the job red, 27 only
+#: because `main` was, the other the pull request that made it so (#7560,
+#: merged eleven minutes after its own run said so), and none for nothing.
+#:
+#: The way out is what makes it safe to hold: the job's verdict on the commit
+#: of `main` the pull request was tested with is read from that commit's own
+#: run (`tools/ci_gate.py`, `conclusion_on_main`), so a day `main` is red
+#: stops nobody, as the README did before #7382. Every pull request is held,
+#: a change to tooling too, though the job takes three minutes where the
+#: tooling lane took one: the site's tests import helpers from `tools/` and
+#: read files there (`beta/battle_page_test.py` reads the hot seat window's
+#: own words), so no kind of change is known to be unable to fail it.
+#:
+#: The comparison is of the job, not of each test in it: while `main` is red
+#: for one test, a pull request that breaks another is let through.
+HELD_UNLESS_RED_ON_MAIN = {
+    "published-build": "cargo-test",
+}
+
 #: Every other check a pull request gets, with the reason it is NOT required.
 #: `test_civvis_collab.py` discovers the checks the workflows actually produce
 #: and fails when one is in neither place — so a new gate is a deliberate
@@ -229,12 +265,12 @@ ADVISORY_CHECKS = {
         "and ready-for-review transitions retrigger it), and GitHub does not "
         "restart a cancelled run on its own. Requiring it before `ship` retries "
         "a cancellation would strand pull requests on a non-verdict.",
-    "published-build":
-        "A job inside `cargo-test`'s workflow, and skipped by design on a diff "
-        "of zero bytes. Never observed red on a merged pull request; promote it "
-        "when there is evidence it can be, not on the strength of its name.",
     "control-mod":
-        "Same workflow and same reasoning as `published-build`.",
+        "A job inside `cargo-test`'s workflow, and skipped by design on a diff "
+        "of zero bytes. It compiles the mod's Lua and nothing else; its one "
+        "red on a merged pull request in three days (#7398, a change to "
+        "documents) was the package install, not the Lua. Promote it when "
+        "there is evidence it can be red for what a change did.",
     "wasm-qualify":
         "A manual build of an explicitly requested snapshot, which may be "
         "historical or broken independently of the workflow revision. Its PR "
@@ -1961,7 +1997,10 @@ def why_failed(jobs: Sequence[Dict[str, str]]) -> List[str]:
             if step.get("conclusion") == "failure"
         ]
         where = f', at "{steps[0]}"' if steps else ""
-        advisory = " (advisory: it holds nothing back)" if job["name"] in ADVISORY_CHECKS else ""
+        advisory = (
+            " (advisory: it holds nothing back)" if job["name"] in ADVISORY_CHECKS
+            else " (it holds a pull request unless main's own run fails it too)"
+            if job["name"] in HELD_UNLESS_RED_ON_MAIN else "")
         log = job_log(job["job"])
         if log is None:
             lines.append(f"why {job['name']} failed{where}{advisory}: its log could not be read ({job['url']})")
@@ -1979,7 +2018,7 @@ def explain_failed_checks(rows: Sequence[Dict[str, Any]]) -> None:
     here may hide the verdict it explains, so a reason that cannot be read
     is one line and the verdict follows.
     """
-    binding = set(REQUIRED_CHECKS) | set(FOLDED_CHECKS)
+    binding = set(REQUIRED_CHECKS) | set(FOLDED_CHECKS) | set(HELD_UNLESS_RED_ON_MAIN)
     try:
         lines = why_failed([job for job in failed_jobs(rows) if job["name"] in binding])
     except Exception as error:  # the verdict stands whether or not it can be explained
