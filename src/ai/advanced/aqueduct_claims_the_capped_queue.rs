@@ -222,9 +222,6 @@ impl AdvancedAi {
                         "university",
                         "research_lab",
                         "amphitheater",
-                        "art_museum",
-                        "archaeological_museum",
-                        "broadcast_center",
                         "factory",
                         "coal_power_plant",
                         "oil_power_plant",
@@ -257,6 +254,18 @@ impl AdvancedAi {
             }
             _ => false,
         }
+    }
+
+    /// Higher-tier cultural buildings that Aqueduct and Neighborhood housing
+    /// claims must not preempt, while still allowing producer-zone Workshop
+    /// claims when no Great Person is waiting on that building.
+    pub(super) fn housing_claim_protects(g: &Game, item: &Item) -> bool {
+        let Item::Building { building } = item else {
+            return false;
+        };
+        ["art_museum", "archaeological_museum", "broadcast_center"]
+            .iter()
+            .any(|family| g.building_is_family(*building, Name::new(family)))
     }
 
     fn prune_capped_aqueduct_recovery_reservations(&self, g: &Game, pid: usize) {
@@ -322,6 +331,7 @@ impl AdvancedAi {
                         || self.charting_hull_holds(g, pid, cid, plan, item)
                         || self.backlog_builder_holds(g, pid, cid, plan, item)
                         || Self::queued_wall_breaker(g, item)
+                        || Self::housing_claim_protects(g, item)
                         || !Self::capped_aqueduct_may_defer(g, pid, cid, item, at_major_war)
                     {
                         continue;

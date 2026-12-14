@@ -556,9 +556,6 @@ fn capped_aqueduct_does_not_defer_labs_industry_power_amenities_or_spaceports() 
         "coal_power_plant",
         "oil_power_plant",
         "nuclear_power_plant",
-        "art_museum",
-        "archaeological_museum",
-        "broadcast_center",
         "arena",
         "zoo",
         "stadium",
@@ -569,6 +566,12 @@ fn capped_aqueduct_does_not_defer_labs_industry_power_amenities_or_spaceports() 
         assert!(
             !AdvancedAi::capped_aqueduct_may_defer(&game, 0, city, &building(name), false),
             "{name} must not be evicted by routine housing or trade claims"
+        );
+    }
+    for name in ["art_museum", "archaeological_museum", "broadcast_center"] {
+        assert!(
+            AdvancedAi::housing_claim_protects(&game, &building(name)),
+            "{name} must not be evicted by Aqueduct or Neighborhood housing claims"
         );
     }
     let pos = game.cities[&city].pos;
