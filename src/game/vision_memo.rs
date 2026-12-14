@@ -69,22 +69,30 @@ impl Game {
             if geometry.tiles.len() == grid.len() {
                 if let Some(written) = grid.writes_since(geometry.chain) {
                     let tiles = grid.values().as_slice();
-                    let keys = Arc::make_mut(&mut geometry.tiles);
-                    let mut changed = Vec::new();
-                    for position in written {
-                        let Some(index) = grid.index_of(position) else {
-                            continue;
-                        };
-                        let fresh = Self::tile_geometry_key(&tiles[index]);
-                        if fresh == keys[index] {
-                            continue;
+                    let any_changed = written.iter().any(|&position| {
+                        grid.index_of(position).is_some_and(|index| {
+                            Self::tile_geometry_key(&tiles[index]) != geometry.tiles[index]
+                        })
+                    });
+                    if any_changed {
+                        let keys = Arc::make_mut(&mut geometry.tiles);
+                        let mut changed = Vec::new();
+                        for position in written {
+                            let Some(index) = grid.index_of(position) else {
+                                continue;
+                            };
+                            let fresh = Self::tile_geometry_key(&tiles[index]);
+                            if fresh == keys[index] {
+                                continue;
+                            }
+                            geometry.sum =
+                                geometry.sum.wrapping_sub(keys[index]).wrapping_add(fresh);
+                            keys[index] = fresh;
+                            changed.push((geometry.sum, position));
                         }
-                        geometry.sum = geometry.sum.wrapping_sub(keys[index]).wrapping_add(fresh);
-                        keys[index] = fresh;
-                        changed.push((geometry.sum, position));
-                    }
-                    for (sum, position) in changed {
-                        geometry.note_change(sum, position);
+                        for (sum, position) in changed {
+                            geometry.note_change(sum, position);
+                        }
                     }
                     geometry.epoch = epoch;
                     geometry.chain = chain;
@@ -111,24 +119,20 @@ impl Game {
     /// sums. The position is part of the key, so two tiles trading contents
     /// still move the sum.
     fn tile_geometry_key(tile: &Tile) -> u64 {
+        let district_and_owner = match tile.district {
+            Some(district) => {
+                (u64::from(district.id()) << 32) | u64::from(tile.owner_city.unwrap_or(u32::MAX))
+            }
+            None => (u64::from(u32::MAX) << 32) | u64::from(u32::MAX),
+        };
+        let flags =
+            u64::from(tile.hills) | (u64::from(tile.district.is_some() && tile.pillaged) << 1);
         vision_key(&[
-            tile.pos.0 as i64 as u64,
-            tile.pos.1 as i64 as u64,
-            tile.terrain.id() as u64,
-            tile.feature.map_or(u32::MAX, Name::id) as u64,
-            tile.hills as u64,
-            tile.district.map_or(u32::MAX, Name::id) as u64,
-            // ★ A tile's city only on a district tile: that is the one place a
-            // sight ray reads it (`district_viewpoint_bonus` asks the owning
-            // city whether the district stands and is unpillaged). Folded for
-            // every tile, each border a city grew moved this stamp, and with it
-            // every unit's kept ray in the world was cast again. Borders are
-            // read by sight only through `City::owned_tiles`, which the city
-            // stamps carry (`CityVisionStamps::owned`, `Cities::generation`).
-            tile.district
-                .map_or(u32::MAX, |_| tile.owner_city.unwrap_or(u32::MAX)) as u64,
-            // `district_viewpoint_bonus` reads a district tile's pillage.
-            (tile.district.is_some() && tile.pillaged) as u64,
+            (u64::from(tile.pos.0 as u32) << 32) | u64::from(tile.pos.1 as u32),
+            (u64::from(tile.terrain.id()) << 32)
+                | u64::from(tile.feature.map_or(u32::MAX, Name::id)),
+            district_and_owner,
+            flags,
         ])
     }
 
@@ -330,23 +334,23 @@ impl Game {
         // leave the same city-state under the same suzerain do not force a
         // ray walk.  The surrounding refresh installs the suzerain memo, so
         // this poll is one cheap lookup per minor in the common path.
-        for minor in self.players.iter().filter(|minor| {
-            minor.alive
-                && minor.is_minor
-                && !minor.is_barbarian
-                && suzerains.get(&minor.id).copied().flatten() == Some(viewer)
-        }) {
-            stamp = vision_key(&[stamp, 4, minor.id as u64, city_stamps.centres(minor.id)]);
+        for (&minor_id, &suzerain) in suzerains {
+            if suzerain == Some(viewer) && self.players[minor_id].alive {
+                stamp = vision_key(&[stamp, 4, minor_id as u64, city_stamps.centres(minor_id)]);
+            }
         }
-        for spy in self.spies.values().filter(|spy| {
-            spy.owner == viewer && spy.captured_by.is_none() && spy.ready_turn <= self.turn
-        }) {
-            stamp = vision_key(&[stamp, 5, spy.id as u64, spy.city.unwrap_or(u32::MAX) as u64]);
-            if let Some(position) = spy
-                .city
-                .and_then(|city| self.cities.get(&city).map(|city| city.pos))
-            {
-                stamp = vision_key(&[stamp, position.0 as i64 as u64, position.1 as i64 as u64]);
+        if !self.spies.is_empty() {
+            for spy in self.spies.values().filter(|spy| {
+                spy.owner == viewer && spy.captured_by.is_none() && spy.ready_turn <= self.turn
+            }) {
+                stamp = vision_key(&[stamp, 5, spy.id as u64, spy.city.unwrap_or(u32::MAX) as u64]);
+                if let Some(position) = spy
+                    .city
+                    .and_then(|city| self.cities.get(&city).map(|city| city.pos))
+                {
+                    stamp =
+                        vision_key(&[stamp, position.0 as i64 as u64, position.1 as i64 as u64]);
+                }
             }
         }
         stamp
@@ -368,21 +372,20 @@ impl Game {
                 continue;
             };
             let mut key = vision_key(&[
-                1,
-                unit.id as u64,
-                unit.kind.id() as u64,
-                unit.pos.0 as i64 as u64,
-                unit.pos.1 as i64 as u64,
-                unit.air_patrol_pos.is_some() as u64,
-                unit.air_patrol_pos
-                    .map(|pos| pos.0 as i64 as u64)
-                    .unwrap_or_default(),
-                unit.air_patrol_pos
-                    .map(|pos| pos.1 as i64 as u64)
-                    .unwrap_or_default(),
+                (u64::from(unit.id) << 32) | u64::from(unit.kind.id()),
+                (u64::from(unit.pos.0 as u32) << 32) | u64::from(unit.pos.1 as u32),
             ]);
-            for promotion in &unit.promotions {
-                key = vision_key(&[key, 2, promotion.id() as u64]);
+            if let Some(patrol) = unit.air_patrol_pos {
+                key = vision_key(&[
+                    key,
+                    1,
+                    (u64::from(patrol.0 as u32) << 32) | u64::from(patrol.1 as u32),
+                ]);
+            }
+            if !unit.promotions.is_empty() {
+                for promotion in &unit.promotions {
+                    key = vision_key(&[key, 2, u64::from(promotion.id())]);
+                }
             }
             *sum = sum.wrapping_add(key);
         }
@@ -551,10 +554,24 @@ impl Game {
                 return read(stamp);
             }
         }
+        let geometry = key.map_or_else(|| self.vision_geometry_stamp(), |k| k.geometry);
+        if self.is_arena() && !self.tactics.fog {
+            let stamp = vision_key(&[geometry, pid as u64, 1, 0]);
+            if let Some(key) = key {
+                self.store_vision_input_stamp(pid, key, stamp);
+            }
+            return read(stamp);
+        }
+        let diplomacy = key.map_or_else(|| self.diplomacy_epoch(), |k| k.diplomacy);
         self.with_suzerain_read_memo(|| {
-            self.with_suzerain_input_map(|suzerains| {
+            self.with_suzerain_input_map_at(diplomacy, |suzerains| {
                 self.with_unit_vision_input_stamps(|unit_stamps| {
-                    let stamp = self.vision_input_stamp_with_suzerains(pid, suzerains, unit_stamps);
+                    let stamp = self.vision_input_stamp_with_geometry(
+                        pid,
+                        geometry,
+                        suzerains,
+                        unit_stamps,
+                    );
                     if let Some(key) = key {
                         self.store_vision_input_stamp(pid, key, stamp);
                     }
@@ -569,11 +586,19 @@ impl Game {
     /// per-pass memo (`with_suzerain_read_memo`) is installed; this is what
     /// stopped the map itself from being a fresh `BTreeMap` allocation on
     /// every single-seat vision ask.
+    #[cfg(test)]
     pub(super) fn with_suzerain_input_map<R>(
         &self,
         read: impl FnOnce(&BTreeMap<usize, Option<usize>>) -> R,
     ) -> R {
-        let epoch = self.diplomacy_epoch();
+        self.with_suzerain_input_map_at(self.diplomacy_epoch(), read)
+    }
+
+    fn with_suzerain_input_map_at<R>(
+        &self,
+        epoch: u64,
+        read: impl FnOnce(&BTreeMap<usize, Option<usize>>) -> R,
+    ) -> R {
         let stale = match self.vision_frames.suzerain_map.borrow().as_ref() {
             Some((cached_epoch, _)) => *cached_epoch != epoch,
             None => true,
@@ -589,14 +614,15 @@ impl Game {
         read(map)
     }
 
-    pub(super) fn vision_input_stamp_with_suzerains(
+    fn vision_input_stamp_with_geometry(
         &self,
         pid: usize,
+        geometry: u64,
         suzerains: &BTreeMap<usize, Option<usize>>,
         unit_stamps: &[u64],
     ) -> u64 {
         let stamp = vision_key(&[
-            self.vision_geometry_stamp(),
+            geometry,
             pid as u64,
             self.is_arena() as u64,
             self.tactics.fog as u64,
