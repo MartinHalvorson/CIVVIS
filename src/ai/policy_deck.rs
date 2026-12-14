@@ -511,13 +511,15 @@ pub(super) fn policy_card_score(
 /// that district, a capital card by the capital, a combat card by none.
 /// The same argument that lets [`PolicyReadSet::card_is_inert`] skip a card
 /// for the whole sweep holds city by city, if each city's record is
-/// complete. Within one memo scope it would not be: a derivation the second
-/// city shares with the first (the empire's luxury split, say) answers from
-/// the memo and asks the deck nothing, so the second city's record would
-/// miss it. So the records are taken on a copy of the board (a copy starts
-/// with no memo and no kept yields), each city under a scope of its own.
+/// complete. Within one memo scope, empire-shared derivations (the luxury
+/// split across all cities, regional-building power lookups, and the first
+/// city's local amenities) answer from the memo on subsequent cities without
+/// touching the deck again. Pre-warming those shared derivations once under
+/// a single memo scope on a fresh board clone captures every policy key they
+/// depend on in `shared_reads` while avoiding O(C^2) luxury-split work.
 pub(super) struct ReadingParts {
     cities: Vec<CityReading>,
+    shared_reads: PolicyReadSet,
     empire: EmpireTerms,
     empire_reads: PolicyReadSet,
 }
@@ -601,20 +603,52 @@ impl ReadingParts {
         player_income: bool,
     ) -> Self {
         let probe = g.clone();
-        let cities = probe
-            .player_city_ids(pid)
-            .into_iter()
-            .map(|cid| CityReading::new(&probe, pid, w, cid))
-            .collect();
-        let trace = probe.trace_policy_reads(pid);
-        let empire = {
-            let _memo = probe.query_memo();
-            empire_terms(&probe, pid, w, net_maintenance, player_income)
-        };
+        let city_ids = probe.player_city_ids(pid);
+        let (cities, shared_reads, empire, empire_reads) =
+            if !probe.is_arena() && city_ids.len() > 1 {
+                let _memo = probe.query_memo();
+                let shared_reads = {
+                    let trace = probe.trace_policy_reads(pid);
+                    // Pre-warm empire-shared memo entries (`lux_alloc`, `lux_names`,
+                    // `regional_slots`, `national_parks`, `powered`, and any per-city
+                    // `amenities`/`regional` entries populated by the luxury split)
+                    // once instead of recomputing the O(C) luxury allocation per city.
+                    if let Some(&first_cid) = city_ids.first() {
+                        if let Some(city) = probe.cities.get(&first_cid) {
+                            let _ = probe.city_amenities(city);
+                        }
+                    }
+                    for &cid in &city_ids {
+                        if let Some(city) = probe.cities.get(&cid) {
+                            let _ = probe.city_is_powered(city);
+                        }
+                    }
+                    trace.finish()
+                };
+                let cities = city_ids
+                    .into_iter()
+                    .map(|cid| CityReading::new(&probe, pid, w, cid))
+                    .collect();
+                let trace = probe.trace_policy_reads(pid);
+                let empire = empire_terms(&probe, pid, w, net_maintenance, player_income);
+                (cities, shared_reads, empire, trace.finish())
+            } else {
+                let cities = city_ids
+                    .into_iter()
+                    .map(|cid| CityReading::new(&probe, pid, w, cid))
+                    .collect();
+                let trace = probe.trace_policy_reads(pid);
+                let empire = {
+                    let _memo = probe.query_memo();
+                    empire_terms(&probe, pid, w, net_maintenance, player_income)
+                };
+                (cities, PolicyReadSet::default(), empire, trace.finish())
+            };
         ReadingParts {
             cities,
+            shared_reads,
             empire,
-            empire_reads: trace.finish(),
+            empire_reads,
         }
     }
 
@@ -633,7 +667,8 @@ impl ReadingParts {
 
     /// Whether `card` is inert for every part: then no reading moves.
     fn inert(&self, g: &Game, card: Name) -> bool {
-        self.empire_reads.card_is_inert(&g.rules, card)
+        self.shared_reads.card_is_inert(&g.rules, card)
+            && self.empire_reads.card_is_inert(&g.rules, card)
             && self.cities.iter().all(|city| city.inert(g, card))
     }
 
@@ -651,9 +686,14 @@ impl ReadingParts {
         player_income: bool,
     ) -> f64 {
         let _memo = g.query_memo();
+        let shared_inert = self.shared_reads.card_is_inert(&g.rules, card);
         let mut value = 0.0;
         for city in &self.cities {
-            let (yields, growth) = city.with_card(g, pid, w, card);
+            let (yields, growth) = if !shared_inert {
+                city_reading(g, pid, w, city.cid)
+            } else {
+                city.with_card(g, pid, w, card)
+            };
             value += yields;
             if let Some(growth) = growth {
                 value += growth;
@@ -950,3 +990,106 @@ pub(super) fn revise_policy_deck_with_bonus(
 
 #[cfg(test)]
 mod parts_tests;
+
+#[cfg(test)]
+mod shared_memo_tests {
+    use super::*;
+
+    #[test]
+    fn shared_memo_reading_parts_matches_whole_sweep_with_luxury_split_and_regional_power() {
+        let mut game = Game::new_full(2, 36, 24, 91_519, 160, 0, false);
+        let land: Vec<Pos> = game
+            .map
+            .tiles
+            .iter()
+            .filter(|(pos, tile)| {
+                game.rules.is_passable(tile)
+                    && !game.rules.is_water(tile)
+                    && game.unit_ids_at(**pos).is_empty()
+            })
+            .map(|(pos, _)| *pos)
+            .collect();
+        let mut sites: Vec<Pos> = Vec::new();
+        for pos in land {
+            if sites.iter().all(|site| game.wdist(*site, pos) >= 4) {
+                sites.push(pos);
+            }
+            if sites.len() == 6 {
+                break;
+            }
+        }
+        assert_eq!(sites.len(), 6);
+        for site in &sites {
+            game.found_city_for(0, *site, None);
+        }
+        let city_ids = game.player_city_ids(0);
+        // Put a garrison in city 2 (not city 0) and give city 1 a Spaceport +
+        // Factory + Research Lab + Stadium so luxury splitting, amenities,
+        // regional effects, and spaceport power are all exercised across cities.
+        game.spawn_test_unit("spearman", 0, sites[2]);
+        let luxury = game
+            .rules
+            .resources
+            .iter()
+            .find(|(_, spec)| spec.class == "luxury")
+            .map(|(name, _)| *name)
+            .unwrap();
+        let cap_pos = game.cities[&city_ids[0]].pos;
+        if let Some(tile) = game.map.tiles.get_mut(&cap_pos) {
+            tile.resource = Some(luxury);
+        }
+        let c1 = game.cities.get_mut(&city_ids[1]).unwrap();
+        c1.pop = 10;
+        let c1_pos = c1.pos;
+        c1.districts.insert(crate::name!("spaceport"), c1_pos);
+        c1.districts.insert(crate::name!("industrial_zone"), c1_pos);
+        c1.districts
+            .insert(crate::name!("entertainment_complex"), c1_pos);
+        c1.buildings.push(crate::name!("factory"));
+        c1.buildings.push(crate::name!("zoo"));
+        c1.buildings.push(crate::name!("stadium"));
+        c1.buildings.push(crate::name!("research_lab"));
+        let civics: Vec<Name> = game.rules.civics.keys().copied().collect();
+        game.players[0].civics.extend(civics);
+        let techs: Vec<Name> = game.rules.techs.keys().copied().collect();
+        game.players[0].techs.extend(techs);
+        game.players[0].government = Some("communism".to_string());
+        game.players[0].policies.insert(crate::name!("retainers"));
+        game.players[0]
+            .policies
+            .insert(crate::name!("urban_planning"));
+        game.current = 0;
+
+        let weights = Weights {
+            policy_deck: PolicyDeck::Live,
+            pol_growth: 0.5,
+            ..Weights::default()
+        };
+        let mut cards = game.available_policies(0);
+        cards.extend(game.players[0].policies.iter().copied());
+        cards.sort();
+        cards.dedup();
+        assert!(cards.len() > 20);
+
+        let (current, reads) = reading_with_policy_trace(&game, 0, &weights, true, true);
+        let parts = ReadingParts::new(&game, 0, &weights, true, true);
+        assert_eq!(parts.reading(&weights).to_bits(), current.to_bits());
+        for card in &cards {
+            let Some(spec) = game.rules.policies.get_interned(*card) else {
+                continue;
+            };
+            let candidate = (0usize, spec.slot.clone(), *card);
+            let whole = policy_card_score(
+                &mut game, 0, &weights, &candidate, current, &reads, true, true,
+            );
+            let by_parts = policy_card_score_by_parts(
+                &mut game, 0, &weights, &candidate, &parts, current, true, true,
+            );
+            assert_eq!(whole.0.to_bits(), by_parts.0.to_bits(), "{}", card.as_str());
+            assert_eq!(
+                (whole.1, &whole.2, whole.3),
+                (by_parts.1, &by_parts.2, by_parts.3)
+            );
+        }
+    }
+}

@@ -2802,8 +2802,8 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
         // And, last (2026-12-11: "Add the live charts for these over time a
         // new chart/General"), how many games are played, over time.
         "          <a class=\"site-link sub-link\" href=\"../general/\" ",
-        "title=\"How many games are played, over time: the testing games inside ",
-        "Civilization VI and the CIVVIS self-play games.\">General</a>\n",
+        "title=\"How many games are played, over time: CIVVIS self-play, Firaxis Benchmarking, ",
+        "CIVVIS AI x Firaxis Testing and Dev Playtesting.\">General</a>\n",
         "        </div>\n",
     )));
     assert!(include_str!("../../beta/research.html").contains(concat!(
@@ -3163,8 +3163,8 @@ fn the_home_page_lists_the_sites_with_itself_ringed() {
             "title=\"The project&#8217;s milestones along a timeline: AI capability, ",
             "simulator performance, new features.\">Project Chronology</a>\n",
             "          <a class=\"site-link sub-link\" href=\"../charts/general/\" ",
-            "title=\"How many games are played, over time: the testing games inside ",
-            "Civilization VI and the CIVVIS self-play games.\">General</a>\n",
+            "title=\"How many games are played, over time: CIVVIS self-play, Firaxis Benchmarking, ",
+            "CIVVIS AI x Firaxis Testing and Dev Playtesting.\">General</a>\n",
             "        </div>\n",
             "      </div>\n",
             "      <a class=\"site-link\" href=\"../\" ",
@@ -3240,22 +3240,21 @@ fn the_home_page_lists_the_sites_with_itself_ringed() {
         // (operator, 2026-11-22: "move 2 charts on home/ to charts/").
         "<section class=\"watch\" id=\"watch\" aria-label=\"Videos\">",
         ".watch-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px 16px; }",
-        // Over them, the Firaxis Civ 6 AI benchmark as Win Analytics has it
-        // (operator, 2026-11-24: "above the videos, lets copy the Firaxis
-        // Civ 6 Benchmarks showing our win rate (both diplo on and off)"):
-        // hidden as written, and shown with the record publishing writes
-        // into its own slot.
-        "<section class=\"res-block home-bench\" id=\"bench\" aria-labelledby=\"res-title-tourney\" hidden>",
-        "<script type=\"application/json\" id=\"home-benchmark\">null</script>",
-        // The channel's top playlists are a list under the YouTube button.
+        // The channel's top playlists are a list beside the YouTube button.
         "<ul class=\"utility-lists\" aria-label=\"Top playlists\">",
         "<script type=\"application/json\" id=\"home-videos\">null</script>",
     ] {
         assert!(landing.contains(piece), "the home page lost {piece}");
     }
-    // The speed timeline is CIVVIS Performance's since 2026-11-24, and its
-    // slot went with it.
-    for gone in ["id=\"speed\"", "id=\"home-speedup\""] {
+    // The speed timeline moved to CIVVIS Performance on 2026-11-24 and the
+    // Firaxis Civ 6 AI benchmark moved to the bottom of Tournaments on
+    // 2026-12-13, with their slots.
+    for gone in [
+        "id=\"speed\"",
+        "id=\"home-speedup\"",
+        "id=\"bench\"",
+        "id=\"home-benchmark\"",
+    ] {
         assert!(!landing.contains(gone), "the home page kept {gone}");
     }
     // Every name stands on one line (operator, 2026-11-21: "make sure it

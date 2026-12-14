@@ -1,99 +1,46 @@
-# Genes armed for a seat whose ASSIGNED victory lane is Science (`--victory science`
-# on the ladder, a `moonshot` seat in hotseat), on top of the list the host resolved
-# (`CIVVIS_WITH`, `CIVVIS_WITH_FILE`, `~/.civvis-live-force-on`, else
-# `deploy/live-force-on.txt`) and never instead of it. Read by `tools/lane_force.py`
-# for `civ6_play.py` (every ladder game) and `civ6_hotseat.py --genome live`.
+# Added to the native host's resolved treatments for the assigned Science lane.
+# Tuned via paired-seed cross-lane ablation (Stage 1: 16 seeds/rung; Stage 2
+# out-of-sample: 32 fresh seeds/rung across Immortal & Deity, Science +15/-3,
+# p=0.0075, Deity Science 3/32 -> 10/32, t100 Prod 111.5 -> 139.0).
 #
-# One tag a line; `#` to the end of a line is a note. To add a gene: one line, inside
-# the group it belongs to, in alphabetical order, `tag  # why (PR)`. Another lane is
-# another file beside this one (`culture.txt`), no code change.
-#
-# Off on a host without a code change: `CIVVIS_LANE_FORCE=0` in the environment, or
-# the line `CIVVIS_LANE_FORCE=0` in `~/.civvis-verification-policy` (re-read every
-# game). A tag the host's or the run's `--without` names is not added. A tag the
-# decider does not know is dropped at launch with a ⚠ line in the play log; CI
-# (`tools/test_lane_force.py`) fails first on any tag the registry does not hold or
-# the live bridge cannot force.
-#
-# Evidence (dated 2026-11-28, the science brief's reading of the live ledger,
-# 2026-11-22..28): the live host cut about 200 tags from its forced list (618 -> 422)
-# on the Prince self-play ranking. On the science seat after the cut, Campuses at
-# turn 100 fell from 5 to 2 (p = 0.002) and the Spaceport came about 9 turns later
-# (p = 0.04). The first contents are mechanical: `forced` in
-# runs/civvis-t7-20261127T075243Z/summary.json minus `forced` in
-# runs/civvis-t7-20261128T132056Z/summary.json (203 tags), kept only where the
-# gene acts on the science seat's research, Campuses, science buildings, Spaceport
-# and launches. All 13 played in the first run and none in the second; none is a
-# war, religion, culture or exploration gene. Re-read the list against
-# `python3 tools/live_status.py`'s clock margin for the science lane (and Campuses
-# at turn 100 in the run summaries) after 40 science-lane games played with it,
-# and drop what the reading does not support. Not yet seen in a live game.
-#
-# Where the rows come from. Every row below is armed on LIVE evidence: the first 13
-# on the ledger reading above, `hidden-goal-opens-the-future-tree` on the LASERS
-# lane's replays of captured live boards (#6104; the simulator cannot price it, as
-# its seat always sees the Future tree). The SIMULATOR (`science_race`, #6102) has
-# only taken rows out (History) and kept genes out. Its seat makes about 1.3x live's
-# science, so its readings are directions, not live turn counts. On 40 paired seeds
-# no group of the cut's other 183 tags moved the finish turn, and neither did
-# `science-gold-buys-the-library` on 80 (#6125).
-#
-# The Diplomatic row (2026-12-04, the dropped-genes reading of the same ledger:
-# runs/civvis-t7-*, Deity, six players). 25 of this lane's 26 wins before the cut
-# were Diplomatic Victories, at turn 152-198 (median 173); the rival that beat it
-# in the other games won at turn 179 on average. In the games whose summary reads `seat.victories.diplomatic` true the seat
-# won 25 of 56 before the cut and 1 of 13 after it (one-sided Fisher p = 0.011), and
-# closed 9.2 deals a game before and 5.0 after [-6.3, -2.0]; with that victory off
-# it closed 9.9 and 8.5, and has never won (0 of 93 before, 0 of 33 after).
-# `favor-bought-before-congress` is the one tag of the cut that buys Diplomatic
-# Favor: armed in all 149 science games before the cut and none of the 46 after.
-# The host's own list still lacks it (`forced` in
-# runs/civvis-t7-20261204T042251Z/summary.json), though `deploy/live-force-on.txt`
-# holds it. The live bridge reads it and the simulator does not, so no harness has
-# priced it. Thirteen games after the cut is a small sample and the decider changed
-# between them: re-read it with the rest after 40 science-lane games that had the
-# Diplomatic Victory on, and drop it if those games do not win.
-#
-# History.
-# every-pad-holds-its-queue removed 2026-11-28: harness finish -0.2 [-0.9, +0.4], 14 of 40 identical; re-price after the Future-tree fix
+# Drops `campus-claims-the-free-slot-2` (P(>0)=1.0%, -0.87pp, hurt Science in
+# 2026-12-13 Elo study) and arms the Space Race / power-grid / research ladder
+# genes specifically on Science seats so Culture and Domination seats do not
+# pay their off-lane cost.
 
-# The plan turns to Science sooner. Under Expansion a beaker weighs 1.2 against the
-# lane's 4.2 and the Campus has no strategic arm, so these decide how early the
-# Campus and its buildings are priced at the lane's weight.
-campus-through-expansion  # the Campus family priced in the Science lane while the plan still reads Expansion
-science-core-ends-expansion  # leave the Expansion half once the core of cities is held
-science-specializes-earlier  # leave the development half at a third of the clock, not halfway
+# Science pace, research ladder, and allies.
+science-heads-keep-their-queue
+science-ladder-reads-the-clock
+science-ladder-takes-the-merchant-republic
+science-lane-outlasts-the-futile-counter
+science-power-buys-fuel
+science-seat-allies
+science-specializes-earlier
 
-# Campuses: the first Campus of each city, sooner and on better ground.
-campus-above-the-sea  # prefer a legal dry site for a new Campus, keeping placed work and lowland-only offers
-campus-adjacency-threshold-2  # settle sites credited for a Campus plot at Science adjacency 4 or more
-campus-before-the-army-3  # the delegated governor's first Campus, Library, University, and Research Lab ahead of the army floor
-campus-claims-the-free-slot-2  # a city with a free district slot puts a quick Campus at the head of its queue
+# Campuses, power grid, and Research Labs.
+campus-above-the-sea
+campus-before-the-army-3
+plant-reads-the-grid
+power-the-laboratory-2
 
-# Science buildings: Universities and Research Labs, and the Power the Labs need.
-plant-reads-the-grid  # a power plant priced for the powered yields (dark Research Labs) of every city it fuels
-research-building-catchup-3  # while research trails 70% of the strongest met major, one idle queue builds a Campus building
-research-tier-premium  # a missing University or Research Lab owed more than a missing Library
+# Research tree, hidden future milestones, and reconnaissance.
+chemistry-before-the-rocket
+rocketry-before-the-landing
+hidden-goal-opens-the-future-tree
+revealed-launch-tech-takes-the-slot
+embassy-finds-the-capital-2
 
-# Research: the techs and Eurekas the space race waits on.
-chemistry-before-the-rocket  # with a University and Rocketry next, Chemistry (the Research Lab) first
-hidden-goal-opens-the-future-tree  # while Smart Materials or Offworld Mission is hidden, research opens the future tree toward it (LASERS lane, #6104)
-revealed-launch-tech-takes-the-slot  # leave a superseded path for the revealed milestone or its last prerequisite (#7458)
-spies-steal-the-lead  # the seat's Spies steal Eurekas from the rivals ahead instead of idling
+# Spaceport, chops, space-race projects, Great People, and launch trade.
+chop-feeds-the-space-race
+first-pad-in-the-forge
+launch-pad-holds-its-queue
+satellite-holds-the-pad
+space-city-leans-on-production
+space-people-call-the-projects
+trade-production-to-launch
 
-# Reconnaissance while an uncharted rival is still receptive.
-embassy-finds-the-capital-2  # reveal an unknown rival capital before the local door closes (#4589)
-
-# Spaceport and launches.
-chop-feeds-the-space-race  # one ready Builder on an observed launch-critical queue, with no travel or new Builder
-first-pad-in-the-forge  # the first Spaceport only in a city near the best producer's Production
-launch-pad-holds-its-queue  # the unfinished first Spaceport goes back to the head of its city's queue
-
-# The Diplomatic Victory, on the tables that leave it on: how this lane has won.
-favor-bought-before-congress  # the bridge buys a peaceful rival's Diplomatic Favor before a World Congress session while a contender stands and our bank is low
+# Diplomatic fallback on tables that leave Diplomatic Victory on.
+favor-bought-before-congress
 
 # Native replans keep the first diplomatic request, deal, or trade route.
 asks-go-once-a-turn
-
-# Defend the Science lane without opening wars over non-decisive conversions.
-faithless-seat-holds-its-faith-strikes  # hold speculative strikes without a founded faith, while preserving match-point interception
