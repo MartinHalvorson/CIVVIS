@@ -627,7 +627,7 @@ impl Game {
                 }
             }
             _ if deck_card && result.is_err() => ActionReach::UnitOnly,
-            _ if deck_card => ActionReach::OwnCities,
+            _ if deck_card => ActionReach::Board,
             _ => match produce_watch {
                 Some((cid, before)) if self.produce_watch(pid) == before => {
                     ActionReach::OwnCity(cid)
