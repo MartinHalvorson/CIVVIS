@@ -355,6 +355,106 @@ pub(crate) fn strike_reach_of(g: &Game, pid: usize, uid: u32) -> Vec<Pos> {
     strike_reach_reading(g, pid, uid, None)
 }
 
+/// Word-tracked TLS bitset for accumulating tile-index sets across one or more
+/// `strikes_from_stands` calls without heap allocation or full-map zeroing.
+pub(super) struct StrikeBitAccumulator {
+    words: Vec<u64>,
+    min_word: usize,
+    max_word: usize,
+}
+
+impl StrikeBitAccumulator {
+    const fn new() -> Self {
+        Self {
+            words: Vec::new(),
+            min_word: usize::MAX,
+            max_word: 0,
+        }
+    }
+
+    pub(super) fn prepare(&mut self, n_tiles: usize) {
+        let needed = n_tiles.div_ceil(64);
+        if self.words.len() < needed {
+            self.words.resize(needed, 0);
+        }
+        self.min_word = usize::MAX;
+        self.max_word = 0;
+    }
+
+    #[inline]
+    pub(super) fn mark(&mut self, idx: usize) {
+        let w = idx >> 6;
+        self.words[w] |= 1u64 << (idx & 63);
+        if w < self.min_word {
+            self.min_word = w;
+        }
+        if w > self.max_word {
+            self.max_word = w;
+        }
+    }
+
+    #[inline]
+    fn contains(&self, idx: usize) -> bool {
+        (self.words[idx >> 6] & (1u64 << (idx & 63))) != 0
+    }
+
+    pub(super) fn drain_positions(&mut self, tiles: &[crate::world::Tile], out: &mut Vec<Pos>) {
+        if self.min_word > self.max_word {
+            return;
+        }
+        for w in self.min_word..=self.max_word {
+            let mut bits = self.words[w];
+            if bits == 0 {
+                continue;
+            }
+            self.words[w] = 0;
+            let base = w << 6;
+            while bits != 0 {
+                let b = bits.trailing_zeros() as usize;
+                bits &= bits - 1;
+                out.push(tiles[base + b].pos);
+            }
+        }
+        self.min_word = usize::MAX;
+        self.max_word = 0;
+    }
+
+    pub(super) fn clear_dirty(&mut self) {
+        if self.min_word <= self.max_word {
+            self.words[self.min_word..=self.max_word].fill(0);
+            self.min_word = usize::MAX;
+            self.max_word = 0;
+        }
+    }
+}
+
+thread_local! {
+    static STRIKE_STANDS_SCRATCH: std::cell::RefCell<Vec<(Pos, f64)>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+    static STRIKE_BITS_SCRATCH: std::cell::RefCell<StrikeBitAccumulator> =
+        const { std::cell::RefCell::new(StrikeBitAccumulator::new()) };
+}
+
+pub(super) fn with_strike_bits<R>(
+    n_tiles: usize,
+    f: impl FnOnce(&mut StrikeBitAccumulator) -> R,
+) -> R {
+    let mut acc = STRIKE_BITS_SCRATCH
+        .with(|cell| std::mem::replace(&mut *cell.borrow_mut(), StrikeBitAccumulator::new()));
+    acc.prepare(n_tiles);
+    let out = f(&mut acc);
+    acc.clear_dirty();
+    STRIKE_BITS_SCRATCH.with(|cell| {
+        let mut slot = cell.borrow_mut();
+        if acc.words.capacity() > slot.words.capacity() {
+            *slot = acc;
+        }
+    });
+    out
+}
+
+const RING1_DIRS: [Pos; 6] = [(1, 0), (1, -1), (0, -1), (-1, 0), (-1, 1), (0, 1)];
+
 /// [`strike_reach_of`], pushing onto `relaxed` the unit's own tile and every
 /// tile its movement flood relaxed: with the attack range, everything the
 /// answer read off the board. An air unit pushes nothing; its disk is read
@@ -383,17 +483,52 @@ pub(super) fn strike_reach_reading(
         }
         return Vec::new();
     }
-    let mut stands: Vec<(Pos, f64)> = vec![(unit.pos, max_moves)];
+    let tiles = g.map.tiles.values().as_slice();
+    let mut out = Vec::new();
+    with_strike_bits(tiles.len(), |acc| {
+        strike_reach_reading_into(g, pid, uid, max_moves, relaxed, acc);
+        acc.drain_positions(tiles, &mut out);
+    });
+    out
+}
+
+fn strike_reach_reading_into(
+    g: &Game,
+    pid: usize,
+    uid: u32,
+    max_moves: f64,
+    relaxed: Option<&mut Vec<Pos>>,
+    acc: &mut StrikeBitAccumulator,
+) {
+    let unit = &g.units[&uid];
+    let spec = &g.rules.units[unit.kind];
+    let mut stands = STRIKE_STANDS_SCRATCH.with(|cell| std::mem::take(&mut *cell.borrow_mut()));
+    stands.clear();
+    stands.push((unit.pos, max_moves));
+    let only_from_origin = !spec.is_melee_capable()
+        && spec.has_ranged_attack()
+        && spec.siege
+        && g.promotion_effect(unit, crate::name!("attack_after_move")) <= 0.0;
     match relaxed {
         Some(relaxed) => {
             let (arrivals, flood) = g.approach_arrivals_on_a_fresh_turn_with_flood(uid);
             relaxed.extend(flood);
             relaxed.push(unit.pos);
-            stands.extend(arrivals);
+            if !only_from_origin {
+                stands.extend(arrivals);
+            }
         }
+        None if only_from_origin => {}
         None => g.approach_arrivals_on_a_fresh_turn(uid, &mut stands),
     }
-    strikes_from_stands(g, pid, uid, stands)
+    mark_strikes_from_stands(g, pid, uid, &stands, acc);
+    stands.clear();
+    STRIKE_STANDS_SCRATCH.with(|cell| {
+        let mut slot = cell.borrow_mut();
+        if stands.capacity() > slot.capacity() {
+            *slot = stands;
+        }
+    });
 }
 
 /// A unit [`DangerField::with_reach`] prices: a visible military unit of a
@@ -420,9 +555,47 @@ pub(super) fn widen_to_the_second_turn(
     reach: &mut Vec<Pos>,
 ) {
     let saved = stand_on_a_fresh_turn(probe, uid);
-    for stand in probe.reachable(uid) {
-        probe.relocate(uid, stand);
-        reach.extend(strike_reach_of(probe, pid, uid));
+    let stands = probe.reachable(uid);
+    let (can_fast, is_air, max_moves) = match probe.units.get(&uid) {
+        Some(unit) => {
+            let spec = &probe.rules.units[unit.kind];
+            if spec.class != "military" || !(spec.is_melee_capable() || spec.has_ranged_attack()) {
+                (false, false, 0.0)
+            } else if spec.domain.as_deref() == Some("air") {
+                (false, true, 0.0)
+            } else {
+                (true, false, probe.unit_max_moves(uid))
+            }
+        }
+        None => (false, false, 0.0),
+    };
+    if can_fast && max_moves > 0.0 {
+        let n_tiles = probe.map.tiles.values().len();
+        let all_in_grid = reach.iter().all(|&p| probe.map.tiles.index_of(p).is_some());
+        if all_in_grid {
+            with_strike_bits(n_tiles, |acc| {
+                for &p in reach.iter() {
+                    if let Some(idx) = probe.map.tiles.index_of(p) {
+                        acc.mark(idx);
+                    }
+                }
+                for stand in stands {
+                    probe.relocate(uid, stand);
+                    strike_reach_reading_into(probe, pid, uid, max_moves, None, acc);
+                }
+                probe.relocate(uid, saved.pos);
+                *probe.units.get_mut(&uid).expect("forecast retains enemy") = saved;
+                reach.clear();
+                acc.drain_positions(probe.map.tiles.values().as_slice(), reach);
+            });
+            return;
+        }
+    }
+    if is_air || can_fast {
+        for stand in stands {
+            probe.relocate(uid, stand);
+            reach.extend(strike_reach_of(probe, pid, uid));
+        }
     }
     probe.relocate(uid, saved.pos);
     *probe.units.get_mut(&uid).expect("forecast retains enemy") = saved;
@@ -464,6 +637,35 @@ pub(super) fn fresh_turn_stands(
     };
     *probe.units.get_mut(&uid).expect("forecast retains enemy") = saved;
     stands
+}
+
+/// Mark [`strike_reach_from`] directly into `acc` (returning `false` if the
+/// unit is an air unit whose reach can contain off-grid or air-origin tiles).
+pub(super) fn strike_reach_from_into_bits(
+    probe: &mut Game,
+    pid: usize,
+    uid: u32,
+    stand: Pos,
+    acc: &mut StrikeBitAccumulator,
+) -> bool {
+    let saved = stand_on_a_fresh_turn(probe, uid);
+    let spec = &probe.rules.units[saved.kind];
+    if spec.class != "military" || !(spec.is_melee_capable() || spec.has_ranged_attack()) {
+        *probe.units.get_mut(&uid).expect("forecast retains enemy") = saved;
+        return true;
+    }
+    if spec.domain.as_deref() == Some("air") {
+        *probe.units.get_mut(&uid).expect("forecast retains enemy") = saved;
+        return false;
+    }
+    let max_moves = probe.unit_max_moves(uid);
+    if max_moves > 0.0 {
+        probe.relocate(uid, stand);
+        strike_reach_reading_into(probe, pid, uid, max_moves, None, acc);
+        probe.relocate(uid, saved.pos);
+    }
+    *probe.units.get_mut(&uid).expect("forecast retains enemy") = saved;
+    true
 }
 
 /// The second half of [`widen_to_the_second_turn`] for one stand: `uid`'s
@@ -524,7 +726,26 @@ pub(crate) fn strike_reach_by_standing_the_hostile_up(
 
 /// Every tile `uid` strikes from its own tile and from each stand it reaches
 /// with movement left. `stands` leads with the unit's own tile.
+#[cfg(test)]
 fn strikes_from_stands(g: &Game, pid: usize, uid: u32, stands: Vec<(Pos, f64)>) -> Vec<Pos> {
+    let tiles = g.map.tiles.values().as_slice();
+    let mut out = Vec::new();
+    with_strike_bits(tiles.len(), |acc| {
+        mark_strikes_from_stands(g, pid, uid, &stands, acc);
+        acc.drain_positions(tiles, &mut out);
+    });
+    out
+}
+
+/// Every tile `uid` strikes from its own tile and from each stand it reaches
+/// with movement left. `stands` leads with the unit's own tile.
+fn mark_strikes_from_stands(
+    g: &Game,
+    pid: usize,
+    uid: u32,
+    stands: &[(Pos, f64)],
+    shot: &mut StrikeBitAccumulator,
+) {
     let unit = &g.units[&uid];
     let spec = &g.rules.units[unit.kind];
     let melee = spec.is_melee_capable();
@@ -536,18 +757,25 @@ fn strikes_from_stands(g: &Game, pid: usize, uid: u32, stands: Vec<(Pos, f64)>) 
     } else {
         0
     };
-    let after_move = ranged && siege && g.promotion_effect(unit, "attack_after_move") > 0.0;
+    let after_move =
+        ranged && siege && g.promotion_effect(unit, crate::name!("attack_after_move")) > 0.0;
     let host_sight = mirrored_board(g, pid);
+    let see_through_woods = ranged && !host_sight && g.unit_sees_through_woods(unit);
     let land_only_melee = !sea && unit.kind != "giant_death_robot";
-    let tiles = g.map.tiles.values().as_slice();
-    // A reached tile belongs to the union whether the blow came from
-    // melee or range. Read the bits in Pos order just as attack_reach does.
-    let mut shot = crate::world::TileBits::with_capacity(tiles.len());
-    for (from, kept) in stands {
+    let grid = &g.map.tiles;
+    let tiles = grid.values().as_slice();
+    let width = g.map.width;
+    let flat_ring2_map = !host_sight
+        && range >= 2
+        && g.map.topology.wraps_east_west()
+        && g.map.sphere().is_none()
+        && !g.map.turns_over()
+        && width > 4;
+    for &(from, kept) in stands {
         if kept <= 0.0 {
             continue;
         }
-        let from_idx = g.map.tiles.index_of(from);
+        let from_idx = grid.index_of(from);
         // A land unit standing on water is embarked there and strikes nothing.
         let embarked = !sea
             && from_idx
@@ -568,34 +796,119 @@ fn strikes_from_stands(g: &Game, pid: usize, uid: u32, stands: Vec<(Pos, f64)>) 
                             g.unit_can_melee_target_domain(uid, tiles[index].pos)
                         };
                         if ok {
-                            shot.insert(index);
+                            shot.mark(index);
                         }
                     }
                 }
             } else {
                 for target in g.nbrs(from) {
-                    if let Some(index) = g.map.tiles.index_of(target) {
+                    if let Some(index) = grid.index_of(target) {
                         if !shot.contains(index) && g.unit_can_melee_target_domain(uid, target) {
-                            shot.insert(index);
+                            shot.mark(index);
                         }
                     }
                 }
             }
         }
         if ranged && (!siege || from == unit.pos || after_move) {
-            g.map.for_each_disk(from, range, |target| {
-                if let Some(index) = g.map.tiles.index_of(target) {
-                    if target != from
-                        && !shot.contains(index)
-                        && (host_sight || g.unit_has_line_of_sight_from(uid, from, target))
-                    {
-                        shot.insert(index);
+            if range == 1 {
+                if let Some(fi) = from_idx {
+                    for &ni in g.map.neighbor_indices(fi).as_slice() {
+                        shot.mark(ni as usize);
+                    }
+                } else {
+                    for target in g.nbrs(from) {
+                        if let Some(index) = grid.index_of(target) {
+                            shot.mark(index);
+                        }
                     }
                 }
-            });
+            } else if let Some(from_i) = from_idx.filter(|_| flat_ring2_map) {
+                let canon = |p: Pos| crate::hex::canon(p, width);
+                let mut ring1_idx = [usize::MAX; 6];
+                for (k, &(dq, dr)) in RING1_DIRS.iter().enumerate() {
+                    let p = canon((from.0 + dq, from.1 + dr));
+                    if let Some(idx) = grid.index_of(p) {
+                        ring1_idx[k] = idx;
+                        shot.mark(idx);
+                    }
+                }
+                let mut ring2_unmarked = [(usize::MAX, 0u8, 0u8); 12];
+                let mut ring2_len = 0usize;
+                for (k, &(dq1, dr1)) in RING1_DIRS.iter().enumerate() {
+                    let p_straight = canon((from.0 + dq1 * 2, from.1 + dr1 * 2));
+                    if let Some(idx) = grid.index_of(p_straight) {
+                        if !shot.contains(idx) {
+                            ring2_unmarked[ring2_len] = (idx, k as u8, k as u8);
+                            ring2_len += 1;
+                        }
+                    }
+                    let next = if k == 5 { 0 } else { k + 1 };
+                    let (dq2, dr2) = RING1_DIRS[next];
+                    let p_diag = canon((from.0 + dq1 + dq2, from.1 + dr1 + dr2));
+                    if let Some(idx) = grid.index_of(p_diag) {
+                        if !shot.contains(idx) {
+                            ring2_unmarked[ring2_len] = (idx, k as u8, next as u8);
+                            ring2_len += 1;
+                        }
+                    }
+                }
+                if ring2_len > 0 {
+                    let attacker_height = g.see_from_level_at(from_i, &tiles[from_i]);
+                    let mut ring1_blocker = [i32::MIN; 6];
+                    let mut blocker_for = |k: usize| -> i32 {
+                        let cached = ring1_blocker[k];
+                        if cached != i32::MIN {
+                            return cached;
+                        }
+                        let idx = ring1_idx[k];
+                        let h = if idx == usize::MAX {
+                            0
+                        } else {
+                            g.blocker_height_at(idx, &tiles[idx], see_through_woods)
+                        };
+                        ring1_blocker[k] = h;
+                        h
+                    };
+                    for &(idx, k1, k2) in &ring2_unmarked[..ring2_len] {
+                        let b = if k1 == k2 {
+                            blocker_for(k1 as usize)
+                        } else {
+                            blocker_for(k1 as usize).min(blocker_for(k2 as usize))
+                        };
+                        if b <= attacker_height || b < g.strike_target_height_at(&tiles[idx]) {
+                            shot.mark(idx);
+                        }
+                    }
+                }
+                if range >= 3 {
+                    g.map.for_each_disk(from, range, |target| {
+                        if target == from {
+                            return;
+                        }
+                        if let Some(index) = grid.index_of(target) {
+                            if !shot.contains(index) && g.wdist_capped(from, target, 2) >= 3 {
+                                shot.mark(index);
+                            }
+                        }
+                    });
+                }
+            } else {
+                g.map.for_each_disk(from, range, |target| {
+                    if target == from {
+                        return;
+                    }
+                    if let Some(index) = grid.index_of(target) {
+                        if !shot.contains(index)
+                            && (host_sight || g.unit_has_line_of_sight_from(uid, from, target))
+                        {
+                            shot.mark(index);
+                        }
+                    }
+                });
+            }
         }
     }
-    g.map.tiles.positions(&shot).collect()
 }
 
 /// Each source's expected blow on one of our units at one tile: `None` is a
