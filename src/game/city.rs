@@ -23,6 +23,7 @@ mod district_sites;
 /// Districts: families, yields, housing and amenity, and adjacency. See
 /// `game/city/districts.rs`.
 mod districts;
+pub(crate) use districts::CachedDistrictAdj;
 mod mining_civilizations;
 /// Appeal and national parks. See `game/city/parks.rs`.
 mod parks;
@@ -253,9 +254,7 @@ struct FeatureYieldInfo {
     natural_wonder: bool,
 }
 
-struct WorkedYieldTables {
-    owner: std::sync::Weak<crate::rules::Rules>,
-    counts: (usize, usize, usize, usize),
+pub(crate) struct WorkedYieldTables {
     terrain_yields: Vec<Option<Yields>>,
     terrain_flags: Vec<u8>,
     feature_has_adj: Vec<bool>,
@@ -274,19 +273,7 @@ struct WorkedYieldTables {
 }
 
 impl WorkedYieldTables {
-    fn matches(&self, rules: &Arc<crate::rules::Rules>) -> bool {
-        self.owner.strong_count() > 0
-            && std::ptr::eq(self.owner.as_ptr(), Arc::as_ptr(rules))
-            && self.counts
-                == (
-                    rules.terrains.len(),
-                    rules.features.len(),
-                    rules.resources.len(),
-                    rules.improvements.len(),
-                )
-    }
-
-    fn build(rules: &Arc<crate::rules::Rules>) -> Self {
+    fn build(rules: &crate::rules::Rules) -> Self {
         let mut terrain_yields = Vec::new();
         let mut terrain_flags = Vec::new();
         for (&name, spec) in &rules.terrains {
@@ -437,13 +424,6 @@ impl WorkedYieldTables {
         water_improvements.sort();
 
         Self {
-            owner: Arc::downgrade(rules),
-            counts: (
-                rules.terrains.len(),
-                rules.features.len(),
-                rules.resources.len(),
-                rules.improvements.len(),
-            ),
             terrain_yields,
             terrain_flags,
             feature_has_adj,
@@ -572,46 +552,23 @@ impl WorkedYieldTables {
     }
 }
 
-thread_local! {
-    static WORKED_YIELD_TABLES: std::cell::RefCell<Option<std::rc::Rc<WorkedYieldTables>>> =
-        const { std::cell::RefCell::new(None) };
-}
-
 #[inline]
-fn worked_yield_tables(rules: &Arc<crate::rules::Rules>) -> std::rc::Rc<WorkedYieldTables> {
-    WORKED_YIELD_TABLES.with(|cell| {
-        {
-            let slot = cell.borrow();
-            if let Some(tables) = slot.as_ref() {
-                if tables.matches(rules) {
-                    return std::rc::Rc::clone(tables);
-                }
-            }
-        }
-        let tables = std::rc::Rc::new(WorkedYieldTables::build(rules));
-        *cell.borrow_mut() = Some(std::rc::Rc::clone(&tables));
-        tables
-    })
+fn worked_yield_tables(rules: &crate::rules::Rules) -> &WorkedYieldTables {
+    rules
+        .worked_yield_tables
+        .get_or_init(|| WorkedYieldTables::build(rules))
 }
 
 #[inline]
 fn with_worked_yield_tables<R>(
-    rules: &Arc<crate::rules::Rules>,
+    rules: &crate::rules::Rules,
     f: impl FnOnce(&WorkedYieldTables) -> R,
 ) -> R {
-    WORKED_YIELD_TABLES.with(|cell| {
-        let hit = cell.borrow().as_ref().is_some_and(|t| t.matches(rules));
-        if !hit {
-            *cell.borrow_mut() = Some(std::rc::Rc::new(WorkedYieldTables::build(rules)));
-        }
-        let guard = cell.borrow();
-        f(guard.as_deref().expect("worked yield tables installed"))
-    })
+    f(worked_yield_tables(rules))
 }
 
 #[derive(Default)]
 pub(super) struct CityTileYieldContext {
-    tables: Option<std::rc::Rc<WorkedYieldTables>>,
     reeds_production: f64,
     volcanic_geothermal_faith: f64,
     breathtaking_faith: f64,
@@ -1030,10 +987,7 @@ impl Game {
     pub(super) fn city_tile_yield_context(&self, city: &City) -> CityTileYieldContext {
         let pid = city.owner;
         let player = &self.players[pid];
-        let mut ctx = CityTileYieldContext {
-            tables: Some(worked_yield_tables(&self.rules)),
-            ..Default::default()
-        };
+        let mut ctx = CityTileYieldContext::default();
         if player.pantheon.is_some() {
             if let Some(effects) = self
                 .player_pantheon_spec(pid)
@@ -1278,14 +1232,8 @@ impl Game {
         // Count the player's active Nazca Lines and common improvement/city
         // neighbor predicates while reading the ground. Apply each bonus in
         // the original yield order.
-        if let Some((_, ctx)) = city_ctx {
-            if let Some(tables) = ctx.tables.as_deref() {
-                return self.player_tile_yields_with_city_tables(tables, pid, pos, tile, city_ctx);
-            }
-        }
-        with_worked_yield_tables(&self.rules, |tables| {
-            self.player_tile_yields_with_city_tables(tables, pid, pos, tile, city_ctx)
-        })
+        let tables = worked_yield_tables(&self.rules);
+        self.player_tile_yields_with_city_tables(tables, pid, pos, tile, city_ctx)
     }
 
     fn player_tile_yields_with_city_tables(

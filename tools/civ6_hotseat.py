@@ -543,7 +543,7 @@ def record_person_game(run_dir: Path, log, resigned: bool = False) -> None:
 def record_hotseat_testing_game(run_dir: Path, log) -> None:
     """A finished unattended hotseat table goes on the automated hotseat
     testing record (`tools/hotseat_testing_ledger.py record`), which the
-    website counts as CIVVIS AI x Firaxis Testing. In its own process so a
+    website counts as Firaxis Hotseat Testing. In its own process so a
     failed push never blocks cleanup."""
     command = [sys.executable, str(HERE / "hotseat_testing_ledger.py"), "record", str(run_dir)]
     try:

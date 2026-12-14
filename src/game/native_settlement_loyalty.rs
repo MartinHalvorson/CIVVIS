@@ -2,65 +2,16 @@
 //! while the engine still prices governors, amenities and other local effects.
 
 use super::loyalty::{citizen_pressure_at, PressureSide};
+use super::player_view::{
+    TerrainFlagsTable, VIEW_T_PASSABLE as LENS_T_PASSABLE, VIEW_T_UNKNOWN as LENS_T_UNKNOWN,
+    VIEW_T_WATER as LENS_T_WATER,
+};
 use super::{City, Game};
-use crate::rules::Rules;
 use crate::shared_sort::SharedSort;
 use crate::Pos;
 use serde::{Deserialize, Serialize};
 use std::cell::RefCell;
 use std::sync::{Arc, Weak};
-
-const LENS_T_UNKNOWN: u8 = 1;
-const LENS_T_WATER: u8 = 2;
-const LENS_T_PASSABLE: u8 = 4;
-
-struct CachedLensTerrainFlags {
-    owner: Weak<Rules>,
-    terrain_flags: Vec<u8>,
-    impassable_feature: Vec<bool>,
-}
-
-impl CachedLensTerrainFlags {
-    fn matches(&self, rules: &Arc<Rules>) -> bool {
-        self.owner.strong_count() > 0 && std::ptr::eq(self.owner.as_ptr(), Arc::as_ptr(rules))
-    }
-
-    fn build(rules: &Arc<Rules>) -> Self {
-        let mut terrain_flags: Vec<u8> = Vec::new();
-        for (&name, spec) in &rules.terrains {
-            let id = name.id() as usize;
-            if id >= terrain_flags.len() {
-                terrain_flags.resize(id + 1, 0);
-            }
-            let mut f = 0u8;
-            if spec.unknown {
-                f |= LENS_T_UNKNOWN;
-            }
-            if spec.water {
-                f |= LENS_T_WATER;
-            }
-            if spec.passable {
-                f |= LENS_T_PASSABLE;
-            }
-            terrain_flags[id] = f;
-        }
-        let mut impassable_feature: Vec<bool> = Vec::new();
-        for (&name, spec) in &rules.features {
-            if spec.impassable {
-                let id = name.id() as usize;
-                if id >= impassable_feature.len() {
-                    impassable_feature.resize(id + 1, false);
-                }
-                impassable_feature[id] = true;
-            }
-        }
-        Self {
-            owner: Arc::downgrade(rules),
-            terrain_flags,
-            impassable_feature,
-        }
-    }
-}
 
 #[derive(Default)]
 struct LensScratch {
@@ -71,7 +22,6 @@ struct LensScratch {
 }
 
 thread_local! {
-    static LENS_TERRAIN_FLAGS: RefCell<Option<CachedLensTerrainFlags>> = const { RefCell::new(None) };
     static LENS_SCRATCH: RefCell<LensScratch> = RefCell::new(LensScratch::default());
 }
 
@@ -226,15 +176,8 @@ impl Game {
         let mut max_eligible_row = -1i32;
         let mut any_eligible = false;
         let mut has_off_grid = false;
-        LENS_TERRAIN_FLAGS.with(|cell| {
-            let mut slot = cell.borrow_mut();
-            if !slot
-                .as_ref()
-                .is_some_and(|cached| cached.matches(&self.rules))
-            {
-                *slot = Some(CachedLensTerrainFlags::build(&self.rules));
-            }
-            let cached = slot.as_ref().unwrap();
+        {
+            let cached = TerrainFlagsTable::get(&self.rules);
             let terrain_flags = &cached.terrain_flags;
             let impassable_feature = &cached.impassable_feature;
             for &pos in explored {
@@ -273,7 +216,7 @@ impl Game {
                     has_off_grid = true;
                 }
             }
-        });
+        }
         if !any_eligible && !has_off_grid {
             LENS_SCRATCH.with(|cell| *cell.borrow_mut() = scratch);
             return NativeSettlementPressure {

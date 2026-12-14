@@ -10,80 +10,74 @@
 //! (2026-11-05). Methods the rest of `game` calls are `pub(super)`; public
 //! methods stay public; the code is otherwise unchanged.
 
-use std::cell::{Cell, RefCell};
-use std::sync::{Arc, OnceLock, Weak};
+use std::cell::Cell;
+use std::sync::OnceLock;
 
 use super::*;
 use crate::shared_sort::SharedSort;
 
-struct AmenityRuleTables {
-    rules: Weak<crate::rules::Rules>,
+pub(crate) struct AmenityRuleTables {
     feature_city_amenity: Vec<f64>,
     feature_ent_adj_amenity: Vec<f64>,
     improvement_amenity: Vec<f64>,
     improvement_adj_water_amenity: Vec<f64>,
 }
 
-thread_local! {
-    static AMENITY_RULE_TABLES: RefCell<Option<AmenityRuleTables>> = const { RefCell::new(None) };
+impl AmenityRuleTables {
+    fn build(rules: &crate::rules::Rules) -> Self {
+        let mut max_feat = 0usize;
+        for (name, _) in &rules.features {
+            max_feat = max_feat.max(name.id() as usize);
+        }
+        let mut feature_city_amenity = vec![0.0; max_feat + 1];
+        let mut feature_ent_adj_amenity = vec![0.0; max_feat + 1];
+        for (name, spec) in &rules.features {
+            if !spec.effects.is_empty() {
+                let idx = name.id() as usize;
+                feature_city_amenity[idx] =
+                    spec.effects.get("city_amenity").copied().unwrap_or(0.0);
+                feature_ent_adj_amenity[idx] = spec
+                    .effects
+                    .get("entertainment_complex_adjacent_amenity")
+                    .copied()
+                    .unwrap_or(0.0);
+            }
+        }
+        let mut max_imp = 0usize;
+        for (name, _) in &rules.improvements {
+            max_imp = max_imp.max(name.id() as usize);
+        }
+        let mut improvement_amenity = vec![0.0; max_imp + 1];
+        let mut improvement_adj_water_amenity = vec![0.0; max_imp + 1];
+        for (name, spec) in &rules.improvements {
+            if !spec.effects.is_empty() {
+                let idx = name.id() as usize;
+                improvement_amenity[idx] = spec.effects.get("amenity").copied().unwrap_or(0.0);
+                improvement_adj_water_amenity[idx] = spec
+                    .effects
+                    .get("adjacent_water_amenity")
+                    .copied()
+                    .unwrap_or(0.0);
+            }
+        }
+        Self {
+            feature_city_amenity,
+            feature_ent_adj_amenity,
+            improvement_amenity,
+            improvement_adj_water_amenity,
+        }
+    }
 }
 
+#[inline]
 fn with_amenity_rule_tables<R>(
-    rules: &Arc<crate::rules::Rules>,
+    rules: &crate::rules::Rules,
     f: impl FnOnce(&AmenityRuleTables) -> R,
 ) -> R {
-    let rules_ptr = Arc::as_ptr(rules);
-    AMENITY_RULE_TABLES.with(|cell| {
-        let mut slot = cell.borrow_mut();
-        let hit = slot.as_ref().is_some_and(|t| {
-            t.rules.strong_count() > 0 && std::ptr::eq(t.rules.as_ptr(), rules_ptr)
-        });
-        if !hit {
-            let mut max_feat = 0usize;
-            for (name, _) in &rules.features {
-                max_feat = max_feat.max(name.id() as usize);
-            }
-            let mut feature_city_amenity = vec![0.0; max_feat + 1];
-            let mut feature_ent_adj_amenity = vec![0.0; max_feat + 1];
-            for (name, spec) in &rules.features {
-                if !spec.effects.is_empty() {
-                    let idx = name.id() as usize;
-                    feature_city_amenity[idx] =
-                        spec.effects.get("city_amenity").copied().unwrap_or(0.0);
-                    feature_ent_adj_amenity[idx] = spec
-                        .effects
-                        .get("entertainment_complex_adjacent_amenity")
-                        .copied()
-                        .unwrap_or(0.0);
-                }
-            }
-            let mut max_imp = 0usize;
-            for (name, _) in &rules.improvements {
-                max_imp = max_imp.max(name.id() as usize);
-            }
-            let mut improvement_amenity = vec![0.0; max_imp + 1];
-            let mut improvement_adj_water_amenity = vec![0.0; max_imp + 1];
-            for (name, spec) in &rules.improvements {
-                if !spec.effects.is_empty() {
-                    let idx = name.id() as usize;
-                    improvement_amenity[idx] = spec.effects.get("amenity").copied().unwrap_or(0.0);
-                    improvement_adj_water_amenity[idx] = spec
-                        .effects
-                        .get("adjacent_water_amenity")
-                        .copied()
-                        .unwrap_or(0.0);
-                }
-            }
-            *slot = Some(AmenityRuleTables {
-                rules: Arc::downgrade(rules),
-                feature_city_amenity,
-                feature_ent_adj_amenity,
-                improvement_amenity,
-                improvement_adj_water_amenity,
-            });
-        }
-        f(slot.as_ref().expect("amenity rule tables installed"))
-    })
+    let tables = rules
+        .amenity_rule_tables
+        .get_or_init(|| AmenityRuleTables::build(rules));
+    f(tables)
 }
 
 #[cfg(test)]

@@ -10,6 +10,7 @@ mod native_settlement_loyalty;
 mod player_view;
 pub use host_policy_windows::HostPolicyWindow;
 pub use native_settlement_loyalty::NativeSettlementPressure;
+pub(crate) use player_view::TerrainFlagsTable;
 use serde::{Deserialize, Serialize};
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
@@ -492,6 +493,7 @@ pub mod quests;
 
 mod actions;
 mod city;
+pub(crate) use city::{CachedDistrictAdj, WorkedYieldTables};
 /// The World Congress: resolutions, emergencies, votes and favor. See
 /// `game/congress.rs`.
 mod congress;
@@ -516,6 +518,7 @@ pub(crate) use route_avoidance::RouteReach;
 /// Amenities: luxuries, required and local amenities, war weariness. See
 /// `game/amenities.rs`.
 mod amenities;
+pub(crate) use amenities::AmenityRuleTables;
 /// Barbarians: camps, raids, scouts, and clearing a camp. See
 /// `game/barbarians.rs`.
 mod barbarians;
@@ -534,6 +537,7 @@ mod city_capture;
 /// City-states: envoys, suzerainty, levies, and city-state bonuses. See
 /// `game/city_states.rs`.
 mod city_states;
+pub(crate) use city_states::CachedCityStateTypes;
 /// Combat: attack range and reach, strength and bonuses, city strikes, XP
 /// and promotions. See `game/combat.rs`.
 mod combat;
@@ -563,6 +567,7 @@ pub use black_swan::{BlackSwan, BlackSwanKind};
 /// Embarkation: embarked units and their strength. See
 /// `game/embarkation.rs`.
 mod embarkation;
+pub(crate) use embarkation::EmbarkUnitTables;
 /// Eras: historic moments, era score, dedications and golden ages. See
 /// `game/eras.rs`.
 mod eras;
@@ -589,6 +594,7 @@ mod moon;
 /// Movement: step costs, movement points, traversal, entering and stopping,
 /// and borders. See `game/movement.rs`.
 mod movement;
+pub(crate) use movement::MovementTables;
 /// Pathfinding: unit routes, route steps, movement relaxation, reach and
 /// flow fields. See `game/pathfinding.rs`.
 mod pathfinding;
@@ -626,6 +632,7 @@ mod victory;
 /// Visibility: line of sight, unit and player vision, and fog memory. See
 /// `game/visibility.rs`.
 mod visibility;
+pub(crate) use visibility::UnitVisionTable;
 /// Vision memo: the stamps and frames that let vision be reused. See
 /// `game/vision_memo.rs`.
 mod vision_memo;
@@ -635,6 +642,7 @@ mod war_log;
 /// Zones of control for units and escorted formations. See
 /// `game/zone_of_control.rs`.
 mod zone_of_control;
+pub(crate) use zone_of_control::ZocTables;
 
 pub use policy_ledger::{EmpireReading, PolicyLedger, PolicyWorth};
 pub use research_quotes::HostResearchQuote;
@@ -1505,21 +1513,13 @@ struct PlayerFastEntry {
     policy_totals: Option<Vec<(Name, f64)>>,
 }
 
-struct TechCivicEraTable {
-    owner: std::sync::Weak<Rules>,
-    counts: (usize, usize),
+pub(crate) struct TechCivicEraTable {
     tech_era: Vec<u8>,
     civic_era: Vec<u8>,
 }
 
 impl TechCivicEraTable {
-    fn matches(&self, rules: &Arc<Rules>) -> bool {
-        self.owner.strong_count() > 0
-            && std::ptr::eq(self.owner.as_ptr(), Arc::as_ptr(rules))
-            && self.counts == (rules.techs.len(), rules.civics.len())
-    }
-
-    fn build(rules: &Arc<Rules>) -> Self {
+    fn build(rules: &Rules) -> Self {
         let tech_era = rules
             .techs
             .values()
@@ -1531,28 +1531,17 @@ impl TechCivicEraTable {
             .map(|spec| spec.era.min(u8::MAX as usize) as u8)
             .collect();
         Self {
-            owner: Arc::downgrade(rules),
-            counts: (rules.techs.len(), rules.civics.len()),
             tech_era,
             civic_era,
         }
     }
 }
 
-thread_local! {
-    static TECH_CIVIC_ERA_TABLE: std::cell::RefCell<Option<TechCivicEraTable>> =
-        const { std::cell::RefCell::new(None) };
-}
-
 #[inline]
-fn with_tech_civic_era_table<R>(rules: &Arc<Rules>, f: impl FnOnce(&TechCivicEraTable) -> R) -> R {
-    TECH_CIVIC_ERA_TABLE.with(|cell| {
-        let mut slot = cell.borrow_mut();
-        if !slot.as_ref().is_some_and(|cached| cached.matches(rules)) {
-            *slot = Some(TechCivicEraTable::build(rules));
-        }
-        f(slot.as_ref().unwrap())
-    })
+fn with_tech_civic_era_table<R>(rules: &Rules, f: impl FnOnce(&TechCivicEraTable) -> R) -> R {
+    f(rules
+        .tech_civic_era_table
+        .get_or_init(|| TechCivicEraTable::build(rules)))
 }
 /// Per-pid shared-vision viewer sets, beside the diplomacy epoch they were
 /// built from. Indexed by pid; a pid nobody has asked about this epoch keeps
@@ -2321,10 +2310,6 @@ pub struct QueryCache {
     // `QueryMemo` guard, which is also the only span the codebase already
     // guarantees nothing mutates the world out from under a `&self` query.
     purchase_price: std::cell::RefCell<Option<PurchasePriceMemo>>,
-    // Ownership-filtered ids are requested throughout AI evaluation. A
-    // 100-seat game otherwise rescans every world entity for each request,
-    // even when a read-only phase asks for the same empire repeatedly.
-    unit_ids: std::cell::RefCell<Option<crate::fast_map::FastMap<usize, Arc<Vec<u32>>>>>,
     /// Per-player Builder work count within one immutable decision. Several
     /// production gates ask for the same empire census; keep the integer
     /// rather than copying citizen plans. Policy tracing bypasses it.
@@ -2340,7 +2325,6 @@ pub struct QueryCache {
     // cached planning steps.
     unit_territory_access:
         std::cell::RefCell<Option<crate::fast_map::FastMap<u32, Arc<Vec<bool>>>>>,
-    city_ids: std::cell::RefCell<Option<crate::fast_map::FastMap<usize, Vec<u32>>>>,
     // Four empire-wide derivations that callers reach for one city at a
     // time. Each is keyed by player, because that is the scope it is
     // computed over, not the scope it is read at.
@@ -2830,11 +2814,9 @@ impl Drop for QueryMemo<'_> {
             *self.game.query_memo.amenities.borrow_mut() = None;
             *self.game.query_memo.housing.borrow_mut() = None;
             *self.game.query_memo.purchase_price.borrow_mut() = None;
-            *self.game.query_memo.unit_ids.borrow_mut() = None;
             *self.game.query_memo.worked_backlog.borrow_mut() = None;
             *self.game.query_memo.production_backlog.borrow_mut() = None;
             *self.game.query_memo.unit_territory_access.borrow_mut() = None;
-            *self.game.query_memo.city_ids.borrow_mut() = None;
             *self.game.query_memo.lux_alloc.borrow_mut() = None;
             *self.game.query_memo.lux_names.borrow_mut() = None;
             *self.game.query_memo.housed_works.borrow_mut() = None;
@@ -3903,6 +3885,7 @@ pub struct Units(
     u64,
     std::cell::RefCell<Option<Arc<Vec<Vec<u32>>>>>,
     u64,
+    std::cell::Cell<Option<(usize, u64)>>,
 );
 
 impl Clone for Units {
@@ -3917,6 +3900,7 @@ impl Clone for Units {
             self.4,
             std::cell::RefCell::new(self.5.borrow().clone()),
             self.6,
+            std::cell::Cell::new(self.7.get()),
         )
     }
 }
@@ -3932,6 +3916,7 @@ impl Units {
             0,
             std::cell::RefCell::new(None),
             0,
+            std::cell::Cell::new(None),
         )
     }
 
@@ -3943,6 +3928,7 @@ impl Units {
         self.4 = self.4.wrapping_add(1);
         *self.5.get_mut() = None;
         self.6 = self.6.wrapping_add(1);
+        self.7.set(None);
     }
 
     #[inline]
@@ -4003,6 +3989,9 @@ impl Units {
             self.3 = self.3.wrapping_add(1);
             *self.5.get_mut() = None;
         }
+        if owner_changed || unit.kind != old_sight.0 {
+            self.7.set(None);
+        }
         let patrol_changed = (unit.air_patrol, unit.air_patrol_pos) != old_patrol;
         if patrol_changed {
             self.4 = self.4.wrapping_add(1);
@@ -4023,12 +4012,12 @@ impl Units {
         Some(out)
     }
 
-    /// Ascending unit ids owned by `pid`, cached on the roster until
+    /// Shared per-owner ascending unit-id table, cached on the roster until
     /// `roster_epoch` changes.
     #[inline]
-    pub(super) fn ids_for_owner(&self, pid: usize) -> Vec<u32> {
-        if let Some(by_owner) = self.5.borrow().as_deref() {
-            return by_owner.get(pid).cloned().unwrap_or_default();
+    pub(super) fn by_owner_arc(&self) -> Arc<Vec<Vec<u32>>> {
+        if let Some(by_owner) = self.5.borrow().as_ref() {
+            return Arc::clone(by_owner);
         }
         let mut by_owner: Vec<Vec<u32>> = Vec::new();
         for unit in self.0.values() {
@@ -4037,9 +4026,42 @@ impl Units {
             }
             by_owner[unit.owner].push(unit.id);
         }
-        let out = by_owner.get(pid).cloned().unwrap_or_default();
-        *self.5.borrow_mut() = Some(Arc::new(by_owner));
-        out
+        let shared = Arc::new(by_owner);
+        *self.5.borrow_mut() = Some(Arc::clone(&shared));
+        shared
+    }
+
+    /// Ascending unit ids owned by `pid`, cached on the roster until
+    /// `roster_epoch` changes.
+    #[inline]
+    pub(super) fn ids_for_owner(&self, pid: usize) -> Vec<u32> {
+        let by_owner = self.by_owner_arc();
+        by_owner.get(pid).cloned().unwrap_or_default()
+    }
+
+    /// Bitmask of owners holding at least one support-class unit (bits 0..63
+    /// for owners 0..63, bit 63 set if any owner >= 63 holds one).
+    #[inline]
+    pub(super) fn support_owners_mask(&self, rules: &Rules) -> u64 {
+        let rules_addr = std::ptr::from_ref(rules) as usize;
+        if let Some((cached_addr, mask)) = self.7.get() {
+            if cached_addr == rules_addr {
+                return mask;
+            }
+        }
+        let vis = UnitVisionTable::get(rules);
+        let mut mask = 0u64;
+        for unit in self.0.values() {
+            if vis.is_support(unit.kind) {
+                if unit.owner < 63 {
+                    mask |= 1u64 << unit.owner;
+                } else {
+                    mask |= 1u64 << 63;
+                }
+            }
+        }
+        self.7.set(Some((rules_addr, mask)));
+        mask
     }
 
     /// Borrow one unit from the immutable snapshot.
@@ -4127,6 +4149,7 @@ impl Units {
         self.3 = self.3.wrapping_add(1);
         *self.5.get_mut() = None;
         self.6 = self.6.wrapping_add(1);
+        self.7.set(None);
         let prev = Arc::make_mut(&mut self.0)
             .insert(id, Arc::new(unit))
             .map(arc_into_unit);
@@ -4143,6 +4166,7 @@ impl Units {
         self.3 = self.3.wrapping_add(1);
         *self.5.get_mut() = None;
         self.6 = self.6.wrapping_add(1);
+        self.7.set(None);
         let prev = Arc::make_mut(&mut self.0).remove(id).map(arc_into_unit);
         if prev.as_ref().is_some_and(|u| u.air_patrol) {
             self.4 = self.4.wrapping_add(1);
@@ -4307,6 +4331,7 @@ impl FromIterator<(u32, Unit)> for Units {
             0,
             std::cell::RefCell::new(None),
             0,
+            std::cell::Cell::new(None),
         )
     }
 }
@@ -10612,7 +10637,6 @@ impl Game {
         if changed {
             self.invalidate_routing_paths();
         }
-        *self.query_memo.city_ids.borrow_mut() = None;
     }
 
     /// Remove a city that the authoritative mirror says this seat no longer owns.
@@ -10664,7 +10688,6 @@ impl Game {
             player.specialist_locks.remove(&cid);
             player.citizen_focus.remove(&cid);
         }
-        *self.query_memo.city_ids.borrow_mut() = None;
     }
 
     /// Copy a constructor template for a newly observed Native board.
@@ -12622,6 +12645,31 @@ impl Game {
             return -0.0;
         };
         let bits = self.player_tech_civic_bits(pid);
+        if let Some((tb, cb)) = bits {
+            if sources.all_in_mask {
+                let tm = tb & sources.tech_mask;
+                let cm = cb & sources.civic_mask;
+                if tm == 0 && cm == 0 {
+                    return -0.0;
+                }
+                let mut total = -0.0;
+                if tm != 0 {
+                    for &(bit, value) in &sources.tech_bits {
+                        if (tm & (1u128 << bit)) != 0 {
+                            total += value;
+                        }
+                    }
+                }
+                if cm != 0 {
+                    for &(bit, value) in &sources.civic_bits {
+                        if (cm & (1u128 << bit)) != 0 {
+                            total += value;
+                        }
+                    }
+                }
+                return total;
+            }
+        }
         // Node lists are in tree order, so this adds the same values in the
         // same sequence as walking the player's own trees did, starting from
         // `-0.0` to match `Iterator::sum::<f64>()`.
@@ -14503,6 +14551,16 @@ impl Game {
     }
 
     pub(super) fn adjacent_support_effect_at(&self, owner: usize, pos: Pos, effect: &str) -> f64 {
+        let mask = self.units.support_owners_mask(&self.rules);
+        let bit = if owner < 63 {
+            1u64 << owner
+        } else {
+            1u64 << 63
+        };
+        if mask & bit == 0 {
+            return 0.0;
+        }
+        let vis = UnitVisionTable::get(&self.rules);
         // The tile and its neighbours, without building the disk's Vec; the
         // max of the effects is the same whatever order they arrive in.
         std::iter::once(pos)
@@ -14510,9 +14568,14 @@ impl Game {
             .flat_map(|position| self.unit_ids_at(position))
             .filter(|other| self.units[other].owner == owner)
             .filter_map(|other| {
-                let support = &self.rules.units[self.units[other].kind];
-                (support.class == "support")
-                    .then(|| support.effects.get(effect).copied().unwrap_or(0.0))
+                let kind = self.units[other].kind;
+                vis.is_support(kind).then(|| {
+                    self.rules.units[kind]
+                        .effects
+                        .get(effect)
+                        .copied()
+                        .unwrap_or(0.0)
+                })
             })
             .fold(0.0, f64::max)
     }
