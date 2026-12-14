@@ -507,13 +507,22 @@ impl<'b> Sim<'b> {
 
     /// `melee_exchange_strengths`, read from the model.
     pub fn melee_strengths(&self, i: usize, j: usize) -> (f32, f32) {
-        let (a, d) = (self.s.units[i], self.s.units[j]);
+        let a = &self.s.units[i];
+        let d = &self.s.units[j];
         let n = self.b.n;
         let target = d.tile;
-        let flank =
-            self.b.flank[a.side as usize] * self.adjacent_friends(a.side, target, i, true) as f32;
-        let support = self.b.support[d.side as usize]
-            * self.adjacent_friends(d.side, target, j, false) as f32;
+        let flank_rate = self.b.flank[a.side as usize];
+        let flank = if flank_rate != 0.0 {
+            flank_rate * self.adjacent_friends(a.side, target, i, true) as f32
+        } else {
+            0.0
+        };
+        let support_rate = self.b.support[d.side as usize];
+        let support = if support_rate != 0.0 {
+            support_rate * self.adjacent_friends(d.side, target, j, false) as f32
+        } else {
+            0.0
+        };
         let river = if self.b.crosses_river(a.tile, target) {
             5.0
         } else {
@@ -779,6 +788,9 @@ impl<'b> Sim<'b> {
         }
         self.tile_flags.fill(0);
         for (idx, unit) in self.s.units.iter().enumerate() {
+            if !unit.alive() {
+                continue;
+            }
             let tile = unit.tile as usize;
             if self.s.occ[tile] == idx as u16 {
                 if unit.side == side {
@@ -787,7 +799,7 @@ impl<'b> Sim<'b> {
                     self.tile_flags[tile] |= TF_ENEMY_OCC;
                 }
             }
-            if unit.alive() && unit.side != side && unit.has(F_ZOC) {
+            if unit.side != side && unit.has(F_ZOC) {
                 for n in self.b.nbrs[tile] {
                     if n != NO_TILE {
                         self.tile_flags[n as usize] |= TF_ZOC;
@@ -842,7 +854,15 @@ impl<'b> Sim<'b> {
             }
             let max_cost = have.min(IMPASSABLE - 1);
             let nbrs = nbrs_all[tile_idx];
-            let costs = &edge_all[tile_idx * 6..tile_idx * 6 + 6];
+            let edge_off = tile_idx * 6;
+            let costs: [u16; 6] = [
+                edge_all[edge_off],
+                edge_all[edge_off + 1],
+                edge_all[edge_off + 2],
+                edge_all[edge_off + 3],
+                edge_all[edge_off + 4],
+                edge_all[edge_off + 5],
+            ];
             for dir in 0..6 {
                 let cost = costs[dir];
                 if cost > max_cost {
@@ -904,7 +924,7 @@ impl<'b> Sim<'b> {
             left: unit.mp,
         };
         self.reach.push((start, unit.mp));
-        if unit.mp == 0 {
+        if unit.mp == 0 || unit.mp < self.cheapest_edge {
             return;
         }
         let ignores = unit.has(F_IGNORES_ZOC);
@@ -1142,6 +1162,9 @@ impl<'b> Sim<'b> {
             0.0f32
         };
         let mut best: Option<(u16, Aim)> = None;
+        let mut nearest_enemy: (u16, u8) = (NO_TILE, u8::MAX);
+        let n_tiles = self.b.tiles;
+        let me_dist_base = me.tile as usize * n_tiles;
         let max_shoot_steps = me
             .mp
             .saturating_sub(1)
@@ -1150,11 +1173,14 @@ impl<'b> Sim<'b> {
         if me.attacks > 0 {
             for j in 0..self.s.units.len() {
                 let other = self.s.units[j];
-                if !other.alive() || other.side == side || self.garrisoned(&other) {
+                if !other.alive() || other.side == side {
                     continue;
                 }
-                let range = self.b.d(me.tile, other.tile);
-                if range > 8 {
+                let range = self.b.dist[me_dist_base + other.tile as usize];
+                if range < nearest_enemy.1 {
+                    nearest_enemy = (other.tile, range);
+                }
+                if range > 8 || self.garrisoned(&other) {
                     continue;
                 }
                 if me.shoots() {
@@ -1173,13 +1199,19 @@ impl<'b> Sim<'b> {
                             self.flood(i);
                             flooded = true;
                         }
-                        self.reach
-                            .iter()
-                            .filter(|(t, kept)| {
-                                *kept > 0 && (self.b.d(*t, other.tile) as i32) <= me.range as i32
-                            })
-                            .min_by_key(|(t, _)| self.b.d(*t, me.tile))
-                            .map(|(t, _)| *t)
+                        let other_row = &self.b.dist[other.tile as usize * n_tiles..];
+                        let me_row = &self.b.dist[me_dist_base..];
+                        let me_range = me.range;
+                        let mut best_stand: Option<(u16, u8)> = None;
+                        for &(t, kept) in &self.reach {
+                            if kept > 0 && other_row[t as usize] <= me_range {
+                                let d = me_row[t as usize];
+                                if best_stand.is_none_or(|(_, bd)| d < bd) {
+                                    best_stand = Some((t, d));
+                                }
+                            }
+                        }
+                        best_stand.map(|(t, _)| t)
                     };
                     let Some(stand) = stand else {
                         continue;
@@ -1273,6 +1305,14 @@ impl<'b> Sim<'b> {
                     {
                         continue;
                     }
+                    if self.b.melee_breach_share > 0.0
+                        && side == OURS
+                        && f32::from(self.s.city_wall[c])
+                            > self.b.melee_breach_share * f32::from(self.b.cities[c].wall_max)
+                        && self.wall_support(i, c) == (false, false)
+                    {
+                        continue;
+                    }
                     let taken = mean_damage(
                         self.city_strength(c),
                         effective_strength(
@@ -1283,14 +1323,6 @@ impl<'b> Sim<'b> {
                     if self.s.city_wall[c] > 0
                         && self.s.city_hp[c] > 30
                         && taken * 2.0 > me.hp as f32
-                    {
-                        continue;
-                    }
-                    if self.b.melee_breach_share > 0.0
-                        && side == OURS
-                        && f32::from(self.s.city_wall[c])
-                            > self.b.melee_breach_share * f32::from(self.b.cities[c].wall_max)
-                        && self.wall_support(i, c) == (false, false)
                     {
                         continue;
                     }
@@ -1344,7 +1376,11 @@ impl<'b> Sim<'b> {
             return;
         }
         // Nothing to strike: move.
-        let (near, _) = self.enemy_near(side, me.tile);
+        let near = if me.attacks > 0 {
+            nearest_enemy.0
+        } else {
+            self.enemy_near(side, me.tile).0
+        };
         if near == NO_TILE && !self.marches_on(side, low || breaking) {
             return;
         }
@@ -1744,7 +1780,7 @@ impl<'b> Sim<'b> {
             if self.s.city_side[c] != side {
                 continue;
             }
-            if !self.besieged(c) {
+            if self.s.city_hp[c] < 200 && !self.besieged(c) {
                 self.s.city_hp[c] = (self.s.city_hp[c] + 20).min(200);
             }
             // A city with walls standing strikes the most wounded unit in
@@ -1755,11 +1791,11 @@ impl<'b> Sim<'b> {
                 let mut target = None;
                 let mut lowest = i16::MAX;
                 for j in 0..self.s.units.len() {
-                    let other = self.s.units[j];
+                    let other = &self.s.units[j];
                     if other.alive()
                         && other.side != side
-                        && self.b.d(tile, other.tile) <= 2
                         && other.hp < lowest
+                        && self.b.d(tile, other.tile) <= 2
                     {
                         lowest = other.hp;
                         target = Some(j);

@@ -27,9 +27,11 @@ mod trial_reach;
 use trial_reach::TrialReach;
 
 /// Share the enemy movement forecasts among units on the same proposed board.
-/// The second field is built only when an immediate reply is survivable.
+/// Both fields are built lazily: a peacetime unit with no visible hostile,
+/// nearby enemy city, or tile hazard needs neither field, and the second field
+/// is built only when an immediate reply is survivable.
 struct ReplyForecast<'m> {
-    first: DangerField,
+    first: Option<DangerField>,
     second: Option<DangerField>,
     /// Visibility is shared by all the units on this one proposed board.
     visible_hostile: Option<bool>,
@@ -38,9 +40,9 @@ struct ReplyForecast<'m> {
 }
 
 impl ReplyForecast<'static> {
-    fn new(g: &Game, pid: usize) -> Self {
+    fn new(_g: &Game, _pid: usize) -> Self {
         Self {
-            first: DangerField::with_reach(g, pid, true),
+            first: None,
             second: None,
             visible_hostile: None,
             trials: None,
@@ -51,13 +53,33 @@ impl ReplyForecast<'static> {
 impl<'m> ReplyForecast<'m> {
     /// [`Self::new`] for a trial board of a retreat loop, reusing `trials`'
     /// hostile reaches wherever the trial cannot have changed them.
-    fn for_trial(trial: &Game, trials: &'m std::cell::RefCell<TrialReach>) -> Self {
+    fn for_trial(trials: &'m std::cell::RefCell<TrialReach>) -> Self {
         Self {
-            first: trials.borrow_mut().first_field(trial),
+            first: None,
             second: None,
             visible_hostile: None,
             trials: Some(trials),
         }
+    }
+
+    /// Whether any visible hostile military unit exists on `g`.
+    fn visible_hostile(&mut self, g: &Game, pid: usize) -> bool {
+        *self.visible_hostile.get_or_insert_with(|| {
+            g.units.values().any(|enemy| {
+                g.is_at_war(pid, enemy.owner)
+                    && g.rules.units[enemy.kind].class == "military"
+                    && g.unit_visible_to(enemy.id, pid)
+            })
+        })
+    }
+
+    /// The immediate-reply field on `g`, built on first use.
+    fn first(&mut self, g: &Game, pid: usize) -> &mut DangerField {
+        let Self { first, trials, .. } = self;
+        first.get_or_insert_with(|| match trials {
+            Some(trials) => trials.borrow_mut().first_field(g),
+            None => DangerField::with_reach(g, pid, true),
+        })
     }
 
     /// The second-turn field on `g`, the board this forecast is for.
@@ -69,7 +91,11 @@ impl<'m> ReplyForecast<'m> {
             ..
         } = self;
         second.get_or_insert_with(|| match trials {
-            Some(trials) => trials.borrow_mut().second_field(first, g),
+            Some(trials) => {
+                let mut t = trials.borrow_mut();
+                let f = first.get_or_insert_with(|| t.first_field(g));
+                t.second_field(f, g)
+            }
             None => DangerField::second_turn(g, pid),
         })
     }
@@ -79,12 +105,41 @@ impl<'m> ReplyForecast<'m> {
 /// ones. Damage rolls are bounded independently, including their rounding.
 fn reply_damage(field: &mut DangerField, pos: Pos, uid: u32, hp: i32) -> f64 {
     let blows = field.contributions_at_hp(pos, uid, hp);
-    let mut order: Vec<usize> = (0..blows.len()).collect();
+    let n = blows.len();
+    if n == 0 {
+        return 0.0;
+    }
+    if n == 1 {
+        let mean = if hp >= 1 {
+            blows[0].1
+        } else {
+            let current = field.contributions_at_hp(pos, uid, 1);
+            current.first().map_or(blows[0].1, |(_, blow)| *blow)
+        };
+        let damage = (mean * crate::ai::COMBAT_ROLL_MAX).ceil().min(100.0) as i32;
+        return f64::from(damage);
+    }
+    let mut stack = [0usize; 16];
+    let mut heap: Vec<usize>;
+    let order: &mut [usize] = if n <= stack.len() {
+        for (i, slot) in stack[..n].iter_mut().enumerate() {
+            *slot = i;
+        }
+        &mut stack[..n]
+    } else {
+        heap = (0..n).collect();
+        &mut heap
+    };
     order.sort_by_shared(|a, b| blows[*b].1.total_cmp(&blows[*a].1).then(a.cmp(b)));
     let mut left = hp;
-    for index in order {
-        let current = field.contributions_at_hp(pos, uid, left.max(1));
-        let mean = current.get(index).map_or(blows[index].1, |(_, blow)| *blow);
+    for &index in order.iter() {
+        let query_hp = left.max(1);
+        let mean = if query_hp == hp {
+            blows[index].1
+        } else {
+            let current = field.contributions_at_hp(pos, uid, query_hp);
+            current.get(index).map_or(blows[index].1, |(_, blow)| *blow)
+        };
         let damage = (mean * crate::ai::COMBAT_ROLL_MAX).ceil().min(100.0) as i32;
         left -= damage;
         if left <= 0 {
@@ -146,7 +201,9 @@ fn replay(before: &Game, pid: usize, actions: &[Action], blocked: &BTreeSet<u32>
         }
         // Reprice a later exchange at the health the earlier upper rolls
         // could leave, without changing the sampled movement/kill sequence.
-        let risk = matches!(action, Action::Attack { .. } | Action::Ranged { .. }).then(|| {
+        let risk = ((!health_floors.is_empty() || !defender_floors.is_empty())
+            && matches!(action, Action::Attack { .. } | Action::Ranged { .. }))
+        .then(|| {
             let mut risk = after.speculative_clone();
             for (uid, hp) in &health_floors {
                 if let Some(unit) = risk.units.get_mut(uid) {
@@ -497,46 +554,14 @@ impl AdvancedAi {
         self.unit_reply_with_forecast(g, pid, uid, &mut ReplyForecast::new(g, pid))
     }
 
-    fn unit_reply_with_forecast(
-        &self,
+    fn unit_second_turn_is_safe(
         g: &Game,
         pid: usize,
         uid: u32,
+        pos: Pos,
+        left: i32,
         forecast: &mut ReplyForecast,
     ) -> bool {
-        let Some(unit) = g.units.get(&uid) else {
-            return false;
-        };
-        if unit.hp <= 0 {
-            return false;
-        }
-        let visible_hostile = *forecast.visible_hostile.get_or_insert_with(|| {
-            g.units.values().any(|enemy| {
-                g.is_at_war(pid, enemy.owner)
-                    && g.rules.units[enemy.kind].class == "military"
-                    && g.unit_visible_to(enemy.id, pid)
-            })
-        });
-        if !visible_hostile
-            && !g
-                .cities
-                .values()
-                .any(|city| g.is_at_war(pid, city.owner) && g.wdist(city.pos, unit.pos) <= 5)
-            && crate::ai::BasicAi::movement_hazard_damage(g, pid, unit.pos) <= 0.0
-        {
-            return true;
-        }
-        let incoming = reply_damage(&mut forecast.first, unit.pos, uid, unit.hp);
-        let left = unit.hp - incoming.ceil() as i32;
-        if left <= 0 || (incoming > 0.0 && left < RESERVE_HP) {
-            return false;
-        }
-        // Aircraft cannot escape by a land movement flood. Their interception
-        // damage is already applied by the speculative strike; retain the
-        // immediate reply check rather than inventing a walking route.
-        if g.rules.units[unit.kind].domain.as_deref() == Some("air") {
-            return true;
-        }
         // Refreshing moves changes which other tiles we can reach, but
         // neither occupancy nor damage on this tile at the remaining hp.
         let second = forecast.second(g, pid);
@@ -550,7 +575,7 @@ impl AdvancedAi {
                     left - damage > 0 && (damage == 0 || left - damage >= RESERVE_HP)
                 }
         };
-        if safe(unit.pos) {
+        if safe(pos) {
             return true;
         }
         let mut next = g.speculative_clone();
@@ -563,6 +588,43 @@ impl AdvancedAi {
         survivor.zoc_stopped = false;
         survivor.started_turn_in_zoc = false;
         next.reachable(uid).into_iter().any(safe)
+    }
+
+    fn unit_reply_with_forecast(
+        &self,
+        g: &Game,
+        pid: usize,
+        uid: u32,
+        forecast: &mut ReplyForecast,
+    ) -> bool {
+        let Some(unit) = g.units.get(&uid) else {
+            return false;
+        };
+        if unit.hp <= 0 {
+            return false;
+        }
+        let visible_hostile = forecast.visible_hostile(g, pid);
+        if !visible_hostile
+            && !g
+                .cities
+                .values()
+                .any(|city| g.is_at_war(pid, city.owner) && g.wdist(city.pos, unit.pos) <= 5)
+            && crate::ai::BasicAi::movement_hazard_damage(g, pid, unit.pos) <= 0.0
+        {
+            return true;
+        }
+        let incoming = reply_damage(forecast.first(g, pid), unit.pos, uid, unit.hp);
+        let left = unit.hp - incoming.ceil() as i32;
+        if left <= 0 || (incoming > 0.0 && left < RESERVE_HP) {
+            return false;
+        }
+        // Aircraft cannot escape by a land movement flood. Their interception
+        // damage is already applied by the speculative strike; retain the
+        // immediate reply check rather than inventing a walking route.
+        if g.rules.units[unit.kind].domain.as_deref() == Some("air") {
+            return true;
+        }
+        Self::unit_second_turn_is_safe(g, pid, uid, unit.pos, left, forecast)
     }
 
     fn reply_outcomes_are_safe(
@@ -669,9 +731,25 @@ impl AdvancedAi {
             // whose intended site that route would have reached.
             blocked.extend(companions);
             let after = replay(before, pid, actions, &blocked);
-            let trials = shared
-                .get_or_insert_with(|| std::cell::RefCell::new(TrialReach::new(&after.board, pid)));
-            let mut forecast = ReplyForecast::for_trial(&after.board, trials);
+            let mut forecast = if shared.is_some()
+                || after.board.units.values().any(|enemy| {
+                    after.board.is_at_war(pid, enemy.owner)
+                        && after.board.rules.units[enemy.kind].class == "military"
+                        && after.board.unit_visible_to(enemy.id, pid)
+                })
+                || after
+                    .board
+                    .cities
+                    .values()
+                    .any(|city| after.board.is_at_war(pid, city.owner))
+            {
+                let trials = shared.get_or_insert_with(|| {
+                    std::cell::RefCell::new(TrialReach::new(&after.board, pid))
+                });
+                ReplyForecast::for_trial(trials)
+            } else {
+                ReplyForecast::new(&after.board, pid)
+            };
             let unsafe_units: Vec<u32> = affected
                 .iter()
                 .copied()
@@ -754,7 +832,20 @@ impl AdvancedAi {
                 vacated.remove_unit(uid);
                 std::cell::RefCell::new(TrialReach::new(&vacated, pid))
             };
-            let mut choices = Vec::new();
+            type ChoiceKey = (bool, bool, i32, bool, i32, i32, Pos);
+            struct PendingStand<'m> {
+                lb: ChoiceKey,
+                inc_ceil: i32,
+                together: bool,
+                neg_heal: i32,
+                dist: i32,
+                stand: Pos,
+                left: i32,
+                trial: Game,
+                forecast: ReplyForecast<'m>,
+            }
+            let mut best: Option<ChoiceKey> = None;
+            let mut pending: Vec<PendingStand<'_>> = Vec::new();
             for stand in stands {
                 let mut trial = board.speculative_clone();
                 if stand != unit.pos
@@ -770,7 +861,10 @@ impl AdvancedAi {
                 {
                     continue;
                 }
-                if trial.units.get(&uid).is_none_or(|now| now.pos != stand) {
+                let Some(trial_unit) = trial.units.get(&uid) else {
+                    continue;
+                };
+                if trial_unit.pos != stand {
                     continue;
                 }
                 let together = companion.is_none_or(|settler| {
@@ -799,24 +893,110 @@ impl AdvancedAi {
                     }
                 });
                 // Vacating the origin can open an enemy route; assess and rank
-                // the destination on the board after that actual move.
-                let mut forecast = ReplyForecast::for_trial(&trial, &trials);
-                let safe = self.unit_reply_with_forecast(&trial, pid, uid, &mut forecast);
-                let incoming = reply_damage(&mut forecast.first, stand, uid, unit.hp);
-                choices.push((
-                    !safe,
-                    // Prefer a survivable joint retreat. If none exists, a
-                    // stranded civilian cannot require a soldier to die too.
-                    safe && !together,
-                    incoming.ceil() as i32,
-                    !together,
-                    -trial.unit_heal_rate_at(uid, stand),
-                    board.wdist(unit.pos, stand),
-                    stand,
-                ));
+                // the destination on the board after that actual move. Use an
+                // exact two-pass branch-and-bound: Pass 1 scores immediate
+                // replies (reusing `TrialReach::first` and never invoking
+                // `second_turn`); Pass 2 sorts remaining candidates by their
+                // exact optimistic key lower bound and stops on the first
+                // stand that survives the second turn.
+                let trial_hp = trial.units[&uid].hp;
+                let trial_air =
+                    trial.rules.units[trial.units[&uid].kind].domain.as_deref() == Some("air");
+                let mut forecast = ReplyForecast::for_trial(&trials);
+                let visible_hostile = forecast.visible_hostile(&trial, pid);
+                let trivial_safe = trial_hp > 0
+                    && !visible_hostile
+                    && !trial.cities.values().any(|city| {
+                        trial.is_at_war(pid, city.owner) && trial.wdist(city.pos, stand) <= 5
+                    })
+                    && crate::ai::BasicAi::movement_hazard_damage(&trial, pid, stand) <= 0.0;
+                let (known_safe, left, incoming) = if trial_hp <= 0 {
+                    let inc = reply_damage(forecast.first(&trial, pid), stand, uid, unit.hp);
+                    (Some(false), 0, inc)
+                } else if trivial_safe {
+                    let inc = reply_damage(forecast.first(&trial, pid), stand, uid, unit.hp);
+                    (Some(true), trial_hp, inc)
+                } else {
+                    let inc_trial = reply_damage(forecast.first(&trial, pid), stand, uid, trial_hp);
+                    let inc = if trial_hp == unit.hp {
+                        inc_trial
+                    } else {
+                        reply_damage(forecast.first(&trial, pid), stand, uid, unit.hp)
+                    };
+                    let left = trial_hp - inc_trial.ceil() as i32;
+                    if left <= 0 || (inc_trial > 0.0 && left < RESERVE_HP) {
+                        (Some(false), left, inc)
+                    } else if trial_air {
+                        (Some(true), left, inc)
+                    } else {
+                        (None, left, inc)
+                    }
+                };
+                let inc_ceil = incoming.ceil() as i32;
+                let neg_heal = -trial.unit_heal_rate_at(uid, stand);
+                let dist = board.wdist(unit.pos, stand);
+                if let Some(safe) = known_safe {
+                    let key = (
+                        !safe,
+                        // Prefer a survivable joint retreat. If none exists, a
+                        // stranded civilian cannot require a soldier to die too.
+                        safe && !together,
+                        inc_ceil,
+                        !together,
+                        neg_heal,
+                        dist,
+                        stand,
+                    );
+                    if best.is_none_or(|b| key < b) {
+                        best = Some(key);
+                    }
+                } else {
+                    let lb = (false, !together, inc_ceil, !together, neg_heal, dist, stand);
+                    if best.is_none_or(|b| lb < b) {
+                        pending.push(PendingStand {
+                            lb,
+                            inc_ceil,
+                            together,
+                            neg_heal,
+                            dist,
+                            stand,
+                            left,
+                            trial,
+                            forecast,
+                        });
+                    }
+                }
             }
-            choices.sort_unstable();
-            let Some(&(unsafe_stand, _, incoming, separated, _, _, stand)) = choices.first() else {
+            pending.sort_by_key_shared(|cand| cand.lb);
+            for mut cand in pending {
+                if best.is_some_and(|b| cand.lb >= b) {
+                    break;
+                }
+                if Self::unit_second_turn_is_safe(
+                    &cand.trial,
+                    pid,
+                    uid,
+                    cand.stand,
+                    cand.left,
+                    &mut cand.forecast,
+                ) {
+                    best = Some(cand.lb);
+                    break;
+                }
+                let key = (
+                    true,
+                    false,
+                    cand.inc_ceil,
+                    !cand.together,
+                    cand.neg_heal,
+                    cand.dist,
+                    cand.stand,
+                );
+                if best.is_none_or(|b| key < b) {
+                    best = Some(key);
+                }
+            }
+            let Some((unsafe_stand, _, incoming, separated, _, _, stand)) = best else {
                 continue;
             };
             // If all retreats are losing, still reduce incoming damage rather
