@@ -11932,6 +11932,11 @@ pub struct AdvancedAi {
     /// the site gate accepts. See
     /// `advanced/settler_claims_ask_the_site_gate.rs`. Off by default.
     settler_claims_ask_the_site_gate: bool,
+    /// `settler-card-needs-a-settler`: `colonization` and `expropriation` take
+    /// or keep an economic policy slot only while at least one city is actively
+    /// training a Settler. See `advanced/settler_card_needs_a_settler.rs`.
+    /// Opt-in.
+    settler_card_needs_a_settler: bool,
     // ---- append: t-z ------------------------------------------------
     /// `unbreachable-capital-yields-the-front`: a finishing capital at full
     /// health behind full walls our land guns cannot breach yields the
@@ -12966,6 +12971,8 @@ mod policies;
 /// What a settle site is worth: its growth forecast, static and atlas values,
 /// risk, and the site search. See `advanced/settlement_value.rs`.
 mod settlement_value;
+/// `settler-card-needs-a-settler`: see `advanced/settler_card_needs_a_settler.rs`.
+mod settler_card_needs_a_settler;
 /// Settling: site choice, the walk there, escorts and guards, and the Settler
 /// step. See `advanced/settling.rs`.
 mod settling;

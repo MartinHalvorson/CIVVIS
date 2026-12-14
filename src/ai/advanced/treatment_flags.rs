@@ -1391,6 +1391,10 @@ impl AdvancedAi {
         /// Opt-in gene `safe-capital-yields-the-falling-city`; see
         /// `advanced/safe_capital_yields_the_falling_city.rs`.
         safe_capital_yields_the_falling_city => enable_safe_capital_yields_the_falling_city, disable_safe_capital_yields_the_falling_city;
+        /// Opt-in gene `settler-card-needs-a-settler`: Colonization and
+        /// Expropriation require a queued Settler; see
+        /// `advanced/settler_card_needs_a_settler.rs`.
+        settler_card_needs_a_settler => enable_settler_card_needs_a_settler, disable_settler_card_needs_a_settler;
         // ---- append: t-z --------------------------------------------
         /// Opt-in gene `trader-braves-the-far-raid`; see
         /// `advanced/trader_braves_the_far_raid.rs`.

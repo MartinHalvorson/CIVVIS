@@ -7970,6 +7970,15 @@ pub const GENES: &[Gene] = &[
     // rows had no force at all. Then the falling city's row ranks first. See
     // `advanced/safe_capital_yields_the_falling_city.rs`.
     Gene { tag: "safe-capital-yields-the-falling-city", field: "safe_capital_yields_the_falling_city", kind: Kind::OptIn, enable: AdvancedAi::enable_safe_capital_yields_the_falling_city, disable: AdvancedAi::disable_safe_capital_yields_the_falling_city },
+    // Live T12 ladder (227 late games >=t130): 76 games (33.5%) slotted dead
+    // POLICY_EXPROPRIATION or late POLICY_COLONIZATION for 2,647 late-game
+    // turns after Urban Planning obsoleted (`urban_planning_outearns_colonization`
+    // returned false once Urban Planning left the menu). Deity Georgia Science
+    // 231830Z held Colonization t119-134 and Expropriation t162-191 through
+    // the entire space race with zero Settlers queued. Require a queued
+    // Settler for Colonization and Expropriation. See
+    // `advanced/settler_card_needs_a_settler.rs`.
+    Gene { tag: "settler-card-needs-a-settler", field: "settler_card_needs_a_settler", kind: Kind::OptIn, enable: AdvancedAi::enable_settler_card_needs_a_settler, disable: AdvancedAi::disable_settler_card_needs_a_settler },
     // ---- append: t-z ------------------------------------------------
     // `trader-braves-the-far-raid`: live T11 Deity 2026-12-05/06 held a route
     // slot empty with no Trader a median 26 turns before the first route; on
