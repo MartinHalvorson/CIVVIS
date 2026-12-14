@@ -100,6 +100,36 @@ fn the_reading_names_only_walls_nothing_we_can_field_opens() {
     assert_eq!(read.hit, None);
 }
 
+#[test]
+fn fielded_bomber_and_siege_army_open_walls_that_raw_bombards_cannot() {
+    let (mut g, _, _, home, target) = walled_war(90.0);
+    g.players[0].techs.insert(crate::name!("metal_casting"));
+    g.players[0]
+        .strategic_resources
+        .insert(crate::name!("niter"), 20.0);
+    // Raw Bombard (55 CS) hits 7.4 against 90 CS walls: hopeless.
+    assert!(AdvancedAi::walls_nothing_breaches(&g, 0, target).is_some());
+
+    // A fielded Bombard Army (+17 CS = 72 CS) hits ~14.6 and opens the walls.
+    let mut army_game = g.clone();
+    let uid = army_game.spawn_test_unit("bombard", 0, army_game.cities[&home].pos);
+    army_game.units.get_mut(&uid).unwrap().formation = 3;
+    assert_eq!(
+        AdvancedAi::walls_nothing_breaches(&army_game, 0, target),
+        None,
+        "a fielded Bombard Army should breach 90 CS walls"
+    );
+
+    // A fielded Bomber (110 bombard CS) also opens 90 CS walls.
+    let mut bomber_game = g.clone();
+    bomber_game.spawn_test_unit("bomber", 0, bomber_game.cities[&home].pos);
+    assert_eq!(
+        AdvancedAi::walls_nothing_breaches(&bomber_game, 0, target),
+        None,
+        "a fielded Bomber should breach 90 CS walls"
+    );
+}
+
 /// The walled-assault reservation: off, the idle city lays a Catapult down
 /// for Gondar-like walls; on, nothing is reserved; on, against walls the
 /// Catapult opens, the reservation stands.
