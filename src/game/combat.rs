@@ -594,6 +594,7 @@ impl Game {
     }
 
     /// `attack_reach`, and the tiles the unit walked to get there.
+    #[cfg(test)]
     pub(crate) fn attack_reach_from_flood(&self, uid: u32) -> (Vec<Pos>, Vec<Pos>) {
         self.attack_reach_with_footprint(uid, false, true)
     }
