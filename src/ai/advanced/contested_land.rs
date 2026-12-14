@@ -110,6 +110,10 @@ pub(crate) struct ContestedLandFrame {
     units: usize,
     pub(crate) fronts: Vec<ContestedFront>,
     pub(crate) posture: bool,
+    /// Per-tile `(front_index, credit)` precomputed across the radius-8 disks
+    /// around `fronts` when `posture` is true, so settle scans read each
+    /// candidate tile in O(1) instead of scanning every front.
+    by_tile: Vec<Option<(u32, f64)>>,
 }
 
 impl ContestedLandFrame {
@@ -123,6 +127,47 @@ impl ContestedLandFrame {
     fn build(g: &Game, pid: usize) -> Self {
         let fronts = Self::fronts(g, pid);
         let posture = Self::posture(g, pid, &fronts);
+        let by_tile = if posture && !fronts.is_empty() {
+            let mut grid: Vec<Option<(u32, f64)>> = vec![None; g.map.tiles.len()];
+            for (fi, front) in fronts.iter().enumerate() {
+                let radius = CONTESTED_LAND_RADIUS.min(front.gap.saturating_sub(1));
+                if radius < 0 {
+                    continue;
+                }
+                for pos in g.wdisk(front.their_city, radius) {
+                    let Some(idx) = g.map.tiles.index_of(pos) else {
+                        continue;
+                    };
+                    let to_rival = g.wdist(pos, front.their_city);
+                    let to_us = g.wdist(pos, front.our_city);
+                    if to_rival > CONTESTED_LAND_RADIUS
+                        || to_rival >= front.gap
+                        || to_us >= front.gap
+                    {
+                        continue;
+                    }
+                    let closed = f64::from(front.gap - to_rival);
+                    let credit = (CONTESTED_LAND_BASE + closed * CONTESTED_LAND_PER_TILE)
+                        .min(CONTESTED_LAND_CAP);
+                    let replace = match grid[idx] {
+                        None => true,
+                        Some((best_fi, best_credit)) => {
+                            let best_city = fronts[best_fi as usize].their_city;
+                            credit
+                                .total_cmp(&best_credit)
+                                .then(best_city.cmp(&front.their_city))
+                                .is_gt()
+                        }
+                    };
+                    if replace {
+                        grid[idx] = Some((fi as u32, credit));
+                    }
+                }
+            }
+            grid
+        } else {
+            Vec::new()
+        };
         Self {
             turn: Some(g.turn),
             pid,
@@ -130,6 +175,7 @@ impl ContestedLandFrame {
             units: g.units.len(),
             fronts,
             posture,
+            by_tile,
         }
     }
 
@@ -236,6 +282,11 @@ impl AdvancedAi {
         let frame = self.contested_land_frame(g, pid);
         if !frame.posture {
             return None;
+        }
+        if let Some(idx) = g.map.tiles.index_of(pos) {
+            if let Some(slot) = frame.by_tile.get(idx) {
+                return slot.map(|(fi, credit)| (frame.fronts[fi as usize], credit));
+            }
         }
         frame
             .fronts
