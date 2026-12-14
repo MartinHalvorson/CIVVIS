@@ -4865,6 +4865,7 @@ const SUN = Math.PI * 1.25; // world azimuth of the light (upper-left)
 // relighting correctly — so half a rotation put every tree's shadow on its
 // sunlit side.
 let SHX = 0, SHY = 0;   // screen offset of a cast shadow: away from the sun
+let compassNeedleTransform = null;
 function setRot(r, persist = true) {
   // A bearing that has not changed is not news. Every frame of a globe's turn
   // reconstructs the camera and hands the same roll back through here, so
@@ -4877,8 +4878,11 @@ function setRot(r, persist = true) {
   LITF = Math.cos(SUN + r) <= 0 ? 1 : -1;
   SHX = -Math.cos(SUN + r); SHY = -Math.sin(SUN + r) * YS;
   // The needle answers to the same yaw the board does, so it stays honest
-  // through drag inertia as well as Q and E.
-  if (compassNeedle) compassNeedle.style.transform = `rotate(${r}rad)`;
+  // through drag inertia as well as Q and E; skip unchanged writes on spin.
+  if (compassNeedle && (moved || compassNeedleTransform === null)) {
+    const transform = `rotate(${r}rad)`;
+    if (transform !== compassNeedleTransform) compassNeedle.style.transform = compassNeedleTransform = transform;
+  }
   if (persist && moved) {
     // Stored against the world it belongs to. A remembered bearing is the one
     // you left this map at, not one inherited from the last map you watched.
@@ -17912,23 +17916,36 @@ function planetInkTiles() {
 // `project` answers for a tile the frame did not ask for, which the ink-only
 // frame needs: an army can stand on ground nothing else there has reason to draw.
 let planetFrameCellStamp = 0;
-function planetFrameCellIndex(cells, project = null) {
+function planetFrameCellIndex(cells, project = null, projectCenter = null) {
   const stamp = ++planetFrameCellStamp;
-  for (const entry of cells) {
-    entry.cell.frameStamp = stamp;
-    entry.cell.frameEntry = entry;
-  }
+  for (const entry of cells) { entry.cell.frameStamp = stamp; entry.cell.frameEntry = entry; }
   return {
     get(tileKey) {
       const cell = PLANET?.cells.get(tileKey);
       if (!cell) return undefined;
       if (cell.frameStamp === stamp) return cell.frameEntry ?? undefined;
       if (!project) return undefined;
-      const tile = TMAP.get(tileKey);
-      const geometry = tile ? project(tile) : null;
+      const tile = TMAP.get(tileKey), geometry = tile ? project(tile) : null;
       cell.frameStamp = stamp;
-      cell.frameEntry = geometry ? {tile, ...geometry} : null;
-      return cell.frameEntry ?? undefined;
+      return (cell.frameEntry = geometry ? {tile, ...geometry} : null) ?? undefined;
+    },
+    centerOf(cell) {
+      if (cell.frameStamp === stamp) return cell.frameEntry ? cell.frameEntry.center : null;
+      if (!projectCenter) return null;
+      if (cell.centerStamp === stamp) return cell.centerPoint;
+      cell.centerStamp = stamp;
+      return cell.centerPoint = projectCenter(cell);
+    },
+    center(tileKey) {
+      const cell = PLANET?.cells.get(tileKey);
+      if (!cell) return undefined;
+      if (cell.frameStamp === stamp) return cell.frameEntry ?? undefined;
+      if (!projectCenter || !TMAP.has(tileKey)) return undefined;
+      const center = this.centerOf(cell);
+      if (!center) return undefined;
+      const entry = cell.centerEntry || (cell.centerEntry = {center:null});
+      entry.center = center;
+      return entry;
     },
   };
 }
@@ -25240,6 +25257,7 @@ function drawPlanetUnitFlag(unit, x, y, r, outline) {
   drawUnitPictogram(unit.type, seat.x, seat.y, seat.size, tokenInk);
   return style;
 }
+function drawPlanetCityStamp() { return false; }
 function drawPlanetMap() {
   cityPlateBoxes = [];
   if (!planetMap()) { planetGpuHide(); return false; }
@@ -25467,15 +25485,17 @@ function drawPlanetMap() {
   // Past that the globe is one object among several and only reads as one.
   // The ink-only frame and the GPU globe's both hold only the cells that carry
   // ink; anything else that is asked for is projected then.
+  const cellBehind = onSheet ?? -.03;
   const cellByKey = radius >= SKY_MARKERS
-    ? planetFrameCellIndex(cells, inkOnly || gpuMap
-        ? tile => planetCellGeometry(tile, camera, scale, centerX, centerY, onSheet ?? -.03)
-        : null)
+    ? planetFrameCellIndex(cells,
+        inkOnly || gpuMap ? tile => planetCellGeometry(tile, camera, scale, centerX, centerY, cellBehind) : null,
+        inkOnly || gpuMap ? cell => planetCellCenter(cell, camera, scale, centerX, centerY, cellBehind) : null)
     : new Map();
   for (const city of state.cities) {
-    const cell = cellByKey.get(key(city.pos));
-    if (!cell || cell.center.z < (onSheet ?? .02)) continue;
     const cityState = ownerIsCityState(city.owner);
+    const needsPlate = scale >= (cityState ? PLANET_CITY_STATE_PLATE_SCALE : PLANET_CITY_PLATE_SCALE);
+    const cell = !needsPlate && cellByKey.center ? cellByKey.center(key(city.pos)) : cellByKey.get(key(city.pos));
+    if (!cell || cell.center.z < (onSheet ?? .02)) continue;
     if (cityState) {
       cx.save();
       cx.globalAlpha = empireLens ? MAP_CIV_HIERARCHY.empireCityStateMarker
@@ -25485,15 +25505,17 @@ function drawPlanetMap() {
       ? Math.max(3, Math.min(5.8, 3.8 * Math.sqrt(scale)))
       : Math.max(5.5, Math.min(10.5, 6.6 * Math.sqrt(scale)));
     const bannerColor = cityBannerColor(city.owner);
-    // The owner's glow is a cached sprite (app_setup.js, drawCityIconGlow).
-    if (!cityState) drawCityIconGlow(cx, cell.center.x, cell.center.y, r, bannerColor,
-                                     pcol2(city.owner), Boolean(city.is_capital));
-    drawCityIcon(cx, cell.center.x, cell.center.y, r, bannerColor,
-                 cityState ? "#10151d" : pcol2(city.owner), cityState,
-                 Boolean(city.is_capital));
-    if (!cityState) {
-      cx.strokeStyle = bannerColor; cx.lineWidth = 1.2;
-      cx.beginPath(); cx.arc(cell.center.x, cell.center.y, r + 3, 0, 7); cx.stroke();
+    const cityOutline = cityState ? "#10151d" : pcol2(city.owner);
+    const isCapital = Boolean(city.is_capital);
+    if (!drawPlanetCityStamp(cx, cell.center.x, cell.center.y, r, bannerColor, cityOutline, cityState, isCapital)) {
+      // The owner's glow is a cached sprite (app_setup.js, drawCityIconGlow).
+      if (!cityState) drawCityIconGlow(cx, cell.center.x, cell.center.y, r, bannerColor,
+                                       pcol2(city.owner), isCapital);
+      drawCityIcon(cx, cell.center.x, cell.center.y, r, bannerColor, cityOutline, cityState, isCapital);
+      if (!cityState) {
+        cx.strokeStyle = bannerColor; cx.lineWidth = 1.2;
+        cx.beginPath(); cx.arc(cell.center.x, cell.center.y, r + 3, 0, 7); cx.stroke();
+      }
     }
     // Up close there is room for the whole plate, sat above the hex so the unit
     // garrisoned in the city cannot cover it. Further out a name is all that
@@ -25538,25 +25560,29 @@ function drawPlanetMap() {
     if (!cell || cell.center.z < (onSheet ?? .025)) continue;
     const outline = sel?.id === unit.id ? 2.3 : 1.2;
     const walking = showEffects ? planetUnitWalk(unit, cellByKey, onSheet, now) : null;
+    const inradius = planetCellInradius(cell);
     let stack = strategicUnitStackPlacement(
-      planetUnitStacks, unit, planetCellInradius(cell), outline);
-    stack = strategicResourceUnitPlacement(cell.tile, stack, planetCellInradius(cell), walking);
+      planetUnitStacks, unit, inradius, outline);
+    stack = strategicResourceUnitPlacement(cell.tile, stack, inradius, walking);
     const r = stack.r;
+    if (!(r > 0)) continue;
     // A singleton stays centred; a stack takes stable, gently overlapping
     // seats around it. Let stacked tokens cross the individual face edge a
     // little instead of cutting their already-reduced silhouettes flat.
     const lunge = showEffects ? planetStrikeLunge(unit, cellByKey, onSheet, now) : null;
     const ux = (walking?.x ?? cell.center.x) + stack.x + (lunge?.x ?? 0);
     const uy = (walking?.y ?? cell.center.y) + stack.y + (lunge?.y ?? 0);
-    cx.save();
-    cx.globalAlpha = unitAlpha;
-    const commandTokenClip = !stack.stacked && !walking && !lunge;
-    if (commandTokenClip) { cx.save(); planetPath(cx, cell.points); cx.clip(); }
+    const commandTokenClip = !stack.stacked && !walking && !lunge &&
+      Math.hypot(stack.x, stack.y) + r + outline / 2 > inradius;
+    if (unitAlpha !== 1 || commandTokenClip) {
+      cx.save();
+      if (unitAlpha !== 1) cx.globalAlpha = unitAlpha;
+      if (commandTokenClip) { planetPath(cx, cell.points); cx.clip(); }
+    }
     const style = drawPlanetUnitFlag(unit, ux, uy, r, outline);
     if (unitHasHealth(unit))
       drawStrategicUnitHealth(ux, uy, r, unit.hp, now, style);
-    if (commandTokenClip) cx.restore();
-    cx.restore();
+    if (unitAlpha !== 1 || commandTokenClip) cx.restore();
   }
   drawPlanetCombatEffects(cellByKey, onSheet, now);
   for (const tack of empireLens ? [] : tacks) {
@@ -25718,7 +25744,7 @@ function drawPlanetUnitMovementTails(cellByKey, onSheet, unitAlpha) {
       run = [];
     };
     for (const pos of path) {
-      const cell = cellByKey.get(key(pos));
+      const cell = cellByKey.center ? cellByKey.center(key(pos)) : cellByKey.get(key(pos));
       if (!cell || cell.center.z < (onSheet ?? .025)) { flush(); continue; }
       run.push(cell.center);
     }
