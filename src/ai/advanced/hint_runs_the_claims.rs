@@ -311,9 +311,10 @@ impl AdvancedAi {
         }
         // `culture-seat-theater-first`: a Culture seat's first Theater
         // Squares, after the Campus claims (which yield those cities) and
-        // ahead of the Prophet race and the routine claims. Exact no-op
-        // while the gene is off. See `advanced/culture_theater_first.rs`.
-        if !war_holds {
+        // ahead of the Prophet race and the routine claims. Under the war's
+        // hold, the rear cities alone (`rear-cities-grow-through-the-war-hold`).
+        // Exact no-op while the gene is off. See `advanced/culture_theater_first.rs`.
+        if growth_claims {
             self.claim_culture_theaters(g, pid, plan);
         }
         // `culture-road-takes-the-unique-first`: Builders for the seat's own

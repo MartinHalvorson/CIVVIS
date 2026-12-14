@@ -470,6 +470,9 @@ impl AdvancedAi {
         let first_campus = self.culture_opening_campus_window(g, pid, plan, at_major_war);
         let mut can_start_campus = first_campus && !Self::empire_has_a_campus(g, pid);
         for cid in city_ids {
+            if !self.claim_open_behind_the_front(cid) {
+                continue;
+            }
             let Some((theater, turns)) = self.culture_theater_item(g, pid, cid, plan) else {
                 continue;
             };
@@ -705,7 +708,8 @@ impl AdvancedAi {
             .into_iter()
             .filter_map(|cid| {
                 let city = &g.cities[&cid];
-                if city.queue.contains(&item)
+                if !self.claim_open_behind_the_front(cid)
+                    || city.queue.contains(&item)
                     || plan.threatened_city == Some(cid)
                     || (city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4)
                     || !g.can_produce(pid, cid, &item)

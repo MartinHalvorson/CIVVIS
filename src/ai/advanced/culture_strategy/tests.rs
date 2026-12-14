@@ -1095,3 +1095,43 @@ fn visible_rival_band_earns_censorship_without_private_civic_names() {
         vec!["future_counter_culture"]
     );
 }
+
+#[test]
+fn music_censorship_reads_global_bar_and_not_low_early_pressure_or_small_own_domestic() {
+    let mut g = board();
+    g.players[0].civics.insert(crate::name!("space_race"));
+    g.players[1].civics.insert(crate::name!("cold_war"));
+    // Player 2 holds a large global domestic bar (400), our domestic is small (60),
+    // and player 1 has 50 foreign tourists (12.5% of global bar, 83% of our domestic).
+    // Even with a visible Rock Band beside our capital, player 1 is far from winning.
+    for (pid, domestic, foreign) in [(0, 60, 0), (1, 60, 50), (2, 400, 0)] {
+        let stats = Arc::make_mut(&mut g.observed_public_empire_stats)
+            .entry(pid)
+            .or_default();
+        stats.domestic_tourists = Some(domestic);
+        stats.foreign_tourists = Some(foreign);
+    }
+    let home = g.cities[&g.player_city_ids(0)[0]].pos;
+    g.spawn_unit("rock_band", 1, home);
+    assert!(
+        !AdvancedAi::culture_visible_band_threat(&g, 0, &BTreeSet::from([1])),
+        "visible Rock Band must compare against the global bar (400), not our own small domestic count (60)"
+    );
+
+    // Under culture-threat-early, a 35% pressure rival with Cold War gets
+    // passive Future Counter-Culture, not the -1 Amenity Music Censorship tax.
+    for (pid, domestic, foreign) in [(0, 100, 0), (1, 60, 35), (2, 80, 0)] {
+        let stats = Arc::make_mut(&mut g.observed_public_empire_stats)
+            .entry(pid)
+            .or_default();
+        stats.domestic_tourists = Some(domestic);
+        stats.foreign_tourists = Some(foreign);
+    }
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.enable_culture_threat_early();
+    assert_eq!(
+        ai.culture_defense_cards(&g, 0),
+        vec!["future_counter_culture"],
+        "35% early pressure must not pay Music Censorship's empire-wide Amenity penalty"
+    );
+}
