@@ -52,9 +52,10 @@ impl Game {
         #[cfg(test)]
         WORKED_BACKLOG_CENSUSES.with(|taken| taken.set(taken.get() + 1));
         let count = self
-            .player_city_ids(pid)
-            .into_iter()
-            .map(|cid| self.city_unimproved_worked_tiles(pid, cid))
+            .cities
+            .values()
+            .filter(|city| city.owner == pid)
+            .map(|city| self.city_unimproved_worked_tiles(pid, city.id))
             .sum();
         if reuse {
             if let Some(memo) = self.query_memo.worked_backlog.borrow_mut().as_mut() {
@@ -116,6 +117,10 @@ impl Game {
     /// city changes jobs immediately when it starts a wonder, goes to war,
     /// reaches its housing cap, or develops a specialty district.
     pub fn citizen_strategy(&self, cid: u32) -> CitizenStrategy {
+        self.citizen_strategy_with_food(cid).0
+    }
+
+    fn citizen_strategy_with_food(&self, cid: u32) -> (CitizenStrategy, f64, f64) {
         let city = &self.cities[&cid];
         let player = &self.players[city.owner];
         let population_settler = matches!(
@@ -137,11 +142,17 @@ impl Game {
         // This is intentionally based on the district's actual ruleset yields
         // so modded specialty districts inherit sensible behavior.
         let mut specialty = Yields::default();
+        let mut district_food = 0.0;
         for (name, pos) in &city.districts {
-            specialty.add(self.district_yields(name, *pos));
+            let dy = self.district_yields(name, *pos);
+            district_food += dy.food;
+            specialty.add(dy);
         }
+        let mut building_food = 0.0;
         for name in &city.buildings {
-            specialty.add(self.rules.buildings[name].yields);
+            let by = self.rules.buildings[name].yields;
+            building_food += by.food;
+            specialty.add(by);
         }
         weights.production += specialty.production * 0.12;
         weights.gold += specialty.gold * 0.12;
@@ -394,11 +405,50 @@ impl Game {
             weights.food = 0.0;
         }
         let food_target = 2.0 * city.pop as f64 + growth_surplus.min(growth_ceiling);
-        CitizenStrategy {
-            focus: focus.into_owned(),
-            weights,
-            food_target,
+        (
+            CitizenStrategy {
+                focus: focus.into_owned(),
+                weights,
+                food_target,
+            },
+            district_food,
+            building_food,
+        )
+    }
+
+    /// Food target for weighted counterfactual probes when policy read tracing
+    /// is inactive and the caller discards `CitizenStrategy::focus` and default
+    /// weights. Matches `citizen_strategy(cid).food_target` exactly.
+    fn citizen_food_target_for_weighted(&self, cid: u32) -> f64 {
+        let city = &self.cities[&cid];
+        let player = &self.players[city.owner];
+        let population_settler = matches!(
+            city.queue.first(),
+            Some(Item::Unit { unit }) if unit == "settler"
+        ) && self.settler_consumes_population(city.owner, cid);
+        let mut growth_ceiling = if !player.city_directives.is_empty()
+            && player
+                .city_directives
+                .get(&cid)
+                .is_some_and(|directive| directive.halt_growth)
+        {
+            0.0
+        } else {
+            f64::INFINITY
+        };
+        let housing_headroom = self.city_housing(city) - city.pop as f64;
+        let room_to_grow = housing_headroom > 1.0;
+        let amenities_allow_growth = room_to_grow && self.city_amenity_surplus(city) >= -2;
+        let growth_surplus = if room_to_grow && amenities_allow_growth {
+            (0.75 + housing_headroom * 0.25).min(2.0)
+        } else {
+            0.0
+        };
+        if population_settler {
+            let post_settler_growth = self.growth_cost((city.pop - 1).max(1));
+            growth_ceiling = growth_ceiling.min((post_settler_growth - city.food).max(0.0));
         }
+        2.0 * city.pop as f64 + growth_surplus.min(growth_ceiling)
     }
 
     pub(in crate::game) fn citizen_value(ys: Yields, weights: Yields) -> f64 {
@@ -554,18 +604,27 @@ impl Game {
         plan
     }
 
+    /// Counterfactual weighted citizen assignment for `city_yields_before_palace`
+    /// when policy read tracing is inactive: skips unused default weight and
+    /// focus-string computation and shares the caller's lazy `CityTileYieldContext`.
+    pub(super) fn city_citizen_plan_worked_weighted(
+        &self,
+        cid: u32,
+        weights: Yields,
+        city_ctx: &mut Option<CityTileYieldContext>,
+    ) -> (Vec<Pos>, Vec<String>) {
+        let food_target = self.citizen_food_target_for_weighted(cid);
+        self.city_citizen_plan_jobs(cid, weights, food_target, None, city_ctx)
+    }
+
     /// [`Self::city_citizen_plan_weighted`], worked out from the board.
     fn city_citizen_plan_derived(&self, cid: u32, weights: Option<Yields>) -> CitizenPlan {
-        let city = &self.cities[&cid];
-        let mut strategy = self.citizen_strategy(cid);
-        if let Some(weights) = weights {
-            strategy.weights = weights;
-        }
         // A live Firaxis mirror has already made its citizen assignment. Use that
         // exact baseline for ordinary planning and yields; weighted probes remain
         // counterfactual and deliberately run CIVVIS's governor below.
         if weights.is_none() && !self.observed_city_worked_tiles.is_empty() {
             if let Some(worked_tiles) = self.observed_city_worked_tiles.get(&cid) {
+                let strategy = self.citizen_strategy(cid);
                 return CitizenPlan {
                     strategy,
                     worked_tiles: worked_tiles.clone(),
@@ -577,15 +636,44 @@ impl Game {
                 };
             }
         }
+        let (mut strategy, district_food, building_food) = self.citizen_strategy_with_food(cid);
+        if let Some(weights) = weights {
+            strategy.weights = weights;
+        }
+        let mut city_ctx: Option<CityTileYieldContext> = None;
+        let (worked_tiles, specialists) = self.city_citizen_plan_jobs(
+            cid,
+            strategy.weights,
+            strategy.food_target,
+            Some((district_food, building_food)),
+            &mut city_ctx,
+        );
+        CitizenPlan {
+            strategy,
+            worked_tiles,
+            specialists,
+        }
+    }
+
+    fn city_citizen_plan_jobs(
+        &self,
+        cid: u32,
+        weights: Yields,
+        food_target: f64,
+        precomputed_food: Option<(f64, f64)>,
+        city_ctx: &mut Option<CityTileYieldContext>,
+    ) -> (Vec<Pos>, Vec<String>) {
+        let city = &self.cities[&cid];
+        let trace_policy_reads = self.query_memo.policy_reads_on.get();
         if let Some(memo) = self.query_memo.tile_yields.borrow_mut().as_mut() {
             let need = city.owned_tiles.len() + 1;
             if memo.capacity() < memo.len() + need {
                 memo.reserve(need);
             }
         }
-        let city_ctx = self.city_tile_yield_context(city);
         let center_tile = &self.map.tiles[&city.pos];
-        let mut center = self.workable_tile_yields_for_city(city, city.pos, center_tile, &city_ctx);
+        let mut center =
+            self.workable_tile_yields_for_city_lazy(city, city.pos, center_tile, city_ctx);
         center.food = center.food.max(2.0);
         center.production = center.production.max(1.0);
 
@@ -595,13 +683,28 @@ impl Game {
         const BARREN_TILE_TIER: u8 = 3;
 
         // Both swap passes use just the food and weighted value of a job.
-        // Keep its placement with it so neither pass needs another allocation.
+        // Keep its placement and Copy lexical key with it so neither pass
+        // needs heap allocation or drop glue while sorting.
+        #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+        enum JobKey {
+            Specialist(Name, usize),
+            Tile((bool, u32), (bool, u32)),
+        }
+        impl JobKey {
+            #[inline]
+            fn tile(pos: Pos) -> Self {
+                let part = |value: i32| (value < 0, value.unsigned_abs());
+                JobKey::Tile(part(pos.0), part(pos.1))
+            }
+        }
+        #[derive(Clone, Copy)]
         enum Slot {
             Tile(Pos),
             Specialist(Name),
         }
+        #[derive(Clone, Copy)]
         struct Job {
-            key: CitizenJobKey,
+            key: JobKey,
             slot: Slot,
             food: f64,
             value: f64,
@@ -620,8 +723,8 @@ impl Game {
         // other yields first, then let the nutrition swaps below buy only the
         // food still required. Putting food-bearing tiles in the preferred
         // tier here would optimize food beyond that explicit target.
-        let growth_supported = strategy.weights.food > 1e-9
-            && strategy.food_target > 2.0 * city.pop.max(0) as f64 + 1e-9;
+        let growth_supported =
+            weights.food > 1e-9 && food_target > 2.0 * city.pop.max(0) as f64 + 1e-9;
 
         let specialists = self.specialist_jobs(city);
         let mut cands = Vec::with_capacity(city.owned_tiles.len() + specialists.len());
@@ -644,7 +747,7 @@ impl Game {
                     }) {
                         return None;
                     }
-                    let ys = self.workable_tile_yields_for_city(city, *pos, tile, &city_ctx);
+                    let ys = self.workable_tile_yields_for_city_lazy(city, *pos, tile, city_ctx);
                     let fallback_tier = if growth_supported && ys.food > 0.0 {
                         FOOD_TILE_TIER
                     } else if ys.total() > 0.0 {
@@ -653,10 +756,10 @@ impl Game {
                         BARREN_TILE_TIER
                     };
                     Some(Job {
-                        key: CitizenJobKey::tile(*pos),
+                        key: JobKey::tile(*pos),
                         slot: Slot::Tile(*pos),
                         food: ys.food,
-                        value: Self::citizen_value(ys, strategy.weights),
+                        value: Self::citizen_value(ys, weights),
                         fallback_tier,
                         selected: false,
                         locked: false,
@@ -665,14 +768,35 @@ impl Game {
         );
         for (index, (district, yields)) in specialists.into_iter().enumerate() {
             cands.push(Job {
-                key: CitizenJobKey::Specialist(format!("specialist:{district}:{index:03}")),
+                key: JobKey::Specialist(district, index),
                 slot: Slot::Specialist(district),
                 food: yields.food,
-                value: Self::citizen_value(yields, strategy.weights),
+                value: Self::citizen_value(yields, weights),
                 fallback_tier: SPECIALIST_TIER,
                 selected: false,
                 locked: false,
             });
+        }
+        let workers = (city.pop.max(0) as usize).min(cands.len());
+        if !trace_policy_reads && workers == 0 {
+            return (Vec::new(), Vec::new());
+        }
+        if !trace_policy_reads && workers == cands.len() {
+            let mut worked_tiles = Vec::with_capacity(workers);
+            let mut specialists = Vec::new();
+            for job in &cands {
+                match job.slot {
+                    Slot::Tile(pos) => worked_tiles.push(pos),
+                    Slot::Specialist(family) => specialists.push(family.to_string()),
+                }
+            }
+            if worked_tiles.len() > 1 {
+                worked_tiles.sort();
+            }
+            if specialists.len() > 1 {
+                specialists.sort();
+            }
+            return (worked_tiles, specialists);
         }
         cands.sort_by_shared(|a, b| {
             a.fallback_tier
@@ -680,7 +804,6 @@ impl Game {
                 .then_with(|| b.value.partial_cmp(&a.value).unwrap())
                 .then_with(|| a.key.cmp(&b.key))
         });
-        let workers = (city.pop.max(0) as usize).min(cands.len());
         // A citizen the seat placed by hand is seated before anyone else and
         // is never moved by the passes below. Without locks the first pass
         // is unnecessary and the first `workers` jobs are taken in order.
@@ -695,7 +818,7 @@ impl Game {
             .filter(|held| !held.is_empty());
         let has_locks = tile_locks.is_some() || slot_locks.is_some();
         let mut placed = 0;
-        if has_locks {
+        let selected_food = if has_locks {
             // Specialist slots of one district are interchangeable, so the
             // first few the sort offers are the ones a placement holds.
             let mut seated = std::collections::BTreeMap::<Name, usize>::new();
@@ -726,145 +849,122 @@ impl Game {
                     placed += 1;
                 }
             }
+            cands
+                .iter()
+                .filter(|c| c.selected)
+                .map(|c| c.food)
+                .sum::<f64>()
         } else {
+            let mut sum = 0.0;
             for job in &mut cands[..workers] {
                 job.selected = true;
+                sum += job.food;
             }
-        }
-        // Fixed food (buildings, districts, routes, envoys, beliefs) satisfies
-        // nutrition before citizens are pulled off more valuable jobs. This is
-        // important for granary/harbor cities: food infrastructure should let
-        // their population work production or specialty yields.
-        let mut food = center.food + self.desert_center_yields(city.owner, city.pos).food;
-        for (name, pos) in &city.districts {
-            food += self.district_yields(name, *pos).food;
-        }
-        for name in &city.buildings {
-            food += self.rules.buildings[name].yields.food;
-        }
-        if !self.routes.is_empty() {
-            let has_observed_routes = !self.observed_route_yields.is_empty();
-            for route in self.routes.iter().filter(|r| r.origin == cid) {
-                if let Some(dest) = self.cities.get(&route.dest) {
-                    food += if has_observed_routes {
-                        self.observed_route_yields
-                            .get(&(cid, route.dest))
-                            .map_or_else(
-                                || self.route_yields(route.dest, dest.owner == city.owner).food,
-                                |observed| observed.food,
-                            )
-                    } else {
-                        self.route_yields(route.dest, dest.owner == city.owner).food
-                    };
+            sum
+        };
+        // Without locks or observed route overrides, all remaining fixed-food
+        // sources (desert center, districts, buildings, routes, envoys, beliefs)
+        // are nonnegative. When already well above `food_target`, neither swap
+        // pass can run, so those empire/district scans can be skipped safely.
+        let skip_swaps = !has_locks
+            && !trace_policy_reads
+            && self.observed_route_yields.is_empty()
+            && (center.food + selected_food >= food_target + 1e-6
+                || precomputed_food.is_some_and(|(df, bf)| {
+                    center.food + df + bf + selected_food >= food_target + 1e-6
+                }));
+        if !skip_swaps {
+            // Fixed food (buildings, districts, routes, envoys, beliefs) satisfies
+            // nutrition before citizens are pulled off more valuable jobs. This is
+            // important for granary/harbor cities: food infrastructure should let
+            // their population work production or specialty yields.
+            let mut food = center.food;
+            if !seat.is_minor && !seat.is_barbarian {
+                food += self.desert_center_yields(city.owner, city.pos).food;
+            }
+            if let Some((district_food, building_food)) = precomputed_food {
+                food += district_food;
+                food += building_food;
+            } else {
+                for (name, pos) in &city.districts {
+                    food += self.district_yields(name, *pos).food;
+                }
+                for name in &city.buildings {
+                    food += self.rules.buildings[name].yields.food;
                 }
             }
-        }
-        if !seat.is_minor {
-            food += self.envoy_yields(city.owner, city).food;
-        }
-        if !city.pressure.is_empty() && !city.buildings.is_empty() {
-            if let Some(religion) = self.city_religion(city) {
-                let shrine_food =
-                    self.religion_belief_effect(religion, crate::name!("shrine_food"));
-                if shrine_food != 0.0
-                    && self.city_has_active_building_family(city, crate::name!("shrine"))
-                {
-                    food += shrine_food;
-                }
-                let temple_food =
-                    self.religion_belief_effect(religion, crate::name!("temple_food"));
-                if temple_food != 0.0
-                    && self.city_has_active_building_family(city, crate::name!("temple"))
-                {
-                    food += temple_food;
-                }
-            }
-        }
-        food += cands
-            .iter()
-            .filter(|c| c.selected)
-            .map(|c| c.food)
-            .sum::<f64>();
-
-        // Meet nutrition through the smallest strategic-value sacrifice per
-        // useful food. The loop is bounded by the candidate count because
-        // every accepted swap strictly raises collected food.
-        let mut nutrition_swapped = false;
-        for _ in 0..cands.len() {
-            if food + 1e-9 >= strategy.food_target {
-                break;
-            }
-            let need = strategy.food_target - food;
-            let mut best: Option<(f64, f64, &CitizenJobKey, &CitizenJobKey, usize, usize)> = None;
-            for (out, a) in cands
-                .iter()
-                .enumerate()
-                .filter(|(_, c)| c.selected && !c.locked)
-            {
-                for (inside, b) in cands.iter().enumerate().filter(|(_, c)| !c.selected) {
-                    let food_gain = b.food - a.food;
-                    if food_gain <= 1e-9 {
-                        continue;
+            if !self.routes.is_empty() {
+                let has_observed_routes = !self.observed_route_yields.is_empty();
+                for route in self.routes.iter().filter(|r| r.origin == cid) {
+                    if let Some(dest) = self.cities.get(&route.dest) {
+                        food += if has_observed_routes {
+                            self.observed_route_yields
+                                .get(&(cid, route.dest))
+                                .map_or_else(
+                                    || self.route_yields(route.dest, dest.owner == city.owner).food,
+                                    |observed| observed.food,
+                                )
+                        } else {
+                            self.route_yields(route.dest, dest.owner == city.owner).food
+                        };
                     }
-                    let value_gain = b.value - a.value;
-                    let useful_food = food_gain.min(need);
-                    let efficiency = value_gain / useful_food;
-                    let candidate = (efficiency, value_gain, &a.key, &b.key, out, inside);
-                    if best
-                        .as_ref()
-                        .map(|old| {
-                            candidate.0 > old.0 + 1e-9
-                                || ((candidate.0 - old.0).abs() < 1e-9
-                                    && (candidate.1 > old.1 + 1e-9
-                                        || ((candidate.1 - old.1).abs() < 1e-9
-                                            && (candidate.2, candidate.3) < (old.2, old.3))))
-                        })
-                        .unwrap_or(true)
+                }
+            }
+            if !seat.is_minor {
+                food += self.envoy_yields(city.owner, city).food;
+            }
+            if !city.pressure.is_empty() && !city.buildings.is_empty() {
+                if let Some(religion) = self.city_religion(city) {
+                    let shrine_food =
+                        self.religion_belief_effect(religion, crate::name!("shrine_food"));
+                    if shrine_food != 0.0
+                        && self.city_has_active_building_family(city, crate::name!("shrine"))
                     {
-                        best = Some(candidate);
+                        food += shrine_food;
+                    }
+                    let temple_food =
+                        self.religion_belief_effect(religion, crate::name!("temple_food"));
+                    if temple_food != 0.0
+                        && self.city_has_active_building_family(city, crate::name!("temple"))
+                    {
+                        food += temple_food;
                     }
                 }
             }
-            match best {
-                Some((_, _, _, _, out, inside)) => {
-                    cands[out].selected = false;
-                    cands[inside].selected = true;
-                    food += cands[inside].food - cands[out].food;
-                    nutrition_swapped = true;
-                }
-                None => break,
-            }
-        }
+            food += selected_food;
 
-        // One-swap local optimum under the nutrition constraint. When nothing
-        // is hand-locked and no nutrition swap ran, the selected set is the exact
-        // prefix of `cands` sorted by `(fallback_tier ASC, value DESC)`, so no
-        // swap with `b.fallback_tier <= a.fallback_tier` can have positive
-        // `value_gain`.
-        if nutrition_swapped || has_locks {
+            // Meet nutrition through the smallest strategic-value sacrifice per
+            // useful food. The loop is bounded by the candidate count because
+            // every accepted swap strictly raises collected food.
+            let mut nutrition_swapped = false;
             for _ in 0..cands.len() {
-                let mut best: Option<(f64, &CitizenJobKey, &CitizenJobKey, usize, usize)> = None;
+                if food + 1e-9 >= food_target {
+                    break;
+                }
+                let need = food_target - food;
+                let mut best: Option<(f64, f64, JobKey, JobKey, usize, usize)> = None;
                 for (out, a) in cands
                     .iter()
                     .enumerate()
                     .filter(|(_, c)| c.selected && !c.locked)
                 {
                     for (inside, b) in cands.iter().enumerate().filter(|(_, c)| !c.selected) {
-                        if b.fallback_tier > a.fallback_tier {
+                        let food_gain = b.food - a.food;
+                        if food_gain <= 1e-9 {
                             continue;
                         }
                         let value_gain = b.value - a.value;
-                        let next_food = food + b.food - a.food;
-                        if value_gain <= 1e-9 || next_food + 1e-9 < strategy.food_target {
-                            continue;
-                        }
-                        let candidate = (value_gain, &a.key, &b.key, out, inside);
+                        let useful_food = food_gain.min(need);
+                        let efficiency = value_gain / useful_food;
+                        let candidate = (efficiency, value_gain, a.key, b.key, out, inside);
                         if best
                             .as_ref()
                             .map(|old| {
                                 candidate.0 > old.0 + 1e-9
                                     || ((candidate.0 - old.0).abs() < 1e-9
-                                        && (candidate.1, candidate.2) < (old.1, old.2))
+                                        && (candidate.1 > old.1 + 1e-9
+                                            || ((candidate.1 - old.1).abs() < 1e-9
+                                                && (candidate.2, candidate.3) < (old.2, old.3))))
                             })
                             .unwrap_or(true)
                         {
@@ -873,12 +973,60 @@ impl Game {
                     }
                 }
                 match best {
-                    Some((_, _, _, out, inside)) => {
+                    Some((_, _, _, _, out, inside)) => {
                         cands[out].selected = false;
                         cands[inside].selected = true;
                         food += cands[inside].food - cands[out].food;
+                        nutrition_swapped = true;
                     }
                     None => break,
+                }
+            }
+
+            // One-swap local optimum under the nutrition constraint. When nothing
+            // is hand-locked and no nutrition swap ran, the selected set is the exact
+            // prefix of `cands` sorted by `(fallback_tier ASC, value DESC)`, so no
+            // swap with `b.fallback_tier <= a.fallback_tier` can have positive
+            // `value_gain`.
+            if nutrition_swapped || has_locks {
+                for _ in 0..cands.len() {
+                    let mut best: Option<(f64, JobKey, JobKey, usize, usize)> = None;
+                    for (out, a) in cands
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, c)| c.selected && !c.locked)
+                    {
+                        for (inside, b) in cands.iter().enumerate().filter(|(_, c)| !c.selected) {
+                            if b.fallback_tier > a.fallback_tier {
+                                continue;
+                            }
+                            let value_gain = b.value - a.value;
+                            let next_food = food + b.food - a.food;
+                            if value_gain <= 1e-9 || next_food + 1e-9 < food_target {
+                                continue;
+                            }
+                            let candidate = (value_gain, a.key, b.key, out, inside);
+                            if best
+                                .as_ref()
+                                .map(|old| {
+                                    candidate.0 > old.0 + 1e-9
+                                        || ((candidate.0 - old.0).abs() < 1e-9
+                                            && (candidate.1, candidate.2) < (old.1, old.2))
+                                })
+                                .unwrap_or(true)
+                            {
+                                best = Some(candidate);
+                            }
+                        }
+                    }
+                    match best {
+                        Some((_, _, _, out, inside)) => {
+                            cands[out].selected = false;
+                            cands[inside].selected = true;
+                            food += cands[inside].food - cands[out].food;
+                        }
+                        None => break,
+                    }
                 }
             }
         }
@@ -891,13 +1039,13 @@ impl Game {
                 Slot::Specialist(family) => specialists.push(family.to_string()),
             }
         }
-        worked_tiles.sort();
-        specialists.sort();
-        CitizenPlan {
-            strategy,
-            worked_tiles,
-            specialists,
+        if worked_tiles.len() > 1 {
+            worked_tiles.sort();
         }
+        if specialists.len() > 1 {
+            specialists.sort();
+        }
+        (worked_tiles, specialists)
     }
 }
 

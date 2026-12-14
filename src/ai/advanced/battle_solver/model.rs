@@ -790,79 +790,134 @@ impl<'b> Sim<'b> {
             self.ensure_zoc(unit.side);
         }
         self.queue.push(start);
-        let edge_base = unit.class as usize * self.b.tiles;
+        let n_tiles = self.b.tiles;
+        let edge_base = unit.class as usize * n_tiles;
         let cheapest_edge = self.cheapest_edge;
         let max_expand_dist = unit.mp.checked_div(cheapest_edge).unwrap_or(u16::MAX);
         let stamp = self.stamp;
         let side = unit.side;
-        let start_dist_row = &self.b.dist[start as usize * self.b.tiles..];
         let mut improved_stop = false;
         let mut head = 0;
-        while head < self.queue.len() {
-            let tile = self.queue[head];
-            head += 1;
-            let have = self.left[tile as usize];
-            // Keep the queue position. Another route may improve a tile
-            // before this visit, which can affect first-discovery order.
-            if have < cheapest_edge {
-                continue;
-            }
-            if tile != start {
-                let in_zoc = if ignores {
-                    false
-                } else if use_zoc_cache {
-                    self.zoc_cache[tile as usize] != 0
-                } else {
-                    self.in_zoc(side, tile, false)
-                };
-                if in_zoc {
+        if use_zoc_cache || ignores {
+            let b = self.b;
+            let nbrs_all = &b.nbrs[..n_tiles];
+            let edge_all = &b.edge[edge_base * 6..(edge_base + n_tiles) * 6];
+            let city_at = &b.city_at[..n_tiles];
+            let start_dist_row = &b.dist[start as usize * n_tiles..(start as usize + 1) * n_tiles];
+            let occ = &self.s.occ[..n_tiles];
+            let units = &self.s.units;
+            let city_side = &self.s.city_side;
+            let seen = &mut self.seen[..n_tiles];
+            let left = &mut self.left[..n_tiles];
+            let zoc = &self.zoc_cache[..n_tiles];
+            let queue = &mut self.queue;
+            let reach = &mut self.reach;
+            while head < queue.len() {
+                let tile = queue[head];
+                head += 1;
+                let tile_idx = tile as usize;
+                let have = left[tile_idx];
+                // Keep the queue position. Another route may improve a tile
+                // before this visit, which can affect first-discovery order.
+                if have < cheapest_edge {
                     continue;
                 }
-            }
-            let nbrs = self.b.nbrs[tile as usize];
-            let costs = &self.b.edge[(edge_base + tile as usize) * 6..][..6];
-            for dir in 0..6 {
-                let next = nbrs[dir];
-                if next == NO_TILE {
+                if use_zoc_cache && tile != start && zoc[tile_idx] != 0 {
                     continue;
                 }
-                let cost = costs[dir];
-                if cost == IMPASSABLE || cost > have {
-                    continue;
-                }
-                let next_idx = next as usize;
-                let kept = have - cost;
-                let fresh = self.seen[next_idx] != stamp;
-                if !fresh && self.left[next_idx] >= kept {
-                    continue;
-                }
-                let at = self.s.occ[next_idx];
-                if at != NO_UNIT && self.s.units[at as usize].side != side {
-                    continue;
-                }
-                let city = self.b.city_at[next_idx];
-                if city != NO_CITY && self.s.city_side[city as usize] != side {
-                    continue;
-                }
-                if at == NO_UNIT {
-                    if fresh {
-                        self.reach.push((next, kept));
-                    } else {
-                        improved_stop = true;
+                let nbrs = nbrs_all[tile_idx];
+                let costs = &edge_all[tile_idx * 6..tile_idx * 6 + 6];
+                for dir in 0..6 {
+                    let next = nbrs[dir];
+                    if next == NO_TILE {
+                        continue;
+                    }
+                    let cost = costs[dir];
+                    if cost == IMPASSABLE || cost > have {
+                        continue;
+                    }
+                    let next_idx = next as usize;
+                    let kept = have - cost;
+                    let fresh = seen[next_idx] != stamp;
+                    if !fresh && left[next_idx] >= kept {
+                        continue;
+                    }
+                    let at = occ[next_idx];
+                    if at != NO_UNIT && units[at as usize].side != side {
+                        continue;
+                    }
+                    let city = city_at[next_idx];
+                    if city != NO_CITY && city_side[city as usize] != side {
+                        continue;
+                    }
+                    if at == NO_UNIT {
+                        if fresh {
+                            reach.push((next, kept));
+                        } else {
+                            improved_stop = true;
+                        }
+                    }
+                    seen[next_idx] = stamp;
+                    left[next_idx] = kept;
+                    if (!use_zoc_cache || zoc[next_idx] == 0)
+                        && (kept >= cheapest_edge
+                            || u16::from(start_dist_row[next_idx]) < max_expand_dist)
+                    {
+                        queue.push(next);
                     }
                 }
-                self.seen[next_idx] = stamp;
-                self.left[next_idx] = kept;
-                // A tile that cannot possibly expand on any path — either it
-                // sits inside enemy ZOC (immutable during `flood`) or its hex
-                // distance from `start` already consumes all movement that
-                // could leave `cheapest_edge` — would only be popped and
-                // skipped immediately.
-                let zoc_stops = !ignores && use_zoc_cache && self.zoc_cache[next_idx] != 0;
-                let leaf_by_dist =
-                    kept < cheapest_edge && u16::from(start_dist_row[next_idx]) >= max_expand_dist;
-                if !zoc_stops && !leaf_by_dist {
-                    self.queue.push(next);
+            }
+        } else {
+            let start_dist_row = &self.b.dist[start as usize * n_tiles..];
+            while head < self.queue.len() {
+                let tile = self.queue[head];
+                head += 1;
+                let have = self.left[tile as usize];
+                if have < cheapest_edge {
+                    continue;
+                }
+                if tile != start && self.in_zoc(side, tile, false) {
+                    continue;
+                }
+                let nbrs = self.b.nbrs[tile as usize];
+                let costs = &self.b.edge[(edge_base + tile as usize) * 6..][..6];
+                for dir in 0..6 {
+                    let next = nbrs[dir];
+                    if next == NO_TILE {
+                        continue;
+                    }
+                    let cost = costs[dir];
+                    if cost == IMPASSABLE || cost > have {
+                        continue;
+                    }
+                    let next_idx = next as usize;
+                    let kept = have - cost;
+                    let fresh = self.seen[next_idx] != stamp;
+                    if !fresh && self.left[next_idx] >= kept {
+                        continue;
+                    }
+                    let at = self.s.occ[next_idx];
+                    if at != NO_UNIT && self.s.units[at as usize].side != side {
+                        continue;
+                    }
+                    let city = self.b.city_at[next_idx];
+                    if city != NO_CITY && self.s.city_side[city as usize] != side {
+                        continue;
+                    }
+                    if at == NO_UNIT {
+                        if fresh {
+                            self.reach.push((next, kept));
+                        } else {
+                            improved_stop = true;
+                        }
+                    }
+                    self.seen[next_idx] = stamp;
+                    self.left[next_idx] = kept;
+                    let leaf_by_dist = kept < cheapest_edge
+                        && u16::from(start_dist_row[next_idx]) >= max_expand_dist;
+                    if !leaf_by_dist {
+                        self.queue.push(next);
+                    }
                 }
             }
         }

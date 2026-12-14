@@ -508,15 +508,77 @@ impl AdvancedAi {
         }
     }
 
+    /// Precompute `(city_pos, per_tile_penalty)` for every unfriendly rival major
+    /// city so a multi-site settlement scan asks diplomacy once instead of per site.
+    pub(super) fn napoleon_unfriendly_cities(&self, g: &Game, pid: usize) -> Vec<(Pos, f64)> {
+        if !self.napoleon_camps_away_from_the_enemy {
+            return Vec::new();
+        }
+        let mut unfriendly = Vec::new();
+        for other in Self::rival_majors(g, pid) {
+            if Self::friendly(g, pid, other) {
+                continue;
+            }
+            let tile = if g.is_at_war(pid, other) { 8.0 } else { 4.0 };
+            for city in g.cities.values() {
+                if city.owner == other {
+                    unfriendly.push((city.pos, tile));
+                }
+            }
+        }
+        unfriendly
+    }
+
+    /// [`Self::napoleon_site_credit`] reusing the scan's precomputed own-city
+    /// nearest distance and unfriendly rival city list.
+    pub(super) fn napoleon_site_credit_for_scan(
+        &self,
+        g: &Game,
+        pos: Pos,
+        nearest_own_city: Option<i32>,
+        unfriendly_cities: &[(Pos, f64)],
+    ) -> f64 {
+        let mut credit = 0.0;
+        if self.napoleon_camps_protect_each_other {
+            // `wdist_capped(pos, city, 12)` returns `distance.min(13)`.
+            let support = nearest_own_city.map(|d| d.min(13));
+            credit += match support {
+                Some(4 | 5) => 12.0,
+                Some(distance) if distance > 6 => -6.0 * f64::from(distance - 6),
+                _ => 0.0,
+            };
+        }
+        if self.napoleon_camps_away_from_the_enemy {
+            credit -= unfriendly_cities
+                .iter()
+                .map(|&(city_pos, tile)| {
+                    let away = g.wdist_capped(pos, city_pos, SURPRISE_RADIUS + 1);
+                    tile * f64::from(SURPRISE_RADIUS + 1 - away.min(SURPRISE_RADIUS + 1))
+                })
+                .fold(0.0, f64::max);
+            credit -= self
+                .napoleon_campaign
+                .hostile_posts
+                .iter()
+                .map(|post| {
+                    let away = g.wdist_capped(pos, *post, RAID_RADIUS + 1);
+                    6.0 * f64::from(RAID_RADIUS + 1 - away.min(RAID_RADIUS + 1))
+                })
+                .fold(0.0, f64::max);
+        }
+        credit
+    }
+
     /// XXXV and XXIV: what a city site is worth for its support and its
     /// distance from the enemy. Zero with both genes off.
     pub(crate) fn napoleon_site_credit(&self, g: &Game, pid: usize, pos: Pos) -> f64 {
         let mut credit = 0.0;
         if self.napoleon_camps_protect_each_other {
             let support = g
-                .player_city_ids(pid)
-                .into_iter()
-                .map(|cid| g.wdist_capped(pos, g.cities[&cid].pos, 12))
+                .cities
+                .values()
+                .filter(|city| city.owner == pid)
+                .map(|city| g.wdist_capped(pos, city.pos, 12))
                 .min();
             credit += match support {
                 Some(4 | 5) => 12.0,
@@ -529,10 +591,13 @@ impl AdvancedAi {
                 .filter(|other| !Self::friendly(g, pid, *other))
                 .flat_map(|other| {
                     let tile = if g.is_at_war(pid, other) { 8.0 } else { 4.0 };
-                    g.player_city_ids(other).into_iter().map(move |cid| {
-                        let away = g.wdist_capped(pos, g.cities[&cid].pos, SURPRISE_RADIUS + 1);
-                        tile * f64::from(SURPRISE_RADIUS + 1 - away.min(SURPRISE_RADIUS + 1))
-                    })
+                    g.cities
+                        .values()
+                        .filter(move |city| city.owner == other)
+                        .map(move |city| {
+                            let away = g.wdist_capped(pos, city.pos, SURPRISE_RADIUS + 1);
+                            tile * f64::from(SURPRISE_RADIUS + 1 - away.min(SURPRISE_RADIUS + 1))
+                        })
                 })
                 .fold(0.0, f64::max);
             credit -= self
