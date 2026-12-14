@@ -1351,15 +1351,23 @@ impl AdvancedAi {
                     // `medina-quarter-houses-the-districts`: the housing card may
                     // take an ordinary Economic card's slot (wanted or not),
                     // never a spared production card or a protected one.
+                    // `medina-spares-the-lane-multipliers`: also spares core
+                    // victory-lane multipliers and Amenity cards.
                     if medina_quarter.is_some() && card == "medina_quarter" {
                         let current = current.as_str();
-                        return Self::medina_quarter_may_displace(g, current)
+                        return self.medina_quarter_may_displace_for(g, current)
                             && !culture_defense_cards.contains(&current)
                             && !nobel_peace_direct_favor_cards.contains(&current)
                             && builder_window_card != Some(current)
                             && upgrade_card != Some(current)
                             && race_card != Some(current)
                             && wonder_card != Some(current);
+                    }
+                    // `medina-spares-the-lane-multipliers`: a desired core
+                    // victory-lane multiplier or Amenity card may reclaim a
+                    // slot held by Medina Quarter.
+                    if self.lane_multiplier_reclaims_medina_quarter(card, current.as_str()) {
+                        return true;
                     }
                     // `flower-power-in-the-dark`: the card takes the seat of a
                     // card the portfolio ranks after it (the cards spliced in

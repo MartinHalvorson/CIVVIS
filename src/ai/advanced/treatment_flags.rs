@@ -212,6 +212,9 @@ impl AdvancedAi {
         /// Opt-in gene `air-surge-needs-the-edge`; see
         /// `advanced/air_surge_needs_the_edge.rs`.
         air_surge_needs_the_edge => enable_air_surge_needs_the_edge, disable_air_surge_needs_the_edge;
+        /// Opt-in gene `besieged-capital-holds-the-chest`; see
+        /// `advanced/besieged_capital_holds_the_chest.rs`.
+        besieged_capital_holds_the_chest => enable_besieged_capital_holds_the_chest, disable_besieged_capital_holds_the_chest;
         /// Opt-in gene `pressed-site-sends-the-governor`: a settle site whose
         /// Loyalty forecast fails only by a Governor's 8 is held by the
         /// Governor we can send, and it goes at once; see
@@ -723,6 +726,9 @@ impl AdvancedAi {
         /// `advanced/diplo_competition_claim.rs`.
         handed_lane_keeps_the_competition => enable_handed_lane_keeps_the_competition, disable_handed_lane_keeps_the_competition;
         // ---- append: l-o --------------------------------------------
+        /// Opt-in gene `medina-spares-the-lane-multipliers`; see
+        /// `advanced/medina_quarter.rs`.
+        medina_spares_the_lane_multipliers => enable_medina_spares_the_lane_multipliers, disable_medina_spares_the_lane_multipliers;
         /// Opt-in gene `opening-builder-keeps-the-defender-gold`; see
         /// `advanced/opening_builder_keeps_the_defender_gold.rs`.
         opening_builder_keeps_the_defender_gold => enable_opening_builder_keeps_the_defender_gold, disable_opening_builder_keeps_the_defender_gold;

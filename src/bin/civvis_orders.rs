@@ -7509,10 +7509,23 @@ fn move_captures(game: &civvis::game::Game, unit: u32, to: (i32, i32)) -> bool {
     let Some(mover) = game.units.get(&unit) else {
         return false;
     };
+    // Civ 6 `Units.xml`: civilians, religious units, support units, and aircraft
+    // all carry `CanCapture="False"`; only land/naval military units capture.
+    let mover_spec = &game.rules.units[mover.kind];
+    if mover_spec.class != "military" || mover_spec.domain.as_deref() == Some("air") {
+        return false;
+    }
     let mut civilian = false;
     for other in game.units.values().filter(|other| other.pos == to) {
         if other.owner == mover.owner || !game.is_at_war(mover.owner, other.owner) {
             return false;
+        }
+        // Civ 6 `Units.xml` (`UNIT_TRADER`, `MakeTradeRoute="true"`): stepping
+        // onto an enemy Trader does not capture it (plundered via
+        // `UNITOPERATION_PILLAGE_ROUTE`). Sending `CAPTURE` caused 34/61 live
+        // `not_captured` failures across recent runs.
+        if other.kind == "trader" {
+            continue;
         }
         match game.rules.units[other.kind].class.as_str() {
             "military" => return false,
