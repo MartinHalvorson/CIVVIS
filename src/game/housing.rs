@@ -311,7 +311,7 @@ impl Game {
             let Some(improvement) = tile.improvement.filter(|_| !tile.pillaged) else {
                 continue;
             };
-            if self.wdist(city.pos, *pos) > 3 {
+            if self.wdist_capped(city.pos, *pos, 3) > 3 {
                 continue;
             }
             let spec = self
@@ -354,13 +354,14 @@ impl Game {
         // Whether a governor sits in this city, asked once: the building loop
         // asked it for every building.
         let governor_active = has_governor_roster && self.city_governor_active(owner, city.id);
+        let has_pillaged = !city.pillaged_buildings.is_empty();
         if !city.buildings.is_empty() {
             let sources = &self.rules.effect_index.housing_buildings;
             let eff_coastal = names.coastal_city_housing;
             let eff_governor = names.governor_city_housing;
             for b in city.buildings.iter().filter(|building| {
                 sources.contains_name(**building)
-                    && !city.pillaged_buildings.contains(*building)
+                    && (!has_pillaged || !city.pillaged_buildings.contains(*building))
                     && self.building_district_is_active(city, building)
             }) {
                 let building = &self.rules.buildings[b];

@@ -124,6 +124,10 @@ struct AmenityNames {
     regional_faith_range: Name,
     cinnamon: Name,
     cloves: Name,
+    lake: Name,
+    camp: Name,
+    pasture: Name,
+    plantation: Name,
 }
 
 impl AmenityNames {
@@ -163,8 +167,12 @@ impl AmenityNames {
             water_park: Name::new("water_park"),
             regional_faith: Name::new("regional_faith"),
             regional_faith_range: Name::new("regional_faith_range"),
-            cinnamon: Name::new("cinnamon"),
-            cloves: Name::new("cloves"),
+            cinnamon: crate::name!("cinnamon"),
+            cloves: crate::name!("cloves"),
+            lake: Name::new("lake"),
+            camp: Name::new("camp"),
+            pasture: Name::new("pasture"),
+            plantation: Name::new("plantation"),
         })
     }
 }
@@ -265,15 +273,21 @@ impl Game {
         // literal. `grants_city_state_unique_bonus` walks an alliance map and
         // then every player, so asking it per building was once 7.2% of
         // running samples on its own.
-        let mexico_city_regional_range = self.grants_city_state_unique_bonus(pid, "Mexico City");
+        let mut mexico_city_regional_range: Option<bool> = None;
         let mut slots = Vec::new();
         for source in self.cities.values().filter(|source| source.owner == pid) {
+            if source.buildings.is_empty() {
+                continue;
+            }
+            let mexico = *mexico_city_regional_range
+                .get_or_insert_with(|| self.grants_city_state_unique_bonus(pid, "Mexico City"));
+            let has_pillaged = !source.pillaged_buildings.is_empty();
             for building in &source.buildings {
-                if source.pillaged_buildings.contains(building) {
+                if has_pillaged && source.pillaged_buildings.contains(building) {
                     continue;
                 }
                 let spec = &self.rules.buildings[building];
-                let range = self.regional_building_range(spec, mexico_city_regional_range);
+                let range = self.regional_building_range(spec, mexico);
                 // Most buildings have no regional effect. Include Mexico
                 // City's range bonus before rejecting them, then resolve
                 // activity and the origin only for buildings that can reach.
@@ -359,7 +373,7 @@ impl Game {
                         {
                             existing
                                 .effects
-                                .get_name(crate::name!("powered_amenity"))
+                                .get_name(AmenityNames::get().powered_amenity)
                                 .unwrap_or(0.0)
                         } else {
                             0.0
@@ -615,8 +629,9 @@ impl Game {
                 .collect()
         };
         if self.grants_city_state_unique_bonus(pid, "Zanzibar") {
-            luxuries.insert(crate::name!("cinnamon"));
-            luxuries.insert(crate::name!("cloves"));
+            let names = AmenityNames::get();
+            luxuries.insert(names.cinnamon);
+            luxuries.insert(names.cloves);
         }
         luxuries
     }
@@ -746,26 +761,29 @@ impl Game {
                 }
             }
         }
-        let local = &self.rules.effect_index.local_amenity_buildings;
-        for b in &city.buildings {
-            if !local.contains_name(*b)
-                || city.pillaged_buildings.contains(b)
-                || !self.building_district_is_active(city, b)
-            {
-                continue;
-            }
-            let spec = &self.rules.buildings[b];
-            supply += spec.amenity;
-            if *b == names.stadium {
-                supply += match ctx {
-                    Some(c) if !c.tracing_policies => c.policy_stadium_amenity,
-                    _ => self.policy_effect(pid, names.stadium_amenity),
-                };
-            }
-            if !spec.effects.is_empty() {
-                if let Some(powered_amenity) = spec.effects.get_name(names.powered_amenity) {
-                    if self.city_is_powered(city) {
-                        supply += powered_amenity;
+        if !city.buildings.is_empty() {
+            let local = &self.rules.effect_index.local_amenity_buildings;
+            let has_pillaged = !city.pillaged_buildings.is_empty();
+            for b in &city.buildings {
+                if !local.contains_name(*b)
+                    || (has_pillaged && city.pillaged_buildings.contains(b))
+                    || !self.building_district_is_active(city, b)
+                {
+                    continue;
+                }
+                let spec = &self.rules.buildings[b];
+                supply += spec.amenity;
+                if *b == names.stadium {
+                    supply += match ctx {
+                        Some(c) if !c.tracing_policies => c.policy_stadium_amenity,
+                        _ => self.policy_effect(pid, names.stadium_amenity),
+                    };
+                }
+                if !spec.effects.is_empty() {
+                    if let Some(powered_amenity) = spec.effects.get_name(names.powered_amenity) {
+                        if self.city_is_powered(city) {
+                            supply += powered_amenity;
+                        }
                     }
                 }
             }
@@ -913,10 +931,11 @@ impl Game {
                             tile.owner_city
                                 .and_then(|owner_city| self.cities.get(&owner_city))
                                 .is_some_and(|owner_city| owner_city.owner == pid)
-                                && matches!(
-                                    tile.improvement.as_deref(),
-                                    Some("camp" | "pasture" | "plantation")
-                                )
+                                && tile.improvement.is_some_and(|imp| {
+                                    imp == names.camp
+                                        || imp == names.pasture
+                                        || imp == names.plantation
+                                })
                                 && !tile.pillaged
                         })
                     })
@@ -931,7 +950,7 @@ impl Game {
                     * self
                         .nbrs(*position)
                         .iter()
-                        .filter(|candidate| self.map.tiles[candidate].terrain == "lake")
+                        .filter(|candidate| self.map.tiles[candidate].terrain == names.lake)
                         .count() as f64;
             }
         }
@@ -954,7 +973,7 @@ impl Game {
             supply += (mound_count as f64).min(mound_limit)
                 * mound.effects.get("city_amenity").copied().unwrap_or(0.0);
         }
-        if specialty_districts >= 2 {
+        if specialty_districts >= 2 && !city.pressure.is_empty() {
             supply += self.city_religion_belief_effect(city, names.amenity_two_specialty);
         }
         let owned_parks;
@@ -994,7 +1013,7 @@ impl Game {
                         )
                     })
                     .collect();
-                nearest.sort();
+                nearest.sort_unstable();
                 if nearest
                     .into_iter()
                     .take(nearby_count)
