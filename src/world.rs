@@ -597,6 +597,31 @@ impl TileGrid {
         {
             return None;
         }
+        if std::sync::Arc::ptr_eq(&self.slot, &other.slot) {
+            if let Some(written) = self.writes_since(other.write_chain) {
+                if written.is_empty() {
+                    return Some(Vec::new());
+                }
+                let mut indices: Vec<usize> = written
+                    .into_iter()
+                    .filter_map(|pos| self.index_of(pos))
+                    .collect();
+                indices.sort_unstable();
+                indices.dedup();
+                let mut changed = Vec::with_capacity(indices.len());
+                for idx in indices {
+                    let tile = &self.tiles[idx];
+                    let before = &other.tiles[idx];
+                    if tile.pos != before.pos {
+                        return None;
+                    }
+                    if tile != before {
+                        changed.push(tile.pos);
+                    }
+                }
+                return Some(changed);
+            }
+        }
         let mut changed = Vec::new();
         for (tile, before) in self.tiles.iter().zip(other.tiles.iter()) {
             if tile.pos != before.pos {
