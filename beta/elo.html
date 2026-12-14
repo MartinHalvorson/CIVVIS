@@ -463,7 +463,7 @@
   .elo-table .elo-sub { margin: 2px 0 8px; color: var(--faint); font-size: 12px; line-height: 1.45; }
   .elo-table .elo-kinds { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0 0 6px; color: var(--muted); font-size: 11.5px; }
   .elo-table .elo-kind::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 5px; border-radius: 2px; vertical-align: -1px; }
-  .elo-table .elo-kind.is-agent::before { background: color-mix(in srgb, var(--gold) 45%, transparent); }
+  .elo-table .elo-kind.is-agent::before { background: color-mix(in srgb, #f0be40 65%, transparent); }
   .elo-table .elo-kind.is-level::before { background: color-mix(in srgb, #e5534b 50%, transparent); }
   .elo-table .elo-kind.is-person::before { background: color-mix(in srgb, var(--accent) 50%, transparent); }
   .elo-table .elo-scroll { min-width: 0; overflow-x: auto; }
@@ -487,7 +487,9 @@
   .elo-table .elo-scroll.is-scrolled .is-ident::after { opacity: 1; }
   .elo-table tbody tr { height: 34px; background: var(--elo-ink, transparent); }
   .elo-table tbody td { height: 34px; line-height: 33px; border-top: 1px solid var(--border); }
-  .elo-table tbody tr.is-agent { --elo-ink: color-mix(in srgb, var(--gold) 14%, transparent); }
+  .elo-table tbody tr.is-agent { --elo-ink: color-mix(in srgb, #f0be40 24%, transparent); }
+  .elo-table tbody tr.is-agent td.is-ident { color: #f6dc8a; }
+  .elo-table tbody tr.is-agent td.is-ident small { color: #d8c690; }
   .elo-table tbody tr.is-level { --elo-ink: color-mix(in srgb, #e5534b 15%, transparent); }
   .elo-table tbody tr.is-person { --elo-ink: color-mix(in srgb, var(--accent) 16%, transparent); }
   .elo-table tbody td.is-ident { background: linear-gradient(var(--elo-ink, transparent), var(--elo-ink, transparent)), var(--panel); }
@@ -495,7 +497,32 @@
   .elo-table tbody tr.is-beyond td.is-cheat { color: var(--text); }
   .elo-table tbody tr:hover td { box-shadow: inset 0 0 0 999px color-mix(in srgb, #fff 7%, transparent); }
   .elo-table td small { line-height: 1; }
-  .elo-table td.is-n { width: 1%; color: var(--faint); font-size: 11.5px; }
+  .elo-table td.is-n { width: 1%; color: var(--faint); font-size: 11.5px; text-align: center; }
+  .elo-table .elo-medal {
+    position: relative; display: inline-grid; place-items: center;
+    width: 19px; height: 19px; margin-top: 3px; border-radius: 50%;
+    font-size: 11px; font-weight: 800; line-height: 1; vertical-align: middle;
+  }
+  .elo-table .elo-medal::before {
+    content: ""; position: absolute; top: -3px; left: 50%; width: 9px; height: 4px;
+    transform: translateX(-50%);
+    clip-path: polygon(0 0, 42% 0, 50% 65%, 58% 0, 100% 0, 74% 100%, 26% 100%);
+  }
+  .elo-table .elo-medal.is-gold {
+    background: radial-gradient(circle at 32% 28%, #fff4b8 0%, #f5c542 45%, #b57c10 100%);
+    color: #2c1900; box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.7), 0 0 0 1px #e2ab2c, 0 1px 2px rgba(0, 0, 0, 0.45);
+  }
+  .elo-table .elo-medal.is-gold::before { background: #d64545; }
+  .elo-table .elo-medal.is-silver {
+    background: radial-gradient(circle at 32% 28%, #ffffff 0%, #d4dce6 48%, #7e8b9c 100%);
+    color: #141c24; box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.8), 0 0 0 1px #b6c2d1, 0 1px 2px rgba(0, 0, 0, 0.45);
+  }
+  .elo-table .elo-medal.is-silver::before { background: #3b7dd8; }
+  .elo-table .elo-medal.is-bronze {
+    background: radial-gradient(circle at 32% 28%, #f8cfa8 0%, #cd7f32 48%, #7d4212 100%);
+    color: #281002; box-shadow: inset 0 1px 1px rgba(255, 235, 210, 0.6), 0 0 0 1px #bc712c, 0 1px 2px rgba(0, 0, 0, 0.45);
+  }
+  .elo-table .elo-medal.is-bronze::before { background: #2f8f6b; }
   .elo-table td.is-ident { max-width: 18em; overflow: hidden; color: var(--text); font-weight: 600; text-overflow: ellipsis; }
   .elo-table td.is-ident small { margin-left: 6px; color: var(--muted); font-size: 11.5px; font-weight: 400; }
   .elo-table td.is-cheat { color: var(--text); text-align: left; letter-spacing: 0.5px; }
@@ -643,7 +670,7 @@
           <a class="site-link sub-link" href="../civvis-performance/" title="How fast the simulator plays: the fastest game on video and how long a self-play game takes.">CIVVIS Performance</a>
           <a class="site-link sub-link" href="../unreviewed-gen-ai-charts/" title="Charts the AI agents added on their own, kept here until they are asked for or talked over.">Unreviewed Gen AI Charts</a>
           <a class="site-link sub-link" href="../project-chronology/" title="The project&#8217;s milestones along a timeline: AI capability, simulator performance, new features.">Project Chronology</a>
-          <a class="site-link sub-link" href="../general/" title="How many games are played, over time: CIVVIS self-play, Firaxis Benchmarking, CIVVIS AI x Firaxis Testing and Dev Playtesting.">General</a>
+          <a class="site-link sub-link" href="../general/" title="How many games are played, over time: CIVVIS self-play, Firaxis Single Player Benchmarking, CIVVIS AI x Firaxis Testing and Dev Playtesting.">General</a>
         </div>
       </div>
       <a class="site-link" href="../../" title="Every civilization is played by a CIVVIS AI agent.">CIVVIS</a>
@@ -1371,14 +1398,28 @@
       });
     };
     const show = (sort) => {
+      const MEDALS = { 1: ["gold", "Gold medal"], 2: ["silver", "Silver medal"], 3: ["bronze", "Bronze medal"] };
       let place = 0;
       body.textContent = "";
       for (const r of [...order(sort), ...BEYOND, MODS]) {
         const row = el("tr", "is-" + r.kind);
         row.title = r.kind === "mods" ? "Mods of Civilization VI’s AI: none is rated yet"
           : [r.name, helped(r), ...SIDES.flatMap((side) => columnsOf[side].map((column) => said(r, side, column)))].filter(Boolean).join("\n");
-        // Every rated player numbered in one ranking.
-        row.append(el("td", "is-n", r.kind !== "mods" && rated(r) ? String(++place) : ""));
+        // Every rated player numbered in one ranking; gold, silver and bronze medals for 1, 2, 3.
+        const rankCell = el("td", "is-n");
+        if (r.kind !== "mods" && rated(r)) {
+          const n = ++place;
+          const medal = MEDALS[n];
+          if (medal) {
+            const badge = el("span", "elo-medal is-" + medal[0], String(n));
+            badge.setAttribute("aria-label", n + " (" + medal[1] + ")");
+            rankCell.title = medal[1];
+            rankCell.append(badge);
+          } else {
+            rankCell.textContent = String(n);
+          }
+        }
+        row.append(rankCell);
         const name = el("td", "is-ident", r.name);
         if (r.tilt) name.append(el("small", "", r.tilt));
         // Its place on the scale in stars, a star a step (operator

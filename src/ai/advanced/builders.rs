@@ -416,16 +416,33 @@ impl AdvancedAi {
             })
     }
 
-    /// Return only improvements that genuinely upgrade the tile. Comparing
-    /// candidates in isolation made late-game builders oscillate between a
-    /// high-value resort and a lower-value farm on successive turns.
-    pub(super) fn worthwhile_improvements(
+    /// Visit every improvement that genuinely upgrades `pos`, handing the
+    /// caller each qualifying improvement together with its already-derived
+    /// marginal value (`marginal_improvement_value`). Avoids re-pricing the
+    /// tile and standing improvement when the caller only needs the best job
+    /// score or existence, and avoids allocating/sorting intermediate vectors.
+    fn for_each_worthwhile_improvement(
         &self,
         g: &Game,
         pid: usize,
         pos: Pos,
         strategy: GrandStrategy,
-    ) -> Vec<Name> {
+        active_victory: bool,
+        mut on_choice: impl FnMut(Name, f64, f64),
+    ) {
+        let tile = &g.map.tiles[&pos];
+        if tile.improvement.is_none()
+            && (tile.flooded
+                || tile.district.is_some()
+                || tile.district_foundation.is_some()
+                || tile.wonder.is_some())
+        {
+            return;
+        }
+        let valid = g.valid_builder_improvements(pid, pos);
+        if valid.is_empty() && (!self.boost_planner || tile.improvement.is_none()) {
+            return;
+        }
         let appeal = OnceCell::new();
         // `first-luxury-first`: zero for every tile with the gene off, and
         // zero for any improvement that does not open the empire's first copy
@@ -441,21 +458,47 @@ impl AdvancedAi {
         };
         // Pricing our own current job also refreshes the boost planner's
         // commitments. Keep that visit even when there is no replacement.
-        let current_value = g.map.tiles[&pos]
-            .improvement
-            .as_deref()
-            .map(price)
-            .unwrap_or(0.0);
+        let current_value = tile.improvement.as_deref().map(&price).unwrap_or(0.0);
+        if valid.is_empty() {
+            return;
+        }
+        let existing = if active_victory && tile.improvement.is_some() && !tile.pillaged {
+            current_value
+        } else {
+            0.0
+        };
+        for improvement in valid {
+            let raw = price(&improvement);
+            if raw > current_value + 0.5 {
+                let marginal = if active_victory { raw - existing } else { raw };
+                on_choice(improvement, raw, marginal);
+            }
+        }
+    }
+
+    /// Return only improvements that genuinely upgrade the tile. Comparing
+    /// candidates in isolation made late-game builders oscillate between a
+    /// high-value resort and a lower-value farm on successive turns.
+    pub(super) fn worthwhile_improvements(
+        &self,
+        g: &Game,
+        pid: usize,
+        pos: Pos,
+        strategy: GrandStrategy,
+    ) -> Vec<Name> {
         // Score each candidate once and sort the scores. The comparator used
         // to re-derive both sides of every comparison, so ranking eight
         // improvements valued a tile's appeal and resource close to sixty
         // times instead of eight. Same order, same ties.
-        let mut choices: Vec<(f64, Name)> = g
-            .valid_builder_improvements(pid, pos)
-            .into_iter()
-            .map(|improvement| (price(&improvement), improvement))
-            .filter(|(value, _)| *value > current_value + 0.5)
-            .collect();
+        let mut choices: Vec<(f64, Name)> = Vec::new();
+        self.for_each_worthwhile_improvement(
+            g,
+            pid,
+            pos,
+            strategy,
+            false,
+            |improvement, raw, _| choices.push((raw, improvement)),
+        );
         choices.sort_by_shared(|(a_value, a), (b_value, b)| {
             b_value.partial_cmp(a_value).unwrap().then(a.cmp(b))
         });
@@ -506,9 +549,10 @@ impl AdvancedAi {
                         .city_at(position)
                         .is_some_and(|city| g.cities[&city].owner == pid);
                     let city_distance = g
-                        .player_city_ids(pid)
-                        .into_iter()
-                        .map(|city| g.wdist(position, g.cities[&city].pos))
+                        .cities
+                        .values()
+                        .filter(|city| city.owner == pid)
+                        .map(|city| g.wdist(position, city.pos))
                         .min()
                         .unwrap_or(i32::MAX);
                     (risk, in_city, city_distance, position)
@@ -832,6 +876,7 @@ impl AdvancedAi {
             match current_target {
                 Some(pos) => Ok(pos),
                 None => {
+                    let active_victory = self.active_victory_target(g).is_some();
                     let mut best: Option<(f64, Pos)> = None;
                     for cid in g.player_city_ids(pid) {
                         // Read on the first tile that prices a job: a city
@@ -842,57 +887,66 @@ impl AdvancedAi {
                             if reserved.contains(pos) || !job_out_of_reach(*pos) {
                                 continue;
                             }
-                            for improvement in self.worthwhile_improvements(g, pid, *pos, strategy)
-                            {
-                                let value = self.production_foundation_improvement_value(
-                                    g,
-                                    pid,
-                                    *pos,
-                                    &improvement,
-                                    strategy,
-                                    *city_shortfall.get_or_insert_with(|| {
+                            let distance = g.wdist(current, *pos);
+                            self.for_each_worthwhile_improvement(
+                                g,
+                                pid,
+                                *pos,
+                                strategy,
+                                active_victory,
+                                |improvement, _, marginal| {
+                                    let shortfall = *city_shortfall.get_or_insert_with(|| {
                                         self.city_production_foundation_shortfall(g, pid, cid)
-                                    }),
-                                );
-                                let distance = g.wdist(current, *pos);
-                                let score = Self::builder_job_score(
-                                    g,
-                                    *pos,
-                                    &improvement,
-                                    travel,
-                                    &wanted,
-                                    value,
-                                    distance,
-                                );
-                                if best
-                                    .map(|(old, bp)| score > old || (score == old && *pos < bp))
-                                    .unwrap_or(true)
-                                {
-                                    best = Some((score, *pos));
-                                }
-                                if !wanted.is_empty() {
-                                    let plain = travel.score(value, distance);
-                                    if per_turn_pick
-                                        .map(|(old, bp)| plain > old || (plain == old && *pos < bp))
+                                    });
+                                    let value = marginal
+                                        + self.production_foundation_improvement_bonus(
+                                            g,
+                                            *pos,
+                                            &improvement,
+                                            strategy,
+                                            shortfall,
+                                        );
+                                    let score = Self::builder_job_score(
+                                        g,
+                                        *pos,
+                                        &improvement,
+                                        travel,
+                                        &wanted,
+                                        value,
+                                        distance,
+                                    );
+                                    if best
+                                        .map(|(old, bp)| score > old || (score == old && *pos < bp))
                                         .unwrap_or(true)
                                     {
-                                        per_turn_pick = Some((plain, *pos));
+                                        best = Some((score, *pos));
                                     }
-                                }
-                                // Only to say when the gene changed the pick.
-                                if travel.priced_in_turns() {
-                                    let untreated = builder_travel_turns::BuilderTravel::LEGACY
-                                        .score(value, distance);
-                                    if untreated_pick
-                                        .map(|(old, bp)| {
-                                            untreated > old || (untreated == old && *pos < bp)
-                                        })
-                                        .unwrap_or(true)
-                                    {
-                                        untreated_pick = Some((untreated, *pos));
+                                    if !wanted.is_empty() {
+                                        let plain = travel.score(value, distance);
+                                        if per_turn_pick
+                                            .map(|(old, bp)| {
+                                                plain > old || (plain == old && *pos < bp)
+                                            })
+                                            .unwrap_or(true)
+                                        {
+                                            per_turn_pick = Some((plain, *pos));
+                                        }
                                     }
-                                }
-                            }
+                                    // Only to say when the gene changed the pick.
+                                    if travel.priced_in_turns() {
+                                        let untreated = builder_travel_turns::BuilderTravel::LEGACY
+                                            .score(value, distance);
+                                        if untreated_pick
+                                            .map(|(old, bp)| {
+                                                untreated > old || (untreated == old && *pos < bp)
+                                            })
+                                            .unwrap_or(true)
+                                        {
+                                            untreated_pick = Some((untreated, *pos));
+                                        }
+                                    }
+                                },
+                            );
                         }
                     }
                     Err(best.map(|(_, pos)| pos))
@@ -988,6 +1042,7 @@ impl AdvancedAi {
         // `wanted-deposit-outruns-the-near-job`; empty while the gene is off.
         let wanted = self.builder_wanted_deposits(g, pid);
         let _memo = g.query_memo();
+        let active_victory = self.active_victory_target(g).is_some();
         let mut scored: Vec<(f64, Pos)> = Vec::new();
         for cid in g.player_city_ids(pid) {
             // Read on the first tile that prices a job, as above.
@@ -997,30 +1052,39 @@ impl AdvancedAi {
                     continue;
                 }
                 let mut here: Option<f64> = None;
-                for improvement in self.worthwhile_improvements(g, pid, *pos, strategy) {
-                    let value = self.production_foundation_improvement_value(
-                        g,
-                        pid,
-                        *pos,
-                        &improvement,
-                        strategy,
-                        *city_shortfall.get_or_insert_with(|| {
+                let distance = g.wdist(current, *pos);
+                self.for_each_worthwhile_improvement(
+                    g,
+                    pid,
+                    *pos,
+                    strategy,
+                    active_victory,
+                    |improvement, _, marginal| {
+                        let shortfall = *city_shortfall.get_or_insert_with(|| {
                             self.city_production_foundation_shortfall(g, pid, cid)
-                        }),
-                    );
-                    let score = Self::builder_job_score(
-                        g,
-                        *pos,
-                        &improvement,
-                        travel,
-                        &wanted,
-                        value,
-                        g.wdist(current, *pos),
-                    );
-                    if here.is_none_or(|old| score > old) {
-                        here = Some(score);
-                    }
-                }
+                        });
+                        let value = marginal
+                            + self.production_foundation_improvement_bonus(
+                                g,
+                                *pos,
+                                &improvement,
+                                strategy,
+                                shortfall,
+                            );
+                        let score = Self::builder_job_score(
+                            g,
+                            *pos,
+                            &improvement,
+                            travel,
+                            &wanted,
+                            value,
+                            distance,
+                        );
+                        if here.is_none_or(|old| score > old) {
+                            here = Some(score);
+                        }
+                    },
+                );
                 if let Some(score) = here {
                     scored.push((score, *pos));
                 }
@@ -1085,10 +1149,14 @@ impl AdvancedAi {
         let pinned = {
             let _memo = g.query_memo();
             self.builder_targets.get(&uid).copied().filter(|pos| {
-                !reserved.contains(pos)
-                    && !self
-                        .worthwhile_improvements(g, pid, *pos, strategy)
-                        .is_empty()
+                if reserved.contains(pos) {
+                    return false;
+                }
+                let mut any = false;
+                self.for_each_worthwhile_improvement(g, pid, *pos, strategy, false, |_, _, _| {
+                    any = true;
+                });
+                any
             })
         };
         let mut attempts = BUILDER_ROUTE_ATTEMPTS;

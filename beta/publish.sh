@@ -559,8 +559,8 @@ if [ -f "$battle_page" ]; then
 else
   without+=(battle-civvis-ai-in-civ-6)
 fi
-# The home page carries no art of its own any more, so there is usually no
-# directory to ship; a pinned revision from when it had photographs still does.
+# Ship Home's local visual assets (the Firaxis Civ 6 and CIVVIS screenshots
+# flanking `#games`, and photographs on older pinned revisions) beside `/home`.
 if [ -f "$landing_page" ] && [ -d "$landing_assets" ]; then cp -R "$landing_assets" "$out/$home_at/assets"; fi
 # `/download/` rather than `/download.html`: the page outlives any one release
 # and gets linked around, so it should have the tidier address.

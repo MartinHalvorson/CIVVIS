@@ -160,16 +160,17 @@ class Benchmark(unittest.TestCase):
         rows = [
             self.row("20261122T010000Z", "DIFFICULTY_KING", "win"),
             self.row("20261122T020000Z", "DIFFICULTY_PRINCE", "defeat"),
+            self.row("20261122T050000Z", "DIFFICULTY_DEITY", "defeat"),
             # Several mods, or one the scoreboard does not rate: no game.
             self.row("20261122T030000Z", "DIFFICULTY_KING", "win"),
             self.row("20261122T040000Z", "DIFFICULTY_KING", "win"),
         ]
         tags = [row["tag"] for row in rows]
-        told = {tags[1]: ("rhai",), tags[2]: ("rhai", "real-strategy"), tags[3]: ("not-a-rated-mod",)}
+        told = {tags[1]: ("rhai",), tags[2]: ("rhai-5",), tags[3]: ("rhai", "real-strategy"), tags[4]: ("not-a-rated-mod",)}
         games = elo_page.benchmark_games(self.source(rows), rows, lambda asked: {}, lambda asked: {},
                                          lambda asked: {tag: told[tag] for tag in asked if tag in told})
-        self.assertEqual([(g["at"].hour, g.get("mod")) for g in games], [(1, None), (2, "rhai")])
-        self.assertEqual([elo_page.rival(g) for g in games], [("level", 5), ("mod", "rhai", 4)])
+        self.assertEqual([(g["at"].hour, g.get("mod")) for g in games], [(1, None), (2, "rhai"), (5, "rhai-5")])
+        self.assertEqual([elo_page.rival(g) for g in games], [("level", 5), ("mod", "rhai", 4), ("mod", "rhai-5", 8)])
         self.assertEqual(elo_page.said_of({"rival_mods": ["rhai"]})[2], ("rhai",))
         self.assertEqual(elo_page.said_of({})[2], ())
 
@@ -538,21 +539,25 @@ class Scoreboard(unittest.TestCase):
     def test_the_mods_series_is_read_by_its_tags_each_game_against_the_mod_its_summary_names(self):
         rows = [self.row("20261206T030000Z", "DIFFICULTY_DEITY", "rival_victory"),
                 self.row("20261206T040000Z", "DIFFICULTY_PRINCE", "win", target="science"),
+                self.row("20261206T043000Z", "DIFFICULTY_EMPEROR", "rival_victory", target="religious"),
                 self.row("20261206T050000Z", "DIFFICULTY_DEITY", "win"),              # a difficulty mod: no reading
                 self.row("20261206T060000Z", "DIFFICULTY_DEITY", "win"),              # no summary: nothing says what it met
                 self.row("20261206T070000Z", "DIFFICULTY_KING", "win", players=2),    # Firaxis' own AI in that series
                 self.row("20261206T080000Z", "DIFFICULTY_DEITY", "unfinished"),
                 self.row("20261206T090000Z", "DIFFICULTY_DEITY", "win", prefix="civvis-t11-")]
         told = {"civvis-t12-20261206T030000Z": ("off", ["real-strategy"]), "civvis-t12-20261206T040000Z": ("on", ["rhai"]),
+                "civvis-t12-20261206T043000Z": ("off", ["rhai-5"]),
                 "civvis-t12-20261206T050000Z": ("on", ["deity-plus-plus"]), "civvis-t12-20261206T070000Z": ("duel", []),
                 "civvis-t12-20261206T080000Z": ("on", ["rhai"]), "civvis-t11-20261206T090000Z": ("on", ["rhai"])}
         games = elo_page.mod_games(ROOT, rows, [], said=lambda tags: {tag: told[tag] for tag in tags if tag in told})
         self.assertEqual([(g["at"], g["level"], g["won"], g["twin"], g["rivals"], g["table"], g["mod"]) for g in games], [
             (at("2026-12-06T03:00:00Z"), 8, False, "holy", 5, "off", "real-strategy"),
             (at("2026-12-06T04:00:00Z"), 4, True, "moonshot", 5, "on", "rhai"),
+            (at("2026-12-06T04:30:00Z"), 6, False, "holy", 5, "off", "rhai-5"),
             (at("2026-12-06T07:00:00Z"), 5, True, "holy", 1, "duel", None)])
         self.assertEqual(elo_page.rival(games[0]), ("mod", "real-strategy", 8))
-        self.assertEqual(elo_page.rival(games[2]), ("level", 5))
+        self.assertEqual(elo_page.rival(games[2]), ("mod", "rhai-5", 6))
+        self.assertEqual(elo_page.rival(games[3]), ("level", 5))
         # A tournament the site lists that holds those tags has them as the benchmark's games.
         self.assertEqual(elo_page.mod_games(ROOT, rows, [{"start": "civvis-t12-"}], said=lambda tags: told), [])
         self.assertEqual(elo_page.mod_games(ROOT, None, []), [])
@@ -725,7 +730,7 @@ class Scoreboard(unittest.TestCase):
         self.assertEqual([(r["level"], r["cheat"], r["note"]) for r in board["rows"] if r["kind"] == "level"],
                          [(4, 0, "Lv 4 Prince"), (5, 1, "Lv 5 King"), (6, 2, "Lv 6 Emperor"), (7, 3, "Lv 7 Immortal"), (8, 4, "Lv 8 Deity")])
         self.assertEqual([(r["id"], r["level"], r["cheat"]) for r in board["rows"] if r["kind"] == "mod"],
-                         [(mod, level, level - 4) for mod in ("rhai", "real-strategy") for level in (4, 5, 6, 7, 8)] + [("ai-plus", 8, 4)])
+                         [(mod, level, level - 4) for mod in ("rhai", "rhai-5", "real-strategy") for level in (4, 5, 6, 7, 8)] + [("ai-plus", 8, 4)])
         self.assertEqual({r["name"] for r in board["rows"] if r["kind"] == "level"}, {"Firaxis AI"})
         # A figure where the player's games in the category lead to Prince's, and nowhere else.
         holy = rows["agent", "holy", 0]
@@ -752,6 +757,60 @@ class Scoreboard(unittest.TestCase):
                          ("dev-54-holyroller", "Religion", "Dev", 54, "HolyRoller", 30))
         # No reading (no run ledger), no scoreboard.
         self.assertIsNone(elo_page.scoreboard(None, self.NAMES))
+
+    def test_a_person_is_placed_in_every_anchored_column_from_their_official_games(self):
+        """Operator 2026-12-13: "please add dev value for all the cols".
+        When a person has official games in one category but none in another
+        anchored category yet, their official games place them onto that
+        category's scale (`cross: True`) without moving anyone else or
+        changing that category's game counts; native games take precedence."""
+        dev_on = json.dumps({
+            "tag": "dev-standing", "at": "2026-12-08T01:00:00Z", "person": "dev", "agents": ["holy"],
+            "agent_cheat_level": [0], "winner": "firaxis", "victory": "standing", "turn": 47,
+            "difficulty": "DIFFICULTY_DEITY", "players": 5, "firaxis": 2,
+            "firaxis_levels": ["DIFFICULTY_DEITY", "DIFFICULTY_PRINCE"], "map": "Pangaea.lua",
+            "map_size": "MAPSIZE_TINY", "speed": "GAMESPEED_ONLINE", "victories_off": [],
+            "standing": [
+                {"who": "firaxis", "difficulty": "DIFFICULTY_DEITY"},
+                {"who": "person"},
+                {"who": "holy", "cheat": 0},
+                {"who": "firaxis", "difficulty": "DIFFICULTY_PRINCE"},
+            ],
+        })
+        base = (
+            self.games("holy", 4, 40, 60, table="on")
+            + self.games("holy", 4, 30, 60, table="off")
+            + self.games("holy", 4, 20, 60, table="religion_off")
+            + self.games("holy", 4, 15, 60, rivals=1, table="duel")
+        )
+        with_dev = sorted(elo_page.official_games(ROOT, dev_on) + base, key=lambda g: g["at"])
+        fits = elo_page.verified(with_dev, self.NAMES)
+        alone = elo_page.verified(sorted(base, key=lambda g: g["at"]), self.NAMES)
+        board = elo_page.scoreboard(fits, self.NAMES)
+        dev_row = next(r for r in board["rows"] if r["kind"] == "person" and r["id"] == "dev")
+        # Dev has a rating in every anchored column; native in `continents6`, cross-placed in the other three.
+        self.assertNotIn("cross", dev_row["elo"]["continents6"])
+        for col in ("continents6_no_diplo", "continents6_no_diplo_religion", "pangaea2_domination"):
+            self.assertIsNotNone(dev_row["elo"][col], col)
+            self.assertTrue(dev_row["elo"][col].get("cross"), col)
+            self.assertEqual((dev_row["elo"][col]["games"], dev_row["elo"][col]["wins"]), (1, 1), col)
+            # Moves no one else and does not inflate that column's game count.
+            self.assertEqual((fits[col]["games"], fits[col]["rated"]), (alone[col]["games"], alone[col]["rated"]), col)
+            self.assertEqual(fits[col]["agents"], alone[col]["agents"], col)
+            self.assertEqual(fits[col]["levels"], alone[col]["levels"], col)
+        # Higher rival ratings in `continents6` than `continents6_no_diplo_religion` put Dev higher there.
+        self.assertGreater(dev_row["elo"]["continents6"]["elo"], dev_row["elo"]["continents6_no_diplo_religion"]["elo"])
+        # Native games in a column take precedence over cross-column placement.
+        dev_duel = json.dumps({
+            "tag": "dev-duel-loss", "at": "2026-12-09T01:00:00Z", "person": "dev", "agents": [],
+            "winner": "firaxis", "difficulty": "DIFFICULTY_PRINCE", "players": 2, "firaxis": 1,
+            "map": "Pangaea.lua", "map_size": "MAPSIZE_DUEL", "speed": "GAMESPEED_ONLINE",
+            "victories_off": ["VICTORY_TECHNOLOGY", "VICTORY_CULTURE", "VICTORY_RELIGIOUS", "VICTORY_DIPLOMATIC"],
+        })
+        native_fits = elo_page.verified(sorted(elo_page.official_games(ROOT, dev_on + "\n" + dev_duel) + base, key=lambda g: g["at"]), self.NAMES)
+        native_dev = next(p for p in native_fits["pangaea2_domination"]["people"] if p["name"] == "dev")
+        self.assertFalse(native_dev.get("cross"))
+        self.assertEqual((native_dev["games"], native_dev["wins"], native_dev["bound"]), (1, 0, "upper"))
 
     def test_a_centaur_is_named_for_the_person_the_online_turn_and_the_agent(self):
         """Operator 2026-12-09: "we shall use the term centaur to describe
@@ -1277,7 +1336,8 @@ class People(unittest.TestCase):
         table = PAGE[PAGE.index("  // elo-table: begin"):PAGE.index("  // elo-table: end")]
         self.assertIn('entry("person:" + p.name, { kind: "person", name: p.name, tilt: "Person", cheating: 0 }).at.control[key] = reading(p);',
                       table)
-        self.assertIn('row.append(el("td", "is-n", r.kind !== "mods" && rated(r) ? String(++place) : ""));', table)
+        self.assertIn('const rankCell = el("td", "is-n");', table)
+        self.assertIn('if (r.kind !== "mods" && rated(r)) {', table)
         self.assertIn(".elo-table tbody tr.is-person { --elo-ink: color-mix(in srgb, var(--accent) 16%, transparent); }", PAGE)
         # What their figure counts is said on the row and under the table.
         self.assertIn('" against the Civ AI Agents in Civilization VI"', table)

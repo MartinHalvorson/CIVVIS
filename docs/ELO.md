@@ -648,7 +648,7 @@ Prince's, and a dash until then:
 | Every CIVVIS AI strategy Civilization VI can test (`elo_page.TESTABLE`, above), played there yet or not | 0 | the benchmark's games (a lane's are its twin's) and T13's tables |
 | A strategy given AI bonuses | 1-4 | a hot seat table played with `--agent-cheat-level` (`docs/CIV6_HOTSEAT_HANDICAP.md`) |
 | Firaxis AI, Lv 4 Prince to Lv 8 Deity | 0-4 | every game against it |
-| An AI mod at each level (`elo_page.MODS`, named with the version played: Real Strategy v2.3.1, RHAI v3.2.8, AI+ of 2019-03-15; not RHAI v5.222 Beta, whose Settler discount is a bonus) | 0-4 | T12's games, T13's tables |
+| An AI mod at each level (`elo_page.MODS`, named with the version played: Real Strategy v2.3.1, RHAI v3.2.8, RHAI v5.222 Beta, AI+ of 2019-03-15) | 0-4 | T12's games, T13's tables |
 | Dev, and anyone else on the people's record | 0 | their games against the Firaxis AI, and the games they left unfinished by their standing |
 | A centaur, `dev-48-jackofalltrades`: a person who began the game, the Online turn they handed it over at, the agent closing it out; listed under Include centaur games | 0 | the same record, `closer` and `taken_over` |
 
@@ -657,10 +657,12 @@ against firaxis ai (single player or hotseat setups)"): games in Civilization
 VI with its own AI at the table, stock or on a mod, at one of the four
 tables. No simulator figure is read, and a person's duel against our agents
 alone (no Firaxis AI seat) is not in this reading; it still rates them in the
-one table's self-play columns. The mods rated are the ones that change how
-the AI plays and hand it nothing (T13's set), so a mod's place on the scale
-is its level's; the difficulty mods and the AI mods with bonuses of their own
-are in no reading.
+one table's self-play columns. The mods rated are T13's AI mods (Real Strategy
+v2.3.1, RHAI v3.2.8, RHAI v5.222 Beta and AI+ of 2019-03-15), each placed on
+the scale by its Civilization VI difficulty level (RHAI v5.222 Beta includes its
+scripted Settler gold discount and is rated beside RHAI v3.2.8 by operator
+choice of 2026-12-13); the difficulty mods and other bonus-only AI mods are in
+no reading.
 
 **One fit for all of them.** `elo_page.fit_tables` is the model
 `strategy_elo` fits, for any table: a player wins with probability its seats
@@ -686,7 +688,12 @@ which is why the centaurs can be listed or not on a check: either way every
 other figure is the same.
 A person's margin is their own, the held figures taken as exact. A person's
 figure is a bound ("at least", "at most") when they won, or lost, every
-table they were placed by, a standing's later choices included.
+table they were placed by, a standing's later choices included. When a person
+has official games in the window in other setups but none yet in a column's
+setup, those games still place them onto that column's Prince-anchored scale
+against the rivals rated there (`cross: true`), moving nobody else and adding
+nothing to that column's game count; native games in that setup take
+precedence once played.
 
 **Where the games come from.** `elo_page.record` adds three readers to the
 benchmark's: `mod_games` (the conductor's T12 series, read by its tags since

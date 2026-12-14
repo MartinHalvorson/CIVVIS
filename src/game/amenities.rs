@@ -327,51 +327,105 @@ impl Game {
         // ruleset; deciding them per resource meant re-deriving every
         // city-state's patron twenty-odd times over.
         let clients = self.suzerained_minors(pid);
-        let held = LuxuryHoldings {
-            own: self.connected_resource_census(pid),
-            clients: clients
-                .iter()
-                .map(|minor| self.connected_resource_census(*minor))
-                .collect(),
-            amani: self
-                .amani_city_state_for_effect(pid, "luxury_resources")
-                .map(|(_, minor)| self.connected_resource_census(minor)),
+        let amani_minor = if self.players[pid].governor_roster.is_empty() {
+            None
+        } else {
+            self.amani_city_state_for_effect(pid, "luxury_resources")
+                .map(|(_, minor)| minor)
         };
-        // A positive count needs a connected copy or a trade involving
-        // this player. Include both sides of every current deal. A trade
-        // can supply even a resource the player cannot see on the map.
-        let connected = std::iter::once(&held.own)
-            .chain(&held.clients)
-            .chain(&held.amani)
-            .flat_map(|census| census.keys().copied());
-        let traded = self
-            .active_trade_deals
-            .iter()
-            .filter(|deal| deal.ends > self.turn && (deal.from == pid || deal.to == pid))
-            .flat_map(|deal| {
-                deal.offer
-                    .resources
-                    .keys()
-                    .chain(deal.request.resources.keys())
-            })
-            .filter_map(|key| {
-                self.rules
-                    .resources
-                    .get_key_value(key)
-                    .map(|(&name, _)| name)
-            });
         let bonuses = self.grants_city_state_unique_bonus(pid, "Buenos Aires");
-        // Only the ordered set escapes this walk. A name that occurs in
-        // several sources still uses the net count across all of them.
-        let mut luxuries: BTreeSet<Name> = connected
-            .chain(traded)
-            .filter(|&name| {
-                self.rules.resources.get_interned(name).is_some_and(|spec| {
-                    (spec.class == "luxury" || (bonuses && spec.class == "bonus"))
-                        && self.luxury_access_count(pid, name, spec, &held) > 0
+        let has_resource_trade = !self.active_trade_deals.is_empty()
+            && self.active_trade_deals.iter().any(|deal| {
+                deal.ends > self.turn
+                    && (deal.from == pid || deal.to == pid)
+                    && (!deal.offer.resources.is_empty() || !deal.request.resources.is_empty())
+            });
+        let mut luxuries: BTreeSet<Name> = if !has_resource_trade {
+            // Fast path: with no active resource trades for `pid`, every
+            // connected copy held by `pid`, a suzerained city-state, or Amani's
+            // city-state yields a positive net count iff `pid` has unlocked the
+            // resource. Scanning directly avoids allocating per-owner census
+            // maps and skips non-luxury resources and already-seen luxuries.
+            let mut found = BTreeSet::new();
+            let mut collect_owner = |owner: usize| {
+                for city in self.cities.values() {
+                    if city.owner != owner {
+                        continue;
+                    }
+                    for position in &city.owned_tiles {
+                        let tile = &self.map.tiles[position];
+                        let Some(resource) = tile.resource else {
+                            continue;
+                        };
+                        if found.contains(&resource) {
+                            continue;
+                        }
+                        let Some(spec) = self.rules.resources.get_interned(resource) else {
+                            continue;
+                        };
+                        if (spec.class == "luxury" || (bonuses && spec.class == "bonus"))
+                            && self.unlocked(pid, &spec.tech, &spec.civic)
+                            && self.tile_connects_resource(tile, resource, *position == city.pos)
+                        {
+                            found.insert(resource);
+                        }
+                    }
+                }
+            };
+            collect_owner(pid);
+            for &minor in &clients {
+                collect_owner(minor);
+            }
+            if let Some(minor) = amani_minor {
+                if !clients.contains(&minor) {
+                    collect_owner(minor);
+                }
+            }
+            found
+        } else {
+            let held = LuxuryHoldings {
+                own: self.connected_resource_census(pid),
+                clients: clients
+                    .iter()
+                    .map(|minor| self.connected_resource_census(*minor))
+                    .collect(),
+                amani: amani_minor.map(|minor| self.connected_resource_census(minor)),
+            };
+            // A positive count needs a connected copy or a trade involving
+            // this player. Include both sides of every current deal. A trade
+            // can supply even a resource the player cannot see on the map.
+            let connected = std::iter::once(&held.own)
+                .chain(&held.clients)
+                .chain(&held.amani)
+                .flat_map(|census| census.keys().copied());
+            let traded = self
+                .active_trade_deals
+                .iter()
+                .filter(|deal| deal.ends > self.turn && (deal.from == pid || deal.to == pid))
+                .flat_map(|deal| {
+                    deal.offer
+                        .resources
+                        .keys()
+                        .chain(deal.request.resources.keys())
                 })
-            })
-            .collect();
+                .filter_map(|key| {
+                    self.rules
+                        .resources
+                        .get_key_value(key)
+                        .map(|(&name, _)| name)
+                });
+            // Only the ordered set escapes this walk. A name that occurs in
+            // several sources still uses the net count across all of them.
+            connected
+                .chain(traded)
+                .filter(|&name| {
+                    self.rules.resources.get_interned(name).is_some_and(|spec| {
+                        (spec.class == "luxury" || (bonuses && spec.class == "bonus"))
+                            && self.luxury_access_count(pid, name, spec, &held) > 0
+                    })
+                })
+                .collect()
+        };
         if self.grants_city_state_unique_bonus(pid, "Zanzibar") {
             luxuries.insert(crate::name!("cinnamon"));
             luxuries.insert(crate::name!("cloves"));
@@ -457,7 +511,7 @@ impl Game {
             }
         }
         let governor_active = self.city_governor_active(city.owner, city.id);
-        if governor_active {
+        if governor_active && !city.buildings.is_empty() {
             supply += self.city_building_effect(city, crate::name!("governor_city_amenity"));
         }
         // Scan owned tiles once, accumulating feature, geothermal, improvement,
@@ -523,12 +577,14 @@ impl Game {
             }
         }
         supply += feature_supply;
-        let geothermal =
-            self.city_building_effect(city, crate::name!("geothermal_fissure_amenity"));
-        if geothermal != 0.0 && has_geothermal {
-            supply += geothermal;
+        if has_geothermal && !city.buildings.is_empty() {
+            supply += self.city_building_effect(city, crate::name!("geothermal_fissure_amenity"));
         }
-        let per_luxury = self.city_building_effect(city, crate::name!("city_luxury_amenity"));
+        let per_luxury = if city.buildings.is_empty() {
+            0.0
+        } else {
+            self.city_building_effect(city, crate::name!("city_luxury_amenity"))
+        };
         if per_luxury != 0.0 {
             let luxuries: BTreeSet<&str> = city
                 .owned_tiles
@@ -717,6 +773,14 @@ impl Game {
         &self,
         pid: usize,
     ) -> BTreeMap<u32, i64> {
+        let cities: Vec<&City> = self
+            .cities
+            .values()
+            .filter(|city| city.owner == pid)
+            .collect();
+        if cities.is_empty() {
+            return BTreeMap::new();
+        }
         // ★ One memo scope over the whole split. Ranking the cities by need
         // derives every city's local Amenities, and each of those walks the
         // empire's regional slots and asks whether their source cities are
@@ -725,13 +789,15 @@ impl Game {
         // city derived them again. Nothing is written while `&self` is held,
         // so an answer kept for one city is the one the next would derive.
         let _memo = self.query_memo();
-        let cities: Vec<&City> = self
-            .cities
-            .values()
-            .filter(|city| city.owner == pid)
-            .collect();
-        let mut reaches = Vec::new();
         let has_congress = !self.active_congress_effects.is_empty();
+        // Every ordinary luxury reaches at least 4 cities; without a World
+        // Congress luxury resolution, an empire of 4 or fewer cities always
+        // gives every city every luxury.
+        if !has_congress && cities.len() <= 4 {
+            let count = self.empire_luxury_names(pid).len() as i64;
+            return cities.iter().map(|city| (city.id, count)).collect();
+        }
+        let mut reaches = Vec::new();
         let tlatoani = self.has_ability(pid, "gifts_for_the_tlatoani");
         let cinnamon = crate::name!("cinnamon");
         let cloves = crate::name!("cloves");
@@ -787,7 +853,23 @@ impl Game {
     /// The surplus below reads through here, so the correction is applied
     /// exactly once.
     pub fn city_amenities(&self, city: &City) -> i64 {
-        let luxury = self.city_luxury_amenities(city);
+        // When no outer memo scope is active and the luxury split is not yet
+        // cached, `luxury_amenity_allocations_uncached` derives
+        // `city_local_amenities(city)` inside its own scope and would discard
+        // it before the local-amenity read below asks for it again. Opening a
+        // scope here lets both calls share the single derivation while reading
+        // `kept_luxury_split` at most once.
+        let (_memo, luxury) = if self.query_memo.lux_alloc.borrow().is_some() {
+            (None, self.city_luxury_amenities(city))
+        } else if let Some(kept) = self.kept_luxury_split(city.owner) {
+            (None, kept.get(&city.id).copied().unwrap_or(0))
+        } else {
+            let memo = self.query_memo();
+            let value = self.luxury_amenity_allocations_uncached(city.owner);
+            self.keep_luxury_split(city.owner, &value);
+            let amenities = value.get(&city.id).copied().unwrap_or(0);
+            (Some(memo), amenities)
+        };
         let adj = if self.observed_city_amenity_adjustments.is_empty() {
             0
         } else {
@@ -879,6 +961,9 @@ impl Game {
     }
 
     fn resource_trade_balance(&self, pid: usize, res: &str) -> i32 {
+        if self.active_trade_deals.is_empty() {
+            return 0;
+        }
         self.active_trade_deals
             .iter()
             .filter(|deal| deal.ends > self.turn)
@@ -924,6 +1009,38 @@ impl Game {
             .map(|_| 1)
             .unwrap_or(0);
         ordinary.max(shared).max(0)
+    }
+
+    pub(in crate::game) fn luxury_holdings(&self, pid: usize) -> LuxuryHoldings {
+        let clients = self.suzerained_minors(pid);
+        let amani_minor = if self.players[pid].governor_roster.is_empty() {
+            None
+        } else {
+            self.amani_city_state_for_effect(pid, "luxury_resources")
+                .map(|(_, minor)| minor)
+        };
+        LuxuryHoldings {
+            own: self.connected_resource_census(pid),
+            clients: clients
+                .iter()
+                .map(|minor| self.connected_resource_census(*minor))
+                .collect(),
+            amani: amani_minor.map(|minor| self.connected_resource_census(minor)),
+        }
+    }
+
+    pub(in crate::game) fn resource_access_count_with_holdings(
+        &self,
+        pid: usize,
+        res: Name,
+        spec: &crate::rules::ResourceSpec,
+        held: &LuxuryHoldings,
+    ) -> i32 {
+        if spec.class == "strategic" {
+            self.strategic_stockpile(pid, res).floor().max(0.0) as i32
+        } else {
+            self.luxury_access_count(pid, res, spec, held)
+        }
     }
 
     pub fn resource_access_count(&self, pid: usize, res: &str) -> i32 {

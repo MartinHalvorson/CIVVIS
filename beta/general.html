@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#10161f">
 <title>General · CIVVIS.ai</title>
-<meta name="description" content="How many games CIVVIS plays, over time: CIVVIS self-play games, Firaxis Benchmarking, CIVVIS AI x Firaxis Testing, and Dev Playtesting, by the day and by the week.">
+<meta name="description" content="How many games CIVVIS plays, over time: CIVVIS self-play games, Firaxis self-play, Firaxis Single Player Benchmarking, CIVVIS AI x Firaxis Testing, Dev Playtesting, and Centaur Games, by the day and by the week.">
 <link rel="canonical" href="https://civvis.ai/charts/general/">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23171d25'/%3E%3Ccircle cx='16' cy='16' r='11.5' fill='none' stroke='%2366c0f4'/%3E%3Cpath d='M7 16h18M16 4.5c-4.2 4.1-4.2 18.9 0 23M16 4.5c4.2 4.1 4.2 18.9 0 23' fill='none' stroke='%2366c0f4' stroke-width='1.15'/%3E%3C/svg%3E">
 <style>
@@ -37,11 +37,13 @@
     --radius-md: 10px;
     --display: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
     --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
-    /* The page's four kinds of game (see `.gen-self-play` .. `.gen-dev-playtesting` below). */
+    /* The page's six streams of games (see `.gen-self-play` .. `.gen-centaur-games` below). */
     --c-self-play: #d95926;
+    --c-firaxis-self-play: #e58359;
     --c-firaxis: #3987e5;
     --c-hotseat-testing: #199e70;
     --c-dev-playtesting: #a78bfa;
+    --c-centaur-games: #c4b5fd;
   }
 
   * { box-sizing: border-box; }
@@ -404,9 +406,11 @@
      own, named in words, and a number is never written in its chart's
      colour. */
   .gen-self-play { --c: var(--c-self-play); }
+  .gen-firaxis-self-play { --c: var(--c-firaxis-self-play); }
   .gen-firaxis { --c: var(--c-firaxis); }
   .gen-hotseat-testing { --c: var(--c-hotseat-testing); }
   .gen-dev-playtesting { --c: var(--c-dev-playtesting); }
+  .gen-centaur-games { --c: var(--c-centaur-games); }
   .gen-swatch { display: inline-block; width: 9px; height: 9px; flex: none; border-radius: 50%; background: var(--c); box-shadow: 0 0 8px color-mix(in srgb, var(--c) 65%, transparent); }
   .gen-sub { max-width: 860px; margin: 6px 0 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
   .gen-none { margin: 14px 0 0; color: var(--faint); font-size: 13px; }
@@ -629,7 +633,7 @@
          "there is too much text on pages ... should be a more visual
          experience. some text ok. just not too much"). -->
     <p class="intro">
-      How many games are played, over time: CIVVIS self-play games, Firaxis Benchmarking, CIVVIS AI x Firaxis Testing, and Dev Playtesting.
+      How many games are played, over time: CIVVIS self-play games, Firaxis Single Player Benchmarking, CIVVIS AI x Firaxis Testing, and Dev Playtesting.
     </p>
 
     <!-- The record. `beta/publish.sh` fills the `general-data` slot below
@@ -681,10 +685,36 @@
         <p class="gen-note">Games of the <a href="../../tournaments/#self-play">self-play tournaments</a>, each tournament counted when it ended. <span class="gen-undated"></span></p>
       </section>
 
-      <!-- 2. Firaxis Benchmarking: single-seat verification games in Civ VI. -->
+      <!-- 1b. Firaxis self-play: all-CIVVIS-AI self-play inside Civ VI Hot Seat. -->
+      <section class="gen-card gen-firaxis-self-play" id="firaxis-self-play" aria-labelledby="gen-title-firaxis-self-play" hidden>
+        <header class="gen-card-head">
+          <h2 class="gen-card-title" id="gen-title-firaxis-self-play"><span class="gen-swatch" aria-hidden="true"></span>Firaxis self-play</h2>
+          <button type="button" class="gen-table-toggle" aria-pressed="false" aria-controls="gen-table-firaxis-self-play">Table</button>
+        </header>
+        <p class="gen-sub">CIVVIS AI self-play inside Civilization VI Hot Seat, with CIVVIS AI controlling every seat at the table.</p>
+        <ul class="gen-tiles">
+          <li class="gen-tile is-week"><p class="gen-tile-label">Last 7 days</p><p class="gen-tile-value"></p><p class="gen-tile-more"></p></li>
+          <li class="gen-tile is-prior"><p class="gen-tile-label">The 7 days before</p><p class="gen-tile-value"></p><p class="gen-tile-more"></p></li>
+          <li class="gen-tile is-total"><p class="gen-tile-label">All time</p><p class="gen-tile-value"></p><p class="gen-tile-more"></p></li>
+        </ul>
+        <div class="gen-plot" tabindex="0" role="group" aria-label="Firaxis self-play games over time. The arrow keys read a day.">
+          <svg aria-hidden="true"></svg>
+          <div class="gen-tip" role="status" hidden></div>
+        </div>
+        <p class="gen-none" hidden>No games recorded yet.</p>
+        <div class="gen-table" id="gen-table-firaxis-self-play" hidden>
+          <table aria-labelledby="gen-title-firaxis-self-play">
+            <thead><tr><th scope="col">Day (UTC)</th><th scope="col">Games that day</th><th scope="col">Games in the 7 days to it</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <p class="gen-note">Finished all-CIVVIS-AI Hot Seat games on the <a href="https://civvis.ai/github/tree/ledger" target="_blank" rel="noreferrer">run ledger</a> (<code>hotseat_testing.jsonl</code> with zero Firaxis AI seats).</p>
+      </section>
+
+      <!-- 2. Firaxis Single Player Benchmarking: single-seat verification games in Civ VI. -->
       <section class="gen-card gen-firaxis" id="firaxis" aria-labelledby="gen-title-firaxis" hidden>
         <header class="gen-card-head">
-          <h2 class="gen-card-title" id="gen-title-firaxis"><span class="gen-swatch" aria-hidden="true"></span>Firaxis Benchmarking</h2>
+          <h2 class="gen-card-title" id="gen-title-firaxis"><span class="gen-swatch" aria-hidden="true"></span>Firaxis Single Player Benchmarking</h2>
           <button type="button" class="gen-table-toggle" aria-pressed="false" aria-controls="gen-table-firaxis">Table</button>
         </header>
         <p class="gen-sub">Our source of truth in standard Civilization VI. We test CIVVIS AI and other AI mods against the original Firaxis AI and use Elo to quantify results across all games.</p>
@@ -693,7 +723,7 @@
           <li class="gen-tile is-prior"><p class="gen-tile-label">The 7 days before</p><p class="gen-tile-value"></p><p class="gen-tile-more"></p></li>
           <li class="gen-tile is-total"><p class="gen-tile-label">All time</p><p class="gen-tile-value"></p><p class="gen-tile-more"></p></li>
         </ul>
-        <div class="gen-plot" tabindex="0" role="group" aria-label="Firaxis Benchmarking games over time. The arrow keys read a day.">
+        <div class="gen-plot" tabindex="0" role="group" aria-label="Firaxis Single Player Benchmarking games over time. The arrow keys read a day.">
           <svg aria-hidden="true"></svg>
           <div class="gen-tip" role="status" hidden></div>
         </div>
@@ -759,6 +789,32 @@
         <p class="gen-note">Games by <code>dev</code> on the <a href="https://civvis.ai/github/tree/ledger" target="_blank" rel="noreferrer">people ledger</a> (<code>people.jsonl</code>) where dev played at least 20 turns, counting each standing and centaur continuation once.</p>
       </section>
 
+      <!-- 4b. Centaur Games: dev opens (20+ turns) and hands off to CIVVIS AI to close out. -->
+      <section class="gen-card gen-centaur-games" id="centaur-games" aria-labelledby="gen-title-centaur-games" hidden>
+        <header class="gen-card-head">
+          <h2 class="gen-card-title" id="gen-title-centaur-games"><span class="gen-swatch" aria-hidden="true"></span>Centaur Games</h2>
+          <button type="button" class="gen-table-toggle" aria-pressed="false" aria-controls="gen-table-centaur-games">Table</button>
+        </header>
+        <p class="gen-sub">Games opened by dev in Civilization VI (20+ turns) and handed off to CIVVIS AI to close out to victory or defeat.</p>
+        <ul class="gen-tiles">
+          <li class="gen-tile is-week"><p class="gen-tile-label">Last 7 days</p><p class="gen-tile-value"></p><p class="gen-tile-more"></p></li>
+          <li class="gen-tile is-prior"><p class="gen-tile-label">The 7 days before</p><p class="gen-tile-value"></p><p class="gen-tile-more"></p></li>
+          <li class="gen-tile is-total"><p class="gen-tile-label">All time</p><p class="gen-tile-value"></p><p class="gen-tile-more"></p></li>
+        </ul>
+        <div class="gen-plot" tabindex="0" role="group" aria-label="Centaur Games over time. The arrow keys read a day.">
+          <svg aria-hidden="true"></svg>
+          <div class="gen-tip" role="status" hidden></div>
+        </div>
+        <p class="gen-none" hidden>No games recorded yet.</p>
+        <div class="gen-table" id="gen-table-centaur-games" hidden>
+          <table aria-labelledby="gen-title-centaur-games">
+            <thead><tr><th scope="col">Day (UTC)</th><th scope="col">Games that day</th><th scope="col">Games in the 7 days to it</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <p class="gen-note">Subset of Dev Playtesting on the <a href="https://civvis.ai/github/tree/ledger" target="_blank" rel="noreferrer">people ledger</a> (<code>people.jsonl</code>) closed out by a CIVVIS AI agent.</p>
+      </section>
+
       <p class="gen-note" id="gen-read"></p>
     </div>
   </main>
@@ -801,9 +857,11 @@
     const cards = [];
     for (const [key, id] of [
       ["self_play", "self-play"],
+      ["firaxis_self_play", "firaxis-self-play"],
       ["firaxis", "firaxis"],
       ["hotseat_testing", "hotseat-testing"],
       ["dev_playtesting", "dev-playtesting"],
+      ["centaur_games", "centaur-games"],
     ]) {
       const part = data[key], card = document.getElementById(id);
       if (!card || !part || typeof part !== "object") continue;

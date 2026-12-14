@@ -6274,6 +6274,111 @@ def check_moneyball(bar: Bar, address: str) -> None:
     bar.ev("localStorage.removeItem('civvis-toy-strategies'), localStorage.removeItem('civvis-moneyball-v1'), true")
 
 
+def check_thought_exercises_tracking(bar: Bar, address: str) -> None:
+    """Browser-local play tracking for Thought exercises / Minigames shown on Home.
+
+    Verifies `civvis-thought-exercises-v1` across Edge of Tomorrow (one count
+    per game across time loops, incremented on a new game), Doctor Strange
+    (sets of simulations and total subsimulations across opening worlds,
+    branches, Autosearch futures, and ignoring prewarmed spare frames), and
+    Moneyball (one count per game across multiple picks).
+    """
+    ready = "typeof drawDebugBar === 'function' && typeof engineState === 'function'"
+    read_rec = "JSON.parse(localStorage.getItem('civvis-thought-exercises-v1') || 'null')"
+    bar.ev("localStorage.removeItem('civvis-thought-exercises-v1'), localStorage.removeItem('civvis-moneyball-v1'), true")
+    try:
+        # 1. Edge of Tomorrow: opening on turn 1 does not count; advancing
+        # counts once even across a jump-back loop; a new seed counts again.
+        bar.dev.call("Page.navigate", {"url": f"{address}?mode=tomorrow"})
+        bar.until(f"{ready} && location.search === '?mode=tomorrow' && state === null", "Edge of Tomorrow for tracking check")
+        bar.ev("engine.limit = 40, render(engineState()), true")
+        bar.until("document.getElementById('tomorrowbar') && !document.getElementById('tomorrowbar').hidden", "tomorrow bar shown")
+        assert bar.ev(read_rec) is None, bar.ev(read_rec)
+        bar.ev("(async () => { for (let n = 0; n < 3; n++) render(await fetchJSON('/debug', {method: 'POST', body: JSON.stringify({op: 'step', strategy: 'jack'})})); return state.turn; })()")
+        assert bar.ev(f"{read_rec}.tomorrow.games") == 1, bar.ev(read_rec)
+        # Jumping back starts loop 2 of the same game: still 1 game.
+        bar.ev("(async () => { await tomorrowJump(); return tomorrow.loop; })()")
+        assert bar.ev("tomorrow.loop") == 2
+        bar.ev("(async () => { render(await fetchJSON('/debug', {method: 'POST', body: JSON.stringify({op: 'step', strategy: 'jack'})})); return state.turn; })()")
+        assert bar.ev(f"{read_rec}.tomorrow.games") == 1, bar.ev(read_rec)
+        # A brand-new game (new seed at turn 1) stays at 1 until played, then 2.
+        bar.ev("engine.seed = 9001, engine.turn = 1, engine.first = 1, engine.last = 1, engine.acted = 0, render(engineState()), true")
+        assert bar.ev(f"{read_rec}.tomorrow.games") == 1, bar.ev(read_rec)
+        bar.ev("(async () => { render(await fetchJSON('/debug', {method: 'POST', body: JSON.stringify({op: 'step', strategy: 'jack'})})); return state.turn; })()")
+        assert bar.ev(f"{read_rec}.tomorrow.games") == 2, bar.ev(read_rec)
+
+        # 2. Doctor Strange's CIVVIS: opening 2 worlds idle does not count
+        # (even if a spare hidden frame is prewarmed); branching records 1 set
+        # plus opening worlds + each branch + Autosearch candidate futures;
+        # a new session increments sets and adds its worlds to subsims.
+        more = [[f"s{rank}", 1000 - 10 * (rank - 2)] for rank in range(3, 8)]
+        bar.ev(f"localStorage.setItem('civvis-toy-strategies', {json.dumps(json.dumps(more))}), true")
+        bar.dev.call("Page.navigate", {"url": f"{address}?mode=strange"})
+        bar.until(f"{ready} && location.search === '?mode=strange' && state === null", "Doctor Strange for tracking check")
+        bar.ev("engine.scores = {1: 0}, strange.futures = false, render(engineState()), true")
+        bar.settled()
+        bar.until("debugSplit && debugSplit.shown && debugSplit.panes.a.turn === 1 && debugSplit.panes.b.turn === 1 && strangeIdle()",
+                  "Doctor Strange opening pair ready")
+        # Force a spare hidden frame to verify prewarmed frames are never counted.
+        bar.ev("strange.stillSince = performance.now() - STRANGE_SPARE_STILL_MS - 100, strangeSpare(), true")
+        rec = bar.ev(read_rec)
+        assert (rec["strange"]["sets"], rec["strange"]["subsims"]) == (0, 0), rec
+        # Branch Next Best creates world 3 (c): 1 set, 3 subsimulations (a, b, c).
+        bar.ev("document.querySelector('#strange-hud [data-strange=\"next1\"]').click(), true")
+        bar.until("strange.order.length === 3 && strangeIdle() && strange.order.every(l => debugSplit.panes[l].turn === 1)",
+                  "third world branched", seconds=60)
+        rec = bar.ev(read_rec)
+        assert (rec["strange"]["sets"], rec["strange"]["subsims"]) == (1, 3), rec
+        # Stepping +1 does not double-count the set or existing worlds.
+        bar.ev("strangeGoTo(2), true")
+        bar.until("strangeIdle() && strange.order.every(l => debugSplit.panes[l].turn === 2)", "stepped to turn 2", seconds=60)
+        rec = bar.ev(read_rec)
+        assert (rec["strange"]["sets"], rec["strange"]["subsims"]) == (1, 3), rec
+        # Another branch adds +1 subsimulation without incrementing sets.
+        bar.ev("document.querySelector('#strange-hud [data-strange=\"next1\"]').click(), true")
+        bar.until("strange.order.length === 4 && strangeIdle() && strange.order.every(l => debugSplit.panes[l].turn === 2)",
+                  "fourth world branched", seconds=60)
+        rec = bar.ev(read_rec)
+        assert (rec["strange"]["sets"], rec["strange"]["subsims"]) == (1, 4), rec
+        # An Autosearch candidate future adds +1 subsimulation inside the same set.
+        assert bar.ev("thoughtRecordStrangeSubsim()") is True
+        rec = bar.ev(read_rec)
+        assert (rec["strange"]["sets"], rec["strange"]["subsims"]) == (1, 5), rec
+        # A second Doctor Strange session stepping forward records set #2 (+2 opening worlds = 7).
+        bar.dev.call("Page.navigate", {"url": f"{address}?mode=strange"})
+        bar.until(f"{ready} && location.search === '?mode=strange' && state === null", "second Doctor Strange session")
+        bar.ev("engine.seed = 4242, engine.scores = {1: 0}, strange.futures = false, render(engineState()), true")
+        bar.settled()
+        bar.until("debugSplit && debugSplit.shown && debugSplit.panes.a.turn === 1 && debugSplit.panes.b.turn === 1 && strangeIdle()",
+                  "second Doctor Strange opening pair ready")
+        bar.ev("strangeGoTo(2), true")
+        bar.until("strangeIdle() && strange.order.every(l => debugSplit.panes[l].turn === 2)", "second session stepped", seconds=60)
+        rec = bar.ev(read_rec)
+        assert (rec["strange"]["sets"], rec["strange"]["subsims"]) == (2, 7), rec
+
+        # 3. CIVVIS: Moneyball: dealing on turn 1 does not count; picking counts
+        # once across multiple picks in the same game.
+        bar.ev("localStorage.setItem('civvis-toy-strategies', JSON.stringify([['holy', 1150], ['moonshot', 1100], ['siege', 990], ['tourist', 980]])), true")
+        bar.dev.call("Page.navigate", {"url": f"{address}?mode=moneyball"})
+        bar.until(f"{ready} && location.search === '?mode=moneyball' && state === null", "Moneyball for tracking check")
+        bar.ev("engine.limit = 60, render(engineState()), true")
+        played_out = "moneyball.dealt && moneyball.dealt.columns.every(column => column.seat && column.end && column.end.done)"
+        bar.until(played_out, "Moneyball first deal settled")
+        assert bar.ev(f"{read_rec}.moneyball.games") == 0, bar.ev(read_rec)
+        turn = bar.ev("state.turn")
+        bar.ev("document.querySelector('#mb-table thead th .mb-pick').click(), true")
+        bar.until(f"state.turn === {turn + 10} && moneyball.dealt && moneyball.dealt.turn === {turn + 10} && {played_out}",
+                  "Moneyball first pick finished")
+        assert bar.ev(f"{read_rec}.moneyball.games") == 1, bar.ev(read_rec)
+        bar.ev("document.querySelector('#mb-table thead th .mb-pick').click(), true")
+        bar.until(f"state.turn === {turn + 20} && moneyball.dealt && moneyball.dealt.turn === {turn + 20} && {played_out}",
+                  "Moneyball second pick finished")
+        rec = bar.ev(read_rec)
+        assert (rec["tomorrow"]["games"], rec["strange"]["sets"], rec["strange"]["subsims"], rec["moneyball"]["games"]) == (2, 2, 7, 1), rec
+    finally:
+        bar.ev("localStorage.removeItem('civvis-thought-exercises-v1'), localStorage.removeItem('civvis-toy-strategies'), localStorage.removeItem('civvis-moneyball-v1'), true")
+
+
 def main() -> int:
     here = pathlib.Path(__file__).resolve().parent
     stage = pathlib.Path(tempfile.mkdtemp(prefix="civvis-debugger-"))
@@ -6485,6 +6590,7 @@ def main() -> int:
               "makes as many as fit in the twelve.")
         check_edge_of_tomorrow(bar, f"http://127.0.0.1:{port}/")
         check_moneyball(bar, f"http://127.0.0.1:{port}/")
+        check_thought_exercises_tracking(bar, f"http://127.0.0.1:{port}/")
         check_three_fronts(bar, f"http://127.0.0.1:{port}/")
         check_at_worlds_end(bar, f"http://127.0.0.1:{port}/")
         print("CIVVIS: At World's End logs who has been seen going over the edge of a Möbius Strip world: off the east side "

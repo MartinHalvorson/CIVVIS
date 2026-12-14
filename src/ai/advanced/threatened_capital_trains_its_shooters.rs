@@ -108,15 +108,26 @@ impl AdvancedAi {
         pid: usize,
         capital: u32,
     ) -> Option<CapitalThreat> {
+        let mut visible = None;
+        Self::capital_threat_reading_with_vision(g, pid, capital, &mut visible)
+    }
+
+    pub(super) fn capital_threat_reading_with_vision(
+        g: &Game,
+        pid: usize,
+        capital: u32,
+        visible: &mut Option<std::sync::Arc<TileBits>>,
+    ) -> Option<CapitalThreat> {
         let home = g.cities[&capital].pos;
-        let visible = g.player_vision_frame(pid);
+        let max_dist = THREAT_ENGINE_TILES.max(THREAT_SOLDIER_TILES);
         let mut reading = CapitalThreat::default();
         for unit in g.units.values() {
-            if unit.owner == pid || unit.hp <= 0 {
+            if unit.owner == pid || unit.hp <= 0 || !Self::capital_threat_enemy(g, pid, unit.owner)
+            {
                 continue;
             }
             let distance = g.wdist(unit.pos, home);
-            if distance > THREAT_ENGINE_TILES.max(THREAT_SOLDIER_TILES) {
+            if distance > max_dist {
                 continue;
             }
             let spec = &g.rules.units[unit.kind];
@@ -132,11 +143,11 @@ impl AdvancedAi {
                 && !g.is_embarked(unit);
             let counted = (engine && distance <= THREAT_ENGINE_TILES)
                 || (soldier && distance <= THREAT_SOLDIER_TILES);
-            if !counted
-                || !Self::capital_threat_enemy(g, pid, unit.owner)
-                || !g.sees(&visible, unit.pos)
-                || !g.unit_visible_to(unit.id, pid)
-            {
+            if !counted {
+                continue;
+            }
+            let visible_ref = visible.get_or_insert_with(|| g.player_vision_frame(pid));
+            if !g.sees(visible_ref, unit.pos) || !g.unit_visible_to(unit.id, pid) {
                 continue;
             }
             if engine {
@@ -150,14 +161,25 @@ impl AdvancedAi {
 
     /// Remember the turn the watch last read, from the turn-start frame.
     /// No-op with the gene off.
+    #[cfg(test)]
     pub(super) fn remember_threatened_capital(&mut self, g: &Game, pid: usize) {
+        let mut visible = None;
+        self.remember_threatened_capital_with_vision(g, pid, &mut visible);
+    }
+
+    pub(super) fn remember_threatened_capital_with_vision(
+        &mut self,
+        g: &Game,
+        pid: usize,
+        visible: &mut Option<std::sync::Arc<TileBits>>,
+    ) {
         if !self.threatened_capital_trains_its_shooters || self.base.minor || self.base.barb {
             return;
         }
         let Some(capital) = Self::capital_watch_city(g, pid) else {
             return;
         };
-        if Self::capital_threat_reading(g, pid, capital).is_some() {
+        if Self::capital_threat_reading_with_vision(g, pid, capital, visible).is_some() {
             self.threatened_capital_seen = Some(g.turn);
         }
     }

@@ -331,9 +331,10 @@ class Copies(unittest.TestCase):
         for selector in selectors:
             for one in selector.split(","):
                 self.assertTrue(one.strip().startswith(".elo-table"), one)
-        # Each kind faintly its colour ("we can highlight dev blue, civvis
-        # gold, and firaxis red in the elo table. faint"), with a key.
-        for kind, ink in (("agent", "var(--gold) 14%"), ("level", "#e5534b 15%"), ("person", "var(--accent) 16%")):
+        # Each kind its colour ("we can highlight dev blue, civvis gold, and
+        # firaxis red in the elo table", with CIVVIS AI warmed to a richer
+        # goldish tint on 2026-12-13), with a key.
+        for kind, ink in (("agent", "#f0be40 24%"), ("level", "#e5534b 15%"), ("person", "var(--accent) 16%")):
             self.assertIn(f".elo-table tbody tr.is-{kind} {{ --elo-ink: color-mix(in srgb, {ink}, transparent); }}", RULES)
         self.assertIn(".elo-table tbody tr { height: 34px; background: var(--elo-ink, transparent); }", RULES)
         self.assertIn('<p class="elo-kinds"><span class="elo-kind is-agent">CIVVIS AI</span>'
@@ -672,6 +673,17 @@ class Drawn(unittest.TestCase):
         # the column's left edge, so their lengths compare.
         self.assertEqual(drawn["stars"], ["0", "4", "0", "0", "1", "0", "0", "3", "2", "6", "5", None])
         self.assertEqual(set(drawn["starts"]), {"left"})
+        # Gold, silver and bronze medals mark ranks 1, 2, 3; rank 4+ stays plain text.
+        medals = self.dev.evaluate("""[...document.querySelectorAll('.elo-table tbody tr')].map(row => {
+          const m = row.children[0].querySelector('.elo-medal');
+          return m ? [m.className, m.textContent, row.children[0].title] : null;
+        })""")
+        self.assertEqual(medals[:4], [
+            ["elo-medal is-gold", "1", "Gold medal"],
+            ["elo-medal is-silver", "2", "Silver medal"],
+            ["elo-medal is-bronze", "3", "Bronze medal"],
+            None,
+        ])
         # A player given no bonus says "(none)" there, fainter than the
         # stars and than its own name (operator 2026-12-13: "add a somewhat
         # faint (none) to the scale of cheating col for strategies that
@@ -899,7 +911,8 @@ class Drawn(unittest.TestCase):
             ["is-level", "5", "Firaxis AI Lv 4 Prince", none, "1000 base", "1000 base", dash, "1000 base"],
             ["is-agent", "", "SiegeTheDay Domination", none, dash, dash, dash, "1290 ±175"],
             ["is-agent", "", "JackOfAllTrades Balanced", none, dash, dash, dash, dash],
-            ["is-mod", "", "Real Strategy v2.3.1 Lv 4 Prince", none, dash, dash, dash, dash]])
+            ["is-mod", "", "Real Strategy v2.3.1 Lv 4 Prince", none, dash, dash, dash, dash],
+            ["is-mod", "", "RHAI v5.222 Beta Lv 4 Prince", none, dash, dash, dash, dash]])
         # A margin over 200 is white: the uncertain figures are the ones
         # marked (operator 2026-12-10: "we should highlight elo margins of
         # error over 200 games in white too"; 2026-12-13: "right now we
@@ -907,7 +920,7 @@ class Drawn(unittest.TestCase):
         # highlight the over"). Dev's ±280 and the mod's ±240 are;
         # MoonshotMaven's ±160 on 260 games, white until then, and the rest
         # at 200 or under stay grey.
-        self.assertEqual([[at for at, wide in enumerate(row) if wide] for row in read["wide"]], [[], [], [4], [4], [], [], [], []])
+        self.assertEqual([[at for at, wide in enumerate(row) if wide] for row in read["wide"]], [[], [], [4], [4], [], [], [], [], []])
         self.assertEqual([ink.split(" ")[0] for ink in read["inks"]], ["grey", "unsure"])
         self.assertIn("unsure rgb(255, 255, 255)", read["inks"])
         self.assertIn("CIVVIS AI strategy · Scale of Cheating 0: plays with no bonus", read["titles"][0][1])
@@ -915,7 +928,25 @@ class Drawn(unittest.TestCase):
         # (operator 2026-12-13: "add a somewhat faint (none) to the scale of
         # cheating col for strategies that don't cheat"), and says so in a
         # number to a reader who is read the page.
-        self.assertEqual(read["stars"], ["0"] * 8)
+        self.assertEqual(read["stars"], ["0"] * 9)
+        # Gold, silver and bronze medals mark ranks 1, 2, 3 on the scoreboard,
+        # and CIVVIS AI rows carry a noticeably goldish tint and warm gold name.
+        medals = self.dev.evaluate("""[...document.querySelectorAll('.fair-elo tbody tr')].map(row => {
+          const m = row.cells[0].querySelector('.fair-elo-medal');
+          return m ? [m.className, m.textContent, row.cells[0].title] : null;
+        })""")
+        self.assertEqual(medals[:4], [
+            ["fair-elo-medal is-gold", "1", "Gold medal"],
+            ["fair-elo-medal is-silver", "2", "Silver medal"],
+            ["fair-elo-medal is-bronze", "3", "Bronze medal"],
+            None,
+        ])
+        agent_style = self.dev.evaluate("""(() => {
+          const row = document.querySelector('.fair-elo tbody tr.is-agent');
+          return [getComputedStyle(row.cells[3]).backgroundColor, getComputedStyle(row.cells[1]).color];
+        })()""")
+        self.assertEqual(agent_style[1], "rgb(246, 220, 138)")
+        self.assertNotIn(agent_style[0], ("rgba(0, 0, 0, 0)", "transparent"))
         self.assertEqual(len(read["none"]), 1)
         said, ink = read["none"][0].split(" ", 1)
         self.assertEqual(said, none)
@@ -925,6 +956,7 @@ class Drawn(unittest.TestCase):
                                                "won 20 of 260 official games in the last 30 days")
         self.assertEqual(read["titles"][4][4], "Firaxis AI, Lv 4 Prince · 6P Continents, Diplomatic victory off: the baseline, held at 1000. "
                                                "Our seats won 10 of 10 official games against it in the last 30 days")
+        self.assertIn('? "placed from " + count(x.wins) + " of " + count(x.games) + " official games in other setups against these rivals"', FAIR_SCRIPT)
         self.assertIn("no official game leads to Lv 4 Prince yet", read["titles"][0][5])
         self.assertEqual(read["headTitles"][0], "6P Continents, every victory on: 100 official games in the last 30 days. Rank by this column")
         self.assertEqual(read["sub"], "From official games in Civilization VI against the Firaxis AI alone, single player and hot seat (270 in "
@@ -973,7 +1005,7 @@ class Drawn(unittest.TestCase):
         # "(none)".
         self.assertEqual(both["stars"][:5], ["2", "4", "0", "0", "4"])
         self.assertEqual([row[3] for row in both["rows"]], ["★" * int(said) or none for said in both["stars"]])
-        self.assertEqual(len(both["rows"]), 8 + 4 + 1 + 4 + 4)
+        self.assertEqual(len(both["rows"]), 9 + 4 + 1 + 4 + 4 + 4)
         self.assertIn("Scale of Cheating 2: plays with 2 steps of the AI bonuses Civilization VI hands its own AI over Prince",
                       both["titles"][0][1])
         # Non-cheating unchecked: the cheating alone, still ranked by the
@@ -1023,12 +1055,13 @@ class Drawn(unittest.TestCase):
             ["is-agent", "", "SiegeTheDay Domination", none, dash, dash, dash, dash],
             ["is-person", "", "Dev", none, dash, dash, dash, dash],
             ["is-mod", "", "Real Strategy v2.3.1 Lv 4 Prince", none, dash, dash, dash, dash],
-            ["is-mod", "", "RHAI v3.2.8 Lv 4 Prince", none, dash, dash, dash, dash]])
+            ["is-mod", "", "RHAI v3.2.8 Lv 4 Prince", none, dash, dash, dash, dash],
+            ["is-mod", "", "RHAI v5.222 Beta Lv 4 Prince", none, dash, dash, dash, dash]])
         # The same rows as Firaxis play, in its own order.
         self.assertEqual(sorted(row[2] for row in read["rows"]), sorted(row[2] for row in firaxis["rows"]))
         # Every self-play margin is ±30 or under, on 400 tables: none is
         # over 200, so none is white.
-        self.assertEqual([[at for at, wide in enumerate(row) if wide] for row in read["wide"]], [[]] * 8)
+        self.assertEqual([[at for at, wide in enumerate(row) if wide] for row in read["wide"]], [[]] * 9)
         self.assertEqual(read["titles"][0][3], "HolyRoller · 6P Continents, every victory on, CIVVIS self-play: 1920 ±30 "
                                                "(95% interval 1890–1950); won 250 of 400 self-play tables")
         self.assertEqual(read["titles"][0][5], "HolyRoller · 6P Continents, Diplomatic and Religious victories off, CIVVIS self-play: 1837 "
@@ -1059,7 +1092,7 @@ class Drawn(unittest.TestCase):
         self.dev.evaluate("document.querySelector('[data-fair-check=cheat]').click()")
         cheating = self.dev.evaluate(self.FAIR_READ)
         self.assertEqual((cheating["title"], cheating["scale"]), ("ELO Leaderboard: Civ 6 AI", "CIVVIS self-play · non-cheating and cheating"))
-        self.assertEqual(len(cheating["rows"]), 8 + 4 + 1 + 4 + 4)
+        self.assertEqual(len(cheating["rows"]), 9 + 4 + 1 + 4 + 4 + 4)
         self.dev.evaluate("document.querySelector('[data-fair-check=cheat]').click()")
         # A column with nothing rated in the play switched to gives the
         # ranking to the one the page opens on: the duel is Firaxis play's alone.
@@ -1192,9 +1225,9 @@ class Drawn(unittest.TestCase):
         for at, when in enumerate(("as it opens", "after the presses")):
             self.assertEqual({key: tournaments[at][key] for key in same}, {key: home[at][key] for key in same}, when)
             self.assertFalse(tournaments[at]["hidden"], when)
-        self.assertEqual((home[0]["sorted"], home[0]["title"], len(home[0]["rows"])), (["continents6_no_diplo"], "ELO Leaderboard: Civ 6 no-cheat AI", 8))
+        self.assertEqual((home[0]["sorted"], home[0]["title"], len(home[0]["rows"])), (["continents6_no_diplo"], "ELO Leaderboard: Civ 6 no-cheat AI", 9))
         self.assertEqual((home[1]["sorted"], home[1]["title"], home[1]["play"], len(home[1]["rows"])),
-                         (["continents6"], "ELO Leaderboard: Civ 6 AI", ["self"], 8 + 4 + 1 + 4 + 4 + 1))
+                         (["continents6"], "ELO Leaderboard: Civ 6 AI", ["self"], 9 + 4 + 1 + 4 + 4 + 4 + 1))
         self.assertEqual((home[0]["named"], tournaments[0]["named"]), ("home-elo-title", "tour-elo-title"))
         self.assertEqual(self.dev.console, [])
 
@@ -1252,6 +1285,36 @@ class Drawn(unittest.TestCase):
         self.assertEqual((fitted, page_fits), (False, True))
         self.assertLess(head, 40)
         self.assertLess(card, 600)
+
+    def test_the_active_sort_column_stands_in_focus_with_larger_bolder_figures(self):
+        # The column the scoreboard is ranked by stands out with ~50% larger,
+        # bolder hero numerals inside its accent spotlight lane, and switching
+        # the sort column moves that focus cleanly without overflowing the card.
+        read = """(() => {
+          const sorted = document.querySelector('.fair-elo-table tbody td.is-sorted.is-value');
+          const other = document.querySelector('.fair-elo-table tbody td.is-value:not(.is-sorted)');
+          const head = document.querySelector('.fair-elo-table thead th[aria-sort]');
+          const pane = document.querySelector('.fair-elo-scroll');
+          return {
+            col: head ? head.dataset.fairCol : null,
+            sortedSize: parseFloat(getComputedStyle(sorted).fontSize),
+            sortedWeight: Number(getComputedStyle(sorted).fontWeight),
+            otherSize: parseFloat(getComputedStyle(other).fontSize),
+            otherWeight: Number(getComputedStyle(other).fontWeight),
+            headWeight: Number(getComputedStyle(head.querySelector('b')).fontWeight),
+            fits: pane.scrollWidth <= pane.clientWidth,
+          }; })()"""
+        self.scored("full", 1280, "home")
+        for col in ("continents6_no_diplo", "continents6", "pangaea2_domination"):
+            if col != "continents6_no_diplo":
+                self.dev.evaluate(f"document.querySelector('[data-fair-col={col}] button').click()")
+            seen = self.dev.evaluate(read)
+            self.assertEqual(seen["col"], col)
+            self.assertGreaterEqual(seen["sortedSize"] / seen["otherSize"], 1.45, seen)
+            self.assertGreater(seen["sortedWeight"], seen["otherWeight"], seen)
+            self.assertGreaterEqual(seen["headWeight"], 800, seen)
+            self.assertTrue(seen["fits"], seen)
+        self.assertEqual(self.dev.console, [])
 
     def test_on_a_phone_the_columns_scroll_under_the_players_names(self):
         # The table is wider than a phone: it scrolls sideways inside its
