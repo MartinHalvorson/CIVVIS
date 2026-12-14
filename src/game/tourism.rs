@@ -318,18 +318,18 @@ impl Game {
     ) -> BTreeMap<u32, BTreeMap<String, usize>> {
         let slots = self.great_work_slots(pid);
         let mut housed = BTreeMap::<u32, BTreeMap<String, usize>>::new();
-        let mut available = BTreeMap::<String, usize>::new();
-        for (kind, counter) in GREAT_WORK_COUNTERS {
+        // Every named work has one counter. Keep the names borrowed until
+        // something is actually placed in a city.
+        let mut available = GREAT_WORK_COUNTERS.map(|(kind, counter)| {
             let count = self.players[pid]
                 .counters
                 .get(counter)
                 .copied()
                 .unwrap_or(0)
                 .max(0) as usize;
-            available.insert(kind.to_string(), count);
-        }
-        let named_total = available.values().sum::<usize>();
-        if named_total == 0 {
+            (kind, count)
+        });
+        if available.iter().all(|&(_, count)| count == 0) {
             // Pre-named-Great-Person saves represented each generic Artist as
             // three works that matched the slots available at the time.
             let legacy = self.players[pid]
@@ -406,8 +406,14 @@ impl Game {
                 return housed;
             }
         }
+        let mut unlisted = None;
         if let Some((kind, count)) = extra {
-            *available.entry(kind.to_string()).or_insert(0) += count;
+            if let Some((_, have)) = available.iter_mut().find(|(k, _)| *k == kind) {
+                *have += count;
+            } else {
+                // A custom work still competes for universal slots.
+                unlisted = extra;
+            }
         }
 
         // ★★ EACH SLOT PRICED ONCE, NOT AT BOTH ENDS OF EVERY COMPARISON.
@@ -426,7 +432,8 @@ impl Game {
         // (`housed` and `used` are keyed, so the order they are filled in is
         // not visible).
         let mut used = vec![false; slots.len()];
-        let mut multiplier = vec![0.0; slots.len()];
+        let mut multiplier = Vec::new();
+        let mut candidates = Vec::new();
         let compatible = |work: &str, slot: &str| {
             work == slot
                 || (matches!(work, "art" | "religious_art")
@@ -440,17 +447,21 @@ impl Game {
             "artifact",
             "writing",
         ] {
-            let count = available.get(work).copied().unwrap_or(0);
-            if count == 0 {
+            let Some((_, count)) = available.iter_mut().find(|(kind, _)| *kind == work) else {
+                continue;
+            };
+            if *count == 0 {
                 continue;
             }
-            let mut candidates: Vec<usize> = slots
-                .iter()
-                .enumerate()
-                .filter(|(index, (_, slot))| !used[*index] && compatible(work, slot))
-                .map(|(index, _)| index)
-                .collect();
-            if candidates.len() > count {
+            candidates.extend(
+                slots
+                    .iter()
+                    .enumerate()
+                    .filter(|(index, (_, slot))| !used[*index] && compatible(work, slot))
+                    .map(|(index, _)| index),
+            );
+            if candidates.len() > *count {
+                multiplier.resize(slots.len(), 0.0);
                 for &index in &candidates {
                     multiplier[index] =
                         self.great_work_local_multiplier(&self.cities[&slots[index].0], work);
@@ -463,17 +474,38 @@ impl Game {
                         .then_with(|| left.cmp(right))
                 });
             }
-            for index in candidates.into_iter().take(count) {
+            for index in candidates.drain(..).take(*count) {
                 used[index] = true;
                 *housed
                     .entry(slots[index].0)
                     .or_default()
                     .entry(work.to_string())
                     .or_insert(0) += 1;
-                *available.get_mut(work).unwrap() -= 1;
+                *count -= 1;
             }
         }
 
+        struct Remaining<'a> {
+            kind: &'a str,
+            count: usize,
+            tourism: Option<f64>,
+        }
+        let mut live = Vec::new();
+        for (kind, count) in available.into_iter().chain(unlisted) {
+            if count > 0 {
+                live.push(Remaining {
+                    kind,
+                    count,
+                    tourism: None,
+                });
+            }
+        }
+        if live.is_empty() {
+            return housed;
+        }
+        // Retain the ordered map's comparison order even if a custom
+        // multiplier makes two values incomparable.
+        live.sort_unstable_by_key_shared(|work| work.kind);
         let mut any_slots: Vec<usize> = slots
             .iter()
             .enumerate()
@@ -481,50 +513,44 @@ impl Game {
             .map(|(index, _)| index)
             .collect();
         any_slots.sort_by_key_shared(|index| (slots[*index].0, *index));
-        let mut kind_tourism: Vec<(String, f64)> = Vec::new();
         for index in any_slots {
             let city = &self.cities[&slots[index].0];
-            let best = {
-                let live: Vec<&String> = available
-                    .iter()
-                    .filter(|(_, count)| **count > 0)
-                    .map(|(kind, _)| kind)
-                    .collect();
-                match live.as_slice() {
-                    [] => None,
-                    // One kind left: `max_by` hands it back without comparing.
-                    [only] => Some((*only).clone()),
-                    _ => live
-                        .iter()
-                        .map(|kind| {
-                            let tourism =
-                                match kind_tourism.iter().find(|(known, _)| known == *kind) {
-                                    Some((_, tourism)) => *tourism,
-                                    None => {
-                                        let tourism = self.great_work_tourism(pid, kind);
-                                        kind_tourism.push(((*kind).clone(), tourism));
-                                        tourism
-                                    }
-                                };
+            let best = match live.len() {
+                0 => break,
+                1 => 0,
+                _ => {
+                    live.iter_mut()
+                        .enumerate()
+                        .map(|(i, work)| {
+                            let kind = work.kind;
+                            let tourism = *work
+                                .tourism
+                                .get_or_insert_with(|| self.great_work_tourism(pid, kind));
                             (
-                                *kind,
+                                i,
+                                kind,
                                 tourism * self.great_work_local_multiplier(city, kind),
                             )
                         })
-                        .collect::<Vec<_>>()
-                        .into_iter()
-                        .max_by(|(left, left_value), (right, right_value)| {
-                            left_value
-                                .partial_cmp(right_value)
+                        .max_by(|(_, left, a), (_, right, b)| {
+                            a.partial_cmp(b)
                                 .unwrap_or(std::cmp::Ordering::Equal)
                                 .then_with(|| right.cmp(left))
                         })
-                        .map(|(kind, _)| kind.clone()),
+                        .unwrap()
+                        .0
                 }
             };
-            let Some(kind) = best else { break };
-            *available.get_mut(&kind).unwrap() -= 1;
-            *housed.entry(city.id).or_default().entry(kind).or_insert(0) += 1;
+            let work = &mut live[best];
+            *housed
+                .entry(city.id)
+                .or_default()
+                .entry(work.kind.to_owned())
+                .or_insert(0) += 1;
+            work.count -= 1;
+            if work.count == 0 {
+                live.remove(best);
+            }
         }
         housed
     }
