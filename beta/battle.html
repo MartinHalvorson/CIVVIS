@@ -688,12 +688,16 @@
             <div><p class="bt-kicker">Step 2 · CIVVIS</p><h3>Download CIVVIS</h3></div>
             <svg class="bt-art" viewBox="0 0 48 48" aria-hidden="true"><path d="M24 6v24M14 21l10 10 10-10M8 33v7h32v-7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
           </div>
+          <p class="bt-lead">Paste this into PowerShell. It installs <code>CIVVIS.exe</code> and opens it, with no browser warning.</p>
+          <div class="bt-code">
+            <pre id="bt-win-line">$d="$env:LOCALAPPDATA\CIVVIS"; $z="$env:TEMP\civvis.zip"; Invoke-WebRequest "https://civvis.ai/github/releases/download/hotseat/civvis-hotseat-windows-x86_64.zip" -OutFile $z; Remove-Item "$d\civvis-hotseat" -Recurse -Force -EA 0; Expand-Archive $z $d -Force; Remove-Item $z; Start-Process "$d\civvis-hotseat\CIVVIS.exe"</pre>
+            <button type="button" class="bt-copy" data-copy="bt-win-line">Copy</button>
+          </div>
           <div class="bt-actions">
-            <a class="bt-btn is-battle" href="https://civvis.ai/github/releases/download/hotseat/civvis-hotseat-windows-x86_64.zip">Download for Windows <small>zip</small></a>
+            <a class="bt-btn is-battle" href="https://civvis.ai/github/releases/download/hotseat/civvis-hotseat-windows-x86_64.zip">Or download for Windows <small>zip</small></a>
           </div>
           <ul class="bt-list">
-            <li>Unzip it and open <code>CIVVIS.exe</code> in the <code>civvis-hotseat</code> folder.</li>
-            <li>Windows warns the first time (it isn&#8217;t signed yet): <span class="bt-ui">More info</span>, then <span class="bt-ui">Run anyway</span>.</li>
+            <li>With the zip: unzip it and open <code>CIVVIS.exe</code> in the <code>civvis-hotseat</code> folder. Windows warns the first time (it isn&#8217;t signed yet): <span class="bt-ui">More info</span>, then <span class="bt-ui">Run anyway</span>.</li>
           </ul>
           <p class="bt-meta"><span class="bt-chip is-warn">Untested</span> Built and self-checked, not yet played with Civ 6. <a href="https://civvis.ai/github/issues" target="_blank" rel="noopener">Tell us how it went</a>.</p>
         </li>
@@ -705,6 +709,7 @@
           </div>
           <p>In the CIVVIS window, with Civ 6 closed. Civ 6 opens and sets the game up by itself. Nothing else to press.</p>
           <ul class="bt-list">
+            <li>Pick your <b>Leader / Civ</b>, <b>Difficulty</b>, <b>Game speed</b>, <b>Map</b>, and <b>Map size</b> right in the CIVVIS window, with the <b>7 standard UI mods</b> on by default and optional <b>Better Balanced Starts (BBS)</b>.</li>
             <li>A quick game is our single-player game: 6 players on a Small Continents map at Online speed, every row at Deity, no game modes, with a random leader for you. Each CIVVIS seat plays with the bonuses Civ 6 gives its own AI at Deity.</li>
             <li>Your first turn comes up in about a minute. You are the first player; the players named CIVVIS are the agents.</li>
             <li>CIVVIS adds its mod to Civ 6 itself: no Steam Workshop step. <span class="bt-ui">Remove CIVVIS from Civ VI</span> takes it out.</li>
@@ -737,7 +742,7 @@
           </div>
           <p class="bt-lead">Paste this into Terminal. It puts <code>CIVVIS.app</code> in Applications and opens it, with no security stop.</p>
           <div class="bt-code">
-            <pre id="bt-mac-line">curl -L https://civvis.ai/github/releases/download/hotseat/civvis-hotseat-macos-arm64.zip -o /tmp/civvis.zip &amp;&amp; unzip -oq /tmp/civvis.zip -d /Applications &amp;&amp; open /Applications/CIVVIS.app</pre>
+            <pre id="bt-mac-line">curl -fSL https://civvis.ai/github/releases/download/hotseat/civvis-hotseat-macos-arm64.zip -o /tmp/civvis.zip &amp;&amp; rm -rf /Applications/CIVVIS.app &amp;&amp; ditto -xk /tmp/civvis.zip /Applications &amp;&amp; rm -f /tmp/civvis.zip &amp;&amp; open -n /Applications/CIVVIS.app</pre>
             <button type="button" class="bt-copy" data-copy="bt-mac-line">Copy</button>
           </div>
           <div class="bt-actions">
@@ -756,6 +761,7 @@
           </div>
           <p>In the CIVVIS window, with Civ 6 closed. Civ 6 opens and sets the game up by itself. Nothing else to press.</p>
           <ul class="bt-list">
+            <li>Pick your <b>Leader / Civ</b>, <b>Difficulty</b>, <b>Game speed</b>, <b>Map</b>, and <b>Map size</b> right in the CIVVIS window, with the <b>7 standard UI mods</b> on by default and optional <b>Better Balanced Starts (BBS)</b>.</li>
             <li>A quick game is our single-player game: 6 players on a Small Continents map at Online speed, every row at Deity, no game modes, with a random leader for you. Each CIVVIS seat plays with the bonuses Civ 6 gives its own AI at Deity.</li>
             <li>Your first turn comes up in about a minute. You are the first player; the players named CIVVIS are the agents.</li>
             <li>CIVVIS adds its mod to Civ 6 itself: no Steam Workshop step. <span class="bt-ui">Remove CIVVIS from Civ VI</span> takes it out.</li>
@@ -780,6 +786,7 @@
         <li>Needs: Steam (not Epic) on an Apple silicon Mac or 64-bit Windows. No Intel Mac version.</li>
         <li>Linux: CIVVIS itself runs there (civvis.ai in a browser, or the engine built from source), and Civ 6 has a Linux version on Steam, but the CIVVIS download that plays inside Civ 6 is Mac and Windows only for now.</li>
         <li>Opponents: pick above <span class="bt-ui">Play</span>. <span class="bt-ui">The all-rounder in every seat</span>, <span class="bt-ui">The highest rated agent in every seat</span>, <span class="bt-ui">A mix of specialists</span> (religion, culture, science, conquest), or <span class="bt-ui">Choose each seat</span>, where a seat can also go to Civ 6&#8217;s own AI.</li>
+        <li>Mods: <b>Standard UI mods (7)</b> (Quick Deals, Detailed Map Tacks, Extended Policy Cards, Better Report Screen, Better Trade Screen, Better Builder Charges Tracking, Sukritact&#8217;s Simple UI Adjustments) are on by default, and <b>Better Balanced Starts (BBS)</b> is an optional toggle. CIVVIS fetches any missing ones through your running Steam client without subscribing your account, skips mods you already subscribe to, and cleans up its copies when stopped.</li>
         <li>If Civ 6 stays on its main menu: <b>Multiplayer → Hot Seat</b>, set a player to <b>Human</b> for each seat CIVVIS should play, then <span class="bt-ui">Confirm Settings</span> and <span class="bt-ui">Start Game</span>.</li>
         <li>While the mod is in, your Civ 6 mod groups are back at their defaults, and a UI mod that replaces the same screens won&#8217;t load.</li>
         <li>From source (Apple&#8217;s Command Line Tools and <a href="https://rustup.rs" target="_blank" rel="noopener">Rust</a>): <code>git clone --depth 1 https://civvis.ai/github</code>, then in that folder <code>cargo build --release --locked --bin civvis_orders</code> and <code>python3 tools/civ6_hotseat.py --manual-lobby --front-lobby --quick-game</code>. Start Civ 6 and the game sets itself up. Ctrl-C stops CIVVIS.</li>
