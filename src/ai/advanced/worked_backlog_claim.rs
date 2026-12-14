@@ -304,5 +304,15 @@ mod tests {
         let p = plan(&stock, &off);
         stock.claim_idle_queue_for_worked_backlog(&mut off, 0, &p);
         assert_eq!(builders_alive(&off), 0, "off: no purchase");
+        // `besieged-capital-holds-the-chest`: the capital's siege holds the
+        // purchase (civvis-t12-20261213T083022Z t176 bought a Builder into a
+        // capital at 20 of 200 health through this buyer).
+        let mut besieged = game.clone();
+        besieged.players[0].gold = price + reserve + 1.0;
+        let mut held = armed();
+        held.base.civil_purchases_held = true;
+        let p = plan(&held, &besieged);
+        held.claim_idle_queue_for_worked_backlog(&mut besieged, 0, &p);
+        assert_eq!(builders_alive(&besieged), 0, "besieged: no purchase");
     }
 }

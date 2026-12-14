@@ -5637,6 +5637,13 @@ pub const GENES: &[Gene] = &[
     // nine times to t248); the two of the won six-player game came at 3.0 and
     // 1.7. See `advanced/air_surge_needs_the_edge.rs`.
     Gene { tag: "air-surge-needs-the-edge", field: "air_surge_needs_the_edge", kind: Kind::OptIn, enable: AdvancedAi::enable_air_surge_needs_the_edge, disable: AdvancedAi::disable_air_surge_needs_the_edge },
+    // `besieged-capital-holds-the-chest`: while our original capital stands
+    // besieged, no Builder, Trader, Settler, building or tile is bought; the
+    // Gold is kept for the war. 14 live capital falls of 12-12..13 bought no
+    // defender in their last eight turns and about 20 civil items, 9 of them
+    // Builders and Traders bought into the besieged capital. See
+    // `advanced/besieged_capital_holds_the_chest.rs`.
+    Gene { tag: "besieged-capital-holds-the-chest", field: "besieged_capital_holds_the_chest", kind: Kind::OptIn, enable: AdvancedAi::enable_besieged_capital_holds_the_chest, disable: AdvancedAi::disable_besieged_capital_holds_the_chest },
     // ---- append: c-d ------------------------------------------------
     // `diplo-wonder-takes-skyscrapers`: while a city builds a wonder worth
     // Diplomatic Victory points, Skyscrapers leads the strategic policy pass.
