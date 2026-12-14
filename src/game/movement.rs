@@ -298,29 +298,29 @@ impl Game {
                 && (crosses_without_research
                     || self.embarkation_from_research(unit.owner, &unit.kind)),
             ocean,
-            mountain: (unit.kind == "builder"
+            mountain: (unit.kind == crate::name!("builder")
                 && !self.observed_builders_avoid_mountains
                 && self.unlocked(
                     unit.owner,
-                    &self.rules.improvements["ski_resort"].tech,
-                    &self.rules.improvements["ski_resort"].civic,
+                    &self.rules.improvements[crate::name!("ski_resort")].tech,
+                    &self.rules.improvements[crate::name!("ski_resort")].civic,
                 ))
                 // Qhapaq Nan is built by a Builder *on* a mountain. The
                 // ordinary mountain passage comes from the finished route,
                 // but an Incan Builder must be able to reach the first site
                 // when Foreign Trade unlocks it.
-                || (unit.kind == "builder"
+                || (unit.kind == crate::name!("builder")
                     && self.players[unit.owner].civ == "Inca"
                     && self.unlocked(
                         unit.owner,
-                        &self.rules.improvements["qhapaq_nan"].tech,
-                        &self.rules.improvements["qhapaq_nan"].civic,
+                        &self.rules.improvements[crate::name!("qhapaq_nan")].tech,
+                        &self.rules.improvements[crate::name!("qhapaq_nan")].civic,
                     ))
-                || (unit.kind == "military_engineer"
+                || (unit.kind == crate::name!("military_engineer")
                     && self.unlocked(
                         unit.owner,
-                        &self.rules.improvements["mountain_tunnel"].tech,
-                        &self.rules.improvements["mountain_tunnel"].civic,
+                        &self.rules.improvements[crate::name!("mountain_tunnel")].tech,
+                        &self.rules.improvements[crate::name!("mountain_tunnel")].civic,
                     )),
         }
     }
@@ -343,10 +343,15 @@ impl Game {
         // beyond it is reached from no land tile, so no ship can plan toward
         // it, and the empire's naval eye has nowhere to look. See
         // `mirror::grow_frontier`.
-        if self.rules.is_unknown(tile) {
+        let terrain = &self.rules.terrains[tile.terrain];
+        if terrain.unknown {
             return tile.assumed_traversable || (class.sea && tile.assumed_navigable);
         }
-        if !self.rules.is_passable(tile) && !(tile.terrain == "mountain" && class.mountain) {
+        let passable = terrain.passable
+            && tile
+                .feature
+                .is_none_or(|feature| !self.rules.features[feature].impassable);
+        if !passable && !(tile.terrain == crate::name!("mountain") && class.mountain) {
             // Passage matters only when terrain would otherwise block the
             // mover. Ordinary improved tiles need no table lookup or Arc clone.
             let improvement_passage = !tile.pillaged
@@ -360,8 +365,8 @@ impl Game {
                 return false;
             }
         }
-        let water = self.rules.is_water(tile);
-        if water && tile.terrain == "ocean" && !class.ocean {
+        let water = terrain.water;
+        if water && tile.terrain == crate::name!("ocean") && !class.ocean {
             return false;
         }
         if class.sea {
@@ -378,16 +383,15 @@ impl Game {
                             .unwrap_or(0.0)
                             > 0.0
                     }))
-                || tile.wonder.as_deref().is_some_and(|wonder| {
+                || tile.wonder.is_some_and(|wonder| {
                     self.rules.wonders[wonder]
                         .effects
-                        .get("naval_passage")
-                        .copied()
+                        .get_name(crate::name!("naval_passage"))
                         .unwrap_or(0.0)
                         > 0.0
                 })
         } else {
-            !water || tile.wonder.as_deref() == Some("golden_gate_bridge") || class.embark
+            !water || tile.wonder == Some(crate::name!("golden_gate_bridge")) || class.embark
         }
     }
 

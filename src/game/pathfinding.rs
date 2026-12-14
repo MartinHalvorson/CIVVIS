@@ -622,12 +622,29 @@ impl Game {
         if legal.is_empty() {
             return None;
         }
+        // Any legal neighbour already in `goals` has distance 0 and wins the
+        // `min_by_key` tiebreak in `legal` order without flooding a reverse field.
+        if let Some(&immediate) = legal
+            .iter()
+            .find(|&&index| goals.contains(&map_tiles[index].pos))
+        {
+            return Some(map_tiles[immediate].pos);
+        }
         let distance = self.reverse_goal_distance(uid, goals, &zones, |steps| {
             legal.iter().any(|&index| steps[index] != i32::MAX)
         })?;
         // min_by_key takes the first equal minimum, just like forward BFS.
         let &best = legal.iter().min_by_key(|&&index| distance[index])?;
         (distance[best] != i32::MAX).then_some(map_tiles[best].pos)
+    }
+
+    /// First legal step toward the nearest tile satisfying `is_goal`, using
+    /// forward BFS in `neighbor_indices` order without building a full-map goal set.
+    pub(crate) fn route_step_to_predicate<F>(&self, uid: u32, is_goal: F) -> Option<Pos>
+    where
+        F: Fn(Pos) -> bool,
+    {
+        self.first_route_step(uid, is_goal)
     }
 
     pub(super) fn first_route_step<F>(&self, uid: u32, is_goal: F) -> Option<Pos>

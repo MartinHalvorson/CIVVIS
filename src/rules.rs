@@ -3581,6 +3581,7 @@ impl Rules {
         );
     }
 
+    #[inline]
     pub fn is_water(&self, t: &Tile) -> bool {
         self.terrains[t.terrain].water
     }
@@ -3595,12 +3596,14 @@ impl Rules {
             .is_some_and(|feature| self.features[feature].volcano)
     }
 
+    #[inline]
     pub fn is_unknown(&self, t: &Tile) -> bool {
         self.terrains[t.terrain].unknown
     }
 
+    #[inline]
     pub fn is_passable(&self, t: &Tile) -> bool {
-        if let Some(f) = &t.feature {
+        if let Some(f) = t.feature {
             if self.features[f].impassable {
                 return false;
             }
@@ -3613,6 +3616,7 @@ impl Rules {
         }
     }
 
+    #[inline]
     pub fn move_cost(&self, t: &Tile) -> f64 {
         // Civ 6 movement is additive: terrain cost, +1 for Hills (the
         // database ships Hills as separate terrain rows costing 2), plus the
