@@ -144,6 +144,15 @@
      `?fx=full` keeps the effects. */
   html.lean-fx body::after { display: none; }
   html.lean-fx *, html.lean-fx *::before, html.lean-fx *::after { backdrop-filter: none !important; }
+  /* Continuous chrome animations and per-turn HUD transitions also force style
+     recalculation and layout passes on every frame (even while paused for the
+     spin button's 36 s meridian animation, and across every slow turn on the
+     turn gauge once turns fall below `turns-quick`'s 675 ms threshold). Lean
+     pages keep the static meridian icon and step the gauge and leader cells. */
+  html.lean-fx #spin[aria-pressed="true"]:not(:disabled) #spin-globe::after,
+  html.lean-fx .notice.blocking { animation: none; }
+  html.lean-fx .turn-gauge,
+  html.lean-fx #playerhud .ribbon-stat { transition: none; }
   /* A supervised restart crosses a process boundary, so the old page and its
      replacement both show this same veil until the replacement has painted
      one complete world frame. Ordinary page loads render the interface

@@ -1099,3 +1099,41 @@ laptop's four slow cores run the same loop 4 to 8 times slower than its
 four fast ones. And the page's own memory is what starves the laptop: with
 the game open the graphics process held 760-950 MB and the page's process
 395-490 MB, against 149 and 116 MB with a blank page in the same window.
+
+## Lean pages still ran chrome animations every frame (2026-12-14)
+
+On the 4 GB Snapdragon laptop (`win-arm-4gb`, Edge at 1.25 DPR, native
+resolution, lean mode), a 4 s Chrome trace of play showed 149 layouts and 238
+style recalculations, with `StyleRecalcInvalidationTracking: Animation ::after`
+firing on every animation frame (133 times in 132 frames). `document.getAnimations()`
+named three continuous or per-turn CSS animations still running on lean pages:
+
+- `#spin[aria-pressed="true"]:not(:disabled) #spin-globe::after` (`spinMeridian`,
+  an infinite 36 s transform animation on the 14 px spin button icon) ran on every
+  frame even when paused;
+- `.turn-gauge` (`transition: --rise .45s ease-out`) ran on every turn whenever
+  turns arrived slower than `turns-quick`'s 675 ms threshold, restyling the gauge
+  and its scale across 15+ frames per turn;
+- `#playerhud .ribbon-stat` (`transition: background .12s ease`) animated leader
+  highlights across multiple frames on each turn.
+
+**The change** (`web/index.html`, under `html.lean-fx`): stop the spin button's
+meridian animation and blocking-notice pulse (`animation: none`), and step the
+turn gauge and standings stat cells (`transition: none`).
+
+Measured on `win-arm-4gb` against `/test/?game=1734432665` (cached locally,
+unminified `web/` sources on both arms, default native resolution at 1.25 DPR,
+two interleaved pairs `A1, B1, A2, B2`, turns 55-75, 177-180 units, 49-52 cities):
+
+| metric (2 interleaved pairs) | baseline (`A1, A2`) | lean animations off (`B1, B2`) |
+|---|---|---|
+| active CSS animations (`getAnimations()`) | 6 running | 0 running |
+| play `RecalcStyleDuration` (ms/s) | 58.9, 51.5 | 38.9, 36.1 (-32%) |
+| play `TaskDuration` (ms/s) | 636.7, 621.0 | 573.8, 581.0 (-8%) |
+| play frame rate (fps) | 31.4, 36.5 | 36.0, 38.7 |
+| play 95th-percentile frame interval (ms) | 83.4, 66.7 | 66.7, 50.1 |
+| play GPU process time per frame (ms) | 33.96, 28.22 | 28.46, 26.18 |
+| paused `RecalcStyleDuration` (ms/s) | 13.7, 14.3 | 9.3, 9.6 (-32%) |
+
+`beta/lean_page_test.py` checks all four lean-mode CSS rules and their selector
+specificity.

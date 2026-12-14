@@ -58,6 +58,7 @@ config (`git config civvis.machine`) so later tasks on that box inherit it.
 | `mbp-m5-max-128` | MacBook Pro M5 Max 128 GB | `macbook-pro`; four more, retired |
 | `mbp-m5-pro-64` | MacBook Pro M5 Pro 64 GB | two, retired |
 | `m4-air` | MacBook Air M4 16 GB | one, retired |
+| `win-arm-4gb` | HP OmniBook 3 AI 16 (Snapdragon C, 4 GB RAM, Adreno GPU, Windows 11 ARM64) | one, retired |
 
 Four more retired IDs were truncations that fit more than one row (two fit
 both the M5 Max and the M5 Pro, two carried no evidence at all), and `mbp`
