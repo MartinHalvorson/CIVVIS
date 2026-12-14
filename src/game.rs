@@ -3471,7 +3471,10 @@ impl<'a> IntoIterator for &'a Players {
 impl From<Vec<Player>> for Players {
     fn from(players: Vec<Player>) -> Players {
         Players(
-            players.into_iter().map(|seat| (Arc::new(seat), 0)).collect(),
+            players
+                .into_iter()
+                .map(|seat| (Arc::new(seat), 0))
+                .collect(),
             0,
             0,
         )
@@ -3491,7 +3494,10 @@ impl From<Players> for Vec<Player> {
 impl FromIterator<Player> for Players {
     fn from_iter<I: IntoIterator<Item = Player>>(players: I) -> Players {
         Players(
-            players.into_iter().map(|seat| (Arc::new(seat), 0)).collect(),
+            players
+                .into_iter()
+                .map(|seat| (Arc::new(seat), 0))
+                .collect(),
             0,
             0,
         )
@@ -12426,7 +12432,11 @@ impl Game {
     }
 
     #[inline]
-    fn with_player_fast<R>(&self, pid: usize, read: impl FnOnce(&PlayerFastEntry) -> R) -> Option<R> {
+    fn with_player_fast<R>(
+        &self,
+        pid: usize,
+        read: impl FnOnce(&PlayerFastEntry) -> R,
+    ) -> Option<R> {
         let epoch = self.players.seat_epoch(pid)?;
         {
             let slots = self.query_memo.player_fast.borrow();
