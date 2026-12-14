@@ -371,19 +371,27 @@ VERIFIED = {
 SCOREBOARD = ("continents6", "continents6_no_diplo", "continents6_no_diplo_religion", "pangaea2_domination")
 #: The mods of Civilization VI's AI the scoreboard rates, by their name in
 #: the rival mod registry (`tools/civ6_control/rival_mods.py`), as the
-#: scoreboard names them: the ones that change how the AI plays and hand it
-#: nothing (T13's own set, PR #6799), so a mod's place on the Scale of
-#: Cheating is its level's. A game against any other mod (the difficulty
-#: mods, and the AI mods that add bonuses of their own) is in no reading.
-#: That includes RHAI v5.222 Beta (`rhai-5`), which T13 plays since
-#: 2026-12-10 and which buys its Settlers at a discount.
+#: scoreboard names them: the top AI mods tested in T12 and T13 (`real-strategy`,
+#: `rhai`, `rhai-5`, `ai-plus`), each placed on the Scale of Cheating by its
+#: Civilization VI difficulty level. Operator 2026-12-13: "please add rhai
+#: v5.2beta to our testing setup. send it through the full elo benchmarking as
+#: well. rh seems the most active of the other modders so it would be good to
+#: hve his existing version and new version both up." RHAI v5.222 Beta (`rhai-5`)
+#: includes a scripted Settler gold discount (`RH_m023.lua`), and is rated beside
+#: RHAI v3.2.8 (`rhai`) by operator choice. Difficulty mods and other bonus-only
+#: mods remain in no reading.
 #: Each name carries the version the games were played against: the pin's
 #: `label` in the registry, which `tools/test_civ6_rival_mods.py` holds this to.
-MODS = {"real-strategy": "Real Strategy v2.3.1", "rhai": "RHAI v3.2.8", "ai-plus": "AI+ (2019-03-15)"}
+MODS = {
+    "real-strategy": "Real Strategy v2.3.1",
+    "rhai": "RHAI v3.2.8",
+    "rhai-5": "RHAI v5.222 Beta",
+    "ai-plus": "AI+ (2019-03-15)",
+}
 #: The mods with a row at every level, rated yet or not (operator: "the top
 #: civ strategy mods (rhai and real strategy at least) tested at cheat lv
-#: 0-4").
-MODS_LISTED = ("rhai", "real-strategy")
+#: 0-4", and 2026-12-13: both RHAI v3.2.8 and RHAI v5.222 Beta up).
+MODS_LISTED = ("rhai", "rhai-5", "real-strategy")
 #: The series of our one seat against five AIs on a mod (T12, "Top
 #: strategies vs AI mods", played by the host's conductor beside T11): no
 #: tournament the site lists, so its games are read here by their tags.
