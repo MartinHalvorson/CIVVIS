@@ -458,6 +458,91 @@ impl AdvancedAi {
             self.note_crossing_for_the_gene(uid, owner, step);
         }
     }
+}
+
+impl AdvancedAi {
+    fn has_any_non_levied_military(&self, g: &Game, pid: usize) -> bool {
+        g.units.values().any(|unit| {
+            unit.owner == pid
+                && unit.levied_from.is_none()
+                && g.rules.units[unit.kind].class == "military"
+        })
+    }
+
+    /// O(1) pre-check: whether any claim source whose owner does not act for
+    /// `step` could currently hold a unit.
+    fn has_potential_crossing_claim(&self, g: &Game, step: OrderStep) -> bool {
+        (!Owner::SiegeTaker.acts_for(step) && !self.reserved_units.is_empty())
+            || (!Owner::Amphibious.acts_for(step)
+                && self.amphibious_on()
+                && self
+                    .amphibious_train
+                    .as_ref()
+                    .is_some_and(|train| !train.members.is_empty()))
+            || (!Owner::CentreKeeper.acts_for(step) && self.centre_keeps_its_garrison)
+            || (!Owner::DefendPost.acts_for(step)
+                && self.defend_hold_on()
+                && self.defend_hold_plan.turn == g.turn
+                && !self.defend_hold_plan.posts.is_empty())
+            || (!Owner::SettlerGuard.acts_for(step)
+                && (!self.settler_guards.is_empty() || !self.settler_sea_guards.is_empty()))
+            || (!Owner::CivilianGuard.acts_for(step) && !self.builder_support.is_empty())
+            || (!Owner::SiegeMember.acts_for(step)
+                && self.siege_train
+                && !self.force_groups.is_empty()
+                && !self.sieges.is_empty())
+            || (!Owner::BattlePlan.acts_for(step)
+                && !self.battle_planner_ordered.is_empty()
+                && self.battle_plan_is_current(g.turn))
+            || (!Owner::Recovering.acts_for(step)
+                && (!self.battle_planner_recovering.is_empty()
+                    || !self.base.recovering_units.is_empty()))
+            || (!Owner::WonderClearance.acts_for(step)
+                && self
+                    .wonder_clearance
+                    .values()
+                    .any(|c| c.until > g.turn && !c.units.is_empty()))
+            || (!Owner::CampBounty.acts_for(step)
+                && self
+                    .base
+                    .camp_bounty_claims
+                    .values()
+                    .any(|(turn, _)| *turn == g.turn))
+            || (!Owner::RetainersGarrison.acts_for(step)
+                && !self.base.retainers_garrison_claims.is_empty())
+    }
+
+    /// Whether a pre-pass for `step` can be proved unable to trigger any
+    /// crossing without cloning `(self, g)`.
+    fn owned_pass_cannot_cross(&self, g: &Game, pid: usize, step: OrderStep) -> bool {
+        if self.has_uncredited_orders(g) {
+            return false;
+        }
+        if !self.has_any_non_levied_military(g, pid) {
+            return true;
+        }
+        // `plan_battle` (`Positions`) mutates `battle_planner_recovering` and
+        // credits internal sub-steps (`Withdraw`, `BattleSolver`, etc.).
+        if step == OrderStep::Positions {
+            return false;
+        }
+        // Moving onto a threatened City Center during the pass can create a
+        // dynamic `CentreKeeper` claim when `centre-keeps-its-garrison` is on.
+        if self.centre_keeps_its_garrison && !Owner::CentreKeeper.acts_for(step) {
+            return false;
+        }
+        if !self.has_potential_crossing_claim(g, step) {
+            return true;
+        }
+        !g.units.values().any(|unit| {
+            unit.owner == pid
+                && unit.levied_from.is_none()
+                && g.rules.units[unit.kind].class == "military"
+                && self
+                    .owner_of(g, pid, unit.id)
+                    .is_some_and(|owner| !owner.acts_for(step))
+        })
+    }
 
     /// `one-owner-per-unit`: a pre-pass of the unit pass, played under the
     /// one-owner rule, then credited to `step`. With the gene off this is the
@@ -469,7 +554,10 @@ impl AdvancedAi {
         step: OrderStep,
         mut pass: impl FnMut(&mut Self, &mut Game) -> R,
     ) -> R {
-        if !self.one_owner_per_unit {
+        if !self.one_owner_per_unit
+            || !self.has_unit_orders_seat()
+            || self.owned_pass_cannot_cross(g, pid, step)
+        {
             let out = pass(self, g);
             self.credit_orders(g, step);
             return out;
@@ -522,6 +610,9 @@ impl AdvancedAi {
         plan: &StrategicPlan,
         decline_settlers: bool,
     ) -> Option<bool> {
+        if !self.has_unit_orders_seat() {
+            return None;
+        }
         let mut rehearsal = self.clone();
         let mut board = g.clone();
         rehearsal.watch_crossings();

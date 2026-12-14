@@ -288,69 +288,79 @@ impl Game {
         let civil_engineering = self.has_civic(owner, names.civil_engineering);
         let any_improvement_civic =
             colonialism || cultural_heritage || civil_service || civil_engineering;
-        for pos in &city.owned_tiles {
-            let Some(tile) = self.map.get(*pos) else {
-                continue;
-            };
-            // ⚠ A PILLAGED IMPROVEMENT GIVES NOTHING UNTIL IT IS REPAIRED, AND
-            // THIS LOOP USED TO IGNORE THAT. The building loop below has always
-            // honoured `city.pillaged_buildings`; this one never looked at
-            // `tile.pillaged`, so a razed farm kept feeding the city's growth
-            // ceiling forever. Housing is what caps growth, so the city went on
-            // planning against a ceiling the host had already taken away.
-            //
-            // The per-source drift comparison is what surfaced it: on the live
-            // seat `improvements` read HIGH against the host — Ostia +1.5,
-            // Cumae +2, Aquileia +1 — while every other category agreed. A
-            // total-only comparison had shown the same cities off by ±1 to ±2
-            // for weeks without naming anything.
-            //
-            // The plot's own facts come before its distance: on a globe the
-            // distance is the dearer question, and only an improved plot
-            // within three tiles adds anything, in the same plot order.
-            let Some(improvement) = tile.improvement.filter(|_| !tile.pillaged) else {
-                continue;
-            };
-            if self.wdist_capped(city.pos, *pos, 3) > 3 {
-                continue;
+        super::amenities::with_amenity_rule_tables(&self.rules, |tables| {
+            let imp_housing = &tables.improvement_housing;
+            let imp_civic = &tables.improvement_housing_civic;
+            let tiles = self.map.tiles.values().as_slice();
+            for pos in &city.owned_tiles {
+                let Some(index) = self.map.tiles.index_of(*pos) else {
+                    continue;
+                };
+                let tile = &tiles[index];
+                let Some(improvement) = tile.improvement.filter(|_| !tile.pillaged) else {
+                    continue;
+                };
+                if self.wdist_capped(city.pos, *pos, 3) > 3 {
+                    continue;
+                }
+                let iid = improvement.id() as usize;
+                if iid < imp_housing.len() {
+                    s.improvements += imp_housing[iid];
+                    if any_improvement_civic {
+                        let extras = imp_civic[iid];
+                        if colonialism {
+                            s.improvements += extras[0];
+                        }
+                        if cultural_heritage {
+                            s.improvements += extras[1];
+                        }
+                        if civil_service {
+                            s.improvements += extras[2];
+                        }
+                        if civil_engineering {
+                            s.improvements += extras[3];
+                        }
+                    }
+                } else {
+                    let spec = self
+                        .rules
+                        .improvements
+                        .get_interned(improvement)
+                        .expect("a placed improvement is in the ruleset");
+                    s.improvements += spec.housing;
+                    if any_improvement_civic && !spec.effects.is_empty() {
+                        if colonialism {
+                            s.improvements += spec
+                                .effects
+                                .get("housing_after_colonialism")
+                                .copied()
+                                .unwrap_or(0.0);
+                        }
+                        if improvement == names.mound && cultural_heritage {
+                            s.improvements += spec
+                                .effects
+                                .get("housing_after_cultural_heritage")
+                                .copied()
+                                .unwrap_or(0.0);
+                        }
+                        if improvement == names.mekewap && civil_service {
+                            s.improvements += spec
+                                .effects
+                                .get("housing_after_civil_service")
+                                .copied()
+                                .unwrap_or(0.0);
+                        }
+                        if improvement == names.kampung && civil_engineering {
+                            s.improvements += spec
+                                .effects
+                                .get("housing_after_civil_engineering")
+                                .copied()
+                                .unwrap_or(0.0);
+                        }
+                    }
+                }
             }
-            let spec = self
-                .rules
-                .improvements
-                .get_interned(improvement)
-                .expect("a placed improvement is in the ruleset");
-            s.improvements += spec.housing;
-            if any_improvement_civic && !spec.effects.is_empty() {
-                if colonialism {
-                    s.improvements += spec
-                        .effects
-                        .get("housing_after_colonialism")
-                        .copied()
-                        .unwrap_or(0.0);
-                }
-                if improvement == names.mound && cultural_heritage {
-                    s.improvements += spec
-                        .effects
-                        .get("housing_after_cultural_heritage")
-                        .copied()
-                        .unwrap_or(0.0);
-                }
-                if improvement == names.mekewap && civil_service {
-                    s.improvements += spec
-                        .effects
-                        .get("housing_after_civil_service")
-                        .copied()
-                        .unwrap_or(0.0);
-                }
-                if improvement == names.kampung && civil_engineering {
-                    s.improvements += spec
-                        .effects
-                        .get("housing_after_civil_engineering")
-                        .copied()
-                        .unwrap_or(0.0);
-                }
-            }
-        }
+        });
         // Whether a governor sits in this city, asked once: the building loop
         // asked it for every building.
         let governor_active = has_governor_roster && self.city_governor_active(owner, city.id);
@@ -395,7 +405,9 @@ impl Game {
         for wonder in city.wonders.keys() {
             s.buildings += self.rules.wonders[wonder].housing;
         }
-        s.buildings += self.empire_wonder_effect(owner, names.empire_housing);
+        if self.cities.player_has_any_wonder(owner) {
+            s.buildings += self.empire_wonder_effect(owner, names.empire_housing);
+        }
         if !player.policies.is_empty()
             || !player.attached_modifiers.is_empty()
             || self.query_memo.policy_reads_on.get()
@@ -416,7 +428,9 @@ impl Game {
                 s.civics += self.policy_effect(owner, names.governor_housing);
             }
         }
-        s.other += self.city_resource_industry_effects(city).housing;
+        if !city.products.is_empty() || !self.game_modes.is_empty() {
+            s.other += self.city_resource_industry_effects(city).housing;
+        }
         let government = self.gov_effects(owner);
         s.civics += government.housing;
         if specialty_districts >= 1 {
