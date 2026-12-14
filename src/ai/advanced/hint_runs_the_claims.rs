@@ -344,6 +344,11 @@ impl AdvancedAi {
         if !war_holds {
             self.claim_science_road_builds(g, pid, plan);
         }
+        // `science-seat-builds-the-culture-engine`: once the opening Campus
+        // core stands, safe Campus-complete Science cities claim up to two
+        // Theater Squares and Amphitheaters ahead of routine filler work. Exact
+        // no-op while the gene is off. See `advanced/science_culture_engine.rs`.
+        self.claim_science_culture_engine(g, pid, plan);
         // `culture-digs-every-site`: the Museum city's Archaeologist, after
         // the Culture claims, and while the war holds the economy's claims
         // too (a threatened city and a military head at war keep their
