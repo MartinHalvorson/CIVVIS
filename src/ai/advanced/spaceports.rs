@@ -375,7 +375,7 @@ impl AdvancedAi {
     /// The science lane's production pass: the Spaceport queues rebalanced,
     /// then `science_production`.
     pub(super) fn space_race_production(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
-        if self.victory_target == Some(VictoryTarget::Domination) {
+        if !g.victory_conditions.science || self.victory_target == Some(VictoryTarget::Domination) {
             return;
         }
         self.rebalance_science_spaceport_queues(g, pid, plan);
@@ -460,7 +460,7 @@ impl AdvancedAi {
     }
 
     pub(super) fn science_production(&self, g: &mut Game, pid: usize) {
-        if self.victory_target == Some(VictoryTarget::Domination) {
+        if !g.victory_conditions.science || self.victory_target == Some(VictoryTarget::Domination) {
             return;
         }
         if self.schedule_science_endgame(g, pid) {
