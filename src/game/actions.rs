@@ -739,7 +739,7 @@ impl Game {
                     h = mix(h, val.to_bits());
                 }
                 h = mix(h, c.atheist_pressure.to_bits());
-                h = mix(h, c.occupied_from.map_or(usize::MAX, |o| o) as u64);
+                h = mix(h, c.occupied_from.unwrap_or(usize::MAX) as u64);
                 let occ = self.unit_ids_at(c.pos);
                 h = mix(h, occ.len() as u64);
                 for &uid in occ {
