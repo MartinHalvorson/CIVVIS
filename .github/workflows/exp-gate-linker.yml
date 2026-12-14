@@ -1,0 +1,91 @@
+# Experiment, not for merge (docs/VERSION_CONTROL.md, "An experiment on a
+# runner"). The gate's three compiling jobs install `lld` with apt and pass
+# `-C link-arg=-fuse-ld=lld`. Stable Rust has linked with its own copy of LLD
+# on this target since 1.90. Does the runner's toolchain do that here, and
+# does the unit-test build take the same time without the package and the
+# flag? (A package repository that was down failed that install, and with it
+# `main`'s gate, on 2026-12-13.)
+#
+# One runner. The gate's build of the unit tests three times: without the
+# flag, with it as the gate has it, and without it again.
+name: exp-gate-linker
+on:
+  pull_request:
+    paths:
+      - .github/workflows/exp-gate-linker.yml
+
+permissions:
+  contents: read
+
+jobs:
+  one-runner:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_CI_LTO: "off"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: cargo-ci-deps-${{ runner.os }}-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: |
+            cargo-ci-deps-${{ runner.os }}-
+      - name: What links a program here
+        run: |
+          set +e
+          rustc --version --verbose
+          cc --version | head -1
+          echo "ld.lld on PATH: $(command -v ld.lld || echo none)"
+          ls -l /usr/bin/ld.lld* /usr/lib/llvm-*/bin/ld.lld 2>/dev/null
+          dpkg -l | grep -E '^ii +(lld|lld-[0-9]+) ' | awk '{print $2, $3}'
+          cargo new --quiet "$RUNNER_TEMP/hello"
+          cd "$RUNNER_TEMP/hello"
+          echo "--- default"
+          cargo rustc --quiet -- --print=link-args | tr ' ' '\n' | grep -E 'fuse-ld|gcc-ld|^"?cc' | head -5
+          readelf -p .comment target/debug/hello | grep -iE 'lld|linker|GCC' | head -5
+          echo "--- with the gate's flag (before the package is installed)"
+          RUSTFLAGS="-C link-arg=-fuse-ld=lld" cargo build --quiet 2>&1 | tail -3
+          echo "exit $?"
+          readelf -p .comment target/debug/hello | grep -iE 'lld|linker' | head -3
+      - name: Write the measure
+        run: |
+          cat > "$RUNNER_TEMP/build.sh" <<'SH'
+          #!/usr/bin/env bash
+          # build.sh LABEL: the gate's unit-test build from nothing, timed.
+          label=$1
+          cargo clean --quiet --profile ci 2>/dev/null
+          rm -rf target/ci
+          began=$(date +%s.%N)
+          /usr/bin/time -v -o "$RUNNER_TEMP/time-$label.txt" \
+            cargo test --profile ci --locked --lib --no-run 2> "$RUNNER_TEMP/build-$label.log"
+          code=$?
+          ended=$(date +%s.%N)
+          binary=$(grep -oE 'target/ci/[^ )]*civvis-[0-9a-f]+' "$RUNNER_TEMP/build-$label.log" | tail -1)
+          echo "ARM $label: exit $code, build $(echo "$ended - $began" | bc | cut -d. -f1) s, RUSTFLAGS='${RUSTFLAGS:-}'"
+          echo "   largest process: $(grep 'Maximum resident' "$RUNNER_TEMP/time-$label.txt" | awk '{printf "%.1f GB", $NF/1048576}')"
+          echo "   binary: $binary $(stat -c %s "$binary" 2>/dev/null | awk '{printf "%.0f MB", $1/1048576}')"
+          echo "   linked by: $(readelf -p .comment "$binary" 2>/dev/null | grep -ioE 'Linker: [^]]*|LLD [0-9.]+[^ ]*' | sort -u | tr '\n' ';')"
+          tail -2 "$RUNNER_TEMP/build-$label.log"
+          SH
+          chmod +x "$RUNNER_TEMP/build.sh"
+      - name: B1 without the flag, without the package
+        run: set +e; "$RUNNER_TEMP/build.sh" B1; true
+      - name: Install lld as the gate does
+        run: |
+          began=$(date +%s)
+          bash .github/scripts/install-apt-packages.sh lld > "$RUNNER_TEMP/apt.log" 2>&1
+          echo "exit $?; the install took $(( $(date +%s) - began )) s"
+          tail -3 "$RUNNER_TEMP/apt.log"
+          echo "ld.lld on PATH: $(command -v ld.lld || echo none); $(ld.lld --version 2>/dev/null)"
+      - name: A as the gate has it
+        env:
+          RUSTFLAGS: -C link-arg=-fuse-ld=lld
+        run: set +e; "$RUNNER_TEMP/build.sh" A; true
+      - name: B2 without the flag again
+        run: set +e; "$RUNNER_TEMP/build.sh" B2; true
