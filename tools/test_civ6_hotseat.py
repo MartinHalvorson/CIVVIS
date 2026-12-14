@@ -4285,6 +4285,75 @@ class FreezeBinaryTest(unittest.TestCase):
         self.assertEqual(frozen, run_dir / hotseat.ORDERS_NAME)
         warm.assert_not_called()
 
+    def test_frozen_bundled_binary_is_hard_linked_and_falls_back_across_devices(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            bundled = root / hotseat.ORDERS_NAME
+            bundled.write_bytes(b"bundled-decider")
+            run1 = root / "run1"
+            run1.mkdir()
+            with patch.object(hotseat, "FROZEN", True), \
+                    patch.object(hotseat, "BUNDLED_BIN", bundled), \
+                    patch.object(hotseat, "warm_binary") as warm:
+                linked = hotseat.freeze_binary(bundled, run1)
+            self.assertEqual(linked, run1 / hotseat.ORDERS_NAME)
+            self.assertEqual(linked.stat().st_ino, bundled.stat().st_ino)
+            warm.assert_not_called()
+            prov = json.loads((run1 / f"{hotseat.ORDERS_NAME}.provenance.json").read_text())
+            self.assertTrue(prov["linked"])
+
+            run2 = root / "run2"
+            run2.mkdir()
+            with patch.object(hotseat, "FROZEN", True), \
+                    patch.object(hotseat, "BUNDLED_BIN", bundled), \
+                    patch.object(hotseat.os, "link", side_effect=OSError("EXDEV")), \
+                    patch.object(hotseat, "warm_binary") as warm2:
+                copied = hotseat.freeze_binary(bundled, run2)
+            self.assertEqual(copied.read_bytes(), b"bundled-decider")
+            warm2.assert_called_once_with(copied)
+            prov2 = json.loads((run2 / f"{hotseat.ORDERS_NAME}.provenance.json").read_text())
+            self.assertFalse(prov2["linked"])
+
+    def test_live_genome_caches_verified_probes_and_invalidates_when_binary_changes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            binary = root / hotseat.ORDERS_NAME
+            binary.write_bytes(b"decider-v1")
+            lanes_dir = root / "lanes"
+            lanes_dir.mkdir()
+            (lanes_dir / "science.txt").write_text("research-tier-premium\n")
+            run1, run2, run3 = root / "run1", root / "run2", root / "run3"
+            for d in (run1, run2, run3):
+                d.mkdir()
+            frozen1 = hotseat.freeze_binary(binary, run1)
+            frozen2 = hotseat.freeze_binary(binary, run2)
+            calls: list[list[str]] = []
+
+            def fake_run(command, **_kw):
+                calls.append(list(command))
+                return argparse.Namespace(returncode=0, stderr="", stdout="")
+
+            args1, args2, args3 = game_args(genome="live"), game_args(genome="live"), game_args(genome="live")
+            logs1, logs2 = [], []
+            with patch.object(hotseat, "LANE_FORCE_DIR", lanes_dir), \
+                    patch.object(hotseat, "live_treatments",
+                                 return_value=(["recon-replacement"], "deploy/live-force-on.txt")), \
+                    patch.object(hotseat, "hotseat_treatments", return_value=[]), \
+                    patch.object(hotseat.subprocess, "run", side_effect=fake_run):
+                rec1 = hotseat.live_genome(args1, frozen1, run1, logs1.append)
+                first_calls = len(calls)
+                self.assertGreaterEqual(first_calls, 2, "initial run probes main + lane")
+                rec2 = hotseat.live_genome(args2, frozen2, run2, logs2.append)
+                self.assertEqual(len(calls), first_calls, "repeat run hits verified probe cache")
+                self.assertEqual(rec2["with"], rec1["with"])
+                self.assertEqual(rec2["lane_forced"], rec1["lane_forced"])
+                self.assertTrue(any("(cached)" in line for line in logs2))
+                # Updating the binary invalidates the cache.
+                binary.write_bytes(b"decider-v2-updated")
+                frozen3 = hotseat.freeze_binary(binary, run3)
+                hotseat.live_genome(args3, frozen3, run3, lambda _m: None)
+                self.assertGreater(len(calls), first_calls, "updated binary re-probes")
+
     def test_the_warm_up_is_one_bare_start_on_windows_only(self) -> None:
         ran = []
         binary = Path("C:/runs/t/civvis_orders.exe")
