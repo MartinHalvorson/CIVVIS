@@ -6,6 +6,55 @@ use super::{City, Game};
 use crate::shared_sort::SharedSort;
 use crate::Pos;
 use serde::{Deserialize, Serialize};
+use std::sync::{Arc, Weak};
+
+/// Threshold below which linear scan over `NativeSettlementPressure::plots`
+/// beats building a full-map lookup index.
+const INDEX_MIN_PLOTS: usize = 9;
+
+/// Flat tile-indexed lookup table mapping `TileGrid::index_of(pos)` to the
+/// first matching index in [`NativeSettlementPressure::plots`] (`u32::MAX`
+/// when absent). Stores indices rather than values so even an in-place value
+/// edit on `plots` reads the fresh pressure.
+pub(super) struct SettlementLoyaltyIndex {
+    owner: Weak<NativeSettlementPressure>,
+    plots_len: usize,
+    slots: Vec<u32>,
+    off_grid: crate::fast_map::FastMap<Pos, u32>,
+}
+
+impl SettlementLoyaltyIndex {
+    fn matches(&self, reading: &Arc<NativeSettlementPressure>, tile_count: usize) -> bool {
+        self.owner.strong_count() > 0
+            && std::ptr::eq(self.owner.as_ptr(), Arc::as_ptr(reading))
+            && self.plots_len == reading.plots.len()
+            && self.slots.len() == tile_count
+    }
+
+    fn build(game: &Game, reading: &Arc<NativeSettlementPressure>) -> Self {
+        let mut slots = vec![u32::MAX; game.map.tiles.len()];
+        let mut off_grid = crate::fast_map::FastMap::default();
+        for (idx, &(site, _)) in reading.plots.iter().enumerate() {
+            let idx_u32 = idx as u32;
+            match game.map.tiles.index_of(site) {
+                Some(tile_idx) => {
+                    if slots[tile_idx] == u32::MAX {
+                        slots[tile_idx] = idx_u32;
+                    }
+                }
+                None => {
+                    off_grid.entry(site).or_insert(idx_u32);
+                }
+            }
+        }
+        Self {
+            owner: Arc::downgrade(reading),
+            plots_len: reading.plots.len(),
+            slots,
+            off_grid,
+        }
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct NativeSettlementPressure {
@@ -17,17 +66,53 @@ pub struct NativeSettlementPressure {
 impl Game {
     /// A current reading for this player's revealed plot; absence is unknown.
     pub(crate) fn native_settlement_pressure(&self, player: usize, position: Pos) -> Option<f64> {
-        self.observed_settlement_loyalty
-            .as_deref()
-            .filter(|reading| reading.player == player && reading.turn == self.turn)
-            .and_then(|reading| {
-                reading
-                    .plots
-                    .iter()
-                    .find(|(site, _)| *site == position)
-                    .map(|(_, pressure)| *pressure)
-            })
-            .filter(|pressure| pressure.is_finite() && (-20.0..=20.0).contains(pressure))
+        let reading = self
+            .observed_settlement_loyalty
+            .as_ref()
+            .filter(|reading| reading.player == player && reading.turn == self.turn)?;
+        let raw = if reading.plots.len() < INDEX_MIN_PLOTS {
+            reading
+                .plots
+                .iter()
+                .find(|(site, _)| *site == position)
+                .map(|(_, pressure)| *pressure)
+        } else {
+            self.lookup_native_settlement_pressure(reading, position)
+        };
+        raw.filter(|pressure| pressure.is_finite() && (-20.0..=20.0).contains(pressure))
+    }
+
+    fn lookup_native_settlement_pressure(
+        &self,
+        reading: &Arc<NativeSettlementPressure>,
+        position: Pos,
+    ) -> Option<f64> {
+        let tile_count = self.map.tiles.len();
+        let mut cached = self.query_memo.settlement_loyalty_index.borrow_mut();
+        if !cached
+            .as_ref()
+            .is_some_and(|index| index.matches(reading, tile_count))
+        {
+            *cached = Some(Arc::new(SettlementLoyaltyIndex::build(self, reading)));
+        }
+        let index = cached.as_ref().unwrap();
+        let plot_idx = match self.map.tiles.index_of(position) {
+            Some(tile_idx) => index.slots[tile_idx],
+            None => index.off_grid.get(&position).copied().unwrap_or(u32::MAX),
+        };
+        if plot_idx == u32::MAX {
+            return None;
+        }
+        let (site, pressure) = reading.plots.get(plot_idx as usize).copied()?;
+        if site == position {
+            Some(pressure)
+        } else {
+            reading
+                .plots
+                .iter()
+                .find(|(s, _)| *s == position)
+                .map(|(_, p)| *p)
+        }
     }
 
     /// The board's own settler lens for `pid`: for each revealed land plot,
@@ -53,46 +138,126 @@ impl Game {
     pub(crate) fn board_settler_lens(&self, pid: usize) -> NativeSettlementPressure {
         let _memo = self.query_memo();
         let explored = &self.players[pid].explored;
-        let mut felt: crate::fast_map::FastMap<Pos, (f64, f64)> = Default::default();
+        let tiles = self.map.tiles.values().as_slice();
+        let tile_count = tiles.len();
+        let mut is_explored = vec![false; tile_count];
+        for &pos in explored {
+            if let Some(index) = self.map.tiles.index_of(pos) {
+                is_explored[index] = true;
+            }
+        }
+        let mut felt = vec![(0.0f64, 0.0f64); tile_count];
+        let mut off_grid_felt: crate::fast_map::FastMap<Pos, (f64, f64)> = Default::default();
+        let is_sphere = self.map.sphere().is_some();
+        // On a cylinder (or flat map) wider than 2 * 9 = 18 tiles, every cell
+        // of a radius-9 hex disk folds to a distinct tile and its shortest
+        // wrapped distance equals its unwrapped hex distance.
+        let flat_direct = matches!(self.map.topology, crate::world::Topology::Rectangle)
+            || (matches!(self.map.topology, crate::world::Topology::Cylinder)
+                && self.map.width > 18);
         for source in self.cities.values() {
             let Some((per_citizen, side)) = self.citizen_pressure_source(pid, source, None) else {
                 continue;
             };
-            for pos in self.wdisk(source.pos, 9) {
-                if !explored.contains(&pos) {
-                    continue;
+            if flat_direct && self.map.folded(source.pos) == source.pos {
+                let center = source.pos;
+                let (col, row) = crate::hex::axial_to_offset(center.0, center.1);
+                let interior =
+                    col >= 9 && row >= 9 && col < self.map.width - 9 && row < self.map.height - 9;
+                for dq in -9i32..=9 {
+                    let lo = (-9i32).max(-dq - 9);
+                    let hi = 9i32.min(-dq + 9);
+                    for dr in lo..=hi {
+                        let mut pos = (center.0 + dq, center.1 + dr);
+                        if !interior {
+                            pos = self.map.folded(pos);
+                        }
+                        let Some(index) = self.map.tiles.index_of(pos) else {
+                            continue;
+                        };
+                        if !is_explored[index] {
+                            continue;
+                        }
+                        let distance = (dq.abs() + dr.abs() + (dq + dr).abs()) / 2;
+                        let pressure = citizen_pressure_at(source.pop, distance, per_citizen);
+                        match side {
+                            PressureSide::Domestic => felt[index].0 += pressure,
+                            PressureSide::Foreign => felt[index].1 += pressure,
+                        }
+                    }
                 }
-                let distance = self.wdist_capped(source.pos, pos, 9);
-                if distance > 9 {
-                    continue;
-                }
-                let pressure = citizen_pressure_at(source.pop, distance, per_citizen);
-                let (domestic, foreign) = felt.entry(pos).or_insert((0.0, 0.0));
-                match side {
-                    PressureSide::Domestic => *domestic += pressure,
-                    PressureSide::Foreign => *foreign += pressure,
+            } else if is_sphere {
+                self.map
+                    .for_each_disk_with_distance(source.pos, 9, |pos, dist| {
+                        let Some(index) = self.map.tiles.index_of(pos) else {
+                            return;
+                        };
+                        if !is_explored[index] {
+                            return;
+                        }
+                        let distance =
+                            dist.unwrap_or_else(|| self.wdist_capped(source.pos, pos, 9));
+                        if distance > 9 {
+                            return;
+                        }
+                        let pressure = citizen_pressure_at(source.pop, distance, per_citizen);
+                        match side {
+                            PressureSide::Domestic => felt[index].0 += pressure,
+                            PressureSide::Foreign => felt[index].1 += pressure,
+                        }
+                    });
+            } else {
+                for pos in self.wdisk(source.pos, 9) {
+                    if let Some(index) = self.map.tiles.index_of(pos) {
+                        if !is_explored[index] {
+                            continue;
+                        }
+                        let distance = self.wdist_capped(source.pos, pos, 9);
+                        if distance > 9 {
+                            continue;
+                        }
+                        let pressure = citizen_pressure_at(source.pop, distance, per_citizen);
+                        match side {
+                            PressureSide::Domestic => felt[index].0 += pressure,
+                            PressureSide::Foreign => felt[index].1 += pressure,
+                        }
+                    } else if explored.contains(&pos) {
+                        let distance = self.wdist_capped(source.pos, pos, 9);
+                        if distance > 9 {
+                            continue;
+                        }
+                        let pressure = citizen_pressure_at(source.pop, distance, per_citizen);
+                        let (domestic, foreign) = off_grid_felt.entry(pos).or_insert((0.0, 0.0));
+                        match side {
+                            PressureSide::Domestic => *domestic += pressure,
+                            PressureSide::Foreign => *foreign += pressure,
+                        }
+                    }
                 }
             }
         }
         // The new city's own first Citizen, at distance zero.
         let first_citizen = 10.0 * self.citizen_age_factor(pid);
-        let mut plots: Vec<(Pos, f64)> = self
-            .map
-            .tiles
-            .values()
-            .filter(|tile| {
+        let mut plots: Vec<(Pos, f64)> = Vec::with_capacity(explored.len().min(tile_count));
+        for (index, tile) in tiles.iter().enumerate() {
+            let tile_explored = if self.map.tiles.index_of(tile.pos) == Some(index) {
+                is_explored[index]
+            } else {
                 explored.contains(&tile.pos)
-                    && !self.rules.is_water(tile)
-                    && self.rules.is_passable(tile)
-            })
-            .map(|tile| {
-                let (domestic, foreign) = felt.get(&tile.pos).copied().unwrap_or((0.0, 0.0));
-                let domestic = domestic + first_citizen;
-                let pressure = (10.0 * (domestic - foreign) / (domestic.min(foreign) + 0.5))
-                    .clamp(-20.0, 20.0);
-                (tile.pos, pressure)
-            })
-            .collect();
+            };
+            if !tile_explored || self.rules.is_water(tile) || !self.rules.is_passable(tile) {
+                continue;
+            }
+            let (domestic, foreign) = if self.map.tiles.index_of(tile.pos) == Some(index) {
+                felt[index]
+            } else {
+                off_grid_felt.get(&tile.pos).copied().unwrap_or((0.0, 0.0))
+            };
+            let domestic = domestic + first_citizen;
+            let pressure =
+                (10.0 * (domestic - foreign) / (domestic.min(foreign) + 0.5)).clamp(-20.0, 20.0);
+            plots.push((tile.pos, pressure));
+        }
         plots.sort_by_key_shared(|(pos, _)| *pos);
         NativeSettlementPressure {
             player: pid,
@@ -310,5 +475,50 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn indexed_native_pressure_preserves_first_match_in_place_edits_and_clones() {
+        let (mut game, _) = fixture();
+        let land: Vec<Pos> = game
+            .map
+            .tiles
+            .values()
+            .filter(|tile| !game.rules.is_water(tile) && game.rules.is_passable(tile))
+            .map(|tile| tile.pos)
+            .take(16)
+            .collect();
+        assert_eq!(land.len(), 16);
+        let mut plots: Vec<(Pos, f64)> = land
+            .iter()
+            .enumerate()
+            .map(|(i, &pos)| (pos, -15.0 + i as f64))
+            .collect();
+        // Duplicate of land[3] later in the list must not shadow the first entry.
+        plots.push((land[3], 19.0));
+        game.observed_settlement_loyalty = Some(Arc::new(NativeSettlementPressure {
+            player: 0,
+            turn: game.turn,
+            plots,
+        }));
+        assert_eq!(game.native_settlement_pressure(0, land[3]), Some(-12.0));
+        assert_eq!(game.native_settlement_pressure(0, land[15]), Some(0.0));
+        assert_eq!(game.native_settlement_pressure(0, (-99, -99)), None);
+
+        // Speculative clone shares the index and reads the same answers.
+        let clone = game.speculative_clone();
+        assert_eq!(clone.native_settlement_pressure(0, land[3]), Some(-12.0));
+
+        // Replacing the Arc invalidates the cached index cleanly.
+        let mut updated = game.observed_settlement_loyalty.as_deref().unwrap().clone();
+        updated.plots[3].1 = -4.5;
+        game.observed_settlement_loyalty = Some(Arc::new(updated));
+        assert_eq!(game.native_settlement_pressure(0, land[3]), Some(-4.5));
+        // Unrelated clone still sees the original Arc's reading.
+        assert_eq!(clone.native_settlement_pressure(0, land[3]), Some(-12.0));
+
+        // Even an in-place mutation of pressure on a uniquely owned Arc reads fresh.
+        Arc::make_mut(game.observed_settlement_loyalty.as_mut().unwrap()).plots[3].1 = 7.25;
+        assert_eq!(game.native_settlement_pressure(0, land[3]), Some(7.25));
     }
 }
