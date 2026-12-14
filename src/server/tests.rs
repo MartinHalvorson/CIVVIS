@@ -2803,7 +2803,7 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
         // new chart/General"), how many games are played, over time.
         "          <a class=\"site-link sub-link\" href=\"../general/\" ",
         "title=\"How many games are played, over time: CIVVIS self-play, Firaxis Single Player Benchmarking, ",
-        "CIVVIS AI x Firaxis Testing and Dev Playtesting.\">General</a>\n",
+        "Firaxis Hotseat Testing and Dev Playtesting.\">General</a>\n",
         "        </div>\n",
     )));
     assert!(include_str!("../../beta/research.html").contains(concat!(
@@ -3164,7 +3164,7 @@ fn the_home_page_lists_the_sites_with_itself_ringed() {
             "simulator performance, new features.\">Project Chronology</a>\n",
             "          <a class=\"site-link sub-link\" href=\"../charts/general/\" ",
             "title=\"How many games are played, over time: CIVVIS self-play, Firaxis Single Player Benchmarking, ",
-            "CIVVIS AI x Firaxis Testing and Dev Playtesting.\">General</a>\n",
+            "Firaxis Hotseat Testing and Dev Playtesting.\">General</a>\n",
             "        </div>\n",
             "      </div>\n",
             "      <a class=\"site-link\" href=\"../\" ",

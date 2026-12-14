@@ -29,7 +29,7 @@ in the order both Home and Charts/General show them:
   `civ` joins multiple seats with `+`, or whose key starts with
   `civvis-t13-`) are counted under `hotseat_testing` instead so no game is
   counted twice.
-- **hotseat_testing** ("CIVVIS AI x Firaxis Testing"): fully automated
+- **hotseat_testing** ("Firaxis Hotseat Testing"): fully automated
   unattended Civilization VI Hot Seat games testing combinations of CIVVIS AI,
   Firaxis AI, and/or rival AI mods with no human playing. Read from
   `hotseat_testing.jsonl` on the `ledger` branch (`firaxis_seats != 0`,
@@ -112,7 +112,7 @@ YOUTUBE_VIDEOS: dict[str, int] = {
     "self_play": 14,          # Simulator Performance Demos playlist (PLPI7k77hCAR4)
     "firaxis_self_play": 0,   # All-CIVVIS-AI Hot Seat in Civ VI
     "firaxis": 63,            # Lv 8 Deity Wins + Lv 1-7 Archive + Auto-Tourney series videos
-    "hotseat_testing": 0,     # Automated CIVVIS AI x Firaxis Hot Seat testing
+    "hotseat_testing": 0,     # Automated Firaxis Hotseat Testing
     "dev_playtesting": 5,     # Playtest 2 (Parts 1-3), Playtest 3, Playtest 4
     "centaur_games": 1,       # Playtest 2, Part 3 (CIVVIS AI closing out dev's game)
 }
@@ -242,7 +242,7 @@ def hotseat_testing_games(
     rows: list[dict] | None,
     hotseat_rows: list[dict] | None = None,
 ) -> list[tuple[datetime.datetime | None, int]]:
-    """Every finished automated hotseat testing game (`CIVVIS AI x Firaxis
+    """Every finished automated hotseat testing game (`Firaxis Hotseat
     Testing`), combining non-self-play `hotseat_testing.jsonl` rows with
     multi-seat automated hotseat tables on `results.jsonl`, deduplicated by
     tag and start time."""
@@ -518,7 +518,7 @@ def said(data: dict) -> str:
         ("self_play", "CIVVIS self-play games"),
         ("firaxis_self_play", "Firaxis self-play"),
         ("firaxis", "Firaxis Single Player Benchmarking"),
-        ("hotseat_testing", "CIVVIS AI x Firaxis Testing"),
+        ("hotseat_testing", "Firaxis Hotseat Testing"),
         ("dev_playtesting", "Dev Playtesting"),
         ("centaur_games", "Centaur Games"),
     )

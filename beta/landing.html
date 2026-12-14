@@ -488,10 +488,10 @@
 
   /* Under the ELO Leaderboard and above the six videos: vertically stacked
      rows showing all-time game totals, short explanations, trend sparklines,
-     estimated game duration ranges, and YouTube video counts (CIVVIS
-     self-play games with Firaxis self-play indented underneath, Firaxis
-     Single Player Benchmarking, CIVVIS AI x Firaxis Testing, and Dev
-     Playtesting with Centaur Games indented underneath), with peak
+     estimated game duration ranges, and YouTube video counts (Firaxis
+     self-play, CIVVIS self-play games, Firaxis Single Player Benchmarking,
+     Firaxis Hotseat Testing, and Dev Playtesting with Centaur Games indented
+     underneath), with peak
      single-day (UTC) maxes on CIVVIS self-play games and Firaxis Single
      Player Benchmarking, followed by a final Thought exercises / Minigames
      row with each browser-tracked mode subindented underneath. Ledger rows
@@ -977,7 +977,7 @@
           <a class="site-link sub-link" href="../charts/civvis-performance/" title="How fast the simulator plays: the fastest game on video and how long a self-play game takes.">CIVVIS Performance</a>
           <a class="site-link sub-link" href="../charts/unreviewed-gen-ai-charts/" title="Charts the AI agents added on their own, kept here until they are asked for or talked over.">Unreviewed Gen AI Charts</a>
           <a class="site-link sub-link" href="../charts/project-chronology/" title="The project&#8217;s milestones along a timeline: AI capability, simulator performance, new features.">Project Chronology</a>
-          <a class="site-link sub-link" href="../charts/general/" title="How many games are played, over time: CIVVIS self-play, Firaxis Single Player Benchmarking, CIVVIS AI x Firaxis Testing and Dev Playtesting.">General</a>
+          <a class="site-link sub-link" href="../charts/general/" title="How many games are played, over time: CIVVIS self-play, Firaxis Single Player Benchmarking, Firaxis Hotseat Testing and Dev Playtesting.">General</a>
         </div>
       </div>
       <a class="site-link" href="../" title="Every civilization is played by a CIVVIS AI agent.">CIVVIS</a>
@@ -1166,10 +1166,10 @@
     </section>
 
     <!-- Vertically stacked game-count rows under the ELO Leaderboard and
-         above the six videos: CIVVIS self-play games (with Firaxis self-play
-         indented underneath), Firaxis Single Player Benchmarking, CIVVIS AI x
-         Firaxis Testing, and Dev Playtesting (with Centaur Games indented
-         underneath), followed by Thought exercises / Minigames with CIVVIS:
+         above the six videos: Firaxis self-play, CIVVIS self-play games,
+         Firaxis Single Player Benchmarking, Firaxis Hotseat Testing, and
+         Dev Playtesting (with Centaur Games indented underneath), followed by
+         Thought exercises / Minigames with CIVVIS:
          Edge of Tomorrow, Doctor Strange's CIVVIS (tracking sets of
          simulations and total subsimulations), and CIVVIS: Moneyball
          subindented underneath from browser-local `localStorage`
@@ -1184,6 +1184,24 @@
         <span>Time / game</span>
         <span>YouTube</span>
       </div>
+      <a class="games-tile is-firaxis-self-play" id="games-firaxis-self-play" href="../charts/general/#firaxis-self-play" title="Total Firaxis self-play games in Civilization VI (all seats played by CIVVIS AI). Opens them over time." hidden>
+        <span class="games-tile-copy">
+          <span class="games-tile-label"><span class="games-swatch" aria-hidden="true"></span>Firaxis self-play</span>
+          <span class="games-tile-desc">CIVVIS AI self-play inside Civilization VI Hot Seat, with CIVVIS AI controlling every seat at the table.</span>
+        </span>
+        <span class="games-tile-stats">
+          <span class="games-tile-value" data-games-total></span>
+        </span>
+        <svg class="games-tile-spark" data-games-spark width="104" height="36" viewBox="0 0 104 36" aria-hidden="true"></svg>
+        <span class="games-tile-time" data-games-time title="Estimated wall-clock time per game inside Civilization VI Hot Seat">
+          <span class="games-tile-time-val">15–45 min</span>
+          <span class="games-tile-meta-lbl">per game</span>
+        </span>
+        <span class="games-tile-videos" data-games-videos>
+          <span class="games-tile-videos-val"><svg class="games-yt-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.5 12 3.5 12 3.5s-7.5 0-9.4.6A3 3 0 0 0 .5 6.2 31.4 31.4 0 0 0 0 12a31.4 31.4 0 0 0 .5 5.8 3 3 0 0 0 2.1 2.1c1.9.6 9.4.6 9.4.6s7.5 0 9.4-.6a3 3 0 0 0 2.1-2.1A31.4 31.4 0 0 0 24 12a31.4 31.4 0 0 0-.5-5.8zM9.6 15.6V8.4l6.2 3.6-6.2 3.6z"/></svg><span data-games-video-count></span></span>
+          <span class="games-tile-meta-lbl" data-games-video-lbl>videos</span>
+        </span>
+      </a>
       <a class="games-tile is-self-play" id="games-self-play" href="../charts/general/#self-play" title="Total CIVVIS self-play games in the simulator. Opens them over time." hidden>
         <span class="games-tile-copy">
           <span class="games-tile-label"><span class="games-swatch" aria-hidden="true"></span>CIVVIS self-play games</span>
@@ -1196,24 +1214,6 @@
         <svg class="games-tile-spark" data-games-spark width="104" height="36" viewBox="0 0 104 36" aria-hidden="true"></svg>
         <span class="games-tile-time" data-games-time title="Estimated wall-clock time per game (fast 2P duels under 1 second up to ~1 minute for 6P Continents)">
           <span class="games-tile-time-val">&lt;1s–1 min</span>
-          <span class="games-tile-meta-lbl">per game</span>
-        </span>
-        <span class="games-tile-videos" data-games-videos>
-          <span class="games-tile-videos-val"><svg class="games-yt-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.5 12 3.5 12 3.5s-7.5 0-9.4.6A3 3 0 0 0 .5 6.2 31.4 31.4 0 0 0 0 12a31.4 31.4 0 0 0 .5 5.8 3 3 0 0 0 2.1 2.1c1.9.6 9.4.6 9.4.6s7.5 0 9.4-.6a3 3 0 0 0 2.1-2.1A31.4 31.4 0 0 0 24 12a31.4 31.4 0 0 0-.5-5.8zM9.6 15.6V8.4l6.2 3.6-6.2 3.6z"/></svg><span data-games-video-count></span></span>
-          <span class="games-tile-meta-lbl" data-games-video-lbl>videos</span>
-        </span>
-      </a>
-      <a class="games-tile is-firaxis-self-play is-sub" id="games-firaxis-self-play" href="../charts/general/#firaxis-self-play" title="Total Firaxis self-play games in Civilization VI (all seats played by CIVVIS AI). Opens them over time." hidden>
-        <span class="games-tile-copy">
-          <span class="games-tile-label"><span class="games-swatch" aria-hidden="true"></span>Firaxis self-play</span>
-          <span class="games-tile-desc">CIVVIS AI self-play inside Civilization VI Hot Seat, with CIVVIS AI controlling every seat at the table.</span>
-        </span>
-        <span class="games-tile-stats">
-          <span class="games-tile-value" data-games-total></span>
-        </span>
-        <svg class="games-tile-spark" data-games-spark width="104" height="28" viewBox="0 0 104 28" aria-hidden="true"></svg>
-        <span class="games-tile-time" data-games-time title="Estimated wall-clock time per game inside Civilization VI Hot Seat">
-          <span class="games-tile-time-val">15–45 min</span>
           <span class="games-tile-meta-lbl">per game</span>
         </span>
         <span class="games-tile-videos" data-games-videos>
@@ -1242,7 +1242,7 @@
       </a>
       <a class="games-tile is-hotseat-testing" id="games-hotseat-testing" href="../charts/general/#hotseat-testing" title="Total finished automated Hot Seat testing games in Civilization VI. Opens them over time." hidden>
         <span class="games-tile-copy">
-          <span class="games-tile-label"><span class="games-swatch" aria-hidden="true"></span>CIVVIS AI x Firaxis Testing</span>
+          <span class="games-tile-label"><span class="games-swatch" aria-hidden="true"></span>Firaxis Hotseat Testing</span>
           <span class="games-tile-desc">Fully automated Civilization VI Hot Seat games testing combinations of Firaxis AI, CIVVIS AI, and rival AI mods together at the same table.</span>
         </span>
         <span class="games-tile-stats">
@@ -1514,8 +1514,8 @@
     const TREND = 56;
     let shown = 0;
     for (const [key, id] of [
-      ["self_play", "games-self-play"],
       ["firaxis_self_play", "games-firaxis-self-play"],
+      ["self_play", "games-self-play"],
       ["firaxis", "games-firaxis"],
       ["hotseat_testing", "games-hotseat-testing"],
       ["dev_playtesting", "games-dev-playtesting"],
