@@ -69,14 +69,16 @@ impl Game {
             let _memo = self.query_memo();
             let mut parent: crate::fast_map::FastMap<Pos, Pos> =
                 crate::fast_map::FastMap::default();
-            let reach: BTreeMap<Pos, f64> = self.relax_movement(
+            let mut reach: BTreeMap<Pos, f64> = BTreeMap::new();
+            self.relax_movement_indexed_into(
                 uid,
                 start,
                 moves,
-                self.neighbor_passer(uid, false),
+                self.neighbor_passer_indexed(uid, false),
                 |next, cur| {
                     parent.insert(next, cur);
                 },
+                &mut reach,
             );
             for (to, _) in reach {
                 if to == start || !self.can_stop(uid, to) {
@@ -205,6 +207,7 @@ impl Game {
         let mut goal = None;
         let map_tiles = self.map.tiles.values().as_slice();
         let city_slots = self.city_by_pos.slots().as_slice();
+        let any_territory_denied = territory_access.iter().any(|&ok| !ok);
         // Every tile queued is measured against `to`. On a globe whose shared
         // table already holds the target's row, that is one read a tile.
         let toward = self
@@ -214,7 +217,8 @@ impl Game {
         while let Some((estimate, traveled, cur_index)) = scratch.astar_frontier.pop() {
             // The start is queued under the caller's own position; every
             // other entry is a tile the grid handed out.
-            let cur = if cur_index == start_index {
+            let at_start = cur_index == start_index;
+            let cur = if at_start {
                 start
             } else {
                 map_tiles[cur_index].pos
@@ -232,32 +236,35 @@ impl Game {
                 goal = Some(cur_index);
                 break;
             }
+            let next_distance = traveled + 1;
             let neighbors = self.map.neighbor_indices(cur_index);
             for &neighbor_index in neighbors.as_slice() {
                 let index = neighbor_index as usize;
-                let n = map_tiles[index].pos;
-                // As in `first_route_step`: the distance test is a array read
-                // and `can_path_through_known_traversable` is a ruleset sweep, so test the
-                // cheap one first. Every edge cost here is 1, so a neighbour
-                // that cannot improve on the distance already recorded is the
-                // common case, and both orders leave state untouched when
-                // they skip.
-                let next_distance = traveled + 1;
+                // As in `first_route_step`: the distance test is an array read
+                // and `can_path_through_index` touches tile/city state, so test
+                // the cheap array bounds before reading `map_tiles[index]`.
                 if next_distance >= scratch.distance[index] {
                     continue;
                 }
-                let enterable = if cur == start {
-                    self.can_enter_neighbor(uid, cur, n)
+                let n = if at_start {
+                    let n = map_tiles[index].pos;
+                    if !self.can_enter_neighbor(uid, cur, n) {
+                        continue;
+                    }
+                    n
                 } else {
                     if traversal_zones[index] == 0 {
                         continue;
                     }
-                    let enterable = self.can_path_through_index(
+                    let enterable = self.can_path_through_index_fast(
                         unit.owner,
                         index,
                         territory_access.as_slice(),
+                        any_territory_denied,
+                        map_tiles,
                         city_slots,
                     );
+                    let n = map_tiles[index].pos;
                     debug_assert_eq!(
                         enterable,
                         self.can_path_through_known_traversable(
@@ -266,11 +273,11 @@ impl Game {
                             territory_access.as_slice()
                         )
                     );
-                    enterable
+                    if !enterable {
+                        continue;
+                    }
+                    n
                 };
-                if !enterable {
-                    continue;
-                }
                 if scratch.distance[index] == UNREACHED {
                     scratch.astar_touched.push(index);
                 }
@@ -514,11 +521,31 @@ impl Game {
         territory_access: &[bool],
         city_slots: &[u32],
     ) -> bool {
-        let tile = &self.map.tiles.values().as_slice()[index];
-        if tile
-            .owner_city
-            .and_then(|city| self.cities.get(&city))
-            .is_some_and(|city| !territory_access[city.owner])
+        self.can_path_through_index_fast(
+            owner,
+            index,
+            territory_access,
+            true,
+            self.map.tiles.values().as_slice(),
+            city_slots,
+        )
+    }
+
+    #[inline]
+    fn can_path_through_index_fast(
+        &self,
+        owner: usize,
+        index: usize,
+        territory_access: &[bool],
+        any_territory_denied: bool,
+        map_tiles: &[Tile],
+        city_slots: &[u32],
+    ) -> bool {
+        if any_territory_denied
+            && map_tiles[index]
+                .owner_city
+                .and_then(|city| self.cities.get(&city))
+                .is_some_and(|city| !territory_access[city.owner])
         {
             return false;
         }
@@ -743,7 +770,32 @@ impl Game {
     /// guards (`formation_movement_locked_by_zoc`) before calling: the three
     /// callers return different empty answers, and two of them read the flood's
     /// parents after it, still inside their scope.
+    #[cfg(test)]
     pub(super) fn relax_movement_into<V, P, R, O>(
+        &self,
+        uid: u32,
+        start: Pos,
+        moves: f64,
+        passable: P,
+        record_parent: R,
+        output: &mut O,
+    ) where
+        V: FloodArrival,
+        P: Fn(Pos, Pos) -> bool,
+        R: FnMut(Pos, Pos),
+        O: MovementFloodOutput<V>,
+    {
+        self.relax_movement_indexed_into(
+            uid,
+            start,
+            moves,
+            |_from_index, _to_index, from_tile, to_tile| passable(from_tile.pos, to_tile.pos),
+            record_parent,
+            output,
+        );
+    }
+
+    pub(super) fn relax_movement_indexed_into<V, P, R, O>(
         &self,
         uid: u32,
         start: Pos,
@@ -753,7 +805,7 @@ impl Game {
         output: &mut O,
     ) where
         V: FloodArrival,
-        P: Fn(Pos, Pos) -> bool,
+        P: Fn(usize, usize, &Tile, &Tile) -> bool,
         R: FnMut(Pos, Pos),
         O: MovementFloodOutput<V>,
     {
@@ -791,62 +843,31 @@ impl Game {
         }
         let map_tiles = self.map.tiles.values().as_slice();
         while let Some(cur_index) = scratch.movement_frontier.pop() {
-            let cur = map_tiles[cur_index].pos;
+            let cur_tile = &map_tiles[cur_index];
+            let cur = cur_tile.pos;
             let rem = scratch.movement_score[cur_index];
             debug_assert!(rem > 0.0 && scratch.movement_zoc[cur_index] != Some(true));
-            let source = position(&map_tiles[cur_index]);
-            let fresh = cur == start && rem >= max_moves;
+            let source = position(cur_tile);
+            let fresh = cur_index == start_index && rem >= max_moves;
             let neighbors = self.map.neighbor_indices(cur_index);
             for &neighbor_index in neighbors.as_slice() {
-                let neighbor_index = neighbor_index as usize;
-                let n = map_tiles[neighbor_index].pos;
-                let index = neighbor_index;
+                let index = neighbor_index as usize;
                 // ⭐ SKIP THE ARRIVALS THAT CANNOT WIN, BEFORE PAYING FOR THEM.
-                // An arrival never carries more movement than the tile it came
-                // from: `unit_step_cost` ends `cost.max(0.0)` and asserts that
-                // "a step never grants movement", `(rem - cost).max(0.0)` is at
-                // most `rem` because `rem > 0` is already guaranteed above,
-                // `.min(capped_moves_at(..))` only lowers it, and every
-                // `FloodArrival::arrival` either keeps that value or zeroes it
-                // for a zone of control. So `score <= rem`, and a tile already
-                // holding `rem` or better can never lose the strict `>` test
-                // below.
-                //
-                // Every interior tile is reached from all six of its neighbours
-                // and re-pushed on each improvement, so roughly half of those
-                // arrivals come from a tile nearer the source and are discarded
-                // — after paying `passable`, `unit_step_cost`, `capped_moves_at`
-                // and the zone-of-control walk. `in_enemy_zoc_for` alone visits
-                // all six neighbours of the arrival, every unit standing on
-                // them, and a `zone_of_control` effect lookup per neighbour.
-                //
-                // ⚠ This skips only where the improvement test is PROVABLY
-                // false, so it writes nothing the test below would have written
-                // and pushes nothing it would have pushed: the LIFO order, the
-                // `nbrs` order and the strict `>` that together decide which
-                // parent `path_to` returns are all untouched. The sibling BFS
-                // above already skips on the same argument. Do not weaken `>=`
-                // to `>` here — equal scores must still fall through to the
-                // test, which rejects them.
                 let previous = scratch.movement_score[index];
                 if previous >= rem {
                     continue;
                 }
-                let destination = position(&map_tiles[index]);
+                let dest_tile = &map_tiles[index];
+                let destination = position(dest_tile);
                 let cost = self.price_step(unit, &terms, source, destination);
-                // No route can improve this tile beyond the amount left
-                // after paying for this step. The allowance can only lower
-                // it and a zone of control can only stop or exhaust it.
-                // Test this before checking territory, units and patrols.
-                // A full turn can take an otherwise unaffordable step, but
-                // then it cannot strike or continue from the destination.
                 if (rem < cost && !fresh) || (O::NEEDS_MOVEMENT_LEFT && rem <= cost) {
                     continue;
                 }
                 let paid = (rem - cost).max(0.0);
-                if previous >= paid || !passable(cur, n) {
+                if previous >= paid || !passable(cur_index, index, cur_tile, dest_tile) {
                     continue;
                 }
+                let n = dest_tile.pos;
                 let new_rem = paid.min(allowance(destination));
                 // Entry may be reconsidered from several neighbors, especially
                 // when ZOC zeroes an earlier arrival. Only the remaining
@@ -926,6 +947,7 @@ impl Game {
         }
     }
 
+    #[cfg(test)]
     pub(super) fn relax_movement<V, P, R>(
         &self,
         uid: u32,
@@ -994,11 +1016,11 @@ impl Game {
             // What the flood reached is not read, so it is not kept; the
             // parents are only ever asked one tile at a time, so they are
             // hashed.
-            self.relax_movement_into::<f64, _, _, _>(
+            self.relax_movement_indexed_into::<f64, _, _, _>(
                 uid,
                 start,
                 moves,
-                self.neighbor_passer(uid, false),
+                self.neighbor_passer_indexed(uid, false),
                 |n, cur| {
                     parent.insert(n, cur);
                 },
@@ -1054,14 +1076,16 @@ impl Game {
         // Per tile: movement kept on arrival, and whether the arrival stopped
         // the unit (zone of control) so nothing expands from it.
         let mut parent: crate::fast_map::FastMap<Pos, Pos> = crate::fast_map::FastMap::default();
-        let best: BTreeMap<Pos, (f64, bool)> = self.relax_movement(
+        let mut best: BTreeMap<Pos, (f64, bool)> = BTreeMap::new();
+        self.relax_movement_indexed_into(
             uid,
             start,
             moves,
-            self.neighbor_passer(uid, false),
+            self.neighbor_passer_indexed(uid, false),
             |n, cur| {
                 parent.insert(n, cur);
             },
+            &mut best,
         );
         for (pos, (rem, _)) in best {
             // The flood crosses our own column and never ends on it, so a
@@ -1127,11 +1151,11 @@ impl Game {
             return;
         };
         let _memo = self.query_memo();
-        self.relax_movement_into(
+        self.relax_movement_indexed_into(
             uid,
             start,
             moves,
-            self.neighbor_passer(uid, false),
+            self.neighbor_passer_indexed(uid, false),
             |_, _| {},
             &mut StrikeStands {
                 game: self,
@@ -1182,11 +1206,11 @@ impl Game {
     fn approach_flood(&self, uid: u32, start: Pos, moves: f64) -> Vec<(Pos, (f64, bool))> {
         let _memo = self.query_memo();
         let mut arrivals: Vec<(Pos, (f64, bool))> = Vec::new();
-        self.relax_movement_into(
+        self.relax_movement_indexed_into(
             uid,
             start,
             moves,
-            self.neighbor_passer(uid, false),
+            self.neighbor_passer_indexed(uid, false),
             |_, _| {},
             &mut arrivals,
         );
@@ -1344,11 +1368,11 @@ impl Game {
         // nothing, and `path_to_in` refuses it before reading any parent.
         if !self.formation_movement_locked_by_zoc(uid) {
             let _memo = self.query_memo();
-            self.relax_movement_into::<f64, _, _, _>(
+            self.relax_movement_indexed_into::<f64, _, _, _>(
                 uid,
                 start,
                 moves,
-                self.neighbor_passer(uid, false),
+                self.neighbor_passer_indexed(uid, false),
                 |n, cur| {
                     parent.insert(n, cur);
                 },
@@ -1875,10 +1899,14 @@ impl Game {
         // read the dense result. This preserves map-order labels while
         // avoiding repeated ruleset and city-passage lookups on Ludicrous
         // maps.
+        let city_slots = self.city_by_pos.slots().as_slice();
         self.map
             .tiles
             .values()
-            .map(|tile| self.class_can_traverse(class, tile) as u8)
+            .as_slice()
+            .iter()
+            .enumerate()
+            .map(|(index, tile)| self.class_can_traverse_at(class, index, tile, city_slots) as u8)
             .collect()
     }
 
@@ -1886,26 +1914,28 @@ impl Game {
     /// order keeps labels deterministic, though only label *equality* ever
     /// matters.
     fn label_routing_zones(&self, traversable: &[u8]) -> Vec<u32> {
-        let mut zones = vec![0u32; self.map.tiles.len()];
+        let len = self.map.tiles.len();
+        let mut zones = vec![0u32; len];
         let mut label = 0u32;
-        let mut queue = VecDeque::new();
-        for index in 0..self.map.tiles.len() {
-            if zones[index] != 0 {
-                continue;
-            }
-            if traversable[index] == 0 {
+        let mut queue: Vec<u32> = Vec::with_capacity(len);
+        for index in 0..len {
+            if zones[index] != 0 || traversable[index] == 0 {
                 continue;
             }
             label += 1;
             zones[index] = label;
-            queue.push_back(index);
-            while let Some(cur_index) = queue.pop_front() {
+            queue.clear();
+            queue.push(index as u32);
+            let mut head = 0;
+            while head < queue.len() {
+                let cur_index = queue[head] as usize;
+                head += 1;
                 let neighbors = self.map.neighbor_indices(cur_index);
                 for &neighbor_index in neighbors.as_slice() {
                     let slot = neighbor_index as usize;
                     if zones[slot] == 0 && traversable[slot] != 0 {
                         zones[slot] = label;
-                        queue.push_back(slot);
+                        queue.push(neighbor_index);
                     }
                 }
             }
@@ -2052,6 +2082,7 @@ impl Game {
         let map_tiles = self.map.tiles.values().as_slice();
         let owner = self.units[&uid].owner;
         let city_slots = self.city_by_pos.slots().as_slice();
+        let any_territory_denied = territory_access.iter().any(|&ok| !ok);
         let distance = Arc::make_mut(&mut field.distance);
         let frontier = &mut field.frontier;
         while !frontier.is_empty() {
@@ -2065,15 +2096,22 @@ impl Game {
                     if distance[index] != i32::MAX || zones[index] == 0 {
                         continue;
                     }
-                    let predecessor = map_tiles[index].pos;
-                    debug_assert!(
-                        self.class_can_traverse(field.class, &self.map.tiles[&predecessor])
+                    let allowed = self.can_path_through_index_fast(
+                        owner,
+                        index,
+                        territory_access,
+                        any_territory_denied,
+                        map_tiles,
+                        city_slots,
                     );
-                    let allowed =
-                        self.can_path_through_index(owner, index, territory_access, city_slots);
+                    debug_assert!(self.class_can_traverse(field.class, &map_tiles[index]));
                     debug_assert_eq!(
                         allowed,
-                        self.can_path_through_known_traversable(uid, predecessor, territory_access)
+                        self.can_path_through_known_traversable(
+                            uid,
+                            map_tiles[index].pos,
+                            territory_access
+                        )
                     );
                     if allowed {
                         distance[index] = next_distance;
@@ -2114,11 +2152,11 @@ impl Game {
             return;
         }
         let _memo = self.query_memo();
-        self.relax_movement_into(
+        self.relax_movement_indexed_into(
             uid,
             start,
             moves,
-            self.neighbor_passer(uid, through_units),
+            self.neighbor_passer_indexed(uid, through_units),
             |_, _| {}, // nobody asks this flood for the walk
             output,
         );
