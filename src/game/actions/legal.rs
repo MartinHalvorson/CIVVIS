@@ -814,8 +814,14 @@ impl Game {
             }
         }
 
-        let faith_districts = self.governor_effect(pid, cid, names.faith_purchase_districts) > 0.0;
-        let gold_districts = self.governor_effect(pid, cid, names.gold_purchase_districts) > 0.0;
+        let (faith_districts, gold_districts) = if p.governor_roster.is_empty() {
+            (false, false)
+        } else {
+            (
+                self.governor_effect(pid, cid, names.faith_purchase_districts) > 0.0,
+                self.governor_effect(pid, cid, names.gold_purchase_districts) > 0.0,
+            )
+        };
         if faith_districts || gold_districts {
             let producible = self.producible_items(pid, cid);
             for item in &producible {
@@ -862,12 +868,14 @@ impl Game {
         let has_city_religion = has_holy_site && self.city_religion(city).is_some();
         let formations_land = !p.is_minor
             && prefilter.any_land_formation
-            && (self.city_has_building_family(city, names.military_academy)
+            && ((!city.buildings.is_empty()
+                && self.city_has_building_family(city, names.military_academy))
                 || city.districts.iter().any(|(district, position)| {
                     *district == names.ikanda && self.district_is_active(city, district, *position)
                 }));
         let formations_sea = !p.is_minor
             && prefilter.any_sea_formation
+            && !city.buildings.is_empty()
             && self.city_has_building_family(city, names.seaport);
         let mut coastal_cache: Option<bool> = None;
         let city_owned = city.owner == pid;
