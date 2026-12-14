@@ -681,6 +681,7 @@ impl AdvancedAi {
         // Read the slot once for both exclusions and the tile. A host can
         // also refuse a site that the map and the founding distance allow.
         let tiles = g.map.tiles.values().as_slice();
+        let has_blocked_sites = !g.blocked_city_sites.is_empty();
         let mut eligible = g.wdisk(from, radius).into_iter().filter(|&pos| {
             let Some(index) = g.map.tiles.index_of(pos) else {
                 return false;
@@ -689,7 +690,7 @@ impl AdvancedAi {
                 return false;
             }
             let tile = &tiles[index];
-            !g.blocked_city_sites.contains(&pos)
+            (!has_blocked_sites || !g.blocked_city_sites.contains(&pos))
                 && !g.rules.is_water(tile)
                 && g.rules.is_passable(tile)
                 && !g.tile_is_natural_wonder(tile)
@@ -1416,31 +1417,88 @@ impl AdvancedAi {
         // `Pos` breaks ties deterministically.
         let key = |cost: f64| (cost * 1000.0).round() as i64;
         if let Some(start_idx) = g.map.tiles.index_of(start) {
+            struct WalkFloodScratch {
+                frontier: std::collections::BinaryHeap<std::cmp::Reverse<(i64, Pos, u32)>>,
+                rejected: Vec<u32>,
+                gen: u32,
+            }
+            thread_local! {
+                static WALK_FLOOD_SCRATCH: std::cell::RefCell<WalkFloodScratch> =
+                    const {
+                        std::cell::RefCell::new(WalkFloodScratch {
+                            frontier: std::collections::BinaryHeap::new(),
+                            rejected: Vec::new(),
+                            gen: 0,
+                        })
+                    };
+            }
             let tiles = g.map.tiles.values().as_slice();
-            let mut frontier = std::collections::BinaryHeap::new();
-            frontier.push(std::cmp::Reverse((key(0.0), start, start_idx)));
-            while let Some(std::cmp::Reverse((cost_key, cur, cur_idx))) = frontier.pop() {
-                let cost = best.by_slot[cur_idx];
-                if key(cost) < cost_key {
-                    continue;
+            WALK_FLOOD_SCRATCH.with(|cell| {
+                let mut scratch = cell.borrow_mut();
+                scratch.frontier.clear();
+                scratch.gen = scratch.gen.wrapping_add(1);
+                if scratch.gen == 0 {
+                    scratch.rejected.fill(0);
+                    scratch.gen = 1;
                 }
-                for &next_idx in g.map.neighbor_indices(cur_idx).as_slice() {
-                    let next_idx = next_idx as usize;
-                    let next = tiles[next_idx].pos;
-                    if g.wdist(start, next) > radius || !g.class_can_enter(class, next) {
+                if scratch.rejected.len() < tiles.len() {
+                    scratch.rejected.resize(tiles.len(), 0);
+                }
+                let gen = scratch.gen;
+                scratch
+                    .frontier
+                    .push(std::cmp::Reverse((key(0.0), start, start_idx as u32)));
+                while let Some(std::cmp::Reverse((cost_key, cur, cur_idx))) = scratch.frontier.pop()
+                {
+                    let cur_idx = cur_idx as usize;
+                    let cost = best.by_slot[cur_idx];
+                    if key(cost) < cost_key {
                         continue;
                     }
-                    let total = cost + g.step_cost(cur, next);
-                    let known = best.by_slot[next_idx];
-                    if known.is_nan() || total < known {
-                        if known.is_nan() {
-                            best.reached.push(next);
+                    let cur_tile = &tiles[cur_idx];
+                    let cur_is_river_land =
+                        cur_tile.river_edges != [false; 6] && !g.rules.is_water(cur_tile);
+                    for &next_idx in g.map.neighbor_indices(cur_idx).as_slice() {
+                        let next_idx_u = next_idx as usize;
+                        let known = best.by_slot[next_idx_u];
+                        // `step_cost` is always non-negative, so a tile already
+                        // reached at `known <= cost` can never be improved via `cur`.
+                        if known <= cost {
+                            continue;
                         }
-                        best.by_slot[next_idx] = total;
-                        frontier.push(std::cmp::Reverse((key(total), next, next_idx)));
+                        let next_tile = &tiles[next_idx_u];
+                        let next = next_tile.pos;
+                        if known.is_nan() {
+                            if scratch.rejected[next_idx_u] == gen {
+                                continue;
+                            }
+                            if g.wdist(start, next) > radius || !g.class_can_enter(class, next) {
+                                scratch.rejected[next_idx_u] = gen;
+                                continue;
+                            }
+                        }
+                        let mut step = g.rules.move_cost(next_tile);
+                        if cur_is_river_land
+                            && !g.rules.is_water(next_tile)
+                            && g.map
+                                .direction_to(cur, next)
+                                .is_some_and(|d| cur_tile.river_edges[d])
+                        {
+                            step += 2.0;
+                        }
+                        let total = cost + step;
+                        if known.is_nan() || total < known {
+                            if known.is_nan() {
+                                best.reached.push(next);
+                            }
+                            best.by_slot[next_idx_u] = total;
+                            scratch
+                                .frontier
+                                .push(std::cmp::Reverse((key(total), next, next_idx)));
+                        }
                     }
                 }
-            }
+            });
             return best;
         }
         let mut frontier = std::collections::BinaryHeap::new();

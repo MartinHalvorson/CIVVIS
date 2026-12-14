@@ -33,9 +33,11 @@ impl<T> IdMap<T> {
     pub fn new() -> Self {
         Self::default()
     }
+    #[inline]
     pub fn len(&self) -> usize {
         self.entries.len()
     }
+    #[inline]
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }
@@ -146,21 +148,27 @@ impl<T> IdMap<T> {
         guard.0.entries.retain_mut(|(id, value)| keep(id, value));
     }
 
+    #[inline]
     pub fn iter(&self) -> Iter<'_, T> {
         Iter(self.entries.iter())
     }
+    #[inline]
     pub fn iter_mut(&mut self) -> IterMut<'_, T> {
         IterMut(self.entries.iter_mut())
     }
+    #[inline]
     pub fn keys(&self) -> Keys<'_, T> {
         Keys(self.iter())
     }
+    #[inline]
     pub fn values(&self) -> Values<'_, T> {
         Values(self.iter())
     }
+    #[inline]
     pub fn values_mut(&mut self) -> ValuesMut<'_, T> {
         ValuesMut(self.iter_mut())
     }
+    #[inline]
     pub fn into_values(self) -> IntoValues<T> {
         IntoValues(self.entries.into_iter())
     }
@@ -306,6 +314,7 @@ impl<T> FusedIterator for IntoValues<T> {}
 
 impl<T> std::ops::Index<&u32> for IdMap<T> {
     type Output = T;
+    #[inline]
     fn index(&self, id: &u32) -> &T {
         self.get(id).expect("no entry found for key")
     }

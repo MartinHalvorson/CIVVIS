@@ -11,8 +11,36 @@
 //! (2026-11-05). Methods the rest of `game` calls are `pub(super)`; public
 //! methods stay public; the code is otherwise unchanged.
 
+use std::sync::OnceLock;
+
 use super::*;
 use crate::shared_sort::SharedSort;
+
+struct VisibilityNames {
+    forest: Name,
+    jungle: Name,
+    encampment: Name,
+    sight: Name,
+    see_through_woods: Name,
+    camouflage: Name,
+    destroyer: Name,
+}
+
+impl VisibilityNames {
+    #[inline]
+    fn get() -> &'static Self {
+        static NAMES: OnceLock<VisibilityNames> = OnceLock::new();
+        NAMES.get_or_init(|| Self {
+            forest: crate::name!("forest"),
+            jungle: crate::name!("jungle"),
+            encampment: crate::name!("encampment"),
+            sight: crate::name!("sight"),
+            see_through_woods: crate::name!("see_through_woods"),
+            camouflage: crate::name!("camouflage"),
+            destroyer: crate::name!("destroyer"),
+        })
+    }
+}
 
 /// Every city, then every unit, as `(owner, tile index)`.
 struct ContactRoster {
@@ -282,16 +310,17 @@ impl Game {
 
     #[inline]
     fn blocker_height_at(&self, index: usize, tile: &Tile, see_through_woods: bool) -> i32 {
-        let feature = tile.feature;
-        let vegetation = see_through_woods
-            && feature.is_some_and(|f| f == crate::name!("forest") || f == crate::name!("jungle"));
-        Self::terrain_sight_level(tile)
-            + self.district_viewpoint_bonus_at(index, tile)
-            + if vegetation {
-                0
-            } else {
-                self.feature_sight_through_name(feature)
+        let base = Self::terrain_sight_level(tile) + self.district_viewpoint_bonus_at(index, tile);
+        let Some(feature) = tile.feature else {
+            return base;
+        };
+        if see_through_woods {
+            let names = VisibilityNames::get();
+            if feature == names.forest || feature == names.jungle {
+                return base;
             }
+        }
+        base + self.feature_sight_through_name(Some(feature))
     }
 
     /// How high the terrain on a tile stands: the shipped `SightThroughModifier`
@@ -782,25 +811,24 @@ impl Game {
         self.district_viewpoint_bonus_at(index, tile)
     }
 
+    #[inline]
     fn district_viewpoint_bonus_at(&self, index: usize, tile: &Tile) -> i32 {
         if self.city_by_pos.get_index(index).is_some() {
             return 1;
         }
-        let Some(kind) = tile
-            .district
-            .filter(|kind| self.district_has_defenses(*kind))
-        else {
+        let Some(kind) = tile.district else {
             return 0;
         };
-        if tile.pillaged {
+        if tile.pillaged || !self.district_has_defenses(kind) {
             return 0;
         }
         let pos = tile.pos;
+        let encampment = VisibilityNames::get().encampment;
         let active = |city: &City| {
             city.districts
                 .iter()
                 .any(|(district, p)| *district == kind && *p == pos)
-                && if self.district_is_family(kind, crate::name!("encampment")) {
+                && if self.district_is_family(kind, encampment) {
                     !city.encampment_pillaged
                 } else {
                     city.defending_districts
@@ -974,24 +1002,26 @@ impl Game {
         let uid = unit.id;
         let spec = &self.rules.units[unit.kind];
         let origin = unit.air_patrol_pos.unwrap_or(unit.pos);
+        let names = VisibilityNames::get();
+        let has_promotions = !unit.promotions.is_empty();
         let sight = spec.sight
-            + if unit.promotions.is_empty() {
-                0
+            + if has_promotions {
+                self.promotion_effect(unit, names.sight) as i32
             } else {
-                self.promotion_effect(unit, crate::name!("sight")) as i32
+                0
             };
         let see_through_woods = {
             let base = if spec.effects.is_empty() {
                 0.0
             } else {
                 spec.effects
-                    .get_name(crate::name!("see_through_woods"))
+                    .get_name(names.see_through_woods)
                     .unwrap_or(0.0)
             };
-            let promo = if unit.promotions.is_empty() {
-                0.0
+            let promo = if has_promotions {
+                self.promotion_effect(unit, names.see_through_woods)
             } else {
-                self.promotion_effect(unit, crate::name!("see_through_woods"))
+                0.0
             };
             base + promo > 0.0
         };
@@ -1802,7 +1832,8 @@ impl Game {
         // Whether every tile `under.covered` keeps was already marked seen this
         // turn. When it was not, the pass marks all of `visible`.
         let mut marked_this_turn = true;
-        if under.tiles == self.tile_memory_stamp(pid) {
+        let tile_stamp = self.tile_memory_stamp(pid);
+        if under.tiles == tile_stamp {
             if let Some(written) = self.map.tiles.writes_since(under.chain) {
                 for position in written {
                     if let Some(index) = self.map.tiles.index_of(position) {
@@ -1833,12 +1864,19 @@ impl Game {
         }
         // TileGrid visits each position once in the same order as a
         // BTreeSet. Keep that order for the snapshot and discovery events.
-        let fresh: Vec<_> = self
-            .map
-            .tiles
-            .positions_except(visible, has_reconciled.then_some(&under.covered))
-            .collect();
-        self.refresh_visibility_snapshot_inner(pid, visible, &fresh, !marked_this_turn);
+        let fresh: Vec<Pos> = if has_reconciled && visible.is_subset_of(&under.covered) {
+            Vec::new()
+        } else {
+            self.map
+                .tiles
+                .positions_except(visible, has_reconciled.then_some(&under.covered))
+                .collect()
+        };
+        let mutated = if !keeps_memory && fresh.is_empty() {
+            false
+        } else {
+            self.refresh_visibility_snapshot_inner(pid, visible, &fresh, !marked_this_turn)
+        };
         // Record the world as it stands *after* the snapshot: taking one grows
         // what the seat has explored, which is itself part of the stamp the
         // next call will compute.
@@ -1860,8 +1898,13 @@ impl Game {
         }
         under.sight.clear();
         under.sight.union_with(visible);
-        under.stamp = self.memory_stamp_with_world(pid, memory_world);
-        under.tiles = self.tile_memory_stamp(pid);
+        if mutated {
+            under.stamp = self.memory_stamp_with_world(pid, memory_world);
+            under.tiles = self.tile_memory_stamp(pid);
+        } else {
+            under.stamp = stamp;
+            under.tiles = tile_stamp;
+        }
         under.chain = self.map.tiles.write_chain();
         under.turn = self.turn;
         if let Some(slot) = self.remembered_under.get_mut(pid) {
@@ -1983,73 +2026,64 @@ impl Game {
             return;
         }
         let seats = self.players.len();
-        if seats <= 64 && self.players.iter().all(|other| other.id < seats) {
+        if seats <= 64 {
+            let mut all_in_range = true;
             let mut unmet_mask: u64 = 0;
             for other in self.players.iter() {
+                if other.id >= seats {
+                    all_in_range = false;
+                    break;
+                }
                 if other.id != pid && !other.is_barbarian && !other.is_free_city {
                     unmet_mask |= 1u64 << other.id;
                 }
             }
-            for &known in &self.players[pid].met {
-                if known < seats {
-                    unmet_mask &= !(1u64 << known);
+            if all_in_range {
+                for &known in &self.players[pid].met {
+                    if known < seats {
+                        unmet_mask &= !(1u64 << known);
+                    }
                 }
-            }
-            if unmet_mask == 0 {
-                return;
-            }
-            let mut found_mask: u64 = 0;
-            match roster {
-                Some(roster) => {
-                    let (cities, units) = roster.entries.split_at(roster.cities);
-                    for entries in [cities, units] {
-                        if unmet_mask == 0 {
-                            break;
-                        }
-                        for &(owner, tile) in entries {
-                            let Some(bit) = 1u64.checked_shl(owner) else {
-                                continue;
-                            };
-                            if unmet_mask & bit != 0 && visible.contains(tile as usize) {
-                                found_mask |= bit;
-                                unmet_mask &= !bit;
-                                if unmet_mask == 0 {
-                                    break;
+                if unmet_mask == 0 {
+                    return;
+                }
+                let mut found_mask: u64 = 0;
+                match roster {
+                    Some(roster) => {
+                        let (cities, units) = roster.entries.split_at(roster.cities);
+                        for entries in [cities, units] {
+                            if unmet_mask == 0 {
+                                break;
+                            }
+                            for &(owner, tile) in entries {
+                                if (owner as usize) >= seats {
+                                    continue;
+                                }
+                                let bit = 1u64 << owner;
+                                if unmet_mask & bit != 0 && visible.contains(tile as usize) {
+                                    found_mask |= bit;
+                                    unmet_mask &= !bit;
+                                    if unmet_mask == 0 {
+                                        break;
+                                    }
                                 }
                             }
                         }
                     }
-                }
-                None => {
-                    // Cities first: there are two orders of magnitude fewer of
-                    // them than units, and skipping already-met owners before
-                    // computing tile indices avoids materializing a whole-world
-                    // contact roster on every single-seat refresh.
-                    let tiles = &self.map.tiles;
-                    for city in self.cities.values() {
-                        let Some(bit) = (city.owner < seats).then(|| 1u64 << city.owner) else {
-                            continue;
-                        };
-                        if unmet_mask & bit != 0
-                            && tiles
-                                .index_of(city.pos)
-                                .is_some_and(|tile| visible.contains(tile))
-                        {
-                            found_mask |= bit;
-                            unmet_mask &= !bit;
-                            if unmet_mask == 0 {
-                                break;
-                            }
-                        }
-                    }
-                    if unmet_mask != 0 {
-                        for unit in self.units.values() {
-                            let Some(bit) = (unit.owner < seats).then(|| 1u64 << unit.owner) else {
+                    None => {
+                        // Cities first: there are two orders of magnitude fewer of
+                        // them than units, and skipping already-met owners before
+                        // computing tile indices avoids materializing a whole-world
+                        // contact roster on every single-seat refresh.
+                        let tiles = &self.map.tiles;
+                        for city in self.cities.values() {
+                            if city.owner >= seats {
                                 continue;
-                            };
+                            }
+                            let bit = 1u64 << city.owner;
                             if unmet_mask & bit != 0
                                 && tiles
-                                    .index_of(unit.pos)
+                                    .index_of(city.pos)
                                     .is_some_and(|tile| visible.contains(tile))
                             {
                                 found_mask |= bit;
@@ -2059,15 +2093,34 @@ impl Game {
                                 }
                             }
                         }
+                        if unmet_mask != 0 {
+                            for unit in self.units.values() {
+                                if unit.owner >= seats {
+                                    continue;
+                                }
+                                let bit = 1u64 << unit.owner;
+                                if unmet_mask & bit != 0
+                                    && tiles
+                                        .index_of(unit.pos)
+                                        .is_some_and(|tile| visible.contains(tile))
+                                {
+                                    found_mask |= bit;
+                                    unmet_mask &= !bit;
+                                    if unmet_mask == 0 {
+                                        break;
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
+                while found_mask != 0 {
+                    let other = found_mask.trailing_zeros() as usize;
+                    found_mask &= found_mask - 1;
+                    self.record_contact(pid, other);
+                }
+                return;
             }
-            while found_mask != 0 {
-                let other = found_mask.trailing_zeros() as usize;
-                found_mask &= found_mask - 1;
-                self.record_contact(pid, other);
-            }
-            return;
         }
         let mut unmet = vec![false; seats];
         for other in self.players.iter() {
@@ -2210,7 +2263,7 @@ impl Game {
         visible: &TileBits,
         fresh: &[Pos],
         mark_all_seen: bool,
-    ) {
+    ) -> bool {
         // The tiles of `fresh` the seat has not explored, in `fresh`'s own
         // (position) order: what `BTreeSet::difference` yields, asked of the
         // explored set's hashed index. ★ The ordered difference merges the two
@@ -2237,6 +2290,7 @@ impl Game {
         // Most seats in a game are minor, so keeping their memory was most of
         // the memory kept.
         let observed_seat = !self.players[pid].is_minor && !self.players[pid].is_barbarian;
+        let mut mutated = false;
         if self.track_fog_memory && observed_seat {
             let turn = self.turn;
             let mut tiles: Vec<(Pos, RememberedTile)> = Vec::new();
@@ -2339,6 +2393,7 @@ impl Game {
                 || !city_seen_turns.is_empty()
                 || has_removed_city
             {
+                mutated = true;
                 let live_cities = &self.cities;
                 let grid = &self.map.tiles;
                 let player = self.players.sight_mut(pid).memory();
@@ -2372,6 +2427,7 @@ impl Game {
                 }
             }
         } else if !newly_explored.is_empty() {
+            mutated = true;
             // Explored ground is kept for every seat either way: minor
             // civilizations steer their own exploration by it, and it decides
             // Natural-Wonder discovery.
@@ -2383,7 +2439,7 @@ impl Game {
 
         if newly_explored.is_empty() || self.players[pid].is_minor || self.players[pid].is_barbarian
         {
-            return;
+            return mutated;
         }
 
         let continents: BTreeSet<usize> = newly_explored
@@ -2451,6 +2507,7 @@ impl Game {
                 self.grant_great_work(pid, "relic", era, "kandy");
             }
         }
+        true
     }
 
     /// Take note of the longitudes this seat's knowledge now reaches, and of
@@ -2663,6 +2720,7 @@ impl Game {
         // Publish in the requested player order, exactly as the old all-worker
         // path did.  Contacts and fog memory are observer-visible state, so a
         // cached frame saves the ray work but not this serial publication.
+        let roster = (players.len() > 1 && self.any_unmet_contact()).then(|| self.contact_roster());
         for pid in players {
             let (input_stamp, visible) = if let Some((_, stamp, visible)) =
                 cached.iter().find(|(cached_pid, _, _)| *cached_pid == pid)
@@ -2677,7 +2735,7 @@ impl Game {
                 (stamp, Arc::new(visible))
             };
             self.store_vision_frame(pid, input_stamp, Arc::clone(&visible));
-            self.record_contacts_in_sight(pid, &visible, None);
+            self.record_contacts_in_sight(pid, &visible, roster.as_ref());
             self.refresh_visibility_snapshot_with_world(pid, &visible, memory_world);
         }
     }
@@ -2847,8 +2905,10 @@ impl Game {
         if unit.owner == viewer {
             return true;
         }
+        let names = VisibilityNames::get();
         let raider = self.rules.units[unit.kind].promotion_class == "naval_raider";
-        let camouflaged = self.promotion_effect(unit, crate::name!("camouflage")) > 0.0;
+        let camouflaged =
+            !unit.promotions.is_empty() && self.promotion_effect(unit, names.camouflage) > 0.0;
         if !raider && !camouflaged {
             return true;
         }
@@ -2863,25 +2923,23 @@ impl Game {
         // exactly the set of tiles the host proved this seat can see; trust it
         // the same way `player_vision` already does. Seat-0-gated like that
         // site, and an ordinary CIVVIS game leaves the set empty.
-        if viewer == MIRRORED_SEAT
-            && self
-                .host_observed
-                .contains(&unit.air_patrol_pos.unwrap_or(unit.pos))
-        {
+        let target = unit.air_patrol_pos.unwrap_or(unit.pos);
+        if viewer == MIRRORED_SEAT && self.host_observed.contains(&target) {
             return true;
         }
-        self.player_unit_ids(viewer).into_iter().any(|other_id| {
-            let other = &self.units[&other_id];
+        self.units.values().any(|other| {
+            if other.owner != viewer {
+                return false;
+            }
             let origin = other.air_patrol_pos.unwrap_or(other.pos);
-            let target = unit.air_patrol_pos.unwrap_or(unit.pos);
             let distance = self.wdist_capped(origin, target, 1);
             // The hull test comes before the sight disk: only Destroyers and
             // other raiders spot a raider, and most units are neither.
             distance <= 1
                 || (raider
-                    && (other.kind == "destroyer"
+                    && (other.kind == names.destroyer
                         || self.rules.units[other.kind].promotion_class == "naval_raider")
-                    && self.unit_visible_tiles(other_id).contains(&target))
+                    && self.unit_visible_tiles(other.id).contains(&target))
         })
     }
 
