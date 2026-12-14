@@ -20012,9 +20012,13 @@ impl AdvancedAi {
     fn advanced_great_people(&self, g: &mut Game, pid: usize, strategy: GrandStrategy) {
         let city_count = g.player_city_ids(pid).len() as f64;
         let gold_reserve = (150.0 + 50.0 * city_count).max(self.war_treasury_floor(g, pid));
+        let science_seat = strategy == GrandStrategy::Science
+            || self.active_victory_target(g) == Some(VictoryTarget::Science);
         let idle_faith = self.idle_faith_patronage
-            && g.players[pid].religion.is_none()
-            && g.players[pid].faith >= 600.0;
+            && g.players[pid].faith >= 600.0
+            && (g.players[pid].religion.is_none()
+                || (self.active_victory_target(g) == Some(VictoryTarget::Science)
+                    && !g.victory_conditions.religious));
         // `age-closer`: a few era points short of a Normal Age, every Great
         // Person the bank can carry is worth its moment; the closeness limit
         // below is lifted for both currencies. The reserves stand.
@@ -20120,7 +20124,7 @@ impl AdvancedAi {
             {
                 continue;
             }
-            let live_science_affinity = (strategy == GrandStrategy::Science)
+            let live_science_affinity = science_seat
                 .then(|| Self::science_live_great_person_affinity(g, pid, kind))
                 .flatten();
             // A fully named host offer lets a Science seat make this a real
@@ -20142,9 +20146,11 @@ impl AdvancedAi {
                 | (GrandStrategy::Culture, "writer" | "artist" | "musician")
                 | (GrandStrategy::Diplomacy, "merchant")
                 | (GrandStrategy::Conquest, "general" | "admiral") => 500.0,
+                (_, "scientist") if science_seat => 500.0,
                 (GrandStrategy::Religion, "prophet") if g.players[pid].religion.is_none() => 650.0,
                 (GrandStrategy::Expansion | GrandStrategy::Recovery, "engineer" | "merchant")
                 | (GrandStrategy::Science | GrandStrategy::Culture, "engineer") => 300.0,
+                (_, "engineer") if science_seat => 300.0,
                 // `enter-the-prophet-race-2`: the Prophet is this seat's lane
                 // great person while a slot is still open for it.
                 (_, "prophet") if self.prophet_race_enterable_for(g, pid, self.victory_target) => {
@@ -20153,7 +20159,7 @@ impl AdvancedAi {
                 (_, "prophet") if g.players[pid].religion.is_some() => -1_000.0,
                 _ => 100.0,
             };
-            let affinity = if strategy == GrandStrategy::Science {
+            let affinity = if science_seat {
                 live_science_affinity
                     .map(|value| value * 200.0)
                     .unwrap_or(class_affinity)
@@ -20234,7 +20240,17 @@ impl AdvancedAi {
                     continue;
                 }
                 let opportunity = price / (bank - reserve).max(1.0);
-                let score = (affinity + effect_value) * (1.0 - opportunity.min(0.95));
+                // Spending idle/banked Faith on a core lane Great Person (e.g.,
+                // Carl Sagan, Wernher von Braun, Isaac Newton) is what the
+                // Faith bank exists for; capping the opportunity discount at
+                // 0.35 prevents a cheap off-lane Admiral/General from beating
+                // a decisive lane Great Person that uses most of the bank.
+                let penalty = if currency == "faith" && affinity >= 500.0 {
+                    (opportunity * 0.35).min(0.35)
+                } else {
+                    opportunity.min(0.95)
+                };
+                let score = (affinity + effect_value) * (1.0 - penalty);
                 candidates.push((
                     closes_age,
                     score,
