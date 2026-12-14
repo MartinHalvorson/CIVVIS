@@ -3272,7 +3272,7 @@ impl Game {
     }
 
     pub fn valid_improvements(&self, pid: usize, pos: Pos) -> Vec<Name> {
-        self.valid_improvements_where(pid, pos, |_, _| true)
+        self.valid_improvements_where(pid, pos, false, |_, _| true)
     }
 
     /// [`Game::valid_improvements`] ∩ `only`, in the same (sorted) order,
@@ -3288,7 +3288,7 @@ impl Game {
         pos: Pos,
         only: Option<&[Name]>,
     ) -> Vec<Name> {
-        self.valid_improvements_where(pid, pos, |name, _| {
+        self.valid_improvements_where(pid, pos, false, |name, _| {
             only.is_none_or(|only| only.contains(&name))
         })
     }
@@ -3303,9 +3303,20 @@ impl Game {
     /// every tile of every empire past Conservation: 0.46% of a gene-screen
     /// game, for an answer each caller threw away.
     pub fn valid_builder_improvements(&self, pid: usize, pos: Pos) -> Vec<Name> {
-        self.valid_improvements_where(pid, pos, |_, spec| {
+        self.valid_improvements_where(pid, pos, false, |_, spec| {
             spec.is_some_and(|spec| spec.builder_buildable)
         })
+    }
+
+    /// Whether a Builder may construct at least one improvement on `pos`,
+    /// stopping at the first legal candidate without enumerating the whole
+    /// ruleset or allocating the full result vector.
+    pub fn has_valid_builder_improvement(&self, pid: usize, pos: Pos) -> bool {
+        !self
+            .valid_improvements_where(pid, pos, true, |_, spec| {
+                spec.is_some_and(|spec| spec.builder_buildable)
+            })
+            .is_empty()
     }
 
     /// [`Game::valid_improvements`] limited to the improvements `keep`
@@ -3316,6 +3327,7 @@ impl Game {
         &self,
         pid: usize,
         pos: Pos,
+        stop_after_first: bool,
         keep: impl Fn(Name, Option<&crate::rules::ImprovementSpec>) -> bool,
     ) -> Vec<Name> {
         // Ground the host engine has already refused to improve. Empty unless CIVVIS
@@ -3339,7 +3351,7 @@ impl Game {
             || t.district.is_some()
             || t.district_foundation.is_some()
             || t.wonder.is_some()
-            || t.improvement.as_deref() == Some("national_park")
+            || t.improvement == Some(crate::name!("national_park"))
             || self.city_at(pos).is_some()
         {
             return vec![];
@@ -3377,36 +3389,23 @@ impl Game {
         };
         let visible_resource = t
             .resource
-            .as_deref()
-            .filter(|resource| self.resource_visible_to(pid, resource));
+            .filter(|resource| self.resource_visible_to(pid, *resource));
         let water = self.rules.is_water(t);
-        // Whether a strategic deposit here would be connected by a candidate
-        // and is not by whatever stands on it now: the one replacement the
-        // agent can carry out (`improvement_replacement_started`).
-        //
-        // ★ Two of its three terms are the tile's, not the candidate's: that
-        // the deposit is strategic, and that what stands on it does not
-        // connect it. They were asked again for every improvement in the
-        // ruleset, the second through a lookup of the standing improvement by
-        // name each time. Both are settled once here, and only where an
-        // improvement stands, which is the only place the loop asks. The
-        // candidate's own term reads the spec the loop already holds; looking
-        // the candidate up by its name found that same spec.
-        let replaceable_deposit = t.improvement.as_deref().and_then(|current| {
+        let replaceable_deposit = t.improvement.and_then(|current| {
             let resource = visible_resource?;
             let deposit = &self.rules.resources[resource];
             let connected_by_current = deposit.improvement == current
                 || self
                     .rules
                     .improvements
-                    .get(current)
-                    .is_some_and(|spec| spec.resources.iter().any(|r| r == resource));
+                    .get_interned(current)
+                    .is_some_and(|spec| spec.resources.contains(&resource));
             (deposit.class == "strategic" && !connected_by_current)
                 .then_some((resource, deposit.improvement.as_str()))
         });
-        let connects_strategic = |candidate: &str, spec: &crate::rules::ImprovementSpec| {
+        let connects_strategic = |candidate: Name, spec: &crate::rules::ImprovementSpec| {
             replaceable_deposit.is_some_and(|(resource, deposit_improvement)| {
-                deposit_improvement == candidate || spec.resources.iter().any(|r| r == resource)
+                deposit_improvement == candidate.as_str() || spec.resources.contains(&resource)
             })
         };
         // Only a park may enclose a natural wonder. On improved ground
@@ -3429,6 +3428,9 @@ impl Game {
                 if let Some(spec) = self.rules.improvements.get_interned(name) {
                     if keep(name, Some(spec)) && !host_refused(&name) && special_site(name) {
                         out.push(name);
+                        if stop_after_first {
+                            return out;
+                        }
                     }
                 }
             }
@@ -3445,6 +3447,9 @@ impl Game {
             if *name == industry || *name == park {
                 if special_site(*name) {
                     out.push(*name);
+                    if stop_after_first {
+                        return out;
+                    }
                 }
                 continue;
             }
@@ -3463,7 +3468,7 @@ impl Game {
             // another improvement: across 101 live logs (2026-11-10), 98 such
             // orders failed and 7 worked. Removing one first is a separate
             // operation, which the agent performs only for a strategic deposit.
-            if t.improvement.is_some() && !connects_strategic(name.as_str(), spec) {
+            if t.improvement.is_some() && !connects_strategic(*name, spec) {
                 continue;
             }
             if (*name == crate::name!("fishery") || *name == crate::name!("city_park"))
@@ -3482,7 +3487,7 @@ impl Game {
             // `grants_city_state_unique_bonus` for every unique improvement
             // on every tile a Builder considered.
             let seaside_volcanic = *name == crate::name!("seaside_resort")
-                && t.feature.as_deref() == Some("volcanic_soil");
+                && t.feature == Some(crate::name!("volcanic_soil"));
             // Civ 6 sites an improvement through any one of three routes —
             // a valid terrain, a valid feature, or a valid resource. Farms
             // stand on grassland OR on desert floodplains OR on wheat;
@@ -3497,7 +3502,7 @@ impl Game {
                         .is_some_and(|civic| self.players[pid].civics.contains(civic))
             });
             let resource_route = visible_resource.is_some_and(|resource| {
-                spec.resources.iter().any(|candidate| candidate == resource)
+                spec.resources.contains(&resource)
                     || self.rules.resources[resource].improvement == *name
             });
             let unrestricted =
@@ -3511,7 +3516,7 @@ impl Game {
             // Treating the underlying Hills as sufficient offered Mines on Woods;
             // the live engine refused both attempts in the turn-150 Poland trace.
             let incompatible_feature = t.feature.is_some() && !feature_route && !resource_route;
-            if t.improvement.as_deref() == Some(name)
+            if t.improvement == Some(*name)
                 || (spec.requires_hills && !t.hills)
                 || (spec.hills_or_resource && !t.hills && visible_resource.is_none())
                 || (spec.hills_or_resource_or_feature
@@ -3542,68 +3547,6 @@ impl Game {
             {
                 continue;
             }
-            let seaside_invalid = *name == crate::name!("seaside_resort")
-                && (self.tile_appeal(pos) < 4
-                    || !self.nbrs(pos).iter().any(|neighbor| {
-                        self.map
-                            .get(*neighbor)
-                            .is_some_and(|tile| self.rules.is_water(tile))
-                    }));
-            let same_adjacent_invalid = !spec.same_adjacent_valid
-                && self.nbrs(pos).iter().any(|neighbor| {
-                    self.map.tiles[neighbor].improvement.as_deref() == Some(name.as_str())
-                });
-            let adjacent_resource_class_invalid =
-                !spec.requires_adjacent_resource_classes.is_empty()
-                    && !self.nbrs(pos).iter().any(|neighbor| {
-                        self.map.tiles[neighbor]
-                            .resource
-                            .as_ref()
-                            .filter(|resource| self.resource_visible_to(pid, resource))
-                            .and_then(|resource| self.rules.resources.get_interned(*resource))
-                            .is_some_and(|resource| {
-                                spec.requires_adjacent_resource_classes
-                                    .iter()
-                                    .any(|class| class == &resource.class)
-                            })
-                    });
-            let adjacent_passable_land_invalid = spec.requires_adjacent_passable_land > 0
-                && self
-                    .nbrs(pos)
-                    .iter()
-                    .filter(|neighbor| {
-                        self.map.get(**neighbor).is_some_and(|tile| {
-                            !self.rules.is_water(tile) && self.rules.is_passable(tile)
-                        })
-                    })
-                    .count()
-                    < spec.requires_adjacent_passable_land;
-            let adjacent_water_resource_invalid = spec.requires_adjacent_water_resource
-                && !self.nbrs(pos).iter().any(|neighbor| {
-                    self.map.get(*neighbor).is_some_and(|tile| {
-                        self.rules.is_water(tile)
-                            && tile
-                                .resource
-                                .as_deref()
-                                .is_some_and(|resource| self.resource_visible_to(pid, resource))
-                    })
-                });
-            let forbidden_adjacent_feature = !spec.forbids_adjacent_features.is_empty()
-                && self.nbrs(pos).iter().any(|neighbor| {
-                    self.map
-                        .get(*neighbor)
-                        .and_then(|tile| tile.feature)
-                        .is_some_and(|feature| spec.forbids_adjacent_features.contains(&feature))
-                });
-            let insufficient_appeal = spec
-                .min_appeal
-                .is_some_and(|minimum| self.tile_appeal(pos) < minimum);
-            let city_limit_reached = spec.one_per_city
-                && oc.is_none_or(|city| {
-                    self.cities[&city].owned_tiles.iter().any(|position| {
-                        self.map.tiles[position].improvement.as_deref() == Some(name.as_str())
-                    })
-                });
             let territory_invalid = if spec.requires_foreign_territory {
                 territory_owner.is_none_or(|owner| {
                     owner == pid
@@ -3622,24 +3565,13 @@ impl Game {
                     |owner| !self.builder_may_improve_territory(pid, owner),
                 )
             };
-            if seaside_invalid
-                || same_adjacent_invalid
-                || adjacent_resource_class_invalid
-                || adjacent_passable_land_invalid
-                || adjacent_water_resource_invalid
-                || forbidden_adjacent_feature
-                || insufficient_appeal
-                || city_limit_reached
-                || territory_invalid
-            {
+            if territory_invalid {
                 continue;
             }
             match visible_resource {
                 Some(resource) => {
                     let stock_improvement = &self.rules.resources[resource].improvement;
-                    if !spec.resources.iter().any(|candidate| candidate == resource)
-                        && stock_improvement != name
-                    {
+                    if !spec.resources.contains(&resource) && stock_improvement != name {
                         continue;
                     }
                 }
@@ -3648,6 +3580,72 @@ impl Game {
                 // improvement: the player's observed board has no resource
                 // here and must agree with execution until it is revealed.
                 None => {}
+            }
+            if (*name == crate::name!("seaside_resort")
+                && (self.tile_appeal(pos) < 4
+                    || !self.nbrs(pos).iter().any(|neighbor| {
+                        self.map
+                            .get(*neighbor)
+                            .is_some_and(|tile| self.rules.is_water(tile))
+                    })))
+                || (!spec.same_adjacent_valid
+                    && self
+                        .nbrs(pos)
+                        .iter()
+                        .any(|neighbor| self.map.tiles[neighbor].improvement == Some(*name)))
+                || (!spec.requires_adjacent_resource_classes.is_empty()
+                    && !self.nbrs(pos).iter().any(|neighbor| {
+                        self.map.tiles[neighbor]
+                            .resource
+                            .filter(|resource| self.resource_visible_to(pid, *resource))
+                            .and_then(|resource| self.rules.resources.get_interned(resource))
+                            .is_some_and(|resource| {
+                                spec.requires_adjacent_resource_classes
+                                    .iter()
+                                    .any(|class| class == &resource.class)
+                            })
+                    }))
+                || (spec.requires_adjacent_passable_land > 0
+                    && self
+                        .nbrs(pos)
+                        .iter()
+                        .filter(|neighbor| {
+                            self.map.get(**neighbor).is_some_and(|tile| {
+                                !self.rules.is_water(tile) && self.rules.is_passable(tile)
+                            })
+                        })
+                        .count()
+                        < spec.requires_adjacent_passable_land)
+                || (spec.requires_adjacent_water_resource
+                    && !self.nbrs(pos).iter().any(|neighbor| {
+                        self.map.get(*neighbor).is_some_and(|tile| {
+                            self.rules.is_water(tile)
+                                && tile
+                                    .resource
+                                    .is_some_and(|resource| self.resource_visible_to(pid, resource))
+                        })
+                    }))
+                || (!spec.forbids_adjacent_features.is_empty()
+                    && self.nbrs(pos).iter().any(|neighbor| {
+                        self.map
+                            .get(*neighbor)
+                            .and_then(|tile| tile.feature)
+                            .is_some_and(|feature| {
+                                spec.forbids_adjacent_features.contains(&feature)
+                            })
+                    }))
+                || spec
+                    .min_appeal
+                    .is_some_and(|minimum| self.tile_appeal(pos) < minimum)
+                || (spec.one_per_city
+                    && oc.is_none_or(|city| {
+                        self.cities[&city]
+                            .owned_tiles
+                            .iter()
+                            .any(|position| self.map.tiles[position].improvement == Some(*name))
+                    }))
+            {
+                continue;
             }
             // Unique replacements suppress their base improvement for that civ.
             if self.rules.improvements.values().any(|candidate| {
@@ -3673,6 +3671,9 @@ impl Game {
                 continue;
             }
             out.push(*name);
+            if stop_after_first {
+                return out;
+            }
         }
         out.sort();
         out

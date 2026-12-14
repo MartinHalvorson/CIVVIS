@@ -311,10 +311,8 @@ impl BasicAi {
         // A planning view includes the entire fogged map. Most of it goes
         // into this set. Route search only tests membership or sorts a copy.
         neutral_tiles.reserve(g.map.tiles.len().saturating_sub(covered.len()));
-        for position in g.map.tiles.keys().copied() {
-            let Some(tile) = g.map.get(position) else {
-                continue;
-            };
+        for tile in g.map.tiles.values() {
+            let position = tile.pos;
             let city_here = g.city_at(position);
             // Without a territory claim, a city centre or a district, this
             // is neutral ground and cannot shelter a garrison. Avoid asking
@@ -367,6 +365,39 @@ impl BasicAi {
         // priorities need a map scan and the coverage of hostile sources.
         // Keep the movement check after choosing the first route.
         let _memo = g.query_memo();
+        // Barbarians hold neither cities nor friendly territory, so their only
+        // recovery sites are safe neutral tiles. A forward BFS finds the nearest
+        // safe tile in a handful of expansions without scanning the whole map or
+        // building a ~3,000-entry `FastSet` and reverse distance field.
+        if g.players[pid].is_barbarian {
+            let covered = self.covered_tiles(envelopes);
+            let strike_sources = Self::district_strike_sources(g, pid);
+            let is_safe_neutral = |position: Pos| {
+                let Some(tile) = g.map.get(position) else {
+                    return false;
+                };
+                let struck = !strike_sources.is_empty()
+                    && strike_sources.iter().any(|&source| {
+                        g.wdist(source, position) <= 2 && g.line_of_sight_from(source, position)
+                    });
+                let covered_or_struck = covered.contains(&position) || struck;
+                let city_here = g.city_at(position);
+                if tile.owner_city.is_none() && city_here.is_none() && tile.district.is_none() {
+                    return !covered_or_struck;
+                }
+                if !matches!(
+                    Self::healing_priority(g, pid, position, tile.owner_city, city_here),
+                    Some(HealingPriority::Neutral)
+                ) {
+                    return false;
+                }
+                let garrisoned = city_here.is_some() || g.defending_district_at(position).is_some();
+                garrisoned || !covered_or_struck
+            };
+            return g
+                .route_step_to_predicate(uid, is_safe_neutral)
+                .filter(|next| g.can_move(uid, *next));
+        }
         let cities = Self::healing_cities(g, pid);
         g.route_step_to_any(uid, &cities)
             .or_else(|| {

@@ -30,7 +30,7 @@ impl BasicAi {
                     .map
                     .get(*pos)
                     .is_some_and(|tile| tile.pillaged && tile.improvement.is_some());
-                repairable || !g.valid_builder_improvements(pid, *pos).is_empty()
+                repairable || g.has_valid_builder_improvement(pid, *pos)
             })
         })
     }
