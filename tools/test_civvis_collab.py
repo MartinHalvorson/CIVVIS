@@ -2169,6 +2169,234 @@ class LiveBuildWaitTests(unittest.TestCase):
             self.assertFalse(collab.live_status_answers("http://x/status"))
 
 
+def answered(stdout="", stderr="", code=0):
+    return subprocess.CompletedProcess(["gh"], code, stdout=stdout, stderr=stderr)
+
+
+#: What `gh` said on 2026-12-14 when a `ship` and then a `start` died of it
+#: (addresses replaced), and what else a request that got no answer says.
+ON_THE_WIRE = (
+    'Post "https://api.github.com/graphql": read tcp 10.0.0.2:63903->192.0.2.7:443: '
+    "read: connection reset by peer",
+    "read tcp 10.0.0.2:64040->192.0.2.7:443: read: connection reset by peer",
+    'Post "https://api.github.com/graphql": EOF',
+    'Get "https://api.github.com/repos/o/r/pulls/1/files": unexpected EOF',
+    "error connecting to api.github.com\ncheck your internet connection or https://githubstatus.com",
+    'Get "https://api.github.com/repos/o/r": dial tcp: lookup api.github.com: no such host',
+    'Post "https://api.github.com/graphql": dial tcp 192.0.2.7:443: connect: connection refused',
+    'Post "https://api.github.com/graphql": dial tcp 192.0.2.7:443: i/o timeout',
+    'Post "https://api.github.com/graphql": net/http: TLS handshake timeout',
+    'Post "https://api.github.com/graphql": dial tcp 192.0.2.7:443: connect: network is unreachable',
+    "HTTP 502: Bad Gateway (https://api.github.com/graphql)",
+    "gh: Server Error (HTTP 500)",
+    "HTTP 503: Service Unavailable (https://api.github.com/graphql)",
+    "HTTP 504: Gateway Timeout (https://api.github.com/graphql)",
+    "GraphQL: Something went wrong while executing your query. This may be the result of a timeout",
+    'Post "https://api.github.com/graphql": http2: server sent GOAWAY and closed the connection',
+    "no answer in 180 s; stopped",
+)
+
+#: A request that was answered, whatever the answer.
+ANSWERED = (
+    'no pull requests found for branch "agent/m/a/task-20260723T210500Z-a31f"',
+    "gh: Not Found (HTTP 404)",
+    "HTTP 403: API rate limit exceeded for user ID 1. (https://api.github.com/graphql)",
+    "gh: You have exceeded a secondary rate limit. Please wait a few minutes before you "
+    "try again. (HTTP 403)",
+    "HTTP 429: Too Many Requests (https://api.github.com/graphql)",
+    "GraphQL: Could not resolve to a PullRequest with the number of 99999. (repository.pullRequest)",
+    "HTTP 401: Bad credentials (https://api.github.com/graphql)",
+    "gh: Validation Failed (HTTP 422)",
+    "To get started with GitHub CLI, please run:  gh auth login",
+    "HTTP 5000 widgets were counted",
+    "",
+)
+
+
+class AReadFromGitHubIsAskedAgain(unittest.TestCase):
+    """`ship` reads the pull request for as long as the gate runs, and one read
+    that got no answer used to end it with every check green."""
+
+    def read(self, *results, args=("pr", "view", "7")):
+        slept = []
+        said = io.StringIO()
+        with patch.object(collab, "run", side_effect=list(results)) as run, \
+                patch.object(collab.time, "sleep", side_effect=slept.append), \
+                contextlib.redirect_stderr(said):
+            try:
+                value = collab.gh_json(args, cwd=Path("/repo"))
+            except collab.CommandError as refused:
+                value = refused
+        return value, run, slept, said.getvalue()
+
+    def test_a_read_that_got_no_answer_is_asked_again_and_answers(self):
+        for words in ON_THE_WIRE:
+            with self.subTest(words=words):
+                value, run, slept, said = self.read(
+                    answered(stderr=words, code=1), answered(stdout='{"number": 7}'))
+                self.assertEqual(value, {"number": 7})
+                self.assertEqual(run.call_count, 2)
+                self.assertEqual(slept, [collab.READ_RETRY_SECONDS[0]])
+                # Said once, with what was asked and what came back, so a log
+                # that paused has its reason in it.
+                self.assertEqual(said.count("\n"), 1)
+                self.assertIn("gh pr view", said)
+                self.assertIn(words.strip().splitlines()[-1][:60], said)
+                self.assertIn(f"asking again in {collab.READ_RETRY_SECONDS[0]} s", said)
+
+    def test_the_same_command_is_sent_each_time_with_a_bound(self):
+        _, run, _, _ = self.read(
+            answered(stderr=ON_THE_WIRE[0], code=1),
+            answered(stderr=ON_THE_WIRE[2], code=1),
+            answered(stdout="[]"))
+        self.assertEqual(run.call_count, 3)
+        for call in run.call_args_list:
+            self.assertEqual(call.args, (("gh", "pr", "view", "7"),))
+            self.assertEqual(call.kwargs, {"cwd": Path("/repo"), "check": False,
+                                           "timeout": collab.READ_SECONDS})
+
+    def test_an_outage_is_a_failure_after_every_wait_and_says_the_last_words(self):
+        tries = len(collab.READ_RETRY_SECONDS) + 1
+        results = [answered(stderr=f"try {n}: {ON_THE_WIRE[0]}", code=1) for n in range(tries)]
+        value, run, slept, said = self.read(*results)
+        self.assertIsInstance(value, collab.CommandError)
+        self.assertEqual(run.call_count, tries)
+        self.assertEqual(slept, list(collab.READ_RETRY_SECONDS))
+        self.assertEqual(said.count("asking again"), tries - 1)
+        self.assertIn("gh pr view 7 failed (1): ", str(value))
+        self.assertIn(f"try {tries - 1}: ", str(value))
+
+    def test_an_answer_is_not_asked_again_whatever_it_says(self):
+        for words in ANSWERED:
+            with self.subTest(words=words):
+                value, run, slept, said = self.read(answered(stderr=words, code=1))
+                self.assertIsInstance(value, collab.CommandError)
+                self.assertEqual(run.call_count, 1)
+                self.assertEqual(slept, [])
+                self.assertEqual(said, "")
+                self.assertIn(f"failed (1): {words}".strip(), str(value))
+
+    def test_a_read_that_answers_at_once_waits_for_nothing(self):
+        value, run, slept, said = self.read(answered(stdout='[{"number": 1}]'))
+        self.assertEqual(value, [{"number": 1}])
+        self.assertEqual((run.call_count, slept, said), (1, [], ""))
+        self.assertIsNone(self.read(answered(stdout=""))[0])
+
+    def test_the_output_is_never_read_for_the_words(self):
+        """The output of a read is the text of pull requests, and this
+        change's own description quotes the failure it is about."""
+        quoted = json.dumps({"body": ON_THE_WIRE[0] + " and HTTP 502: Bad Gateway"})
+        value, run, slept, _ = self.read(answered(stdout=quoted))
+        self.assertEqual(value["body"][:4], "Post")
+        self.assertEqual((run.call_count, slept), (1, []))
+        # A failure that says so on its output only was answered: a program
+        # that got no answer has no output to show.
+        value, run, slept, _ = self.read(answered(stdout=ON_THE_WIRE[0], code=1))
+        self.assertIsInstance(value, collab.CommandError)
+        self.assertEqual((run.call_count, slept), (1, []))
+        self.assertIn(ON_THE_WIRE[0], str(value))
+        value, run, slept, _ = self.read(
+            answered(stdout=ON_THE_WIRE[0], stderr=ANSWERED[1], code=1))
+        self.assertEqual((run.call_count, slept), (1, []))
+        self.assertIn(ANSWERED[1], str(value))
+
+    def test_a_success_is_never_a_failure_on_the_wire(self):
+        self.assertFalse(collab.failed_on_the_wire(answered(stderr=ON_THE_WIRE[0])))
+        for words in ON_THE_WIRE:
+            self.assertTrue(collab.failed_on_the_wire(answered(stderr=words, code=1)), words)
+        for words in ANSWERED:
+            self.assertFalse(collab.failed_on_the_wire(answered(stderr=words, code=1)), words)
+
+    def test_the_waits_outlast_a_dropped_connection_and_not_an_outage(self):
+        waits = collab.READ_RETRY_SECONDS
+        self.assertEqual(list(waits), sorted(waits))
+        self.assertGreaterEqual(sum(waits), 60)
+        self.assertLessEqual(sum(waits), 180)
+        self.assertGreaterEqual(len(waits), 3)
+        # A first wait a person does not notice, and a bound on one read that
+        # the slowest read here is nowhere near.
+        self.assertLessEqual(waits[0], 5)
+        self.assertGreaterEqual(collab.READ_SECONDS, 60)
+        self.assertLessEqual(collab.READ_SECONDS, 300)
+
+    def test_what_died_on_2026_12_14_now_reads_the_pull_request(self):
+        branch = "agent/m/a/task-20260723T210500Z-a31f"
+        pr = {"number": 9, "state": "OPEN", "headRefOid": "abc"}
+        with patch.object(collab, "git", return_value=branch), \
+                patch.object(collab, "run", side_effect=[
+                    answered(stderr=ON_THE_WIRE[0], code=1),
+                    answered(stdout=json.dumps(pr))]) as run, \
+                patch.object(collab.time, "sleep"), \
+                contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(collab.current_pr(Path("/repo")), pr)
+        self.assertEqual(run.call_count, 2)
+        # And the one read `start` makes of the open pull requests.
+        rows = [{"number": 3, "body": "", "headRefName": branch, "title": "t"}]
+        with patch.object(collab, "run", side_effect=[
+                answered(stderr=ON_THE_WIRE[1], code=1),
+                answered(stdout=json.dumps(rows))]) as run, \
+                patch.object(collab.time, "sleep"), \
+                contextlib.redirect_stderr(io.StringIO()):
+            claims = collab.existing_pr_claims(Path("/repo"))
+        self.assertEqual(run.call_count, 2)
+        self.assertEqual([claim["number"] for claim in claims], [3])
+
+    def test_only_reads_go_through_the_helper_that_asks_again(self):
+        """A request that changes something must not be sent twice by a helper
+        that cannot know whether the first one arrived."""
+        source = Path(collab.__file__).read_text(encoding="utf-8")
+        calls = [node for node in ast.walk(ast.parse(source))
+                 if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+                 and node.func.id == "gh_json"]
+        self.assertGreaterEqual(len(calls), 10)
+        reads = {("pr", "view"), ("pr", "list"), ("workflow", "list")}
+        for call in calls:
+            words = [node.value for node in ast.walk(call.args[0])
+                     if isinstance(node, ast.Constant) and isinstance(node.value, str)]
+            with self.subTest(line=call.lineno, words=words[:3]):
+                self.assertTrue(words[0] == "api" or tuple(words[:2]) in reads, words[:2])
+                for word in words:
+                    self.assertNotIn(word, ("--method", "-X", "--input", "-f", "-F",
+                                            "--field", "--raw-field", "graphql"))
+
+    def test_fetching_main_is_as_patient(self):
+        slept = []
+        refused = collab.CommandError("git fetch failed (128): " + ON_THE_WIRE[1])
+        with patch.object(collab, "git", side_effect=[refused, refused, ""]) as git, \
+                patch.object(collab.time, "sleep", side_effect=slept.append):
+            collab.fetch_main(Path("/repo"))
+        self.assertEqual(git.call_count, 3)
+        self.assertEqual(slept, list(collab.READ_RETRY_SECONDS[:2]))
+        slept.clear()
+        with patch.object(collab, "git", side_effect=refused) as git, \
+                patch.object(collab.time, "sleep", side_effect=slept.append):
+            with self.assertRaises(collab.CommandError):
+                collab.fetch_main(Path("/repo"))
+        self.assertEqual(git.call_count, len(slept) + 1)
+        self.assertGreaterEqual(sum(slept), 30)
+        self.assertLessEqual(sum(slept), 120)
+
+
+class ACommandWithABound(unittest.TestCase):
+    def test_a_command_that_does_not_finish_is_stopped_and_is_a_failure(self):
+        slow = (sys.executable, "-c", "import time; time.sleep(60)")
+        began = time.monotonic()
+        result = collab.run(slow, check=False, timeout=1)
+        self.assertLess(time.monotonic() - began, 20)
+        self.assertEqual(result.returncode, collab.NO_ANSWER_EXIT)
+        self.assertEqual(result.stderr, "no answer in 1 s; stopped")
+        self.assertTrue(collab.failed_on_the_wire(result))
+        with self.assertRaises(collab.CommandError) as refused:
+            collab.run(slow, timeout=1)
+        self.assertIn("no answer in 1 s", str(refused.exception))
+        self.assertIn(f"failed ({collab.NO_ANSWER_EXIT})", str(refused.exception))
+
+    def test_a_command_inside_its_bound_is_as_it_was(self):
+        quick = (sys.executable, "-c", "print('here')")
+        self.assertEqual(collab.run(quick, timeout=60).stdout, "here\n")
+        self.assertEqual(collab.run(quick).stdout, "here\n")
+
+
 class ShipTests(unittest.TestCase):
     def test_current_pr_names_the_branch_for_repo_scoped_gh(self):
         branch = "agent/m/a/task-20260723T210500Z-a31f"

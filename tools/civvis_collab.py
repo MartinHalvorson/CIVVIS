@@ -493,12 +493,18 @@ class StartSyncError(CommandError):
     exit_code = 75  # EX_TEMPFAIL, also on hosts without os.EX_TEMPFAIL
 
 
+#: What `run` answers with when the command was given a bound and did not
+#: finish inside it: `timeout(1)`'s exit code, and words `WIRE_FAILURE` reads.
+NO_ANSWER_EXIT = 124
+
+
 def run(
     args: Sequence[str],
     *,
     cwd: Optional[Path] = None,
     check: bool = True,
     capture: bool = True,
+    timeout: Optional[float] = None,
 ) -> subprocess.CompletedProcess[str]:
     try:
         result = subprocess.run(
@@ -508,6 +514,14 @@ def run(
             stdout=subprocess.PIPE if capture else None,
             stderr=subprocess.PIPE if capture else None,
             check=False,
+            timeout=timeout,
+        )
+    except subprocess.TimeoutExpired:
+        # Stopped by `subprocess.run` before it raised. A command that did
+        # not finish is a failed command like any other, with its own words.
+        result = subprocess.CompletedProcess(
+            list(args), NO_ANSWER_EXIT, stdout="",
+            stderr=f"no answer in {timeout:.0f} s; stopped",
         )
     except FileNotFoundError as missing:
         # A program this machine does not have is an answer, not a crash: said
@@ -1658,9 +1672,82 @@ def check_pr_action(event_path: Path, token: str, repository: str) -> int:
     return 0
 
 
+#: ★ A READ FROM GITHUB THAT FAILED ON THE WIRE IS ASKED AGAIN.
+#:
+#: `ship` reads the pull request every few seconds for as long as its gate
+#: runs, a quarter of an hour or more, and every one of those reads used to be
+#: a way to die: one that failed for any reason raised, and the command
+#: exited. On 2026-12-14 a `ship` here died of
+#: `Post "https://api.github.com/graphql": read tcp …: read: connection reset
+#: by peer` with every required check already green, and the pull request sat
+#: unmerged until somebody looked; half an hour later a `start` died of the
+#: same words from its one `gh pr list`, after `gh` had waited nine minutes
+#: for an answer. Nothing was wrong with either task.
+#:
+#: These are the words of a request that did not get an answer, as `gh` (Go's
+#: network library), GitHub's front end and `run`'s own bound say them. A
+#: request that was *answered* is not here, whatever the answer: no such pull
+#: request, not found, not permitted, and a rate limit, which asking again at
+#: once only makes worse.
+#:
+#: Read from the command's standard error and nothing else: its output is the
+#: text of pull requests, and a description that quotes one of these lines
+#: (this change's own does) must not be taken for a failure.
+WIRE_FAILURE = re.compile(
+    r"connection reset by peer|connection refused|connection timed out|"
+    r"broken pipe|i/o timeout|TLS handshake timeout|"
+    r"no such host|temporary failure in name resolution|"
+    r"network is unreachable|no route to host|"
+    r"unexpected EOF|\bEOF\s*$|"
+    r"error connecting to|context deadline exceeded|"
+    r"http2: |stream error|GOAWAY|"
+    r"\bHTTP 5\d\d\b|bad gateway|service unavailable|gateway time-?out|"
+    r"something went wrong while executing your query|"
+    r"no answer in \d+ s",
+    re.IGNORECASE | re.MULTILINE,
+)
+
+#: How long to wait before each further try of a read that failed on the
+#: wire: five more tries over about two minutes, which outlasts a dropped
+#: connection, a restarted router and a front end that is being redeployed.
+#: Longer than that is an outage, and the command says so and stops.
+READ_RETRY_SECONDS = (2, 5, 15, 30, 60)
+
+#: The longest one read may take. `gh` sets no bound of its own (the nine
+#: minutes above). The slowest read here pages through a pull request's files,
+#: a hundred to a request, and finishes in seconds.
+READ_SECONDS = 180.0
+
+
+def failed_on_the_wire(result: "subprocess.CompletedProcess[str]") -> bool:
+    """Whether a failed `gh` read never got an answer (`WIRE_FAILURE`)."""
+    return bool(result.returncode) and bool(WIRE_FAILURE.search(result.stderr or ""))
+
+
 def gh_json(args: Sequence[str], *, cwd: Optional[Path] = None) -> Any:
-    result = run(("gh", *args), cwd=cwd)
-    return json.loads(result.stdout or "null")
+    """What one **read** from GitHub answers, parsed.
+
+    Reads only: a read that failed on the wire is asked again
+    (`WIRE_FAILURE`), and a request that changes something must not be sent
+    twice by a helper that cannot know whether the first one arrived.
+    """
+    command = ("gh", *args)
+    for wait in (*READ_RETRY_SECONDS, None):
+        result = run(command, cwd=cwd, check=False, timeout=READ_SECONDS)
+        if not result.returncode:
+            return json.loads(result.stdout or "null")
+        if wait is None or not failed_on_the_wire(result):
+            break
+        said = (result.stderr or "").strip().splitlines()[-1][:200]
+        print(
+            f"GitHub did not answer `gh {' '.join(args[:2])}` ({said}); "
+            f"asking again in {wait} s",
+            file=sys.stderr,
+            flush=True,
+        )
+        time.sleep(wait)
+    detail = (result.stderr or result.stdout or "").strip()
+    raise CommandError(f"{' '.join(command)} failed ({result.returncode}): {detail}")
 
 
 def gh_pr_file_ranges(
@@ -3549,8 +3636,11 @@ def validate_identifier(label: str, value: str, pattern: re.Pattern[str]) -> Non
 
 
 def fetch_main(repo: Path) -> None:
+    # As patient as a read from GitHub (`READ_RETRY_SECONDS`), for the same
+    # reason: `ship` fetches `main` on every turn of its wait, and three tries
+    # inside three seconds did not outlast a connection that dropped.
     last_error: Optional[Exception] = None
-    for delay in (0, 1, 2):
+    for delay in (0, *READ_RETRY_SECONDS[:4]):
         if delay:
             time.sleep(delay)
         try:
