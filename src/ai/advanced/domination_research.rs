@@ -170,26 +170,64 @@ impl AdvancedAi {
             .filter(|(_, spec)| unlocked(spec))
             .map(|(_, spec)| spec.ranged_attack_strength())
             .fold(0.0_f64, f64::max);
-        let fed = |spec: &crate::rules::UnitSpec| {
-            spec.requires_resource.is_none_or(|resource| {
-                g.strategic_stockpile(pid, resource) > 0.0
-                    || g.player_city_ids(pid).into_iter().any(|cid| {
-                        g.cities[&cid].owned_tiles.iter().any(|pos| {
-                            g.map
-                                .tiles
-                                .get(pos)
-                                .is_some_and(|tile| tile.resource == Some(resource))
-                        })
+        let has_supply = |resource: Name| {
+            g.strategic_stockpile(pid, resource) > 0.0
+                || g.player_city_ids(pid).into_iter().any(|cid| {
+                    g.cities[&cid].owned_tiles.iter().any(|pos| {
+                        g.map
+                            .tiles
+                            .get(pos)
+                            .is_some_and(|tile| tile.resource == Some(resource))
                     })
-            })
+                })
         };
-        cheapest(
+        let fed = |spec: &crate::rules::UnitSpec| spec.requires_resource.is_none_or(has_supply);
+        if let Some(tech) = cheapest(
             designs
                 .iter()
                 .filter(|(_, spec)| {
                     !unlocked(spec) && spec.ranged_attack_strength() > best && fed(spec)
                 })
                 .filter_map(|(_, spec)| spec.tech)
+                .collect(),
+        ) {
+            return Some(tech);
+        }
+        // An unrevealed late strategic resource (Oil for Artillery / Rocket
+        // Artillery before Refining) cannot show up on owned tiles or in the
+        // stockpile, so `fed` alone deadlocks Bombard-era sieges against high
+        // walls. Once Bombards or Industrial-era techs are in hand, research
+        // the resource's reveal technology so the seat can check and field the
+        // next siege tier.
+        let ready_for_modern_reveal = best >= 55.0
+            || g.players[pid]
+                .techs
+                .contains(&crate::name!("metal_casting"))
+            || g.players[pid]
+                .techs
+                .contains(&crate::name!("industrialization"))
+            || g.players[pid].techs.contains(&crate::name!("rifling"))
+            || g.players[pid].techs.contains(&crate::name!("steel"));
+        if !ready_for_modern_reveal {
+            return None;
+        }
+        let best_fieldable = designs
+            .iter()
+            .filter(|(_, spec)| unlocked(spec) && fed(spec))
+            .map(|(_, spec)| spec.ranged_attack_strength())
+            .fold(0.0_f64, f64::max);
+        cheapest(
+            designs
+                .iter()
+                .filter(|(_, spec)| spec.ranged_attack_strength() > best_fieldable)
+                .filter_map(|(_, spec)| {
+                    let resource = spec.requires_resource?;
+                    if g.resource_visible_to(pid, resource.as_str()) {
+                        return None;
+                    }
+                    let reveal = g.rules.resources.get(resource.as_str())?.tech?;
+                    (!g.players[pid].techs.contains(&reveal)).then_some(reveal)
+                })
                 .collect(),
         )
     }

@@ -276,6 +276,34 @@ impl AdvancedAi {
         cards
     }
 
+    /// Whether a strategic sale is safe against handing late military fuel
+    /// (Uranium anywhere Domination is enabled, or Oil/Aluminum to our Conquest
+    /// target or sole duel rival) to an enemy.
+    pub(super) fn military_strategic_deal_allowed(
+        &self,
+        g: &Game,
+        pid: usize,
+        deal: &crate::game::QuickDeal,
+    ) -> bool {
+        if deal.direction != "sell" || deal.category != "strategic" {
+            return true;
+        }
+        if deal.item == "uranium" && g.victory_conditions.domination {
+            return false;
+        }
+        let modern_fuel = matches!(deal.item.as_str(), "oil" | "aluminum" | "uranium");
+        if !modern_fuel {
+            return true;
+        }
+        let is_sole_rival = super::duel_lead_keeps_the_offensive::two_major_world(g, pid);
+        let is_conquest_target = self
+            .plan
+            .as_ref()
+            .is_some_and(|plan| plan.target_player == Some(deal.partner));
+        let domination_seat = self.active_victory_target(g) == Some(VictoryTarget::Domination);
+        !(is_sole_rival || is_conquest_target || domination_seat)
+    }
+
     /// `bankruptcy-exits-the-drain`, after diplomacy's ordinary trade and
     /// before production and movement: sell surplus copies, then disband the
     /// cheapest units to lose until income stops running negative. Exact
@@ -300,6 +328,7 @@ impl AdvancedAi {
                         && deal.partner_value >= 2.0
                         && self.culture_deal_allowed(deal, &culture_threats)
                         && self.science_denial_deal_allowed(deal, &science_threats)
+                        && self.military_strategic_deal_allowed(g, pid, deal)
                 })
                 .max_by(|a, b| {
                     a.my_value
