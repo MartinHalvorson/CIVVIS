@@ -3466,7 +3466,7 @@ fn religious_match_point_spends_the_reserve_only_in_own_faith_cities() {
     game.players[0].religion = Some("Home Faith".to_string());
     game.players[0].holy_city = Some(converted_capital);
     game.players[0].techs.insert(crate::name!("astrology"));
-    game.players[0].faith = 200.0;
+    game.players[0].faith = 150.0;
     game.players[3].religion = Some("Runaway Faith".to_string());
     game.cities
         .get_mut(&converted_capital)

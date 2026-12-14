@@ -963,12 +963,17 @@ def project_units(database: Database) -> dict[str, dict]:
                 if row.get("MandatoryObsoleteTech")
                 else None
             ),
+            "cost_per_copy": (
+                number(row.get("CostProgressionParam1"))
+                if row.get("CostProgressionModel") == "COST_PROGRESSION_PREVIOUS_COPIES"
+                else 0
+            ),
+            "cost_progression_max_pct": (
+                number(row.get("CostProgressionParam1"))
+                if row.get("CostProgressionModel") == "COST_PROGRESSION_GAME_PROGRESS"
+                else 0
+            ),
         }
-        # Units that can only be bought store a production cost in the database
-        # that no player ever pays; CIVVIS stores the Faith/Gold price the
-        # player actually pays, so the two numbers are not comparable.
-        if truthy(row.get("MustPurchase")):
-            del entry["cost"]
         projected[slug(row["UnitType"], "UNIT_")] = entry
     return projected
 
@@ -2379,6 +2384,8 @@ UNIT_DEFAULTS = {
     "wmd_capable": False,
     "upgrade_to": None,
     "obsolete_tech": None,
+    "cost_per_copy": 0,
+    "cost_progression_max_pct": 0,
 }
 
 # Every column of the shipped `Units` table, and what this audit does with it.
@@ -2390,7 +2397,7 @@ UNIT_COLUMNS_PROJECTED = {
     "UnitType", "Cost", "Maintenance", "BaseMoves", "BaseSightRange", "Combat",
     "RangedCombat", "Bombard", "Range", "BuildCharges", "SpreadCharges",
     "ReligiousHealCharges", "ZoneOfControl", "WMDCapable", "ReligiousStrength",
-    "MandatoryObsoleteTech", "MustPurchase",
+    "MandatoryObsoleteTech", "CostProgressionModel", "CostProgressionParam1",
 }
 UNIT_COLUMNS_NOT_AUDITED = {
     # Presentation or AI tuning: no rule of play.
@@ -2407,6 +2414,7 @@ UNIT_COLUMNS_NOT_AUDITED = {
     "ObsoleteTech": "soft obsolescence; the Mandatory column closes the menu",
     "ObsoleteCivic": "soft obsolescence; the Mandatory column closes the menu",
     "MandatoryObsoleteCivic": "no shipped unit sets it",
+    "MustPurchase": "units.json buildable=false or class=religious",
     # Gameplay columns this audit does not compare yet. Each is a known hole.
     "PopulationCost": "not audited", "PrereqPopulation": "not audited",
     "FoundCity": "not audited", "FoundReligion": "not audited",
@@ -2414,8 +2422,7 @@ UNIT_COLUMNS_NOT_AUDITED = {
     "LaunchInquisition": "not audited", "RequiresInquisition": "not audited",
     "ReligionEvictPercent": "not audited", "ExtractsArtifacts": "not audited",
     "CanCapture": "not audited", "CanRetreatWhenCaptured": "not audited",
-    "AllowBarbarians": "not audited", "CostProgressionModel": "not audited",
-    "CostProgressionParam1": "not audited", "InitialLevel": "not audited",
+    "AllowBarbarians": "not audited", "InitialLevel": "not audited",
     "NumRandomChoices": "not audited", "LeaderType": "not audited",
     "CanTrain": "not audited", "PurchaseYield": "not audited",
     "Stackable": "not audited", "AirSlots": "not audited",

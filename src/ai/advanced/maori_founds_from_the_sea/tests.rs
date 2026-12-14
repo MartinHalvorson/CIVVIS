@@ -141,8 +141,16 @@ fn live_settler_ai(sails: bool) -> AdvancedAi {
             .unwrap_or_else(|| panic!("gene {tag} exists"));
         (gene.enable)(&mut ai);
     }
+    // `enable_live_bridge` seats the deployment genome, which may carry a
+    // `founding-voyage*` version once a publication deploys it; clear all
+    // three versions so `false` is a clean control and `true` is version one
+    // alone.
+    ai.disable_founding_voyage_2();
+    ai.disable_founding_voyage_3();
     if sails {
         ai.enable_founding_voyage();
+    } else {
+        ai.disable_founding_voyage();
     }
     ai
 }

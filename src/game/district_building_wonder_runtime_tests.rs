@@ -164,11 +164,12 @@ fn formations_can_be_bought_directly_for_full_constituent_cost() {
     game.relocate(bought, open_land);
 
     game.players[0].government = Some("theocracy".to_string());
+    // 40 * 3 * 2 * 0.85 = 204, rounded down to PURCHASE_DIVISOR = 5 -> 200.
     assert_eq!(
         game.unit_purchase_cost_for_formation(0, city, "warrior", 2, "faith"),
-        Some(204.0)
+        Some(200.0)
     );
-    game.players[0].faith = 204.0;
+    game.players[0].faith = 200.0;
     let army = Action::Buy {
         city,
         unit: crate::name!("warrior"),
