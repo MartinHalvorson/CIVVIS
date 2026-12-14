@@ -2080,6 +2080,49 @@ def ship_pr_errors(pr: Dict[str, Any], branch: str) -> List[str]:
     return errors
 
 
+def ship_policy_errors(repo: Path, pr: Dict[str, Any]) -> List[str]:
+    """What the required check would refuse about this pull request as a
+    finished one, as far as this worktree can know it.
+
+    ★ THE REQUIRED CHECK'S OWN QUESTIONS, ASKED BEFORE THE PULL REQUEST IS
+    MARKED READY AND NOT A MINUTE AND A HALF AFTER. `ship` asked two things of
+    a description (every box ticked, a summary written) and left the rest to
+    `collaboration-policy`: a description that names somebody, a changed path
+    nobody claimed, an ownership field left as its placeholder, a machine or
+    agent that is not the branch's. Each of those was then a red required
+    check on a pull request already marked ready, a `ship` that had exited on
+    it, a log to read, and the whole thing started again. On 2026-12-14 that
+    was #7500: one link in its description spelled the repository's owner,
+    the check said so 80 s after the push, and `ship` was gone.
+
+    It is the same function the check calls (`validate_pr`), so the two cannot
+    come to disagree, with what is in this worktree for what the check reads
+    from GitHub: the paths this branch changes since it left `main`, and its
+    commits' subjects. Asked as a pull request that is ready, because that is
+    what `ship` is about to make it.
+
+    What the check knows and this does not is left to the check: the other
+    open pull requests' lines (the overlap rule), and who GitHub would credit
+    for the commits.
+    """
+    files = git(repo, "diff", "--name-only", "-M", "origin/main...HEAD").splitlines()
+    subjects = git(repo, "log", "--format=%s", "origin/main..HEAD").splitlines()
+    return validate_pr(
+        {**pr, "isDraft": False},
+        files=[name for name in files if name],
+        commit_subjects=[subject for subject in subjects if subject],
+    )
+
+
+def ship_errors(repo: Path, pr: Dict[str, Any], branch: str) -> List[str]:
+    """Every reason `ship` will not take this pull request further, each once."""
+    errors = ship_pr_errors(pr, branch)
+    for error in ship_policy_errors(repo, pr):
+        if error not in errors:
+            errors.append(error)
+    return errors
+
+
 def ref_contains(repo: Path, ancestor: str, descendant: str = "HEAD") -> bool:
     return run(
         ("git", "-C", str(repo), "merge-base", "--is-ancestor", ancestor, descendant),
@@ -3141,7 +3184,7 @@ def ship_task(args: argparse.Namespace) -> int:
         raise CommandError("the task has no file changes relative to main")
 
     pr = current_pr(root)
-    errors = ship_pr_errors(pr, branch)
+    errors = ship_errors(root, pr, branch)
     if errors:
         raise CommandError("; ".join(errors))
 
@@ -3215,7 +3258,7 @@ def ship_task(args: argparse.Namespace) -> int:
         )
         if (finished := finish_merged(pr)) is not None:
             return finished
-        errors = ship_pr_errors(pr, branch)
+        errors = ship_errors(root, pr, branch)
         if errors:
             raise CommandError("; ".join(errors))
         if pr.get("isDraft"):
