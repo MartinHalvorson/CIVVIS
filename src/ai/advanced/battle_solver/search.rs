@@ -141,7 +141,8 @@ impl<'b> Searcher<'b> {
         let mut hit = vec![0u32; tiles];
         let mut hit_stamp = 0u32;
         let mut reach = Vec::with_capacity(tiles);
-        self.sim.reset(self.init, self.seed);
+        self.sim
+            .reset_with_enemy_worth(self.init, self.seed, self.init_enemy_worth);
         for j in 0..self.init.units.len() {
             let unit = self.init.units[j];
             if !unit.alive() || unit.side != THEIRS {
@@ -196,7 +197,8 @@ impl<'b> Searcher<'b> {
         if !self.b.reach0[i].is_empty() {
             return self.b.reach0[i].clone();
         }
-        self.sim.reset(self.init, self.seed);
+        self.sim
+            .reset_with_enemy_worth(self.init, self.seed, self.init_enemy_worth);
         self.sim.flood_public(i);
         self.sim.reach_public().to_vec()
     }
@@ -215,7 +217,8 @@ impl<'b> Searcher<'b> {
                 self.reach_kept[idx] = kept;
             }
         }
-        self.sim.reset(self.init, self.seed);
+        self.sim
+            .reset_with_enemy_worth(self.init, self.seed, self.init_enemy_worth);
         let mut lines: Vec<(Line, f32)> = Vec::new();
         let reach_seen = &self.reach_seen;
         let reach_kept = &self.reach_kept;
