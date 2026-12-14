@@ -1822,24 +1822,40 @@ fn a_barbarian_scout_reports_the_settler_it_sees_with_no_city_anywhere() {
             .min()
             .expect("open ground away from the camp");
     let settler = game.spawn_unit("settler", 0, road);
-    let scout_position = game
-        .nbrs(road)
-        .into_iter()
-        .find(|position| {
-            game.map
-                .get(*position)
-                .is_some_and(|tile| game.rules.is_passable(tile) && !game.rules.is_water(tile))
-                && game.unit_ids_at(*position).is_empty()
-        })
-        .expect("open ground beside the Settler");
-    let scout = game.spawn_unit("scout", barbarian, scout_position);
+    // Two tiles off, inside its sight: a Scout BESIDE the Settler takes it
+    // (`barbarian_scout_takes_the_settler_beside_it`), so the sighting is
+    // read from a step further out.
+    let mut two_off: Vec<Pos> =
+        game.map
+            .tiles
+            .keys()
+            .copied()
+            .filter(|position| {
+                game.wdist(*position, road) == 2
+                    && game.map.get(*position).is_some_and(|tile| {
+                        game.rules.is_passable(tile) && !game.rules.is_water(tile)
+                    })
+                    && game.unit_ids_at(*position).is_empty()
+            })
+            .collect();
+    two_off.sort_unstable();
+    let mut scout = None;
+    for position in two_off {
+        let candidate = game.spawn_unit("scout", barbarian, position);
+        if game.unit_visible_tiles(candidate).contains(&road) {
+            scout = Some(candidate);
+            break;
+        }
+        game.remove_unit(candidate);
+    }
+    let scout = scout.expect("open ground two tiles off that sees the Settler");
     game.barb_scout_homes.insert(scout, home);
 
     game.barbarian_scout_phase(barbarian);
     assert_eq!(
         game.barb_scout_targets.get(&scout),
         Some(&road),
-        "a Scout standing next to an undefended Settler has seen something worth raiding"
+        "a Scout that sees an undefended Settler has seen something worth raiding"
     );
 
     // And the report still has to be carried home before the camp raises anybody.
