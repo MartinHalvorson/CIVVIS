@@ -12311,7 +12311,8 @@ impl Game {
         sources: Option<&crate::rules::TreeEffectSources>,
     ) -> f64 {
         let Some(sources) = sources else {
-            return 0.0;
+            // Match `std::iter::empty::<f64>().sum()`, which returns `-0.0`.
+            return -0.0;
         };
         let researched = sources
             .techs
