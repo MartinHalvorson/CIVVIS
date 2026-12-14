@@ -331,9 +331,10 @@ class Copies(unittest.TestCase):
         for selector in selectors:
             for one in selector.split(","):
                 self.assertTrue(one.strip().startswith(".elo-table"), one)
-        # Each kind faintly its colour ("we can highlight dev blue, civvis
-        # gold, and firaxis red in the elo table. faint"), with a key.
-        for kind, ink in (("agent", "var(--gold) 14%"), ("level", "#e5534b 15%"), ("person", "var(--accent) 16%")):
+        # Each kind its colour ("we can highlight dev blue, civvis gold, and
+        # firaxis red in the elo table", with CIVVIS AI warmed to a richer
+        # goldish tint on 2026-12-13), with a key.
+        for kind, ink in (("agent", "#f0be40 24%"), ("level", "#e5534b 15%"), ("person", "var(--accent) 16%")):
             self.assertIn(f".elo-table tbody tr.is-{kind} {{ --elo-ink: color-mix(in srgb, {ink}, transparent); }}", RULES)
         self.assertIn(".elo-table tbody tr { height: 34px; background: var(--elo-ink, transparent); }", RULES)
         self.assertIn('<p class="elo-kinds"><span class="elo-kind is-agent">CIVVIS AI</span>'
@@ -672,6 +673,17 @@ class Drawn(unittest.TestCase):
         # the column's left edge, so their lengths compare.
         self.assertEqual(drawn["stars"], ["0", "4", "0", "0", "1", "0", "0", "3", "2", "6", "5", None])
         self.assertEqual(set(drawn["starts"]), {"left"})
+        # Gold, silver and bronze medals mark ranks 1, 2, 3; rank 4+ stays plain text.
+        medals = self.dev.evaluate("""[...document.querySelectorAll('.elo-table tbody tr')].map(row => {
+          const m = row.children[0].querySelector('.elo-medal');
+          return m ? [m.className, m.textContent, row.children[0].title] : null;
+        })""")
+        self.assertEqual(medals[:4], [
+            ["elo-medal is-gold", "1", "Gold medal"],
+            ["elo-medal is-silver", "2", "Silver medal"],
+            ["elo-medal is-bronze", "3", "Bronze medal"],
+            None,
+        ])
         # A player given no bonus says "(none)" there, fainter than the
         # stars and than its own name (operator 2026-12-13: "add a somewhat
         # faint (none) to the scale of cheating col for strategies that
@@ -917,6 +929,24 @@ class Drawn(unittest.TestCase):
         # cheating col for strategies that don't cheat"), and says so in a
         # number to a reader who is read the page.
         self.assertEqual(read["stars"], ["0"] * 9)
+        # Gold, silver and bronze medals mark ranks 1, 2, 3 on the scoreboard,
+        # and CIVVIS AI rows carry a noticeably goldish tint and warm gold name.
+        medals = self.dev.evaluate("""[...document.querySelectorAll('.fair-elo tbody tr')].map(row => {
+          const m = row.cells[0].querySelector('.fair-elo-medal');
+          return m ? [m.className, m.textContent, row.cells[0].title] : null;
+        })""")
+        self.assertEqual(medals[:4], [
+            ["fair-elo-medal is-gold", "1", "Gold medal"],
+            ["fair-elo-medal is-silver", "2", "Silver medal"],
+            ["fair-elo-medal is-bronze", "3", "Bronze medal"],
+            None,
+        ])
+        agent_style = self.dev.evaluate("""(() => {
+          const row = document.querySelector('.fair-elo tbody tr.is-agent');
+          return [getComputedStyle(row.cells[3]).backgroundColor, getComputedStyle(row.cells[1]).color];
+        })()""")
+        self.assertEqual(agent_style[1], "rgb(246, 220, 138)")
+        self.assertNotIn(agent_style[0], ("rgba(0, 0, 0, 0)", "transparent"))
         self.assertEqual(len(read["none"]), 1)
         said, ink = read["none"][0].split(" ", 1)
         self.assertEqual(said, none)
@@ -926,6 +956,7 @@ class Drawn(unittest.TestCase):
                                                "won 20 of 260 official games in the last 30 days")
         self.assertEqual(read["titles"][4][4], "Firaxis AI, Lv 4 Prince · 6P Continents, Diplomatic victory off: the baseline, held at 1000. "
                                                "Our seats won 10 of 10 official games against it in the last 30 days")
+        self.assertIn('? "placed from " + count(x.wins) + " of " + count(x.games) + " official games in other setups against these rivals"', FAIR_SCRIPT)
         self.assertIn("no official game leads to Lv 4 Prince yet", read["titles"][0][5])
         self.assertEqual(read["headTitles"][0], "6P Continents, every victory on: 100 official games in the last 30 days. Rank by this column")
         self.assertEqual(read["sub"], "From official games in Civilization VI against the Firaxis AI alone, single player and hot seat (270 in "

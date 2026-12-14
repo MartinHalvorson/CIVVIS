@@ -111,19 +111,77 @@ impl AdvancedAi {
     /// the unit. The native turn executes the policy on its current board.
     /// This forecast does not move anything in the authoritative mirror.
     pub fn live_wounded_unit_reservations(&self, g: &Game, pid: usize) -> BTreeSet<u32> {
-        if !(self.wounded_out_of_reach || self.wounded_out_of_reach_2) {
-            return BTreeSet::new();
+        let mut reserved = BTreeSet::new();
+        if !(self.wounded_out_of_reach || self.wounded_out_of_reach_2) || g.is_arena() {
+            return reserved;
         }
-        let policy = self.clone(); // Hypothetical moves keep a silent journal.
-        g.player_unit_ids(pid)
-            .into_iter()
-            .filter(|uid| {
-                let mut forecast = g.clone();
-                policy
-                    .wounded_out_of_reach_step(&mut forecast, pid, *uid)
-                    .is_some()
-            })
-            .collect()
+        let eligible: Vec<u32> = g
+            .units
+            .values()
+            .filter(|unit| self.wounded_out_of_reach_eligible(g, pid, unit))
+            .map(|unit| unit.id)
+            .collect();
+        if eligible.is_empty() {
+            return reserved;
+        }
+        let envelopes = self.base.enemy_attack_envelopes(g, pid);
+        let threats = Self::threat_positions(g, &envelopes);
+        let remembered_fire = self.remembered_ranged_reach(g, pid);
+        for uid in eligible {
+            let unit = &g.units[&uid];
+            let spec = &g.rules.units[unit.kind];
+            let here = unit.pos;
+            let hp = f64::from(unit.hp);
+            let shooter = (spec.has_ranged_attack() && !spec.is_melee_capable())
+                || spec.promotion_class == "recon";
+            let raiders = self.military_raider_reach(g, pid, here, REACH_SCAN_RADIUS);
+            let holding = self.refuge_at(
+                g,
+                pid,
+                uid,
+                here,
+                &envelopes,
+                &raiders,
+                &remembered_fire,
+                &threats,
+                shooter,
+            );
+            if holding.clear {
+                continue;
+            }
+            let wounded = hp <= WOUNDED_LINE;
+            let roll_top_lethal = holding.incoming >= hp;
+            let remembered_lethal =
+                self.wounded_out_of_reach_2 && holding.incoming + holding.remembered_incoming >= hp;
+            let exposed_shooter = shooter && !holding.screened;
+            if !(wounded || roll_top_lethal || remembered_lethal || exposed_shooter) {
+                continue;
+            }
+            if !self.attack_clears_the_reach(g, pid, uid) {
+                reserved.insert(uid);
+            }
+        }
+        reserved
+    }
+
+    #[inline]
+    fn wounded_out_of_reach_eligible(
+        &self,
+        g: &Game,
+        pid: usize,
+        unit: &crate::game::Unit,
+    ) -> bool {
+        if unit.owner != pid || unit.moves_left <= 0.0 {
+            return false;
+        }
+        let spec = &g.rules.units[unit.kind];
+        if spec.class != "military"
+            || spec.domain.as_deref() == Some("air")
+            || (!spec.is_melee_capable() && !spec.has_ranged_attack())
+        {
+            return false;
+        }
+        g.city_at(unit.pos).is_none() && g.defending_district_at(unit.pos).is_none()
     }
 
     /// Apply the selected policy before either native kill prepass. Preserve
@@ -137,14 +195,19 @@ impl AdvancedAi {
         plan: &StrategicPlan,
     ) -> BTreeSet<u32> {
         let mut reserved = BTreeSet::new();
-        if !(self.wounded_out_of_reach || self.wounded_out_of_reach_2) {
+        if !(self.wounded_out_of_reach || self.wounded_out_of_reach_2) || g.is_arena() {
             return reserved;
         }
-        let decline_settlers =
-            self.counts(g, pid).settlers > 0 || !self.base.has_practical_settle_site(g, pid);
+        let mut decline_settlers: Option<bool> = None;
+        let barb_rescue = if self.base.barbarian_settler_capture {
+            g.barb_pid
+        } else {
+            None
+        };
         for uid in g.player_unit_ids(pid) {
             let unit = &g.units[&uid];
-            if self.guard_is_reserved_for_civilian(uid)
+            if !self.wounded_out_of_reach_eligible(g, pid, unit)
+                || self.guard_is_reserved_for_civilian(uid)
                 || plan.threatened_city.is_some_and(|cid| {
                     g.cities
                         .get(&cid)
@@ -153,12 +216,10 @@ impl AdvancedAi {
             {
                 continue;
             }
-            let barb_rescue = if self.base.barbarian_settler_capture {
-                g.barb_pid
-            } else {
-                None
-            };
-            let unwanted_settler_adjacent = decline_settlers
+            let decline = *decline_settlers.get_or_insert_with(|| {
+                self.counts(g, pid).settlers > 0 || !self.base.has_practical_settle_site(g, pid)
+            });
+            let unwanted_settler_adjacent = decline
                 && g.nbrs(unit.pos).into_iter().any(|position| {
                     g.unit_ids_at(position).iter().any(|other| {
                         let other = &g.units[other];
@@ -444,7 +505,30 @@ impl AdvancedAi {
             || self.hostile_memory_2
             || self.hostile_memory_3
             || self.live_settler_capture_lessons)
+            || self.hostile_last_seen.is_empty()
         {
+            return RememberedRangedReach(Vec::new());
+        }
+        let candidates: Vec<_> = self
+            .hostile_last_seen
+            .iter()
+            .filter(|(key, record)| {
+                if excluded.contains(key)
+                    || record.when > g.turn
+                    || g.turn - record.when > HOSTILE_MEMORY_TURNS
+                    || record.owner >= g.players.len()
+                    || record.owner == pid
+                    || !g.is_at_war(pid, record.owner)
+                {
+                    return false;
+                }
+                let spec = &g.rules.units[record.kind];
+                spec.class == "military"
+                    && spec.has_ranged_attack()
+                    && spec.domain.as_deref() != Some("air")
+            })
+            .collect();
+        if candidates.is_empty() {
             return RememberedRangedReach(Vec::new());
         }
         let visible = self.battlefront_visibility(g, pid);
@@ -460,27 +544,13 @@ impl AdvancedAi {
             })
             .map(|unit| super::hostile_memory_key(g, unit))
             .collect();
-        let projections = self
-            .hostile_last_seen
-            .iter()
+        let projections = candidates
+            .into_iter()
             .filter_map(|(key, record)| {
-                if current.contains(key)
-                    || excluded.contains(key)
-                    || record.when > g.turn
-                    || g.turn - record.when > HOSTILE_MEMORY_TURNS
-                    || record.owner >= g.players.len()
-                    || record.owner == pid
-                    || !g.is_at_war(pid, record.owner)
-                {
+                if current.contains(key) {
                     return None;
                 }
                 let spec = &g.rules.units[record.kind];
-                if spec.class != "military"
-                    || !spec.has_ranged_attack()
-                    || spec.domain.as_deref() == Some("air")
-                {
-                    return None;
-                }
                 let radius = spec.moves.ceil() as i32 + (g.turn - record.when) as i32 + spec.range;
                 Some(RememberedRangedThreat {
                     pos: record.pos,

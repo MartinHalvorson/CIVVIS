@@ -2802,7 +2802,7 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
         // And, last (2026-12-11: "Add the live charts for these over time a
         // new chart/General"), how many games are played, over time.
         "          <a class=\"site-link sub-link\" href=\"../general/\" ",
-        "title=\"How many games are played, over time: CIVVIS self-play, Firaxis Benchmarking, ",
+        "title=\"How many games are played, over time: CIVVIS self-play, Firaxis Single Player Benchmarking, ",
         "CIVVIS AI x Firaxis Testing and Dev Playtesting.\">General</a>\n",
         "        </div>\n",
     )));
@@ -3163,7 +3163,7 @@ fn the_home_page_lists_the_sites_with_itself_ringed() {
             "title=\"The project&#8217;s milestones along a timeline: AI capability, ",
             "simulator performance, new features.\">Project Chronology</a>\n",
             "          <a class=\"site-link sub-link\" href=\"../charts/general/\" ",
-            "title=\"How many games are played, over time: CIVVIS self-play, Firaxis Benchmarking, ",
+            "title=\"How many games are played, over time: CIVVIS self-play, Firaxis Single Player Benchmarking, ",
             "CIVVIS AI x Firaxis Testing and Dev Playtesting.\">General</a>\n",
             "        </div>\n",
             "      </div>\n",

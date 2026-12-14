@@ -758,6 +758,60 @@ class Scoreboard(unittest.TestCase):
         # No reading (no run ledger), no scoreboard.
         self.assertIsNone(elo_page.scoreboard(None, self.NAMES))
 
+    def test_a_person_is_placed_in_every_anchored_column_from_their_official_games(self):
+        """Operator 2026-12-13: "please add dev value for all the cols".
+        When a person has official games in one category but none in another
+        anchored category yet, their official games place them onto that
+        category's scale (`cross: True`) without moving anyone else or
+        changing that category's game counts; native games take precedence."""
+        dev_on = json.dumps({
+            "tag": "dev-standing", "at": "2026-12-08T01:00:00Z", "person": "dev", "agents": ["holy"],
+            "agent_cheat_level": [0], "winner": "firaxis", "victory": "standing", "turn": 47,
+            "difficulty": "DIFFICULTY_DEITY", "players": 5, "firaxis": 2,
+            "firaxis_levels": ["DIFFICULTY_DEITY", "DIFFICULTY_PRINCE"], "map": "Pangaea.lua",
+            "map_size": "MAPSIZE_TINY", "speed": "GAMESPEED_ONLINE", "victories_off": [],
+            "standing": [
+                {"who": "firaxis", "difficulty": "DIFFICULTY_DEITY"},
+                {"who": "person"},
+                {"who": "holy", "cheat": 0},
+                {"who": "firaxis", "difficulty": "DIFFICULTY_PRINCE"},
+            ],
+        })
+        base = (
+            self.games("holy", 4, 40, 60, table="on")
+            + self.games("holy", 4, 30, 60, table="off")
+            + self.games("holy", 4, 20, 60, table="religion_off")
+            + self.games("holy", 4, 15, 60, rivals=1, table="duel")
+        )
+        with_dev = sorted(elo_page.official_games(ROOT, dev_on) + base, key=lambda g: g["at"])
+        fits = elo_page.verified(with_dev, self.NAMES)
+        alone = elo_page.verified(sorted(base, key=lambda g: g["at"]), self.NAMES)
+        board = elo_page.scoreboard(fits, self.NAMES)
+        dev_row = next(r for r in board["rows"] if r["kind"] == "person" and r["id"] == "dev")
+        # Dev has a rating in every anchored column; native in `continents6`, cross-placed in the other three.
+        self.assertNotIn("cross", dev_row["elo"]["continents6"])
+        for col in ("continents6_no_diplo", "continents6_no_diplo_religion", "pangaea2_domination"):
+            self.assertIsNotNone(dev_row["elo"][col], col)
+            self.assertTrue(dev_row["elo"][col].get("cross"), col)
+            self.assertEqual((dev_row["elo"][col]["games"], dev_row["elo"][col]["wins"]), (1, 1), col)
+            # Moves no one else and does not inflate that column's game count.
+            self.assertEqual((fits[col]["games"], fits[col]["rated"]), (alone[col]["games"], alone[col]["rated"]), col)
+            self.assertEqual(fits[col]["agents"], alone[col]["agents"], col)
+            self.assertEqual(fits[col]["levels"], alone[col]["levels"], col)
+        # Higher rival ratings in `continents6` than `continents6_no_diplo_religion` put Dev higher there.
+        self.assertGreater(dev_row["elo"]["continents6"]["elo"], dev_row["elo"]["continents6_no_diplo_religion"]["elo"])
+        # Native games in a column take precedence over cross-column placement.
+        dev_duel = json.dumps({
+            "tag": "dev-duel-loss", "at": "2026-12-09T01:00:00Z", "person": "dev", "agents": [],
+            "winner": "firaxis", "difficulty": "DIFFICULTY_PRINCE", "players": 2, "firaxis": 1,
+            "map": "Pangaea.lua", "map_size": "MAPSIZE_DUEL", "speed": "GAMESPEED_ONLINE",
+            "victories_off": ["VICTORY_TECHNOLOGY", "VICTORY_CULTURE", "VICTORY_RELIGIOUS", "VICTORY_DIPLOMATIC"],
+        })
+        native_fits = elo_page.verified(sorted(elo_page.official_games(ROOT, dev_on + "\n" + dev_duel) + base, key=lambda g: g["at"]), self.NAMES)
+        native_dev = next(p for p in native_fits["pangaea2_domination"]["people"] if p["name"] == "dev")
+        self.assertFalse(native_dev.get("cross"))
+        self.assertEqual((native_dev["games"], native_dev["wins"], native_dev["bound"]), (1, 0, "upper"))
+
     def test_a_centaur_is_named_for_the_person_the_online_turn_and_the_agent(self):
         """Operator 2026-12-09: "we shall use the term centaur to describe
         games started by a human and finished out by centaur. we should also
@@ -1282,7 +1336,8 @@ class People(unittest.TestCase):
         table = PAGE[PAGE.index("  // elo-table: begin"):PAGE.index("  // elo-table: end")]
         self.assertIn('entry("person:" + p.name, { kind: "person", name: p.name, tilt: "Person", cheating: 0 }).at.control[key] = reading(p);',
                       table)
-        self.assertIn('row.append(el("td", "is-n", r.kind !== "mods" && rated(r) ? String(++place) : ""));', table)
+        self.assertIn('const rankCell = el("td", "is-n");', table)
+        self.assertIn('if (r.kind !== "mods" && rated(r)) {', table)
         self.assertIn(".elo-table tbody tr.is-person { --elo-ink: color-mix(in srgb, var(--accent) 16%, transparent); }", PAGE)
         # What their figure counts is said on the row and under the table.
         self.assertIn('" against the Civ AI Agents in Civilization VI"', table)

@@ -50,7 +50,9 @@ struct SiteThreats<'a> {
     support: Vec<Pos>,
     barb_posts: Vec<Pos>,
     own_land_military: Vec<(Pos, i32)>,
-    foreign_border_counts: Option<Vec<u8>>,
+    has_foreign_major_cities: bool,
+    border_queries: std::cell::Cell<u32>,
+    foreign_border_counts: std::cell::OnceCell<Vec<u8>>,
 }
 
 enum SettlementRiskRead<'a> {
@@ -89,6 +91,7 @@ impl AdvancedAi {
         }
     }
 
+    #[cfg(test)]
     pub(super) fn settlement_base_housing(g: &Game, pid: usize, pos: Pos) -> f64 {
         let (fresh, coastal) = g.city_site_water(pid, pos);
         if fresh {
@@ -182,7 +185,7 @@ impl AdvancedAi {
         center.add(self.mother_russia_tile_yields(g, pid, tile));
         center.add(g.desert_center_yields(pid, pos));
 
-        let mut candidates = Vec::new();
+        let mut candidates = Vec::with_capacity(positions.len().saturating_sub(1));
         for work in positions.iter().copied() {
             if work == pos {
                 continue;
@@ -270,8 +273,9 @@ impl AdvancedAi {
         // Stop at the last job. Another expansion with no candidates would
         // drain the entire beam, losing even the free center. The final
         // integration below pays the jobs we found through the horizon.
+        let mut next = Vec::with_capacity(SETTLEMENT_FORECAST_BEAM.min(candidates.len()) * 2);
         for population in 1..=SETTLEMENT_FORECAST_POPULATION.min(candidates.len()) {
-            let mut next = Vec::new();
+            next.clear();
             for (_, mut state) in beam.drain(..) {
                 if state.elapsed >= horizon - 1e-9 {
                     finish(state);
@@ -342,7 +346,7 @@ impl AdvancedAi {
                 next.truncate(SETTLEMENT_FORECAST_BEAM);
             }
             next.sort_by_shared(&mut forecast_order);
-            beam = next;
+            std::mem::swap(&mut beam, &mut next);
             if beam.is_empty() {
                 break;
             }
@@ -444,15 +448,17 @@ impl AdvancedAi {
             });
             Self::settlement_yield_value(yields) + resource
         };
-        let tile = &g.map.tiles[&pos];
+        let Some(index) = g.map.tiles.index_of(pos) else {
+            return 0.0;
+        };
+        let tiles = g.map.tiles.values().as_slice();
+        let tile = &tiles[index];
         let mut center = Self::founding_yields(*tile, |t| g.rules.tile_yields(t));
         center.add(g.desert_center_yields(pid, pos));
         let mut value = Self::PREFILTER_CENTER_WEIGHT * value_of(tile, center);
         let (fresh, coastal) = g.city_site_water(pid, pos);
-        for neighbor in g.nbrs(pos) {
-            let Some(tile) = g.map.get(neighbor) else {
-                continue;
-            };
+        for &neighbor_index in g.map.neighbor_indices(index).as_slice() {
+            let tile = &tiles[neighbor_index as usize];
             value += value_of(tile, g.rules.tile_yields(tile));
         }
         value
@@ -508,7 +514,14 @@ impl AdvancedAi {
         plots: &mut PlotAdjacencies,
     ) -> f64 {
         let positions = g.wdisk(pos, 2);
-        let housing = Self::settlement_base_housing(g, pid, pos);
+        let (fresh, coastal) = g.city_site_water(pid, pos);
+        let housing = if fresh {
+            5.0
+        } else if coastal {
+            3.0
+        } else {
+            2.0
+        };
         let forecast = self.settlement_growth_forecast_from_positions_with_housing(
             g, pid, pos, &positions, housing,
         );
@@ -531,13 +544,17 @@ impl AdvancedAi {
         value += self.settlement_adjacency_value_from_positions(g, pid, pos, &positions, plots);
         value += self.coastal_city_site_bonus(g, pos, &positions);
         // Match the shortlist's fresh-water credit beyond base housing.
-        value += self.fresh_water_site_bonus(g, pid, pos);
+        if fresh {
+            value += self.fresh_water_site_bonus(g, pid, pos);
+        }
         // `nusantara-settles-the-shore`: zero with the gene off and for any
         // other civilization. See `advanced/nusantara_settles_the_shore.rs`.
         value += self.nusantara_shore_site_bonus(g, pid, pos);
         value += self.wonder_footprint_value(g, &positions);
         value += self.water_science_wonder_site_value(g, pid, pos);
-        value += Self::early_city_water_adjustment(g, pid, pos);
+        if !fresh && !coastal {
+            value += Self::early_city_water_adjustment(g, pid, pos);
+        }
         let enemy_distance = g
             .cities
             .values()
@@ -802,9 +819,10 @@ impl AdvancedAi {
             return self.legacy_settle_value(g, pid, pos);
         }
         let support_distance = g
-            .player_city_ids(pid)
-            .into_iter()
-            .map(|cid| g.wdist(pos, g.cities[&cid].pos))
+            .cities
+            .values()
+            .filter(|city| city.owner == pid)
+            .map(|city| g.wdist(pos, city.pos))
             .min();
         self.settle_value_with_safety(
             g,
@@ -880,53 +898,27 @@ impl AdvancedAi {
                     })
                     .map(|unit| (unit.pos, unit.hp))
                     .collect();
-                let foreign_border_counts = self.settlement_safety.then(|| {
-                    let mut counts = vec![0u8; g.map.tiles.values().len()];
-                    let direct_disk = g.map.sphere().is_some()
-                        || (!g.map.topology.wraps_east_west()
-                            && g.map.topology != crate::world::Topology::Mobius)
-                        || g.map.width > 2 * FOREIGN_BORDER_RADIUS;
-                    for tile in g.map.tiles.values() {
-                        let is_foreign_major = tile
-                            .owner_city
-                            .and_then(|cid| g.cities.get(&cid))
-                            .map(|city| city.owner)
-                            .is_some_and(|owner| {
-                                owner != pid
-                                    && g.players
-                                        .get(owner)
-                                        .is_some_and(|p| p.alive && !p.is_minor && !p.is_barbarian)
-                            });
-                        if !is_foreign_major {
-                            continue;
-                        }
-                        if direct_disk {
-                            g.map.for_each_disk(tile.pos, FOREIGN_BORDER_RADIUS, |p| {
-                                if let Some(idx) = g.map.tiles.index_of(p) {
-                                    counts[idx] = counts[idx].saturating_add(1);
-                                }
-                            });
-                        } else {
-                            for p in g.map.disk(tile.pos, FOREIGN_BORDER_RADIUS) {
-                                if let Some(idx) = g.map.tiles.index_of(p) {
-                                    counts[idx] = counts[idx].saturating_add(1);
-                                }
-                            }
-                        }
-                    }
-                    counts
-                });
+                let has_foreign_major_cities = self.settlement_safety
+                    && g.cities.values().any(|city| {
+                        city.owner != pid
+                            && g.players
+                                .get(city.owner)
+                                .is_some_and(|p| p.alive && !p.is_minor && !p.is_barbarian)
+                    });
                 SiteThreats {
                     units,
                     posts: Self::settlement_posts(g, pid, visible).collect(),
                     support: g
-                        .player_city_ids(pid)
-                        .into_iter()
-                        .map(|id| g.cities[&id].pos)
+                        .cities
+                        .values()
+                        .filter(|city| city.owner == pid)
+                        .map(|city| city.pos)
                         .collect(),
                     barb_posts,
                     own_land_military,
-                    foreign_border_counts,
+                    has_foreign_major_cities,
+                    border_queries: std::cell::Cell::new(0),
+                    foreign_border_counts: std::cell::OnceCell::new(),
                 }
             });
             let risk = self.settlement_tile_risk_for(
@@ -961,14 +953,7 @@ impl AdvancedAi {
                 pid,
                 pos,
                 base,
-                self.site_safety_penalty_with_borders(
-                    g,
-                    pid,
-                    pos,
-                    risk,
-                    distance,
-                    threats.foreign_border_counts.as_deref(),
-                ),
+                self.site_safety_penalty_for_scan(g, pid, pos, risk, distance, threats),
                 Some((&threats.barb_posts, distance.unwrap_or(0))),
             )
         }
@@ -1262,10 +1247,13 @@ impl AdvancedAi {
         let mut coastal_cache: Option<bool> = None;
         let mut is_coastal = || -> bool {
             *coastal_cache.get_or_insert_with(|| {
-                g.nbrs(pos).iter().any(|neighbour| {
+                g.map.tiles.index_of(pos).is_some_and(|index| {
+                    let tiles = g.map.tiles.values().as_slice();
                     g.map
-                        .get(*neighbour)
-                        .is_some_and(|tile| g.rules.is_water(tile))
+                        .neighbor_indices(index)
+                        .as_slice()
+                        .iter()
+                        .any(|&neighbor_index| g.rules.is_water(&tiles[neighbor_index as usize]))
                 })
             })
         };
@@ -1461,12 +1449,98 @@ impl AdvancedAi {
         visible: &TileBits,
     ) -> f64 {
         let support_distance = g
-            .player_city_ids(pid)
-            .into_iter()
-            .map(|cid| g.wdist(pos, g.cities[&cid].pos))
+            .cities
+            .values()
+            .filter(|city| city.owner == pid)
+            .map(|city| g.wdist(pos, city.pos))
             .min();
         let risk = self.settlement_tile_risk(g, pid, None, pos, visible);
         self.site_safety_penalty(g, pid, pos, risk, support_distance)
+    }
+
+    fn build_foreign_border_counts(g: &Game, pid: usize) -> Vec<u8> {
+        let mut counts = vec![0u8; g.map.tiles.values().len()];
+        let direct_disk = g.map.sphere().is_some()
+            || (!g.map.topology.wraps_east_west()
+                && g.map.topology != crate::world::Topology::Mobius)
+            || g.map.width > 2 * FOREIGN_BORDER_RADIUS;
+        for tile in g.map.tiles.values() {
+            let is_foreign_major = tile
+                .owner_city
+                .and_then(|cid| g.cities.get(&cid))
+                .map(|city| city.owner)
+                .is_some_and(|owner| {
+                    owner != pid
+                        && g.players
+                            .get(owner)
+                            .is_some_and(|p| p.alive && !p.is_minor && !p.is_barbarian)
+                });
+            if !is_foreign_major {
+                continue;
+            }
+            if direct_disk {
+                g.map.for_each_disk(tile.pos, FOREIGN_BORDER_RADIUS, |p| {
+                    if let Some(idx) = g.map.tiles.index_of(p) {
+                        counts[idx] = counts[idx].saturating_add(1);
+                    }
+                });
+            } else {
+                for p in g.map.disk(tile.pos, FOREIGN_BORDER_RADIUS) {
+                    if let Some(idx) = g.map.tiles.index_of(p) {
+                        counts[idx] = counts[idx].saturating_add(1);
+                    }
+                }
+            }
+        }
+        counts
+    }
+
+    fn site_safety_penalty_for_scan(
+        &self,
+        g: &Game,
+        pid: usize,
+        pos: Pos,
+        risk: f64,
+        support_distance: Option<i32>,
+        threats: &SiteThreats<'_>,
+    ) -> f64 {
+        let isolation = support_distance
+            .filter(|distance| *distance > 6)
+            .map(|distance| (distance - 6).min(8) as f64 * 3.5)
+            .unwrap_or(0.0);
+        let provocation = if self.settlement_safety
+            && threats.has_foreign_major_cities
+            && !self.contested_land_waives_provocation(g, pid, pos)
+        {
+            // Short scans (such as `settle_site_exists`, ~1.4 sites on average)
+            // evaluate far fewer tiles directly than a full-map foreign border
+            // sweep touches; build the map-wide table lazily only once a scan
+            // actually queries many sites.
+            const LAZY_BORDER_TABLE_THRESHOLD: u32 = 16;
+            let queries = threats.border_queries.get();
+            if let Some(counts) = threats.foreign_border_counts.get() {
+                match g.map.tiles.index_of(pos) {
+                    Some(idx) => (counts[idx] as f64 * FOREIGN_BORDER_TILE_PENALTY)
+                        .min(FOREIGN_BORDER_PENALTY_CAP),
+                    None => self.foreign_border_pressure(g, pid, pos),
+                }
+            } else if queries < LAZY_BORDER_TABLE_THRESHOLD {
+                threats.border_queries.set(queries + 1);
+                self.foreign_border_pressure(g, pid, pos)
+            } else {
+                let counts = threats
+                    .foreign_border_counts
+                    .get_or_init(|| Self::build_foreign_border_counts(g, pid));
+                match g.map.tiles.index_of(pos) {
+                    Some(idx) => (counts[idx] as f64 * FOREIGN_BORDER_TILE_PENALTY)
+                        .min(FOREIGN_BORDER_PENALTY_CAP),
+                    None => self.foreign_border_pressure(g, pid, pos),
+                }
+            }
+        } else {
+            0.0
+        };
+        risk + isolation + provocation
     }
 
     fn site_safety_penalty(
@@ -1476,18 +1550,6 @@ impl AdvancedAi {
         pos: Pos,
         risk: f64,
         support_distance: Option<i32>,
-    ) -> f64 {
-        self.site_safety_penalty_with_borders(g, pid, pos, risk, support_distance, None)
-    }
-
-    fn site_safety_penalty_with_borders(
-        &self,
-        g: &Game,
-        pid: usize,
-        pos: Pos,
-        risk: f64,
-        support_distance: Option<i32>,
-        foreign_border_counts: Option<&[u8]>,
     ) -> f64 {
         let isolation = support_distance
             .filter(|distance| *distance > 6)
@@ -1510,14 +1572,7 @@ impl AdvancedAi {
         // `advanced/contested_land.rs`.
         let provocation =
             if self.settlement_safety && !self.contested_land_waives_provocation(g, pid, pos) {
-                match foreign_border_counts
-                    .and_then(|counts| g.map.tiles.index_of(pos).map(|idx| counts[idx] as usize))
-                {
-                    Some(owned) => {
-                        (owned as f64 * FOREIGN_BORDER_TILE_PENALTY).min(FOREIGN_BORDER_PENALTY_CAP)
-                    }
-                    None => self.foreign_border_pressure(g, pid, pos),
-                }
+                self.foreign_border_pressure(g, pid, pos)
             } else {
                 0.0
             };
@@ -1575,9 +1630,10 @@ impl AdvancedAi {
             false => 0.0,
         };
         let support_distance = g
-            .player_city_ids(pid)
-            .into_iter()
-            .map(|cid| g.wdist_capped(pos, g.cities[&cid].pos, 12))
+            .cities
+            .values()
+            .filter(|city| city.owner == pid)
+            .map(|city| g.wdist_capped(pos, city.pos, 12))
             .min()
             .unwrap_or(0);
         let isolation = match support_distance > 6 {
