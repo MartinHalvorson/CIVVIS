@@ -24,7 +24,9 @@
 --          "confirmed";
 --   menu   seats the rows and sets every row's Difficulty to `Table`'s; if
 --          every one of `Seats` was seated, says "start";
---   room   once Start Game is enabled, presses it (the shipped
+--   room   once Start Game is enabled, sets row 0's Leader when `Table.Leader`
+--          asks for one (`StagingRoom.lua:1813-1819, 2796-2802`;
+--          `PlayerSetupLogic.lua:57-90`) and presses it (the shipped
 --          `OnReadyButton`).
 --
 -- THE TABLE (`Table`, quick game only): the game our single-player ladder
@@ -207,6 +209,32 @@
 		end);
 		say("difficulty ok=" .. tostring(ok) .. " " .. tostring(told));
 	end
+	-- The staging room: row 0's leader, when `Table.Leader` asks for one
+	-- (StagingRoom.lua:1813-1819, 2796-2802; PlayerSetupLogic.lua:57-90, 1316-1324).
+	-- Never raises.
+	local function setLeader()
+		if tbl == nil or type(tbl.Leader) ~= "string" or tbl.Leader == "" then return; end
+		local ok, told = pcall(function()
+			if type(GetPlayerParameters) ~= "function" then
+				return "no player parameters in this room";
+			end
+			local parameters = GetPlayerParameters(0);
+			if parameters == nil and type(CreatePlayerParameters) == "function" then
+				parameters = CreatePlayerParameters(0);
+			end
+			if type(parameters) ~= "table"
+					or type(parameters.SetParameterValue) ~= "function" then
+				return "no row-0 parameters in this room";
+			end
+			local word = choose(parameters, "PlayerLeader", tbl.Leader);
+			local color = parameters.Parameters and parameters.Parameters["PlayerColorAlternate"] or nil;
+			if word == "PlayerLeader=set" and color ~= nil then
+				pcall(function() parameters:SetParameterValue(color, 0); end);
+			end
+			return word;
+		end);
+		say("leader ok=" .. tostring(ok) .. " " .. tostring(told));
+	end
 	local function seat()
 		if armed ~= true then return; end
 		local all = false;
@@ -326,7 +354,7 @@
 			if role == "setup" then
 				begin, touched = presser("confirm", "ConfirmButton", stock, 1.0, 8.0, setTable);
 			else
-				begin, touched = presser("start", "ReadyButton", stock, 1.5, 12.0);
+				begin, touched = presser("start", "ReadyButton", stock, 1.5, 12.0, setLeader);
 			end
 			-- The shipped input handler, registered as each script registers
 			-- its own (install.py holds them to these two shapes): the setup

@@ -43,7 +43,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import civ6_env as env  # noqa: E402
-from civ6_control import rival_mods  # noqa: E402
+from civ6_control import player_mods, rival_mods  # noqa: E402
 
 MOD_SOURCE = Path(__file__).resolve().parent / "mod"
 MOD_NAME = "CivvisControl"
@@ -373,6 +373,23 @@ HOTSEAT_EVENT_POPUP = """		<!-- Hotseat only (install.py): the scenarios' event 
 		</ReplaceUIScript>
 """
 
+#: Hotseat only (install.py): Gathering Storm's 12-slide intro popup
+#: (DLC/Expansion2/UI/Additions/ExpansionIntro.lua). On a person's turn the
+#: closer leaves it to the player and deselects any auto-selected unit on close
+#: so clicking rapidly through Next -> Continue cannot leak a double-click into
+#: WorldInput.lua:3904/1474 (`OnSelectionDoubleTap` -> `MoveUnitToCursorPlot`)
+#: and march the Turn 1 Settler off its starting tile. Never in single-player.
+HOTSEAT_EXPANSION_INTRO = """		<!-- Hotseat only (install.py): Gathering Storm's Turn 1 intro popup.
+		     On a person's turn it stays theirs and deselects on close so rapid
+		     Next -> Continue clicks cannot double-click-move the Settler. -->
+		<ReplaceUIScript id="CivvisControlHotseatExpansionIntro">
+			<Properties>
+				<LuaContext>ExpansionIntro</LuaContext>
+				<LuaReplace>CivvisControlAutoClose.lua</LuaReplace>
+			</Properties>
+		</ReplaceUIScript>
+"""
+
 
 #: Hotseat with a person at the Mac only: the cover over every turn that is not
 #: theirs, and the view kept across those turns (CivvisHotseatCover.lua). A
@@ -571,12 +588,21 @@ QUICK_DEALS_COMPAT = "CivvisQuickDeals"
 QUICK_DEALS_TERMS = "CivvisQuickDealsTerms"
 QUICK_DEALS_MOD_ID = "5aceed03-8639-4a81-8cbf-03f54d543502"
 QUICK_DEALS_CONTEXTS = ("qd_offerautomator", "qd_popuptab_sale", "qd_popuptab_purchase")
+#: Soft load-order references for standard UI mods whose VFS ImportFiles
+#: replace screens wrapped by CivvisControlAutoClose.lua (Better Trade Screen
+#: replaces TradeOverview.lua and TradeRouteChooser.lua). Soft references are
+#: ignored when the mod is absent.
+BETTER_TRADE_SCREEN_MOD_ID = "8d4fa23a-ef43-440c-8422-2bec11f8f5d7"
 
 
 def hotseat_quick_deals_modinfo(text: str) -> str:
     """One optional wrapper for the installed Quick Deals contexts."""
-    text = text.replace("\t</References>",
-                        f'\t\t<Mod id="{QUICK_DEALS_MOD_ID}" title="Quick Deals"/>\n\t</References>', 1)
+    text = text.replace(
+        "\t</References>",
+        f'\t\t<Mod id="{QUICK_DEALS_MOD_ID}" title="Quick Deals"/>\n'
+        f'\t\t<Mod id="{BETTER_TRADE_SCREEN_MOD_ID}" title="Better Trade Screen"/>\n\t</References>',
+        1,
+    )
     files = "".join(f"\t\t<File>{name}.lua</File>\n"
                     for name in (QUICK_DEALS_COMPAT, QUICK_DEALS_TERMS))
     text = text.replace("\t</Files>", files + "\t</Files>", 1)
@@ -626,7 +652,8 @@ def hotseat_modinfo(text: str, seats: list[int], cover: bool = False,
         text = text.replace("Changes no rules.", "Includes this table's CIVVIS AI bonuses.", 1)
     text = text.replace("\t</Files>", listed + "\t</Files>", 1)
     text = hotseat_load_order(text)
-    actions = (HOTSEAT_PLAYER_CHANGE + HOTSEAT_EVENT_POPUP + (HOTSEAT_COVER_ACTION if cover else "")
+    actions = (HOTSEAT_PLAYER_CHANGE + HOTSEAT_EVENT_POPUP + HOTSEAT_EXPANSION_INTRO
+               + (HOTSEAT_COVER_ACTION if cover else "")
                + (HOTSEAT_OBSERVER_ACTION + HOTSEAT_VIEW_ACTIONS if see_through else "")
                + (HOTSEAT_WATCH_ACTION if watch else "")
                + (HOTSEAT_PERSON_BOARD_ACTION if person_board else "")
@@ -1190,6 +1217,9 @@ def install(config: dict, *, drop_index: bool = True) -> Path:
     rivals = rival_mods.parse_names(config.get("RivalMods"))
     if rivals and person_facing(config):
         raise SystemExit("RivalMods is for an unattended run's install, not a game a person plays")
+    companion = player_mods.parse_names(config.get("PlayerMods"))
+    if companion and not person_facing(config):
+        raise SystemExit("PlayerMods is for a person-facing Hot Seat game, not an unattended run")
     for other in _copies(target)[1:]:
         if other.is_dir():
             _remove(other)
@@ -1218,9 +1248,23 @@ def install(config: dict, *, drop_index: bool = True) -> Path:
         finally:
             shutil.rmtree(staging, ignore_errors=True)
     rivals_reindex = sync_rival_mods(target, rivals)
-    if drop_index and (_indexed_by_mtime(target) or rivals_reindex):
+    companion_reindex = sync_player_mods(target, companion)
+    if drop_index and (_indexed_by_mtime(target) or rivals_reindex or companion_reindex):
         _drop_mod_index()
     return target
+
+
+def sync_player_mods(target: Path, names: list[str]) -> bool:
+    """The player companion mods (`player_mods.py`) beside `target`: `names`
+    (only for person-facing games; unattended runs always clear them)."""
+    reindex = False
+    for place in _copies(target):
+        if place == target and names:
+            changed, _installed, _subscribed = player_mods.sync(place.parent, names)
+        else:
+            changed = player_mods.uninstall(place.parent)
+        reindex = reindex or (changed and _indexed_by_mtime(place))
+    return reindex
 
 
 def sync_rival_mods(target: Path, names: list[str]) -> bool:
@@ -1241,13 +1285,17 @@ def sync_rival_mods(target: Path, names: list[str]) -> bool:
 def uninstall() -> bool:
     """Remove the mod wherever it is; False when it was nowhere.
 
-    Every rival AI mod copy goes with it: one left behind would play the next
-    game, whoever starts it.
+    Every rival AI mod copy and player companion mod copy goes with it: one
+    left behind would play the next game, whoever starts it.
     """
     removed = False
     for target in _copies(install_dir()):
         if rival_mods.sync(target.parent, []) and _indexed_by_mtime(target):
             _drop_mod_index()
+        if player_mods.uninstall(target.parent):
+            if _indexed_by_mtime(target):
+                _drop_mod_index()
+            removed = True
         if not target.is_dir():
             continue
         _remove(target)

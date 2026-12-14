@@ -882,35 +882,59 @@ pub fn run_game_observed<A: Ai>(g: &mut Game, ais: &mut [A], mut observe: impl F
     // in reports and saved games is unchanged.
     g.set_war_ledger(false);
     let mut observed_turn = None;
+    let mut keeping_active = false;
+    let mut auditing_active = false;
     while g.winner.is_none() && g.turn <= g.max_turns {
         if observed_turn != Some(g.turn) {
+            if keeping_active {
+                g.keep_own_yields(false);
+                g.keep_rival_yields(false);
+                keeping_active = false;
+                if auditing_active {
+                    g.audit_rival_yields(false);
+                    auditing_active = false;
+                }
+            }
             observed_turn = Some(g.turn);
             observe(g);
         }
         let pid = g.current;
-        // For the length of this seat's turn keep city yields across passes
-        // (and across observed replan frames on the authoritative board),
-        // matching the server stepper (`server.rs`). Off again before
-        // `EndTurn` and before the next turn's observer reads the world.
+        // Keep city yields across passes, replan frames, and non-wrapping
+        // `EndTurn` transitions between consecutive seats whose mode asks for
+        // keeping. `Action::EndTurn` drops the next seat's ticked cities and
+        // preserves untouched rivals when the cross-player watch holds.
         let mode = ais[pid].kept_yields_mode();
         let keep = mode != player::ViewYields::Derived;
+        let audit = mode == player::ViewYields::Audited;
         if keep {
-            if mode == player::ViewYields::Audited {
-                g.audit_rival_yields(true);
+            if audit != auditing_active {
+                g.audit_rival_yields(audit);
+                auditing_active = audit;
             }
-            g.keep_rival_yields(true);
-            g.keep_own_yields(true);
-        }
-        ais[pid].take_turn(g, pid);
-        if keep {
+            if !keeping_active {
+                g.keep_rival_yields(true);
+                g.keep_own_yields(true);
+                keeping_active = true;
+            }
+        } else if keeping_active {
             g.keep_own_yields(false);
             g.keep_rival_yields(false);
-            if mode == player::ViewYields::Audited {
+            keeping_active = false;
+            if auditing_active {
                 g.audit_rival_yields(false);
+                auditing_active = false;
             }
         }
+        ais[pid].take_turn(g, pid);
         if g.winner.is_none() && g.current == pid {
             let _ = g.apply(pid, &Action::EndTurn);
+        }
+    }
+    if keeping_active {
+        g.keep_own_yields(false);
+        g.keep_rival_yields(false);
+        if auditing_active {
+            g.audit_rival_yields(false);
         }
     }
     g.finish_at_turn_limit();

@@ -72,9 +72,34 @@ LOCK_TAG = "civvis-workshop-download"
 
 
 def steam_library(install: Path | None = None) -> Path:
-    """The Steam API library inside the installed game."""
+    """The Steam API library inside the installed game (macOS or Windows)."""
     root = install or env.install_dir()
+    if env.on_windows():
+        binaries = root / "Base" / "Binaries" / "Win64Steam"
+        for name in ("steam_api64.dll", "steam_api.dll"):
+            candidate = binaries / name
+            if candidate.is_file():
+                return candidate
+        return binaries / "steam_api64.dll"
     return root / "Civ6.app" / "Contents" / "MacOS" / "libsteam_api.dylib"
+
+
+def child_command(library: Path, timeout_s: float, ids: list[str], *,
+                  frozen: bool | None = None, executable: str | None = None,
+                  windows: bool | None = None) -> list[str]:
+    """Command to run `_child` in a clean subprocess, from a checkout or a
+    frozen bundle (`civvis-hotseat steam-workshop _child ...`)."""
+    is_frozen = bool(getattr(sys, "frozen", False)) if frozen is None else frozen
+    is_windows = env.on_windows() if windows is None else windows
+    program = sys.executable if executable is None else executable
+    if is_frozen:
+        if is_windows:
+            console = Path(program).with_name("civvis-hotseat.exe")
+            if console.is_file():
+                program = str(console)
+        return [program, "steam-workshop", "_child", str(library), str(timeout_s), *ids]
+    return [program, "-I", str(Path(__file__).resolve()), "_child",
+            str(library), str(timeout_s), *ids]
 
 
 def details(item_ids, *, opener=urllib.request.urlopen) -> dict[int, dict]:
@@ -116,7 +141,17 @@ def _child(library: str, item_ids: list[int], timeout_s: float) -> dict:
     """
     import ctypes
 
-    lib = ctypes.CDLL(library)
+    dll_dir = None
+    if hasattr(os, "add_dll_directory") and Path(library).parent.is_dir():
+        try:
+            dll_dir = os.add_dll_directory(str(Path(library).parent))
+        except OSError:
+            dll_dir = None
+    try:
+        lib = ctypes.CDLL(library)
+    finally:
+        if dll_dir is not None:
+            dll_dir.close()
     lib.SteamAPI_Init.restype = ctypes.c_bool
     if not lib.SteamAPI_Init():
         return {"error": "SteamAPI_Init failed: is Steam running and signed in to an "
@@ -232,8 +267,7 @@ def download_many(item_ids, *, timeout_s: float = SESSION_S, game_pids=env.game_
         if game_pids():
             raise RuntimeError("a Civilization VI game started; the download waits for no game")
         Path(tmp, "steam_appid.txt").write_text(env.STEAM_APP_ID + "\n")
-        done = runner([sys.executable, "-I", str(Path(__file__).resolve()), "_child",
-                       str(library), str(timeout_s), *ids],
+        done = runner(child_command(library, timeout_s, ids),
                       cwd=tmp, capture_output=True, text=True, timeout=timeout_s + 4)
     lines = [line for line in (done.stdout or "").splitlines() if line.startswith("{")]
     if not lines:

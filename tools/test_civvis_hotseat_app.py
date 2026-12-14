@@ -107,6 +107,19 @@ class ManualLobbyFrozenTest(unittest.TestCase):
         self.assertEqual([call.args for call in harness.call_args_list],
                          [(None,), (["--status"],)])
 
+    def test_mods_and_steam_workshop_commands_route_without_loading_harness(self):
+        from civ6_control import player_mods, steam_workshop  # noqa: PLC0415
+
+        with mock.patch.object(player_mods, "main", return_value=0) as pmain:
+            self.assertEqual(app.main(["mods"]), 0)
+            self.assertEqual(app.main(["mods", "fetch", "--bbs"]), 0)
+        self.assertEqual([c.args for c in pmain.call_args_list],
+                         [(["status"],), (["fetch", "--bbs"],)])
+
+        with mock.patch.object(steam_workshop, "main", return_value=0) as wmain:
+            self.assertEqual(app.main(["steam-workshop", "_child", "/lib", "20", "1"]), 0)
+        wmain.assert_called_once_with(["_child", "/lib", "20", "1"])
+
     def _reexec(self, frozen: bool) -> list[str]:
         with mock.patch.object(hotseat, "FROZEN", frozen), \
                 mock.patch.object(hotseat.screen_free, "engaged", return_value=False), \
@@ -245,7 +258,8 @@ class BundleInputsTest(unittest.TestCase):
             for path in package_hotseat.deploy_files():
                 self.assertIn(repr((str(path), "deploy")), spec)
             self.assertIn("('X utf8', None, 'OPTION')", spec, "Python's UTF-8 mode")
-            for module in ("civ6_brain", "civvis_play_app", "tkinter"):
+            for module in ("civ6_brain", "civvis_play_app", "civ6_control.player_mods",
+                           "civ6_control.steam_workshop", "tkinter"):
                 self.assertIn(repr(module), spec.split("hiddenimports=")[1].split("\n")[0])
 
     def test_macos_gets_one_application_and_windows_two_programs_over_one_runtime(self):
@@ -350,7 +364,7 @@ class SelfcheckTest(unittest.TestCase):
             self.assertIn("11 of 11 checks passed", output)
             self.assertIn("PASS  the window's Play: ready -> installing -> launching -> "
                           "stopping -> stopped; the harness ran `--manual-lobby --front-lobby --quick-game --fast-turns "
-                          "--fast-animations`, the game was asked for once", output)
+                          "--fast-animations --standard-mods`, the game was asked for once", output)
             ladder = hotseat.force_tags(hotseat.LIVE_FORCE_FILE.read_text(encoding="utf-8"))
             extra = [tag for tag in hotseat.hotseat_treatments() if tag not in ladder]
             self.assertIn(f"PASS  live genome: civvis_orders takes all {len(ladder) + len(extra)} genes of "

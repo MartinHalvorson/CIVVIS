@@ -1964,6 +1964,32 @@ elseif not haveScreen() then
 	report("autoclose_unarmed");
 else
 	if END_SCREENS[NAME] and cfg.Hotseat == true then CivvisSeatDefeat.arm(); end
+	-- ★ TURN 1 CLICK-THROUGH GUARD (ExpansionIntro, hotseat).
+	-- DLC/Expansion2/UI/Additions/ExpansionIntro.lua:102-114/164-165 shows 12
+	-- slides over the Turn 1 map while the Settler is already auto-selected
+	-- underneath, then calls `OnClose` -> `UIManager:DequeuePopup(ContextPtr)`.
+	-- Base/Assets/UI/WorldInput.lua:3904/1474 binds `MouseEvents.LButtonDoubleClick`
+	-- to `OnSelectionDoubleTap` and calls `MoveUnitToCursorPlot(UI.GetHeadSelectedUnit())`
+	-- whenever `g_isMouseDownInWorld` is false. Clicking quickly through Next ->
+	-- Continue therefore fires a stray double-click onto the hex beneath the
+	-- Continue button and marches the Turn 1 Settler off its starting tile before
+	-- the player touches the map. Deselecting units as ExpansionIntro closes on a
+	-- person's turn keeps `UI.GetHeadSelectedUnit()` nil for that trailing click;
+	-- clicking the Settler or UNIT NEEDS ORDERS selects it untouched.
+	if NAME == "ExpansionIntro" and cfg.Hotseat == true and type(OnClose) == "function" then
+		local stockClose = OnClose;
+		OnClose = function(...)
+			if CivvisHarness.live() and CivvisHotseatScreen.personTurn() then
+				pcall(function() UI.DeselectAllUnits(); end);
+			end
+			return stockClose(...);
+		end;
+		pcall(function()
+			if Controls ~= nil and Controls.Close ~= nil then
+				Controls.Close:RegisterCallback(Mouse.eLClick, OnClose);
+			end
+		end);
+	end
 	-- A popup context is hidden except while its popup is up, which is how the
 	-- shipped code itself tests for showing (ExclusivePopupManager checks
 	-- IsHidden before it unlocks). Watching that rather than a show handler
@@ -2030,8 +2056,15 @@ else
 	-- The shipped scripts install `OnShow` during their Initialize path. Preserve
 	-- it exactly and layer the accounting reset around the same context callback;
 	-- this is native lifecycle evidence, not a timer guess or a desktop action.
+	-- ExpansionIntro.lua:88-92 defines `OnShow` as a direct entry point that
+	-- calls `UIManager:QueuePopup(ContextPtr, ...)` and never registers it as a
+	-- show handler, so only reset attempt state on show for that context.
 	local shippedOnShow = OnShow;
-	if type(shippedOnShow) == "function" then
+	if NAME == "ExpansionIntro" then
+		pcall(function()
+			ContextPtr:SetShowHandler(function() resetShownAttemptState(); end);
+		end);
+	elseif type(shippedOnShow) == "function" then
 		pcall(function()
 			ContextPtr:SetShowHandler(function(...)
 				resetShownAttemptState();
