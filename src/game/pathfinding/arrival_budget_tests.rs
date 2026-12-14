@@ -55,6 +55,27 @@ fn a_full_turn_can_still_cross_a_costly_step_but_cannot_strike_after_it() {
 }
 
 #[test]
+fn a_fractional_host_budget_changes_the_first_step_but_never_buys_a_strike() {
+    let (mut g, uid, start) = board();
+    let hill = (start.0 + 1, start.1);
+    let flat = (start.0 - 1, start.1);
+    g.map.tiles.get_mut(&hill).unwrap().hills = true;
+    assert_eq!(g.unit_step_cost(uid, start, hill), 2.0);
+    for (reading, full) in [(Some(1.5), true), (Some(2.0), false), (None, false)] {
+        std::sync::Arc::make_mut(&mut g.host_unit_facts)
+            .entry(uid)
+            .or_default()
+            .max_moves = reading;
+        let reached = g.flow_past(uid, start, 1.5, false);
+        assert_eq!(reached.contains(&(hill, 0.0)), full);
+        assert!(reached.contains(&(flat, 0.5)));
+        let stands = check_stands(&g, uid);
+        assert!(!stands.iter().any(|(pos, _)| *pos == hill));
+        assert!(stands.contains(&(flat, g.unit_max_moves(uid) - 1.0)));
+    }
+}
+
+#[test]
 fn a_stopped_strike_and_a_faster_arrival_by_road_survive_pruning() {
     let (mut g, uid, start) = board();
     g.at_war.insert(pair(0, 1));
