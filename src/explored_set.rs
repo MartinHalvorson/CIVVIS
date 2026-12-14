@@ -29,6 +29,9 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use crate::fast_map::FastHasher;
 use crate::Pos;
 
+const BIT_W: u32 = 128;
+const BIT_H: u32 = 256;
+
 #[derive(Clone, Default)]
 pub struct ExploredSet {
     sets: Arc<Sets>,
@@ -37,7 +40,58 @@ pub struct ExploredSet {
 #[derive(Clone, Default)]
 struct Sets {
     ordered: BTreeSet<Pos>,
-    index: HashSet<Pos, BuildHasherDefault<FastHasher>>,
+    /// Dense 2D bitset for `0 <= x < 128 && 0 <= y < 256` (2 `u64`s per row,
+    /// ~736 bytes on a 74x46 map), keeping hot `contains` lookups in L1 cache.
+    bits: Vec<u64>,
+    /// Fallback hashed index only for negative or out-of-range coordinates.
+    overflow: HashSet<Pos, BuildHasherDefault<FastHasher>>,
+}
+
+impl Sets {
+    #[inline]
+    fn bit_slot(pos: Pos) -> Option<(usize, u64)> {
+        let ux = pos.0 as u32;
+        let uy = pos.1 as u32;
+        if ux < BIT_W && uy < BIT_H {
+            let word = ((uy << 1) | (ux >> 6)) as usize;
+            Some((word, 1u64 << (ux & 63)))
+        } else {
+            None
+        }
+    }
+
+    #[inline]
+    fn contains_index(&self, pos: &Pos) -> bool {
+        if let Some((word, mask)) = Self::bit_slot(*pos) {
+            self.bits.get(word).is_some_and(|&w| (w & mask) != 0)
+        } else {
+            !self.overflow.is_empty() && self.overflow.contains(pos)
+        }
+    }
+
+    #[inline]
+    fn insert_index(&mut self, pos: Pos) {
+        if let Some((word, mask)) = Self::bit_slot(pos) {
+            if word >= self.bits.len() {
+                let new_len = (word | 1) + 1;
+                self.bits.resize(new_len, 0);
+            }
+            self.bits[word] |= mask;
+        } else {
+            self.overflow.insert(pos);
+        }
+    }
+
+    #[inline]
+    fn remove_index(&mut self, pos: &Pos) {
+        if let Some((word, mask)) = Self::bit_slot(*pos) {
+            if let Some(slot) = self.bits.get_mut(word) {
+                *slot &= !mask;
+            }
+        } else if !self.overflow.is_empty() {
+            self.overflow.remove(pos);
+        }
+    }
 }
 
 impl ExploredSet {
@@ -47,28 +101,28 @@ impl ExploredSet {
 
     #[inline]
     pub fn contains(&self, pos: &Pos) -> bool {
-        self.sets.index.contains(pos)
+        self.sets.contains_index(pos)
     }
 
     pub fn insert(&mut self, pos: Pos) -> bool {
         // Asked on the shared copy first, so a tile already seen — most of
         // what a visibility refresh inserts — never unshares the set.
-        if self.sets.index.contains(&pos) {
+        if self.sets.contains_index(&pos) {
             return false;
         }
         let sets = Arc::make_mut(&mut self.sets);
         sets.ordered.insert(pos);
-        sets.index.insert(pos);
+        sets.insert_index(pos);
         true
     }
 
     pub fn remove(&mut self, pos: &Pos) -> bool {
-        if !self.sets.index.contains(pos) {
+        if !self.sets.contains_index(pos) {
             return false;
         }
         let sets = Arc::make_mut(&mut self.sets);
         sets.ordered.remove(pos);
-        sets.index.remove(pos);
+        sets.remove_index(pos);
         true
     }
 
@@ -80,11 +134,18 @@ impl ExploredSet {
 
     pub fn retain(&mut self, mut keep: impl FnMut(&Pos) -> bool) {
         let sets = Arc::make_mut(&mut self.sets);
-        let index = &mut sets.index;
+        let bits = &mut sets.bits;
+        let overflow = &mut sets.overflow;
         sets.ordered.retain(|pos| {
             let kept = keep(pos);
             if !kept {
-                index.remove(pos);
+                if let Some((word, mask)) = Sets::bit_slot(*pos) {
+                    if let Some(slot) = bits.get_mut(word) {
+                        *slot &= !mask;
+                    }
+                } else if !overflow.is_empty() {
+                    overflow.remove(pos);
+                }
             }
             kept
         });
@@ -106,9 +167,23 @@ impl std::ops::Deref for ExploredSet {
 
 impl From<BTreeSet<Pos>> for ExploredSet {
     fn from(ordered: BTreeSet<Pos>) -> Self {
-        let index = ordered.iter().copied().collect();
+        let mut sets = Sets {
+            ordered,
+            bits: Vec::new(),
+            overflow: HashSet::default(),
+        };
+        for &pos in &sets.ordered {
+            if let Some((word, mask)) = Sets::bit_slot(pos) {
+                if word >= sets.bits.len() {
+                    sets.bits.resize((word | 1) + 1, 0);
+                }
+                sets.bits[word] |= mask;
+            } else {
+                sets.overflow.insert(pos);
+            }
+        }
         Self {
-            sets: Arc::new(Sets { ordered, index }),
+            sets: Arc::new(sets),
         }
     }
 }
@@ -216,12 +291,27 @@ mod tests {
 
     #[test]
     fn serializes_exactly_as_the_ordered_set() {
-        let ordered: BTreeSet<_> = [(4, -1), (0, 2), (-3, 9)].into_iter().collect();
-        let set = ExploredSet::from(ordered.clone());
+        let ordered: BTreeSet<_> = [(4, -1), (0, 2), (-3, 9), (127, 255), (128, 0), (5, 300)]
+            .into_iter()
+            .collect();
+        let mut set = ExploredSet::from(ordered.clone());
         let json = serde_json::to_string(&set).unwrap();
         assert_eq!(json, serde_json::to_string(&ordered).unwrap());
         let back: ExploredSet = serde_json::from_str(&json).unwrap();
         assert_eq!(back, set);
-        assert!(back.contains(&(0, 2)));
+        for pos in [(4, -1), (0, 2), (-3, 9), (127, 255), (128, 0), (5, 300)] {
+            assert!(back.contains(&pos), "missing {pos:?}");
+        }
+        assert!(!back.contains(&(127, 254)));
+        assert!(!back.contains(&(128, 1)));
+        assert!(set.remove(&(127, 255)));
+        assert!(set.remove(&(128, 0)));
+        assert!(!set.contains(&(127, 255)));
+        assert!(!set.contains(&(128, 0)));
+        set.retain(|p| p.1 >= 0 && p.1 < 256);
+        assert!(!set.contains(&(4, -1)));
+        assert!(!set.contains(&(5, 300)));
+        assert!(set.contains(&(0, 2)));
+        assert!(set.contains(&(-3, 9)));
     }
 }
