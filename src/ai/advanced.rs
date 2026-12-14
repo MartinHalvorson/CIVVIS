@@ -7530,6 +7530,11 @@ pub struct AdvancedAi {
     /// while the rival fields at least our power, with or without the watch,
     /// Ancient Walls included. See `advanced/duel_war_learns_the_castle_3.rs`.
     duel_war_learns_the_castle_3: bool,
+    /// `capital-breach-reads-wing-and-robot`: late-game wall-breach checks
+    /// recognize Particle-Beam Giant Death Robots (`advanced_power_cells`) and
+    /// fielded Bomber/Jet Bomber air wings reaching the target city. See
+    /// `advanced/capital_breach_reads_wing_and_robot.rs`. Opt-in.
+    capital_breach_reads_wing_and_robot: bool,
     // ---- append: e-f ------------------------------------------------
     /// `faith-strike-wipes-the-spreaders`: declare on a rival faith on the
     /// turn several of its spreaders can be condemned at once. See
@@ -14012,6 +14017,11 @@ mod science_seat_campus_before_the_settler;
 
 mod barbarian_front_keeps_the_settlers;
 mod barbarian_research_prices_the_field;
+/// `unbreachable-capital-yields-the-front`: see
+/// `advanced/unbreachable_capital_yields_the_front.rs`.
+/// `capital-breach-reads-wing-and-robot`: see
+/// `advanced/capital_breach_reads_wing_and_robot.rs`.
+mod capital_breach_reads_wing_and_robot;
 /// `duel-peace-takes-the-bargain-wonders`: a Domination seat in a duel at
 /// peace takes the bargain wonders. See the module.
 mod duel_peace_takes_the_bargain_wonders;
@@ -14171,8 +14181,6 @@ mod tribute_buys_the_friendship;
 /// `tribute-warms-the-neighbour`: see
 /// `advanced/tribute_warms_the_neighbour.rs`.
 mod tribute_warms_the_neighbour;
-/// `unbreachable-capital-yields-the-front`: see
-/// `advanced/unbreachable_capital_yields_the_front.rs`.
 mod unbreachable_capital_yields_the_front;
 mod universities_before_the_forge;
 /// `upgrade-card-for-the-backlog`: see

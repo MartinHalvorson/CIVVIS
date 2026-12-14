@@ -6283,6 +6283,17 @@ pub const GENES: &[Gene] = &[
     // game lost at t179. Version 3 reads the power alone at peace and raises
     // Ancient Walls too. See `advanced/duel_war_learns_the_castle_3.rs`.
     Gene { tag: "duel-war-learns-the-castle-3", field: "duel_war_learns_the_castle_3", kind: Kind::OptIn, enable: AdvancedAi::enable_duel_war_learns_the_castle_3, disable: AdvancedAi::disable_duel_war_learns_the_castle_3 },
+    // Live T12 Emperor-Deity Domination 2026-12-13: 125402Z (Deity Shaka vs
+    // Spain, t244-250, 4 Jet Bombers + 1 GDR + Advanced Power Cells) and
+    // 202852Z (Immortal Khmer vs Ottomans, t250, 3 Jet Bombers + Advanced
+    // Power Cells) abandoned Madrid and Istanbul under
+    // `unbreachable-capital-yields-the-front` because
+    // `breakers_matched_to_walls` checked only land `spec.siege` units (Rocket
+    // Artillery 100 bombard -> 5.6 / 9.0 damage) and ignored both
+    // Particle-Beam GDRs (133 effective bombard, 100% wall damage) and fielded
+    // Bombers reaching the capital. See
+    // `advanced/capital_breach_reads_wing_and_robot.rs`.
+    Gene { tag: "capital-breach-reads-wing-and-robot", field: "capital_breach_reads_wing_and_robot", kind: Kind::OptIn, enable: AdvancedAi::enable_capital_breach_reads_wing_and_robot, disable: AdvancedAi::disable_capital_breach_reads_wing_and_robot },
     // ---- append: e-f ------------------------------------------------
     // Live Deity Online Indonesia 11-05: Gitarja may buy naval units with
     // Faith and the host quotes them (Quadrireme 120 Faith from ~t56), but the
