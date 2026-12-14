@@ -133,7 +133,6 @@ Genes priced at both shapes. **A row whose two intervals do not overlap is not a
 | `holy-site-where-the-threat-is` | -1 [-38, +36] | 47.7% | off | +3.8 | 17,424,370 |
 | `builder-barbarian-safety` | +3 [-16, +23] | 62.9% | off | +3.6 | 1,859,339 |
 | `enhancer-for-the-corps` | +3 [-21, +26] | 58.6% | off | +3.6 | 2,978,891 |
-| `naval-recon` | -3 [-19, +13] | 35.6% | on | +3.2 | 2,174,265 |
 | `power-the-laboratory` | +1 [-23, +24] | 52.0% | off | +2.2 | 57,902,647 |
 | `religious-defence-scales` | -0 [-24, +24] | 49.1% | on | +2.1 | 290,353,107 |
 | `housing-research` | +0 [-22, +23] | 51.6% | off | +1.9 | 97,478,820 |
@@ -147,6 +146,7 @@ Genes priced at both shapes. **A row whose two intervals do not overlap is not a
 | `siege-commitment` | -2 [-18, +14] | 40.5% | off | +0.3 | 5,199,392 |
 | `competition-victory-points` | +16 [-19, +50] | 81.3% | on | +0.2 | 67,501 |
 | `army-target-weighs-enemy` | +5 [-16, +25] | 67.3% | on | +0.2 | 903,207 |
+| `naval-recon` | -3 [-19, +13] | 35.6% | off | +0.1 | 2,174,265 |
 | `garrison-under-fire` | +15 [-17, +48] | 82.6% | on | +0.1 | 68,721 |
 | `settler-guard-holds` | +3 [-13, +19] | 65.5% | on | +0.1 | 1,871,682 |
 | `whole-turn-backtrack-guard` | +12 [-8, +31] | 88.2% | on | +0.0 | 96,625 |
@@ -178,29 +178,13 @@ The set is discovered from the code: every gene whose flag field `src/ai/advance
 | `competition-victory-points` | **on** | +35 | +0.04 (z +0.46) ~ | +16 [-19, +50] | unresolved |
 | `victory-portfolio` | off | – | – | – | awaiting its first screen |
 
-## Awaiting measurement
-
-These screenable genes have no on/off result, so they receive no rank. Their displayed default remains the retained selection rather than an inference from this reporting batch.
-
-| Gene | Default | Description | Best version \| Total versions |
-|---|---|---|---:|
-| `besieged-capital-holds-the-chest` | off (unmeasured) | Opt-in gene `besieged-capital-holds-the-chest`; see `advanced/besieged_capital_holds_the_chest.rs`. | 1 \| 1 |
-| `capital-breach-reads-wing-and-robot` | off (unmeasured) | Opt-in gene `capital-breach-reads-wing-and-robot`: late-game wall breach counts Particle-Beam GDRs and in-range Bombers; see `advanced/capital_breach_reads_wing_and_robot.rs`. | 1 \| 1 |
-| `medina-spares-the-lane-multipliers` | off (unmeasured) | Opt-in gene `medina-spares-the-lane-multipliers`; see `advanced/medina_quarter.rs`. | 1 \| 1 |
-| `peace-upgrade-waits-for-writing` | off (unmeasured) | Opt-in gene `peace-upgrade-waits-for-writing`: the outgunned peace arm names Writing before the army's upgrade while the seat does not know it; see `advanced/peace_upgrade_waits_for_writing.rs`. | 1 \| 1 |
-| `prophet-race-holds-the-queue` | off (unmeasured) | Opt-in gene `prophet-race-holds-the-queue`; see `advanced/prophet_race_holds_the_queue.rs`. | 1 \| 1 |
-| `science-seat-builds-the-culture-engine` | off (unmeasured) | Opt-in gene `science-seat-builds-the-culture-engine`: once a Science seat's Campus core stands, safe Campus-complete cities claim up to two Theater Squares and Amphitheaters ahead of routine filler work; see `advanced/science_culture_engine.rs`. | 1 \| 1 |
-| `settler-card-needs-a-settler` | off (unmeasured) | Opt-in gene `settler-card-needs-a-settler`: Colonization and Expropriation require a queued Settler; see `advanced/settler_card_needs_a_settler.rs`. | 1 \| 1 |
-
 ## Removed from the code
 
 Genes whose code has left the repository (operator directive: the bottom of the table leaves the code), listed from their last measurement:
 
 | Gene | Wins ±/10k seats (last tracked measurement) | Win rate (on) | Win rate (off) | Source |
 |---|---:|---:|---:|---|
-| `sim-seat-reads-the-settler-lens` | +53 | 17.20% | 16.49% | `2026-12-13-standard-continuous-60000-total-seats-20261213T194006Z-3926.json` |
 | `suzerain-cards` | +42 | 17.09% | 16.25% | `2026-08-22-p10-native-6p-allseats-17574-pairs-ended-early.json` |
-| `frame-steps-past-a-refusal` | +38 | 17.05% | 16.54% | `2026-12-13-standard-continuous-60000-total-seats-20261213T194006Z-3926.json` |
 | `wonder-prereq-reach` | +29 | 16.96% | 16.38% | `2026-08-22-p10-native-6p-allseats-17574-pairs-ended-early.json` |
 | `guru-heals-the-corps` | +24 | 16.91% | 16.43% | `2026-08-24-standard-continuous-38160-total-seats.json` |
 | `siege-is-progress` | +23 | 16.89% | 16.44% | `2026-08-24-standard-continuous-38160-total-seats.json` |
@@ -367,4 +351,4 @@ So the rule, for whoever culls next. A cull is not the symmetric opposite of a d
 
 PR #3258 removes only `requisitions`: current rank 286, default off, P(>0) 1.8%, pooled win difference -1.95 percentage points, and recent batch columns -50/-53/-5. Its production and purchase consumer is deleted; the Objective Board shortfall API and `war-policy-via-board` remain. The original proposal also removed three genes whose evidence changed while the PR waited. `peace-when-the-war-does-not-pay` now ships on; it, `coalition-before-war-2`, and `naval-recon-2` remain intact. Historical reporting batches keep their measured rows with an explicit removed-code provenance note.
 
-_Generated by `tools/genes.py` from the ledger's sources: `2026-08-20-p4-native-6p-allseats-13446-pairs.json` (legacy, 26,892 seats), `2026-08-20-s2-step-and-reassess-native-4p-1000-pairs.json` (legacy, 2,000 seats), `2026-08-21-s6-religion-genes-native-6p-allseats-6000-pairs.json` (legacy, 12,000 seats), `2026-08-21-s7-idle-faith-patronage-native-6p-allseats-6000-pairs.json` (legacy, 12,000 seats), `2026-08-21-p7-native-6p-allseats-15000-pairs.json` (legacy, 30,000 seats), `2026-08-22-p10-native-6p-allseats-17574-pairs-ended-early.json` (legacy, 35,148 seats), `2026-08-22-h1-holy-lane-parity-direct-6p-allseats-1200-pairs.json` (legacy, 14,400 seats), `2026-08-22-standard-10k-6p-allseats-23622-pairs.json` (standard, 47,244 seats), `2026-08-23-g1-governor-victory-lanes-direct-6p-allseats-3600-pairs.json` (standard, 7,200 seats), `2026-08-24-standard-continuous-38160-total-seats.json` (standard, 38,160 seats). The fixed display batches are: `2026-12-14-standard-continuous-60000-total-seats-20261214T024435Z-3e81.json` (60,000 seats), `2026-12-14-standard-continuous-60000-total-seats-20261213T225512Z-79b7.json` (60,000 seats), `2026-12-13-standard-continuous-60000-total-seats-20261213T194006Z-3926.json` (60,000 seats). The deployment defaults live in `docs/gene_ledger.json`; the table's batch cells are published evidence; this reporting-only rotation retains the selected deployment defaults._
+_Generated by `tools/genes.py` from the ledger's sources: `2026-08-20-p4-native-6p-allseats-13446-pairs.json` (legacy, 26,892 seats), `2026-08-20-s2-step-and-reassess-native-4p-1000-pairs.json` (legacy, 2,000 seats), `2026-08-21-s6-religion-genes-native-6p-allseats-6000-pairs.json` (legacy, 12,000 seats), `2026-08-21-s7-idle-faith-patronage-native-6p-allseats-6000-pairs.json` (legacy, 12,000 seats), `2026-08-21-p7-native-6p-allseats-15000-pairs.json` (legacy, 30,000 seats), `2026-08-22-p10-native-6p-allseats-17574-pairs-ended-early.json` (legacy, 35,148 seats), `2026-08-22-h1-holy-lane-parity-direct-6p-allseats-1200-pairs.json` (legacy, 14,400 seats), `2026-08-22-standard-10k-6p-allseats-23622-pairs.json` (standard, 47,244 seats), `2026-08-23-g1-governor-victory-lanes-direct-6p-allseats-3600-pairs.json` (standard, 7,200 seats), `2026-08-24-standard-continuous-38160-total-seats.json` (standard, 38,160 seats). The fixed display batches are: `2026-12-14-standard-continuous-60000-total-seats-20261214T061432Z-9003.json` (60,000 seats), `2026-12-14-standard-continuous-60000-total-seats-20261214T024435Z-3e81.json` (60,000 seats), `2026-12-14-standard-continuous-60000-total-seats-20261213T225512Z-79b7.json` (60,000 seats). The deployment defaults live in `docs/gene_ledger.json`; the table's batch cells are published evidence; this reporting-only rotation retains the selected deployment defaults._
