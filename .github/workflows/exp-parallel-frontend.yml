@@ -1,0 +1,94 @@
+# An experiment, not for merge (docs/VERSION_CONTROL.md, "An experiment on a
+# runner"). One runner, the arms one after the other, each a cold build into
+# its own target directory: the gate's unit-test build as it is, and the same
+# build with the compiler's front end on four threads for this crate only.
+#
+# The front end (parsing, expansion, type and borrow checking) runs on one
+# thread in a stable compiler; `-Z threads=N` spreads it. The flag is
+# unstable, so a wrapper turns it on for the one crate and leaves every
+# dependency and every probe by a build script exactly as the gate has them.
+name: exp-parallel-frontend
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/exp-parallel-frontend.yml
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
+    env:
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_CI_LTO: "off"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/rust-gate-toolchain
+      - name: The machine and the compiler
+        run: |
+          rustc -Vv
+          cargo -V
+          nproc
+          free -m
+          df -h "$RUNNER_TEMP" | tail -1
+      - name: The wrapper that gives one crate a threaded front end
+        run: |
+          cat > "$RUNNER_TEMP/threaded-rustc" <<'WRAP'
+          #!/bin/sh
+          # cargo calls: threaded-rustc <rustc> <arguments...>
+          if [ "${CARGO_PKG_NAME:-}" = "civvis" ] && [ -n "${FRONT_END_THREADS:-}" ]; then
+            RUSTC_BOOTSTRAP=1 exec "$@" -Zthreads="$FRONT_END_THREADS"
+          fi
+          exec "$@"
+          WRAP
+          chmod +x "$RUNNER_TEMP/threaded-rustc"
+          cat > "$RUNNER_TEMP/arm.sh" <<'ARM'
+          #!/bin/bash
+          # arm.sh NAME THREADS(0 = as the gate builds now)
+          set -u
+          name="$1"; threads="$2"
+          dir="$RUNNER_TEMP/target-$name"
+          python3 tools/ci_peak_memory.py watch "$RUNNER_TEMP/$name.json" > /dev/null 2>&1 &
+          watcher=$!
+          if [ "$threads" != "0" ]; then
+            export RUSTC_WRAPPER="$RUNNER_TEMP/threaded-rustc" FRONT_END_THREADS="$threads"
+          fi
+          began=$(date +%s.%N)
+          cargo test --profile ci --locked --lib --no-run --target-dir "$dir" 2>&1 | tail -4
+          status=${PIPESTATUS[0]}
+          ended=$(date +%s.%N)
+          sleep 3; kill "$watcher" 2>/dev/null
+          binary=$(ls -S "$dir"/ci/deps/civvis-* 2>/dev/null | grep -v '\.d$' | head -1)
+          echo "ARM $name threads=$threads exit=$status build_seconds=$(echo "$ended - $began" | bc | cut -d. -f1) binary_mb=$(( $(stat -c %s "$binary" 2>/dev/null || echo 0) / 1048576 ))"
+          python3 tools/ci_peak_memory.py report "$RUNNER_TEMP/$name.json" | sed "s/^/ARM $name memory: /"
+          exit "$status"
+          ARM
+          chmod +x "$RUNNER_TEMP/arm.sh"
+      - name: A1 as the gate builds now
+        run: bash "$RUNNER_TEMP/arm.sh" a1 0 && rm -rf "$RUNNER_TEMP/target-a1"
+      - name: B1 front end on four threads
+        if: ${{ !cancelled() }}
+        run: bash "$RUNNER_TEMP/arm.sh" b1 4 && rm -rf "$RUNNER_TEMP/target-b1"
+      - name: A2 as the gate builds now, again
+        if: ${{ !cancelled() }}
+        run: bash "$RUNNER_TEMP/arm.sh" a2 0 && rm -rf "$RUNNER_TEMP/target-a2"
+      - name: B2 front end on four threads, again
+        if: ${{ !cancelled() }}
+        run: bash "$RUNNER_TEMP/arm.sh" b2 4
+      - name: The tests, from the threaded build
+        if: ${{ !cancelled() }}
+        env:
+          FRONT_END_THREADS: "4"
+        run: |
+          export RUSTC_WRAPPER="$RUNNER_TEMP/threaded-rustc"
+          began=$(date +%s)
+          cargo test --profile ci --locked --lib --no-fail-fast --target-dir "$RUNNER_TEMP/target-b2" 2>&1 | tail -6
+          status=${PIPESTATUS[0]}
+          echo "TESTS exit=$status seconds=$(( $(date +%s) - began ))"
+          exit "$status"
+      - name: Every arm on one screen
+        if: ${{ !cancelled() }}
+        run: echo "see the ARM and TESTS lines of the steps above"
