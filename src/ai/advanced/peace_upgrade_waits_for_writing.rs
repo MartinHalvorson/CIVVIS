@@ -49,7 +49,7 @@ impl AdvancedAi {
     pub(super) fn outgunned_peace_writes_first(&self, g: &Game, pid: usize) -> Option<Name> {
         let writing = crate::name!("writing");
         (self.peace_upgrade_waits_for_writing
-            && g.rules.techs.contains_key(&writing)
+            && g.rules.techs.contains_key(writing)
             && !g.players[pid].techs.contains(&writing))
         .then_some(writing)
     }
