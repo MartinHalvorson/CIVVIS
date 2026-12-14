@@ -219,7 +219,9 @@ impl AdvancedAi {
             g.item_remaining_cost_for_city(pid, cid, &item) / rate
         });
         if needs_growth
-            && !Self::neighborhood_advances_growth(g, pid, cid, yields.food, housing, turns)
+            && (g.city_amenity_surplus(city) < 0
+                || Self::widespread_amenity_crisis(g, pid)
+                || !Self::neighborhood_advances_growth(g, pid, cid, yields.food, housing, turns))
         {
             return None;
         }
