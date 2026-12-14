@@ -215,9 +215,9 @@ impl BasicAi {
     }
 
     pub(crate) fn naval_recon_is_the_missing_arm(&self, g: &Game, pid: usize) -> bool {
-        if !(self.naval_recon_on() || self.island_exploration_active(g, pid))
-            || self.minor
+        if self.minor
             || self.barb
+            || !(self.naval_recon_on() || self.island_exploration_active(g, pid))
         {
             return false;
         }
@@ -1955,14 +1955,15 @@ impl BasicAi {
         if !self.island_exploration {
             return false;
         }
-        let landmass = Self::capital_landmass(g, pid);
-        !landmass.is_empty()
-            && self.main_landmass_settlement_room(
-                g,
-                pid,
-                &landmass,
-                ISLAND_EXPLORATION_HOME_SITE_LIMIT + 1,
-            ) <= ISLAND_EXPLORATION_HOME_SITE_LIMIT
+        let Some(landmass) = Self::capital_landmass_bits(g, pid) else {
+            return false;
+        };
+        self.main_landmass_settlement_room(
+            g,
+            pid,
+            &landmass,
+            ISLAND_EXPLORATION_HOME_SITE_LIMIT + 1,
+        ) <= ISLAND_EXPLORATION_HOME_SITE_LIMIT
     }
 
     /// See `campus_before_harbor`: this city's first Campus at its best site,

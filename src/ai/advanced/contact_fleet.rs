@@ -470,9 +470,9 @@ impl AdvancedAi {
         item: &Item,
     ) -> bool {
         if !self.base.contact_fleet
-            || !(self.base.naval_recon_on() || self.base.island_exploration_active(g, pid))
             || !self.contact_fleet_hull_may_hold(g, pid, cid, plan, item)
             || !self.base.contact_gap_open(g, pid)
+            || !(self.base.naval_recon_on() || self.base.island_exploration_active(g, pid))
         {
             return false;
         }
