@@ -4673,9 +4673,15 @@ def site_behind_pace(now: Optional[dt.datetime] = None) -> List[str]:
         now = now or dt.datetime.now(dt.timezone.utc)
         if now.tzinfo is None:
             now = now.replace(tzinfo=dt.timezone.utc)
-        began = dt.datetime.fromisoformat(str(tried[0].get("created_at")).replace("Z", "+00:00")).astimezone(dt.timezone.utc)
+        began = dt.datetime.fromisoformat(str(tried[0].get("created_at")).replace("Z", "+00:00"))
+        if began.tzinfo is None:
+            # A time with no zone would be read in this machine's own, and
+            # be another moment on every machine.
+            return []
+        began = began.astimezone(dt.timezone.utc)
+        now = now.astimezone(dt.timezone.utc)
         if (began.year, began.month) != (now.year, now.month) or not (
-                dt.timedelta(0) <= now.astimezone(dt.timezone.utc) - began <= dt.timedelta(hours=PUBLISH_PACE_HOURS)):
+                dt.timedelta(0) <= now - began <= dt.timedelta(hours=PUBLISH_PACE_HOURS)):
             return []
         status, listed = gh_api_optional(f"repos/{REPOSITORY}/actions/runs/{tried[0]['id']}/jobs?per_page=50")
         gate = [job for job in ([] if status else (listed or {}).get("jobs") or [])
