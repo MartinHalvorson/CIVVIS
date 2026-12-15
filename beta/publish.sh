@@ -1183,7 +1183,7 @@ bundle_bytes=$(find "$out" -path "$out/assets/engine-deltas" -prune -o -type f !
 # --- the largest file: tools/test_bundle_budget.py runs from here ---
 # The largest file that has to be uploaded. The engine itself does not: a
 # lane that has both of its copies can be served from them
-# (`engineOfLastResort` in beta/_worker.js), and beta/upload_tree.py leaves
+# (`engineFromItsGzipCopy` in beta/_worker.js), and beta/upload_tree.py leaves
 # the engine out of the upload, always when it is over what Cloudflare Pages
 # takes in one file. So such a lane is held to its copies and its other
 # files, and a lane with a copy missing is held to the engine as before.

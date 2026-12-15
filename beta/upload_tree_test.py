@@ -334,7 +334,18 @@ class WhereItRuns(unittest.TestCase):
     def test_the_worker_that_ships_serves_the_engine_from_its_copies(self):
         worker = (BETA / "_worker.js").read_text(encoding="utf-8")
         self.assertEqual(worker.count(upload_tree.WORKER_SERVES_COPIES), 1)
-        self.assertIn("encoded = await engineOfLastResort(request, env, url, response);", worker)
+        # A copy first, and the file only of a deployment that has no gzip
+        # copy: what Pages says of a file a deployment has dropped may be an
+        # earlier deployment's file.
+        self.assertIn(
+            "  const encoded = await precompressedCopy(request, env, url) || await engineFromItsGzipCopy(request, env, url);\n"
+            "  const response = encoded ? encoded.copy : await env.ASSETS.fetch(request);\n",
+            worker,
+        )
+
+    def test_the_worker_that_asked_for_the_file_first_is_not_one_that_serves_copies(self):
+        self.assertNotIn("engineOfLastResort", upload_tree.WORKER_SERVES_COPIES)
+        self.assertNotIn("engineOfLastResort", (BETA / "_worker.js").read_text(encoding="utf-8"))
 
     def test_the_publish_writes_the_copies_this_reads(self):
         publish = (BETA / "publish.sh").read_text(encoding="utf-8")

@@ -861,11 +861,23 @@ would have reached it between 12-22 and 12-25.
 The engine is served the other way since 2026-12-15, and the wall no longer
 stands before it. Beside the engine a lane carries `civvis.wasm.br` (3.8 MB
 that day), which every browser was already sent, and `civvis.wasm.gz`
-(5.9 MB), which `_worker.js` sends to whatever reads gzip and not brotli. A
+(5.9 MB), which `_worker.js` sends to everything else, said to be gzip. A
 deployment that holds those two and not the engine itself answers every
-request for the engine: the Worker falls back to the gzip copy, said to be
-gzip, when the file is not there (`worker_test.py`, "the engine is served
-from whatever the deployment holds of it").
+request for the engine, and one that holds all three answers from the two as
+well: the Worker never asks a deployment that has the gzip copy for the file
+(`worker_test.py`, "the engine is served from whatever the deployment holds
+of it").
+
+For its first hours it did ask: for the file first, and for the gzip copy on
+a 404. The 404 did not come. Cloudflare Pages goes on answering an address
+it has served a file at with that file, for up to a week after a deployment
+drops it, with a 200 and nothing that says so. On the first deployment
+without the `/test` engine a request at `/test/civvis.wasm` that read neither
+brotli nor gzip was sent an earlier deployment's engine (18,121,334 bytes
+where the lane's was 18,204,805). Browsers read brotli and were sent the
+right engine throughout, and so was the same address with a query it had not
+been asked with. So what a deployment holds is asked only of what every
+deployment holds, and a file that may be left out is never asked for.
 
 `upload_tree.py` is what leaves the engine out. The publish runs it on the
 assembled site after the checks and before the upload. It takes the engine

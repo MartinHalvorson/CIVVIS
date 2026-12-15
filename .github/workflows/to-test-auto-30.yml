@@ -486,8 +486,8 @@ jobs:
       # Cloudflare Pages takes no file over 25 MiB, and the engine is one
       # file on its way there (17.9 MB on 2026-12-15, about a megabyte more
       # each day). The site does not need it uploaded: every request for the
-      # engine is answered from its brotli or its gzip copy when the
-      # deployment does not hold the file (`engineOfLastResort` in
+      # engine is answered from its brotli or its gzip copy, and the
+      # deployment is never asked for the file (`engineFromItsGzipCopy` in
       # beta/_worker.js). So the head lane's engine is left out of what is
       # uploaded, every time, and any engine over the limit with it. The
       # script takes an engine out only when the tree's Worker serves copies
