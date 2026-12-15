@@ -3775,45 +3775,32 @@ function responsiveFitWithColumns(stale, targets) {
 // happens after the last read. That batching keeps a 12-player update to two
 // layouts instead of forcing one layout per cell.
 function responsiveFit(elements, targets) {
-  // Read the run as it sets at full size: a cell clipped on the last pass is
-  // unclipped for this one, so a rule whose clipped look changes its own
-  // layout is measured against its natural run rather than against itself.
   for (const element of elements) {
-    element.style.fontSize = `${targets.get(element).max}px`;
-    delete element.dataset.fitClipped;
+    const maxCss = `${targets.get(element).max}px`;
+    if (element.style.fontSize !== maxCss) element.style.fontSize = maxCss;
+    if ("fitClipped" in element.dataset) delete element.dataset.fitClipped;
   }
-  const fitted = [];
+  const fitted = [], parentPads = new Map();
   for (const element of elements) {
     const rule = targets.get(element);
     const width = element.clientWidth, height = element.clientHeight;
-    // Nothing to measure: it stays at the ceiling, as it always has.
     if (!element.isConnected || !element.textContent.trim() || width < 1 || height < 1) {
       fitted.push({element, rule, size:rule.max, clipped:false});
       continue;
     }
-    const parentStyle = rule.parentWidth && element.parentElement
-      ? getComputedStyle(element.parentElement) : null;
-    const availableWidth = parentStyle
-      ? Math.max(1, element.parentElement.clientWidth
-          - (parseFloat(parentStyle.paddingLeft) || 0)
-          - (parseFloat(parentStyle.paddingRight) || 0))
-      : width;
-    const availableHeight = Math.max(height, element.parentElement?.clientHeight || 0);
-    // A run of text is not proportional to its type size: every glyph advance
-    // rounds up, so the same words measured at the ceiling come out a few
-    // pixels wider than the ratio to a smaller size predicts — 151px of
-    // settings at 12px is 118px at 9px, not the 114px the ratio promises. A
-    // cell that ellipsizes absorbs that quietly; a rule that has none asks for
-    // those pixels back before the ratio is taken.
+    const parent = element.parentElement;
+    let availableWidth = width;
+    if (rule.parentWidth && parent) {
+      let pad = parentPads.get(parent);
+      if (pad === undefined) {
+        const s = getComputedStyle(parent);
+        pad = (parseFloat(s.paddingLeft) || 0) + (parseFloat(s.paddingRight) || 0);
+        parentPads.set(parent, pad);
+      }
+      availableWidth = Math.max(1, parent.clientWidth - pad);
+    }
+    const availableHeight = Math.max(height, parent?.clientHeight || 0);
     const room = Math.max(1, availableWidth - (rule.slack || 0));
-    // Inline line boxes commonly report one extra device-rounded pixel even
-    // when every glyph is visible. Treat only a larger difference as real
-    // overflow so that harmless rounding cannot ratchet text below its ceiling.
-    //
-    // A cell that ends in an ellipsis cannot use that tolerance: the browser
-    // draws the ellipsis at a fraction of a pixel over, and scrollWidth rounds
-    // that away, so "Portugal" printed as "Portu…" at full size with room to
-    // spare a quarter-point down. `exact` measures the run itself.
     let textWidth = element.scrollWidth, tolerance = 1;
     if (rule.exact) {
       responsiveTextRange.selectNodeContents(element);
@@ -3827,20 +3814,14 @@ function responsiveFit(elements, targets) {
     const size = Math.max(rule.min, Math.floor(ideal * 4) / 4);
     fitted.push({element, rule, size, clipped:size === rule.min && ideal < rule.min});
   }
-  // A rule set `together` gives all of its cells the smallest size any one
-  // of them needs; which of them is clipped is still each cell's own answer.
   const shared = new Map();
   for (const {rule, size} of fitted)
     if (rule.together) shared.set(rule, Math.min(shared.get(rule) ?? size, size));
-  for (const fit of fitted) if (fit.rule.together) fit.size = shared.get(fit.rule);
-  for (const {element, size} of fitted) element.style.fontSize = `${size}px`;
-  // The interface face is not one design scaled: its tracking loosens as the
-  // type gets smaller, so a run measured at the ceiling stands wider at the
-  // fitted size than the ratio promised — 86.4px of "JackOfAllTrades" in an
-  // 86px cell, and an ellipsis on a name that was told it fits. A cell that
-  // ends in an ellipsis is measured again where it landed, and steps down
-  // until its run is inside it. Nothing is read here unless such a cell was
-  // just fitted below its ceiling, which a turn of new figures does not do.
+  for (const fit of fitted) {
+    if (fit.rule.together) fit.size = shared.get(fit.rule);
+    const css = `${fit.size}px`;
+    if (fit.element.style.fontSize !== css) fit.element.style.fontSize = css;
+  }
   for (let pass = 0; pass < 3; pass++) {
     let moved = false;
     for (const fit of fitted) {
@@ -3861,12 +3842,13 @@ function responsiveFit(elements, targets) {
       if (rule.together) shared.set(rule, Math.min(shared.get(rule) ?? size, size));
     for (const fit of fitted) {
       if (fit.rule.together) fit.size = shared.get(fit.rule);
-      fit.element.style.fontSize = `${fit.size}px`;
+      const css = `${fit.size}px`;
+      if (fit.element.style.fontSize !== css) fit.element.style.fontSize = css;
     }
   }
   for (const {element, rule, clipped} of fitted) {
-    if (clipped) element.dataset.fitClipped = "true";
-    else delete element.dataset.fitClipped;
+    if (clipped) { if (element.dataset.fitClipped !== "true") element.dataset.fitClipped = "true"; }
+    else if ("fitClipped" in element.dataset) delete element.dataset.fitClipped;
     responsiveTypeFits.set(element, {rule, text:element.textContent, look:element.className,
                                      css:element.style.fontSize, clipped, box:null});
   }
@@ -3875,11 +3857,13 @@ function responsiveFit(elements, targets) {
 function fitResponsiveType() {
   responsiveTypeFrame = 0;
   const now = performance.now();
+  const wholeEvery = typeof leanEffects === "function" && leanEffects()
+    ? RESPONSIVE_TYPE_WHOLE_EVERY_MS * 3 : RESPONSIVE_TYPE_WHOLE_EVERY_MS;
   const targets = new Map(), whole = new Set();
   for (const root of responsiveTypeRoots) {
     if (!root.isConnected) continue;
     const fromNothing = responsiveTypeWholeRoots.has(root) ||
-      now - (responsiveTypeWholeAt.get(root) ?? -Infinity) >= RESPONSIVE_TYPE_WHOLE_EVERY_MS;
+      now - (responsiveTypeWholeAt.get(root) ?? -Infinity) >= wholeEvery;
     if (fromNothing) {
       responsiveTypeWholeAt.set(root, now);
       responsiveTypeSettling.delete(root);
@@ -28071,6 +28055,9 @@ function victoryTypeCeiling(bandWidth) {
 }
 
 function applyVictoryType(victoryHud, type, rows, focusRank) {
+  const key = `${type}|${rows}|${focusRank}`;
+  if (victoryHud._vtApplied === key) return;
+  victoryHud._vtApplied = key;
   const band = victoryBandMetrics(type);
   const values = {
     "--vt-name":`${type}px`, "--vt-line":`${band.line}px`, "--vt-meter":`${band.meter}px`,
@@ -28133,14 +28120,20 @@ function chooseVictoryLayout({width, height, count, total, focusRank, fixedRows}
 // no contenders yet, or a folded tracker, which keeps the fit it had.
 function fitVictoryTracker(victoryHud, tracks, fixedRows = null) {
   const rail = victoryHud.querySelector(".hud-rail");
-  const total = tracks[0].querySelectorAll(".victory-entry").length;
-  if (!total) return {rows:0, type:null};
+  const trackEntries = tracks.map(track => track.querySelectorAll(".victory-entry"));
+  const total = trackEntries[0].length;
+  if (!total) return {rows:0, type:null, trackEntries};
   const room = rail ? victoryRailBox(rail) : null;
   if (!room?.height)
-    return {rows:victoryTrackerRows ?? Math.min(DEFAULT_VICTORY_LEADERS, total), type:null};
-  const focusRank = fixedRows !== null ? -1 : Math.max(-1, ...tracks.map(track =>
-    [...track.querySelectorAll(".victory-entry")]
-      .findIndex(entry => entry.dataset.victoryFocus === "true")));
+    return {rows:victoryTrackerRows ?? Math.min(DEFAULT_VICTORY_LEADERS, total), type:null, trackEntries};
+  let focusRank = -1;
+  if (fixedRows === null) {
+    for (let i = 0; i < trackEntries.length; i++) {
+      const entries = trackEntries[i];
+      for (let j = 0; j < entries.length; j++)
+        if (entries[j].dataset.victoryFocus === "true") { if (j > focusRank) focusRank = j; break; }
+    }
+  }
   const layout = chooseVictoryLayout({
     width:room.width, height:room.height, count:tracks.length, total, focusRank, fixedRows,
   });
@@ -28149,7 +28142,7 @@ function fitVictoryTracker(victoryHud, tracks, fixedRows = null) {
   if (victoryHud.style.getPropertyValue("--vt-columns") !== `${layout.columns}`)
     victoryHud.style.setProperty("--vt-columns", `${layout.columns}`);
   victoryTrackerRows = layout.rows;
-  return {rows:layout.rows, type:layout.type, focusRank, width:room.width, columns:layout.columns};
+  return {rows:layout.rows, type:layout.type, focusRank, width:room.width, columns:layout.columns, trackEntries};
 }
 let victoryTrackerRows = null;
 
@@ -28185,25 +28178,23 @@ function victoryRailBox(rail) {
 function syncVictoryLeaderCapacity(victoryHud = document.getElementById("victoryhud")) {
   const tracks = [...(victoryHud?.querySelectorAll(".victory-track") || [])];
   if (!tracks.length) return;
-  const {rows, type, focusRank, width, columns} =
+  const {rows, type, focusRank, width, columns, trackEntries} =
     fitVictoryTracker(victoryHud, tracks, DEDICATED_DISPLAY ? DEDICATED_VICTORY_LEADERS : null);
-  for (const track of tracks) {
-    for (const [index, entry] of [...track.querySelectorAll(".victory-entry")].entries()) {
-      // A player looking through their own fog should never disappear merely
-      // because three rivals lead a path. Keep that one row in addition to
-      // the capacity the panel can otherwise show — except on the dedicated
-      // display, whose two rows per path are the whole point of the space.
+  const names = [];
+  for (let t = 0; t < tracks.length; t++) {
+    const entries = trackEntries ? trackEntries[t] : tracks[t].querySelectorAll(".victory-entry");
+    for (let index = 0; index < entries.length; index++) {
+      const entry = entries[index];
       const hidden = index >= rows &&
         (DEDICATED_DISPLAY || entry.dataset.victoryFocus !== "true");
       if (entry.hidden !== hidden) entry.hidden = hidden;
+      if (!hidden && type !== null) {
+        const civ = entry.querySelector(".victory-civ");
+        if (civ) names.push(civ);
+      }
     }
   }
   if (type === null) return;
-  // The row count is settled by height. Width can only take the type down, and
-  // never below the floor: past that a long name ends in an ellipsis instead.
-  // A path's width follows from the rail's and the columns it is divided
-  // into, so the key asks no layout.
-  const names = [...victoryHud.querySelectorAll(".victory-entry:not([hidden]) .victory-civ")];
   const key = `${victoryHud.dataset.typeShape}|${width}|${columns}|${type}|${rows}|` +
     names.map(name => name.textContent).join();
   if (key !== victoryTypeGuard.key) {
