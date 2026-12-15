@@ -212,9 +212,10 @@ def _processes() -> list[tuple[int, str]]:
     import subprocess  # noqa: PLC0415 - only needed on this path
 
     if sys.platform == "win32":
-        # No `ps`; an empty table would fail closed and refuse every run.
+        # No `ps`; prefer in-process Toolhelp + NtQueryInformationProcess (<5 ms)
+        # over spawning PowerShell WMI (1-11 s).
         import civ6_env as env  # noqa: PLC0415 - avoids a cycle at import time
-        return env.windows_command_lines()
+        return env.windows_command_lines_fast()
     try:
         out = subprocess.run(
             ["ps", "-Ao", "pid=,args="],

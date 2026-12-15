@@ -66,6 +66,22 @@ def receipt_stamp(now: datetime | None = None) -> str:
 
 #: A run tag the mod writes into its records character for character.
 _VERBATIM_TAG = re.compile(r"[A-Za-z0-9_.-]+")
+_RUN_FIELD_RE = re.compile(r'"run"\s*:\s*"([^"\\]+)"')
+
+
+def splice_relay_stamp(raw_json: str, stamp: str) -> str | None:
+    """Insert `"relay_utc":"<stamp>"` before the final `}` of a JSON object
+    without decoding and re-encoding 100 KB board payloads. Returns None if
+    `raw_json` is not a plain JSON object or already carries `RELAY_STAMP`."""
+    trimmed = raw_json.rstrip()
+    if not (trimmed.startswith("{") and trimmed.endswith("}")):
+        return None
+    if f'"{RELAY_STAMP}"' in trimmed:
+        return None
+    body = trimmed[:-1].rstrip()
+    if body == "{":
+        return f'{{"{RELAY_STAMP}":"{stamp}"}}'
+    return f'{body},"{RELAY_STAMP}":"{stamp}"}}'
 
 
 def run_needle(tag: str | None) -> str | None:
@@ -282,6 +298,210 @@ class EventLogBridge:
         return copied
 
 
+class HotseatLogDemux:
+    """Single-tail demultiplexer for a Hot Seat run's Automation.log.
+
+    Replaces N independent `EventLogBridge`s (each stat'ing, opening, seeking,
+    reading, decoding, and sort-key re-encoding the same 70-150 KB log chunk)
+    with ONE `stat()`, ONE read, O(1) `"run"` routing, O(1) `relay_utc` splice,
+    and optional immediate per-tag wake + in-memory event dispatch.
+    """
+
+    def __init__(self, targets: dict[str, Path], *, log_path: Path | None = None,
+                 clock=None, on_wake=None, on_event=None):
+        self.path = log_path or (env.logs_dir() / "Automation.log")
+        self.clock = clock or (lambda: datetime.now(timezone.utc))
+        self.on_wake = on_wake
+        self.on_event = on_event
+        #: When set (e.g. during the human player's turn), `relay_for` can calm
+        #: its sleep cadence up to this interval, dropping right back to `read_s`
+        #: the instant the human ends their turn.
+        self.idle_read_s: float | None = None
+        self.offset = 0
+        self.partial = ""
+        self.delivered: str | None = None
+        self.targets: dict[str, Path] = {}
+        self._handles: dict[str, object] = {}
+        self._already_written: dict[str, Counter[str]] = {}
+        self._unmatched: dict[str, int] = {}
+        for tag, run_dir in targets.items():
+            self.add_target(tag, run_dir)
+
+    def add_target(self, tag: str, run_dir: Path) -> None:
+        run_dir = Path(run_dir)
+        run_dir.mkdir(parents=True, exist_ok=True)
+        events_path = run_dir / "events.jsonl"
+        events_path.touch(exist_ok=True)
+        self.targets[tag] = events_path
+        counter: Counter[str] = Counter()
+        unmatched = 0
+        try:
+            for line in events_path.read_text(errors="replace").splitlines():
+                try:
+                    event = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if isinstance(event, dict) and event.get("run") == tag:
+                    counter[_identity(event)] += 1
+                    unmatched += 1
+        except OSError:
+            pass
+        self._already_written[tag] = counter
+        self._unmatched[tag] = unmatched
+
+    def close(self) -> None:
+        for handle in list(self._handles.values()):
+            try:
+                handle.close()
+            except OSError:
+                pass
+        self._handles.clear()
+
+    def _writer(self, tag: str):
+        handle = self._handles.get(tag)
+        if handle is None or getattr(handle, "closed", False):
+            handle = self.targets[tag].open("a", encoding="utf-8", buffering=1)
+            self._handles[tag] = handle
+        return handle
+
+    def _extract_raw(self, line: str) -> tuple[str | None, str | None, dict | None]:
+        index = line.find(PREFIX)
+        if index < 0:
+            return None, None, None
+        raw = line[index + len(PREFIX):].strip()
+        if not raw.startswith("{") or not raw.endswith("}"):
+            return None, None, None
+        match = _RUN_FIELD_RE.search(raw)
+        if match is not None:
+            tag = match.group(1)
+            if tag not in self.targets:
+                return None, None, None
+            return tag, raw, None
+        try:
+            event = json.loads(raw)
+        except json.JSONDecodeError:
+            return None, None, None
+        if not isinstance(event, dict):
+            return None, None, None
+        tag = event.get("run")
+        if not isinstance(tag, str) or tag not in self.targets:
+            return None, None, None
+        return tag, raw, event
+
+    def pump(self) -> int:
+        try:
+            status = self.path.stat()
+        except OSError:
+            return 0
+        if not stat.S_ISREG(status.st_mode):
+            return 0
+        size = status.st_size
+        if size < self.offset:
+            self.offset = 0
+            self.partial = ""
+            self.delivered = None
+        if size == self.offset:
+            return 0
+        try:
+            with self.path.open("r", encoding="utf-8", errors="replace") as handle:
+                handle.seek(self.offset)
+                chunk = handle.read()
+                self.offset = handle.tell()
+        except OSError:
+            return 0
+        text = self.partial + chunk
+        lines = text.split("\n")
+        self.partial = lines.pop()
+        candidates: list[str] = []
+        for line in lines:
+            if self.delivered is not None:
+                held, self.delivered = self.delivered, None
+                if line == held:
+                    continue
+            candidates.append(line)
+        if self.partial and self.partial != self.delivered \
+                and self.partial.rstrip().endswith("}"):
+            # Verify the partial tail is complete JSON before relaying it early.
+            idx = self.partial.find(PREFIX)
+            if idx >= 0:
+                tail_raw = self.partial[idx + len(PREFIX):].strip()
+                try:
+                    if isinstance(json.loads(tail_raw), dict):
+                        candidates.append(self.partial)
+                        self.delivered = self.partial
+                except json.JSONDecodeError:
+                    pass
+        if not candidates:
+            return 0
+        stamp = None
+        per_tag: dict[str, list[str]] = {}
+        wake_tags: set[str] = set()
+        dispatched: list[tuple[str, dict]] = []
+        for line in candidates:
+            tag, raw, decoded = self._extract_raw(line)
+            if tag is None or raw is None:
+                continue
+            if self._unmatched.get(tag, 0):
+                if decoded is None:
+                    try:
+                        decoded = json.loads(raw)
+                    except json.JSONDecodeError:
+                        continue
+                identity = _identity(decoded)
+                if self._already_written[tag][identity]:
+                    self._already_written[tag][identity] -= 1
+                    self._unmatched[tag] -= 1
+                    continue
+            if stamp is None:
+                stamp = receipt_stamp(self.clock())
+            if decoded is not None:
+                out_line = _encoded_event({**decoded, RELAY_STAMP: stamp})
+            else:
+                out_line = splice_relay_stamp(raw, stamp)
+                if out_line is None:
+                    try:
+                        decoded = json.loads(raw)
+                    except json.JSONDecodeError:
+                        continue
+                    out_line = _encoded_event({**decoded, RELAY_STAMP: stamp})
+            per_tag.setdefault(tag, []).append(out_line)
+            if self.on_wake is not None and (
+                '"kind":"state"' in raw or '"kind": "state"' in raw
+                or '"kind":"loaded"' in raw or '"kind": "loaded"' in raw
+                or '"kind":"seat"' in raw or '"kind": "seat"' in raw
+            ):
+                wake_tags.add(tag)
+            if self.on_event is not None and '"kind":"state"' not in raw \
+                    and '"kind": "state"' not in raw and '"kind":"tiles"' not in raw \
+                    and '"kind": "tiles"' not in raw:
+                if decoded is None:
+                    try:
+                        decoded = json.loads(raw)
+                    except json.JSONDecodeError:
+                        decoded = None
+                if isinstance(decoded, dict):
+                    decoded_stamped = dict(decoded)
+                    decoded_stamped[RELAY_STAMP] = stamp
+                    dispatched.append((tag, decoded_stamped))
+        copied = 0
+        for tag, out_lines in per_tag.items():
+            writer = self._writer(tag)
+            writer.write("\n".join(out_lines) + "\n")
+            writer.flush()
+            copied += len(out_lines)
+        for tag in wake_tags:
+            try:
+                self.on_wake(tag)
+            except Exception:
+                pass
+        for tag, event in dispatched:
+            try:
+                self.on_event(tag, event)
+            except Exception:
+                pass
+        return copied
+
+
 def relay_for(bridges, seconds: float, read_s: float = RELAY_READ_S, *,
               clock=time.monotonic, sleep=time.sleep) -> int:
     """Spend ``seconds`` relaying: pump every bridge every ``read_s``.
@@ -300,7 +520,12 @@ def relay_for(bridges, seconds: float, read_s: float = RELAY_READ_S, *,
         left = until - clock()
         if left <= 0:
             return copied
-        sleep(min(step, left))
+        effective = step
+        if bridges:
+            idle_caps = [getattr(b, "idle_read_s", None) for b in bridges]
+            if all(isinstance(cap, (int, float)) and cap > 0 for cap in idle_caps):
+                effective = max(step, min(idle_caps))
+        sleep(min(effective, left))
         for bridge in bridges:
             copied += bridge.pump()
 

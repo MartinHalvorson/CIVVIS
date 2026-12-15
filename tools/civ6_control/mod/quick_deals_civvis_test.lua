@@ -224,4 +224,13 @@ buy.OnShowDealDetails(2)
 assert(buy.details == nil, "stale quote cannot open a new turn's deal")
 live = false
 assert(#fetch(buy, sell, "favor") == 1, "inactive harness leaves Quick Deals stock")
+-- In a mixed game (`--front-seats`), a Firaxis AI seat in HotseatSeats reports
+-- IsHuman() == false and stays on Quick Deals' native AI path.
+live = true
+players[2].IsHuman = function() return false end
+offers = fetch(buy, sell, "favor")
+assert(#probes == 1 and probes[1] == 1)
+assert(#offers == 1 and not offers[1].Civvis and offers[1].PlayerId == 1,
+	"Firaxis AI seat in HotseatSeats is not treated as CIVVIS human")
+players[2].IsHuman = function() return true end
 print("quick_deals_civvis_test: ok")

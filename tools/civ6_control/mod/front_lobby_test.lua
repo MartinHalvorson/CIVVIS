@@ -820,7 +820,57 @@ do
 		"player input in the room leaves both leader and Start Game to the player")
 end
 
--- 8: Low-difficulty quick tables (Settler, Chieftain, Warlord) keep CIVVIS
+-- 8: Saved Hot Seat games keep their original seat assignments (never turning
+-- Firaxis AI rows into CIVVIS humans), and hiding HostGame cancels any pending press.
+do
+	local w = world({ config = CONFIG, now = 1090,
+		rows = { [0] = HUMAN, [1] = AI, [2] = AI } })
+	w.env.GameConfiguration.IsSavedGame = function() return true end
+	w.show()
+	w.staging()
+	check(w.rows[1].status == AI and w.rows[2].status == AI and #w.raised == 0,
+		"saved game (IsSavedGame): Firaxis AI rows are untouched")
+	check(said(w, "saved game, left alone"), "logs that saved game was left alone")
+end
+do
+	local w = world({ config = CONFIG, now = 1090,
+		rows = { [0] = HUMAN, [1] = AI } })
+	w.env.GameStateTypes = { GAMESTATE_PREGAME = 1, GAMESTATE_LAUNCHED = 2 }
+	w.env.GameConfiguration.GetGameState = function() return 2 end
+	w.show()
+	w.staging()
+	check(w.rows[1].status == AI and #w.raised == 0,
+		"saved game (GAMESTATE_LAUNCHED): Firaxis AI rows are untouched")
+end
+do
+	local hideFn, stockHid = nil, 0
+	local l = launch()
+	-- Re-load setup with SetHideHandler and shipped OnHide exposed.
+	local bus = {}
+	local menu = world({ config = { ArmedAt = 1000, WindowSeconds = 1200, Seats = { 1 }, Quick = true },
+		now = 1000, rows = { [0] = HUMAN, [1] = AI }, bus = bus })
+	local setup = world({ config = { ArmedAt = 1000, WindowSeconds = 1200, Seats = { 1 }, Quick = true,
+		Role = "setup" }, now = 1000, bus = bus,
+		controls = { ConfirmButton = { IsHidden = function() return false end, IsDisabled = function() return false end } } })
+	-- Attach SetHideHandler directly to verify hiding HostGame cancels the timer.
+	local setup2 = world({ config = { ArmedAt = 1000, WindowSeconds = 1200, Seats = { 1 }, Quick = true,
+		Role = "setup" }, now = 1000, bus = bus,
+		above = "function OnHide(isHide, isInit) _G_hid = (_G_hid or 0) + 1 end\n"
+			.. "ContextPtr.SetHideHandler = function(_, fn) _G_hide_cb = fn end\n",
+		controls = { ConfirmButton = { IsHidden = function() return false end, IsDisabled = function() return false end } } })
+	raise(menu)
+	raise(setup2)
+	ticks(setup2, 0.4)
+	check(setup2.update ~= nil and type(setup2.env._G_hide_cb) == "function",
+		"setup registers SetHideHandler while timer is active")
+	setup2.env._G_hide_cb(true, false)
+	check(setup2.update == nil and setup2.env._G_hid == 1,
+		"hiding setup cancels active quick press and preserves shipped OnHide")
+	ticks(setup2, 5)
+	check(count(setup2, "OnConfirmClick") == 0, "returning after hide never auto-confirms")
+end
+
+-- 9: Low-difficulty quick tables (Settler, Chieftain, Warlord) keep CIVVIS
 -- Human rows (SS_TAKEN, id ~= 0) at DIFFICULTY_PRINCE so Civ VI's
 -- PLAYER_IS_LOW_DIFFICULTY_HUMAN modifiers never give CIVVIS combat or XP
 -- bonuses, while row 0 (the person) and Firaxis AI rows (SS_COMPUTER) get

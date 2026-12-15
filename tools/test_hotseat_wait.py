@@ -572,6 +572,32 @@ class ReportTest(unittest.TestCase):
         with contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(hotseat_wait.main(["/nonexistent/hotseat-run"]), 2)
 
+    def test_read_jsonl_slims_state_rows_and_preserves_byte_size(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "events.jsonl"
+            big = {"kind": "state", "turn": 4, "frame": 0, "t": 1700000000,
+                   "relay_utc": "2026-12-15T01:00:00.000Z", "tiles": list(range(2000))}
+            raw = json.dumps(big) + "\n"
+            path.write_text(raw, encoding="utf-8")
+            rows = hotseat_wait.read_jsonl(path)
+            self.assertEqual(len(rows), 1)
+            self.assertNotIn("tiles", rows[0])
+            self.assertEqual(rows[0]["_bytes"], len(raw))
+            self.assertEqual(rows[0]["turn"], 4)
+
+    def test_brain_answers_detailed_keeps_duration(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "brain.log"
+            path.write_text("[brain] turn 3 frame 1: 5 orders in 0.42s at 12:00:01.250Z\n",
+                            encoding="utf-8")
+            ref = datetime(2026, 12, 15, 12, 0, 0, tzinfo=timezone.utc).timestamp()
+            detailed = hotseat_wait.brain_answers_detailed(path, {3: ref})
+            self.assertIn((3, 1), detailed)
+            at, count, dur = detailed[(3, 1)]
+            self.assertEqual(count, 5)
+            self.assertAlmostEqual(dur, 0.42, places=3)
+            self.assertAlmostEqual(at, ref + 1.25, places=3)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -251,6 +251,29 @@
 		local all = false;
 		local ok, told = pcall(function()
 			if GameConfiguration.IsHotseat() ~= true then return "not a hot seat game"; end
+			-- Saved Hot Seat games (HostGame.lua:446 IsSavedGame, StagingRoom.lua:1622
+			-- GAMESTATE_PREGAME) already carry their own human/AI seat assignments:
+			-- never turn a saved game's Firaxis AI rows into CIVVIS humans.
+			local saved = false;
+			pcall(function()
+				if type(GameConfiguration.IsSavedGame) == "function"
+						and GameConfiguration.IsSavedGame() == true then
+					saved = true;
+				end
+			end);
+			if not saved then
+				pcall(function()
+					if type(GameConfiguration.GetGameState) == "function"
+							and type(GameStateTypes) == "table"
+							and GameStateTypes.GAMESTATE_PREGAME ~= nil then
+						local state = GameConfiguration.GetGameState();
+						if state ~= nil and state ~= GameStateTypes.GAMESTATE_PREGAME then
+							saved = true;
+						end
+					end
+				end);
+			end
+			if saved then return "saved game, left alone"; end
 			local mine, seen = {}, {};
 			for _, id in ipairs(cfg.Seats or {}) do
 				local config = PlayerConfigurations[id];
@@ -407,6 +430,19 @@
 			ContextPtr:SetShowHandler(function()
 				stockShow();
 				go();
+			end);
+			-- HostGame.lua:460/:782 registers OnHide on SetHideHandler. Leaving the
+			-- setup page (Load Game / Back) while a quick-game press is waiting must
+			-- cancel the timer so returning to the page never ambushes the player.
+			local stockHide = type(OnHide) == "function" and OnHide or nil;
+			pcall(function()
+				ContextPtr:SetHideHandler(function(isHide, isInit)
+					if isHide ~= false then
+						due = false;
+						pcall(touched);
+					end
+					if stockHide ~= nil then return stockHide(isHide, isInit); end
+				end);
 			end);
 			return;
 		end
