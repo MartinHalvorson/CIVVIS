@@ -3201,6 +3201,7 @@ const RIVAL_KEYS: &[&str] = &[
     "era_score",
     "trade_routes",
     "tradeable_luxuries",
+    "luxury_asks_unpriced",
     "our_tradeable_resources",
     "tradeable_strategics",
     "captives_of_ours",
