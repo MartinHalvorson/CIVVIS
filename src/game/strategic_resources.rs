@@ -265,7 +265,7 @@ impl Game {
         };
         let suzerain_city_states = if base > 0.0
             && is_major
-            && (!player.envoys.is_empty() || amani_minor.is_some())
+            && (amani_minor.is_some() || player.envoys.iter().any(|&(_, n)| n >= 3))
         {
             self.players
                 .iter()
@@ -312,15 +312,20 @@ impl Game {
         };
         let hattusa = if improved == 0.0
             && can_have_cs_bonus
+            && (!player.alliances.is_empty()
+                || (!player.is_minor
+                    && player.alive
+                    && (amani_minor.is_some() || player.envoys.iter().any(|&(_, n)| n >= 3))))
             && self.grants_city_state_unique_bonus(pid, "Hattusa")
         {
             2.0
         } else {
             0.0
         };
-        let great_person = if resource == names.oil && !player.counters.is_empty() {
+        let great_person = if resource == names.oil && !player.counters.rules().is_empty() {
             player
                 .counters
+                .rules()
                 .get("great_person:oil_per_turn")
                 .copied()
                 .unwrap_or(0) as f64
@@ -342,6 +347,298 @@ impl Game {
             + amani
             + hattusa
             + great_person
+    }
+
+    /// Compute [`Self::modeled_strategic_resource_rate`] for several unlocked
+    /// strategic resources in a single pass over `pid`'s cities and owned tiles.
+    pub(super) fn modeled_strategic_resource_rates_batch(
+        &self,
+        pid: usize,
+        resources: &[Name],
+    ) -> Vec<(Name, f64)> {
+        if resources.is_empty() {
+            return Vec::new();
+        }
+        if resources.len() == 1 || resources.len() > 8 {
+            return resources
+                .iter()
+                .map(|&r| (r, self.modeled_strategic_resource_rate(pid, r.as_str())))
+                .collect();
+        }
+        let n = resources.len();
+        let names = StrategicNames::get();
+        let bits = self.player_tech_civic_bits(pid);
+        let mut unlocked = [false; 8];
+        let mut req_imp = [None; 8];
+        let mut base = [0.0f64; 8];
+        let mut any_unlocked = false;
+        let mut check_spaceport = false;
+        for (i, &res) in resources.iter().enumerate() {
+            let Some(spec) = self.rules.resources.get_interned(res) else {
+                continue;
+            };
+            if !self.unlocked_with_bits(pid, bits, &spec.tech, &spec.civic) {
+                continue;
+            }
+            unlocked[i] = true;
+            any_unlocked = true;
+            req_imp[i] = (!spec.improvement.is_empty()).then(|| Name::new(&spec.improvement));
+            base[i] = if res == names.horses
+                || res == names.iron
+                || res == names.niter
+                || res == names.aluminum
+            {
+                2.0
+            } else if res == names.coal || res == names.oil || res == names.uranium {
+                3.0
+            } else {
+                0.0
+            };
+            if res == names.aluminum {
+                check_spaceport = true;
+            }
+        }
+        if !any_unlocked {
+            return resources.iter().map(|&r| (r, 0.0)).collect();
+        }
+        let player = &self.players[pid];
+        let is_major = !player.is_minor && !player.is_barbarian;
+        let can_have_cs_bonus = !player.is_minor || !player.alliances.is_empty();
+        let has_governors = !player.governor_roster.is_empty();
+        let accumulation_effect = names.strategic_resource_accumulation;
+        let spaceport_family = names.spaceport;
+        let mut has_spaceport = false;
+        let mut improved = [0.0f64; 8];
+        let mut government_improved = [0.0f64; 8];
+        let mut governor_accumulation = [0.0f64; 8];
+        let mut building = [0.0f64; 8];
+        let map_tiles = self.map.tiles.values().as_slice();
+        let grid = &self.map.tiles;
+        let dense = grid.is_complete_dense();
+        let slots = grid.slot_slice();
+        let width = self.map.width;
+        let height = self.map.height;
+        let industry = names.industry;
+        let corporation = names.corporation;
+        self.cities.with_ids_for_owner(pid, |cids| {
+            for &cid in cids {
+                let c = &self.cities[&cid];
+                if check_spaceport
+                    && !has_spaceport
+                    && !c.districts.is_empty()
+                    && self.city_has_district_family(c, spaceport_family)
+                {
+                    has_spaceport = true;
+                }
+                let mut city_connected = [false; 8];
+                let mut any_city_connected = false;
+                let mut city_gov_accum: Option<f64> = None;
+                for &pos in &c.owned_tiles {
+                    let tile = if dense {
+                        let (col, row) = crate::hex::axial_to_offset(pos.0, pos.1);
+                        if col >= 0 && col < width && row >= 0 && row < height {
+                            &map_tiles[slots[(row * width + col) as usize] as usize]
+                        } else {
+                            &grid[&pos]
+                        }
+                    } else {
+                        match grid.index_of(pos) {
+                            Some(index) => &map_tiles[index],
+                            None => &grid[&pos],
+                        }
+                    };
+                    let Some(tres) = tile.resource else {
+                        continue;
+                    };
+                    if tile.pillaged {
+                        continue;
+                    }
+                    let mut slot_idx = usize::MAX;
+                    for (i, &res) in resources.iter().enumerate() {
+                        if unlocked[i] && tres == res {
+                            slot_idx = i;
+                            break;
+                        }
+                    }
+                    if slot_idx == usize::MAX {
+                        continue;
+                    }
+                    let resource = resources[slot_idx];
+                    let imp_connects = tile.improvement.is_some_and(|improvement| {
+                        req_imp[slot_idx] == Some(improvement)
+                            || improvement == industry
+                            || improvement == corporation
+                            || self
+                                .rules
+                                .improvements
+                                .get_interned(improvement)
+                                .is_some_and(|imp_spec| imp_spec.resources.contains(&resource))
+                    });
+                    if imp_connects || pos == c.pos {
+                        city_connected[slot_idx] = true;
+                        any_city_connected = true;
+                        improved[slot_idx] += 1.0;
+                        if imp_connects {
+                            government_improved[slot_idx] += 1.0;
+                        }
+                        if has_governors {
+                            governor_accumulation[slot_idx] +=
+                                *city_gov_accum.get_or_insert_with(|| {
+                                    self.governor_effect(pid, c.id, accumulation_effect)
+                                });
+                        }
+                    }
+                }
+                if any_city_connected && !c.buildings.is_empty() {
+                    let b_accum = self.city_building_effect(c, accumulation_effect);
+                    if b_accum != 0.0 {
+                        for i in 0..n {
+                            if city_connected[i] {
+                                building[i] += b_accum;
+                            }
+                        }
+                    }
+                }
+            }
+        });
+
+        let any_positive_base = (0..n).any(|i| unlocked[i] && base[i] > 0.0);
+        let amani_minor = if any_positive_base && has_governors {
+            self.established_governor_city(pid, names.amani)
+                .and_then(|cid| self.cities.get(&cid).map(|city| city.owner))
+        } else {
+            None
+        };
+        let has_3_envoys = player.envoys.iter().any(|&(_, count)| count >= 3);
+        let mut suzerain_minors: Vec<usize> = Vec::new();
+        if any_positive_base && is_major && (amani_minor.is_some() || has_3_envoys) {
+            for minor in &self.players {
+                if minor.alive
+                    && minor.is_minor
+                    && !minor.is_barbarian
+                    && (amani_minor == Some(minor.id) || self.raw_envoys_at(pid, minor.id) >= 3)
+                    && self.suzerain_of(minor.id) == Some(pid)
+                {
+                    suzerain_minors.push(minor.id);
+                }
+            }
+        }
+        let amani_resource_minor = if any_positive_base && amani_minor.is_some() {
+            self.amani_city_state_for_effect(pid, "city_state_resource_access")
+                .map(|(_, minor)| minor)
+        } else {
+            None
+        };
+        let mut hattusa_cached: Option<bool> = None;
+        let may_have_hattusa = can_have_cs_bonus
+            && (!player.alliances.is_empty()
+                || (!player.is_minor && player.alive && (amani_minor.is_some() || has_3_envoys)));
+        let mut gov_rate: Option<f64> = None;
+        let mut out = Vec::with_capacity(n);
+        for (i, &resource) in resources.iter().enumerate() {
+            if !unlocked[i] {
+                out.push((resource, 0.0));
+                continue;
+            }
+            let extra = if improved[i] > 0.0 {
+                if resource == names.horses || resource == names.iron {
+                    self.policy_effect(pid, names.early_strategic_resource_rate)
+                } else if resource == names.niter || resource == names.coal {
+                    self.policy_effect(pid, names.industrial_strategic_resource_rate)
+                } else if resource == names.oil || resource == names.aluminum {
+                    self.policy_effect(pid, names.modern_strategic_resource_rate)
+                } else {
+                    0.0
+                }
+            } else {
+                0.0
+            };
+            let spaceport = if resource == names.aluminum && has_spaceport {
+                self.policy_effect(pid, names.spaceport_aluminum)
+            } else {
+                0.0
+            };
+            let wonder = if resource == names.iron && self.cities.player_has_any_wonder(pid) {
+                self.empire_wonder_effect(pid, names.iron_per_turn)
+            } else {
+                0.0
+            };
+            let suzerain_city_states = if base[i] > 0.0 && !suzerain_minors.is_empty() {
+                suzerain_minors
+                    .iter()
+                    .map(|&minor_id| {
+                        self.connected_resource_count_unchecked(minor_id, resource.as_str()) as f64
+                            * base[i]
+                    })
+                    .sum::<f64>()
+            } else {
+                0.0
+            };
+            let amani = if base[i] > 0.0 {
+                if let Some(minor) = amani_resource_minor {
+                    let mut sources = 0usize;
+                    self.cities.with_ids_for_owner(minor, |cids| {
+                        for &cid in cids {
+                            let city = &self.cities[&cid];
+                            for &position in &city.owned_tiles {
+                                let tile = match self.map.tiles.index_of(position) {
+                                    Some(index) => &map_tiles[index],
+                                    None => &self.map.tiles[&position],
+                                };
+                                if self.tile_connects_resource(tile, resource, position == city.pos)
+                                {
+                                    sources += 1;
+                                }
+                            }
+                        }
+                    });
+                    sources as f64 * base[i]
+                } else {
+                    0.0
+                }
+            } else {
+                0.0
+            };
+            let hattusa = if improved[i] == 0.0
+                && may_have_hattusa
+                && *hattusa_cached
+                    .get_or_insert_with(|| self.grants_city_state_unique_bonus(pid, "Hattusa"))
+            {
+                2.0
+            } else {
+                0.0
+            };
+            let great_person = if resource == names.oil && !player.counters.rules().is_empty() {
+                player
+                    .counters
+                    .rules()
+                    .get("great_person:oil_per_turn")
+                    .copied()
+                    .unwrap_or(0) as f64
+            } else {
+                0.0
+            };
+            let government_bonus = if government_improved[i] > 0.0 {
+                government_improved[i]
+                    * *gov_rate.get_or_insert_with(|| {
+                        self.gov_effects(pid).improved_strategic_resource_rate
+                    })
+            } else {
+                0.0
+            };
+            let total = improved[i] * (base[i] + extra)
+                + government_bonus
+                + governor_accumulation[i]
+                + spaceport
+                + wonder
+                + building[i]
+                + suzerain_city_states
+                + amani
+                + hattusa
+                + great_person;
+            out.push((resource, total));
+        }
+        out
     }
 
     /// Gathering Storm Resource_Consumption.StockpileCap is 50 for every
