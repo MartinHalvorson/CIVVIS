@@ -211,6 +211,11 @@ def _child(library: str, item_ids: list[int], timeout_s: float) -> dict:
             else:
                 results[str(item_id)] = {"error": f"Steam refused to download item {item_id}"}
         deadline = time.monotonic() + timeout_s
+        if pending:
+            # Give Steam one callback tick after DownloadItem so an outdated
+            # cached item transitions out of plain INSTALLED before we read it.
+            lib.SteamAPI_RunCallbacks()
+            time.sleep(0.25)
         while pending and time.monotonic() < deadline:
             lib.SteamAPI_RunCallbacks()
             for item_id in list(pending):
@@ -276,7 +281,7 @@ def download_many(item_ids, *, timeout_s: float = SESSION_S, game_pids=env.game_
         if env.on_windows():
             extra["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
         done = runner(child_command(library, timeout_s, ids),
-                      cwd=tmp, capture_output=True, text=True, timeout=timeout_s + 4, **extra)
+                      cwd=tmp, capture_output=True, text=True, timeout=timeout_s + 20, **extra)
     lines = [line for line in (done.stdout or "").splitlines() if line.startswith("{")]
     if not lines:
         raise RuntimeError(f"the Steam helper said nothing (exit {done.returncode}): "
