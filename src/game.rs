@@ -2405,6 +2405,9 @@ pub struct QueryCache {
     /// changed. Most scopes follow an action that touched neither envoys nor
     /// cities, and the answer walks every major.
     suzerain_stable: SuzerainStable,
+    /// Per-owner class-0 territory access table kept across queries while
+    /// players/cities/turn/open-borders deals have not moved.
+    unit_territory_access_stable: std::cell::RefCell<Option<TerritoryAccessStable>>,
     /// `domestic_tourists` per player. Each seat's victory tracker reads every
     /// rival's count and each count walks every player, which made one frame
     /// cubic in the number of civilizations.
@@ -2605,6 +2608,12 @@ pub(crate) struct KeptDerivations {
     pub(crate) plans: BTreeMap<u32, CitizenPlan>,
     /// By player: the luxury amenities allotted to each of its cities.
     pub(crate) luxuries: BTreeMap<usize, BTreeMap<u32, i64>>,
+    /// By city: the full housing breakdown (`city_housing_sources`).
+    pub(crate) housing: BTreeMap<u32, HousingSources>,
+    /// By city: local amenities before empire luxury allocation (`city_local_amenities`).
+    pub(crate) local_amenities: BTreeMap<u32, i64>,
+    /// By player: distinct connected/traded luxury names (`empire_luxury_names`).
+    pub(crate) luxury_names: BTreeMap<usize, Arc<BTreeSet<Name>>>,
 }
 
 impl KeptDerivations {
@@ -2612,6 +2621,9 @@ impl KeptDerivations {
         self.yields.clear();
         self.plans.clear();
         self.luxuries.clear();
+        self.housing.clear();
+        self.local_amenities.clear();
+        self.luxury_names.clear();
     }
 }
 
@@ -2668,7 +2680,10 @@ impl QueryCache {
             let mut own = self.own_yields.borrow_mut();
             own.yields.remove(&cid);
             own.plans.remove(&cid);
+            own.housing.remove(&cid);
+            own.local_amenities.remove(&cid);
             own.luxuries.clear();
+            own.luxury_names.clear();
             return;
         }
         self.own_yields.borrow_mut().clear();
@@ -2727,7 +2742,14 @@ impl QueryCache {
         rival
             .plans
             .retain(|cid, _| cities.owner_of(*cid).is_some_and(|owner| owner != next));
+        rival
+            .housing
+            .retain(|cid, _| cities.owner_of(*cid).is_some_and(|owner| owner != next));
+        rival
+            .local_amenities
+            .retain(|cid, _| cities.owner_of(*cid).is_some_and(|owner| owner != next));
         rival.luxuries.remove(&next);
+        rival.luxury_names.remove(&next);
         let mut own = self.own_yields.borrow_mut();
         if self.keeps_own_yields.get() && self.own_yields_stamp.get() == ending_own_stamp {
             while let Some((cid, ys)) = own.yields.pop_first() {
@@ -2736,8 +2758,17 @@ impl QueryCache {
             while let Some((cid, plan)) = own.plans.pop_first() {
                 rival.plans.insert(cid, plan);
             }
+            while let Some((cid, housing)) = own.housing.pop_first() {
+                rival.housing.insert(cid, housing);
+            }
+            while let Some((cid, local)) = own.local_amenities.pop_first() {
+                rival.local_amenities.insert(cid, local);
+            }
             while let Some((owner, split)) = own.luxuries.pop_first() {
                 rival.luxuries.insert(owner, split);
+            }
+            while let Some((owner, names)) = own.luxury_names.pop_first() {
+                rival.luxury_names.insert(owner, names);
             }
         }
         own.clear();
@@ -2847,9 +2878,31 @@ struct NavalMoveTerms {
     naval_movement_wonder: f64,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct TerritoryAccessStamp {
+    players_epoch: u64,
+    cities_gen: u64,
+    turn: u32,
+    n_players: usize,
+    deals_sig: u64,
+    rules_ptr: usize,
+}
+
+struct TerritoryAccessStable {
+    stamp: TerritoryAccessStamp,
+    by_mover: Vec<Option<(u64, Arc<Vec<bool>>)>>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum QueryMemoKind {
+    Full,
+    Movement,
+}
+
 pub struct QueryMemo<'a> {
     game: &'a Game,
     outermost: bool,
+    kind: QueryMemoKind,
 }
 
 impl QueryMemo<'_> {
@@ -2950,7 +3003,9 @@ fn recycle_query_map<K, V>(
     if let Some(mut map) = slot.take() {
         let cap = map.capacity();
         if cap > 0 && cap <= QUERY_MEMO_SPARE_MAX_CAP {
-            map.clear();
+            if !map.is_empty() {
+                map.clear();
+            }
             *spare = map;
         }
     }
@@ -2960,6 +3015,21 @@ impl Drop for QueryMemo<'_> {
     fn drop(&mut self) {
         if self.outermost {
             let q = &self.game.query_memo;
+            if self.kind == QueryMemoKind::Movement {
+                QUERY_MEMO_SPARES.with(|cell| {
+                    let mut spares = cell.borrow_mut();
+                    recycle_query_map(&mut q.traversal.borrow_mut(), &mut spares.traversal);
+                    recycle_query_map(&mut q.movement.borrow_mut(), &mut spares.movement);
+                    recycle_query_map(
+                        &mut q.unit_territory_access.borrow_mut(),
+                        &mut spares.unit_territory_access,
+                    );
+                    recycle_query_map(&mut q.suzerain.borrow_mut(), &mut spares.suzerain);
+                    recycle_query_map(&mut q.tree_effects.borrow_mut(), &mut spares.tree_effects);
+                });
+                q.war_mask_last.set(None);
+                return;
+            }
             QUERY_MEMO_SPARES.with(|cell| {
                 let mut spares = cell.borrow_mut();
                 recycle_query_map(&mut q.yields.borrow_mut(), &mut spares.yields);
@@ -12988,6 +13058,42 @@ impl Game {
         self.units.ids_for_owner(pid)
     }
 
+    fn territory_access_stable_stamp(&self, n: usize) -> TerritoryAccessStamp {
+        let mut deals_sig = self.active_trade_deals.len() as u64;
+        for deal in &self.active_trade_deals {
+            if deal.ends > self.turn && (deal.offer.open_borders || deal.request.open_borders) {
+                let packed = (u64::from(deal.ends) << 34)
+                    | ((deal.from as u64 & 0xFFFF) << 18)
+                    | ((deal.to as u64 & 0xFFFF) << 2)
+                    | (u64::from(deal.offer.open_borders) << 1)
+                    | u64::from(deal.request.open_borders);
+                deals_sig = deals_sig
+                    .wrapping_mul(0x9E37_79B9_7F4A_7C15)
+                    .wrapping_add(packed);
+            }
+        }
+        TerritoryAccessStamp {
+            players_epoch: self.players.epoch_beyond_sight(),
+            cities_gen: self.cities.generation(),
+            turn: self.turn,
+            n_players: n,
+            deals_sig,
+            rules_ptr: Arc::as_ptr(&self.rules) as usize,
+        }
+    }
+
+    #[inline]
+    fn mover_policy_sig(&self, mover: usize) -> u64 {
+        let policies = &self.players[mover].policies;
+        let mut sig = policies.len() as u64;
+        for &p in policies {
+            sig = sig
+                .wrapping_mul(0x9E37_79B9_7F4A_7C15)
+                .wrapping_add(u64::from(p.id()).wrapping_add(1));
+        }
+        sig
+    }
+
     fn unit_territory_access(&self, unit: &Unit) -> Arc<Vec<bool>> {
         let mover = unit.owner;
         let key = (mover, self.unit_territory_access_class(unit));
@@ -13001,6 +13107,42 @@ impl Game {
             return access.clone();
         }
         let n = self.players.len();
+        let use_stable = key.1 == 0
+            && mover < n
+            && !self.query_memo.policy_reads_on.get()
+            && Arc::strong_count(&self.rules) > 1;
+        let stable_key = use_stable.then(|| {
+            (
+                self.territory_access_stable_stamp(n),
+                self.mover_policy_sig(mover),
+            )
+        });
+        if let Some((stamp, policy_sig)) = stable_key {
+            if let Some(cached) = self
+                .query_memo
+                .unit_territory_access_stable
+                .borrow()
+                .as_ref()
+            {
+                if cached.stamp == stamp {
+                    if let Some(Some((psig, access))) = cached.by_mover.get(mover) {
+                        if *psig == policy_sig {
+                            let hit = Arc::clone(access);
+                            #[cfg(debug_assertions)]
+                            for (owner, &ok) in hit.iter().enumerate() {
+                                debug_assert_eq!(ok, self.unit_has_territory_access(unit, owner));
+                            }
+                            if let Some(memo) =
+                                self.query_memo.unit_territory_access.borrow_mut().as_mut()
+                            {
+                                memo.insert(key, Arc::clone(&hit));
+                            }
+                            return hit;
+                        }
+                    }
+                }
+            }
+        }
         let access: Arc<Vec<bool>> = match key.1 {
             // Non-Rock-Band units that ignore closed borders can enter every
             // player's territory unconditionally.
@@ -13096,6 +13238,20 @@ impl Game {
         #[cfg(debug_assertions)]
         for (owner, &ok) in access.iter().enumerate() {
             debug_assert_eq!(ok, self.unit_has_territory_access(unit, owner));
+        }
+        if let Some((stamp, policy_sig)) = stable_key {
+            let mut slot = self.query_memo.unit_territory_access_stable.borrow_mut();
+            let entry = match slot.as_mut() {
+                Some(existing) if existing.stamp == stamp => existing,
+                _ => {
+                    *slot = Some(TerritoryAccessStable {
+                        stamp,
+                        by_mover: vec![None; n],
+                    });
+                    slot.as_mut().unwrap()
+                }
+            };
+            entry.by_mover[mover] = Some((policy_sig, Arc::clone(&access)));
         }
         if let Some(memo) = self.query_memo.unit_territory_access.borrow_mut().as_mut() {
             memo.insert(key, access.clone());
@@ -13873,6 +14029,14 @@ impl Game {
         let result = read(&fresh);
         slots[pid] = Some(fresh);
         Some(result)
+    }
+
+    #[inline]
+    pub(in crate::game) fn player_civ_and_pantheon_idx(
+        &self,
+        pid: usize,
+    ) -> Option<(Option<usize>, Option<usize>)> {
+        self.with_player_fast(pid, |entry| (entry.civ_idx, entry.pantheon_idx))
     }
 
     #[inline]
@@ -15033,6 +15197,38 @@ impl Game {
             // attacking-only half of the government bonus comes back off.
             // FASCISM_ATTACK_BUFF carries FASCISM_REQUIREMENTS, a single
             // REQUIREMENT_PLAYER_IS_ATTACKING.
+            struct DefendStrengthNames {
+                gdr: Name,
+                gdr_armor: Name,
+                forest: Name,
+                jungle: Name,
+                marsh: Name,
+                defend_all: Name,
+                district_defense: Name,
+                rough_defense: Name,
+                formation_combat: Name,
+            }
+            struct DefendPromoTable {
+                // [defend_all, district_defense, rough_defense, formation_combat]
+                rows: Vec<[f64; 4]>,
+            }
+            struct CachedDefendPromoSlot {
+                rules: std::sync::Weak<Rules>,
+                table: Arc<DefendPromoTable>,
+            }
+            static DEFEND_NAMES: std::sync::OnceLock<DefendStrengthNames> =
+                std::sync::OnceLock::new();
+            let dnames = DEFEND_NAMES.get_or_init(|| DefendStrengthNames {
+                gdr: crate::name!("giant_death_robot"),
+                gdr_armor: crate::name!("gdr_armor"),
+                forest: crate::name!("forest"),
+                jungle: crate::name!("jungle"),
+                marsh: crate::name!("marsh"),
+                defend_all: crate::name!("defend_all"),
+                district_defense: crate::name!("district_defense"),
+                rough_defense: crate::name!("rough_defense"),
+                formation_combat: crate::name!("formation_combat"),
+            });
             let owner = &self.players[u.owner];
             if owner.government.as_deref() == Some("fascism") {
                 s -= self.gov_effects(u.owner).combat_strength;
@@ -15041,26 +15237,122 @@ impl Game {
             // opponent (Expansion2_UnitPromotions.xml). Ground melee,
             // ranged and city shots use this defensive value; air strikes
             // against GDRs use their dedicated Anti-Air Strength instead.
-            if u.kind == "giant_death_robot" {
-                s += self.tree_effect(u.owner, crate::name!("gdr_armor"));
+            if u.kind == dnames.gdr {
+                s += self.tree_effect(u.owner, dnames.gdr_armor);
             }
             if !owner.governor_roster.is_empty() {
                 s += self.governor_unit_defense_bonus(u);
             }
             s += 3.0 * u.fortify_turns.clamp(0, 2) as f64;
             if !u.promotions.is_empty() {
-                s += self.promotion_effect(u, crate::name!("defend_all"));
-                let tile = &self.map.tiles[&u.pos];
-                if self.city_at(u.pos).is_some() || tile.district.is_some() {
-                    s += self.promotion_effect(u, crate::name!("district_defense"));
+                thread_local! {
+                    static DEFEND_PROMO_CACHE: std::cell::RefCell<[Option<CachedDefendPromoSlot>; 2]> =
+                        const { std::cell::RefCell::new([None, None]) };
                 }
-                if tile.hills
-                    || matches!(tile.feature.as_deref(), Some("forest" | "jungle" | "marsh"))
-                {
-                    s += self.promotion_effect(u, crate::name!("rough_defense"));
-                }
-                if u.linked_to.is_some() {
-                    s += self.promotion_effect(u, crate::name!("formation_combat"));
+                if Arc::strong_count(&self.rules) > 1 {
+                    let table = DEFEND_PROMO_CACHE.with(|cell| {
+                        let mut slots = cell.borrow_mut();
+                        if let Some(slot) = &slots[0] {
+                            if slot
+                                .rules
+                                .upgrade()
+                                .is_some_and(|r| Arc::ptr_eq(&r, &self.rules))
+                            {
+                                return Arc::clone(&slot.table);
+                            }
+                        }
+                        if let Some(slot) = &slots[1] {
+                            if slot
+                                .rules
+                                .upgrade()
+                                .is_some_and(|r| Arc::ptr_eq(&r, &self.rules))
+                            {
+                                let hit = Arc::clone(&slot.table);
+                                slots.swap(0, 1);
+                                return hit;
+                            }
+                        }
+                        let mut rows: Vec<[f64; 4]> = Vec::new();
+                        for (&pname, spec) in &self.rules.promotions {
+                            if spec.effects.is_empty() {
+                                continue;
+                            }
+                            let r = [
+                                spec.effects.get_name(dnames.defend_all).unwrap_or(0.0),
+                                spec.effects
+                                    .get_name(dnames.district_defense)
+                                    .unwrap_or(0.0),
+                                spec.effects.get_name(dnames.rough_defense).unwrap_or(0.0),
+                                spec.effects
+                                    .get_name(dnames.formation_combat)
+                                    .unwrap_or(0.0),
+                            ];
+                            if r[0] != 0.0 || r[1] != 0.0 || r[2] != 0.0 || r[3] != 0.0 {
+                                let id = pname.id() as usize;
+                                if id >= rows.len() {
+                                    rows.resize(id + 1, [0.0; 4]);
+                                }
+                                rows[id] = r;
+                            }
+                        }
+                        let built = Arc::new(DefendPromoTable { rows });
+                        slots[1] = slots[0].take();
+                        slots[0] = Some(CachedDefendPromoSlot {
+                            rules: Arc::downgrade(&self.rules),
+                            table: Arc::clone(&built),
+                        });
+                        built
+                    });
+                    let mut sums = [0.0; 4];
+                    for &p in &u.promotions {
+                        if let Some(row) = table.rows.get(p.id() as usize) {
+                            sums[0] += row[0];
+                            sums[1] += row[1];
+                            sums[2] += row[2];
+                            sums[3] += row[3];
+                        }
+                    }
+                    s += sums[0];
+                    if sums[1] != 0.0 || sums[2] != 0.0 {
+                        if let Some(idx) = self.map.tiles.index_of(u.pos) {
+                            let tile = &self.map.tiles.values().as_slice()[idx];
+                            if sums[1] != 0.0
+                                && (self.city_by_pos.get_index(idx).is_some()
+                                    || tile.district.is_some())
+                            {
+                                s += sums[1];
+                            }
+                            if sums[2] != 0.0
+                                && (tile.hills
+                                    || tile.feature.is_some_and(|f| {
+                                        f == dnames.forest
+                                            || f == dnames.jungle
+                                            || f == dnames.marsh
+                                    }))
+                            {
+                                s += sums[2];
+                            }
+                        }
+                    }
+                    if sums[3] != 0.0 && u.linked_to.is_some() {
+                        s += sums[3];
+                    }
+                } else {
+                    s += self.promotion_effect(u, dnames.defend_all);
+                    let tile = &self.map.tiles[&u.pos];
+                    if self.city_at(u.pos).is_some() || tile.district.is_some() {
+                        s += self.promotion_effect(u, dnames.district_defense);
+                    }
+                    if tile.hills
+                        || tile.feature.is_some_and(|f| {
+                            f == dnames.forest || f == dnames.jungle || f == dnames.marsh
+                        })
+                    {
+                        s += self.promotion_effect(u, dnames.rough_defense);
+                    }
+                    if u.linked_to.is_some() {
+                        s += self.promotion_effect(u, dnames.formation_combat);
+                    }
                 }
             }
         }
