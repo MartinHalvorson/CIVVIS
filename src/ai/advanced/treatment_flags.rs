@@ -83,6 +83,9 @@ impl AdvancedAi {
         /// Opt-in gene `adaptive-and-diplomat-monuments`; see
         /// `advanced/adaptive_and_diplomat_monuments.rs`.
         adaptive_and_diplomat_monuments => enable_adaptive_and_diplomat_monuments, disable_adaptive_and_diplomat_monuments;
+        /// Opt-in gene `adaptive-early-victory`. See
+        /// `advanced/adaptive_early_victory.rs`.
+        adaptive_early_victory => enable_adaptive_early_victory, disable_adaptive_early_victory;
         /// Opt-in gene `army-edge-raids-the-neighbour`; see
         /// `advanced/army_edge_raids_the_neighbour.rs`.
         army_edge_raids_the_neighbour => enable_army_edge_raids_the_neighbour, disable_army_edge_raids_the_neighbour;

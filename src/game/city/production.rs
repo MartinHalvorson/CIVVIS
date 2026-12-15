@@ -31,10 +31,18 @@ const B_REQUIRES_FRESH_WATER_CITY: u8 = 1 << 5;
 
 struct ProductionRuleTables {
     rules: Weak<crate::rules::Rules>,
+    /// Pre-filtered buildable units in exact `rules.units` order.
+    buildable_units: Box<[Name]>,
+    /// Pre-filtered non-purchase-only buildings in exact `rules.buildings` order.
+    producible_buildings: Box<[Name]>,
+    /// Pre-filtered buildable districts in exact `rules.districts` order.
+    buildable_districts: Box<[Name]>,
     /// For each base building `id`, the unique/society buildings with `replaces == Some(id)`.
     building_replaced_by: Vec<Box<[Name]>>,
     /// Compact list of `(candidate_name, base_name)` for buildings with `replaces.is_some()`.
     replacing_buildings: Box<[(Name, Name)]>,
+    /// Precomputed `spec.replaces` indexed by building `Name::id()`.
+    building_replaces: Vec<Option<Name>>,
     /// Precomputed `B_*` effect flags indexed by building `Name::id()`.
     building_flags: Vec<u8>,
     /// Precomputed district family (or `city_center`) indexed by building `Name::id()`.
@@ -43,6 +51,21 @@ struct ProductionRuleTables {
     district_replaced_by: Vec<Box<[Name]>>,
     /// Compact list of `(candidate_name, base_name)` for districts with `replaces.is_some()`.
     replacing_districts: Box<[(Name, Name)]>,
+    /// Precomputed district family indexed by district `Name::id()`.
+    district_family: Vec<Option<Name>>,
+    /// Precomputed `spec.specialty` indexed by district `Name::id()`.
+    district_specialty: Vec<bool>,
+}
+
+#[derive(Default)]
+struct ProducibleScratch {
+    built_families: Vec<Name>,
+    all_city_district_families: Vec<Name>,
+    active_district_families: Vec<Name>,
+    project_active_districts: Vec<Name>,
+    replaced_buildings: Vec<Name>,
+    replaced_districts: Vec<Name>,
+    unit_repl_pairs: Vec<(Name, Name)>,
 }
 
 impl ProductionRuleTables {
@@ -60,17 +83,31 @@ impl ProductionRuleTables {
             cur
         };
 
+        let mut buildable_units: Vec<Name> = Vec::with_capacity(rules.units.len());
+        for (&uname, spec) in &rules.units {
+            if spec.buildable {
+                buildable_units.push(uname);
+            }
+        }
+
+        let mut producible_buildings: Vec<Name> = Vec::with_capacity(rules.buildings.len());
         let mut building_replaced_lists: Vec<Vec<Name>> = Vec::new();
         let mut replacing_buildings: Vec<(Name, Name)> = Vec::new();
+        let mut building_replaces: Vec<Option<Name>> = Vec::new();
         let mut building_flags: Vec<u8> = Vec::new();
         let mut building_district_family: Vec<Name> = Vec::new();
 
         for (&bname, spec) in &rules.buildings {
+            if !spec.purchase_only {
+                producible_buildings.push(bname);
+            }
             let id = bname.id() as usize;
             if id >= building_flags.len() {
+                building_replaces.resize(id + 1, None);
                 building_flags.resize(id + 1, 0);
                 building_district_family.resize(id + 1, names.city_center);
             }
+            building_replaces[id] = spec.replaces;
             let mut flags = 0u8;
             if !spec.effects.is_empty() {
                 if spec
@@ -137,9 +174,22 @@ impl ProductionRuleTables {
             }
         }
 
+        let mut buildable_districts: Vec<Name> = Vec::with_capacity(rules.districts.len());
         let mut district_replaced_lists: Vec<Vec<Name>> = Vec::new();
         let mut replacing_districts: Vec<(Name, Name)> = Vec::new();
+        let mut district_family: Vec<Option<Name>> = Vec::new();
+        let mut district_specialty: Vec<bool> = Vec::new();
         for (&dname, spec) in &rules.districts {
+            if spec.buildable {
+                buildable_districts.push(dname);
+            }
+            let id = dname.id() as usize;
+            if id >= district_family.len() {
+                district_family.resize(id + 1, None);
+                district_specialty.resize(id + 1, false);
+            }
+            district_family[id] = Some(district_family_of(dname));
+            district_specialty[id] = spec.specialty;
             if let Some(base) = spec.replaces {
                 replacing_districts.push((dname, base));
                 let did = base.id() as usize;
@@ -152,11 +202,15 @@ impl ProductionRuleTables {
 
         Self {
             rules: Arc::downgrade(rules),
+            buildable_units: buildable_units.into_boxed_slice(),
+            producible_buildings: producible_buildings.into_boxed_slice(),
+            buildable_districts: buildable_districts.into_boxed_slice(),
             building_replaced_by: building_replaced_lists
                 .into_iter()
                 .map(Vec::into_boxed_slice)
                 .collect(),
             replacing_buildings: replacing_buildings.into_boxed_slice(),
+            building_replaces,
             building_flags,
             building_district_family,
             district_replaced_by: district_replaced_lists
@@ -164,6 +218,8 @@ impl ProductionRuleTables {
                 .map(Vec::into_boxed_slice)
                 .collect(),
             replacing_districts: replacing_districts.into_boxed_slice(),
+            district_family,
+            district_specialty,
         }
     }
 
@@ -171,10 +227,16 @@ impl ProductionRuleTables {
     fn matches(&self, rules: &Arc<crate::rules::Rules>) -> bool {
         self.rules.strong_count() > 0 && std::ptr::eq(self.rules.as_ptr(), Arc::as_ptr(rules))
     }
+
+    #[inline]
+    fn district_family_of(&self, d: Name) -> Option<Name> {
+        self.district_family.get(d.id() as usize).copied().flatten()
+    }
 }
 
 thread_local! {
     static PROD_RULE_TABLES: RefCell<Option<Arc<ProductionRuleTables>>> = const { RefCell::new(None) };
+    static PROD_SCRATCH: RefCell<ProducibleScratch> = RefCell::new(ProducibleScratch::default());
 }
 
 #[inline]
@@ -1218,14 +1280,31 @@ impl Game {
                 {
                     return false;
                 }
-                let congress_district = spec
-                    .district
-                    .map(|district| self.district_family(district))
-                    .unwrap_or(crate::name!("city_center"));
+                let tables = production_rule_tables(&self.rules);
+                let city_center = ProductionNames::get().city_center;
+                let congress_district = tables
+                    .as_deref()
+                    .and_then(|t| {
+                        t.building_district_family
+                            .get(building.id() as usize)
+                            .copied()
+                    })
+                    .unwrap_or_else(|| {
+                        spec.district
+                            .map(|district| self.district_family(district))
+                            .unwrap_or(city_center)
+                    });
                 if let Some(d) = &spec.district {
-                    if congress_district != crate::name!("city_center")
+                    if congress_district != city_center
                         && !city.districts.iter().any(|(built, position)| {
-                            self.district_is_family(built, d)
+                            let same_fam = match tables.as_deref() {
+                                Some(t) => t.district_family_of(*built).map_or_else(
+                                    || self.district_is_family(built, d),
+                                    |f| f == congress_district,
+                                ),
+                                None => self.district_is_family(built, d),
+                            };
+                            same_fam
                                 && self.district_is_active(city, built, *position)
                                 && !self.unit_ids_at(*position).iter().any(|unit| {
                                     self.units[unit].owner != pid
@@ -1248,23 +1327,30 @@ impl Game {
                 if !spec.buildable && Self::building_required_society(spec) != player_society {
                     return false;
                 }
-                if !spec
-                    .requires
-                    .iter()
-                    .all(|required| self.city_has_building_family(city, *required))
+                let has_b_family = |family: Name| -> bool {
+                    if let Some(t) = tables.as_deref() {
+                        city.buildings.iter().any(|&built| {
+                            built == family
+                                || t.building_replaces
+                                    .get(built.id() as usize)
+                                    .copied()
+                                    .flatten()
+                                    == Some(family)
+                        })
+                    } else {
+                        self.city_has_building_family(city, family)
+                    }
+                };
+                if !spec.requires.iter().all(|required| has_b_family(*required))
                     || (!spec.requires_any.is_empty()
                         && !spec
                             .requires_any
                             .iter()
-                            .any(|required| self.city_has_building_family(city, *required)))
-                    || spec
-                        .excludes
-                        .iter()
-                        .any(|excluded| self.city_has_building_family(city, *excluded))
+                            .any(|required| has_b_family(*required)))
+                    || spec.excludes.iter().any(|excluded| has_b_family(*excluded))
                 {
                     return false;
                 }
-                let tables = production_rule_tables(&self.rules);
                 let bflags = tables
                     .as_deref()
                     .and_then(|t| t.building_flags.get(building.id() as usize).copied());
@@ -1723,27 +1809,58 @@ impl Game {
         let mut is_coastal =
             || -> bool { *coastal_cache.get_or_insert_with(|| self.city_is_coastal(city)) };
 
+        let tables = production_rule_tables(&self.rules);
+        let district_family_fast = |d: Name| -> Name {
+            tables
+                .as_deref()
+                .and_then(|t| t.district_family_of(d))
+                .unwrap_or_else(|| self.district_family(d))
+        };
+        let mut scratch = PROD_SCRATCH.with(|cell| std::mem::take(&mut *cell.borrow_mut()));
+        scratch.built_families.clear();
+        scratch.all_city_district_families.clear();
+        scratch.active_district_families.clear();
+        scratch.project_active_districts.clear();
+        scratch.replaced_buildings.clear();
+        scratch.replaced_districts.clear();
+        scratch.unit_repl_pairs.clear();
+
         // Precompute city buildings, district families, and city/player
         // invariants once so both the unit catalogue and the building/district
         // catalogues avoid repeating per-item `city.buildings`/`city.districts`
         // scans and `uses_civ6_content` checks.
-        let mut built_families: Vec<Name> = Vec::with_capacity(city.buildings.len() * 2);
         for &built in &city.buildings {
-            built_families.push(built);
-            if let Some(replaces) = self
-                .rules
-                .buildings
-                .get_interned(built)
-                .and_then(|s| s.replaces)
-            {
-                built_families.push(replaces);
+            scratch.built_families.push(built);
+            let replaces = match tables.as_deref() {
+                Some(t) => t
+                    .building_replaces
+                    .get(built.id() as usize)
+                    .copied()
+                    .flatten(),
+                None => self
+                    .rules
+                    .buildings
+                    .get_interned(built)
+                    .and_then(|s| s.replaces),
+            };
+            if let Some(replaces) = replaces {
+                scratch.built_families.push(replaces);
             }
         }
-        let mut all_city_district_families: Vec<Name> = Vec::with_capacity(city.districts.len());
         let mut built_specialty_count = 0usize;
         for &built in city.districts.keys() {
-            all_city_district_families.push(self.district_family(built));
-            if self.rules.districts[built].specialty {
+            scratch
+                .all_city_district_families
+                .push(district_family_fast(built));
+            let is_spec = match tables.as_deref() {
+                Some(t) => t
+                    .district_specialty
+                    .get(built.id() as usize)
+                    .copied()
+                    .unwrap_or_else(|| self.rules.districts[built].specialty),
+                None => self.rules.districts[built].specialty,
+            };
+            if is_spec {
                 built_specialty_count += 1;
             }
         }
@@ -1783,15 +1900,13 @@ impl Game {
         let formations_sea = sea_fleet_ok || sea_armada_ok;
         let has_commitments = !city.strategic_resource_commitments.is_empty();
         let city_owned = city.owner == pid;
-        let tables = production_rule_tables(&self.rules);
         // Precompute this player's 0..2 unique unit replacements once for the
         // entire unit catalogue instead of invoking `player_unit_replacement`
         // twice per unlocked unit.
-        let mut unit_repl_pairs: Vec<(Name, Name)> = Vec::new();
         if !minor_or_barb && (!is_arena || self.tactics.unique_units) {
             let non_basil_byz = owns_civ_unique("Byzantium") && !self.byzantium_uses_basil_kit(pid);
             if non_basil_byz {
-                unit_repl_pairs.push((names.tagma, names.knight));
+                scratch.unit_repl_pairs.push((names.tagma, names.knight));
             }
             for (&base, candidates) in &self.rules.unit_replacements {
                 if non_basil_byz && base == names.knight {
@@ -1804,13 +1919,16 @@ impl Game {
                         .is_some_and(&mut owns_civ_unique)
                 }) {
                     if cand != base {
-                        unit_repl_pairs.push((base, cand));
+                        scratch.unit_repl_pairs.push((base, cand));
                     }
                 }
             }
         }
+        let built_families = scratch.built_families.as_slice();
+        let all_city_district_families = scratch.all_city_district_families.as_slice();
+        let unit_repl_pairs = scratch.unit_repl_pairs.as_slice();
         let resolve_unit_replacement = |u: Name| -> Name {
-            for &(from, to) in &unit_repl_pairs {
+            for &(from, to) in unit_repl_pairs {
                 if from == u {
                     return to;
                 }
@@ -1818,19 +1936,17 @@ impl Game {
             u
         };
         if city_owned || has_commitments {
-            for (&name, spec) in &self.rules.units {
+            let mut eval_unit = |name: Name, spec: &crate::rules::UnitSpec| {
                 // Both plain units and committed formations require `spec.buildable`
                 // and being unlocked by `pid`; skip locked/non-buildable entries
                 // before `host_allows` or formation checks.
                 if !spec.buildable
                     || !self.unlocked_with_bits(pid, tech_civic_bits, &spec.tech, &spec.civic)
                 {
-                    continue;
+                    return;
                 }
                 let unit_item = Item::Unit { unit: name };
-                let unit_ok = (!is_arena || self.arena_allows_production(&unit_item))
-                    && host_allows(&unit_item)
-                    && city_owned
+                let unit_ok = city_owned
                     && spec.class != "religious"
                     && name != names.rock_band
                     && name != names.naturalist
@@ -1840,12 +1956,14 @@ impl Game {
                         .is_some_and(|civ| !owns_civ_unique(civ))
                     && !(name == names.settler
                         && (player.is_minor || city.pop < 2 || has_no_settling))
+                    && (!is_arena || self.arena_allows_production(&unit_item))
+                    && host_allows(&unit_item)
                     && !(spec.domain.as_deref() == Some("sea") && !is_coastal())
                     && !spec
                         .requires_building
                         .is_some_and(|b| !built_families.contains(&b))
                     && !spec.requires_district.is_some_and(|d| {
-                        let fam = self.district_family(d);
+                        let fam = district_family_fast(d);
                         fam != names.city_center && !all_city_district_families.contains(&fam)
                     })
                     && (minor_or_barb || resolve_unit_replacement(name) == name)
@@ -1914,7 +2032,7 @@ impl Game {
                     || spec.class != "military"
                     || spec.domain.as_deref() == Some("air")
                 {
-                    continue;
+                    return;
                 }
                 let naval = spec.domain.as_deref() == Some("sea");
                 if !(if naval {
@@ -1922,7 +2040,7 @@ impl Game {
                 } else {
                     formations_land
                 }) {
-                    continue;
+                    return;
                 }
                 for formation in 1..=2 {
                     let tier_ok = match (naval, formation) {
@@ -1962,9 +2080,21 @@ impl Game {
                     }
                     items.push(formation_item);
                 }
+            };
+            if let Some(t) = tables.as_deref() {
+                for &name in t.buildable_units.iter() {
+                    if let Some(spec) = self.rules.units.get_interned(name) {
+                        eval_unit(name, spec);
+                    }
+                }
+            } else {
+                for (&name, spec) in &self.rules.units {
+                    eval_unit(name, spec);
+                }
             }
         }
         if is_arena {
+            PROD_SCRATCH.with(|cell| *cell.borrow_mut() = scratch);
             self.query_memo
                 .producible
                 .borrow_mut()
@@ -1974,20 +2104,17 @@ impl Game {
 
         // Precompute city/player invariants once for the building catalogue.
         let player_society = player.secret_society.as_deref();
-        let mut active_district_families: Vec<Name> = Vec::with_capacity(city.districts.len());
-        let mut project_active_districts: Vec<Name> = Vec::with_capacity(city.districts.len());
         for (&built, &position) in &city.districts {
             if self.district_is_active(city, built, position) {
-                let family = self.district_family(built);
-                project_active_districts.push(family);
+                let family = district_family_fast(built);
+                scratch.project_active_districts.push(family);
                 if !self.unit_ids_at(position).iter().any(|unit| {
                     self.units[unit].owner != pid && self.is_at_war(pid, self.units[unit].owner)
                 }) {
-                    active_district_families.push(family);
+                    scratch.active_district_families.push(family);
                 }
             }
         }
-        let mut replaced_buildings: Vec<Name> = Vec::new();
         if !minor_or_barb || player_society.is_some() {
             if let Some(t) = tables.as_deref() {
                 for &(cand_name, base) in &t.replacing_buildings {
@@ -2001,7 +2128,7 @@ impl Game {
                             Self::building_required_society(candidate) == Some(ps)
                         });
                     if owned {
-                        replaced_buildings.push(base);
+                        scratch.replaced_buildings.push(base);
                     }
                 }
             } else {
@@ -2018,11 +2145,14 @@ impl Game {
                             Self::building_required_society(candidate) == Some(ps)
                         });
                     if owned {
-                        replaced_buildings.push(base);
+                        scratch.replaced_buildings.push(base);
                     }
                 }
             }
         }
+        let active_district_families = scratch.active_district_families.as_slice();
+        let project_active_districts = scratch.project_active_districts.as_slice();
+        let replaced_buildings = scratch.replaced_buildings.as_slice();
         let has_congress = !self.active_congress_effects.is_empty();
         let has_host_menu = host_menu.is_some();
         let city_center = names.city_center;
@@ -2031,173 +2161,193 @@ impl Game {
         let mut has_urban_defenses: Option<bool> = None;
         let mut has_coastal_lowlands: Option<bool> = None;
         let mut has_fresh_water: Option<bool> = None;
-        for (&name, spec) in &self.rules.buildings {
-            if spec.purchase_only || (!spec.buildable && player_society.is_none()) {
-                continue;
-            }
-            let congress_district = tables
-                .as_deref()
-                .and_then(|t| t.building_district_family.get(name.id() as usize).copied())
-                .unwrap_or_else(|| {
-                    spec.district
-                        .map(|district| self.district_family(district))
-                        .unwrap_or(city_center)
-                });
-            if congress_district != city_center
-                && !active_district_families.contains(&congress_district)
-            {
-                continue;
-            }
-            if !self.unlocked_with_bits(pid, tech_civic_bits, &spec.tech, &spec.civic)
-                || spec
-                    .unique_to
+        {
+            let mut eval_building = |name: Name, spec: &crate::rules::BuildingSpec| {
+                if spec.purchase_only || (!spec.buildable && player_society.is_none()) {
+                    return;
+                }
+                let congress_district = tables
                     .as_deref()
-                    .is_some_and(|civ| !owns_civ_unique(civ))
-            {
-                continue;
-            }
-            if city.buildings.contains(&name)
-                || (!replaced_buildings.is_empty() && replaced_buildings.contains(&name))
-            {
-                continue;
-            }
-            if !spec.requires.iter().all(|req| built_families.contains(req))
-                || (!spec.requires_any.is_empty()
-                    && !spec
-                        .requires_any
-                        .iter()
-                        .any(|req| built_families.contains(req)))
-                || spec.excludes.iter().any(|ex| built_families.contains(ex))
-            {
-                continue;
-            }
-            if !spec.buildable && Self::building_required_society(spec) != player_society {
-                continue;
-            }
-            let bflags = tables
-                .as_deref()
-                .and_then(|t| t.building_flags.get(name.id() as usize).copied());
-            if let Some(flags) = bflags {
-                if (flags & B_REQ_SOCIETY_MASK) != 0
-                    && (((flags & B_REQ_HERMETIC) != 0 && player_society != Some("hermetic_order"))
-                        || ((flags & B_REQ_OWLS) != 0 && player_society != Some("owls_of_minerva"))
-                        || ((flags & B_REQ_VOIDSINGERS) != 0
-                            && player_society != Some("voidsingers")))
+                    .and_then(|t| t.building_district_family.get(name.id() as usize).copied())
+                    .unwrap_or_else(|| {
+                        spec.district
+                            .map(|district| self.district_family(district))
+                            .unwrap_or(city_center)
+                    });
+                if congress_district != city_center
+                    && !active_district_families.contains(&congress_district)
                 {
-                    continue;
+                    return;
                 }
-            } else if !spec.effects.is_empty() {
-                let mut society_blocked = false;
-                for (effect, society) in [
-                    (names.requires_hermetic_order, "hermetic_order"),
-                    (names.requires_owls_of_minerva, "owls_of_minerva"),
-                    (names.requires_voidsingers, "voidsingers"),
-                ] {
-                    if spec.effects.get_name(effect).unwrap_or(0.0) > 0.0
-                        && player_society != Some(society)
+                if !self.unlocked_with_bits(pid, tech_civic_bits, &spec.tech, &spec.civic)
+                    || spec
+                        .unique_to
+                        .as_deref()
+                        .is_some_and(|civ| !owns_civ_unique(civ))
+                {
+                    return;
+                }
+                if city.buildings.contains(&name)
+                    || (!replaced_buildings.is_empty() && replaced_buildings.contains(&name))
+                {
+                    return;
+                }
+                if !spec.requires.iter().all(|req| built_families.contains(req))
+                    || (!spec.requires_any.is_empty()
+                        && !spec
+                            .requires_any
+                            .iter()
+                            .any(|req| built_families.contains(req)))
+                    || spec.excludes.iter().any(|ex| built_families.contains(ex))
+                {
+                    return;
+                }
+                if !spec.buildable && Self::building_required_society(spec) != player_society {
+                    return;
+                }
+                let bflags = tables
+                    .as_deref()
+                    .and_then(|t| t.building_flags.get(name.id() as usize).copied());
+                if let Some(flags) = bflags {
+                    if (flags & B_REQ_SOCIETY_MASK) != 0
+                        && (((flags & B_REQ_HERMETIC) != 0
+                            && player_society != Some("hermetic_order"))
+                            || ((flags & B_REQ_OWLS) != 0
+                                && player_society != Some("owls_of_minerva"))
+                            || ((flags & B_REQ_VOIDSINGERS) != 0
+                                && player_society != Some("voidsingers")))
                     {
-                        society_blocked = true;
-                        break;
+                        return;
+                    }
+                } else if !spec.effects.is_empty() {
+                    let mut society_blocked = false;
+                    for (effect, society) in [
+                        (names.requires_hermetic_order, "hermetic_order"),
+                        (names.requires_owls_of_minerva, "owls_of_minerva"),
+                        (names.requires_voidsingers, "voidsingers"),
+                    ] {
+                        if spec.effects.get_name(effect).unwrap_or(0.0) > 0.0
+                            && player_society != Some(society)
+                        {
+                            society_blocked = true;
+                            break;
+                        }
+                    }
+                    if society_blocked {
+                        return;
                     }
                 }
-                if society_blocked {
-                    continue;
+                if has_congress
+                    && (self.congress_effect_active(
+                        "urban_development_treaty",
+                        "B",
+                        congress_district.as_str(),
+                    ) || self.congress_effect_active(
+                        "global_energy_treaty",
+                        "B",
+                        name.as_str(),
+                    ))
+                {
+                    return;
                 }
-            }
-            if has_congress
-                && (self.congress_effect_active(
-                    "urban_development_treaty",
-                    "B",
-                    congress_district.as_str(),
-                ) || self.congress_effect_active("global_energy_treaty", "B", name.as_str()))
-            {
-                continue;
-            }
-            let it = Item::Building { building: name };
-            if spec.outer_defense > 0 {
-                let max = *max_wall_hp.get_or_insert_with(|| self.city_max_wall_hp(city));
-                if city.wall_hp < max {
-                    continue;
-                }
-                if !has_host_menu {
-                    let urban = *has_urban_defenses
-                        .get_or_insert_with(|| self.tree_effect(pid, names.urban_defenses) > 0.0);
-                    if urban && self.item_invested_production(cid, &it) <= 0.0 {
-                        continue;
+                let it = Item::Building { building: name };
+                if spec.outer_defense > 0 {
+                    let max = *max_wall_hp.get_or_insert_with(|| self.city_max_wall_hp(city));
+                    if city.wall_hp < max {
+                        return;
+                    }
+                    if !has_host_menu {
+                        let urban = *has_urban_defenses.get_or_insert_with(|| {
+                            self.tree_effect(pid, names.urban_defenses) > 0.0
+                        });
+                        if urban && self.item_invested_production(cid, &it) <= 0.0 {
+                            return;
+                        }
                     }
                 }
-            }
-            let needs_lowlands = match bflags {
-                Some(flags) => (flags & B_PROTECT_COASTAL_LOWLANDS) != 0,
-                None => {
-                    !spec.effects.is_empty()
-                        && spec
-                            .effects
-                            .get_name(names.protect_coastal_lowlands)
-                            .unwrap_or(0.0)
-                            > 0.0
+                let needs_lowlands = match bflags {
+                    Some(flags) => (flags & B_PROTECT_COASTAL_LOWLANDS) != 0,
+                    None => {
+                        !spec.effects.is_empty()
+                            && spec
+                                .effects
+                                .get_name(names.protect_coastal_lowlands)
+                                .unwrap_or(0.0)
+                                > 0.0
+                    }
+                };
+                if needs_lowlands
+                    && !*has_coastal_lowlands
+                        .get_or_insert_with(|| !self.coastal_lowland_tiles(city).is_empty())
+                {
+                    return;
                 }
+                if spec.wonder && self.wonder_built(&name) {
+                    return;
+                }
+                if spec.coastal && !is_coastal() {
+                    return;
+                }
+                let (needs_river, needs_fresh) = match bflags {
+                    Some(flags) => (
+                        (flags & B_REQUIRES_RIVER_CITY) != 0,
+                        (flags & B_REQUIRES_FRESH_WATER_CITY) != 0,
+                    ),
+                    None => (
+                        !spec.effects.is_empty()
+                            && spec
+                                .effects
+                                .get_name(names.requires_river_city)
+                                .unwrap_or(0.0)
+                                > 0.0,
+                        !spec.effects.is_empty()
+                            && spec
+                                .effects
+                                .get_name(names.requires_fresh_water_city)
+                                .unwrap_or(0.0)
+                                > 0.0,
+                    ),
+                };
+                if needs_river && !city_has_river {
+                    return;
+                }
+                if needs_fresh {
+                    let fresh = *has_fresh_water.get_or_insert_with(|| {
+                        city_has_river
+                            || self.map.tiles.index_of(city.pos).is_some_and(|index| {
+                                let tiles = self.map.tiles.values().as_slice();
+                                let lake = crate::name!("lake");
+                                let oasis = crate::name!("oasis");
+                                self.map
+                                    .neighbor_indices(index)
+                                    .as_slice()
+                                    .iter()
+                                    .any(|&nb| {
+                                        let tile = &tiles[nb as usize];
+                                        tile.terrain == lake || tile.feature == Some(oasis)
+                                    })
+                            })
+                    });
+                    if !fresh {
+                        return;
+                    }
+                }
+                if !host_allows(&it) {
+                    return;
+                }
+                items.push(it);
             };
-            if needs_lowlands
-                && !*has_coastal_lowlands
-                    .get_or_insert_with(|| !self.coastal_lowland_tiles(city).is_empty())
-            {
-                continue;
-            }
-            if spec.wonder && self.wonder_built(&name) {
-                continue;
-            }
-            if spec.coastal && !is_coastal() {
-                continue;
-            }
-            let (needs_river, needs_fresh) = match bflags {
-                Some(flags) => (
-                    (flags & B_REQUIRES_RIVER_CITY) != 0,
-                    (flags & B_REQUIRES_FRESH_WATER_CITY) != 0,
-                ),
-                None => (
-                    !spec.effects.is_empty()
-                        && spec
-                            .effects
-                            .get_name(names.requires_river_city)
-                            .unwrap_or(0.0)
-                            > 0.0,
-                    !spec.effects.is_empty()
-                        && spec
-                            .effects
-                            .get_name(names.requires_fresh_water_city)
-                            .unwrap_or(0.0)
-                            > 0.0,
-                ),
-            };
-            if needs_river && !city_has_river {
-                continue;
-            }
-            if needs_fresh {
-                let fresh = *has_fresh_water.get_or_insert_with(|| {
-                    city_has_river
-                        || self.map.tiles.index_of(city.pos).is_some_and(|index| {
-                            let tiles = self.map.tiles.values().as_slice();
-                            let lake = crate::name!("lake");
-                            let oasis = crate::name!("oasis");
-                            self.map
-                                .neighbor_indices(index)
-                                .as_slice()
-                                .iter()
-                                .any(|&nb| {
-                                    let tile = &tiles[nb as usize];
-                                    tile.terrain == lake || tile.feature == Some(oasis)
-                                })
-                        })
-                });
-                if !fresh {
-                    continue;
+            if let Some(t) = tables.as_deref() {
+                for &name in t.producible_buildings.iter() {
+                    if let Some(spec) = self.rules.buildings.get_interned(name) {
+                        eval_building(name, spec);
+                    }
+                }
+            } else {
+                for (&name, spec) in &self.rules.buildings {
+                    eval_building(name, spec);
                 }
             }
-            if !host_allows(&it) {
-                continue;
-            }
-            items.push(it);
         }
 
         // Build the shared single-pass city tile & neighborhood scan lazily when
@@ -2402,7 +2552,6 @@ impl Game {
                 }
             }
         }
-        let mut replaced_districts: Vec<Name> = Vec::new();
         if !minor_or_barb {
             if let Some(t) = tables.as_deref() {
                 for &(cand_name, base) in &t.replacing_districts {
@@ -2411,7 +2560,7 @@ impl Game {
                         .as_deref()
                         .is_some_and(&mut owns_civ_unique)
                     {
-                        replaced_districts.push(base);
+                        scratch.replaced_districts.push(base);
                     }
                 }
             } else {
@@ -2422,12 +2571,13 @@ impl Game {
                             .as_deref()
                             .is_some_and(&mut owns_civ_unique)
                         {
-                            replaced_districts.push(base);
+                            scratch.replaced_districts.push(base);
                         }
                     }
                 }
             }
         }
+        let replaced_districts = scratch.replaced_districts.as_slice();
         // Reuse the precomputed city district families and single-pass site
         // scan so districts blocked by specialty cap, per-city limit, or
         // exclusions skip site evaluation and eligible districts avoid
@@ -2451,124 +2601,141 @@ impl Game {
             && self.victory_conditions.science
             && !(city.buildings.contains(&names.flood_barrier)
                 && !city.pillaged_buildings.contains(&names.flood_barrier));
-        for (name, spec) in &self.rules.districts {
-            if !spec.buildable
-                || !self.unlocked_with_bits(pid, tech_civic_bits, &spec.tech, &spec.civic)
-                || spec
-                    .unique_to
-                    .as_deref()
-                    .is_some_and(|civ| !owns_civ_unique(civ))
-                || (!replaced_districts.is_empty() && replaced_districts.contains(name))
-            {
-                continue;
-            }
-            if let Some(scan) = scan_for_districts.as_deref() {
-                let has_foundation = scan.foundations.iter().any(|&(_, fd, _)| fd == *name);
-                let mut accepts_new_city_gates = true;
-                if spec.specialty && specialty_used >= specialty_cap {
-                    accepts_new_city_gates = false;
-                } else {
-                    let family = self.district_family(*name);
-                    if let Some(limit) = spec.max_per_city {
-                        let count = all_city_district_families
-                            .iter()
-                            .filter(|&&fam| fam == family)
-                            .count()
-                            + scan
-                                .foundations
+        {
+            let mut eval_district = |name: Name, spec: &crate::rules::DistrictSpec| {
+                if !spec.buildable
+                    || !self.unlocked_with_bits(pid, tech_civic_bits, &spec.tech, &spec.civic)
+                    || spec
+                        .unique_to
+                        .as_deref()
+                        .is_some_and(|civ| !owns_civ_unique(civ))
+                    || (!replaced_districts.is_empty() && replaced_districts.contains(&name))
+                {
+                    return;
+                }
+                if let Some(scan) = scan_for_districts.as_deref() {
+                    let has_foundation = scan.foundations.iter().any(|&(_, fd, _)| fd == name);
+                    let mut accepts_new_city_gates = true;
+                    if spec.specialty && specialty_used >= specialty_cap {
+                        accepts_new_city_gates = false;
+                    } else {
+                        let family = district_family_fast(name);
+                        if let Some(limit) = spec.max_per_city {
+                            let count = all_city_district_families
                                 .iter()
-                                .filter(|&&(_, _, fam)| fam == family)
-                                .count();
-                        if count >= limit {
+                                .filter(|&&fam| fam == family)
+                                .count()
+                                + scan
+                                    .foundations
+                                    .iter()
+                                    .filter(|&&(_, _, fam)| fam == family)
+                                    .count();
+                            if count >= limit {
+                                accepts_new_city_gates = false;
+                            }
+                        }
+                        if accepts_new_city_gates
+                            && !spec.excludes.is_empty()
+                            && spec.excludes.iter().any(|excluded| {
+                                let ex_fam = district_family_fast(*excluded);
+                                all_city_district_families.contains(&ex_fam)
+                                    || scan.foundations.iter().any(|&(_, _, fam)| fam == ex_fam)
+                            })
+                        {
                             accepts_new_city_gates = false;
                         }
                     }
-                    if accepts_new_city_gates
-                        && !spec.excludes.is_empty()
-                        && spec.excludes.iter().any(|excluded| {
-                            let ex_fam = self.district_family(*excluded);
-                            all_city_district_families.contains(&ex_fam)
-                                || scan.foundations.iter().any(|&(_, _, fam)| fam == ex_fam)
-                        })
-                    {
-                        accepts_new_city_gates = false;
+                    if !accepts_new_city_gates && !has_foundation {
+                        return;
+                    }
+                    if no_host_district_plots && !scan.has_offgrid {
+                        self.push_producible_district_from_scan(
+                            city,
+                            scan,
+                            name,
+                            spec,
+                            accepts_new_city_gates,
+                            name == names.spaceport && spaceport_wants_dry,
+                            &mut items,
+                        );
+                        return;
                     }
                 }
-                if !accepts_new_city_gates && !has_foundation {
-                    continue;
+                let sites = self.district_sites(cid, name);
+                if sites.is_empty() {
+                    return;
                 }
-                if no_host_district_plots && !scan.has_offgrid {
-                    self.push_producible_district_from_scan(
-                        city,
-                        scan,
-                        *name,
-                        spec,
-                        accepts_new_city_gates,
-                        *name == names.spaceport && spaceport_wants_dry,
-                        &mut items,
-                    );
-                    continue;
+                if sites.len() == 1 {
+                    items.push(Item::District {
+                        district: name,
+                        pos: sites[0],
+                    });
+                    return;
                 }
-            }
-            let sites = self.district_sites(cid, *name);
-            if sites.is_empty() {
-                continue;
-            }
-            if sites.len() == 1 {
-                items.push(Item::District {
-                    district: *name,
-                    pos: sites[0],
+                // Rank the sites on values taken once each. Deriving a site's
+                // yields means walking its neighbours for adjacency, and a
+                // comparator that re-derives both sides pays that for every
+                // comparison in the sort rather than for every site.
+                let mut ranked: Vec<(bool, f64, Pos)> = sites
+                    .into_iter()
+                    .map(|site| {
+                        (
+                            self.map.tiles[&site].district_foundation.is_some(),
+                            // `nusantara-reads-the-coast`: the menu keeps the two
+                            // best fresh sites, so the planner's Coast term must
+                            // rank here too. Equal to `district_yields` otherwise.
+                            self.district_site_yields(name, site).total(),
+                            site,
+                        )
+                    })
+                    .collect();
+                ranked.sort_by_shared(|a, b| {
+                    b.0.cmp(&a.0)
+                        .then_with(|| b.1.partial_cmp(&a.1).unwrap())
+                        .then(a.2.cmp(&b.2))
                 });
-                continue;
-            }
-            // Rank the sites on values taken once each. Deriving a site's
-            // yields means walking its neighbours for adjacency, and a
-            // comparator that re-derives both sides pays that for every
-            // comparison in the sort rather than for every site.
-            let mut ranked: Vec<(bool, f64, Pos)> = sites
-                .into_iter()
-                .map(|site| {
-                    (
-                        self.map.tiles[&site].district_foundation.is_some(),
-                        // `nusantara-reads-the-coast`: the menu keeps the two
-                        // best fresh sites, so the planner's Coast term must
-                        // rank here too. Equal to `district_yields` otherwise.
-                        self.district_site_yields(name, site).total(),
-                        site,
-                    )
-                })
-                .collect();
-            ranked.sort_by_shared(|a, b| {
-                b.0.cmp(&a.0)
-                    .then_with(|| b.1.partial_cmp(&a.1).unwrap())
-                    .then(a.2.cmp(&b.2))
-            });
-            // Leave the usual two fresh options in place. In the model,
-            // also expose one legal dry Spaceport option to the selectors
-            // when the city's unprotected top sites might later flood.
-            let extra_dry_pad = if *name == names.spaceport && spaceport_wants_dry {
-                ranked.iter().find_map(|&(foundation, _, pos)| {
-                    let tile = &self.map.tiles[&pos];
-                    (!foundation && tile.coastal_lowland == 0 && !tile.flooded && !tile.submerged)
-                        .then_some(pos)
-                })
-            } else {
-                None
+                // Leave the usual two fresh options in place. In the model,
+                // also expose one legal dry Spaceport option to the selectors
+                // when the city's unprotected top sites might later flood.
+                let extra_dry_pad = if name == names.spaceport && spaceport_wants_dry {
+                    ranked.iter().find_map(|&(foundation, _, pos)| {
+                        let tile = &self.map.tiles[&pos];
+                        (!foundation
+                            && tile.coastal_lowland == 0
+                            && !tile.flooded
+                            && !tile.submerged)
+                            .then_some(pos)
+                    })
+                } else {
+                    None
+                };
+                let mut fresh_sites = 0usize;
+                for (foundation, _, s) in ranked {
+                    if !foundation && fresh_sites >= 2 && Some(s) != extra_dry_pad {
+                        continue;
+                    }
+                    // The filters above and `district_sites` together are the
+                    // complete `Item::District` validation from `can_produce`.
+                    items.push(Item::District {
+                        district: name,
+                        pos: s,
+                    });
+                    fresh_sites += usize::from(!foundation);
+                }
             };
-            let mut fresh_sites = 0usize;
-            for (foundation, _, s) in ranked {
-                if !foundation && fresh_sites >= 2 && Some(s) != extra_dry_pad {
-                    continue;
+            if let Some(t) = tables.as_deref() {
+                for &name in t.buildable_districts.iter() {
+                    if let Some(spec) = self.rules.districts.get_interned(name) {
+                        eval_district(name, spec);
+                    }
                 }
-                // The filters above and `district_sites` together are the
-                // complete `Item::District` validation from `can_produce`.
-                items.push(Item::District {
-                    district: *name,
-                    pos: s,
-                });
-                fresh_sites += usize::from(!foundation);
+            } else {
+                for (&name, spec) in &self.rules.districts {
+                    eval_district(name, spec);
+                }
             }
         }
+        PROD_SCRATCH.with(|cell| *cell.borrow_mut() = scratch);
         self.query_memo
             .producible
             .borrow_mut()

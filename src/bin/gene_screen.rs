@@ -1714,6 +1714,19 @@ struct Row {
     /// Our cities whose MAJORITY religion is somebody else's faith.
     #[serde(default)]
     foreign_faith_cities: usize,
+    /// Religions founded in the world by the end, ours included, and the
+    /// most living majors other than this seat that follow one religion in
+    /// a majority of their cities. A Religious victory needs every other
+    /// major converted, so a world of one or two faiths is a short race.
+    /// Live Deity games of 2026-12 end with 2.9 founded (2.4 by rivals) and
+    /// a largest bloc of 1.8 of the 3.1 rivals met (117 logs past turn 120);
+    /// the calibrated Deity proxy's rivals won by religion 3-9 times in 30
+    /// games where live Deity rivals do in 1.5% (2026-12-15), and these say
+    /// whether its rivals found too few faiths to block each other.
+    #[serde(default)]
+    religions_founded: usize,
+    #[serde(default)]
+    rival_majority_bloc: usize,
     /// Faith still in the bank at the end. A seat losing the conversion race
     /// with a thousand faith unspent is a spending defect, not a race it could
     /// not have run.
@@ -3890,6 +3903,24 @@ fn row_for_seat(
         cpu_secs: None,
         founded_religion: religion.is_some(),
         foreign_faith_cities,
+        religions_founded: game
+            .players
+            .iter()
+            .filter(|p| !p.is_minor && !p.is_barbarian && p.religion.is_some())
+            .count(),
+        rival_majority_bloc: {
+            let mut blocs: BTreeMap<&str, usize> = BTreeMap::new();
+            for other in game
+                .players
+                .iter()
+                .filter(|p| p.id != seat && p.alive && !p.is_minor && !p.is_barbarian)
+            {
+                if let Some(faith) = game.majority_religion_of(other.id) {
+                    *blocs.entry(faith).or_insert(0) += 1;
+                }
+            }
+            blocs.values().copied().max().unwrap_or(0)
+        },
         faith: game.players[seat].faith,
         inquisition: game.players[seat]
             .counters
@@ -9975,6 +10006,8 @@ mod tests {
             cpu_secs: None,
             founded_religion: false,
             foreign_faith_cities: 0,
+            religions_founded: 0,
+            rival_majority_bloc: 0,
             faith: 0.0,
             inquisition: false,
             techs: 0,
