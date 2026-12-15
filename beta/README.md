@@ -879,6 +879,22 @@ right engine throughout, and so was the same address with a query it had not
 been asked with. So what a deployment holds is asked only of what every
 deployment holds, and a file that may be left out is never asked for.
 
+That fault was found by hand, by asking the one address that had not been
+asked. Everything a publish checks before it uploads, it checks on its own
+disk; what a visitor is sent is decided after that, by what was uploaded, by
+the Worker and by Cloudflare in front of both. So the publish now asks the
+site as its last step (`live_check.py`): once the site shows the builds the
+run made, each lane's engine is requested at the address its page asks for
+it at and at the plain one, reading brotli, gzip and neither, and each
+answer has to be the engine that was built, said to be WebAssembly. An
+answer that is not fails the run by name, after the deploy, which is how it
+is said (`start` and `ship` repeat a failed publish with the step it stopped
+at). Whatever the script could not learn is a warning and passes: a site
+that does not show the run's builds, a request that kept failing, a fault
+of its own. Run against the site of that morning it names the request and
+both engines in nine seconds; against the mended site it confirms all
+eight.
+
 `upload_tree.py` is what leaves the engine out. The publish runs it on the
 assembled site after the checks and before the upload. It takes the engine
 out of `/test` every time, so that serving from copies is how a lane is

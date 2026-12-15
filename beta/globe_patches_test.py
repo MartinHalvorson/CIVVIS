@@ -299,6 +299,68 @@ assert.equal(map.marks_, null);   // >=8s idle on lean: shrunk to 1x1 and releas
 assert.deepEqual(shrunk, [["tex", 1, 1], ["param", 10241, 9729]]);
 """)
 
+    def test_lean_visible_face_first_baking_defers_offscreen_faces_and_wakes_on_rotation(self):
+        self.check_js("""
+const leanEffects = () => true;
+const MAPW = 1000, MAPH = 700, DPR = 1, PLANET_STRATEGIC_DETAIL_SCALE = .3, SKY_MARKERS = 10,
+      PLANET_GPU_MAP_SETTLE_MS = 100, PLANET_GPU_MAP_REBAKE_DRIFT = .1;
+let cameraZoom = null, cameraFlight = null, touchGesture = null, cx = {};
+const main = cx, uploads = [], paintedFaces = [], geoFaces = [];
+const PLANET_GPU_MAP_STATS = {faceBakes: 0, fullBakes: 0, bakeMs: 0, lineMs: 0};
+const planetGpuMapFaceSize = () => 128;
+const gl = { TEXTURE_CUBE_MAP_POSITIVE_X: 10, RGBA: 6408, UNSIGNED_BYTE: 5121,
+  bindTexture() {}, pixelStorei() {},
+  texImage2D(face, l, ifmt, a, b, c, d, e, pixels) {
+    uploads.push(arguments.length === 9 ? ["null", face, a, b, pixels] : ["paint", face]);
+  },
+  texSubImage2D(face, l, x, y) { uploads.push(["sub", face, x, y]); },
+  generateMipmap() { uploads.push(["mip"]); } };
+const context = { setTransform() {}, clearRect() {}, save() {}, restore() {} };
+const map = { maxCube: 256, lines: 1, faceCanvas: {width: 1, height: 1}, patchCanvas: {width: 1, height: 1},
+  faceContext: context, patchContext: context, cells: [{nbrs: []}, {nbrs: []}],
+  cellIndex: new Map([["0,0", 0], ["1,0", 1]]) };
+function planetGpuMapFaceGeometry(m, b, face) {
+  geoFaces.push(face);
+  const byIndex = new Map(face === 0 ? [[0, {box: [-5, -5, 5, 5]}]] : face === 1 ? [[1, {box: [-5, -5, 5, 5]}]] : []);
+  return {byIndex, reach: 1};
+}
+function planetGpuMapFaceEntries(m, g, box) { return box || "all"; }
+function planetGpuMapPaintGround() { assert.equal(cx, context); paintedFaces.push(geoFaces.at(-1)); }
+state = { seed: 7, turn: 1, map: { tiles: [{pos: [0, 0]}, {pos: [1, 0]}] } };
+const frame = { radius: 1800, scale: 1, spectator: true, centerX: 500, centerY: 350, basis: {out: [1, 0, 0]} };
+
+// 1. Zoomed in on +X (face 0): only face 0 paints; faces 1-5 get null allocs with zero geometry/Skia work.
+planetGpuMapBakeLines(gl, map, frame);
+assert.equal(cx, main);
+assert.deepEqual(paintedFaces, [0]);
+assert.deepEqual(geoFaces, [0]);
+assert.deepEqual([...map.bake.pendingFaces].sort(), [1, 2, 3, 4, 5]);
+assert.deepEqual(uploads.splice(0), [
+  ["paint", 10], ["null", 11, 128, 128, null], ["null", 12, 128, 128, null],
+  ["null", 13, 128, 128, null], ["null", 14, 128, 128, null], ["null", 15, 128, 128, null], ["mip"]
+]);
+assert.equal(map.faceCanvas.width, 1);
+
+// 2. Steady frame looking at +X: no uploads, no geometry.
+planetGpuMapBakeLines(gl, map, frame);
+assert.deepEqual(uploads, []);
+
+// 3. Next turn mutates only tile 1 (on pending off-screen face 1): skipped completely!
+state.turn = 2;
+state.map.tiles = [state.map.tiles[0], {pos: [1, 0], owner: 2}];
+planetGpuMapBakeLines(gl, map, frame);
+assert.deepEqual(uploads, []);
+assert.deepEqual(paintedFaces, [0]);
+
+// 4. Camera rotates to -X (face 1): face 1 wakes, paints whole from latest state, shrinks faceCanvas, mipmaps.
+const rotated = { ...frame, basis: {out: [-1, 0, 0]} };
+planetGpuMapBakeLines(gl, map, rotated);
+assert.deepEqual(paintedFaces, [0, 1]);
+assert.equal(map.bake.pendingFaces.has(1), false);
+assert.deepEqual(uploads.splice(0), [["paint", 11], ["mip"]]);
+assert.equal(map.faceCanvas.width, 1);
+""")
+
 
 if __name__ == "__main__":
     unittest.main()
