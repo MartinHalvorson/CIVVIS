@@ -138,7 +138,28 @@ impl NeighborAdjacencySummary {
                 s.mountains += 1;
             }
             if let Some(feature) = t.feature {
-                if feature == names.forest {
+                if let Some(c) = cache {
+                    let tag = c.feature_tag(feature);
+                    if tag != 0 {
+                        match tag & 0x7F {
+                            CachedDistrictAdj::FEAT_FOREST => s.forests += 1,
+                            CachedDistrictAdj::FEAT_JUNGLE => s.jungles += 1,
+                            CachedDistrictAdj::FEAT_REEF => s.reefs += 1,
+                            CachedDistrictAdj::FEAT_GEOTHERMAL => s.geothermals += 1,
+                            CachedDistrictAdj::FEAT_GBR => {
+                                s.reefs += 1;
+                                s.gbrs += 1;
+                            }
+                            CachedDistrictAdj::FEAT_PAMUKKALE => {
+                                s.pamukkales += 1;
+                            }
+                            _ => {}
+                        }
+                        if (tag & CachedDistrictAdj::FEAT_NW_BIT) != 0 {
+                            s.natural_wonders += 1;
+                        }
+                    }
+                } else if feature == names.forest {
                     s.forests += 1;
                 } else if feature == names.jungle {
                     s.jungles += 1;
@@ -148,32 +169,17 @@ impl NeighborAdjacencySummary {
                     s.reefs += 1;
                     s.gbrs += 1;
                     s.has_possible_natural_wonder = true;
-                    if let Some(c) = cache {
-                        if c.is_natural_wonder(feature) {
-                            s.natural_wonders += 1;
-                        }
-                    }
                 } else if feature == names.geothermal_fissure {
                     s.geothermals += 1;
                 } else if feature == names.pamukkale {
                     s.pamukkales += 1;
                     s.has_possible_natural_wonder = true;
-                    if let Some(c) = cache {
-                        if c.is_natural_wonder(feature) {
-                            s.natural_wonders += 1;
-                        }
-                    }
                 } else if feature != names.marsh
                     && feature != names.floodplains
                     && feature != names.ice
                     && feature != names.oasis
                 {
                     s.has_possible_natural_wonder = true;
-                    if let Some(c) = cache {
-                        if c.is_natural_wonder(feature) {
-                            s.natural_wonders += 1;
-                        }
-                    }
                 }
             }
             if t.wonder.is_some() {
