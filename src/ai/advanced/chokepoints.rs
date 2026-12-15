@@ -238,6 +238,114 @@ pub(super) struct Narrows {
     pub(super) canal: f64,
 }
 
+#[derive(Clone, Copy)]
+struct CachedNarrows {
+    land: f64,
+    sea: f64,
+    canal: Option<f64>,
+}
+
+const FLAG_PASSABLE: u8 = 1 << 0;
+const FLAG_WATER: u8 = 1 << 1;
+const FLAG_EXPLORED: u8 = 1 << 2;
+const FLAG_OWNED: u8 = 1 << 3;
+
+const TERRAIN_WATER: u8 = 1 << 0;
+const TERRAIN_PASSABLE: u8 = 1 << 1;
+const TERRAIN_UNKNOWN: u8 = 1 << 2;
+
+struct RulesPassableTable {
+    rules_ptr: usize,
+    terrain_flags: Vec<u8>,
+    feature_impassable: Vec<bool>,
+}
+
+impl RulesPassableTable {
+    fn for_rules(rules: &crate::rules::Rules) -> std::sync::Arc<Self> {
+        thread_local! {
+            static TABLE: std::cell::RefCell<Option<std::sync::Arc<RulesPassableTable>>> =
+                const { std::cell::RefCell::new(None) };
+        }
+        let rules_ptr = std::ptr::from_ref(rules) as usize;
+        TABLE.with(|cell| {
+            let mut slot = cell.borrow_mut();
+            if let Some(cached) = slot.as_ref() {
+                if cached.rules_ptr == rules_ptr {
+                    return std::sync::Arc::clone(cached);
+                }
+            }
+            let mut terrain_flags = Vec::new();
+            for (name, spec) in &rules.terrains {
+                let id = name.id() as usize;
+                if id >= terrain_flags.len() {
+                    terrain_flags.resize(id + 1, 0);
+                }
+                let mut f = 0u8;
+                if spec.water {
+                    f |= TERRAIN_WATER;
+                }
+                if spec.passable {
+                    f |= TERRAIN_PASSABLE;
+                }
+                if spec.unknown {
+                    f |= TERRAIN_UNKNOWN;
+                }
+                terrain_flags[id] = f;
+            }
+            let mut feature_impassable = Vec::new();
+            for (name, spec) in &rules.features {
+                let id = name.id() as usize;
+                if id >= feature_impassable.len() {
+                    feature_impassable.resize(id + 1, false);
+                }
+                feature_impassable[id] = spec.impassable;
+            }
+            let built = std::sync::Arc::new(Self {
+                rules_ptr,
+                terrain_flags,
+                feature_impassable,
+            });
+            *slot = Some(std::sync::Arc::clone(&built));
+            built
+        })
+    }
+
+    #[inline]
+    fn is_water(&self, tile: &crate::world::Tile) -> bool {
+        (self
+            .terrain_flags
+            .get(tile.terrain.id() as usize)
+            .copied()
+            .unwrap_or(0)
+            & TERRAIN_WATER)
+            != 0
+    }
+
+    #[inline]
+    fn is_passable(&self, tile: &crate::world::Tile) -> bool {
+        if let Some(f) = tile.feature {
+            if self
+                .feature_impassable
+                .get(f.id() as usize)
+                .copied()
+                .unwrap_or(false)
+            {
+                return false;
+            }
+        }
+        let flags = self
+            .terrain_flags
+            .get(tile.terrain.id() as usize)
+            .copied()
+            .unwrap_or(0);
+        if (flags & TERRAIN_UNKNOWN) != 0 {
+            tile.assumed_traversable
+        } else {
+            (flags & TERRAIN_PASSABLE) != 0
+        }
+    }
+}
+
 /// Every chokepoint reading taken this turn.
 ///
 /// Modelled on `SettlementAtlas` and keyed on the turn and the player — but
@@ -251,19 +359,28 @@ pub(super) struct Narrows {
 /// thing that does — a disaster closing a tile — is therefore seen on the
 /// next turn rather than this one, and exploration inside a turn is likewise
 /// only picked up next turn, which is conservative in the safe direction (an
-/// uncharted ring is refused, never called a pass).
+/// uncharted ring is refused, never called a pass). Across turn boundaries,
+/// entries outside `WINDOW` of any tile whose exploration or passability/water
+/// changed remain valid and are kept in dense tile-index arrays.
 #[derive(Default)]
 pub(super) struct NarrowsAtlas {
     turn: Option<u32>,
     pid: usize,
-    // Both tables only answer point lookups. Their iteration order never
-    // enters the order of the gate, site or garrison choices.
-    tiles: FastMap<Pos, Narrows>,
-    /// `chokepoint_site_bonus` per site, kept while the map is the very
-    /// allocation `ground` holds: the bonus reads the turn's readings above,
-    /// fixed once read, and each ring tile's owning city.
-    sites: FastMap<Pos, f64>,
+    rules_ptr: usize,
+    tile_count: usize,
+    width: i32,
+    height: i32,
+    topology: crate::world::Topology,
+    has_sphere: bool,
+    last_write_chain: u64,
+    ground_write_chain: u64,
     ground: Option<crate::world::TileGrid>,
+    explored: crate::explored_set::ExploredSet,
+    tile_flags: Vec<u8>,
+    tiles: Vec<Option<CachedNarrows>>,
+    sites: Vec<Option<f64>>,
+    overflow_tiles: FastMap<Pos, CachedNarrows>,
+    overflow_sites: FastMap<Pos, f64>,
 }
 
 impl Clone for NarrowsAtlas {
@@ -274,24 +391,217 @@ impl Clone for NarrowsAtlas {
 }
 
 impl NarrowsAtlas {
-    fn matches(&self, g: &Game, pid: usize) -> bool {
-        self.turn == Some(g.turn) && self.pid == pid
+    #[inline]
+    fn same_geometry(&self, g: &Game, pid: usize, rules_ptr: usize, tile_count: usize) -> bool {
+        self.pid == pid
+            && self.rules_ptr == rules_ptr
+            && self.tile_count == tile_count
+            && self.width == g.map.width
+            && self.height == g.map.height
+            && self.topology == g.map.topology
+            && self.has_sphere == g.map.sphere().is_some()
+            && self.tile_flags.len() == tile_count
     }
 
-    fn start(&mut self, g: &Game, pid: usize) {
+    fn sync_turn(&mut self, g: &Game, pid: usize, pass_tbl: &RulesPassableTable) {
+        let rules_ptr = std::sync::Arc::as_ptr(&g.rules) as usize;
+        let tile_count = g.map.tiles.values().len();
+        if self.turn == Some(g.turn) && self.same_geometry(g, pid, rules_ptr, tile_count) {
+            return;
+        }
+        if self.turn.is_some() && self.same_geometry(g, pid, rules_ptr, tile_count) {
+            let tiles_slice = g.map.tiles.values().as_slice();
+            let cur_explored = &g.players[pid].explored;
+            let same_explored = *cur_explored == self.explored;
+
+            let mut changed_narrows: Vec<Pos> = Vec::new();
+            let mut too_many_narrows = false;
+            let mut changed_owned: Vec<Pos> = Vec::new();
+            let mut too_many_owned = false;
+
+            if let Some(written) = g.map.tiles.writes_since(self.last_write_chain) {
+                for wpos in written {
+                    let Some(widx) = g.map.tiles.index_of(wpos) else {
+                        self.start(g, pid, pass_tbl);
+                        return;
+                    };
+                    let t = &tiles_slice[widx];
+                    let new_pw = (u8::from(pass_tbl.is_passable(t)) * FLAG_PASSABLE)
+                        | (u8::from(pass_tbl.is_water(t)) * FLAG_WATER);
+                    let new_own = u8::from(t.owner_city.is_some()) * FLAG_OWNED;
+                    let old = self.tile_flags[widx];
+                    if (old & (FLAG_PASSABLE | FLAG_WATER)) != new_pw {
+                        self.tile_flags[widx] =
+                            (old & !(FLAG_PASSABLE | FLAG_WATER | FLAG_OWNED)) | new_pw | new_own;
+                        if !too_many_narrows {
+                            if changed_narrows.len() < 64 {
+                                changed_narrows.push(wpos);
+                            } else {
+                                too_many_narrows = true;
+                            }
+                        }
+                    } else if (old & FLAG_OWNED) != new_own {
+                        self.tile_flags[widx] = (old & !FLAG_OWNED) | new_own;
+                        if !too_many_owned {
+                            if changed_owned.len() < 64 {
+                                changed_owned.push(wpos);
+                            } else {
+                                too_many_owned = true;
+                            }
+                        }
+                    }
+                }
+                if !same_explored {
+                    for (idx, t) in tiles_slice.iter().enumerate() {
+                        let now_exp = cur_explored.contains(&t.pos);
+                        let was_exp = (self.tile_flags[idx] & FLAG_EXPLORED) != 0;
+                        if now_exp != was_exp {
+                            if now_exp {
+                                self.tile_flags[idx] |= FLAG_EXPLORED;
+                            } else {
+                                self.tile_flags[idx] &= !FLAG_EXPLORED;
+                            }
+                            if !too_many_narrows {
+                                if changed_narrows.len() < 64 {
+                                    changed_narrows.push(t.pos);
+                                } else {
+                                    too_many_narrows = true;
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                // Separate `player_decision_view` grid across turns: verify
+                // passability/water, ownership, and exploration in one linear
+                // scan so cached detour readings survive across decision views.
+                for (idx, t) in tiles_slice.iter().enumerate() {
+                    let old = self.tile_flags[idx];
+                    let new_pw = (u8::from(pass_tbl.is_passable(t)) * FLAG_PASSABLE)
+                        | (u8::from(pass_tbl.is_water(t)) * FLAG_WATER);
+                    let new_own = u8::from(t.owner_city.is_some()) * FLAG_OWNED;
+                    let new_exp = if same_explored {
+                        old & FLAG_EXPLORED
+                    } else {
+                        u8::from(cur_explored.contains(&t.pos)) * FLAG_EXPLORED
+                    };
+                    let next = new_pw | new_exp | new_own;
+                    if next != old {
+                        self.tile_flags[idx] = next;
+                        if ((old ^ next) & (FLAG_PASSABLE | FLAG_WATER | FLAG_EXPLORED)) != 0 {
+                            if !too_many_narrows {
+                                if changed_narrows.len() < 64 {
+                                    changed_narrows.push(t.pos);
+                                } else {
+                                    too_many_narrows = true;
+                                }
+                            }
+                        } else if !too_many_owned {
+                            if changed_owned.len() < 64 {
+                                changed_owned.push(t.pos);
+                            } else {
+                                too_many_owned = true;
+                            }
+                        }
+                    }
+                }
+            }
+
+            if too_many_narrows {
+                self.tiles.fill(None);
+                self.sites.fill(None);
+                self.overflow_tiles.clear();
+                self.overflow_sites.clear();
+            } else {
+                if !changed_narrows.is_empty() {
+                    for cpos in &changed_narrows {
+                        g.map.for_each_disk(*cpos, WINDOW, |p| {
+                            if let Some(i) = g.map.tiles.index_of(p) {
+                                self.tiles[i] = None;
+                            }
+                        });
+                        g.map.for_each_disk(*cpos, WINDOW + SITE_RINGS, |p| {
+                            if let Some(i) = g.map.tiles.index_of(p) {
+                                self.sites[i] = None;
+                            }
+                        });
+                    }
+                    self.overflow_tiles.clear();
+                    self.overflow_sites.clear();
+                }
+                if too_many_owned {
+                    self.sites.fill(None);
+                    self.overflow_sites.clear();
+                } else if !changed_owned.is_empty() {
+                    for opos in &changed_owned {
+                        g.map.for_each_disk(*opos, SITE_RINGS, |p| {
+                            if let Some(i) = g.map.tiles.index_of(p) {
+                                self.sites[i] = None;
+                            }
+                        });
+                    }
+                    self.overflow_sites.clear();
+                }
+            }
+            if !same_explored {
+                self.explored = cur_explored.clone();
+            }
+            let wc = g.map.tiles.write_chain();
+            self.turn = Some(g.turn);
+            self.last_write_chain = wc;
+            self.ground_write_chain = wc;
+            self.ground = Some(g.map.tiles.clone());
+            return;
+        }
+        self.start(g, pid, pass_tbl);
+    }
+
+    fn start(&mut self, g: &Game, pid: usize, pass_tbl: &RulesPassableTable) {
+        let tiles_slice = g.map.tiles.values().as_slice();
+        let tile_count = tiles_slice.len();
+        let cur_explored = &g.players[pid].explored;
         self.turn = Some(g.turn);
         self.pid = pid;
+        self.rules_ptr = std::sync::Arc::as_ptr(&g.rules) as usize;
+        self.tile_count = tile_count;
+        self.width = g.map.width;
+        self.height = g.map.height;
+        self.topology = g.map.topology;
+        self.has_sphere = g.map.sphere().is_some();
+        let wc = g.map.tiles.write_chain();
+        self.last_write_chain = wc;
+        self.ground_write_chain = wc;
+        self.ground = Some(g.map.tiles.clone());
+        self.explored = cur_explored.clone();
+        self.tile_flags.clear();
+        self.tile_flags.reserve(tile_count);
+        for t in tiles_slice {
+            let mut f = 0u8;
+            if pass_tbl.is_passable(t) {
+                f |= FLAG_PASSABLE;
+            }
+            if pass_tbl.is_water(t) {
+                f |= FLAG_WATER;
+            }
+            if cur_explored.contains(&t.pos) {
+                f |= FLAG_EXPLORED;
+            }
+            if t.owner_city.is_some() {
+                f |= FLAG_OWNED;
+            }
+            self.tile_flags.push(f);
+        }
         self.tiles.clear();
+        self.tiles.resize(tile_count, None);
         self.sites.clear();
-        self.ground = None;
+        self.sites.resize(tile_count, None);
+        self.overflow_tiles.clear();
+        self.overflow_sites.clear();
     }
 
-    /// Keep the site bonuses while `g`'s map is the very allocation they
-    /// were priced on; any tile written since starts them afresh. (Comparing
-    /// the two maps tile by tile to keep the untouched rings cost more than
-    /// it saved: the map is rewritten far more often than a site is asked
-    /// twice.)
-    fn sync_ground(&mut self, g: &Game) {
+    /// Keep site bonuses across writes that do not touch `owner_city` (or
+    /// terrain passability/water) when the seat's explored set is unchanged.
+    fn sync_ground(&mut self, g: &Game, pid: usize, pass_tbl: &RulesPassableTable) {
         if self
             .ground
             .as_ref()
@@ -299,8 +609,170 @@ impl NarrowsAtlas {
         {
             return;
         }
-        self.sites.clear();
+        let cur_wc = g.map.tiles.write_chain();
+        let tiles_slice = g.map.tiles.values().as_slice();
+        if g.players[pid].explored != self.explored {
+            self.sites.fill(None);
+            self.overflow_sites.clear();
+            for (idx, t) in tiles_slice.iter().enumerate() {
+                if t.owner_city.is_some() {
+                    self.tile_flags[idx] |= FLAG_OWNED;
+                } else {
+                    self.tile_flags[idx] &= !FLAG_OWNED;
+                }
+            }
+            self.ground_write_chain = cur_wc;
+            self.ground = Some(g.map.tiles.clone());
+            return;
+        }
+        if let Some(written) = g.map.tiles.writes_since(self.ground_write_chain) {
+            let mut full_clear = false;
+            let mut any_own_changed = false;
+            for wpos in written {
+                let Some(widx) = g.map.tiles.index_of(wpos) else {
+                    full_clear = true;
+                    break;
+                };
+                let t = &tiles_slice[widx];
+                let old = self.tile_flags[widx];
+                let new_pw = (u8::from(pass_tbl.is_passable(t)) * FLAG_PASSABLE)
+                    | (u8::from(pass_tbl.is_water(t)) * FLAG_WATER);
+                if (old & (FLAG_PASSABLE | FLAG_WATER)) != new_pw {
+                    full_clear = true;
+                    break;
+                }
+                let new_own = u8::from(t.owner_city.is_some()) * FLAG_OWNED;
+                if (old & FLAG_OWNED) != new_own {
+                    self.tile_flags[widx] = (old & !FLAG_OWNED) | new_own;
+                    any_own_changed = true;
+                    g.map.for_each_disk(wpos, SITE_RINGS, |p| {
+                        if let Some(i) = g.map.tiles.index_of(p) {
+                            self.sites[i] = None;
+                        }
+                    });
+                }
+            }
+            if full_clear {
+                self.sites.fill(None);
+                self.overflow_sites.clear();
+                for (idx, t) in tiles_slice.iter().enumerate() {
+                    if t.owner_city.is_some() {
+                        self.tile_flags[idx] |= FLAG_OWNED;
+                    } else {
+                        self.tile_flags[idx] &= !FLAG_OWNED;
+                    }
+                }
+            } else if any_own_changed {
+                self.overflow_sites.clear();
+            }
+        } else {
+            // Different decision view within the same turn: keep cached site
+            // bonuses where `owner_city` and passability/water still match.
+            let mut full_clear = false;
+            let mut changed_owned: Vec<Pos> = Vec::new();
+            let mut too_many_owned = false;
+            for (idx, t) in tiles_slice.iter().enumerate() {
+                let old = self.tile_flags[idx];
+                let new_pw = (u8::from(pass_tbl.is_passable(t)) * FLAG_PASSABLE)
+                    | (u8::from(pass_tbl.is_water(t)) * FLAG_WATER);
+                if (old & (FLAG_PASSABLE | FLAG_WATER)) != new_pw {
+                    full_clear = true;
+                    break;
+                }
+                let new_own = u8::from(t.owner_city.is_some()) * FLAG_OWNED;
+                if (old & FLAG_OWNED) != new_own {
+                    self.tile_flags[idx] = (old & !FLAG_OWNED) | new_own;
+                    if !too_many_owned {
+                        if changed_owned.len() < 64 {
+                            changed_owned.push(t.pos);
+                        } else {
+                            too_many_owned = true;
+                        }
+                    }
+                }
+            }
+            if full_clear || too_many_owned {
+                self.sites.fill(None);
+                self.overflow_sites.clear();
+                for (idx, t) in tiles_slice.iter().enumerate() {
+                    if t.owner_city.is_some() {
+                        self.tile_flags[idx] |= FLAG_OWNED;
+                    } else {
+                        self.tile_flags[idx] &= !FLAG_OWNED;
+                    }
+                }
+            } else if !changed_owned.is_empty() {
+                for opos in &changed_owned {
+                    g.map.for_each_disk(*opos, SITE_RINGS, |p| {
+                        if let Some(i) = g.map.tiles.index_of(p) {
+                            self.sites[i] = None;
+                        }
+                    });
+                }
+                self.overflow_sites.clear();
+            }
+        }
+        self.ground_write_chain = cur_wc;
         self.ground = Some(g.map.tiles.clone());
+    }
+
+    #[inline]
+    fn get_or_read_land_sea(
+        &mut self,
+        g: &Game,
+        pid: usize,
+        pos: Pos,
+        pass_tbl: &RulesPassableTable,
+    ) -> (f64, f64) {
+        if let Some(idx) = g.map.tiles.index_of(pos) {
+            if let Some(entry) = self.tiles[idx] {
+                return (entry.land, entry.sea);
+            }
+            let entry = AdvancedAi::read_narrows_land_sea(g, pid, pos, idx, pass_tbl);
+            self.tiles[idx] = Some(entry);
+            return (entry.land, entry.sea);
+        }
+        if let Some(entry) = self.overflow_tiles.get(&pos) {
+            return (entry.land, entry.sea);
+        }
+        let entry = CachedNarrows {
+            land: 0.0,
+            sea: 0.0,
+            canal: Some(0.0),
+        };
+        self.overflow_tiles.insert(pos, entry);
+        (0.0, 0.0)
+    }
+
+    #[inline]
+    fn get_or_read_full(
+        &mut self,
+        g: &Game,
+        pid: usize,
+        pos: Pos,
+        pass_tbl: &RulesPassableTable,
+    ) -> Narrows {
+        if let Some(idx) = g.map.tiles.index_of(pos) {
+            let mut entry = match self.tiles[idx] {
+                Some(e) => e,
+                None => AdvancedAi::read_narrows_land_sea(g, pid, pos, idx, pass_tbl),
+            };
+            let canal = match entry.canal {
+                Some(c) => c,
+                None => {
+                    let c = AdvancedAi::read_narrows_canal(g, pid, pos, idx, pass_tbl);
+                    entry.canal = Some(c);
+                    c
+                }
+            };
+            self.tiles[idx] = Some(entry);
+            return Narrows {
+                land: entry.land,
+                sea: entry.sea,
+                canal,
+            };
+        }
+        Narrows::default()
     }
 }
 
@@ -347,32 +819,37 @@ impl AdvancedAi {
 
     /// What `pos` is worth as a gate, from this turn's atlas.
     pub(super) fn narrows_at(&self, g: &Game, pid: usize, pos: Pos) -> Narrows {
-        {
-            let mut atlas = self.narrows_atlas.borrow_mut();
-            if !atlas.matches(g, pid) {
-                atlas.start(g, pid);
-            }
-            if let Some(read) = atlas.tiles.get(&pos) {
-                return *read;
-            }
-        }
-        let read = Self::read_narrows(g, pid, pos);
-        self.narrows_atlas.borrow_mut().tiles.insert(pos, read);
-        read
+        let pass_tbl = RulesPassableTable::for_rules(&g.rules);
+        let mut atlas = self.narrows_atlas.borrow_mut();
+        atlas.sync_turn(g, pid, &pass_tbl);
+        atlas.get_or_read_full(g, pid, pos, &pass_tbl)
     }
 
-    /// The three readings for one tile. See the module header: land groups
-    /// around land are a pass, water groups around water a strait, and water
-    /// groups around land a canal.
-    fn read_narrows(g: &Game, pid: usize, pos: Pos) -> Narrows {
+    fn narrows_land_sea_at(&self, g: &Game, pid: usize, pos: Pos) -> (f64, f64) {
+        let pass_tbl = RulesPassableTable::for_rules(&g.rules);
+        let mut atlas = self.narrows_atlas.borrow_mut();
+        atlas.sync_turn(g, pid, &pass_tbl);
+        atlas.get_or_read_land_sea(g, pid, pos, &pass_tbl)
+    }
+
+    /// Land pass or sea strait detour for one tile, deferring the canal sea
+    /// flood on land tiles until a caller asks for `.canal`.
+    fn read_narrows_land_sea(
+        g: &Game,
+        pid: usize,
+        pos: Pos,
+        pos_idx: usize,
+        pass_tbl: &RulesPassableTable,
+    ) -> CachedNarrows {
         let explored = &g.players[pid].explored;
-        let Some(pos_idx) = g.map.tiles.index_of(pos) else {
-            return Narrows::default();
-        };
         let tiles = g.map.tiles.values().as_slice();
         let tile = &tiles[pos_idx];
-        if !g.rules.is_passable(tile) || !explored.contains(&pos) {
-            return Narrows::default();
+        if !pass_tbl.is_passable(tile) || !explored.contains(&pos) {
+            return CachedNarrows {
+                land: 0.0,
+                sea: 0.0,
+                canal: Some(0.0),
+            };
         }
         // ⚠ Fog-honest: unknown ground reads as a wall to both floods below,
         // so a tile whose own ring is not charted would be called a pass by
@@ -384,29 +861,53 @@ impl AdvancedAi {
             .iter()
             .all(|&nb| explored.contains(&tiles[nb as usize].pos))
         {
-            return Narrows::default();
-        }
-        let land = |tile: &crate::world::Tile| {
-            !g.rules.is_water(tile) && g.rules.is_passable(tile) && explored.contains(&tile.pos)
-        };
-        // ⚠ Water a ship cannot enter is not sea. `data/features.json` marks
-        // `ice` impassable and it sits on ocean, so a sea membership that
-        // asked only `is_water` would read the polar cap as open water and
-        // call every gap in it a strait.
-        let sea = |tile: &crate::world::Tile| {
-            g.rules.is_water(tile) && g.rules.is_passable(tile) && explored.contains(&tile.pos)
-        };
-        if g.rules.is_water(tile) {
-            return Narrows {
-                sea: Self::gate_detour_with_tile(g, pos, sea),
-                ..Narrows::default()
+            return CachedNarrows {
+                land: 0.0,
+                sea: 0.0,
+                canal: Some(0.0),
             };
         }
-        Narrows {
-            land: Self::gate_detour_with_tile(g, pos, land),
-            canal: Self::gate_detour_with_tile(g, pos, sea),
-            sea: 0.0,
+        if pass_tbl.is_water(tile) {
+            // ⚠ Water a ship cannot enter is not sea. `data/features.json` marks
+            // `ice` impassable and it sits on ocean, so a sea membership that
+            // asked only `is_water` would read the polar cap as open water and
+            // call every gap in it a strait.
+            let sea = |t: &crate::world::Tile| {
+                pass_tbl.is_water(t) && pass_tbl.is_passable(t) && explored.contains(&t.pos)
+            };
+            return CachedNarrows {
+                land: 0.0,
+                sea: Self::gate_detour_with_tile(g, pos, sea),
+                canal: Some(0.0),
+            };
         }
+        let land = |t: &crate::world::Tile| {
+            !pass_tbl.is_water(t) && pass_tbl.is_passable(t) && explored.contains(&t.pos)
+        };
+        CachedNarrows {
+            land: Self::gate_detour_with_tile(g, pos, land),
+            sea: 0.0,
+            canal: None,
+        }
+    }
+
+    fn read_narrows_canal(
+        g: &Game,
+        pid: usize,
+        pos: Pos,
+        pos_idx: usize,
+        pass_tbl: &RulesPassableTable,
+    ) -> f64 {
+        let explored = &g.players[pid].explored;
+        let tiles = g.map.tiles.values().as_slice();
+        let tile = &tiles[pos_idx];
+        if pass_tbl.is_water(tile) || !pass_tbl.is_passable(tile) || !explored.contains(&pos) {
+            return 0.0;
+        }
+        let sea = |t: &crate::world::Tile| {
+            pass_tbl.is_water(t) && pass_tbl.is_passable(t) && explored.contains(&t.pos)
+        };
+        Self::gate_detour_with_tile(g, pos, sea)
     }
 
     /// Extra steps the worst-hit pair of sides pays when `pos` is closed to
@@ -592,21 +1093,71 @@ impl AdvancedAi {
         // A settle scan prices every candidate, and every settler and every
         // frame scans again: thirty-seven readings a site each time, 1.4 to
         // 2.4% of a gene-screen game with the gene drawn (2026-11-22).
-        {
-            let mut atlas = self.narrows_atlas.borrow_mut();
-            if !atlas.matches(g, pid) {
-                atlas.start(g, pid);
+        let pass_tbl = RulesPassableTable::for_rules(&g.rules);
+        let mut atlas = self.narrows_atlas.borrow_mut();
+        atlas.sync_turn(g, pid, &pass_tbl);
+        atlas.sync_ground(g, pid, &pass_tbl);
+        let pos_idx = g.map.tiles.index_of(pos);
+        if let Some(idx) = pos_idx {
+            if let Some(bonus) = atlas.sites[idx] {
+                return bonus;
             }
-            atlas.sync_ground(g);
-            if let Some(bonus) = atlas.sites.get(&pos) {
-                return *bonus;
-            }
+        } else if let Some(&bonus) = atlas.overflow_sites.get(&pos) {
+            return bonus;
         }
-        let bonus = self.chokepoint_site_bonus_uncached(g, pid, pos);
-        self.narrows_atlas.borrow_mut().sites.insert(pos, bonus);
+        let bonus = Self::chokepoint_site_bonus_in_atlas(&mut atlas, g, pid, pos, &pass_tbl);
+        if let Some(idx) = pos_idx {
+            atlas.sites[idx] = Some(bonus);
+        } else {
+            atlas.overflow_sites.insert(pos, bonus);
+        }
         bonus
     }
 
+    fn chokepoint_site_bonus_in_atlas(
+        atlas: &mut NarrowsAtlas,
+        g: &Game,
+        pid: usize,
+        pos: Pos,
+        pass_tbl: &RulesPassableTable,
+    ) -> f64 {
+        debug_assert_eq!(SITE_TILES, 2);
+        let tiles_slice = g.map.tiles.values().as_slice();
+        let mut top1 = 0.0f64;
+        let mut top2 = 0.0f64;
+        let mut visit = |tile_pos: Pos| {
+            let Some(tidx) = g.map.tiles.index_of(tile_pos) else {
+                return;
+            };
+            if tiles_slice[tidx].owner_city.is_some() {
+                return;
+            }
+            let ring = g.wdist(pos, tile_pos).clamp(0, SITE_RINGS) as usize;
+            let (land, sea) = atlas.get_or_read_land_sea(g, pid, tile_pos, pass_tbl);
+            let value = (land / CUT_DETOUR * SITE_LAND_GATE + sea / CUT_DETOUR * SITE_SEA_GATE)
+                * SITE_RING_WEIGHT[ring];
+            if value > top1 {
+                top2 = top1;
+                top1 = value;
+            } else if value > top2 {
+                top2 = value;
+            }
+        };
+        let direct_disk = g.map.sphere().is_some()
+            || (!g.map.topology.wraps_east_west()
+                && g.map.topology != crate::world::Topology::Mobius)
+            || g.map.width > 2 * SITE_RINGS;
+        if direct_disk {
+            g.map.for_each_disk(pos, SITE_RINGS, visit);
+        } else {
+            for tile_pos in g.wdisk(pos, SITE_RINGS) {
+                visit(tile_pos);
+            }
+        }
+        (top1 + top2).min(SITE_MAX)
+    }
+
+    #[cfg(test)]
     fn chokepoint_site_bonus_uncached(&self, g: &Game, pid: usize, pos: Pos) -> f64 {
         let mut worth: Vec<f64> = Vec::new();
         for tile in g.wdisk(pos, SITE_RINGS) {
@@ -658,8 +1209,8 @@ impl AdvancedAi {
         if !self.chokepoint_claim {
             return 0.0;
         }
-        let narrows = self.narrows_at(g, pid, pos);
-        let gate = narrows.land.max(narrows.sea);
+        let (land, sea) = self.narrows_land_sea_at(g, pid, pos);
+        let gate = land.max(sea);
         if gate <= 0.0 || !Self::a_rival_can_use(g, pid, pos) {
             return 0.0;
         }
@@ -682,7 +1233,7 @@ impl AdvancedAi {
         if !self.encampment_seals_the_pass || family != "encampment" {
             return 0.0;
         }
-        let pass = self.narrows_at(g, pid, pos).land;
+        let pass = self.narrows_land_sea_at(g, pid, pos).0;
         if pass < GATE_MIN_DETOUR || !Self::a_rival_can_use(g, pid, pos) {
             return 0.0;
         }
@@ -751,9 +1302,9 @@ impl AdvancedAi {
                 if at == home || !Self::gate_stands(g, pid, at) {
                     continue;
                 }
-                let narrows = self.narrows_at(g, pid, at);
-                let sea = narrows.sea > narrows.land;
-                let detour = narrows.land.max(narrows.sea);
+                let (land, sea_detour) = self.narrows_land_sea_at(g, pid, at);
+                let sea = sea_detour > land;
+                let detour = land.max(sea_detour);
                 if detour < GATE_MIN_DETOUR {
                     continue;
                 }
