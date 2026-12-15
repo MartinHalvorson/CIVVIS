@@ -236,6 +236,7 @@
 "players[*].civic_progress": "core",
 "players[*].civics": "core",
 "players[*].co2_emissions": "core",
+"players[*].co2_this_turn": "core",
 "players[*].combat_ledger": "history",
 "players[*].converted_cities": "presumed core",
 "players[*].counters": "core",
