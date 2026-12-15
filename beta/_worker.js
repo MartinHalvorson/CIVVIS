@@ -366,6 +366,111 @@ async function engineFromItsGzipCopy(request, env, url) {
   return copy ? { copy, encoding: "gzip" } : null;
 }
 
+// A file asked for by its version (`civvis.wasm?v=<sha256>`) is told to be
+// kept for a year, because the version is the file's own bytes hashed
+// (beta/cache_bust.py): changed bytes always have another address. That is
+// true of the deployment the page came from, and it is not always the one
+// that answers.
+//
+// For some seconds after a deploy the deployment before goes on answering
+// some requests. On 2026-12-15 the publish's check of the live site
+// (beta/live_check.py) asked for /test/civvis.wasm?v=72de4c7f..., six
+// seconds after the deploy step ended and after both lanes' build.json
+// showed the new build. It was sent 18,942,357 bytes with the sha256
+// 61d12372...: the engine of the deployment before, byte for byte by that
+// deployment's own record, and told to keep it for a year. Twenty seconds
+// later the same address had the engine it names. A browser in those
+// seconds keeps the older file under the newer address, and of a file that
+// changes seldom goes on using it until the file changes again.
+//
+// The other way round needs no such seconds. A page left open across a
+// deploy asks the new deployment for the versions it was built with, and
+// was sent the new files under the old addresses to keep: wrong for that
+// browser from the day a lane is promoted back to the build that had them.
+//
+// And it is not one browser's matter. Cloudflare, in front of this Worker,
+// keeps an answer for a `.js`, a picture or a `.gz` at its edge as long as
+// the answer says it may be kept, and sends that copy to whoever asks next
+// without asking here (2026-12-15: 21 of the 55 versioned files the site's
+// pages ask for came from such a copy, the oldest 18 hours old). A wrong
+// file told to be kept for a year is everyone's who is served from there.
+//
+// So each lane says what it holds, by version: `versions.json` at its root
+// (beta/held_versions.py writes it last, of every file such an address can
+// name). Every deployment that has this rule has the file, an empty list
+// where it could not be written (beta/publish.sh), so what is read here is
+// this deployment's own and never one Pages kept of an earlier deployment
+// (the note at `ENGINE`). An answer is one to keep only when the version
+// asked for is the one held.
+//
+// Where the lane holds the file at another version, what is sent is known
+// not to be what the address names, and nothing is to keep it: `no-store`.
+// Asked about again is not enough there. Cloudflare turns a `max-age=0` on
+// such a file into four hours for the browser (`max-age=14400,
+// must-revalidate`, as /shim.js was answered that day), and four hours of
+// an older script under a newer page is a site that stays broken through
+// a reload. Where this deployment cannot say (no list, a file the list
+// does not name, a `v` that is no version) the answer is the moving
+// pointer it always was, asked about again.
+//
+// A version is the file's whole sha256, or its first sixteen digits or
+// more: the opening bank and the engine's differences are asked for by
+// sixteen (beta/bake_openings.mjs, beta/engine_delta.mjs).
+const VERSION = /^[0-9a-f]{16,64}$/;
+const LANE_FILE = /^(\/test)?\/(.+)$/;
+
+// The lists read, by the asset layer they were read of and then by lane:
+// one read for as long as this copy of the Worker lives. A copy of the
+// Worker serves one deployment, and its asset layer is that deployment's.
+// A list that could not be read is not remembered, so the next request
+// reads it again. What is remembered is a list once read, never a read in
+// flight: a read belongs to the request that began it, and a request that
+// ends (a visitor who goes away) takes what it was reading with it, so
+// another request waiting on the same read could be left with no answer.
+// Requests that come together before the first read is done each read it.
+const HELD = new WeakMap();
+
+/// What `lane` of this deployment holds, a Map of each file's address in
+/// the lane to its sha256, or null from a deployment that does not say.
+async function readHeld(env, url, lane) {
+  const found = await deployedFile(env, url, `${lane}/versions.json`);
+  if (!found) return null;
+  const listed = await found.json();
+  if (!listed || typeof listed !== "object" || Array.isArray(listed)) return null;
+  const held = new Map();
+  for (const [name, version] of Object.entries(listed)) {
+    if (typeof version === "string" && /^[0-9a-f]{64}$/.test(version)) held.set(name, version);
+  }
+  return held;
+}
+
+async function heldVersions(env, url, lane) {
+  let lanes = HELD.get(env.ASSETS);
+  if (!lanes) HELD.set(env.ASSETS, lanes = new Map());
+  if (lanes.has(lane)) return lanes.get(lane);
+  const held = await readHeld(env, url, lane).catch(() => null);
+  if (held) lanes.set(lane, held);
+  return held;
+}
+
+/// What this deployment holds of the file a versioned address names:
+/// "asked" when it is the version asked for, "other" when the lane holds
+/// the file at another, and null when it cannot say.
+async function versionHeld(env, url) {
+  const version = url.searchParams.get("v") || "";
+  const file = LANE_FILE.exec(url.pathname);
+  if (!VERSION.test(version) || !file) return null;
+  let name;
+  try {
+    name = decodeURIComponent(file[2]);
+  } catch {
+    return null;
+  }
+  const held = (await heldVersions(env, url, file[1] || ""))?.get(name);
+  if (!held) return null;
+  return held.startsWith(version) ? "asked" : "other";
+}
+
 // The address of one of a lane's pages: `<lane>/<name>` or, for a page in a
 // folder of the site list (the pages of Charts/), `<lane>/<folder>/<name>`,
 // with or without the trailing slash or `index.html`. The lane is "" for the
@@ -712,7 +817,8 @@ async function asset(request, env, gated) {
   const versionedBuildFile = url.searchParams.has("v") && (
     path.endsWith(".js") || path.endsWith(".wasm") || path.includes("/assets/")
   );
-  if (versionedBuildFile && (response.ok || response.status === 304)) {
+  const held = versionedBuildFile && (response.ok || response.status === 304) ? await versionHeld(env, url) : null;
+  if (held === "asked") {
     // publish.sh derives `v` from these exact bytes. They may therefore live
     // in a browser cache indefinitely: changed content always has a new URL.
     // Only the file itself, though, or word that the browser's copy of it is
@@ -720,7 +826,18 @@ async function asset(request, env, gated) {
     // it holds). An answer that the file is not here is true of this
     // deployment and not of the address: a browser told to keep a 404 for a
     // year would not ask again when a later deployment has the file.
+    //
+    // And only when `v` is the version this deployment holds of the file
+    // (the note at `VERSION`): an address that names another build's bytes
+    // has been answered with this build's, which are not what it names.
     headers.set("Cache-Control", "public, max-age=31536000, immutable");
+  } else if (held === "other") {
+    // The file, at a version that is not the one the address names: for
+    // this visit, and for no cache (the note at `VERSION`). A 304 too: it
+    // says the copy the browser holds is this deployment's file, which is
+    // not what the address names, and a `max-age=0` on it would leave that
+    // copy in place, and four hours fresh once Cloudflare has rewritten it.
+    headers.set("Cache-Control", "no-store");
   } else {
     // HTML and legacy/unversioned URLs are moving pointers. Revalidate them on
     // every visit so an old page or hand-written URL cannot pin a past build.
