@@ -59,14 +59,29 @@ from pathlib import Path
 DONE, BUILD, REFUSED = 0, 10, 2
 #: What the decider is compiled from, besides what `src/` includes.
 COMPILED = ("Cargo.toml", "Cargo.lock", "build.rs", "rust-toolchain", "rust-toolchain.toml")
-#: A file `src/` compiles in: `include_str!("../../docs/x.json")`.
-INCLUDE = re.compile(r'include_(?:str|bytes)!\(\s*"([^"]+)"\s*\)')
+#: A file `src/` compiles in: `include_str!("../../docs/x.json")`,
+#: `include_bytes!(...)`, or `include!(...)`, including multiline calls.
+INCLUDE = re.compile(r'include(?:_str|_bytes)?!\(\s*"([^"]+)"\s*\)', re.DOTALL)
 #: The commits a person's game feels, listed first in "what changed".
-HOTSEAT_PATHS = ("tools/civ6_hotseat.py", "tools/civ6_hotseat_update.py", "tools/civ6_control",
-                 "tools/civ6_brain.py", "tools/civ6_play.py", "tools/people_elo.py", "deploy")
+HOTSEAT_PATHS = (
+    "tools/civ6_hotseat.py",
+    "tools/civ6_hotseat_update.py",
+    "tools/civvis_play_app.py",
+    "tools/civvis_hotseat_app.py",
+    "tools/package_hotseat.py",
+    "tools/hotseat_wait.py",
+    "tools/civ6_env.py",
+    "tools/civ6_control",
+    "tools/civ6_brain.py",
+    "tools/civ6_play.py",
+    "tools/people_elo.py",
+    "deploy",
+    "data/strategy_elo.json",
+    "data/civ6_leader_picker_labels.json",
+)
 #: How many commits are named before the rest are counted.
 SHOWN = 15
-BINARY = Path("target") / "release" / "civvis_orders"
+BINARY = Path("target") / "release" / ("civvis_orders.exe" if os.name == "nt" else "civvis_orders")
 
 
 class GitError(RuntimeError):
@@ -74,9 +89,14 @@ class GitError(RuntimeError):
 
 
 def git(repo: Path, *args: str, env: dict | None = None, ok: tuple[int, ...] = (0,),
-        input_text: str | None = None) -> tuple[int, str]:
-    done = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True,
-                          env={**os.environ, **(env or {})}, input=input_text, check=False)
+        input_text: str | None = None, timeout: float = 120.0) -> tuple[int, str]:
+    try:
+        done = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True,
+                              encoding="utf-8", errors="replace",
+                              env={**os.environ, **(env or {})}, input=input_text,
+                              timeout=timeout, check=False)
+    except subprocess.TimeoutExpired as error:
+        raise GitError(f"git {' '.join(args)}: timed out after {timeout:.0f}s") from error
     if done.returncode not in ok:
         raise GitError(f"git {' '.join(args)}: {(done.stderr or done.stdout).strip()}")
     return done.returncode, done.stdout
@@ -95,7 +115,7 @@ def save_patch(repo: Path, patches: Path, head: str) -> Path:
     patches.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     path = patches / f"{stamp}-{head[:8]}.patch"
-    path.write_text(git(repo, "diff", "--binary", "HEAD")[1])
+    path.write_text(git(repo, "diff", "--binary", "HEAD")[1], encoding="utf-8")
     return path
 
 
@@ -119,17 +139,22 @@ def merge_local(repo: Path, target: str) -> tuple[str, str | None]:
 
 
 def compiled_inputs(repo: Path, revision: str) -> set[str]:
-    """Every non-`src/` file `src/` compiles in at `revision`, repository-relative."""
-    code, said = git(repo, "grep", "-I", "-E", r"include_(str|bytes)!\(", revision, "--", "src",
-                     ok=(0, 1))
+    """Every non-`src/` file `src/` compiles in at `revision`, repository-relative.
+    Reads matched source files in full so multiline `include_str!` / `include_bytes!` /
+    `include!` calls are detected too."""
+    code, said = git(repo, "grep", "-I", "-l", "-E", r"include(_str|_bytes)?!\(", revision,
+                     "--", "src", ok=(0, 1))
     found: set[str] = set()
-    for line in said.splitlines() if code == 0 else []:
-        # `<revision>:<path>:<text>`
+    for spec in said.splitlines() if code == 0 else []:
+        # `<revision>:<path>`
         try:
-            _, path, text = line.split(":", 2)
+            _, path = spec.split(":", 1)
         except ValueError:
             continue
-        for named in INCLUDE.findall(text):
+        show_code, source = git(repo, "show", spec, ok=(0, 128))
+        if show_code != 0:
+            continue
+        for named in INCLUDE.findall(source):
             resolved = posixpath.normpath(posixpath.join(posixpath.dirname(path), named))
             if not resolved.startswith("../"):
                 found.add(resolved)
@@ -155,13 +180,14 @@ def stamp_path(repo: Path, binary: Path) -> Path:
     return binary.with_name(binary.name + ".revision")
 
 
-def build_needed(repo: Path, binary: Path, head: str) -> tuple[bool, str]:
+def build_needed(repo: Path, binary: Path, head: str, *,
+                 ignore_local: bool = False) -> tuple[bool, str]:
     """Whether the decider must be built for the checkout as it stands, and why."""
     full = binary if binary.is_absolute() else repo / binary
     if not full.is_file():
         return True, f"there is no decider at {full}"
     try:
-        stamp = json.loads(stamp_path(repo, binary).read_text())
+        stamp = json.loads(stamp_path(repo, binary).read_text(encoding="utf-8"))
         built = str(stamp["revision"])
     except (OSError, ValueError, KeyError, TypeError):
         return True, "the decider's revision is not recorded (no stamp from `--built`)"
@@ -173,7 +199,8 @@ def build_needed(repo: Path, binary: Path, head: str) -> tuple[bool, str]:
     if changed:
         shown = ", ".join(changed[:6]) + (f" and {len(changed) - 6} more" if len(changed) > 6 else "")
         return True, f"{len(changed)} file(s) it is compiled from changed since {built[:8]}: {shown}"
-    if local_hash(repo, includes) != stamp.get("local"):
+    current_local = None if ignore_local else local_hash(repo, includes)
+    if current_local != stamp.get("local"):
         return True, "local changes to what it is compiled from differ from the build's"
     return False, f"nothing it is compiled from changed since it was built at {built[:8]}"
 
@@ -205,9 +232,11 @@ def update(repo: Path, patches: Path, binary: Path, *, remote: str = "origin", b
     files = changed_files(repo)
     state, tree = merge_local(repo, target)
     patch = None
-    if files:
+    if files and not dry_run:
         patch = save_patch(repo, patches, old)
         say(f"local changes to {', '.join(files)}: saved as {patch}")
+    elif files:
+        say(f"local changes to {', '.join(files)} (dry run: no patch written)")
     if state == "conflict":
         say(f"⚠ those changes conflict with {remote}/{branch} ({target[:8]}), so the checkout "
             f"stays at {old[:8]} with them in place. Bring them into a pull request, or drop "
@@ -218,7 +247,7 @@ def update(repo: Path, patches: Path, binary: Path, *, remote: str = "origin", b
     elif state == "keep":
         say(f"{remote}/{branch} does not have them: they are kept, on top of {target[:8]}")
     if dry_run:
-        needed, why = build_needed(repo, binary, target) if state != "keep" else (True, "local changes")
+        needed, why = build_needed(repo, binary, target, ignore_local=(state == "in-main"))
         say(f"would move {old[:8]} -> {target[:8]}; decider build: "
             f"{'yes' if needed else 'no'} ({why})")
         for line in what_changed(repo, old, target):
@@ -249,7 +278,7 @@ def built(repo: Path, binary: Path, say=print) -> int:
         return REFUSED
     stamp = {"revision": head, "local": local_hash(repo, compiled_inputs(repo, head)),
              "utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
-    stamp_path(repo, binary).write_text(json.dumps(stamp))
+    stamp_path(repo, binary).write_text(json.dumps(stamp), encoding="utf-8")
     say(f"decider stamped as built from {head[:8]}"
         + (" with local changes" if stamp["local"] else ""))
     return DONE
