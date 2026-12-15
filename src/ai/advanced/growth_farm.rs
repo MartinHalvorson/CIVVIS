@@ -113,12 +113,35 @@ impl AdvancedAi {
         let Some(spec) = g.rules.improvements.get(improvement) else {
             return 0.0;
         };
-        let mut premium = spec.housing
-            * GROWTH_HOUSING_VALUE
-            * self.housing_price_share(g.city_housing_headroom(city));
-        let surplus = g.city_yields(cid).food - 2.0 * city.pop as f64;
-        if surplus <= 1.0 && spec.yields.food > 0.0 {
+        let mut city_ctx = builders::BuilderCityCtx::new(cid, city.pop);
+        self.growth_farm_premium_with_ctx(g, city, spec, &mut city_ctx)
+    }
+
+    pub(super) fn growth_farm_premium_with_ctx(
+        &self,
+        g: &Game,
+        city: &crate::game::City,
+        spec: &crate::rules::ImprovementSpec,
+        city_ctx: &mut builders::BuilderCityCtx,
+    ) -> f64 {
+        if (!self.growth_prices_the_farm && !self.growth_prices_the_farm_2)
+            || city.pop >= GROWTH_CITY_POP_MAX
+            || (spec.housing == 0.0 && spec.yields.food <= 0.0)
+        {
+            return 0.0;
+        }
+        let mut premium = if spec.housing != 0.0 {
+            spec.housing
+                * GROWTH_HOUSING_VALUE
+                * self.housing_price_share(city_ctx.housing_headroom(g, city))
+        } else {
+            0.0
+        };
+        if spec.yields.food > 0.0 && city_ctx.food_surplus(g) <= 1.0 {
             premium += spec.yields.food * GROWTH_FOOD_VALUE;
+        }
+        if premium == 0.0 {
+            return 0.0;
         }
         // The citizen this buys works a tile in a city below its production
         // foundation, so it earns the same multiplier the foundation pays a
@@ -127,10 +150,7 @@ impl AdvancedAi {
         // gene fired, but a weak city's Mine read 15-49 to a Farm's 1.8-5, and
         // 7 of the triggered cities' 19 production improvements were laid
         // while a farmable flat stood unimproved beside them.
-        premium
-            * (1.0
-                + self.city_production_foundation_shortfall(g, pid, cid)
-                    * PRODUCTION_FOUNDATION_IMPROVEMENT_MULTIPLIER)
+        premium * (1.0 + city_ctx.shortfall(self, g) * PRODUCTION_FOUNDATION_IMPROVEMENT_MULTIPLIER)
     }
 
     /// The share of `GROWTH_HOUSING_VALUE` a point of Housing earns at this
@@ -183,12 +203,47 @@ impl AdvancedAi {
         let Some(spec) = g.rules.improvements.get(improvement) else {
             return 0.0;
         };
-        let food = spec.yields.food + Self::improvement_tree_yields(g, pid, improvement).food;
-        let headroom = g.city_housing_headroom(city);
-        if food <= 0.0 || headroom < 2.0 {
+        let tree_food = Self::improvement_tree_yields(g, pid, improvement).food;
+        let mut city_ctx = builders::BuilderCityCtx::new(cid, city.pop);
+        let tile_worked = std::cell::OnceCell::new();
+        self.growing_city_food_premium_with_ctx(
+            g,
+            pid,
+            pos,
+            city,
+            spec,
+            tree_food,
+            strategy,
+            &mut city_ctx,
+            &tile_worked,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn growing_city_food_premium_with_ctx(
+        &self,
+        g: &Game,
+        pid: usize,
+        pos: Pos,
+        city: &crate::game::City,
+        spec: &crate::rules::ImprovementSpec,
+        tree_food: f64,
+        strategy: GrandStrategy,
+        city_ctx: &mut builders::BuilderCityCtx,
+        tile_worked: &std::cell::OnceCell<bool>,
+    ) -> f64 {
+        if !self.growth_prices_the_farm_2 || city.pop >= GROWTH_CITY_POP_MAX {
             return 0.0;
         }
-        let citizens = Self::growth_citizens(g, city.pop, headroom);
+        let food = spec.yields.food + tree_food;
+        if food <= 0.0 {
+            return 0.0;
+        }
+        let headroom = city_ctx.housing_headroom(g, city);
+        if headroom < 2.0 {
+            return 0.0;
+        }
+        let citizens = city_ctx.growth_citizens(g, headroom);
         let production = self.yield_value(
             Yields {
                 production: food * CITIZEN_PRODUCTION_POINTS * citizens / 2.0,
@@ -197,16 +252,14 @@ impl AdvancedAi {
             strategy,
         );
         let worked = if self.builders_improve_the_worked_for_production
-            && self.city_works_the_tile(g, pid, cid, pos)
+            && *tile_worked.get_or_init(|| self.city_works_the_tile(g, pid, city.id, pos))
         {
             worked_production::WORKED_PRODUCTION_PREMIUM
         } else {
             0.0
         };
         let priced = production
-            * (1.0
-                + self.city_production_foundation_shortfall(g, pid, cid)
-                    * PRODUCTION_FOUNDATION_IMPROVEMENT_MULTIPLIER)
+            * (1.0 + city_ctx.shortfall(self, g) * PRODUCTION_FOUNDATION_IMPROVEMENT_MULTIPLIER)
             * (1.0 + worked);
         // The stock value already paid the printed Food at the lane's weight.
         let paid = self.yield_value(
