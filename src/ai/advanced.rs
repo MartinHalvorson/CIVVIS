@@ -14012,6 +14012,7 @@ pub mod victory_portfolio;
 /// `advanced/banked_work_finishes_first.rs`.
 mod banked_work_finishes_first;
 mod campus_policy;
+mod route_policy;
 /// `each-civ-draws-its-width`: a drawn city width past the shared ten. See
 /// `advanced/each_civ_draws_its_width.rs`.
 mod each_civ_draws_its_width;
@@ -31346,6 +31347,9 @@ impl AdvancedAi {
         if let Some(review) = campus_review {
             self.finish_host_campus_review(g, pid, review);
         }
+        // Compare the route income against the actual outgoing deck,
+        // including any stronger Campus card that just earned its seat.
+        self.compare_route_income(g, pid);
         // `fresh-war-holds-the-home`: the majors at peace with us once our
         // own declarations are made. Exact no-op with the gene off.
         self.note_fresh_war_peace(g, pid);
