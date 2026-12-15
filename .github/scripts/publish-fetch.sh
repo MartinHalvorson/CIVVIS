@@ -4,8 +4,9 @@
 # The publish job used to check out with `fetch-depth: 0`: every branch and
 # every tag with their whole history. The ledger branch is one of them, and
 # its tip holds 38 GB, 37.8 GB of it the game logs
-# (`runs/*/events.jsonl.gz`). Measured 2026-12-14 on one runner (#7679):
-# 566 s and 36 GB on disk, a third of every publish run, to read
+# (`runs/*/events.jsonl.gz`). Measured 2026-12-14: 302 to 636 s of that
+# day's publish runs, a fifth to a third of each, and 566 s and 36 GB on
+# disk on the one runner of #7679, to read
 #
 #   - the promoted revision, `site-stable`, which the stable lane is built
 #     from;
@@ -14,9 +15,9 @@
 #
 # Every git command of a publish of both lanes was recorded there: 2,530 of
 # 19 kinds, and none reads history, another branch or another tag. So this
-# fetches those two things, the ledger without its logs, in 36 s and 2 GB,
-# and both lanes came out the same files as from the full fetch, byte for
-# byte but for their timestamps.
+# fetches those two things, the ledger without its logs: with the checkout
+# before it, 36 s and 2 GB there, and both lanes came out the same files as
+# from the full fetch, byte for byte but for their timestamps.
 #
 # THE LOGS ARE STILL THERE TO BE READ. The ledger is fetched as a partial
 # clone, so a log that is asked for is fetched then, one request each (92 of

@@ -312,8 +312,9 @@ jobs:
       # it: the promoted revision and the ledger's tip without its game logs
       # (`.github/scripts/publish-fetch.sh`, which says why). Until
       # 2026-12-14 this was `fetch-depth: 0`, every branch and tag with its
-      # history: 566 s and 36 GB of a run to read two commits and the
-      # ledger's small files. It is 36 s now, and the same site.
+      # history: five to ten minutes and 36 GB of each run, to read two
+      # commits and the ledger's small files. It is half a minute now, and
+      # the same site.
       - uses: actions/checkout@v4
       - name: Fetch what the two lanes read
         run: bash .github/scripts/publish-fetch.sh
