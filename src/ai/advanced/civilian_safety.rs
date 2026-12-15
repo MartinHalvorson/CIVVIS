@@ -96,6 +96,7 @@ use crate::shared_sort::SharedSort;
 use crate::think;
 use crate::Pos;
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 /// Raiders farther than this many times their movement allowance from a
 /// civilian cannot reach it even on roads (a road step costs at least a
@@ -131,9 +132,9 @@ pub(super) const HOSTILE_MEMORY_TURNS: u32 = 4;
 
 /// Tiles a raider could end its next move on.
 enum RaiderReach {
-    /// Exact reach list (`threat_reach` or fallback projection). Sorted and
-    /// deduplicated when longer than 16 entries.
-    Exact(Vec<Pos>),
+    /// Exact reach list (`threat_reach_arc` or fallback projection). Always
+    /// sorted and deduplicated when longer than 16 entries.
+    Exact(Arc<[Pos]>),
     /// Geometric disk on a non-sphere, non-Mobius map with canonical origin:
     /// exact equivalent of `g.wdisk(pos, radius)` filtered by `is_water == sea`.
     Projected { radius: i32 },
@@ -152,6 +153,7 @@ struct Raider {
 
 impl Raider {
     fn reaches(&self, g: &Game, pos: Pos) -> bool {
+        let tables = g.movement_tables();
         let in_base = match &self.reach {
             RaiderReach::Exact(tiles) => {
                 if tiles.len() <= 16 {
@@ -164,7 +166,7 @@ impl Raider {
                 g.wdist(self.pos, pos) <= *radius
                     && g.map
                         .get(pos)
-                        .is_some_and(|tile| g.rules.is_water(tile) == self.sea)
+                        .is_some_and(|tile| tables.is_water(tile) == self.sea)
             }
         };
         if in_base {
@@ -172,7 +174,7 @@ impl Raider {
         }
         self.land_floor_radius.is_some_and(|radius| {
             g.wdist(self.pos, pos) <= radius
-                && g.map.get(pos).is_some_and(|tile| !g.rules.is_water(tile))
+                && g.map.get(pos).is_some_and(|tile| !tables.is_water(tile))
         })
     }
 }
@@ -192,27 +194,41 @@ impl BarbarianReach {
         self.raiders.is_empty()
     }
 
+    #[inline]
+    fn raider_covers(g: &Game, raider: &Raider, pos: Pos) -> bool {
+        if !raider.sea {
+            return raider.pos == pos || raider.reaches(g, pos);
+        }
+        let tables = g.movement_tables();
+        if let Some(idx) = g.map.tiles.index_of(pos) {
+            let tiles = g.map.tiles.values().as_slice();
+            g.map.neighbor_indices(idx).as_slice().iter().any(|&nb| {
+                let tile = &tiles[nb as usize];
+                tables.is_water(tile) && raider.reaches(g, tile.pos)
+            })
+        } else {
+            g.nbrs(pos).into_iter().any(|neighbour| {
+                g.map
+                    .get(neighbour)
+                    .is_some_and(|tile| tables.is_water(tile))
+                    && raider.reaches(g, neighbour)
+            })
+        }
+    }
+
     /// Could a raider stand on `pos` next turn? A ship takes a coastal land
     /// tile from the water beside it, as `barbarian_capture_reaches` prices
     /// the Builder's job.
     pub(super) fn covers(&self, g: &Game, pos: Pos) -> bool {
-        self.raiders_covering(g, pos) > 0
+        self.raiders
+            .iter()
+            .any(|raider| Self::raider_covers(g, raider, pos))
     }
 
     pub(super) fn raiders_covering(&self, g: &Game, pos: Pos) -> usize {
         self.raiders
             .iter()
-            .filter(|raider| {
-                if !raider.sea {
-                    return raider.pos == pos || raider.reaches(g, pos);
-                }
-                g.nbrs(pos).into_iter().any(|neighbour| {
-                    g.map
-                        .get(neighbour)
-                        .is_some_and(|tile| g.rules.is_water(tile))
-                        && raider.reaches(g, neighbour)
-                })
-            })
+            .filter(|raider| Self::raider_covers(g, raider, pos))
             .count()
     }
 
@@ -582,24 +598,27 @@ impl AdvancedAi {
                 None
             };
             let (reach, land_floor_radius) = if seen_now {
-                let mut tiles = unit_id.map(|uid| g.threat_reach(uid)).unwrap_or_default();
-                let lazy_floor = if let Some(radius) = floor_radius {
+                let base_arc: Arc<[Pos]> = unit_id
+                    .map(|uid| g.threat_reach_arc(uid))
+                    .unwrap_or_else(|| Arc::from([]));
+                let (reach_arc, lazy_floor) = if let Some(radius) = floor_radius {
                     if can_use_geometric {
-                        Some(radius)
+                        (base_arc, Some(radius))
                     } else {
+                        let mut tiles = base_arc.to_vec();
                         tiles.extend(g.wdisk(from, radius).into_iter().filter(|pos| {
                             g.map.get(*pos).is_some_and(|tile| !tables.is_water(tile))
                         }));
-                        None
+                        if tiles.len() > 16 {
+                            tiles.sort_unstable();
+                            tiles.dedup();
+                        }
+                        (Arc::from(tiles), None)
                     }
                 } else {
-                    None
+                    (base_arc, None)
                 };
-                if tiles.len() > 16 {
-                    tiles.sort_unstable();
-                    tiles.dedup();
-                }
-                (RaiderReach::Exact(tiles), lazy_floor)
+                (RaiderReach::Exact(reach_arc), lazy_floor)
             } else {
                 // The projection. `threat_reach` is unavailable by
                 // construction — it starts from the unit's true current
@@ -628,7 +647,7 @@ impl AdvancedAi {
                         tiles.sort_unstable();
                         tiles.dedup();
                     }
-                    (RaiderReach::Exact(tiles), None)
+                    (RaiderReach::Exact(Arc::from(tiles)), None)
                 }
             };
             raiders.push(Raider {
@@ -660,6 +679,25 @@ impl AdvancedAi {
                 }
                 continue;
             }
+            if !has_memory {
+                if flat_dist.dist(g, unit.pos, around) > radius {
+                    continue;
+                }
+                if !(g.sees(&visible, unit.pos) && g.unit_visible_to(unit.id, pid)) {
+                    continue;
+                }
+                add_raider(&unit.kind, unit.owner, Some(unit.id), unit.pos, 0, true);
+                continue;
+            }
+            let key = if host_facts_empty {
+                unit.id as i64
+            } else {
+                super::hostile_memory_key(g, unit)
+            };
+            let remembered_record = self.hostile_last_seen.get(&key);
+            if remembered_record.is_none() && flat_dist.dist(g, unit.pos, around) > radius {
+                continue;
+            }
             let seen_now = g.sees(&visible, unit.pos) && g.unit_visible_to(unit.id, pid);
             // V3 gives the native hidden roster the same treatment as the
             // live visible-only export: unseen units are represented solely
@@ -669,27 +707,12 @@ impl AdvancedAi {
                 continue;
             }
             let (from, pad) = if seen_now {
-                if has_memory {
-                    let key = if host_facts_empty {
-                        unit.id as i64
-                    } else {
-                        super::hostile_memory_key(g, unit)
-                    };
-                    if self.hostile_last_seen.contains_key(&key) {
-                        current_keys.insert(key);
-                    }
+                if remembered_record.is_some() {
+                    current_keys.insert(key);
                 }
                 (unit.pos, 0)
             } else {
-                if !has_memory {
-                    continue;
-                }
-                let key = if host_facts_empty {
-                    unit.id as i64
-                } else {
-                    super::hostile_memory_key(g, unit)
-                };
-                let Some(record) = self.hostile_last_seen.get(&key) else {
+                let Some(record) = remembered_record else {
                     continue;
                 };
                 current_keys.insert(key);
