@@ -332,6 +332,65 @@ fn the_rear_claim_spares_the_front_and_requires_the_whole_rule() {
     assert_ne!(g.cities[&city].queue.first(), Some(&temple));
 }
 
+/// `statue-rises-behind-the-front`: the same rear city starts the Statue at
+/// any count of points; without the gene only sixteen to nineteen start it.
+#[test]
+fn a_rear_city_starts_the_statue_at_any_count_with_statue_rises_behind_the_front() {
+    let (g, city, item, ai, plan) = rear_statue();
+    for (rises, points) in [false, true]
+        .into_iter()
+        .flat_map(|rises| [6, 10, 13, 15, 16, 19].map(|points| (rises, points)))
+    {
+        let mut game = g.clone();
+        let mut seat = ai.clone();
+        if rises {
+            seat.enable_statue_rises_behind_the_front();
+        }
+        game.players[0].dvp = points;
+        assert!(seat.run_idle_queue_claims(&mut game, 0, &plan));
+        assert_eq!(
+            game.cities[&city].queue.first() == Some(&item),
+            rises || points >= 16,
+            "{points} points, gene {rises}"
+        );
+    }
+}
+
+/// `statue-rises-behind-the-front` keeps every other guard of the rear claim:
+/// the front city, a recent hit, the rear opening itself, Diplomatic Victory
+/// and the turn limit. Lesser wonders stay held.
+#[test]
+fn statue_rises_behind_the_front_keeps_the_rear_claims_guards() {
+    let (g, city, item, mut ai, plan) = rear_statue();
+    ai.enable_statue_rises_behind_the_front();
+    for guard in 0..5 {
+        let (mut g, mut ai, mut plan) = (g.clone(), ai.clone(), plan.clone());
+        g.players[0].dvp = 10;
+        match guard {
+            0 => plan.threatened_city = Some(city),
+            1 => g.cities.get_mut(&city).unwrap().last_attacked = g.turn - 1,
+            2 => ai.disable_rear_cities_grow_through_the_war_hold(),
+            3 => g.victory_conditions.diplomatic = false,
+            _ => g.max_turns = g.turn + 22,
+        }
+        assert!(ai.run_idle_queue_claims(&mut g, 0, &plan));
+        assert_ne!(g.cities[&city].queue.first(), Some(&item), "guard {guard}");
+    }
+    let (mut g, city, temple) = mahabodhi_board();
+    g.at_war.insert((0, 1));
+    g.players[0].dvp = 10;
+    assert!(ai.clone().run_idle_queue_claims(&mut g, 0, &plan));
+    assert_ne!(g.cities[&city].queue.first(), Some(&temple));
+}
+
+#[test]
+fn statue_rises_behind_the_front_is_opt_in() {
+    super::super::test_support::opt_in_off_in_both_controllers(
+        "statue-rises-behind-the-front",
+        |ai| ai.statue_rises_behind_the_front,
+    );
+}
+
 #[test]
 fn diplo_seat_statue_is_the_finisher_is_opt_in() {
     super::super::test_support::opt_in_off_in_both_controllers(

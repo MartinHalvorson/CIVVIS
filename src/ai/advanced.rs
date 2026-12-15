@@ -12199,6 +12199,10 @@ pub struct AdvancedAi {
     /// points, with the Congress's before it lands, make twenty. See
     /// `advanced/statue_claim_counts_to_twenty.rs`. Off by default.
     statue_claim_counts_to_twenty: bool,
+    /// `statue-rises-behind-the-front`: under the war hold a rear city starts
+    /// the Statue of Liberty at any count of points, not only the winning
+    /// one. See `advanced/statue_rises_behind_the_front.rs`. Off by default.
+    statue_rises_behind_the_front: bool,
     /// `safe-capital-yields-the-falling-city`: when our capital cannot fall
     /// within two enemy turns, the Defend row of another city of ours that
     /// can ranks ahead of the capital's. See
@@ -14464,6 +14468,9 @@ mod statue_claim_counts_to_twenty;
 /// `statue-claim-outlasts-the-army-hold`: see
 /// `advanced/statue_claim_outlasts_the_army_hold.rs`.
 mod statue_claim_outlasts_the_army_hold;
+/// `statue-rises-behind-the-front`: see
+/// `advanced/statue_rises_behind_the_front.rs`.
+mod statue_rises_behind_the_front;
 /// `statue-road-takes-celestial-navigation`: see
 /// `advanced/statue_road_takes_celestial_navigation.rs`.
 mod statue_road_takes_celestial_navigation;

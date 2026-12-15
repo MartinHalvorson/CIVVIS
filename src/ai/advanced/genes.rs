@@ -8029,6 +8029,14 @@ pub const GENES: &[Gene] = &[
     // session before it lands, make twenty. See
     // `advanced/statue_claim_counts_to_twenty.rs`.
     Gene { tag: "statue-claim-counts-to-twenty", field: "statue_claim_counts_to_twenty", kind: Kind::OptIn, enable: AdvancedAi::enable_statue_claim_counts_to_twenty, disable: AdvancedAi::disable_statue_claim_counts_to_twenty },
+    // Calibrated Deity proxy 2026-12-15 (seed 2026121599003): a rival
+    // declared at t125 and the war hold stood to the end; the seat had its
+    // Harbor at t96 and Civil Engineering at t124, never started the Statue
+    // and lost to Science at t175 on 17 points. Under the hold a rear city
+    // took the Statue only once its four points won (#7868), 30-40 turns too
+    // late at 15-20 Production. A rear city starts it at any count. See
+    // `advanced/statue_rises_behind_the_front.rs`.
+    Gene { tag: "statue-rises-behind-the-front", field: "statue_rises_behind_the_front", kind: Kind::OptIn, enable: AdvancedAi::enable_statue_rises_behind_the_front, disable: AdvancedAi::disable_statue_rises_behind_the_front },
     // Live 2026-12-13, civvis-t12-20261213T184159Z (Emperor, Science, lost):
     // four cities from t44 to t138 while the floor and the banked-Settler
     // claim queued Settlers the production arm's site gate had just held

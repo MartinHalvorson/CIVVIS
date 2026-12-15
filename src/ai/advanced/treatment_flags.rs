@@ -1418,6 +1418,9 @@ impl AdvancedAi {
         /// Opt-in gene `statue-claim-counts-to-twenty`; see
         /// `advanced/statue_claim_counts_to_twenty.rs`.
         statue_claim_counts_to_twenty => enable_statue_claim_counts_to_twenty, disable_statue_claim_counts_to_twenty;
+        /// Opt-in gene `statue-rises-behind-the-front`; see
+        /// `advanced/statue_rises_behind_the_front.rs`.
+        statue_rises_behind_the_front => enable_statue_rises_behind_the_front, disable_statue_rises_behind_the_front;
         /// `settler-claims-ask-the-site-gate`: the early floor and banked-Settler
         /// claims ask the production arm's site gate first. Opt-in; see
         /// `advanced/settler_claims_ask_the_site_gate.rs`.

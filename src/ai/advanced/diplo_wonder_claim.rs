@@ -750,7 +750,12 @@ impl AdvancedAi {
         // future Congress vote. The Harbor and other wonders stay held.
         let rear_only = self.rear_cities_open_under_the_hold.is_some();
         let need = crate::game::DIPLOMATIC_VICTORY_POINTS - g.players[pid].dvp;
+        // `statue-rises-behind-the-front`: the rear city starts the Statue
+        // at any count, so it can land before the game is decided. False
+        // with the gene off. See `advanced/statue_rises_behind_the_front.rs`.
+        let rises = rear_only && self.statue_rises_behind_the_front_on(g);
         if rear_only
+            && !rises
             && !(self.statue_claim_outlasts_the_army_hold
                 && self.statue_claim_counts_to_twenty
                 && g.victory_conditions.diplomatic
@@ -786,7 +791,7 @@ impl AdvancedAi {
                 continue;
             };
             if rear_only
-                && (points < need as f64
+                && ((!rises && points < need as f64)
                     || !matches!(&item, Item::Wonder { wonder, .. } if *wonder == STATUE_OF_LIBERTY)
                     || g.turn_limit()
                         .is_some_and(|limit| turns > limit.saturating_sub(g.turn) as f64))
@@ -836,7 +841,12 @@ impl AdvancedAi {
         let name = g.cities[&cid].name.clone();
         // `religion-seat-claims-the-mahabodhi`: the journal names the lane's
         // own reason, the two Apostles.
-        let (purpose, gene) = if rear_only {
+        let (purpose, gene) = if rear_only && points < need as f64 {
+            (
+                "the Diplomatic victory, started behind the front",
+                "statue-rises-behind-the-front",
+            )
+        } else if rear_only {
             (
                 "a Diplomatic win behind the front",
                 "statue-claim-outlasts-the-army-hold",
