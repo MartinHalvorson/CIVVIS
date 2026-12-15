@@ -551,6 +551,7 @@ impl Game {
                 };
                 if tier == CompetitionTier::Gold {
                     self.players[pid].dvp += spec.diplomatic_victory_points;
+                    self.tally_dvp(pid, "competition", spec.diplomatic_victory_points);
                     if kind == "EMERGENCY_SPACE_STATION" {
                         self.award_station_flight(pid);
                     }
