@@ -16,7 +16,8 @@
 
 use super::*;
 use crate::shared_sort::SharedSort;
-use std::sync::OnceLock;
+use std::cell::RefCell;
+use std::sync::{OnceLock, Weak};
 
 #[derive(Clone, Copy)]
 struct PurchaseNames {
@@ -111,6 +112,262 @@ impl PurchaseNames {
 
 #[cfg(test)]
 mod building_quote_tests;
+
+const PU_RELIGIOUS: u16 = 1 << 0;
+const PU_WARRIOR_MONK: u16 = 1 << 1;
+const PU_NIHANG: u16 = 1 << 2;
+const PU_INQUISITOR: u16 = 1 << 3;
+const PU_SPECIAL_FAITH: u16 = 1 << 4;
+const PU_BUILDABLE: u16 = 1 << 5;
+const PU_HAS_UNIQUE_TO: u16 = 1 << 6;
+const PU_SETTLER: u16 = 1 << 7;
+const PU_HAS_REPLACEMENT_OR_TAGMA: u16 = 1 << 8;
+const PU_SEA: u16 = 1 << 9;
+const PU_AIR: u16 = 1 << 10;
+const PU_MILITARY: u16 = 1 << 11;
+const PU_LAND_MILITARY: u16 = 1 << 12;
+const PU_MONUMENTALITY: u16 = 1 << 13;
+const PU_FAITH_PURCHASABLE: u16 = 1 << 14;
+
+struct PurchaseBuildingRule {
+    building: Name,
+    spec_idx: usize,
+    req_family: Option<Name>,
+    buildable: bool,
+    has_unique_to: bool,
+    tech_mask: u128,
+    civic_mask: u128,
+    exact_bits: bool,
+}
+
+struct PurchaseUnitRule {
+    unit: Name,
+    spec_idx: usize,
+    req_district_family: Option<Name>,
+    flags: u16,
+    tech_mask: u128,
+    civic_mask: u128,
+    obsolete_mask: u128,
+    exact_bits: bool,
+    has_obsolete_tech: bool,
+    upgrade_to: Option<Name>,
+}
+
+struct PurchaseRuleTables {
+    rules: Weak<Rules>,
+    gold_buildings: Vec<PurchaseBuildingRule>,
+    faith_buildings: Vec<(Name, Option<Name>, bool)>,
+    valletta_faith_buildings: Vec<(Name, Option<Name>, bool)>,
+    units: Vec<PurchaseUnitRule>,
+}
+
+impl PurchaseRuleTables {
+    fn resolve_district_family(rules: &Rules, district: Name) -> Name {
+        let mut current = district;
+        for _ in 0..rules.districts.len() {
+            let Some(parent) = rules
+                .districts
+                .get_interned(current)
+                .and_then(|spec| spec.replaces)
+            else {
+                break;
+            };
+            current = parent;
+        }
+        current
+    }
+
+    fn bit_for_tech(rules: &Rules, tech: Option<Name>) -> (u128, bool) {
+        match tech {
+            None => (0, true),
+            Some(name) => match rules.techs.position_of(name) {
+                Some(idx) if idx < 128 => (1u128 << idx, true),
+                _ => (0, false),
+            },
+        }
+    }
+
+    fn bit_for_civic(rules: &Rules, civic: Option<Name>) -> (u128, bool) {
+        match civic {
+            None => (0, true),
+            Some(name) => match rules.civics.position_of(name) {
+                Some(idx) if idx < 128 => (1u128 << idx, true),
+                _ => (0, false),
+            },
+        }
+    }
+
+    fn build(rules: &Arc<Rules>) -> Self {
+        let names = PurchaseNames::get();
+        let tagma = crate::name!("tagma");
+        let mut gold_buildings = Vec::with_capacity(rules.buildings.len());
+        let mut faith_buildings = Vec::with_capacity(16);
+        let mut valletta_faith_buildings = Vec::with_capacity(rules.buildings.len());
+        for (spec_idx, (&building, spec)) in rules.buildings.iter().enumerate() {
+            let family = spec
+                .district
+                .map(|d| Self::resolve_district_family(rules, d));
+            let req_family = family.filter(|&f| f != names.city_center);
+            if !spec.wonder && !spec.purchase_only && spec.district != Some(names.government_plaza)
+            {
+                let (tech_mask, tech_ok) = Self::bit_for_tech(rules, spec.tech);
+                let (civic_mask, civic_ok) = Self::bit_for_civic(rules, spec.civic);
+                gold_buildings.push(PurchaseBuildingRule {
+                    building,
+                    spec_idx,
+                    req_family,
+                    buildable: spec.buildable,
+                    has_unique_to: spec.unique_to.is_some(),
+                    tech_mask,
+                    civic_mask,
+                    exact_bits: tech_ok && civic_ok,
+                });
+            }
+            let is_worship = spec.worship_belief.is_some();
+            if is_worship
+                || matches!(family, Some(f) if f == names.campus || f == names.theater_square)
+            {
+                faith_buildings.push((building, req_family, is_worship));
+            }
+            valletta_faith_buildings.push((building, req_family, is_worship));
+        }
+
+        let mut units = Vec::with_capacity(rules.units.len());
+        for (spec_idx, (&unit, spec)) in rules.units.iter().enumerate() {
+            if unit == names.spy {
+                continue;
+            }
+            let religious = spec.class == "religious";
+            let warrior_monk = unit == names.warrior_monk;
+            let rock_band = unit == names.rock_band;
+            let naturalist = unit == names.naturalist;
+            let is_nihang = unit == names.nihang;
+            let special_faith = religious || warrior_monk || rock_band || naturalist;
+            let is_sea = spec.domain.as_deref() == Some("sea");
+            let is_air = spec.domain.as_deref() == Some("air");
+            let is_military = spec.class == "military";
+            let is_land_military = is_military && !is_sea && !is_air;
+            let mut flags = 0u16;
+            if religious {
+                flags |= PU_RELIGIOUS;
+            }
+            if warrior_monk {
+                flags |= PU_WARRIOR_MONK;
+            }
+            if is_nihang {
+                flags |= PU_NIHANG;
+            }
+            if religious && unit == names.inquisitor {
+                flags |= PU_INQUISITOR;
+            }
+            if special_faith {
+                flags |= PU_SPECIAL_FAITH;
+            }
+            if spec.buildable {
+                flags |= PU_BUILDABLE;
+            }
+            if spec.unique_to.is_some() {
+                flags |= PU_HAS_UNIQUE_TO;
+            }
+            if unit == names.settler {
+                flags |= PU_SETTLER;
+            }
+            if unit == tagma || rules.unit_replacements.get_interned(unit).is_some() {
+                flags |= PU_HAS_REPLACEMENT_OR_TAGMA;
+            }
+            if is_sea {
+                flags |= PU_SEA;
+            }
+            if is_air {
+                flags |= PU_AIR;
+            }
+            if is_military {
+                flags |= PU_MILITARY;
+            }
+            if is_land_military {
+                flags |= PU_LAND_MILITARY;
+            }
+            if unit == names.builder
+                || unit == names.settler
+                || unit == names.trader
+                || unit == names.archaeologist
+            {
+                flags |= PU_MONUMENTALITY;
+            }
+            if spec.faith_purchasable {
+                flags |= PU_FAITH_PURCHASABLE;
+            }
+            let (tech_mask, tech_ok) = Self::bit_for_tech(rules, spec.tech);
+            let (civic_mask, civic_ok) = Self::bit_for_civic(rules, spec.civic);
+            let (obsolete_mask, obs_ok) = Self::bit_for_tech(rules, spec.obsolete_tech);
+            let req_district_family = spec
+                .requires_district
+                .map(|d| Self::resolve_district_family(rules, d))
+                .filter(|&f| f != names.city_center);
+            units.push(PurchaseUnitRule {
+                unit,
+                spec_idx,
+                req_district_family,
+                flags,
+                tech_mask,
+                civic_mask,
+                obsolete_mask,
+                exact_bits: tech_ok && civic_ok && obs_ok,
+                has_obsolete_tech: spec.obsolete_tech.is_some(),
+                upgrade_to: spec.upgrade_to,
+            });
+        }
+
+        Self {
+            rules: Arc::downgrade(rules),
+            gold_buildings,
+            faith_buildings,
+            valletta_faith_buildings,
+            units,
+        }
+    }
+}
+
+thread_local! {
+    static PURCHASE_RULE_TABLES: RefCell<[Option<PurchaseRuleTables>; 4]> =
+        const { RefCell::new([None, None, None, None]) };
+}
+
+#[inline]
+fn with_purchase_rule_tables<R>(rules: &Arc<Rules>, f: impl FnOnce(&PurchaseRuleTables) -> R) -> R {
+    let ptr = Arc::as_ptr(rules);
+    PURCHASE_RULE_TABLES.with(|cell| {
+        if let Ok(slots) = cell.try_borrow() {
+            for slot in slots.iter() {
+                if let Some(t) = slot.as_ref() {
+                    if t.rules.as_ptr() == ptr && t.rules.strong_count() > 0 {
+                        return f(t);
+                    }
+                }
+            }
+        }
+        if let Ok(mut slots) = cell.try_borrow_mut() {
+            if let Some(idx) = slots.iter().position(|s| {
+                s.as_ref()
+                    .is_some_and(|t| t.rules.as_ptr() == ptr && t.rules.strong_count() > 0)
+            }) {
+                if idx != 0 {
+                    slots[..=idx].rotate_right(1);
+                }
+                return f(slots[0].as_ref().expect("purchase rule table rotated"));
+            }
+            let built = PurchaseRuleTables::build(rules);
+            if Arc::strong_count(rules) > 1 {
+                slots.rotate_right(1);
+                slots[0] = Some(built);
+                return f(slots[0].as_ref().expect("purchase rule table initialized"));
+            }
+            return f(&built);
+        }
+        let built = PurchaseRuleTables::build(rules);
+        f(&built)
+    })
+}
 
 struct GoldBuildingPrefilter<'a> {
     building: Name,
@@ -736,30 +993,36 @@ impl Game {
         } else {
             (f64::INFINITY, f64::INFINITY)
         };
-        let has_lahore = self.grants_city_state_unique_bonus(pid, "Lahore");
-        let has_valletta = self.grants_city_state_unique_bonus(pid, "Valletta");
+        let can_cs = self.player_can_have_cs_bonus(pid);
+        let has_lahore = can_cs && self.grants_city_state_unique_bonus(pid, "Lahore");
+        let has_valletta = can_cs && self.grants_city_state_unique_bonus(pid, "Valletta");
         let has_warrior_monks = self.player_has_warrior_monks_belief(pid);
-        let has_monumentality = self.dedication_active(pid, "monumentality");
+        let has_monumentality =
+            !p.dedications.is_empty() && self.dedication_active(pid, "monumentality");
         let has_faith_land_combat = p.government.as_deref() == Some("theocracy")
             || self.cities.with_ids_for_owner(pid, |cids| {
                 cids.iter().any(|cid| {
-                    self.city_building_effect(&self.cities[cid], names.faith_purchase_land_units)
-                        > 0.0
+                    let city = &self.cities[cid];
+                    !city.buildings.is_empty()
+                        && self.city_building_effect(city, names.faith_purchase_land_units) > 0.0
                 })
             });
-        let has_corps_std = self.tree_effect(pid, names.corps_fleets) > 0.0;
-        let has_armies_std = self.tree_effect(pid, names.armies_armadas) > 0.0;
-        let has_naval_fleet_civic = self.civ_effect(pid, names.naval_formation_civic_mercantilism)
-            > 0.0
-            && self.has_civic_with_bits(pid, tech_civic_bits, names.mercantilism);
-        let has_land_corps_civic = self.civ_effect(pid, names.land_corps_civic_mercenaries) > 0.0
-            && self.has_civic_with_bits(pid, tech_civic_bits, names.mercenaries);
-        let has_land_army_civic = self.civ_effect(pid, names.land_army_civic_nationalism) > 0.0
-            && self.has_civic_with_bits(pid, tech_civic_bits, names.nationalism);
+        let no_tree = p.techs.is_empty() && p.civics.is_empty();
+        let has_corps_std = !no_tree && self.tree_effect(pid, names.corps_fleets) > 0.0;
+        let has_armies_std = !no_tree && self.tree_effect(pid, names.armies_armadas) > 0.0;
+        let has_naval_fleet_civic = !p.civics.is_empty()
+            && self.has_civic_with_bits(pid, tech_civic_bits, names.mercantilism)
+            && self.civ_effect(pid, names.naval_formation_civic_mercantilism) > 0.0;
+        let has_land_corps_civic = !p.civics.is_empty()
+            && self.has_civic_with_bits(pid, tech_civic_bits, names.mercenaries)
+            && self.civ_effect(pid, names.land_corps_civic_mercenaries) > 0.0;
+        let has_land_army_civic = !p.civics.is_empty()
+            && self.has_civic_with_bits(pid, tech_civic_bits, names.nationalism)
+            && self.civ_effect(pid, names.land_army_civic_nationalism) > 0.0;
         let any_land_formation =
             has_corps_std || has_armies_std || has_land_corps_civic || has_land_army_civic;
         let any_sea_formation = has_corps_std || has_armies_std || has_naval_fleet_civic;
-        let has_ngazargamu = self.grants_city_state_unique_bonus(pid, "Ngazargamu");
+        let has_ngazargamu = can_cs && self.grants_city_state_unique_bonus(pid, "Ngazargamu");
         let gov = self.gov_effects(pid);
         let unit_purchase_cost_pct = if self.query_memo.policy_reads_on.get() {
             None
@@ -797,7 +1060,7 @@ impl Game {
             && p.counters.rules().get("inquisition").copied().unwrap_or(0) > 0;
         let player_society_none = p.secret_society.is_none();
         let mut gold_buildings = Vec::with_capacity(24);
-        let mut faith_buildings = Vec::with_capacity(16);
+        let mut faith_buildings = Vec::new();
         let fast_unit_production_gate = !self.is_arena()
             && self.blocked_production.is_empty()
             && self.host_buildable.is_empty();
@@ -810,91 +1073,119 @@ impl Game {
             false
         };
         let mut units = Vec::with_capacity(24);
-        super::city::with_district_adj_cache(&self.rules, |dcache| {
-            let dist_family = |d: Name| -> Name {
-                dcache
-                    .map(|c| c.family(d))
-                    .unwrap_or_else(|| self.district_family(d))
-            };
-            for (&building, spec) in &self.rules.buildings {
-                let family = spec.district.map(&dist_family);
-                if !spec.wonder
-                    && !spec.purchase_only
-                    && (spec.buildable || !player_society_none)
-                    && self.unlocked_with_bits(pid, tech_civic_bits, &spec.tech, &spec.civic)
-                    && !spec.unique_to.as_deref().is_some_and(|civ| civ != p.civ)
-                    && spec.district != Some(names.government_plaza)
-                {
-                    let req_family = family.filter(|&f| f != names.city_center);
-                    gold_buildings.push(GoldBuildingPrefilter {
-                        building,
-                        req_family,
-                        spec,
-                    });
-                }
-                if !p.is_minor {
-                    let is_worship = spec.worship_belief.is_some();
-                    if is_worship
-                        || has_valletta
-                        || matches!(family, Some(f) if f == names.campus || f == names.theater_square)
-                    {
-                        let req_family = family.filter(|&f| f != names.city_center);
-                        faith_buildings.push((building, req_family, is_worship));
-                    }
-                }
-            }
-            for (&unit, spec) in &self.rules.units {
-                if unit == names.spy {
+        with_purchase_rule_tables(&self.rules, |rt| {
+            for row in &rt.gold_buildings {
+                if !row.buildable && player_society_none {
                     continue;
                 }
-                let religious = spec.class == "religious";
-                let warrior_monk = unit == names.warrior_monk;
-                let rock_band = unit == names.rock_band;
-                let naturalist = unit == names.naturalist;
-                let is_nihang = unit == names.nihang;
-                let special_faith = religious || warrior_monk || rock_band || naturalist;
-                if is_nihang {
+                let unlocked = if let Some((tb, cb)) = tech_civic_bits {
+                    if row.exact_bits {
+                        (tb & row.tech_mask) == row.tech_mask
+                            && (cb & row.civic_mask) == row.civic_mask
+                    } else {
+                        let spec = self.rules.buildings.value_at(row.spec_idx).unwrap();
+                        self.unlocked_with_bits(pid, tech_civic_bits, &spec.tech, &spec.civic)
+                    }
+                } else {
+                    let spec = self.rules.buildings.value_at(row.spec_idx).unwrap();
+                    self.unlocked_with_bits(pid, tech_civic_bits, &spec.tech, &spec.civic)
+                };
+                if !unlocked {
+                    continue;
+                }
+                let spec = self.rules.buildings.value_at(row.spec_idx).unwrap();
+                if row.has_unique_to && spec.unique_to.as_deref().is_some_and(|civ| civ != p.civ) {
+                    continue;
+                }
+                gold_buildings.push(GoldBuildingPrefilter {
+                    building: row.building,
+                    req_family: row.req_family,
+                    spec,
+                });
+            }
+            if !p.is_minor {
+                let src = if has_valletta {
+                    &rt.valletta_faith_buildings
+                } else {
+                    &rt.faith_buildings
+                };
+                faith_buildings.extend_from_slice(src);
+            }
+            for row in &rt.units {
+                let flags = row.flags;
+                let religious = (flags & PU_RELIGIOUS) != 0;
+                let is_nihang = (flags & PU_NIHANG) != 0;
+                let special_faith = (flags & PU_SPECIAL_FAITH) != 0;
+                let spec = if is_nihang {
                     if !has_lahore {
                         continue;
                     }
+                    self.rules.units.value_at(row.spec_idx).unwrap()
                 } else {
-                    if !self.unlocked_with_bits(pid, tech_civic_bits, &spec.tech, &spec.civic) {
+                    if (flags & PU_WARRIOR_MONK) != 0 && !has_warrior_monks {
                         continue;
                     }
-                    if warrior_monk && !has_warrior_monks {
+                    if (flags & PU_INQUISITOR) != 0 && !has_inquisition {
                         continue;
                     }
-                    if religious && unit == names.inquisitor && !has_inquisition {
+                    let unlocked = if let Some((tb, cb)) = tech_civic_bits {
+                        if row.exact_bits {
+                            (tb & row.tech_mask) == row.tech_mask
+                                && (cb & row.civic_mask) == row.civic_mask
+                        } else {
+                            let spec = self.rules.units.value_at(row.spec_idx).unwrap();
+                            self.unlocked_with_bits(pid, tech_civic_bits, &spec.tech, &spec.civic)
+                        }
+                    } else {
+                        let spec = self.rules.units.value_at(row.spec_idx).unwrap();
+                        self.unlocked_with_bits(pid, tech_civic_bits, &spec.tech, &spec.civic)
+                    };
+                    if !unlocked {
                         continue;
                     }
                     if !special_faith && fast_unit_production_gate {
-                        if !spec.buildable {
+                        if (flags & PU_BUILDABLE) == 0 {
                             continue;
                         }
-                        if spec
-                            .unique_to
-                            .as_deref()
-                            .is_some_and(|civ| !self.owns_civ_unique(pid, civ))
+                        if (flags & PU_SETTLER) != 0 && (p.is_minor || has_no_settling) {
+                            continue;
+                        }
+                        if row.has_obsolete_tech {
+                            let obsolete = if let Some((tb, _)) = tech_civic_bits {
+                                if row.exact_bits {
+                                    (tb & row.obsolete_mask) != 0
+                                } else {
+                                    let spec = self.rules.units.value_at(row.spec_idx).unwrap();
+                                    spec.obsolete_tech.is_some_and(|tech| {
+                                        self.has_tech_with_bits(pid, tech_civic_bits, tech)
+                                    })
+                                }
+                            } else {
+                                let spec = self.rules.units.value_at(row.spec_idx).unwrap();
+                                spec.obsolete_tech.is_some_and(|tech| {
+                                    self.has_tech_with_bits(pid, tech_civic_bits, tech)
+                                })
+                            };
+                            if obsolete {
+                                continue;
+                            }
+                        }
+                        let spec = self.rules.units.value_at(row.spec_idx).unwrap();
+                        if (flags & PU_HAS_UNIQUE_TO) != 0
+                            && spec
+                                .unique_to
+                                .as_deref()
+                                .is_some_and(|civ| !self.owns_civ_unique(pid, civ))
                         {
-                            continue;
-                        }
-                        if unit == names.settler && (p.is_minor || has_no_settling) {
                             continue;
                         }
                         if !minor_or_barb
-                            && (unit == crate::name!("tagma")
-                                || self.rules.unit_replacements.get_interned(unit).is_some())
-                            && self.player_unit_replacement(pid, unit) != unit
+                            && (flags & PU_HAS_REPLACEMENT_OR_TAGMA) != 0
+                            && self.player_unit_replacement(pid, row.unit) != row.unit
                         {
                             continue;
                         }
-                        if spec
-                            .obsolete_tech
-                            .is_some_and(|tech| self.has_tech_with_bits(pid, tech_civic_bits, tech))
-                        {
-                            continue;
-                        }
-                        if let Some(base) = spec.upgrade_to {
+                        if let Some(base) = row.upgrade_to {
                             let target = if minor_or_barb {
                                 base
                             } else {
@@ -916,31 +1207,28 @@ impl Game {
                                 }
                             }
                         }
+                        spec
+                    } else {
+                        self.rules.units.value_at(row.spec_idx).unwrap()
                     }
-                }
-                let is_sea = spec.domain.as_deref() == Some("sea");
-                let is_air = spec.domain.as_deref() == Some("air");
-                let is_military = spec.class == "military";
-                let is_land_military = is_military && !is_sea && !is_air;
+                };
+                let is_sea = (flags & PU_SEA) != 0;
+                let is_air = (flags & PU_AIR) != 0;
+                let is_military = (flags & PU_MILITARY) != 0;
+                let is_land_military = (flags & PU_LAND_MILITARY) != 0;
                 let can_gold = !special_faith && !is_nihang;
                 let can_faith = special_faith
                     || (is_nihang && has_lahore)
-                    || (has_monumentality
-                        && (unit == names.builder
-                            || unit == names.settler
-                            || unit == names.trader
-                            || unit == names.archaeologist))
-                    || (has_faith_land_combat && is_land_military && spec.faith_purchasable)
+                    || (has_monumentality && (flags & PU_MONUMENTALITY) != 0)
+                    || (has_faith_land_combat
+                        && is_land_military
+                        && (flags & PU_FAITH_PURCHASABLE) != 0)
                     || (is_indonesia && is_military && is_sea);
                 if can_gold || can_faith {
-                    let req_district_family = spec
-                        .requires_district
-                        .map(&dist_family)
-                        .filter(|&f| f != names.city_center);
                     units.push(UnitPrefilter {
-                        unit,
+                        unit: row.unit,
                         spec,
-                        req_district_family,
+                        req_district_family: row.req_district_family,
                         can_gold,
                         can_faith,
                         religious,

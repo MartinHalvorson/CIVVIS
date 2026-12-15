@@ -220,6 +220,118 @@ fn finisher_seat() -> AdvancedAi {
     seat
 }
 
+/// The host offers the Statue in one of three cities while another is
+/// threatened. Johannesburg's first quote on 171031Z was 23 turns at 18.
+fn rear_statue() -> (Game, u32, Item, AdvancedAi, StrategicPlan) {
+    let (mut g, city) = strategic_wonder_fixture(6_401, STATUE_OF_LIBERTY);
+    let pos = g.cities[&city]
+        .owned_tiles
+        .iter()
+        .copied()
+        .find(|p| *p != g.cities[&city].pos && g.map.tiles[p].district.is_none())
+        .unwrap();
+    let wonder = crate::name!("statue_of_liberty");
+    let item = Item::Wonder { wonder, pos };
+    std::sync::Arc::make_mut(&mut g.host_wonder_sites)
+        .entry(city)
+        .or_default()
+        .entry(wonder)
+        .or_default()
+        .insert(pos);
+    std::sync::Arc::make_mut(&mut g.host_buildable)
+        .entry(city)
+        .or_default()
+        .insert(
+            Game::production_block_key(&item),
+            crate::game::HostMenuEntry {
+                cost: Some(620.0),
+                turns: Some(23.0),
+            },
+        );
+    g.turn = 176;
+    g.players[0].dvp = 18;
+    g.at_war.insert((0, 1));
+    let mut plan = wonder_plan(GrandStrategy::Diplomacy, g.turn);
+    plan.threatened_city = g.player_city_ids(0).into_iter().find(|cid| *cid != city);
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Diplomacy);
+    ai.enable_diplo_seat_wonder_claim();
+    ai.enable_threatened_war_holds_the_claims();
+    ai.enable_rear_cities_grow_through_the_war_hold();
+    ai.enable_statue_claim_outlasts_the_army_hold();
+    ai.enable_statue_claim_counts_to_twenty();
+    (g, city, item, ai, plan)
+}
+
+#[test]
+fn a_rear_city_claims_the_winning_statue_even_when_the_front_is_held() {
+    let (g, city, item, ai, plan) = rear_statue();
+    assert_eq!(
+        ai.diplo_wonder_item(&g, 0, city, &plan),
+        Some((item.clone(), 4.0, 23.0))
+    );
+    for points in [15, 16, 18, 19, 20] {
+        let mut game = g.clone();
+        let mut seat = ai.clone();
+        game.players[0].dvp = points;
+        assert!(seat.run_idle_queue_claims(&mut game, 0, &plan));
+        assert_eq!(
+            game.cities[&city].queue.first() == Some(&item),
+            (16..20).contains(&points),
+            "{points} points"
+        );
+        assert!(seat.rear_cities_open_under_the_hold.is_none());
+    }
+}
+
+#[test]
+fn a_winning_statue_needs_a_rear_city_and_deferrable_work() {
+    let (mut g, city, item, mut ai, plan) = rear_statue();
+    let mut rear = ai.rear_cities_under_the_war_hold(&g, 0, &plan);
+    // Exclusion from the rear must suffice even without a recent attack or
+    // a named threat. This also covers remembered pressure on another city.
+    assert!(rear.remove(&city));
+    ai.rear_cities_open_under_the_hold = Some(rear);
+    ai.claim_diplo_wonder(&mut g, 0, &plan);
+    assert_ne!(g.cities[&city].queue.first(), Some(&item));
+    ai.rear_cities_open_under_the_hold = Some([city].into_iter().collect());
+    let unit = Item::Unit {
+        unit: crate::name!("warrior"),
+    };
+    g.cities
+        .get_mut(&city)
+        .unwrap()
+        .queue
+        .insert(0, unit.clone());
+    ai.claim_diplo_wonder(&mut g, 0, &plan);
+    assert_eq!(g.cities[&city].queue.first(), Some(&unit));
+}
+
+#[test]
+fn the_rear_claim_spares_the_front_and_requires_the_whole_rule() {
+    let (g, city, item, ai, plan) = rear_statue();
+    for guard in 0..7 {
+        let (mut g, mut ai, mut plan) = (g.clone(), ai.clone(), plan.clone());
+        match guard {
+            0 => plan.threatened_city = Some(city),
+            1 => g.cities.get_mut(&city).unwrap().last_attacked = g.turn - 1,
+            2 => ai.disable_rear_cities_grow_through_the_war_hold(),
+            3 => ai.disable_statue_claim_outlasts_the_army_hold(),
+            4 => ai.disable_statue_claim_counts_to_twenty(),
+            5 => g.victory_conditions.diplomatic = false,
+            _ => g.max_turns = g.turn + 22,
+        }
+        assert!(ai.run_idle_queue_claims(&mut g, 0, &plan));
+        assert_ne!(g.cities[&city].queue.first(), Some(&item), "guard {guard}");
+    }
+
+    // Two points would be enough at eighteen. Lesser wonders stay held.
+    let (mut g, city, temple) = mahabodhi_board();
+    g.at_war.insert((0, 1));
+    g.players[0].dvp = 18;
+    assert!(ai.clone().run_idle_queue_claims(&mut g, 0, &plan));
+    assert_ne!(g.cities[&city].queue.first(), Some(&temple));
+}
+
 #[test]
 fn diplo_seat_statue_is_the_finisher_is_opt_in() {
     super::super::test_support::opt_in_off_in_both_controllers(

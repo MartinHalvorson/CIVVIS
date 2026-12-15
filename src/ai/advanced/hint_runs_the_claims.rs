@@ -388,7 +388,9 @@ impl AdvancedAi {
         // strongest city of a Diplomatic seat, after the Culture claims
         // and ahead of the Prophet race and the routine claims. Exact
         // no-op while the gene is off. See `advanced/diplo_wonder_claim.rs`.
-        if statue_claims {
+        // Under an actual war hold the wonder claim admits only a Statue
+        // that wins on the points in hand, and only behind the front.
+        if statue_claims || rear_grows {
             self.claim_diplo_wonder(g, pid, plan);
         }
         // `diplo-seat-claims-the-competition`: one scored competition's

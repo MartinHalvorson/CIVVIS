@@ -43,11 +43,13 @@ struct CachedZoneEntry {
     zones: Arc<Vec<u32>>,
 }
 
+const ROUTE_CITY_MASK_WORDS: usize = 8;
+const ROUTE_CITY_MASK_LIMIT: usize = ROUTE_CITY_MASK_WORDS * 64;
+
 struct FloodRegionScratch {
     gen: u32,
     seen_gen: Vec<u32>,
     touched: Vec<u32>,
-    edge: Vec<u32>,
 }
 
 impl FloodRegionScratch {
@@ -56,7 +58,6 @@ impl FloodRegionScratch {
             gen: 0,
             seen_gen: Vec::new(),
             touched: Vec::new(),
-            edge: Vec::new(),
         }
     }
 }
@@ -1259,13 +1260,21 @@ impl Game {
         owner: usize,
         territory_access: &[bool],
         any_territory_denied: bool,
-    ) -> (bool, [u64; 8], [u64; 8]) {
-        let mut denied_city_bits = [0u64; 8];
-        let mut foreign_city_bits = [0u64; 8];
+    ) -> (
+        bool,
+        [u64; ROUTE_CITY_MASK_WORDS],
+        [u64; ROUTE_CITY_MASK_WORDS],
+    ) {
+        let mut denied_city_bits = [0u64; ROUTE_CITY_MASK_WORDS];
+        let mut foreign_city_bits = [0u64; ROUTE_CITY_MASK_WORDS];
         for city in self.cities.values() {
             let cid = city.id as usize;
-            if cid >= 512 {
-                return (false, [0u64; 8], [0u64; 8]);
+            if cid >= ROUTE_CITY_MASK_LIMIT {
+                return (
+                    false,
+                    [0u64; ROUTE_CITY_MASK_WORDS],
+                    [0u64; ROUTE_CITY_MASK_WORDS],
+                );
             }
             if any_territory_denied && !territory_access[city.owner] {
                 denied_city_bits[cid >> 6] |= 1u64 << (cid & 63);
@@ -1285,7 +1294,7 @@ impl Game {
         territory_access: &[bool],
         city_slots: &[u32],
     ) -> bool {
-        let empty = [0u64; 8];
+        let empty = [0u64; ROUTE_CITY_MASK_WORDS];
         self.can_path_through_index_fast(
             owner,
             index,
@@ -1308,8 +1317,8 @@ impl Game {
         territory_access: &[bool],
         any_territory_denied: bool,
         city_bits_fit: bool,
-        denied_city_bits: &[u64; 8],
-        foreign_city_bits: &[u64; 8],
+        denied_city_bits: &[u64; ROUTE_CITY_MASK_WORDS],
+        foreign_city_bits: &[u64; ROUTE_CITY_MASK_WORDS],
         map_tiles: &[Tile],
         city_slots: &[u32],
     ) -> bool {
@@ -1317,7 +1326,8 @@ impl Game {
             if let Some(cid) = map_tiles[index].owner_city {
                 let denied = if city_bits_fit {
                     let c = cid as usize;
-                    c < 512 && (denied_city_bits[c >> 6] & (1u64 << (c & 63))) != 0
+                    c < ROUTE_CITY_MASK_LIMIT
+                        && (denied_city_bits[c >> 6] & (1u64 << (c & 63))) != 0
                 } else {
                     self.cities
                         .get(&cid)
@@ -1333,7 +1343,7 @@ impl Game {
             let cid = *slot.unwrap();
             if city_bits_fit {
                 let c = cid as usize;
-                c < 512 && (foreign_city_bits[c >> 6] & (1u64 << (c & 63))) == 0
+                c < ROUTE_CITY_MASK_LIMIT && (foreign_city_bits[c >> 6] & (1u64 << (c & 63))) == 0
             } else {
                 self.cities[&cid].owner == owner
             }
@@ -3051,12 +3061,8 @@ impl Game {
             }
             let cur_gen = scratch.gen;
             scratch.touched.clear();
-            scratch.edge.clear();
             let FloodRegionScratch {
-                seen_gen,
-                touched,
-                edge,
-                ..
+                seen_gen, touched, ..
             } = &mut *scratch;
             let mut off_grid = Vec::new();
             if let Some(index) = tiles.index_of(start) {
@@ -3093,7 +3099,6 @@ impl Game {
                     if seen_gen[nb] != cur_gen {
                         seen_gen[nb] = cur_gen;
                         touched.push(neighbor);
-                        edge.push(neighbor);
                     }
                 }
             }
@@ -3103,13 +3108,13 @@ impl Game {
                         if seen_gen[nb] != cur_gen {
                             seen_gen[nb] = cur_gen;
                             touched.push(nb as u32);
-                            edge.push(nb as u32);
                         }
                     }
                 }
             }
-            for &edge_idx in edge.iter() {
-                let index = edge_idx as usize;
+            let ring1_end = touched.len();
+            for i in base_len..ring1_end {
+                let index = touched[i] as usize;
                 for &neighbor in self.map.neighbor_indices(index).as_slice() {
                     let nb = neighbor as usize;
                     if seen_gen[nb] != cur_gen {
@@ -3118,7 +3123,6 @@ impl Game {
                     }
                 }
             }
-            touched.sort_unstable();
             let mut region = Vec::with_capacity(touched.len());
             let mut occupants = Vec::new();
             for &idx_u32 in touched.iter() {
@@ -3300,14 +3304,15 @@ impl Game {
     /// tiles the mover cannot stop on. Only the first ring needs a worklist.
     #[cfg(test)]
     fn flood_region(&self, start: Pos, flooded: impl Iterator<Item = Pos>) -> Box<[Pos]> {
-        self.flood_region_and_occupants(start, flooded).0
+        let mut region = self.flood_region_and_occupants(start, flooded).0;
+        region.sort_unstable();
+        region
     }
 
     /// The flood reads two rings around every tile it relaxed, including
     /// tiles the mover cannot stop on. Only the first ring needs a worklist.
     /// Uses generation-stamped TLS buffers to avoid per-call bitset and edge
-    /// allocations, and collects region occupants by tile index in the same
-    /// ascending-index pass.
+    /// allocations, and collects region occupants in lockstep with `region`.
     fn flood_region_and_occupants(
         &self,
         start: Pos,
@@ -3328,12 +3333,8 @@ impl Game {
             }
             let cur_gen = scratch.gen;
             scratch.touched.clear();
-            scratch.edge.clear();
             let FloodRegionScratch {
-                seen_gen,
-                touched,
-                edge,
-                ..
+                seen_gen, touched, ..
             } = &mut *scratch;
             let mut off_grid = Vec::new();
             for position in std::iter::once(start).chain(flooded) {
@@ -3354,7 +3355,6 @@ impl Game {
                     if seen_gen[nb] != cur_gen {
                         seen_gen[nb] = cur_gen;
                         touched.push(neighbor);
-                        edge.push(neighbor);
                     }
                 }
             }
@@ -3365,13 +3365,13 @@ impl Game {
                         if seen_gen[nb] != cur_gen {
                             seen_gen[nb] = cur_gen;
                             touched.push(nb as u32);
-                            edge.push(nb as u32);
                         }
                     }
                 }
             }
-            for &edge_idx in edge.iter() {
-                let index = edge_idx as usize;
+            let ring1_end = touched.len();
+            for i in base_len..ring1_end {
+                let index = touched[i] as usize;
                 for &neighbor in self.map.neighbor_indices(index).as_slice() {
                     let nb = neighbor as usize;
                     if seen_gen[nb] != cur_gen {
@@ -3380,9 +3380,6 @@ impl Game {
                     }
                 }
             }
-            // `tiles_slice` is ordered by `Pos`, so sorting indices yields
-            // ascending `Pos` order and preserves `threat_reach_tests`.
-            touched.sort_unstable();
             let mut region = Vec::with_capacity(touched.len());
             let mut occupants = Vec::new();
             for &idx_u32 in touched.iter() {
@@ -4044,40 +4041,75 @@ impl Game {
             self.build_route_city_masks(owner, territory_access, any_territory_denied);
         let distance = Arc::make_mut(&mut field.distance);
         let frontier = &mut field.frontier;
+        let fast_open =
+            !any_territory_denied && city_bits_fit && city_slots.len() >= map_tiles.len();
         while !frontier.is_empty() {
             let next_distance = distance[frontier[0]].saturating_add(1);
             // Finish the layer even after discovering a legal first step.
             // A tied step earlier in map order may be discovered last.
-            for _ in 0..frontier.len() {
-                let current = frontier.pop_front().unwrap();
-                for &neighbor in self.map.neighbor_indices(current).as_slice() {
-                    let index = neighbor as usize;
-                    if distance[index] != i32::MAX || zones[index] == 0 {
-                        continue;
+            if fast_open {
+                for _ in 0..frontier.len() {
+                    let current = frontier.pop_front().unwrap();
+                    for &neighbor in self.map.neighbor_indices(current).as_slice() {
+                        let index = neighbor as usize;
+                        if distance[index] != i32::MAX || zones[index] == 0 {
+                            continue;
+                        }
+                        let cid = city_slots[index];
+                        let allowed = if pos_map::CityIndex::names_a_city(Some(&cid)) {
+                            let c = cid as usize;
+                            c < ROUTE_CITY_MASK_LIMIT
+                                && (foreign_city_bits[c >> 6] & (1u64 << (c & 63))) == 0
+                        } else {
+                            true
+                        };
+                        debug_assert!(self.class_can_traverse(field.class, &map_tiles[index]));
+                        debug_assert_eq!(
+                            allowed,
+                            self.can_path_through_known_traversable(
+                                uid,
+                                map_tiles[index].pos,
+                                territory_access
+                            )
+                        );
+                        if allowed {
+                            distance[index] = next_distance;
+                            frontier.push_back(index);
+                        }
                     }
-                    let allowed = self.can_path_through_index_fast(
-                        owner,
-                        index,
-                        territory_access,
-                        any_territory_denied,
-                        city_bits_fit,
-                        &denied_city_bits,
-                        &foreign_city_bits,
-                        map_tiles,
-                        city_slots,
-                    );
-                    debug_assert!(self.class_can_traverse(field.class, &map_tiles[index]));
-                    debug_assert_eq!(
-                        allowed,
-                        self.can_path_through_known_traversable(
-                            uid,
-                            map_tiles[index].pos,
-                            territory_access
-                        )
-                    );
-                    if allowed {
-                        distance[index] = next_distance;
-                        frontier.push_back(index);
+                }
+            } else {
+                for _ in 0..frontier.len() {
+                    let current = frontier.pop_front().unwrap();
+                    for &neighbor in self.map.neighbor_indices(current).as_slice() {
+                        let index = neighbor as usize;
+                        if distance[index] != i32::MAX || zones[index] == 0 {
+                            continue;
+                        }
+                        let allowed = self.can_path_through_index_fast(
+                            owner,
+                            index,
+                            territory_access,
+                            any_territory_denied,
+                            city_bits_fit,
+                            &denied_city_bits,
+                            &foreign_city_bits,
+                            map_tiles,
+                            city_slots,
+                        );
+                        debug_assert!(self.class_can_traverse(field.class, &map_tiles[index]));
+                        debug_assert_eq!(
+                            allowed,
+                            self.can_path_through_known_traversable(
+                                uid,
+                                map_tiles[index].pos,
+                                territory_access
+                            )
+                        );
+                        if allowed {
+                            distance[index] = next_distance;
+                            frontier.push_back(index);
+                        }
                     }
                 }
             }
