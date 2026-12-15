@@ -194,7 +194,7 @@ fn is_gun(g: &Game, uid: u32) -> bool {
 
 /// An escort body of the train: a land melee-capable soldier that is not a
 /// gun.
-fn is_escort(g: &Game, uid: u32) -> bool {
+pub(super) fn is_escort(g: &Game, uid: u32) -> bool {
     g.units.get(&uid).is_some_and(|unit| {
         let spec = &g.rules.units[unit.kind];
         spec.class == "military"
@@ -205,7 +205,7 @@ fn is_escort(g: &Game, uid: u32) -> bool {
 }
 
 /// A land tile a unit may stand on: passable, not water, no city.
-fn landable(g: &Game, pos: Pos) -> bool {
+pub(super) fn landable(g: &Game, pos: Pos) -> bool {
     g.map
         .get(pos)
         .is_some_and(|tile| g.rules.is_passable(tile) && !g.rules.is_water(tile))
@@ -218,7 +218,7 @@ fn sailable(g: &Game, rep: u32, pos: Pos) -> bool {
 }
 
 /// The water tiles beside `pos` that `rep` can sail.
-fn shore_water(g: &Game, rep: u32, pos: Pos) -> Vec<Pos> {
+pub(super) fn shore_water(g: &Game, rep: u32, pos: Pos) -> Vec<Pos> {
     g.nbrs(pos)
         .into_iter()
         .filter(|n| sailable(g, rep, *n))
@@ -229,6 +229,22 @@ fn shore_water(g: &Game, rep: u32, pos: Pos) -> Vec<Pos> {
 /// holds, from the water beside `from` to the water beside `to`: its tiles,
 /// no longer than [`AMPHIB_SEA_LANE_MAX`].
 pub(super) fn sea_lane(g: &Game, pid: usize, rep: u32, from: Pos, to: Pos) -> Option<Vec<Pos>> {
+    sea_lane_bounded(g, pid, rep, from, to, AMPHIB_SEA_LANE_MAX)
+}
+
+/// The shortest sea lane from the water beside `from` to the water beside
+/// `to`, bounded to at most `max_len` water tiles.
+pub(super) fn sea_lane_bounded(
+    g: &Game,
+    pid: usize,
+    rep: u32,
+    from: Pos,
+    to: Pos,
+    max_len: usize,
+) -> Option<Vec<Pos>> {
+    if g.wdist(from, to) > max_len as i32 + 2 {
+        return None;
+    }
     let goals: BTreeSet<Pos> = shore_water(g, rep, to).into_iter().collect();
     if goals.is_empty() {
         return None;
@@ -258,7 +274,7 @@ pub(super) fn sea_lane(g: &Game, pid: usize, rep: u32, from: Pos, to: Pos) -> Op
             lane.reverse();
             return Some(lane);
         }
-        if len >= AMPHIB_SEA_LANE_MAX {
+        if len >= max_len {
             continue;
         }
         for next in g.nbrs(pos) {
@@ -366,7 +382,7 @@ fn near_shore_members(g: &Game, shore: Pos, ashore: &[u32]) -> Vec<u32> {
 
 /// `from` and the land tiles joined to it over passable land, out to
 /// `radius` tiles from it (`None`: its whole landmass).
-fn land_joined(g: &Game, from: Pos, radius: Option<i32>) -> BTreeSet<Pos> {
+pub(super) fn land_joined(g: &Game, from: Pos, radius: Option<i32>) -> BTreeSet<Pos> {
     let walkable = |pos: Pos| {
         g.map
             .get(pos)
@@ -419,7 +435,7 @@ fn can_embark(g: &Game, pid: usize) -> bool {
 }
 
 /// Whether a unit of another player stands on `pos`.
-fn foreign_at(g: &Game, pid: usize, pos: Pos) -> bool {
+pub(super) fn foreign_at(g: &Game, pid: usize, pos: Pos) -> bool {
     g.unit_ids_at(pos)
         .iter()
         .any(|id| g.units.get(id).is_some_and(|unit| unit.owner != pid))
@@ -597,16 +613,23 @@ fn start_name(g: &Game, train: &AmphibiousTrain) -> String {
 }
 
 impl AdvancedAi {
-    /// Whether either version of the gene runs.
+    /// Whether any version of the gene runs.
     pub(super) fn amphibious_on(&self) -> bool {
-        self.amphibious_siege_train || self.amphibious_siege_train_2
+        self.amphibious_siege_train
+            || self.amphibious_siege_train_2
+            || self.amphibious_siege_train_3
+    }
+
+    /// Whether version two or its superset version three runs.
+    pub(super) fn amphibious_v2_or_3(&self) -> bool {
+        self.amphibious_siege_train_2 || self.amphibious_siege_train_3
     }
 
     /// Version two's membership lock: `uid` belongs to the crossing in hand,
     /// so it is not combined, upgraded, pooled by the objective board or
-    /// bound as a civilian's guard. Always false without version two.
+    /// bound as a civilian's guard. Always false without version two or three.
     pub(super) fn amphibious_locked(&self, uid: u32) -> bool {
-        self.amphibious_siege_train_2 && self.amphibious_member(uid)
+        self.amphibious_v2_or_3() && self.amphibious_member(uid)
     }
 
     /// Whether `uid` belongs to the crossing in hand. Always false with the
@@ -638,7 +661,11 @@ impl AdvancedAi {
                 && !original_capital(g, train.target)
                 && original_capital(g, target)
         });
-        if self.amphibious_train.is_none() || replaceable {
+        if (self.amphibious_train.is_none() || replaceable)
+            && !(self.amphibious_siege_train_3
+                && self.amphibious_train.is_none()
+                && self.amphibious_refused == Some((g.turn, target)))
+        {
             self.form_amphibious_train(g, pid, target);
         }
         if !self.amphibious_member(uid) {
@@ -665,7 +692,7 @@ impl AdvancedAi {
         let acted = self.amphibious_member_turn(g, pid, uid);
         // Version two hands a member the train let go (landed, or left
         // behind) back to its ordinary step this turn.
-        if self.amphibious_siege_train_2 && !acted && !self.amphibious_member(uid) {
+        if self.amphibious_v2_or_3() && !acted && !self.amphibious_member(uid) {
             return None;
         }
         Some(acted)
@@ -750,7 +777,7 @@ impl AdvancedAi {
         // Version two: a strait of at most two water tiles is forded. A ford
         // that cannot form falls back to the sea lane, so version two ships
         // whatever version one would.
-        let ford = if self.amphibious_siege_train_2 {
+        let ford = if self.amphibious_v2_or_3() {
             self.amphibious_ford(g, pid, target, target_pos, &ashore)
         } else {
             None
@@ -778,27 +805,82 @@ impl AdvancedAi {
         rep: u32,
         ashore: &[u32],
     ) -> Result<AmphibiousTrain, String> {
-        let landings = landing_tiles(g, pid, rep, target_pos);
+        let v2 = self.amphibious_v2_or_3();
+        let v3 = self.amphibious_siege_train_3
+            && super::amphibious_siege_train_3::ocean_reach_active_v3(self, g, pid, target);
+        let muster_radius = if v3 {
+            super::amphibious_siege_train_3::AMPHIB_MUSTER_RADIUS_3
+        } else {
+            AMPHIB_MUSTER_RADIUS
+        };
+        let sea_lane_max = if v3 {
+            super::amphibious_siege_train_3::AMPHIB_SEA_LANE_MAX_3
+        } else {
+            AMPHIB_SEA_LANE_MAX
+        };
+        let objective_land = v2.then(|| land_joined(g, target_pos, None));
+        let landings = if v3 {
+            super::amphibious_siege_train_3::landing_tiles_v3(
+                g,
+                pid,
+                rep,
+                target_pos,
+                objective_land.as_ref().expect("v3 implies v2"),
+            )
+        } else {
+            landing_tiles(g, pid, rep, target_pos)
+        };
         if landings.is_empty() {
-            return Err(format!(
-                "no free landing tile beside the water within {AMPHIB_LANDING_MAX} of the city"
-            ));
+            return Err(if v3 {
+                format!(
+                    "no free coastal beachhead on {}'s landmass",
+                    g.cities[&target].name
+                )
+            } else {
+                format!(
+                    "no free landing tile beside the water within {AMPHIB_LANDING_MAX} of the city"
+                )
+            });
         }
-        let ports: Vec<(u32, Pos)> = g
-            .player_city_ids(pid)
-            .into_iter()
-            .map(|cid| (cid, g.cities[&cid].pos))
-            .filter(|(_, pos)| !shore_water(g, rep, *pos).is_empty())
-            .collect();
+        let ports: Vec<(u32, Pos)> = if v3 {
+            super::amphibious_siege_train_3::ports_v3(
+                g,
+                pid,
+                rep,
+                target_pos,
+                objective_land.as_ref().expect("v3 implies v2"),
+            )
+        } else {
+            g.player_city_ids(pid)
+                .into_iter()
+                .map(|cid| (cid, g.cities[&cid].pos))
+                .filter(|(_, pos)| !shore_water(g, rep, *pos).is_empty())
+                .collect()
+        };
         if ports.is_empty() {
-            return Err("no coastal city of ours".into());
+            return Err(if v3 {
+                format!(
+                    "no coastal city or owned shore of ours off {}'s landmass",
+                    g.cities[&target].name
+                )
+            } else {
+                "no coastal city of ours".into()
+            });
         }
+        let enough_escorts = |escorts: &[u32]| {
+            if v3 {
+                super::amphibious_siege_train_3::total_escort_strength_v3(g, escorts)
+                    >= AMPHIB_MIN_ESCORTS
+            } else {
+                escorts.len() >= AMPHIB_MIN_ESCORTS
+            }
+        };
         // The guns and escorts a port musters from `pool`, nearest first.
         let muster = |port_pos: Pos, pool: &[u32]| {
             let mut near_port: Vec<(i32, u32)> = pool
                 .iter()
                 .map(|id| (g.wdist(g.units[id].pos, port_pos), *id))
-                .filter(|(distance, _)| *distance <= AMPHIB_MUSTER_RADIUS)
+                .filter(|(distance, _)| *distance <= muster_radius)
                 .collect();
             near_port.sort_unstable();
             let guns: Vec<u32> = near_port
@@ -823,10 +905,9 @@ impl AdvancedAi {
         // Cuenca, on our mainland with Durocortorum, across one tile of a bay
         // to land at (11, 17) on that same mainland, drafting the column that
         // was marching there overland.
-        let v2 = self.amphibious_siege_train_2;
         let mut drafted: BTreeMap<u32, (Vec<u32>, Vec<u32>)> = BTreeMap::new();
         let ports = if v2 {
-            let objective_land = land_joined(g, target_pos, None);
+            let objective_land = objective_land.as_ref().expect("computed for v2");
             let off: Vec<(u32, Pos)> = ports
                 .into_iter()
                 .filter(|(_, pos)| !objective_land.contains(pos))
@@ -839,14 +920,24 @@ impl AdvancedAi {
                 ));
             }
             for (cid, pos) in &off {
-                drafted.insert(*cid, muster(*pos, &near_shore_members(g, *pos, ashore)));
+                let pool = if v3 {
+                    super::amphibious_siege_train_3::near_shore_members_within(
+                        g,
+                        *pos,
+                        ashore,
+                        muster_radius + AMPHIB_ASSEMBLY_RADIUS,
+                    )
+                } else {
+                    near_shore_members(g, *pos, ashore)
+                };
+                drafted.insert(*cid, muster(*pos, &pool));
             }
             let mustered: Vec<(u32, Pos)> = off
                 .iter()
                 .copied()
                 .filter(|(cid, _)| {
                     let (guns, escorts) = &drafted[cid];
-                    !guns.is_empty() && escorts.len() >= AMPHIB_MIN_ESCORTS
+                    !guns.is_empty() && enough_escorts(escorts)
                 })
                 .collect();
             if mustered.is_empty() {
@@ -857,7 +948,7 @@ impl AdvancedAi {
                     })
                     .expect("a port off the objective's landmass");
                 return Err(format!(
-                    "{} gun(s) and {} escort(s) on {}'s land within {AMPHIB_MUSTER_RADIUS} of it \
+                    "{} gun(s) and {} escort(s) on {}'s land within {muster_radius} of it \
                      (needs 1 and {AMPHIB_MIN_ESCORTS}); units with a dry road march",
                     guns.len(),
                     escorts.len(),
@@ -874,7 +965,11 @@ impl AdvancedAi {
         let mut best: Option<((usize, i32, usize), u32, Pos, Pos, Vec<Pos>)> = None;
         for (rank, landing) in landings.iter().enumerate() {
             for (cid, port) in &ports {
-                let Some(lane) = sea_lane(g, pid, rep, *port, *landing) else {
+                let Some(lane) = (if v3 {
+                    sea_lane_bounded(g, pid, rep, *port, *landing, sea_lane_max)
+                } else {
+                    sea_lane(g, pid, rep, *port, *landing)
+                }) else {
                     continue;
                 };
                 let near: i32 = ashore
@@ -889,7 +984,7 @@ impl AdvancedAi {
         }
         let Some((_, port, port_pos, landing, lane)) = best else {
             return Err(format!(
-                "no clear sea lane of at most {AMPHIB_SEA_LANE_MAX} tiles from {} port(s) to {} \
+                "no clear sea lane of at most {sea_lane_max} tiles from {} port(s) to {} \
                  landing(s)",
                 ports.len(),
                 landings.len()
@@ -905,9 +1000,9 @@ impl AdvancedAi {
             Some(mustered) => mustered,
             None => muster(port_pos, ashore),
         };
-        if guns.is_empty() || escorts.len() < AMPHIB_MIN_ESCORTS {
+        if guns.is_empty() || !enough_escorts(&escorts) {
             return Err(format!(
-                "{} gun(s) and {} escort(s) within {AMPHIB_MUSTER_RADIUS} of {} (needs 1 and \
+                "{} gun(s) and {} escort(s) within {muster_radius} of {} (needs 1 and \
                  {AMPHIB_MIN_ESCORTS})",
                 guns.len(),
                 escorts.len(),
@@ -983,8 +1078,24 @@ impl AdvancedAi {
                 "an enemy warship beside the ford at {shore:?} or within a turn's reach of it"
             ));
         }
+        let v3 = self.amphibious_siege_train_3
+            && super::amphibious_siege_train_3::ocean_reach_active_v3(self, g, pid, target);
+        let muster_radius = if v3 {
+            super::amphibious_siege_train_3::AMPHIB_MUSTER_RADIUS_3
+        } else {
+            AMPHIB_MUSTER_RADIUS
+        };
         // Only the units that can gather at the near shore.
-        let ashore = near_shore_members(g, shore, ashore);
+        let ashore = if v3 {
+            super::amphibious_siege_train_3::near_shore_members_within(
+                g,
+                shore,
+                ashore,
+                muster_radius + AMPHIB_ASSEMBLY_RADIUS,
+            )
+        } else {
+            near_shore_members(g, shore, ashore)
+        };
         let ashore = ashore.as_slice();
         let Some(port) = g
             .player_city_ids(pid)
@@ -996,7 +1107,7 @@ impl AdvancedAi {
         let mut near: Vec<(i32, u32)> = ashore
             .iter()
             .map(|id| (g.wdist(g.units[id].pos, shore), *id))
-            .filter(|(distance, _)| *distance <= AMPHIB_MUSTER_RADIUS)
+            .filter(|(distance, _)| *distance <= muster_radius)
             .collect();
         near.sort_unstable();
         let guns: Vec<u32> = near
@@ -1011,10 +1122,16 @@ impl AdvancedAi {
             .filter(|id| is_escort(g, *id))
             .take(AMPHIB_MAX_ESCORTS)
             .collect();
-        if guns.is_empty() || escorts.len() < AMPHIB_MIN_ESCORTS {
+        let enough_escorts = if v3 {
+            super::amphibious_siege_train_3::total_escort_strength_v3(g, &escorts)
+                >= AMPHIB_MIN_ESCORTS
+        } else {
+            escorts.len() >= AMPHIB_MIN_ESCORTS
+        };
+        if guns.is_empty() || !enough_escorts {
             return Err(format!(
                 "{} gun(s) and {} escort(s) on the near shore's land within \
-                 {AMPHIB_MUSTER_RADIUS} of the ford at {shore:?} (needs 1 and \
+                 {muster_radius} of the ford at {shore:?} (needs 1 and \
                  {AMPHIB_MIN_ESCORTS})",
                 guns.len(),
                 escorts.len()
@@ -1045,7 +1162,7 @@ impl AdvancedAi {
     /// behind once the rest are in place. A member queued at a ford's shore
     /// while the others cross is not stalled, since someone crossed.
     fn amphibious_track_progress(&mut self, g: &Game) {
-        if !self.amphibious_siege_train_2 {
+        if !self.amphibious_v2_or_3() {
             return;
         }
         let Some(train) = self.amphibious_train.as_mut() else {
@@ -1144,7 +1261,7 @@ impl AdvancedAi {
     /// version one.
     fn amphibious_waited_on(&self, g: &Game, train: &AmphibiousTrain) -> Vec<u32> {
         let all: Vec<u32> = train.members.iter().copied().collect();
-        if !self.amphibious_siege_train_2 {
+        if !self.amphibious_v2_or_3() {
             return all;
         }
         let kept: Vec<u32> = all
@@ -1177,13 +1294,18 @@ impl AdvancedAi {
             .retain(|id| g.units.get(id).is_some_and(|unit| unit.owner == pid));
         let guns = train.members.iter().filter(|id| is_gun(g, **id)).count();
         let escorts = train.members.iter().filter(|id| is_escort(g, **id)).count();
+        let patience = if self.amphibious_siege_train_3 {
+            super::amphibious_siege_train_3::AMPHIB_PATIENCE_3
+        } else {
+            AMPHIB_PATIENCE
+        };
         let reason = match g.cities.get(&train.target) {
             None => Some("the city is gone".to_string()),
             Some(city) if city.owner == pid || !g.is_at_war(pid, city.owner) => {
                 Some("the city is no longer an enemy's".to_string())
             }
-            Some(_) if g.turn.saturating_sub(train.formed) > AMPHIB_PATIENCE => {
-                Some(format!("{AMPHIB_PATIENCE} turns passed"))
+            Some(_) if g.turn.saturating_sub(train.formed) > patience => {
+                Some(format!("{patience} turns passed"))
             }
             Some(_) if guns == 0 => Some("no gun is left".to_string()),
             Some(_) if escorts == 0 => Some("no escort is left".to_string()),
@@ -1218,7 +1340,7 @@ impl AdvancedAi {
         let Some(train) = self.amphibious_train.clone() else {
             return false;
         };
-        let v2 = self.amphibious_siege_train_2;
+        let v2 = self.amphibious_v2_or_3();
         let rep = train
             .members
             .iter()
@@ -1455,13 +1577,14 @@ impl AdvancedAi {
         let Some(target) = next.city_at(train.target_pos) else {
             return;
         };
-        // A ford's shore is no city: its port is the owner's nearest city.
+        // A ford's shore or a v3 owned coastal shore is no city: its port is
+        // the owner's nearest city.
         let port = next.city_at(train.port_pos).or_else(|| {
             let owner = previous.cities.get(&train.port)?.owner;
             next.player_city_ids(owner)
                 .into_iter()
                 .min_by_key(|cid| (next.wdist(next.cities[cid].pos, train.port_pos), *cid))
-                .filter(|_| train.ford)
+                .filter(|_| train.ford || self.amphibious_siege_train_3)
         });
         let Some(port) = port else {
             return;
