@@ -3438,6 +3438,9 @@ impl AdvancedAi {
         culture_seat_monuments => enable_culture_seat_monuments, disable_culture_seat_monuments;
         /// `diplo-match-point-beelines-the-points`.
         diplo_match_point_beelines => enable_diplo_match_point_beelines_the_points, disable_diplo_match_point_beelines_the_points;
+        /// Opt-in gene `statue-civic-before-the-match-point`; see
+        /// `advanced/statue_civic_before_the_match_point.rs`.
+        statue_civic_before_the_match_point => enable_statue_civic_before_the_match_point, disable_statue_civic_before_the_match_point;
         /// `inquisition-answers-a-rival-majority`.
         inquisition_answers_a_rival_majority => enable_inquisition_answers_a_rival_majority, disable_inquisition_answers_a_rival_majority;
         /// Opt-in gene `diplo-seat-statue-harbor`; see

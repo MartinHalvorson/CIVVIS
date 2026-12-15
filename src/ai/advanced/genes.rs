@@ -4370,6 +4370,11 @@ pub const GENES: &[Gene] = &[
     // the plan read Recovery. From 16 points the seat researches and adopts
     // both first. See `advanced/diplo_match_point_research.rs`.
     Gene { tag: "diplo-match-point-beelines-the-points", field: "diplo_match_point_beelines", kind: Kind::OptIn, enable: AdvancedAi::enable_diplo_match_point_beelines_the_points, disable: AdvancedAi::disable_diplo_match_point_beelines_the_points },
+    // Calibrated Deity proxy 2026-12-15 (seeds 2026121599000..029): the
+    // match point took the civic slot toward Global Warming Mitigation
+    // before Civil Engineering on 6 of 30 seats, 4 of them losses on 17-19
+    // points. See `advanced/statue_civic_before_the_match_point.rs`.
+    Gene { tag: "statue-civic-before-the-match-point", field: "statue_civic_before_the_match_point", kind: Kind::OptIn, enable: AdvancedAi::enable_statue_civic_before_the_match_point, disable: AdvancedAi::disable_statue_civic_before_the_match_point },
     // `culture-keeps-every-border-open`: tourism pressure is banked with the
     // multiplier in force when it is generated, and a rival's Open Borders
     // grant is +25% against it. The Culture objective bought one grant every
