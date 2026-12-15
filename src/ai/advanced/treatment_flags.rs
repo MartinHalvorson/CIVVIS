@@ -6365,10 +6365,10 @@ impl AdvancedAi {
     }
 
     /// The twin of `enable_amphibious_siege_train`; a crossing in hand is
-    /// dropped unless version two still runs.
+    /// dropped unless another version still runs.
     pub fn disable_amphibious_siege_train(&mut self) {
         self.amphibious_siege_train = false;
-        if !self.amphibious_siege_train_2 {
+        if !self.amphibious_on() {
             self.amphibious_train = None;
         }
     }
@@ -6384,10 +6384,29 @@ impl AdvancedAi {
     }
 
     /// The twin of `enable_amphibious_siege_train_2`; a crossing in hand is
-    /// dropped unless version one still runs.
+    /// dropped unless another version still runs.
     pub fn disable_amphibious_siege_train_2(&mut self) {
         self.amphibious_siege_train_2 = false;
-        if !self.amphibious_siege_train {
+        if !self.amphibious_on() {
+            self.amphibious_train = None;
+        }
+    }
+
+    /// Ocean-scale amphibious siege crossings for inland overseas capitals and
+    /// owned coastal shores. Opt-in gene `amphibious-siege-train-3`, a strict
+    /// superset of `amphibious-siege-train-2`, turning off versions one and two
+    /// so a seat plays one version; see `advanced/amphibious_siege_train_3.rs`.
+    pub fn enable_amphibious_siege_train_3(&mut self) {
+        self.amphibious_siege_train = false;
+        self.amphibious_siege_train_2 = false;
+        self.amphibious_siege_train_3 = true;
+    }
+
+    /// The twin of `enable_amphibious_siege_train_3`; a crossing in hand is
+    /// dropped unless another version still runs.
+    pub fn disable_amphibious_siege_train_3(&mut self) {
+        self.amphibious_siege_train_3 = false;
+        if !self.amphibious_on() {
             self.amphibious_train = None;
         }
     }

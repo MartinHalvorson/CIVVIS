@@ -5507,6 +5507,11 @@ pub struct AdvancedAi {
     // verified by merging rather than asserted.
 
     // ---- append: a-b ------------------------------------------------
+    /// Opt-in gene `amphibious-siege-train-3`: ocean-scale amphibious siege
+    /// crossings for inland overseas capitals and owned coastal shores
+    /// (superset of `amphibious-siege-train-2`). See
+    /// `advanced/amphibious_siege_train_3.rs`. Off by default.
+    amphibious_siege_train_3: bool,
     /// Opt-in gene `army-edge-raids-the-neighbour`: at 1.5 times a
     /// neighbour's steady power the bounded raid opens on any lane, with no
     /// capture forecast, no score veto and a smaller prize. See
@@ -14136,6 +14141,10 @@ mod wounded_walks_home_to_heal;
 /// `amphibious-siege-train`: a water-locked siege objective's guns and
 /// escorts cross as one group. See `advanced/amphibious_siege_train.rs`.
 mod amphibious_siege_train;
+/// `amphibious-siege-train-3`: ocean-scale amphibious siege crossings for
+/// inland overseas capitals and owned coastal shores. See
+/// `advanced/amphibious_siege_train_3.rs`.
+mod amphibious_siege_train_3;
 /// `anvil-garrisons-its-melee`: an unwalled city's Anvil garrisons its
 /// strongest melee soldier. See `advanced/anvil_garrisons_its_melee.rs`.
 mod anvil_garrisons_its_melee;

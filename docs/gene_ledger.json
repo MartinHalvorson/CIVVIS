@@ -9054,7 +9054,8 @@
         "ships": "amphibious-siege-train",
         "versions": {
           "amphibious-siege-train": null,
-          "amphibious-siege-train-2": null
+          "amphibious-siege-train-2": null,
+          "amphibious-siege-train-3": null
         }
       },
       "bankruptcy-exits-the-drain": {

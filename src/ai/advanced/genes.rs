@@ -5486,6 +5486,12 @@ pub const GENES: &[Gene] = &[
     // `advanced/diplo_statue_harbor.rs`.
     Gene { tag: "science-seat-builds-the-statue", field: "science_seat_builds_the_statue", kind: Kind::OptIn, enable: AdvancedAi::enable_science_seat_builds_the_statue, disable: AdvancedAi::disable_science_seat_builds_the_statue },
     // ---- append: a-b ------------------------------------------------
+    // `amphibious-siege-train-3`: strict superset of v2 that plans ocean-scale
+    // crossings (up to 28 water tiles, 18-tile muster, 40-turn patience), finds
+    // beachheads on the target's landmass for inland overseas capitals, embarks
+    // from owned coastal border tiles, and counts Corps/Army escorts by
+    // formation strength. See `advanced/amphibious_siege_train_3.rs`.
+    Gene { tag: "amphibious-siege-train-3", field: "amphibious_siege_train_3", kind: Kind::OptIn, enable: AdvancedAi::enable_amphibious_siege_train_3, disable: AdvancedAi::disable_amphibious_siege_train_3 },
     // `army-edge-raids-the-neighbour` (operator 2026-12-08: "our civvis
     // strategies should be more aggressive ... actively scout out and disrupt
     // our neighbors to slow their progress"). In the 90 six-player T11/T12
