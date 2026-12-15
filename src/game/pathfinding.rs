@@ -38,7 +38,7 @@ struct ZoneCacheKey {
 
 struct CachedZoneEntry {
     key: ZoneCacheKey,
-    traversable: Vec<u8>,
+    traversable: Arc<Vec<u8>>,
     slot: Arc<Vec<u32>>,
     zones: Arc<Vec<u32>>,
 }
@@ -107,7 +107,7 @@ struct UnreachableComponentEntry {
 type BoardZoneEntry = (TraversalClass, Arc<Vec<u8>>, Arc<Vec<u32>>);
 
 struct BoardZonesCache {
-    rules: Arc<crate::rules::Rules>,
+    rules: std::sync::Weak<crate::rules::Rules>,
     grid: crate::world::TileGridWeak,
     width: i32,
     height: i32,
@@ -118,7 +118,14 @@ struct BoardZonesCache {
     entries: Vec<BoardZoneEntry>,
 }
 
-const BOARD_ZONES_CACHE_CAP: usize = 2;
+impl BoardZonesCache {
+    #[inline]
+    fn matches_rules(&self, rules: &Arc<crate::rules::Rules>) -> bool {
+        self.rules.strong_count() > 0 && std::ptr::eq(self.rules.as_ptr(), Arc::as_ptr(rules))
+    }
+}
+
+const BOARD_ZONES_CACHE_CAP: usize = 8;
 
 #[derive(Default)]
 struct TlsAStarScratch {
@@ -130,19 +137,28 @@ struct TlsAStarScratch {
 }
 
 #[cfg(not(test))]
+#[derive(Clone, Copy)]
+struct MovementNode {
+    score: f64,
+    expanded: f64,
+    gen: u32,
+    zoc: u8,
+}
+
+#[cfg(not(test))]
 #[derive(Default)]
 struct TlsMovementScratch {
     movement_frontier: Vec<usize>,
     movement_heap: std::collections::BinaryHeap<(u64, usize)>,
     movement_touched: Vec<usize>,
-    movement_score: Vec<f64>,
-    movement_expanded: Vec<f64>,
-    movement_zoc: Vec<Option<bool>>,
+    nodes: Vec<MovementNode>,
+    gen: u32,
 }
 
 thread_local! {
     static ZONE_CACHE: RefCell<Vec<CachedZoneEntry>> = const { RefCell::new(Vec::new()) };
     static BOARD_ZONES_CACHE: RefCell<Vec<BoardZonesCache>> = const { RefCell::new(Vec::new()) };
+    static ROUTING_TRAV_SCRATCH: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
     static UNREACHABLE_COMPONENT_CACHE: RefCell<Vec<UnreachableComponentEntry>> =
         const { RefCell::new(Vec::new()) };
     static FLOOD_REGION_SCRATCH: RefCell<FloodRegionScratch> =
@@ -152,6 +168,25 @@ thread_local! {
     #[cfg(not(test))]
     static TLS_MOVEMENT_SCRATCH: RefCell<TlsMovementScratch> =
         RefCell::new(TlsMovementScratch::default());
+}
+
+/// Flood output that preserves dense tile indices directly for `keep_stops_indexed`,
+/// eliminating per-tile `tiles.index_of` lookups and 16-byte tuple sorts.
+struct IndexedReach(Vec<(usize, Pos)>);
+
+impl MovementFloodOutput<f64> for IndexedReach {
+    #[inline]
+    fn reserve_reached(&mut self, count: usize) {
+        self.0.reserve(count);
+    }
+
+    #[inline]
+    fn push_reached(&mut self, _pos: Pos, _value: f64) {}
+
+    #[inline]
+    fn push_reached_indexed(&mut self, index: usize, pos: Pos, _value: f64) {
+        self.0.push((index, pos));
+    }
 }
 
 mod hidden_routes;
@@ -1458,167 +1493,368 @@ impl Game {
         let position = self.step_on_tile(unit);
         let mut allowance = self.flood_allowance_for(unit);
         let zoc = self.formation_zoc_test(uid);
+        let min_non_road = tables.min_non_road_step_cost;
+        let min_road = tables.min_road_step_cost;
+        let city_slots = self.city_by_pos.slots().as_slice();
         const UNSEEN: f64 = f64::NEG_INFINITY;
         let tile_count = self.map.tiles.len();
-        #[cfg(not(test))]
-        let mut run_movement =
-            |movement_frontier: &mut Vec<usize>,
-             movement_heap: &mut std::collections::BinaryHeap<(u64, usize)>,
-             movement_touched: &mut Vec<usize>,
-             movement_score: &mut Vec<f64>,
-             movement_expanded: &mut Vec<f64>,
-             movement_zoc: &mut Vec<Option<bool>>| {
-                if movement_score.len() < tile_count {
-                    movement_score.resize(tile_count, UNSEEN);
-                    movement_expanded.resize(tile_count, UNSEEN);
-                    movement_zoc.resize(tile_count, None);
-                }
-                if !movement_touched.is_empty() {
-                    for &slot in movement_touched.iter() {
-                        movement_score[slot] = UNSEEN;
-                        movement_expanded[slot] = UNSEEN;
-                        movement_zoc[slot] = None;
-                    }
-                    movement_touched.clear();
-                }
-                if MAX_FIRST {
-                    movement_heap.clear();
-                } else {
-                    movement_frontier.clear();
-                }
-                let start_index = self.map.tiles.index_of(start).unwrap_or_else(|| {
-                    panic!("movement flood started outside the world map at {start:?}")
-                });
-                movement_score[start_index] = moves;
-                movement_touched.push(start_index);
-                if moves > 0.0 {
-                    if MAX_FIRST {
-                        movement_heap.push((moves.to_bits(), start_index));
-                    } else {
-                        movement_frontier.push(start_index);
-                    }
-                }
-                let map_tiles = self.map.tiles.values().as_slice();
-                loop {
-                    let (cur_index, rem) = if MAX_FIRST {
-                        let Some((rem_bits, cur_index)) = movement_heap.pop() else {
-                            break;
-                        };
-                        let rem = f64::from_bits(rem_bits);
-                        if rem < movement_score[cur_index] || movement_expanded[cur_index] >= rem {
-                            continue;
-                        }
-                        (cur_index, rem)
-                    } else {
-                        let Some(cur_index) = movement_frontier.pop() else {
-                            break;
-                        };
-                        let rem = movement_score[cur_index];
-                        if movement_expanded[cur_index] >= rem {
-                            continue;
-                        }
-                        (cur_index, rem)
-                    };
-                    movement_expanded[cur_index] = rem;
-                    let cur_tile = &map_tiles[cur_index];
-                    debug_assert!(rem > 0.0 && movement_zoc[cur_index] != Some(true));
-                    let source = position(cur_tile);
-                    let source_is_water = tables.is_water(cur_tile);
-                    let fresh = cur_index == start_index && rem >= max_moves;
-                    let neighbors = self.map.neighbor_indices(cur_index);
-                    for &neighbor_index in neighbors.as_slice() {
-                        let index = neighbor_index as usize;
-                        let previous = movement_score[index];
-                        if previous >= rem {
-                            continue;
-                        }
-                        let dest_tile = &map_tiles[index];
-                        let destination = position(dest_tile);
-                        let cost = self.price_step_with_tables(
-                            unit,
-                            &terms,
-                            tables,
-                            source,
-                            source_is_water,
-                            destination,
-                        );
-                        if (rem < cost && !fresh) || (O::NEEDS_MOVEMENT_LEFT && rem <= cost) {
-                            continue;
-                        }
-                        let paid = (rem - cost).max(0.0);
-                        if previous >= paid || !passable(cur_index, index, cur_tile, dest_tile) {
-                            continue;
-                        }
-                        let n = dest_tile.pos;
-                        let new_rem = paid.min(allowance(destination));
-                        let enters_zoc = if V::ZOC_EXHAUSTS_MOVEMENT && new_rem == 0.0 {
-                            false
-                        } else if let Some(cached) = movement_zoc[index] {
-                            debug_assert_eq!(cached, self.enters_enemy_zoc(&zoc, n));
-                            cached
-                        } else {
-                            let value = self.enters_enemy_zoc_index(&zoc, index);
-                            movement_zoc[index] = Some(value);
-                            value
-                        };
-                        let arrival = V::arrival(new_rem, enters_zoc);
-                        let score = arrival.remaining();
-                        debug_assert!(
-                            score <= paid && paid <= rem,
-                            "movement arrival at {n:?} kept {score} with {paid} left \
-                         from {rem}: a step granted movement, which makes the \
-                         unimprovable-arrival skip above unsound"
-                        );
-                        if score > previous {
-                            if previous == UNSEEN {
-                                movement_touched.push(index);
-                            }
-                            movement_score[index] = score;
-                            record_parent_index(index, cur_index);
-                            if score > 0.0 && !arrival.stopped() {
-                                if MAX_FIRST {
-                                    movement_heap.push((score.to_bits(), index));
-                                } else {
-                                    movement_frontier.push(index);
-                                }
-                            }
-                        }
-                    }
-                }
-                output.reserve_reached(movement_touched.len());
-                for &index in movement_touched.iter() {
-                    let value = if index == start_index {
-                        V::start(moves)
-                    } else {
-                        V::arrival(movement_score[index], movement_zoc[index] == Some(true))
-                    };
-                    output.push_reached_indexed(index, map_tiles[index].pos, value);
-                }
-            };
+        let start_index =
+            self.map.tiles.index_of(start).unwrap_or_else(|| {
+                panic!("movement flood started outside the world map at {start:?}")
+            });
+        let map_tiles = self.map.tiles.values().as_slice();
+        let start_embarked = position(&map_tiles[start_index]).embarked;
+        let fast_ordinary = self.flood_ordinary_allowance_for(unit, max_moves, start_embarked);
         #[cfg(not(test))]
         {
             TLS_MOVEMENT_SCRATCH.with(|cell| {
                 if let Ok(mut tls) = cell.try_borrow_mut() {
                     let s = &mut *tls;
-                    run_movement(
-                        &mut s.movement_frontier,
-                        &mut s.movement_heap,
-                        &mut s.movement_touched,
-                        &mut s.movement_score,
-                        &mut s.movement_expanded,
-                        &mut s.movement_zoc,
-                    );
+                    if s.nodes.len() < tile_count {
+                        s.nodes.resize(
+                            tile_count,
+                            MovementNode {
+                                score: UNSEEN,
+                                expanded: UNSEEN,
+                                gen: 0,
+                                zoc: 0,
+                            },
+                        );
+                    }
+                    s.gen = s.gen.wrapping_add(1);
+                    if s.gen == 0 {
+                        for node in &mut s.nodes {
+                            node.gen = 0;
+                        }
+                        s.gen = 1;
+                    }
+                    let cur_gen = s.gen;
+                    s.movement_touched.clear();
+                    if MAX_FIRST {
+                        s.movement_heap.clear();
+                    } else {
+                        s.movement_frontier.clear();
+                    }
+                    s.nodes[start_index] = MovementNode {
+                        score: moves,
+                        expanded: UNSEEN,
+                        gen: cur_gen,
+                        zoc: 0,
+                    };
+                    s.movement_touched.push(start_index);
+                    if moves > 0.0 {
+                        if MAX_FIRST {
+                            s.movement_heap.push((moves.to_bits(), start_index));
+                        } else {
+                            s.movement_frontier.push(start_index);
+                        }
+                    }
+                    let nodes = s.nodes.as_mut_slice();
+                    loop {
+                        let (cur_index, rem) = if MAX_FIRST {
+                            let Some((rem_bits, cur_index)) = s.movement_heap.pop() else {
+                                break;
+                            };
+                            let rem = f64::from_bits(rem_bits);
+                            let cur_node = &mut nodes[cur_index];
+                            if rem < cur_node.score || cur_node.expanded >= rem {
+                                continue;
+                            }
+                            cur_node.expanded = rem;
+                            (cur_index, rem)
+                        } else {
+                            let Some(cur_index) = s.movement_frontier.pop() else {
+                                break;
+                            };
+                            let cur_node = &mut nodes[cur_index];
+                            let rem = cur_node.score;
+                            if cur_node.expanded >= rem {
+                                continue;
+                            }
+                            cur_node.expanded = rem;
+                            (cur_index, rem)
+                        };
+                        let cur_tile = &map_tiles[cur_index];
+                        debug_assert!(rem > 0.0 && nodes[cur_index].zoc != 2);
+                        let source = position(cur_tile);
+                        let source_is_water = tables.is_water(cur_tile);
+                        let cur_road = cur_tile.road;
+                        let cur_river_check = cur_tile.river_edges != [false; 6]
+                            && !source_is_water
+                            && terms.amphibious <= 0.0
+                            && !terms.ignores_river_movement_cost;
+                        let cur_is_ggb = cur_tile.wonder == Some(tables.golden_gate_bridge);
+                        let mut cur_embark_fac: Option<bool> = None;
+                        let fresh = cur_index == start_index && rem >= max_moves;
+                        let neighbors = self.map.neighbor_indices(cur_index);
+                        for &neighbor_index in neighbors.as_slice() {
+                            let index = neighbor_index as usize;
+                            let node = nodes[index];
+                            let seen = node.gen == cur_gen;
+                            let previous = if seen { node.score } else { UNSEEN };
+                            if previous >= rem {
+                                continue;
+                            }
+                            let dest_tile = &map_tiles[index];
+                            let min_cost = if cur_road > 0 && dest_tile.road > 0 {
+                                min_road
+                            } else {
+                                min_non_road
+                            };
+                            if min_cost > 0.0 {
+                                if (!fresh && rem < min_cost)
+                                    || (O::NEEDS_MOVEMENT_LEFT && rem <= min_cost)
+                                {
+                                    continue;
+                                }
+                                if seen && previous >= (rem - min_cost).max(0.0) {
+                                    continue;
+                                }
+                            }
+                            if !seen && !passable(cur_index, index, cur_tile, dest_tile) {
+                                continue;
+                            }
+                            let destination = position(dest_tile);
+                            let cost = self.price_step_for_flood(
+                                &terms,
+                                tables,
+                                source,
+                                cur_index,
+                                cur_road,
+                                cur_river_check,
+                                cur_is_ggb,
+                                &mut cur_embark_fac,
+                                destination,
+                                index,
+                                city_slots,
+                            );
+                            debug_assert!(cost >= min_cost);
+                            if (rem < cost && !fresh) || (O::NEEDS_MOVEMENT_LEFT && rem <= cost) {
+                                continue;
+                            }
+                            let paid = (rem - cost).max(0.0);
+                            if previous >= paid
+                                || (seen && !passable(cur_index, index, cur_tile, dest_tile))
+                            {
+                                continue;
+                            }
+                            let new_rem = match (fast_ordinary, destination.embarked) {
+                                (Some(ord_max), false) => paid.min(ord_max),
+                                _ => paid.min(allowance(destination)),
+                            };
+                            let mut new_zoc = if seen { node.zoc } else { 0 };
+                            let enters_zoc = if V::ZOC_EXHAUSTS_MOVEMENT && new_rem == 0.0 {
+                                false
+                            } else if new_zoc != 0 {
+                                debug_assert_eq!(
+                                    new_zoc == 2,
+                                    self.enters_enemy_zoc(&zoc, dest_tile.pos)
+                                );
+                                new_zoc == 2
+                            } else {
+                                let value = self.enters_enemy_zoc_index(&zoc, index);
+                                new_zoc = if value { 2 } else { 1 };
+                                if seen {
+                                    nodes[index].zoc = new_zoc;
+                                }
+                                value
+                            };
+                            let arrival = V::arrival(new_rem, enters_zoc);
+                            let score = arrival.remaining();
+                            debug_assert!(
+                                score <= paid && paid <= rem,
+                                "movement arrival at {:?} kept {score} with {paid} left \
+                             from {rem}: a step granted movement, which makes the \
+                             unimprovable-arrival skip above unsound",
+                                dest_tile.pos
+                            );
+                            if score > previous {
+                                if !seen {
+                                    s.movement_touched.push(index);
+                                    nodes[index] = MovementNode {
+                                        score,
+                                        expanded: UNSEEN,
+                                        gen: cur_gen,
+                                        zoc: new_zoc,
+                                    };
+                                } else {
+                                    nodes[index].score = score;
+                                }
+                                record_parent_index(index, cur_index);
+                                if score > 0.0 && !arrival.stopped() {
+                                    if MAX_FIRST {
+                                        s.movement_heap.push((score.to_bits(), index));
+                                    } else {
+                                        s.movement_frontier.push(index);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    output.reserve_reached(s.movement_touched.len());
+                    for &index in s.movement_touched.iter() {
+                        let value = if index == start_index {
+                            V::start(moves)
+                        } else {
+                            let node = nodes[index];
+                            V::arrival(node.score, node.zoc == 2)
+                        };
+                        output.push_reached_indexed(index, map_tiles[index].pos, value);
+                    }
+                    return;
+                }
+                let mut guard = self.route_scratch.borrow_mut();
+                let s = &mut *guard;
+                if s.movement_score.len() < tile_count {
+                    s.movement_score.resize(tile_count, UNSEEN);
+                    s.movement_expanded.resize(tile_count, UNSEEN);
+                    s.movement_zoc.resize(tile_count, None);
+                }
+                if !s.movement_touched.is_empty() {
+                    for &slot in s.movement_touched.iter() {
+                        s.movement_score[slot] = UNSEEN;
+                        s.movement_expanded[slot] = UNSEEN;
+                        s.movement_zoc[slot] = None;
+                    }
+                    s.movement_touched.clear();
+                }
+                if MAX_FIRST {
+                    s.movement_heap.clear();
                 } else {
-                    let mut guard = self.route_scratch.borrow_mut();
-                    let s = &mut *guard;
-                    run_movement(
-                        &mut s.movement_frontier,
-                        &mut s.movement_heap,
-                        &mut s.movement_touched,
-                        &mut s.movement_score,
-                        &mut s.movement_expanded,
-                        &mut s.movement_zoc,
-                    );
+                    s.movement_frontier.clear();
+                }
+                s.movement_score[start_index] = moves;
+                s.movement_touched.push(start_index);
+                if moves > 0.0 {
+                    if MAX_FIRST {
+                        s.movement_heap.push((moves.to_bits(), start_index));
+                    } else {
+                        s.movement_frontier.push(start_index);
+                    }
+                }
+                loop {
+                    let (cur_index, rem) = if MAX_FIRST {
+                        let Some((rem_bits, cur_index)) = s.movement_heap.pop() else {
+                            break;
+                        };
+                        let rem = f64::from_bits(rem_bits);
+                        if rem < s.movement_score[cur_index]
+                            || s.movement_expanded[cur_index] >= rem
+                        {
+                            continue;
+                        }
+                        (cur_index, rem)
+                    } else {
+                        let Some(cur_index) = s.movement_frontier.pop() else {
+                            break;
+                        };
+                        let rem = s.movement_score[cur_index];
+                        if s.movement_expanded[cur_index] >= rem {
+                            continue;
+                        }
+                        (cur_index, rem)
+                    };
+                    s.movement_expanded[cur_index] = rem;
+                    let cur_tile = &map_tiles[cur_index];
+                    let source = position(cur_tile);
+                    let source_is_water = tables.is_water(cur_tile);
+                    let cur_road = cur_tile.road;
+                    let cur_river_check = cur_tile.river_edges != [false; 6]
+                        && !source_is_water
+                        && terms.amphibious <= 0.0
+                        && !terms.ignores_river_movement_cost;
+                    let cur_is_ggb = cur_tile.wonder == Some(tables.golden_gate_bridge);
+                    let mut cur_embark_fac: Option<bool> = None;
+                    let fresh = cur_index == start_index && rem >= max_moves;
+                    let neighbors = self.map.neighbor_indices(cur_index);
+                    for &neighbor_index in neighbors.as_slice() {
+                        let index = neighbor_index as usize;
+                        let previous = s.movement_score[index];
+                        if previous >= rem {
+                            continue;
+                        }
+                        let dest_tile = &map_tiles[index];
+                        let min_cost = if cur_road > 0 && dest_tile.road > 0 {
+                            min_road
+                        } else {
+                            min_non_road
+                        };
+                        if min_cost > 0.0 {
+                            if (!fresh && rem < min_cost)
+                                || (O::NEEDS_MOVEMENT_LEFT && rem <= min_cost)
+                            {
+                                continue;
+                            }
+                            if previous != UNSEEN && previous >= (rem - min_cost).max(0.0) {
+                                continue;
+                            }
+                        }
+                        if previous == UNSEEN && !passable(cur_index, index, cur_tile, dest_tile) {
+                            continue;
+                        }
+                        let destination = position(dest_tile);
+                        let cost = self.price_step_for_flood(
+                            &terms,
+                            tables,
+                            source,
+                            cur_index,
+                            cur_road,
+                            cur_river_check,
+                            cur_is_ggb,
+                            &mut cur_embark_fac,
+                            destination,
+                            index,
+                            city_slots,
+                        );
+                        if (rem < cost && !fresh) || (O::NEEDS_MOVEMENT_LEFT && rem <= cost) {
+                            continue;
+                        }
+                        let paid = (rem - cost).max(0.0);
+                        if previous >= paid
+                            || (previous != UNSEEN
+                                && !passable(cur_index, index, cur_tile, dest_tile))
+                        {
+                            continue;
+                        }
+                        let new_rem = match (fast_ordinary, destination.embarked) {
+                            (Some(ord_max), false) => paid.min(ord_max),
+                            _ => paid.min(allowance(destination)),
+                        };
+                        let enters_zoc = if V::ZOC_EXHAUSTS_MOVEMENT && new_rem == 0.0 {
+                            false
+                        } else if let Some(cached) = s.movement_zoc[index] {
+                            cached
+                        } else {
+                            let value = self.enters_enemy_zoc_index(&zoc, index);
+                            s.movement_zoc[index] = Some(value);
+                            value
+                        };
+                        let arrival = V::arrival(new_rem, enters_zoc);
+                        let score = arrival.remaining();
+                        if score > previous {
+                            if previous == UNSEEN {
+                                s.movement_touched.push(index);
+                            }
+                            s.movement_score[index] = score;
+                            record_parent_index(index, cur_index);
+                            if score > 0.0 && !arrival.stopped() {
+                                if MAX_FIRST {
+                                    s.movement_heap.push((score.to_bits(), index));
+                                } else {
+                                    s.movement_frontier.push(index);
+                                }
+                            }
+                        }
+                    }
+                }
+                output.reserve_reached(s.movement_touched.len());
+                for &index in s.movement_touched.iter() {
+                    let value = if index == start_index {
+                        V::start(moves)
+                    } else {
+                        V::arrival(s.movement_score[index], s.movement_zoc[index] == Some(true))
+                    };
+                    output.push_reached_indexed(index, map_tiles[index].pos, value);
                 }
             });
         }
@@ -1645,9 +1881,6 @@ impl Game {
             } else {
                 scratch.movement_frontier.clear();
             }
-            let start_index = self.map.tiles.index_of(start).unwrap_or_else(|| {
-                panic!("movement flood started outside the world map at {start:?}")
-            });
             scratch.movement_score[start_index] = moves;
             scratch.movement_touched.push(start_index);
             if moves > 0.0 {
@@ -1657,7 +1890,6 @@ impl Game {
                     scratch.movement_frontier.push(start_index);
                 }
             }
-            let map_tiles = self.map.tiles.values().as_slice();
             loop {
                 let (cur_index, rem) = if MAX_FIRST {
                     let Some((rem_bits, cur_index)) = scratch.movement_heap.pop() else {
@@ -1688,6 +1920,13 @@ impl Game {
                 debug_assert!(rem > 0.0 && scratch.movement_zoc[cur_index] != Some(true));
                 let source = position(cur_tile);
                 let source_is_water = tables.is_water(cur_tile);
+                let cur_road = cur_tile.road;
+                let cur_river_check = cur_tile.river_edges != [false; 6]
+                    && !source_is_water
+                    && terms.amphibious <= 0.0
+                    && !terms.ignores_river_movement_cost;
+                let cur_is_ggb = cur_tile.wonder == Some(tables.golden_gate_bridge);
+                let mut cur_embark_fac: Option<bool> = None;
                 let fresh = cur_index == start_index && rem >= max_moves;
                 let neighbors = self.map.neighbor_indices(cur_index);
                 for &neighbor_index in neighbors.as_slice() {
@@ -1698,24 +1937,61 @@ impl Game {
                         continue;
                     }
                     let dest_tile = &map_tiles[index];
+                    let min_cost = if cur_road > 0 && dest_tile.road > 0 {
+                        min_road
+                    } else {
+                        min_non_road
+                    };
+                    if min_cost > 0.0 {
+                        if (!fresh && rem < min_cost) || (O::NEEDS_MOVEMENT_LEFT && rem <= min_cost)
+                        {
+                            continue;
+                        }
+                        if previous != UNSEEN && previous >= (rem - min_cost).max(0.0) {
+                            continue;
+                        }
+                    }
+                    if previous == UNSEEN && !passable(cur_index, index, cur_tile, dest_tile) {
+                        continue;
+                    }
                     let destination = position(dest_tile);
-                    let cost = self.price_step_with_tables(
-                        unit,
+                    let cost = self.price_step_for_flood(
                         &terms,
                         tables,
                         source,
-                        source_is_water,
+                        cur_index,
+                        cur_road,
+                        cur_river_check,
+                        cur_is_ggb,
+                        &mut cur_embark_fac,
                         destination,
+                        index,
+                        city_slots,
+                    );
+                    debug_assert!(
+                        cost >= min_cost,
+                        "step {:?} -> {:?} cost {cost} fell below lower bound {min_cost}",
+                        cur_tile.pos,
+                        dest_tile.pos
                     );
                     if (rem < cost && !fresh) || (O::NEEDS_MOVEMENT_LEFT && rem <= cost) {
                         continue;
                     }
                     let paid = (rem - cost).max(0.0);
-                    if previous >= paid || !passable(cur_index, index, cur_tile, dest_tile) {
+                    if previous >= paid
+                        || (previous != UNSEEN && !passable(cur_index, index, cur_tile, dest_tile))
+                    {
                         continue;
                     }
                     let n = dest_tile.pos;
-                    let new_rem = paid.min(allowance(destination));
+                    let new_rem = match (fast_ordinary, destination.embarked) {
+                        (Some(ord_max), false) => {
+                            let fast_val = paid.min(ord_max);
+                            debug_assert_eq!(fast_val, paid.min(allowance(destination)));
+                            fast_val
+                        }
+                        _ => paid.min(allowance(destination)),
+                    };
                     // Entry may be reconsidered from several neighbors, especially
                     // when ZOC zeroes an earlier arrival. Only the remaining
                     // movement depends on the route: this predicate reads the
@@ -2326,8 +2602,9 @@ impl Game {
         if let Some(stops) = self.kept_stops(uid, start, moves) {
             return stops;
         }
-        let best = self.flow(uid, start, moves);
-        self.keep_stops(uid, start, best)
+        let mut reached = IndexedReach(Vec::new());
+        self.flow_past_into(uid, start, moves, false, &mut reached);
+        self.keep_stops_indexed(uid, start, reached.0)
     }
 
     /// [`Self::reachable`], and the parents of the flood it ran to answer, for
@@ -2347,11 +2624,39 @@ impl Game {
         if let Some((stops, parents)) = self.kept_stops_and_parents(uid, start, moves) {
             return (stops, parents);
         }
-        let (parent, best) = self.flood_with_parents(uid, start, moves);
-        let stops = self.keep_stops(uid, start, best);
+        let (parent, reached) = self.flood_with_parents_indexed(uid, start, moves);
+        let stops = self.keep_stops_indexed(uid, start, reached);
         let parent = Arc::new(parent);
         self.keep_flood_parents(uid, Arc::clone(&parent));
         (stops, Some(parent))
+    }
+
+    /// The flood [`Self::reachable_with_parents`] runs, with its parents,
+    /// returning dense tile indices directly for `keep_stops_indexed`.
+    fn flood_with_parents_indexed(
+        &self,
+        uid: u32,
+        start: Pos,
+        moves: f64,
+    ) -> (FloodParents, Vec<(usize, Pos)>) {
+        let mut parent = FloodParents::default();
+        let mut reached = IndexedReach(Vec::new());
+        // `flow_past_into`'s guard and scope; a locked formation floods
+        // nothing, and `path_to_in` refuses it before reading any parent.
+        if !self.formation_movement_locked_by_zoc(uid) {
+            let _memo = self.movement_query_memo();
+            self.relax_movement_indexed_into::<f64, _, _, _>(
+                uid,
+                start,
+                moves,
+                self.neighbor_passer_indexed(uid, false),
+                |n, cur| {
+                    parent.insert(n, cur);
+                },
+                &mut reached,
+            );
+        }
+        (parent, reached.0)
     }
 
     /// The flood [`Self::reachable_with_parents`] runs, with its parents, in
@@ -2367,7 +2672,7 @@ impl Game {
         // `flow_past_into`'s guard and scope; a locked formation floods
         // nothing, and `path_to_in` refuses it before reading any parent.
         if !self.formation_movement_locked_by_zoc(uid) {
-            let _memo = self.query_memo();
+            let _memo = self.movement_query_memo();
             self.relax_movement_indexed_into::<f64, _, _, _>(
                 uid,
                 start,
@@ -2424,20 +2729,22 @@ impl Game {
         Some((stops, parents))
     }
 
-    /// [`Self::reachable`]'s answer from `flow`'s flood `best`, kept.
-    /// Computes both the flood's two-ring occupancy region and legal stop list
-    /// in a single tile-index pass over `best`.
-    fn keep_stops(&self, uid: u32, start: Pos, best: Vec<(Pos, f64)>) -> Vec<Pos> {
+    /// [`Self::reachable`]'s answer from an indexed flood `reached`, kept.
+    /// Consumes dense tile indices directly (avoiding per-tile `tiles.index_of`
+    /// lookups and 16-byte tuple sorts), computes both the two-ring occupancy
+    /// region and legal stop list in one pass, and sorts only `stops` ascending.
+    fn keep_stops_indexed(&self, uid: u32, start: Pos, reached: Vec<(usize, Pos)>) -> Vec<Pos> {
         let Some(u) = self.units.get(&uid) else {
             return Vec::new();
         };
-        let spec = &self.rules.units[u.kind];
+        let tables = movement::movement_tables(&self.rules);
+        let uflags = tables.unit_flags(u.kind);
         let war_mask = self.war_mask_for(u.owner);
         let has_gp_plots = !self.great_person_plots.is_empty();
         let tiles = &self.map.tiles;
         let tiles_slice = tiles.values().as_slice();
         let len = tiles_slice.len();
-        let mut stops = Vec::with_capacity(best.len());
+        let mut stops = Vec::with_capacity(reached.len());
         let (region, occupants) = FLOOD_REGION_SCRATCH.with(|cell| {
             let mut scratch = cell.borrow_mut();
             if scratch.seen_gen.len() < len {
@@ -2464,29 +2771,24 @@ impl Game {
             } else {
                 off_grid.push(start);
             }
-            for (position, _) in best {
-                if let Some(index) = tiles.index_of(position) {
-                    if seen_gen[index] != cur_gen {
-                        seen_gen[index] = cur_gen;
-                        touched.push(index as u32);
-                    }
-                    if position != start
-                        && self.can_stop_indexed_for(
-                            u,
-                            spec,
-                            war_mask,
-                            has_gp_plots,
-                            index,
-                            position,
-                        )
-                    {
-                        stops.push(position);
-                    }
-                } else {
-                    off_grid.push(position);
-                    if position != start && self.can_stop(uid, position) {
-                        stops.push(position);
-                    }
+            for (index, position) in reached {
+                if seen_gen[index] != cur_gen {
+                    seen_gen[index] = cur_gen;
+                    touched.push(index as u32);
+                }
+                if position != start
+                    && self.can_stop_indexed_with_tables(
+                        u,
+                        None,
+                        tables,
+                        uflags,
+                        war_mask,
+                        has_gp_plots,
+                        index,
+                        position,
+                    )
+                {
+                    stops.push(position);
                 }
             }
             let base_len = touched.len();
@@ -2536,6 +2838,17 @@ impl Game {
             }
             (region.into_boxed_slice(), occupants)
         });
+        if stops.len() <= 16 {
+            for i in 1..stops.len() {
+                let mut j = i;
+                while j > 0 && stops[j] < stops[j - 1] {
+                    stops.swap(j, j - 1);
+                    j -= 1;
+                }
+            }
+        } else {
+            stops.sort_unstable();
+        }
         let entry = self.kept_flood_with_occupants(uid, &stops, region, occupants);
         self.keep_flood(uid, KeptFloodKind::Stops, entry);
         stops
@@ -2962,35 +3275,13 @@ impl Game {
                 let has_sphere = self.map.sphere().is_some();
                 let cities_loc_stamp = self.cities.location_stamp();
                 let cities_len = self.cities.len();
-                let tls_hit = BOARD_ZONES_CACHE.with(|cell| {
-                    let mut cache = cell.borrow_mut();
-                    let pos = cache.iter().position(|b| {
-                        Arc::ptr_eq(&b.rules, &self.rules)
-                            && b.grid.matches(&self.map.tiles)
-                            && b.width == self.map.width
-                            && b.height == self.map.height
-                            && b.topology == self.map.topology
-                            && b.has_sphere == has_sphere
-                            && b.cities_loc_stamp == cities_loc_stamp
-                            && b.cities_len == cities_len
-                    })?;
-                    if pos > 0 {
-                        cache[..=pos].rotate_right(1);
-                    }
-                    cache[0].entries.iter().find_map(|(c, trav, zones)| {
-                        (*c == class).then(|| (Arc::clone(trav), Arc::clone(zones)))
-                    })
-                });
-                let (traversable, zones) = match tls_hit {
-                    Some(hit) => hit,
-                    None => {
-                        let trav_vec = self.routing_traversable(class);
-                        let zones = self.label_routing_zones_arc(&trav_vec);
-                        let traversable = Arc::new(trav_vec);
+                let can_cache_board = Arc::strong_count(&self.rules) > 1;
+                let tls_hit = can_cache_board
+                    .then(|| {
                         BOARD_ZONES_CACHE.with(|cell| {
                             let mut cache = cell.borrow_mut();
                             let pos = cache.iter().position(|b| {
-                                Arc::ptr_eq(&b.rules, &self.rules)
+                                b.matches_rules(&self.rules)
                                     && b.grid.matches(&self.map.tiles)
                                     && b.width == self.map.width
                                     && b.height == self.map.height
@@ -2998,40 +3289,74 @@ impl Game {
                                     && b.has_sphere == has_sphere
                                     && b.cities_loc_stamp == cities_loc_stamp
                                     && b.cities_len == cities_len
-                            });
-                            let board = if let Some(idx) = pos {
-                                if idx > 0 {
-                                    cache[..=idx].rotate_right(1);
-                                }
-                                &mut cache[0]
-                            } else {
-                                if cache.len() >= BOARD_ZONES_CACHE_CAP {
-                                    cache.pop();
-                                }
-                                cache.insert(
-                                    0,
-                                    BoardZonesCache {
-                                        rules: Arc::clone(&self.rules),
-                                        grid: self.map.tiles.weak_token(),
-                                        width: self.map.width,
-                                        height: self.map.height,
-                                        topology: self.map.topology,
-                                        has_sphere,
-                                        cities_loc_stamp,
-                                        cities_len,
-                                        entries: Vec::new(),
-                                    },
-                                );
-                                &mut cache[0]
-                            };
-                            if !board.entries.iter().any(|(c, _, _)| *c == class) {
-                                board.entries.push((
-                                    class,
-                                    Arc::clone(&traversable),
-                                    Arc::clone(&zones),
-                                ));
+                            })?;
+                            if pos > 0 {
+                                cache[..=pos].rotate_right(1);
                             }
+                            cache[0].entries.iter().find_map(|(c, trav, zones)| {
+                                (*c == class).then(|| (Arc::clone(trav), Arc::clone(zones)))
+                            })
+                        })
+                    })
+                    .flatten();
+                let (traversable, zones) = match tls_hit {
+                    Some(hit) => hit,
+                    None => {
+                        let (traversable, zones) = ROUTING_TRAV_SCRATCH.with(|cell| {
+                            let mut buf = cell.borrow_mut();
+                            let city_slots = self.city_by_pos.slots().as_slice();
+                            let tiles = self.map.tiles.values().as_slice();
+                            movement::movement_tables(&self.rules)
+                                .fill_traversable_slice_into(class, tiles, city_slots, &mut buf);
+                            self.label_routing_zones_pair(&buf)
                         });
+                        if can_cache_board {
+                            BOARD_ZONES_CACHE.with(|cell| {
+                                let mut cache = cell.borrow_mut();
+                                let pos = cache.iter().position(|b| {
+                                    b.matches_rules(&self.rules)
+                                        && b.grid.matches(&self.map.tiles)
+                                        && b.width == self.map.width
+                                        && b.height == self.map.height
+                                        && b.topology == self.map.topology
+                                        && b.has_sphere == has_sphere
+                                        && b.cities_loc_stamp == cities_loc_stamp
+                                        && b.cities_len == cities_len
+                                });
+                                let board = if let Some(idx) = pos {
+                                    if idx > 0 {
+                                        cache[..=idx].rotate_right(1);
+                                    }
+                                    &mut cache[0]
+                                } else {
+                                    if cache.len() >= BOARD_ZONES_CACHE_CAP {
+                                        cache.pop();
+                                    }
+                                    cache.insert(
+                                        0,
+                                        BoardZonesCache {
+                                            rules: Arc::downgrade(&self.rules),
+                                            grid: self.map.tiles.weak_token(),
+                                            width: self.map.width,
+                                            height: self.map.height,
+                                            topology: self.map.topology,
+                                            has_sphere,
+                                            cities_loc_stamp,
+                                            cities_len,
+                                            entries: Vec::new(),
+                                        },
+                                    );
+                                    &mut cache[0]
+                                };
+                                if !board.entries.iter().any(|(c, _, _)| *c == class) {
+                                    board.entries.push((
+                                        class,
+                                        Arc::clone(&traversable),
+                                        Arc::clone(&zones),
+                                    ));
+                                }
+                            });
+                        }
                         (traversable, zones)
                     }
                 };
@@ -3168,12 +3493,17 @@ impl Game {
     }
 
     /// Cached region labeling for dense maps with exact byte-for-byte
-    /// verification of both `traversable` and tile slot layout.
-    fn label_routing_zones_arc(&self, traversable: &[u8]) -> Arc<Vec<u32>> {
+    /// verification of both `traversable` and tile slot layout, returning both
+    /// shared `traversable` and `zones` arcs so `ZONE_CACHE` hits allocate zero
+    /// `Vec<u8>` buffers.
+    fn label_routing_zones_pair(&self, traversable: &[u8]) -> (Arc<Vec<u8>>, Arc<Vec<u32>>) {
         let len = self.map.tiles.len();
         let traversable = &traversable[..len];
         if !self.map.tiles.is_complete_dense() {
-            return Arc::new(self.label_routing_zones(traversable));
+            return (
+                Arc::new(traversable.to_vec()),
+                Arc::new(self.label_routing_zones(traversable)),
+            );
         }
         let slot_arc = self.map.tiles.slot_arc();
         let slot = slot_arc.as_slice();
@@ -3191,17 +3521,21 @@ impl Game {
                     && (Arc::ptr_eq(&e.slot, slot_arc) || e.slot.as_slice() == slot)
                     && e.traversable.as_slice() == traversable
             }) {
-                let zones = Arc::clone(&cache[pos].zones);
+                let hit = (
+                    Arc::clone(&cache[pos].traversable),
+                    Arc::clone(&cache[pos].zones),
+                );
                 if pos > 0 {
                     cache[..=pos].rotate_right(1);
                 }
-                return Some(zones);
+                return Some(hit);
             }
             None
         }) {
             return hit;
         }
         let zones = Arc::new(self.label_routing_zones(traversable));
+        let trav_arc = Arc::new(traversable.to_vec());
         ZONE_CACHE.with(|cell| {
             let mut cache = cell.borrow_mut();
             if cache.len() >= ZONE_CACHE_CAPACITY {
@@ -3211,13 +3545,17 @@ impl Game {
                 0,
                 CachedZoneEntry {
                     key,
-                    traversable: traversable.to_vec(),
+                    traversable: Arc::clone(&trav_arc),
                     slot: Arc::clone(slot_arc),
                     zones: Arc::clone(&zones),
                 },
             );
         });
-        zones
+        (trav_arc, zones)
+    }
+
+    fn label_routing_zones_arc(&self, traversable: &[u8]) -> Arc<Vec<u32>> {
+        self.label_routing_zones_pair(traversable).1
     }
 
     /// Connected regions over `traversable`: a breadth-first flood in map
@@ -3481,7 +3819,7 @@ impl Game {
         if self.formation_movement_locked_by_zoc(uid) {
             return;
         }
-        let _memo = self.query_memo();
+        let _memo = self.movement_query_memo();
         // `flow_past_into` never records parents and every consumer sorts or
         // unions the reached set, so Dijkstra max-remaining-movement order
         // produces identical scores while expanding each reached tile at most
