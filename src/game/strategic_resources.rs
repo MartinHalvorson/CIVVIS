@@ -154,8 +154,15 @@ impl Game {
         let mut governor_accumulation = 0.0;
         let mut building = 0.0;
         let map_tiles = self.map.tiles.values().as_slice();
+        let grid = &self.map.tiles;
+        let dense = grid.is_complete_dense();
+        let slots = grid.slot_slice();
+        let width = self.map.width;
+        let height = self.map.height;
         let industry = names.industry;
         let corporation = names.corporation;
+        let req_imp =
+            (!resource_spec.improvement.is_empty()).then(|| Name::new(&resource_spec.improvement));
         self.cities.with_ids_for_owner(pid, |cids| {
             for &cid in cids {
                 let c = &self.cities[&cid];
@@ -169,15 +176,24 @@ impl Game {
                 let mut city_connected = false;
                 let mut city_gov_accum: Option<f64> = None;
                 for &pos in &c.owned_tiles {
-                    let tile = match self.map.tiles.index_of(pos) {
-                        Some(index) => &map_tiles[index],
-                        None => &self.map.tiles[&pos],
+                    let tile = if dense {
+                        let (col, row) = crate::hex::axial_to_offset(pos.0, pos.1);
+                        if col >= 0 && col < width && row >= 0 && row < height {
+                            &map_tiles[slots[(row * width + col) as usize] as usize]
+                        } else {
+                            &grid[&pos]
+                        }
+                    } else {
+                        match grid.index_of(pos) {
+                            Some(index) => &map_tiles[index],
+                            None => &grid[&pos],
+                        }
                     };
                     if tile.resource != Some(resource) || tile.pillaged {
                         continue;
                     }
                     let imp_connects = tile.improvement.is_some_and(|improvement| {
-                        resource_spec.improvement == improvement.as_str()
+                        req_imp == Some(improvement)
                             || improvement == industry
                             || improvement == corporation
                             || self
@@ -205,13 +221,14 @@ impl Game {
             }
         });
         let extra = if improved > 0.0 {
-            match res {
-                "horses" | "iron" => self.policy_effect(pid, names.early_strategic_resource_rate),
-                "niter" | "coal" => {
-                    self.policy_effect(pid, names.industrial_strategic_resource_rate)
-                }
-                "oil" | "aluminum" => self.policy_effect(pid, names.modern_strategic_resource_rate),
-                _ => 0.0,
+            if resource == names.horses || resource == names.iron {
+                self.policy_effect(pid, names.early_strategic_resource_rate)
+            } else if resource == names.niter || resource == names.coal {
+                self.policy_effect(pid, names.industrial_strategic_resource_rate)
+            } else if resource == names.oil || resource == names.aluminum {
+                self.policy_effect(pid, names.modern_strategic_resource_rate)
+            } else {
+                0.0
             }
         } else {
             0.0
@@ -229,10 +246,16 @@ impl Game {
         // Gathering Storm sources do not all accumulate at one unit per turn:
         // Horses/Iron/Niter/Aluminum produce 2, while Coal/Oil/Uranium produce 3.
         // The three resource policies add one to each improved source.
-        let base = match res {
-            "horses" | "iron" | "niter" | "aluminum" => 2.0,
-            "coal" | "oil" | "uranium" => 3.0,
-            _ => 0.0,
+        let base = if resource == names.horses
+            || resource == names.iron
+            || resource == names.niter
+            || resource == names.aluminum
+        {
+            2.0
+        } else if resource == names.coal || resource == names.oil || resource == names.uranium {
+            3.0
+        } else {
+            0.0
         };
         let amani_minor = if base > 0.0 && has_governors {
             self.established_governor_city(pid, names.amani)
@@ -295,7 +318,7 @@ impl Game {
         } else {
             0.0
         };
-        let great_person = if res == "oil" && !player.counters.is_empty() {
+        let great_person = if resource == names.oil && !player.counters.is_empty() {
             player
                 .counters
                 .get("great_person:oil_per_turn")
@@ -329,22 +352,29 @@ impl Game {
     pub fn strategic_stockpile_capacity(&self, pid: usize) -> f64 {
         let english = self.players[pid].civ == "England";
         let mut capacity = 50.0;
-        for city in self.cities.values().filter(|city| city.owner == pid) {
-            capacity += self.city_building_effect(city, crate::name!("strategic_stockpile"));
-            if english {
-                // TRAIT_CIVILIZATION_INDUSTRIAL_REVOLUTION grants
-                // TRAIT_ADJUST_{LIGHTHOUSE,SHIPYARD,SEAPORT}_STOCKPILE_CAP.
-                for building in [
-                    crate::name!("lighthouse"),
-                    crate::name!("shipyard"),
-                    crate::name!("seaport"),
-                ] {
-                    if self.city_has_active_building_family(city, building) {
-                        capacity += 10.0;
+        let stockpile_eff = crate::name!("strategic_stockpile");
+        let eng_buildings = [
+            crate::name!("lighthouse"),
+            crate::name!("shipyard"),
+            crate::name!("seaport"),
+        ];
+        self.cities.with_ids_for_owner(pid, |cids| {
+            for &cid in cids {
+                let city = &self.cities[&cid];
+                if !city.buildings.is_empty() {
+                    capacity += self.city_building_effect(city, stockpile_eff);
+                    if english {
+                        // TRAIT_CIVILIZATION_INDUSTRIAL_REVOLUTION grants
+                        // TRAIT_ADJUST_{LIGHTHOUSE,SHIPYARD,SEAPORT}_STOCKPILE_CAP.
+                        for building in eng_buildings {
+                            if self.city_has_active_building_family(city, building) {
+                                capacity += 10.0;
+                            }
+                        }
                     }
                 }
             }
-        }
+        });
         self.game_speed.scale(capacity).floor()
     }
 
