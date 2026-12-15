@@ -12737,6 +12737,11 @@ pub struct AdvancedAi {
     /// crisis holds. See `advanced/upkeep_spares_the_amenity_repair.rs`.
     /// Opt-in.
     upkeep_spares_the_amenity_repair: bool,
+    /// `world-religion-condemns-the-faith-2`: coordinated World Congress option
+    /// B ballot targeting the leading rival religion, Favor-backed voting, and
+    /// active peacetime heretic hunting across all lanes. See
+    /// `advanced/world_religion_condemns_2.rs`. Opt-in.
+    world_religion_condemns_the_faith_2: bool,
     /// `wanted-deposit-outruns-the-near-job`: the work that opens a
     /// strategic deposit the army lacks keeps the untreated travel price on
     /// a Domination seat or at war with a major. See
@@ -14750,6 +14755,8 @@ mod worked_backlog_claim;
 /// `world-religion-condemns-the-faith`: see
 /// `advanced/world_religion_condemns.rs`.
 mod world_religion_condemns;
+/// `world-religion-condemns-the-faith-2`: see `advanced/world_religion_condemns_2.rs`.
+mod world_religion_condemns_2;
 
 /// Archery before Masonry, the capital's Slingers upgraded from held Gold,
 /// a second shooter trained or bought ahead of the next Settler, and the best
@@ -15462,6 +15469,7 @@ impl AdvancedAi {
             walls_down_stack_keeps_the_melee: false,
             threatened_war_holds_the_claims: false,
             war_upgrade_outranks_the_far_rocket: false,
+            world_religion_condemns_the_faith_2: false,
             ..Default::default()
         }
     }
