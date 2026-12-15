@@ -533,6 +533,33 @@ class DesktopAppsTests(unittest.TestCase):
         self.assertIn('channel === "wasm" || channel === "beta"', page)
         self.assertIn('document.title = "CIVVIS · Civ VI Simulator (Wasm)"', page)
 
+    def test_no_app_carries_the_engines_gzip_copy(self):
+        """`beta/publish.sh` writes the engine again in gzip for the site's
+        Worker to serve. `serve.py`, which serves an app, never reads it, so
+        an app is what it was before the copy existed: every other file of
+        the lane, the brotli copies and the bank's own gzip files included.
+        """
+        publish = (ROOT / "beta/publish.sh").read_text(encoding="utf-8")
+        self.assertIn(f'> "$out/{desktop.ENGINE_GZIP_COPY}"', publish)
+        packager = SCRIPT.read_text(encoding="utf-8")
+        self.assertEqual(packager.count("shutil.copytree(artifacts.wasm_site,"), 1)
+        self.assertIn("ignore=shutil.ignore_patterns(ENGINE_GZIP_COPY))", packager)
+        self.assertFalse(
+            desktop.ENGINE_GZIP_COPY in (ROOT / "beta/serve.py").read_text(encoding="utf-8"),
+            "serve.py reads the engine's gzip copy now, so an app needs it",
+        )
+        with tempfile.TemporaryDirectory() as made:
+            lane = pathlib.Path(made) / "site"
+            kept = ("civvis.wasm", "civvis.wasm.br", "index.html", "assets/app.js", "assets/app.js.br",
+                    "assets/openings/1.json.gz", "assets/openings/1.json.br", "test/notes.gz")
+            for name in kept + ("civvis.wasm.gz",):
+                (lane / name).parent.mkdir(parents=True, exist_ok=True)
+                (lane / name).write_bytes(name.encode())
+            copied = pathlib.Path(made) / "copied"
+            shutil.copytree(lane, copied, ignore=shutil.ignore_patterns(desktop.ENGINE_GZIP_COPY))
+            found = sorted(str(path.relative_to(copied)) for path in copied.rglob("*") if path.is_file())
+            self.assertEqual(found, sorted(kept))
+
     def test_viewer_lane_matches_the_publisher(self):
         """The packager must read the lane `beta/publish.sh` actually writes.
 

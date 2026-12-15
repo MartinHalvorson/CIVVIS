@@ -1113,6 +1113,20 @@ if command -v brotli >/dev/null; then
     esac
   done
 fi
+# The engine has a gzip copy as well, and it is the only file that does.
+# Cloudflare Pages takes no file over 25 MiB and the engine is on its way
+# there (the note at the bundle budget below has the pace). With this copy
+# beside the brotli one, `_worker.js` can answer every request for the engine
+# from a copy: brotli to a browser that reads it, which is all of them, gzip
+# to whatever does not. So a deployment need not hold the engine itself, and
+# the day it is too large to upload it can be left out. 5.9 MB on 2026-12-15
+# where the engine was 17.9 MB and its brotli copy 3.8 MB. `-n`: no name and
+# no time in it, so the same engine is the same copy.
+# --- the engine's gzip copy: tools/test_bundle_budget.py runs from here ---
+if command -v gzip >/dev/null; then
+  gzip -9 -n -c "$out/civvis.wasm" > "$out/civvis.wasm.gz"
+fi
+# --- the engine's gzip copy: to here ---
 
 # The Build size civvis.ai shows: what a browser downloads for the game page —
 # each file's brotli copy where there is one, the page at the quality the edge
@@ -1160,7 +1174,10 @@ wasm_bytes=$(wc -c < "$out/civvis.wasm" | tr -d ' ')
 # The engine's differences are not part of the bundle either: they are the
 # engine again, in the form a browser that holds an older one takes it, and
 # beta/engine_delta.mjs holds them to a budget of their own.
-bundle_bytes=$(find "$out" -path "$out/assets/engine-deltas" -prune -o -type f ! -name '*.br' -exec wc -c {} + | tail -1 | awk '{print $1}')
+# Nor is the engine's gzip copy, for the reason its brotli copy is not.
+# --- the bundle's weight: tools/test_bundle_budget.py runs from here ---
+bundle_bytes=$(find "$out" -path "$out/assets/engine-deltas" -prune -o -type f ! -name '*.br' ! -name 'civvis.wasm.gz' -exec wc -c {} + | tail -1 | awk '{print $1}')
+# --- the bundle's weight: to here ---
 # The largest single file of everything that is uploaded, whatever it is:
 # the budget below is held to the bundle, and this to Cloudflare's own limit.
 # --- the largest file: tools/test_bundle_budget.py runs from here ---
@@ -1219,6 +1236,9 @@ echo "published build $short -> $out"
 echo "  engine      $(printf "%'d" "$wasm_bytes") bytes"
 if [ -f "$out/civvis.wasm.br" ]; then
   echo "  over a wire $(printf "%'d" "$(wc -c < "$out/civvis.wasm.br" | tr -d ' ')") bytes brotli"
+  if [ -f "$out/civvis.wasm.gz" ]; then
+    echo "              $(printf "%'d" "$(wc -c < "$out/civvis.wasm.gz" | tr -d ' ')") bytes gzip, for what does not read brotli"
+  fi
 fi
 echo "  download    $(printf "%'d" "$download_bytes") bytes for the whole game page"
 echo "  bundle      $(printf "%'d" "$bundle_bytes") bytes on disk"
