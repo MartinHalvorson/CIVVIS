@@ -201,6 +201,10 @@ fn local_wave_needs_a_response_and_spares_an_existing_front() {
     g.units.get_mut(&guard).unwrap().hp = 10;
     assert!(!ai.faith_war_before_the_flip_opening(&mut g, 0));
     g.units.get_mut(&guard).unwrap().hp = 100;
+    g.units.get_mut(&guard).unwrap().moves_left = 0.0;
+    assert!(!ai.faith_war_before_the_flip_opening(&mut g, 0));
+    assert!(!g.is_at_war(0, 1));
+    g.units.get_mut(&guard).unwrap().moves_left = 2.0;
     g.at_war.extend([(0, 2), (2, 0)]);
     assert!(!ai.faith_war_before_the_flip_opening(&mut g, 0));
     g.at_war.clear();
@@ -247,4 +251,29 @@ fn early_intervention_requires_sustained_conversions() {
     c.atheist_pressure = 0.0;
     c.pressure.insert(FAITH.into(), 100.0);
     assert!(ai.faith_war_before_the_flip_opening(&mut g, 0));
+}
+
+#[test]
+fn three_spreaders_can_take_two_more_cities_before_the_world_alarm() {
+    let (mut g, mut ai, apostle, guard) = local_wave(Some(VictoryTarget::Culture));
+    Arc::make_mut(&mut g.observed_majority_religion).remove(&2);
+    let other = g.found_city_for(0, (4, 14), None);
+    for pos in [(9, 14), (14, 14), (19, 14)] {
+        g.found_city_for(0, pos, None);
+    }
+    let city = g.cities.get_mut(&other).unwrap();
+    city.atheist_pressure = 0.0;
+    city.pressure.insert(FAITH.into(), 100.0);
+    assert_eq!(g.player_city_ids(0).len(), 7);
+    assert!(!ai.faith_war_before_the_flip_opening(&mut g, 0));
+    let third = g.spawn_test_unit("apostle", 1, (6, 9));
+    let unit = g.units.get_mut(&third).unwrap();
+    unit.religion = Some(FAITH.into());
+    unit.charges = 3;
+    assert!(ai.faith_war_before_the_flip_opening(&mut g, 0));
+    // The preview verified a real condemnation without spending the move.
+    assert_eq!(g.units[&guard].pos, (5, 8));
+    assert!(g.units.contains_key(&apostle));
+    ai.plan_heretic_hunt(&mut g, 0, &BTreeSet::new());
+    assert!(!g.units.contains_key(&apostle) || !g.units.contains_key(&third));
 }

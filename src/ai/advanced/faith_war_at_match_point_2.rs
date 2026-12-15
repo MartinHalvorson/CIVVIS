@@ -20,7 +20,7 @@
 //!    spreaders within six tiles of our cities — without waiting for a city to
 //!    flip first when we are the last holdout. Earlier, defend a home
 //!    majority already under active conversion when a visible wave can
-//!    finish it and we have soldiers close enough to intervene.
+//!    finish it and a home soldier can condemn a spreader this turn.
 //! 2. **Universal heretic hunt and pursuit**: runs `plan_heretic_hunt` on every
 //!    lane (with a zero-allocation early exit when no condemnable spreader is
 //!    present), honours peacetime World Congress `world_religion` option B
@@ -232,7 +232,9 @@ impl AdvancedAi {
                 spreader_flip_threat(u.kind.as_str()).min(u.charges as usize)
             })
             .sum();
-        if leaning + threat < needed {
+        // Two visitors justify an early war only on the last flip. More
+        // distant danger needs a larger wave, counted from actual converts.
+        if converted + threat < needed || (converted + 1 < needed && wave.len() < 3) {
             return None;
         }
         Some((
@@ -246,25 +248,44 @@ impl AdvancedAi {
         ))
     }
 
-    /// Before global match point require a nearby defender and a quiet home.
-    fn can_intercept_wave(&self, g: &Game, pid: usize, spreaders: &[u32]) -> bool {
+    /// Only spend peace early for an immediate interception. Borders, terrain
+    /// and movement left can all invalidate a hunter's nominal range. Probe
+    /// the same move and condemnation as the hunt on a post-declaration board.
+    fn can_intercept_wave(
+        &self,
+        g: &Game,
+        pid: usize,
+        spreaders: &[u32],
+        opening: &Action,
+    ) -> bool {
         if !self.one_war_enemies(g, pid).is_empty()
             || Self::our_cities_falling(g, pid)
             || self.threatened_city(g, pid).is_some()
         {
             return false;
         }
-        g.player_unit_ids(pid).into_iter().any(|uid| {
-            let unit = &g.units[&uid];
-            let spec = &g.rules.units[unit.kind];
+        let mut board = g.speculative_clone();
+        if board.apply(pid, opening).is_err() {
+            return false;
+        }
+        board.player_unit_ids(pid).into_iter().any(|uid| {
+            let unit = &board.units[&uid];
+            let spec = &board.rules.units[unit.kind];
             spec.class == "military"
                 && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
                 && unit.hp >= V2_HOME_CONDEMNER_MIN_HP
+                && unit.moves_left > 0.0
+                && !unit.acted
                 && unit.linked_to.is_none()
-                && !g.is_embarked(unit)
-                && spreaders
-                    .iter()
-                    .any(|id| g.wdist(unit.pos, g.units[id].pos) <= spec.moves as i32 + 1)
+                && !board.is_embarked(unit)
+                && spreaders.iter().any(|id| {
+                    let Some(target) = board.units.get(id) else {
+                        return false;
+                    };
+                    board.wdist(unit.pos, target.pos) <= spec.moves.max(1.0) as i32
+                        && !self.preserve_competing_faith(&board, pid, target)
+                        && Self::hunt_actions(&board, pid, uid, *id, target.pos).is_some()
+                })
         })
     }
 
@@ -356,21 +377,20 @@ impl AdvancedAi {
                 if !wave.is_empty()
                     && self.faith_war_v2_veto_endangered(g, pid, faith, reading, &wave)
                 {
-                    candidates.push((true, reading, wave.len(), rival));
+                    candidates.push((true, reading, wave, rival));
                 }
             } else if let Some((reading, wave)) = self.local_conversion_wave(g, pid, rival, faith) {
-                if self.can_intercept_wave(g, pid, &wave) {
-                    candidates.push((false, reading, wave.len(), rival));
-                }
+                candidates.push((false, reading, wave, rival));
             }
         }
         candidates.sort_by_shared(|a, b| {
             b.0.cmp(&a.0)
                 .then(b.1.leaning.cmp(&a.1.leaning))
-                .then(b.2.cmp(&a.2))
+                .then(b.2.len().cmp(&a.2.len()))
                 .then(a.3.cmp(&b.3))
         });
-        for (global, reading, spreaders, rival) in candidates {
+        for (global, reading, wave, rival) in candidates {
+            let spreaders = wave.len();
             let danger = if global {
                 "stands at match point"
             } else {
@@ -380,6 +400,9 @@ impl AdvancedAi {
                 continue;
             }
             let Some(opening) = self.faith_war_opening(g, pid, rival) else {
+                if !global {
+                    continue;
+                }
                 let why = format!(
                     "faith-war-at-match-point-2: {}'s faith stands at {}% of {} majors with {} spreader(s) at our cities; denouncing to open Formal War",
                     g.players[rival].civ, reading.race, reading.majors, spreaders
@@ -389,6 +412,9 @@ impl AdvancedAi {
                 }
                 continue;
             };
+            if !global && !self.can_intercept_wave(g, pid, &wave, &opening) {
+                continue;
+            }
             if g.apply(pid, &opening).is_err() {
                 continue;
             }
