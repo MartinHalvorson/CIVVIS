@@ -1682,15 +1682,33 @@ function clampPanelDimension(value, min, max) {
 // that much wider than its share of the map, so the bar's room comes off the
 // map and the paths keep theirs.
 const TURN_GAUGE_COLUMN = 35;
+function setCssProp(style, name, value) {
+  if (style.getPropertyValue(name) !== value) style.setProperty(name, value);
+}
+let controlsDockBox = null;
+const controlsDockObserver = typeof ResizeObserver === "function"
+  ? new ResizeObserver(entries => {
+      const el = entries.at(-1).target;
+      if (el === controlsDockBox?.el) controlsDockBox.h = el.getBoundingClientRect().height;
+    })
+  : null;
+function controlsDockHeight() {
+  const el = document.getElementById("map-controls-dock");
+  if (!el) return 0;
+  if (!controlsDockObserver || controlsDockBox?.el !== el || !(controlsDockBox.h > 0)) {
+    controlsDockBox = {el, h: el.getBoundingClientRect().height};
+    controlsDockObserver?.disconnect();
+    controlsDockObserver?.observe(el, {box: "border-box"});
+  }
+  return controlsDockBox.h;
+}
 function syncResponsivePanelGeometry() {
   const {width, height} = mapAreaSize();
   const shortEdge = Math.max(1, Math.min(width, height));
   const edge = Math.round(clampPanelDimension(shortEdge * .014, 6, 16));
   const gap = Math.round(clampPanelDimension(shortEdge * .01, 5, 12));
   const compact = width <= 1100;
-  const measuredControlHeight = document.getElementById("map-controls-dock")
-    ?.getBoundingClientRect().height || 0;
-  const controlHeight = Math.max(46, Math.round(measuredControlHeight));
+  const controlHeight = Math.max(46, Math.round(controlsDockHeight()));
   const controlClearance = edge + controlHeight + gap;
   // The masthead's height belongs to the viewer: the only ceiling is the map
   // area itself, less its margins. The instruments below share whatever the
@@ -1765,21 +1783,16 @@ function syncResponsivePanelGeometry() {
   }
   const victoryWidth = Math.round(clampPanelDimension(width * .15, 156, 340)) + TURN_GAUGE_COLUMN;
   const style = area.style;
-  style.setProperty("--panel-edge", `${edge}px`);
-  style.setProperty("--panel-gap", `${gap}px`);
-  style.setProperty("--panel-control-height", `${controlHeight}px`);
-  style.setProperty("--panel-controls-clearance", `${controlClearance}px`);
-  style.setProperty("--player-hud-max-height", `${maxPlayerHeight}px`);
-  style.setProperty("--compact-victory-hud-height", `${compactVictoryHeight}px`);
-  style.setProperty("--compact-minimap-width", `${compactInstrumentWidth}px`);
-  style.setProperty("--compact-minimap-height", `${compactInstrumentHeight}px`);
-  style.setProperty("--victory-hud-width", `${victoryWidth}px`);
-  style.setProperty("--workspace-inline-inset", `${Math.round(clampPanelDimension(width * .03, 10, 48))}px`);
-  style.setProperty("--workspace-block-inset", `${Math.round(clampPanelDimension(height * .04, 10, 48))}px`);
-  style.setProperty("--workspace-wide-inline-inset", `${Math.round(clampPanelDimension(width * .06, 12, 96))}px`);
-  style.setProperty("--workspace-wide-block-inset", `${Math.round(clampPanelDimension(height * .05, 12, 56))}px`);
-  style.setProperty("--modal-padding", `${Math.round(clampPanelDimension(shortEdge * .02, 14, 22))}px`);
-  area.dataset.controlsLayout = controlsLayout;
+  setCssProp(style, "--panel-edge", `${edge}px`); setCssProp(style, "--panel-gap", `${gap}px`);
+  setCssProp(style, "--panel-control-height", `${controlHeight}px`); setCssProp(style, "--panel-controls-clearance", `${controlClearance}px`);
+  setCssProp(style, "--player-hud-max-height", `${maxPlayerHeight}px`); setCssProp(style, "--compact-victory-hud-height", `${compactVictoryHeight}px`);
+  setCssProp(style, "--compact-minimap-width", `${compactInstrumentWidth}px`); setCssProp(style, "--compact-minimap-height", `${compactInstrumentHeight}px`);
+  setCssProp(style, "--victory-hud-width", `${victoryWidth}px`); setCssProp(style, "--modal-padding", `${Math.round(clampPanelDimension(shortEdge * .02, 14, 22))}px`);
+  setCssProp(style, "--workspace-inline-inset", `${Math.round(clampPanelDimension(width * .03, 10, 48))}px`);
+  setCssProp(style, "--workspace-block-inset", `${Math.round(clampPanelDimension(height * .04, 10, 48))}px`);
+  setCssProp(style, "--workspace-wide-inline-inset", `${Math.round(clampPanelDimension(width * .06, 12, 96))}px`);
+  setCssProp(style, "--workspace-wide-block-inset", `${Math.round(clampPanelDimension(height * .05, 12, 56))}px`);
+  if (area.dataset.controlsLayout !== controlsLayout) area.dataset.controlsLayout = controlsLayout;
   responsivePanelGeometry = {
     edge, gap, compact,
     minimapWidth:compact ? compactInstrumentWidth
@@ -1872,13 +1885,11 @@ function syncMapViewport() {
   mapAreaInsets = insets;
   MAPW = viewWidth; MAPH = viewHeight;
   const style = area.style;
-  style.setProperty("--map-area-left", `${left}px`);
-  style.setProperty("--map-area-top", `${top}px`);
-  style.setProperty("--map-area-right", `${right}px`);
-  style.setProperty("--map-area-bottom", `${bottom}px`);
-  style.setProperty("--map-area-width", `${viewWidth}px`);
-  style.setProperty("--map-area-height", `${viewHeight}px`);
-  document.body.classList.toggle("map-area-inset", left > 0 || top > 0 || right > 0 || bottom > 0);
+  setCssProp(style, "--map-area-left", `${left}px`); setCssProp(style, "--map-area-top", `${top}px`);
+  setCssProp(style, "--map-area-right", `${right}px`); setCssProp(style, "--map-area-bottom", `${bottom}px`);
+  setCssProp(style, "--map-area-width", `${viewWidth}px`); setCssProp(style, "--map-area-height", `${viewHeight}px`);
+  const insetOn = left > 0 || top > 0 || right > 0 || bottom > 0;
+  if (document.body.classList.contains("map-area-inset") !== insetOn) document.body.classList.toggle("map-area-inset", insetOn);
   // The backing store belongs to the viewport rather than to the container
   // the viewport sits in, and its scale is settled here because the render
   // resolution is measured against the viewport height this call just
@@ -4042,8 +4053,8 @@ function syncDefaultMinimapGeometry() {
     }
     return;
   }
-  area.style.setProperty("--world-minimap-width", `${geometry.minimapWidth}px`);
-  area.style.setProperty("--minimap-height", `${geometry.minimapHeight}px`);
+  setCssProp(area.style, "--world-minimap-width", `${geometry.minimapWidth}px`);
+  setCssProp(area.style, "--minimap-height", `${geometry.minimapHeight}px`);
 }
 
 function hudWidgetMetrics(element) {
@@ -5689,20 +5700,22 @@ function automaticTurnPlateWidth() {
 function syncTurnPlateWidth() {
   const hud = document.getElementById("playerhud");
   if (!hud) return;
+  const maxWidth = turnPlateMaxWidth();
   const desired = turnPlateWidth ?? automaticTurnPlateWidth();
   const effective = Number.isFinite(desired)
-    ? Math.round(Math.max(TURN_PLATE_MIN_WIDTH, Math.min(turnPlateMaxWidth(), desired)))
+    ? Math.round(Math.max(TURN_PLATE_MIN_WIDTH, Math.min(maxWidth, desired)))
     : null;
-  if (effective === null) hud.style.removeProperty("--turn-plate-width");
-  else hud.style.setProperty("--turn-plate-width", `${effective}px`);
-  hud.classList.toggle("turn-plate-wide",
-    effective !== null && effective >= TURN_PLATE_SPLIT_WIDTH);
+  if (effective === null) { if (hud.style.getPropertyValue("--turn-plate-width")) hud.style.removeProperty("--turn-plate-width"); }
+  else setCssProp(hud.style, "--turn-plate-width", `${effective}px`);
+  const wide = effective !== null && effective >= TURN_PLATE_SPLIT_WIDTH;
+  if (hud.classList.contains("turn-plate-wide") !== wide) hud.classList.toggle("turn-plate-wide", wide);
   const seam = hud.querySelector("[data-turn-plate-seam]");
   if (seam) {
-    seam.setAttribute("aria-valuemin", `${TURN_PLATE_MIN_WIDTH}`);
-    seam.setAttribute("aria-valuemax", `${Math.round(turnPlateMaxWidth())}`);
-    seam.setAttribute("aria-valuenow",
-      `${effective ?? Math.round(hud.querySelector(".victory-turn")?.getBoundingClientRect().width || TURN_PLATE_MIN_WIDTH)}`);
+    const minStr = `${TURN_PLATE_MIN_WIDTH}`, maxStr = `${Math.round(maxWidth)}`;
+    const nowStr = `${effective ?? Math.round(hud.querySelector(".victory-turn")?.getBoundingClientRect().width || TURN_PLATE_MIN_WIDTH)}`;
+    if (seam.getAttribute("aria-valuemin") !== minStr) seam.setAttribute("aria-valuemin", minStr);
+    if (seam.getAttribute("aria-valuemax") !== maxStr) seam.setAttribute("aria-valuemax", maxStr);
+    if (seam.getAttribute("aria-valuenow") !== nowStr) seam.setAttribute("aria-valuenow", nowStr);
   }
 }
 
@@ -6565,17 +6578,18 @@ function syncBuildMarkerPosition() {
   if (!marker) return;
   const edge = responsivePanelGeometry.edge || 7;
   const areaRect = area.getBoundingClientRect();
-  marker.style.right = `${Math.max(7, Math.round(window.innerWidth - areaRect.right + edge))}px`;
-  marker.style.bottom = `${Math.max(5, Math.round(window.innerHeight - areaRect.bottom + edge))}px`;
-  marker.style.maxWidth = `${Math.max(120, Math.floor(areaRect.width - 2 * edge))}px`;
+  const right = `${Math.max(7, Math.round(window.innerWidth - areaRect.right + edge))}px`;
+  const bottom = `${Math.max(5, Math.round(window.innerHeight - areaRect.bottom + edge))}px`;
+  const maxWidth = `${Math.max(120, Math.floor(areaRect.width - 2 * edge))}px`;
+  if (marker.style.right !== right) marker.style.right = right;
+  if (marker.style.bottom !== bottom) marker.style.bottom = bottom;
+  if (marker.style.maxWidth !== maxWidth) marker.style.maxWidth = maxWidth;
   const standing = !marker.hidden && marker.getClientRects().length > 0 &&
     !document.body.classList.contains("civ6-frame");
   const height = standing ? Math.ceil(marker.getBoundingClientRect().height) : 0;
   const clearance = height ? `${height + (responsivePanelGeometry.gap || 6)}px` : "0px";
   if (area.style.getPropertyValue("--buildmark-clearance") === clearance) return;
   area.style.setProperty("--buildmark-clearance", clearance);
-  // The minimap's and the tracker's feet moved, and a fitted map stops at
-  // the chrome it sees.
   syncResponsivePanelGeometry();
   refitMapAreaToChrome();
 }
@@ -6590,48 +6604,41 @@ const BUILD_SIZE_MEANING = {
   WASM: "Uncompressed size of the game engine",
   native: "Size of the running game server",
 };
+let lastBuildMarkerKey = "";
 function updateBuildMarker(st = state) {
-  const marker = document.getElementById("buildmark");
-  const commitLink = document.getElementById("buildmark-commit");
-  const details = document.getElementById("buildmark-details");
-  const commit = st?.server_commit;
-  const commitTime = st?.server_commit_time;
-  const builtAt = st?.server_built_at;
-  const wasmBytes = Number(st?.server_wasm_bytes);
-  const artifactBytes = st?.server_artifact_bytes;
-  const artifactKind = st?.server_artifact_kind;
+  const marker = document.getElementById("buildmark"), commitLink = document.getElementById("buildmark-commit"), details = document.getElementById("buildmark-details");
+  const commit = st?.server_commit, commitTime = st?.server_commit_time, builtAt = st?.server_built_at;
+  const wasmBytes = Number(st?.server_wasm_bytes), artifactBytes = st?.server_artifact_bytes, artifactKind = st?.server_artifact_kind;
   const commitDate = typeof commitTime === "string" ? new Date(commitTime) : null;
   const buildDate = typeof builtAt === "string" ? new Date(builtAt) : null;
   if (!marker || !commitLink || !details ||
       typeof commit !== "string" || commit === "unknown" ||
       !commitDate || !Number.isFinite(commitDate.getTime()) ||
       !buildDate || !Number.isFinite(buildDate.getTime())) {
-    if (marker && !marker.hidden) {
-      marker.hidden = true;
-      syncBuildMarkerPosition();
-    }
+    if (marker && !marker.hidden) { marker.hidden = true; lastBuildMarkerKey = ""; syncBuildMarkerPosition(); }
     return;
   }
-  const shortCommit = commit.slice(0, 7);
+  const shortCommit = commit.slice(0, 7), artifactSize = formatBuildSize(artifactBytes);
+  const legacyWasm = Number.isSafeInteger(wasmBytes) && wasmBytes > 0;
+  const detailsText = ` · Commit is ${formatBuildAge(commitDate)} old · ` +
+    `Build is ${formatBuildAge(buildDate)} old` +
+    (!artifactSize && legacyWasm ? ` · WASM is ${formatBinarySize(wasmBytes)}` : "");
+  const renderKey = `${commit}|${commitTime}|${builtAt}|${detailsText}|${artifactSize}|${artifactKind || ""}|${legacyWasm ? wasmBytes : ""}`;
+  if (renderKey === lastBuildMarkerKey && !marker.hidden) return;
+  lastBuildMarkerKey = renderKey;
   commitLink.textContent = shortCommit;
   commitLink.href = `https://civvis.ai/github/commit/${encodeURIComponent(commit)}`;
   commitLink.setAttribute("aria-label", `View commit ${shortCommit} on GitHub`);
-  const artifactSize = formatBuildSize(artifactBytes);
-  const legacyWasm = Number.isSafeInteger(wasmBytes) && wasmBytes > 0;
-  details.textContent = ` · Commit is ${formatBuildAge(commitDate)} old · ` +
-    `Build is ${formatBuildAge(buildDate)} old` +
-    (!artifactSize && legacyWasm ? ` · WASM is ${formatBinarySize(wasmBytes)}` : "");
+  details.textContent = detailsText;
   if (artifactSize) {
-    const size = document.createElement("span");
-    size.id = "buildmark-size";
+    const size = document.createElement("span"); size.id = "buildmark-size";
     size.textContent = ` · Build ${artifactSize}`;
     size.title = BUILD_SIZE_MEANING[artifactKind] || "Size of this build";
     details.append(size);
   }
   const sizeLabel = artifactKind === "download" ? "Download (compressed)" : artifactKind || "Artifact";
   marker.title = `${commit}\nCommitted ${commitTime}\nBuilt ${builtAt}` +
-    (artifactSize
-      ? `\n${sizeLabel} ${Math.round(artifactBytes).toLocaleString()} bytes`
+    (artifactSize ? `\n${sizeLabel} ${Math.round(artifactBytes).toLocaleString()} bytes`
       : legacyWasm ? `\nWASM ${wasmBytes.toLocaleString()} bytes` : "");
   marker.hidden = false;
   syncBuildMarkerPosition();
@@ -8925,19 +8932,13 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
   updateBetweenGameCountdownControl(st);
   // An observation has arrived, so the seat is no longer a guess and the
   // human action bar may take its real state. See `html:not(.seat-known)`.
-  document.documentElement.classList.add("seat-known");
-  document.getElementById("humanfooter").style.display = SPEC ? "none" : "grid";
-  // Keep the same restart node through simulation and human games. Its label,
-  // glyph and emphasis change with the selected next world below.
-  document.getElementById("specbar").style.display = "block";
-  document.body.classList.toggle("watching-sim", SPEC);
-  document.getElementById("observer-settings").style.display = SPEC ? "block" : "none";
-  // AI strategy used to be withheld from the omniscient spectator
-  // because the panel could only ever speak for `state.me`, and above the
-  // world there is no single "me". It now names the civilization it is
-  // speaking for, so the one view that can read every plan is the last one
-  // that should hide it.
-  document.getElementById("strategysec").style.display = "block";
+  if (!document.documentElement.classList.contains("seat-known")) document.documentElement.classList.add("seat-known");
+  const setDisp = (id, v) => { const e = document.getElementById(id); if (e && e.style.display !== v) e.style.display = v; };
+  setDisp("humanfooter", SPEC ? "none" : "grid");
+  if (document.getElementById("specbar").style.display !== "block") document.getElementById("specbar").style.display = "block";
+  if (document.body.classList.contains("watching-sim") !== SPEC) document.body.classList.toggle("watching-sim", SPEC);
+  setDisp("observer-settings", SPEC ? "block" : "none");
+  if (document.getElementById("strategysec").style.display !== "block") document.getElementById("strategysec").style.display = "block";
   // Watching a battlefield, the deck drops the war and event logs — the only
   // war is the one on screen, and an arena writes no other history worth a
   // section — and the dossier restyles itself as AI Tactics. The class is the
@@ -28785,15 +28786,17 @@ const hudPatchKey = node => node.getAttribute?.("data-key") ?? null;
 // for names rather than attribute objects, and sweeps for something to take
 // off only a node that holds more than its markup names.
 function patchHudAttributes(live, fresh) {
-  const named = fresh.getAttributeNames();
-  for (const name of named) {
-    const value = fresh.getAttribute(name);
-    if (live.getAttribute(name) !== value) live.setAttribute(name, value);
+  const freshAttrs = fresh.attributes;
+  for (let i = 0; i < freshAttrs.length; i++) {
+    const attr = freshAttrs[i];
+    if (live.getAttribute(attr.name) !== attr.value) live.setAttribute(attr.name, attr.value);
   }
-  const held = live.getAttributeNames();
-  if (held.length === named.length) return;
-  for (const name of held)
+  const liveAttrs = live.attributes;
+  if (liveAttrs.length === freshAttrs.length) return;
+  for (let i = liveAttrs.length - 1; i >= 0; i--) {
+    const name = liveAttrs[i].name;
     if (!fresh.hasAttribute(name) && !HUD_PATCH_KEEPS.has(name)) live.removeAttribute(name);
+  }
 }
 
 function patchHudChildren(live, fresh) {
@@ -28872,6 +28875,8 @@ function drawPlayerHud() {
   const priorFocus = currentMapFocusWorld();
   // State updates are frequent in spectator mode. Preserve the standings' exact
   // reading position so the next simulation frame cannot snap them back.
+  const mapArea = document.getElementById("maparea");
+  const mapHeight = mapArea.clientHeight;
   const playerScroll = hud.querySelector(".diplomacy-ribbon")?.scrollTop || 0;
   const playerScrollLeft = hud.querySelector(".player-standings")?.scrollLeft || 0;
   const standingsExisted = Boolean(hud.querySelector(".player-standings"));
@@ -28880,7 +28885,8 @@ function drawPlayerHud() {
     victoryHudHtml = overview;
     patchHudMarkup(victoryHud, overview);
   }
-  victoryHud.classList.toggle("sim-stats-none", !simulationStats[simulationStatsMode()]?.games);
+  const noSimStats = !simulationStats[simulationStatsMode()]?.games;
+  if (victoryHud.classList.contains("sim-stats-none") !== noSimStats) victoryHud.classList.toggle("sim-stats-none", noSimStats);
   syncVictoryLeaderCapacity(victoryHud);
   const acting = SPEC ? state.current : 0;
   const highlightActing = highlightActingPlayerInHud();
@@ -28917,15 +28923,6 @@ function drawPlayerHud() {
     ? Math.max(0, Math.round(Number(openCityPlayer.cities) || 0) - openCities.length) : 0;
   const cityRows = openCityPlayer
     ? openCities.length + (!openCities.length || hiddenCities > 0 ? 1 : 0) : 0;
-  const mapArea = document.getElementById("maparea");
-  // The seats take their row each, up to six; the open list adds its rows to
-  // the masthead's height only as far as its own share of the map area
-  // allows, and the rest of the list scrolls in the ribbon.
-  // Its height is read once: the panels in it are absolutely positioned and
-  // nothing here can resize it, but `playerHudRowPitch` restyles the page, so
-  // a second read laid the page out again before the patch (~200 ms a turn
-  // on a 4 GB laptop, 2026-12-08); the patch's own read pays that layout.
-  const mapHeight = mapArea.clientHeight;
   const seatHeight = playerHudSeatHeight(majors.length, mapHeight);
   const cityRowsShown = Math.min(cityRows, Math.max(0, Math.floor(
     (mapHeight * PLAYER_HUD_CITY_LIST_MAP_SHARE - seatHeight) /
@@ -28936,13 +28933,7 @@ function drawPlayerHud() {
   seedOwnSeatLock(seats);
   const lockedKeys = lockedSeats();
   const liveSeatKey = liveSeatLockKey(seats);
-  // One line per row across the masthead — who this is and their twelve values
-  // side by side — so a row is only as tall as its medallion: 26px, plus the
-  // 2px gap under it. The two-seat floor and the turn count protect the turn
-  // counter; each civilization gets exactly one row up to the sixth, and the
-  // rest of the table scrolls. Both heights are asked again whenever one is
-  // picked, because the chrome they stand on is read off the drawn table.
-  const pickPlayerHudHeight = (height = mapArea.clientHeight) => mapArea.style.setProperty("--player-hud-height",
+  const pickPlayerHudHeight = (height = mapArea.clientHeight) => setCssProp(mapArea.style, "--player-hud-height",
     `${Math.max(Math.min(turnPlateNeed, Math.floor(height * PLAYER_HUD_DEFAULT_MAP_SHARE)),
       Math.min(playerHudContentHeight(rows),
         playerHudSeatHeight(majors.length, height) + cityRowsShown * playerHudRowPitch()))}px`);
@@ -33511,24 +33502,22 @@ function drawReasoning() {
   const civ = player === null ? null : (state?.players || [])[player];
   const newest = thoughts.length ? thoughts[0] : null;
   if (context) {
-    context.textContent = civ
-      ? `Logged by ${civ.civ}'s agent as it decides. Gold entries mark grand-strategy assessments.`
+    const nextCtx = civ ? `Logged by ${civ.civ}'s agent as it decides. Gold entries mark grand-strategy assessments.`
       : "Choose a civilization to inspect its plan and decision factors.";
+    if (context.textContent !== nextCtx) context.textContent = nextCtx;
   }
-  if (scope) scope.innerHTML = newest
-    ? strategyMetaHtml(`${thoughts.length}${hasMore ? "+" : ""} factors · Turn ${newest.turn}`, `T${newest.turn}`)
-    : (reasoningLog.thoughts.length ? strategyMetaHtml("no matching factors", "none") : "");
-  if (scope && newest) {
-    const onLatest = thoughts.filter(t => t.turn === newest.turn).length;
-    scope.title = `${thoughts.length}${hasMore ? "+" : ""} factors shown for ${civ?.civ || "this civilization"}; ` +
-      `${onLatest} of them are from turn ${newest.turn}`;
-  } else if (scope) {
-    scope.title = reasoningLog.thoughts.length
-      ? `${reasoningLog.thoughts.length} factors held, none matching this civilization and filter` : "";
+  if (scope) {
+    const nextScope = newest ? strategyMetaHtml(`${thoughts.length}${hasMore ? "+" : ""} factors · Turn ${newest.turn}`, `T${newest.turn}`)
+      : (reasoningLog.thoughts.length ? strategyMetaHtml("no matching factors", "none") : "");
+    if (scope._metaHtml !== nextScope) { scope._metaHtml = nextScope; scope.innerHTML = nextScope; }
+    const nextTitle = newest
+      ? `${thoughts.length}${hasMore ? "+" : ""} factors shown for ${civ?.civ || "this civilization"}; ${thoughts.filter(t => t.turn === newest.turn).length} of them are from turn ${newest.turn}`
+      : (reasoningLog.thoughts.length ? `${reasoningLog.thoughts.length} factors held, none matching this civilization and filter` : "");
+    if (scope.title !== nextTitle) scope.title = nextTitle;
   }
   if (more) {
-    more.hidden = !hasMore;
-    more.textContent = "Show earlier factors";
+    if (more.hidden !== !hasMore) more.hidden = !hasMore;
+    if (more.textContent !== "Show earlier factors") more.textContent = "Show earlier factors";
   }
   const signature = `${reasoningLog.cursor}|${player}|${reasonFilters.level}|${reasonFilters.topic}|` +
     `${reasonRenderLimit}|${thoughts.length}|${hasMore ? 1 : 0}|${reasoningLog.dropped}`;
@@ -33542,18 +33531,14 @@ function drawReasoning() {
         : "Decision factors are recorded for spectated games.")}</div>`;
     return;
   }
-  // Anchor on the newest row the same way the event log does, so a reader who
-  // has scrolled back into the history is not dragged to the top every turn.
   const keepViewport = el.scrollTop > 1;
-  const elTop = el.getBoundingClientRect().top;
-  const anchor = keepViewport
-    ? [...el.querySelectorAll("[data-thought-id]")]
-        .filter(item => item.getBoundingClientRect().bottom > elTop)
-        .map(item => ({
-          id: item.dataset.thoughtId,
-          offset: item.getBoundingClientRect().top - elTop,
-        }))[0]
-    : null;
+  let anchor = null;
+  if (keepViewport) {
+    const elTop = el.getBoundingClientRect().top;
+    anchor = [...el.querySelectorAll("[data-thought-id]")]
+      .filter(item => item.getBoundingClientRect().bottom > elTop)
+      .map(item => ({id: item.dataset.thoughtId, offset: item.getBoundingClientRect().top - elTop}))[0] || null;
+  }
   const truncated = reasoningLog.dropped || reasoningLog.truncatedTurns
     ? `<div class="reason-gap">Earlier decision factors have been discarded` +
       `${reasoningLog.truncatedTurns
@@ -33631,7 +33616,8 @@ function drawEvents() {
   const viewer = eventViewPlayer(state);
   const playerView = viewer !== null && viewer !== undefined;
   const player = playerView ? state.players[viewer] : null;
-  syncEventOptions();
+  const closed = inClosedSidebarSection(el);
+  if (!closed || eventFilters.player !== "all") syncEventOptions();
   // Strictly newest-first: important entries keep their gold styling in
   // place. Holding them at the top out of order left the head of the log
   // frozen whenever a burst of milestones arrived.
@@ -33639,28 +33625,24 @@ function drawEvents() {
   const events = held.filter(eventMatchesFilters);
   const narrowed = events.length !== held.length;
   const view = playerView ? `${player.civ} · player log` : "Spectator · combined summary";
-  // Which log this is stays the headline until a filter is doing something, at
-  // which point how much of the log is being hidden is the more urgent fact:
-  // a panel showing four entries out of sixty must say so somewhere.
   const nextScope = narrowed ? `${events.length} of ${held.length}` : view;
   if (scope.textContent !== nextScope) scope.textContent = nextScope;
   const nextTitle = narrowed
     ? `${view} — ${events.length} of ${held.length} entries match this filter` : view;
   if (scope.title !== nextTitle) scope.title = nextTitle;
-  // The count above sits on the section's own label, so it stays current.
   if (inClosedSidebarSection(el)) return;
   const signature = `${eventViewKey(state)}|${eventFilters.player}|${eventFilters.kind}|` +
     events.map(e => `${e.turn}:${e.icon}:${e.text}`).join("|");
   if (el.dataset.signature === signature) return;
-  const oldScrollHeight = el.scrollHeight;
   const keepViewport = el.scrollTop > 1;
-  const elTop = el.getBoundingClientRect().top;
-  const anchors = keepViewport ? [...el.querySelectorAll("[data-event-id]")]
-    .filter(item => item.getBoundingClientRect().bottom > elTop)
-    .map(item => ({
-      id: item.dataset.eventId,
-      offset: item.getBoundingClientRect().top - elTop,
-    })) : [];
+  let oldScrollHeight = 0, anchors = [];
+  if (keepViewport) {
+    oldScrollHeight = el.scrollHeight;
+    const elTop = el.getBoundingClientRect().top;
+    anchors = [...el.querySelectorAll("[data-event-id]")]
+      .filter(item => item.getBoundingClientRect().bottom > elTop)
+      .map(item => ({id: item.dataset.eventId, offset: item.getBoundingClientRect().top - elTop}));
+  }
   el.dataset.signature = signature;
   if (!events.length) {
     el.innerHTML = `<div class="empty-state">${held.length
@@ -34515,22 +34497,16 @@ function drawSide(force = true) {
   const priorScroll = scroller ? scroller.scrollTop : 0;
   const me = state.me;
   drawStrategyPanel();
-  const govs = legalFor("government");
-  const dedications = legalFor("choose_dedication");
-  const societies = legalFor("choose_secret_society");
-  const congressVotes = legalFor("congress_vote");
-  const aidActions = legalFor("send_aid");
-  const activeEmergencies = state.active_emergencies || [];
-  const levies = legalFor("levy_military");
-  const dealReplies = state.legal_actions.filter(a => a.type === "accept_deal" || a.type === "reject_deal");
   const gs = document.getElementById("govsec");
   const fullMapSpectator = SPEC && (state.view_player === null || state.view_player === undefined);
-  // A battlefield has no government, no Congress and no deals: the section
-  // is the empire's and an arena never shows it, whoever is watching.
+  const noGov = fullMapSpectator || watchingBattlefield();
+  const govs = noGov ? [] : legalFor("government"), dedications = noGov ? [] : legalFor("choose_dedication");
+  const societies = noGov ? [] : legalFor("choose_secret_society"), congressVotes = noGov ? [] : legalFor("congress_vote");
+  const aidActions = noGov ? [] : legalFor("send_aid"), activeEmergencies = noGov ? [] : (state.active_emergencies || []);
+  const levies = noGov ? [] : legalFor("levy_military");
+  const dealReplies = noGov ? [] : state.legal_actions.filter(a => a.type === "accept_deal" || a.type === "reject_deal");
   if (!fullMapSpectator && !watchingBattlefield() && (SPEC || govs.length || me.government || dedications.length || societies.length || congressVotes.length || aidActions.length || activeEmergencies.length || levies.length || dealReplies.length)) {
-    gs.style.display = "block";
-    // Anarchy is a government of sorts: no slots, no yields, and no second
-    // change until the waiting government takes power.
+    if (gs.style.display !== "block") gs.style.display = "block";
     const anarchy = me.anarchy_turns || 0;
     const current = anarchy
       ? `Anarchy — ${titleCase(me.pending_government || "")} in ${anarchy} turn${anarchy === 1 ? "" : "s"}`
@@ -34588,8 +34564,9 @@ function drawSide(force = true) {
       politics += `<div class="row"><span class="muted">Diplomatic proposals</span><b>${dealReplies.length / 2}</b></div>` +
         dealReplies.map(a => `<button class="${a.type === "accept_deal" ? "primary" : ""}" onclick='send(${JSON.stringify(a)})'>${a.type === "accept_deal" ? "Accept" : "Reject"} #${a.deal}</button>`).join("");
     }
-    document.getElementById("gov").innerHTML = politics;
-  } else gs.style.display = "none";
+    const govEl = document.getElementById("gov");
+    if (govEl._govHtml !== politics) { govEl._govHtml = politics; govEl.innerHTML = politics; }
+  } else if (gs.style.display !== "none") gs.style.display = "none";
   drawReasoning();
   drawWorldPolitics();
   drawWarLog();
