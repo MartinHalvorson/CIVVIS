@@ -865,92 +865,129 @@ impl BasicAi {
             });
         }
         let mut war = crate::ai::WarMemo::new(g, pid);
-        let mut out = AttackEnvelopes::with_capacity(store.len());
-        for unit in g.units.values() {
-            if unit.owner == pid || !war.at_war_with(unit.owner) {
-                continue;
-            }
-            let spec = &g.rules.units[unit.kind];
-            if spec.class != "military"
-                || !(spec.is_melee_capable() || spec.has_ranged_attack())
-                || !g.unit_detected_by(unit, pid)
-            {
-                continue;
-            }
-            // ★★ AN AIR UNIT IS KEPT BY ITS BASE, NOT BY ITS GROUND.
-            // `attack_reach` gives an air unit the disk of its attack range
-            // around `air_operation_origin` (its patrol tile, else its own),
-            // which a radius around the unit's tile cannot watch, so air
-            // units used to be recomputed on every ask, each a disk of its
-            // whole range, and then the strike reach's same disk again
-            // through `MovementReachCache`. The disk reads nothing but
-            // that tile, that range and the unit's kind, so an air envelope
-            // is kept exactly while those three stand (`EnemyEnvelope::air`).
-            let air = (spec.domain.as_deref() == Some("air")).then(|| {
-                (
-                    unit.kind.id(),
-                    g.air_operation_origin(unit.id),
-                    g.unit_attack_range(unit.id),
-                )
-            });
-            // Without a complete delta, recompute even a matching
-            // aircraft on its first read, just as on a cold board.
-            if let Some(entry) = delta
-                .as_ref()
-                .and_then(|_| store.get(&unit.id))
-                .filter(|entry| entry.air == air)
-            {
-                if Self::envelope_audit_enabled() {
-                    let fresh = EnvelopeReach::from_tiles(g.attack_reach(unit.id));
-                    if fresh != *entry.reach {
-                        Self::report_stale_envelope(g, unit, &entry.reach, &fresh);
-                    }
-                }
-                if !entry.reach.is_empty() {
-                    out.push((unit.id, std::sync::Arc::clone(&entry.reach)));
-                }
-                continue;
-            }
-            // ⚠ `attack_reach_from_flood` already returns these ascending
-            // and distinct; re-collecting them into a second set was
-            // building the same answer twice.
-            let cached = g.cached_attack_reach_from_flood(reach_key, unit.id);
-            let reach: std::sync::Arc<EnvelopeReach> =
-                std::sync::Arc::new(EnvelopeReach::from_shared_tiles(cached.shared_targets()));
-            {
-                // How far out a written tile can still reach this
-                // envelope; see `envelope_board_change`.
-                let flood = cached.flood();
-                let sight = (!flood.is_empty()).then(|| {
-                    let farthest = if let Some(width) = flat_cylinder_width {
-                        flood
-                            .iter()
-                            .map(|tile| crate::hex::wdistance(unit.pos, *tile, width))
-                            .max()
-                            .unwrap_or(0)
-                    } else {
-                        flood
-                            .iter()
-                            .map(|tile| g.wdist(unit.pos, *tile))
-                            .max()
-                            .unwrap_or(0)
-                    };
-                    (unit.pos, farthest + g.unit_attack_range(unit.id).max(1))
-                });
-                store.insert(
-                    unit.id,
-                    EnemyEnvelope {
-                        sight,
-                        air,
-                        reach: std::sync::Arc::clone(&reach),
-                        sensitive: Self::envelope_sensitive_tiles_fast(g, unit, cached.flood()),
-                    },
-                );
-            }
-            if !reach.is_empty() {
-                out.push((unit.id, reach));
-            }
+        const ENV_U_COMBAT: u8 = 1;
+        const ENV_U_AIR: u8 = 2;
+        struct EnvelopeUnitFlags {
+            rules: std::sync::Arc<crate::rules::Rules>,
+            flags: Vec<u8>,
         }
+        thread_local! {
+            static ENVELOPE_UNIT_FLAGS: std::cell::RefCell<Option<EnvelopeUnitFlags>> =
+                const { std::cell::RefCell::new(None) };
+        }
+        let mut out = AttackEnvelopes::with_capacity(store.len());
+        ENVELOPE_UNIT_FLAGS.with(|cell| {
+            let mut guard = cell.borrow_mut();
+            let table = match guard.as_mut() {
+                Some(existing) if std::sync::Arc::ptr_eq(&existing.rules, &g.rules) => existing,
+                _ => {
+                    let mut max_id = 0usize;
+                    for (name, _) in &g.rules.units {
+                        max_id = max_id.max(name.id() as usize);
+                    }
+                    let mut flags = vec![0u8; max_id + 1];
+                    for (name, spec) in &g.rules.units {
+                        let mut f = 0u8;
+                        if spec.class == "military"
+                            && (spec.is_melee_capable() || spec.has_ranged_attack())
+                        {
+                            f |= ENV_U_COMBAT;
+                        }
+                        if spec.domain.as_deref() == Some("air") {
+                            f |= ENV_U_AIR;
+                        }
+                        flags[name.id() as usize] = f;
+                    }
+                    guard.insert(EnvelopeUnitFlags {
+                        rules: std::sync::Arc::clone(&g.rules),
+                        flags,
+                    })
+                }
+            };
+            let uflags = table.flags.as_slice();
+            for unit in g.units.values() {
+                if unit.owner == pid || !war.at_war_with(unit.owner) {
+                    continue;
+                }
+                let f = uflags.get(unit.kind.id() as usize).copied().unwrap_or(0);
+                if (f & ENV_U_COMBAT) == 0 || !g.unit_detected_by(unit, pid) {
+                    continue;
+                }
+                // ★★ AN AIR UNIT IS KEPT BY ITS BASE, NOT BY ITS GROUND.
+                // `attack_reach` gives an air unit the disk of its attack range
+                // around `air_operation_origin` (its patrol tile, else its own),
+                // which a radius around the unit's tile cannot watch, so air
+                // units used to be recomputed on every ask, each a disk of its
+                // whole range, and then the strike reach's same disk again
+                // through `MovementReachCache`. The disk reads nothing but
+                // that tile, that range and the unit's kind, so an air envelope
+                // is kept exactly while those three stand (`EnemyEnvelope::air`).
+                let air = ((f & ENV_U_AIR) != 0).then(|| {
+                    (
+                        unit.kind.id(),
+                        g.air_operation_origin(unit.id),
+                        g.unit_attack_range(unit.id),
+                    )
+                });
+                // Without a complete delta, recompute even a matching
+                // aircraft on its first read, just as on a cold board.
+                if let Some(entry) = delta
+                    .as_ref()
+                    .and_then(|_| store.get(&unit.id))
+                    .filter(|entry| entry.air == air)
+                {
+                    if Self::envelope_audit_enabled() {
+                        let fresh = EnvelopeReach::from_tiles(g.attack_reach(unit.id));
+                        if fresh != *entry.reach {
+                            Self::report_stale_envelope(g, unit, &entry.reach, &fresh);
+                        }
+                    }
+                    if !entry.reach.is_empty() {
+                        out.push((unit.id, std::sync::Arc::clone(&entry.reach)));
+                    }
+                    continue;
+                }
+                // ⚠ `attack_reach_from_flood` already returns these ascending
+                // and distinct; re-collecting them into a second set was
+                // building the same answer twice.
+                let cached = g.cached_attack_reach_from_flood(reach_key, unit.id);
+                let reach: std::sync::Arc<EnvelopeReach> =
+                    std::sync::Arc::new(EnvelopeReach::from_shared_tiles(cached.shared_targets()));
+                {
+                    // How far out a written tile can still reach this
+                    // envelope; see `envelope_board_change`.
+                    let flood = cached.flood();
+                    let sight = (!flood.is_empty()).then(|| {
+                        let farthest = if let Some(width) = flat_cylinder_width {
+                            flood
+                                .iter()
+                                .map(|tile| crate::hex::wdistance(unit.pos, *tile, width))
+                                .max()
+                                .unwrap_or(0)
+                        } else {
+                            flood
+                                .iter()
+                                .map(|tile| g.wdist(unit.pos, *tile))
+                                .max()
+                                .unwrap_or(0)
+                        };
+                        (unit.pos, farthest + g.unit_attack_range(unit.id).max(1))
+                    });
+                    store.insert(
+                        unit.id,
+                        EnemyEnvelope {
+                            sight,
+                            air,
+                            reach: std::sync::Arc::clone(&reach),
+                            sensitive: Self::envelope_sensitive_tiles_fast(g, unit, cached.flood()),
+                        },
+                    );
+                }
+                if !reach.is_empty() {
+                    out.push((unit.id, reach));
+                }
+            }
+        });
         out
     }
 }
