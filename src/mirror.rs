@@ -2984,6 +2984,7 @@ const CITY_KEYS: &[&str] = &[
     "district_capacity",
     "wonders",
     "worked",
+    "swap_plots",
     "specialists",
     "great_works",
     "great_work_turns",
