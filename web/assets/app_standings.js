@@ -245,13 +245,118 @@ function showLiveStandings() {
 // (carved out of app.js with the four-row default, operator 2026-12-06; six
 // rows since 2026-12-13).
 
+// Assigning `el.textContent = sameString` replaces the child Text node and
+// fires MutationObserver (`responsiveTypeMutationObserver` on `#side`) even
+// when nothing changed. Guarding unchanged badge/title writes avoids needless
+// style/layout passes on every turn and paused poll across all browsers.
+function setTextIfChanged(el, text, title) {
+  if (!el) return;
+  if (el.textContent !== text) el.textContent = text;
+  if (title !== undefined && el.title !== title) el.title = title;
+}
+
+// Tabular numeric HUD figures of identical digit-shape ("89" -> "91",
+// "220" -> "229", "73" -> "74", "1/20" -> "2/20") keep the exact same width,
+// so characterData updates on them need not refit the whole masthead or
+// victory tracker (`responsiveTypeMutationObserver` in app.js). Record each
+// Text node's last fitted value in a WeakMap (seeded by `patchHudChildren`
+// before its first write) so the observer needs no `characterDataOldValue`.
+const TABULAR_HUD_SELECTOR = ".ribbon-stat b, .turn-count, .victory-entry, [data-live-time]";
+const TABULAR_HUD_NUMBER = /^[\s+\-\u2212]?\d[\d.,:/% ]*$/;
+const tabularHudLastValue = new WeakMap();
+function noteHudTextBeforeWrite(node) {
+  if (node && typeof node.nodeValue === "string" && !tabularHudLastValue.has(node)) {
+    tabularHudLastValue.set(node, node.nodeValue);
+  }
+}
+function hudNumericTickKeepsShape(record) {
+  if (record.type !== "characterData") return false;
+  const target = record.target;
+  const host = target?.parentElement;
+  if (!host?.closest?.(TABULAR_HUD_SELECTOR)) return false;
+  const next = target.nodeValue;
+  const prev = record.oldValue ?? tabularHudLastValue.get(target);
+  if (typeof next === "string") tabularHudLastValue.set(target, next);
+  if (typeof prev !== "string" || typeof next !== "string") return false;
+  if (next === prev) return true;
+  if (!TABULAR_HUD_NUMBER.test(prev) || !TABULAR_HUD_NUMBER.test(next)) return false;
+  return prev.replace(/\d/g, "0") === next.replace(/\d/g, "0");
+}
+
+// A paused poll that returns the exact same unchanged world snapshot owes no
+// DOM rebuild or map repaint: skipping it stops idle paused frames from
+// churning Blink Oilpan DOM nodes, forced layouts, and minimap redraws.
+function samePausedSnapshot(cur, next) {
+  if (!cur || !next || cur.paused !== true || next.paused !== true) return false;
+  if (cur.seed !== next.seed || cur.turn !== next.turn ||
+      stateFrameSequence(cur) !== stateFrameSequence(next)) return false;
+  if (cur.winner !== next.winner || cur.victory_type !== next.victory_type ||
+      cur.view_player !== next.view_player || cur.spectate !== next.spectate ||
+      cur.pace !== next.pace || cur.restart_in !== next.restart_in) return false;
+  if (Array.isArray(next.map?.tiles) || (next.map?.tiles_changed?.length || 0) > 0) return false;
+  if ((cur.players?.length || 0) !== (next.players?.length || 0) ||
+      (cur.cities?.length || 0) !== (next.cities?.length || 0) ||
+      (cur.units?.length || 0) !== (next.units?.length || 0) ||
+      (cur.events?.length || 0) !== (next.events?.length || 0)) return false;
+  return Boolean(paintedFrame && paintedFrame.seed === next.seed &&
+                 paintedFrame.turn === next.turn &&
+                 paintedFrame.sequence === stateFrameSequence(next));
+}
+
+let playerHudMetricsKey = null;
+let playerHudMetricsHud = null;
+let playerHudMetricsValues = null;
+let playerHudPitchKey = null;
+let playerHudPitchValue = null;
+const playerHudMetricsObserver = typeof ResizeObserver === "function"
+  ? new ResizeObserver(() => { playerHudMetricsKey = null; playerHudPitchKey = null; })
+  : null;
+function playerHudMetricsCacheKey(hud) {
+  if (!hud) return "";
+  const ribbon = hud.querySelector?.(".diplomacy-ribbon");
+  const plate = hud.querySelector?.(".victory-turn");
+  return [
+    hud.dataset?.typeSize || "",
+    hud.className || "",
+    hud.style?.getPropertyValue?.("--turn-plate-width") || "",
+    hud.style?.getPropertyValue?.("--hud-columns") || "",
+    ribbon?.style?.getPropertyValue?.("--hud-rows") || "",
+    plate ? 1 : 0,
+    ribbon ? 1 : 0,
+    typeof SPEC !== "undefined" && SPEC ? 1 : 0,
+    typeof livePause !== "undefined" && livePause?.available ? 1 : 0,
+  ].join("|");
+}
+function ensurePlayerHudMetricsCache(hud) {
+  if (hud !== playerHudMetricsHud) {
+    playerHudMetricsObserver?.disconnect();
+    playerHudMetricsHud = hud;
+    if (hud && playerHudMetricsObserver) {
+      try { playerHudMetricsObserver.observe(hud, {box: "border-box"}); } catch (_) {}
+    }
+    playerHudMetricsKey = null;
+    playerHudMetricsValues = null;
+    playerHudPitchKey = null;
+  }
+  const key = playerHudMetricsCacheKey(hud);
+  if (playerHudMetricsKey === key && playerHudMetricsValues) return playerHudMetricsValues;
+  playerHudMetricsKey = key;
+  playerHudMetricsValues = {plateNeed: null, chrome: null};
+  return playerHudMetricsValues;
+}
+
 function playerHudRowPitch() {
   const hud = document.getElementById("playerhud");
+  const key = hud ? `${hud.dataset?.typeSize || ""}|${hud.className || ""}` : "";
+  if (hud && hud === playerHudMetricsHud && playerHudPitchKey === key && playerHudPitchValue !== null)
+    return playerHudPitchValue;
   const style = hud ? getComputedStyle(hud) : null;
   const height = Number.parseFloat(style?.getPropertyValue("--hud-row-height"));
   const gap = Number.parseFloat(style?.getPropertyValue("--hud-row-gap"));
-  return (Number.isFinite(height) ? height : PLAYER_HUD_ROW_HEIGHT) +
+  const pitch = (Number.isFinite(height) ? height : PLAYER_HUD_ROW_HEIGHT) +
     (Number.isFinite(gap) ? gap : PLAYER_HUD_ROW_GAP);
+  if (hud && hud === playerHudMetricsHud) { playerHudPitchKey = key; playerHudPitchValue = pitch; }
+  return pitch;
 }
 
 // The height the seats take by default: a row each up to six, in whole rows
@@ -277,14 +382,17 @@ function playerHudContentHeight(rows) {
 // (operator 2026-12-06, above); it is covered until the box is pulled taller,
 // as Edge of Tomorrow's minimized masthead first did (operator 2026-11-26).
 // Read after each draw into `turnPlateNeed` (app.js). A folded box asks
-// for nothing.
+// for nothing. Cached across turns while the masthead's structure and box
+// stay unchanged so numeric updates do not force a synchronous layout.
 function measureTurnPlateNeed(hud) {
+  const cached = ensurePlayerHudMetricsCache(hud);
+  if (cached.plateNeed !== null) return cached.plateNeed;
   const plate = hud.querySelector(".victory-turn");
   const count = plate?.querySelector(".turn-count");
   const box = plate?.getBoundingClientRect();
-  if (!count || !box.height) return 0;
+  if (!count || !box.height) return cached.plateNeed = 0;
   // 8px: the plate's own bottom padding and border, under its turn count.
-  return Math.ceil(count.getBoundingClientRect().bottom - box.top + 8 +
+  return cached.plateNeed = Math.ceil(count.getBoundingClientRect().bottom - box.top + 8 +
     hud.getBoundingClientRect().height - box.height);
 }
 
@@ -292,9 +400,11 @@ function measureTurnPlateNeed(hud) {
 // height less the ribbon's, less the gap the last row leaves unused. Nothing
 // to read while the standings are folded away.
 function measurePlayerHudChrome(hud) {
+  const cached = ensurePlayerHudMetricsCache(hud);
+  if (cached.chrome !== null) return cached.chrome;
   const ribbon = hud.querySelector(".diplomacy-ribbon");
   if (!ribbon?.getClientRects().length) return playerHudChrome;
   const gap = Number.parseFloat(getComputedStyle(ribbon).rowGap);
-  return Math.round(hud.getBoundingClientRect().height - ribbon.getBoundingClientRect().height -
+  return cached.chrome = Math.round(hud.getBoundingClientRect().height - ribbon.getBoundingClientRect().height -
     (Number.isFinite(gap) ? gap : PLAYER_HUD_ROW_GAP));
 }

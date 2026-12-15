@@ -660,20 +660,20 @@ pub(super) fn worked_yield_tables(rules: &crate::rules::Rules) -> &WorkedYieldTa
         .get_or_init(|| WorkedYieldTables::build(rules))
 }
 
-/// Bitset marking every tile index adjacent to at least one feature with
-/// `adjacent_yields` (Natural Wonders) or a `nazca_line` improvement.
-/// Keyed by `(epoch, write_chain, tile_count, rules)` so clones share it
-/// without recomputing and any map or ruleset mutation invalidates it.
-pub(crate) struct AdjYieldNeighborMask {
-    epoch: u64,
-    write_chain: u64,
+/// Shared immutable bitset and sparse trigger indices backing
+/// [`AdjYieldNeighborMask`]. Keeping these behind an inner `Arc` lets
+/// incremental `writes_since` checks advance `(epoch, write_chain)` without
+/// scanning the whole map or cloning bitsets when a tile write did not toggle
+/// any `adjacent_yields` feature or `nazca_line` improvement.
+struct AdjYieldMaskData {
     tile_count: usize,
     rules: Arc<crate::rules::Rules>,
     has_any: bool,
     bits: Vec<u64>,
+    triggers: Vec<u32>,
 }
 
-impl AdjYieldNeighborMask {
+impl AdjYieldMaskData {
     #[inline]
     fn has(&self, index: usize) -> bool {
         self.has_any
@@ -681,6 +681,29 @@ impl AdjYieldNeighborMask {
                 .bits
                 .get(index >> 6)
                 .is_some_and(|word| (word & (1u64 << (index & 63))) != 0)
+    }
+
+    #[inline]
+    fn triggers(&self, index: usize) -> bool {
+        self.has_any && self.triggers.binary_search(&(index as u32)).is_ok()
+    }
+}
+
+/// Bitset marking every tile index adjacent to at least one feature with
+/// `adjacent_yields` (Natural Wonders) or a `nazca_line` improvement.
+/// Keyed by `(epoch, write_chain, tile_count, rules)` so clones share it
+/// without recomputing and unrelated tile writes advance it incrementally via
+/// `TileGrid::writes_since`.
+pub(crate) struct AdjYieldNeighborMask {
+    epoch: u64,
+    write_chain: u64,
+    data: Arc<AdjYieldMaskData>,
+}
+
+impl AdjYieldNeighborMask {
+    #[inline]
+    fn has(&self, index: usize) -> bool {
+        self.data.has(index)
     }
 }
 
@@ -1047,52 +1070,106 @@ impl Game {
         })
     }
 
+    #[inline]
+    fn tile_triggers_adj_yield(
+        tile: &crate::world::Tile,
+        tables: &WorkedYieldTables,
+        nazca_line: Name,
+    ) -> bool {
+        (tile.feature.is_some_and(|f| {
+            tables
+                .feature_has_adj
+                .get(f.id() as usize)
+                .copied()
+                .unwrap_or(false)
+        })) || tile.improvement == Some(nazca_line)
+    }
+
     fn adj_yield_neighbor_mask(&self, tables: &WorkedYieldTables) -> Arc<AdjYieldNeighborMask> {
         let epoch = self.map.tiles.epoch();
         let write_chain = self.map.tiles.write_chain();
         let tiles = self.map.tiles.values().as_slice();
         let tile_count = tiles.len();
-        if let Some(cached) = self.query_memo.adj_yield_neighbors.borrow().as_ref() {
-            if cached.epoch == epoch
-                && cached.write_chain == write_chain
-                && cached.tile_count == tile_count
-                && Arc::ptr_eq(&cached.rules, &self.rules)
-            {
-                return Arc::clone(cached);
-            }
-        }
         let nazca_line = CityYieldNames::get().nazca_line;
-        let word_count = tile_count.div_ceil(64);
-        let mut bits = vec![0u64; word_count];
-        let mut has_any = false;
-        for (idx, tile) in tiles.iter().enumerate() {
-            let triggers = tile.feature.is_some_and(|f| {
-                tables
-                    .feature_has_adj
-                    .get(f.id() as usize)
-                    .copied()
-                    .unwrap_or(false)
-            }) || tile.improvement == Some(nazca_line);
-            if triggers {
-                has_any = true;
-                for &nb in self.map.neighbor_indices(idx).as_slice() {
-                    let nb = nb as usize;
-                    if let Some(word) = bits.get_mut(nb >> 6) {
-                        *word |= 1u64 << (nb & 63);
+        let reused_data = {
+            let borrowed = self.query_memo.adj_yield_neighbors.borrow();
+            if let Some(cached) = borrowed.as_ref() {
+                if cached.data.tile_count == tile_count
+                    && Arc::ptr_eq(&cached.data.rules, &self.rules)
+                {
+                    if cached.epoch == epoch && cached.write_chain == write_chain {
+                        return Arc::clone(cached);
+                    }
+                    // When only a small set of tiles was written since `cached`,
+                    // inspect only those tiles; if none toggled `feature_has_adj`
+                    // or `nazca_line`, reuse the existing bitset without scanning
+                    // the whole map.
+                    if let Some(written) = self.map.tiles.writes_since(cached.write_chain) {
+                        let mut changed = false;
+                        for pos in written {
+                            if let Some(idx) = self.map.tiles.index_of(pos) {
+                                if Self::tile_triggers_adj_yield(&tiles[idx], tables, nazca_line)
+                                    != cached.data.triggers(idx)
+                                {
+                                    changed = true;
+                                    break;
+                                }
+                            }
+                        }
+                        if !changed {
+                            Some(Arc::clone(&cached.data))
+                        } else {
+                            None
+                        }
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                }
+            } else {
+                None
+            }
+        };
+        let data = match reused_data {
+            Some(data) => data,
+            None => {
+                let has_adj = tables.feature_has_adj.as_slice();
+                let mut bits: Vec<u64> = Vec::new();
+                let mut triggers: Vec<u32> = Vec::new();
+                let mut has_any = false;
+                for (idx, tile) in tiles.iter().enumerate() {
+                    let is_trigger = match tile.feature {
+                        Some(f) if has_adj.get(f.id() as usize).copied().unwrap_or(false) => true,
+                        _ => tile.improvement == Some(nazca_line),
+                    };
+                    if is_trigger {
+                        if !has_any {
+                            has_any = true;
+                            bits.resize(tile_count.div_ceil(64), 0);
+                        }
+                        triggers.push(idx as u32);
+                        for &nb in self.map.neighbor_indices(idx).as_slice() {
+                            let nb = nb as usize;
+                            if let Some(word) = bits.get_mut(nb >> 6) {
+                                *word |= 1u64 << (nb & 63);
+                            }
+                        }
                     }
                 }
+                Arc::new(AdjYieldMaskData {
+                    tile_count,
+                    rules: Arc::clone(&self.rules),
+                    has_any,
+                    bits,
+                    triggers,
+                })
             }
-        }
-        if !has_any {
-            bits.clear();
-        }
+        };
         let mask = Arc::new(AdjYieldNeighborMask {
             epoch,
             write_chain,
-            tile_count,
-            rules: Arc::clone(&self.rules),
-            has_any,
-            bits,
+            data,
         });
         *self.query_memo.adj_yield_neighbors.borrow_mut() = Some(Arc::clone(&mask));
         mask
@@ -5714,3 +5791,46 @@ mod tile_appeal_yield_tests;
 
 #[cfg(test)]
 mod builder_improvements_tests;
+
+#[cfg(test)]
+mod adj_yield_mask_tests {
+    use super::*;
+
+    #[test]
+    fn incremental_adj_yield_mask_tracks_unrelated_and_trigger_writes() {
+        let mut game = Game::new_full(2, 24, 16, 777, 250, 0, false);
+        let tables = worked_yield_tables(&game.rules);
+        let initial = game.adj_yield_neighbor_mask(tables);
+        let pos = game
+            .map
+            .tiles
+            .values()
+            .find(|t| !game.rules.is_water(t) && t.feature.is_none() && t.improvement.is_none())
+            .unwrap()
+            .pos;
+        let idx = game.map.tiles.index_of(pos).unwrap();
+        // Unrelated tile write (farm) reuses the underlying bitset Arc.
+        game.map.tiles.get_mut(&pos).unwrap().improvement = Some(crate::name!("farm"));
+        let after_farm = game.adj_yield_neighbor_mask(tables);
+        assert!(Arc::ptr_eq(&initial.data, &after_farm.data));
+
+        // Placing a nazca_line toggles trigger bit and marks neighbors.
+        game.map.tiles.get_mut(&pos).unwrap().improvement = Some(crate::name!("nazca_line"));
+        let after_nazca = game.adj_yield_neighbor_mask(tables);
+        assert!(!Arc::ptr_eq(&after_farm.data, &after_nazca.data));
+        assert!(after_nazca.data.triggers(idx));
+        for &nb in game.map.neighbor_indices(idx).as_slice() {
+            assert!(after_nazca.has(nb as usize));
+        }
+
+        // Removing nazca_line clears the trigger bit and agrees with fresh rebuild.
+        game.map.tiles.get_mut(&pos).unwrap().improvement = None;
+        let after_clear = game.adj_yield_neighbor_mask(tables);
+        assert!(!after_clear.data.triggers(idx));
+        *game.query_memo.adj_yield_neighbors.borrow_mut() = None;
+        let fresh = game.adj_yield_neighbor_mask(tables);
+        assert_eq!(after_clear.data.has_any, fresh.data.has_any);
+        assert_eq!(after_clear.data.bits, fresh.data.bits);
+        assert_eq!(after_clear.data.triggers, fresh.data.triggers);
+    }
+}
