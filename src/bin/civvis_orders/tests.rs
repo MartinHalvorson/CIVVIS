@@ -8885,6 +8885,53 @@ fn luxury_swaps_offer_a_spare_for_a_type_we_lack() {
 }
 
 #[test]
+fn luxury_refusals_change_preference_only_among_payable_asks() {
+    // The ordinary rotation and the cash buyer both start with seat 5.
+    let mut state = StateSnapshot {
+        turn: 94,
+        gold: 200,
+        gold_per_turn: Some(12.0),
+        cities: vec![StateCity {
+            amenities: 2.0,
+            amenities_needed: 4.0,
+            ..Default::default()
+        }],
+        luxury_counts: Some([("RESOURCE_MARBLE".to_string(), 2.0)].into_iter().collect()),
+        rivals: serde_json::from_value(serde_json::json!([
+            {"player":2,"gold":150,"tradeable_luxuries":["RESOURCE_SILK"]},
+            {"player":5,"gold":500,"tradeable_luxuries":["RESOURCE_AMBER"],"luxury_asks_unpriced":true}
+        ])).unwrap(),
+        ..Default::default()
+    };
+    let spares = [civvis::ai::BarterSpare {
+        resource: "RESOURCE_NITER".into(),
+        resource_id: "niter".into(),
+        amount: 10,
+        luxury: false,
+    }];
+    let picks = |state: &StateSnapshot| {
+        let mut gold = vec![];
+        let mut swap = vec![];
+        let mut strategic = vec![];
+        assert_eq!(append_luxury_buy_order(state, &mut gold), None);
+        assert_eq!(append_luxury_swap_order(state, &mut swap, None), None);
+        assert_eq!(
+            append_luxury_strategic_ask(state, &mut strategic, &spares, &|_, _, _| 0.0),
+            None
+        );
+        [gold, swap, strategic].map(|orders| orders[0].subject.unwrap())
+    };
+    assert_eq!(picks(&state), [2, 2, 2]);
+    state.rivals[0].luxury_asks_unpriced = true;
+    assert_eq!(picks(&state), [5, 5, 5]);
+    state.rivals[0].luxury_asks_unpriced = false;
+    state.rivals[0].our_tradeable_resources = Some(Default::default());
+    assert_eq!(picks(&state), [2, 5, 5]);
+    state.rivals[1].luxury_asks_unpriced = false;
+    assert_eq!(picks(&state), [5, 5, 5]);
+}
+
+#[test]
 fn luxury_payment_uses_our_column_for_each_partner() {
     // Turn 88: a newly imported Gypsum counted twice in stock. It could
     // not be offered with Marble, so the entire order died at barter_short.

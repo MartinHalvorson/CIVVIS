@@ -45,6 +45,62 @@ fn at(game: &Game, position: Pos) -> usize {
 }
 
 #[test]
+fn a_masked_grid_at_the_same_epoch_replaces_warm_routes_and_zones() {
+    let (mut game, center) = plains_game(64_101);
+    Arc::make_mut(&mut game.rules).enable_unknown_terrain();
+    let east = hex::canon((center.0 + 1, center.1), game.map.width);
+    let west = hex::canon((center.0 - 2, center.1), game.map.width);
+    let unit = game.spawn_unit("warrior", 0, west);
+    let goals = std::collections::HashSet::from([center, east]);
+    let mut masked = game.map.tiles.clone();
+    for pos in [center, east] {
+        game.map.tiles.get_mut(&pos).unwrap().road = 1;
+        let fog = masked.get_mut(&pos).unwrap();
+        fog.terrain = crate::name!("unknown");
+        fog.assumed_traversable = false;
+        fog.assumed_navigable = true;
+    }
+    assert_eq!(game.map.tiles.epoch(), masked.epoch());
+    assert_eq!(game.map.tiles.write_chain(), masked.write_chain());
+    assert!(game.route_step_to_any(unit, &goals).is_some());
+    let open = game.routing_zones(LAND);
+    assert_ne!(open[at(&game, center)], 0);
+    assert!(!game.routing.borrow().reverse_fields.is_empty());
+
+    // A player view starts with its source game's cached regions. Also
+    // exercise replacing the board in place with a live distance field.
+    let mut view = game.clone();
+    view.map.tiles = masked.clone();
+    game.map.tiles = masked;
+    for board in [&view, &game] {
+        assert_eq!(*board.routing_zones(LAND), board.build_routing_zones(LAND));
+        assert_eq!(board.routing_zones(LAND)[at(board, center)], 0);
+        assert_ne!(board.routing_zones(SEA)[at(board, center)], 0);
+        assert!(board.routing.borrow().reverse_fields.is_empty());
+        assert_eq!(board.route_step_to_any(unit, &goals), None);
+    }
+}
+
+#[test]
+fn probe_labels_stay_on_their_branch_even_after_matching_writes() {
+    let (mut parent, center) = plains_game(64_102);
+    let mut probe = parent.clone();
+    probe.map.tiles.get_mut(&center).unwrap().terrain = crate::name!("mountain");
+    parent.map.tiles.get_mut(&center).unwrap().road = 1;
+    assert_eq!(
+        parent.map.tiles.write_chain(),
+        probe.map.tiles.write_chain()
+    );
+    assert_eq!(probe.routing_zones(LAND)[at(&probe, center)], 0);
+    parent.adopt_routing_zones_of(&probe);
+    assert!(parent.routing.borrow().kept.iter().all(|k| k.class != LAND));
+    assert_eq!(
+        *parent.routing_zones(LAND),
+        parent.build_routing_zones(LAND)
+    );
+}
+
+#[test]
 fn kept_region_labels_answer_what_a_fresh_flood_does() {
     let (mut game, center) = plains_game(64_100);
     let first = game.routing_zones(LAND);

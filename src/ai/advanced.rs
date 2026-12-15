@@ -14083,6 +14083,7 @@ mod peacetime_deterrence_ceiling_3;
 /// `gene_screen --rival-pace` on its rival chairs; see
 /// `advanced/rival_pace.rs`.
 mod rival_pace;
+mod route_policy;
 mod theology_fights;
 
 /// `growth-to-settle`: while the opening is behind the pace and no city can
@@ -31346,6 +31347,9 @@ impl AdvancedAi {
         if let Some(review) = campus_review {
             self.finish_host_campus_review(g, pid, review);
         }
+        // Compare the route income against the actual outgoing deck,
+        // including any stronger Campus card that just earned its seat.
+        self.compare_route_income(g, pid);
         // `fresh-war-holds-the-home`: the majors at peace with us once our
         // own declarations are made. Exact no-op with the gene off.
         self.note_fresh_war_peace(g, pid);

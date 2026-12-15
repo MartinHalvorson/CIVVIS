@@ -2348,6 +2348,9 @@ pub struct QueryCache {
     city_state_names: std::cell::Cell<Option<u64>>,
     /// Epoch-validated copy of `city_state_names` for queries outside a memo.
     city_state_names_stable: std::cell::Cell<Option<(u64, u64)>>,
+    /// Last computed `(owner, war_mask)` within the active `QueryMemo` scope
+    /// (cleared when the outermost `QueryMemo` drops; immutable `&self` scope).
+    war_mask_last: std::cell::Cell<Option<(usize, u64)>>,
     /// Per-seat cached rules indices, tech/civic bitsets, and policy totals.
     player_fast: std::cell::RefCell<Vec<Option<PlayerFastEntry>>>,
     // Every Great Work slot the empire owns, and whether one more work of a
@@ -2990,6 +2993,7 @@ impl Drop for QueryMemo<'_> {
             *q.housed_works.borrow_mut() = None;
             *q.housed_pieces.borrow_mut() = None;
             q.city_state_names.set(None);
+            q.war_mask_last.set(None);
             *q.gw_slots.borrow_mut() = None;
             *q.gw_housing.borrow_mut() = None;
             *q.powered.borrow_mut() = None;
@@ -3239,7 +3243,7 @@ pub struct RoutingCache {
 /// whether a class can stand on a tile at all. The predicate reads the rules,
 /// the tile, and whether a city stands on it (`Game::city_at`), and nothing
 /// else. So the bits are kept by tile, and a later ask re-reads only the
-/// tiles the grid's write log names since (`TileGrid::writes_since`) and the
+/// tiles the grid's write log names since (`TileGrid::writes_since_state`) and the
 /// tiles whose city changed; when no bit moves, the labels are the same
 /// labels, and when one does, the flood runs again over the kept bits. When
 /// the log cannot say, or the rules are another set, the map is read afresh.
@@ -3247,8 +3251,8 @@ pub struct RoutingCache {
 struct KeptZones {
     class: TraversalClass,
     rules: Arc<Rules>,
-    /// The grid's write chain the bits describe.
-    chain: u64,
+    /// The exact grid state the bits describe, including which branch wrote.
+    state_id: u64,
     /// `CityIndex` slots the bits were read under. Holding the `Arc` keeps
     /// any later city write from reusing it in place (`Arc::make_mut`
     /// copies a shared vector), so the same pointer is the same cities.
@@ -3270,9 +3274,9 @@ impl Clone for RoutingCache {
             paths: Vec::new(),
             reverse_fields: Vec::new(),
             city_owner_key: None,
-            // Exact on a branch by construction: each entry names the write
-            // chain and city slots it was read under, and the branch's grid
-            // shares the history up to that chain.
+            // Exact on a branch by construction: each entry names the grid
+            // state and city slots it was read under. A replacement grid
+            // has to prove it descends from that state before reuse.
             kept: self.kept.clone(),
         }
     }
@@ -3450,6 +3454,8 @@ struct ZocTest<'a> {
     /// Its linked peer, when this unit leads the pair and the peer does not
     /// ignore zone of control.
     peer: Option<ZocMover<'a>>,
+    tables: &'a zone_of_control::ZocTables,
+    names: &'static zone_of_control::ZocNames,
 }
 
 /// Once exemptions are settled, only the owner and the faith of a
@@ -3458,6 +3464,8 @@ struct ZocTest<'a> {
 struct ZocMover<'a> {
     owner: usize,
     religion: Option<&'a str>,
+    war_mask: Option<u64>,
+    enemy_has_cities: bool,
 }
 
 #[derive(Default)]
@@ -4934,6 +4942,10 @@ mod city_roster {
         /// bit `pid`; any `pid >= 63` sets bit `63`). Invalidated alongside
         /// every mutable roster access so wonderless seats skip all-city scans.
         wonder_owners: std::cell::Cell<Option<u64>>,
+        /// Bitmask of owners currently holding at least one city (`pid < 63` in
+        /// bit `pid`; any `pid >= 63` sets bit `63`). Cleared on every mutable
+        /// roster access so peacetime ZOC skips adjacent city & district reads.
+        city_owners: std::cell::Cell<Option<u64>>,
         /// Per-owner ascending city-id lists, cleared alongside `invalidate()`.
         ids_by_owner: std::cell::RefCell<Option<Arc<Vec<Vec<u32>>>>>,
         /// Per-owner Palace city id (the owner's original capital if still
@@ -4959,6 +4971,7 @@ mod city_roster {
             *self.memory.get_mut() = None;
             *self.locations.get_mut() = None;
             *self.wonder_owners.get_mut() = None;
+            *self.city_owners.get_mut() = None;
             *self.ids_by_owner.get_mut() = None;
             *self.palace_by_owner.get_mut() = None;
             *self.owner_by_id.get_mut() = None;
@@ -5121,6 +5134,22 @@ mod city_roster {
             };
             let bit = if pid < 63 { pid } else { 63 };
             (mask & (1u64 << bit)) != 0
+        }
+
+        /// Bitmask of owners currently holding at least one city (`pid < 63` in
+        /// bit `pid`; any `pid >= 63` sets bit `63`), cached until roster mutation.
+        #[inline]
+        pub(super) fn owners_mask(&self) -> u64 {
+            if let Some(mask) = self.city_owners.get() {
+                return mask;
+            }
+            let mut mask = 0u64;
+            for city in self.map.values() {
+                let bit = if city.owner < 63 { city.owner } else { 63 };
+                mask |= 1u64 << bit;
+            }
+            self.city_owners.set(Some(mask));
+            mask
         }
 
         #[inline]
@@ -5292,6 +5321,7 @@ mod city_roster {
                 memory: std::cell::Cell::new(self.memory.get()),
                 locations: std::cell::Cell::new(self.locations.get()),
                 wonder_owners: std::cell::Cell::new(self.wonder_owners.get()),
+                city_owners: std::cell::Cell::new(self.city_owners.get()),
                 ids_by_owner: std::cell::RefCell::new(self.ids_by_owner.borrow().clone()),
                 palace_by_owner: std::cell::RefCell::new(self.palace_by_owner.borrow().clone()),
                 owner_by_id: std::cell::RefCell::new(self.owner_by_id.borrow().clone()),
@@ -5330,6 +5360,7 @@ mod city_roster {
                 memory: std::cell::Cell::new(None),
                 locations: std::cell::Cell::new(None),
                 wonder_owners: std::cell::Cell::new(None),
+                city_owners: std::cell::Cell::new(None),
                 ids_by_owner: std::cell::RefCell::new(None),
                 palace_by_owner: std::cell::RefCell::new(None),
                 owner_by_id: std::cell::RefCell::new(None),
@@ -12482,13 +12513,14 @@ impl Game {
             ai_yield_rung: Option<String>,
             yield_pct: Yields,
         }
+        const HANDICAP_YIELD_SLOTS: usize = 4;
         thread_local! {
-            static HANDICAP_YIELD_CACHE: std::cell::RefCell<Option<HandicapYieldCache>> =
-                const { std::cell::RefCell::new(None) };
+            static HANDICAP_YIELD_CACHE: std::cell::RefCell<[Option<HandicapYieldCache>; HANDICAP_YIELD_SLOTS]> =
+                const { std::cell::RefCell::new([None, None, None, None]) };
         }
         let mut pct = HANDICAP_YIELD_CACHE.with(|cell| {
-            let mut guard = cell.borrow_mut();
-            if let Some(cached) = guard.as_ref() {
+            let mut slots = cell.borrow_mut();
+            if let Some(cached) = slots[0].as_ref() {
                 if Arc::ptr_eq(&cached.rules, &self.rules)
                     && cached.difficulty == self.difficulty
                     && cached.ai_yield_rung == self.ai_yield_rung
@@ -12496,8 +12528,21 @@ impl Game {
                     return cached.yield_pct;
                 }
             }
+            for i in 1..HANDICAP_YIELD_SLOTS {
+                if let Some(cached) = slots[i].as_ref() {
+                    if Arc::ptr_eq(&cached.rules, &self.rules)
+                        && cached.difficulty == self.difficulty
+                        && cached.ai_yield_rung == self.ai_yield_rung
+                    {
+                        let yield_pct = cached.yield_pct;
+                        slots[..=i].rotate_right(1);
+                        return yield_pct;
+                    }
+                }
+            }
             let yield_pct = self.handicap_yield_spec().ai_yield_pct;
-            *guard = Some(HandicapYieldCache {
+            slots.rotate_right(1);
+            slots[0] = Some(HandicapYieldCache {
                 rules: Arc::clone(&self.rules),
                 difficulty: self.difficulty.clone(),
                 ai_yield_rung: self.ai_yield_rung.clone(),
@@ -13125,8 +13170,46 @@ impl Game {
             .unwrap_or_default()
     }
 
+    /// Bitmask of players `0..players.len()` currently at war with `owner`
+    /// (when `players.len() <= 64`), cached for the active `QueryMemo` scope so
+    /// repeated ZOC and combat checks share one single-cycle lookup.
+    #[inline]
+    pub(super) fn war_mask_cached(&self, owner: usize) -> Option<u64> {
+        let n = self.players.len();
+        if n > 64 || owner >= n {
+            return None;
+        }
+        if let Some((cached, mask)) = self.query_memo.war_mask_last.get() {
+            if cached == owner {
+                return Some(mask);
+            }
+        }
+        let mask = self.war_mask_for(owner)?;
+        if self.query_memo.yields.borrow().is_some() {
+            self.query_memo.war_mask_last.set(Some((owner, mask)));
+        }
+        Some(mask)
+    }
+
     #[inline]
     pub fn is_at_war(&self, a: usize, b: usize) -> bool {
+        if a == b {
+            return false;
+        }
+        if let Some((cached, mask)) = self.query_memo.war_mask_last.get() {
+            let n = self.players.len();
+            if cached == a && b < n {
+                return (mask & (1u64 << b)) != 0;
+            }
+            if cached == b && a < n {
+                return (mask & (1u64 << a)) != 0;
+            }
+        }
+        self.is_at_war_uncached(a, b)
+    }
+
+    #[inline]
+    fn is_at_war_uncached(&self, a: usize, b: usize) -> bool {
         if a == b {
             return false;
         }

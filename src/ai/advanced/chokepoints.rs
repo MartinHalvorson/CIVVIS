@@ -374,7 +374,7 @@ pub(super) struct NarrowsAtlas {
     has_sphere: bool,
     last_write_chain: u64,
     ground_write_chain: u64,
-    ground: Option<crate::world::TileGrid>,
+    ground: Option<crate::world::TileGridWeak>,
     explored: crate::explored_set::ExploredSet,
     tile_flags: Vec<u8>,
     tiles: Vec<Option<CachedNarrows>>,
@@ -550,7 +550,7 @@ impl NarrowsAtlas {
             self.turn = Some(g.turn);
             self.last_write_chain = wc;
             self.ground_write_chain = wc;
-            self.ground = Some(g.map.tiles.clone());
+            self.ground = Some(g.map.tiles.weak_token());
             return;
         }
         self.start(g, pid, pass_tbl);
@@ -571,7 +571,7 @@ impl NarrowsAtlas {
         let wc = g.map.tiles.write_chain();
         self.last_write_chain = wc;
         self.ground_write_chain = wc;
-        self.ground = Some(g.map.tiles.clone());
+        self.ground = Some(g.map.tiles.weak_token());
         self.explored = cur_explored.clone();
         self.tile_flags.clear();
         self.tile_flags.reserve(tile_count);
@@ -605,7 +605,7 @@ impl NarrowsAtlas {
         if self
             .ground
             .as_ref()
-            .is_some_and(|ground| g.map.tiles.shares_tiles_with(ground))
+            .is_some_and(|ground| ground.matches(&g.map.tiles))
         {
             return;
         }
@@ -622,7 +622,7 @@ impl NarrowsAtlas {
                 }
             }
             self.ground_write_chain = cur_wc;
-            self.ground = Some(g.map.tiles.clone());
+            self.ground = Some(g.map.tiles.weak_token());
             return;
         }
         if let Some(written) = g.map.tiles.writes_since(self.ground_write_chain) {
@@ -713,7 +713,7 @@ impl NarrowsAtlas {
             }
         }
         self.ground_write_chain = cur_wc;
-        self.ground = Some(g.map.tiles.clone());
+        self.ground = Some(g.map.tiles.weak_token());
     }
 
     #[inline]
