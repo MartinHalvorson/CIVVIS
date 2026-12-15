@@ -8029,6 +8029,13 @@ pub const GENES: &[Gene] = &[
     // session before it lands, make twenty. See
     // `advanced/statue_claim_counts_to_twenty.rs`.
     Gene { tag: "statue-claim-counts-to-twenty", field: "statue_claim_counts_to_twenty", kind: Kind::OptIn, enable: AdvancedAi::enable_statue_claim_counts_to_twenty, disable: AdvancedAi::disable_statue_claim_counts_to_twenty },
+    // Calibrated Deity proxy 2026-12-15 (seed 2026121599017): Baltimore, the
+    // one Harbor city at Civil Engineering, took the Statue at t131 on 10
+    // Production (62 turns). Boston got its Harbor at t155, but the Statue
+    // stayed in Baltimore. The seat lost to Science at t176 on 18 points with
+    // the Statue at 617 of 620. See
+    // `advanced/statue_moves_to_the_faster_harbor.rs`.
+    Gene { tag: "statue-moves-to-the-faster-harbor", field: "statue_moves_to_the_faster_harbor", kind: Kind::OptIn, enable: AdvancedAi::enable_statue_moves_to_the_faster_harbor, disable: AdvancedAi::disable_statue_moves_to_the_faster_harbor },
     // Live 2026-12-13, civvis-t12-20261213T184159Z (Emperor, Science, lost):
     // four cities from t44 to t138 while the floor and the banked-Settler
     // claim queued Settlers the production arm's site gate had just held

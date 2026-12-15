@@ -12199,6 +12199,11 @@ pub struct AdvancedAi {
     /// points, with the Congress's before it lands, make twenty. See
     /// `advanced/statue_claim_counts_to_twenty.rs`. Off by default.
     statue_claim_counts_to_twenty: bool,
+    /// `statue-moves-to-the-faster-harbor`: a Statue of Liberty in production
+    /// moves to another city of ours that finishes it in well under the
+    /// turns the first still needs. See
+    /// `advanced/statue_moves_to_the_faster_harbor.rs`. Off by default.
+    statue_moves_to_the_faster_harbor: bool,
     /// `safe-capital-yields-the-falling-city`: when our capital cannot fall
     /// within two enemy turns, the Defend row of another city of ours that
     /// can ranks ahead of the capital's. See
@@ -14461,6 +14466,9 @@ mod stacked_soldiers_step_apart;
 /// `statue-claim-counts-to-twenty`: see
 /// `advanced/statue_claim_counts_to_twenty.rs`.
 mod statue_claim_counts_to_twenty;
+/// `statue-moves-to-the-faster-harbor`: see
+/// `advanced/statue_moves_to_the_faster_harbor.rs`.
+mod statue_moves_to_the_faster_harbor;
 /// `statue-claim-outlasts-the-army-hold`: see
 /// `advanced/statue_claim_outlasts_the_army_hold.rs`.
 mod statue_claim_outlasts_the_army_hold;

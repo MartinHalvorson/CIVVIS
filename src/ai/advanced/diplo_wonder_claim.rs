@@ -274,7 +274,7 @@ impl AdvancedAi {
     /// Producible Diplomatic-point wonders for `cid` matching `want_wonder`,
     /// mirroring `Game::producible_items`'s wonder loop without enumerating
     /// every unit, building, non-diplomatic wonder, project, and district.
-    fn diplo_wonder_items(
+    pub(super) fn diplo_wonder_items(
         g: &Game,
         pid: usize,
         cid: u32,
@@ -560,7 +560,7 @@ impl AdvancedAi {
     /// What a city builds in a held finisher's place when its governor names
     /// nothing: the cheapest building, else project, else unit it may
     /// produce.
-    fn diplo_finisher_stand_in(g: &Game, pid: usize, cid: u32) -> Option<Item> {
+    pub(super) fn diplo_finisher_stand_in(g: &Game, pid: usize, cid: u32) -> Option<Item> {
         let rank = |item: &Item| match item {
             Item::Building { .. } => 0,
             Item::Project { .. } => 1,
@@ -762,12 +762,16 @@ impl AdvancedAi {
             return;
         }
         let city_ids = g.player_city_ids(pid);
-        if city_ids.iter().any(|cid| {
+        if let Some(building) = city_ids.iter().copied().find(|cid| {
             g.cities[cid]
                 .queue
                 .first()
                 .is_some_and(|head| diplomatic_points(g, head) > 0.0)
         }) {
+            // `statue-moves-to-the-faster-harbor`: a Statue stuck in a slow
+            // city moves to one that finishes it much sooner. No-op with the
+            // gene off. See `advanced/statue_moves_to_the_faster_harbor.rs`.
+            self.move_the_statue_to_the_faster_city(g, pid, building, plan);
             return;
         }
         let at_major_war = g.players.iter().any(|other| {
