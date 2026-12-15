@@ -290,6 +290,17 @@ impl AdvancedAi {
                     )
                 })
                 .collect();
+        // The native city banners still show this frame's opening pressure.
+        // Don't send the whole group to finish the same conversion.
+        if targets.len() > 1 && !pressure_plan.is_empty() {
+            let covered = self.planned_conversions(g, pid, &religion, &pressure_plan);
+            if !covered.is_empty() && targets.iter().any(|(_, _, id, _)| !covered.contains(&id.0)) {
+                targets.retain(|(_, _, id, _)| !covered.contains(&id.0));
+                think!(self.journal(), Faith, Detail,
+                    "Spreader {} leaves {} projected conversions to earlier charges", uid, covered.len();
+                    "planned-spread: an earlier order covers the observed pressure and another target needs us");
+            }
+        }
         targets.sort_by_shared(|left, right| right.cmp(left));
         // See `founder_home_targets` (`founder-converts-its-own-cities`): a
         // founder's spreader converts our own cities before any foreign one.
@@ -3108,7 +3119,10 @@ impl AdvancedAi {
         }
         // The capital's posts get first choice. One unclaimed frontier
         // defender can then walk early enough to meet a visible prewar mass.
-        let frontier_post = if !g.host_observed.is_empty() && (16..=44).contains(&g.turn) {
+        let frontier_post = if !g.host_observed.is_empty()
+            && g.turn >= 16
+            && (g.turn <= 44 || crate::mirror::modeled_major_player_count(g) == 2)
+        {
             self.owned_pass(g, pid, OrderStep::CentreGarrison, |ai, g| {
                 ai.stage_native_frontier_prewar(g, pid, &held_readiness)
             })

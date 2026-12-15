@@ -769,16 +769,18 @@ fn mark_strikes_from_stands(
     let width = g.map.width;
     let height = g.map.height;
     let slots = grid.slot_slice();
+    let dense_grid = grid.is_complete_dense()
+        && width > 0
+        && height > 0
+        && slots.len() == (width * height) as usize;
     let flat_ring2_map = !host_sight
         && range >= 2
         && g.map.topology.wraps_east_west()
         && g.map.sphere().is_none()
         && !g.map.turns_over()
         && width > 4;
-    let dense_ring2 = flat_ring2_map
-        && grid.is_complete_dense()
-        && height > 0
-        && slots.len() == (width * height) as usize;
+    let dense_ring2 = flat_ring2_map && dense_grid;
+    let direct_range3 = flat_ring2_map && width > range.saturating_mul(2);
     let ring_idx_at = |q: i32, r: i32| -> Option<usize> {
         if dense_ring2 {
             if r < 0 || r >= height {
@@ -800,7 +802,16 @@ fn mark_strikes_from_stands(
         if kept <= 0.0 {
             continue;
         }
-        let from_idx = grid.index_of(from);
+        let from_idx = if dense_grid {
+            let col = from.0 + (from.1 >> 1);
+            if (col as u32) < (width as u32) && (from.1 as u32) < (height as u32) {
+                Some(slots[(from.1 * width + col) as usize] as usize)
+            } else {
+                None
+            }
+        } else {
+            grid.index_of(from)
+        };
         // A land unit standing on water is embarked there and strikes nothing.
         let embarked = !sea
             && from_idx
@@ -849,28 +860,62 @@ fn mark_strikes_from_stands(
                     }
                 }
             } else if let Some(from_i) = from_idx.filter(|_| flat_ring2_map) {
+                let from_col = from.0 + (from.1 >> 1);
+                let interior_ring2 = dense_ring2
+                    && from.1 >= 2
+                    && from.1 + 2 < height
+                    && from_col >= 2
+                    && from_col + 2 < width;
                 let mut ring1_idx = [usize::MAX; 6];
-                for (k, &(dq, dr)) in RING1_DIRS.iter().enumerate() {
-                    if let Some(idx) = ring_idx_at(from.0 + dq, from.1 + dr) {
+                let mut ring2_unmarked = [(usize::MAX, 0u8, 0u8); 12];
+                let mut ring2_len = 0usize;
+                if interior_ring2 {
+                    for (k, &(dq, dr)) in RING1_DIRS.iter().enumerate() {
+                        let r = from.1 + dr;
+                        let col = from.0 + dq + (r >> 1);
+                        let idx = slots[(r * width + col) as usize] as usize;
                         ring1_idx[k] = idx;
                         shot.mark(idx);
                     }
-                }
-                let mut ring2_unmarked = [(usize::MAX, 0u8, 0u8); 12];
-                let mut ring2_len = 0usize;
-                for (k, &(dq1, dr1)) in RING1_DIRS.iter().enumerate() {
-                    if let Some(idx) = ring_idx_at(from.0 + dq1 * 2, from.1 + dr1 * 2) {
-                        if !shot.contains(idx) {
-                            ring2_unmarked[ring2_len] = (idx, k as u8, k as u8);
+                    for (k, &(dq1, dr1)) in RING1_DIRS.iter().enumerate() {
+                        let r1 = from.1 + dr1 * 2;
+                        let c1 = from.0 + dq1 * 2 + (r1 >> 1);
+                        let idx1 = slots[(r1 * width + c1) as usize] as usize;
+                        if !shot.contains(idx1) {
+                            ring2_unmarked[ring2_len] = (idx1, k as u8, k as u8);
+                            ring2_len += 1;
+                        }
+                        let next = if k == 5 { 0 } else { k + 1 };
+                        let (dq2, dr2) = RING1_DIRS[next];
+                        let r2 = from.1 + dr1 + dr2;
+                        let c2 = from.0 + dq1 + dq2 + (r2 >> 1);
+                        let idx2 = slots[(r2 * width + c2) as usize] as usize;
+                        if !shot.contains(idx2) {
+                            ring2_unmarked[ring2_len] = (idx2, k as u8, next as u8);
                             ring2_len += 1;
                         }
                     }
-                    let next = if k == 5 { 0 } else { k + 1 };
-                    let (dq2, dr2) = RING1_DIRS[next];
-                    if let Some(idx) = ring_idx_at(from.0 + dq1 + dq2, from.1 + dr1 + dr2) {
-                        if !shot.contains(idx) {
-                            ring2_unmarked[ring2_len] = (idx, k as u8, next as u8);
-                            ring2_len += 1;
+                } else {
+                    for (k, &(dq, dr)) in RING1_DIRS.iter().enumerate() {
+                        if let Some(idx) = ring_idx_at(from.0 + dq, from.1 + dr) {
+                            ring1_idx[k] = idx;
+                            shot.mark(idx);
+                        }
+                    }
+                    for (k, &(dq1, dr1)) in RING1_DIRS.iter().enumerate() {
+                        if let Some(idx) = ring_idx_at(from.0 + dq1 * 2, from.1 + dr1 * 2) {
+                            if !shot.contains(idx) {
+                                ring2_unmarked[ring2_len] = (idx, k as u8, k as u8);
+                                ring2_len += 1;
+                            }
+                        }
+                        let next = if k == 5 { 0 } else { k + 1 };
+                        let (dq2, dr2) = RING1_DIRS[next];
+                        if let Some(idx) = ring_idx_at(from.0 + dq1 + dq2, from.1 + dr1 + dr2) {
+                            if !shot.contains(idx) {
+                                ring2_unmarked[ring2_len] = (idx, k as u8, next as u8);
+                                ring2_len += 1;
+                            }
                         }
                     }
                 }
@@ -903,16 +948,32 @@ fn mark_strikes_from_stands(
                     }
                 }
                 if range >= 3 {
-                    g.map.for_each_disk(from, range, |target| {
-                        if target == from {
-                            return;
-                        }
-                        if let Some(index) = grid.index_of(target) {
-                            if !shot.contains(index) && g.wdist_capped(from, target, 2) >= 3 {
-                                shot.mark(index);
+                    if direct_range3 {
+                        for dq in -range..=range {
+                            let dr_min = (-range).max(-range - dq);
+                            let dr_max = range.min(range - dq);
+                            let abs_dq = dq.abs();
+                            for dr in dr_min..=dr_max {
+                                if abs_dq.max(dr.abs()).max((dq + dr).abs()) < 3 {
+                                    continue;
+                                }
+                                if let Some(index) = ring_idx_at(from.0 + dq, from.1 + dr) {
+                                    shot.mark(index);
+                                }
                             }
                         }
-                    });
+                    } else {
+                        g.map.for_each_disk(from, range, |target| {
+                            if target == from {
+                                return;
+                            }
+                            if let Some(index) = grid.index_of(target) {
+                                if !shot.contains(index) && g.wdist_capped(from, target, 2) >= 3 {
+                                    shot.mark(index);
+                                }
+                            }
+                        });
+                    }
                 }
             } else {
                 g.map.for_each_disk(from, range, |target| {

@@ -14,6 +14,65 @@
 
 use super::*;
 
+struct CachedImpFortification {
+    rules: std::sync::Weak<crate::rules::Rules>,
+    fort_by_id: Vec<i32>,
+}
+
+type ImpFortificationSlot = Option<CachedImpFortification>;
+
+thread_local! {
+    static IMP_FORTIFICATION_CACHE: std::cell::RefCell<[ImpFortificationSlot; 4]> =
+        const { std::cell::RefCell::new([None, None, None, None]) };
+}
+
+#[inline]
+fn improvement_fortification_cached(rules: &Arc<crate::rules::Rules>, imp: Name) -> Option<i32> {
+    if Arc::strong_count(rules) <= 1 {
+        return None;
+    }
+    let ptr = Arc::as_ptr(rules);
+    IMP_FORTIFICATION_CACHE.with(|cell| {
+        let mut slots = cell.borrow_mut();
+        if let Some(idx) = slots.iter().position(|slot| {
+            slot.as_ref()
+                .is_some_and(|s| std::ptr::eq(s.rules.as_ptr(), ptr))
+        }) {
+            if idx > 0 {
+                slots[..=idx].rotate_right(1);
+            }
+            let table = slots[0].as_ref().unwrap();
+            return Some(
+                table
+                    .fort_by_id
+                    .get(imp.id() as usize)
+                    .copied()
+                    .unwrap_or(0),
+            );
+        }
+        let mut fort_by_id = Vec::new();
+        for (&name, spec) in &rules.improvements {
+            if let Some(&val) = spec.effects.get("grant_fortification") {
+                let f = val.round().clamp(0.0, 2.0) as i32;
+                if f != 0 {
+                    let id = name.id() as usize;
+                    if id >= fort_by_id.len() {
+                        fort_by_id.resize(id + 1, 0);
+                    }
+                    fort_by_id[id] = f;
+                }
+            }
+        }
+        let ans = fort_by_id.get(imp.id() as usize).copied().unwrap_or(0);
+        slots.rotate_right(1);
+        slots[0] = Some(CachedImpFortification {
+            rules: Arc::downgrade(rules),
+            fort_by_id,
+        });
+        Some(ans)
+    })
+}
+
 impl Game {
     /// Charges a Builder trained by this player would carry today: the
     /// ruleset base plus building, wonder, policy and Dynastic Cycle
@@ -352,29 +411,31 @@ impl Game {
     pub(crate) fn relocate(&mut self, uid: u32, pos: Pos) {
         let fortification = self
             .map
-            .get(pos)
-            .filter(|tile| !tile.pillaged && tile.improvement.is_some())
-            .map_or(0, |_| self.improvement_fortification_at(pos));
-        let (old, owner, kind, has_promos) = self
+            .tiles
+            .index_of(pos)
+            .map(|idx| &self.map.tiles.values().as_slice()[idx])
+            .filter(|tile| !tile.pillaged)
+            .and_then(|tile| tile.improvement)
+            .map_or(0, |imp| {
+                improvement_fortification_cached(&self.rules, imp)
+                    .unwrap_or_else(|| self.improvement_fortification_at(pos))
+            });
+        let (old, owner) = self
             .units
             .update_in_place(&uid, |unit| {
                 let old = unit.pos;
                 let owner = unit.owner;
-                let kind = unit.kind;
-                let has_promos = !unit.promotions.is_empty();
                 unit.pos = pos;
                 unit.fortify_turns = unit.fortify_turns.max(fortification);
-                (old, owner, kind, has_promos)
+                (old, owner)
             })
             .unwrap();
         self.occ.remove(&self.map.tiles, old, uid);
         self.occ.push(&self.map.tiles, pos, uid);
-        let sight = if has_promos {
-            self.unit_sight(uid)
-        } else {
-            self.rules.units[kind].sight
-        };
-        self.reveal(owner, pos, sight);
+        if !self.visibility_suppressed {
+            let sight = self.unit_sight(uid);
+            self.reveal(owner, pos, sight);
+        }
         // Taking the ENEMY's flag decides a capture-the-flag battle on the
         // spot. Every way a unit changes tiles — a march, a melee advance,
         // an airlift, a retreat — funnels through here, so this is the one

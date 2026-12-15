@@ -992,6 +992,10 @@
 
   function dropAhead(mispredicted) {
     if (ahead === null) return;
+    if (ahead.id && typeof pending !== "undefined") {
+      const dropped = pending.get(ahead.id);
+      if (dropped) dropped.raw = true;
+    }
     ahead = null;
     report.aheadMisses++;
     if (mispredicted) aheadMispredicted++;
@@ -1019,7 +1023,8 @@
     const have = `${answer.seed}:${answer.turn}:0:${answer.frame_sequence}`;
     const think = keepsUp || askedThink === null ? String(cursor) : askedThink;
     const sight = tileSight ? "&sight=tiles" : "";
-    const reading = { have, think, tileSight,
+    const id = typeof nextId === "number" ? nextId : 0;
+    const reading = { have, think, tileSight, id,
       answer: ask("GET", `/state?have=${have}&think=${think}${sight}`, "") };
     // Its failure belongs to the request that is handed it. One nobody takes
     // must not surface as an unhandled rejection.
@@ -1260,6 +1265,7 @@
   // The engine's answer or the baked one, whichever comes first. The engine
   // is always asked: it must hear every request the page makes, in order.
   function askOpening(method, target, body) {
+    const engineId = nextId;
     const engineAnswer = ask(method, target, body);
     const name = bakedAnswerFor(method, target);
     if (name === null) return engineAnswer;
@@ -1282,7 +1288,10 @@
       read.then((opening) => {
         if (!opening || settled) return;
         settled = true;
-        if (name === "state") {
+        if (name !== "state") {
+          const waiting = pending.get(engineId);
+          if (waiting) waiting.raw = true;
+        } else {
           const world = opening.state;
           drawn = { seed: world.seed, turn: world.turn, spectate: world.spectate,
             whole: OPENING_CHECK_WHOLE ? JSON.stringify(world) : null };

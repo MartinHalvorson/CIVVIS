@@ -675,8 +675,12 @@ impl Game {
             return (targets, vec![]);
         }
 
+        let _memo = self.movement_query_memo();
         let start = unit.pos;
         let max_moves = self.unit_max_moves_for(unit);
+        let has_ranged = spec.has_ranged_attack();
+        let is_melee = spec.is_melee_capable();
+        let siege_after_move = !spec.siege || self.siege_may_attack_after_moving(unit);
         // `targets` is sorted below and the sensitivity cache turns `flood`
         // into a set, so neither consumer observes the ordered-map contract of
         // `flow_past`. Reuse a TLS scratch buffer across calls to avoid
@@ -684,7 +688,23 @@ impl Game {
         let mut scratch_buf =
             ATTACK_FLOOD_SCRATCH.with(|cell| std::mem::take(&mut *cell.borrow_mut()));
         scratch_buf.clear();
-        let positions = if for_cache {
+        let positions = if !for_cache && !need_flood && !is_melee && has_ranged && !siege_after_move
+        {
+            // A siege unit that cannot attack after moving can only fire from
+            // `start`; skip the full movement flood when the caller does not
+            // ask for the footprint.
+            if max_moves > 0.0 && !self.formation_movement_locked_by_zoc(uid) {
+                scratch_buf.push((
+                    self.map.tiles.index_of(start).unwrap_or(usize::MAX),
+                    start,
+                    max_moves,
+                ));
+            }
+            scratch_buf
+        } else if for_cache || !need_flood {
+            // `AttackFootprintIndexed` sets `NEEDS_MOVEMENT_LEFT = true`,
+            // pruning terrain-exhausted `remaining == 0.0` tiles inside the
+            // Dijkstra core that the attack loop below immediately skips.
             let mut footprint = AttackFootprintIndexed(scratch_buf);
             self.flow_past_into(uid, start, max_moves, true, &mut footprint);
             footprint.0
@@ -711,17 +731,26 @@ impl Game {
         // tile only after a legal hit so a blocked line or costly step from
         // one position never rules it out from another. TileGrid indices
         // already have the ascending Pos order the envelope promises.
-        let has_ranged = spec.has_ranged_attack();
         let embarked_test = has_ranged.then(|| self.embarkation_test(unit));
-        let siege_after_move = !spec.siege || self.siege_may_attack_after_moving(unit);
         let see_through_woods =
             has_ranged && attack_range >= 2 && self.unit_effect(unit, "see_through_woods") > 0.0;
         let tables = movement::movement_tables(&self.rules);
+        let min_non_road = tables.min_non_road_step_cost;
+        let min_road = tables.min_road_step_cost;
+        let city_slots = self.city_by_pos.slots().as_slice();
         // Each melee edge is priced for the same unit on the same board.
         // Share its movement terms and attack domain across the whole flood.
-        let melee = spec.is_melee_capable().then(|| {
+        let melee = is_melee.then(|| {
+            let land_only =
+                spec.domain.as_deref() != Some("sea") && unit.kind != "giant_death_robot";
+            let traversal = if land_only {
+                None
+            } else {
+                self.unit_traversal(unit.id)
+            };
             (
-                self.melee_target_domain(unit),
+                land_only,
+                traversal,
                 self.step_terms(unit),
                 self.step_on_tile(unit),
             )
@@ -763,6 +792,7 @@ impl Game {
                 && grid.is_complete_dense()
                 && height > 0
                 && slots.len() == (width * height) as usize;
+            let direct_range3 = flat_ring2_map && width > attack_range.saturating_mul(2);
             let ring_idx_at = |q: i32, r: i32| -> Option<usize> {
                 if dense_ring2 {
                     if r < 0 || r >= height {
@@ -780,6 +810,23 @@ impl Game {
                     grid.index_of(hex::canon((q, r), width))
                 }
             };
+            // Any non-start land tile reached by `flow_past_into` with
+            // `remaining > 0.0` was entered from a flooded predecessor with
+            // strictly more remaining movement than `price_step_for_flood` and
+            // a legal cliff/domain crossing. Pre-marking these interior tiles
+            // lets the melee neighbor loop skip redundant `price_step_for_flood`
+            // calls on interior edges and price only the outer frontier ring.
+            if let Some((true, _, _, _)) = &melee {
+                for &(raw_idx, pos, remaining) in &positions {
+                    if remaining > 0.0
+                        && pos != start
+                        && raw_idx != usize::MAX
+                        && !tables.is_water(&tiles[raw_idx])
+                    {
+                        mark_word(&mut words, &mut min_word, &mut max_word, raw_idx);
+                    }
+                }
+            }
             for &(raw_idx, from, remaining) in &positions {
                 if remaining <= 0.0 {
                     continue;
@@ -929,23 +976,46 @@ impl Game {
                                 }
                                 // Range 3+ lobs shots unconditionally without LOS checks.
                                 if attack_range >= 3 {
-                                    self.map.for_each_disk(from, attack_range, |target| {
-                                        if target == from {
-                                            return;
-                                        }
-                                        if let Some(index) = grid.index_of(target) {
-                                            if (words[index >> 6] & (1u64 << (index & 63))) == 0
-                                                && self.wdist_capped(from, target, 2) >= 3
-                                            {
-                                                mark_word(
-                                                    &mut words,
-                                                    &mut min_word,
-                                                    &mut max_word,
-                                                    index,
-                                                );
+                                    if direct_range3 {
+                                        for dq in -attack_range..=attack_range {
+                                            let dr_min = (-attack_range).max(-attack_range - dq);
+                                            let dr_max = attack_range.min(attack_range - dq);
+                                            let abs_dq = dq.abs();
+                                            for dr in dr_min..=dr_max {
+                                                if abs_dq.max(dr.abs()).max((dq + dr).abs()) < 3 {
+                                                    continue;
+                                                }
+                                                if let Some(index) =
+                                                    ring_idx_at(from.0 + dq, from.1 + dr)
+                                                {
+                                                    mark_word(
+                                                        &mut words,
+                                                        &mut min_word,
+                                                        &mut max_word,
+                                                        index,
+                                                    );
+                                                }
                                             }
                                         }
-                                    });
+                                    } else {
+                                        self.map.for_each_disk(from, attack_range, |target| {
+                                            if target == from {
+                                                return;
+                                            }
+                                            if let Some(index) = grid.index_of(target) {
+                                                if (words[index >> 6] & (1u64 << (index & 63))) == 0
+                                                    && self.wdist_capped(from, target, 2) >= 3
+                                                {
+                                                    mark_word(
+                                                        &mut words,
+                                                        &mut min_word,
+                                                        &mut max_word,
+                                                        index,
+                                                    );
+                                                }
+                                            }
+                                        });
+                                    }
                                 }
                             } else {
                                 self.map.for_each_disk(from, attack_range, |target| {
@@ -976,13 +1046,27 @@ impl Game {
                     }
                 }
 
-                if let Some((domain, terms, step)) = &melee {
+                if let Some((land_only, traversal, terms, step)) = &melee {
                     let i = from_idx.expect("flood origin on map");
                     let origin = &tiles[i];
-                    let origin_has_cliff = origin.cliff_edges != [false; 6];
                     let fresh = from == start && remaining >= max_moves;
+                    let cur_road = origin.road;
+                    if !fresh {
+                        let min_out = if cur_road > 0 { min_road } else { min_non_road };
+                        if min_out > 0.0 && remaining < min_out {
+                            continue;
+                        }
+                    }
+                    let origin_has_cliff = origin.cliff_edges != [false; 6];
                     let source = (!fresh).then(|| step(origin));
                     let source_is_water = !fresh && tables.is_water(origin);
+                    let cur_river_check = !fresh
+                        && origin.river_edges != [false; 6]
+                        && !source_is_water
+                        && terms.amphibious <= 0.0
+                        && !terms.ignores_river_movement_cost;
+                    let cur_is_ggb = !fresh && origin.wonder == Some(tables.golden_gate_bridge);
+                    let mut cur_embark_fac: Option<bool> = None;
                     // The answer is the union over every stride, so a tile some
                     // earlier stride already reaches is in it whatever this one
                     // finds: skip its domain, cliff and step-cost tests. A melee
@@ -994,22 +1078,43 @@ impl Game {
                             continue;
                         }
                         let tile = &tiles[index];
-                        if !domain(tile)
-                            || (origin_has_cliff
-                                && tile.cliff_edges != [false; 6]
-                                && !self.unit_can_cross_cliff_between(uid, origin, tile))
+                        if !fresh
+                            && cur_road > 0
+                            && tile.road == 0
+                            && min_non_road > 0.0
+                            && remaining < min_non_road
+                        {
+                            continue;
+                        }
+                        if *land_only {
+                            if tables.is_water(tile) {
+                                continue;
+                            }
+                        } else if !traversal
+                            .is_some_and(|class| self.class_can_traverse(class, tile))
+                        {
+                            continue;
+                        }
+                        if origin_has_cliff
+                            && tile.cliff_edges != [false; 6]
+                            && !self.unit_can_cross_cliff_between(uid, origin, tile)
                         {
                             continue;
                         }
                         if fresh
                             || remaining
-                                >= self.price_step_with_tables(
-                                    unit,
+                                >= self.price_step_for_flood(
                                     terms,
                                     tables,
                                     source.unwrap(),
-                                    source_is_water,
+                                    i,
+                                    cur_road,
+                                    cur_river_check,
+                                    cur_is_ggb,
+                                    &mut cur_embark_fac,
                                     step(tile),
+                                    index,
+                                    city_slots,
                                 )
                         {
                             mark_word(&mut words, &mut min_word, &mut max_word, index);

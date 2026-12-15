@@ -3748,10 +3748,12 @@ function responsiveFitBox(element) {
 
 function responsiveFitHolds(element, rule) {
   const fit = responsiveTypeFits.get(element);
-  return Boolean(fit) && fit.rule === rule && fit.text === element.textContent &&
-    fit.look === element.className && fit.css === element.style.fontSize &&
-    fit.clipped === (element.dataset.fitClipped === "true") &&
-    fit.box === responsiveFitBox(element);
+  if (!fit || fit.rule !== rule || fit.look !== element.className ||
+      fit.css !== element.style.fontSize || fit.clipped !== (element.dataset.fitClipped === "true")) return false;
+  const text = element.textContent;
+  if (fit.text !== text && !(typeof TABULAR_HUD_SELECTOR === "string" && typeof hudTextSameTabularShape === "function" &&
+      element.matches?.(TABULAR_HUD_SELECTOR) && hudTextSameTabularShape(fit.text, text))) return false;
+  return fit.box === responsiveFitBox(element);
 }
 
 // A column fitted `together` has one size, so one cell of it going stale puts
@@ -3854,41 +3856,32 @@ function responsiveFit(elements, targets) {
 
 function fitResponsiveType() {
   responsiveTypeFrame = 0;
-  const now = performance.now();
-  const wholeEvery = typeof leanEffects === "function" && leanEffects()
-    ? RESPONSIVE_TYPE_WHOLE_EVERY_MS * 3 : RESPONSIVE_TYPE_WHOLE_EVERY_MS;
-  const targets = new Map(), whole = new Set();
+  const now = performance.now(), lean = typeof leanEffects === "function" && leanEffects();
+  const wholeEvery = lean ? RESPONSIVE_TYPE_WHOLE_EVERY_MS * 3 : RESPONSIVE_TYPE_WHOLE_EVERY_MS;
+  const settleDelay = lean ? RESPONSIVE_TYPE_SETTLE_MS * 3 : RESPONSIVE_TYPE_SETTLE_MS;
+  const targets = new Map(), whole = new Set(), rootOf = new Map();
   for (const root of responsiveTypeRoots) {
     if (!root.isConnected) continue;
     const fromNothing = responsiveTypeWholeRoots.has(root) ||
       now - (responsiveTypeWholeAt.get(root) ?? -Infinity) >= wholeEvery;
-    if (fromNothing) {
-      responsiveTypeWholeAt.set(root, now);
-      responsiveTypeSettling.delete(root);
-    } else {
-      responsiveTypeSettling.add(root);
-    }
+    if (fromNothing) { responsiveTypeWholeAt.set(root, now); responsiveTypeSettling.delete(root); }
     for (const [element, rule] of responsiveTextTargets(root)) {
-      targets.set(element, rule);
+      targets.set(element, rule); rootOf.set(element, root);
       if (fromNothing) whole.add(element);
     }
   }
-  responsiveTypeRoots.clear();
-  responsiveTypeWholeRoots.clear();
-  // Reads only until the first fit, so the one layout they ask for is the one
-  // the changed content owed the page anyway.
+  responsiveTypeRoots.clear(); responsiveTypeWholeRoots.clear();
   let stale = [];
-  for (const [element, rule] of targets)
-    if (whole.has(element) || !responsiveFitHolds(element, rule)) stale.push(element);
-  // A fit can move the boxes beside it, so with every size written the boxes
-  // are read back: a fresh fit records what it left, and a kept one whose room
-  // changed under it is fitted in turn. Three rounds bound a layout that will
-  // not settle; anything still moving then is fitted on the next pass.
+  for (const [element, rule] of targets) {
+    if (whole.has(element) || !responsiveFitHolds(element, rule)) {
+      stale.push(element);
+      if (!whole.has(element)) { const r = rootOf.get(element); if (r) responsiveTypeSettling.add(r); }
+    }
+  }
   for (let round = 0; stale.length && round < 3; round++) {
     stale = responsiveFitWithColumns(stale, targets);
     responsiveFit(stale, targets);
-    const fresh = new Set(stale);
-    stale = [];
+    const fresh = new Set(stale); stale = [];
     for (const element of targets.keys()) {
       const fit = responsiveTypeFits.get(element);
       if (!fit) continue;
@@ -3899,7 +3892,7 @@ function fitResponsiveType() {
   }
   if (responsiveTypeSettling.size) {
     clearTimeout(responsiveTypeSettleTimer);
-    responsiveTypeSettleTimer = setTimeout(settleResponsiveType, RESPONSIVE_TYPE_SETTLE_MS);
+    responsiveTypeSettleTimer = setTimeout(settleResponsiveType, settleDelay);
   }
 }
 
@@ -7885,12 +7878,14 @@ function adoptTiles(st) {
     map.tiles = tiles;
   }
   if (map.sight_from_tiles === true) {
-    // Only a full-map spectator gets this marker. Use this frame's tile
-    // order, including any replacements, and keep both lists independent.
-    st.visible = map.tiles.map(tile => [tile.pos[0], tile.pos[1]]);
-    st.turn_visible = map.tiles.map(tile => [tile.pos[0], tile.pos[1]]);
-    st._sightFromTiles = true;
-    delete map.sight_from_tiles;
+    // Full-map spectator: defer `[q, r]` materialization until read so `tileSight()` reuses `TMAP`.
+    const tiles = map.tiles;
+    for (const prop of ["visible", "turn_visible"]) Object.defineProperty(st, prop, {
+      configurable:true, enumerable:true,
+      get() { const l = tiles.map(t => [t.pos[0], t.pos[1]]); Object.defineProperty(this, prop, {value:l, writable:true, enumerable:true, configurable:true}); return l; },
+      set(v) { this._sightFromTiles = false; Object.defineProperty(this, prop, {value:v, writable:true, enumerable:true, configurable:true}); },
+    });
+    st._sightFromTiles = true; delete map.sight_from_tiles;
   }
   tileStore = {seed: st.seed, turn: st.turn,
                finished:gameFinished(st),
@@ -8888,6 +8883,9 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
     cameraFollowUnitId = null; cameraFollowManual = false;
     cameraFlight = null; cameraZoom = null; clearCameraInertia();
   }
+  if (districtLensCache.state && districtLensCache.state !== st && !districtLensDistrict()) districtLensCache = {state:null, rules:null, district:null, planet:null, data:null};
+  if (settleLensCache.state && settleLensCache.state !== st && mapLens !== "settler") settleLensCache = {state:null, rules:null, sites:new Map(), recommended:new Set(), low:0, high:1};
+  if (mapSearchCache.state && mapSearchCache.state !== st && !mapSearchQuery && !mapSearchCivId) mapSearchCache = {state:null, rules:null, query:"", exclude:"", civ:"", matches:new Set()};
   state = st;
   // Nothing below returns before the paint that clears this.
   renderOwesMapPaint = true;
@@ -12147,7 +12145,8 @@ function contextDeviceScale(context) {
 function cacheWorldWonderSprite(key, canvas) {
   WORLD_WONDER_SPRITE_CACHE.set(key, canvas);
   worldWonderSpritePixels += canvas.width * canvas.height;
-  while (worldWonderSpritePixels > WORLD_WONDER_SPRITE_PIXEL_BUDGET &&
+  const lean = typeof leanEffects === "function" && leanEffects();
+  while (worldWonderSpritePixels > WORLD_WONDER_SPRITE_PIXEL_BUDGET / (lean ? 3 : 1) &&
          WORLD_WONDER_SPRITE_CACHE.size > 1) {
     // Map iterates in insertion order and a hit reinserts, so the front entry
     // is the least recently used one.
@@ -15158,7 +15157,8 @@ function tileSight() {
   if (tileSightState !== state) {
     tileSightState = state;
     if (state._sightFromTiles && TMAP.size === state.map?.tiles?.length &&
-        state.visible?.length === TMAP.size && state.turn_visible?.length === TMAP.size) {
+        (Object.getOwnPropertyDescriptor(state, "visible")?.get ||
+         (state.visible?.length === TMAP.size && state.turn_visible?.length === TMAP.size))) {
       tileSightVisible = tileSightTurn = TMAP;
     } else {
       tileSightVisible = new Set(state.visible.map(key));
@@ -15544,8 +15544,8 @@ function planetGpuColor(tile, visible, spectator) {
 
 function buildPlanetGpuMesh(gpu) {
   if (gpu.meshState === state) return;
-  const tiles = new Map(state.map.tiles.map(tile => [key(tile.pos), tile]));
-  const visible = new Set((state.turn_visible || state.visible).map(key));
+  const tiles = TMAP.size === state.map.tiles.length ? TMAP : new Map(state.map.tiles.map(tile => [key(tile.pos), tile]));
+  const visible = tileSight().turnVisible;
   const spectator = !Number.isInteger(state.view_player);
   // This surface has no sphere under its cells, so ground nobody has seen
   // would be a hole onto black space. It is parchment here as on the other
@@ -16219,6 +16219,11 @@ function planetGpuMapPaintGround(entries, frame) {
 
 function planetGpuMapFaceSize(radius) {
   const wanted = radius * DPR * Math.PI / 2 * PLANET_GPU_MAP_FACE_QUALITY;
+  if (typeof leanEffects === "function" && leanEffects()) {
+    if (wanted <= 256) return 256;
+    const p = 2 ** Math.floor(Math.log2(wanted));
+    return wanted <= p ? p : wanted <= p * 1.5 ? p * 1.5 : p * 2;
+  }
   return Math.max(256, 2 ** Math.ceil(Math.log2(Math.max(1, wanted))));
 }
 
@@ -16504,16 +16509,29 @@ function planetGpuMapPaintMark(marks, item, context, x0, y0) {
 function planetGpuMapMarkDetail(map) {
   const zoom = [RES_BADGE_DETAIL_SCALE, RES_WORD_LABEL_SCALE, WORLD_WONDER_LABEL_SCALE]
     .map(step => cam.scale >= step ? 1 : 0).join("") + (FINE() ? 1 : 0);
-  if (map.markRoll === undefined ||
-      (Math.abs(cam.rot - map.markRoll) > .1 && !(dragState || touchGesture || cameraFlight)))
+  const rollGap = typeof leanEffects === "function" && leanEffects() ? .6 : .1;
+  const rollDiff = map.markRoll === undefined ? Infinity
+    : Math.abs(Math.atan2(Math.sin(cam.rot - map.markRoll), Math.cos(cam.rot - map.markRoll)));
+  if (rollDiff > rollGap && !(dragState || touchGesture || cameraFlight))
     map.markRoll = cam.rot;
   return zoom + "/" + map.markRoll;
 }
 
 function planetGpuMapMarks(gl, map, frame) {
-  if (!(frame.scale > PLANET_STRATEGIC_DETAIL_SCALE)) return "";
-  // The nearest power of two to the sprite size the disc centre wants, so a
-  // sprite lands between .7 and 1.4 times the quality asked for.
+  if (!(frame.scale > PLANET_STRATEGIC_DETAIL_SCALE)) {
+    if (map.markKeys && map.markKeys.state !== state) map.markKeys = null;
+    if (map.marks_ && typeof leanEffects === "function" && leanEffects()) {
+      const now = performance.now();
+      if (!map.marksIdleAt) map.marksIdleAt = now;
+      else if (now - map.marksIdleAt >= 8000) {
+        gl.bindTexture(gl.TEXTURE_2D, map.marks); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); map.marks_ = map.markKeys = null; map.marksIdleAt = 0;
+      }
+    }
+    return "";
+  }
+  map.marksIdleAt = 0;
+  // Nearest power of two to the disc-centre sprite size (.7x-1.4x target quality).
   const discCentre = frame.radius * map.inradiusMax / PLANET_STRATEGIC_INRADIUS;
   let slot = 2 ** Math.round(Math.log2(Math.max(1,
     2 * PLANET_GPU_MAP_MARK_HALF * discCentre * DPR * PLANET_GPU_MAP_MARK_QUALITY)));
@@ -16522,11 +16540,7 @@ function planetGpuMapMarks(gl, map, frame) {
                      shouldDrawResourceBadges(), frame.spectator, state.view_player ?? "",
                      planetGpuMapMarkDetail(map)].join("|");
   let marks = map.marks_;
-  // While the camera zooms keep the sprites already made; they are only
-  // softer or sharper than wanted until it settles. The atlas is known by the
-  // size asked of it, not the size that fitted: a crowded map zoomed in asks
-  // for more than one texture holds, and must not be made again every frame
-  // for asking.
+  // Keep sprites while zooming until camera settles; key by requested size so crowded maps don't thrash.
   if (marks && marks.signature === signature && planetGpuMapSettling(map)) slot = marks.asked;
   if (marks && marks.signature === signature && marks.asked === slot &&
       marks.state === state && marks.visible === frame.visible &&
@@ -24078,11 +24092,11 @@ function drawPlanetEmpireLabels(context, camera, scale, radius, centerX, centerY
                                 visible, spectator) {
   const store = PLANET_EMPIRE_LABELS;
   store.settling = false;
-  if (scale > PLANET_CITY_STATE_NAME_SCALE) return;
+  if (scale > PLANET_CITY_STATE_NAME_SCALE) { if (store.state && (typeof state === "undefined" || store.state !== state)) store.state = null; return; }
   const zoomFade = Math.max(0, Math.min(1,
     (radius - PLANET_EMPIRE_LABEL_MIN_RADIUS) /
     (SKY_MARKERS - PLANET_EMPIRE_LABEL_MIN_RADIUS)));
-  if (zoomFade <= 0) return;
+  if (zoomFade <= 0) { if (store.state && (typeof state === "undefined" || store.state !== state)) store.state = null; return; }
   settlePlanetEmpireLabels(visible, spectator);
   const now = performance.now();
   const dt = Math.max(0, Math.min(100, now - store.at));
@@ -24116,16 +24130,11 @@ function drawPlanetEmpireLabels(context, camera, scale, radius, centerX, centerY
       label.at = [x / length, y / length, z / length];
       if (planetSpotNearness(label.at, label.target) > 1 - 1e-8) label.at = label.target;
     }
-    const sprite = planetEmpireLabelSprite(label.name, jerseyLanes(label.owner)[1], type);
     const point = planetProject(label.at, camera, scale, centerX, centerY);
-    // The limb takes a name by its position alone, so it leaves and returns at
-    // the same place on every turn of the world.
     const limb = Math.max(0, Math.min(1, (point.z - .12) / .16));
-    let wanted = !label.gone;
+    let wanted = !label.gone, sprite = null;
     if (wanted && limb > 0) {
-      // Biggest territory first. A name showing is let overlap a little before
-      // it gives way and a hidden one needs clear room to return, so two names
-      // converging on the limb settle once instead of trading places.
+      sprite = planetEmpireLabelSprite(label.name, jerseyLanes(label.owner)[1], type);
       const spare = label.shown ? -2 : 5;
       const halfWidth = sprite.textWidth * shrink / 2 + 5, halfHeight = size / 2 + 4;
       const box = {left:point.x - halfWidth, right:point.x + halfWidth,
@@ -24142,6 +24151,7 @@ function drawPlanetEmpireLabels(context, camera, scale, radius, centerX, centerY
     if (label.at !== label.target || label.alpha !== goal) store.settling = true;
     const alpha = zoomFade * limb * label.alpha;
     if (alpha <= 0) continue;
+    sprite ||= planetEmpireLabelSprite(label.name, jerseyLanes(label.owner)[1], type);
     const width = sprite.width * shrink, height = sprite.height * shrink;
     context.globalAlpha = alpha;
     context.drawImage(sprite.canvas, point.x - width / 2, point.y - height / 2, width, height);
@@ -35574,7 +35584,7 @@ function districtLensData() {
     return districtLensCache.data;
 
   const omniscient = districtLensOmniscient();
-  const visible = new Set((state.visible || []).map(key));
+  const visible = state._sightFromTiles || Array.isArray(state.visible) ? tileSight().visible : new Set();
   const cityCenters = new Set((state.cities || [])
     .filter(city => Array.isArray(city.pos) && visible.has(key(city.pos)))
     .map(city => key(city.pos)));
@@ -35855,8 +35865,8 @@ function computeMapSearchMatches(st, query, civFilter = mapSearchCivId, exclude 
   // observation holds only revealed tiles, each as the viewer last saw it, so
   // a match tells them nothing the map on screen does not already show. Units
   // are the exception the game makes too: they need exact sight.
-  const revealed = new Set(st.map.tiles.map(tile => key(tile.pos)));
-  const visible = new Set((st.visible || []).map(key));
+  const revealed = st === state && TMAP.size === st.map.tiles.length ? TMAP : new Set(st.map.tiles.map(tile => key(tile.pos)));
+  const visible = st === state && (st._sightFromTiles || Array.isArray(st.visible)) ? tileSight().visible : new Set((st.visible || []).map(key));
   const terms = new Map();
   const add = (pos, owner, ...values) => {
     if (!Array.isArray(pos) || !revealed.has(key(pos))) return;

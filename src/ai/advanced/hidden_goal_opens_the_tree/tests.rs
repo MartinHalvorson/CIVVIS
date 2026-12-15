@@ -116,6 +116,60 @@ fn hidden_goal_opens_the_future_tree_is_opt_in() {
 }
 
 #[test]
+fn diplomatic_match_point_opens_hidden_seasteads_on_the_host_tree() {
+    let (mut g, _, mut plan) = seat(&[]);
+    plan.strategy = GrandStrategy::Recovery;
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Diplomacy);
+    ai.enable_diplo_match_point_beelines_the_points();
+    g.players[0].dvp = 19;
+    assert_eq!(step(&ai, &g, "seasteads"), None, "simulated tree");
+    show(&mut g, &[]);
+    assert_eq!(
+        step(&ai, &g, "seasteads"),
+        Some((
+            "advanced_ballistics".into(),
+            "nuclear_fusion".into(),
+            HiddenGoalOpening::Gateway,
+            5
+        ))
+    );
+    ai.advanced_research(&mut g, 0, &plan);
+    assert_eq!(
+        g.players[0].research.as_deref(),
+        Some("advanced_ballistics")
+    );
+
+    // Follow the host's reveals, including the real goal as soon as it opens.
+    for (tech, opens) in [("predictive_systems", true), ("seasteads", false)] {
+        let (mut g, _, _) = seat(&[]);
+        g.players[0].dvp = 16;
+        show(&mut g, &[(tech, &["nanotechnology"])]);
+        assert_eq!(step(&ai, &g, "seasteads").is_some(), opens);
+        ai.advanced_research(&mut g, 0, &plan);
+        assert_eq!(g.players[0].research.as_deref(), Some(tech));
+    }
+}
+
+#[test]
+fn hidden_seasteads_needs_a_live_diplomatic_beeline() {
+    let (mut g, science, _) = seat(&[]);
+    show(&mut g, &[]);
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Diplomacy);
+    g.players[0].dvp = 19;
+    assert_eq!(step(&ai, &g, "seasteads"), None, "off");
+    assert_eq!(step(&science, &g, "seasteads"), None, "Science goal");
+    ai.enable_diplo_match_point_beelines_the_points();
+    g.players[0].dvp = 15;
+    assert_eq!(step(&ai, &g, "seasteads"), None, "too soon");
+    g.players[0].dvp = 19;
+    g.victory_conditions.diplomatic = false;
+    assert_eq!(step(&ai, &g, "seasteads"), None, "victory disabled");
+    g.victory_conditions.diplomatic = true;
+    ai.lane_lost = true;
+    assert_eq!(step(&ai, &g, "seasteads"), None, "lost lane");
+}
+
+#[test]
 fn the_gateways_are_the_last_fixed_column() {
     let g = Game::new(2, 24, 16, 21, 250, 0);
     let mut gateways: Vec<String> = AdvancedAi::future_tree_gateways(&g)
@@ -440,6 +494,94 @@ fn the_cheaper_road_by_the_hosts_quote_wins() {
         step(&ai, &g, "smart_materials").map(|found| found.0),
         Some("advanced_ai".into())
     );
+}
+
+#[test]
+fn an_incomplete_launch_parent_needs_a_gateway_over_an_available_sibling() {
+    let (mut g, mut ai, plan) = seat(&["smart_materials"]);
+    for tech in [
+        "combined_arms",
+        "advanced_ballistics",
+        "lasers",
+        "nuclear_fission",
+        "nuclear_fusion",
+    ] {
+        g.players[0].techs.insert(Name::new(tech));
+    }
+    // 093707Z turn 215. Advanced Power Cells was itself revealed, so it
+    // could be named. One of its own parents still was not.
+    show(
+        &mut g,
+        &[
+            ("smart_materials", &["nuclear_fusion"]),
+            ("cybernetics", &["nuclear_fusion"]),
+            ("seasteads", &["nanotechnology"]),
+            ("predictive_systems", &["cybernetics"]),
+            ("offworld_mission", &["advanced_power_cells"]),
+        ],
+    );
+    let goal = "offworld_mission";
+    let opening = ai.hidden_goal_step(&g, 0, goal).unwrap();
+    assert_eq!(
+        opening.incomplete,
+        Some(crate::name!("advanced_power_cells"))
+    );
+    assert_eq!(opening.target, crate::name!("robotics"));
+    assert!(matches!(
+        opening.step.as_str(),
+        "computers" | "guidance_systems"
+    ));
+    assert!(AdvancedAi::hidden_goal_reason(goal, &opening)
+        .contains("offworld mission requires advanced power cells"));
+    let mut picked = g.clone();
+    ai.advanced_research(&mut picked, 0, &plan);
+    assert_eq!(
+        picked.players[0].research.as_deref(),
+        Some(opening.step.as_str())
+    );
+    ai.disable_hidden_goal_opens_the_future_tree();
+    assert_eq!(ai.hidden_goal_step(&g, 0, goal), None);
+}
+
+#[test]
+fn a_visible_step_to_a_partly_revealed_goal_comes_before_exploration() {
+    let (mut g, ai, _) = seat(&["smart_materials"]);
+    for tech in [
+        "combined_arms",
+        "advanced_ballistics",
+        "lasers",
+        "nuclear_fission",
+        "nuclear_fusion",
+    ] {
+        g.players[0].techs.insert(Name::new(tech));
+    }
+    show(
+        &mut g,
+        &[
+            ("smart_materials", &["nanotechnology"]),
+            ("cybernetics", &["smart_materials"]),
+            ("offworld_mission", &["advanced_ai", "cybernetics"]),
+            ("predictive_systems", &["nanotechnology"]),
+        ],
+    );
+    assert_eq!(
+        g.host_can_research(0, crate::name!("cybernetics")),
+        Some(true)
+    );
+    assert_eq!(ai.hidden_goal_step(&g, 0, "offworld_mission"), None);
+}
+
+#[test]
+fn an_incomplete_parent_does_not_choose_between_two_unknown_gateways() {
+    let (mut g, ai, _) = seat(&["smart_materials"]);
+    show(
+        &mut g,
+        &[
+            ("smart_materials", &["nanotechnology"]),
+            ("offworld_mission", &["advanced_power_cells"]),
+        ],
+    );
+    assert_eq!(ai.hidden_goal_step(&g, 0, "offworld_mission"), None);
 }
 
 #[test]

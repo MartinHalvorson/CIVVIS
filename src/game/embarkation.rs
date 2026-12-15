@@ -16,15 +16,34 @@ pub(crate) struct EmbarkUnitTables {
     base_strength: Vec<f64>,
     land_unit: Vec<bool>,
     embarks_unit: Vec<bool>,
+    oligarchy_applies: Vec<bool>,
+    pub(super) unit_religious_combat_exempt: Vec<bool>,
     terrain_water: Vec<bool>,
     adj_combat: Vec<f64>,
     maintenance_resource: Vec<Option<Name>>,
+    promo_combat_all: Vec<f64>,
+    promo_no_wounded_penalty: Vec<f64>,
+    policy_friendly_combat: Vec<f64>,
+    policy_wounded_reduction: Vec<f64>,
+    any_policy_friendly_combat: bool,
+    any_policy_wounded_reduction: bool,
+    pub(super) belief_combat_bonuses: Vec<(f64, f64)>,
+    building_levied_cs: Vec<f64>,
+    any_levied_cs_building: bool,
+    prince_cs: Option<(f64, f64)>,
+    deity_cs: Option<(f64, f64)>,
+    /// Only civs with `ability == "taxis"` (`bit 0`), `"gifts_for_the_tlatoani"`
+    /// (`bit 1`), or non-zero `effects["combat_strength"]`.
+    civ_combat_special: Box<[(Box<str>, u8, f64)]>,
     any_adj_combat: bool,
     has_taxis_effect: bool,
     has_tlatoani_effect: bool,
 }
 
 impl EmbarkUnitTables {
+    const CIV_TAXIS: u8 = 1;
+    const CIV_TLATOANI: u8 = 2;
+
     fn build(rules: &Rules) -> Self {
         let names = EmbarkationNames::get();
         let adj_effect = names.adjacent_combat_strength;
@@ -32,6 +51,8 @@ impl EmbarkUnitTables {
         let mut base_strength = Vec::new();
         let mut land_unit = Vec::new();
         let mut embarks_unit = Vec::new();
+        let mut oligarchy_applies = Vec::new();
+        let mut unit_religious_combat_exempt = Vec::new();
         let mut adj_combat = Vec::new();
         let mut maintenance_resource = Vec::new();
         let mut any_adj_combat = false;
@@ -41,6 +62,8 @@ impl EmbarkUnitTables {
                 base_strength.resize(id + 1, 1.0);
                 land_unit.resize(id + 1, true);
                 embarks_unit.resize(id + 1, true);
+                oligarchy_applies.resize(id + 1, false);
+                unit_religious_combat_exempt.resize(id + 1, false);
                 adj_combat.resize(id + 1, 0.0);
                 maintenance_resource.resize(id + 1, None);
             }
@@ -48,6 +71,14 @@ impl EmbarkUnitTables {
             base_strength[id] = spec.strength.max(1.0);
             land_unit[id] = is_land;
             embarks_unit[id] = is_land && name != gdr;
+            oligarchy_applies[id] = matches!(
+                spec.promotion_class.as_str(),
+                "melee" | "anti_cavalry" | "naval_melee"
+            );
+            unit_religious_combat_exempt[id] = matches!(
+                spec.class.as_str(),
+                "religious" | "religious_apostle" | "support"
+            );
             if spec.resource_maintenance > 0.0 {
                 maintenance_resource[id] = spec.requires_resource;
             }
@@ -70,6 +101,139 @@ impl EmbarkUnitTables {
                 terrain_water[id] = true;
             }
         }
+        let mut promo_combat_all = Vec::new();
+        let mut promo_no_wounded_penalty = Vec::new();
+        for (&name, spec) in &rules.promotions {
+            if spec.effects.is_empty() {
+                continue;
+            }
+            let ca = spec.effects.get_name(names.combat_all).unwrap_or(0.0);
+            let nwp = spec
+                .effects
+                .get_name(names.no_wounded_penalty)
+                .unwrap_or(0.0);
+            if ca != 0.0 {
+                let id = name.id() as usize;
+                if id >= promo_combat_all.len() {
+                    promo_combat_all.resize(id + 1, 0.0);
+                }
+                promo_combat_all[id] = ca;
+            }
+            if nwp != 0.0 {
+                let id = name.id() as usize;
+                if id >= promo_no_wounded_penalty.len() {
+                    promo_no_wounded_penalty.resize(id + 1, 0.0);
+                }
+                promo_no_wounded_penalty[id] = nwp;
+            }
+        }
+        let mut policy_friendly_combat = Vec::new();
+        let mut policy_wounded_reduction = Vec::new();
+        let mut any_policy_friendly_combat = false;
+        let mut any_policy_wounded_reduction = false;
+        for (&name, spec) in &rules.policies {
+            if spec.effects.is_empty() {
+                continue;
+            }
+            let fc = spec.effects.get_name(names.friendly_combat).unwrap_or(0.0);
+            let wr = spec
+                .effects
+                .get_name(names.wounded_penalty_reduction_pct)
+                .unwrap_or(0.0);
+            if fc != 0.0 {
+                let id = name.id() as usize;
+                if id >= policy_friendly_combat.len() {
+                    policy_friendly_combat.resize(id + 1, 0.0);
+                }
+                policy_friendly_combat[id] = fc;
+                any_policy_friendly_combat = true;
+            }
+            if wr != 0.0 {
+                let id = name.id() as usize;
+                if id >= policy_wounded_reduction.len() {
+                    policy_wounded_reduction.resize(id + 1, 0.0);
+                }
+                policy_wounded_reduction[id] = wr;
+                any_policy_wounded_reduction = true;
+            }
+        }
+        let mut civ_combat_special = Vec::new();
+        for (civ_name, spec) in &rules.civs {
+            let mut flags = 0u8;
+            match spec.ability.as_str() {
+                "taxis" => flags |= Self::CIV_TAXIS,
+                "gifts_for_the_tlatoani" => flags |= Self::CIV_TLATOANI,
+                _ => {}
+            }
+            let cs = if spec.effects.is_empty() {
+                0.0
+            } else {
+                spec.effects.get_name(names.combat_strength).unwrap_or(0.0)
+            };
+            if flags != 0 || cs != 0.0 {
+                civ_combat_special.push((civ_name.as_str().into(), flags, cs));
+            }
+        }
+        let friendly_city_cs = crate::name!("friendly_city_combat_strength");
+        let foreign_city_cs = crate::name!("foreign_city_combat_strength");
+        let mut belief_combat_bonuses = Vec::new();
+        // Populate in reverse precedence (`worship -> enhancer -> follower -> founder`)
+        // to match `Game::belief_spec_for` lookup order identically.
+        for map in [
+            &rules.beliefs.worship,
+            &rules.beliefs.enhancer,
+            &rules.beliefs.follower,
+            &rules.beliefs.founder,
+        ] {
+            for (&name, spec) in map {
+                let id = name.id() as usize;
+                let fb = if spec.effects.is_empty() {
+                    0.0
+                } else {
+                    spec.effects.get_name(friendly_city_cs).unwrap_or(0.0)
+                };
+                let ob = if spec.effects.is_empty() {
+                    0.0
+                } else {
+                    spec.effects.get_name(foreign_city_cs).unwrap_or(0.0)
+                };
+                if id >= belief_combat_bonuses.len() {
+                    if fb != 0.0 || ob != 0.0 {
+                        belief_combat_bonuses.resize(id + 1, (0.0, 0.0));
+                        belief_combat_bonuses[id] = (fb, ob);
+                    }
+                } else {
+                    belief_combat_bonuses[id] = (fb, ob);
+                }
+            }
+        }
+        let mut building_levied_cs = Vec::new();
+        let mut any_levied_cs_building = false;
+        for (&name, spec) in &rules.buildings {
+            if spec.effects.is_empty() {
+                continue;
+            }
+            let val = spec
+                .effects
+                .get_name(names.levied_unit_combat_strength)
+                .unwrap_or(0.0);
+            if val != 0.0 {
+                let id = name.id() as usize;
+                if id >= building_levied_cs.len() {
+                    building_levied_cs.resize(id + 1, 0.0);
+                }
+                building_levied_cs[id] = val;
+                any_levied_cs_building = true;
+            }
+        }
+        let prince_cs = rules
+            .difficulties
+            .get("prince")
+            .map(|spec| (spec.human_combat_strength, spec.ai_combat_strength));
+        let deity_cs = rules
+            .difficulties
+            .get("deity")
+            .map(|spec| (spec.human_combat_strength, spec.ai_combat_strength));
         let has_taxis_effect = rules.effect_index.any.contains_key("taxis");
         let has_tlatoani_effect = rules
             .effect_index
@@ -79,18 +243,54 @@ impl EmbarkUnitTables {
             base_strength,
             land_unit,
             embarks_unit,
+            oligarchy_applies,
+            unit_religious_combat_exempt,
             terrain_water,
             adj_combat,
             maintenance_resource,
+            promo_combat_all,
+            promo_no_wounded_penalty,
+            policy_friendly_combat,
+            policy_wounded_reduction,
+            any_policy_friendly_combat,
+            any_policy_wounded_reduction,
+            belief_combat_bonuses,
+            building_levied_cs,
+            any_levied_cs_building,
+            prince_cs,
+            deity_cs,
+            civ_combat_special: civ_combat_special.into_boxed_slice(),
             any_adj_combat,
             has_taxis_effect,
             has_tlatoani_effect,
         }
     }
+
+    #[inline]
+    fn promo_sum(table: &[f64], promotions: &BTreeSet<Name>) -> f64 {
+        let mut total = 0.0;
+        for &p in promotions {
+            if let Some(&val) = table.get(p.id() as usize) {
+                total += val;
+            }
+        }
+        total
+    }
+
+    #[inline]
+    fn policy_sum(table: &[f64], policies: &BTreeSet<Name>) -> f64 {
+        let mut total = 0.0;
+        for &card in policies {
+            if let Some(&val) = table.get(card.id() as usize) {
+                total += val;
+            }
+        }
+        total
+    }
 }
 
 #[inline]
-fn embark_unit_tables(rules: &Rules) -> &EmbarkUnitTables {
+pub(super) fn embark_unit_tables(rules: &Rules) -> &EmbarkUnitTables {
     rules
         .embark_tables
         .get_or_init(|| EmbarkUnitTables::build(rules))
@@ -138,6 +338,7 @@ impl EmbarkationNames {
 
 impl Game {
     /// Flat Combat Strength this seat receives from the difficulty setting.
+    #[inline]
     pub fn handicap_combat_strength(&self, pid: usize) -> f64 {
         if self.seat_cheat_level(pid).is_some() {
             return self
@@ -146,6 +347,24 @@ impl Game {
         }
         if !self.takes_handicap(pid) {
             return 0.0;
+        }
+        let tables = embark_unit_tables(&self.rules);
+        if self.difficulty == "prince" {
+            if let Some((human_cs, ai_cs)) = tables.prince_cs {
+                return if self.is_human_seat(pid) {
+                    human_cs
+                } else {
+                    ai_cs
+                };
+            }
+        } else if self.difficulty == "deity" {
+            if let Some((human_cs, ai_cs)) = tables.deity_cs {
+                return if self.is_human_seat(pid) {
+                    human_cs
+                } else {
+                    ai_cs
+                };
+            }
         }
         let spec = self.difficulty_spec();
         if self.is_human_seat(pid) {
@@ -255,7 +474,18 @@ impl Game {
         let owner = &self.players[u.owner];
         let mut s = base_strength
             + if owner.government.is_some() {
-                self.government_combat_bonus(u, true)
+                let bonus = self.gov_effects(u.owner).combat_strength;
+                if bonus != 0.0 {
+                    if owner.government.as_deref() == Some("oligarchy")
+                        && !tables.oligarchy_applies.get(id).copied().unwrap_or(false)
+                    {
+                        0.0
+                    } else {
+                        bonus
+                    }
+                } else {
+                    0.0
+                }
             } else {
                 0.0
             }
@@ -267,14 +497,20 @@ impl Game {
             + if u.promotions.is_empty() {
                 0.0
             } else {
-                self.promotion_effect(u, names.combat_all)
+                EmbarkUnitTables::promo_sum(&tables.promo_combat_all, &u.promotions)
             }
             + if self.active_congress_effects.is_empty() {
                 0.0
             } else {
                 self.congress_military_strength_bonus(u)
             }
-            + if owner.religion.is_some() {
+            + if owner.religion.is_some()
+                && !tables
+                    .unit_religious_combat_exempt
+                    .get(id)
+                    .copied()
+                    .unwrap_or(false)
+            {
                 self.religious_combat_belief_bonus(u)
             } else {
                 0.0
@@ -282,8 +518,17 @@ impl Game {
             + self.handicap_combat_strength(u.owner);
         let tracing_policies = self.query_memo.policy_reads_on.get();
         let has_policies = !owner.policies.is_empty();
+        let no_attached = owner.attached_modifiers.is_empty();
         let friendly_bonus = if !tracing_policies && has_policies {
-            self.policy_effect(u.owner, names.friendly_combat)
+            if no_attached {
+                if owner.anarchy_turns == 0 && tables.any_policy_friendly_combat {
+                    EmbarkUnitTables::policy_sum(&tables.policy_friendly_combat, &owner.policies)
+                } else {
+                    0.0
+                }
+            } else {
+                self.policy_effect(u.owner, names.friendly_combat)
+            }
         } else {
             0.0
         };
@@ -379,30 +624,28 @@ impl Game {
         let mut checked_taxis = false;
         let mut checked_tlatoani = false;
         if !owner.is_minor && !owner.is_barbarian {
-            if let Some(civ) = self.player_civ_spec(u.owner) {
-                let civ6 = self.uses_civ6_content(u.owner);
-                if civ6 {
-                    match civ.ability.as_str() {
-                        "taxis" => {
-                            checked_taxis = true;
-                            s += self.taxis_holy_city_strength(u.owner);
-                        }
-                        "gifts_for_the_tlatoani" => {
-                            checked_tlatoani = true;
-                            s += self.empire_luxuries(u.owner) as f64;
-                        }
-                        _ => {}
+            let civ_str = owner.civ.as_str();
+            if let Some(&(_, flags, cs)) = tables
+                .civ_combat_special
+                .iter()
+                .find(|(name, _, _)| name.as_ref() == civ_str)
+            {
+                if self.uses_civ6_content(u.owner) {
+                    if (flags & EmbarkUnitTables::CIV_TAXIS) != 0 {
+                        checked_taxis = true;
+                        s += self.taxis_holy_city_strength(u.owner);
+                    } else if (flags & EmbarkUnitTables::CIV_TLATOANI) != 0 {
+                        checked_tlatoani = true;
+                        s += self.empire_luxuries(u.owner) as f64;
                     }
-                    if !civ.effects.is_empty() {
-                        s += civ.effects.get_name(names.combat_strength).unwrap_or(0.0);
-                    }
+                    s += cs;
                 }
             }
-            if owner.civ == "Mongolia" {
+            if civ_str == "Mongolia" {
                 s += self.mongolian_cavalry_strength(u);
             }
         }
-        if !checked_taxis && tables.has_taxis_effect {
+        if !checked_taxis && tables.has_taxis_effect && owner.religion.is_some() {
             s += self.taxis_holy_city_strength(u.owner);
         }
         if !checked_tlatoani
@@ -457,14 +700,28 @@ impl Game {
             None
         };
         if let Some(patron) = city_state_patron {
-            let levied_cs = names.levied_unit_combat_strength;
-            s += self.empire_building_sum(patron, |building| {
-                if building.effects.is_empty() {
-                    0.0
-                } else {
-                    building.effects.get_name(levied_cs).unwrap_or(0.0)
-                }
-            });
+            if tables.any_levied_cs_building {
+                let building_levied_cs = &tables.building_levied_cs;
+                s += self.cities.with_ids_for_owner(patron, |cids| {
+                    let mut total = 0.0;
+                    for &cid in cids {
+                        let c = &self.cities[&cid];
+                        for building in &c.buildings {
+                            let value = building_levied_cs
+                                .get(building.id() as usize)
+                                .copied()
+                                .unwrap_or(0.0);
+                            if value != 0.0
+                                && !c.pillaged_buildings.contains(building)
+                                && self.building_district_is_active(c, building)
+                            {
+                                total += value;
+                            }
+                        }
+                    }
+                    total
+                });
+            }
         }
         if let (Some(minor), Some(suzerain)) = (city_state_origin, minor_suzerain) {
             s += self.envoys_at(suzerain, minor) as f64;
@@ -483,14 +740,26 @@ impl Game {
         }
         if u.hp < 100 || tracing_policies {
             let wounded_penalty = (10.0 - u.hp.clamp(0, 100) as f64 / 10.0).round();
-            if !u.promotions.is_empty() && self.promotion_effect(u, names.no_wounded_penalty) > 0.0
+            if !u.promotions.is_empty()
+                && EmbarkUnitTables::promo_sum(&tables.promo_no_wounded_penalty, &u.promotions)
+                    > 0.0
             {
                 s += wounded_penalty;
             }
             if has_policies || tracing_policies {
-                s += wounded_penalty
-                    * self.policy_effect(u.owner, names.wounded_penalty_reduction_pct)
-                    / 100.0;
+                let reduction = if !tracing_policies && no_attached {
+                    if owner.anarchy_turns == 0 && tables.any_policy_wounded_reduction {
+                        EmbarkUnitTables::policy_sum(
+                            &tables.policy_wounded_reduction,
+                            &owner.policies,
+                        )
+                    } else {
+                        0.0
+                    }
+                } else {
+                    self.policy_effect(u.owner, names.wounded_penalty_reduction_pct)
+                };
+                s += wounded_penalty * reduction / 100.0;
             }
         }
         s

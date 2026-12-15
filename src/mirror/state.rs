@@ -544,6 +544,10 @@ pub struct StateCity {
     /// Firaxis query; `Some([])` means this city works no non-centre plots/jobs.
     #[serde(default)]
     pub worked: Option<Vec<StateWorkedPlot>>,
+    /// Offset coordinates offered by the city's Swap Tile Owner panel.
+    /// Older exports omit the menu. An empty menu offers no transfers.
+    #[serde(default)]
+    pub swap_plots: Option<Vec<(i32, i32)>>,
     #[serde(default)]
     pub specialists: Option<Vec<String>>,
     /// Exact works housed by this city. Great People are physical host units but
@@ -1625,6 +1629,10 @@ pub struct StateRival {
     /// six-turn purchase window.
     #[serde(default)]
     pub tradeable_luxuries: Option<Vec<String>>,
+    /// Every missing luxury on this rival's table recently drew a refusal
+    /// without a price. Older exporters have no refusal history.
+    #[serde(default)]
+    pub luxury_asks_unpriced: bool,
     /// Our side of this rival's deal when shopping for luxuries. Imported
     /// copies can count as owned without being available as payment.
     /// Missing means unknown. An empty Lua table means nothing is offered.

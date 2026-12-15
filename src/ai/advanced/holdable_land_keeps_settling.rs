@@ -401,6 +401,52 @@ impl AdvancedAi {
         })
     }
 
+    /// Fast lazy equivalent of [`Self::holdable_land_seat_within`] when no
+    /// decline-reason string is requested: checks spacing against `claimed` and
+    /// accepted `seats` before running the expensive per-site Loyalty forecast,
+    /// and stops as soon as `seats[unseated]` is determined.
+    #[allow(clippy::too_many_arguments)]
+    fn holdable_land_seat_within_fast(
+        &self,
+        g: &Game,
+        pid: usize,
+        from: Pos,
+        walkers: usize,
+        threats: &HoldableLandThreats,
+        radius: i32,
+        claimed: &[Pos],
+        floor: f64,
+    ) -> Option<(Pos, f64)> {
+        let sites = self.settle_sites(g, pid, from, radius);
+        if sites.is_empty() {
+            return None;
+        }
+        let unseated = walkers.saturating_sub(claimed.len());
+        let mut seats: Vec<(Pos, f64)> = Vec::with_capacity(unseated + 1);
+        for (site, worth) in sites {
+            let spaced = claimed
+                .iter()
+                .chain(seats.iter().map(|(seat, _)| seat))
+                .all(|taken| g.wdist(*taken, site) >= SETTLEMENT_SPACING);
+            if !spaced {
+                continue;
+            }
+            if self.exhaustion_site_unpriceable(g, pid, site).is_some()
+                || Self::inside_rival_sphere(g, pid, site)
+                || Self::holdable_land_refusal(g, threats, site).is_some()
+                || self.holdable_land_loyalty_refuses(g, pid, site)
+            {
+                continue;
+            }
+            seats.push((site, worth));
+            if seats.len() > unseated {
+                let best = seats[unseated];
+                return (best.1 >= floor).then_some(best);
+            }
+        }
+        None
+    }
+
     /// Journal why the floor queued nothing this turn, every
     /// [`SETTLER_ADMISSION_JOURNAL_STRIDE`] turns. Reads only.
     fn journal_holdable_land_decline(&self, g: &Game, why: &str) {
@@ -442,16 +488,20 @@ impl AdvancedAi {
             self.note_holdable_land_queue_wait(g, false);
             return;
         }
+        let want_journal = g.turn.is_multiple_of(SETTLER_ADMISSION_JOURNAL_STRIDE)
+            && self.journal().wants(crate::reasoning::Level::Detail);
         // `no-city-limit`: Recovery is a war like any other. The soldier for
         // every city, the threatened city's neighbourhood and the enemy
         // soldiers near a city or a seat answer it below.
         if (plan.strategy == GrandStrategy::Recovery || plan.threatened_city.is_some())
             && wide.is_none()
         {
-            self.journal_holdable_land_decline(
-                g,
-                &format!("{n_cities} cities against {target}, but the plan defends a city"),
-            );
+            if want_journal {
+                self.journal_holdable_land_decline(
+                    g,
+                    &format!("{n_cities} cities against {target}, but the plan defends a city"),
+                );
+            }
             self.note_holdable_land_queue_wait(g, false);
             return;
         }
@@ -467,10 +517,12 @@ impl AdvancedAi {
         let fighting = at_major_war || plan.strategy == GrandStrategy::Recovery;
         let core_is_settling_in_peace = n_cities >= 5 && walkers > 0 && !fighting;
         if fighting && (wide.is_none() || self.counts(g, pid).military < n_cities) {
-            self.journal_holdable_land_decline(
-                g,
-                &format!("{n_cities} cities against {target}, but we are at war with a major"),
-            );
+            if want_journal {
+                self.journal_holdable_land_decline(
+                    g,
+                    &format!("{n_cities} cities against {target}, but we are at war with a major"),
+                );
+            }
             self.note_holdable_land_queue_wait(g, false);
             return;
         }
@@ -492,7 +544,6 @@ impl AdvancedAi {
                     .find(|cid| g.cities[cid].is_capital)
             })
             .flatten();
-        let mut threats = Self::holdable_land_threats(g, pid);
         // `no-city-limit`: at war every visible enemy soldier makes a seat
         // unholdable and keeps the cities near it from training.
         let war_soldiers = if wide.is_some() && at_major_war {
@@ -500,7 +551,8 @@ impl AdvancedAi {
         } else {
             Vec::new()
         };
-        threats.strong_soldiers.extend(war_soldiers.iter().copied());
+        let mut threats_cache: Option<HoldableLandThreats> = None;
+        let mut claimed_cache: Option<Vec<Pos>> = None;
         // `no-city-limit`: the seat must be worth what a city needs to
         // out-earn its Settler, at any city count.
         let good_seat_floor = if wide.is_some() {
@@ -508,12 +560,14 @@ impl AdvancedAi {
         } else {
             self.good_land_seat_floor(n_cities + walkers)
         };
+        let gate_floor = Self::settler_site_gate_floor(n_cities);
         // Each Settler in flight takes a seat ahead of the one queued now.
         let seated = if wide.is_some() { in_flight } else { walkers };
         let item = Self::early_settler_item();
         let max_turns = g.standard_duration(EARLY_SETTLER_MAX_BUILD) as f64;
         let mut best: Option<(f64, u32, Pos, f64)> = None;
         // Why each city was passed over, for the decline line.
+        let mut any_queue_kept = false;
         let mut passed: BTreeMap<&'static str, usize> = BTreeMap::new();
         let mut seat_miss: Option<String> = None;
         for &cid in &city_ids {
@@ -563,6 +617,7 @@ impl AdvancedAi {
                     || !Self::holdable_land_may_displace(g, pid, cid)))
                 || (outwaited.is_some() && self.holdable_land_outwait_holds(g, pid, cid))
             {
+                any_queue_kept = true;
                 Some("its queue keeps its item")
             } else if !g.can_produce(pid, cid, &item) {
                 Some("cannot train a Settler")
@@ -570,13 +625,17 @@ impl AdvancedAi {
                 None
             };
             if let Some(why) = skip {
-                *passed.entry(why).or_default() += 1;
+                if want_journal {
+                    *passed.entry(why).or_default() += 1;
+                }
                 continue;
             }
             if core_is_settling_in_peace
                 && self.science_first_paid_university_holds_settler(g, pid, cid, plan, &city_ids)
             {
-                *passed.entry("finishing its first University").or_default() += 1;
+                if want_journal {
+                    *passed.entry("finishing its first University").or_default() += 1;
+                }
                 continue;
             }
             let turns = g.host_production_turns(cid, &item).unwrap_or_else(|| {
@@ -587,7 +646,9 @@ impl AdvancedAi {
                     / wide.map_or(1.0, |_| g.item_prod_mult(pid, cid, Some(&item)).max(0.1))
             });
             if turns > max_turns {
-                *passed.entry("too slow").or_default() += 1;
+                if want_journal {
+                    *passed.entry("too slow").or_default() += 1;
+                }
                 continue;
             }
             if best.as_ref().is_some_and(|(old, old_city, _, _)| {
@@ -595,7 +656,56 @@ impl AdvancedAi {
             }) {
                 continue;
             }
-            let seat = self.holdable_land_seat(g, pid, city.pos, seated, &threats);
+            let threats = threats_cache.get_or_insert_with(|| {
+                let mut t = Self::holdable_land_threats(g, pid);
+                t.strong_soldiers.extend(war_soldiers.iter().copied());
+                t
+            });
+            if !want_journal {
+                let claimed = claimed_cache.get_or_insert_with(|| {
+                    self.settler_targets
+                        .iter()
+                        .filter(|(uid, _)| {
+                            g.units
+                                .get(uid)
+                                .is_some_and(|unit| unit.owner == pid && unit.kind == "settler")
+                        })
+                        .map(|(_, target)| *target)
+                        .collect()
+                });
+                let seat = self
+                    .holdable_land_seat_within_fast(
+                        g,
+                        pid,
+                        city.pos,
+                        seated,
+                        threats,
+                        HOLDABLE_LAND_SITE_RADIUS,
+                        claimed,
+                        gate_floor,
+                    )
+                    .or_else(|| {
+                        wide.and_then(|_| {
+                            self.holdable_land_seat_within_fast(
+                                g,
+                                pid,
+                                city.pos,
+                                seated,
+                                threats,
+                                super::no_city_limit::NO_CITY_LIMIT_FAR_SEAT_RADIUS,
+                                claimed,
+                                gate_floor,
+                            )
+                        })
+                    });
+                if let Some((site, worth)) = seat {
+                    if worth >= good_seat_floor {
+                        best = Some((turns, cid, site, worth));
+                    }
+                }
+                continue;
+            }
+            let seat = self.holdable_land_seat(g, pid, city.pos, seated, threats);
             // `no-city-limit`: a city with no seat of its own left trains for
             // one farther out; the site list prices the longer walk.
             let seat = match (seat, wide) {
@@ -605,7 +715,7 @@ impl AdvancedAi {
                         pid,
                         city.pos,
                         seated,
-                        &threats,
+                        threats,
                         super::no_city_limit::NO_CITY_LIMIT_FAR_SEAT_RADIUS,
                     )
                     .map_err(|_| near),
@@ -627,17 +737,20 @@ impl AdvancedAi {
             }
         }
         let Some((turns, cid, site, worth)) = best else {
-            self.note_holdable_land_queue_wait(g, passed.contains_key("its queue keeps its item"));
-            let passed: Vec<String> = passed.iter().map(|(why, n)| format!("{n} {why}")).collect();
-            self.journal_holdable_land_decline(
-                g,
-                &format!(
-                    "{n_cities} cities and {walkers} walking against {target}; cities passed \
-                     over: {}{}",
-                    passed.join(", "),
-                    seat_miss.map_or(String::new(), |miss| format!("; {miss}"))
-                ),
-            );
+            self.note_holdable_land_queue_wait(g, any_queue_kept);
+            if want_journal {
+                let passed: Vec<String> =
+                    passed.iter().map(|(why, n)| format!("{n} {why}")).collect();
+                self.journal_holdable_land_decline(
+                    g,
+                    &format!(
+                        "{n_cities} cities and {walkers} walking against {target}; cities passed \
+                         over: {}{}",
+                        passed.join(", "),
+                        seat_miss.map_or(String::new(), |miss| format!("; {miss}"))
+                    ),
+                );
+            }
             return;
         };
         let displaced = g.cities[&cid].queue.first().cloned();

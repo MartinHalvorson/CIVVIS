@@ -1681,6 +1681,9 @@ impl Game {
     }
 
     fn record_move_step_adjacent(&mut self, pid: usize, uid: u32, from: Pos, to: Pos) {
+        if self.planning_role == PlanningRole::Seat {
+            return;
+        }
         if let Some(last) = self.chronicle.unit_move_trails_mut().last_mut() {
             if last.unit == uid && last.turn == self.turn && last.path.last() == Some(&from) {
                 last.path.push(to);
@@ -5036,9 +5039,9 @@ impl Game {
     }
 
     /// Faith price for a building unlocked by a Worship belief, Jesuit
-    /// Education, or Valletta. Valletta uses the normal 2:1 Faith conversion
-    /// for City Center and Encampment buildings, while the three wall tiers
-    /// (including unique replacements) receive its 50% discount.
+    /// Education, or Valletta. A host purchase menu takes precedence. On an
+    /// ordinary board, the latter two allow a different currency for a
+    /// building this city can produce. Worship has its own prerequisites.
     pub(crate) fn building_faith_purchase_cost(
         &self,
         pid: usize,
@@ -5068,22 +5071,26 @@ impl Game {
                 })
             })
         });
-        let jesuit = religion.is_some_and(|religion| {
-            self.religion_belief_effect(
-                religion,
-                crate::name!("faith_purchase_science_culture_buildings"),
-            ) > 0.0
-                && matches!(district.as_str(), "campus" | "theater_square")
-        });
-        let religious_requirements = spec
-            .district
-            .as_ref()
-            .is_none_or(|required| self.city_has_district_family(city, *required))
+        // Jesuit Education used to bypass the technology, civilization,
+        // society and exclusion checks. Georgia could buy both a Madrasa
+        // and an Alchemical Society in the same Campus.
+        let jesuit = matches!(district.as_str(), "campus" | "theater_square")
+            && religion.is_some_and(|religion| {
+                self.religion_belief_effect(
+                    religion,
+                    crate::name!("faith_purchase_science_culture_buildings"),
+                ) > 0.0
+            })
+            && self.can_produce(pid, cid, &item);
+        let worship = worship
+            && spec
+                .district
+                .is_none_or(|required| self.city_has_district_family(city, required))
             && spec
                 .requires
                 .iter()
                 .all(|required| self.city_has_building_family(city, *required));
-        if !valletta && (!(worship || jesuit) || !religious_requirements) {
+        if !valletta && !jesuit && !worship {
             return None;
         }
         // The halved conversion existed only for the wall tiers above, which

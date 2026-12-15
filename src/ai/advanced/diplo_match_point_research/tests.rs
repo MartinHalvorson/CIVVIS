@@ -1,5 +1,81 @@
 use super::*;
 
+// Gaul's late backlog in 171031Z after taking the Nuclear Fusion branch.
+// Give the host a draw where that branch opens Seasteads immediately.
+fn offered_point() -> (Game, AdvancedAi) {
+    let mut g = Game::new(2, 24, 16, 764, 250, 0);
+    g.turn = 194;
+    g.world_era = 7;
+    g.players[0].dvp = 19;
+    g.players[0].techs = g
+        .rules
+        .techs
+        .iter()
+        .filter(|(tech, spec)| {
+            !spec.random_prereqs
+                && !matches!(
+                    tech.as_str(),
+                    "advanced_flight"
+                        | "computers"
+                        | "electricity"
+                        | "flight"
+                        | "guidance_systems"
+                        | "radio"
+                        | "robotics"
+                        | "rocketry"
+                        | "satellites"
+                        | "stealth_technology"
+                        | "telecommunications"
+                )
+        })
+        .map(|(tech, _)| *tech)
+        .collect();
+    let point = crate::name!("seasteads");
+    g.set_host_research_prerequisites(BTreeMap::from([(
+        point,
+        vec![crate::name!("nuclear_fusion")],
+    )]))
+    .unwrap();
+    g.host_research_eligibility = Arc::new(BTreeMap::from([(0, BTreeMap::from([(point, true)]))]));
+    assert!(g.available_techs(0).contains(&point));
+    assert!(!BasicAi::era_window_techs(&g, 0).contains(&point));
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Diplomacy);
+    ai.enable_diplo_match_point_beelines_the_points();
+    (g, ai)
+}
+
+#[test]
+fn an_offered_point_crosses_the_window_before_the_old_branches() {
+    use crate::ai::advanced::tests::wonder_plan;
+    let (mut g, ai) = offered_point();
+    let plan = wonder_plan(GrandStrategy::Recovery, g.turn);
+    ai.advanced_research(&mut g, 0, &plan);
+    assert_eq!(g.players[0].research.as_deref(), Some("seasteads"));
+}
+
+#[test]
+fn only_an_active_match_point_with_a_confirmed_offer_crosses() {
+    let (mut g, ai) = offered_point();
+    let point = crate::name!("seasteads");
+    let offered = |game: &Game, selected: &str| {
+        let mut window = BasicAi::era_window_techs(game, 0);
+        ai.admit_offered_seasteads(game, 0, Some(selected), &mut window);
+        window.contains(&point)
+    };
+    assert!(offered(&g, "seasteads"));
+    assert!(!offered(&g, "rocketry"));
+    g.players[0].dvp = 15;
+    assert!(!offered(&g, "seasteads"));
+    g.players[0].dvp = 19;
+    g.victory_conditions.diplomatic = false;
+    assert!(!offered(&g, "seasteads"));
+    g.victory_conditions.diplomatic = true;
+    g.host_research_eligibility = Arc::new(BTreeMap::from([(0, BTreeMap::from([(point, false)]))]));
+    assert!(!offered(&g, "seasteads"));
+    g.host_research_eligibility = Arc::default();
+    assert!(!offered(&g, "seasteads"));
+}
+
 #[test]
 fn a_diplomatic_seat_at_match_point_names_both_points() {
     let mut g = Game::new(2, 24, 16, 72, 200, 0);

@@ -10327,6 +10327,17 @@ pub struct AdvancedAi {
     /// `extra` (`rival_pace::city_cap`). `None` everywhere but a calibrated
     /// rival chair. See `advanced/rival_pace.rs`.
     rival_city_pace: Option<usize>,
+    /// `gene_screen --rivals firaxis-faithful`: this chair never builds the
+    /// Statue of Liberty, as the live Deity field does not. `false`
+    /// everywhere but a calibrated rival chair, which no gene and no
+    /// measured seat sets. See `advanced/diplo_wonder_claim.rs`
+    /// ([`AdvancedAi::rival_leaves_the_statue`]).
+    rival_leaves_statue: bool,
+    /// `gene_screen --rivals firaxis-faithful`: this chair votes on World
+    /// Leader as the live Deity field does, `A` on itself until the leading
+    /// rival holds 16 points. `false` everywhere but a calibrated rival
+    /// chair. See `advanced/diplomacy/host_world_leader.rs`.
+    rival_votes_host_world_leader: bool,
     /// `prey-is-declared-on`: a Domination seat declares on a major rival
     /// under `prey_declaration::PREY_DECLARE_RATIO` of its military power
     /// without a home Defend row or a staged ring. See
@@ -14083,6 +14094,7 @@ mod peacetime_deterrence_ceiling_3;
 /// `gene_screen --rival-pace` on its rival chairs; see
 /// `advanced/rival_pace.rs`.
 mod rival_pace;
+mod route_policy;
 mod theology_fights;
 
 /// `growth-to-settle`: while the opening is behind the pace and no city can
@@ -15790,6 +15802,19 @@ impl AdvancedAi {
     /// The cities over the live curve this seat may plan for, when paced.
     pub fn rival_city_pace(&self) -> Option<usize> {
         self.rival_city_pace
+    }
+
+    /// `gene_screen --rivals firaxis-faithful`: this calibrated rival chair
+    /// leaves the Statue of Liberty to others, as the live Deity field does.
+    /// See `advanced/diplo_wonder_claim.rs`.
+    pub fn set_rival_leaves_the_statue(&mut self) {
+        self.rival_leaves_statue = true;
+    }
+
+    /// `gene_screen --rivals firaxis-faithful`: vote on World Leader as the
+    /// live Deity field does; see `advanced/diplomacy/host_world_leader.rs`.
+    pub fn set_rival_votes_host_world_leader(&mut self) {
+        self.rival_votes_host_world_leader = true;
     }
 
     /// `gene_screen --seat-pace`: hold this measured seat's city horizon to
@@ -31326,6 +31351,10 @@ impl AdvancedAi {
         // Exact no-op while the gene is off.
         self.statue_outranks_the_lost_race(g, pid, &plan);
         self.hold_the_diplo_finisher(g, pid);
+        // A calibrated rival chair (`gene_screen --rivals firaxis-faithful`)
+        // leaves the Statue of Liberty to others, after every writer that
+        // could have put it at a head. Exact no-op for every other seat.
+        self.rival_leaves_the_statue(g, pid);
         // `districts-price-the-improvement`: a fresh District on a Farm,
         // Mine or bonus resource moves to a clean site before the turn ends.
         self.resite_bulldozing_districts(g, pid);
@@ -31346,6 +31375,9 @@ impl AdvancedAi {
         if let Some(review) = campus_review {
             self.finish_host_campus_review(g, pid, review);
         }
+        // Compare the route income against the actual outgoing deck,
+        // including any stronger Campus card that just earned its seat.
+        self.compare_route_income(g, pid);
         // `fresh-war-holds-the-home`: the majors at peace with us once our
         // own declarations are made. Exact no-op with the gene off.
         self.note_fresh_war_peace(g, pid);

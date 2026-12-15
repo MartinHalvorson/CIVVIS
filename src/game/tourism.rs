@@ -114,7 +114,7 @@ struct ImpTourismRow {
 }
 
 struct TourismRuleTables {
-    rules: Arc<Rules>,
+    rules: std::sync::Weak<Rules>,
     buildings: Vec<BuildingTourismRow>,
     improvements: Vec<ImpTourismRow>,
     district_after_flight: Vec<f64>,
@@ -274,7 +274,7 @@ impl TourismRuleTables {
             .unwrap_or(0.0);
 
         Self {
-            rules: Arc::clone(rules),
+            rules: Arc::downgrade(rules),
             buildings,
             improvements,
             district_after_flight,
@@ -335,25 +335,38 @@ thread_local! {
 
 #[inline]
 fn with_tourism_tables<R>(rules: &Arc<Rules>, f: impl FnOnce(&TourismRuleTables) -> R) -> R {
+    let ptr = Arc::as_ptr(rules);
     TOURISM_TABLES.with(|cell| {
-        let mut slots = cell.borrow_mut();
-        if let Some(t) = slots[0].as_ref() {
-            if Arc::ptr_eq(&t.rules, rules) {
-                return f(t);
+        if let Ok(slots) = cell.try_borrow() {
+            for slot in slots.iter() {
+                if let Some(t) = slot.as_ref() {
+                    if std::ptr::eq(t.rules.as_ptr(), ptr) && t.rules.strong_count() > 0 {
+                        return f(t);
+                    }
+                }
             }
         }
-        for i in 1..TOURISM_TABLES_SLOTS {
-            if slots[i]
-                .as_ref()
-                .is_some_and(|t| Arc::ptr_eq(&t.rules, rules))
-            {
-                slots[..=i].rotate_right(1);
+        if let Ok(mut slots) = cell.try_borrow_mut() {
+            if let Some(i) = slots.iter().position(|slot| {
+                slot.as_ref().is_some_and(|t| {
+                    std::ptr::eq(t.rules.as_ptr(), ptr) && t.rules.strong_count() > 0
+                })
+            }) {
+                if i != 0 {
+                    slots[..=i].rotate_right(1);
+                }
                 return f(slots[0].as_ref().expect("tourism tables initialized"));
             }
+            let built = TourismRuleTables::build(rules);
+            if Arc::strong_count(rules) > 1 {
+                slots.rotate_right(1);
+                slots[0] = Some(built);
+                return f(slots[0].as_ref().expect("tourism tables initialized"));
+            }
+            return f(&built);
         }
-        slots.rotate_right(1);
-        slots[0] = Some(TourismRuleTables::build(rules));
-        f(slots[0].as_ref().expect("tourism tables initialized"))
+        let built = TourismRuleTables::build(rules);
+        f(&built)
     })
 }
 
@@ -813,11 +826,14 @@ impl Game {
                 .map_or(0, |leader| Self::native_market_writing_slots(leader))
         };
         let palace_slots = &self.rules.buildings[names.palace].great_work_slots;
+        let has_observed_palaces = !self.observed_city_palaces.is_empty();
         with_tourism_tables(&self.rules, |tables| {
             self.cities.with_ids_for_owner(pid, |cids| {
+                let mut palace_found = false;
                 for &cid in cids {
                     let city = &self.cities[&cid];
-                    if self.city_has_palace(city) {
+                    if (has_observed_palaces || !palace_found) && self.city_has_palace(city) {
+                        palace_found = true;
                         for (kind, count) in palace_slots {
                             slots.extend(std::iter::repeat_n(
                                 (city.id, kind.clone()),
@@ -1877,23 +1893,69 @@ impl Game {
         if housed.is_empty() {
             return BTreeMap::new();
         }
-        let mut by_kind: BTreeMap<&str, Vec<&GreatWorkPiece>> = BTreeMap::new();
-        for piece in &self.players[pid].great_work_pieces {
-            by_kind.entry(piece.kind.as_str()).or_default().push(piece);
+        #[inline]
+        fn work_kind_slot(kind: &str) -> Option<usize> {
+            match kind {
+                "writing" => Some(0),
+                "art" => Some(1),
+                "religious_art" => Some(2),
+                "artifact" => Some(3),
+                "music" => Some(4),
+                "relic" => Some(5),
+                _ => None,
+            }
         }
-        let mut cursors: BTreeMap<String, usize> = BTreeMap::new();
+        let mut by_slot: [Vec<&GreatWorkPiece>; 6] = [const { Vec::new() }; 6];
+        let mut extra_pools: Vec<(&str, Vec<&GreatWorkPiece>)> = Vec::new();
+        for piece in &self.players[pid].great_work_pieces {
+            if let Some(slot) = work_kind_slot(piece.kind.as_str()) {
+                by_slot[slot].push(piece);
+            } else if let Some((_, pool)) = extra_pools
+                .iter_mut()
+                .find(|(k, _)| *k == piece.kind.as_str())
+            {
+                pool.push(piece);
+            } else {
+                extra_pools.push((piece.kind.as_str(), vec![piece]));
+            }
+        }
+        let mut slot_cursors = [0usize; 6];
+        let mut extra_cursors: Vec<(&str, usize)> = Vec::new();
         let mut out: BTreeMap<u32, Vec<GreatWorkPiece>> = BTreeMap::new();
-        for (city, kinds) in housed.iter() {
-            let entry = out.entry(*city).or_default();
-            for (kind, count) in kinds {
-                let cursor = cursors.entry(kind.clone()).or_insert(0);
-                let pool = by_kind.get(kind.as_str());
-                for offset in 0..*count {
-                    if let Some(piece) = pool.and_then(|pool| pool.get(*cursor + offset)) {
-                        entry.push((*piece).clone());
+        for (&city, kinds) in housed.iter() {
+            let total_pieces: usize = kinds.values().copied().sum();
+            let entry = out
+                .entry(city)
+                .or_insert_with(|| Vec::with_capacity(total_pieces));
+            for (kind, &count) in kinds {
+                let kind_str = kind.as_str();
+                if let Some(slot) = work_kind_slot(kind_str) {
+                    let cursor = &mut slot_cursors[slot];
+                    let pool = &by_slot[slot];
+                    let start = (*cursor).min(pool.len());
+                    let end = (*cursor + count).min(pool.len());
+                    for &piece in &pool[start..end] {
+                        entry.push(piece.clone());
                     }
+                    *cursor += count;
+                } else {
+                    let cursor = if let Some((_, c)) =
+                        extra_cursors.iter_mut().find(|(k, _)| *k == kind_str)
+                    {
+                        c
+                    } else {
+                        extra_cursors.push((kind_str, 0));
+                        &mut extra_cursors.last_mut().unwrap().1
+                    };
+                    if let Some((_, pool)) = extra_pools.iter().find(|(k, _)| *k == kind_str) {
+                        let start = (*cursor).min(pool.len());
+                        let end = (*cursor + count).min(pool.len());
+                        for &piece in &pool[start..end] {
+                            entry.push(piece.clone());
+                        }
+                    }
+                    *cursor += count;
                 }
-                *cursor += count;
             }
         }
         out

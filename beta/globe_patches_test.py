@@ -254,6 +254,51 @@ assert.equal(map.markCanvas.height, 1);
 assert.deepEqual(ops.at(-1), ["mip"]);
 """)
 
+    def test_lean_face_size_uses_half_octave_steps_and_idle_marks_shrink_to_1x1(self):
+        face_fn = between(APP, "function planetGpuMapFaceSize(", "// A changed coast")
+        marks_src = between(APP, "// --- marks", "// The stage as the camera has it now")
+        self.check_js(face_fn + marks_src + """
+let lean = true, nowMs = 1000;
+const leanEffects = () => lean;
+const performance = { now: () => nowMs };
+const DPR = 1, PLANET_GPU_MAP_FACE_QUALITY = 1, PLANET_STRATEGIC_DETAIL_SCALE = .3;
+const rFor = wanted => wanted * 2 / Math.PI;
+// Lean half-octave sizing avoids the 1024 -> 2048 (+96 MiB) jump across the upper half of each octave.
+assert.equal(planetGpuMapFaceSize(rFor(200)), 256);
+assert.equal(planetGpuMapFaceSize(rFor(300)), 384);
+assert.equal(planetGpuMapFaceSize(rFor(450)), 512);
+assert.equal(planetGpuMapFaceSize(rFor(650)), 768);
+assert.equal(planetGpuMapFaceSize(rFor(1100)), 1536);
+assert.equal(planetGpuMapFaceSize(rFor(1536)), 1536);
+assert.equal(planetGpuMapFaceSize(rFor(1600)), 2048);
+lean = false;
+assert.equal(planetGpuMapFaceSize(rFor(300)), 512);
+assert.equal(planetGpuMapFaceSize(rFor(1100)), 2048);
+
+// Zoomed out below PLANET_STRATEGIC_DETAIL_SCALE releases stale markKeys immediately and shrinks idle marks after 8s on lean.
+lean = true;
+const shrunk = [];
+const gl = { TEXTURE_2D: 3553, RGBA: 6408, UNSIGNED_BYTE: 5121, TEXTURE_MIN_FILTER: 10241, LINEAR: 9729,
+  bindTexture() {},
+  texImage2D(t, l, ifmt, w, h) { shrunk.push(["tex", w, h]); },
+  texParameteri(t, p, v) { shrunk.push(["param", p, v]); } };
+const oldState = { seed: 1, turn: 1 };
+state = { seed: 1, turn: 2 };
+const map = { marks: 7, marks_: { atlas: 2048, slot: 64 }, markKeys: { state: oldState, wanted: [1, 2] } };
+const outFrame = { scale: 0.2, radius: 100, spectator: true, visible: new Set() };
+assert.equal(planetGpuMapMarks(gl, map, outFrame), "");
+assert.equal(map.markKeys, null); // stale markKeys dropped immediately
+assert.ok(map.marks_ !== null);   // marks texture kept during initial 8s grace window
+assert.equal(shrunk.length, 0);
+nowMs = 5000;
+planetGpuMapMarks(gl, map, outFrame);
+assert.ok(map.marks_ !== null);   // 4s idle: still kept
+nowMs = 9500;
+planetGpuMapMarks(gl, map, outFrame);
+assert.equal(map.marks_, null);   // >=8s idle on lean: shrunk to 1x1 and released
+assert.deepEqual(shrunk, [["tex", 1, 1], ["param", 10241, 9729]]);
+""")
+
 
 if __name__ == "__main__":
     unittest.main()

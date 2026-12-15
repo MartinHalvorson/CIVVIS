@@ -42,6 +42,29 @@ impl AdvancedAi {
         .then_some("seasteads")
     }
 
+    /// A seat that reached the Future era through Nuclear Fusion can still
+    /// have Electricity and Flight outstanding. The rolling era window then
+    /// hides the victory point even after the host offers it outright.
+    pub(super) fn admit_offered_seasteads(
+        &self,
+        g: &Game,
+        pid: usize,
+        selected: Option<&str>,
+        available: &mut Vec<Name>,
+    ) {
+        let point = crate::name!("seasteads");
+        if selected == Some("seasteads")
+            && g.victory_conditions.diplomatic
+            && self.diplo_match_point_tech(g, pid) == selected
+            && !available.contains(&point)
+            && g.host_research_prerequisites_revealed(point)
+            && g.host_can_research(pid, point) == Some(true)
+            && g.available_techs(pid).contains(&point)
+        {
+            available.push(point);
+        }
+    }
+
     /// The civic goal at a Diplomatic match point: Global Warming Mitigation
     /// until adopted.
     pub(super) fn diplo_match_point_civic(&self, g: &Game, pid: usize) -> Option<&'static str> {

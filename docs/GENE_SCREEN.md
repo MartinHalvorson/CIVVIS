@@ -3242,8 +3242,9 @@ live `events.jsonl` state rows read for a rival. Rows are byte for byte
 unchanged without it.
 
 **`--journal SEED[,SEED]`** (2026-11-02) writes the measured seat's reasoning
-for those seeds — the `think!` lines on the Strategy, Military and Diplomacy
-topics at Decision depth or above, as `t<turn> p<player> <topic> <headline> |
+for those seeds — the `think!` lines on the Strategy, Military, Diplomacy,
+Research and Cities topics at Decision depth or above (Cities since
+2026-12-15: which city claims what, and why), as `t<turn> p<player> <topic> <headline> |
 <detail>` — to `<out>.journal.<seed>.txt`. The journal is drained every turn,
 so the ring never drops one, and recording changes no decision: seeds
 30700000–04 of a seat-paced King Domination batch replayed byte for byte. To
@@ -3251,6 +3252,14 @@ replay one game of an earlier batch, repeat its `--start-seed`, `--games` and
 `--jobs`: the rival chairs rotate with the game index. Its first read found
 King Domination seats losing to culture racers while "the Conquest counter is
 barred: we are declared friends".
+
+Since 2026-12-15 the seat `--live-genome` pins writes its journal too. Every
+seat but a rival chair does; before, the pinned seat wrote nothing, so a
+calibrated Deity proxy run, whose only non-chair seat is the pinned one, came
+back with an empty journal. The first read with it found a Deity seat that had
+its Harbor at t96 and Civil Engineering at t124 but never started the Statue
+of Liberty: a rival declared at t125, and the war hold kept the Statue claim
+shut until its four points would win outright.
 
 **Uncalibrated, it is stronger than live.** The deployment genome
 over-delivers on width and science against the live field (above), so an

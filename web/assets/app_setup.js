@@ -1855,7 +1855,7 @@ const TURN_GAUGE_GLIDE_MS = 450;
 {
   const known = mapSearchKnownCivilizations;
   mapSearchKnownCivilizations = function (st) {
-    if (!st?.map?.tiles || st !== state || !Array.isArray(st.visible)) return known(st);
+    if (!st?.map?.tiles || st !== state || (!st._sightFromTiles && !Array.isArray(st.visible))) return known(st);
     const visible = tileSight().visible;
     const owners = new Set();
     const noteOwner = owner => {
@@ -2208,8 +2208,11 @@ function wipeUnitFlagSheet() {
     const fill = pcol(unit.owner), tokenInk = unitTokenInk(unit.owner);
     const ink = sel?.id === unit.id ? "#fff2a8" : tokenInk;
     const made = unitFlagPictureRadius(r, DPR);
-    const shaped = !!civ6FlagPlateShape(style), plated = !!civ6UnitFlagPlate(style, fill);
-    const iconed = !!civ6UnitIconSprite(unit.type, tokenInk);
+    const shaped = !!civ6FlagPlateShape(style);
+    const plated = typeof CIV6_FLAG_PLATE_SHAPES !== "undefined" ? shaped : !!civ6UnitFlagPlate(style, fill);
+    const iconed = typeof CIV6_UNIT_ICON_ATLAS_READY !== "undefined" && typeof CIV6_UNIT_ICON_INDEX !== "undefined"
+      ? (CIV6_UNIT_ICON_ATLAS_READY && CIV6_UNIT_ICON_INDEX.has(unit.type))
+      : !!civ6UnitIconSprite(unit.type, tokenInk);
     let held = keys.get(unit);
     if (!held || held.style !== style || held.fill !== fill || held.ink !== ink ||
         held.tokenInk !== tokenInk || held.outline !== outline || held.type !== unit.type ||

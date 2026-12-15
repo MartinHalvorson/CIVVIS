@@ -14,6 +14,133 @@
 
 use super::*;
 
+#[derive(Clone, Copy)]
+struct BeliefSlot {
+    cat: u8,
+    idx: u16,
+    effect_mask: u64,
+}
+
+struct BeliefEffectTable {
+    rules: std::sync::Weak<crate::rules::Rules>,
+    by_id: Vec<BeliefSlot>,
+}
+
+impl BeliefEffectTable {
+    const NONE_CAT: u8 = 0;
+    const FOUNDER_CAT: u8 = 1;
+    const FOLLOWER_CAT: u8 = 2;
+    const ENHANCER_CAT: u8 = 3;
+    const WORSHIP_CAT: u8 = 4;
+
+    fn build(rules: &std::sync::Arc<crate::rules::Rules>) -> Self {
+        let mut by_id: Vec<BeliefSlot> = Vec::new();
+        let empty = BeliefSlot {
+            cat: Self::NONE_CAT,
+            idx: 0,
+            effect_mask: 0,
+        };
+        let mut insert_map = |cat: u8, map: &crate::specmap::SpecMap<crate::rules::BeliefSpec>| {
+            for (idx, (&name, spec)) in map.iter().enumerate() {
+                let id = name.id() as usize;
+                if id >= by_id.len() {
+                    by_id.resize(id + 1, empty);
+                }
+                if by_id[id].cat == Self::NONE_CAT && idx <= usize::from(u16::MAX) {
+                    let mut mask = 0u64;
+                    for (eff_name, _) in spec.effects.iter_named() {
+                        mask |= 1u64 << (eff_name.id() & 63);
+                    }
+                    by_id[id] = BeliefSlot {
+                        cat,
+                        idx: idx as u16,
+                        effect_mask: mask,
+                    };
+                }
+            }
+        };
+        insert_map(Self::FOUNDER_CAT, &rules.beliefs.founder);
+        insert_map(Self::FOLLOWER_CAT, &rules.beliefs.follower);
+        insert_map(Self::ENHANCER_CAT, &rules.beliefs.enhancer);
+        insert_map(Self::WORSHIP_CAT, &rules.beliefs.worship);
+        Self {
+            rules: std::sync::Arc::downgrade(rules),
+            by_id,
+        }
+    }
+
+    #[inline]
+    fn slot(&self, belief: Name) -> BeliefSlot {
+        self.by_id
+            .get(belief.id() as usize)
+            .copied()
+            .unwrap_or(BeliefSlot {
+                cat: Self::NONE_CAT,
+                idx: 0,
+                effect_mask: 0,
+            })
+    }
+
+    #[inline]
+    fn spec<'a>(
+        &self,
+        rules: &'a crate::rules::Rules,
+        slot: BeliefSlot,
+    ) -> Option<&'a crate::rules::BeliefSpec> {
+        let idx = usize::from(slot.idx);
+        match slot.cat {
+            Self::FOUNDER_CAT => rules.beliefs.founder.value_at(idx),
+            Self::FOLLOWER_CAT => rules.beliefs.follower.value_at(idx),
+            Self::ENHANCER_CAT => rules.beliefs.enhancer.value_at(idx),
+            Self::WORSHIP_CAT => rules.beliefs.worship.value_at(idx),
+            _ => None,
+        }
+    }
+}
+
+thread_local! {
+    static BELIEF_EFFECT_TABLE: std::cell::RefCell<[Option<BeliefEffectTable>; 2]> =
+        const { std::cell::RefCell::new([None, None]) };
+}
+
+#[inline]
+fn with_belief_effect_table<R>(
+    rules: &std::sync::Arc<crate::rules::Rules>,
+    f: impl FnOnce(Option<&BeliefEffectTable>) -> R,
+) -> R {
+    if std::sync::Arc::strong_count(rules) <= 1 {
+        return f(None);
+    }
+    let ptr = std::sync::Arc::as_ptr(rules);
+    BELIEF_EFFECT_TABLE.with(|cell| {
+        if let Ok(guard) = cell.try_borrow() {
+            for slot in guard.iter() {
+                if let Some(tbl) = slot.as_ref() {
+                    if tbl.rules.strong_count() > 0 && std::ptr::eq(tbl.rules.as_ptr(), ptr) {
+                        return f(Some(tbl));
+                    }
+                }
+            }
+        }
+        let built = BeliefEffectTable::build(rules);
+        if let Ok(mut guard) = cell.try_borrow_mut() {
+            let dst = if guard[0].is_none() {
+                0
+            } else if guard[1].is_none() {
+                1
+            } else {
+                // Keep slot 0 (typically authoritative `game.rules`) and
+                // rotate slot 1 (typically `view.rules`).
+                guard.swap(0, 1);
+                0
+            };
+            guard[dst] = Some(built);
+            return f(guard[dst].as_ref());
+        }
+        f(Some(&built))
+    })
+}
+
 /// One row of a Civ VI city banner's religion list as a live host showed it
 /// (`DLC/Expansion2/UI/CityBanners/CityBannerManager.lua:1938-1950`).
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -430,13 +557,25 @@ impl Game {
 
     #[inline]
     fn belief_spec_for(&self, belief: Name) -> Option<&crate::rules::BeliefSpec> {
-        self.rules
-            .beliefs
-            .founder
-            .get_interned(belief)
-            .or_else(|| self.rules.beliefs.follower.get_interned(belief))
-            .or_else(|| self.rules.beliefs.enhancer.get_interned(belief))
-            .or_else(|| self.rules.beliefs.worship.get_interned(belief))
+        let Some(slot) = with_belief_effect_table(&self.rules, |tbl| tbl.map(|t| t.slot(belief)))
+        else {
+            return self
+                .rules
+                .beliefs
+                .founder
+                .get_interned(belief)
+                .or_else(|| self.rules.beliefs.follower.get_interned(belief))
+                .or_else(|| self.rules.beliefs.enhancer.get_interned(belief))
+                .or_else(|| self.rules.beliefs.worship.get_interned(belief));
+        };
+        let idx = usize::from(slot.idx);
+        match slot.cat {
+            BeliefEffectTable::FOUNDER_CAT => self.rules.beliefs.founder.value_at(idx),
+            BeliefEffectTable::FOLLOWER_CAT => self.rules.beliefs.follower.value_at(idx),
+            BeliefEffectTable::ENHANCER_CAT => self.rules.beliefs.enhancer.value_at(idx),
+            BeliefEffectTable::WORSHIP_CAT => self.rules.beliefs.worship.value_at(idx),
+            _ => None,
+        }
     }
 
     #[inline]
@@ -449,15 +588,35 @@ impl Game {
         if beliefs.is_empty() {
             return 0.0;
         }
-        let mut total = 0.0;
-        for &belief in beliefs {
-            if let Some(spec) = self.belief_spec_for(belief) {
-                if let Some(value) = effect.in_effects(&spec.effects) {
-                    total += value;
+        let Some((&effect_name, ())) = self.rules.effect_index.beliefs.get_key_value(effect) else {
+            return 0.0;
+        };
+        let eff_bit = 1u64 << (effect_name.id() & 63);
+        with_belief_effect_table(&self.rules, |tbl| {
+            let mut total = 0.0;
+            if let Some(tbl) = tbl {
+                for &belief in beliefs {
+                    let slot = tbl.slot(belief);
+                    if (slot.effect_mask & eff_bit) == 0 {
+                        continue;
+                    }
+                    if let Some(spec) = tbl.spec(&self.rules, slot) {
+                        if let Some(value) = spec.effects.get_name(effect_name) {
+                            total += value;
+                        }
+                    }
+                }
+            } else {
+                for &belief in beliefs {
+                    if let Some(spec) = self.belief_spec_for(belief) {
+                        if let Some(value) = spec.effects.get_name(effect_name) {
+                            total += value;
+                        }
+                    }
                 }
             }
-        }
-        total
+            total
+        })
     }
 
     pub(super) fn religion_belief_effect(
@@ -689,8 +848,13 @@ impl Game {
     /// nothing from either in theological combat.
     pub(super) fn religious_combat_belief_bonus(&self, unit: &Unit) -> f64 {
         let (owner, position) = (unit.owner, unit.pos);
-        let class = self.rules.units[unit.kind].class.as_str();
-        if matches!(class, "religious" | "religious_apostle" | "support") {
+        let tables = super::embarkation::embark_unit_tables(&self.rules);
+        if tables
+            .unit_religious_combat_exempt
+            .get(unit.kind.id() as usize)
+            .copied()
+            .unwrap_or(false)
+        {
             return 0.0;
         }
         let Some(religion) = self.players[owner].religion.as_deref() else {
@@ -700,26 +864,19 @@ impl Game {
             return 0.0;
         };
         // Most religions carry neither Defender of the Faith nor Crusade; check
-        // the founder's beliefs in one pass so combat queries skip city_religion
-        // and suzerain/alliance lookups whenever neither bonus exists.
+        // the founder's beliefs via precomputed table so combat queries skip
+        // 4-way belief lookups, city_religion, and suzerain/alliance checks.
         let beliefs = &self.players[founder].religion_beliefs;
         if beliefs.is_empty() {
             return 0.0;
         }
-        let friendly_key = crate::name!("friendly_city_combat_strength");
-        let foreign_key = crate::name!("foreign_city_combat_strength");
+        let belief_combat = &tables.belief_combat_bonuses;
         let mut friendly_bonus = 0.0;
         let mut foreign_bonus = 0.0;
         for &belief in beliefs {
-            if let Some(spec) = self.belief_spec_for(belief) {
-                if !spec.effects.is_empty() {
-                    if let Some(v) = spec.effects.get_name(friendly_key) {
-                        friendly_bonus += v;
-                    }
-                    if let Some(v) = spec.effects.get_name(foreign_key) {
-                        foreign_bonus += v;
-                    }
-                }
+            if let Some(&(fb, ob)) = belief_combat.get(belief.id() as usize) {
+                friendly_bonus += fb;
+                foreign_bonus += ob;
             }
         }
         if friendly_bonus == 0.0 && foreign_bonus == 0.0 {

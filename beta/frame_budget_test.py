@@ -1845,6 +1845,96 @@ class GlobeOverlayFastPaths(unittest.TestCase):
         # syncSkyNav reuses scales for skyNavHere (1 call, not 2), skips redundant dock sync, skips unchanged ladder write.
         self.assertEqual((out["scaleStopCalls"], out["dockCalls"], out["ladderWrites"]), (1, 1, 0))
 
+    def test_wave13_roll_wrap_wonder_budget_and_empire_label_limb_skip(self):
+        out = node(
+            "let lean = true;\n"
+            "const leanEffects = () => lean;\n"
+            "const RES_BADGE_DETAIL_SCALE = 1, RES_WORD_LABEL_SCALE = 2, WORLD_WONDER_LABEL_SCALE = 2;\n"
+            "const FINE = () => false;\n"
+            "let dragState = null, touchGesture = null, cameraFlight = null;\n"
+            "const cam = { scale: 1.5, rot: Math.PI - 0.02 };\n"
+            + function("app.js", "planetGpuMapMarkDetail") + "\n}\n"
+            "const m = {};\n"
+            "planetGpuMapMarkDetail(m); const r0 = m.markRoll;\n"
+            # Wrapped +/-pi seam (0.04 rad apart) must NOT trigger a repaint.
+            "cam.rot = -Math.PI + 0.02; planetGpuMapMarkDetail(m); const rWrap = m.markRoll;\n"
+            # On lean (0.6 rad threshold), 0.35 rad roll holds; 0.7 rad updates.
+            "cam.rot = -Math.PI + 0.37; planetGpuMapMarkDetail(m); const rLeanHold = m.markRoll;\n"
+            "cam.rot = -Math.PI + 0.75; planetGpuMapMarkDetail(m); const rLeanUpdate = m.markRoll;\n"
+            # On full (0.1 rad threshold), 0.2 rad updates.
+            "lean = false; cam.rot += 0.2; planetGpuMapMarkDetail(m); const rFullUpdate = m.markRoll;\n"
+            # World wonder sprite cache budget is 1/3 on lean.
+            "lean = true;\n"
+            "const WORLD_WONDER_SPRITE_PIXEL_BUDGET = 300, WORLD_WONDER_SPRITE_CACHE = new Map();\n"
+            "let worldWonderSpritePixels = 0;\n"
+            + function("app.js", "cacheWorldWonderSprite") + "\n}\n"
+            "const c1 = {width: 10, height: 6}, c2 = {width: 10, height: 6};\n"
+            "cacheWorldWonderSprite('a', c1); cacheWorldWonderSprite('b', c2);\n"
+            "const leanWonder = {size: WORLD_WONDER_SPRITE_CACHE.size, pixels: worldWonderSpritePixels, c1w: c1.width};\n"
+            "lean = false;\n"
+            "const c3 = {width: 10, height: 6}, c4 = {width: 10, height: 6};\n"
+            "cacheWorldWonderSprite('c', c3); cacheWorldWonderSprite('d', c4);\n"
+            "const fullWonder = {size: WORLD_WONDER_SPRITE_CACHE.size, pixels: worldWonderSpritePixels};\n"
+            # drawPlanetEmpireLabels skips planetEmpireLabelSprite on far-side (limb <= 0) empires.
+            "let spriteCalls = [], drawn = 0;\n"
+            "const PLANET_CITY_STATE_NAME_SCALE = 5, PLANET_EMPIRE_LABEL_MIN_RADIUS = 10, SKY_MARKERS = 50;\n"
+            "const PLANET_EMPIRE_LABEL_GLIDE_MS = 100, PLANET_EMPIRE_LABEL_FADE_MS = 100, PLANET_CITY_STATE_LABEL_TYPE = 0.8, PLANET_MAJOR_CITY_LABEL_SCALE = 5;\n"
+            "const performance = { now: () => 200 };\n"
+            "const settlePlanetEmpireLabels = () => {}, planetSpotNearness = () => 1;\n"
+            "const jerseyLanes = () => ['#000', '#fff'];\n"
+            "const planetProject = at => ({x: 100, y: 100, z: at[2]});\n"
+            "const planetEmpireLabelSprite = (name) => { spriteCalls.push(name); return {textWidth: 40, width: 50, height: 20, canvas: {}}; };\n"
+            "const PLANET_EMPIRE_LABELS = { at: 100, settling: false, list: [\n"
+            "  {name: 'BackEmpire', owner: 0, minor: false, gone: false, shown: false, alpha: 0, at: [0,0,-0.5], target: [0,0,-0.5]},\n"
+            "  {name: 'FrontEmpire', owner: 1, minor: false, gone: false, shown: false, alpha: 1, at: [0,0,0.8], target: [0,0,0.8]},\n"
+            "  {name: 'FadingEmpire', owner: 2, minor: false, gone: true, shown: false, alpha: 0.6, at: [0,0,0.5], target: [0,0,0.5]},\n"
+            "]};\n"
+            "const ctx = { imageSmoothingEnabled: false, globalAlpha: 1, save(){}, restore(){}, drawImage(){ drawn++; } };\n"
+            + function("app.js", "drawPlanetEmpireLabels") + "\n}\n"
+            "drawPlanetEmpireLabels(ctx, {}, 1, 100, 200, 200, new Set(), true);\n"
+            "console.log(JSON.stringify({wrapHeld: rWrap === r0, leanHeld: rLeanHold === r0, leanUpdated: rLeanUpdate !== r0,\n"
+            "  fullUpdated: rFullUpdate !== rLeanUpdate, leanWonder, fullWonder, spriteCalls, drawn}));\n"
+        )
+        self.assertTrue(out["wrapHeld"])
+        self.assertTrue(out["leanHeld"])
+        self.assertTrue(out["leanUpdated"])
+        self.assertTrue(out["fullUpdated"])
+        self.assertEqual(out["leanWonder"], {"size": 1, "pixels": 60, "c1w": 0})
+        self.assertEqual(out["fullWonder"], {"size": 3, "pixels": 180})
+        self.assertEqual(out["spriteCalls"], ["FrontEmpire", "FadingEmpire"])
+        self.assertEqual(out["drawn"], 2)
+
+    def test_wave14_gpu_mesh_reuses_tmap_and_empire_labels_drop_stale_state(self):
+        out = node(
+            "let getterHits = 0, tileSightCalls = 0, uploaded = 0;\n"
+            "const key = p => p[0] + ',' + p[1], PARCH = '#d8c184', rgbOf = () => [200, 180, 120];\n"
+            "const tile = { pos: [0, 0], terrain: 'grass' };\n"
+            "const TMAP = new Map([['0,0', tile]]);\n"
+            "let state = { view_player: null, _sightFromTiles: true, map: { tiles: [tile] } };\n"
+            "for (const prop of ['visible', 'turn_visible']) Object.defineProperty(state, prop, {\n"
+            "  get() { getterHits++; return [[0, 0]]; }\n"
+            "});\n"
+            "const tileSight = () => { tileSightCalls++; return { visible: TMAP, turnVisible: TMAP }; };\n"
+            "const planetGpuColor = () => [0.2, 0.5, 0.2];\n"
+            "const PLANET = { cells: new Map([['0,0', { pos: [0, 0], center: [0, 0, 1], ids: [0, 1, 2] }]]),\n"
+            "  corners: new Float64Array([1,0,0, 0,1,0, 0,0,1]) };\n"
+            "const gl = { ARRAY_BUFFER: 1, STATIC_DRAW: 2, bindBuffer() {}, bufferData(t, d) { uploaded = d.length; } };\n"
+            "const gpu = { gl, buffer: {}, meshState: null, vertexCount: 0 };\n"
+            + function("app.js", "buildPlanetGpuMesh") + "\n}\n"
+            "buildPlanetGpuMesh(gpu);\n"
+            "const PLANET_CITY_STATE_NAME_SCALE = 5, PLANET_EMPIRE_LABEL_MIN_RADIUS = 10, SKY_MARKERS = 50;\n"
+            "const PLANET_EMPIRE_LABELS = { state: { old: true }, settling: true, list: [] };\n"
+            + function("app.js", "drawPlanetEmpireLabels") + "\n}\n"
+            "drawPlanetEmpireLabels({}, {}, 6, 100, 0, 0, TMAP, true);\n"
+            "const clearedOnScale = PLANET_EMPIRE_LABELS.state === null;\n"
+            "PLANET_EMPIRE_LABELS.state = { old: 2 };\n"
+            "drawPlanetEmpireLabels({}, {}, 1, 5, 0, 0, TMAP, true);\n"
+            "const clearedOnZoomFade = PLANET_EMPIRE_LABELS.state === null;\n"
+            "console.log(JSON.stringify({getterHits, tileSightCalls, uploaded, clearedOnScale, clearedOnZoomFade}));\n"
+        )
+        self.assertEqual(out, {"getterHits": 0, "tileSightCalls": 1, "uploaded": 54,
+                               "clearedOnScale": True, "clearedOnZoomFade": True})
+
 
 if __name__ == "__main__":
     unittest.main()

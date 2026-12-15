@@ -2779,7 +2779,8 @@ pub struct BasicAi {
     /// Per enemy, its last envelope. Consulted only when the board key missed,
     /// and reused when [`Self::envelope_board_change`] says nothing inside that
     /// enemy's radius moved. See [`EnemyEnvelope`].
-    enemy_envelope_cache: std::sync::Arc<std::sync::Mutex<HashMap<u32, EnemyEnvelope>>>,
+    enemy_envelope_cache:
+        std::sync::Arc<std::sync::Mutex<crate::fast_map::FastMap<u32, EnemyEnvelope>>>,
     /// The board those envelopes were measured against. See [`EnvelopeBoard`].
     envelope_board: std::sync::Arc<std::sync::Mutex<Option<EnvelopeBoard>>>,
     /// Every tile any hostile envelope covers, unioned once and kept against
@@ -4735,7 +4736,9 @@ impl BasicAi {
             open_water_navy: false,
             unit_memories: RefCell::new(BTreeMap::new()),
             attack_envelope_cache: std::sync::Arc::new(std::sync::Mutex::new(None)),
-            enemy_envelope_cache: std::sync::Arc::new(std::sync::Mutex::new(HashMap::new())),
+            enemy_envelope_cache: std::sync::Arc::new(std::sync::Mutex::new(
+                crate::fast_map::FastMap::default(),
+            )),
             envelope_board: std::sync::Arc::new(std::sync::Mutex::new(None)),
             covered_tiles_cache: std::sync::Arc::new(std::sync::Mutex::new(None)),
             safe_healing_targets_cache: FreshOnClone::default(),
@@ -7943,28 +7946,34 @@ impl BasicAi {
         let tiles = g.map.tiles.values().as_slice();
         let home_index = g.map.tiles.index_of(home)?;
         struct LandmassBoardCache {
-            rules: std::sync::Arc<crate::rules::Rules>,
-            grid: crate::world::TileGrid,
+            rules: std::sync::Weak<crate::rules::Rules>,
+            grid: crate::world::TileGridWeak,
             width: i32,
             height: i32,
             topology: crate::world::Topology,
             has_sphere: bool,
             entries: Vec<(usize, crate::world::TileBits)>,
         }
+        struct DryRulesEntry {
+            rules: std::sync::Weak<crate::rules::Rules>,
+            dry_by_id: Vec<bool>,
+        }
         struct LandmassScratch {
             frontier: Vec<usize>,
-            dry_rules: std::sync::Weak<crate::rules::Rules>,
-            dry_by_id: Vec<bool>,
-            cache: Option<LandmassBoardCache>,
+            visited_gen: u32,
+            visited: Vec<u32>,
+            dry_slots: [Option<DryRulesEntry>; 4],
+            caches: [Option<LandmassBoardCache>; 4],
         }
         thread_local! {
             static LANDMASS_SCRATCH: std::cell::RefCell<LandmassScratch> =
                 const {
                     std::cell::RefCell::new(LandmassScratch {
                         frontier: Vec::new(),
-                        dry_rules: std::sync::Weak::new(),
-                        dry_by_id: Vec::new(),
-                        cache: None,
+                        visited_gen: 0,
+                        visited: Vec::new(),
+                        dry_slots: [None, None, None, None],
+                        caches: [None, None, None, None],
                     })
                 };
         }
@@ -7972,14 +7981,21 @@ impl BasicAi {
         let landmass = LANDMASS_SCRATCH.with(|cell| {
             let mut scratch = cell.borrow_mut();
             let has_sphere = g.map.sphere().is_some();
-            if let Some(cache) = scratch.cache.as_ref() {
-                if std::sync::Arc::ptr_eq(&cache.rules, &g.rules)
-                    && cache.grid.shares_tiles_with(&g.map.tiles)
-                    && cache.width == g.map.width
-                    && cache.height == g.map.height
-                    && cache.topology == g.map.topology
-                    && cache.has_sphere == has_sphere
-                {
+            if let Some(slot_idx) = scratch.caches.iter().position(|slot| {
+                slot.as_ref().is_some_and(|cache| {
+                    std::ptr::eq(cache.rules.as_ptr(), rules_ptr)
+                        && cache.rules.strong_count() > 0
+                        && cache.grid.matches(&g.map.tiles)
+                        && cache.width == g.map.width
+                        && cache.height == g.map.height
+                        && cache.topology == g.map.topology
+                        && cache.has_sphere == has_sphere
+                })
+            }) {
+                if slot_idx != 0 {
+                    scratch.caches[..=slot_idx].rotate_right(1);
+                }
+                if let Some(cache) = scratch.caches[0].as_ref() {
                     if let Some((_, bits)) =
                         cache.entries.iter().find(|(idx, _)| *idx == home_index)
                     {
@@ -7987,39 +8003,63 @@ impl BasicAi {
                     }
                 }
             }
-            if scratch.dry_rules.strong_count() == 0
-                || !std::ptr::eq(scratch.dry_rules.as_ptr(), rules_ptr)
-            {
+            let dry_idx = if let Some(pos) = scratch.dry_slots.iter().position(|slot| {
+                slot.as_ref().is_some_and(|entry| {
+                    std::ptr::eq(entry.rules.as_ptr(), rules_ptr) && entry.rules.strong_count() > 0
+                })
+            }) {
+                if pos != 0 {
+                    scratch.dry_slots[..=pos].rotate_right(1);
+                }
+                0
+            } else {
                 let mut max_id = 0usize;
                 for (name, _) in &g.rules.terrains {
                     max_id = max_id.max(name.id() as usize);
                 }
-                scratch.dry_by_id.clear();
-                scratch.dry_by_id.resize(max_id + 1, false);
+                let mut dry_by_id = vec![false; max_id + 1];
                 for (name, spec) in &g.rules.terrains {
-                    scratch.dry_by_id[name.id() as usize] = !spec.unknown && !spec.water;
+                    dry_by_id[name.id() as usize] = !spec.unknown && !spec.water;
                 }
-                scratch.dry_rules = std::sync::Arc::downgrade(&g.rules);
-            }
+                scratch.dry_slots.rotate_right(1);
+                scratch.dry_slots[0] = Some(DryRulesEntry {
+                    rules: std::sync::Arc::downgrade(&g.rules),
+                    dry_by_id,
+                });
+                0
+            };
             let mut landmass = crate::world::TileBits::with_capacity(tiles.len());
-            let mut visited = crate::world::TileBits::with_capacity(tiles.len());
-            landmass.insert(home_index);
-            visited.insert(home_index);
             let LandmassScratch {
                 frontier,
-                dry_by_id,
-                cache,
-                ..
+                visited_gen,
+                visited,
+                dry_slots,
+                caches,
             } = &mut *scratch;
+            let dry_by_id = &dry_slots[dry_idx]
+                .as_ref()
+                .expect("dry_slots initialized")
+                .dry_by_id;
+            if visited.len() < tiles.len() {
+                visited.resize(tiles.len(), 0);
+            }
+            *visited_gen = visited_gen.wrapping_add(1);
+            if *visited_gen == 0 {
+                visited.fill(0);
+                *visited_gen = 1;
+            }
+            let cur_gen = *visited_gen;
+            landmass.insert(home_index);
+            visited[home_index] = cur_gen;
             frontier.clear();
             frontier.push(home_index);
             while let Some(index) = frontier.pop() {
                 for &next in g.map.neighbor_indices(index).as_slice() {
                     let next = next as usize;
-                    if visited.contains(next) {
+                    if visited[next] == cur_gen {
                         continue;
                     }
-                    visited.insert(next);
+                    visited[next] = cur_gen;
                     let tid = tiles[next].terrain.id() as usize;
                     if dry_by_id.get(tid).copied().unwrap_or(false) {
                         landmass.insert(next);
@@ -8027,31 +8067,39 @@ impl BasicAi {
                     }
                 }
             }
-            let board_matches = cache.as_ref().is_some_and(|c| {
-                std::sync::Arc::ptr_eq(&c.rules, &g.rules)
-                    && c.grid.shares_tiles_with(&g.map.tiles)
-                    && c.width == g.map.width
-                    && c.height == g.map.height
-                    && c.topology == g.map.topology
-                    && c.has_sphere == has_sphere
+            let matched = caches.iter().position(|slot| {
+                slot.as_ref().is_some_and(|c| {
+                    std::ptr::eq(c.rules.as_ptr(), rules_ptr)
+                        && c.rules.strong_count() > 0
+                        && c.grid.matches(&g.map.tiles)
+                        && c.width == g.map.width
+                        && c.height == g.map.height
+                        && c.topology == g.map.topology
+                        && c.has_sphere == has_sphere
+                })
             });
-            if !board_matches {
-                *cache = Some(LandmassBoardCache {
-                    rules: std::sync::Arc::clone(&g.rules),
-                    grid: g.map.tiles.clone(),
+            let c = if let Some(pos) = matched {
+                if pos != 0 {
+                    caches[..=pos].rotate_right(1);
+                }
+                caches[0].as_mut().expect("landmass cache matched")
+            } else {
+                caches.rotate_right(1);
+                caches[0] = Some(LandmassBoardCache {
+                    rules: std::sync::Arc::downgrade(&g.rules),
+                    grid: g.map.tiles.weak_token(),
                     width: g.map.width,
                     height: g.map.height,
                     topology: g.map.topology,
                     has_sphere,
                     entries: Vec::new(),
                 });
+                caches[0].as_mut().expect("landmass cache initialized")
+            };
+            if c.entries.len() >= 12 {
+                c.entries.remove(0);
             }
-            if let Some(c) = cache.as_mut() {
-                if c.entries.len() >= 12 {
-                    c.entries.remove(0);
-                }
-                c.entries.push((home_index, landmass.clone()));
-            }
+            c.entries.push((home_index, landmass.clone()));
             landmass
         });
         Some(landmass)

@@ -18,7 +18,7 @@ use super::*;
 use std::cell::RefCell;
 
 struct BoardVillageCache {
-    tiles: crate::world::TileGrid,
+    tiles: crate::world::TileGridWeak,
     sites: Vec<(Pos, bool)>,
 }
 
@@ -32,7 +32,7 @@ fn with_board_village_sites<R>(g: &Game, f: impl FnOnce(&[(Pos, bool)]) -> R) ->
         let mut slot = cell.borrow_mut();
         let hit = slot
             .as_ref()
-            .is_some_and(|cached| cached.tiles.shares_tiles_with(&g.map.tiles));
+            .is_some_and(|cached| cached.tiles.matches(&g.map.tiles));
         if !hit {
             let goody_hut = crate::name!("goody_hut");
             let meteor_goody = crate::name!("meteor_goody");
@@ -47,7 +47,7 @@ fn with_board_village_sites<R>(g: &Game, f: impl FnOnce(&[(Pos, bool)]) -> R) ->
                 }
             }
             *slot = Some(BoardVillageCache {
-                tiles: g.map.tiles.clone(),
+                tiles: g.map.tiles.weak_token(),
                 sites,
             });
         }
@@ -124,6 +124,16 @@ impl SafeHealingTargets {
                     || (has_struck && self.struck_tiles.contains(&position))
             };
             let tiles_slice = g.map.tiles.values().as_slice();
+            let dense_flat = g.map.sphere().is_none()
+                && g.map.tiles.is_complete_dense()
+                && matches!(
+                    g.map.topology,
+                    crate::world::Topology::Cylinder | crate::world::Topology::Rectangle
+                );
+            let map_width = g.map.width;
+            let map_height = g.map.height;
+            let wraps = g.map.topology == crate::world::Topology::Cylinder;
+            let slot_slice = g.map.tiles.slot_slice();
             let mut neutral_tiles = crate::fast_map::FastSet::default();
             neutral_tiles.reserve(tiles_slice.len().saturating_sub(covered.len()));
             let has_blocked = has_covered || has_struck;
@@ -160,7 +170,21 @@ impl SafeHealingTargets {
             let mut last_owner: Option<usize> = None;
             for (index, raw_tile) in tiles_slice.iter().enumerate() {
                 let position = raw_tile.pos;
-                let aligned = g.map.tiles.index_of(position) == Some(index);
+                let aligned = if dense_flat && position.1 >= 0 && position.1 < map_height {
+                    let mut col = position.0 + (position.1 >> 1);
+                    if wraps {
+                        if col < 0 || col >= map_width {
+                            col = col.rem_euclid(map_width);
+                        }
+                        slot_slice[(position.1 * map_width + col) as usize] as usize == index
+                    } else if col >= 0 && col < map_width {
+                        slot_slice[(position.1 * map_width + col) as usize] as usize == index
+                    } else {
+                        false
+                    }
+                } else {
+                    g.map.tiles.index_of(position) == Some(index)
+                };
                 let (tile, city_here) = if aligned {
                     if raw_tile.owner_city.is_none()
                         && raw_tile.district.is_none()
@@ -392,7 +416,8 @@ impl BasicAi {
             }
         }
         let mut tiles = crate::fast_map::FastSet::<Pos>::default();
-        tiles.reserve(envelopes.iter().map(|(_, reach)| reach.len()).sum());
+        let total_entries: usize = envelopes.iter().map(|(_, reach)| reach.len()).sum();
+        tiles.reserve(total_entries.min(1024));
         for (_, reach) in envelopes.iter() {
             tiles.extend(reach.iter().copied());
         }
@@ -607,11 +632,35 @@ impl BasicAi {
                     || (has_struck && struck_tiles.contains(&position))
             };
             let tiles_slice = g.map.tiles.values().as_slice();
+            let dense_flat = g.map.sphere().is_none()
+                && g.map.tiles.is_complete_dense()
+                && matches!(
+                    g.map.topology,
+                    crate::world::Topology::Cylinder | crate::world::Topology::Rectangle
+                );
+            let map_width = g.map.width;
+            let map_height = g.map.height;
+            let wraps = g.map.topology == crate::world::Topology::Cylinder;
+            let slot_slice = g.map.tiles.slot_slice();
             let mut last_cid = u32::MAX;
             let mut last_owner: Option<usize> = None;
             for (index, raw_tile) in tiles_slice.iter().enumerate() {
                 let position = raw_tile.pos;
-                let aligned = g.map.tiles.index_of(position) == Some(index);
+                let aligned = if dense_flat && position.1 >= 0 && position.1 < map_height {
+                    let mut col = position.0 + (position.1 >> 1);
+                    if wraps {
+                        if col < 0 || col >= map_width {
+                            col = col.rem_euclid(map_width);
+                        }
+                        slot_slice[(position.1 * map_width + col) as usize] as usize == index
+                    } else if col >= 0 && col < map_width {
+                        slot_slice[(position.1 * map_width + col) as usize] as usize == index
+                    } else {
+                        false
+                    }
+                } else {
+                    g.map.tiles.index_of(position) == Some(index)
+                };
                 if aligned {
                     let Some(cid) = raw_tile.owner_city else {
                         continue;
@@ -727,7 +776,7 @@ impl BasicAi {
         }
         let has_struck = !targets.struck_tiles.is_empty();
         let has_envelopes = !envelopes.is_empty();
-        if let Some(found) = g.first_route_step_bounded(uid, 6, |index, pos, tile| {
+        if let Some(found) = g.first_route_step_bounded(uid, 12, |index, pos, tile| {
             if tile.district.is_some() || g.city_id_at_index(index).is_some() {
                 return false;
             }
@@ -783,11 +832,17 @@ impl BasicAi {
                 .filter(|next| g.can_move(uid, *next));
         }
         let cities = Self::healing_cities(g, pid);
-        g.route_step_to_any(uid, &cities)
+        let step_to_city = (!cities.is_empty())
+            .then(|| g.route_step_to_any(uid, &cities))
+            .flatten();
+        step_to_city
             .or_else(|| {
                 let targets = self.safe_healing_targets(g, pid, envelopes);
                 debug_assert_eq!(targets.cities, cities);
-                g.route_step_to_any(uid, &targets.friendly_tiles)
+                let step_to_friendly = (!targets.friendly_tiles.is_empty())
+                    .then(|| g.route_step_to_any(uid, &targets.friendly_tiles))
+                    .flatten();
+                step_to_friendly
                     .or_else(|| self.safe_neutral_healing_step(g, pid, uid, envelopes, &targets))
             })
             .filter(|next| g.can_move(uid, *next))
@@ -811,7 +866,7 @@ impl BasicAi {
         g.legal_unit_combat_actions(pid, uid)
             .into_iter()
             .any(|action| {
-                let mut future = g.clone();
+                let mut future = g.speculative_clone();
                 if future.apply(pid, &action).is_err() {
                     return false;
                 }
@@ -1376,9 +1431,19 @@ impl BasicAi {
         // it always did, and an enemy's strength is priced once, on the first
         // city it bears down on. Same terms, same order: the same f64 sums.
         let mut pressing: Option<Vec<(&crate::game::Unit, Option<f64>)>> = None;
+        let enemy_mask: Option<u64> = if enemy_ids.iter().all(|&id| id < 64) {
+            let mut mask = 0u64;
+            for &id in enemy_ids {
+                mask |= 1u64 << id;
+            }
+            Some(mask)
+        } else {
+            None
+        };
         for city in g.cities.values().filter(|city| city.owner == pid) {
             let held = g.unit_ids_at(city.pos).iter().any(|uid| {
-                g.units[uid].owner == pid && g.rules.units[g.units[uid].kind].class == "military"
+                let u = &g.units[uid];
+                u.owner == pid && g.rules.units[u.kind].class == "military"
             });
             if held {
                 continue;
@@ -1386,7 +1451,10 @@ impl BasicAi {
             let enemies = pressing.get_or_insert_with(|| {
                 g.units
                     .values()
-                    .filter(|enemy| enemy_ids.contains(&enemy.owner))
+                    .filter(|enemy| match enemy_mask {
+                        Some(mask) => enemy.owner < 64 && (mask & (1u64 << enemy.owner)) != 0,
+                        None => enemy_ids.contains(&enemy.owner),
+                    })
                     .filter(|enemy| g.rules.units[enemy.kind].class == "military")
                     .filter(|enemy| !Self::is_barbarian_scout(g, enemy.id))
                     .map(|enemy| (enemy, None))
@@ -1422,21 +1490,18 @@ impl BasicAi {
         }
         wanting.sort_by_shared(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
 
-        let mut responders: Vec<u32> = g
+        let responders: Vec<(u32, Pos)> = g
             .units
             .values()
             .filter(|unit| unit.owner == pid)
-            .filter(|unit| g.rules.units[unit.kind].class == "military")
             .filter(|unit| {
-                matches!(
-                    g.rules.units[unit.kind].domain.as_deref(),
-                    None | Some("land")
-                )
+                let spec = &g.rules.units[unit.kind];
+                spec.class == "military" && matches!(spec.domain.as_deref(), None | Some("land"))
             })
             .filter(|unit| !self.recovering_units.contains(&unit.id))
-            .map(|unit| unit.id)
+            .map(|unit| (unit.id, unit.pos))
             .collect();
-        responders.sort_unstable();
+        debug_assert!(responders.windows(2).all(|w| w[0].0 < w[1].0));
         // Same bound as the field response, for the same reason, and shared
         // with it: between them the two mechanisms never claim more than half.
         let cap =
@@ -1449,13 +1514,11 @@ impl BasicAi {
             }
             // One unit per city. A second body on the tile adds nothing a city's
             // own defence does not already do; the rest are better in the field.
-            let Some(&(_, defender)) = responders
+            let Some((_, defender)) = responders
                 .iter()
-                .filter(|id| !assigned.iter().any(|(taken, _)| taken == *id))
-                .map(|id| (g.wdist(g.units[id].pos, city), *id))
-                .filter(|(distance, _)| *distance <= BARBARIAN_RESPONSE_RECALL_RANGE)
-                .collect::<Vec<_>>()
-                .iter()
+                .filter(|&&(id, _)| !assigned.iter().any(|&(taken, _)| taken == id))
+                .map(|&(id, pos)| (g.wdist(pos, city), id))
+                .filter(|&(distance, _)| distance <= BARBARIAN_RESPONSE_RECALL_RANGE)
                 .min()
             else {
                 continue;
@@ -2065,9 +2128,41 @@ impl BasicAi {
     /// possible first contact by opening more of the frontier, rather than by
     /// knowing where a contact sits under fog.
     pub(super) fn frontier_reveal_value(g: &Game, pid: usize, uid: u32, target: Pos) -> usize {
-        g.map.disk_count(target, g.unit_sight(uid), |pos| {
-            !g.players[pid].explored.contains(&pos)
-        })
+        Self::frontier_reveal_value_with_sight(g, pid, g.unit_sight(uid), target)
+    }
+
+    #[inline]
+    fn frontier_reveal_value_with_sight(g: &Game, pid: usize, sight: i32, target: Pos) -> usize {
+        let explored = &g.players[pid].explored;
+        let map = &g.map;
+        if sight >= 0
+            && map.sphere().is_none()
+            && map.tiles.is_complete_dense()
+            && matches!(
+                map.topology,
+                crate::world::Topology::Cylinder | crate::world::Topology::Rectangle
+            )
+            && map.width > sight * 2
+            && target.1 >= sight
+            && target.1 + sight < map.height
+        {
+            let col = target.0 + (target.1 >> 1);
+            if col >= sight && col + sight < map.width {
+                let mut count = 0usize;
+                for dq in -sight..=sight {
+                    let lo = (-sight).max(-dq - sight);
+                    let hi = sight.min(-dq + sight);
+                    let q = target.0 + dq;
+                    for dr in lo..=hi {
+                        if !explored.contains(&(q, target.1 + dr)) {
+                            count += 1;
+                        }
+                    }
+                }
+                return count;
+            }
+        }
+        map.disk_count(target, sight, |pos| !explored.contains(&pos))
     }
 
     /// A contact ship needs its home landmass only while it can cross Ocean
@@ -2188,25 +2283,46 @@ impl BasicAi {
         };
         let origin = g.units[&uid].pos;
         let explore_dist = ExploreDist::of(&g.map);
-        let own_city_ids = g.player_city_ids(pid);
+        let own_city_count = g
+            .cities
+            .values()
+            .filter(|city| city.owner == pid)
+            .take(3)
+            .count();
         let opening_wonder_recon = self.garrison_under_fire
-            && own_city_ids.len() <= 2
+            && own_city_count <= 2
             && advanced::AdvancedAi::early_archers_window_open(g, pid);
         // Visible hostiles at war with us: ground around them is not a goal.
         // Live vision only — a threat the seat cannot see does not steer it.
         let threats: Vec<Pos> =
             if (self.explore_commit || opening_wonder_recon) && !g.players[pid].is_barbarian {
-                let visible = g.player_vision_frame(pid);
-                g.units
-                    .values()
-                    .filter(|unit| {
-                        unit.owner != pid
-                            && g.is_at_war(pid, unit.owner)
-                            && g.rules.units[unit.kind].class == "military"
-                            && g.sees(&visible, unit.pos)
-                    })
-                    .map(|unit| unit.pos)
-                    .collect()
+                let war_mask: Option<u64> = (g.players.len() <= 64).then(|| {
+                    let mut mask = 0u64;
+                    for owner in 0..g.players.len() {
+                        if owner != pid && g.is_at_war(pid, owner) {
+                            mask |= 1u64 << owner;
+                        }
+                    }
+                    mask
+                });
+                if war_mask == Some(0) {
+                    Vec::new()
+                } else {
+                    let visible = g.player_vision_frame(pid);
+                    g.units
+                        .values()
+                        .filter(|unit| {
+                            let hostile = match war_mask {
+                                Some(mask) => unit.owner < 64 && (mask & (1u64 << unit.owner)) != 0,
+                                None => unit.owner != pid && g.is_at_war(pid, unit.owner),
+                            };
+                            hostile
+                                && g.sees(&visible, unit.pos)
+                                && g.rules.units[unit.kind].class == "military"
+                        })
+                        .map(|unit| unit.pos)
+                        .collect()
+                }
             } else {
                 Vec::new()
             };
@@ -2322,10 +2438,10 @@ impl BasicAi {
         // Home is the capital (the palace), or the oldest city, or — before
         // the first city — where the unit stands, so the first goal is simply
         // the deepest fog.
-        let home = if self.explore_commit {
-            own_city_ids
-                .iter()
-                .filter_map(|cid| g.cities.get(cid))
+        let home = if self.explore_commit && own_city_count > 0 {
+            g.cities
+                .values()
+                .filter(|city| city.owner == pid)
                 .min_by_key(|city| (std::cmp::Reverse(g.city_has_palace(city)), city.id))
                 .map(|city| city.pos)
         } else {
@@ -2427,22 +2543,8 @@ impl BasicAi {
                     let row_lo = -origin.1;
                     let row_hi = map.height - 1 - origin.1;
                     let wraps = map.topology.wraps_east_west();
-                    EXPLORE_RING_SEEN.with(|cell| {
-                        let mut guard = cell.borrow_mut();
-                        let (seen_gen, seen) = &mut *guard;
-                        let cur_gen = if wraps {
-                            if seen.len() < tiles_slice.len() {
-                                seen.resize(tiles_slice.len(), 0);
-                            }
-                            *seen_gen = seen_gen.wrapping_add(1);
-                            if *seen_gen == 0 {
-                                seen.fill(0);
-                                *seen_gen = 1;
-                            }
-                            *seen_gen
-                        } else {
-                            0
-                        };
+                    let need_dedup = wraps && radius * 2 >= map_width;
+                    if !need_dedup {
                         let mut count = 0usize;
                         let mut visit_cell = |pos: Pos| {
                             if pos.1 < 0 || pos.1 >= map.height {
@@ -2471,12 +2573,6 @@ impl BasicAi {
                                 };
                                 (index, canonical)
                             };
-                            if wraps {
-                                if seen[index] == cur_gen {
-                                    return;
-                                }
-                                seen[index] = cur_gen;
-                            }
                             count += 1;
                             if open_tile_at(index, &canonical, &tiles_slice[index]) {
                                 candidates.push(canonical);
@@ -2502,7 +2598,71 @@ impl BasicAi {
                             visit_cell((q_right, origin.1 + dr));
                         }
                         count
-                    })
+                    } else {
+                        EXPLORE_RING_SEEN.with(|cell| {
+                            let mut guard = cell.borrow_mut();
+                            let (seen_gen, seen) = &mut *guard;
+                            if seen.len() < tiles_slice.len() {
+                                seen.resize(tiles_slice.len(), 0);
+                            }
+                            *seen_gen = seen_gen.wrapping_add(1);
+                            if *seen_gen == 0 {
+                                seen.fill(0);
+                                *seen_gen = 1;
+                            }
+                            let cur_gen = *seen_gen;
+                            let mut count = 0usize;
+                            let mut visit_cell = |pos: Pos| {
+                                if pos.1 < 0 || pos.1 >= map.height {
+                                    return;
+                                }
+                                let (index, canonical) = if dense_ring {
+                                    let raw_col = pos.0 + (pos.1 >> 1);
+                                    let col = if (0..map_width).contains(&raw_col) {
+                                        raw_col
+                                    } else {
+                                        raw_col.rem_euclid(map_width)
+                                    };
+                                    let index = slots[(pos.1 * map_width + col) as usize] as usize;
+                                    (index, tiles_slice[index].pos)
+                                } else {
+                                    let canonical = map.folded(pos);
+                                    let Some(index) = map.tiles.index_of(canonical) else {
+                                        return;
+                                    };
+                                    (index, canonical)
+                                };
+                                if seen[index] == cur_gen {
+                                    return;
+                                }
+                                seen[index] = cur_gen;
+                                count += 1;
+                                if open_tile_at(index, &canonical, &tiles_slice[index]) {
+                                    candidates.push(canonical);
+                                }
+                            };
+                            let left_lo = 0_i32.max(row_lo);
+                            let left_hi = radius.min(row_hi);
+                            let q_left = origin.0 - radius;
+                            for dr in left_lo..=left_hi {
+                                visit_cell((q_left, origin.1 + dr));
+                            }
+                            for dq in (-radius + 1)..radius {
+                                let lo = (-radius).max(-dq - radius);
+                                let hi = radius.min(-dq + radius);
+                                let q = origin.0 + dq;
+                                visit_cell((q, origin.1 + lo));
+                                visit_cell((q, origin.1 + hi));
+                            }
+                            let right_lo = (-radius).max(row_lo);
+                            let right_hi = 0_i32.min(row_hi);
+                            let q_right = origin.0 + radius;
+                            for dr in right_lo..=right_hi {
+                                visit_cell((q_right, origin.1 + dr));
+                            }
+                            count
+                        })
+                    }
                 } else {
                     let ring = g.wring(origin, radius);
                     let count = ring.len();
@@ -2526,6 +2686,13 @@ impl BasicAi {
                 radius += 1;
             }
         }
+        let unit_sight = if !candidates.is_empty()
+            && (contact_sweep || island_home.is_some() || self.explore_commit)
+        {
+            g.unit_sight(uid)
+        } else {
+            0
+        };
         let chosen = if contact_sweep {
             // Rank exactly as the committed sweep would, but keep trying the
             // best horizons until one has a route through territory the unit
@@ -2544,12 +2711,12 @@ impl BasicAi {
                     island_home.as_ref().map_or(0, |home_landmass| {
                         self.island_landfall_value(g, pid, uid, *target, home_landmass)
                     }),
-                    Self::frontier_reveal_value(g, pid, uid, *target) as i32 * 4
+                    Self::frontier_reveal_value_with_sight(g, pid, unit_sight, *target) as i32 * 4
                         + Self::rival_frontier_prior(g, pid, uid, *target, home)
                         + Self::charted_fog_bonus(g, charted.as_ref(), home, *target)
                         - failed_bearing(*target),
-                    home.map_or(0, |home| g.wdist(home, *target)),
-                    std::cmp::Reverse(g.wdist(origin, *target)),
+                    home.map_or(0, |home| explore_dist.dist(g, home, *target)),
+                    std::cmp::Reverse(explore_dist.dist(g, origin, *target)),
                     std::cmp::Reverse(*target),
                 ))
             });
@@ -2572,7 +2739,8 @@ impl BasicAi {
                         candidates
                             .iter()
                             .find(|target| {
-                                g.wdist(origin, **target) <= first + EXPLORE_COMMIT_LOOKAHEAD
+                                explore_dist.dist(g, origin, **target)
+                                    <= first + EXPLORE_COMMIT_LOOKAHEAD
                             })
                             .copied()
                     })
@@ -2584,9 +2752,9 @@ impl BasicAi {
             candidates.into_iter().max_by_key(|target| {
                 (
                     self.island_landfall_value(g, pid, uid, *target, home_landmass),
-                    Self::frontier_reveal_value(g, pid, uid, *target),
-                    home.map_or(0, |home| g.wdist(home, *target)),
-                    std::cmp::Reverse(g.wdist(origin, *target)),
+                    Self::frontier_reveal_value_with_sight(g, pid, unit_sight, *target),
+                    home.map_or(0, |home| explore_dist.dist(g, home, *target)),
+                    std::cmp::Reverse(explore_dist.dist(g, origin, *target)),
                     std::cmp::Reverse(*target),
                 )
             })
@@ -2595,19 +2763,19 @@ impl BasicAi {
             // Distance from home breaks ties so explorers fan outward.
             candidates.into_iter().max_by_key(|target| {
                 (
-                    Self::frontier_reveal_value(g, pid, uid, *target) as i32 * 4
+                    Self::frontier_reveal_value_with_sight(g, pid, unit_sight, *target) as i32 * 4
                         + Self::rival_frontier_prior(g, pid, uid, *target, home)
                         + Self::charted_fog_bonus(g, charted.as_ref(), home, *target)
                         - failed_bearing(*target),
-                    home.map_or(0, |home| g.wdist(home, *target)),
-                    std::cmp::Reverse(g.wdist(origin, *target)),
+                    home.map_or(0, |home| explore_dist.dist(g, home, *target)),
+                    std::cmp::Reverse(explore_dist.dist(g, origin, *target)),
                     std::cmp::Reverse(*target),
                 )
             })
         } else {
             candidates
                 .into_iter()
-                .min_by_key(|target| (g.wdist(origin, *target), *target))
+                .min_by_key(|target| (explore_dist.dist(g, origin, *target), *target))
         };
         if self.explore_commit {
             if let Some(goal) = chosen {

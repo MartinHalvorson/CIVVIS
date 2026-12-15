@@ -131,6 +131,10 @@ use super::*;
 /// claim takes for its own lane.
 pub(super) const MAHABODHI_TEMPLE: &str = "mahabodhi_temple";
 
+/// The Statue of Liberty, which a calibrated rival chair leaves to others
+/// ([`AdvancedAi::rival_leaves_the_statue`]).
+pub(super) const STATUE_OF_LIBERTY: &str = "statue_of_liberty";
+
 /// The slowest a claimed Diplomatic-point wonder may be, in turns at the
 /// claiming city's Production. The Statue of Liberty (1,240) at Modern-era
 /// Production of 45-60 is 21-28.
@@ -698,10 +702,62 @@ impl AdvancedAi {
         }
     }
 
+    /// A calibrated rival chair's last production writer
+    /// (`gene_screen --rivals firaxis-faithful`, set by
+    /// [`AdvancedAi::set_rival_leaves_the_statue`]): a city whose queue head
+    /// is the Statue of Liberty builds what its governor would start
+    /// instead, or the cheapest building, project or unit. The faithful
+    /// chairs play our own genome, whose Statue claims race the live seat
+    /// for it; the live Deity field does not. On the calibrated Deity proxy
+    /// a rival held the Statue at the end of 9 of 10 games (2026-12-15),
+    /// where in the live Deity Small games that offered it to our seat a
+    /// rival completed it once in 41 (`diplo_wonder_marks.statue_of_liberty`
+    /// `withdrawn`, t179) and our seat built it in 7 of 18 with every victory
+    /// on. Exact no-op for every other seat.
+    pub(super) fn rival_leaves_the_statue(&mut self, g: &mut Game, pid: usize) {
+        if !self.rival_leaves_statue {
+            return;
+        }
+        let statue = |item: &Item| matches!(item, Item::Wonder { wonder, .. } if wonder.as_str() == STATUE_OF_LIBERTY);
+        for cid in g.player_city_ids(pid) {
+            if !g.cities[&cid].queue.first().is_some_and(statue) {
+                continue;
+            }
+            let Some(next) = self
+                .preview_live_production(g, pid, cid)
+                .filter(|item| !statue(item))
+                .or_else(|| Self::diplo_finisher_stand_in(g, pid, cid))
+            else {
+                continue;
+            };
+            let _ = g.apply(
+                pid,
+                &Action::Produce {
+                    city: cid,
+                    item: next,
+                },
+            );
+        }
+    }
+
     /// See the module: one Diplomatic-point wonder in production, in the
     /// strongest city that can finish one. Exact no-op with the gene off or
     /// for another target.
     pub(super) fn claim_diplo_wonder(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
+        // 171031Z had nineteen points and an idle Johannesburg at t184.
+        // Its Harbor project took the queue while the war held the Statue.
+        // A rear city may take a winning Statue without counting a single
+        // future Congress vote. The Harbor and other wonders stay held.
+        let rear_only = self.rear_cities_open_under_the_hold.is_some();
+        let need = crate::game::DIPLOMATIC_VICTORY_POINTS - g.players[pid].dvp;
+        if rear_only
+            && !(self.statue_claim_outlasts_the_army_hold
+                && self.statue_claim_counts_to_twenty
+                && g.victory_conditions.diplomatic
+                && (1..=DIPLO_FINISHER_POINTS as i64).contains(&need))
+        {
+            return;
+        }
         if !self.diplo_wonder_claim_on(g) {
             return;
         }
@@ -723,9 +779,20 @@ impl AdvancedAi {
         });
         let mut best: Option<(f64, f64, f64, u32, Item)> = None;
         for cid in city_ids {
+            if !self.claim_open_behind_the_front(cid) {
+                continue;
+            }
             let Some((item, points, turns)) = self.diplo_wonder_item(g, pid, cid, plan) else {
                 continue;
             };
+            if rear_only
+                && (points < need as f64
+                    || !matches!(&item, Item::Wonder { wonder, .. } if *wonder == STATUE_OF_LIBERTY)
+                    || g.turn_limit()
+                        .is_some_and(|limit| turns > limit.saturating_sub(g.turn) as f64))
+            {
+                continue;
+            }
             if let Some(head) = g.cities[&cid].queue.first() {
                 if self.early_settler_floor_holds(g, pid, cid, plan)
                     || self.bound_granary_holds(g, pid, cid, plan, head)
@@ -769,7 +836,12 @@ impl AdvancedAi {
         let name = g.cities[&cid].name.clone();
         // `religion-seat-claims-the-mahabodhi`: the journal names the lane's
         // own reason, the two Apostles.
-        let (purpose, gene) = if self.religion_claims_the_mahabodhi(g)
+        let (purpose, gene) = if rear_only {
+            (
+                "a Diplomatic win behind the front",
+                "statue-claim-outlasts-the-army-hold",
+            )
+        } else if self.religion_claims_the_mahabodhi(g)
             && matches!(&item, Item::Wonder { wonder, .. } if *wonder == MAHABODHI_TEMPLE)
         {
             ("its two Apostles", "religion-seat-claims-the-mahabodhi")

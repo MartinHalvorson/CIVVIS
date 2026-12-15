@@ -127,6 +127,8 @@ mod native_industrial_repair;
 mod native_laser_power;
 #[path = "civvis_orders/native_launch_peace.rs"]
 mod native_launch_peace;
+#[path = "civvis_orders/native_plot_swap.rs"]
+mod native_plot_swap;
 #[path = "civvis_orders/native_yongle_lijia.rs"]
 mod native_yongle_lijia;
 #[path = "civvis_orders/palace_makes_room_for_the_music.rs"]
@@ -1511,6 +1513,7 @@ fn assume_seat_capabilities(
             "order_queue" => seat.order_queue = true,
             "moves_at_turn_start" => seat.moves_at_turn_start = true,
             "tile_delta" => seat.tile_delta = true,
+            "plot_swap" if value.is_none() => seat.plot_swap = true,
             "replan_frames" if value.is_none() => seat.replan_frames = true,
             "replan_frame_limit" => {
                 seat.replan_frame_limit = Some(
@@ -1523,7 +1526,7 @@ fn assume_seat_capabilities(
             other => {
                 return Err(format!(
                     "--assume-seat {other}: unknown capability (order_queue, \
-                     moves_at_turn_start, replan_frames, replan_frame_limit=N, tile_delta)"
+                     moves_at_turn_start, replan_frames, replan_frame_limit=N, tile_delta, plot_swap)"
                 ))
             }
         }
@@ -2701,9 +2704,14 @@ fn append_luxury_buy_order(
                     0.0
                 }
             };
-            gold(left)
-                .partial_cmp(&gold(right))
-                .unwrap_or(std::cmp::Ordering::Equal)
+            right
+                .luxury_asks_unpriced
+                .cmp(&left.luxury_asks_unpriced)
+                .then_with(|| {
+                    gold(left)
+                        .partial_cmp(&gold(right))
+                        .unwrap_or(std::cmp::Ordering::Equal)
+                })
                 .then_with(|| right.player.cmp(&left.player))
         });
     let Some(seller) = seller else {
@@ -2918,6 +2926,9 @@ fn luxury_swap_order(
     }
     let start = week % fitted.len();
     fitted.rotate_left(start);
+    // Keep the rotation within each group. A seller can still take our
+    // spare if nobody with a fresh offer can accept it.
+    fitted.sort_by_key(|(rival, _)| rival.luxury_asks_unpriced);
     let Some((partner, given)) = fitted.into_iter().find_map(|(rival, fit)| {
         let offered: Vec<_> = fit
             .into_iter()
@@ -3098,6 +3109,7 @@ fn luxury_strategic_ask(
     let week = (state.turn / LUXURY_BUY_CADENCE) as usize;
     let start = week % partners.len();
     partners.rotate_left(start);
+    partners.sort_by_key(|rival| rival.luxury_asks_unpriced);
     let Some(partner) = partners
         .into_iter()
         .find(|rival| payable.iter().any(|spare| accepts(rival, spare)))
@@ -6893,6 +6905,18 @@ fn decide(
         ) {
             note_bits.push(format!("launch_peace_retry={target} cap={cap}"));
         }
+    }
+    if let Some((target, rate)) = native_launch_peace::authorize_counter(
+        &mut orders,
+        state,
+        host_peace_retries,
+        host_order_refusals,
+    ) {
+        note_bits.push(format!("peace_counter_cap={target} gpt={rate}"));
+    }
+    // Respect the finished plan's district sites, including deferred builds.
+    if let Some(swap) = native_plot_swap::choose(snapshot, state, &orders) {
+        orders.push(swap);
     }
     let (mut orders, refused_before, friendship_spared) =
         withhold_refused_orders_sparing(orders, state, host_order_refusals, |order| {

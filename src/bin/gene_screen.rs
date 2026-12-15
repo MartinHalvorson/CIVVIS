@@ -1138,6 +1138,13 @@ fn faithful_rival_seat(genes: &[Gene], seed: u64, offset: usize, pace: bool) -> 
     if let Some(target) = faithful_lane(seed, offset) {
         ai.retarget(target);
     }
+    // The live Deity field leaves the Statue of Liberty to us; see
+    // `AdvancedAi::rival_leaves_the_statue`.
+    ai.set_rival_leaves_the_statue();
+    // ...and votes on World Leader the way the live field does: `A` on
+    // itself until a rival holds 16 points. See
+    // `AdvancedAi::set_rival_votes_host_world_leader`.
+    ai.set_rival_votes_host_world_leader();
     if pace {
         ai.set_rival_city_pace(rival_pace_extra(offset));
     }
@@ -1410,6 +1417,18 @@ const OPENING_BAND_STANDARD_TURN: u32 = 60;
 /// These columns are read at the raw turn and exist only for that comparison;
 /// `civ6_trajectory_fidelity.py` uses them and nothing else does.
 const LIVE_BAND_GAME_TURN: u32 = 60;
+/// A major's `dvp:` counters (`Game::tally_dvp`), keyed by source.
+fn dvp_sources(game: &Game, pid: usize) -> BTreeMap<String, i64> {
+    game.players[pid]
+        .counters
+        .iter()
+        .filter_map(|(key, points)| {
+            key.strip_prefix("dvp:")
+                .map(|source| (source.to_string(), *points))
+        })
+        .collect()
+}
+
 /// The live tech mark, in raw game turns. See `LIVE_BAND_GAME_TURN`.
 const LIVE_PACE_GAME_TURN: u32 = 150;
 
@@ -1727,6 +1746,21 @@ struct Row {
     religions_founded: usize,
     #[serde(default)]
     rival_majority_bloc: usize,
+    /// Who holds the Statue of Liberty at the end — `"ours"`, `"rival"` (a
+    /// major), `"minor"`, or absent when nobody built it — and the most
+    /// Production one of this seat's cities had put into a Statue, paused
+    /// or building.
+    /// Its four Diplomatic Victory points are a fifth of the win: live Deity
+    /// Small games with every victory on (2026-12, 18 logs past turn 120)
+    /// end with our Statue in 7 of 18, and all four Statues our Science seat
+    /// built on 2026-12-07/08 ended in Diplomatic wins. On the calibrated
+    /// Deity proxy our seat ended with no wonder at all in 58 of 60 games
+    /// (2026-12-15) with the Statue genes on, and these say whether a rival
+    /// beat it to the Statue or it never got one built.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    statue_of_liberty: Option<String>,
+    #[serde(default)]
+    statue_progress: f64,
     /// Faith still in the bank at the end. A seat losing the conversion race
     /// with a thousand faith unspent is a spending defect, not a race it could
     /// not have run.
@@ -1888,6 +1922,29 @@ struct Row {
     city_two_turn: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     city_three_turn: Option<u32>,
+    /// This seat's road to the Statue of Liberty, as game turns: Civil
+    /// Engineering learned, its first Harbor, the first turn one of its cities
+    /// held Production in the Statue, and the turn it held the finished
+    /// Statue. `None` where it never got there. Live (2026-12-07/08, Deity
+    /// Small) our seat started the Statue the turn it was offered (126-166)
+    /// and finished it 19-28 turns later; on the Deity proxy every loss with
+    /// `diplomat-budgets-the-congress` on ended at 17-19 points without it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    statue_civic_turn: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    statue_harbor_turn: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    statue_started_turn: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    statue_built_turn: Option<u32>,
+    /// Turns one of this seat's cities had the Statue at the head of its
+    /// queue, and that city's mean Production a turn over them. Live
+    /// (2026-12-05/06, Deity Small) the seat built it without a pause in
+    /// 29-33 turns from cities making 12-27 a turn.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    statue_build_turns: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    statue_city_production: Option<f64>,
     /// Techs at RAW game turn `LIVE_PACE_GAME_TURN`, the mark the live ladder
     /// reads. Only `civ6_trajectory_fidelity.py` consumes it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2020,6 +2077,18 @@ struct Row {
     dvp: i64,
     #[serde(default)]
     rival_dvp: i64,
+    /// Where this seat's Diplomatic Victory Points came from, and the best
+    /// other major's (the one `rival_dvp` reads): `congress_prediction`,
+    /// `world_leader` (net of the points voted away), `competition`, `wonder`
+    /// and `tech_or_civic`, from the `dvp:` counters (`Game::tally_dvp`).
+    /// Live Deity Small games with every victory on end with ours on about
+    /// 19.6 and the best rival's on about 11.5 (18 logs of 2026-12); the
+    /// calibrated Deity proxy read 15-16 and 13-14 (2026-12-15), and these
+    /// say which source holds the gap. Empty in older batches.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    dvp_sources: BTreeMap<String, i64>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    rival_dvp_sources: BTreeMap<String, i64>,
     #[serde(default)]
     tourists: i64,
     #[serde(default)]
@@ -3121,8 +3190,10 @@ struct Profile {
     /// handicap (`GameOptions::handicap_exempt`) and only the rival chairs
     /// play with it.
     handicap_rivals: bool,
-    /// ⭐ `--journal SEED[,SEED]`: the seeds whose measured seats record their
-    /// reasoning journal (`think!`), written to `<out>.journal.<seed>.txt`.
+    /// ⭐ `--journal SEED[,SEED]`: the seeds whose measured seats, and the
+    /// seat `--live-genome` pins, record their reasoning journal (`think!`:
+    /// strategy, military, diplomacy, research and city decisions), written
+    /// to `<out>.journal.<seed>.txt`.
     /// Empty records nothing, and recording changes no decision.
     journal_seeds: BTreeSet<u64>,
     /// The `--out` path the journal files are named after.
@@ -3201,6 +3272,86 @@ fn field_seat(target: VictoryTarget, lane_genes: &[String]) -> AdvancedAi {
 /// city. `counts` are the seats' cities at the START of game turn `turn`, as
 /// `run_game_observed` reads them, so a count first reached now was reached
 /// during the turn before. Each turn is kept once, the first time.
+/// The most Production one of `seat`'s cities holds in a Statue of Liberty,
+/// paused or building.
+fn statue_progress(game: &Game, seat: usize) -> f64 {
+    game.player_city_ids(seat)
+        .into_iter()
+        .filter_map(|cid| game.cities.get(&cid))
+        .map(|city| {
+            let saved: f64 = city
+                .production_progress
+                .iter()
+                .filter(|(key, _)| key.starts_with("wonder:statue_of_liberty:"))
+                .map(|(_, progress)| *progress)
+                .sum();
+            let building = city.queue.first().is_some_and(|item| {
+                matches!(item, civvis::game::Item::Wonder { wonder, .. } if wonder.as_str() == "statue_of_liberty")
+            });
+            saved + if building { city.production } else { 0.0 }
+        })
+        .fold(0.0, f64::max)
+}
+
+/// One seat's road to the Statue of Liberty: the first turn of each step
+/// (Civil Engineering, a Harbor, Production in the Statue, the finished
+/// Statue; see `Row::statue_civic_turn`), and the turns and Production its
+/// building city put in.
+#[derive(Clone, Copy, Default)]
+struct StatueRoad {
+    marks: [Option<u32>; 4],
+    building_turns: u32,
+    building_production: f64,
+}
+
+/// Record, per seat, the first turn of each step on its road to the Statue,
+/// and every turn one of its cities has the Statue at the head of its queue.
+fn note_statue_marks(roads: &mut [StatueRoad], game: &Game, seats: &[usize]) {
+    for &seat in seats {
+        let Some(road) = roads.get_mut(seat) else {
+            continue;
+        };
+        if let Some(city) = game.player_city_ids(seat).into_iter().find(|cid| {
+            game.cities.get(cid).is_some_and(|city| {
+                city.queue.first().is_some_and(|item| {
+                    matches!(item, civvis::game::Item::Wonder { wonder, .. } if wonder.as_str() == "statue_of_liberty")
+                })
+            })
+        }) {
+            road.building_turns += 1;
+            road.building_production += game.city_yields(city).production;
+        }
+        let mark = &mut road.marks;
+        if mark.iter().all(Option::is_some) {
+            continue;
+        }
+        let cities: Vec<_> = game
+            .player_city_ids(seat)
+            .into_iter()
+            .filter_map(|cid| game.cities.get(&cid))
+            .collect();
+        let reached = [
+            game.players[seat]
+                .civics
+                .contains(&civvis::name!("civil_engineering")),
+            cities
+                .iter()
+                .any(|city| game.city_has_district_family(city, civvis::name!("harbor"))),
+            statue_progress(game, seat) > 0.0,
+            cities.iter().any(|city| {
+                city.wonders
+                    .keys()
+                    .any(|wonder| wonder.as_str() == "statue_of_liberty")
+            }),
+        ];
+        for (slot, now) in mark.iter_mut().zip(reached) {
+            if slot.is_none() && now {
+                *slot = Some(game.turn);
+            }
+        }
+    }
+}
+
 fn note_city_milestones(
     milestones: &mut [[Option<u32>; 2]],
     counts: impl Iterator<Item = usize>,
@@ -3220,7 +3371,7 @@ fn drain_journal(journal: &Journal, cursor: u64, lines: &mut Vec<String>) -> u64
     for thought in delta.thoughts {
         if !matches!(
             thought.topic,
-            Topic::Strategy | Topic::Military | Topic::Diplomacy | Topic::Research
+            Topic::Strategy | Topic::Military | Topic::Diplomacy | Topic::Research | Topic::Cities
         ) || thought.level > Level::Decision
         {
             continue;
@@ -3443,15 +3594,16 @@ fn play_game_with_target(
             ai.set_view_yields(mode);
         }
     }
-    // ⭐ `--journal`: one shared log for this game's measured seats, drained
-    // every turn so the ring (`reasoning::RING_CAPACITY`) never drops a turn.
+    // ⭐ `--journal`: one shared log for this game's measured seats and the
+    // seat `--live-genome` pins (every seat but a rival chair), drained every
+    // turn so the ring (`reasoning::RING_CAPACITY`) never drops a turn.
     let journal = profile
         .journal_seeds
         .contains(&seed)
         .then(Journal::recording);
     if let Some(journal) = &journal {
         for (index, &pid) in majors.iter().enumerate() {
-            if pinned.get(index).copied().flatten().is_none() && rival_chair(index).is_none() {
+            if rival_chair(index).is_none() {
                 ais[pid].attach_journal(journal.handle());
             }
         }
@@ -3475,6 +3627,9 @@ fn play_game_with_target(
     // The turns each seat founded its second and third city. See
     // `note_city_milestones`.
     let mut city_milestones: Vec<[Option<u32>; 2]> = vec![[None; 2]; world.players.len()];
+    // Every major's road to the Statue, the pinned live seat's included. See
+    // `note_statue_marks`.
+    let mut statue_marks: Vec<StatueRoad> = vec![StatueRoad::default(); world.players.len()];
     let mut trajectories = vec![Vec::new(); world.players.len()];
     let mut traces: Vec<Vec<TraceSample>> = vec![Vec::new(); world.players.len()];
     // ⭐ The edge ledger's marks (`edge_ledger::MARKS`), on this game's clock.
@@ -3598,6 +3753,7 @@ fn play_game_with_target(
             g.players.iter().map(|p| g.player_city_ids(p.id).len()),
             g.turn,
         );
+        note_statue_marks(&mut statue_marks, g, &majors);
     };
     let mut rival_war_turns: Vec<Vec<u32>> = vec![Vec::new(); world.players.len()];
     // ⭐ `--rival-host-tactics` / `--chair-tactics-census`: the chairs play
@@ -3745,6 +3901,18 @@ fn play_game_with_target(
             // with an unfinished one.
             row.cities_at_game_turn_60 = cities_at_live_band.as_ref().map(|counts| counts[seat]);
             [row.city_two_turn, row.city_three_turn] = city_milestones[seat];
+            [
+                row.statue_civic_turn,
+                row.statue_harbor_turn,
+                row.statue_started_turn,
+                row.statue_built_turn,
+            ] = statue_marks[seat].marks;
+            let road = statue_marks[seat];
+            if road.building_turns > 0 {
+                row.statue_build_turns = Some(road.building_turns);
+                row.statue_city_production =
+                    Some(road.building_production / f64::from(road.building_turns));
+            }
             row.techs_at_game_turn_150 = techs_at_live_pace.as_ref().map(|counts| counts[seat]);
             row.districts = Some(
                 world
@@ -3921,6 +4089,25 @@ fn row_for_seat(
             }
             blocs.values().copied().max().unwrap_or(0)
         },
+        statue_of_liberty: game
+            .cities
+            .values()
+            .find(|city| {
+                city.wonders
+                    .keys()
+                    .any(|wonder| wonder.as_str() == "statue_of_liberty")
+            })
+            .map(|city| {
+                if city.owner == seat {
+                    "ours"
+                } else if game.players[city.owner].is_minor {
+                    "minor"
+                } else {
+                    "rival"
+                }
+                .to_string()
+            }),
+        statue_progress: statue_progress(game, seat),
         faith: game.players[seat].faith,
         inquisition: game.players[seat]
             .counters
@@ -3971,6 +4158,14 @@ fn row_for_seat(
         commit_eta_turns: counter("commit:eta_turns"),
         dvp: game.players[seat].dvp,
         rival_dvp: rival(&|pid| game.players[pid].dvp),
+        dvp_sources: dvp_sources(game, seat),
+        rival_dvp_sources: majors
+            .iter()
+            .copied()
+            .filter(|&pid| pid != seat)
+            .max_by_key(|&pid| (game.players[pid].dvp, std::cmp::Reverse(pid)))
+            .map(|pid| dvp_sources(game, pid))
+            .unwrap_or_default(),
         tourists: game.foreign_tourists(seat),
         rival_tourists: rival(&|pid| game.foreign_tourists(pid)),
         domestic: game.domestic_tourists(seat),
@@ -3993,6 +4188,12 @@ fn row_for_seat(
         cities_at_game_turn_60: None,
         city_two_turn: None,
         city_three_turn: None,
+        statue_civic_turn: None,
+        statue_harbor_turn: None,
+        statue_started_turn: None,
+        statue_built_turn: None,
+        statue_build_turns: None,
+        statue_city_production: None,
         techs_at_game_turn_150: None,
         districts: None,
         specialty_districts: None,
@@ -8478,7 +8679,8 @@ fn usage() -> ! {
          the rival trajectories: [--trace] writes every major's economy (cities, population, yields, tourism, \
          tourists, techs, civics, wonders, districts) at turns 10..100 by tens, 125, 150, 175, 200, 225 onto its \
          row as `trace`; rows are unchanged without it; [--journal SEED[,SEED]] writes those seeds' \
-         measured-seat reasoning (strategy, war, diplomacy and research decisions) to <out>.journal.<seed>.txt\n       \
+         measured and pinned seats' reasoning (strategy, war, diplomacy, research and city decisions) to \
+         <out>.journal.<seed>.txt\n       \
          [--replay-game INDEX] runs only the zero-based game in the original --games N --start-seed S batch. \
          Pass its original setup flags. Writes one diagnostic JSON document to a new --out path.\n       \
          [--replay-flip SEAT:TAG] toggles one gene outside a version family on one measured seat \
@@ -8839,8 +9041,9 @@ fn main() {
     // city curve. Opt-in, for absolute-rate reads of genes that do not change
     // expansion: it masks any gene that does.
     let seat_pace = present(&args, "--seat-pace");
-    // ⭐ `--journal SEED[,SEED]`: the measured seats of these seeds write their
-    // reasoning journal beside the rows. Diagnostic only: no row changes.
+    // ⭐ `--journal SEED[,SEED]`: the measured seats of these seeds, and the
+    // seat `--live-genome` pins, write their reasoning journal beside the
+    // rows. Diagnostic only: no row changes.
     let journal_seeds: BTreeSet<u64> = text(&args, "--journal")
         .map(|spec| {
             spec.split(',')
@@ -10008,6 +10211,8 @@ mod tests {
             foreign_faith_cities: 0,
             religions_founded: 0,
             rival_majority_bloc: 0,
+            statue_of_liberty: None,
+            statue_progress: 0.0,
             faith: 0.0,
             inquisition: false,
             techs: 0,
@@ -10016,6 +10221,12 @@ mod tests {
             cities_at_game_turn_60: None,
             city_two_turn: None,
             city_three_turn: None,
+            statue_civic_turn: None,
+            statue_harbor_turn: None,
+            statue_started_turn: None,
+            statue_built_turn: None,
+            statue_build_turns: None,
+            statue_city_production: None,
             techs_at_game_turn_150: None,
             districts: None,
             specialty_districts: None,
@@ -10071,6 +10282,8 @@ mod tests {
             commit_eta_turns: 0,
             dvp: 0,
             rival_dvp: 0,
+            dvp_sources: BTreeMap::new(),
+            rival_dvp_sources: BTreeMap::new(),
             tourists: 0,
             rival_tourists: 0,
             domestic: 0,

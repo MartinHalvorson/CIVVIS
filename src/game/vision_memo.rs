@@ -102,6 +102,86 @@ impl Game {
                 }
             }
         }
+        // Check a small 4-slot MRU TLS cache before rehashing all ~4,000 tiles.
+        // Fresh `player_decision_view` boards start with `vision_frames.map_geometry == None`
+        // even when their `TileGrid` is unchanged or delta-patched from the prior view's
+        // state, so reusing or incrementally advancing the TLS entry avoids full scans.
+        struct TlsMapGeometryEntry {
+            state_id: u64,
+            grid: crate::world::TileGridWeak,
+            geometry: MapGeometry,
+        }
+        thread_local! {
+            static TLS_MAP_GEOMETRY: std::cell::RefCell<[Option<TlsMapGeometryEntry>; 4]> =
+                const { std::cell::RefCell::new([None, None, None, None]) };
+        }
+        let state_id = grid.state_id();
+        let tls_hit = TLS_MAP_GEOMETRY.with(|cell| {
+            let mut slots = cell.borrow_mut();
+            if let Some(pos) = slots.iter().position(|slot| {
+                slot.as_ref().is_some_and(|e| {
+                    e.grid.matches(grid)
+                        && e.geometry.chain == chain
+                        && e.geometry.epoch == epoch
+                        && e.geometry.tiles.len() == grid.len()
+                })
+            }) {
+                if pos != 0 {
+                    slots[..=pos].rotate_right(1);
+                }
+                return slots[0].as_ref().map(|e| e.geometry.clone());
+            }
+            if state_id != 0 {
+                let mut found: Option<(usize, Vec<Pos>)> = None;
+                for (pos, slot) in slots.iter().enumerate() {
+                    if let Some(e) = slot.as_ref() {
+                        if e.state_id != 0 && e.geometry.tiles.len() == grid.len() {
+                            if let Some(written) = grid.writes_since_state(e.state_id) {
+                                found = Some((pos, written));
+                                break;
+                            }
+                        }
+                    }
+                }
+                if let Some((pos, written)) = found {
+                    if pos != 0 {
+                        slots[..=pos].rotate_right(1);
+                    }
+                    let entry = slots[0].as_mut().expect("matched TLS map geometry slot");
+                    let tiles = grid.values().as_slice();
+                    let mut changed = Vec::new();
+                    for position in written {
+                        let Some(index) = grid.index_of(position) else {
+                            continue;
+                        };
+                        let fresh = Self::tile_geometry_key(&tiles[index]);
+                        let prev = entry.geometry.tiles[index];
+                        if fresh == prev {
+                            continue;
+                        }
+                        let keys = Arc::make_mut(&mut entry.geometry.tiles);
+                        entry.geometry.sum =
+                            entry.geometry.sum.wrapping_sub(prev).wrapping_add(fresh);
+                        keys[index] = fresh;
+                        changed.push((entry.geometry.sum, position));
+                    }
+                    for (sum, position) in changed {
+                        entry.geometry.note_change(sum, position);
+                    }
+                    entry.geometry.epoch = epoch;
+                    entry.geometry.chain = chain;
+                    entry.state_id = state_id;
+                    entry.grid = grid.weak_token();
+                    return Some(entry.geometry.clone());
+                }
+            }
+            None
+        });
+        if let Some(geometry) = tls_hit {
+            let stamp = Self::map_geometry_stamp(&geometry);
+            *kept = Some(geometry);
+            return stamp;
+        }
         let tiles = grid.values().as_slice();
         let mut keys = Vec::with_capacity(tiles.len());
         let mut sum = 0u64;
@@ -119,6 +199,15 @@ impl Game {
             changes_base: sum,
         };
         let stamp = Self::map_geometry_stamp(&geometry);
+        TLS_MAP_GEOMETRY.with(|cell| {
+            let mut slots = cell.borrow_mut();
+            slots.rotate_right(1);
+            slots[0] = Some(TlsMapGeometryEntry {
+                state_id,
+                grid: grid.weak_token(),
+                geometry: geometry.clone(),
+            });
+        });
         *kept = Some(geometry);
         stamp
     }
@@ -161,6 +250,10 @@ impl Game {
     /// Everything [`Self::vision_geometry_stamp`] folds besides the map's
     /// tiles, in the order it folds them.
     fn vision_geometry_rest(&self) -> [u64; 6] {
+        self.vision_geometry_rest_with_city_geom(self.cities.vision_geometry())
+    }
+
+    fn vision_geometry_rest_with_city_geom(&self, city_geometry: u64) -> [u64; 6] {
         let topology = match self.map.topology {
             crate::world::Topology::Cylinder => 0,
             crate::world::Topology::Rectangle => 1,
@@ -184,7 +277,7 @@ impl Game {
             topology,
             self.is_arena() as u64,
             self.tactics.fog as u64,
-            self.cities.vision_geometry(),
+            city_geometry,
         ]
     }
 
@@ -313,7 +406,9 @@ impl Game {
                 }
             })
             .collect();
-        spots.sort_unstable_by_key_shared(|spots| spots.city);
+        if spots.windows(2).any(|w| w[0].city > w[1].city) {
+            spots.sort_unstable_by_key_shared(|spots| spots.city);
+        }
         Arc::new(spots)
     }
 
@@ -326,13 +421,10 @@ impl Game {
         &self,
         viewer: usize,
         suzerains: &BTreeMap<usize, Option<usize>>,
-        unit_stamps: &[u64],
+        unit_stamp: u64,
         city_stamps: &CityVisionStamps,
     ) -> u64 {
-        let mut stamp = unit_stamps
-            .get(viewer)
-            .copied()
-            .unwrap_or_else(|| vision_key(&[viewer as u64]));
+        let mut stamp = unit_stamp;
         // A seat's own borders are the widest input here: one ask used to
         // hash every tile of every city it owns, roughly 8.6 M tile hashes
         // over a game.  Borders move rarely, so [`Cities`] folds them once per
@@ -341,11 +433,13 @@ impl Game {
         // A suzerain's city-state ring is a sight source.  Hash only the
         // relationships that actually reveal ground; changes to envoys that
         // leave the same city-state under the same suzerain do not force a
-        // ray walk.  The surrounding refresh installs the suzerain memo, so
-        // this poll is one cheap lookup per minor in the common path.
-        for (&minor_id, &suzerain) in suzerains {
-            if suzerain == Some(viewer) && self.players[minor_id].alive {
-                stamp = vision_key(&[stamp, 4, minor_id as u64, city_stamps.centres(minor_id)]);
+        // ray walk.  Minor civs and barbarians can never be a suzerain.
+        let viewer_seat = &self.players[viewer];
+        if !viewer_seat.is_minor && !viewer_seat.is_barbarian {
+            for (&minor_id, &suzerain) in suzerains {
+                if suzerain == Some(viewer) && self.players[minor_id].alive {
+                    stamp = vision_key(&[stamp, 4, minor_id as u64, city_stamps.centres(minor_id)]);
+                }
             }
         }
         if !self.spies.is_empty() {
@@ -365,16 +459,19 @@ impl Game {
         stamp
     }
 
-    /// Every viewer's unit-source stamp: each unit's sight fields mixed into a
-    /// key of its own, summed per owner, then mixed with the owner.
+    /// Compute one viewer's unit-source stamp lazily via `Units::by_owner_arc`.
     ///
-    /// ★ ONE CHAIN THROUGH THE WHOLE ROSTER. The keys used to be folded one
-    /// into the next, so every unit waited on the multiply before it, and the
-    /// walk ran at the latency of a multiply chain as long as the army. The
-    /// unit's id is in its own key, so the sum names the same set of units
-    /// as the chain did; the stamp is only ever compared with another value
-    /// of this function.
-    fn fill_unit_vision_input_stamps(&self, sums: &mut Vec<u64>) {
+    /// During an active turn a single seat moves dozens of times while only
+    /// that seat's vision frame is queried; folding only the requested viewer's
+    /// units avoids re-hashing every other seat's army on every step. A `0`
+    /// entry in `vision_frames.unit_stamps` acts as the uncomputed sentinel, so
+    /// computed stamps map `0` to `1` (stamps are only ever compared with each
+    /// other).
+    fn compute_viewer_unit_vision_stamp(
+        &self,
+        viewer: usize,
+        by_owner: &mut Option<Arc<Vec<Vec<u32>>>>,
+    ) -> u64 {
         const SEED: u64 = 0x9E37_79B9_7F4A_7C15;
         #[inline(always)]
         fn mix2(a: u64, b: u64) -> u64 {
@@ -392,73 +489,82 @@ impl Game {
             key = (key ^ c).wrapping_mul(SEED);
             key ^ (key >> 29)
         }
-        sums.clear();
-        sums.resize(self.players.len(), 0u64);
-        for unit in self.units.values() {
-            let Some(sum) = sums.get_mut(unit.owner) else {
-                continue;
-            };
-            let mut key = mix2(
-                (u64::from(unit.id) << 32) | u64::from(unit.kind.id()),
-                (u64::from(unit.pos.0 as u32) << 32) | u64::from(unit.pos.1 as u32),
-            );
-            if let Some(patrol) = unit.air_patrol_pos {
-                key = mix3(
-                    key,
-                    1,
-                    (u64::from(patrol.0 as u32) << 32) | u64::from(patrol.1 as u32),
+        let mut sum = 0u64;
+        let roster = by_owner.get_or_insert_with(|| self.units.by_owner_arc());
+        if let Some(uids) = roster.get(viewer) {
+            for &uid in uids {
+                let Some(unit) = self.units.get(&uid) else {
+                    continue;
+                };
+                let mut key = mix2(
+                    (u64::from(unit.id) << 32) | u64::from(unit.kind.id()),
+                    (u64::from(unit.pos.0 as u32) << 32) | u64::from(unit.pos.1 as u32),
                 );
-            }
-            if !unit.promotions.is_empty() {
-                for promotion in &unit.promotions {
-                    key = mix3(key, 2, u64::from(promotion.id()));
+                if let Some(patrol) = unit.air_patrol_pos {
+                    key = mix3(
+                        key,
+                        1,
+                        (u64::from(patrol.0 as u32) << 32) | u64::from(patrol.1 as u32),
+                    );
                 }
+                if !unit.promotions.is_empty() {
+                    for promotion in &unit.promotions {
+                        key = mix3(key, 2, u64::from(promotion.id()));
+                    }
+                }
+                sum = sum.wrapping_add(key);
             }
-            *sum = sum.wrapping_add(key);
         }
-        for (viewer, sum) in sums.iter_mut().enumerate() {
-            *sum = mix2(viewer as u64, *sum);
+        let stamp = mix2(viewer as u64, sum);
+        if stamp == 0 {
+            1
+        } else {
+            stamp
         }
     }
 
-    /// Reuse the all-viewer unit stamp fan-out until any unit has been
-    /// exposed mutably.  The epoch intentionally over-invalidates: a hitpoint
-    /// write does not alter sight, but it is always safer to recompute the
-    /// small signature than to miss a moved, promoted, transferred, or
-    /// patrolling unit.  The signature still keeps the existing frame when
-    /// the actual sight inputs are unchanged.
-    fn with_unit_vision_input_stamps<R>(&self, read: impl FnOnce(&[u64]) -> R) -> R {
-        let epoch = self.units.vision_epoch();
+    /// Ensure `vision_frames.unit_stamps` is synchronized with `units`'s
+    /// `sight_epoch`, clearing per-viewer entries to `0` (uncomputed) when
+    /// sight inputs moved rather than eagerly hashing every seat's army.
+    fn prepare_unit_vision_input_stamps(&self) {
         let sight_epoch = self.units.sight_epoch();
         let n_players = self.players.len();
-        let state = match self.vision_frames.unit_stamps.borrow().as_ref() {
-            Some((cached_epoch, stamps)) if stamps.len() == n_players => {
-                if *cached_epoch == epoch {
-                    0u8
-                } else if self.vision_frames.unit_sight_epoch.get() == Some(sight_epoch) {
-                    1u8
-                } else {
-                    2u8
+        if self.vision_frames.unit_sight_epoch.get() == Some(sight_epoch) {
+            if let Some((_, stamps)) = self.vision_frames.unit_stamps.borrow().as_ref() {
+                if stamps.len() == n_players {
+                    return;
                 }
             }
-            _ => 2u8,
-        };
-        if state == 1 {
-            if let Some((cached_epoch, _)) = self.vision_frames.unit_stamps.borrow_mut().as_mut() {
-                *cached_epoch = epoch;
-            }
-        } else if state == 2 {
-            let mut slot = self.vision_frames.unit_stamps.borrow_mut();
-            let mut stamps = slot.take().map(|(_, stamps)| stamps).unwrap_or_default();
-            self.fill_unit_vision_input_stamps(&mut stamps);
-            *slot = Some((epoch, stamps));
-            self.vision_frames.unit_sight_epoch.set(Some(sight_epoch));
         }
-        let cache = self.vision_frames.unit_stamps.borrow();
-        let (_, stamps) = cache
-            .as_ref()
-            .expect("unit vision stamps are installed before use");
-        read(stamps)
+        let mut slot = self.vision_frames.unit_stamps.borrow_mut();
+        let mut stamps = slot.take().map(|(_, stamps)| stamps).unwrap_or_default();
+        stamps.clear();
+        stamps.resize(n_players, 0u64);
+        *slot = Some((sight_epoch, stamps));
+        self.vision_frames.unit_sight_epoch.set(Some(sight_epoch));
+    }
+
+    /// Read or lazily populate one viewer's unit-source stamp for the current
+    /// `sight_epoch`.
+    fn unit_vision_stamp_for_viewer(
+        &self,
+        viewer: usize,
+        by_owner: &mut Option<Arc<Vec<Vec<u32>>>>,
+    ) -> u64 {
+        if let Some((_, stamps)) = self.vision_frames.unit_stamps.borrow().as_ref() {
+            if let Some(&cached) = stamps.get(viewer) {
+                if cached != 0 {
+                    return cached;
+                }
+            }
+        }
+        let computed = self.compute_viewer_unit_vision_stamp(viewer, by_owner);
+        if let Some((_, stamps)) = self.vision_frames.unit_stamps.borrow_mut().as_mut() {
+            if let Some(slot) = stamps.get_mut(viewer) {
+                *slot = computed;
+            }
+        }
+        computed
     }
 
     /// Stamp every input to one player's current sight.  The result is small
@@ -560,19 +666,23 @@ impl Game {
         &self,
         city_stamps: &mut Option<Arc<CityVisionStamps>>,
     ) -> VisionInputMemoKey {
-        let geometry = self.vision_geometry_stamp();
         if self.is_arena() && !self.tactics.fog {
             return VisionInputMemoKey {
-                geometry,
+                geometry: self.vision_geometry_stamp(),
                 units: 0,
                 diplomacy: 0,
                 spies: 0,
             };
         }
         let stamps = city_stamps.get_or_insert_with(|| self.cities.vision_stamps());
+        let map = self.map_vision_geometry_stamp();
+        let geometry = Self::compose_vision_geometry_stamp(
+            map,
+            &self.vision_geometry_rest_with_city_geom(stamps.geometry),
+        );
         VisionInputMemoKey {
             geometry,
-            units: self.units.vision_epoch(),
+            units: self.units.sight_epoch(),
             diplomacy: self.diplomacy_epoch_with_city_stamps(stamps),
             spies: self.spies_vision_input_stamp(),
         }
@@ -596,7 +706,14 @@ impl Game {
                 }
                 stamps[pid] = Some(stamp);
             }
-            _ => {
+            Some((cached_key, stamps)) => {
+                let need = self.players.len().max(pid + 1);
+                stamps.clear();
+                stamps.resize(need, None);
+                stamps[pid] = Some(stamp);
+                *cached_key = key;
+            }
+            None => {
                 let mut stamps = vec![None; self.players.len().max(pid + 1)];
                 stamps[pid] = Some(stamp);
                 *cache = Some((key, stamps));
@@ -638,22 +755,19 @@ impl Game {
             || self.diplomacy_epoch_with_city_stamps(&city_stamps),
             |k| k.diplomacy,
         );
-        self.with_suzerain_read_memo(|| {
-            self.with_suzerain_input_map_at(diplomacy, |suzerains| {
-                self.with_unit_vision_input_stamps(|unit_stamps| {
-                    let stamp = self.vision_input_stamp_with_geometry(
-                        pid,
-                        geometry,
-                        suzerains,
-                        unit_stamps,
-                        &city_stamps,
-                    );
-                    if let Some(key) = key {
-                        self.store_vision_input_stamp(pid, key, stamp);
-                    }
-                    read(stamp, geometry)
-                })
-            })
+        self.prepare_unit_vision_input_stamps();
+        self.with_suzerain_input_map_at(diplomacy, |suzerains| {
+            let stamp = self.vision_input_stamp_with_geometry(
+                pid,
+                geometry,
+                diplomacy,
+                suzerains,
+                &city_stamps,
+            );
+            if let Some(key) = key {
+                self.store_vision_input_stamp(pid, key, stamp);
+            }
+            read(stamp, geometry)
         })
     }
 
@@ -684,7 +798,7 @@ impl Game {
             None => true,
         };
         if stale {
-            let map = self.suzerain_input_map();
+            let map = self.with_suzerain_read_memo(|| self.suzerain_input_map());
             *self.vision_frames.suzerain_map.borrow_mut() = Some((epoch, map));
         }
         let cache = self.vision_frames.suzerain_map.borrow();
@@ -698,8 +812,8 @@ impl Game {
         &self,
         pid: usize,
         geometry: u64,
+        diplomacy: u64,
         suzerains: &BTreeMap<usize, Option<usize>>,
-        unit_stamps: &[u64],
         city_stamps: &CityVisionStamps,
     ) -> u64 {
         let stamp = vision_key(&[
@@ -711,13 +825,15 @@ impl Game {
         if self.is_arena() && !self.tactics.fog {
             return stamp;
         }
-        let mut stamp = self.with_visibility_viewers(pid, |viewers| {
+        let mut by_owner: Option<Arc<Vec<Vec<u32>>>> = None;
+        let mut stamp = self.with_visibility_viewers_at(pid, diplomacy, |viewers| {
             let mut stamp = vision_key(&[stamp, viewers.len() as u64]);
             for &viewer in viewers {
+                let unit_stamp = self.unit_vision_stamp_for_viewer(viewer, &mut by_owner);
                 stamp = vision_key(&[
                     stamp,
                     viewer as u64,
-                    self.base_vision_input_stamp(viewer, suzerains, unit_stamps, city_stamps),
+                    self.base_vision_input_stamp(viewer, suzerains, unit_stamp, city_stamps),
                 ]);
             }
             stamp

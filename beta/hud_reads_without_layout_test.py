@@ -477,6 +477,68 @@ class MastheadAndSidebarAvoidPerTurnLayouts(unittest.TestCase):
         self.assertEqual(out["cw2"], out["cw1"])
         self.assertEqual(out["aw2"], out["aw1"])
 
+    def test_wave13_tabular_fit_holds_and_settle_timer_only_arms_for_stale_roots(self):
+        script = (
+            "let lean = true, nowMs = 5000, boxReads = 0, fitCalls = 0;\n"
+            "const leanEffects = () => lean;\n"
+            "const performance = { now: () => nowMs };\n"
+            "const RESPONSIVE_TYPE_WHOLE_EVERY_MS = 4000, RESPONSIVE_TYPE_SETTLE_MS = 4000;\n"
+            "const responsiveTypeFits = new WeakMap();\n"
+            "const responsiveTypeRoots = new Set(), responsiveTypeWholeRoots = new Set();\n"
+            "const responsiveTypeWholeAt = new WeakMap(), responsiveTypeSettling = new Set();\n"
+            "let responsiveTypeFrame = 1, responsiveTypeSettleTimer = 0, timers = [];\n"
+            "const setTimeout = (fn, ms) => { timers.push(ms); return timers.length; };\n"
+            "const clearTimeout = () => {};\n"
+            "const settleResponsiveType = () => {};\n"
+            "const responsiveFitBox = el => { boxReads++; return el.box; };\n"
+            "const responsiveFitWithColumns = stale => stale;\n"
+            "const responsiveFit = stale => { fitCalls += stale.length; for (const el of stale) responsiveTypeFits.set(el, {rule: 'r', text: el.textContent, look: el.className, css: el.style.fontSize, clipped: false, box: el.box}); };\n"
+            + statement("app_standings.js", "const TABULAR_HUD_SELECTOR = ")
+            + statement("app_standings.js", "const TABULAR_HUD_NUMBER = ")
+            + statement("app_standings.js", "const tabularHudLastValue = ")
+            + function("app_standings.js", "hudTextSameTabularShape") + "\n"
+            + function("app_standings.js", "hudNumericTickKeepsShape") + "\n"
+            + function("app.js", "responsiveFitHolds") + "\n"
+            + function("app.js", "fitResponsiveType") + "\n"
+            "const makeEl = (text, cls, box='100x20') => ({ textContent: text, className: cls, style: {fontSize: '12px'}, dataset: {}, box,\n"
+            "  matches: sel => sel.includes('.diplomacy-elo-value') && cls.includes('diplomacy-elo-value') });\n"
+            "const eloEl = makeEl('1420', 'diplomacy-elo-value');\n"
+            "const rootA = { isConnected: true, els: [[eloEl, 'r']] };\n"
+            "const responsiveTextTargets = root => root.els;\n"
+            "responsiveTypeFits.set(eloEl, {rule: 'r', text: '1420', look: 'diplomacy-elo-value', css: '12px', clipped: false, box: '100x20'});\n"
+            "responsiveTypeWholeAt.set(rootA, nowMs);\n"
+            # Same-shape numeric tick on .diplomacy-elo-value holds without refitting and does NOT arm settle timer.
+            "eloEl.textContent = '1425';\n"
+            "responsiveTypeRoots.add(rootA);\n"
+            "fitResponsiveType();\n"
+            "const afterHold = { fitCalls, settling: responsiveTypeSettling.size, timers: timers.slice() };\n"
+            # Class mismatch rejects BEFORE reading responsiveFitBox.
+            "const boxBefore = boxReads;\n"
+            "eloEl.className = 'diplomacy-elo-value changed';\n"
+            "const holdsAfterLookChange = responsiveFitHolds(eloEl, 'r');\n"
+            "const boxReadOnLookChange = boxReads - boxBefore;\n"
+            "eloEl.className = 'diplomacy-elo-value';\n"
+            # Digit-count growth (1420 -> 999) makes rootA stale, arming settle timer at 3x lean delay (12000ms).
+            "eloEl.textContent = '999';\n"
+            "responsiveTypeRoots.add(rootA);\n"
+            "fitResponsiveType();\n"
+            "const afterStaleLean = { fitCalls, settling: responsiveTypeSettling.size, timers: timers.slice() };\n"
+            # Non-lean uses 1x settle delay (4000ms).
+            "lean = false; responsiveTypeSettling.clear(); eloEl.textContent = '1234';\n"
+            "responsiveTypeRoots.add(rootA);\n"
+            "fitResponsiveType();\n"
+            "const afterStaleFull = { fitCalls, settling: responsiveTypeSettling.size, timers: timers.slice() };\n"
+            "const selHasAll = ['.diplomacy-rank', '.diplomacy-elo-value', '.diplomacy-elo-delta-value', '.diplomacy-expected span'].every(s => TABULAR_HUD_SELECTOR.includes(s));\n"
+            "console.log(JSON.stringify({afterHold, holdsAfterLookChange, boxReadOnLookChange, afterStaleLean, afterStaleFull, selHasAll}));\n"
+        )
+        out = node(script)
+        self.assertTrue(out["selHasAll"])
+        self.assertEqual(out["afterHold"], {"fitCalls": 0, "settling": 0, "timers": []})
+        self.assertFalse(out["holdsAfterLookChange"])
+        self.assertEqual(out["boxReadOnLookChange"], 0)
+        self.assertEqual(out["afterStaleLean"], {"fitCalls": 1, "settling": 1, "timers": [12000]})
+        self.assertEqual(out["afterStaleFull"], {"fitCalls": 2, "settling": 1, "timers": [12000, 4000]})
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -59,6 +59,14 @@ impl AdvancedAi {
         if let Some(worked) = g.observed_city_worked_tiles.get(&cid) {
             return worked.contains(&pos);
         }
+        {
+            let frame = self.builder_worked_frame.borrow();
+            if frame.turn == Some(g.turn) && frame.pid == pid {
+                if let Some(worked) = frame.worked.get(&cid) {
+                    return worked.contains(&pos);
+                }
+            }
+        }
         let mut frame = self.builder_worked_frame.borrow_mut();
         if frame.turn != Some(g.turn) || frame.pid != pid {
             *frame = WorkedTilesFrame {
@@ -98,13 +106,47 @@ impl AdvancedAi {
         let Some(spec) = g.rules.improvements.get(improvement) else {
             return 0.0;
         };
-        let production =
-            spec.yields.production + Self::improvement_tree_yields(g, pid, improvement).production;
-        if production <= 0.0 || !self.city_works_the_tile(g, pid, cid, pos) {
+        let tree_prod = Self::improvement_tree_yields(g, pid, improvement).production;
+        let mut city_ctx = builders::BuilderCityCtx::new(cid, city.pop);
+        let tile_worked = std::cell::OnceCell::new();
+        self.worked_production_premium_with_ctx(
+            g,
+            pid,
+            pos,
+            city,
+            spec,
+            tree_prod,
+            strategy,
+            &mut city_ctx,
+            &tile_worked,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn worked_production_premium_with_ctx(
+        &self,
+        g: &Game,
+        pid: usize,
+        pos: Pos,
+        city: &crate::game::City,
+        spec: &crate::rules::ImprovementSpec,
+        tree_prod: f64,
+        strategy: GrandStrategy,
+        city_ctx: &mut builders::BuilderCityCtx,
+        tile_worked: &std::cell::OnceCell<bool>,
+    ) -> f64 {
+        if !self.builders_improve_the_worked_for_production {
             return 0.0;
         }
-        let surplus = g.city_yields(cid).food - 2.0 * city.pop as f64;
-        if surplus <= WORKED_FOOD_SURPLUS_FLOOR && g.city_housing_headroom(city) > 1.0 {
+        let production = spec.yields.production + tree_prod;
+        if production <= 0.0
+            || !*tile_worked.get_or_init(|| self.city_works_the_tile(g, pid, city.id, pos))
+        {
+            return 0.0;
+        }
+        if city_ctx.food_surplus(g) <= WORKED_FOOD_SURPLUS_FLOOR
+            && city_ctx.housing_headroom(g, city) > 1.0
+        {
             return 0.0;
         }
         self.yield_value(
@@ -114,8 +156,6 @@ impl AdvancedAi {
             },
             strategy,
         ) * WORKED_PRODUCTION_PREMIUM
-            * (1.0
-                + self.city_production_foundation_shortfall(g, pid, cid)
-                    * PRODUCTION_FOUNDATION_IMPROVEMENT_MULTIPLIER)
+            * (1.0 + city_ctx.shortfall(self, g) * PRODUCTION_FOUNDATION_IMPROVEMENT_MULTIPLIER)
     }
 }

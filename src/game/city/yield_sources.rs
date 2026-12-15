@@ -8,7 +8,432 @@
 //! Moved verbatim out of `city_yields_inner` in `game/city.rs` (2026-11-06).
 
 use super::*;
-use std::sync::OnceLock;
+use std::cell::RefCell;
+use std::sync::{Arc, OnceLock, Weak};
+
+const BY_ENCAMPMENT: u16 = 1 << 0;
+const BY_CITY_CENTER: u16 = 1 << 1;
+const BY_HAS_POWERED: u16 = 1 << 2;
+const BY_GP_LIBRARY: u16 = 1 << 3;
+const BY_GP_UNIVERSITY: u16 = 1 << 4;
+const BY_GP_RESEARCH_LAB: u16 = 1 << 5;
+const BY_GP_WORKSHOP: u16 = 1 << 6;
+const BY_LATE_MIL_SCI: u16 = 1 << 7;
+const BY_LATE_CULT_GOLD: u16 = 1 << 8;
+const BY_MODIFIED_BY_RULES: u16 = 1 << 9;
+const BY_HAS_ADJ_BONUS: u16 = 1 << 10;
+const BY_DISTRICT_SPECIALTY: u16 = 1 << 11;
+const BY_HAS_EXTRA_EFFECTS: u16 = 1 << 12;
+
+#[derive(Clone, Copy, Default)]
+struct BuildingYieldEntry {
+    present: bool,
+    flags: u16,
+    policy_yield_slot: u8,
+    base_yields: Yields,
+    powered_yields: Yields,
+    district: Option<Name>,
+    district_family: Option<Name>,
+    faith_per_era_since_built: f64,
+    full_loyalty_culture: f64,
+    golden_age_faith_tourism_pct: f64,
+    coastal_or_lake_tile_science: f64,
+    culture_per_population: f64,
+    electricity_culture: f64,
+    adj_bonuses: [f64; 6],
+}
+
+struct BuildingYieldTable {
+    buildings: Vec<BuildingYieldEntry>,
+    policy_effects: Vec<[f64; 7]>,
+    policy_trade_effects: Vec<Option<[f64; 18]>>,
+    wildcard_modifies: bool,
+    district_family: Vec<Option<Name>>,
+    district_building_yields: Vec<Option<Yields>>,
+    any_district_has_building_yields: bool,
+}
+
+impl BuildingYieldTable {
+    fn build(rules: &crate::rules::Rules) -> Self {
+        let names = yield_source_names();
+        let district_family_of = |mut d: Name| {
+            for _ in 0..rules.districts.len() {
+                let Some(parent) = rules.districts.get_interned(d).and_then(|s| s.replaces) else {
+                    break;
+                };
+                d = parent;
+            }
+            d
+        };
+        let building_family_of = |mut b: Name| {
+            for _ in 0..rules.buildings.len() {
+                let Some(parent) = rules.buildings.get_interned(b).and_then(|s| s.replaces) else {
+                    break;
+                };
+                b = parent;
+            }
+            b
+        };
+        let mut max_b = 0usize;
+        for (&bname, _) in &rules.buildings {
+            max_b = max_b.max(bname.id() as usize + 1);
+        }
+        let mut buildings = vec![BuildingYieldEntry::default(); max_b];
+        for (&bname, spec) in &rules.buildings {
+            let mut flags = 0u16;
+            let district = spec.district;
+            let district_family = district.map(&district_family_of);
+            if district == Some(names.encampment) {
+                flags |= BY_ENCAMPMENT;
+            }
+            if district == Some(names.city_center) {
+                flags |= BY_CITY_CENTER;
+            }
+            if district_family
+                .and_then(|f| rules.districts.get_interned(f))
+                .is_some_and(|d| d.specialty)
+            {
+                flags |= BY_DISTRICT_SPECIALTY;
+            }
+            let bfam = building_family_of(bname);
+            if bfam == names.library {
+                flags |= BY_GP_LIBRARY;
+            }
+            if bfam == names.university {
+                flags |= BY_GP_UNIVERSITY;
+            }
+            if bfam == names.research_lab {
+                flags |= BY_GP_RESEARCH_LAB;
+            }
+            if bfam == names.workshop {
+                flags |= BY_GP_WORKSHOP;
+            }
+            if bname == names.military_academy
+                || bname == names.seaport
+                || bname == names.renaissance_walls
+            {
+                flags |= BY_LATE_MIL_SCI;
+            }
+            if bname == names.military_academy
+                || bname == names.research_lab
+                || bname == names.coal_power_plant
+                || bname == names.oil_power_plant
+                || bname == names.nuclear_power_plant
+            {
+                flags |= BY_LATE_CULT_GOLD;
+            }
+            if rules.effect_index.modifies_building_yields(bname.as_str())
+                || spec
+                    .replaces
+                    .is_some_and(|r| rules.effect_index.modifies_building_yields(r.as_str()))
+            {
+                flags |= BY_MODIFIED_BY_RULES;
+            }
+            let policy_yield_slot = match district {
+                Some(d) if d == names.campus => 0,
+                Some(d) if d == names.commercial_hub => 1,
+                Some(d) if d == names.theater_square => 2,
+                Some(d) if d == names.holy_site => 3,
+                _ => u8::MAX,
+            };
+            let base_yields = if spec.regional_range > 0 {
+                Yields::default()
+            } else {
+                spec.yields
+            };
+            let mut faith_per_era_since_built = 0.0;
+            let mut full_loyalty_culture = 0.0;
+            let mut golden_age_faith_tourism_pct = 0.0;
+            let mut coastal_or_lake_tile_science = 0.0;
+            let mut culture_per_population = 0.0;
+            let mut electricity_culture = 0.0;
+            let mut powered_yields = Yields::default();
+            let mut adj_bonuses = [0.0; 6];
+            if !spec.effects.is_empty() {
+                faith_per_era_since_built = spec
+                    .effects
+                    .get_name(names.faith_per_era_since_built)
+                    .unwrap_or(0.0);
+                full_loyalty_culture = spec
+                    .effects
+                    .get_name(names.full_loyalty_culture)
+                    .unwrap_or(0.0);
+                golden_age_faith_tourism_pct = spec
+                    .effects
+                    .get_name(names.golden_age_faith_tourism_pct)
+                    .unwrap_or(0.0);
+                coastal_or_lake_tile_science = spec
+                    .effects
+                    .get_name(names.coastal_or_lake_tile_science)
+                    .unwrap_or(0.0);
+                culture_per_population = spec
+                    .effects
+                    .get_name(names.culture_per_population)
+                    .unwrap_or(0.0);
+                electricity_culture = spec
+                    .effects
+                    .get_name(names.electricity_culture)
+                    .unwrap_or(0.0);
+                if faith_per_era_since_built != 0.0
+                    || full_loyalty_culture != 0.0
+                    || golden_age_faith_tourism_pct != 0.0
+                    || coastal_or_lake_tile_science != 0.0
+                    || culture_per_population != 0.0
+                    || electricity_culture != 0.0
+                {
+                    flags |= BY_HAS_EXTRA_EFFECTS;
+                }
+                if spec.regional_range <= 0
+                    && spec.effects.keys().any(|k| k.starts_with("powered_"))
+                {
+                    flags |= BY_HAS_POWERED;
+                    powered_yields = Yields {
+                        food: spec.effects.get("powered_food").copied().unwrap_or(0.0),
+                        production: spec
+                            .effects
+                            .get("powered_production")
+                            .copied()
+                            .unwrap_or(0.0),
+                        gold: spec.effects.get("powered_gold").copied().unwrap_or(0.0),
+                        science: spec.effects.get("powered_science").copied().unwrap_or(0.0),
+                        culture: spec.effects.get("powered_culture").copied().unwrap_or(0.0),
+                        faith: spec.effects.get("powered_faith").copied().unwrap_or(0.0),
+                    };
+                }
+                if district.is_some() {
+                    adj_bonuses = [
+                        spec.effects
+                            .get_name(names.production_equal_harbor_adjacency)
+                            .unwrap_or(0.0),
+                        spec.effects
+                            .get_name(names.production_equal_industrial_adjacency)
+                            .unwrap_or(0.0),
+                        spec.effects
+                            .get_name(names.faith_equal_campus_adjacency)
+                            .unwrap_or(0.0),
+                        spec.effects
+                            .get_name(names.science_equal_harbor_adjacency)
+                            .unwrap_or(0.0),
+                        spec.effects
+                            .get_name(names.gold_equal_campus_adjacency)
+                            .unwrap_or(0.0),
+                        spec.effects
+                            .get_name(names.culture_equal_commercial_adjacency)
+                            .unwrap_or(0.0),
+                    ];
+                    if adj_bonuses.iter().any(|&v| v != 0.0) {
+                        flags |= BY_HAS_ADJ_BONUS;
+                    }
+                }
+            }
+            buildings[bname.id() as usize] = BuildingYieldEntry {
+                present: true,
+                flags,
+                policy_yield_slot,
+                base_yields,
+                powered_yields,
+                district,
+                district_family,
+                faith_per_era_since_built,
+                full_loyalty_culture,
+                golden_age_faith_tourism_pct,
+                coastal_or_lake_tile_science,
+                culture_per_population,
+                electricity_culture,
+                adj_bonuses,
+            };
+        }
+        let pol_keys = [
+            names.campus_building_science_pct,
+            names.commercial_building_gold_pct,
+            names.theater_building_culture_pct,
+            names.holy_site_building_faith_pct,
+            names.late_military_building_science,
+            names.late_building_culture,
+            names.late_building_gold,
+        ];
+        let trade_pol_keys = [
+            names.trade_gold,
+            Name::new("trade_food"),
+            names.trade_production,
+            names.trade_faith,
+            names.domestic_trade_food,
+            names.domestic_trade_production,
+            Name::new("domestic_trade_gold"),
+            names.domestic_same_continent_trade_food,
+            names.domestic_same_continent_trade_production,
+            Name::new("international_trade_gold"),
+            Name::new("international_trade_production"),
+            names.international_trade_culture,
+            names.international_trade_science,
+            names.international_luxury_gold,
+            names.international_strategic_gold,
+            names.city_state_route_gold,
+            names.allied_suzerain_trade_food,
+            names.allied_suzerain_trade_production,
+        ];
+        let mut policy_effects: Vec<[f64; 7]> = Vec::new();
+        let mut policy_trade_effects: Vec<Option<[f64; 18]>> = Vec::new();
+        for (&pname, spec) in &rules.policies {
+            if spec.effects.is_empty() {
+                continue;
+            }
+            let id = pname.id() as usize;
+            let mut row = [0.0; 7];
+            let mut any = false;
+            for (slot, &key) in pol_keys.iter().enumerate() {
+                if let Some(v) = spec.effects.get_name(key) {
+                    if v != 0.0 {
+                        row[slot] = v;
+                        any = true;
+                    }
+                }
+            }
+            if any {
+                if id >= policy_effects.len() {
+                    policy_effects.resize(id + 1, [0.0; 7]);
+                }
+                policy_effects[id] = row;
+            }
+            let mut trow = [0.0; 18];
+            let mut any_trade = false;
+            for (slot, &key) in trade_pol_keys.iter().enumerate() {
+                if let Some(v) = spec.effects.get_name(key) {
+                    if v != 0.0 {
+                        trow[slot] = v;
+                        any_trade = true;
+                    }
+                }
+            }
+            if any_trade {
+                if id >= policy_trade_effects.len() {
+                    policy_trade_effects.resize(id + 1, None);
+                }
+                policy_trade_effects[id] = Some(trow);
+            }
+        }
+        let mut district_family: Vec<Option<Name>> = Vec::new();
+        let mut district_building_yields: Vec<Option<Yields>> = Vec::new();
+        let mut any_district_has_building_yields = false;
+        for (&dname, dspec) in &rules.districts {
+            let id = dname.id() as usize;
+            if id >= district_family.len() {
+                district_family.resize(id + 1, None);
+                district_building_yields.resize(id + 1, None);
+            }
+            district_family[id] = Some(district_family_of(dname));
+            if !dspec.effects.is_empty() {
+                let by = Yields {
+                    food: dspec.effects.get("building_food").copied().unwrap_or(0.0),
+                    production: dspec
+                        .effects
+                        .get("building_production")
+                        .copied()
+                        .unwrap_or(0.0),
+                    gold: dspec.effects.get("building_gold").copied().unwrap_or(0.0),
+                    science: dspec
+                        .effects
+                        .get("building_science")
+                        .copied()
+                        .unwrap_or(0.0),
+                    culture: dspec
+                        .effects
+                        .get("building_culture")
+                        .copied()
+                        .unwrap_or(0.0),
+                    faith: dspec.effects.get("building_faith").copied().unwrap_or(0.0),
+                };
+                if by != Yields::default() {
+                    district_building_yields[id] = Some(by);
+                    any_district_has_building_yields = true;
+                }
+            }
+        }
+        Self {
+            buildings,
+            policy_effects,
+            policy_trade_effects,
+            wildcard_modifies: rules.effect_index.modifies_building_yields("*"),
+            district_family,
+            district_building_yields,
+            any_district_has_building_yields,
+        }
+    }
+
+    #[inline]
+    fn entry(&self, b: Name) -> Option<&BuildingYieldEntry> {
+        self.buildings.get(b.id() as usize).filter(|e| e.present)
+    }
+
+    #[inline]
+    fn district_family_of(&self, d: Name) -> Name {
+        self.district_family
+            .get(d.id() as usize)
+            .copied()
+            .flatten()
+            .unwrap_or(d)
+    }
+
+    #[inline]
+    fn district_building_yield(&self, d: Name) -> Option<Yields> {
+        self.district_building_yields
+            .get(d.id() as usize)
+            .copied()
+            .flatten()
+    }
+}
+
+struct CachedBuildingYieldSlot {
+    rules: Weak<crate::rules::Rules>,
+    table: BuildingYieldTable,
+}
+
+thread_local! {
+    static BUILDING_YIELD_TABLES: RefCell<[Option<CachedBuildingYieldSlot>; 4]> =
+        const { RefCell::new([None, None, None, None]) };
+}
+
+#[inline]
+fn with_building_yield_table<R>(
+    rules: &Arc<crate::rules::Rules>,
+    f: impl FnOnce(Option<&BuildingYieldTable>) -> R,
+) -> R {
+    let ptr = Arc::as_ptr(rules);
+    BUILDING_YIELD_TABLES.with(|cell| {
+        if let Ok(slots) = cell.try_borrow() {
+            for slot in slots.iter() {
+                if let Some(entry) = slot.as_ref() {
+                    if std::ptr::eq(entry.rules.as_ptr(), ptr) && entry.rules.strong_count() > 0 {
+                        return f(Some(&entry.table));
+                    }
+                }
+            }
+        }
+        if Arc::strong_count(rules) <= 1 {
+            return f(None);
+        }
+        if let Ok(mut slots) = cell.try_borrow_mut() {
+            if let Some(idx) = slots.iter().position(|slot| {
+                slot.as_ref().is_some_and(|entry| {
+                    std::ptr::eq(entry.rules.as_ptr(), ptr) && entry.rules.strong_count() > 0
+                })
+            }) {
+                if idx != 0 {
+                    slots[..=idx].rotate_right(1);
+                }
+                return f(slots[0].as_ref().map(|entry| &entry.table));
+            }
+            let built = BuildingYieldTable::build(rules);
+            slots.rotate_right(1);
+            slots[0] = Some(CachedBuildingYieldSlot {
+                rules: Arc::downgrade(rules),
+                table: built,
+            });
+            return f(slots[0].as_ref().map(|entry| &entry.table));
+        }
+        f(None)
+    })
+}
 
 struct YieldSourceNames {
     campus: Name,
@@ -209,6 +634,345 @@ impl Game {
         if city.buildings.is_empty() {
             return;
         }
+        with_building_yield_table(&self.rules, |table| {
+            let Some(table) = table else {
+                self.add_building_yields_uncached(city, ys);
+                return;
+            };
+            let names = yield_source_names();
+            let player = &self.players[city.owner];
+            let has_pillaged = !city.pillaged_buildings.is_empty();
+            let full_loyalty = city.loyalty >= 100.0 - f64::EPSILON;
+            let is_golden_or_heroic = matches!(player.age.as_str(), "golden" | "heroic");
+            let is_vietnam = player.civ == "Vietnam";
+            let no_attachments = player.attached_modifiers.is_empty();
+            let tracing = self.query_memo.policy_reads_on.get();
+            let fast_policies = no_attachments && !tracing;
+            let skip_policies = player.policies.is_empty() && fast_policies;
+            let hoisted_pol: Option<[f64; 7]> = if skip_policies {
+                Some([0.0; 7])
+            } else if fast_policies {
+                let mut sums = [0.0; 7];
+                if player.anarchy_turns == 0 && !table.policy_effects.is_empty() {
+                    for &p in &player.policies {
+                        if let Some(row) = table.policy_effects.get(p.id() as usize) {
+                            for (s, &r) in sums.iter_mut().zip(row) {
+                                *s += r;
+                            }
+                        }
+                    }
+                }
+                Some(sums)
+            } else {
+                None
+            };
+            let wildcard_modifies = table.wildcard_modifies;
+            let has_rule_counters = !player.counters.rules().is_empty();
+            let mut gp_library: Option<f64> = None;
+            let mut gp_university: Option<f64> = None;
+            let mut gp_research_lab: Option<f64> = None;
+            let mut gp_workshop: Option<f64> = None;
+            let mut policy_halves: [Option<u8>; 4] = [None; 4];
+            let mut powered: Option<bool> = None;
+            let mut has_electricity: Option<bool> = None;
+
+            // Hoist active-district lookup once per city so multi-building districts
+            // (Campus, Commercial Hub, Theater Square, Industrial Zone, etc.) avoid
+            // repeated `city.districts` scans and `map.tiles` lookups per building.
+            let mut dist_stack = [(names.city_center, names.city_center, (0i32, 0i32), false); 16];
+            let mut dist_len = 0usize;
+            let mut dist_overflow = false;
+            if !city.districts.is_empty() {
+                let map_tiles = self.map.tiles.values().as_slice();
+                for (&dname, &dpos) in &city.districts {
+                    if dist_len >= dist_stack.len() {
+                        dist_overflow = true;
+                        break;
+                    }
+                    let fam = table.district_family_of(dname);
+                    let tile_pillaged = match self.map.tiles.index_of(dpos) {
+                        Some(idx) => map_tiles[idx].pillaged,
+                        None => self.map.tiles[&dpos].pillaged,
+                    };
+                    let active =
+                        !tile_pillaged && !(city.encampment_pillaged && fam == names.encampment);
+                    dist_stack[dist_len] = (dname, fam, dpos, active);
+                    dist_len += 1;
+                }
+            }
+            let dist_slice = &dist_stack[..dist_len];
+
+            let saved_ys = *ys;
+            for b in &city.buildings {
+                if has_pillaged && city.pillaged_buildings.contains(b) {
+                    continue;
+                }
+                let Some(entry) = table.entry(*b) else {
+                    *ys = saved_ys;
+                    self.add_building_yields_uncached(city, ys);
+                    return;
+                };
+                let flags = entry.flags;
+                if city.encampment_pillaged && (flags & BY_ENCAMPMENT) != 0 {
+                    continue;
+                }
+                if let Some(family) = entry.district {
+                    if (flags & BY_CITY_CENTER) == 0 {
+                        let wanted = entry.district_family.unwrap_or(family);
+                        let active = if !dist_overflow {
+                            dist_slice
+                                .iter()
+                                .any(|&(_, fam, _, act)| fam == wanted && act)
+                        } else {
+                            city.districts
+                                .positions(family)
+                                .iter()
+                                .any(|&pos| self.district_is_active(city, family, pos))
+                                || city.districts.iter().any(|(district, position)| {
+                                    table.district_family_of(*district) == wanted
+                                        && self.district_is_active(city, district, *position)
+                                })
+                        };
+                        if !active {
+                            continue;
+                        }
+                    }
+                }
+                let mut yields = entry.base_yields;
+                if (flags & BY_HAS_EXTRA_EFFECTS) != 0 {
+                    if entry.faith_per_era_since_built != 0.0 {
+                        let built_era =
+                            city.building_eras.get(b).copied().unwrap_or(self.world_era);
+                        yields.faith += entry.faith_per_era_since_built
+                            * self.world_era.saturating_sub(built_era) as f64;
+                    }
+                    if full_loyalty && entry.full_loyalty_culture != 0.0 {
+                        yields.culture += entry.full_loyalty_culture;
+                    }
+                    if is_golden_or_heroic && entry.golden_age_faith_tourism_pct != 0.0 {
+                        yields.faith *= 1.0 + entry.golden_age_faith_tourism_pct / 100.0;
+                    }
+                }
+                if table.any_district_has_building_yields {
+                    if let Some(family) = entry.district {
+                        if (flags & BY_CITY_CENTER) == 0 && !city.districts.is_empty() {
+                            if !dist_overflow {
+                                let wanted = entry.district_family.unwrap_or(family);
+                                if let Some(&(placed, _, _, active)) =
+                                    dist_slice.iter().find(|&&(_, fam, _, _)| fam == wanted)
+                                {
+                                    if active {
+                                        if let Some(by) = table.district_building_yield(placed) {
+                                            yields.add(by);
+                                        }
+                                    }
+                                }
+                            } else {
+                                yields.add(self.district_building_yields_for_family(city, family));
+                            }
+                        }
+                    }
+                }
+                if (flags & BY_HAS_POWERED) != 0
+                    && *powered.get_or_insert_with(|| self.city_is_powered(city))
+                {
+                    yields.add(entry.powered_yields);
+                }
+                if has_rule_counters
+                    && (flags
+                        & (BY_GP_LIBRARY | BY_GP_UNIVERSITY | BY_GP_RESEARCH_LAB | BY_GP_WORKSHOP))
+                        != 0
+                {
+                    if (flags & BY_GP_LIBRARY) != 0 {
+                        let v = *gp_library.get_or_insert_with(|| {
+                            player
+                                .counters
+                                .rules()
+                                .get("great_person:library_science")
+                                .copied()
+                                .unwrap_or(0) as f64
+                        });
+                        if v != 0.0 {
+                            yields.science += v;
+                        }
+                    }
+                    if (flags & BY_GP_UNIVERSITY) != 0 {
+                        let v = *gp_university.get_or_insert_with(|| {
+                            player
+                                .counters
+                                .rules()
+                                .get("great_person:university_science")
+                                .copied()
+                                .unwrap_or(0) as f64
+                        });
+                        if v != 0.0 {
+                            yields.science += v;
+                        }
+                    }
+                    if (flags & BY_GP_RESEARCH_LAB) != 0 {
+                        let v = *gp_research_lab.get_or_insert_with(|| {
+                            player
+                                .counters
+                                .rules()
+                                .get("great_person:research_lab_science")
+                                .copied()
+                                .unwrap_or(0) as f64
+                        });
+                        if v != 0.0 {
+                            yields.science += v;
+                        }
+                    }
+                    if (flags & BY_GP_WORKSHOP) != 0 {
+                        let v = *gp_workshop.get_or_insert_with(|| {
+                            player
+                                .counters
+                                .rules()
+                                .get("great_person:workshop_culture")
+                                .copied()
+                                .unwrap_or(0) as f64
+                        });
+                        if v != 0.0 {
+                            yields.culture += v;
+                        }
+                    }
+                }
+                if !skip_policies && entry.policy_yield_slot != u8::MAX {
+                    let yield_of = entry.policy_yield_slot as usize;
+                    let raw = match hoisted_pol {
+                        Some(pol) => pol[yield_of],
+                        None => {
+                            let key = match yield_of {
+                                0 => names.campus_building_science_pct,
+                                1 => names.commercial_building_gold_pct,
+                                2 => names.theater_building_culture_pct,
+                                _ => names.holy_site_building_faith_pct,
+                            };
+                            self.policy_effect(city.owner, key)
+                        }
+                    };
+                    let half = raw / 2.0;
+                    if half != 0.0 {
+                        let family = entry.district.unwrap();
+                        let halves = *policy_halves[yield_of]
+                            .get_or_insert_with(|| self.building_policy_halves(city, family));
+                        let pct = half * f64::from(halves);
+                        let multiplier = 1.0 + pct / 100.0;
+                        match yield_of {
+                            0 => yields.science *= multiplier,
+                            1 => yields.gold *= multiplier,
+                            2 => yields.culture *= multiplier,
+                            _ => yields.faith *= multiplier,
+                        }
+                    }
+                }
+                if (flags & BY_HAS_ADJ_BONUS) != 0 {
+                    if let Some(family) = entry.district {
+                        let wanted = entry.district_family.unwrap_or(family);
+                        let pos_opt = if !dist_overflow {
+                            dist_slice
+                                .iter()
+                                .find(|&&(_, fam, _, _)| fam == wanted)
+                                .map(|&(_, _, pos, _)| pos)
+                        } else {
+                            self.city_district_family_position(city, family)
+                        };
+                        if let Some(position) = pos_opt {
+                            let placed = self.map.tiles[&position].district.unwrap_or(family);
+                            let paid = self.district_yields(placed, position);
+                            let base = self.rules.districts[placed].yields;
+                            let gold = paid.gold - base.gold;
+                            let science = paid.science - base.science;
+                            yields.production += entry.adj_bonuses[0] * gold;
+                            yields.production +=
+                                entry.adj_bonuses[1] * (paid.production - base.production);
+                            yields.faith += entry.adj_bonuses[2] * science;
+                            yields.science += entry.adj_bonuses[3] * gold;
+                            yields.gold += entry.adj_bonuses[4] * science;
+                            yields.culture += entry.adj_bonuses[5] * gold;
+                        }
+                    }
+                }
+                if is_vietnam && (flags & BY_DISTRICT_SPECIALTY) != 0 {
+                    if let Some(family) = entry.district_family {
+                        let pos_opt = if !dist_overflow {
+                            dist_slice
+                                .iter()
+                                .find(|&&(_, fam, _, _)| fam == family)
+                                .map(|&(_, _, pos, _)| pos)
+                        } else {
+                            self.city_district_family_position(city, family)
+                        };
+                        if let Some(position) = pos_opt {
+                            let amount = if self.world_era >= 4 {
+                                3.0
+                            } else if self.world_era >= 2 {
+                                2.0
+                            } else {
+                                1.0
+                            };
+                            if let Some(feat) = self.map.tiles[&position].feature {
+                                if feat == names.forest {
+                                    yields.culture += amount;
+                                } else if feat == names.jungle {
+                                    yields.science += amount;
+                                } else if feat == names.marsh {
+                                    yields.production += amount;
+                                }
+                            }
+                        }
+                    }
+                }
+                if !skip_policies {
+                    if (flags & BY_LATE_MIL_SCI) != 0 {
+                        yields.science += match hoisted_pol {
+                            Some(pol) => pol[4],
+                            None => {
+                                self.policy_effect(city.owner, names.late_military_building_science)
+                            }
+                        };
+                    }
+                    if (flags & BY_LATE_CULT_GOLD) != 0 {
+                        yields.culture += match hoisted_pol {
+                            Some(pol) => pol[5],
+                            None => self.policy_effect(city.owner, names.late_building_culture),
+                        };
+                        yields.gold += match hoisted_pol {
+                            Some(pol) => pol[6],
+                            None => self.policy_effect(city.owner, names.late_building_gold),
+                        };
+                    }
+                }
+                if (flags & BY_HAS_EXTRA_EFFECTS) != 0 {
+                    if entry.coastal_or_lake_tile_science != 0.0 {
+                        yields.science += entry.coastal_or_lake_tile_science
+                            * city
+                                .owned_tiles
+                                .iter()
+                                .filter(|position| {
+                                    let t = self.map.tiles[position].terrain;
+                                    t == names.coast || t == names.lake
+                                })
+                                .count() as f64;
+                    }
+                    if entry.culture_per_population != 0.0 {
+                        yields.culture += entry.culture_per_population * city.pop as f64;
+                    }
+                    if entry.electricity_culture != 0.0
+                        && *has_electricity
+                            .get_or_insert_with(|| self.has_tech(city.owner, names.electricity))
+                    {
+                        yields.culture += entry.electricity_culture;
+                    }
+                }
+                if !no_attachments || wildcard_modifies || (flags & BY_MODIFIED_BY_RULES) != 0 {
+                    yields.add(self.building_modifier_yields(city, b));
+                }
+                ys.add(yields);
+            }
+        });
+    }
+
+    fn add_building_yields_uncached(&self, city: &City, ys: &mut Yields) {
         let names = yield_source_names();
         let player = &self.players[city.owner];
         let has_pillaged = !city.pillaged_buildings.is_empty();
@@ -521,20 +1285,49 @@ impl Game {
         let has_city_buildings = !city.buildings.is_empty();
         let has_city_wonders = !city.wonders.is_empty();
         let owner = city.owner;
-        let skip_policies = self.players[owner].policies.is_empty()
-            && self.players[owner].attached_modifiers.is_empty()
-            && !self.query_memo.policy_reads_on.get();
-        let mut common_pol: Option<(f64, f64, f64, f64)> = None;
-        let mut domestic_pol: Option<(f64, f64, f64)> = None;
-        let mut domestic_same_cont_pol: Option<(f64, f64)> = None;
-        let mut intl_pol: Option<[f64; 6]> = None;
-        let mut cs_route_pol: Option<f64> = None;
+        let owner_player = &self.players[owner];
+        let trace_policy_reads = self.query_memo.policy_reads_on.get();
+        let skip_policies = owner_player.policies.is_empty()
+            && owner_player.attached_modifiers.is_empty()
+            && !trace_policy_reads;
+        let fast_trade_pol: Option<[f64; 18]> = if skip_policies {
+            Some([0.0; 18])
+        } else if owner_player.attached_modifiers.is_empty() && !trace_policy_reads {
+            with_building_yield_table(&self.rules, |table_opt| {
+                let table = table_opt?;
+                let mut sum = [0.0f64; 18];
+                if owner_player.anarchy_turns == 0 {
+                    for &card in &owner_player.policies {
+                        if let Some(Some(row)) = table.policy_trade_effects.get(card.id() as usize)
+                        {
+                            for i in 0..18 {
+                                sum[i] += row[i];
+                            }
+                        }
+                    }
+                }
+                Some(sum)
+            })
+        } else {
+            None
+        };
+        let cs_mask = self.city_yield_cs_bonus_mask(
+            owner,
+            CS_BONUS_CHINGUETTI | CS_BONUS_HUNZA | CS_BONUS_KUMASI | CS_BONUS_VENICE,
+        );
+        let mut common_pol: Option<(f64, f64, f64, f64)> =
+            fast_trade_pol.map(|p| (p[0], p[1], p[2], p[3]));
+        let mut domestic_pol: Option<(f64, f64, f64)> = fast_trade_pol.map(|p| (p[4], p[5], p[6]));
+        let mut domestic_same_cont_pol: Option<(f64, f64)> = fast_trade_pol.map(|p| (p[7], p[8]));
+        let mut intl_pol: Option<[f64; 6]> =
+            fast_trade_pol.map(|p| [p[9], p[10], p[11], p[12], p[13], p[14]]);
+        let mut cs_route_pol: Option<f64> = fast_trade_pol.map(|p| p[15]);
         let mut cs_route_emergency: Option<f64> = None;
-        let mut allied_pol: Option<(f64, f64)> = None;
-        let mut chinguetti_faith: Option<f64> = None;
-        let mut has_hunza: Option<bool> = None;
-        let mut kumasi_specialty: Option<f64> = None;
-        let mut has_venice: Option<bool> = None;
+        let mut allied_pol: Option<(f64, f64)> = fast_trade_pol.map(|p| (p[16], p[17]));
+        let mut chinguetti_faith: Option<f64> = (cs_mask & CS_BONUS_CHINGUETTI == 0).then_some(0.0);
+        let has_hunza = (cs_mask & CS_BONUS_HUNZA) != 0;
+        let mut kumasi_specialty: Option<f64> = (cs_mask & CS_BONUS_KUMASI == 0).then_some(0.0);
+        let has_venice = (cs_mask & CS_BONUS_VENICE) != 0;
         let mut trading_dome_gold: Option<f64> = None;
         let mut religious_community_gold: Option<f64> = None;
         let mut has_reform_coinage: Option<bool> = None;
@@ -562,9 +1355,6 @@ impl Game {
                     *trading_post_ctx.get_or_insert_with(|| self.trading_post_route_ctx(owner));
                 rys.gold += self.trading_post_route_gold_with_ctx(owner, city, dc, post_ctx);
                 let chinguetti = *chinguetti_faith.get_or_insert_with(|| {
-                    if !self.grants_city_state_unique_bonus(owner, "Chinguetti") {
-                        return 0.0;
-                    }
                     self.players[owner]
                         .religion
                         .as_deref()
@@ -576,9 +1366,7 @@ impl Game {
                 if chinguetti != 0.0 {
                     rys.faith += chinguetti;
                 }
-                if *has_hunza
-                    .get_or_insert_with(|| self.grants_city_state_unique_bonus(owner, "Hunza"))
-                {
+                if has_hunza {
                     rys.gold += (self.wdist(city.pos, dc.pos) / 5) as f64;
                 }
                 if !domestic
@@ -586,9 +1374,6 @@ impl Game {
                     && !self.players[dc.owner].is_barbarian
                 {
                     let specialty_districts = *kumasi_specialty.get_or_insert_with(|| {
-                        if !self.grants_city_state_unique_bonus(owner, "Kumasi") {
-                            return 0.0;
-                        }
                         city.districts
                             .iter()
                             .filter(|(district, position)| {
@@ -688,9 +1473,7 @@ impl Game {
                     rys.gold += dom_gold;
                 }
                 if !domestic {
-                    if *has_venice
-                        .get_or_insert_with(|| self.grants_city_state_unique_bonus(owner, "Venice"))
-                    {
+                    if has_venice {
                         rys.gold +=
                             dc.owned_tiles
                                 .iter()
