@@ -281,17 +281,10 @@ impl Game {
         if self.city_has_palace(city) {
             s.buildings += self.rules.buildings[names.palace].housing;
         }
-        // The owner's civics, read once via a single bitset snapshot rather than
-        // four separate bitset derivations.
-        let tech_civic_bits = self.player_tech_civic_bits(owner);
-        let colonialism = self.has_civic_with_bits(owner, tech_civic_bits, names.colonialism);
-        let cultural_heritage =
-            self.has_civic_with_bits(owner, tech_civic_bits, names.cultural_heritage);
-        let civil_service = self.has_civic_with_bits(owner, tech_civic_bits, names.civil_service);
-        let civil_engineering =
-            self.has_civic_with_bits(owner, tech_civic_bits, names.civil_engineering);
-        let any_improvement_civic =
-            colonialism || cultural_heritage || civil_service || civil_engineering;
+        // Compute improvement-housing civics lazily on the first unpillaged
+        // owned improvement within ring 3 so unimproved cities skip the
+        // player_tech_civic_bits lookup altogether.
+        let mut improvement_civics: Option<(bool, bool, bool, bool, bool)> = None;
         let flat_cylinder_width = (self.map.sphere().is_none()
             && self.map.topology == crate::world::Topology::Cylinder)
             .then_some(self.map.width);
@@ -319,6 +312,30 @@ impl Game {
                 if dist > 3 {
                     continue;
                 }
+                let (
+                    any_improvement_civic,
+                    colonialism,
+                    cultural_heritage,
+                    civil_service,
+                    civil_engineering,
+                ) = *improvement_civics.get_or_insert_with(|| {
+                    let tech_civic_bits = self.player_tech_civic_bits(owner);
+                    let colonialism =
+                        self.has_civic_with_bits(owner, tech_civic_bits, names.colonialism);
+                    let cultural_heritage =
+                        self.has_civic_with_bits(owner, tech_civic_bits, names.cultural_heritage);
+                    let civil_service =
+                        self.has_civic_with_bits(owner, tech_civic_bits, names.civil_service);
+                    let civil_engineering =
+                        self.has_civic_with_bits(owner, tech_civic_bits, names.civil_engineering);
+                    (
+                        colonialism || cultural_heritage || civil_service || civil_engineering,
+                        colonialism,
+                        cultural_heritage,
+                        civil_service,
+                        civil_engineering,
+                    )
+                });
                 let iid = improvement.id() as usize;
                 if iid < imp_housing.len() {
                     s.improvements += imp_housing[iid];
@@ -420,8 +437,10 @@ impl Game {
                 }
             }
         }
-        for wonder in city.wonders.keys() {
-            s.buildings += self.rules.wonders[wonder].housing;
+        if !city.wonders.is_empty() {
+            for wonder in city.wonders.keys() {
+                s.buildings += self.rules.wonders[wonder].housing;
+            }
         }
         if self.cities.player_has_any_wonder(owner) {
             s.buildings += self.empire_wonder_effect(owner, names.empire_housing);
