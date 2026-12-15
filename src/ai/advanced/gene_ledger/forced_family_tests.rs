@@ -30,7 +30,7 @@ fn forced_versions_and_stock_rows_read_back_the_planners_flags() {
             })+};
         }
         check!(ai;
-            amphibious_siege_train, amphibious_siege_train_2,
+            amphibious_siege_train, amphibious_siege_train_2, amphibious_siege_train_3,
             bankruptcy_exits_the_drain, bankruptcy_exits_the_drain_2,
             builder_before_the_army, builder_before_the_army_2, builder_before_the_army_3,
             campus_before_harbor, campus_before_harbor_2,

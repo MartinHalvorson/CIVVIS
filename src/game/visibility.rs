@@ -207,6 +207,36 @@ struct CachedHeightField {
     rules: Arc<Rules>,
 }
 
+const UNIT_VISION_BUCKET_COUNT: usize = 8;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct UnitVisionSig {
+    uid: u32,
+    origin: Pos,
+    kind_id: u32,
+    promo_packed: u32,
+}
+
+#[derive(Default)]
+struct UnitBucketSlot {
+    stamp: u64,
+    tiles_len: usize,
+    sigs: Vec<UnitVisionSig>,
+    sight: Option<SharedSight>,
+}
+
+#[derive(Default)]
+struct UnitBucketPair {
+    ways: [UnitBucketSlot; 2],
+    next_way: u8,
+}
+
+#[derive(Default)]
+struct UnitVisionBucketCache {
+    rules: Option<Arc<Rules>>,
+    seats: Vec<[UnitBucketPair; UNIT_VISION_BUCKET_COUNT]>,
+}
+
 thread_local! {
     static FRESH_VIS_SCRATCH: std::cell::RefCell<Vec<(u32, Pos)>> = const { std::cell::RefCell::new(Vec::new()) };
     static NEWLY_EXPLORED_SCRATCH: std::cell::RefCell<Vec<(u32, Pos)>> = const { std::cell::RefCell::new(Vec::new()) };
@@ -214,6 +244,21 @@ thread_local! {
     static IN_SIGHT_SCRATCH: std::cell::RefCell<Vec<u32>> = const { std::cell::RefCell::new(Vec::new()) };
     static HEIGHT_FIELD_SCRATCH: std::cell::RefCell<Option<CachedHeightField>> =
         const { std::cell::RefCell::new(None) };
+    static UNIT_VISION_BUCKETS: std::cell::RefCell<UnitVisionBucketCache> =
+        std::cell::RefCell::new(UnitVisionBucketCache::default());
+    static UNIT_VISION_BUCKET_SCRATCH: std::cell::RefCell<[Vec<UnitVisionSig>; UNIT_VISION_BUCKET_COUNT]> =
+        const {
+            std::cell::RefCell::new([
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+            ])
+        };
 }
 
 /// Format `"discovered_continent:{continent}"` into a stack buffer so checking
@@ -1570,6 +1615,97 @@ impl Game {
         read(installed)
     }
 
+    #[allow(clippy::too_many_arguments)]
+    fn union_unit_with_cache<'a>(
+        &'a self,
+        into: &mut TileBits,
+        heights: &mut HeightField,
+        stamp: u64,
+        uid: u32,
+        unit: &Unit,
+        unit_vis: &UnitVisionTable,
+        names: &VisibilityNames,
+        grid: &crate::world::TileGrid,
+        tiles: &[Tile],
+        audit: bool,
+        cache: &mut Option<std::cell::RefMut<'a, super::VisionCache>>,
+    ) {
+        let entry = unit_vis.entry(unit.kind);
+        let origin = unit.air_patrol_pos.unwrap_or(unit.pos);
+        let has_promotions = !unit.promotions.is_empty();
+        let (base_sight, base_stw, flying) = if entry.flags & UV_PRESENT != 0 {
+            (
+                entry.sight,
+                entry.flags & UV_SEE_THROUGH_WOODS != 0,
+                entry.flags & UV_FLYING != 0,
+            )
+        } else {
+            let spec = &self.rules.units[unit.kind];
+            let stw = !spec.effects.is_empty()
+                && spec
+                    .effects
+                    .get_name(names.see_through_woods)
+                    .unwrap_or(0.0)
+                    > 0.0;
+            (spec.sight, stw, spec.domain.as_deref() == Some("air"))
+        };
+        let sight = base_sight
+            + if has_promotions {
+                self.promotion_effect(unit, names.sight) as i32
+            } else {
+                0
+            };
+        let see_through_woods = base_stw
+            || (has_promotions && self.promotion_effect(unit, names.see_through_woods) > 0.0);
+        let viewer_height = grid
+            .index_of(origin)
+            .map_or(0, |idx| self.see_from_level_at(idx, &tiles[idx]));
+        let key = vision_key(&[
+            (u64::from(origin.0 as u32) << 32) | u64::from(origin.1 as u32),
+            (u64::from(sight as u32) << 32)
+                | (u64::from(viewer_height as u16) << 2)
+                | (u64::from(see_through_woods) << 1)
+                | u64::from(flying),
+        ]);
+        let cache_ref = cache.get_or_insert_with(|| self.vision.borrow_mut());
+        if let Some(seen) = cache_ref.lookup(stamp, uid, key) {
+            seen.add_to(into);
+            if audit {
+                let kept = Arc::clone(seen.bits());
+                *cache = None;
+                let fresh = self.visible_tiles_from(
+                    heights,
+                    origin,
+                    sight,
+                    viewer_height,
+                    see_through_woods,
+                    flying,
+                );
+                assert!(
+                    *kept == fresh,
+                    "CIVVIS_RAY_CACHE_AUDIT: unit {uid}'s kept sight ray differs from a \
+                     fresh one on turn {}",
+                    self.turn
+                );
+            }
+            return;
+        }
+        *cache = None;
+        let seen = self.rays_from(
+            heights,
+            origin,
+            sight,
+            viewer_height,
+            see_through_woods,
+            flying,
+        );
+        let seen = SharedSight::new(seen);
+        seen.add_to(into);
+        cache
+            .get_or_insert_with(|| self.vision.borrow_mut())
+            .put_shared(stamp, uid, key, seen);
+    }
+
     fn union_player_units_vision(
         &self,
         into: &mut TileBits,
@@ -1590,84 +1726,144 @@ impl Game {
         if owner_uids.is_empty() {
             return;
         }
-        let mut cache = self.vision.borrow_mut();
+        if owner_uids.len() >= 6 && !audit {
+            // Partition units into 8 buckets by `uid & 7`. When one unit moves
+            // between frames, 7 of 8 buckets match their exact `(stamp, tiles_len,
+            // sigs)` tuple in a 2-way TLS cache and union in one sparse OR loop
+            // without repeating `index_of`, `see_from_level_at`, or per-unit
+            // `super::VisionCache` lookups for every unmoved unit.
+            let mut bucket_sigs =
+                UNIT_VISION_BUCKET_SCRATCH.with(|cell| std::mem::take(&mut *cell.borrow_mut()));
+            for b in &mut bucket_sigs {
+                b.clear();
+            }
+            for &uid in owner_uids {
+                let Some(unit) = self.units.get(&uid) else {
+                    continue;
+                };
+                let origin = unit.air_patrol_pos.unwrap_or(unit.pos);
+                let promo_packed = if unit.promotions.is_empty() {
+                    0
+                } else {
+                    let sight_delta = self.promotion_effect(unit, names.sight) as i32;
+                    let stw_promo = self.promotion_effect(unit, names.see_through_woods) > 0.0;
+                    ((sight_delta as i16 as u16 as u32) << 1) | u32::from(stw_promo)
+                };
+                bucket_sigs[(uid as usize) & (UNIT_VISION_BUCKET_COUNT - 1)].push(UnitVisionSig {
+                    uid,
+                    origin,
+                    kind_id: unit.kind.id(),
+                    promo_packed,
+                });
+            }
+            let tiles_len = tiles.len();
+            let mut missed_mask = 0u8;
+            UNIT_VISION_BUCKETS.with(|cell| {
+                let mut bcache = cell.borrow_mut();
+                let rules_match = bcache
+                    .rules
+                    .as_ref()
+                    .is_some_and(|r| Arc::ptr_eq(r, &self.rules));
+                if !rules_match {
+                    bcache.rules = Some(Arc::clone(&self.rules));
+                    bcache.seats.clear();
+                }
+                if bcache.seats.len() <= pid {
+                    bcache.seats.resize_with(pid + 1, || {
+                        std::array::from_fn(|_| UnitBucketPair::default())
+                    });
+                }
+                let seat_buckets = &bcache.seats[pid];
+                for b in 0..UNIT_VISION_BUCKET_COUNT {
+                    let sigs = &bucket_sigs[b];
+                    if sigs.is_empty() {
+                        continue;
+                    }
+                    let pair = &seat_buckets[b];
+                    let hit = pair.ways.iter().find(|slot| {
+                        slot.stamp == stamp
+                            && slot.tiles_len == tiles_len
+                            && slot.sigs.as_slice() == sigs.as_slice()
+                            && slot.sight.is_some()
+                    });
+                    if let Some(slot) = hit {
+                        if let Some(sight) = slot.sight.as_ref() {
+                            sight.add_to(into);
+                        }
+                    } else {
+                        missed_mask |= 1u8 << b;
+                    }
+                }
+            });
+            if missed_mask != 0 {
+                let mut built: [Option<SharedSight>; UNIT_VISION_BUCKET_COUNT] =
+                    std::array::from_fn(|_| None);
+                let mut cache: Option<std::cell::RefMut<'_, super::VisionCache>> = None;
+                for b in 0..UNIT_VISION_BUCKET_COUNT {
+                    if missed_mask & (1u8 << b) == 0 {
+                        continue;
+                    }
+                    let mut b_bits = TileBits::with_capacity(tiles_len);
+                    for sig in &bucket_sigs[b] {
+                        if let Some(unit) = self.units.get(&sig.uid) {
+                            self.union_unit_with_cache(
+                                &mut b_bits,
+                                heights,
+                                stamp,
+                                sig.uid,
+                                unit,
+                                unit_vis,
+                                names,
+                                grid,
+                                tiles,
+                                false,
+                                &mut cache,
+                            );
+                        }
+                    }
+                    let shared = SharedSight::new(Arc::new(b_bits));
+                    shared.add_to(into);
+                    built[b] = Some(shared);
+                }
+                drop(cache);
+                UNIT_VISION_BUCKETS.with(|cell| {
+                    let mut bcache = cell.borrow_mut();
+                    if bcache
+                        .rules
+                        .as_ref()
+                        .is_some_and(|r| Arc::ptr_eq(r, &self.rules))
+                        && pid < bcache.seats.len()
+                    {
+                        let seat_buckets = &mut bcache.seats[pid];
+                        for b in 0..UNIT_VISION_BUCKET_COUNT {
+                            if let Some(shared) = built[b].take() {
+                                let pair = &mut seat_buckets[b];
+                                let way = usize::from(pair.next_way & 1);
+                                pair.next_way ^= 1;
+                                let slot = &mut pair.ways[way];
+                                slot.stamp = stamp;
+                                slot.tiles_len = tiles_len;
+                                slot.sigs.clear();
+                                slot.sigs.extend_from_slice(&bucket_sigs[b]);
+                                slot.sight = Some(shared);
+                            }
+                        }
+                    }
+                });
+            }
+            UNIT_VISION_BUCKET_SCRATCH.with(|cell| {
+                *cell.borrow_mut() = bucket_sigs;
+            });
+            return;
+        }
+        let mut cache: Option<std::cell::RefMut<'_, super::VisionCache>> = None;
         for &uid in owner_uids {
             let Some(unit) = self.units.get(&uid) else {
                 continue;
             };
-            let entry = unit_vis.entry(unit.kind);
-            let origin = unit.air_patrol_pos.unwrap_or(unit.pos);
-            let has_promotions = !unit.promotions.is_empty();
-            let (base_sight, base_stw, flying) = if entry.flags & UV_PRESENT != 0 {
-                (
-                    entry.sight,
-                    entry.flags & UV_SEE_THROUGH_WOODS != 0,
-                    entry.flags & UV_FLYING != 0,
-                )
-            } else {
-                let spec = &self.rules.units[unit.kind];
-                let stw = !spec.effects.is_empty()
-                    && spec
-                        .effects
-                        .get_name(names.see_through_woods)
-                        .unwrap_or(0.0)
-                        > 0.0;
-                (spec.sight, stw, spec.domain.as_deref() == Some("air"))
-            };
-            let sight = base_sight
-                + if has_promotions {
-                    self.promotion_effect(unit, names.sight) as i32
-                } else {
-                    0
-                };
-            let see_through_woods = base_stw
-                || (has_promotions && self.promotion_effect(unit, names.see_through_woods) > 0.0);
-            let viewer_height = grid
-                .index_of(origin)
-                .map_or(0, |idx| self.see_from_level_at(idx, &tiles[idx]));
-            let key = vision_key(&[
-                (u64::from(origin.0 as u32) << 32) | u64::from(origin.1 as u32),
-                (u64::from(sight as u32) << 32)
-                    | (u64::from(viewer_height as u16) << 2)
-                    | (u64::from(see_through_woods) << 1)
-                    | u64::from(flying),
-            ]);
-            if let Some(seen) = cache.lookup(stamp, uid, key) {
-                seen.add_to(into);
-                if audit {
-                    let kept = Arc::clone(seen.bits());
-                    drop(cache);
-                    let fresh = self.visible_tiles_from(
-                        heights,
-                        origin,
-                        sight,
-                        viewer_height,
-                        see_through_woods,
-                        flying,
-                    );
-                    assert!(
-                        *kept == fresh,
-                        "CIVVIS_RAY_CACHE_AUDIT: unit {uid}'s kept sight ray differs from a \
-                         fresh one on turn {}",
-                        self.turn
-                    );
-                    cache = self.vision.borrow_mut();
-                }
-                continue;
-            }
-            drop(cache);
-            let seen = self.rays_from(
-                heights,
-                origin,
-                sight,
-                viewer_height,
-                see_through_woods,
-                flying,
+            self.union_unit_with_cache(
+                into, heights, stamp, uid, unit, unit_vis, names, grid, tiles, audit, &mut cache,
             );
-            let seen = SharedSight::new(seen);
-            seen.add_to(into);
-            cache = self.vision.borrow_mut();
-            cache.put_shared(stamp, uid, key, seen);
         }
     }
 

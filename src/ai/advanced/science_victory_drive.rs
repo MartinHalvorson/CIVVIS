@@ -768,7 +768,9 @@ impl AdvancedAi {
         cid: u32,
         item: &Item,
     ) -> f64 {
-        if self.keep_native_royal_society(g, pid, cid, item) {
+        if self.keep_native_royal_society(g, pid, cid, item)
+            || self.keep_royal_society_launch_item(g, pid, cid, item)
+        {
             return SCIENCE_DRIVE_PAD_BONUS;
         }
         if self.science_victory_drive_2 {
