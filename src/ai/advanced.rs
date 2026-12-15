@@ -1031,6 +1031,7 @@ struct SettlementWorkTile {
     resource_value: f64,
 }
 
+#[cfg(test)]
 #[derive(Clone, Debug, Default)]
 struct SettlementGrowthForecast {
     score: f64,
@@ -1039,7 +1040,7 @@ struct SettlementGrowthForecast {
     reached_population: usize,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Copy, Debug)]
 struct SettlementForecastState {
     // A new city works at most four non-center plots in this forecast. Keep
     // the acquisition order inline so beam expansion does not allocate and
@@ -1908,7 +1909,10 @@ struct SettlementScanShared {
     exclusions: Option<(TileBits, TileBits)>,
     /// Prefilter score per plot, for a scan that prefilters. Only ever asked
     /// by plot.
-    prefilter: crate::fast_map::FastMap<Pos, f64>,
+    prefilter: TileScoreMap,
+    /// Map-wide foreign-major border counts shared across origins on the same
+    /// immutable board, built lazily on first large scan.
+    foreign_border_counts: std::cell::OnceCell<Arc<Vec<u8>>>,
 }
 
 /// `detour-keeps-the-site-worth`: the least of the deferred site's value a
@@ -2053,10 +2057,206 @@ struct SettlementGround {
     explored: Option<crate::explored_set::ExploredSet>,
 }
 
+/// Flat tile-slot-indexed map of finite settlement scores with an off-grid
+/// fallback for synthetic plots outside the `TileGrid` rectangle.
+#[derive(Clone, Default)]
+pub(super) struct TileScoreMap {
+    slot_arc: Option<Arc<Vec<u32>>>,
+    #[cfg(test)]
+    width: i32,
+    #[cfg(test)]
+    height: i32,
+    by_slot: Vec<f64>,
+    unslotted: crate::fast_map::FastMap<Pos, f64>,
+    len: usize,
+}
+
+impl TileScoreMap {
+    #[inline]
+    pub(super) fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    #[cfg(test)]
+    #[inline]
+    pub(super) fn len(&self) -> usize {
+        self.len
+    }
+
+    #[cfg(test)]
+    pub(super) fn contains_key(&self, pos: &Pos) -> bool {
+        self.get_test(pos).is_some()
+    }
+
+    #[cfg(test)]
+    fn get_test(&self, pos: &Pos) -> Option<&f64> {
+        if let Some(slot_arc) = self.slot_arc.as_ref() {
+            let (col, row) = crate::hex::axial_to_offset(pos.0, pos.1);
+            if col >= 0 && col < self.width && row >= 0 && row < self.height {
+                if let Some(&slot) = slot_arc.get((row * self.width + col) as usize) {
+                    if let Some(v) = self.by_slot.get(slot as usize) {
+                        if !v.is_nan() {
+                            return Some(v);
+                        }
+                    }
+                }
+            }
+        }
+        self.unslotted.get(pos)
+    }
+
+    #[inline]
+    pub(super) fn clear(&mut self) {
+        if self.len > 0 {
+            self.by_slot.fill(f64::NAN);
+            self.unslotted.clear();
+            self.len = 0;
+        }
+    }
+
+    #[inline]
+    pub(super) fn matches_grid(&self, tiles: &crate::world::TileGrid) -> bool {
+        self.slot_arc
+            .as_ref()
+            .is_some_and(|arc| Arc::ptr_eq(arc, tiles.slot_arc()))
+            && self.by_slot.len() == tiles.len()
+    }
+
+    #[inline]
+    pub(super) fn ensure_map(&mut self, map: &crate::world::WorldMap) {
+        let tiles = &map.tiles;
+        if !self.matches_grid(tiles) {
+            self.slot_arc = Some(Arc::clone(tiles.slot_arc()));
+            #[cfg(test)]
+            {
+                self.width = map.width;
+                self.height = map.height;
+            }
+            self.by_slot.clear();
+            self.by_slot.resize(tiles.len(), f64::NAN);
+            self.unslotted.clear();
+            self.len = 0;
+        }
+    }
+
+    #[inline]
+    pub(super) fn get_slot(
+        &self,
+        tiles: &crate::world::TileGrid,
+        index: usize,
+        pos: Pos,
+    ) -> Option<f64> {
+        if self.matches_grid(tiles) {
+            let v = self.by_slot[index];
+            if !v.is_nan() {
+                return Some(v);
+            }
+            if self.unslotted.is_empty() {
+                return None;
+            }
+        }
+        self.unslotted.get(&pos).copied()
+    }
+
+    #[inline]
+    pub(super) fn get(&self, tiles: &crate::world::TileGrid, pos: Pos) -> Option<f64> {
+        if self.matches_grid(tiles) {
+            if let Some(index) = tiles.index_of(pos) {
+                let v = self.by_slot[index];
+                if !v.is_nan() {
+                    return Some(v);
+                }
+            }
+            if self.unslotted.is_empty() {
+                return None;
+            }
+        }
+        self.unslotted.get(&pos).copied()
+    }
+
+    #[inline]
+    pub(super) fn insert_slot(
+        &mut self,
+        map: &crate::world::WorldMap,
+        index: usize,
+        pos: Pos,
+        value: f64,
+    ) {
+        self.ensure_map(map);
+        if !value.is_nan() && index < self.by_slot.len() {
+            if self.by_slot[index].is_nan() {
+                self.len += 1;
+            }
+            self.by_slot[index] = value;
+        } else if self.unslotted.insert(pos, value).is_none() {
+            self.len += 1;
+        }
+    }
+
+    #[inline]
+    pub(super) fn insert(&mut self, map: &crate::world::WorldMap, pos: Pos, value: f64) {
+        self.ensure_map(map);
+        if !value.is_nan() {
+            if let Some(index) = map.tiles.index_of(pos) {
+                if self.by_slot[index].is_nan() {
+                    self.len += 1;
+                }
+                self.by_slot[index] = value;
+                return;
+            }
+        }
+        if self.unslotted.insert(pos, value).is_none() {
+            self.len += 1;
+        }
+    }
+
+    #[inline]
+    pub(super) fn remove(&mut self, tiles: &crate::world::TileGrid, pos: Pos) {
+        if self.len == 0 {
+            return;
+        }
+        if self.matches_grid(tiles) {
+            if let Some(index) = tiles.index_of(pos) {
+                if !self.by_slot[index].is_nan() {
+                    self.by_slot[index] = f64::NAN;
+                    self.len -= 1;
+                    return;
+                }
+            }
+        }
+        if !self.unslotted.is_empty() && self.unslotted.remove(&pos).is_some() {
+            self.len -= 1;
+        }
+    }
+
+    pub(super) fn iter_entries(&self, tiles: &crate::world::TileGrid) -> Vec<(Pos, f64)> {
+        let mut out = Vec::with_capacity(self.len);
+        if self.matches_grid(tiles) {
+            let slice = tiles.values().as_slice();
+            for (index, &value) in self.by_slot.iter().enumerate() {
+                if !value.is_nan() {
+                    out.push((slice[index].pos, value));
+                }
+            }
+        }
+        out.extend(self.unslotted.iter().map(|(&pos, &value)| (pos, value)));
+        out
+    }
+}
+
+#[cfg(test)]
+impl std::ops::Index<&Pos> for TileScoreMap {
+    type Output = f64;
+
+    fn index(&self, pos: &Pos) -> &Self::Output {
+        self.get_test(pos).expect("TileScoreMap missing key")
+    }
+}
+
 #[derive(Clone, Default)]
 struct SettlementPrefilterMemo {
     ground: Option<SettlementGround>,
-    scores: crate::fast_map::FastMap<Pos, f64>,
+    scores: TileScoreMap,
 }
 
 /// Look up a value by plot. Candidate lists, never the buckets here,
@@ -2080,7 +2280,7 @@ struct SettlementAtlas {
     /// Changes each time the atlas accepts a new view. A scan borrowing
     /// one immutable board can reuse its validation until the next restart.
     revision: u64,
-    values: SettlementScores,
+    values: TileScoreMap,
     /// The ground the values were derived on, and every city as
     /// `(id, position, owner)`, as they stood at the last restart.
     ground: Option<SettlementGround>,
