@@ -168,5 +168,133 @@ class TheTrackerAsksNoLayoutOnATurn(unittest.TestCase):
         self.assertLess(sync.index("if (key !== victoryTypeGuard.key)"), sync.index("name.scrollWidth"))
 
 
+@unittest.skipUnless(shutil.which("node"), "needs node to run the page's code")
+class MastheadAndSidebarAvoidPerTurnLayouts(unittest.TestCase):
+    def standings_tail(self) -> str:
+        text = source("app_standings.js")
+        return text[text.index("function setTextIfChanged("):]
+
+    def test_turn_plate_need_and_chrome_cache_across_turns_and_invalidate_on_resize(self):
+        script = (
+            "let rectReads = 0, styleReads = 0, observers = [];\n"
+            "const SPEC = true, livePause = {available: false};\n"
+            "const PLAYER_HUD_ROW_HEIGHT = 26, PLAYER_HUD_ROW_GAP = 2, PLAYER_HUD_MIN_HEIGHT = 80, PLAYER_HUD_DEFAULT_MAP_SHARE = 0.42, PLAYER_HUD_DEFAULT_ROWS = 6;\n"
+            "let playerHudChrome = 24;\n"
+            "class ResizeObserver {\n"
+            "  constructor(cb) { this.cb = cb; observers.push(this); }\n"
+            "  observe() {} disconnect() {}\n"
+            "}\n"
+            "const getComputedStyle = () => { styleReads++; return { rowGap: '2', getPropertyValue: k => k === '--hud-row-height' ? '26' : '2' }; };\n"
+            "const countEl = { getBoundingClientRect() { rectReads++; return {bottom: 90}; } };\n"
+            "const plateEl = { querySelector: s => s === '.turn-count' ? countEl : null, getBoundingClientRect() { rectReads++; return {top: 10, height: 120}; } };\n"
+            "const ribbonEl = { style: { getPropertyValue: () => '6' }, getClientRects() { return [1]; }, getBoundingClientRect() { rectReads++; return {height: 160}; } };\n"
+            "const hud = { dataset: {typeSize: 'standard'}, className: 'hud', style: { getPropertyValue: () => '180px' },\n"
+            "  querySelector: s => s === '.victory-turn' ? plateEl : (s === '.diplomacy-ribbon' ? ribbonEl : null),\n"
+            "  getBoundingClientRect() { rectReads++; return {height: 200}; } };\n"
+            "const document = { getElementById: id => id === 'playerhud' ? hud : null };\n"
+            + self.standings_tail() + "\n"
+            "const p1 = measureTurnPlateNeed(hud), c1 = measurePlayerHudChrome(hud), r1 = playerHudRowPitch();\n"
+            "const after1 = {rectReads, styleReads};\n"
+            "for (let i = 0; i < 4; i++) { measureTurnPlateNeed(hud); measurePlayerHudChrome(hud); playerHudRowPitch(); }\n"
+            "const after5 = {rectReads, styleReads};\n"
+            "observers[0].cb();\n"
+            "measureTurnPlateNeed(hud); measurePlayerHudChrome(hud); playerHudRowPitch();\n"
+            "const afterResize = {rectReads, styleReads};\n"
+            "hud.dataset.typeSize = 'compact';\n"
+            "measureTurnPlateNeed(hud);\n"
+            "const afterBand = {rectReads, styleReads};\n"
+            "console.log(JSON.stringify({p1, c1, r1, after1, after5, afterResize, afterBand}));\n"
+        )
+        out = node(script)
+        self.assertEqual(out["after5"], out["after1"])
+        self.assertGreater(out["afterResize"]["rectReads"], out["after5"]["rectReads"])
+        self.assertGreater(out["afterResize"]["styleReads"], out["after5"]["styleReads"])
+        self.assertGreater(out["afterBand"]["rectReads"], out["afterResize"]["rectReads"])
+
+    def test_hud_numeric_tick_skips_same_digit_shape_and_refits_width_changes(self):
+        script = (
+            self.standings_tail() + "\n"
+            "const tick = (was, next, inTabular = true) => {\n"
+            "  const target = { nodeValue: was, parentElement: { closest: () => inTabular ? {} : null } };\n"
+            "  noteHudTextBeforeWrite(target);\n"
+            "  target.nodeValue = next;\n"
+            "  return hudNumericTickKeepsShape({ type: 'characterData', oldValue: null, target });\n"
+            "};\n"
+            "const multi = { nodeValue: '9', parentElement: { closest: () => ({}) } };\n"
+            "noteHudTextBeforeWrite(multi); multi.nodeValue = '10';\n"
+            "noteHudTextBeforeWrite(multi); multi.nodeValue = '11';\n"
+            "const multiGrew = hudNumericTickKeepsShape({ type: 'characterData', oldValue: null, target: multi });\n"
+            "noteHudTextBeforeWrite(multi); multi.nodeValue = '12';\n"
+            "const multiSteady = hudNumericTickKeepsShape({ type: 'characterData', oldValue: null, target: multi });\n"
+            "console.log(JSON.stringify({\n"
+            "  same2: tick('89', '91'),\n"
+            "  same3: tick('220', '229'),\n"
+            "  ratio: tick('1/20', '2/20'),\n"
+            "  signed: tick('+1.2', '+1.4'),\n"
+            "  grew: tick('99', '100'),\n"
+            "  ratioGrew: tick('9/20', '10/20'),\n"
+            "  words: tick('Russia', 'Poland'),\n"
+            "  outside: tick('89', '91', false),\n"
+            "  multiGrew, multiSteady,\n"
+            "}));\n"
+        )
+        out = node(script)
+        self.assertTrue(out["same2"] and out["same3"] and out["ratio"] and out["signed"] and out["multiSteady"])
+        self.assertFalse(out["grew"] or out["ratioGrew"] or out["words"] or out["outside"] or out["multiGrew"])
+
+    def test_same_paused_snapshot_skips_unchanged_polls_and_renders_changes(self):
+        script = (
+            "const stateFrameSequence = st => st.frame_sequence ?? 0;\n"
+            "let paintedFrame = {seed: 7, turn: 40, sequence: 39};\n"
+            + self.standings_tail() + "\n"
+            "const base = {seed: 7, turn: 40, frame_sequence: 39, paused: true, winner: null, victory_type: null,\n"
+            "  view_player: null, spectate: true, pace: 0, players: [1,2], cities: [1], units: [1,2], events: [1],\n"
+            "  map: {tiles_changed: []}};\n"
+            "console.log(JSON.stringify({\n"
+            "  identical: samePausedSnapshot(base, {...base, map: {tiles_changed: []}}),\n"
+            "  resumed: samePausedSnapshot(base, {...base, paused: false}),\n"
+            "  turnAdvanced: samePausedSnapshot(base, {...base, turn: 41}),\n"
+            "  viewSwitched: samePausedSnapshot(base, {...base, view_player: 0}),\n"
+            "  tileChanged: samePausedSnapshot(base, {...base, map: {tiles_changed: [[0, {}]]}}),\n"
+            "  fullTiles: samePausedSnapshot(base, {...base, map: {tiles: [{}]}}),\n"
+            "}));\n"
+        )
+        out = node(script)
+        self.assertTrue(out["identical"])
+        self.assertFalse(out["resumed"] or out["turnAdvanced"] or out["viewSwitched"] or out["tileChanged"] or out["fullTiles"])
+
+    def test_tile_sight_reuses_tmap_for_sight_from_tiles_frames(self):
+        script = (
+            "let keyCalls = 0;\n"
+            "const key = p => { keyCalls++; return p.join(','); };\n"
+            "const TMAP = new Map([['0,0', {}], ['1,0', {}]]);\n"
+            "let tileSightState = null, tileSightVisible = null, tileSightTurn = null;\n"
+            "let state = {_sightFromTiles: true, map: {tiles: [{}, {}]}, visible: [[0,0],[1,0]], turn_visible: [[0,0],[1,0]]};\n"
+            + function("app.js", "tileSight") + "\n"
+            "const fast = tileSight();\n"
+            "const fastKeys = keyCalls, fastIsTmap = fast.visible === TMAP && fast.turnVisible === TMAP;\n"
+            "state = {map: {tiles: [{}, {}]}, visible: [[0,0]], turn_visible: [[0,0]]};\n"
+            "const fog = tileSight();\n"
+            "console.log(JSON.stringify({fastKeys, fastIsTmap, fogKeys: keyCalls, fogHas0: fog.visible.has('0,0'), fogHas1: fog.visible.has('1,0')}));\n"
+        )
+        out = node(script)
+        self.assertEqual(out["fastKeys"], 0)
+        self.assertTrue(out["fastIsTmap"])
+        self.assertEqual(out["fogKeys"], 2)
+        self.assertTrue(out["fogHas0"])
+        self.assertFalse(out["fogHas1"])
+
+    def test_closed_sidebar_guards_and_mutation_observer_shape_skip(self):
+        war = code(function("app.js", "drawWarLog"))
+        self.assertIn("const closed = inClosedSidebarSection(el);", war)
+        self.assertIn("if (closed) return;", war)
+        strat = code(function("app.js", "drawStrategyPanel"))
+        self.assertIn("const closed = inClosedSidebarSection(planEl);", strat)
+        self.assertIn("if (closed) return;", strat)
+        opened = code(function("app.js", "drawOpenedSidebarSection"))
+        self.assertIn('if (section.id === "strategysec") drawStrategyPanel();', opened)
+        self.assertIn('else if (section.id === "warsec") drawWarLog();', opened)
+
+
 if __name__ == "__main__":
     unittest.main()

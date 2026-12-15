@@ -523,6 +523,11 @@ impl TileGrid {
     }
 
     #[inline]
+    pub(crate) fn slot_arc(&self) -> &std::sync::Arc<Vec<u32>> {
+        &self.slot
+    }
+
+    #[inline]
     fn cell(&self, pos: Pos) -> Option<usize> {
         let (col, row) = hex::axial_to_offset(pos.0, pos.1);
         if col < 0 || col >= self.width || row < 0 || row >= self.height {
