@@ -3206,43 +3206,39 @@ impl Game {
                                         }
                                     }
                                     delta_len = n;
-                                }
-                            }
-                        }
-                        if delta_len <= 64 {
-                            let owners_mask = self.cities.owners_mask();
-                            let unmet_has_cities = (owners_mask & (1u64 << 63)) != 0
-                                || (unmet_mask & owners_mask) != 0;
-                            'delta: for &idx in &delta_indices[..delta_len] {
-                                if unmet_has_cities {
-                                    if let Some(cid) = self.city_by_pos.get_index(idx) {
-                                        if let Some(city) = self.cities.get(&cid) {
-                                            let owner = city.owner;
-                                            if owner < seats {
-                                                let bit = 1u64 << owner;
-                                                if (unmet_mask & bit) != 0 {
-                                                    found_mask |= bit;
-                                                    unmet_mask &= !bit;
-                                                    if unmet_mask == 0 {
-                                                        break 'delta;
-                                                    }
+                                    if delta_len <= 64 {
+                                        for &(owner, tile_idx) in &memo.unmet_cities {
+                                            let bit = 1u64 << owner;
+                                            if (unmet_mask & bit) != 0
+                                                && visible.contains(tile_idx as usize)
+                                            {
+                                                found_mask |= bit;
+                                                unmet_mask &= !bit;
+                                                if unmet_mask == 0 {
+                                                    break;
                                                 }
                                             }
                                         }
                                     }
                                 }
-                                let occupants = self.occ.get_index(idx);
-                                if !occupants.is_empty() {
-                                    for uid in occupants {
-                                        if let Some(unit) = self.units.get(uid) {
-                                            let owner = unit.owner;
-                                            if owner < seats {
-                                                let bit = 1u64 << owner;
-                                                if (unmet_mask & bit) != 0 {
-                                                    found_mask |= bit;
-                                                    unmet_mask &= !bit;
-                                                    if unmet_mask == 0 {
-                                                        break 'delta;
+                            }
+                        }
+                        if delta_len <= 64 {
+                            if unmet_mask != 0 {
+                                'delta: for &idx in &delta_indices[..delta_len] {
+                                    let occupants = self.occ.get_index(idx);
+                                    if !occupants.is_empty() {
+                                        for uid in occupants {
+                                            if let Some(unit) = self.units.get(uid) {
+                                                let owner = unit.owner;
+                                                if owner < seats {
+                                                    let bit = 1u64 << owner;
+                                                    if (unmet_mask & bit) != 0 {
+                                                        found_mask |= bit;
+                                                        unmet_mask &= !bit;
+                                                        if unmet_mask == 0 {
+                                                            break 'delta;
+                                                        }
                                                     }
                                                 }
                                             }
@@ -3362,37 +3358,54 @@ impl Game {
                             let width = self.map.width;
                             let height = self.map.height;
                             let slot_slice = tiles.slot_slice();
-                            let dense_flat = tiles.is_complete_dense()
+                            let dense_flat = self.map.sphere().is_none()
+                                && matches!(
+                                    self.map.topology,
+                                    crate::world::Topology::Cylinder
+                                        | crate::world::Topology::Rectangle
+                                )
+                                && tiles.is_complete_dense()
                                 && width > 0
                                 && height > 0
                                 && slot_slice.len() == (width * height) as usize;
+                            let wraps = self.map.topology == crate::world::Topology::Cylinder;
+                            let pos_index = |pos: Pos| -> Option<usize> {
+                                if dense_flat {
+                                    if (pos.1 as u32) < (height as u32) {
+                                        let mut col = pos.0 + (pos.1 >> 1);
+                                        if (col as u32) < (width as u32) {
+                                            return Some(
+                                                slot_slice[(pos.1 * width + col) as usize] as usize,
+                                            );
+                                        }
+                                        if wraps {
+                                            col = col.rem_euclid(width);
+                                            return Some(
+                                                slot_slice[(pos.1 * width + col) as usize] as usize,
+                                            );
+                                        }
+                                    }
+                                    None
+                                } else {
+                                    tiles.index_of(pos)
+                                }
+                            };
                             let vis_words = visible.words();
                             let pos_visible = |pos: Pos| -> bool {
-                                let idx = if dense_flat {
-                                    let col = pos.0 + (pos.1 >> 1);
-                                    if (col as u32) < (width as u32)
-                                        && (pos.1 as u32) < (height as u32)
-                                    {
-                                        slot_slice[(pos.1 * width + col) as usize] as usize
-                                    } else {
-                                        return false;
-                                    }
-                                } else {
-                                    match tiles.index_of(pos) {
-                                        Some(i) => i,
-                                        None => return false,
-                                    }
+                                let Some(idx) = pos_index(pos) else {
+                                    return false;
                                 };
                                 let word = idx >> 6;
                                 word < vis_words.len()
                                     && (vis_words[word] & (1u64 << (idx & 63))) != 0
                             };
                             let owners_mask = self.cities.owners_mask();
-                            let mut remaining = if (owners_mask & (1u64 << 63)) != 0 {
+                            let unmet_city_owners = if (owners_mask & (1u64 << 63)) != 0 {
                                 unmet_mask
                             } else {
                                 unmet_mask & owners_mask
                             };
+                            let mut remaining = unmet_city_owners;
                             while remaining != 0 {
                                 let other = remaining.trailing_zeros() as usize;
                                 remaining &= remaining - 1;
@@ -3424,8 +3437,6 @@ impl Game {
                                     }
                                 }
                             }
-                        }
-                        {
                             let mut contacts = self.vision_frames.contacts.borrow_mut();
                             if found_mask != 0 {
                                 if let Some(slot) = contacts.get_mut(pid) {
@@ -3450,7 +3461,26 @@ impl Game {
                                     memo.map_len = map_len;
                                     memo.slot_ptr = slot_ptr;
                                     memo.checked_sight.clone_from(visible);
+                                    memo.unmet_cities.clear();
+                                    let mut rem_cities = unmet_city_owners;
+                                    while rem_cities != 0 {
+                                        let other = rem_cities.trailing_zeros() as usize;
+                                        rem_cities &= rem_cities - 1;
+                                        self.cities.with_ids_for_owner(other, |cids| {
+                                            for cid in cids {
+                                                if let Some(idx) = pos_index(self.cities[cid].pos) {
+                                                    memo.unmet_cities
+                                                        .push((other as u8, idx as u32));
+                                                }
+                                            }
+                                        });
+                                    }
                                 }
+                            }
+                        } else if found_mask != 0 {
+                            let mut contacts = self.vision_frames.contacts.borrow_mut();
+                            if let Some(slot) = contacts.get_mut(pid) {
+                                *slot = None;
                             }
                         }
                     }

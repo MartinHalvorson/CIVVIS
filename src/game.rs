@@ -1621,6 +1621,7 @@ struct ContactsMemo {
     map_len: usize,
     slot_ptr: usize,
     checked_sight: TileBits,
+    unmet_cities: Vec<(u8, u32)>,
 }
 
 /// One seat's kept standing sight: the key it was drawn under, and the bits.
