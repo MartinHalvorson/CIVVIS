@@ -102,6 +102,86 @@ impl Game {
                 }
             }
         }
+        // Check a small 4-slot MRU TLS cache before rehashing all ~4,000 tiles.
+        // Fresh `player_decision_view` boards start with `vision_frames.map_geometry == None`
+        // even when their `TileGrid` is unchanged or delta-patched from the prior view's
+        // state, so reusing or incrementally advancing the TLS entry avoids full scans.
+        struct TlsMapGeometryEntry {
+            state_id: u64,
+            grid: crate::world::TileGridWeak,
+            geometry: MapGeometry,
+        }
+        thread_local! {
+            static TLS_MAP_GEOMETRY: std::cell::RefCell<[Option<TlsMapGeometryEntry>; 4]> =
+                const { std::cell::RefCell::new([None, None, None, None]) };
+        }
+        let state_id = grid.state_id();
+        let tls_hit = TLS_MAP_GEOMETRY.with(|cell| {
+            let mut slots = cell.borrow_mut();
+            if let Some(pos) = slots.iter().position(|slot| {
+                slot.as_ref().is_some_and(|e| {
+                    e.grid.matches(grid)
+                        && e.geometry.chain == chain
+                        && e.geometry.epoch == epoch
+                        && e.geometry.tiles.len() == grid.len()
+                })
+            }) {
+                if pos != 0 {
+                    slots[..=pos].rotate_right(1);
+                }
+                return slots[0].as_ref().map(|e| e.geometry.clone());
+            }
+            if state_id != 0 {
+                let mut found: Option<(usize, Vec<Pos>)> = None;
+                for (pos, slot) in slots.iter().enumerate() {
+                    if let Some(e) = slot.as_ref() {
+                        if e.state_id != 0 && e.geometry.tiles.len() == grid.len() {
+                            if let Some(written) = grid.writes_since_state(e.state_id) {
+                                found = Some((pos, written));
+                                break;
+                            }
+                        }
+                    }
+                }
+                if let Some((pos, written)) = found {
+                    if pos != 0 {
+                        slots[..=pos].rotate_right(1);
+                    }
+                    let entry = slots[0].as_mut().expect("matched TLS map geometry slot");
+                    let tiles = grid.values().as_slice();
+                    let mut changed = Vec::new();
+                    for position in written {
+                        let Some(index) = grid.index_of(position) else {
+                            continue;
+                        };
+                        let fresh = Self::tile_geometry_key(&tiles[index]);
+                        let prev = entry.geometry.tiles[index];
+                        if fresh == prev {
+                            continue;
+                        }
+                        let keys = Arc::make_mut(&mut entry.geometry.tiles);
+                        entry.geometry.sum =
+                            entry.geometry.sum.wrapping_sub(prev).wrapping_add(fresh);
+                        keys[index] = fresh;
+                        changed.push((entry.geometry.sum, position));
+                    }
+                    for (sum, position) in changed {
+                        entry.geometry.note_change(sum, position);
+                    }
+                    entry.geometry.epoch = epoch;
+                    entry.geometry.chain = chain;
+                    entry.state_id = state_id;
+                    entry.grid = grid.weak_token();
+                    return Some(entry.geometry.clone());
+                }
+            }
+            None
+        });
+        if let Some(geometry) = tls_hit {
+            let stamp = Self::map_geometry_stamp(&geometry);
+            *kept = Some(geometry);
+            return stamp;
+        }
         let tiles = grid.values().as_slice();
         let mut keys = Vec::with_capacity(tiles.len());
         let mut sum = 0u64;
@@ -119,6 +199,15 @@ impl Game {
             changes_base: sum,
         };
         let stamp = Self::map_geometry_stamp(&geometry);
+        TLS_MAP_GEOMETRY.with(|cell| {
+            let mut slots = cell.borrow_mut();
+            slots.rotate_right(1);
+            slots[0] = Some(TlsMapGeometryEntry {
+                state_id,
+                grid: grid.weak_token(),
+                geometry: geometry.clone(),
+            });
+        });
         *kept = Some(geometry);
         stamp
     }

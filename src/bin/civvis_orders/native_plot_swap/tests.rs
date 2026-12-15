@@ -40,6 +40,34 @@ fn ask(chunk: &TilesChunk, state: &StateSnapshot) -> Option<Order> {
 }
 
 #[test]
+fn only_the_recipients_offered_plots_compete_for_the_swap() {
+    let (mut chunk, mut state) = board();
+    // The better job at (12, 8) is idle but the game has not offered it.
+    let mut alternative = chunk.plots[0].clone();
+    alternative.x = 11;
+    alternative.y = 9;
+    chunk.plots.push(alternative);
+    for tile in &mut chunk.plots[..2] {
+        tile.yl.as_mut().unwrap()[1] = 3.0;
+    }
+    // Snapshots from before the menu export still get the old chooser.
+    assert_eq!(ask(&chunk, &state).unwrap().pos, Some((12, 8)));
+    state.cities[0].swap_plots = Some(Vec::new());
+    state.cities[1].swap_plots = Some(vec![(12, 8)]);
+    assert!(ask(&chunk, &state).is_none());
+    let received: StateCity =
+        serde_json::from_value(json!({"id":9,"x":10,"y":8,"pop":1,"swap_plots":[[11,9]]})).unwrap();
+    state.cities[0].swap_plots = received.swap_plots;
+    assert_eq!(ask(&chunk, &state).unwrap().pos, Some((11, 9)));
+    state.cities[0].swap_plots = Some(vec![(11, 9), (12, 8)]);
+    assert_eq!(ask(&chunk, &state).unwrap().pos, Some((12, 8)));
+    // A menu entry still needs an idle job and a spare in the donor.
+    state.cities[0].swap_plots = Some(vec![(12, 8)]);
+    chunk.plots.remove(1);
+    assert!(ask(&chunk, &state).is_none());
+}
+
+#[test]
 fn only_idle_surplus_crosses_to_the_smaller_city() {
     let (chunk, state) = board();
     let order = ask(&chunk, &state).unwrap();
