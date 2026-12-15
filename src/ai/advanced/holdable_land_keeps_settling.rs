@@ -651,6 +651,23 @@ impl AdvancedAi {
                 }
                 continue;
             }
+            // The opening floor can keep a paid first Trader, then this
+            // claim can revisit the very same city. A walking Settler
+            // buys it time to finish while other cities still compete.
+            if walkers > 0 && n_cities >= 2 && !fighting && outwaited.is_none() {
+                if let Some(eta) = self.first_trader_before_repeat_settler(g, pid, cid, plan, turns)
+                {
+                    any_queue_kept = true;
+                    if want_journal {
+                        *passed.entry("finishing its first Trader").or_default() += 1;
+                    }
+                    think!(self.journal(), Economy, Detail,
+                        "The search for holdable land leaves {} to finish its first Trader", city.name;
+                        "A Settler is already walking. The paid Trader takes {eta:.1} turns \
+                         and a fresh Settler takes {turns:.1}.");
+                    continue;
+                }
+            }
             if best.as_ref().is_some_and(|(old, old_city, _, _)| {
                 turns > *old + 1e-9 || ((turns - old).abs() <= 1e-9 && cid > *old_city)
             }) {

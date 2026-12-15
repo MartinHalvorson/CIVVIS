@@ -895,6 +895,28 @@ of its own. Run against the site of that morning it names the request and
 both engines in nine seconds; against the mended site it confirms all
 eight.
 
+Its first run inside a publish found the next one. Six seconds after the
+deploy, with both lanes showing the new build, the head lane's engine at its
+new address was the engine of the deployment before, and twenty seconds
+later it was the one the address names: for some seconds after a deploy the
+deployment before goes on answering some requests (two seconds of them, in
+one deploy watched from one place). The Worker told a browser to keep any
+answer at a versioned address for a year, so a visit in those seconds kept
+the older file under the newer address, and so did Cloudflare, which keeps
+such an answer for a script or a picture at its edge and sends it to
+whoever asks next. A page left open across a deploy does the same the
+other way round, asking the new deployment for the versions it was built
+with. So each lane says what it holds: `publish.sh` ends by writing
+`versions.json` (`held_versions.py`), the sha256 of every file a versioned
+address can name, and the Worker says "for a year" only of an answer whose
+version is the one asked for. A file the lane holds at another version is
+sent with `no-store`, for that visit alone. A lane that lists nothing has
+none of its files kept for a year, each answered as an address with no
+version is: slower for a visitor who comes back, and no worse than before.
+So the list is not something a publish fails for. Where it cannot be
+written the lane gets an empty one, since a lane with no file there would
+be read the one Pages kept of the lane before.
+
 `upload_tree.py` is what leaves the engine out. The publish runs it on the
 assembled site after the checks and before the upload. It takes the engine
 out of `/test` every time, so that serving from copies is how a lane is
