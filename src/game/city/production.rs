@@ -18,7 +18,183 @@
 
 use super::*;
 use crate::shared_sort::SharedSort;
-use std::sync::OnceLock;
+use std::cell::RefCell;
+use std::sync::{Arc, OnceLock, Weak};
+
+const B_REQ_HERMETIC: u8 = 1 << 0;
+const B_REQ_OWLS: u8 = 1 << 1;
+const B_REQ_VOIDSINGERS: u8 = 1 << 2;
+const B_REQ_SOCIETY_MASK: u8 = B_REQ_HERMETIC | B_REQ_OWLS | B_REQ_VOIDSINGERS;
+const B_PROTECT_COASTAL_LOWLANDS: u8 = 1 << 3;
+const B_REQUIRES_RIVER_CITY: u8 = 1 << 4;
+const B_REQUIRES_FRESH_WATER_CITY: u8 = 1 << 5;
+
+struct ProductionRuleTables {
+    rules: Weak<crate::rules::Rules>,
+    /// For each base building `id`, the unique/society buildings with `replaces == Some(id)`.
+    building_replaced_by: Vec<Box<[Name]>>,
+    /// Compact list of `(candidate_name, base_name)` for buildings with `replaces.is_some()`.
+    replacing_buildings: Box<[(Name, Name)]>,
+    /// Precomputed `B_*` effect flags indexed by building `Name::id()`.
+    building_flags: Vec<u8>,
+    /// Precomputed district family (or `city_center`) indexed by building `Name::id()`.
+    building_district_family: Vec<Name>,
+    /// For each base district `id`, the unique districts with `replaces == Some(id)`.
+    district_replaced_by: Vec<Box<[Name]>>,
+    /// Compact list of `(candidate_name, base_name)` for districts with `replaces.is_some()`.
+    replacing_districts: Box<[(Name, Name)]>,
+}
+
+impl ProductionRuleTables {
+    fn build(rules: &Arc<crate::rules::Rules>) -> Self {
+        let names = ProductionNames::get();
+        let district_family_of = |dname: Name| -> Name {
+            let mut cur = dname;
+            for _ in 0..rules.districts.len() {
+                let Some(parent) = rules.districts.get_interned(cur).and_then(|s| s.replaces)
+                else {
+                    break;
+                };
+                cur = parent;
+            }
+            cur
+        };
+
+        let mut building_replaced_lists: Vec<Vec<Name>> = Vec::new();
+        let mut replacing_buildings: Vec<(Name, Name)> = Vec::new();
+        let mut building_flags: Vec<u8> = Vec::new();
+        let mut building_district_family: Vec<Name> = Vec::new();
+
+        for (&bname, spec) in &rules.buildings {
+            let id = bname.id() as usize;
+            if id >= building_flags.len() {
+                building_flags.resize(id + 1, 0);
+                building_district_family.resize(id + 1, names.city_center);
+            }
+            let mut flags = 0u8;
+            if !spec.effects.is_empty() {
+                if spec
+                    .effects
+                    .get_name(names.requires_hermetic_order)
+                    .unwrap_or(0.0)
+                    > 0.0
+                {
+                    flags |= B_REQ_HERMETIC;
+                }
+                if spec
+                    .effects
+                    .get_name(names.requires_owls_of_minerva)
+                    .unwrap_or(0.0)
+                    > 0.0
+                {
+                    flags |= B_REQ_OWLS;
+                }
+                if spec
+                    .effects
+                    .get_name(names.requires_voidsingers)
+                    .unwrap_or(0.0)
+                    > 0.0
+                {
+                    flags |= B_REQ_VOIDSINGERS;
+                }
+                if spec
+                    .effects
+                    .get_name(names.protect_coastal_lowlands)
+                    .unwrap_or(0.0)
+                    > 0.0
+                {
+                    flags |= B_PROTECT_COASTAL_LOWLANDS;
+                }
+                if spec
+                    .effects
+                    .get_name(names.requires_river_city)
+                    .unwrap_or(0.0)
+                    > 0.0
+                {
+                    flags |= B_REQUIRES_RIVER_CITY;
+                }
+                if spec
+                    .effects
+                    .get_name(names.requires_fresh_water_city)
+                    .unwrap_or(0.0)
+                    > 0.0
+                {
+                    flags |= B_REQUIRES_FRESH_WATER_CITY;
+                }
+            }
+            building_flags[id] = flags;
+            building_district_family[id] = spec
+                .district
+                .map(district_family_of)
+                .unwrap_or(names.city_center);
+            if let Some(base) = spec.replaces {
+                replacing_buildings.push((bname, base));
+                let bid = base.id() as usize;
+                if bid >= building_replaced_lists.len() {
+                    building_replaced_lists.resize_with(bid + 1, Vec::new);
+                }
+                building_replaced_lists[bid].push(bname);
+            }
+        }
+
+        let mut district_replaced_lists: Vec<Vec<Name>> = Vec::new();
+        let mut replacing_districts: Vec<(Name, Name)> = Vec::new();
+        for (&dname, spec) in &rules.districts {
+            if let Some(base) = spec.replaces {
+                replacing_districts.push((dname, base));
+                let did = base.id() as usize;
+                if did >= district_replaced_lists.len() {
+                    district_replaced_lists.resize_with(did + 1, Vec::new);
+                }
+                district_replaced_lists[did].push(dname);
+            }
+        }
+
+        Self {
+            rules: Arc::downgrade(rules),
+            building_replaced_by: building_replaced_lists
+                .into_iter()
+                .map(Vec::into_boxed_slice)
+                .collect(),
+            replacing_buildings: replacing_buildings.into_boxed_slice(),
+            building_flags,
+            building_district_family,
+            district_replaced_by: district_replaced_lists
+                .into_iter()
+                .map(Vec::into_boxed_slice)
+                .collect(),
+            replacing_districts: replacing_districts.into_boxed_slice(),
+        }
+    }
+
+    #[inline]
+    fn matches(&self, rules: &Arc<crate::rules::Rules>) -> bool {
+        self.rules.strong_count() > 0 && std::ptr::eq(self.rules.as_ptr(), Arc::as_ptr(rules))
+    }
+}
+
+thread_local! {
+    static PROD_RULE_TABLES: RefCell<Option<Arc<ProductionRuleTables>>> = const { RefCell::new(None) };
+}
+
+#[inline]
+fn production_rule_tables(rules: &Arc<crate::rules::Rules>) -> Option<Arc<ProductionRuleTables>> {
+    // Only cache shared `Arc<Rules>` instances so tests mutating a unique
+    // `Arc<Rules>` via `Arc::make_mut` never see stale entries.
+    if Arc::strong_count(rules) <= 1 {
+        return None;
+    }
+    PROD_RULE_TABLES.with(|cell| {
+        if let Some(cached) = cell.borrow().as_ref() {
+            if cached.matches(rules) {
+                return Some(Arc::clone(cached));
+            }
+        }
+        let built = Arc::new(ProductionRuleTables::build(rules));
+        *cell.borrow_mut() = Some(Arc::clone(&built));
+        Some(built)
+    })
+}
 
 #[derive(Clone, Copy)]
 struct ProductionNames {
@@ -53,6 +229,8 @@ struct ProductionNames {
     coal_power_plant: Name,
     oil_power_plant: Name,
     nuclear_power_plant: Name,
+    knight: Name,
+    tagma: Name,
 }
 
 impl ProductionNames {
@@ -91,6 +269,8 @@ impl ProductionNames {
             coal_power_plant: crate::name!("coal_power_plant"),
             oil_power_plant: crate::name!("oil_power_plant"),
             nuclear_power_plant: crate::name!("nuclear_power_plant"),
+            knight: crate::name!("knight"),
+            tagma: crate::name!("tagma"),
         })
     }
 }
@@ -673,7 +853,10 @@ impl Game {
         }
         let minor_or_barb = player.is_minor || player.is_barbarian;
         // A civilization with a unique replacement cannot train the base.
-        if !minor_or_barb && self.player_unit_replacement(pid, unit) != unit {
+        if !minor_or_barb
+            && (unit == names.tagma || self.rules.unit_replacements.get_interned(unit).is_some())
+            && self.player_unit_replacement(pid, unit) != unit
+        {
             return false;
         }
         if check_obsolete {
@@ -684,7 +867,10 @@ impl Game {
                 return false;
             }
             if let Some(base) = spec.upgrade_to {
-                let target = if minor_or_barb {
+                let target = if minor_or_barb
+                    || (base != names.tagma
+                        && self.rules.unit_replacements.get_interned(base).is_none())
+                {
                     base
                 } else {
                     self.player_unit_replacement(pid, base)
@@ -1078,7 +1264,22 @@ impl Game {
                 {
                     return false;
                 }
-                if !spec.effects.is_empty() {
+                let tables = production_rule_tables(&self.rules);
+                let bflags = tables
+                    .as_deref()
+                    .and_then(|t| t.building_flags.get(building.id() as usize).copied());
+                if let Some(flags) = bflags {
+                    if (flags & B_REQ_SOCIETY_MASK) != 0
+                        && (((flags & B_REQ_HERMETIC) != 0
+                            && player_society != Some("hermetic_order"))
+                            || ((flags & B_REQ_OWLS) != 0
+                                && player_society != Some("owls_of_minerva"))
+                            || ((flags & B_REQ_VOIDSINGERS) != 0
+                                && player_society != Some("voidsingers")))
+                    {
+                        return false;
+                    }
+                } else if !spec.effects.is_empty() {
                     for (effect, society) in [
                         (crate::name!("requires_hermetic_order"), "hermetic_order"),
                         (crate::name!("requires_owls_of_minerva"), "owls_of_minerva"),
@@ -1106,14 +1307,18 @@ impl Game {
                         return false;
                     }
                 }
-                if !spec.effects.is_empty()
-                    && spec
-                        .effects
-                        .get_name(crate::name!("protect_coastal_lowlands"))
-                        .unwrap_or(0.0)
-                        > 0.0
-                    && self.coastal_lowland_tiles(city).is_empty()
-                {
+                let needs_lowlands = match bflags {
+                    Some(flags) => (flags & B_PROTECT_COASTAL_LOWLANDS) != 0,
+                    None => {
+                        !spec.effects.is_empty()
+                            && spec
+                                .effects
+                                .get_name(crate::name!("protect_coastal_lowlands"))
+                                .unwrap_or(0.0)
+                                > 0.0
+                    }
+                };
+                if needs_lowlands && self.coastal_lowland_tiles(city).is_empty() {
                     return false;
                 }
                 if spec.wonder && self.wonder_built(building) {
@@ -1122,49 +1327,75 @@ impl Game {
                 if spec.coastal && !self.city_is_coastal(city) {
                     return false;
                 }
-                if !spec.effects.is_empty() {
-                    if spec
-                        .effects
-                        .get_name(crate::name!("requires_river_city"))
-                        .unwrap_or(0.0)
-                        > 0.0
-                        && !self.map.tiles[&city.pos].has_river()
-                    {
+                let (needs_river, needs_fresh) = match bflags {
+                    Some(flags) => (
+                        (flags & B_REQUIRES_RIVER_CITY) != 0,
+                        (flags & B_REQUIRES_FRESH_WATER_CITY) != 0,
+                    ),
+                    None => (
+                        !spec.effects.is_empty()
+                            && spec
+                                .effects
+                                .get_name(crate::name!("requires_river_city"))
+                                .unwrap_or(0.0)
+                                > 0.0,
+                        !spec.effects.is_empty()
+                            && spec
+                                .effects
+                                .get_name(crate::name!("requires_fresh_water_city"))
+                                .unwrap_or(0.0)
+                                > 0.0,
+                    ),
+                };
+                if needs_river && !self.map.tiles[&city.pos].has_river() {
+                    return false;
+                }
+                if needs_fresh {
+                    let fresh = self.map.tiles[&city.pos].has_river()
+                        || self.nbrs(city.pos).iter().any(|neighbor| {
+                            self.map.get(*neighbor).is_some_and(|tile| {
+                                tile.terrain == "lake" || tile.feature.as_deref() == Some("oasis")
+                            })
+                        });
+                    if !fresh {
                         return false;
-                    }
-                    if spec
-                        .effects
-                        .get_name(crate::name!("requires_fresh_water_city"))
-                        .unwrap_or(0.0)
-                        > 0.0
-                    {
-                        let fresh = self.map.tiles[&city.pos].has_river()
-                            || self.nbrs(city.pos).iter().any(|neighbor| {
-                                self.map.get(*neighbor).is_some_and(|tile| {
-                                    tile.terrain == "lake"
-                                        || tile.feature.as_deref() == Some("oasis")
-                                })
-                            });
-                        if !fresh {
-                            return false;
-                        }
                     }
                 }
                 let minor_or_barb = self.players[pid].is_minor || self.players[pid].is_barbarian;
                 if minor_or_barb && player_society.is_none() {
                     return true;
                 }
-                !self.rules.buildings.values().any(|candidate| {
-                    candidate.replaces == Some(*building)
-                        && ((!minor_or_barb
+                if let Some(t) = tables.as_deref() {
+                    let Some(replacers) = t.building_replaced_by.get(building.id() as usize) else {
+                        return true;
+                    };
+                    if replacers.is_empty() {
+                        return true;
+                    }
+                    !replacers.iter().any(|&cand_name| {
+                        let candidate = &self.rules.buildings[cand_name];
+                        (!minor_or_barb
                             && candidate
                                 .unique_to
                                 .as_deref()
                                 .is_some_and(|owner| self.owns_civ_unique(pid, owner)))
                             || player_society.is_some_and(|ps| {
                                 Self::building_required_society(candidate) == Some(ps)
-                            }))
-                })
+                            })
+                    })
+                } else {
+                    !self.rules.buildings.values().any(|candidate| {
+                        candidate.replaces == Some(*building)
+                            && ((!minor_or_barb
+                                && candidate
+                                    .unique_to
+                                    .as_deref()
+                                    .is_some_and(|owner| self.owns_civ_unique(pid, owner)))
+                                || player_society.is_some_and(|ps| {
+                                    Self::building_required_society(candidate) == Some(ps)
+                                }))
+                    })
+                }
             }
             Item::District { district, pos } => {
                 let spec = match self.rules.districts.get(district) {
@@ -1178,16 +1409,33 @@ impl Game {
                         .unique_to
                         .as_deref()
                         .is_some_and(|civ| minor_or_barb || !self.owns_civ_unique(pid, civ))
-                    || (!minor_or_barb
-                        && self.rules.districts.values().any(|candidate| {
+                {
+                    return false;
+                }
+                if !minor_or_barb {
+                    let replaced = if let Some(t) = production_rule_tables(&self.rules) {
+                        t.district_replaced_by
+                            .get(district.id() as usize)
+                            .is_some_and(|replacers| {
+                                replacers.iter().any(|&cand_name| {
+                                    self.rules.districts[cand_name]
+                                        .unique_to
+                                        .as_deref()
+                                        .is_some_and(|owner| self.owns_civ_unique(pid, owner))
+                                })
+                            })
+                    } else {
+                        self.rules.districts.values().any(|candidate| {
                             candidate.replaces == Some(*district)
                                 && candidate
                                     .unique_to
                                     .as_deref()
                                     .is_some_and(|owner| self.owns_civ_unique(pid, owner))
-                        }))
-                {
-                    return false;
+                        })
+                    };
+                    if replaced {
+                        return false;
+                    }
                 }
                 self.district_sites(cid, district).contains(pos)
             }
@@ -1535,6 +1783,40 @@ impl Game {
         let formations_sea = sea_fleet_ok || sea_armada_ok;
         let has_commitments = !city.strategic_resource_commitments.is_empty();
         let city_owned = city.owner == pid;
+        let tables = production_rule_tables(&self.rules);
+        // Precompute this player's 0..2 unique unit replacements once for the
+        // entire unit catalogue instead of invoking `player_unit_replacement`
+        // twice per unlocked unit.
+        let mut unit_repl_pairs: Vec<(Name, Name)> = Vec::new();
+        if !minor_or_barb && (!is_arena || self.tactics.unique_units) {
+            let non_basil_byz = owns_civ_unique("Byzantium") && !self.byzantium_uses_basil_kit(pid);
+            if non_basil_byz {
+                unit_repl_pairs.push((names.tagma, names.knight));
+            }
+            for (&base, candidates) in &self.rules.unit_replacements {
+                if non_basil_byz && base == names.knight {
+                    continue;
+                }
+                if let Some(&cand) = candidates.iter().find(|&&cand| {
+                    self.rules.units[cand]
+                        .unique_to
+                        .as_deref()
+                        .is_some_and(&mut owns_civ_unique)
+                }) {
+                    if cand != base {
+                        unit_repl_pairs.push((base, cand));
+                    }
+                }
+            }
+        }
+        let resolve_unit_replacement = |u: Name| -> Name {
+            for &(from, to) in &unit_repl_pairs {
+                if from == u {
+                    return to;
+                }
+            }
+            u
+        };
         if city_owned || has_commitments {
             for (&name, spec) in &self.rules.units {
                 // Both plain units and committed formations require `spec.buildable`
@@ -1566,7 +1848,7 @@ impl Game {
                         let fam = self.district_family(d);
                         fam != names.city_center && !all_city_district_families.contains(&fam)
                     })
-                    && (minor_or_barb || self.player_unit_replacement(pid, name) == name)
+                    && (minor_or_barb || resolve_unit_replacement(name) == name)
                     && !spec
                         .obsolete_tech
                         .is_some_and(|tech| self.has_tech_with_bits(pid, tech_civic_bits, tech))
@@ -1574,7 +1856,7 @@ impl Game {
                         let target = if minor_or_barb {
                             base
                         } else {
-                            self.player_unit_replacement(pid, base)
+                            resolve_unit_replacement(base)
                         };
                         self.rules
                             .units
@@ -1707,19 +1989,37 @@ impl Game {
         }
         let mut replaced_buildings: Vec<Name> = Vec::new();
         if !minor_or_barb || player_society.is_some() {
-            for candidate in self.rules.buildings.values() {
-                let Some(base) = candidate.replaces else {
-                    continue;
-                };
-                let owned = (!minor_or_barb
-                    && candidate
-                        .unique_to
-                        .as_deref()
-                        .is_some_and(&mut owns_civ_unique))
-                    || player_society
-                        .is_some_and(|ps| Self::building_required_society(candidate) == Some(ps));
-                if owned {
-                    replaced_buildings.push(base);
+            if let Some(t) = tables.as_deref() {
+                for &(cand_name, base) in &t.replacing_buildings {
+                    let candidate = &self.rules.buildings[cand_name];
+                    let owned = (!minor_or_barb
+                        && candidate
+                            .unique_to
+                            .as_deref()
+                            .is_some_and(&mut owns_civ_unique))
+                        || player_society.is_some_and(|ps| {
+                            Self::building_required_society(candidate) == Some(ps)
+                        });
+                    if owned {
+                        replaced_buildings.push(base);
+                    }
+                }
+            } else {
+                for candidate in self.rules.buildings.values() {
+                    let Some(base) = candidate.replaces else {
+                        continue;
+                    };
+                    let owned = (!minor_or_barb
+                        && candidate
+                            .unique_to
+                            .as_deref()
+                            .is_some_and(&mut owns_civ_unique))
+                        || player_society.is_some_and(|ps| {
+                            Self::building_required_society(candidate) == Some(ps)
+                        });
+                    if owned {
+                        replaced_buildings.push(base);
+                    }
                 }
             }
         }
@@ -1732,22 +2032,27 @@ impl Game {
         let mut has_coastal_lowlands: Option<bool> = None;
         let mut has_fresh_water: Option<bool> = None;
         for (&name, spec) in &self.rules.buildings {
-            if spec.purchase_only
-                || (!spec.buildable && player_society.is_none())
-                || !self.unlocked_with_bits(pid, tech_civic_bits, &spec.tech, &spec.civic)
+            if spec.purchase_only || (!spec.buildable && player_society.is_none()) {
+                continue;
+            }
+            let congress_district = tables
+                .as_deref()
+                .and_then(|t| t.building_district_family.get(name.id() as usize).copied())
+                .unwrap_or_else(|| {
+                    spec.district
+                        .map(|district| self.district_family(district))
+                        .unwrap_or(city_center)
+                });
+            if congress_district != city_center
+                && !active_district_families.contains(&congress_district)
+            {
+                continue;
+            }
+            if !self.unlocked_with_bits(pid, tech_civic_bits, &spec.tech, &spec.civic)
                 || spec
                     .unique_to
                     .as_deref()
                     .is_some_and(|civ| !owns_civ_unique(civ))
-            {
-                continue;
-            }
-            let congress_district = spec
-                .district
-                .map(|district| self.district_family(district))
-                .unwrap_or(city_center);
-            if congress_district != city_center
-                && !active_district_families.contains(&congress_district)
             {
                 continue;
             }
@@ -1769,7 +2074,19 @@ impl Game {
             if !spec.buildable && Self::building_required_society(spec) != player_society {
                 continue;
             }
-            if !spec.effects.is_empty() {
+            let bflags = tables
+                .as_deref()
+                .and_then(|t| t.building_flags.get(name.id() as usize).copied());
+            if let Some(flags) = bflags {
+                if (flags & B_REQ_SOCIETY_MASK) != 0
+                    && (((flags & B_REQ_HERMETIC) != 0 && player_society != Some("hermetic_order"))
+                        || ((flags & B_REQ_OWLS) != 0 && player_society != Some("owls_of_minerva"))
+                        || ((flags & B_REQ_VOIDSINGERS) != 0
+                            && player_society != Some("voidsingers")))
+                {
+                    continue;
+                }
+            } else if !spec.effects.is_empty() {
                 let mut society_blocked = false;
                 for (effect, society) in [
                     (names.requires_hermetic_order, "hermetic_order"),
@@ -1810,12 +2127,18 @@ impl Game {
                     }
                 }
             }
-            if !spec.effects.is_empty()
-                && spec
-                    .effects
-                    .get_name(names.protect_coastal_lowlands)
-                    .unwrap_or(0.0)
-                    > 0.0
+            let needs_lowlands = match bflags {
+                Some(flags) => (flags & B_PROTECT_COASTAL_LOWLANDS) != 0,
+                None => {
+                    !spec.effects.is_empty()
+                        && spec
+                            .effects
+                            .get_name(names.protect_coastal_lowlands)
+                            .unwrap_or(0.0)
+                            > 0.0
+                }
+            };
+            if needs_lowlands
                 && !*has_coastal_lowlands
                     .get_or_insert_with(|| !self.coastal_lowland_tiles(city).is_empty())
             {
@@ -1827,41 +2150,48 @@ impl Game {
             if spec.coastal && !is_coastal() {
                 continue;
             }
-            if !spec.effects.is_empty() {
-                if spec
-                    .effects
-                    .get_name(names.requires_river_city)
-                    .unwrap_or(0.0)
-                    > 0.0
-                    && !city_has_river
-                {
+            let (needs_river, needs_fresh) = match bflags {
+                Some(flags) => (
+                    (flags & B_REQUIRES_RIVER_CITY) != 0,
+                    (flags & B_REQUIRES_FRESH_WATER_CITY) != 0,
+                ),
+                None => (
+                    !spec.effects.is_empty()
+                        && spec
+                            .effects
+                            .get_name(names.requires_river_city)
+                            .unwrap_or(0.0)
+                            > 0.0,
+                    !spec.effects.is_empty()
+                        && spec
+                            .effects
+                            .get_name(names.requires_fresh_water_city)
+                            .unwrap_or(0.0)
+                            > 0.0,
+                ),
+            };
+            if needs_river && !city_has_river {
+                continue;
+            }
+            if needs_fresh {
+                let fresh = *has_fresh_water.get_or_insert_with(|| {
+                    city_has_river
+                        || self.map.tiles.index_of(city.pos).is_some_and(|index| {
+                            let tiles = self.map.tiles.values().as_slice();
+                            let lake = crate::name!("lake");
+                            let oasis = crate::name!("oasis");
+                            self.map
+                                .neighbor_indices(index)
+                                .as_slice()
+                                .iter()
+                                .any(|&nb| {
+                                    let tile = &tiles[nb as usize];
+                                    tile.terrain == lake || tile.feature == Some(oasis)
+                                })
+                        })
+                });
+                if !fresh {
                     continue;
-                }
-                if spec
-                    .effects
-                    .get_name(names.requires_fresh_water_city)
-                    .unwrap_or(0.0)
-                    > 0.0
-                {
-                    let fresh = *has_fresh_water.get_or_insert_with(|| {
-                        city_has_river
-                            || self.map.tiles.index_of(city.pos).is_some_and(|index| {
-                                let tiles = self.map.tiles.values().as_slice();
-                                let lake = crate::name!("lake");
-                                let oasis = crate::name!("oasis");
-                                self.map
-                                    .neighbor_indices(index)
-                                    .as_slice()
-                                    .iter()
-                                    .any(|&nb| {
-                                        let tile = &tiles[nb as usize];
-                                        tile.terrain == lake || tile.feature == Some(oasis)
-                                    })
-                            })
-                    });
-                    if !fresh {
-                        continue;
-                    }
                 }
             }
             if !host_allows(&it) {
@@ -2074,14 +2404,26 @@ impl Game {
         }
         let mut replaced_districts: Vec<Name> = Vec::new();
         if !minor_or_barb {
-            for candidate in self.rules.districts.values() {
-                if let Some(base) = candidate.replaces {
-                    if candidate
+            if let Some(t) = tables.as_deref() {
+                for &(cand_name, base) in &t.replacing_districts {
+                    if self.rules.districts[cand_name]
                         .unique_to
                         .as_deref()
                         .is_some_and(&mut owns_civ_unique)
                     {
                         replaced_districts.push(base);
+                    }
+                }
+            } else {
+                for candidate in self.rules.districts.values() {
+                    if let Some(base) = candidate.replaces {
+                        if candidate
+                            .unique_to
+                            .as_deref()
+                            .is_some_and(&mut owns_civ_unique)
+                        {
+                            replaced_districts.push(base);
+                        }
                     }
                 }
             }
