@@ -123,9 +123,13 @@ jobs:
           # rather than the custom domain, so a domain hiccup cannot make
           # every run look novel. An unreachable site reads as "new" — the
           # deploy is then the corrective act, not a waste.
-          live="$(curl -fsS --max-time 10 https://civvis.pages.dev/test/build.json \
+          live_json="$(curl -fsS --max-time 10 https://civvis.pages.dev/test/build.json 2>/dev/null || true)"
+          live="$(printf '%s' "$live_json" \
                   | python3 -c 'import json,sys; print(json.load(sys.stdin)["commit"])' \
                   2>/dev/null || echo unknown)"
+          live_ledger="$(printf '%s' "$live_json" \
+                  | python3 -c 'import json,sys; print(json.load(sys.stdin).get("ledger", ""))' \
+                  2>/dev/null || true)"
 
           # A promotion waiting: site-stable names a commit the front page is
           # not serving. A promotion deploys for itself, but its deploy waits
@@ -147,7 +151,20 @@ jobs:
             echo "site-stable names $promoted and / serves $front; a promotion is waiting"
           fi
 
-          if [ "$live" = "$GITHUB_SHA" ] && [ -z "$promotion" ]; then
+          # New live games on the ledger branch: even when main has no new
+          # commits, refresh the site inside the normal monthly deploy pace so
+          # the benchmark win-rate and ELO tables stay current as games land.
+          ledger_moved=""
+          if [[ "$live_ledger" =~ ^[0-9a-f]{40}$ ]]; then
+            ledger_head="$(gh api -H "Accept: application/vnd.github.sha" \
+                           "repos/$GITHUB_REPOSITORY/commits/ledger" 2>/dev/null || echo unknown)"
+            if [[ "$ledger_head" =~ ^[0-9a-f]{40}$ && "$ledger_head" != "$live_ledger" ]]; then
+              ledger_moved="yes"
+              echo "ledger moved ($live_ledger -> $ledger_head); refreshing benchmark figures"
+            fi
+          fi
+
+          if [ "$live" = "$GITHUB_SHA" ] && [ -z "$promotion" ] && [ -z "$ledger_moved" ]; then
             echo "go=false" >> "$GITHUB_OUTPUT"
             echo "/test already serves $GITHUB_SHA; nothing to do"
             exit 0

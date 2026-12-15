@@ -422,6 +422,19 @@ class Copies(unittest.TestCase):
         self.assertIn("name.colSpan = columns.length;", SCRIPT)
         self.assertNotIn("columns.length +", SCRIPT)
 
+    def test_bounds_use_left_side_inequalities_on_every_elo_surface(self):
+        # Operator 2026-12-14: use ≤ and ≥ to the left of the number instead
+        # of mixing ≤ with a trailing +.
+        for name, text in PAGES.items():
+            with self.subTest(page=name):
+                self.assertNotIn('bound === "lower" ? "+"', text)
+        self.assertIn('(r.bound === "upper" ? "≤" : r.bound === "lower" ? "≥" : "") + Math.round(r.elo)', SCRIPT)
+        self.assertIn('(r.bound === "upper" ? "\\u2264" : r.bound === "lower" ? "\\u2265" : "") + Math.round(r.elo)', PAGES["elo"])
+        self.assertIn('el("b", "", elo(p))', PAGES["elo"])
+        self.assertIn('p ? elo(p) : ""', PAGES["elo"])
+        for name in ("home", "tournaments"):
+            self.assertIn('(x.bound === "upper" ? "≤" : x.bound === "lower" ? "≥" : "") + Math.round(x.elo)', PAGES[name])
+
 
 class Cheating(unittest.TestCase):
     """The scale of cheating beside a level: "Prince 0, King 1, Emperor 2,
@@ -657,7 +670,7 @@ class Drawn(unittest.TestCase):
         none = self.NONE
         self.assertEqual([row[:7] for row in drawn["rows"]], [
             ["1", "HolyRoller", none, "1700", "1500", dash, dash],
-            ["2", "Lv 8 Deity", "★★★★", "1830", "1402", "2050+", "1800"],
+            ["2", "Lv 8 Deity", "★★★★", "1830", "1402", "≥2050", "1800"],
             ["3", "JackOfAllTrades", none, dash, dash, dash, "1300"],
             ["4", "dev", none, "1100", "1210", dash, dash],
             ["5", "Lv 5 King", "★", "1064", "978", dash, "1050"],
@@ -978,7 +991,7 @@ class Drawn(unittest.TestCase):
                           [["fair", True], ["cheat", False], ["centaur", True]]))
         # It stands second in the column the page ranks by, under
         # HolyRoller's 1710, and the players under it are a place down.
-        self.assertEqual(centaurs["rows"], [read["rows"][0], ["is-centaur", "2", "dev-54-holyroller Religion", none, dash, "1650+ ±290", dash, dash],
+        self.assertEqual(centaurs["rows"], [read["rows"][0], ["is-centaur", "2", "dev-54-holyroller Religion", none, dash, "≥1650 ±290", dash, dash],
                                             *[[row[0], str(int(row[1]) + 1) if row[1] else "", *row[2:]] for row in read["rows"][1:]]])
         self.assertIn("Centaur: a person opens, a CIVVIS AI strategy closes the game out", centaurs["titles"][1][1])
         self.assertIn("Dev to turn 54 (counted at Online speed), then HolyRoller", centaurs["titles"][1][1])

@@ -634,8 +634,8 @@ impl Game {
                     let cid = if named { nb.owner_city } else { center_cid };
                     if (named || cid.is_some())
                         && !owner.is_some_and(|pid| {
-                            cid.and_then(|c| self.cities.get(&c))
-                                .is_some_and(|other| other.owner != pid)
+                            cid.and_then(|c| self.cities.owner_of(c))
+                                .is_some_and(|other_owner| other_owner != pid)
                         })
                     {
                         nearby.general += 1;

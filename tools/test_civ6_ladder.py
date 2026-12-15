@@ -6,6 +6,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import shutil
 import sys
 import threading
 import time
@@ -2909,6 +2910,61 @@ class CatchUpPublishTests(unittest.TestCase):
                           lambda *a, **k: [("civvis-1", "failed: no network")]), redirect_stdout(out):
             self.assertEqual(civ6_ladder.main(["--runs", str(self.runs), "publish-pending"]), 1)
         self.assertIn("civvis-1: published", out.getvalue())
+
+    def test_publish_pending_skips_network_when_nothing_is_pending(self):
+        # Neither run has a publish log yet: zero network calls.
+        with patch.object(civ6_ladder, "ledger_tip",
+                          side_effect=AssertionError("must not hit network")):
+            self.assertEqual(self.pending(), [])
+        # Publish both runs so they exist in local refs/remotes/origin/ledger.
+        self.failed("civvis-1")
+        self.failed("civvis-2")
+        self.assertEqual(self.pending(),
+                         [("civvis-1", "published"), ("civvis-2", "published")])
+        # Everything logged is now in the local tracking ref: zero network calls.
+        with patch.object(civ6_ladder, "ledger_tip",
+                          side_effect=AssertionError("must not hit network")):
+            self.assertEqual(self.pending(), [])
+            self.assertEqual(
+                civ6_ladder.local_pending_runs(self.runs, repo=self.work, env=PROBE),
+                [],
+            )
+
+    def test_publish_all_pending_drains_control_and_t13_and_skips_hotseat(self):
+        base = self.runs.parent
+        # Move runs under a common base with control/, t13/, and hotseat/.
+        control = base / "lanes" / "control"
+        t13 = base / "lanes" / "t13"
+        hotseat = base / "lanes" / "hotseat"
+        for lane in (control, t13, hotseat):
+            lane.mkdir(parents=True)
+        shutil.copytree(self.runs / "civvis-1", control / "civvis-1")
+        shutil.copytree(self.runs / "civvis-2", t13 / "civvis-t13-2")
+        shutil.copytree(self.runs / "civvis-2", hotseat / "civvis-hot-1")
+        (control / "civvis-1" / civ6_ladder.LEDGER_PUBLISH_LOG).write_text("failed\n")
+        (t13 / "civvis-t13-2" / civ6_ladder.LEDGER_PUBLISH_LOG).write_text("failed\n")
+        # Hotseat has no publish log so it is ignored.
+        self.assertEqual(civ6_ladder.pending_run_dirs(base / "lanes"), [control, t13])
+        self.assertEqual(
+            civ6_ladder.publish_all_pending(base / "lanes", repo=self.work, env=PROBE),
+            [("civvis-1", "published"), ("civvis-t13-2", "published")],
+        )
+        files = self.ledger_files()
+        self.assertIn("runs/civvis-1/summary.json", files)
+        self.assertIn("runs/civvis-t13-2/summary.json", files)
+        self.assertNotIn("runs/civvis-hot-1/summary.json", files)
+        # CLI `pending --all-lanes` reports nothing once drained.
+        real_repo = civ6_ladder.REPO
+        out = io.StringIO()
+        civ6_ladder.REPO = self.work
+        try:
+            with redirect_stdout(out):
+                code = civ6_ladder.main(["pending", "--all-lanes",
+                                         "--runs-base", str(base / "lanes")])
+        finally:
+            civ6_ladder.REPO = real_repo
+        self.assertEqual(code, 0)
+        self.assertEqual(out.getvalue().strip(), "")
 
 
 class BoundedLedgerFetchTests(unittest.TestCase):
