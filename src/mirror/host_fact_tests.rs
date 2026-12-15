@@ -1322,6 +1322,52 @@ fn live_offer_named_building_and_work_gates_follow_host_prerequisites() {
 }
 
 #[test]
+fn online_victor_matches_the_native_clock_on_both_sides_of_establishment() {
+    let snapshot = Snapshot::from_chunks(&[TilesChunk {
+        turn: 119,
+        width: 8,
+        height: 8,
+        chunk: 1,
+        plots: vec![host_grass(3, 3)],
+    }]);
+    for elapsed in [2, 3] {
+        let mut state = StateSnapshot {
+            turn: 117 + elapsed,
+            governors: Some(vec![StateGovernor {
+                kind: "GOVERNOR_THE_DEFENDER".into(),
+                city: 65_536,
+                city_player: 0,
+                x: 3,
+                y: 3,
+                established: elapsed == 3,
+                turns_on_site: elapsed as i32,
+                turns_to_establish: 3,
+                ..StateGovernor::default()
+            }]),
+            cities: vec![StateCity {
+                id: 65_536,
+                name: "Capital".into(),
+                x: 3,
+                y: 3,
+                pop: 6,
+                capital: true,
+                ..StateCity::default()
+            }],
+            ..StateSnapshot::default()
+        };
+        state.seat.speed = "GAMESPEED_ONLINE".into();
+        let game = rebuild_from_state(&snapshot, &state, 4, 1, 250, 0).game;
+        assert_eq!(game.game_speed, crate::setup::GameSpeed::Online);
+        let post = &game.players[0].governor_roster["victor"];
+        assert_eq!(post.assigned_turn, 117);
+        assert_eq!(
+            game.governor_effect(0, post.city.unwrap(), crate::name!("garrison_strength")),
+            if elapsed == 3 { 5.0 } else { 0.0 }
+        );
+    }
+}
+
+#[test]
 fn firaxis_governors_replace_inferred_titles_roster_and_promotions() {
     let snapshot = Snapshot::from_chunks(&[TilesChunk {
         turn: 92,

@@ -114,7 +114,7 @@ pub(super) fn apply_governor_state(
             }
             continue;
         };
-        let establish_turns = game.standard_duration(spec.establish_turns);
+        let establish_turns = game.governor_establishment_turns(spec);
         let located_city = (observed.x >= 0 && observed.y >= 0)
             .then(|| game.city_at(crate::hex::offset_to_axial(observed.x, observed.y)))
             .flatten();

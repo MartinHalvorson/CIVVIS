@@ -1411,6 +1411,19 @@ impl Game {
         self.game_speed.scale_turns(turns)
     }
 
+    /// Governor travel has its own clock. Online keeps the five-turn
+    /// GOVERNOR_BASE_TURNS_TO_ESTABLISH and Victor (TransitionStrength
+    /// 150) still takes three. In civvis-t11-20261212T012206Z the host
+    /// reports GetTurnsToEstablish() == 3 from t117 through t120 and
+    /// IsEstablished() first turns true at t120. The generic 66% fallback
+    /// would activate him at t119. Keep other speeds and timers intact.
+    pub fn governor_establishment_turns(&self, spec: &crate::rules::GovernorSpec) -> u32 {
+        match (self.game_speed, spec.establish_turns) {
+            (GameSpeed::Online, 3) => 3,
+            (_, turns) => self.standard_duration(turns),
+        }
+    }
+
     /// Distance along the world's own shape: wrapped hex distance on the
     /// cylindrical scripts, steps around the globe on Planet.
     #[inline]
@@ -15038,7 +15051,7 @@ impl Game {
                 && self.players[city.owner].is_minor
                 && !self.players[city.owner].is_barbarian);
         (valid_assignment
-            && self.turn >= state.assigned_turn + self.standard_duration(spec.establish_turns)
+            && self.turn >= state.assigned_turn + self.governor_establishment_turns(spec)
             && self.turn >= state.disabled_until)
             .then_some(city_id)
     }

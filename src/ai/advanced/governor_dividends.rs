@@ -35,7 +35,7 @@ impl AdvancedAi {
                 self.remembered_governor_posts.remove(&key);
                 continue;
             };
-            let establish = g.standard_duration(spec.establish_turns);
+            let establish = g.governor_establishment_turns(spec);
             let fresh = || ObservedGovernorPost {
                 city: city.pos,
                 owner: city.owner,
@@ -163,7 +163,7 @@ impl AdvancedAi {
     /// Clone only the analysis world. No trial orders reach the actual game.
     fn governor_dividend_world(g: &Game, pid: usize, governor: &str, city: Option<u32>) -> Game {
         let mut probe = g.clone();
-        let duration = g.standard_duration(g.rules.governors[governor].establish_turns);
+        let duration = g.governor_establishment_turns(&g.rules.governors[governor]);
         let state = probe.players[pid]
             .governor_roster
             .get_mut(governor)
@@ -204,7 +204,7 @@ impl AdvancedAi {
         let state = g.players[pid].governor_roster.get(governor)?;
         let current = state.city?;
         let settle = g
-            .standard_duration(g.rules.governors[governor].establish_turns)
+            .governor_establishment_turns(&g.rules.governors[governor])
             .max(1);
         let residence = g.standard_duration(20).max(settle);
         if state.disabled_until > g.turn
@@ -394,11 +394,12 @@ impl AdvancedAi {
         // Native Online readback establishes ordinary governors in five turns.
         // Keep the duration-table bound too (Online is also five there).
         // Never budget less than the observed native interval.
-        let duration = g.rules.governors["pingala"].establish_turns;
+        let spec = &g.rules.governors["pingala"];
         let settle = if self.live_governor_assignment_adapter {
-            duration.max(g.standard_duration(duration))
+            spec.establish_turns
+                .max(g.governor_establishment_turns(spec))
         } else {
-            g.standard_duration(duration)
+            g.governor_establishment_turns(spec)
         }
         .max(1);
         let horizon = g
@@ -494,7 +495,7 @@ impl AdvancedAi {
                     .get_mut(governor.as_str())
                     .unwrap()
                     .assigned_turn = g.turn.saturating_sub(
-                    g.standard_duration(g.rules.governors[governor.as_str()].establish_turns),
+                    g.governor_establishment_turns(&g.rules.governors[governor.as_str()]),
                 );
             }
             let after = Self::governor_dividend_reading(&probe, pid, "pingala");

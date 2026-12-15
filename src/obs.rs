@@ -2368,7 +2368,7 @@ fn viewer_governor_json(g: &Game, pid: usize, city: u32, omniscient: bool) -> Va
     let Some(spec) = g.rules.governors.get(id) else {
         return Value::Null;
     };
-    let establishes_turn = state.assigned_turn + g.standard_duration(spec.establish_turns);
+    let establishes_turn = state.assigned_turn + g.governor_establishment_turns(spec);
     let active_turn = establishes_turn.max(state.disabled_until);
     let status = if state.disabled_until > g.turn {
         "disabled"
