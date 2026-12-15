@@ -59,6 +59,11 @@ pub(crate) struct MovementTables {
     promo_amphibious: Vec<f64>,
     promo_move_after_attack: Vec<f64>,
     promo_scale_cliffs: Vec<f64>,
+    /// `effects["adjacent_movement"]` for `spec.class == "support"` units, indexed by `Name::id()`.
+    unit_support_adj_movement: Vec<f64>,
+    any_support_adj_movement: bool,
+    /// Only civs with non-zero `effects["unit_movement"]` or `effects["levied_unit_movement"]`.
+    civ_movement_special: Box<[(Box<str>, f64, f64)]>,
     strictly_positive_moves_and_costs: bool,
     pub(super) min_non_road_step_cost: f64,
     pub(super) min_road_step_cost: f64,
@@ -176,6 +181,8 @@ impl MovementTables {
         let mut unit_clear_terrain_start_movement = Vec::new();
         let mut unit_woods_move_cost = Vec::new();
         let mut unit_hills_move_cost = Vec::new();
+        let mut unit_support_adj_movement = Vec::new();
+        let mut any_support_adj_movement = false;
         let mut class_names: Vec<&str> = Vec::new();
         for (&name, spec) in &rules.units {
             let id = name.id() as usize;
@@ -186,6 +193,7 @@ impl MovementTables {
                 unit_clear_terrain_start_movement.resize(id + 1, 0.0);
                 unit_woods_move_cost.resize(id + 1, 0.0);
                 unit_hills_move_cost.resize(id + 1, 0.0);
+                unit_support_adj_movement.resize(id + 1, 0.0);
             }
             let domain = spec.domain.as_deref();
             let mut flags = 0u8;
@@ -231,13 +239,18 @@ impl MovementTables {
                     spec.effects.get("woods_move_cost").copied().unwrap_or(0.0);
                 unit_hills_move_cost[id] =
                     spec.effects.get("hills_move_cost").copied().unwrap_or(0.0);
-                if spec
+                let adj_mv = spec
                     .effects
                     .get("adjacent_movement")
                     .copied()
-                    .unwrap_or(0.0)
-                    < 0.0
-                {
+                    .unwrap_or(0.0);
+                if spec.class == "support" && adj_mv != 0.0 {
+                    unit_support_adj_movement[id] = adj_mv;
+                    if adj_mv > 0.0 {
+                        any_support_adj_movement = true;
+                    }
+                }
+                if adj_mv < 0.0 {
                     strictly_positive_moves_and_costs = false;
                 }
             }
@@ -281,18 +294,25 @@ impl MovementTables {
             }
         }
 
-        if strictly_positive_moves_and_costs {
-            for civ in rules.civs.values() {
-                if civ.effects.get_name(names.unit_movement).unwrap_or(0.0) < 0.0
-                    || civ
-                        .effects
-                        .get_name(names.levied_unit_movement)
-                        .unwrap_or(0.0)
-                        < 0.0
-                {
-                    strictly_positive_moves_and_costs = false;
-                    break;
-                }
+        let mut civ_movement_special = Vec::new();
+        for (civ_name, civ) in &rules.civs {
+            let um = if civ.effects.is_empty() {
+                0.0
+            } else {
+                civ.effects.get_name(names.unit_movement).unwrap_or(0.0)
+            };
+            let lm = if civ.effects.is_empty() {
+                0.0
+            } else {
+                civ.effects
+                    .get_name(names.levied_unit_movement)
+                    .unwrap_or(0.0)
+            };
+            if um < 0.0 || lm < 0.0 {
+                strictly_positive_moves_and_costs = false;
+            }
+            if um != 0.0 || lm != 0.0 {
+                civ_movement_special.push((civ_name.as_str().into(), um, lm));
             }
         }
         if strictly_positive_moves_and_costs {
@@ -340,6 +360,9 @@ impl MovementTables {
             promo_amphibious,
             promo_move_after_attack,
             promo_scale_cliffs,
+            unit_support_adj_movement,
+            any_support_adj_movement,
+            civ_movement_special: civ_movement_special.into_boxed_slice(),
             strictly_positive_moves_and_costs,
             min_non_road_step_cost,
             min_road_step_cost,
@@ -617,7 +640,8 @@ impl MovementTables {
         out: &mut Vec<u8>,
     ) {
         out.clear();
-        out.reserve(tiles.len().saturating_sub(out.capacity()));
+        out.resize(tiles.len(), 0);
+        let out_slice = out.as_mut_slice();
         let terrain_flags = self.terrain_flags.as_slice();
         let feature_impassable = self.feature_impassable.as_slice();
         let passage_improvement = self.passage_improvement.as_slice();
@@ -626,11 +650,17 @@ impl MovementTables {
         if !class.sea {
             let can_embark = class.embark;
             let ggb = Some(self.golden_gate_bridge);
-            for tile in tiles {
+            for (slot, tile) in out_slice.iter_mut().zip(tiles.iter()) {
                 let tf = terrain_flags
                     .get(tile.terrain.id() as usize)
                     .copied()
                     .unwrap_or(0);
+                if (tf & (MOV_T_UNKNOWN | MOV_T_WATER | MOV_T_PASSABLE)) == MOV_T_PASSABLE
+                    && tile.feature.is_none()
+                {
+                    *slot = 1;
+                    continue;
+                }
                 let ok = if tf & MOV_T_UNKNOWN != 0 {
                     tile.assumed_traversable
                 } else {
@@ -659,16 +689,24 @@ impl MovementTables {
                                 }))
                     }
                 };
-                out.push(ok as u8);
+                *slot = ok as u8;
             }
         } else {
             let district_flags = self.district_flags.as_slice();
             let wonder_naval_passage = self.wonder_naval_passage.as_slice();
-            for (index, tile) in tiles.iter().enumerate() {
+            for (index, (slot, tile)) in out_slice.iter_mut().zip(tiles.iter()).enumerate() {
                 let tf = terrain_flags
                     .get(tile.terrain.id() as usize)
                     .copied()
                     .unwrap_or(0);
+                if (tf & (MOV_T_UNKNOWN | MOV_T_WATER | MOV_T_PASSABLE))
+                    == (MOV_T_WATER | MOV_T_PASSABLE)
+                    && tile.feature.is_none()
+                    && (can_ocean || (tf & MOV_T_OCEAN) == 0)
+                {
+                    *slot = 1;
+                    continue;
+                }
                 let ok = if tf & MOV_T_UNKNOWN != 0 {
                     tile.assumed_traversable || tile.assumed_navigable
                 } else {
@@ -715,7 +753,7 @@ impl MovementTables {
                         }
                     }
                 };
-                out.push(ok as u8);
+                *slot = ok as u8;
             }
         }
     }
@@ -1062,14 +1100,62 @@ impl Game {
         let names = movement_names();
         let uflags = tables.unit_flags(unit.kind);
         let is_religious = (uflags & MOV_U_RELIGIOUS) != 0;
-        let terms = MoveTerms {
-            promotion_movement: MovementTables::promo_sum(&tables.promo_movement, &unit.promotions),
-            civilization_movement: self.civ_effect(unit.owner, names.unit_movement)
-                + if unit.levied_from.is_some() {
-                    self.civ_effect(unit.owner, names.levied_unit_movement)
+        let owner_player = &self.players[unit.owner];
+        let civilization_movement = if !owner_player.is_minor && !owner_player.is_barbarian {
+            let civ_str = owner_player.civ.as_str();
+            if let Some(&(_, um, lm)) = tables
+                .civ_movement_special
+                .iter()
+                .find(|(name, _, _)| name.as_ref() == civ_str)
+            {
+                if self.uses_civ6_content(unit.owner) {
+                    um + if unit.levied_from.is_some() { lm } else { 0.0 }
                 } else {
                     0.0
-                },
+                }
+            } else {
+                0.0
+            }
+        } else {
+            0.0
+        };
+        let adjacent_movement = if !tables.any_support_adj_movement {
+            0.0
+        } else {
+            let mask = self.units.support_owners_mask(&self.rules);
+            let bit = if unit.owner < 63 {
+                1u64 << unit.owner
+            } else {
+                1u64 << 63
+            };
+            if mask & bit == 0 {
+                0.0
+            } else if let Some(origin) = self.map.tiles.index_of(unit.pos) {
+                let mut best = 0.0f64;
+                let adj_tbl = tables.unit_support_adj_movement.as_slice();
+                let mut check_slot = |slot: usize| {
+                    for &other in self.occ.get_index(slot) {
+                        let u = &self.units[&other];
+                        if u.owner == unit.owner {
+                            let val = adj_tbl.get(u.kind.id() as usize).copied().unwrap_or(0.0);
+                            if val > best {
+                                best = val;
+                            }
+                        }
+                    }
+                };
+                check_slot(origin);
+                for &neighbor in self.map.neighbor_indices(origin).as_slice() {
+                    check_slot(neighbor as usize);
+                }
+                best
+            } else {
+                self.adjacent_support_effect(unit, "adjacent_movement")
+            }
+        };
+        let terms = MoveTerms {
+            promotion_movement: MovementTables::promo_sum(&tables.promo_movement, &unit.promotions),
+            civilization_movement,
             guru_adjacent: is_religious
                 && self.cities.player_has_any_wonder(unit.owner)
                 && self.map.tiles.index_of(unit.pos).is_some_and(|origin| {
@@ -1090,12 +1176,12 @@ impl Game {
                             .any(|&neighbor| has_guru(neighbor as usize))
                 }),
             monumentality_builder: unit.kind == names.builder
-                && !self.players[unit.owner].dedications.is_empty()
+                && !owner_player.dedications.is_empty()
                 && self.dedication_active(unit.owner, "monumentality"),
             exodus_religious: is_religious
-                && !self.players[unit.owner].dedications.is_empty()
+                && !owner_player.dedications.is_empty()
                 && self.dedication_active(unit.owner, "exodus_of_the_evangelists"),
-            adjacent_movement: self.adjacent_support_effect(unit, "adjacent_movement"),
+            adjacent_movement,
         };
         if let Some(memo) = self.query_memo.movement.borrow_mut().as_mut() {
             memo.entry(unit.id).or_default().moves = Some(terms);
