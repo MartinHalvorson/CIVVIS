@@ -342,7 +342,7 @@ impl Game {
             return None;
         }
         if range == 0 {
-            let to_tile = self.map.get(to)?;
+            self.map.get(to)?;
             if !self.unit_can_traverse(uid, to) {
                 return None;
             }
@@ -358,10 +358,6 @@ impl Game {
                     .as_slice()
                     .contains(&(ti as u32))
                     && self.can_enter_neighbor(uid, start, to)
-                    && (to_tile.owner_city.is_none()
-                        || self
-                            .territory_owner_at(to)
-                            .is_none_or(|owner| self.unit_territory_access(unit)[owner]))
                 {
                     return Some((to, 1));
                 }
@@ -1167,27 +1163,30 @@ impl Game {
     pub fn route_preview(&self, uid: u32, to: Pos) -> Option<Vec<(Pos, u32)>> {
         let unit = self.units.get(&uid)?;
         let start = unit.pos;
-        self.route_step(uid, to, 0)?;
-        let territory_access = self.unit_territory_access(unit);
-        let access_key = self.route_access_key(unit, territory_access.as_slice());
-        let path: Vec<Pos> = self
-            .routing
-            .borrow()
-            .paths
-            .iter()
-            .find(|route| {
-                route.unit == uid
-                    && route.target == to
-                    && route.range == 0
-                    && route.access_key == access_key
-            })
-            .and_then(|route| {
-                route
-                    .path
-                    .iter()
-                    .position(|position| *position == start)
-                    .map(|index| route.path[index + 1..].to_vec())
-            })?;
+        let step = self.route_step(uid, to, 0)?;
+        let path: Vec<Pos> = if step == to {
+            vec![to]
+        } else {
+            let territory_access = self.unit_territory_access(unit);
+            let access_key = self.route_access_key(unit, territory_access.as_slice());
+            self.routing
+                .borrow()
+                .paths
+                .iter()
+                .find(|route| {
+                    route.unit == uid
+                        && route.target == to
+                        && route.range == 0
+                        && route.access_key == access_key
+                })
+                .and_then(|route| {
+                    route
+                        .path
+                        .iter()
+                        .position(|position| *position == start)
+                        .map(|index| route.path[index + 1..].to_vec())
+                })?
+        };
         let full = self.unit_max_moves(uid);
         let mut left = unit.moves_left;
         let mut turn = 0u32;
