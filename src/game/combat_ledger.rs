@@ -250,6 +250,9 @@ impl Game {
     /// Tally one unit of `owner` and `kind` that `killer` removed or took.
     /// A blow on one's own unit, and a religious unit, count nowhere.
     pub(crate) fn tally_combat_removal(&mut self, killer: usize, owner: usize, kind: Name) {
+        if self.visibility_suppressed || self.planning_role != PlanningRole::Off {
+            return;
+        }
         if killer == owner || killer >= self.players.len() || owner >= self.players.len() {
             return;
         }
@@ -301,6 +304,9 @@ impl Game {
     /// Book one unit-on-unit blow on both seats. Reads the ruleset and the
     /// blow it is handed, and writes only the two ledgers.
     pub(crate) fn tally_edge_blow(&mut self, blow: EdgeBlow<'_>) {
+        if self.visibility_suppressed || self.planning_role != PlanningRole::Off {
+            return;
+        }
         let (striker, target) = (blow.attacker.owner, blow.defender.owner);
         if striker == target {
             return;

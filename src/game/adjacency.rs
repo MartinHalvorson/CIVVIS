@@ -100,28 +100,39 @@ impl AdjacencyNames {
 /// plot during settlement scanning and single-district adjacency queries.
 #[derive(Clone, Copy, Default)]
 pub(in crate::game) struct NeighborAdjacencySummary {
-    pub(in crate::game) mountains: usize,
-    pub(in crate::game) forests: usize,
-    pub(in crate::game) jungles: usize,
-    pub(in crate::game) reefs: usize,
-    pub(in crate::game) gbrs: usize,
-    pub(in crate::game) geothermals: usize,
-    pub(in crate::game) pamukkales: usize,
-    pub(in crate::game) wonders: usize,
-    pub(in crate::game) resources: usize,
+    pub(in crate::game) mountains: u8,
+    pub(in crate::game) forests: u8,
+    pub(in crate::game) jungles: u8,
+    pub(in crate::game) reefs: u8,
+    pub(in crate::game) gbrs: u8,
+    pub(in crate::game) geothermals: u8,
+    pub(in crate::game) pamukkales: u8,
+    pub(in crate::game) wonders: u8,
+    pub(in crate::game) resources: u8,
+    pub(in crate::game) natural_wonders: u8,
+    pub(in crate::game) sea_resources: u8,
+    pub(in crate::game) strategic_resources: u8,
+    pub(in crate::game) luxury_resources: u8,
+    pub(in crate::game) has_cached_counts: bool,
     pub(in crate::game) has_possible_natural_wonder: bool,
-    pub(in crate::game) has_improvement: bool,
     pub(in crate::game) has_district_or_foundation: bool,
     pub(in crate::game) has_owner_city: bool,
+    pub(in crate::game) improvement_mask: u64,
+    pub(in crate::game) family_mask: u64,
 }
 
 impl NeighborAdjacencySummary {
     #[inline]
-    pub(in crate::game) fn from_neighbors(
+    pub(in crate::game) fn from_neighbors_cached(
         neighbors: &[Option<&crate::world::Tile>; 6],
         names: &AdjacencyNames,
+        cache: Option<&CachedDistrictAdj>,
+        include_foundations: bool,
     ) -> Self {
-        let mut s = Self::default();
+        let mut s = Self {
+            has_cached_counts: cache.is_some(),
+            ..Self::default()
+        };
         for t in neighbors.iter().flatten() {
             if t.terrain == names.mountain {
                 s.mountains += 1;
@@ -137,30 +148,69 @@ impl NeighborAdjacencySummary {
                     s.reefs += 1;
                     s.gbrs += 1;
                     s.has_possible_natural_wonder = true;
+                    if let Some(c) = cache {
+                        if c.is_natural_wonder(feature) {
+                            s.natural_wonders += 1;
+                        }
+                    }
                 } else if feature == names.geothermal_fissure {
                     s.geothermals += 1;
                 } else if feature == names.pamukkale {
                     s.pamukkales += 1;
                     s.has_possible_natural_wonder = true;
+                    if let Some(c) = cache {
+                        if c.is_natural_wonder(feature) {
+                            s.natural_wonders += 1;
+                        }
+                    }
                 } else if feature != names.marsh
                     && feature != names.floodplains
                     && feature != names.ice
                     && feature != names.oasis
                 {
                     s.has_possible_natural_wonder = true;
+                    if let Some(c) = cache {
+                        if c.is_natural_wonder(feature) {
+                            s.natural_wonders += 1;
+                        }
+                    }
                 }
             }
             if t.wonder.is_some() {
                 s.wonders += 1;
             }
-            if t.resource.is_some() {
+            if let Some(resource) = t.resource {
                 s.resources += 1;
+                if let Some(c) = cache {
+                    if c.is_water_terrain(t.terrain) {
+                        s.sea_resources += 1;
+                    }
+                    match c.resource_tag(resource) {
+                        CachedDistrictAdj::RES_STRATEGIC => s.strategic_resources += 1,
+                        CachedDistrictAdj::RES_LUXURY => s.luxury_resources += 1,
+                        _ => {}
+                    }
+                }
             }
-            if t.improvement.is_some() {
-                s.has_improvement = true;
+            if let Some(imp) = t.improvement {
+                s.improvement_mask |= 1u64 << (imp.id() & 63);
             }
             if t.district.is_some() || t.district_foundation.is_some() {
                 s.has_district_or_foundation = true;
+                if let Some(c) = cache {
+                    if !t.pillaged {
+                        if let Some(district) = t.district {
+                            let fam = c.family(district);
+                            s.family_mask |= 1u64 << (fam.id() & 63);
+                        }
+                    }
+                    if include_foundations {
+                        if let Some(foundation) = t.district_foundation.as_ref() {
+                            let fam = c.family(foundation.district);
+                            s.family_mask |= 1u64 << (fam.id() & 63);
+                        }
+                    }
+                }
             }
             if t.owner_city.is_some() {
                 s.has_owner_city = true;
@@ -578,6 +628,7 @@ impl Game {
         let use_slots = !plots.slots.is_empty();
         let tiles = self.map.tiles.values().as_slice();
         let center_idx = self.map.tiles.index_of(center).map(|idx| idx as u32);
+        let center_nbrs = center_idx.map(|ci| self.map.neighbor_indices(ci as usize));
         let plain_center = center_idx.is_some_and(|ci| {
             let ci = ci as usize;
             let ct = &tiles[ci];
@@ -590,12 +641,12 @@ impl Game {
                 let Some(tile_idx) = self.map.tiles.index_of(pos) else {
                     continue;
                 };
-                let neighbor_indices = self.map.neighbor_indices(tile_idx);
-                let adjacent_center = match center_idx {
-                    Some(ci) => neighbor_indices.as_slice().contains(&ci),
+                let adjacent_center = match &center_nbrs {
+                    Some(cn) => cn.as_slice().contains(&(tile_idx as u32)),
                     None => self.nbrs(pos).contains(&center),
                 };
                 if adjacent_center && !plain_center {
+                    let neighbor_indices = self.map.neighbor_indices(tile_idx);
                     self.settlement_plot_adjacencies_indexed(
                         pid,
                         vietnam,
@@ -628,6 +679,7 @@ impl Game {
                     if entry.0 != PLOT_UNSET {
                         entry
                     } else {
+                        let neighbor_indices = self.map.neighbor_indices(tile_idx);
                         let start = plots.entries.len() as u32;
                         self.settlement_plot_adjacencies_indexed(
                             pid,
@@ -643,7 +695,10 @@ impl Game {
                             &assume,
                             adj_cache,
                             &mut |index, yields| {
-                                plots.entries.push((index, yields.total(), yields))
+                                let total = yields.total();
+                                if total > 0.0 {
+                                    plots.entries.push((index, total, yields));
+                                }
                             },
                         );
                         let len = plots.entries.len() as u32 - start;
@@ -659,6 +714,7 @@ impl Game {
                 {
                     (start, len)
                 } else {
+                    let neighbor_indices = self.map.neighbor_indices(tile_idx);
                     let start = plots.entries.len() as u32;
                     self.settlement_plot_adjacencies_indexed(
                         pid,
@@ -673,7 +729,12 @@ impl Game {
                         &plots.multi_yields,
                         &assume,
                         adj_cache,
-                        &mut |index, yields| plots.entries.push((index, yields.total(), yields)),
+                        &mut |index, yields| {
+                            let total = yields.total();
+                            if total > 0.0 {
+                                plots.entries.push((index, total, yields));
+                            }
+                        },
                     );
                     let len = plots.entries.len() as u32 - start;
                     first_tbl.push((tile_idx, start, len));
@@ -790,7 +851,12 @@ impl Game {
                 self.neighbor_districts_indexed(pid, gaul, nslice, tiles, assume)
             });
             let summary = neighbor_summary.get_or_insert_with(|| {
-                NeighborAdjacencySummary::from_neighbors(&neighbor_tiles, names)
+                NeighborAdjacencySummary::from_neighbors_cached(
+                    &neighbor_tiles,
+                    names,
+                    adj_cache,
+                    assume.foundations,
+                )
             });
             let start = entry.adj_start as usize;
             let end = start + entry.adj_len as usize;

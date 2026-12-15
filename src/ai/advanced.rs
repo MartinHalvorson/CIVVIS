@@ -75,6 +75,10 @@ mod diplomacy;
 /// `diplomacy-lane-outlasts-the-denial`: see
 /// `advanced/diplomacy_lane_outlasts_the_denial.rs`.
 mod diplomacy_lane_outlasts_the_denial;
+/// `diplomat-budgets-the-congress`: World Congress Favor budgeting and
+/// `world_leader` priority for Diplomatic seats. See
+/// `advanced/diplomat_budgets_the_congress.rs`.
+mod diplomat_budgets_the_congress;
 /// `diplomatic-lead-takes-the-lane`: see
 /// `advanced/diplomatic_lead_takes_the_lane.rs`.
 mod diplomatic_lead_takes_the_lane;
@@ -6105,6 +6109,12 @@ pub struct AdvancedAi {
     /// `advanced/besieged_capital_holds_the_chest.rs`. Opt-in.
     besieged_capital_holds_the_chest: bool,
     // ---- append: c-d ------------------------------------------------
+    /// Opt-in gene `diplomat-budgets-the-congress`: evaluates `world_leader`
+    /// first, uses the 1-vote `B:self` gambit when outvoted as DVP leader,
+    /// vetoes rival match points, and splits remaining Favor evenly across
+    /// the session's other resolutions. See
+    /// `advanced/diplomat_budgets_the_congress.rs`. Off by default.
+    diplomat_budgets_the_congress: bool,
     /// `city-rings-hold-the-one-blow`: at war with a major, the heal rotation
     /// leaves a healthy land soldier within two of any city of ours on its
     /// post. See `advanced/city_rings_hold_the_one_blow.rs`. Off by default.
