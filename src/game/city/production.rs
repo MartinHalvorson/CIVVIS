@@ -875,22 +875,11 @@ impl Game {
         {
             return None;
         }
-        if currency == "gold" {
-            return self.building_gold_purchase_cost(pid, cid, building);
+        match currency {
+            "gold" => self.building_gold_purchase_cost(pid, cid, building),
+            "faith" => self.building_faith_purchase_cost(pid, cid, building),
+            _ => None,
         }
-        let spec = self.rules.buildings.get(building)?;
-        if currency != "faith" {
-            return None;
-        }
-        // ★ The host's own answer first — see `building_gold_purchase_cost`.
-        let asked = Item::Building {
-            building: Name::new(building),
-        };
-        if let Some(host) = self.host_purchase_price(cid, &asked, "faith") {
-            return host.filter(|_| !self.purchase_is_blocked(cid, &asked));
-        }
-        let discount = self.city_district_effect(city, "gold_faith_purchase_discount_pct");
-        Some(spec.cost * 2.0 * (1.0 - discount / 100.0).max(0.0))
     }
 
     /// City-sensitive production cost. Flood Barriers scale with the number
