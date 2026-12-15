@@ -11153,16 +11153,13 @@ function traceYieldPlate(signs, dx, dy) {
 }
 
 function drawYieldPlate(signs, dx, dy) {
-  const r = Math.max(...signs.map(sign => sign.r));
-  cx.save();
-  cx.beginPath();
-  traceYieldPlate(signs, dx, dy);
-  cx.shadowColor = YIELD_PLATE_SHADOW;
-  cx.shadowBlur = Math.max(1.1, r * .3);
-  cx.shadowOffsetY = Math.max(.35, r * .12);
-  cx.fillStyle = YIELD_PLATE_FILL;
-  cx.fill();
-  cx.shadowBlur = 0; cx.shadowOffsetY = 0;
+  let r = 0;
+  for (let i = 0; i < signs.length; i++) if (signs[i].r > r) r = signs[i].r;
+  const lean = typeof leanEffects === "function" && leanEffects();
+  cx.save(); cx.beginPath(); traceYieldPlate(signs, dx, dy);
+  if (!lean) { cx.shadowColor = YIELD_PLATE_SHADOW; cx.shadowBlur = Math.max(1.1, r * .3); cx.shadowOffsetY = Math.max(.35, r * .12); }
+  cx.fillStyle = YIELD_PLATE_FILL; cx.fill();
+  if (!lean) { cx.shadowBlur = 0; cx.shadowOffsetY = 0; }
   cx.restore();
 }
 
@@ -13700,6 +13697,7 @@ function faithColor(name) {
 // main thing a player reads on a map: until it was shared, the default globe
 // worlds showed a bare name and everything else lived behind a click.
 let cityPlateBoxes = [];
+const CITY_NAMEPLATE_WIDTHS = new Map();
 function cityPlateAt(sx, sy) {
   return cityPlateBoxes.findLast(box => sx >= box.x && sx <= box.x + box.width &&
     sy >= box.y && sy <= box.y + box.height) || null;
@@ -13718,9 +13716,14 @@ function drawCityNameplate(c, x, y, S) {
   const governor = cityGovernor(c);
   const bannerHeight = minorPlate ? 16 : 21;
   const popWidth = minorPlate ? 14 : 19;
-  cx.font = `${minorPlate ? 700 : 800} ${minorPlate ? 10 : 12}px Georgia, serif`;
-  const tw = Math.max(cx.measureText(name).width + (minorPlate ? 27 : 38),
-                      minorPlate ? 48 : 62);
+  const nameFont = `${minorPlate ? 700 : 800} ${minorPlate ? 10 : 12}px Georgia, serif`, widthKey = (minorPlate ? "1|" : "0|") + name;
+  let nameWidth = CITY_NAMEPLATE_WIDTHS.get(widthKey);
+  if (nameWidth === undefined) {
+    cx.font = nameFont; nameWidth = cx.measureText(name).width;
+    if (CITY_NAMEPLATE_WIDTHS.size > 512) CITY_NAMEPLATE_WIDTHS.clear();
+    CITY_NAMEPLATE_WIDTHS.set(widthKey, nameWidth);
+  }
+  const tw = Math.max(nameWidth + (minorPlate ? 27 : 38), minorPlate ? 48 : 62);
   const bx = x - tw / 2, by = y - S - (minorPlate ? 3 : 8);
   // The plate sits above the city's own tile, so a click on it would land on
   // the neighbour. Keep its box in page pixels for the map click to find.
@@ -13730,11 +13733,12 @@ function drawCityNameplate(c, x, y, S) {
     y: (toPage.b * bx + toPage.d * by + toPage.f) / DPR,
     width: tw * toPage.a / DPR, height: bannerHeight * toPage.d / DPR});
   cx.fillStyle = shade(bannerColor, minorPlate ? .43 : .31);
-  if (!minorPlate) { cx.shadowColor = bannerColor; cx.shadowBlur = 7; }
+  const plateBlur = !minorPlate && !(typeof leanEffects === "function" && leanEffects());
+  if (plateBlur) { cx.shadowColor = bannerColor; cx.shadowBlur = 7; }
   cx.beginPath(); cx.roundRect(bx, by, tw, bannerHeight, bannerHeight / 2); cx.fill();
   cx.strokeStyle = minorPlate ? bannerColor : pcol2(c.owner);
   cx.lineWidth = minorPlate ? 1 : 2.5; cx.stroke();
-  cx.shadowBlur = 0;
+  if (plateBlur) cx.shadowBlur = 0;
   if (!minorPlate) {
     cx.strokeStyle = bannerColor; cx.lineWidth = 1;
     cx.beginPath();
@@ -13749,7 +13753,7 @@ function drawCityNameplate(c, x, y, S) {
   cx.font = `700 ${minorPlate ? 10 : 12}px Georgia, serif`;
   cx.fillText(c.pop, bx + 2 + popWidth / 2, by + bannerHeight / 2 + .5);
   cx.fillStyle = cityNameInk(c.owner, minorPlate ? "#d8ddd9" : "#fff3cf");
-  cx.font = `${minorPlate ? 700 : 800} ${minorPlate ? 10 : 12}px Georgia, serif`;
+  cx.font = nameFont;
   cx.textAlign = "left";
   cx.fillText(name, bx + popWidth + 7, by + bannerHeight / 2 + .5);
   cx.textAlign = "center";
@@ -14329,32 +14333,33 @@ function unitStackIdOrder(left, right) {
   if (Number.isFinite(a) && Number.isFinite(b) && a !== b) return a - b;
   return String(left.id).localeCompare(String(right.id));
 }
+const UNIT_STACK_BASE_SLOTS = new WeakMap(), EMPTY_UNIT_STACK_SLOTS = new Map();
 function strategicUnitStackSlots(units, now = null) {
-  const stacks = new Map(), slots = new Map();
-  for (const unit of units) {
-    const tile = key(unit.pos);
-    if (!stacks.has(tile)) stacks.set(tile, []);
-    stacks.get(tile).push(unit);
+  if (!units || !units.length) return EMPTY_UNIT_STACK_SLOTS;
+  let base = UNIT_STACK_BASE_SLOTS.get(units);
+  if (!base) {
+    const stacks = new Map(); base = new Map();
+    for (const unit of units) {
+      const tile = key(unit.pos); let list = stacks.get(tile);
+      if (!list) stacks.set(tile, list = []); list.push(unit);
+    }
+    for (const stack of stacks.values()) {
+      if (stack.length < 2) continue;
+      stack.sort(unitStackIdOrder);
+      const layout = unitStackSlots(stack.length);
+      for (let i = 0; i < stack.length; i++) base.set(stack[i].id, layout[i]);
+    }
+    UNIT_STACK_BASE_SLOTS.set(units, base);
   }
-  for (const stack of stacks.values()) {
-    if (stack.length < 2) continue;
-    stack.sort(unitStackIdOrder);
-    const layout = unitStackSlots(stack.length);
-    stack.forEach((unit, index) => slots.set(unit.id, layout[index]));
-  }
-  // Interpolate in units of the flag radius, so a zoom or tilt during the
-  // walk keeps the same spacing on both the flat map and the globe.
-  if (now != null) for (const [id, move] of anim.slotMoves) {
+  if (now == null || !anim.slotMoves.size) return base;
+  const slots = new Map(base);
+  for (const [id, move] of anim.slotMoves) {
     const e = (now - move.t0) / move.dur;
     if (e >= 1) { anim.slotMoves.delete(id); continue; }
     const from = move.from, to = slots.get(id) || UNIT_STACK_SINGLE_SLOT;
     if (from === to) continue;
     const t = easeIO(Math.max(0, e));
-    slots.set(id, {
-      x:from.x + (to.x - from.x) * t,
-      y:from.y + (to.y - from.y) * t,
-      r:from.r + (to.r - from.r) * t,
-    });
+    slots.set(id, {x:from.x + (to.x - from.x) * t, y:from.y + (to.y - from.y) * t, r:from.r + (to.r - from.r) * t});
   }
   return slots;
 }
@@ -25526,11 +25531,17 @@ function drawPlanetMap() {
         inkOnly || gpuMap ? tile => planetCellGeometry(tile, camera, scale, centerX, centerY, cellBehind) : null,
         inkOnly || gpuMap ? cell => planetCellCenter(cell, camera, scale, centerX, centerY, cellBehind) : null)
     : new Map();
+  const cullScreen = !camera.chart && planetGroundProjection() >= .999999;
   for (const city of state.cities) {
     const cityState = ownerIsCityState(city.owner);
     const needsPlate = scale >= (cityState ? PLANET_CITY_STATE_PLATE_SCALE : PLANET_CITY_PLATE_SCALE);
-    const cell = !needsPlate && cellByKey.center ? cellByKey.center(key(city.pos)) : cellByKey.get(key(city.pos));
-    if (!cell || cell.center.z < (onSheet ?? .02)) continue;
+    const tileKey = key(city.pos);
+    const hit = cellByKey.center ? cellByKey.center(tileKey) : cellByKey.get(tileKey);
+    if (!hit || hit.center.z < (onSheet ?? .02)) continue;
+    if (cullScreen && (hit.center.x < -200 || hit.center.x > MAPW + 200 ||
+        hit.center.y < -120 || hit.center.y > MAPH + 120)) continue;
+    const cell = needsPlate && !hit.points ? cellByKey.get(tileKey) : hit;
+    if (!cell) continue;
     if (cityState) {
       cx.save();
       cx.globalAlpha = empireLens ? MAP_CIV_HIERARCHY.empireCityStateMarker
@@ -25590,11 +25601,17 @@ function drawPlanetMap() {
   // The stack and its walker use the same clock as the flat map.
   const showEffects = planetEffectsShown();
   const planetUnitStacks = strategicUnitStackSlots(visibleUnits, showEffects ? now : null);
+  const unitPad = Math.max(120, radius * (PLANET?.reach || .05) * 2.5);
   for (const unit of visibleUnits) {
-    const cell = cellByKey.get(key(unit.pos));
-    if (!cell || cell.center.z < (onSheet ?? .025)) continue;
-    const outline = sel?.id === unit.id ? 2.3 : 1.2;
+    const tileKey = key(unit.pos);
+    const hit = cellByKey.center ? cellByKey.center(tileKey) : cellByKey.get(tileKey);
+    if (!hit || hit.center.z < (onSheet ?? .025)) continue;
     const walking = showEffects ? planetUnitWalk(unit, cellByKey, onSheet, now) : null;
+    const wx = walking?.x ?? hit.center.x, wy = walking?.y ?? hit.center.y;
+    if (cullScreen && (wx < -unitPad || wx > MAPW + unitPad || wy < -unitPad || wy > MAPH + unitPad)) continue;
+    const cell = hit.points ? hit : cellByKey.get(tileKey);
+    if (!cell) continue;
+    const outline = sel?.id === unit.id ? 2.3 : 1.2;
     const inradius = planetCellInradius(cell);
     let stack = strategicUnitStackPlacement(
       planetUnitStacks, unit, inradius, outline);

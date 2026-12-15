@@ -208,6 +208,16 @@ green; something simply asserts a fact that nothing verifies.
 
 - Keep tasks small and single-purpose. Split independent work into independent
   branches and PRs.
+- Before you push Rust, run `python3 tools/harness_share.py --changed`: the
+  tests in the files your branch changed and the small test modules beside
+  them. More than half of the gate's unit-test failures are a test in a file
+  the pull request itself changed, which nobody had run. While you work,
+  `python3 tools/harness_share.py --only <files or directories>` runs the
+  tests you name. Either builds those tests and no others: one to three
+  minutes from nothing and 4 to 6 GB, then under a minute after an edit,
+  where the whole harness is about ten minutes and one compiler
+  process of 10.6 GB (`docs/VERSION_CONTROL.md`, "Before marking the PR
+  ready"). A machine that cannot hold the whole build can hold this one.
 - Before a PR becomes ready, run the validation required by `CONTRIBUTING.md`
   and record the results in the PR. Bringing the branch up to the latest
   `origin/main` is `ship`'s step, not yours: it merges `main` and starts the

@@ -456,6 +456,27 @@ fn with_rules_terrain_flags<R>(rules: &Rules, f: impl FnOnce(&[u8], &[bool]) -> 
 /// Walk past each earlier coordinate once. The border pass can ask about an
 /// earlier position again, so a backwards query uses the original lookup
 /// and leaves the forward walk in place.
+fn tile_memory_reader_from_memory<'a>(
+    memory: &'a TileMemory,
+) -> impl FnMut(&Pos) -> Option<&'a RememberedTile> {
+    let mut entries = memory.iter();
+    let mut next = entries.next();
+    let mut last = None;
+    move |pos| {
+        if last.is_some_and(|previous| *pos < previous) {
+            return memory.get(pos);
+        }
+        last = Some(*pos);
+        while let Some((key, value)) = next {
+            if key >= pos {
+                return (key == pos).then_some(value);
+            }
+            next = entries.next();
+        }
+        None
+    }
+}
+
 fn tile_memory_reader<'a, T>(memory: &'a BTreeMap<Pos, T>) -> impl FnMut(&Pos) -> Option<&'a T> {
     let mut entries = memory.iter();
     let mut next = entries.next();
@@ -566,7 +587,7 @@ impl Game {
                 }
                 tiles
             });
-        let mut personal = tile_memory_reader(&self.players[pid].remembered_tiles);
+        let mut personal = tile_memory_reader_from_memory(&self.players[pid].remembered_tiles);
         let mut shared = merged.as_ref().map(tile_memory_reader);
         let mut known = |pos: &Pos| -> Option<&RememberedTile> {
             match &mut shared {
@@ -578,8 +599,9 @@ impl Game {
         let mut locked_stack = [crate::name!("unknown"); 16];
         let mut locked_len = 0usize;
         let mut locked_overflow: Vec<Name> = Vec::new();
+        let tech_civic_bits = self.player_tech_civic_bits(pid);
         for &(name, tech, civic) in &tf_table.gated_resources {
-            if !self.unlocked(pid, &tech, &civic) {
+            if !self.unlocked_with_bits(pid, tech_civic_bits, &tech, &civic) {
                 if locked_len < locked_stack.len() {
                     locked_stack[locked_len] = name;
                     locked_len += 1;
@@ -646,8 +668,9 @@ impl Game {
                     .map(Name::new),
             );
         }
-        // Redacting a copy preserves its tile order. Read the corresponding
-        // sight bit directly, including when a hand-built grid has holes.
+        // Redacting into a fresh tile buffer preserves tile order without
+        // first memmoving the entire shared `Arc<Vec<Tile>>` via `make_mut`
+        // only to overwrite every non-visible tile.
         let mut tile_wonders: Vec<Name> = Vec::new();
         let (mut unknown_indices, mut known_indices, mut owned_tiles) =
             VIEW_INDEX_SCRATCH.with(|s| std::mem::take(&mut *s.borrow_mut()));
@@ -655,12 +678,15 @@ impl Game {
         known_indices.clear();
         owned_tiles.clear();
         let unknown_terrain = crate::name!("unknown");
-        for (index, tile) in view.map.tiles.values_mut().enumerate() {
-            if let Some(wonder) = tile.wonder {
+        let src_tiles = self.map.tiles.values().as_slice();
+        let mut new_tiles = Vec::with_capacity(src_tiles.len());
+        for (index, src) in src_tiles.iter().enumerate() {
+            if let Some(wonder) = src.wonder {
                 tile_wonders.push(wonder);
             }
-            let pos = tile.pos;
+            let pos = src.pos;
             if visible.sees_index(index, pos) {
+                let mut tile = *src;
                 // Strategic resources below our discovery technology must not
                 // become visible merely because the model knows their type.
                 if any_hidden_res && tile.resource.is_some_and(resource_hidden) {
@@ -670,8 +696,9 @@ impl Game {
                     owned_tiles.push((index, true, None));
                 }
                 known_indices.push(index);
+                new_tiles.push(tile);
             } else if let Some(known) = known(&pos) {
-                *tile = known.tile;
+                let mut tile = known.tile;
                 if any_hidden_res && tile.resource.is_some_and(resource_hidden) {
                     tile.resource = None;
                 }
@@ -679,13 +706,16 @@ impl Game {
                     owned_tiles.push((index, false, known.owner));
                 }
                 known_indices.push(index);
+                new_tiles.push(tile);
             } else {
-                *tile = Tile::new(pos);
+                let mut tile = Tile::new(pos);
                 tile.terrain = unknown_terrain;
                 unknown_indices.push(index);
+                new_tiles.push(tile);
                 // A probe is an assumption, never knowledge of hidden terrain.
             }
         }
+        view.map.tiles.replace_tiles_in_order(new_tiles);
         {
             let mut kept_units: crate::idmap::IdMap<Arc<Unit>> = crate::idmap::IdMap::new();
             for (&id, unit_arc) in self.units.0.iter() {
@@ -800,11 +830,9 @@ impl Game {
         let mut unseen_major_borders: Vec<Pos> = Vec::new();
         let mut closed_borders: Vec<Pos> = Vec::new();
         if !owned_tiles.is_empty() {
-            let mut tiles_iter = view.map.tiles.values_mut();
-            let mut cursor = 0usize;
+            let tiles = view.map.tiles.tiles_mut_slice();
             for &(tile_idx, is_seen, remembered_owner) in &owned_tiles {
-                let tile = tiles_iter.nth(tile_idx - cursor).unwrap();
-                cursor = tile_idx + 1;
+                let tile = &mut tiles[tile_idx];
                 let Some(cid) = tile.owner_city else {
                     continue;
                 };
@@ -1035,20 +1063,17 @@ impl Game {
         for city in view.cities.values() {
             view.city_by_pos.insert(&view.map.tiles, city.pos, city.id);
         }
-        // Unrevealed resources are hidden even on remembered terrain. Check
-        // read-only first so we do not detach `view.players[pid]` and deep-clone
-        // its entire `remembered_tiles` BTreeMap when nothing needs redaction.
+        // Unrevealed resources are hidden even on remembered terrain. Scan only
+        // remembered resource tiles read-only first, and redact into a sparse
+        // overlay without deep-cloning the underlying BTreeMap.
         if any_hidden_res
             && self.players[pid]
                 .remembered_tiles
-                .values()
-                .any(|tile| tile.tile.resource.is_some_and(resource_hidden))
+                .has_hidden_resource(resource_hidden)
         {
-            for tile in view.players[pid].remembered_tiles.values_mut() {
-                if tile.tile.resource.is_some_and(resource_hidden) {
-                    tile.tile.resource = None;
-                }
-            }
+            view.players[pid]
+                .remembered_tiles
+                .redact_resources(resource_hidden);
         }
         view.grow_decision_view_frontier(6, &known_indices, &unknown_indices);
         VIEW_INDEX_SCRATCH.with(|s| {
@@ -2028,6 +2053,83 @@ impl Game {
         (science, culture)
     }
 
+    pub(super) fn begin_turn_rate_audit_enabled() -> bool {
+        public_rate_audit_enabled()
+    }
+
+    pub(super) fn cached_owner_city_science_culture_sums(&self, other: usize) -> (f64, f64) {
+        if self.cities.with_ids_for_owner(other, <[u32]>::is_empty) {
+            return (0.0, 0.0);
+        }
+        let has_entry = self.can_use_public_city_rates_cache()
+            && self
+                .query_memo
+                .public_city_rates
+                .borrow()
+                .entries
+                .get(other)
+                .is_some_and(Option::is_some);
+        if has_entry {
+            let fallout_active = self.sync_public_city_rates_tiles();
+            let gs = self.public_city_rates_global_stamp(fallout_active);
+            let mut ctx = VIEW_RATES_CTX.with(|cell| std::mem::take(&mut *cell.borrow_mut()));
+            ctx.populate(self, gs);
+            let (stamps, is_hit) = self.resolve_owner_rates_stamp(other, &ctx);
+            VIEW_RATES_CTX.with(|cell| {
+                *cell.borrow_mut() = ctx;
+            });
+            if is_hit {
+                let hit = {
+                    let cache = self.query_memo.public_city_rates.borrow();
+                    cache
+                        .entries
+                        .get(other)
+                        .and_then(Option::as_ref)
+                        .filter(|entry| entry.stamps.stamp == stamps.stamp)
+                        .map(|entry| {
+                            let (mut sci, mut cul) = (0.0, 0.0);
+                            for &(_, y) in &entry.city_yields {
+                                sci += y.science;
+                                cul += y.culture;
+                            }
+                            (sci, cul)
+                        })
+                };
+                if let Some(sums) = hit {
+                    if public_rate_audit_enabled() {
+                        let fresh = self.cities.with_ids_for_owner(other, |cids| {
+                            let (mut sci, mut cul) = (0.0, 0.0);
+                            for &cid in cids {
+                                let y = self.city_yields_uncached(cid);
+                                sci += y.science;
+                                cul += y.culture;
+                            }
+                            (sci, cul)
+                        });
+                        assert_eq!(
+                            (sums.0.to_bits(), sums.1.to_bits()),
+                            (fresh.0.to_bits(), fresh.1.to_bits()),
+                            "CIVVIS_PUBLIC_RATE_AUDIT alliance city sums mismatch on turn {} for owner {}",
+                            self.turn,
+                            other
+                        );
+                    }
+                    return sums;
+                }
+            }
+        }
+        let _memo = self.query_memo();
+        self.cities.with_ids_for_owner(other, |cids| {
+            let (mut sci, mut cul) = (0.0, 0.0);
+            for &cid in cids {
+                let y = self.city_yields(cid);
+                sci += y.science;
+                cul += y.culture;
+            }
+            (sci, cul)
+        })
+    }
+
     /// Domain-specific exploration priors, derived only from known terrain.
     ///
     /// Every decision view ends with this, and a seat builds up to three
@@ -2064,10 +2166,10 @@ impl Game {
         }
         let unknown = crate::name!("unknown");
         let rules = Arc::clone(&self.rules);
-        let Some((neighbors, mut edits)) = self.map.indexed_edits() else {
+        let Some((neighbors, tiles)) = self.map.indexed_tiles_bulk_mut() else {
             return self.grow_frontier_by_position(depth);
         };
-        let tile_count = edits.tiles().len();
+        let tile_count = tiles.len();
         FRONTIER_SCRATCH.with(|cell| {
             let mut scratch = cell.borrow_mut();
             if scratch.seen.len() < tile_count {
@@ -2088,9 +2190,8 @@ impl Game {
                     for &u in unknown_indices {
                         let mut hit_land = false;
                         let mut hit_sea = false;
-                        let tiles_ro = edits.tiles();
                         for &nb in neighbors[u].as_slice() {
-                            let tile = &tiles_ro[nb as usize];
+                            let tile = &tiles[nb as usize];
                             let tf = terrain_flags
                                 .get(tile.terrain.id() as usize)
                                 .copied()
@@ -2118,7 +2219,7 @@ impl Game {
                             }
                         }
                         if hit_land || hit_sea {
-                            let tile = edits.open(u);
+                            let tile = &mut tiles[u];
                             if seen[u] == 0 {
                                 touched.push(u);
                             }
@@ -2136,8 +2237,7 @@ impl Game {
                     }
                 } else {
                     for &k in known_indices {
-                        let tiles_ro = edits.tiles();
-                        let tile = &tiles_ro[k];
+                        let tile = &tiles[k];
                         let tf = terrain_flags
                             .get(tile.terrain.id() as usize)
                             .copied()
@@ -2161,10 +2261,10 @@ impl Game {
                         };
                         for &nb in neighbors[k].as_slice() {
                             let nb = nb as usize;
-                            if seen[nb] & bit != 0 || edits.tiles()[nb].terrain != unknown {
+                            if seen[nb] & bit != 0 || tiles[nb].terrain != unknown {
                                 continue;
                             }
-                            let u_tile = edits.open(nb);
+                            let u_tile = &mut tiles[nb];
                             if seen[nb] == 0 {
                                 touched.push(nb);
                             }
@@ -2194,10 +2294,10 @@ impl Game {
                                 if seen[neighbor] & bit != 0 {
                                     continue;
                                 }
-                                if edits.tiles()[neighbor].terrain != unknown {
+                                if tiles[neighbor].terrain != unknown {
                                     continue;
                                 }
-                                let tile = edits.open(neighbor);
+                                let tile = &mut tiles[neighbor];
                                 if domain == 0 {
                                     tile.assumed_traversable = true;
                                 } else {

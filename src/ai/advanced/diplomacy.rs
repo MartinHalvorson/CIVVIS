@@ -722,7 +722,7 @@ impl AdvancedAi {
     /// Its own concept, not a fallback: the `world_leader` ballot aims here
     /// whatever the denial layer thinks, because that resolution's ±2 moves
     /// Diplomatic Victory Points and nothing else.
-    fn congress_diplomatic_leader(g: &Game) -> Option<usize> {
+    pub(super) fn congress_diplomatic_leader(g: &Game) -> Option<usize> {
         g.players
             .iter()
             .filter(|player| player.alive && !player.is_minor && !player.is_barbarian)
@@ -1699,9 +1699,13 @@ impl AdvancedAi {
             .min_by_key(|(minor, needed)| (*needed, *minor))
     }
 
-    fn vote_in_congress(&self, g: &mut Game, pid: usize, strategy: GrandStrategy) {
+    pub(super) fn vote_in_congress(&self, g: &mut Game, pid: usize, strategy: GrandStrategy) {
         self.cast_modeled_match_point_veto(g, pid);
         if let Some(session) = g.congress.clone() {
+            if self.diplomat_budgets_congress_active(g, strategy) {
+                self.diplomat_budget_congress_votes(g, pid, strategy, &session);
+                return;
+            }
             let resolved_closing_ballot = self.fund_modeled_closing_ballot(g, pid, &session);
             for resolution in session.resolutions {
                 if resolution.ballots.contains_key(&pid)

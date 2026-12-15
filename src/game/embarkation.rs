@@ -331,8 +331,8 @@ impl Game {
                         && !friendly
                         && tiles[index]
                             .owner_city
-                            .and_then(|cid| self.cities.get(&cid))
-                            .is_some_and(|city| city.owner == u.owner)
+                            .and_then(|cid| self.cities.owner_of(cid))
+                            == Some(u.owner)
                     {
                         friendly = true;
                     }
@@ -364,8 +364,8 @@ impl Game {
                             .map
                             .get(position)
                             .and_then(|tile| tile.owner_city)
-                            .and_then(|cid| self.cities.get(&cid))
-                            .is_some_and(|city| city.owner == u.owner)
+                            .and_then(|cid| self.cities.owner_of(cid))
+                            == Some(u.owner)
                     {
                         friendly = true;
                     }
@@ -415,15 +415,15 @@ impl Game {
             s += self.levied_unit_combat_strength(u);
         }
         if u.kind == names.nihang {
-            let encampment_buildings = [names.barracks, names.armory, names.military_academy]
-                .iter()
-                .filter(|&&family| {
-                    self.cities
-                        .values()
-                        .filter(|city| city.owner == u.owner)
-                        .any(|city| self.city_has_building_family(city, family))
-                })
-                .count() as f64;
+            let encampment_buildings = self.cities.with_ids_for_owner(u.owner, |cids| {
+                [names.barracks, names.armory, names.military_academy]
+                    .iter()
+                    .filter(|&&family| {
+                        cids.iter()
+                            .any(|cid| self.city_has_building_family(&self.cities[cid], family))
+                    })
+                    .count() as f64
+            });
             s += 15.0 * encampment_buildings;
             if !u.promotions.is_empty() {
                 let lahore_bonus = self.promotion_effect(u, names.lahore_suzerain_combat);

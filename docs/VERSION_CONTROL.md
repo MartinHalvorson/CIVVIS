@@ -413,6 +413,50 @@ the setting is on this command and nowhere else. Use the one command for the
 whole of a task, with a test filter after it while iterating: a build with a
 different setting is a second build from nothing.
 
+While you work you do not need every test built to run the ones your change
+is nearest to:
+
+```bash
+python3 tools/harness_share.py --changed
+python3 tools/harness_share.py --only src/game/city.rs src/game/city
+python3 tools/harness_share.py --only src/ai/advanced/tests/settling_tests.rs -- cargo test --profile ci --locked --lib settle
+```
+
+`--changed` is the one to run before a push: the tests in every file of the
+library your branch changed (committed or not), and the small test modules
+beside those files. From 12-09 to 12-15 the gate failed on a unit test 70
+times; in 39 of them a failing test was in a file the pull request itself
+had changed, a test nobody had run. `--changed` would have built it, and a
+median of 68 tests with it. `--only` is for the files you name.
+
+`cargo test` builds all eleven thousand unit tests into one binary before it
+runs the one you asked for, and a test harness is compiled like a program:
+what its tests do not reach is not built. `--only` switches every other test
+off for the length of the build (`tools/harness_share.py` says how, and it is
+how the gate builds its two shares), so the build holds the tests of the
+files and directories you name and no other. Each from nothing on one gate
+runner (#7734): the tests of `src/rules/tests.rs` built in 44 s and 3.6 GB,
+of `src/game/victory_conditions.rs` in 78 s and 4.3 GB, of
+`src/ai/advanced/tests/settling_tests.rs` in 141 s and 5.5 GB, of
+`src/server/tests.rs` in 160 s and 5.9 GB, where every test is 442 s and one
+compiler process of 10.6 GB. A machine that cannot hold the whole build
+beside its other work can hold these, so what a test says need not wait for
+a push and a gate.
+
+A file is that file and a directory is every file under it; with no command
+it runs the gate's. After the first build the next is short, because the
+`ci` profile builds incrementally on your own machine: on a 16 GB laptop the
+tests of `settling_tests.rs` took 96 s from nothing, 26 s after a changed
+line in the test file and 52 s after one in a source file it reaches. It
+builds into `target/harness-share` and nowhere else,
+and the tool's own account says why that matters. It rewrites the working
+tree while it builds and puts it back: a file you change in that time keeps
+your change, and if the process is killed outright,
+`python3 tools/harness_share.py --undo` switches the tests back on and
+touches nothing else. This is for the loop; the checklist's command above is
+still what a pull request reports, and the gate runs every test whatever you
+ran.
+
 Also run the soak validation required by `CONTRIBUTING.md` for engine changes.
 Record exact commands and results in the PR. CI is a required independent gate,
 not a substitute for focused local tests.

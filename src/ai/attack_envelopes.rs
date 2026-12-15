@@ -362,9 +362,22 @@ impl BasicAi {
             }
             touched.sort_unstable();
             let mut positions = Vec::with_capacity(touched.len() + extra.len());
-            positions.extend(touched.iter().map(|&index| tiles[index as usize].pos));
-            positions.extend(extra);
-            EnvelopeReach::from_tiles(positions)
+            let mut strictly_sorted = extra.is_empty();
+            let mut prev: Option<Pos> = None;
+            for &index in touched.iter() {
+                let pos = tiles[index as usize].pos;
+                if strictly_sorted && prev.is_some_and(|p| p >= pos) {
+                    strictly_sorted = false;
+                }
+                prev = Some(pos);
+                positions.push(pos);
+            }
+            if strictly_sorted {
+                EnvelopeReach::from_shared_tiles(std::sync::Arc::from(positions))
+            } else {
+                positions.extend(extra);
+                EnvelopeReach::from_tiles(positions)
+            }
         })
     }
 
@@ -819,25 +832,39 @@ impl BasicAi {
         // A missed or untraceable change reports removed=true. Otherwise
         // every id in the old store still belongs to the new board unless
         // the delta saw a removal. Air units use their own key on lookup.
-        if removed || !written.is_empty() || delta.as_ref().is_none_or(|d| !d.is_empty()) {
+        let flat_cylinder_width = (g.map.sphere().is_none()
+            && g.map.topology == crate::world::Topology::Cylinder)
+            .then_some(g.map.width);
+        let has_written = !written.is_empty();
+        if removed || has_written || delta.as_ref().is_none_or(|d| !d.is_empty()) {
             store.retain(|id, entry| {
                 if removed && !g.units.contains_key(id) {
                     return false;
                 }
-                entry.air.is_some()
-                    || (delta.as_ref().is_some_and(|touched| {
-                        touched.iter().all(|tile| !entry.sensitive.contains(tile))
-                    }) && written.iter().all(|tile| {
-                        entry
-                            .sight
-                            .is_some_and(|(centre, radius)| g.wdist(*tile, centre) > radius)
-                    }))
+                if entry.air.is_some() {
+                    return true;
+                }
+                let Some(touched) = delta.as_deref() else {
+                    return false;
+                };
+                if !touched.iter().all(|tile| !entry.sensitive.contains(tile)) {
+                    return false;
+                }
+                if !has_written {
+                    return true;
+                }
+                entry.sight.is_some_and(|(centre, radius)| {
+                    if let Some(width) = flat_cylinder_width {
+                        written
+                            .iter()
+                            .all(|tile| crate::hex::wdistance(*tile, centre, width) > radius)
+                    } else {
+                        written.iter().all(|tile| g.wdist(*tile, centre) > radius)
+                    }
+                })
             });
         }
         let mut war = crate::ai::WarMemo::new(g, pid);
-        let flat_cylinder_width = (g.map.sphere().is_none()
-            && g.map.topology == crate::world::Topology::Cylinder)
-            .then_some(g.map.width);
         let mut out = AttackEnvelopes::with_capacity(store.len());
         for unit in g.units.values() {
             if unit.owner == pid || !war.at_war_with(unit.owner) {
