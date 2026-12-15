@@ -457,6 +457,31 @@ impl Game {
         let river_goddess =
             self.pantheon_river_holy_site(district, position, "river_holy_site_housing");
         let spec = &self.rules.districts[district];
+        self.district_housing_with_spec(spec, position, river_goddess)
+    }
+
+    pub(in crate::game) fn district_housing_for_family(
+        &self,
+        district: Name,
+        family: Name,
+        position: Pos,
+    ) -> f64 {
+        let river_goddess = self.pantheon_river_holy_site_by_family(
+            family,
+            position,
+            crate::name!("river_holy_site_housing"),
+        );
+        let spec = &self.rules.districts[district];
+        self.district_housing_with_spec(spec, position, river_goddess)
+    }
+
+    #[inline]
+    fn district_housing_with_spec(
+        &self,
+        spec: &crate::rules::DistrictSpec,
+        position: Pos,
+        river_goddess: f64,
+    ) -> f64 {
         let Some(maximum) = (!spec.effects.is_empty())
             .then(|| spec.effects.get("appeal_housing_max").copied())
             .flatten()
@@ -591,12 +616,53 @@ impl Game {
         if has_adjacency {
             let neighbor_indices = self.map.neighbor_indices(index);
             let mut neighbors = [None; 6];
+            let owner = owner_city.map(|city| city.owner);
+            let gaul = owner.is_some_and(|pid| self.players[pid].civ == "Gaul");
+            let mut nearby = NeighborDistricts::default();
+            let mut city_centers = 0usize;
             for (slot, &neighbor_index) in neighbor_indices.as_slice().iter().enumerate() {
-                neighbors[slot] = Some(&tiles[neighbor_index as usize]);
+                let ni = neighbor_index as usize;
+                let nb = &tiles[ni];
+                neighbors[slot] = Some(nb);
+                let named = nb.district.is_some() && !nb.pillaged;
+                nearby.has_named |= named;
+                let center_cid = self.city_by_pos.get_index(ni);
+                if center_cid.is_some() && nb.owner_city == center_cid {
+                    city_centers += 1;
+                }
+                if !gaul {
+                    let cid = if named { nb.owner_city } else { center_cid };
+                    if (named || cid.is_some())
+                        && !owner.is_some_and(|pid| {
+                            cid.and_then(|c| self.cities.get(&c))
+                                .is_some_and(|other| other.owner != pid)
+                        })
+                    {
+                        nearby.general += 1;
+                    }
+                }
+            }
+            #[cfg(debug_assertions)]
+            {
+                let expected = self.neighbor_districts(owner, &neighbors, None);
+                debug_assert_eq!(
+                    (nearby.general, nearby.has_named),
+                    (expected.general, expected.has_named)
+                );
             }
             let family = self.district_family_from_spec(dname, spec);
             ys.add(self.district_adjacency_with_neighbors_owner(
-                dname, spec, tile, owner_city, None, None, family, &neighbors, None, true,
+                dname,
+                spec,
+                tile,
+                owner_city,
+                None,
+                None,
+                family,
+                &neighbors,
+                Some(nearby),
+                Some(city_centers),
+                true,
             ));
         }
         if let Some(city) = owner_city {
@@ -744,6 +810,7 @@ impl Game {
         owner: Option<usize>,
         assume: Option<&crate::game::adjacency::PlanAssumption>,
         nearby: Option<NeighborDistricts>,
+        city_centers: Option<usize>,
         kind: AdjacencyCount,
         cache: Option<&CachedDistrictAdj>,
     ) -> usize {
@@ -802,7 +869,9 @@ impl Game {
                 }
             }
             AdjacencyCount::CityCenter => {
-                if !summary.has_owner_city && assume.is_none() {
+                if let Some(count) = city_centers {
+                    count
+                } else if !summary.has_owner_city && assume.is_none() {
                     0
                 } else {
                     neighbors
@@ -975,6 +1044,7 @@ impl Game {
                 None,
                 Some(assume),
                 Some(nearby),
+                None,
                 rule.kind,
                 None,
             );
@@ -1029,6 +1099,7 @@ impl Game {
             family,
             neighbors,
             nearby,
+            None,
             include_percent_bonus,
         )
     }
@@ -1045,6 +1116,7 @@ impl Game {
         family: Name,
         neighbors: &[Option<&crate::world::Tile>; 6],
         nearby: Option<NeighborDistricts>,
+        city_centers: Option<usize>,
         include_percent_bonus: bool,
     ) -> Yields {
         let mut adj = Yields::default();
@@ -1067,7 +1139,15 @@ impl Game {
                 if let Some((compact_rules, multi_yields)) = fast_rules {
                     for rule in compact_rules {
                         let tiles = self.count_adjacency_kind(
-                            tile, neighbors, &summary, owner, assume, nearby, rule.kind, cache,
+                            tile,
+                            neighbors,
+                            &summary,
+                            owner,
+                            assume,
+                            nearby,
+                            city_centers,
+                            rule.kind,
+                            cache,
                         );
                         if tiles == 0 {
                             continue;
@@ -1105,7 +1185,15 @@ impl Game {
                             .and_then(|kinds| kinds.get(index).copied())
                             .unwrap_or_else(|| self.rules.adjacency_count_of(key));
                         let tiles = self.count_adjacency_kind(
-                            tile, neighbors, &summary, owner, assume, nearby, kind, cache,
+                            tile,
+                            neighbors,
+                            &summary,
+                            owner,
+                            assume,
+                            nearby,
+                            city_centers,
+                            kind,
+                            cache,
                         );
                         // An absent source pays nothing and has no ledger line. One
                         // matching tile can still be worth a fraction in the ledger.
@@ -1174,6 +1262,7 @@ impl Game {
                             owner,
                             assume,
                             nearby,
+                            city_centers,
                             AdjacencyCount::Improvement(names.mine),
                             cache,
                         );

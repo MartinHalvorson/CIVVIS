@@ -267,9 +267,12 @@ Events = setmetatable({}, { __index = function(_, name)
 end });
 
 -- The shipped script, unchanged and unread: a context's id is the name of the
--- script the game loads into it (CivvisControlAutoClose.lua). The Barbarian
--- Clans mode replaces the unit flags with its own file, which loads this one;
--- it is loaded instead where that mode is on.
+-- script the game loads into it (CivvisControlAutoClose.lua). Standard UI mods
+-- that replace these map layers (Better Builder Charges Tracking for
+-- UnitFlagManager, Sukritact's Simple UI Adjustments for CityBannerManager,
+-- Detailed Map Tacks for MapPinManager) and the Barbarian Clans mode wrap the
+-- shipped script in turn; try their VFS files first so both the UI mod and the
+-- see-through layer work together, falling back to the shipped file otherwise.
 local function modeOn(id)
 	local on = false;
 	pcall(function()
@@ -277,10 +280,6 @@ local function modeOn(id)
 		on = value == true or value == 1;
 	end);
 	return on;
-end
-CivvisView = { name = NAME, reload = nil };
-if NAME == "UnitFlagManager" and modeOn("GAMEMODE_BARBARIAN_CLANS") then
-	pcall(function() include("UnitFlagManager_BarbarianClansMode"); end);
 end
 -- Whether the shipped script is in this context (bare globals: `_G[name]` is
 -- not this context's, CivvisControlAutoClose.lua `haveScreen`).
@@ -290,6 +289,17 @@ local function loaded()
 	if NAME == "WorldViewIconsManager" then return type(Rebuild) == "function"; end
 	if NAME == "MapPinManager" then return type(Refresh) == "function"; end
 	return false;
+end
+CivvisView = { name = NAME, reload = nil };
+if NAME == "UnitFlagManager" then
+	pcall(function() include("UnitFlagManager_BuilderCharges"); end);
+	if not loaded() and modeOn("GAMEMODE_BARBARIAN_CLANS") then
+		pcall(function() include("UnitFlagManager_BarbarianClansMode"); end);
+	end
+elseif NAME == "CityBannerManager" then
+	pcall(function() include("CityBannerManager_Suk_UI"); end);
+elseif NAME == "MapPinManager" then
+	pcall(function() include("mappinmanager_dmt"); end);
 end
 if not loaded() then pcall(function() include(NAME); end); end
 

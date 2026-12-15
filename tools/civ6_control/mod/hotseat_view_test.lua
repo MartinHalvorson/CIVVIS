@@ -115,11 +115,18 @@ local function game(name, opts)
 	env.include = function(file)
 		did.includes[#did.includes + 1] = file
 		if opts.missing then return end
+		if opts.mods and not opts.mods[file] and file ~= name and file ~= "UnitFlagManager_BarbarianClansMode" then
+			return
+		end
+		if not opts.mods and file ~= name and file ~= "UnitFlagManager_BarbarianClansMode" then
+			return
+		end
 		local seen = { lpc = 0, unitVis = {}, cityVis = {}, plotVis = {}, selected = {}, flags = {},
 			reloads = 0, rebuilds = 0, refreshes = 0, observer = {} }
 		did.shipped = seen
 		local G = env
-		if file == name or file == "UnitFlagManager_BarbarianClansMode" then
+		if file == name or file == "UnitFlagManager_BarbarianClansMode"
+				or (opts.mods and opts.mods[file]) then
 			if name == "UnitFlagManager" then
 				G.UnitFlag = {
 					UpdateReadyState = function(flag) flag:SetDim(not flag.ready) end,
@@ -186,12 +193,33 @@ local function game(name, opts)
 	return env, world, did, fire, view
 end
 
--- 1. Each context loads the shipped script by its own name and says it is armed.
+-- 1. Each context tries companion UI mods first when applicable, then loads the
+-- shipped script by its own name and says it is armed.
+local expectedFallbacks = {
+	UnitFlagManager = "UnitFlagManager_BuilderCharges UnitFlagManager",
+	CityBannerManager = "CityBannerManager_Suk_UI CityBannerManager",
+	WorldViewIconsManager = "WorldViewIconsManager",
+	MapPinManager = "mappinmanager_dmt MapPinManager",
+}
 for _, name in ipairs({ "UnitFlagManager", "CityBannerManager", "WorldViewIconsManager", "MapPinManager" }) do
 	local env, world, did = game(name)
-	assert(table.concat(did.includes, " ") == name, name .. ": " .. table.concat(did.includes, " "))
+	assert(table.concat(did.includes, " ") == expectedFallbacks[name],
+		name .. ": " .. table.concat(did.includes, " "))
 	assert(env.ExposedMembers.CivvisView.armed[name] == true, name)
 	assert(did.logs[#did.logs]:find(name .. " armed", 1, true))
+end
+-- When a standard UI mod (BBCT, Sukritact, DMT) is present in VFS, it is
+-- chained directly and the bare stock script is not loaded a second time.
+local expectedMods = {
+	UnitFlagManager = "UnitFlagManager_BuilderCharges",
+	CityBannerManager = "CityBannerManager_Suk_UI",
+	MapPinManager = "mappinmanager_dmt",
+}
+for name, modFile in pairs(expectedMods) do
+	local env, world, did = game(name, { mods = { [modFile] = true } })
+	assert(table.concat(did.includes, " ") == modFile,
+		name .. " with mod: " .. table.concat(did.includes, " "))
+	assert(env.ExposedMembers.CivvisView.armed[name] == true, name .. " armed with mod")
 end
 -- A script that did not load is not armed (the cover keeps its layer hidden).
 do
@@ -205,10 +233,11 @@ do
 	assert(env.ExposedMembers.CivvisView.armed.PlotInfo == false)
 end
 -- The Barbarian Clans mode replaces the unit flags with its own file, which
--- loads the shipped one: that file, once.
+-- loads the shipped one: when BBCT is absent, Clans loads instead of stock.
 do
 	local env, world, did = game("UnitFlagManager", { modes = { GAMEMODE_BARBARIAN_CLANS = true } })
-	assert(table.concat(did.includes, " ") == "UnitFlagManager_BarbarianClansMode", table.concat(did.includes, " "))
+	assert(table.concat(did.includes, " ") == "UnitFlagManager_BuilderCharges UnitFlagManager_BarbarianClansMode",
+		table.concat(did.includes, " "))
 	assert(env.ExposedMembers.CivvisView.armed.UnitFlagManager == true)
 end
 

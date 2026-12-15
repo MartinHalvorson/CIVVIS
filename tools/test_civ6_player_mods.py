@@ -37,8 +37,13 @@ def write_fake_mod(folder: Path, mod_id: str, title: str = "Sample Mod",
     return folder
 
 
-def make_mods_sqlite(path: Path, entries: list[tuple[str, str, int]]) -> Path:
-    """Create a minimal Civ VI Mods.sqlite with (ModId, ScannedPath, Disabled)."""
+def make_mods_sqlite(path: Path, entries: list[tuple[str, str, int | None]]) -> Path:
+    """Create a minimal Civ VI Mods.sqlite with (ModId, ScannedPath, Disabled).
+
+    `disabled=0` inserts an active ModGroupItems row (matching real Civ VI),
+    `disabled=1` inserts a disabled row, and `disabled=None` omits the
+    ModGroupItems row altogether (ungrouped / unloaded in Civ VI).
+    """
     con = sqlite3.connect(str(path))
     try:
         con.executescript("""
@@ -51,8 +56,8 @@ def make_mods_sqlite(path: Path, entries: list[tuple[str, str, int]]) -> Path:
         for idx, (mod_id, scanned_path, disabled) in enumerate(entries, start=1):
             con.execute("INSERT INTO ScannedFiles VALUES (?, ?)", (idx, scanned_path))
             con.execute("INSERT INTO Mods VALUES (?, ?, ?)", (idx, mod_id, idx))
-            if disabled:
-                con.execute("INSERT INTO ModGroupItems VALUES (1, ?, 1)", (idx,))
+            if disabled is not None:
+                con.execute("INSERT INTO ModGroupItems VALUES (1, ?, ?)", (idx, disabled))
         con.commit()
     finally:
         con.close()
@@ -91,6 +96,26 @@ class RegistryAndParsingTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             player_mods.enabled_by_default("<Mod id='x'/>")
 
+    def test_all_registered_mods_have_verified_guids_and_sukritact_exports_vfs(self) -> None:
+        for mod in player_mods.ALL_MODS:
+            self.assertTrue(mod.mod_id, f"{mod.name} missing verified ModId")
+        suk_raw = (
+            '<Mod id="805cc499-c534-4e0a-bdce-32fb3c53ba38" version="1">\n'
+            '  <Properties><Name>Sukritact</Name></Properties>\n'
+            '  <InGameActions>\n'
+            '    <ReplaceUIScript id="Replace_CityBannerManager"/>\n'
+            '  </InGameActions>\n'
+            '</Mod>\n'
+        )
+        prepared = player_mods.prepare_modinfo("sukritact-simple-ui", suk_raw)
+        self.assertIn("<EnabledByDefault>1</EnabledByDefault>", prepared)
+        self.assertIn('id="Civvis_Suk_ImportFiles"', prepared)
+        self.assertIn("<File>UI/Common/CityBannerManager_Suk_UI.lua</File>", prepared)
+        self.assertIn("<File>UI/Common/Suk_WonderBuiltPopup.lua</File>", prepared)
+        # Idempotent if applied twice, and untouched for other mods.
+        self.assertEqual(prepared.count("Civvis_Suk_ImportFiles"), 1)
+        self.assertNotIn("Civvis_Suk_ImportFiles", player_mods.prepare_modinfo("bbs", suk_raw))
+
 
 class DiscoveryAndSubscriptionsTest(unittest.TestCase):
     def test_subscribed_workshop_mod_ids_reads_only_enabled_workshop_entries(self) -> None:
@@ -102,6 +127,9 @@ class DiscoveryAndSubscriptionsTest(unittest.TestCase):
                      "/Steam/steamapps/workshop/content/289070/2460661464/QuickDeals.modinfo", 0),
                     ("4ecfcc62-5471-4435-b295-590df213e8d8",
                      "/Steam/steamapps/workshop/content/289070/2428969051/DMT.modinfo", 1),
+                    # Absent from ModGroupItems (None): Civ VI does NOT load ungrouped mods.
+                    ("8d4fa23a-ef43-440c-8422-2bec11f8f5d7",
+                     "/Steam/steamapps/workshop/content/289070/873246701/BTS.modinfo", None),
                     ("c88cba8b-8311-4d35-90c3-51a4a5d66550",
                      "/Game/DLC/CivvisMod_Bbs/BBS.modinfo", 0),
                 ],
@@ -110,6 +138,25 @@ class DiscoveryAndSubscriptionsTest(unittest.TestCase):
         self.assertEqual(active, {"5ACEED03-8639-4A81-8CBF-03F54D543502"})
         self.assertEqual(player_mods.subscribed_workshop_mod_ids(Path("/nonexistent/Mods.sqlite")),
                          set())
+
+    def test_sync_skips_manual_user_copy_with_matching_mod_id(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            cache = base / "cache"
+            parent = base / "Mods"
+            # User manually extracted Quick Deals into Mods/MyQuickDeals
+            write_fake_mod(parent / "MyQuickDeals", player_mods.REGISTRY["quick-deals"].mod_id, "QD")
+            write_fake_mod(cache / "quick-deals", player_mods.REGISTRY["quick-deals"].mod_id, "QD")
+            write_fake_mod(cache / "bbs", player_mods.BBS_MOD.mod_id, "BBS")
+            with mock.patch.dict("os.environ", {player_mods.HOME_ENV: str(cache)}):
+                changed, installed, skipped = player_mods.sync(
+                    parent, ["quick-deals", "bbs"],
+                    workshop_dirs=[base / "no-ws"], mods_db=base / "no-db.sqlite",
+                )
+            self.assertTrue(changed)
+            self.assertEqual(installed, ["bbs"])
+            self.assertEqual(skipped, ["quick-deals"])
+            self.assertFalse((parent / player_mods.installed_folder("quick-deals")).exists())
 
     def test_find_local_source_priority_and_status_summary(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -120,16 +167,17 @@ class DiscoveryAndSubscriptionsTest(unittest.TestCase):
                 base / "Mods.sqlite",
                 [
                     (player_mods.REGISTRY["quick-deals"].mod_id,
-                     f"/Steam/steamapps/workshop/content/289070/2460661464/QuickDeals.modinfo", 0),
-                    ("epc-custom-guid-1234",
-                     f"/Steam/steamapps/workshop/content/289070/2266952591/EPC.modinfo", 0),
+                     "/Steam/steamapps/workshop/content/289070/2460661464/QuickDeals.modinfo", 0),
+                    (player_mods.REGISTRY["extended-policy-cards"].mod_id,
+                     "/Steam/steamapps/workshop/content/289070/2266952591/EPC.modinfo", 0),
                 ],
             )
             # Workshop item on disk (not subscribed/enabled in Mods.sqlite)
             write_fake_mod(ws / str(player_mods.REGISTRY["detailed-map-tacks"].workshop_id),
                            player_mods.REGISTRY["detailed-map-tacks"].mod_id, "DMT")
-            # Subscribed mod without hardcoded mod_id, detected via cached .modinfo GUID
-            write_fake_mod(cache / "extended-policy-cards", "epc-custom-guid-1234", "EPC")
+            # Subscribed mod detected via Mods.sqlite GUID
+            write_fake_mod(cache / "extended-policy-cards",
+                           player_mods.REGISTRY["extended-policy-cards"].mod_id, "EPC")
             # Cached mod
             write_fake_mod(cache / "bbs", player_mods.BBS_MOD.mod_id, "BBS")
 

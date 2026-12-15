@@ -5,11 +5,9 @@ use std::sync::Arc;
 /// either of the precomputed sets of places a hostile can reach.
 fn check_healing_targets(g: &Game, pid: usize, envelopes: Arc<AttackEnvelopes>) {
     let _memo = g.query_memo();
-    let mut expected = SafeHealingTargets {
-        cities: Default::default(),
-        friendly_tiles: Default::default(),
-        neutral_tiles: Default::default(),
-    };
+    let mut expected_cities = crate::fast_map::FastSet::default();
+    let mut expected_friendly = crate::fast_map::FastSet::default();
+    let mut expected_neutral = crate::fast_map::FastSet::default();
     let sources = BasicAi::district_strike_sources(g, pid);
     let friendly = |cid| {
         g.cities
@@ -31,18 +29,26 @@ fn check_healing_targets(g: &Game, pid: usize, envelopes: Arc<AttackEnvelopes>) 
         if tile.owner_city.is_some_and(friendly) {
             if rate >= 15 {
                 if city.is_some_and(friendly) {
-                    expected.cities.insert(pos);
+                    expected_cities.insert(pos);
                 } else {
-                    expected.friendly_tiles.insert(pos);
+                    expected_friendly.insert(pos);
                 }
             }
         } else if rate == 10 {
-            expected.neutral_tiles.insert(pos);
+            expected_neutral.insert(pos);
         }
     }
-    let targets = BasicAi::new().safe_healing_targets(g, pid, &envelopes);
-    assert_eq!(*targets, expected);
-    assert_eq!(BasicAi::healing_cities(g, pid), expected.cities);
+    let ai = BasicAi::new();
+    let targets = ai.safe_healing_targets(g, pid, &envelopes);
+    assert_eq!(targets.cities, expected_cities);
+    assert_eq!(targets.friendly_tiles, expected_friendly);
+    assert!(targets.neutral_tiles.get().is_none());
+    let covered = ai.covered_tiles(&envelopes);
+    assert_eq!(
+        *targets.neutral_tiles_for(g, pid, &covered),
+        expected_neutral
+    );
+    assert_eq!(BasicAi::healing_cities(g, pid), expected_cities);
     assert!(g.indexed_city_positions().eq(g
         .map
         .tiles
@@ -80,13 +86,17 @@ fn city_routes_skip_the_other_healing_sites_only_when_the_first_search_succeeds(
                 g.relocate(uid, nearby);
             }
             for board in [&g, &g.player_decision_view(0)] {
-                let targets = BasicAi::new().safe_healing_targets(board, 0, &envelopes);
+                let helper = BasicAi::new();
+                let targets = helper.safe_healing_targets(board, 0, &envelopes);
                 assert!(targets.cities.contains(&centre));
                 let first = board.route_step_to_any(uid, &targets.cities);
                 assert_eq!(first, (!inside).then_some(centre));
+                let covered = helper.covered_tiles(&envelopes);
                 let expected = first
                     .or_else(|| board.route_step_to_any(uid, &targets.friendly_tiles))
-                    .or_else(|| board.route_step_to_any(uid, &targets.neutral_tiles))
+                    .or_else(|| {
+                        board.route_step_to_any(uid, targets.neutral_tiles_for(board, 0, &covered))
+                    })
                     .filter(|next| board.can_move(uid, *next));
                 let ai = BasicAi::new();
                 assert_eq!(ai.safe_healing_step(board, 0, uid, &envelopes), expected);

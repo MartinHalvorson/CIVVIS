@@ -2675,10 +2675,12 @@ class CoverTest(unittest.TestCase):
                 self.assertEqual(sorted(replaced), sorted(install.HOTSEAT_VIEW_CONTEXTS))
                 self.assertEqual(sorted(replaced), ["CityBannerManager", "MapPinManager",
                                                     "UnitFlagManager", "WorldViewIconsManager"])
-                # No LoadOrder: another mod's replacement of the same context wins,
-                # and the cover keeps that layer hidden (the script never arms).
+                # LoadOrder 100000 keeps CivvisHotseatView ahead of standard UI
+                # mods (BBCT 666, Sukritact 10/201, DMT 12345), while
+                # CivvisHotseatView.lua chains each mod's VFS script first.
                 for action in replaced.values():
-                    self.assertIsNone(action.find("./Properties/LoadOrder"))
+                    self.assertEqual(action.findtext("./Properties/LoadOrder"),
+                                     str(install.HOTSEAT_LOAD_ORDER))
                 self.assertEqual((out / view).read_text(),
                                  (Path(install.__file__).parent / "mod" / view).read_text())
                 for action in tree.find("./InGameActions"):
