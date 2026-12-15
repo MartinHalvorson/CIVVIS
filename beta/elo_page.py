@@ -372,14 +372,14 @@ SCOREBOARD = ("continents6", "continents6_no_diplo", "continents6_no_diplo_relig
 #: The mods of Civilization VI's AI the scoreboard rates, by their name in
 #: the rival mod registry (`tools/civ6_control/rival_mods.py`), as the
 #: scoreboard names them: the top AI mods tested in T12 and T13 (`real-strategy`,
-#: `rhai`, `rhai-5`, `ai-plus`), each placed on the Scale of Cheating by its
-#: Civilization VI difficulty level. Operator 2026-12-13: "please add rhai
-#: v5.2beta to our testing setup. send it through the full elo benchmarking as
-#: well. rh seems the most active of the other modders so it would be good to
-#: hve his existing version and new version both up." RHAI v5.222 Beta (`rhai-5`)
-#: includes a scripted Settler gold discount (`RH_m023.lua`), and is rated beside
-#: RHAI v3.2.8 (`rhai`) by operator choice. Difficulty mods and other bonus-only
-#: mods remain in no reading.
+#: `rhai`, `rhai-5`, `ai-plus`). Mods without audited extra AI cheats sit on the
+#: Scale of Cheating by their Civilization VI difficulty level (`level - 4`);
+#: mods with built-in AI-only cheats carry their adjusted steps in
+#: `MOD_CHEAT_LEVELS`. Operator 2026-12-13: "please add rhai v5.2beta to our
+#: testing setup. send it through the full elo benchmarking as well. rh seems
+#: the most active of the other modders so it would be good to hve his existing
+#: version and new version both up." Difficulty mods and other bonus-only mods
+#: remain in no reading.
 #: Each name carries the version the games were played against: the pin's
 #: `label` in the registry, which `tools/test_civ6_rival_mods.py` holds this to.
 MODS = {
@@ -392,6 +392,56 @@ MODS = {
 #: civ strategy mods (rhai and real strategy at least) tested at cheat lv
 #: 0-4", and 2026-12-13: both RHAI v3.2.8 and RHAI v5.222 Beta up).
 MODS_LISTED = ("rhai", "rhai-5", "real-strategy")
+#: Scale of Cheating levels (0–6, `docs/CHEAT_SCALE.md`) for AI mods that grant
+#: AI-only bonuses on top of Civilization VI's difficulty ladder. Any mod or
+#: level absent here uses the game's own rung (`level - BASELINE_LEVEL`).
+#:
+#: RHAI v5.222 Beta (`rhai-5`) turns on substantial AI-only cheats by default
+#: in single-player Gathering Storm (`core/GameSetup/RH_Parameter_Setup.sql`:
+#: `RH_AI_CONFIG_MP_COMPAT=0`, `RH_AI_CONFIG_LATE_STRATEGICS=1`,
+#: `RH_AI_CONFIG_SIEGE_MOVE_SHOOT=1`), audited from its files:
+#: - Lv 4 Prince (+1 -> 1): scripted unit purchase discounts (`RH_m023.lua`:
+#:   50%/65% Settlers, 65–80% Builders, 30–50% off all bought units in
+#:   Medieval+/Modern+, 94–97% off AA/SAM, 90–95% off Nuclear Subs, anytime
+#:   Faith-buying of Settlers/Builders), up to 95% gold / 85% resource upgrade
+#:   discounts, -1 to -4 unit maintenance, ~25–40% Corps/Army discounts, +1
+#:   extra Amenity per Luxury, free per-city strategics, Siege Move-and-Shoot,
+#:   +1–3 spy levels and +1 Diplomatic Visibility (+3 Combat Strength), free
+#:   permanent Rationalism at Ideology, +10 captured city Loyalty, and a free
+#:   Settler on Monumentality.
+#: - Lv 5 King (+1 -> 2) and Lv 6 Emperor (+1 -> 3): base mod cheats plus
+#:   +8%/+16% Tourism, Classical strategics, and (at Emperor) early free
+#:   Builders.
+#: - Lv 7 Immortal (+2 -> 5) and Lv 8 Deity (+2 -> 6): base mod cheats plus
+#:   free Settlers on Government Plaza / Diplomatic Quarter buildings and free
+#:   Builders on Industrial Zone / Commercial Hub / Harbor buildings (draining
+#:   only unvaulted gold while `RH_m023.lua` skims up to 70% into a hidden
+#:   vault), a 2nd extra Amenity per Luxury at Economics, +34%/+42% Tourism,
+#:   large Classical strategic grants (+3–7/city, +70 cap), and free Spaceport
+#:   Supply Convoys.
+MOD_CHEAT_LEVELS: dict[str, dict[int, int]] = {
+    "rhai-5": {4: 1, 5: 2, 6: 3, 7: 5, 8: 6},
+}
+#: Tooltip descriptions for mods whose cheat levels come from `MOD_CHEAT_LEVELS`.
+MOD_CHEAT_NOTES: dict[str, dict[int, str]] = {
+    "rhai-5": {
+        4: "Prince (0) + 1 mod step: RHAI v5 AI-only unit/upgrade/maintenance discounts, +1 Luxury Amenity, Siege Move-and-Shoot, free strategics, spy boosts and free Rationalism",
+        5: "King (1) + 1 mod step: RHAI v5 base AI cheats plus +8% Tourism and Classical Oil",
+        6: "Emperor (2) + 1 mod step: RHAI v5 base AI cheats plus +16% Tourism, early free Builders and Classical strategics",
+        7: "Immortal (3) + 2 mod steps: RHAI v5 base cheats plus Gov Plaza/DQ Settlers, IZ/CH/Harbor Builders, 2nd Luxury Amenity, +34% Tourism and Classical strategics",
+        8: "Deity (4) + 2 mod steps: RHAI v5 Immortal cheats plus +42% Tourism, extra tech Builder and 2 Spaceport Supply Convoys",
+    },
+}
+
+
+def mod_cheat(mod: str, level: int) -> int:
+    """Place an AI mod at `level` on the Scale of Cheating (0–6)."""
+    return MOD_CHEAT_LEVELS.get(mod, {}).get(level, level - BASELINE_LEVEL)
+
+
+def mod_cheat_note(mod: str, level: int) -> str | None:
+    """Tooltip note for a mod whose Scale of Cheating level includes mod cheats."""
+    return MOD_CHEAT_NOTES.get(mod, {}).get(level)
 #: The series of our one seat against five AIs on a mod (T12, "Top
 #: strategies vs AI mods", played by the host's conductor beside T11): no
 #: tournament the site lists, so its games are read here by their tags.
@@ -1476,6 +1526,13 @@ def scoreboard(fits: dict | None, names: dict[str, dict[str, str]] | None = None
     def figure(rated: dict) -> dict:
         return {name: rated[name] for name in ("elo", "margin", "bound", "games", "wins")}
 
+    def mod_row(mod_id: str, level: int, name: str | None = None) -> dict:
+        note = mod_cheat_note(mod_id, level)
+        extra = {"cheat_note": note} if note else {}
+        return row(("mod", mod_id, level), kind="mod", id=mod_id, level=level,
+                   name=name or MODS.get(mod_id, mod_id), note=level_name(level),
+                   cheat=mod_cheat(mod_id, level), **extra)
+
     for agent in names or {}:
         if agent in TESTABLE:
             row(("agent", agent, 0), kind="agent", id=agent, name=named(agent)["name"], note=named(agent)["tilt"], cheat=0)
@@ -1484,8 +1541,7 @@ def scoreboard(fits: dict | None, names: dict[str, dict[str, str]] | None = None
             cheat=level - BASELINE_LEVEL)
     for mod in MODS_LISTED:
         for level in LEVELS:
-            row(("mod", mod, level), kind="mod", id=mod, level=level, name=MODS[mod], note=level_name(level),
-                cheat=level - BASELINE_LEVEL)
+            mod_row(mod, level, MODS[mod])
     row(("person", DEV), kind="person", id=DEV, name=shown_person(DEV), note="", cheat=0)
     columns = []
     for key in SCOREBOARD:
@@ -1515,9 +1571,7 @@ def scoreboard(fits: dict | None, names: dict[str, dict[str, str]] | None = None
             row(("agent", agent["id"], cheat), kind="agent", id=agent["id"], name=named(agent["id"])["name"],
                 note=named(agent["id"])["tilt"], cheat=cheat)["elo"][key] = figure(agent)
         for mod in fit.get("mods") or []:
-            row(("mod", mod["id"], mod["level"]), kind="mod", id=mod["id"], level=mod["level"],
-                name=MODS.get(mod["id"], mod["id"]), note=level_name(mod["level"]),
-                cheat=mod["level"] - BASELINE_LEVEL)["elo"][key] = figure(mod)
+            mod_row(mod["id"], mod["level"])["elo"][key] = figure(mod)
         for person in fit.get("people") or []:
             row(("person", person["name"]), kind="person", id=person["name"], name=shown_person(person["name"]),
                 note="", cheat=0)["elo"][key] = {**figure(person), **({"cross": True} if person.get("cross") else {})}
