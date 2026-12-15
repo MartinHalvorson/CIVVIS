@@ -34,7 +34,8 @@ of an answer whose version is the one asked for. A file the lane holds at
 another version is sent for that visit and for no cache (`no-store`), and
 the next request is answered by whichever deployment answers it. Where
 there is no list, or the list does not name the file, the answer is what
-an address with no version gets: asked about again.
+an address with no version gets: asked about again (which Cloudflare makes
+four hours, for a script or a picture).
 
 What is listed is what the Worker's rule can be asked of with a `?v=`
 (`versioned`, the same three tests): every `.js`, the engine, and

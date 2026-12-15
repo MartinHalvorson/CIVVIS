@@ -79,6 +79,12 @@ class WhatIsListedTests(Lane):
             with self.subTest(name=name):
                 self.assertIs(held_versions.versioned(name), listed)
 
+    def test_a_name_that_ends_in_js_without_its_dot_is_no_script(self):
+        # The Worker's test is `.js`, dot and all.
+        for name in ("bundlejs", "home/notjs", "civviswasm"):
+            with self.subTest(name=name):
+                self.assertIs(held_versions.versioned(name), False)
+
     def test_the_worker_still_has_the_rule_this_one_copies(self):
         # `versioned` is the Worker's three tests, of an address inside its
         # lane. A Worker that keeps another kind of file needs it listed.
@@ -177,6 +183,15 @@ class TheFileTests(Lane):
         self.assertEqual(code, 1)
         self.assertIn("is not a folder", failed)
 
+    def test_the_list_is_in_the_order_of_the_names(self):
+        # As strings: `assets.js` before `assets/a.js` ("." before "/"),
+        # where a walk of the folders would have the folder's files first.
+        self.put("assets.js", b"one")
+        self.put("assets/a.js", b"two")
+        self.run_it()
+        text = (self.lane / "versions.json").read_text(encoding="utf-8")
+        self.assertLess(text.index('"assets.js"'), text.index('"assets/a.js"'))
+
 
 class StrangersTests(Lane):
     """A `?v=` that is not the version of the file it names is kept by no
@@ -254,6 +269,74 @@ class StrangersTests(Lane):
         self.assertIn("::warning title=A version that names no file here::index.html asks for assets/app.js by ", said)
         self.assertIn("no cache keeps it, and it is downloaded on every visit", said)
         self.assertEqual(json.loads((self.lane / "versions.json").read_text()), {"assets/app.js": sha(b"app")})
+
+    def test_every_way_a_page_quotes_an_address_is_read(self):
+        # In single quotes, in a template, in a style's `url(`, and a name
+        # with a hyphen in it.
+        wrong = sha(b"another atlas")
+        self.put("assets/feature-atlas.webp", b"atlas")
+        self.put("assets/one.webp", b"one")
+        self.put("assets/app.js", ("const a = 'assets/one.webp?v=%s';\nconst b = `assets/one.webp?v=%s`;\n"
+                                   'const c = "assets/feature-atlas.webp?v=%s";\n' % (wrong, wrong[::-1], sha(b"other"))).encode())
+        self.put("index.html", ('<style>.x{background:url(assets/one.webp?v=%s)}</style>' % sha(b"third")).encode())
+        said = sorted(line.split(" asks for ")[1].split(" by ")[0] + "@" + line.split(" asks for ")[0] for line in self.lines())
+        self.assertEqual(said, ["assets/feature-atlas.webp@assets/app.js", "assets/one.webp@assets/app.js",
+                                "assets/one.webp@assets/app.js", "assets/one.webp@index.html"])
+
+    def test_what_is_no_version_is_left_alone(self):
+        # More than sixty-four digits, capitals, and a `v` that is no query's
+        # first: none is a version a page asks by.
+        self.put("assets/app.js", b"app")
+        self.put("index.html", ('<script src="assets/app.js?v=%s"></script>'
+                                '<script src="assets/app.js?v=%s"></script>'
+                                '<script src="assets/app.js&v=%s"></script>'
+                                % ("ab" * 32 + "c", sha(b"x").upper(), sha(b"y"))).encode())
+        self.assertEqual(self.lines(), [])
+
+    def test_an_address_from_the_sites_root_is_left_alone(self):
+        # The lanes name their files relative to the page; an address from
+        # the root of the site is no file of this lane's to judge.
+        self.put("assets/app.js", b"app")
+        self.put("index.html", ('<script src="/assets/app.js?v=%s"></script>' % sha(b"older")).encode())
+        self.assertEqual(self.lines(), [])
+
+    def test_only_pages_and_scripts_are_read_and_a_folder_is_no_page(self):
+        # A folder named like a script or a page is passed by, and so is
+        # every file that is not a page or a script, whatever bytes it has.
+        (self.lane / "assets" / "openings.js").mkdir(parents=True)
+        (self.lane / "old.html").mkdir()
+        wrong = ('"assets/app.js?v=%s"' % sha(b"older")).encode()
+        self.put("assets/app.js", b"app")
+        self.put("assets/style.css", b"a{background:url(" + wrong + b")}")
+        self.put("assets/atlas.webp", b"RIFF" + wrong)
+        self.assertEqual(self.lines(), [])
+        code, said, failed = self.run_it()
+        self.assertEqual((code, failed), (0, ""))
+        self.assertNotIn("::warning", said)
+
+    def test_a_page_in_any_folder_names_its_files_from_there(self):
+        # Not only home/: a page of Charts/ has its own assets/ beside it.
+        self.put("charts/general/assets/figure.png", b"figure")
+        self.put("assets/figure.png", b"another figure")
+        self.put("charts/general/index.html", ('<img src="assets/figure.png?v=%s">' % sha(b"figure")).encode())
+        self.assertEqual(self.lines(), [])
+
+    def test_a_script_names_its_files_as_the_home_page_does(self):
+        # A script of the lane's assets/ that the landing page loads names
+        # the landing page's pictures from home/.
+        self.put("home/assets/civvis-sim.webp", b"sim")
+        self.put("assets/landing.js", ('const sim = "assets/civvis-sim.webp?v=%s";' % sha(b"sim")).encode())
+        self.assertEqual(self.lines(), [])
+
+    def test_a_version_is_the_beginning_of_the_one_held(self):
+        # Sixteen digits from inside the version held, or the first sixteen
+        # of it and then others: neither is the version of the file.
+        held = sha(b"art")
+        self.put("assets/art.webp", b"art")
+        for version in (held[20:36], held[:16] + ("0" if held[16] != "0" else "1") * 48):
+            with self.subTest(version=version):
+                self.put("index.html", ('<img src="assets/art.webp?v=%s">' % version).encode())
+                self.assertEqual(len(self.lines()), 1)
 
     def test_a_lane_as_cache_bust_leaves_it_has_no_stranger(self):
         # The real writer of versions, on the lane its own tests version.

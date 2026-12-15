@@ -618,8 +618,9 @@ class Lanes(unittest.TestCase):
             self.assertFalse((lane / "versions.json.br").exists())
 
     def test_a_lane_whose_list_cannot_be_written_is_published_with_an_empty_one(self):
-        # A lane that lists nothing is a lane nothing is kept of: slower for
-        # a visitor who comes back, and never wrong. Not worth a publish.
+        # A lane that lists nothing is a lane nothing is kept of for a year:
+        # slower for a visitor who comes back, and no worse than a site
+        # without the rule. Not worth a publish.
         # The file is there all the same: Pages answers an address with no
         # file at it with the file the deployment before had there, for up
         # to a week, and that list would be read as this lane's.

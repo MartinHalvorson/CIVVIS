@@ -423,7 +423,11 @@ const LANE_FILE = /^(\/test)?\/(.+)$/;
 // one read for as long as this copy of the Worker lives. A copy of the
 // Worker serves one deployment, and its asset layer is that deployment's.
 // A list that could not be read is not remembered, so the next request
-// reads it again.
+// reads it again. What is remembered is a list once read, never a read in
+// flight: a read belongs to the request that began it, and a request that
+// ends (a visitor who goes away) takes what it was reading with it, so
+// another request waiting on the same read could be left with no answer.
+// Requests that come together before the first read is done each read it.
 const HELD = new WeakMap();
 
 /// What `lane` of this deployment holds, a Map of each file's address in
@@ -440,18 +444,13 @@ async function readHeld(env, url, lane) {
   return held;
 }
 
-function heldVersions(env, url, lane) {
+async function heldVersions(env, url, lane) {
   let lanes = HELD.get(env.ASSETS);
   if (!lanes) HELD.set(env.ASSETS, lanes = new Map());
-  let reading = lanes.get(lane);
-  if (!reading) {
-    reading = readHeld(env, url, lane).catch(() => null).then((held) => {
-      if (!held) lanes.delete(lane);
-      return held;
-    });
-    lanes.set(lane, reading);
-  }
-  return reading;
+  if (lanes.has(lane)) return lanes.get(lane);
+  const held = await readHeld(env, url, lane).catch(() => null);
+  if (held) lanes.set(lane, held);
+  return held;
 }
 
 /// What this deployment holds of the file a versioned address names:
@@ -832,11 +831,12 @@ async function asset(request, env, gated) {
     // (the note at `VERSION`): an address that names another build's bytes
     // has been answered with this build's, which are not what it names.
     headers.set("Cache-Control", "public, max-age=31536000, immutable");
-  } else if (held === "other" && response.ok) {
+  } else if (held === "other") {
     // The file, at a version that is not the one the address names: for
-    // this visit, and for no cache (the note at `VERSION`). Not said of a
-    // 304, which is word about a copy the browser already has and will ask
-    // about again.
+    // this visit, and for no cache (the note at `VERSION`). A 304 too: it
+    // says the copy the browser holds is this deployment's file, which is
+    // not what the address names, and a `max-age=0` on it would leave that
+    // copy in place, and four hours fresh once Cloudflare has rewritten it.
     headers.set("Cache-Control", "no-store");
   } else {
     // HTML and legacy/unversioned URLs are moving pointers. Revalidate them on

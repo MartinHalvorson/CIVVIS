@@ -1136,9 +1136,11 @@ fi
 # live site, 2026-12-15; beta/held_versions.py has the account). Written here,
 # when no file a version can name changes again: after cache_bust.py and the
 # bank and the engine's differences, which write such files, and after the
-# copies, which are not listed. A lane that lists nothing is a lane whose
-# files are asked about on every visit, slower and never wrong, so a failure
-# here costs the lane what the list says and not its publish.
+# copies, which are not listed. A lane that lists nothing is a lane none of
+# whose files is kept for a year: each is answered as an address with no
+# version is, slower for a visitor who comes back and no worse than a site
+# without this rule. So a failure here costs the lane what the list says
+# and not its publish.
 #
 # The file is in every lane all the same, empty where it could not be
 # written. For up to a week Pages answers an address a deployment has no file
