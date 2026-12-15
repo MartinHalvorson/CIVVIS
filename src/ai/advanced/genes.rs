@@ -7513,6 +7513,12 @@ pub const GENES: &[Gene] = &[
     // version 1. The peace arm names Writing before the upgrade while the seat
     // does not know it. See `advanced/peace_upgrade_waits_for_writing.rs`.
     Gene { tag: "peace-upgrade-waits-for-writing", field: "peace_upgrade_waits_for_writing", kind: Kind::OptIn, enable: AdvancedAi::enable_peace_upgrade_waits_for_writing, disable: AdvancedAi::disable_peace_upgrade_waits_for_writing },
+    // Version 2 of `religious-veto-defence`: fixes frozen idle Inquisitors to
+    // actively patrol and intercept enemy spreaders inside or near our cities
+    // (+35 home territory CS), opens last-source protection to every lane, and
+    // opens counterweight defense to Science, Culture, and Adaptive seats when
+    // a rival faith engages our veto. See `advanced/religious_veto_defence_2.rs`.
+    Gene { tag: "religious-veto-defence-2", field: "religious_veto_defence_2", kind: Kind::OptIn, enable: AdvancedAi::enable_religious_veto_defence_2, disable: AdvancedAi::disable_religious_veto_defence_2 },
     // ---- append: s-s ------------------------------------------------
     // `space-person-is-worth-the-wait`: the four space-race people were offered
     // 104 times in T11/T12 2026-12-05..08 and we took 31; holding their cost
