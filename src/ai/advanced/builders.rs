@@ -15,6 +15,7 @@
 use super::*;
 use crate::shared_sort::SharedSort;
 use std::cell::OnceCell;
+use std::ops::ControlFlow;
 
 mod culture_ski_resorts;
 mod diagnostics;
@@ -22,6 +23,109 @@ mod idle_repair;
 mod last_charge;
 mod native_strategic_repair;
 mod nearby_work;
+
+/// Per-city cached values reused across every candidate tile and improvement
+/// within one city during a Builder sweep, eliminating repeated
+/// `city_yields`, `city_housing_headroom`, and `growth_citizens` calls.
+pub(super) struct BuilderCityCtx {
+    cid: u32,
+    pop: i32,
+    yields: Option<Yields>,
+    housing_headroom: Option<f64>,
+    shortfall: Option<f64>,
+    growth_citizens: Option<f64>,
+}
+
+impl BuilderCityCtx {
+    #[inline]
+    pub(super) fn new(cid: u32, pop: i32) -> Self {
+        Self {
+            cid,
+            pop,
+            yields: None,
+            housing_headroom: None,
+            shortfall: None,
+            growth_citizens: None,
+        }
+    }
+
+    #[inline]
+    pub(super) fn city_yields(&mut self, g: &Game) -> Yields {
+        *self.yields.get_or_insert_with(|| g.city_yields(self.cid))
+    }
+
+    #[inline]
+    pub(super) fn food_surplus(&mut self, g: &Game) -> f64 {
+        self.city_yields(g).food - 2.0 * self.pop as f64
+    }
+
+    #[inline]
+    pub(super) fn housing_headroom(&mut self, g: &Game, city: &crate::game::City) -> f64 {
+        *self
+            .housing_headroom
+            .get_or_insert_with(|| g.city_housing_headroom(city))
+    }
+
+    #[inline]
+    pub(super) fn shortfall(&mut self, ai: &AdvancedAi, g: &Game) -> f64 {
+        if let Some(val) = self.shortfall {
+            return val;
+        }
+        let val = if ai.active_victory_target(g).is_none() {
+            0.0
+        } else {
+            ((PRODUCTION_CITY_FOUNDATION_FLOOR - self.city_yields(g).production.max(0.0))
+                / PRODUCTION_CITY_FOUNDATION_FLOOR)
+                .clamp(0.0, 1.0)
+        };
+        self.shortfall = Some(val);
+        val
+    }
+
+    #[inline]
+    pub(super) fn growth_citizens(&mut self, g: &Game, headroom: f64) -> f64 {
+        *self
+            .growth_citizens
+            .get_or_insert_with(|| AdvancedAi::growth_citizens(g, self.pop, headroom))
+    }
+}
+
+/// Per-sweep cache of `improvement_tree_yields(g, owner, imp)` for the 7
+/// improvements that receive tech/civic tree yield bonuses.
+#[derive(Default)]
+struct BuilderTreeYieldsCache {
+    owner: Option<usize>,
+    mine: Option<Yields>,
+    quarry: Option<Yields>,
+    lumber_mill: Option<Yields>,
+    pasture: Option<Yields>,
+    plantation: Option<Yields>,
+    camp: Option<Yields>,
+    fishing_boats: Option<Yields>,
+}
+
+impl BuilderTreeYieldsCache {
+    #[inline]
+    fn get(&mut self, g: &Game, owner: usize, improvement: &str) -> Yields {
+        if self.owner != Some(owner) {
+            *self = Self {
+                owner: Some(owner),
+                ..Self::default()
+            };
+        }
+        let slot = match improvement {
+            "mine" => &mut self.mine,
+            "quarry" => &mut self.quarry,
+            "lumber_mill" => &mut self.lumber_mill,
+            "pasture" => &mut self.pasture,
+            "plantation" => &mut self.plantation,
+            "camp" => &mut self.camp,
+            "fishing_boats" => &mut self.fishing_boats,
+            _ => return Yields::default(),
+        };
+        *slot.get_or_insert_with(|| AdvancedAi::improvement_tree_yields(g, owner, improvement))
+    }
+}
 
 impl AdvancedAi {
     pub(super) fn improvement_value(
@@ -78,32 +182,73 @@ impl AdvancedAi {
     ) -> f64 {
         let tile = &g.map.tiles[&pos];
         let spec = &g.rules.improvements[improvement];
-        // The current improvement and all alternatives share this site.
-        // A Farm, Mine or any other choice without an Appeal effect can
-        // be priced without walking the six neighbours.
-        let from_appeal = |key: &str| match spec.effects.get(key) {
-            Some(&rate) if rate != 0.0 => {
-                rate * *appeal.get_or_init(|| f64::from(g.tile_appeal(pos).max(0)))
-            }
-            _ => 0.0,
-        };
-        let mut yields = spec.yields;
-        yields.gold += from_appeal("appeal_gold");
         let owner = tile
             .owner_city
             .and_then(|city| g.cities.get(&city))
             .map(|city| city.owner);
-        if self.improvement_upgrades_count {
-            if let Some(owner) = owner {
-                yields.add(Self::improvement_tree_yields(g, owner, improvement));
+        let tree_yields = if self.improvement_upgrades_count {
+            owner
+                .map(|o| Self::improvement_tree_yields(g, o, improvement))
+                .unwrap_or_default()
+        } else {
+            Yields::default()
+        };
+        self.improvement_value_with_parts(
+            g,
+            pid,
+            pos,
+            tile,
+            improvement,
+            spec,
+            owner,
+            tree_yields,
+            strategy,
+            appeal,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn improvement_value_with_parts(
+        &self,
+        g: &Game,
+        pid: usize,
+        pos: Pos,
+        tile: &crate::world::Tile,
+        improvement: &str,
+        spec: &crate::rules::ImprovementSpec,
+        owner: Option<usize>,
+        tree_yields: Yields,
+        strategy: GrandStrategy,
+        appeal: &OnceCell<f64>,
+    ) -> f64 {
+        // The current improvement and all alternatives share this site.
+        // A Farm, Mine or any other choice without an Appeal effect can
+        // be priced without walking the six neighbours.
+        let has_effects = !spec.effects.is_empty();
+        let from_appeal = |key: &str| {
+            if !has_effects {
+                return 0.0;
             }
+            match spec.effects.get(key) {
+                Some(&rate) if rate != 0.0 => {
+                    rate * *appeal.get_or_init(|| f64::from(g.tile_appeal(pos).max(0)))
+                }
+                _ => 0.0,
+            }
+        };
+        let mut yields = spec.yields;
+        if has_effects {
+            yields.gold += from_appeal("appeal_gold");
+        }
+        if self.improvement_upgrades_count && owner.is_some() {
+            yields.add(tree_yields);
         }
         // `korea-mines-beside-the-seowon`: Three Kingdoms' +1 Science per
         // Mine and +1 Food per Farm beside a Seowon. Zero with the gene off.
         // See `advanced/korea_mines_beside_the_seowon.rs`.
         yields.add(self.three_kingdoms_improvement_yields(g, pos, improvement));
         let mut value = self.yield_value(yields, strategy);
-        if strategy == GrandStrategy::Culture {
+        if strategy == GrandStrategy::Culture && has_effects {
             // Tourism is cumulative: delaying a resort or national park by
             // dozens of turns loses visitors that cannot be recovered by an
             // equivalent late-game yield. Treat it as a durable strategic
@@ -430,6 +575,40 @@ impl AdvancedAi {
         active_victory: bool,
         mut on_choice: impl FnMut(Name, f64, f64),
     ) {
+        let mut tree_cache = BuilderTreeYieldsCache::default();
+        let tile = &g.map.tiles[&pos];
+        let mut local_city_ctx = tile
+            .owner_city
+            .and_then(|cid| g.cities.get(&cid))
+            .filter(|c| c.owner == pid)
+            .map(|c| BuilderCityCtx::new(c.id, c.pop));
+        let _ = self.for_each_worthwhile_improvement_with_ctx(
+            g,
+            pid,
+            pos,
+            strategy,
+            active_victory,
+            &mut tree_cache,
+            local_city_ctx.as_mut(),
+            |improvement, raw, marginal, _| {
+                on_choice(improvement, raw, marginal);
+                ControlFlow::Continue(())
+            },
+        );
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn for_each_worthwhile_improvement_with_ctx(
+        &self,
+        g: &Game,
+        pid: usize,
+        pos: Pos,
+        strategy: GrandStrategy,
+        active_victory: bool,
+        tree_cache: &mut BuilderTreeYieldsCache,
+        mut own_city_ctx: Option<&mut BuilderCityCtx>,
+        mut on_choice: impl FnMut(Name, f64, f64, Option<&mut BuilderCityCtx>) -> ControlFlow<()>,
+    ) -> ControlFlow<()> {
         let tile = &g.map.tiles[&pos];
         if tile.improvement.is_none()
             && (tile.flooded
@@ -437,30 +616,106 @@ impl AdvancedAi {
                 || tile.district_foundation.is_some()
                 || tile.wonder.is_some())
         {
-            return;
+            return ControlFlow::Continue(());
         }
         let valid = g.valid_builder_improvements(pid, pos);
         if valid.is_empty() && (!self.boost_planner || tile.improvement.is_none()) {
-            return;
+            return ControlFlow::Continue(());
         }
+        let owner_city = tile.owner_city.and_then(|cid| g.cities.get(&cid));
+        let owner = owner_city.map(|city| city.owner);
+        let own_city = owner_city.filter(|city| city.owner == pid);
+        let has_resource = tile.resource.is_some();
         let appeal = OnceCell::new();
+        let tile_worked = OnceCell::new();
+        let need_tree_yields = self.improvement_upgrades_count
+            || self.growth_prices_the_farm_2
+            || self.builders_improve_the_worked_for_production;
         // `first-luxury-first`: zero for every tile with the gene off, and
         // zero for any improvement that does not open the empire's first copy
         // of a luxury, so the ranking below is the shipped one until it fires.
         // Priced on BOTH sides — a plantation already standing here is not an
         // upgrade to itself — see `advanced/first_luxury.rs`.
-        let price = |improvement: &str| {
-            self.improvement_value_with_appeal(g, pid, pos, improvement, strategy, &appeal)
-                + self.first_luxury_premium(g, pid, pos, improvement)
-                + self.growth_farm_premium(g, pid, pos, improvement)
-                + self.growing_city_food_premium(g, pid, pos, improvement, strategy)
-                + self.worked_production_premium(g, pid, pos, improvement, strategy)
+        let mut price = |improvement: Name, city_ctx: &mut Option<&mut BuilderCityCtx>| -> f64 {
+            let imp_str = improvement.as_str();
+            let spec = g
+                .rules
+                .improvements
+                .get_interned(improvement)
+                .unwrap_or_else(|| &g.rules.improvements[imp_str]);
+            let owner_tree_yields = if self.improvement_upgrades_count {
+                owner
+                    .map(|o| tree_cache.get(g, o, imp_str))
+                    .unwrap_or_default()
+            } else {
+                Yields::default()
+            };
+            let pid_tree_yields = if need_tree_yields && own_city.is_some() {
+                if self.improvement_upgrades_count && owner == Some(pid) {
+                    owner_tree_yields
+                } else {
+                    tree_cache.get(g, pid, imp_str)
+                }
+            } else {
+                Yields::default()
+            };
+            let base = self.improvement_value_with_parts(
+                g,
+                pid,
+                pos,
+                tile,
+                imp_str,
+                spec,
+                owner,
+                owner_tree_yields,
+                strategy,
+                &appeal,
+            );
+            let lux = if has_resource {
+                self.first_luxury_premium(g, pid, pos, imp_str)
+            } else {
+                0.0
+            };
+            let (growth, food, worked) =
+                if let (Some(city), Some(ctx)) = (own_city, city_ctx.as_deref_mut()) {
+                    (
+                        self.growth_farm_premium_with_ctx(g, city, spec, ctx),
+                        self.growing_city_food_premium_with_ctx(
+                            g,
+                            pid,
+                            pos,
+                            city,
+                            spec,
+                            pid_tree_yields.food,
+                            strategy,
+                            ctx,
+                            &tile_worked,
+                        ),
+                        self.worked_production_premium_with_ctx(
+                            g,
+                            pid,
+                            pos,
+                            city,
+                            spec,
+                            pid_tree_yields.production,
+                            strategy,
+                            ctx,
+                            &tile_worked,
+                        ),
+                    )
+                } else {
+                    (0.0, 0.0, 0.0)
+                };
+            base + lux + growth + food + worked
         };
         // Pricing our own current job also refreshes the boost planner's
         // commitments. Keep that visit even when there is no replacement.
-        let current_value = tile.improvement.as_deref().map(&price).unwrap_or(0.0);
+        let current_value = tile
+            .improvement
+            .map(|standing| price(standing, &mut own_city_ctx))
+            .unwrap_or(0.0);
         if valid.is_empty() {
-            return;
+            return ControlFlow::Continue(());
         }
         let existing = if active_victory && tile.improvement.is_some() && !tile.pillaged {
             current_value
@@ -468,12 +723,15 @@ impl AdvancedAi {
             0.0
         };
         for improvement in valid {
-            let raw = price(&improvement);
+            let raw = price(improvement, &mut own_city_ctx);
             if raw > current_value + 0.5 {
                 let marginal = if active_victory { raw - existing } else { raw };
-                on_choice(improvement, raw, marginal);
+                if on_choice(improvement, raw, marginal, own_city_ctx.as_deref_mut()).is_break() {
+                    return ControlFlow::Break(());
+                }
             }
         }
+        ControlFlow::Continue(())
     }
 
     /// Return only improvements that genuinely upgrade the tile. Comparing
@@ -549,10 +807,9 @@ impl AdvancedAi {
                         .city_at(position)
                         .is_some_and(|city| g.cities[&city].owner == pid);
                     let city_distance = g
-                        .cities
-                        .values()
-                        .filter(|city| city.owner == pid)
-                        .map(|city| g.wdist(position, city.pos))
+                        .player_city_ids(pid)
+                        .into_iter()
+                        .map(|cid| g.wdist(position, g.cities[&cid].pos))
                         .min()
                         .unwrap_or(i32::MAX);
                     (risk, in_city, city_distance, position)
@@ -764,26 +1021,27 @@ impl AdvancedAi {
             .and_then(|tile| tile.owner_city)
             .map(|cid| self.city_production_foundation_shortfall(g, pid, cid))
             .unwrap_or(0.0);
-        if here_shortfall > 0.0 {
-            here.sort_by_shared(|left, right| {
-                self.production_foundation_improvement_value(
-                    g,
-                    pid,
-                    current,
-                    right,
-                    strategy,
-                    here_shortfall,
-                )
-                .total_cmp(&self.production_foundation_improvement_value(
-                    g,
-                    pid,
-                    current,
-                    left,
-                    strategy,
-                    here_shortfall,
-                ))
-                .then_with(|| left.cmp(right))
+        if here_shortfall > 0.0 && here.len() > 1 {
+            let mut scored_here: Vec<(f64, Name)> = here
+                .into_iter()
+                .map(|imp| {
+                    (
+                        self.production_foundation_improvement_value(
+                            g,
+                            pid,
+                            current,
+                            &imp,
+                            strategy,
+                            here_shortfall,
+                        ),
+                        imp,
+                    )
+                })
+                .collect();
+            scored_here.sort_by_shared(|(left_val, left), (right_val, right)| {
+                right_val.total_cmp(left_val).then_with(|| left.cmp(right))
             });
+            here = scored_here.into_iter().map(|(_, imp)| imp).collect();
         }
         if !here.is_empty() {
             if let Some(acted) = self.more_useful_builder_job(g, pid, uid, strategy) {
@@ -887,27 +1145,30 @@ impl AdvancedAi {
                 Some(pos) => Ok(pos),
                 None => {
                     let active_victory = self.active_victory_target(g).is_some();
+                    let mut tree_cache = BuilderTreeYieldsCache::default();
                     let mut best: Option<(f64, Pos)> = None;
                     for cid in g.player_city_ids(pid) {
+                        let city = &g.cities[&cid];
                         // Read on the first tile that prices a job: a city
                         // whose tiles are all reserved, out of reach or
                         // improved never needs its yields.
-                        let mut city_shortfall: Option<f64> = None;
-                        for pos in &g.cities[&cid].owned_tiles {
+                        let mut city_ctx = BuilderCityCtx::new(cid, city.pop);
+                        for pos in &city.owned_tiles {
                             if reserved.contains(pos) || !job_out_of_reach(*pos) {
                                 continue;
                             }
                             let distance = g.wdist(current, *pos);
-                            self.for_each_worthwhile_improvement(
+                            let _ = self.for_each_worthwhile_improvement_with_ctx(
                                 g,
                                 pid,
                                 *pos,
                                 strategy,
                                 active_victory,
-                                |improvement, _, marginal| {
-                                    let shortfall = *city_shortfall.get_or_insert_with(|| {
-                                        self.city_production_foundation_shortfall(g, pid, cid)
-                                    });
+                                &mut tree_cache,
+                                Some(&mut city_ctx),
+                                |improvement, _, marginal, ctx| {
+                                    let shortfall =
+                                        ctx.map(|c| c.shortfall(self, g)).unwrap_or(0.0);
                                     let value = marginal
                                         + self.production_foundation_improvement_bonus(
                                             g,
@@ -955,6 +1216,7 @@ impl AdvancedAi {
                                             untreated_pick = Some((untreated, *pos));
                                         }
                                     }
+                                    ControlFlow::Continue(())
                                 },
                             );
                         }
@@ -1060,30 +1322,28 @@ impl AdvancedAi {
         let wanted = self.builder_wanted_deposits(g, pid);
         let _memo = g.query_memo();
         let active_victory = self.active_victory_target(g).is_some();
+        let mut tree_cache = BuilderTreeYieldsCache::default();
         let mut scored: Vec<(f64, Pos)> = Vec::new();
-        for city in g.cities.values() {
-            if city.owner != pid {
-                continue;
-            }
-            let cid = city.id;
+        for cid in g.player_city_ids(pid) {
+            let city = &g.cities[&cid];
             // Read on the first tile that prices a job, as above.
-            let mut city_shortfall: Option<f64> = None;
+            let mut city_ctx = BuilderCityCtx::new(cid, city.pop);
             for pos in &city.owned_tiles {
                 if reserved.contains(pos) {
                     continue;
                 }
                 let mut here: Option<f64> = None;
                 let distance = g.wdist(current, *pos);
-                self.for_each_worthwhile_improvement(
+                let _ = self.for_each_worthwhile_improvement_with_ctx(
                     g,
                     pid,
                     *pos,
                     strategy,
                     active_victory,
-                    |improvement, _, marginal| {
-                        let shortfall = *city_shortfall.get_or_insert_with(|| {
-                            self.city_production_foundation_shortfall(g, pid, cid)
-                        });
+                    &mut tree_cache,
+                    Some(&mut city_ctx),
+                    |improvement, _, marginal, ctx| {
+                        let shortfall = ctx.map(|c| c.shortfall(self, g)).unwrap_or(0.0);
                         let value = marginal
                             + self.production_foundation_improvement_bonus(
                                 g,
@@ -1104,6 +1364,7 @@ impl AdvancedAi {
                         if here.is_none_or(|old| score > old) {
                             here = Some(score);
                         }
+                        ControlFlow::Continue(())
                     },
                 );
                 if let Some(score) = here {
@@ -1173,11 +1434,23 @@ impl AdvancedAi {
                 if reserved.contains(pos) {
                     return false;
                 }
-                let mut any = false;
-                self.for_each_worthwhile_improvement(g, pid, *pos, strategy, false, |_, _, _| {
-                    any = true;
-                });
-                any
+                let mut tree_cache = BuilderTreeYieldsCache::default();
+                let mut local_city_ctx = g.map.tiles[pos]
+                    .owner_city
+                    .and_then(|cid| g.cities.get(&cid))
+                    .filter(|c| c.owner == pid)
+                    .map(|c| BuilderCityCtx::new(c.id, c.pop));
+                self.for_each_worthwhile_improvement_with_ctx(
+                    g,
+                    pid,
+                    *pos,
+                    strategy,
+                    false,
+                    &mut tree_cache,
+                    local_city_ctx.as_mut(),
+                    |_, _, _, _| ControlFlow::Break(()),
+                )
+                .is_break()
             })
         };
         let mut attempts = BUILDER_ROUTE_ATTEMPTS;
