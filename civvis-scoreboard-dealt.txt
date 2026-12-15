@@ -280,3 +280,5 @@ civvis-t12-20261215T042230Z -> culture c6 DIFFICULTY_EMPEROR ai-plus
 civvis-t12-20261215T043226Z -> domination c6 DIFFICULTY_IMMORTAL rhai
 civvis-t12-20261215T044640Z -> science duel DIFFICULTY_KING ai-plus
 civvis-t12-20261215T045615Z -> culture c6nd DIFFICULTY_IMMORTAL real-strategy
+civvis-t12-20261215T050234Z -> domination duel DIFFICULTY_DEITY real-strategy
+civvis-t12-20261215T052527Z -> culture c6ndr DIFFICULTY_KING ai-plus
