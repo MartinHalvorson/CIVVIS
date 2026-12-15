@@ -1935,6 +1935,45 @@ class GlobeOverlayFastPaths(unittest.TestCase):
         self.assertEqual(out, {"getterHits": 0, "tileSightCalls": 1, "uploaded": 54,
                                "clearedOnScale": True, "clearedOnZoomFade": True})
 
+    def test_wave15_ground_wash_and_survey_grid_batching_and_edge_dedup(self):
+        out = node(
+            "let fills = 0, strokes = 0, segs = 0, pcolCalls = 0, csCalls = 0;\n"
+            "const strokeWidths = [], fillAlphas = [];\n"
+            "const cx = { globalAlpha: 1, fillStyle: '', strokeStyle: '', lineWidth: 1,\n"
+            "  beginPath() {}, moveTo() {}, lineTo() { segs++; }, closePath() {},\n"
+            "  fill() { fills++; fillAlphas.push([this.fillStyle, this.globalAlpha]); },\n"
+            "  stroke() { strokes++; strokeWidths.push(this.lineWidth); } };\n"
+            "const TERRITORY_TINT_SCALE = 1, MAP_CIV_HIERARCHY = { planetWashCityState: 0.2, planetWashMajorStrategic: 0.4 };\n"
+            "const ownerIsCityState = o => { csCalls++; return o === 2; };\n"
+            "const pcol = o => { pcolCalls++; return '#c' + o; };\n"
+            "const appendPlanetPaintPath = () => {};\n"
+            + function("app.js", "drawPlanetGroundWash") + "\n}\n"
+            + function("app.js", "drawPlanetSurveyGrid") + "\n}\n"
+            "const washCells = [\n"
+            "  {tile:{owner:0}}, {tile:{owner:0}}, {tile:{owner:null}}, {tile:{owner:2}}, {tile:{owner:0}}, {tile:{owner:2}}, {tile:{owner:undefined}}\n"
+            "];\n"
+            "drawPlanetGroundWash(washCells, false);\n"
+            "const wash = { fills, pcolCalls, csCalls, fillAlphas, endAlpha: cx.globalAlpha };\n"
+            # Two adjacent triangles sharing edge (1, 2): 6 total half-edges -> 5 unique edges!
+            "const gridCells = [\n"
+            "  {cell:{ids:[0,1,2]}, points:[{x:0,y:0},{x:10,y:0},{x:5,y:10}], mag:1.0},\n"
+            "  {cell:{ids:[1,2,3]}, points:[{x:10,y:0},{x:5,y:10},{x:15,y:10}], mag:1.01},\n"
+            "  {cell:{ids:[4,5,6]}, points:[{x:30,y:0},{x:40,y:0},{x:35,y:10}], mag:1.4},\n"
+            "];\n"
+            "drawPlanetSurveyGrid(gridCells, 1);\n"
+            "const flatGrid = { strokes, segs, style: cx.strokeStyle };\n"
+            "strokes = 0; segs = 0; strokeWidths.length = 0;\n"
+            "drawPlanetSurveyGrid(gridCells, 1, c => c.mag);\n"
+            "const bucketGrid = { strokes, segs, widths: strokeWidths.length };\n"
+            "console.log(JSON.stringify({wash, flatGrid, bucketGrid}));\n"
+        )
+        self.assertEqual(out["wash"], {
+            "fills": 2, "pcolCalls": 2, "csCalls": 2,
+            "fillAlphas": [["#c0", 0.4], ["#c2", 0.2]], "endAlpha": 1,
+        })
+        self.assertEqual(out["flatGrid"], {"strokes": 1, "segs": 8, "style": "rgba(214,235,231,.144)"})
+        self.assertEqual(out["bucketGrid"], {"strokes": 2, "segs": 8, "widths": 2})
+
 
 if __name__ == "__main__":
     unittest.main()
