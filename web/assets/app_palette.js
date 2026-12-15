@@ -597,43 +597,70 @@ function lightness(hex) {
 }
 
 function shade(hex, f) {
+  const cache = shade._c || (shade._c = new Map());
+  const k = hex + "|" + f;
+  let hit = cache.get(k);
+  if (hit !== undefined) return hit;
   const n = parseInt(hex.slice(1), 16);
   let r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
   r = Math.min(255, Math.max(0, Math.round(r * f)));
   g = Math.min(255, Math.max(0, Math.round(g * f)));
   b = Math.min(255, Math.max(0, Math.round(b * f)));
-  return "rgb(" + r + "," + g + "," + b + ")";
+  hit = "rgb(" + r + "," + g + "," + b + ")";
+  if (cache.size > 512) cache.clear();
+  cache.set(k, hit);
+  return hit;
 }
 
 // Compact color helpers for strategic map symbols.
 function rgbOf(col) {
+  const cache = rgbOf._c || (rgbOf._c = new Map());
+  let hit = cache.get(col);
+  if (hit !== undefined) return hit;
   if (col[0] === "#") {
     const n = parseInt(col.slice(1), 16);
-    return col.length >= 7
+    hit = col.length >= 7
       ? [(n >> 16) & 255, (n >> 8) & 255, n & 255]
       : [((n >> 8) & 15) * 17, ((n >> 4) & 15) * 17, (n & 15) * 17];
+  } else {
+    const m = col.match(/[\d.]+/g) || ["0", "0", "0"];
+    hit = [+m[0], +m[1], +m[2]];
   }
-  const m = col.match(/[\d.]+/g) || ["0", "0", "0"];
-  return [+m[0], +m[1], +m[2]];
+  if (cache.size > 512) cache.clear();
+  cache.set(col, hit);
+  return hit;
 }
 const clamp255 = v => v < 0 ? 0 : v > 255 ? 255 : Math.round(v);
 // Value with hue: f > 1 walks the colour into sunlight, f < 1 into skylight.
 function tone(col, f, a) {
+  const cache = tone._c || (tone._c = new Map());
+  const k = a === undefined ? `${col}|${f}` : `${col}|${f}|${a}`;
+  let hit = cache.get(k);
+  if (hit !== undefined) return hit;
   const [r, g, b] = rgbOf(col);
   const warm = Math.max(0, f - 1), cool = Math.max(0, 1 - f);
-  const out = [clamp255(r * f + warm * 54 - cool * 12),
-               clamp255(g * f + warm * 40 + cool * 3),
-               clamp255(b * f + warm * 9 + cool * 34)];
-  return a === undefined
-    ? `rgb(${out[0]},${out[1]},${out[2]})`
-    : `rgba(${out[0]},${out[1]},${out[2]},${a})`;
+  const r2 = clamp255(r * f + warm * 54 - cool * 12);
+  const g2 = clamp255(g * f + warm * 40 + cool * 3);
+  const b2 = clamp255(b * f + warm * 9 + cool * 34);
+  hit = a === undefined ? `rgb(${r2},${g2},${b2})` : `rgba(${r2},${g2},${b2},${a})`;
+  if (cache.size > 512) cache.clear();
+  cache.set(k, hit);
+  return hit;
 }
 function litBase(col) {
+  const cache = litBase._c || (litBase._c = new Map());
+  let hit = cache.get(col);
+  if (hit !== undefined) return hit;
   const [r, g, b] = rgbOf(col);
   const lum = (r * .3 + g * .59 + b * .11) / 255;
-  if (lum >= .3) return col;
-  const t = Math.min(.62, (.3 - lum) * 2.4);
-  return `rgb(${clamp255(r + (96 - r) * t)},${clamp255(g + (104 - g) * t)},${clamp255(b + (116 - b) * t)})`;
+  if (lum >= .3) hit = col;
+  else {
+    const t = Math.min(.62, (.3 - lum) * 2.4);
+    hit = `rgb(${clamp255(r + (96 - r) * t)},${clamp255(g + (104 - g) * t)},${clamp255(b + (116 - b) * t)})`;
+  }
+  if (cache.size > 256) cache.clear();
+  cache.set(col, hit);
+  return hit;
 }
 function clothMat(col) { return col; }
 function metalMat(col) { return col; }
