@@ -3,6 +3,8 @@
 use super::super::religion_seat_counts_the_pressure::FlipRows;
 use super::*;
 
+mod coverage;
+
 const RETARGET_DISTANCE: i32 = 9;
 const MAX_LOCAL_DISTANCE: i32 = 6;
 const MAX_LOCAL_CASTS: u32 = 3;
@@ -67,7 +69,7 @@ impl AdvancedAi {
         pid: usize,
         uid: u32,
         faith: &str,
-        ranked: impl IntoIterator<Item = Pos>,
+        ranked: impl IntoIterator<Item = Pos, IntoIter: Clone>,
     ) -> Option<usize> {
         if pid != crate::game::MIRRORED_SEAT
             || !self.religion_seat_counts_the_pressure
@@ -81,7 +83,7 @@ impl AdvancedAi {
             .observed_public_empire_stats
             .get(&pid)?
             .religious_conversion?;
-        if converted < 2 || converted < living.div_ceil(2) || converted >= living {
+        if converted < 2 || converted >= living {
             return None;
         }
         let unit = g.units.get(&uid)?;
@@ -101,10 +103,36 @@ impl AdvancedAi {
         let away = ranked.next()?;
         let away_city = &g.cities[&g.city_at(away)?];
         let trip = g.wdist(current, away);
-        if away_city.owner == pid || trip < 6 {
+        if away_city.owner == pid || trip < 5 {
             return None;
         }
 
+        if converted >= living.div_ceil(2) && trip >= 6 {
+            if let Some(index) = self.finish_nearby_conversion(g, uid, faith, trip, ranked.clone())
+            {
+                return Some(index);
+            }
+        }
+        let (index, pos) = coverage::reinforce(g, uid, faith, away_city, ranked)?;
+        let city = &g.cities[&g.city_at(pos)?];
+        think!(self.journal(), Faith, Decision,
+            "Spreader {} reinforces the campaign at {}", uid, city.name;
+            "nearby spreaders already cover the observed majority twice over around {} and this rival needs more charges", away_city.name;
+            pos);
+        Some(index + 1)
+    }
+
+    fn finish_nearby_conversion(
+        &self,
+        g: &Game,
+        uid: u32,
+        faith: &str,
+        trip: i32,
+        ranked: impl Iterator<Item = Pos>,
+    ) -> Option<usize> {
+        let unit = &g.units[&uid];
+        let pid = unit.owner;
+        let current = unit.pos;
         let (spread, eviction) = Self::spreader_strength(g, uid);
         let missionary = unit.kind == "missionary";
         let budget = (unit.charges as u32 - u32::from(missionary)).min(MAX_LOCAL_CASTS);
@@ -165,7 +193,7 @@ impl AdvancedAi {
         }
         think!(self.journal(), Faith, Decision,
                "Spreader {} prioritizes the nearby conversion at {}", uid, g.cities[&cid].name;
-               "native-foothold: {} of its own charges can finish the observed city {} tiles away, before a new {}-tile march", needed, distance, g.wdist(current, away);
+               "native-foothold: {} of its own charges can finish the observed city {} tiles away, before a new {}-tile march", needed, distance, trip;
                g.cities[&cid].pos);
         Some(index)
     }
