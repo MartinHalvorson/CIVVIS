@@ -179,6 +179,7 @@ struct BuildableDistrictMeta {
 }
 
 type ReplacingBuildingEntry = (Name, Option<Name>, Option<&'static str>);
+type CivUnitReplList = Box<[(Name, Name)]>;
 
 struct ProductionRuleTables {
     rules: Weak<crate::rules::Rules>,
@@ -190,7 +191,7 @@ struct ProductionRuleTables {
     /// Per-unit fast metadata indexed by unit `Name::id()`.
     unit_by_id: Vec<Option<UnitFastMeta>>,
     /// Per-civilization unique unit replacements `(base, cand)` indexed by `civ_idx`.
-    civ_unit_repls: Box<[Box<[(Name, Name)]>]>,
+    civ_unit_repls: Box<[CivUnitReplList]>,
     /// Compact list of `(base, cand, unique_to_civ)` for unique unit replacements (fallback).
     unit_repl_entries: Box<[(Name, Name, Name)]>,
     /// Pre-filtered non-purchase-only buildings with bit-indexed metadata in exact `rules.buildings` order.
@@ -601,7 +602,7 @@ impl ProductionRuleTables {
             .copied()
             .collect::<Vec<_>>()
             .into_boxed_slice();
-        let civ_unit_repls: Box<[Box<[(Name, Name)]>]> = civ_names
+        let civ_unit_repls: Box<[CivUnitReplList]> = civ_names
             .iter()
             .map(|&civ_name| {
                 let mut pairs: Vec<(Name, Name)> = Vec::new();
