@@ -30,8 +30,8 @@ const HEX_DIST_9: [[u8; 19]; 19] = {
 
 #[derive(Default)]
 struct LensScratch {
-    gen: u32,
-    eligible_gen: Vec<u32>,
+    gen: u16,
+    eligible_gen: Vec<u16>,
     eligible_order: Vec<(u32, Pos)>,
     row_min_col: Vec<i32>,
     row_max_col: Vec<i32>,
@@ -39,8 +39,12 @@ struct LensScratch {
     felt_foreign: Vec<f64>,
 }
 
+type CachedLoyaltyIndexSlot = Option<(crate::world::TileGridWeak, Arc<SettlementLoyaltyIndex>)>;
+
 thread_local! {
     static LENS_SCRATCH: RefCell<LensScratch> = RefCell::new(LensScratch::default());
+    static LOYALTY_INDEX_CACHE: RefCell<[CachedLoyaltyIndexSlot; 2]> =
+        const { RefCell::new([None, None]) };
 }
 
 /// Threshold below which linear scan over `NativeSettlementPressure::plots`
@@ -128,7 +132,30 @@ impl Game {
             .as_ref()
             .is_some_and(|index| index.matches(reading, tile_count))
         {
-            *cached = Some(Arc::new(SettlementLoyaltyIndex::build(self, reading)));
+            let grid_weak = self.map.tiles.weak_token();
+            let from_tls = LOYALTY_INDEX_CACHE.with(|cell| {
+                let Ok(mut slots) = cell.try_borrow_mut() else {
+                    return None;
+                };
+                if let Some((w, idx)) = slots[0].as_ref() {
+                    if *w == grid_weak && idx.matches(reading, tile_count) {
+                        return Some(Arc::clone(idx));
+                    }
+                }
+                if let Some((w, idx)) = slots[1].as_ref() {
+                    if *w == grid_weak && idx.matches(reading, tile_count) {
+                        slots.swap(0, 1);
+                        return Some(Arc::clone(&slots[0].as_ref().unwrap().1));
+                    }
+                }
+                let built = Arc::new(SettlementLoyaltyIndex::build(self, reading));
+                slots[1] = slots[0].take();
+                slots[0] = Some((grid_weak, Arc::clone(&built)));
+                Some(built)
+            });
+            *cached = Some(
+                from_tls.unwrap_or_else(|| Arc::new(SettlementLoyaltyIndex::build(self, reading))),
+            );
         }
         let index = cached.as_ref().unwrap();
         let plot_idx = match self.map.tiles.index_of(position) {
@@ -313,14 +340,22 @@ impl Game {
     pub(crate) fn board_settler_lens(&self, pid: usize) -> NativeSettlementPressure {
         let _memo = self.query_memo();
         let explored = &self.players[pid].explored;
+        if explored.is_empty() {
+            return NativeSettlementPressure {
+                player: pid,
+                turn: self.turn,
+                plots: Vec::new(),
+            };
+        }
         let tiles = self.map.tiles.values().as_slice();
         let tile_count = tiles.len();
         let map_width = self.map.width;
         let map_height = self.map.height;
+        let slots = self.map.tiles.slot_slice();
         let dense = self.map.tiles.is_complete_dense()
             && map_width > 0
             && map_height > 0
-            && self.map.tiles.slot_slice().len() == (map_width * map_height) as usize;
+            && slots.len() == (map_width * map_height) as usize;
         let mut scratch = LENS_SCRATCH.with(|cell| cell.take());
         scratch.gen = scratch.gen.wrapping_add(1);
         if scratch.gen == 0 {
@@ -358,8 +393,25 @@ impl Game {
             let cached = TerrainFlagsTable::get(&self.rules);
             let terrain_flags = &cached.terrain_flags;
             let impassable_feature = &cached.impassable_feature;
+            let w_usize = map_width as usize;
             for &pos in explored {
-                if let Some(index) = self.map.tiles.index_of(pos) {
+                let index_opt = if dense {
+                    let row = pos.1;
+                    let col = pos.0 + (row >> 1);
+                    if (row as u32) < (map_height as u32) && (col as u32) < (map_width as u32) {
+                        let idx = slots[row as usize * w_usize + col as usize] as usize;
+                        if tiles[idx].pos == pos {
+                            Some(idx)
+                        } else {
+                            self.map.tiles.index_of(pos)
+                        }
+                    } else {
+                        self.map.tiles.index_of(pos)
+                    }
+                } else {
+                    self.map.tiles.index_of(pos)
+                };
+                if let Some(index) = index_opt {
                     let tile = &tiles[index];
                     let tf = terrain_flags
                         .get(tile.terrain.id() as usize)
@@ -426,10 +478,51 @@ impl Game {
         let is_cylinder = matches!(self.map.topology, crate::world::Topology::Cylinder);
         let flat_direct = matches!(self.map.topology, crate::world::Topology::Rectangle)
             || (is_cylinder && map_width > 18);
-        let slots = self.map.tiles.slot_slice();
-        for source in self.cities.values() {
-            let owner = &self.players[source.owner];
+        // Precompute each player's pressure side and age factor once rather
+        // than repeating alliance/team/age checks for every city.
+        let mut player_side = [0u8; 32]; // 0 = skip, 1 = domestic, 2 = foreign
+        let mut player_age = [1.0f64; 32];
+        let mut player_side_overflow: Vec<u8> = Vec::new();
+        let mut player_age_overflow: Vec<f64> = Vec::new();
+        let use_stack_players = self.players.len() <= 32;
+        if !use_stack_players {
+            player_side_overflow.resize(self.players.len(), 0);
+            player_age_overflow.resize(self.players.len(), 1.0);
+        }
+        for (idx, owner) in self.players.iter().enumerate() {
             if owner.is_minor || owner.is_free_city || owner.is_barbarian {
+                continue;
+            }
+            let side = if idx == pid {
+                1u8
+            } else if self.same_team(pid, idx)
+                || self
+                    .alliance_with(pid, idx)
+                    .is_some_and(|alliance| alliance.kind == "cultural")
+            {
+                0u8
+            } else {
+                2u8
+            };
+            if side != 0 {
+                let age = self.citizen_age_factor(idx);
+                if use_stack_players {
+                    player_side[idx] = side;
+                    player_age[idx] = age;
+                } else {
+                    player_side_overflow[idx] = side;
+                    player_age_overflow[idx] = age;
+                }
+            }
+        }
+        let has_observed_palaces = !self.observed_city_palaces.is_empty();
+        for source in self.cities.values() {
+            let side_code = if use_stack_players {
+                player_side[source.owner]
+            } else {
+                player_side_overflow[source.owner]
+            };
+            if side_code == 0 {
                 continue;
             }
             let dense_direct = flat_direct && dense && self.map.folded(source.pos) == source.pos;
@@ -438,8 +531,29 @@ impl Game {
             {
                 continue;
             }
-            let Some((per_citizen, side)) = self.citizen_pressure_source(pid, source, None) else {
-                continue;
+            let mut per_citizen = if use_stack_players {
+                player_age[source.owner]
+            } else {
+                player_age_overflow[source.owner]
+            };
+            if matches!(source.queue.first(), Some(super::Item::Project { .. })) {
+                per_citizen += self.city_active_project_effect(source, "citizen_loyalty_pressure");
+            }
+            let is_palace = if has_observed_palaces {
+                self.observed_city_palaces
+                    .get(&source.id)
+                    .copied()
+                    .unwrap_or(source.is_capital && source.original_owner == source.owner)
+            } else {
+                source.is_capital && source.original_owner == source.owner
+            };
+            if is_palace {
+                per_citizen += 1.0;
+            }
+            let side = if side_code == 1 {
+                PressureSide::Domestic
+            } else {
+                PressureSide::Foreign
             };
             let by_dist: [f64; 10] =
                 std::array::from_fn(|d| citizen_pressure_at(source.pop, d as i32, per_citizen));
@@ -578,15 +692,16 @@ impl Game {
         if !has_off_grid {
             for &(index_u32, pos) in &scratch.eligible_order {
                 let index = index_u32 as usize;
-                let (domestic, foreign) = (felt_domestic[index], felt_foreign[index]);
-                let domestic = domestic + first_citizen;
-                let pressure = (10.0 * (domestic - foreign) / (domestic.min(foreign) + 0.5))
-                    .clamp(-20.0, 20.0);
+                let foreign = felt_foreign[index];
+                let pressure = if foreign == 0.0 && first_citizen >= 1.0 {
+                    20.0
+                } else {
+                    let domestic = felt_domestic[index] + first_citizen;
+                    (10.0 * (domestic - foreign) / (domestic.min(foreign) + 0.5)).clamp(-20.0, 20.0)
+                };
                 plots.push((pos, pressure));
             }
-            if plots.windows(2).any(|w| w[0].0 > w[1].0) {
-                plots.sort_by_key_shared(|(pos, _)| *pos);
-            }
+            debug_assert!(plots.windows(2).all(|w| w[0].0 <= w[1].0));
         } else {
             for (index, tile) in tiles.iter().enumerate() {
                 let (domestic, foreign) = if self.map.tiles.index_of(tile.pos) == Some(index) {

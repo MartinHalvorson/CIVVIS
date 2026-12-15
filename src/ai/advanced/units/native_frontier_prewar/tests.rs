@@ -7,7 +7,11 @@ const STAGING: Pos = (12, 8);
 const OUTSIDERS: [Pos; 3] = [(15, 10), (14, 10), (15, 11)];
 
 fn board() -> (Game, AdvancedAi, u32, u32, u32, [u32; 3]) {
-    let mut g = Game::new_full(3, 40, 24, 61_078, 250, 0, false);
+    setup(3)
+}
+
+fn setup(seats: usize) -> (Game, AdvancedAi, u32, u32, u32, [u32; 3]) {
+    let mut g = Game::new_full(seats, 40, 24, 61_078, 250, 0, false);
     g.units.clear();
     for tile in g.map.tiles.values_mut() {
         tile.terrain = crate::name!("grassland");
@@ -26,9 +30,11 @@ fn board() -> (Game, AdvancedAi, u32, u32, u32, [u32; 3]) {
     let cap = g.place_city(0, CAPITAL, None);
     let city = g.place_city(0, FRONTIER, None);
     g.place_city(1, (22, 10), None);
-    g.place_city(2, (9, 19), None);
+    if seats == 3 {
+        g.place_city(2, (9, 19), None);
+    }
     g.host_observed = Arc::new(g.wdisk(FRONTIER, 10).into_iter().collect());
-    g.players[0].met.extend([1, 2]);
+    g.players[0].met.extend(1..seats);
     Arc::make_mut(&mut g.observed_military_power).extend([(0, 60.0), (1, 300.0)]);
     let defender = g.spawn_test_unit("warrior", 0, STAGING);
     g.spawn_test_unit("archer", 0, CAPITAL);
@@ -44,6 +50,82 @@ fn board() -> (Game, AdvancedAi, u32, u32, u32, [u32; 3]) {
         defender,
         party,
     )
+}
+
+fn duel() -> (Game, AdvancedAi, u32, u32, [u32; 3]) {
+    let (mut g, ai, _, city, defender, mut party) = setup(2);
+    g.turn = 68;
+    g.difficulty = "emperor".into();
+    g.map_script = MapScript::Continents;
+    g.players[1]
+        .observed_diplomatic_state
+        .insert(0, "UNFRIENDLY".into());
+    Arc::make_mut(&mut g.observed_city_strength).insert(city, 20.0);
+    g.remove_unit(party[2]);
+    party[2] = g.spawn_test_unit("archer", 1, OUTSIDERS[2]);
+    (g, ai, city, defender, party)
+}
+
+#[test]
+fn a_duel_mixed_column_can_threaten_after_the_opening() {
+    let (mut g, ai, city, defender, _) = duel();
+    let (cid, uid, _) = ai.native_frontier_prewar_route(&g, 0, &[]).unwrap();
+    assert_eq!((cid, uid), (city, defender));
+    assert!(ai
+        .native_frontier_prewar_route(&g, 0, &[(uid, 2.0, 1)])
+        .is_none());
+    g.players[1]
+        .observed_diplomatic_state
+        .insert(0, "DENOUNCED".into());
+    let score = AdvancedAi::targeting(VictoryTarget::Score);
+    assert_eq!(
+        score.stage_native_frontier_prewar(&mut g, 0, &[]),
+        Some(uid)
+    );
+    assert!(!g.is_at_war(0, 1));
+}
+
+#[test]
+fn the_duel_needs_hostile_intent_and_two_visible_takers_that_can_match_the_city() {
+    let (g, ai, city, _, party) = duel();
+    for reason in [
+        "unknown",
+        "neutral",
+        "weak troops",
+        "archers",
+        "unobserved",
+        "other victories",
+        "walls",
+    ] {
+        let mut g = g.clone();
+        match reason {
+            "unknown" => g.players[1].observed_diplomatic_state.clear(),
+            "neutral" => {
+                g.players[1]
+                    .observed_diplomatic_state
+                    .insert(0, "NEUTRAL".into());
+            }
+            "weak troops" => {
+                Arc::make_mut(&mut g.observed_city_strength).insert(city, 21.0);
+            }
+            "archers" => {
+                g.remove_unit(party[0]);
+                g.spawn_test_unit("archer", 1, OUTSIDERS[0]);
+            }
+            "unobserved" => {
+                Arc::make_mut(&mut g.host_observed).remove(&OUTSIDERS[2]);
+            }
+            "other victories" => g.victory_conditions.science = true,
+            "walls" => {
+                Arc::make_mut(&mut g.observed_city_max_wall_hp).insert(city, 100);
+            }
+            _ => unreachable!(),
+        }
+        assert!(
+            ai.native_frontier_prewar_route(&g, 0, &[]).is_none(),
+            "{reason}"
+        );
+    }
 }
 
 #[test]
