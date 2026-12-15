@@ -216,371 +216,438 @@ pub(super) fn snapshot(
     let flat_rectangle =
         g.map.sphere().is_none() && g.map.topology == crate::world::Topology::Rectangle;
     if ground.len() > MAX_TILES {
-        // Keep the tiles closest to any member.
+        // Keep the tiles closest to any member. Precompute each tile's
+        // minimum anchor distance once instead of recomputing it per sort
+        // comparison.
         let anchors: Vec<Pos> = members
             .iter()
             .chain(hostiles.iter())
             .map(|uid| g.units[uid].pos)
             .collect();
-        ground.sort_by_key_shared(|p| {
-            anchors
-                .iter()
-                .map(|a| {
-                    if let Some(width) = flat_cylinder_width {
-                        crate::hex::wdistance(*p, *a, width)
-                    } else if flat_rectangle {
-                        crate::hex::distance(*p, *a)
-                    } else {
-                        g.wdist(*p, *a)
-                    }
-                })
-                .min()
-                .unwrap_or(99)
-        });
-        ground.truncate(MAX_TILES);
+        let mut scored: Vec<(i32, Pos)> = ground
+            .into_iter()
+            .map(|p| {
+                let d = anchors
+                    .iter()
+                    .map(|a| {
+                        if let Some(width) = flat_cylinder_width {
+                            crate::hex::wdistance(p, *a, width)
+                        } else if flat_rectangle {
+                            crate::hex::distance(p, *a)
+                        } else {
+                            g.wdist(p, *a)
+                        }
+                    })
+                    .min()
+                    .unwrap_or(99);
+                (d, p)
+            })
+            .collect();
+        scored.sort_by_key_shared(|(d, _)| *d);
+        scored.truncate(MAX_TILES);
+        ground = scored.into_iter().map(|(_, p)| p).collect();
         ground.sort_unstable();
     }
     let tiles = ground.len();
-    let mut index: FastMap<Pos, u16> = FastMap::with_capacity_and_hasher(tiles, Default::default());
-    for (k, &p) in ground.iter().enumerate() {
-        index.insert(p, k as u16);
+
+    struct SnapshotTileMap {
+        slots: Vec<(u32, u16)>,
+        gen: u32,
+    }
+    thread_local! {
+        static SNAPSHOT_TILE_MAP: std::cell::RefCell<SnapshotTileMap> = const {
+            std::cell::RefCell::new(SnapshotTileMap {
+                slots: Vec::new(),
+                gen: 0,
+            })
+        };
     }
 
-    // Everyone on this ground.
-    let mut war = crate::ai::WarMemo::new(g, pid);
-    let mut unit_ids: Vec<u32> = members.clone();
-    let others: Vec<u32> = g
-        .units
-        .values()
-        .filter(|u| {
-            !members.contains(&u.id)
-                && index.contains_key(&u.pos)
-                && fights_on_land(g, u.id)
-                && (u.owner == pid
-                    || (war.at_war_with(u.owner)
-                        && (hostiles.contains(&u.id) || g.unit_detected_by(u, pid))))
-        })
-        .map(|u| u.id)
-        .collect();
-    unit_ids.extend(others);
-    let n = unit_ids.len();
-
-    let mut classes: Vec<(crate::name::Name, u32)> = Vec::new();
-    let mut units = Vec::with_capacity(n);
-    let mut host = Vec::with_capacity(n);
-    for (i, uid) in unit_ids.iter().enumerate() {
-        let u = &g.units[uid];
-        let spec = &g.rules.units[u.kind];
-        let side = if u.owner == pid { OURS } else { THEIRS };
-        let mut flags = 0u8;
-        if g.exerts_zoc(u) {
-            flags |= F_ZOC;
+    SNAPSHOT_TILE_MAP.with(|cell| {
+        let mut tmap = cell.borrow_mut();
+        if tmap.slots.len() < map_tiles.len() {
+            tmap.slots.resize(map_tiles.len(), (0, 0));
         }
-        if g.unit_ignores_zoc(*uid) {
-            flags |= F_IGNORES_ZOC;
+        tmap.gen = tmap.gen.wrapping_add(1);
+        if tmap.gen == 0 {
+            tmap.slots.fill((0, 0));
+            tmap.gen = 1;
         }
-        if spec.siege {
-            flags |= F_SIEGE;
-        } else if spec.has_ranged_attack() {
-            flags |= F_RANGED;
-        } else if spec.is_melee_capable() {
-            flags |= F_MELEE | F_CAPTURES;
-        }
-        if g.siege_may_attack_after_moving(u) {
-            flags |= F_MOVE_AND_FIRE;
-        }
-        host.push(host_traits(g, *uid));
-        let actor = i < members.len();
-        units.push(Unit {
-            tile: index[&u.pos],
-            hp: u.hp as i16,
-            mp: if actor {
-                (u.moves_left * MP as f64).round() as u16
+        let gen = tmap.gen;
+        let slot_map = tmap.slots.as_mut_slice();
+        let mut ground_grid_idx: Vec<u32> = Vec::with_capacity(tiles);
+        let mut off_grid_index: FastMap<Pos, u16> = FastMap::default();
+        for (k, &p) in ground.iter().enumerate() {
+            if let Some(idx) = g.map.tiles.index_of(p) {
+                slot_map[idx] = (gen, k as u16);
+                ground_grid_idx.push(idx as u32);
             } else {
-                0
-            },
-            max_mp: (g.unit_max_moves(*uid) * MP as f64).round() as u16,
-            value: spec.cost as f32,
-            side,
-            attacks: if actor {
-                u.attacks_left.clamp(0, 5) as u8
-            } else {
-                0
-            },
-            max_attacks: g.battle_max_attacks(*uid).clamp(1, 5) as u8,
-            fort: u.fortify_turns.clamp(0, 2) as u8,
-            flags,
-            range: if spec.has_ranged_attack() {
-                g.unit_attack_range(*uid).clamp(1, 8) as u8
-            } else {
-                1
-            },
-            class: class_of(&mut classes, g, *uid),
-            acted: u.acted,
-        });
-    }
-    let classes_n = classes.len().max(1);
-
-    // Ground: neighbours, rivers, footing, ownership of the tile.
-    let tables = g.movement_tables();
-    let mut nbrs = vec![[NO_TILE; 6]; tiles];
-    let mut river = vec![0u8; tiles];
-    let mut defense = vec![0.0f32; tiles];
-    let mut land = vec![false; tiles];
-    let mut blocked = vec![false; tiles];
-    for (t, pos) in ground.iter().enumerate() {
-        if let Some(tile_idx) = g.map.tiles.index_of(*pos) {
-            let tile = &map_tiles[tile_idx];
-            for (d, &n_idx) in g
-                .map
-                .neighbor_indices(tile_idx)
-                .as_slice()
-                .iter()
-                .enumerate()
-                .take(6)
-            {
-                let n = map_tiles[n_idx as usize].pos;
-                if let Some(k) = index.get(&n) {
-                    nbrs[t][d] = *k;
-                    if g.battle_crosses_river(*pos, n) {
-                        river[t] |= 1 << d;
-                    }
+                off_grid_index.insert(p, k as u16);
+                ground_grid_idx.push(u32::MAX);
+            }
+        }
+        let slot_slice: &[(u32, u16)] = &*slot_map;
+        let lookup_pos = |p: Pos| -> Option<u16> {
+            if let Some(idx) = g.map.tiles.index_of(p) {
+                let (s_gen, k) = slot_slice[idx];
+                if s_gen == gen {
+                    return Some(k);
                 }
+                return None;
             }
-            defense[t] = g.tile_defense_bonus(*pos) as f32;
-            land[t] = !tables.is_water(tile);
-        } else {
-            for (d, n) in g.nbrs(*pos).into_iter().enumerate().take(6) {
-                if let Some(k) = index.get(&n) {
-                    nbrs[t][d] = *k;
-                    if g.battle_crosses_river(*pos, n) {
-                        river[t] |= 1 << d;
-                    }
-                }
+            if !off_grid_index.is_empty() {
+                off_grid_index.get(&p).copied()
+            } else {
+                None
             }
-            defense[t] = g.tile_defense_bonus(*pos) as f32;
-            land[t] = g.map.get(*pos).is_some_and(|tile| !tables.is_water(tile));
+        };
+
+        // Everyone on this ground.
+        let mut war = crate::ai::WarMemo::new(g, pid);
+        let mut unit_ids: Vec<u32> = members.clone();
+        let others: Vec<u32> = g
+            .units
+            .values()
+            .filter(|u| {
+                !members.contains(&u.id)
+                    && lookup_pos(u.pos).is_some()
+                    && fights_on_land(g, u.id)
+                    && (u.owner == pid
+                        || (war.at_war_with(u.owner)
+                            && (hostiles.contains(&u.id) || g.unit_detected_by(u, pid))))
+            })
+            .map(|u| u.id)
+            .collect();
+        unit_ids.extend(others);
+        let n = unit_ids.len();
+
+        let mut classes: Vec<(crate::name::Name, u32)> = Vec::new();
+        let mut units = Vec::with_capacity(n);
+        let mut host = Vec::with_capacity(n);
+        for (i, uid) in unit_ids.iter().enumerate() {
+            let u = &g.units[uid];
+            let spec = &g.rules.units[u.kind];
+            let side = if u.owner == pid { OURS } else { THEIRS };
+            let mut flags = 0u8;
+            if g.exerts_zoc(u) {
+                flags |= F_ZOC;
+            }
+            if g.unit_ignores_zoc(*uid) {
+                flags |= F_IGNORES_ZOC;
+            }
+            if spec.siege {
+                flags |= F_SIEGE;
+            } else if spec.has_ranged_attack() {
+                flags |= F_RANGED;
+            } else if spec.is_melee_capable() {
+                flags |= F_MELEE | F_CAPTURES;
+            }
+            if g.siege_may_attack_after_moving(u) {
+                flags |= F_MOVE_AND_FIRE;
+            }
+            host.push(host_traits(g, *uid));
+            let actor = i < members.len();
+            units.push(Unit {
+                tile: lookup_pos(u.pos).expect("unit position on snapshot ground"),
+                hp: u.hp as i16,
+                mp: if actor {
+                    (u.moves_left * MP as f64).round() as u16
+                } else {
+                    0
+                },
+                max_mp: (g.unit_max_moves(*uid) * MP as f64).round() as u16,
+                value: spec.cost as f32,
+                side,
+                attacks: if actor {
+                    u.attacks_left.clamp(0, 5) as u8
+                } else {
+                    0
+                },
+                max_attacks: g.battle_max_attacks(*uid).clamp(1, 5) as u8,
+                fort: u.fortify_turns.clamp(0, 2) as u8,
+                flags,
+                range: if spec.has_ranged_attack() {
+                    g.unit_attack_range(*uid).clamp(1, 8) as u8
+                } else {
+                    1
+                },
+                class: class_of(&mut classes, g, *uid),
+                acted: u.acted,
+            });
         }
-    }
-    for other in g.units.values() {
-        if other.owner != pid
-            && !war.at_war_with(other.owner)
-            && g.rules.units[other.kind].class == "military"
-        {
-            if let Some(&t) = index.get(&other.pos) {
-                blocked[t as usize] = true;
-            }
-        }
-    }
-    let mut edge = vec![IMPASSABLE; classes_n * tiles * 6];
-    for (c, (_, rep)) in classes.iter().enumerate() {
-        let step_cost = g.battle_step_costs(*rep);
+        let classes_n = classes.len().max(1);
+
+        // Ground: neighbours, rivers, footing, ownership of the tile.
+        let tables = g.movement_tables();
+        let mut nbrs = vec![[NO_TILE; 6]; tiles];
+        let mut river = vec![0u8; tiles];
+        let mut defense = vec![0.0f32; tiles];
+        let mut land = vec![false; tiles];
+        let mut blocked = vec![false; tiles];
         for (t, pos) in ground.iter().enumerate() {
-            for d in 0..6 {
-                let k = nbrs[t][d];
-                if k == NO_TILE || blocked[k as usize] {
-                    continue;
+            let gidx = ground_grid_idx[t];
+            if gidx != u32::MAX {
+                let tile_idx = gidx as usize;
+                let tile = &map_tiles[tile_idx];
+                for (d, &n_idx) in g
+                    .map
+                    .neighbor_indices(tile_idx)
+                    .as_slice()
+                    .iter()
+                    .enumerate()
+                    .take(6)
+                {
+                    let (s_gen, k) = slot_slice[n_idx as usize];
+                    if s_gen == gen {
+                        nbrs[t][d] = k;
+                        let n = map_tiles[n_idx as usize].pos;
+                        if g.battle_crosses_river(*pos, n) {
+                            river[t] |= 1 << d;
+                        }
+                    }
                 }
-                if let Some(cost) = step_cost(*pos, ground[k as usize]) {
-                    edge[(c * tiles + t) * 6 + d] = (cost * MP as f64).round().max(1.0) as u16;
-                }
-            }
-        }
-    }
-    let mut dist = vec![0u8; tiles * tiles];
-    for a in 0..tiles {
-        let pa = ground[a];
-        let row_a = a * tiles;
-        for b in (a + 1)..tiles {
-            let d = if let Some(width) = flat_cylinder_width {
-                crate::hex::wdistance(pa, ground[b], width)
-            } else if flat_rectangle {
-                crate::hex::distance(pa, ground[b])
+                defense[t] = g.tile_defense_bonus(*pos) as f32;
+                land[t] = !tables.is_water(tile);
             } else {
-                g.wdist(pa, ground[b])
+                for (d, n) in g.nbrs(*pos).into_iter().enumerate().take(6) {
+                    if let Some(k) = lookup_pos(n) {
+                        nbrs[t][d] = k;
+                        if g.battle_crosses_river(*pos, n) {
+                            river[t] |= 1 << d;
+                        }
+                    }
+                }
+                defense[t] = g.tile_defense_bonus(*pos) as f32;
+                land[t] = g.map.get(*pos).is_some_and(|tile| !tables.is_water(tile));
             }
-            .min(250) as u8;
-            dist[row_a + b] = d;
-            dist[b * tiles + a] = d;
         }
-    }
-
-    // Cities on the ground: ours and those we are at war with.
-    let mut city_at = vec![NO_CITY; tiles];
-    let mut cities = Vec::new();
-    let mut city_ids = Vec::new();
-    let mut city_state = Vec::new();
-    for (cid, city) in g.cities.iter() {
-        let Some(tile) = index.get(&city.pos) else {
-            continue;
-        };
-        let side = if city.owner == pid {
-            OURS
-        } else if g.is_at_war(pid, city.owner) {
-            THEIRS
-        } else {
-            continue;
-        };
-        let c = cities.len() as u8;
-        city_at[*tile as usize] = c;
-        let wound = (10.0 - city.hp.clamp(0, 200) as f64 / 20.0).round();
-        cities.push(CitySpec {
-            tile: *tile,
-            strength: (g.city_strength(*cid) + wound) as f32,
-            wall_max: g.city_max_wall_hp(city) as i16,
-            strike: if city.wall_hp > 0 {
-                g.city_ranged_strength(*cid) as f32
-            } else {
-                0.0
-            },
-            value: CITY_BASE_VALUE + CITY_POP_VALUE * city.pop as f32,
-            zoc: true,
-        });
-        city_ids.push(*cid);
-        city_state.push((city.hp as i16, city.wall_hp as i16, side));
-    }
-
-    // Heal rates by ground and side, from a representative soldier of each.
-    let rep_ours = unit_ids.iter().find(|id| g.units[id].owner == pid).copied();
-    let rep_theirs = unit_ids.iter().find(|id| g.units[id].owner != pid).copied();
-    let mut heal = vec![[0u8; 2]; tiles];
-    for (t, pos) in ground.iter().enumerate() {
-        if let Some(uid) = rep_ours {
-            heal[t][OURS as usize] = g.unit_heal_rate_at(uid, *pos).clamp(0, 100) as u8;
-        }
-        if let Some(uid) = rep_theirs {
-            heal[t][THEIRS as usize] = g.unit_heal_rate_at(uid, *pos).clamp(0, 100) as u8;
-        }
-    }
-
-    // Strength tables.
-    let city_n = cities.len();
-    let mut melee_att = vec![0.0f32; n * n];
-    let mut melee_def = vec![0.0f32; n * n];
-    let mut ranged_att = vec![0.0f32; n * n];
-    let mut ranged_def = vec![0.0f32; n * n];
-    let mut city_melee = vec![0.0f32; n * city_n];
-    let mut city_ranged = vec![0.0f32; n * city_n];
-    for (i, a) in unit_ids.iter().enumerate() {
-        for (j, d) in unit_ids.iter().enumerate() {
-            if i == j {
-                // The diagonal holds a unit's plain defence, for city strikes.
-                let u = &g.units[d];
-                melee_def[i * n + j] =
-                    (g.unit_strength(u, true) - 3.0 * u.fortify_turns.clamp(0, 2) as f64) as f32;
-                continue;
-            }
-            if let Some((att, def)) = g.melee_pair_bases(*a, *d) {
-                melee_att[i * n + j] = att as f32;
-                melee_def[i * n + j] = def as f32;
-            }
-            if units[i].side != units[j].side && units[i].flags & (F_RANGED | F_SIEGE) != 0 {
-                if let Some((att, def)) = g.ranged_pair_bases(*a, *d) {
-                    ranged_att[i * n + j] = att as f32;
-                    ranged_def[i * n + j] = def as f32;
+        for other in g.units.values() {
+            if other.owner != pid
+                && !war.at_war_with(other.owner)
+                && g.rules.units[other.kind].class == "military"
+            {
+                if let Some(t) = lookup_pos(other.pos) {
+                    blocked[t as usize] = true;
                 }
             }
         }
-        for (c, cid) in city_ids.iter().enumerate() {
-            if let Some((melee, ranged)) = g.city_pair_bases(*a, *cid) {
-                city_melee[i * city_n + c] = melee as f32;
-                city_ranged[i * city_n + c] = ranged as f32;
-            }
-        }
-    }
-
-    // First-turn reach and line of sight, exactly as the engine reads them.
-    let mut reach0 = vec![Vec::new(); n];
-    let mut los0 = Vec::new();
-    let mut los_checked: FastSet<(u16, u16)> = FastSet::default();
-    for (i, uid) in members.iter().enumerate() {
-        let u = &g.units[uid];
-        let mut reach = vec![(index[&u.pos], (u.moves_left * MP as f64).round() as u16)];
-        if u.moves_left > 0.0 {
-            for (pos, kept) in g.approach_arrivals(*uid) {
-                if let Some(t) = index.get(&pos) {
-                    reach.push((*t, (kept * MP as f64).round() as u16));
-                }
-            }
-        }
-        if units[i].flags & (F_RANGED | F_SIEGE) != 0 {
-            let range = units[i].range;
-            for (t, _) in &reach {
-                for j in 0..n {
-                    if units[j].side == units[i].side {
+        let mut edge = vec![IMPASSABLE; classes_n * tiles * 6];
+        for (c, (_, rep)) in classes.iter().enumerate() {
+            let step_cost = g.battle_step_costs(*rep);
+            for (t, pos) in ground.iter().enumerate() {
+                for d in 0..6 {
+                    let k = nbrs[t][d];
+                    if k == NO_TILE || blocked[k as usize] {
                         continue;
                     }
-                    let to = units[j].tile;
-                    if dist[*t as usize * tiles + to as usize] <= range
-                        && los_checked.insert((*t, to))
-                        && g.battle_line_of_sight(ground[*t as usize], ground[to as usize])
-                    {
-                        los0.push((*t, to));
-                    }
-                }
-                for city in &cities {
-                    if dist[*t as usize * tiles + city.tile as usize] <= range
-                        && los_checked.insert((*t, city.tile))
-                        && g.battle_line_of_sight(ground[*t as usize], ground[city.tile as usize])
-                    {
-                        los0.push((*t, city.tile));
+                    if let Some(cost) = step_cost(*pos, ground[k as usize]) {
+                        edge[(c * tiles + t) * 6 + d] = (cost * MP as f64).round().max(1.0) as u16;
                     }
                 }
             }
         }
-        reach0[i] = reach;
-    }
-    los0.sort_unstable();
+        let mut dist = vec![0u8; tiles * tiles];
+        for a in 0..tiles {
+            let pa = ground[a];
+            let row_a = a * tiles;
+            for b in (a + 1)..tiles {
+                let d = if let Some(width) = flat_cylinder_width {
+                    crate::hex::wdistance(pa, ground[b], width)
+                } else if flat_rectangle {
+                    crate::hex::distance(pa, ground[b])
+                } else {
+                    g.wdist(pa, ground[b])
+                }
+                .min(250) as u8;
+                dist[row_a + b] = d;
+                dist[b * tiles + a] = d;
+            }
+        }
 
-    let own_flank = if g.battle_flanks_unlocked(pid) {
-        2.0
-    } else {
-        0.0
-    };
-    let their_flank = rep_theirs.map_or(0.0, |uid| {
-        if g.battle_flanks_unlocked(g.units[&uid].owner) {
+        // Cities on the ground: ours and those we are at war with.
+        let mut city_at = vec![NO_CITY; tiles];
+        let mut cities = Vec::new();
+        let mut city_ids = Vec::new();
+        let mut city_state = Vec::new();
+        for (cid, city) in g.cities.iter() {
+            let Some(tile) = lookup_pos(city.pos) else {
+                continue;
+            };
+            let side = if city.owner == pid {
+                OURS
+            } else if war.at_war_with(city.owner) {
+                THEIRS
+            } else {
+                continue;
+            };
+            let c = cities.len() as u8;
+            city_at[tile as usize] = c;
+            let wound = (10.0 - city.hp.clamp(0, 200) as f64 / 20.0).round();
+            cities.push(CitySpec {
+                tile,
+                strength: (g.city_strength(*cid) + wound) as f32,
+                wall_max: g.city_max_wall_hp(city) as i16,
+                strike: if city.wall_hp > 0 {
+                    g.city_ranged_strength(*cid) as f32
+                } else {
+                    0.0
+                },
+                value: CITY_BASE_VALUE + CITY_POP_VALUE * city.pop as f32,
+                zoc: true,
+            });
+            city_ids.push(*cid);
+            city_state.push((city.hp as i16, city.wall_hp as i16, side));
+        }
+
+        // Heal rates by ground and side, from a representative soldier of each.
+        let rep_ours = unit_ids.iter().find(|id| g.units[id].owner == pid).copied();
+        let rep_theirs = unit_ids.iter().find(|id| g.units[id].owner != pid).copied();
+        let mut heal = vec![[0u8; 2]; tiles];
+        for (t, pos) in ground.iter().enumerate() {
+            if let Some(uid) = rep_ours {
+                heal[t][OURS as usize] = g.unit_heal_rate_at(uid, *pos).clamp(0, 100) as u8;
+            }
+            if let Some(uid) = rep_theirs {
+                heal[t][THEIRS as usize] = g.unit_heal_rate_at(uid, *pos).clamp(0, 100) as u8;
+            }
+        }
+
+        // Strength tables.
+        let city_n = cities.len();
+        let mut melee_att = vec![0.0f32; n * n];
+        let mut melee_def = vec![0.0f32; n * n];
+        let mut ranged_att = vec![0.0f32; n * n];
+        let mut ranged_def = vec![0.0f32; n * n];
+        let mut city_melee = vec![0.0f32; n * city_n];
+        let mut city_ranged = vec![0.0f32; n * city_n];
+        for (i, a) in unit_ids.iter().enumerate() {
+            for (j, d) in unit_ids.iter().enumerate() {
+                if i == j {
+                    // The diagonal holds a unit's plain defence, for city strikes.
+                    let u = &g.units[d];
+                    melee_def[i * n + j] = (g.unit_strength(u, true)
+                        - 3.0 * u.fortify_turns.clamp(0, 2) as f64)
+                        as f32;
+                    continue;
+                }
+                if let Some((att, def)) = g.melee_pair_bases(*a, *d) {
+                    melee_att[i * n + j] = att as f32;
+                    melee_def[i * n + j] = def as f32;
+                }
+                if units[i].side != units[j].side && units[i].flags & (F_RANGED | F_SIEGE) != 0 {
+                    if let Some((att, def)) = g.ranged_pair_bases(*a, *d) {
+                        ranged_att[i * n + j] = att as f32;
+                        ranged_def[i * n + j] = def as f32;
+                    }
+                }
+            }
+            for (c, cid) in city_ids.iter().enumerate() {
+                if let Some((melee, ranged)) = g.city_pair_bases(*a, *cid) {
+                    city_melee[i * city_n + c] = melee as f32;
+                    city_ranged[i * city_n + c] = ranged as f32;
+                }
+            }
+        }
+
+        // First-turn reach and line of sight, exactly as the engine reads them.
+        let mut reach0 = vec![Vec::new(); n];
+        let mut los0 = Vec::new();
+        let mut los_checked: FastSet<(u16, u16)> = FastSet::default();
+        for (i, uid) in members.iter().enumerate() {
+            let u = &g.units[uid];
+            let mut reach = vec![(
+                lookup_pos(u.pos).expect("member position on snapshot ground"),
+                (u.moves_left * MP as f64).round() as u16,
+            )];
+            if u.moves_left > 0.0 {
+                for (pos, kept) in g.approach_arrivals(*uid) {
+                    if let Some(t) = lookup_pos(pos) {
+                        reach.push((t, (kept * MP as f64).round() as u16));
+                    }
+                }
+            }
+            if units[i].flags & (F_RANGED | F_SIEGE) != 0 {
+                let range = units[i].range;
+                for (t, _) in &reach {
+                    for j in 0..n {
+                        if units[j].side == units[i].side {
+                            continue;
+                        }
+                        let to = units[j].tile;
+                        if dist[*t as usize * tiles + to as usize] <= range
+                            && los_checked.insert((*t, to))
+                            && g.battle_line_of_sight(ground[*t as usize], ground[to as usize])
+                        {
+                            los0.push((*t, to));
+                        }
+                    }
+                    for city in &cities {
+                        if dist[*t as usize * tiles + city.tile as usize] <= range
+                            && los_checked.insert((*t, city.tile))
+                            && g.battle_line_of_sight(
+                                ground[*t as usize],
+                                ground[city.tile as usize],
+                            )
+                        {
+                            los0.push((*t, city.tile));
+                        }
+                    }
+                }
+            }
+            reach0[i] = reach;
+        }
+        los0.sort_unstable();
+
+        let own_flank = if g.battle_flanks_unlocked(pid) {
             2.0
         } else {
             0.0
-        }
-    });
-    let board = Board {
-        tiles,
-        nbrs,
-        river,
-        defense,
-        land,
-        dist,
-        edge,
-        city_at,
-        cities,
-        heal,
-        flank: [own_flank, their_flank],
-        support: [own_flank, their_flank],
-        n,
-        melee_att,
-        melee_def,
-        ranged_att,
-        ranged_def,
-        city_melee,
-        city_ranged,
-        reach0,
-        los0,
-        has_los: true,
-        march_on_objective: false,
-        melee_breach_share: 0.0,
-        host,
-    };
-    let state = State::new(&board, units, city_state);
-    let objective = choose_objective(g, pid, &board, &state, &city_ids, plan);
-    let _ = ai;
-    Some(Snapshot {
-        board,
-        state,
-        objective,
-        unit_ids,
-        tiles: ground,
-        city_ids,
+        };
+        let their_flank = rep_theirs.map_or(0.0, |uid| {
+            if g.battle_flanks_unlocked(g.units[&uid].owner) {
+                2.0
+            } else {
+                0.0
+            }
+        });
+        let board = Board {
+            tiles,
+            nbrs,
+            river,
+            defense,
+            land,
+            dist,
+            edge,
+            city_at,
+            cities,
+            heal,
+            flank: [own_flank, their_flank],
+            support: [own_flank, their_flank],
+            n,
+            melee_att,
+            melee_def,
+            ranged_att,
+            ranged_def,
+            city_melee,
+            city_ranged,
+            reach0,
+            los0,
+            has_los: true,
+            march_on_objective: false,
+            melee_breach_share: 0.0,
+            host,
+        };
+        let state = State::new(&board, units, city_state);
+        let objective = choose_objective(g, pid, &board, &state, &city_ids, plan);
+        let _ = ai;
+        Some(Snapshot {
+            board,
+            state,
+            objective,
+            unit_ids,
+            tiles: ground,
+            city_ids,
+        })
     })
 }
 
