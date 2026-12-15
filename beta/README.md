@@ -838,18 +838,31 @@ and says nothing about whether the rewrite still works.
 
 A hosted build has to stay something a person can be handed over an ordinary
 connection, and both halves of it grow every week. `publish.sh` therefore fails
-above **27 MiB assembled** (`BUNDLE_BUDGET_BYTES` to move it deliberately), and
+above **33 MiB assembled** (`BUNDLE_BUDGET_BYTES` to move it deliberately), and
 prints where the build sits against that. From 97% of it the publish run
 carries a warning.
 
 It was 25 MiB until 2026-12-14, when the head lane reached 26.7 MB and nothing
-published for twelve hours. The raise is a stopgap, about a week of the
-engine's growth (it is 17.6 MB of the bundle and takes about 160 KB a day);
-the note beside the number in `publish.sh` says what was measured, where
-weight is known to be, and why the count itself (bytes on disk, not the 4.7 MB
-a visitor is sent) is the question to settle before the budget is reached
-again. `tools/test_bundle_budget.py` holds every place that states the number
-to the same one.
+published for twelve hours, and 27 MiB for the day after that: a raise sized
+for a week of the engine's growth as it had been (about 160 KB a day), which
+two days of the growth as it now is would have used up. Between 12-13 and
+12-15 the engine took about a megabyte a day, some 5 KB for each commit
+merged at about 190 commits a day, and 83% of that is the engine's own new
+code, not a thing to find and take out.
+
+So the number now stands where the one wall does. **Cloudflare Pages takes no
+file over 25 MiB, and the engine is one file.** With the 9.1 MB of everything
+else, 33 MiB of bundle is an engine of 24.3 MiB. `publish.sh` checks the wall
+by itself as well: it fails a lane with any file over 25 MiB, in words that
+say so, and the run carries a warning from 80% of it. On 2026-12-15 the
+engine was 17.9 MB, 68% of the wall, and at that pace reaches it between
+12-22 and 12-25. Before then the engine is served another way (only its
+compressed copy uploaded, which is 3.8 MB of brotli) or stops growing at this
+pace. The note beside the number in `publish.sh` has the measurements, where
+weight is known to be, and why the count itself (bytes on disk, not the 4.8 MB
+a visitor is sent) is still the question to settle.
+`tools/test_bundle_budget.py` holds every place that states the number to the
+same one.
 
 Measured on `7e681b6`, which is why two things happen at publication:
 

@@ -24,6 +24,8 @@ use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
 use std::sync::Arc;
 /// `acropolis-before-the-deterrent`: see `advanced/acropolis_before_the_deterrent.rs`.
 mod acropolis_before_the_deterrent;
+/// `adaptive-and-diplomat-monuments`: see `advanced/adaptive_and_diplomat_monuments.rs`.
+mod adaptive_and_diplomat_monuments;
 mod adopted_faith_sanctuary;
 /// The turn's assessment: `assess` and how it reads war and land. See
 /// `advanced/assessment.rs`.
@@ -75,6 +77,10 @@ mod diplomacy;
 /// `diplomacy-lane-outlasts-the-denial`: see
 /// `advanced/diplomacy_lane_outlasts_the_denial.rs`.
 mod diplomacy_lane_outlasts_the_denial;
+/// `diplomat-budgets-the-congress`: World Congress Favor budgeting and
+/// `world_leader` priority for Diplomatic seats. See
+/// `advanced/diplomat_budgets_the_congress.rs`.
+mod diplomat_budgets_the_congress;
 /// `diplomatic-lead-takes-the-lane`: see
 /// `advanced/diplomatic_lead_takes_the_lane.rs`.
 mod diplomatic_lead_takes_the_lane;
@@ -5507,6 +5513,16 @@ pub struct AdvancedAi {
     // verified by merging rather than asserted.
 
     // ---- append: a-b ------------------------------------------------
+    /// Opt-in gene `adaptive-and-diplomat-monuments`: locally-held three-city
+    /// Monument claim for adaptive (`civvis`) and Diplomatic seats, plus
+    /// post-Prophet Holy Site discipline on adaptive seats. See
+    /// `advanced/adaptive_and_diplomat_monuments.rs`.
+    adaptive_and_diplomat_monuments: bool,
+    /// Opt-in gene `amphibious-siege-train-3`: ocean-scale amphibious siege
+    /// crossings for inland overseas capitals and owned coastal shores
+    /// (superset of `amphibious-siege-train-2`). See
+    /// `advanced/amphibious_siege_train_3.rs`. Off by default.
+    amphibious_siege_train_3: bool,
     /// Opt-in gene `army-edge-raids-the-neighbour`: at 1.5 times a
     /// neighbour's steady power the bounded raid opens on any lane, with no
     /// capture forecast, no score veto and a smaller prize. See
@@ -6105,6 +6121,12 @@ pub struct AdvancedAi {
     /// `advanced/besieged_capital_holds_the_chest.rs`. Opt-in.
     besieged_capital_holds_the_chest: bool,
     // ---- append: c-d ------------------------------------------------
+    /// Opt-in gene `diplomat-budgets-the-congress`: evaluates `world_leader`
+    /// first, uses the 1-vote `B:self` gambit when outvoted as DVP leader,
+    /// vetoes rival match points, and splits remaining Favor evenly across
+    /// the session's other resolutions. See
+    /// `advanced/diplomat_budgets_the_congress.rs`. Off by default.
+    diplomat_budgets_the_congress: bool,
     /// `city-rings-hold-the-one-blow`: at war with a major, the heal rotation
     /// leaves a healthy land soldier within two of any city of ours on its
     /// post. See `advanced/city_rings_hold_the_one_blow.rs`. Off by default.
@@ -10139,6 +10161,12 @@ pub struct AdvancedAi {
     /// `advanced/outgrown_hold_lets_the_first_campus_through.rs`. Opt-in.
     outgrown_hold_lets_the_first_campus_through: bool,
     // ---- append: p-r ------------------------------------------------
+    /// Opt-in gene `royal-society-feeds-the-launch`: claims the Government
+    /// Plaza chain through Royal Society for Science-committed seats, reserves
+    /// Builder `ContributeProject` for Space Race launches and Laser Stations,
+    /// and supplies the Spaceport with Gold-bought and nearby-trained Builders.
+    /// See `advanced/royal_society_feeds_the_launch.rs`. Off by default.
+    royal_society_feeds_the_launch: bool,
     /// `plaza-waits-for-the-backlog-builder`: the Science Plaza's claims leave
     /// a city's queue to the worked backlog's held Builder. See
     /// `advanced/plaza_waits_for_the_backlog_builder.rs`. Off by default.
@@ -13291,6 +13319,10 @@ mod rival_launch_outranks_the_army_upgrade;
 /// `rocketry-before-the-landing`: see
 /// `advanced/rocketry_before_the_landing.rs`.
 mod rocketry_before_the_landing;
+/// `royal-society-feeds-the-launch`: Royal Society and Builder project rushing
+/// for Space Race launches and Laser Stations. See
+/// `advanced/royal_society_feeds_the_launch.rs`.
+mod royal_society_feeds_the_launch;
 /// `russia-settles-the-tundra`: see `advanced/russia_tundra.rs`.
 mod russia_tundra;
 /// `stacked-great-people-step-apart`: see
@@ -14136,6 +14168,10 @@ mod wounded_walks_home_to_heal;
 /// `amphibious-siege-train`: a water-locked siege objective's guns and
 /// escorts cross as one group. See `advanced/amphibious_siege_train.rs`.
 mod amphibious_siege_train;
+/// `amphibious-siege-train-3`: ocean-scale amphibious siege crossings for
+/// inland overseas capitals and owned coastal shores. See
+/// `advanced/amphibious_siege_train_3.rs`.
+mod amphibious_siege_train_3;
 /// `anvil-garrisons-its-melee`: an unwalled city's Anvil garrisons its
 /// strongest melee soldier. See `advanced/anvil_garrisons_its_melee.rs`.
 mod anvil_garrisons_its_melee;
@@ -15416,6 +15452,7 @@ impl AdvancedAi {
             // pull requests merging cleanly. A gene needs no line here; they go in
             // a follow-up once those have landed.
             // ---- append: a-b ----------------------------------------
+            adaptive_and_diplomat_monuments: false,
             barbarian_research_prices_the_field: false,
             banked_settler_resumes: false,
             // ---- append: c-d ----------------------------------------
@@ -30559,6 +30596,10 @@ impl AdvancedAi {
             // or Temple, before the general purchase pass. Exact no-op while
             // the gene is off. See `advanced/culture_faith_sources.rs`.
             self.buy_culture_shrine(g, pid, &plan);
+            // `royal-society-feeds-the-launch`: surplus-Gold launch Builders
+            // near the Spaceport once Royal Society stands. Exact no-op while
+            // the gene is off. See `advanced/royal_society_feeds_the_launch.rs`.
+            self.buy_royal_society_builder(g, pid, &plan);
         }
         if self.victory_planning && !emergency_city_defense && !surprise_defense_purchase {
             self.advanced_gold_spending(g, pid, &plan);

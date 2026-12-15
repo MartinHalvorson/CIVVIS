@@ -498,7 +498,7 @@ def write_info_plist(path: pathlib.Path, spec: AppSpec, short: str, version: str
 
 #: The most a published lane may weigh: `beta/publish.sh` fails a build over
 #: it, and `tools/test_bundle_budget.py` holds the two to one number.
-BUNDLE_BUDGET_BYTES = 27 * 1024 * 1024
+BUNDLE_BUDGET_BYTES = 33 * 1024 * 1024
 
 
 def build_note(spec: AppSpec, artifacts: BuildArtifacts, built_at: str) -> str:

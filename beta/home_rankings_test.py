@@ -832,6 +832,101 @@ class HomeRankings(unittest.TestCase):
         source = (BETA / "research_page.py").read_text(encoding="utf-8")
         self.assertIn('out["tournament_rates"] = tournament_rates(source, rows)', source)
 
+    def test_each_ai_mod_has_the_benchmark_s_tables_of_its_own_games(self):
+        # Operator 2026-12-15: "please make sure you are updating the website
+        # civvis.ai wins tables with your elo results as well as the elo
+        # stuff". The games are the ones the ELO Rankings read for the mods'
+        # rows, and each mod's tables count its own games alone.
+        import datetime
+
+        import elo_page
+
+        at = datetime.datetime(2026, 12, 14, 12, 0)
+        games = [
+            {"at": at, "level": 8, "won": True, "table": "on", "mod": "ai-plus"},
+            {"at": at - datetime.timedelta(days=3), "level": 8, "won": False, "table": "on", "mod": "ai-plus"},
+            {"at": at, "level": 4, "won": True, "table": "duel", "mod": "rhai"},
+            # A table no benchmark table lists, a level none lists, and a
+            # game against Civilization VI's own AI in the mods' series: none
+            # is in any mod's record.
+            {"at": at, "level": 8, "won": True, "table": None, "mod": "rhai"},
+            {"at": at, "level": 2, "won": True, "table": "on", "mod": "rhai"},
+            {"at": at, "level": 8, "won": True, "table": "on", "mod": None},
+        ]
+        rows = [{"tag": "civvis-t12-20261214T120000Z"}]
+        with unittest.mock.patch.object(elo_page, "mod_games", return_value=games) as read:
+            shown = home_rankings.mod_benchmark(ROOT, rows)
+        self.assertIs(read.call_args.args[1], rows)
+        # In the ELO Rankings' order, a mod with no game left out.
+        self.assertEqual([entry["mod"] for entry in shown["mods"]], ["rhai", "ai-plus"])
+        self.assertEqual([entry["name"] for entry in shown["mods"]], [elo_page.MODS["rhai"], elo_page.MODS["ai-plus"]])
+        plus = shown["mods"][1]
+        own = research_page.win_rates([(game["at"], game["level"], game["won"], game["table"]) for game in games[:2]])
+        self.assertEqual({key: value for key, value in plus.items() if key not in ("mod", "name")}, own)
+        self.assertEqual(sorted(plus["tables"]), ["duel", "off", "on", "religion_off"])
+        deity = next(row for row in plus["tables"]["on"]["levels"] if row["level"] == 8)
+        self.assertEqual([(w["days"], w["games"], w["wins"]) for w in deity["windows"]],
+                         [(2, 1, 1), (7, 2, 1), (30, 2, 1), (None, 2, 1)])
+        self.assertEqual(shown["mods"][0]["games"], 1)
+        self.assertEqual(shown["games"], 3)
+        self.assertEqual(shown["to"], "2026-12-14 12:00Z")
+        self.assertEqual(shown["rungs"], {"8": "Deity", "7": "Immortal", "6": "Emperor", "5": "King", "4": "Prince"})
+        # Filled into Tournaments' own slot, and nowhere when there is none.
+        with unittest.mock.patch.object(home_rankings, "mod_benchmark", return_value=shown), \
+                unittest.mock.patch.object(home_rankings, "benchmark", return_value=None):
+            with tempfile.TemporaryDirectory() as scratch:
+                page = pathlib.Path(scratch) / "index.html"
+                page.write_text(TOURNAMENTS, encoding="utf-8")
+                with contextlib.redirect_stderr(io.StringIO()) as said:
+                    self.assertEqual(home_rankings.main(["home_rankings.py", str(ROOT), str(page)]), 0)
+                self.assertIn("the AI mods' win rates", said.getvalue())
+                self.assertEqual(json.loads(home_rankings.MOD_BENCHMARK_SLOT.search(page.read_text(encoding="utf-8"))[2]), shown)
+        for none in ([], [game for game in games if game["mod"] is None]):
+            with unittest.mock.patch.object(elo_page, "mod_games", return_value=none):
+                self.assertIsNone(home_rankings.mod_benchmark(ROOT, rows))
+        self.assertIsNone(home_rankings.mod_benchmark(ROOT, []))
+        with unittest.mock.patch.object(elo_page, "mod_games", side_effect=OSError("no ledger")), \
+                contextlib.redirect_stderr(io.StringIO()):
+            self.assertIsNone(home_rankings.mod_benchmark(ROOT, rows))
+
+    def test_tournaments_draws_the_ai_mods_tables_as_it_draws_the_benchmark(self):
+        self.assertEqual(TOURNAMENTS.count('<script type="application/json" id="mod-benchmark">null</script>'), 1)
+        for name, page in PAGES.items():
+            if name != "tournaments":
+                self.assertNotIn('id="mod-benchmark"', page, name)
+        # Under the benchmark, hidden until a record is drawn.
+        self.assertLess(TOURNAMENTS.index('id="bench"'), TOURNAMENTS.index('id="bench-mods"'))
+        self.assertIn('<section class="res-block tour-win-rates" id="bench-mods" aria-labelledby="res-title-mods" hidden>', TOURNAMENTS)
+        script = TOURNAMENTS[TOURNAMENTS.index('<script type="application/json" id="mod-benchmark">'):]
+        script = script[: script.index("</script>", script.index("<script>"))]
+        self.assertLess(
+            TOURNAMENTS.index('<script type="application/json" id="mod-benchmark">null</script>'),
+            TOURNAMENTS.index('<span id="slots-read" hidden></span>'),
+        )
+        self.assertNotIn("innerHTML", script)
+        # The same cells as the benchmark's: the shade against its par, the
+        # words of a rate and the loop over a table's levels.
+        bench = TOURNAMENTS[TOURNAMENTS.index('<script type="application/json" id="home-benchmark">'):]
+
+        def cut(page: str, start: str, end: str) -> list[str]:
+            at = page.index(start)
+            return [line.strip() for line in page[at : page.index(end, at) + len(end)].strip().split("\n")]
+
+        for start, end in (
+            ("const PAR = 1 / 6,", ";"),
+            ("const MIN_GAMES =", ";"),
+            ("const shade = (rate, par = PAR) => {", '"#fff" : "#101820" };\n    };'),
+            ("const pct = (x) =>", '"%");'),
+            ("for (const row of Array.isArray(table.levels)", "body.append(tr);"),
+        ):
+            self.assertEqual(cut(script, start, end), cut(bench, start, end), start)
+        # Every table it copies its title and column heads from is there.
+        for name in ("on", "off", "religion_off", "duel"):
+            self.assertIn(f'id="res-title-rates-{name}"', TOURNAMENTS)
+            self.assertIn(f'id="res-rates-{name}"', TOURNAMENTS)
+        self.assertIn('for (const mod of MODS.mods) {', script)
+        self.assertIn("section.hidden = !holder.children.length;", script)
+
     def test_github_and_youtube_stand_out_and_the_top_playlists_are_listed_under_youtube(self):
         # Operator 2026-11-22: "make the GitHub, dev progress stand out a bit
         # more. at (everything open source, free) to the github part. Dev
