@@ -16,7 +16,7 @@
 use super::*;
 use crate::shared_sort::SharedSort;
 use std::cell::RefCell;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock, Weak};
 
 struct CitizenNames {
     encampment: Name,
@@ -50,6 +50,146 @@ fn citizen_names() -> &'static CitizenNames {
     })
 }
 
+#[derive(Clone, Copy, Default)]
+struct BuildingSpecialistRow {
+    district_family: Option<Name>,
+    citizen_slots: u8,
+    has_worship: bool,
+    bonus_yields: Yields,
+}
+
+struct CitizenRuleTables {
+    rules: Weak<crate::rules::Rules>,
+    district_family: Vec<Option<Name>>,
+    district_citizen_yields: Vec<Yields>,
+    building_yields: Vec<Yields>,
+    building_spec: Vec<BuildingSpecialistRow>,
+    building_is_wonder: Vec<bool>,
+    unit_is_military: Vec<bool>,
+}
+
+impl CitizenRuleTables {
+    fn build(rules: &Arc<crate::rules::Rules>) -> Self {
+        let names = citizen_names();
+        let district_family_of = |dname: Name| -> Name {
+            let mut cur = dname;
+            for _ in 0..rules.districts.len() {
+                let Some(parent) = rules.districts.get_interned(cur).and_then(|s| s.replaces)
+                else {
+                    break;
+                };
+                cur = parent;
+            }
+            cur
+        };
+
+        let mut max_d = 0usize;
+        for &d in rules.districts.keys() {
+            max_d = max_d.max(d.id() as usize + 1);
+        }
+        let mut district_family = vec![None; max_d];
+        let mut district_citizen_yields = vec![Yields::default(); max_d];
+        for &d in rules.districts.keys() {
+            let fam = district_family_of(d);
+            let idx = d.id() as usize;
+            district_family[idx] = Some(fam);
+            district_citizen_yields[idx] = rules
+                .districts
+                .get_interned(fam)
+                .or_else(|| rules.districts.get_interned(d))
+                .map(|spec| spec.citizen_yields)
+                .unwrap_or_default();
+        }
+
+        let mut max_b = 0usize;
+        for &b in rules.buildings.keys() {
+            max_b = max_b.max(b.id() as usize + 1);
+        }
+        let mut building_yields = vec![Yields::default(); max_b];
+        let mut building_spec = vec![BuildingSpecialistRow::default(); max_b];
+        let mut building_is_wonder = vec![false; max_b];
+        for (&b, spec) in &rules.buildings {
+            let idx = b.id() as usize;
+            building_yields[idx] = spec.yields;
+            building_is_wonder[idx] = spec.wonder;
+            if let Some(b_dist) = spec.district {
+                let slots = spec.citizen_slots.max(0);
+                let has_worship = spec.worship_belief.is_some();
+                let mut bonus = Yields::default();
+                if !spec.effects.is_empty() {
+                    bonus.food = spec.effects.get_name(names.citizen_food).unwrap_or(0.0);
+                    bonus.production = spec
+                        .effects
+                        .get_name(names.citizen_production)
+                        .unwrap_or(0.0);
+                    bonus.gold = spec.effects.get_name(names.citizen_gold).unwrap_or(0.0);
+                    bonus.science = spec.effects.get_name(names.citizen_science).unwrap_or(0.0);
+                    bonus.culture = spec.effects.get_name(names.citizen_culture).unwrap_or(0.0);
+                    bonus.faith = spec.effects.get("citizen_faith").copied().unwrap_or(0.0);
+                }
+                if slots > 0 || has_worship || bonus != Yields::default() {
+                    building_spec[idx] = BuildingSpecialistRow {
+                        district_family: Some(district_family_of(b_dist)),
+                        citizen_slots: slots.min(u8::MAX as i32) as u8,
+                        has_worship,
+                        bonus_yields: bonus,
+                    };
+                }
+            }
+        }
+
+        let mut max_u = 0usize;
+        for &u in rules.units.keys() {
+            max_u = max_u.max(u.id() as usize + 1);
+        }
+        let mut unit_is_military = vec![false; max_u];
+        for (&u, spec) in &rules.units {
+            unit_is_military[u.id() as usize] = spec.class == "military";
+        }
+
+        Self {
+            rules: Arc::downgrade(rules),
+            district_family,
+            district_citizen_yields,
+            building_yields,
+            building_spec,
+            building_is_wonder,
+            unit_is_military,
+        }
+    }
+
+    #[inline]
+    fn matches(&self, rules: &Arc<crate::rules::Rules>) -> bool {
+        self.rules.strong_count() > 0 && std::ptr::eq(self.rules.as_ptr(), Arc::as_ptr(rules))
+    }
+}
+
+#[inline]
+fn with_citizen_rule_tables<R>(
+    rules: &Arc<crate::rules::Rules>,
+    f: impl FnOnce(Option<&CitizenRuleTables>) -> R,
+) -> R {
+    if Arc::strong_count(rules) <= 1 {
+        return f(None);
+    }
+    CITIZEN_RULE_TABLES.with(|cell| {
+        let Ok(mut slots) = cell.try_borrow_mut() else {
+            return f(None);
+        };
+        if slots[0].as_ref().is_some_and(|t| t.matches(rules)) {
+            return f(slots[0].as_ref());
+        }
+        if slots[1].as_ref().is_some_and(|t| t.matches(rules)) {
+            slots.swap(0, 1);
+            return f(slots[0].as_ref());
+        }
+        let built = CitizenRuleTables::build(rules);
+        slots[1] = slots[0].take();
+        slots[0] = Some(built);
+        f(slots[0].as_ref())
+    })
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum CitizenJobKey {
     Specialist(Name, usize),
@@ -75,7 +215,6 @@ struct CitizenJob {
     key: CitizenJobKey,
     slot: CitizenSlot,
     yields: Yields,
-    food: f64,
     value: f64,
     fallback_tier: u8,
     selected: bool,
@@ -86,6 +225,8 @@ struct CitizenJob {
 type CitizenPlanSelection = (Vec<Pos>, Vec<String>);
 
 thread_local! {
+    static CITIZEN_RULE_TABLES: RefCell<[Option<CitizenRuleTables>; 2]> =
+        const { RefCell::new([None, None]) };
     static CITIZEN_CANDS: RefCell<Vec<CitizenJob>> = const { RefCell::new(Vec::new()) };
     static CITIZEN_YIELD_TILE_IDX: RefCell<Vec<(Pos, u32)>> = const { RefCell::new(Vec::new()) };
     static CITIZEN_YIELD_SPEC_IDX: RefCell<Vec<(Name, u32)>> = const { RefCell::new(Vec::new()) };
@@ -258,10 +399,26 @@ impl Game {
             specialty.add(dy);
         }
         let mut building_food = 0.0;
-        for name in &city.buildings {
-            let by = self.rules.buildings[name].yields;
-            building_food += by.food;
-            specialty.add(by);
+        if !city.buildings.is_empty() {
+            with_citizen_rule_tables(&self.rules, |tables| {
+                if let Some(t) = tables {
+                    let b_yields = t.building_yields.as_slice();
+                    for name in &city.buildings {
+                        let by = b_yields
+                            .get(name.id() as usize)
+                            .copied()
+                            .unwrap_or_else(|| self.rules.buildings[name].yields);
+                        building_food += by.food;
+                        specialty.add(by);
+                    }
+                } else {
+                    for name in &city.buildings {
+                        let by = self.rules.buildings[name].yields;
+                        building_food += by.food;
+                        specialty.add(by);
+                    }
+                }
+            });
         }
         weights.production += specialty.production * 0.12;
         weights.gold += specialty.gold * 0.12;
@@ -301,7 +458,11 @@ impl Game {
                     weights.production += 1.15;
                 }
                 Item::Unit { unit } | Item::Formation { unit, .. } => {
-                    let is_military = self.rules.units[unit].class == "military";
+                    let is_military = with_citizen_rule_tables(&self.rules, |tables| {
+                        tables
+                            .and_then(|t| t.unit_is_military.get(unit.id() as usize).copied())
+                            .unwrap_or_else(|| self.rules.units[unit].class == "military")
+                    });
                     focus = std::borrow::Cow::Borrowed(if is_military {
                         "military"
                     } else {
@@ -310,18 +471,27 @@ impl Game {
                     weights.production += if is_military { 1.35 } else { 0.85 };
                 }
                 Item::Building { building } => {
-                    let spec = &self.rules.buildings[building];
-                    focus = std::borrow::Cow::Borrowed(if spec.wonder {
+                    let (is_wonder, by) = with_citizen_rule_tables(&self.rules, |tables| {
+                        if let Some(t) = tables {
+                            let idx = building.id() as usize;
+                            if idx < t.building_yields.len() {
+                                return (t.building_is_wonder[idx], t.building_yields[idx]);
+                            }
+                        }
+                        let spec = &self.rules.buildings[building];
+                        (spec.wonder, spec.yields)
+                    });
+                    focus = std::borrow::Cow::Borrowed(if is_wonder {
                         "wonder"
                     } else {
                         "infrastructure"
                     });
-                    weights.production += if spec.wonder { 1.75 } else { 0.80 };
-                    weights.food += spec.yields.food * 0.10;
-                    weights.gold += spec.yields.gold * 0.15;
-                    weights.science += spec.yields.science * 0.22;
-                    weights.culture += spec.yields.culture * 0.22;
-                    weights.faith += spec.yields.faith * 0.22;
+                    weights.production += if is_wonder { 1.75 } else { 0.80 };
+                    weights.food += by.food * 0.10;
+                    weights.gold += by.gold * 0.15;
+                    weights.science += by.science * 0.22;
+                    weights.culture += by.culture * 0.22;
+                    weights.faith += by.faith * 0.22;
                 }
                 Item::District { district, pos } => {
                     focus = if need_focus {
@@ -423,12 +593,19 @@ impl Game {
             || self.plays_to_the_last_civ()
             || player.is_free_city
             || self.barb_pid == Some(city.owner))
-            && self.players.iter().any(|other| {
-                other.id != city.owner
+            && (self.players.iter().any(|other| {
+                !other.is_minor
+                    && other.id != city.owner
                     && other.alive
                     && !other.is_barbarian
                     && self.is_at_war(city.owner, other.id)
-            });
+            }) || self.players.iter().any(|other| {
+                other.is_minor
+                    && other.id != city.owner
+                    && other.alive
+                    && !other.is_barbarian
+                    && self.is_at_war(city.owner, other.id)
+            }));
         if at_war {
             weights.production += 1.00;
             if city.queue.is_empty() {
@@ -615,86 +792,148 @@ impl Game {
         let names = citizen_names();
         let encampment = names.encampment;
         let map_tiles = self.map.tiles.values().as_slice();
-        CITIZEN_SPEC_DISTRICTS.with(|cell| {
-            let mut districts = cell.borrow_mut();
-            districts.clear();
-            for (district, position) in &city.districts {
-                let tile = match self.map.tiles.index_of(*position) {
-                    Some(index) => &map_tiles[index],
-                    None => &self.map.tiles[position],
-                };
-                if tile.pillaged
-                    || (city.encampment_pillaged && self.district_is_family(district, encampment))
-                {
-                    continue;
-                }
-                let family = self.district_family(*district);
-                let base = self
-                    .rules
-                    .districts
-                    .get_interned(family)
-                    .or_else(|| self.rules.districts.get_interned(*district))
-                    .map(|spec| spec.citizen_yields)
-                    .unwrap_or_default();
-                if base != Yields::default()
-                    && !districts.iter().any(|(existing, _)| *existing == family)
-                {
-                    districts.push((family, base));
-                }
-            }
-            if districts.is_empty() {
-                return;
-            }
-            // Preserve the lexical ordering of the old BTreeMap<String, Yields>.
-            sort_small_by_key(&mut districts, |(family, _)| *family);
-
-            let citizen_food = names.citizen_food;
-            let citizen_production = names.citizen_production;
-            let citizen_gold = names.citizen_gold;
-            let citizen_science = names.citizen_science;
-            let citizen_culture = names.citizen_culture;
-            let has_pillaged = !city.pillaged_buildings.is_empty();
-
-            for &(family, mut yields) in districts.iter() {
-                let mut slots = 0;
-                for building_name in &city.buildings {
-                    let building = &self.rules.buildings[building_name];
-                    let Some(building_district) = building.district else {
-                        continue;
+        with_citizen_rule_tables(&self.rules, |tables| {
+            CITIZEN_SPEC_DISTRICTS.with(|cell| {
+                let mut districts = cell.borrow_mut();
+                districts.clear();
+                for (district, position) in &city.districts {
+                    let tile = match self.map.tiles.index_of(*position) {
+                        Some(index) => &map_tiles[index],
+                        None => &self.map.tiles[position],
                     };
-                    if building.citizen_slots <= 0
-                        && building.effects.is_empty()
-                        && building.worship_belief.is_none()
-                    {
+                    if tile.pillaged {
                         continue;
                     }
-                    let building_family = self.district_family(building_district);
-                    if building_family != family
-                        || (has_pillaged && city.pillaged_buildings.contains(building_name))
-                        || (city.encampment_pillaged && building_family == encampment)
-                    {
+                    let (family, base) = if let Some(t) = tables {
+                        let did = district.id() as usize;
+                        if let Some(fam) = t.district_family.get(did).copied().flatten() {
+                            (fam, t.district_citizen_yields[did])
+                        } else {
+                            let fam = self.district_family(*district);
+                            let base = self
+                                .rules
+                                .districts
+                                .get_interned(fam)
+                                .or_else(|| self.rules.districts.get_interned(*district))
+                                .map(|spec| spec.citizen_yields)
+                                .unwrap_or_default();
+                            (fam, base)
+                        }
+                    } else {
+                        let fam = self.district_family(*district);
+                        let base = self
+                            .rules
+                            .districts
+                            .get_interned(fam)
+                            .or_else(|| self.rules.districts.get_interned(*district))
+                            .map(|spec| spec.citizen_yields)
+                            .unwrap_or_default();
+                        (fam, base)
+                    };
+                    if city.encampment_pillaged && family == encampment {
                         continue;
                     }
-                    slots += building.citizen_slots.max(0) as usize;
-                    if !building.effects.is_empty() {
-                        yields.food += building.effects.get_name(citizen_food).unwrap_or(0.0);
-                        yields.production +=
-                            building.effects.get_name(citizen_production).unwrap_or(0.0);
-                        yields.gold += building.effects.get_name(citizen_gold).unwrap_or(0.0);
-                        yields.science += building.effects.get_name(citizen_science).unwrap_or(0.0);
-                        yields.culture += building.effects.get_name(citizen_culture).unwrap_or(0.0);
-                        yields.faith += building
-                            .effects
-                            .get("citizen_faith")
-                            .copied()
-                            .unwrap_or(0.0);
-                    }
-                    if building.worship_belief.is_some() {
-                        yields.faith += 1.0;
+                    if base != Yields::default()
+                        && !districts.iter().any(|(existing, _)| *existing == family)
+                    {
+                        districts.push((family, base));
                     }
                 }
-                jobs.extend(std::iter::repeat_n((family, yields), slots));
-            }
+                if districts.is_empty() {
+                    return;
+                }
+                // Preserve the lexical ordering of the old BTreeMap<String, Yields>.
+                sort_small_by_key(&mut districts, |(family, _)| *family);
+
+                let has_pillaged = !city.pillaged_buildings.is_empty();
+                if let Some(t) = tables {
+                    if districts.len() <= 16 {
+                        let mut slots_per_d = [0usize; 16];
+                        let b_spec = t.building_spec.as_slice();
+                        for building_name in &city.buildings {
+                            let bid = building_name.id() as usize;
+                            let Some(row) = b_spec.get(bid) else {
+                                continue;
+                            };
+                            let Some(building_family) = row.district_family else {
+                                continue;
+                            };
+                            let Some(d_idx) =
+                                districts.iter().position(|(f, _)| *f == building_family)
+                            else {
+                                continue;
+                            };
+                            if (has_pillaged && city.pillaged_buildings.contains(building_name))
+                                || (city.encampment_pillaged && building_family == encampment)
+                            {
+                                continue;
+                            }
+                            slots_per_d[d_idx] += row.citizen_slots as usize;
+                            let yields = &mut districts[d_idx].1;
+                            yields.add(row.bonus_yields);
+                            if row.has_worship {
+                                yields.faith += 1.0;
+                            }
+                        }
+                        for (d_idx, &(family, yields)) in districts.iter().enumerate() {
+                            let slots = slots_per_d[d_idx];
+                            if slots > 0 {
+                                jobs.extend(std::iter::repeat_n((family, yields), slots));
+                            }
+                        }
+                        return;
+                    }
+                }
+
+                let citizen_food = names.citizen_food;
+                let citizen_production = names.citizen_production;
+                let citizen_gold = names.citizen_gold;
+                let citizen_science = names.citizen_science;
+                let citizen_culture = names.citizen_culture;
+
+                for &(family, mut yields) in districts.iter() {
+                    let mut slots = 0;
+                    for building_name in &city.buildings {
+                        let building = &self.rules.buildings[building_name];
+                        let Some(building_district) = building.district else {
+                            continue;
+                        };
+                        if building.citizen_slots <= 0
+                            && building.effects.is_empty()
+                            && building.worship_belief.is_none()
+                        {
+                            continue;
+                        }
+                        let building_family = self.district_family(building_district);
+                        if building_family != family
+                            || (has_pillaged && city.pillaged_buildings.contains(building_name))
+                            || (city.encampment_pillaged && building_family == encampment)
+                        {
+                            continue;
+                        }
+                        slots += building.citizen_slots.max(0) as usize;
+                        if !building.effects.is_empty() {
+                            yields.food += building.effects.get_name(citizen_food).unwrap_or(0.0);
+                            yields.production +=
+                                building.effects.get_name(citizen_production).unwrap_or(0.0);
+                            yields.gold += building.effects.get_name(citizen_gold).unwrap_or(0.0);
+                            yields.science +=
+                                building.effects.get_name(citizen_science).unwrap_or(0.0);
+                            yields.culture +=
+                                building.effects.get_name(citizen_culture).unwrap_or(0.0);
+                            yields.faith += building
+                                .effects
+                                .get("citizen_faith")
+                                .copied()
+                                .unwrap_or(0.0);
+                        }
+                        if building.worship_belief.is_some() {
+                            yields.faith += 1.0;
+                        }
+                    }
+                    jobs.extend(std::iter::repeat_n((family, yields), slots));
+                }
+            });
         });
     }
 
@@ -1015,6 +1254,8 @@ impl Game {
             let height = self.map.height;
             let wraps = self.map.topology == crate::world::Topology::Cylinder;
             let slot_slice = self.map.tiles.slot_arc().as_slice();
+            let mut tiles_already_sorted = true;
+            let mut prev_tile_pos: Option<Pos> = None;
             for &pos in &city.owned_tiles {
                 if pos == city.pos {
                     continue;
@@ -1051,6 +1292,10 @@ impl Game {
                 {
                     continue;
                 }
+                if tiles_already_sorted && prev_tile_pos.is_some_and(|prev| pos < prev) {
+                    tiles_already_sorted = false;
+                }
+                prev_tile_pos = Some(pos);
                 let ys = self.workable_tile_yields_for_city_with_memo(
                     city,
                     pos,
@@ -1072,7 +1317,6 @@ impl Game {
                     key: CitizenJobKey::tile(pos),
                     slot: CitizenSlot::Tile(pos),
                     yields: ys,
-                    food: ys.food,
                     value: Self::citizen_value(ys, weights),
                     fallback_tier,
                     selected: false,
@@ -1091,7 +1335,6 @@ impl Game {
                             key: CitizenJobKey::Specialist(district, index),
                             slot: CitizenSlot::Specialist(district),
                             yields,
-                            food: yields.food,
                             value: Self::citizen_value(yields, weights),
                             fallback_tier: SPECIALIST_TIER,
                             selected: false,
@@ -1320,14 +1563,27 @@ impl Game {
                 })
             };
             if !trace_policy_reads && workers == cands.len() {
+                if !materialize_plan && tiles_already_sorted {
+                    for job in cands.iter() {
+                        ys_out.add(job.yields);
+                        if farm_food != 0.0 && job.is_active_farm {
+                            ys_out.food += farm_food;
+                        }
+                    }
+                    return (cands.len(), None);
+                }
                 return emit_selected(&cands, true, ys_out);
             }
             // A citizen the seat placed by hand is seated before anyone else and
             // is never moved by the passes below. Without locks the first
             // `workers` jobs under `cmp_citizen_job` are taken, which is a
-            // strict total order (unique `CitizenJobKey`), so an O(N) partition
-            // identifies the exact initial selection without sorting unless
-            // a nutrition swap actually needs to run.
+            // strict total order (unique `CitizenJobKey`). When `cands.len() <= 64`
+            // and no locks exist, select the top `workers` indices into a `u64`
+            // bitmask without permuting `cands`: whenever tiles were already in
+            // ascending `Pos` order (the common case) and no nutrition swap runs,
+            // iterating set bits in ascending index order visits every selected
+            // tile in exact ascending `Pos` order and every selected specialist
+            // in exact ascending `Name` order with zero struct swaps or sorts.
             let seat = &self.players[city.owner];
             let tile_locks = (!seat.citizen_locks.is_empty())
                 .then(|| seat.citizen_locks.get(&cid))
@@ -1340,6 +1596,7 @@ impl Game {
             let has_locks = tile_locks.is_some() || slot_locks.is_some();
             let mut placed = 0;
             let mut cands_sorted = false;
+            let mut selected_mask: Option<u64> = None;
             let selected_food = if has_locks {
                 cands.sort_by_shared(cmp_citizen_job);
                 cands_sorted = true;
@@ -1378,26 +1635,33 @@ impl Game {
                 cands
                     .iter()
                     .filter(|c| c.selected)
-                    .map(|c| c.food)
+                    .map(|c| c.yields.food)
                     .sum::<f64>()
-            } else {
-                if workers == 1 {
+            } else if cands.len() <= 64 {
+                let n = cands.len();
+                let mask = if workers == 0 {
+                    0u64
+                } else if workers == n {
+                    if n == 64 {
+                        u64::MAX
+                    } else {
+                        (1u64 << n) - 1
+                    }
+                } else if workers == 1 {
                     let mut best_idx = 0usize;
-                    for i in 1..cands.len() {
+                    for i in 1..n {
                         if cmp_citizen_job(&cands[i], &cands[best_idx]).is_lt() {
                             best_idx = i;
                         }
                     }
-                    if best_idx != 0 {
-                        cands.swap(0, best_idx);
-                    }
-                } else if workers == 2 && cands.len() > 2 {
+                    1u64 << best_idx
+                } else if workers == 2 {
                     let (mut b0, mut b1) = if cmp_citizen_job(&cands[1], &cands[0]).is_lt() {
                         (1usize, 0usize)
                     } else {
                         (0usize, 1usize)
                     };
-                    for i in 2..cands.len() {
+                    for i in 2..n {
                         if cmp_citizen_job(&cands[i], &cands[b1]).is_lt() {
                             if cmp_citizen_job(&cands[i], &cands[b0]).is_lt() {
                                 b1 = b0;
@@ -1407,16 +1671,8 @@ impl Game {
                             }
                         }
                     }
-                    if b0 != 0 {
-                        cands.swap(0, b0);
-                        if b1 == 0 {
-                            b1 = b0;
-                        }
-                    }
-                    if b1 != 1 {
-                        cands.swap(1, b1);
-                    }
-                } else if workers == 3 && cands.len() > 3 {
+                    (1u64 << b0) | (1u64 << b1)
+                } else if workers == 3 {
                     let mut top = [0usize, 1, 2];
                     if cmp_citizen_job(&cands[top[1]], &cands[top[0]]).is_lt() {
                         top.swap(0, 1);
@@ -1427,7 +1683,7 @@ impl Game {
                             top.swap(0, 1);
                         }
                     }
-                    for i in 3..cands.len() {
+                    for i in 3..n {
                         if cmp_citizen_job(&cands[i], &cands[top[2]]).is_lt() {
                             if cmp_citizen_job(&cands[i], &cands[top[1]]).is_lt() {
                                 if cmp_citizen_job(&cands[i], &cands[top[0]]).is_lt() {
@@ -1443,25 +1699,100 @@ impl Game {
                             }
                         }
                     }
-                    for slot in 0..3 {
-                        let idx = top[slot];
-                        if idx != slot {
-                            cands.swap(slot, idx);
-                            for other in &mut top[(slot + 1)..] {
-                                if *other == slot {
-                                    *other = idx;
-                                }
-                            }
-                        }
+                    (1u64 << top[0]) | (1u64 << top[1]) | (1u64 << top[2])
+                } else {
+                    let mut order = [0u8; 64];
+                    for (slot, item) in order.iter_mut().enumerate().take(n) {
+                        *item = slot as u8;
                     }
-                } else if workers > 0 && workers < cands.len() {
+                    order[..n].select_nth_unstable_by(workers - 1, |&a, &b| {
+                        cmp_citizen_job(&cands[a as usize], &cands[b as usize])
+                    });
+                    let mut m = 0u64;
+                    for &idx in &order[..workers] {
+                        m |= 1u64 << idx;
+                    }
+                    m
+                };
+                selected_mask = Some(mask);
+                let mut sum = 0.0;
+                let mut m = mask;
+                while m != 0 {
+                    let idx = m.trailing_zeros() as usize;
+                    m &= m - 1;
+                    sum += cands[idx].yields.food;
+                }
+                sum
+            } else {
+                if workers > 0 && workers < cands.len() {
                     cands.select_nth_unstable_by(workers - 1, cmp_citizen_job);
                 }
                 let mut sum = 0.0;
                 for job in &cands[..workers] {
-                    sum += job.food;
+                    sum += job.yields.food;
                 }
                 sum
+            };
+            let emit_from_mask = |cands: &mut [CitizenJob],
+                                  mask: u64,
+                                  ys_out: &mut Yields|
+             -> (usize, Option<CitizenPlanSelection>) {
+                if tiles_already_sorted {
+                    if !materialize_plan {
+                        let mut m = mask;
+                        let mut employed = 0usize;
+                        while m != 0 {
+                            let idx = m.trailing_zeros() as usize;
+                            m &= m - 1;
+                            let job = &cands[idx];
+                            ys_out.add(job.yields);
+                            if farm_food != 0.0 && job.is_active_farm {
+                                ys_out.food += farm_food;
+                            }
+                            employed += 1;
+                        }
+                        return (employed, None);
+                    }
+                    let tile_mask = if tile_cand_count >= 64 {
+                        u64::MAX
+                    } else {
+                        (1u64 << tile_cand_count) - 1
+                    };
+                    let mut tbits = mask & tile_mask;
+                    let mut sbits = mask & !tile_mask;
+                    let mut worked_tiles = Vec::with_capacity(tbits.count_ones() as usize);
+                    let mut specialists = Vec::with_capacity(sbits.count_ones() as usize);
+                    while tbits != 0 {
+                        let idx = tbits.trailing_zeros() as usize;
+                        tbits &= tbits - 1;
+                        let job = &cands[idx];
+                        ys_out.add(job.yields);
+                        if farm_food != 0.0 && job.is_active_farm {
+                            ys_out.food += farm_food;
+                        }
+                        if let CitizenSlot::Tile(pos) = job.slot {
+                            worked_tiles.push(pos);
+                        }
+                    }
+                    while sbits != 0 {
+                        let idx = sbits.trailing_zeros() as usize;
+                        sbits &= sbits - 1;
+                        let job = &cands[idx];
+                        ys_out.add(job.yields);
+                        if let CitizenSlot::Specialist(family) = job.slot {
+                            specialists.push(family.to_string());
+                        }
+                    }
+                    let employed = worked_tiles.len() + specialists.len();
+                    return (employed, Some((worked_tiles, specialists)));
+                }
+                let mut m = mask;
+                while m != 0 {
+                    let idx = m.trailing_zeros() as usize;
+                    m &= m - 1;
+                    cands[idx].selected = true;
+                }
+                emit_selected(cands, false, ys_out)
             };
             // Without locks or observed route overrides, all remaining fixed-food
             // sources (desert center, districts, buildings, routes, envoys, beliefs)
@@ -1475,6 +1806,9 @@ impl Game {
                         center.food + df + bf + selected_food >= food_target + 1e-6
                     }));
             if skip_swaps {
+                if let Some(mask) = selected_mask {
+                    return emit_from_mask(&mut cands, mask, ys_out);
+                }
                 return emit_selected(&cands[..workers], true, ys_out);
             }
             // Fixed food (buildings, districts, routes, envoys, beliefs) satisfies
@@ -1535,18 +1869,28 @@ impl Game {
             food += selected_food;
 
             if !has_locks && food + 1e-9 >= food_target {
+                if let Some(mask) = selected_mask {
+                    return emit_from_mask(&mut cands, mask, ys_out);
+                }
                 return emit_selected(&cands[..workers], true, ys_out);
             }
             if !cands_sorted {
-                // Every job in `..workers` precedes every job in `workers..`
-                // under the strict total order `cmp_citizen_job`, so sorting
-                // the two partitions reproduces the exact full-sort order
-                // expected by the epsilon tie-breakers in the swap loops.
-                if workers > 1 {
-                    cands[..workers].sort_by_shared(cmp_citizen_job);
-                }
-                if cands.len() - workers > 1 {
-                    cands[workers..].sort_by_shared(cmp_citizen_job);
+                if selected_mask.is_some() {
+                    // `cands` stayed in original order for the bitmask fast path;
+                    // sort it now for the exact epsilon tie-breaking order expected
+                    // by the nutrition and local-improvement swap passes.
+                    cands.sort_by_shared(cmp_citizen_job);
+                } else {
+                    // Every job in `..workers` precedes every job in `workers..`
+                    // under the strict total order `cmp_citizen_job`, so sorting
+                    // the two partitions reproduces the exact full-sort order
+                    // expected by the epsilon tie-breakers in the swap loops.
+                    if workers > 1 {
+                        cands[..workers].sort_by_shared(cmp_citizen_job);
+                    }
+                    if cands.len() - workers > 1 {
+                        cands[workers..].sort_by_shared(cmp_citizen_job);
+                    }
                 }
                 for job in &mut cands[..workers] {
                     job.selected = true;
@@ -1563,8 +1907,8 @@ impl Game {
                 }
                 let mut max_unsel_food = f64::NEG_INFINITY;
                 for c in cands.iter() {
-                    if !c.selected && c.food > max_unsel_food {
-                        max_unsel_food = c.food;
+                    if !c.selected && c.yields.food > max_unsel_food {
+                        max_unsel_food = c.yields.food;
                     }
                 }
                 if max_unsel_food == f64::NEG_INFINITY {
@@ -1573,17 +1917,17 @@ impl Game {
                 let need = food_target - food;
                 let mut best: Option<(f64, f64, CitizenJobKey, CitizenJobKey, usize, usize)> = None;
                 for (out, a) in cands.iter().enumerate() {
-                    if !a.selected || a.locked || max_unsel_food - a.food <= 1e-9 {
+                    if !a.selected || a.locked || max_unsel_food - a.yields.food <= 1e-9 {
                         continue;
                     }
-                    let a_food = a.food;
+                    let a_food = a.yields.food;
                     let a_value = a.value;
                     let a_key = a.key;
                     for (inside, b) in cands.iter().enumerate() {
                         if b.selected {
                             continue;
                         }
-                        let food_gain = b.food - a_food;
+                        let food_gain = b.yields.food - a_food;
                         if food_gain <= 1e-9 {
                             continue;
                         }
@@ -1610,7 +1954,7 @@ impl Game {
                     Some((_, _, _, _, out, inside)) => {
                         cands[out].selected = false;
                         cands[inside].selected = true;
-                        food += cands[inside].food - cands[out].food;
+                        food += cands[inside].yields.food - cands[out].yields.food;
                         nutrition_swapped = true;
                     }
                     None => break,
@@ -1635,7 +1979,7 @@ impl Game {
                                 continue;
                             }
                             let value_gain = b.value - a.value;
-                            let next_food = food + b.food - a.food;
+                            let next_food = food + b.yields.food - a.yields.food;
                             if value_gain <= 1e-9 || next_food + 1e-9 < food_target {
                                 continue;
                             }
@@ -1657,7 +2001,7 @@ impl Game {
                         Some((_, _, _, out, inside)) => {
                             cands[out].selected = false;
                             cands[inside].selected = true;
-                            food += cands[inside].food - cands[out].food;
+                            food += cands[inside].yields.food - cands[out].yields.food;
                         }
                         None => break,
                     }

@@ -609,3 +609,33 @@ fn a_culture_or_religious_seat_claims_and_holds_only_the_statue() {
     warlord.enable_culture_and_religion_build_the_statue();
     assert!(!warlord.diplo_wonder_claim_on(&game));
 }
+
+/// `gene_screen --rivals firaxis-faithful`: a calibrated rival chair's city
+/// with the Statue of Liberty at its head builds something else instead, as
+/// the live Deity field leaves the Statue alone; every other seat keeps it.
+#[test]
+fn a_faithful_rival_chair_leaves_the_statue_of_liberty() {
+    let (mut game, city, _) = mahabodhi_board();
+    let statue = Item::Wonder {
+        wonder: crate::name!("statue_of_liberty"),
+        pos: game.cities[&city].pos,
+    };
+    game.cities
+        .get_mut(&city)
+        .unwrap()
+        .queue
+        .insert(0, statue.clone());
+    let mut seat = AdvancedAi::targeting(VictoryTarget::Science);
+    let mut kept = game.clone();
+    seat.rival_leaves_the_statue(&mut kept, 0);
+    assert_eq!(
+        kept.cities[&city].queue.first(),
+        Some(&statue),
+        "a seat that is not a calibrated rival chair keeps it"
+    );
+    seat.set_rival_leaves_the_statue();
+    seat.rival_leaves_the_statue(&mut game, 0);
+    let head = game.cities[&city].queue.first().cloned();
+    assert!(head.is_some(), "the city is not left idle");
+    assert_ne!(head, Some(statue));
+}
