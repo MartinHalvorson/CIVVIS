@@ -255,9 +255,11 @@ impl Game {
     }
 
     pub(super) fn building_modifier_yields(&self, city: &City, building: &str) -> Yields {
-        let mut selectors = vec![building, "*"];
+        let mut selectors = [building, "*", ""];
+        let mut len = 2usize;
         if let Some(replaced) = self.rules.buildings[building].replaces {
-            selectors.push(replaced.as_str());
+            selectors[len] = replaced.as_str();
+            len += 1;
         }
         // Each surviving selector costs six assembled keys and six collection
         // sweeps. A selector no modifier anywhere names contributes zero to
@@ -265,13 +267,22 @@ impl Game {
         // where the index speaks for every source, which excludes a seat
         // carrying runtime attachments.
         if self.has_no_attachments(city.owner) {
-            selectors.retain(|selector| self.rules.effect_index.modifies_building_yields(selector));
-            if selectors.is_empty() {
+            let mut kept = 0usize;
+            for idx in 0..len {
+                let selector = selectors[idx];
+                if self.rules.effect_index.modifies_building_yields(selector) {
+                    selectors[kept] = selector;
+                    kept += 1;
+                }
+            }
+            len = kept;
+            if len == 0 {
                 return Yields::default();
             }
         }
+        let active = &selectors[..len];
         let effect = |yield_type: &str| {
-            selectors
+            active
                 .iter()
                 .map(|selector| {
                     self.city_modifier_effect(
@@ -292,15 +303,28 @@ impl Game {
     }
 
     pub(super) fn unit_purchase_modifier_discount(&self, city: &City, unit: &str) -> f64 {
-        let mut selectors = vec![unit, "*"];
+        let mut selectors = [unit, "*", ""];
+        let mut len = 2usize;
         if let Some(replaced) = self.rules.units[unit].replaces {
-            selectors.push(replaced.as_str());
+            selectors[len] = replaced.as_str();
+            len += 1;
         }
         if self.has_no_attachments(city.owner) {
-            selectors.retain(|selector| self.rules.effect_index.discounts_unit_purchase(selector));
+            let mut kept = 0usize;
+            for idx in 0..len {
+                let selector = selectors[idx];
+                if self.rules.effect_index.discounts_unit_purchase(selector) {
+                    selectors[kept] = selector;
+                    kept += 1;
+                }
+            }
+            len = kept;
+            if len == 0 {
+                return 0.0;
+            }
         }
-        selectors
-            .into_iter()
+        selectors[..len]
+            .iter()
             .map(|selector| {
                 self.city_modifier_effect(city, &unit_purchase_discount_effect_key(selector))
             })
@@ -333,6 +357,16 @@ impl Game {
 
     /// Sums a policy effect over the cards whose era window admits `era`.
     pub(super) fn policy_effect_for_unit(&self, pid: usize, effect: &str, unit: &str) -> f64 {
+        let tracing = self.query_memo.policy_reads_on.get();
+        let no_attachments = self.has_no_attachments(pid);
+        if no_attachments && !tracing {
+            let Some(player) = self.players.get(pid) else {
+                return 0.0;
+            };
+            if player.policies.is_empty() || player.anarchy_turns > 0 {
+                return 0.0;
+            }
+        }
         let named = self
             .rules
             .effect_index
@@ -340,10 +374,9 @@ impl Game {
             .get_key_value(effect)
             .map(|(name, ())| *name);
         let granted = named.is_some();
-        if self.query_memo.policy_reads_on.get() {
+        if tracing {
             self.note_policy_effect_read(effect);
         }
-        let no_attachments = self.has_no_attachments(pid);
         if !granted && no_attachments {
             return 0.0;
         }
@@ -356,7 +389,8 @@ impl Game {
                 &[ModifierCollection::Player, ModifierCollection::PlayerUnits],
             )
         };
-        if self.in_anarchy(pid) {
+        let player = &self.players[pid];
+        if player.anarchy_turns > 0 || player.policies.is_empty() {
             return attached;
         }
         let era = self.unit_era(unit);
@@ -366,7 +400,7 @@ impl Game {
             .get(unit)
             .map_or("", |unit| unit.promotion_class.as_str());
         attached
-            + self.players[pid]
+            + player
                 .policies
                 .iter()
                 .filter_map(|name| self.rules.policies.get_interned(*name))
