@@ -2608,6 +2608,12 @@ pub(crate) struct KeptDerivations {
     pub(crate) plans: BTreeMap<u32, CitizenPlan>,
     /// By player: the luxury amenities allotted to each of its cities.
     pub(crate) luxuries: BTreeMap<usize, BTreeMap<u32, i64>>,
+    /// By city: the full housing breakdown (`city_housing_sources`).
+    pub(crate) housing: BTreeMap<u32, HousingSources>,
+    /// By city: local amenities before empire luxury allocation (`city_local_amenities`).
+    pub(crate) local_amenities: BTreeMap<u32, i64>,
+    /// By player: distinct connected/traded luxury names (`empire_luxury_names`).
+    pub(crate) luxury_names: BTreeMap<usize, Arc<BTreeSet<Name>>>,
 }
 
 impl KeptDerivations {
@@ -2615,6 +2621,9 @@ impl KeptDerivations {
         self.yields.clear();
         self.plans.clear();
         self.luxuries.clear();
+        self.housing.clear();
+        self.local_amenities.clear();
+        self.luxury_names.clear();
     }
 }
 
@@ -2671,7 +2680,10 @@ impl QueryCache {
             let mut own = self.own_yields.borrow_mut();
             own.yields.remove(&cid);
             own.plans.remove(&cid);
+            own.housing.remove(&cid);
+            own.local_amenities.remove(&cid);
             own.luxuries.clear();
+            own.luxury_names.clear();
             return;
         }
         self.own_yields.borrow_mut().clear();
@@ -2730,7 +2742,14 @@ impl QueryCache {
         rival
             .plans
             .retain(|cid, _| cities.owner_of(*cid).is_some_and(|owner| owner != next));
+        rival
+            .housing
+            .retain(|cid, _| cities.owner_of(*cid).is_some_and(|owner| owner != next));
+        rival
+            .local_amenities
+            .retain(|cid, _| cities.owner_of(*cid).is_some_and(|owner| owner != next));
         rival.luxuries.remove(&next);
+        rival.luxury_names.remove(&next);
         let mut own = self.own_yields.borrow_mut();
         if self.keeps_own_yields.get() && self.own_yields_stamp.get() == ending_own_stamp {
             while let Some((cid, ys)) = own.yields.pop_first() {
@@ -2739,8 +2758,17 @@ impl QueryCache {
             while let Some((cid, plan)) = own.plans.pop_first() {
                 rival.plans.insert(cid, plan);
             }
+            while let Some((cid, housing)) = own.housing.pop_first() {
+                rival.housing.insert(cid, housing);
+            }
+            while let Some((cid, local)) = own.local_amenities.pop_first() {
+                rival.local_amenities.insert(cid, local);
+            }
             while let Some((owner, split)) = own.luxuries.pop_first() {
                 rival.luxuries.insert(owner, split);
+            }
+            while let Some((owner, names)) = own.luxury_names.pop_first() {
+                rival.luxury_names.insert(owner, names);
             }
         }
         own.clear();
@@ -14001,6 +14029,14 @@ impl Game {
         let result = read(&fresh);
         slots[pid] = Some(fresh);
         Some(result)
+    }
+
+    #[inline]
+    pub(in crate::game) fn player_civ_and_pantheon_idx(
+        &self,
+        pid: usize,
+    ) -> Option<(Option<usize>, Option<usize>)> {
+        self.with_player_fast(pid, |entry| (entry.civ_idx, entry.pantheon_idx))
     }
 
     #[inline]
