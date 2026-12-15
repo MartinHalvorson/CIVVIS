@@ -1475,6 +1475,34 @@ impl Game {
         let mut is_coastal =
             || -> bool { *coastal_cache.get_or_insert_with(|| self.city_is_coastal(city)) };
 
+        // Precompute city buildings, district families, and city/player
+        // invariants once so both the unit catalogue and the building/district
+        // catalogues avoid repeating per-item `city.buildings`/`city.districts`
+        // scans and `uses_civ6_content` checks.
+        let mut built_families: Vec<Name> = Vec::with_capacity(city.buildings.len() * 2);
+        for &built in &city.buildings {
+            built_families.push(built);
+            if let Some(replaces) = self
+                .rules
+                .buildings
+                .get_interned(built)
+                .and_then(|s| s.replaces)
+            {
+                built_families.push(replaces);
+            }
+        }
+        let mut all_city_district_families: Vec<Name> = Vec::with_capacity(city.districts.len());
+        let mut built_specialty_count = 0usize;
+        for &built in city.districts.keys() {
+            all_city_district_families.push(self.district_family(built));
+            if self.rules.districts[built].specialty {
+                built_specialty_count += 1;
+            }
+        }
+        let minor_or_barb = player.is_minor || player.is_barbarian;
+        let has_no_settling =
+            city.pop >= 2 && !player.is_minor && self.policy_effect(pid, names.no_settling) > 0.0;
+
         // Every formation needs one of these, even a paused order with
         // resources already committed. Such an order can still qualify
         // when a fresh single unit would fail its own check.
@@ -1521,21 +1549,82 @@ impl Game {
                 let unit_ok = (!is_arena || self.arena_allows_production(&unit_item))
                     && host_allows(&unit_item)
                     && city_owned
-                    && {
-                        let coastal_hint =
-                            (spec.domain.as_deref() == Some("sea")).then(&mut is_coastal);
-                        self.can_produce_unit_spec_with_bits(
-                            pid,
-                            cid,
-                            city,
-                            name,
-                            spec,
-                            true,
-                            0.0,
-                            coastal_hint,
-                            tech_civic_bits,
-                        )
-                    };
+                    && spec.class != "religious"
+                    && name != names.rock_band
+                    && name != names.naturalist
+                    && !spec
+                        .unique_to
+                        .as_deref()
+                        .is_some_and(|civ| !owns_civ_unique(civ))
+                    && !(name == names.settler
+                        && (player.is_minor || city.pop < 2 || has_no_settling))
+                    && !(spec.domain.as_deref() == Some("sea") && !is_coastal())
+                    && !spec
+                        .requires_building
+                        .is_some_and(|b| !built_families.contains(&b))
+                    && !spec.requires_district.is_some_and(|d| {
+                        let fam = self.district_family(d);
+                        fam != names.city_center && !all_city_district_families.contains(&fam)
+                    })
+                    && (minor_or_barb || self.player_unit_replacement(pid, name) == name)
+                    && !spec
+                        .obsolete_tech
+                        .is_some_and(|tech| self.has_tech_with_bits(pid, tech_civic_bits, tech))
+                    && !spec.upgrade_to.is_some_and(|base| {
+                        let target = if minor_or_barb {
+                            base
+                        } else {
+                            self.player_unit_replacement(pid, base)
+                        };
+                        self.rules
+                            .units
+                            .get_interned(target)
+                            .is_some_and(|target_spec| {
+                                target_spec.buildable
+                                    && self.unlocked_with_bits(
+                                        pid,
+                                        tech_civic_bits,
+                                        &target_spec.tech,
+                                        &target_spec.civic,
+                                    )
+                                    && target_spec.requires_resource.is_none_or(|resource| {
+                                        self.strategic_stockpile(pid, resource) > 0.0
+                                    })
+                            })
+                    })
+                    && (name != names.spy
+                        || {
+                            let capacity = self.spy_capacity(pid).max(0) as usize;
+                            if capacity == 0 {
+                                false
+                            } else {
+                                let existing = self.spy_agents(pid);
+                                if existing >= capacity {
+                                    false
+                                } else {
+                                    let mut queued = 0usize;
+                                    self.cities.with_ids_for_owner(pid, |cids| {
+                                    for &other_cid in cids {
+                                        if other_cid != cid
+                                            && self.cities[&other_cid].queue.iter().any(|q| {
+                                                matches!(q, Item::Unit { unit } if *unit == names.spy)
+                                            })
+                                        {
+                                            queued += 1;
+                                        }
+                                    }
+                                });
+                                    existing + queued < capacity
+                                }
+                            }
+                        })
+                    && spec.requires_resource.is_none_or(|resource| {
+                        let resource_cost = self.unit_resource_cost(cid, &unit_item);
+                        resource_cost <= 0.0
+                            || (has_commitments && self.unit_resource_is_committed(cid, &unit_item))
+                            || self.strategic_stockpile(pid, resource) + f64::EPSILON
+                                >= resource_cost
+                    });
                 if unit_ok {
                     items.push(unit_item);
                 }
@@ -1616,19 +1705,6 @@ impl Game {
                 }
             }
         }
-        let mut built_families: Vec<Name> = Vec::with_capacity(city.buildings.len() * 2);
-        for &built in &city.buildings {
-            built_families.push(built);
-            if let Some(replaces) = self
-                .rules
-                .buildings
-                .get_interned(built)
-                .and_then(|s| s.replaces)
-            {
-                built_families.push(replaces);
-            }
-        }
-        let minor_or_barb = player.is_minor || player.is_barbarian;
         let mut replaced_buildings: Vec<Name> = Vec::new();
         if !minor_or_barb || player_society.is_some() {
             for candidate in self.rules.buildings.values() {
@@ -2010,18 +2086,11 @@ impl Game {
                 }
             }
         }
-        // Precompute city district families and reuse the single-pass site scan
-        // so districts blocked by specialty cap, per-city limit, or exclusions
-        // skip site evaluation and eligible districts avoid per-district
-        // `owned_tiles` scans, `Vec<Pos>` allocations, and full-site sorts.
-        let mut all_city_district_families: Vec<Name> = Vec::with_capacity(city.districts.len());
-        let mut built_specialty_count = 0usize;
-        for &built in city.districts.keys() {
-            all_city_district_families.push(self.district_family(built));
-            if self.rules.districts[built].specialty {
-                built_specialty_count += 1;
-            }
-        }
+        // Reuse the precomputed city district families and single-pass site
+        // scan so districts blocked by specialty cap, per-city limit, or
+        // exclusions skip site evaluation and eligible districts avoid
+        // per-district `owned_tiles` scans, `Vec<Pos>` allocations, and
+        // full-site sorts.
         let scan_for_districts = if no_host_district_sites {
             Some(city_site_scan.get_or_insert_with(|| self.build_city_site_scan(city, city_bits)))
         } else {
