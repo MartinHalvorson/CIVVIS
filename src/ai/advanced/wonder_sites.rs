@@ -74,6 +74,7 @@
 use std::collections::HashSet;
 
 use super::settlement_value::SettlementRulesTable;
+use super::settling::{board_wonder_proximity, BoardWonderProximity};
 use super::AdvancedAi;
 use crate::ai::BasicAi;
 use crate::game::Game;
@@ -155,9 +156,12 @@ impl AdvancedAi {
         tile: &Tile,
         tiles: &[Tile],
         rules_tbl: &SettlementRulesTable,
+        wonder_prox: Option<&BoardWonderProximity>,
     ) -> Yields {
         let mut yields = g.rules.tile_yields(tile);
-        if self.wonder_adjacent_sites_on() {
+        if self.wonder_adjacent_sites_on()
+            && wonder_prox.is_none_or(|p| p.has_any_adj_yield && p.adj_yield_bits.contains(idx))
+        {
             yields.add(Self::projected_neighbour_yields_by_index(
                 g, idx, tiles, rules_tbl,
             ));
@@ -219,6 +223,43 @@ impl AdvancedAi {
     }
 
     #[inline]
+    pub(super) fn wonder_footprint_value_indexed(
+        &self,
+        center_idx: Option<usize>,
+        positions_indexed: &[(Pos, usize)],
+        tiles: &[Tile],
+        rules_tbl: &SettlementRulesTable,
+        wonder_prox: &BoardWonderProximity,
+    ) -> f64 {
+        if !self.wonder_adjacent_sites_2 || !wonder_prox.has_any_within_2 {
+            return 0.0;
+        }
+        if let Some(ci) = center_idx {
+            if !wonder_prox.within_2_bits.contains(ci) {
+                return 0.0;
+            }
+        }
+        let mut count = 0usize;
+        if let Some(ci) = center_idx {
+            if tiles[ci]
+                .feature
+                .is_some_and(|feature| rules_tbl.is_natural_wonder(feature))
+            {
+                count += 1;
+            }
+        }
+        for &(_, idx) in positions_indexed {
+            if tiles[idx]
+                .feature
+                .is_some_and(|feature| rules_tbl.is_natural_wonder(feature))
+            {
+                count += 1;
+            }
+        }
+        (count as f64 * WONDER_FOOTPRINT_TILE_VALUE).min(WONDER_FOOTPRINT_CAP)
+    }
+
+    #[inline]
     pub(super) fn wonder_footprint_value_with_table(
         &self,
         g: &Game,
@@ -257,7 +298,7 @@ impl AdvancedAi {
                 None => 0.0,
             };
             let score = base_score
-                + self.coastal_city_site_prefilter_bonus(g, pid, pos)
+                + self.coastal_city_site_prefilter_bonus_indexed(g, pid, pos, index)
                 + self.fresh_water_site_bonus(g, pid, pos)
                 + self.nusantara_shore_site_bonus(g, pid, pos)
                 + self.mother_russia_prefilter_credit(g, pid, pos)
@@ -265,19 +306,32 @@ impl AdvancedAi {
             if !self.wonder_adjacent_sites_on() {
                 return score;
             }
+            let wonder_prox = board_wonder_proximity(g);
+            if !wonder_prox.has_any_within_2
+                || index.is_some_and(|idx| !wonder_prox.within_2_bits.contains(idx))
+            {
+                // Preserve exact IEEE-754 signed-zero normalization of `score + 0.0 + 0.0`.
+                return score + 0.0;
+            }
             let tiles = g.map.tiles.values().as_slice();
             let projection = if let Some(idx) = index {
-                let mut acc = 1.5
-                    * Self::settlement_yield_value(Self::projected_neighbour_yields_by_index(
-                        g, idx, tiles, rules_tbl,
-                    ));
-                for &n_idx in g.map.neighbor_indices(idx).as_slice() {
-                    acc += Self::settlement_yield_value(Self::projected_neighbour_yields_by_index(
-                        g,
-                        n_idx as usize,
-                        tiles,
-                        rules_tbl,
-                    ));
+                let mut acc =
+                    if wonder_prox.has_any_adj_yield && wonder_prox.adj_yield_bits.contains(idx) {
+                        1.5 * Self::settlement_yield_value(
+                            Self::projected_neighbour_yields_by_index(g, idx, tiles, rules_tbl),
+                        )
+                    } else {
+                        0.0
+                    };
+                if wonder_prox.has_any_adj_yield {
+                    for &n_idx in g.map.neighbor_indices(idx).as_slice() {
+                        let ni = n_idx as usize;
+                        if wonder_prox.adj_yield_bits.contains(ni) {
+                            acc += Self::settlement_yield_value(
+                                Self::projected_neighbour_yields_by_index(g, ni, tiles, rules_tbl),
+                            );
+                        }
+                    }
                 }
                 acc
             } else {

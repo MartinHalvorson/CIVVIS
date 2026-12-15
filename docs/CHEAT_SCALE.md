@@ -113,9 +113,40 @@ An AI mod that changes only how the rivals think keeps the game's own difficulty
 step (`0` at Prince to `4` at Deity). An AI mod that adds AI-only discounts,
 yields, free units or combat mechanics of its own carries those extra steps in
 `elo_page.MOD_CHEAT_LEVELS`, so a mod that cheats even at Prince stands under
-**Cheating** rather than **Non-cheating** on the scoreboard.
+**Cheating** rather than **Non-cheating** on the scoreboard. Hovering over the
+Scale of Cheating stars cell on the ELO tables explains the audited rules
+changes for every rated mod (`elo_page.MOD_CHEAT_NOTES`).
 
-### RHAI v5.222 Beta (`rhai-5`)
+### Real Strategy v2.3.1 (`real-strategy`) — +0 steps (`0–4` stars)
+
+No AI-only rules changes or cheats: changes AI preference lists (`AiLists`,
+`AiFavoredItems`, `PseudoYields`), `Units.PseudoYieldType` for the Norwegian
+Longship, and Lua strategy / Great Work activation under normal base rules.
+
+### AI+ (2019-03-15) (`ai-plus`) — +0 steps (`0–4` stars)
+
+No AI-only yield, unit or combat bonuses beyond Firaxis difficulty. Changes AI
+tactics/behavior trees (`core.xml`) and shared diplomacy/warmonger parameters
+for all players (`diplomacy.xml`: `DIPLOMACY_WARMONGER_POINT_PERCENT_DECAY=130`,
+`STANDARD_DIPLOMACY_PEACE` max +12, lower war/peace transition thresholds).
+
+### RHAI v3.2.8 (`rhai`) — +1 step (`1–5` stars)
+
+Audited against the pinned Workshop files (`RH_AI.modinfo`, default single-player
+Gathering Storm settings from `core/Other/Parameter_Setup.sql`:
+`RH_AI_SETTINGS=1` / `LOWER_DIPLO_OFFSET`, `RH_AI_CONFIG_STARTING_UNITS=0`,
+`RH_AI_CONFIG_EARLY_AGG=0`; impossible valuation-dummy `RequirementSets`
+excluded):
+
+| Difficulty | Vanilla step | Assigned cheat level | Stars | Audited RHAI v3.2.8 AI-only bonuses on top of Firaxis |
+| --- | ---: | ---: | --- | --- |
+| Lv 4 Prince | 0 | 1 | ★ | Always-on mod base (+1 step): +1 extra Amenity per Luxury (`LAI_Main3.sql`); free per-city strategics (+1/t Horses, Iron, Coal, Oil, Aluminum, Uranium and +2/t Niter from Turn 1, stacking again at Mil Eng / Industrialization / Chemistry / Combined Arms / Nuclear Fusion, plus +12 Aluminum and +4 Uranium at Future Tech); -1/-2/-4 unit maintenance; 35% gold and 35% resource upgrade discounts and -20% strategic unit cost; free permanent Rationalism at Ideology; +30% Aqueduct/Spaceport and +40% Canal production; +10 captured-city Loyalty and +1 Builder movement; AI-only policy/belief city yield boosts (+2 Gold Colonization/Veterancy, +1/+4 Science Natural Philosophy, +8 Production Craftsmen, +2 Science Future Counter Culture, duplicate first Envoy on Fascism/Oligarchy, +3–7 Faith on Defender of the Faith / Just War / Holy Order / worship beliefs, +3 Gold on tier-3 Ideologies); Gandhi AI +15×difficulty Production/city at Scientific Theory; 2 free Anti-Air Guns per Spaceport (`MajorStartingUnits`, `AiOnly=1`); free capital AA Gun / Mobile SAM at Advanced Ballistics / Guidance Systems / Nanotechnology (plus shared diplomacy and fuel-penalty tweaks) |
+| Lv 5 King | 1 | 2 | ★★ | Base mod cheats (+1 step) plus Classical +2 Oil/city (+10 stockpile cap) and +1 extra AA Gun per Spaceport |
+| Lv 6 Emperor | 2 | 3 | ★★★ | Base mod cheats (+1 step) plus Classical +1–2/city all strategics (+20 cap) and +4 extra AA Guns per Spaceport |
+| Lv 7 Immortal | 3 | 4 | ★★★★ | Base mod cheats (+1 step) plus 2nd extra Amenity per Luxury at Economics, Classical +3–7/city all strategics (+70 cap), 2 free tech Builders (Mil Eng & Industrialization), and +1 free Supply Convoy per Spaceport |
+| Lv 8 Deity | 4 | 5 | ★★★★★ | Immortal mod tier (+1 step) plus extra Apprenticeship free Builder, +7 extra AA Guns & +2 Supply Convoys per Spaceport, and free AA Gun / Mobile SAM on late buildings and Space projects |
+
+### RHAI v5.222 Beta (`rhai-5`) — +2 steps (`2–6` stars)
 
 Audited against the pinned Workshop files (`RHAI_V5_Beta.modinfo`, default
 single-player Gathering Storm settings from `core/GameSetup/RH_Parameter_Setup.sql`:
@@ -127,8 +158,8 @@ as `RH_POLV_AUX_REQ_S` are excluded):
 
 | Difficulty | Vanilla step | Assigned cheat level | Stars | Audited RHAI v5 AI-only bonuses on top of Firaxis |
 | --- | ---: | ---: | --- | --- |
-| Lv 4 Prince | 0 | 1 | ★ | Always-on mod base (+1 step): `RH_m023.lua` unit gold discounts (50% cost on first 2 Settlers, 65% after; 65–80% Builders; 30% off all bought units Medieval–Industrial and 50% off Modern+, stacking with 94–97% off AA/SAM and 90–95% off Nuclear Subs, plus anytime Faith-buying of Settlers/Builders without Monumentality); -1 to -4 unit maintenance; 45% permanent gold / 35% resource upgrade discount plus +50%/+50% with military production cards; ~25–40% Corps/Army production discounts and +30–100% Aqueduct/Spaceport/Canal/Nuclear production; +1 extra Amenity per Luxury; free per-city strategic resources; Siege Move-and-Shoot (`MODIFIER_PLAYER_UNIT_ADJUST_MOVE_AND_ATTACK`); +1–3 spy op levels, +2 spy escape and +1 permanent Diplomatic Visibility (+3 Combat Strength); free permanent Rationalism at Ideology; auto-themed museums/wonders; +10 captured-city Loyalty; 0%-interest credit-buying of Encampment/Barracks/Armory (`RH_m019.lua`); free Settler on Monumentality |
-| Lv 5 King | 1 | 2 | ★★ | Base mod cheats (+1 step) plus +8% Tourism (`HIGH_DIFFICULTY_SLIGHT_TOURISM`) and Classical +2 Oil/city (+10 cap) |
-| Lv 6 Emperor | 2 | 3 | ★★★ | Base mod cheats (+1 step) plus +16% Tourism, Classical +1–2/city all strategics (+20 cap), early building-triggered Builders (Library/Shrine/Amphitheater/Barracks/Stable pre-Construction), 2 free tech Builders, and +2 Military Engineer charges |
-| Lv 7 Immortal | 3 | 5 | ★★★★★ | Base mod cheats plus major Immortal tier (+2 steps): free Settlers on Government Plaza / Gov Plaza buildings / Diplomatic Quarter / Consulate / Chancery and free Builders on Industrial Zone / Commercial Hub / Harbor buildings (draining only unvaulted gold while `RH_m023.lua` skims up to 70% into `RH_VAULT_G`), 2nd extra Amenity per Luxury at Economics, +34% Tourism (+24% + 10% at Cultural Hegemony), Classical +3–7/city all strategics (+70 cap), and +1 free Supply Convoy per Spaceport |
+| Lv 4 Prince | 0 | 2 | ★★ | Always-on mod base (+2 steps): `RH_m023.lua` unit gold discounts (50% cost on first 2 Settlers, 65% after; 65–80% Builders; 30% off all bought units Medieval–Industrial and 50% off Modern+, stacking with 94–97% off AA/SAM and 90–95% off Nuclear Subs, anytime Faith-buying of Settlers/Builders without Monumentality, 70% hidden gold vault, instant remote tile improvements and buildings); -1 to -4 unit maintenance; 45% permanent gold / 35% resource upgrade discount plus +50%/+50% with military production cards (up to 95%/85% off); -20% strategic unit cost; ~25–40% Corps/Army production discounts and +30–100% Aqueduct/Spaceport/Canal/Nuclear production; +1 extra Amenity per Luxury; free per-city strategic resources; Siege Move-and-Shoot (`MODIFIER_PLAYER_UNIT_ADJUST_MOVE_AND_ATTACK`); +1–3 spy op levels, +2 spy escape and +1 permanent Diplomatic Visibility (+3 Combat Strength); free permanent Rationalism at Ideology; auto-themed museums/wonders; +10 captured-city Loyalty and +1 Builder movement; 0%-interest credit-buying of Encampment/Barracks/Armory (`RH_m019.lua`); free Settler on Monumentality |
+| Lv 5 King | 1 | 3 | ★★★ | Base mod cheats (+2 steps) plus +8% Tourism (`HIGH_DIFFICULTY_SLIGHT_TOURISM`) and Classical +2 Oil/city (+10 cap) |
+| Lv 6 Emperor | 2 | 4 | ★★★★ | Base mod cheats (+2 steps) plus +16% Tourism, Classical +1–2/city all strategics (+20 cap), early building-triggered Builders (Library/Shrine/Amphitheater/Barracks/Stable pre-Construction), 2 free tech Builders, and +2 Military Engineer charges |
+| Lv 7 Immortal | 3 | 5 | ★★★★★ | Base mod cheats plus Immortal tier (+2 steps): free Settlers on Government Plaza / Gov Plaza buildings / Diplomatic Quarter / Consulate / Chancery and free Builders on Industrial Zone / Commercial Hub / Harbor buildings (draining only unvaulted gold while `RH_m023.lua` skims up to 70% into `RH_VAULT_G`), 2nd extra Amenity per Luxury at Economics, +34% Tourism (+24% + 10% at Cultural Hegemony), Classical +3–7/city all strategics (+70 cap), and +1 free Supply Convoy per Spaceport |
 | Lv 8 Deity | 4 | 6 | ★★★★★★ | Immortal mod tier (+2 steps) plus +42% Tourism, extra Apprenticeship free Builder, and +2 free Supply Convoys per Spaceport |

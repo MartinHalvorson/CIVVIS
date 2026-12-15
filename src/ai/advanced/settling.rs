@@ -230,6 +230,21 @@ struct CachedWalkFlood {
     slots: Arc<[u16]>,
 }
 
+/// Per-board natural-wonder and adjacent-yield proximity bitsets, derived once
+/// per board state so settlement prefilters, growth forecasts, footprint checks,
+/// and third-ring water-science wonder checks short-circuit in O(1) for the
+/// ~98%+ of sites with no nearby wonder.
+pub(super) struct BoardWonderProximity {
+    pub(super) has_any_adj_yield: bool,
+    pub(super) adj_yield_bits: TileBits,
+    pub(super) has_any_within_2: bool,
+    pub(super) within_2_bits: TileBits,
+    pub(super) has_any_water_science_within_4: bool,
+    pub(super) water_science_within_4_bits: TileBits,
+}
+
+const BOARD_SETTLING_CACHE_CAP: usize = 24;
+
 struct BoardSettlingCache {
     rules_ptr: usize,
     rules_weak: std::sync::Weak<crate::rules::Rules>,
@@ -239,6 +254,7 @@ struct BoardSettlingCache {
     topology: crate::world::Topology,
     has_sphere: bool,
     settleable_base: Option<Arc<TileBits>>,
+    wonder_proximity: Option<Arc<BoardWonderProximity>>,
     walk_floods: Vec<CachedWalkFlood>,
 }
 
@@ -263,6 +279,7 @@ impl BoardSettlingCache {
         self.topology = g.map.topology;
         self.has_sphere = g.map.sphere().is_some();
         self.settleable_base = None;
+        self.wonder_proximity = None;
         self.walk_floods.clear();
     }
 
@@ -276,6 +293,7 @@ impl BoardSettlingCache {
             topology: g.map.topology,
             has_sphere: g.map.sphere().is_some(),
             settleable_base: None,
+            wonder_proximity: None,
             walk_floods: Vec::new(),
         }
     }
@@ -283,21 +301,17 @@ impl BoardSettlingCache {
     fn with_board<R>(g: &Game, f: impl FnOnce(&mut Self) -> R) -> R {
         BOARD_SETTLING_CACHE.with(|cell| {
             let mut slots = cell.borrow_mut();
-            if let Some(pos) = slots
-                .iter()
-                .position(|slot| slot.as_ref().is_some_and(|cached| cached.matches(g)))
-            {
+            if let Some(pos) = slots.iter().position(|cached| cached.matches(g)) {
                 if pos != 0 {
                     slots[..=pos].rotate_right(1);
                 }
+            } else if slots.len() < BOARD_SETTLING_CACHE_CAP {
+                slots.insert(0, Self::new(g));
             } else {
                 slots.rotate_right(1);
-                match slots[0].as_mut() {
-                    Some(existing) => existing.reset(g),
-                    None => slots[0] = Some(Self::new(g)),
-                }
+                slots[0].reset(g);
             }
-            f(slots[0].as_mut().expect("board settling cache initialized"))
+            f(&mut slots[0])
         })
     }
 }
@@ -305,8 +319,82 @@ impl BoardSettlingCache {
 thread_local! {
     static WALK_MOVE_TABLE: std::cell::RefCell<[Option<WalkMoveTable>; 4]> =
         const { std::cell::RefCell::new([None, None, None, None]) };
-    static BOARD_SETTLING_CACHE: std::cell::RefCell<[Option<BoardSettlingCache>; 4]> =
-        const { std::cell::RefCell::new([None, None, None, None]) };
+    static BOARD_SETTLING_CACHE: std::cell::RefCell<Vec<BoardSettlingCache>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+pub(super) fn board_wonder_proximity(g: &Game) -> Arc<BoardWonderProximity> {
+    BoardSettlingCache::with_board(g, |entry| {
+        if let Some(prox) = entry.wonder_proximity.as_ref() {
+            return Arc::clone(prox);
+        }
+        let tiles = g.map.tiles.values().as_slice();
+        let n = tiles.len();
+        let tables = g.movement_tables();
+        let mut has_any_adj_yield = false;
+        let mut adj_yield_bits = TileBits::with_capacity(0);
+        let mut has_any_within_2 = false;
+        let mut within_2_bits = TileBits::with_capacity(0);
+        let mut has_any_water_science_within_4 = false;
+        let mut water_science_within_4_bits = TileBits::with_capacity(0);
+        super::settlement_value::SettlementRulesTable::with_rules(&g.rules, |rules_tbl| {
+            for (index, tile) in tiles.iter().enumerate() {
+                let Some(feature) = tile.feature else {
+                    continue;
+                };
+                let is_nw = rules_tbl.is_natural_wonder(feature);
+                let adj_opt = rules_tbl.adjacent_yields(feature);
+                if !is_nw && adj_opt.is_none() {
+                    continue;
+                }
+                if adj_opt.is_some() {
+                    if !has_any_adj_yield {
+                        has_any_adj_yield = true;
+                        adj_yield_bits = TileBits::with_capacity(n);
+                    }
+                    for &nb in g.map.neighbor_indices(index).as_slice() {
+                        adj_yield_bits.insert(nb as usize);
+                    }
+                }
+                if !has_any_within_2 {
+                    has_any_within_2 = true;
+                    within_2_bits = TileBits::with_capacity(n);
+                }
+                for p in g.wdisk(tile.pos, 2) {
+                    if let Some(ti) = g.map.tiles.index_of(p) {
+                        within_2_bits.insert(ti);
+                    }
+                }
+                if is_nw
+                    && tables.is_water(tile)
+                    && g.rules
+                        .features
+                        .get_interned(feature)
+                        .is_some_and(|spec| spec.adjacent_yields.science != 0.0)
+                {
+                    if !has_any_water_science_within_4 {
+                        has_any_water_science_within_4 = true;
+                        water_science_within_4_bits = TileBits::with_capacity(n);
+                    }
+                    for p in g.wdisk(tile.pos, 4) {
+                        if let Some(ti) = g.map.tiles.index_of(p) {
+                            water_science_within_4_bits.insert(ti);
+                        }
+                    }
+                }
+            }
+        });
+        let built = Arc::new(BoardWonderProximity {
+            has_any_adj_yield,
+            adj_yield_bits,
+            has_any_within_2,
+            within_2_bits,
+            has_any_water_science_within_4,
+            water_science_within_4_bits,
+        });
+        entry.wonder_proximity = Some(Arc::clone(&built));
+        built
+    })
 }
 
 fn settleable_base_bits_for(g: &Game, tables: &crate::game::MovementTables) -> Arc<TileBits> {
