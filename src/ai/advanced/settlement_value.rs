@@ -284,10 +284,105 @@ impl AdvancedAi {
             Vec<(f64, SettlementForecastState)>,
             Vec<(f64, SettlementForecastState)>,
         );
+        struct SettlementRulesTable {
+            rules_ptr: usize,
+            terrain_flags: Vec<u8>,
+            feature_impassable: Vec<bool>,
+            improvement_unworkable: Vec<bool>,
+            resource_value: Vec<f64>,
+        }
+        impl SettlementRulesTable {
+            fn for_rules(rules: &crate::rules::Rules) -> Arc<Self> {
+                thread_local! {
+                    static TABLE: std::cell::RefCell<Option<Arc<SettlementRulesTable>>> =
+                        const { std::cell::RefCell::new(None) };
+                }
+                let rules_ptr = std::ptr::from_ref(rules) as usize;
+                TABLE.with(|cell| {
+                    let mut slot = cell.borrow_mut();
+                    if let Some(cached) = slot.as_ref() {
+                        if cached.rules_ptr == rules_ptr {
+                            return Arc::clone(cached);
+                        }
+                    }
+                    let mut terrain_flags = Vec::new();
+                    for (name, spec) in &rules.terrains {
+                        let id = name.id() as usize;
+                        if id >= terrain_flags.len() {
+                            terrain_flags.resize(id + 1, 0);
+                        }
+                        terrain_flags[id] = u8::from(spec.passable) | (u8::from(spec.unknown) << 1);
+                    }
+                    let mut feature_impassable = Vec::new();
+                    for (name, spec) in &rules.features {
+                        let id = name.id() as usize;
+                        if id >= feature_impassable.len() {
+                            feature_impassable.resize(id + 1, false);
+                        }
+                        feature_impassable[id] = spec.impassable;
+                    }
+                    let mut improvement_unworkable = Vec::new();
+                    for (name, spec) in &rules.improvements {
+                        let id = name.id() as usize;
+                        if id >= improvement_unworkable.len() {
+                            improvement_unworkable.resize(id + 1, false);
+                        }
+                        improvement_unworkable[id] = !spec.effects.is_empty()
+                            && spec.effects.get("unworkable").copied().unwrap_or(0.0) > 0.0;
+                    }
+                    let mut resource_value = Vec::new();
+                    for (name, spec) in &rules.resources {
+                        let id = name.id() as usize;
+                        if id >= resource_value.len() {
+                            resource_value.resize(id + 1, 1.5);
+                        }
+                        resource_value[id] = match spec.class.as_str() {
+                            "luxury" => 5.0,
+                            "strategic" => 4.0,
+                            _ => 1.5,
+                        };
+                    }
+                    let built = Arc::new(Self {
+                        rules_ptr,
+                        terrain_flags,
+                        feature_impassable,
+                        improvement_unworkable,
+                        resource_value,
+                    });
+                    *slot = Some(Arc::clone(&built));
+                    built
+                })
+            }
+
+            #[inline]
+            fn is_passable(&self, tile: &crate::world::Tile) -> bool {
+                if let Some(f) = tile.feature {
+                    if self
+                        .feature_impassable
+                        .get(f.id() as usize)
+                        .copied()
+                        .unwrap_or(false)
+                    {
+                        return false;
+                    }
+                }
+                let flags = self
+                    .terrain_flags
+                    .get(tile.terrain.id() as usize)
+                    .copied()
+                    .unwrap_or(0);
+                if (flags & 2) != 0 {
+                    tile.assumed_traversable
+                } else {
+                    (flags & 1) != 0
+                }
+            }
+        }
         thread_local! {
             static FORECAST_SCRATCH: std::cell::RefCell<ForecastScratch> =
                 const { std::cell::RefCell::new((Vec::new(), Vec::new(), Vec::new())) };
         }
+        let rules_tbl = SettlementRulesTable::for_rules(&g.rules);
         let tile = &g.map.tiles[&pos];
         let mut center = Self::founding_yields(*tile, |t| self.site_work_yields(g, pos, t));
         center.add(self.mother_russia_tile_yields(g, pid, tile));
@@ -305,24 +400,26 @@ impl AdvancedAi {
                     continue;
                 };
                 if tile.owner_city.is_some()
-                    || !g.rules.is_passable(tile)
+                    || !rules_tbl.is_passable(tile)
                     || tile.district.is_some()
                     || tile.district_foundation.is_some()
                     || tile.wonder.is_some()
                     || tile.improvement.is_some_and(|improvement| {
-                        let effects = &g.rules.improvements[improvement].effects;
-                        !effects.is_empty()
-                            && effects.get("unworkable").copied().unwrap_or(0.0) > 0.0
+                        rules_tbl
+                            .improvement_unworkable
+                            .get(improvement.id() as usize)
+                            .copied()
+                            .unwrap_or(false)
                     })
                 {
                     continue;
                 }
-                let resource_value = tile.resource.as_ref().map_or(0.0, |resource| {
-                    match g.rules.resources[resource].class.as_str() {
-                        "luxury" => 5.0,
-                        "strategic" => 4.0,
-                        _ => 1.5,
-                    }
+                let resource_value = tile.resource.map_or(0.0, |resource| {
+                    rules_tbl
+                        .resource_value
+                        .get(resource.id() as usize)
+                        .copied()
+                        .unwrap_or(1.5)
                 });
                 candidates.push(SettlementWorkTile {
                     pos: work,
@@ -1843,106 +1940,268 @@ impl AdvancedAi {
     }
 
     fn build_foreign_border_counts(g: &Game, pid: usize) -> Arc<Vec<u8>> {
-        static BORDER_DISK_OFFSETS: std::sync::OnceLock<Vec<(i32, i32)>> =
-            std::sync::OnceLock::new();
-        let mut counts = vec![0u8; g.map.tiles.values().len()];
+        struct ForeignBorderCache {
+            tile_count: usize,
+            width: i32,
+            height: i32,
+            topology: crate::world::Topology,
+            has_sphere: bool,
+            cities_loc_stamp: u64,
+            foreign_major_mask: u64,
+            write_chain: u64,
+            grid: crate::world::TileGrid,
+            owner_is_foreign: Vec<u8>,
+            counts: Arc<Vec<u8>>,
+        }
+        thread_local! {
+            static BORDER_CACHE: std::cell::RefCell<Vec<Option<ForeignBorderCache>>> =
+                const { std::cell::RefCell::new(Vec::new()) };
+        }
+        let tiles_slice = g.map.tiles.values().as_slice();
+        let tile_count = tiles_slice.len();
         let w = g.map.width;
         let h = g.map.height;
-        let slots = g.map.tiles.slot_slice();
-        let flat_dense = g.map.sphere().is_none()
-            && matches!(
-                g.map.topology,
-                crate::world::Topology::Cylinder | crate::world::Topology::Rectangle
-            )
-            && w > 2 * FOREIGN_BORDER_RADIUS
-            && h > 0
-            && g.map.tiles.is_complete_dense()
-            && slots.len() == (w as usize) * (h as usize);
-        let wraps_ew = g.map.topology == crate::world::Topology::Cylinder;
-        let offsets = if flat_dense {
-            Some(
-                BORDER_DISK_OFFSETS
-                    .get_or_init(|| {
-                        let r = FOREIGN_BORDER_RADIUS;
-                        let mut out = Vec::new();
-                        for dq in -r..=r {
-                            let lo = (-r).max(-dq - r);
-                            let hi = r.min(-dq + r);
-                            for dr in lo..=hi {
-                                out.push((dq, dr));
+        let topology = g.map.topology;
+        let has_sphere = g.map.sphere().is_some();
+        let can_cache = pid < 64 && g.players.len() <= 64;
+        let mut foreign_major_mask = 0u64;
+        if can_cache {
+            for p in g.players.iter() {
+                if p.id != pid && p.alive && !p.is_minor && !p.is_barbarian {
+                    foreign_major_mask |= 1u64 << p.id;
+                }
+            }
+        }
+        let cities_loc_stamp = g.cities.location_stamp();
+
+        // Fast check #1: identical `TileGrid` allocation (same decision view).
+        if can_cache {
+            let hit = BORDER_CACHE.with(|cell| {
+                let slots = cell.borrow();
+                slots.get(pid).and_then(Option::as_ref).and_then(|entry| {
+                    (entry.tile_count == tile_count
+                        && entry.width == w
+                        && entry.height == h
+                        && entry.topology == topology
+                        && entry.has_sphere == has_sphere
+                        && entry.cities_loc_stamp == cities_loc_stamp
+                        && entry.foreign_major_mask == foreign_major_mask
+                        && g.map.tiles.shares_tiles_with(&entry.grid))
+                    .then(|| Arc::clone(&entry.counts))
+                })
+            });
+            if let Some(counts) = hit {
+                return counts;
+            }
+        }
+
+        // Precompute O(1) foreign-major city membership table once.
+        let mut max_cid = 0u32;
+        let mut any_foreign = false;
+        for city in g.cities.values() {
+            let is_fm = city.owner != pid
+                && g.players
+                    .get(city.owner)
+                    .is_some_and(|p| p.alive && !p.is_minor && !p.is_barbarian);
+            if is_fm {
+                any_foreign = true;
+                if city.id > max_cid {
+                    max_cid = city.id;
+                }
+            }
+        }
+        let (fm_dense, fm_set): (Vec<bool>, Option<crate::fast_map::FastSet<u32>>) = if !any_foreign
+        {
+            (Vec::new(), None)
+        } else if (max_cid as usize) < 4096 {
+            let mut dense = vec![false; max_cid as usize + 1];
+            for city in g.cities.values() {
+                if city.owner != pid
+                    && g.players
+                        .get(city.owner)
+                        .is_some_and(|p| p.alive && !p.is_minor && !p.is_barbarian)
+                {
+                    dense[city.id as usize] = true;
+                }
+            }
+            (dense, None)
+        } else {
+            let mut set = crate::fast_map::FastSet::default();
+            for city in g.cities.values() {
+                if city.owner != pid
+                    && g.players
+                        .get(city.owner)
+                        .is_some_and(|p| p.alive && !p.is_minor && !p.is_barbarian)
+                {
+                    set.insert(city.id);
+                }
+            }
+            (Vec::new(), Some(set))
+        };
+        let is_foreign_city = |cid: u32| -> bool {
+            if !any_foreign {
+                return false;
+            }
+            if let Some(set) = fm_set.as_ref() {
+                set.contains(&cid)
+            } else {
+                fm_dense.get(cid as usize).copied().unwrap_or(false)
+            }
+        };
+
+        // Fast check #2 & #3: verify whether any tile's foreign-major ownership
+        // changed since the cached grid (either via `writes_since` or a 1-pass
+        // ownership comparison across separate decision views).
+        if can_cache {
+            let hit = BORDER_CACHE.with(|cell| {
+                let mut slots = cell.borrow_mut();
+                let entry = slots.get_mut(pid).and_then(Option::as_mut)?;
+                if entry.tile_count != tile_count
+                    || entry.width != w
+                    || entry.height != h
+                    || entry.topology != topology
+                    || entry.has_sphere != has_sphere
+                    || entry.cities_loc_stamp != cities_loc_stamp
+                    || entry.foreign_major_mask != foreign_major_mask
+                    || entry.owner_is_foreign.len() != tile_count
+                {
+                    return None;
+                }
+                let unchanged = if let Some(written) = g.map.tiles.writes_since(entry.write_chain) {
+                    written.into_iter().all(|wpos| {
+                        g.map.tiles.index_of(wpos).is_some_and(|widx| {
+                            let is_fm = tiles_slice[widx].owner_city.is_some_and(is_foreign_city);
+                            entry.owner_is_foreign[widx] == u8::from(is_fm)
+                        })
+                    })
+                } else {
+                    tiles_slice
+                        .iter()
+                        .zip(entry.owner_is_foreign.iter())
+                        .all(|(t, &was)| {
+                            let is_fm = t.owner_city.is_some_and(is_foreign_city);
+                            was == u8::from(is_fm)
+                        })
+                };
+                if unchanged {
+                    entry.grid = g.map.tiles.clone();
+                    entry.write_chain = g.map.tiles.write_chain();
+                    Some(Arc::clone(&entry.counts))
+                } else {
+                    None
+                }
+            });
+            if let Some(counts) = hit {
+                return counts;
+            }
+        }
+
+        let mut counts = vec![0u8; tile_count];
+        let mut owner_is_foreign = if can_cache {
+            vec![0u8; tile_count]
+        } else {
+            Vec::new()
+        };
+        if any_foreign {
+            let slots = g.map.tiles.slot_slice();
+            let flat_dense = !has_sphere
+                && matches!(
+                    topology,
+                    crate::world::Topology::Cylinder | crate::world::Topology::Rectangle
+                )
+                && w > 2 * FOREIGN_BORDER_RADIUS
+                && h > 0
+                && g.map.tiles.is_complete_dense()
+                && slots.len() == (w as usize) * (h as usize);
+            let wraps_ew = topology == crate::world::Topology::Cylinder;
+            let direct_disk = has_sphere
+                || (!topology.wraps_east_west() && topology != crate::world::Topology::Mobius)
+                || w > 2 * FOREIGN_BORDER_RADIUS;
+            for (tidx, tile) in tiles_slice.iter().enumerate() {
+                let Some(cid) = tile.owner_city else {
+                    continue;
+                };
+                if !is_foreign_city(cid) {
+                    continue;
+                }
+                if can_cache {
+                    owner_is_foreign[tidx] = 1;
+                }
+                if flat_dense {
+                    let (q, r) = tile.pos;
+                    for dr in -FOREIGN_BORDER_RADIUS..=FOREIGN_BORDER_RADIUS {
+                        let nr = r + dr;
+                        if nr < 0 || nr >= h {
+                            continue;
+                        }
+                        let dq_lo = (-FOREIGN_BORDER_RADIUS).max(-dr - FOREIGN_BORDER_RADIUS);
+                        let dq_hi = FOREIGN_BORDER_RADIUS.min(-dr + FOREIGN_BORDER_RADIUS);
+                        let q_shift = q + (nr >> 1);
+                        let nc_lo = q_shift + dq_lo;
+                        let nc_hi = q_shift + dq_hi;
+                        let row_base = (nr * w) as usize;
+                        if nc_lo >= 0 && nc_hi < w {
+                            for &slot in
+                                &slots[row_base + nc_lo as usize..=row_base + nc_hi as usize]
+                            {
+                                let idx = slot as usize;
+                                counts[idx] = counts[idx].saturating_add(1);
+                            }
+                        } else {
+                            for nc_raw in nc_lo..=nc_hi {
+                                let mut nc = nc_raw;
+                                if wraps_ew {
+                                    if nc < 0 {
+                                        nc += w;
+                                    } else if nc >= w {
+                                        nc -= w;
+                                    }
+                                } else if nc < 0 || nc >= w {
+                                    continue;
+                                }
+                                let idx = slots[row_base + nc as usize] as usize;
+                                counts[idx] = counts[idx].saturating_add(1);
                             }
                         }
-                        out
-                    })
-                    .as_slice(),
-            )
-        } else {
-            None
-        };
-        let direct_disk = g.map.sphere().is_some()
-            || (!g.map.topology.wraps_east_west()
-                && g.map.topology != crate::world::Topology::Mobius)
-            || w > 2 * FOREIGN_BORDER_RADIUS;
-        let mut last_city: Option<(u32, bool)> = None;
-        for tile in g.map.tiles.values() {
-            let Some(cid) = tile.owner_city else {
-                continue;
-            };
-            let is_foreign_major = match last_city {
-                Some((prev, ok)) if prev == cid => ok,
-                _ => {
-                    let ok = g
-                        .cities
-                        .get(&cid)
-                        .map(|city| city.owner)
-                        .is_some_and(|owner| {
-                            owner != pid
-                                && g.players
-                                    .get(owner)
-                                    .is_some_and(|p| p.alive && !p.is_minor && !p.is_barbarian)
-                        });
-                    last_city = Some((cid, ok));
-                    ok
-                }
-            };
-            if !is_foreign_major {
-                continue;
-            }
-            if let Some(offsets) = offsets {
-                let (q, r) = tile.pos;
-                for &(dq, dr) in offsets {
-                    let nr = r + dr;
-                    if nr < 0 || nr >= h {
-                        continue;
                     }
-                    let mut nc = crate::hex::axial_to_offset(q + dq, nr).0;
-                    if wraps_ew {
-                        if nc < 0 {
-                            nc += w;
-                        } else if nc >= w {
-                            nc -= w;
+                } else if direct_disk {
+                    g.map.for_each_disk(tile.pos, FOREIGN_BORDER_RADIUS, |p| {
+                        if let Some(idx) = g.map.tiles.index_of(p) {
+                            counts[idx] = counts[idx].saturating_add(1);
                         }
-                    } else if nc < 0 || nc >= w {
-                        continue;
-                    }
-                    let idx = slots[(nr * w + nc) as usize] as usize;
-                    counts[idx] = counts[idx].saturating_add(1);
-                }
-            } else if direct_disk {
-                g.map.for_each_disk(tile.pos, FOREIGN_BORDER_RADIUS, |p| {
-                    if let Some(idx) = g.map.tiles.index_of(p) {
-                        counts[idx] = counts[idx].saturating_add(1);
-                    }
-                });
-            } else {
-                for p in g.map.disk(tile.pos, FOREIGN_BORDER_RADIUS) {
-                    if let Some(idx) = g.map.tiles.index_of(p) {
-                        counts[idx] = counts[idx].saturating_add(1);
+                    });
+                } else {
+                    for p in g.map.disk(tile.pos, FOREIGN_BORDER_RADIUS) {
+                        if let Some(idx) = g.map.tiles.index_of(p) {
+                            counts[idx] = counts[idx].saturating_add(1);
+                        }
                     }
                 }
             }
         }
-        Arc::new(counts)
+        let counts = Arc::new(counts);
+        if can_cache {
+            BORDER_CACHE.with(|cell| {
+                let mut slots = cell.borrow_mut();
+                if slots.len() <= pid {
+                    slots.resize_with(pid + 1, || None);
+                }
+                slots[pid] = Some(ForeignBorderCache {
+                    tile_count,
+                    width: w,
+                    height: h,
+                    topology,
+                    has_sphere,
+                    cities_loc_stamp,
+                    foreign_major_mask,
+                    write_chain: g.map.tiles.write_chain(),
+                    grid: g.map.tiles.clone(),
+                    owner_is_foreign,
+                    counts: Arc::clone(&counts),
+                });
+            });
+        }
+        counts
     }
 
     #[allow(clippy::too_many_arguments)]
