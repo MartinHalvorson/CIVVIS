@@ -1933,6 +1933,14 @@ struct Row {
     statue_started_turn: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     statue_built_turn: Option<u32>,
+    /// Turns one of this seat's cities had the Statue at the head of its
+    /// queue, and that city's mean Production a turn over them. Live
+    /// (2026-12-05/06, Deity Small) the seat built it without a pause in
+    /// 29-33 turns from cities making 12-27 a turn.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    statue_build_turns: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    statue_city_production: Option<f64>,
     /// Techs at RAW game turn `LIVE_PACE_GAME_TURN`, the mark the live ladder
     /// reads. Only `civ6_trajectory_fidelity.py` consumes it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -3279,14 +3287,35 @@ fn statue_progress(game: &Game, seat: usize) -> f64 {
         .fold(0.0, f64::max)
 }
 
-/// Record, per seat, the first turn of each step on its road to the Statue of
-/// Liberty: Civil Engineering, a Harbor, Production in the Statue, and the
-/// finished Statue (see `Row::statue_civic_turn`). Each turn is kept once.
-fn note_statue_marks(marks: &mut [[Option<u32>; 4]], game: &Game, seats: &[usize]) {
+/// One seat's road to the Statue of Liberty: the first turn of each step
+/// (Civil Engineering, a Harbor, Production in the Statue, the finished
+/// Statue; see `Row::statue_civic_turn`), and the turns and Production its
+/// building city put in.
+#[derive(Clone, Copy, Default)]
+struct StatueRoad {
+    marks: [Option<u32>; 4],
+    building_turns: u32,
+    building_production: f64,
+}
+
+/// Record, per seat, the first turn of each step on its road to the Statue,
+/// and every turn one of its cities has the Statue at the head of its queue.
+fn note_statue_marks(roads: &mut [StatueRoad], game: &Game, seats: &[usize]) {
     for &seat in seats {
-        let Some(mark) = marks.get_mut(seat) else {
+        let Some(road) = roads.get_mut(seat) else {
             continue;
         };
+        if let Some(city) = game.player_city_ids(seat).into_iter().find(|cid| {
+            game.cities.get(cid).is_some_and(|city| {
+                city.queue.first().is_some_and(|item| {
+                    matches!(item, civvis::game::Item::Wonder { wonder, .. } if wonder.as_str() == "statue_of_liberty")
+                })
+            })
+        }) {
+            road.building_turns += 1;
+            road.building_production += game.city_yields(city).production;
+        }
+        let mark = &mut road.marks;
         if mark.iter().all(Option::is_some) {
             continue;
         }
@@ -3593,7 +3622,7 @@ fn play_game_with_target(
     let mut city_milestones: Vec<[Option<u32>; 2]> = vec![[None; 2]; world.players.len()];
     // Every major's road to the Statue, the pinned live seat's included. See
     // `note_statue_marks`.
-    let mut statue_marks: Vec<[Option<u32>; 4]> = vec![[None; 4]; world.players.len()];
+    let mut statue_marks: Vec<StatueRoad> = vec![StatueRoad::default(); world.players.len()];
     let mut trajectories = vec![Vec::new(); world.players.len()];
     let mut traces: Vec<Vec<TraceSample>> = vec![Vec::new(); world.players.len()];
     // ⭐ The edge ledger's marks (`edge_ledger::MARKS`), on this game's clock.
@@ -3870,7 +3899,13 @@ fn play_game_with_target(
                 row.statue_harbor_turn,
                 row.statue_started_turn,
                 row.statue_built_turn,
-            ] = statue_marks[seat];
+            ] = statue_marks[seat].marks;
+            let road = statue_marks[seat];
+            if road.building_turns > 0 {
+                row.statue_build_turns = Some(road.building_turns);
+                row.statue_city_production =
+                    Some(road.building_production / f64::from(road.building_turns));
+            }
             row.techs_at_game_turn_150 = techs_at_live_pace.as_ref().map(|counts| counts[seat]);
             row.districts = Some(
                 world
@@ -4150,6 +4185,8 @@ fn row_for_seat(
         statue_harbor_turn: None,
         statue_started_turn: None,
         statue_built_turn: None,
+        statue_build_turns: None,
+        statue_city_production: None,
         techs_at_game_turn_150: None,
         districts: None,
         specialty_districts: None,
@@ -10179,6 +10216,8 @@ mod tests {
             statue_harbor_turn: None,
             statue_started_turn: None,
             statue_built_turn: None,
+            statue_build_turns: None,
+            statue_city_production: None,
             techs_at_game_turn_150: None,
             districts: None,
             specialty_districts: None,
