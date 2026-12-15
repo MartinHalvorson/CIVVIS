@@ -351,19 +351,67 @@ jobs:
           echo "stable lane: $stable"
           echo "test lane:   $head"
 
+      # A revision's engine is built once. The promoted lane is built from
+      # one revision for hours of half-hourly runs, and compiling its engine
+      # was 385 s of each of them, for the same file every time
+      # (tools/engine_cache.py says what makes two builds the same build, and
+      # how that was seen). So each lane first takes the newest engine kept
+      # for exactly its revision, whichever lane built it: the promoted
+      # revision was the head of `main` once, and its engine was kept then.
+      # A lane that had to build keeps what it built, under the revision and
+      # this run, so that no two runs ever write one key.
+      - name: The promoted revision's engine, if a run has built it
+        id: engine-stable
+        uses: actions/cache/restore@v4
+        with:
+          path: engines/stable
+          key: publish-engine-${{ steps.lanes.outputs.stable }}-
+          restore-keys: publish-engine-${{ steps.lanes.outputs.stable }}-
+
       - name: Build the stable lane
-        run: ./beta/publish.sh --commit "${{ steps.lanes.outputs.stable }}" --out "$PWD/lane-stable" --symbols-out "$PWD/wasm-symbols/stable"
+        id: stable
+        run: |
+          mkdir -p engines/stable
+          had="$(ls engines/stable | sort)"
+          ./beta/publish.sh --commit "${{ steps.lanes.outputs.stable }}" --out "$PWD/lane-stable" --symbols-out "$PWD/wasm-symbols/stable" --engine-cache "$PWD/engines/stable"
+          [ "$(ls engines/stable | sort)" = "$had" ] || echo "built=true" >> "$GITHUB_OUTPUT"
+
+      - name: Keep the engine the stable lane built
+        if: steps.stable.outputs.built == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: engines/stable
+          key: publish-engine-${{ steps.lanes.outputs.stable }}-${{ github.run_id }}
+
+      - name: The head revision's engine, if a run has built it
+        id: engine-test
+        uses: actions/cache/restore@v4
+        with:
+          path: engines/test
+          key: publish-engine-${{ steps.lanes.outputs.head }}-
+          restore-keys: publish-engine-${{ steps.lanes.outputs.head }}-
 
       - name: Build the test lane
+        id: test
         run: |
+          mkdir -p engines/test
+          had="$(ls engines/test | sort)"
           if [ "${{ steps.lanes.outputs.stable }}" = "${{ steps.lanes.outputs.head }}" ]; then
             # Same commit, same bundle; a second three-minute wasm build would
             # prove nothing. cp keeps the two-lane assembly identical either way.
             cp -R lane-stable lane-test
             cp -R wasm-symbols/stable wasm-symbols/test
           else
-            ./beta/publish.sh --commit "${{ steps.lanes.outputs.head }}" --out "$PWD/lane-test" --symbols-out "$PWD/wasm-symbols/test"
+            ./beta/publish.sh --commit "${{ steps.lanes.outputs.head }}" --out "$PWD/lane-test" --symbols-out "$PWD/wasm-symbols/test" --engine-cache "$PWD/engines/test"
           fi
+          [ "$(ls engines/test | sort)" = "$had" ] || echo "built=true" >> "$GITHUB_OUTPUT"
+
+      - name: Keep the engine the test lane built
+        if: steps.test.outputs.built == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: engines/test
+          key: publish-engine-${{ steps.lanes.outputs.head }}-${{ github.run_id }}
 
       # One site from the two lanes. publish.sh emits a complete lane —
       # viewer at its root, /home and /download beside it, every link

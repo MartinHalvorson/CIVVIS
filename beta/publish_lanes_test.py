@@ -621,6 +621,10 @@ class Script(unittest.TestCase):
                 "beta/dist",
                 "beta/engine_delta.mjs",
                 "beta/minify_html.py",
+                # Runs the engine's build, or names the engine a run kept of
+                # exactly that build; what it names was compiled from the
+                # lane's own revision (tools/test_engine_cache.py).
+                "tools/engine_cache.py",
                 "tools/site_wasm_symbols.py",
                 "tools/wasm_function_sizes.py",
                 "tools/wasm_gene_prune.py",
