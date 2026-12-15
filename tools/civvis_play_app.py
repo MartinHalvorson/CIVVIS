@@ -571,7 +571,9 @@ def quick_note(options: "Options", leaders: dict[str, str] | None = None) -> str
     else:
         named = (leaders or {}).get(options.leader) or options.leader
         who = f"playing as {named}"
-    text = (f"{players} players on a {size_word} {map_word} map at {speed_word} speed, "
+    map_desc = (map_word if map_word.lower().startswith(size_word.lower() + " ")
+                else f"{size_word} {map_word}")
+    text = (f"{players} players on a {map_desc} map at {speed_word} speed, "
             f"every row at {diff_word}, no game modes, {who}."
             " CIVVIS seats play fairly with no AI cheats or difficulty bonuses.")
     if players > SEATS + 1:
@@ -3062,7 +3064,12 @@ class App:
         elif action == "details":
             self.details_open = not self.details_open
             if self.details_open:
-                self.details_frame.pack(side="bottom", fill="x", padx=24, pady=(8, 0))
+                # Pack before choices_box so Tk allocates Details' height before
+                # the scrollable choices cavity, preventing 0px starvation on 768p screens.
+                pack_kw = {"side": "bottom", "fill": "x", "padx": 24, "pady": (8, 0)}
+                if self.choices_box.winfo_manager():
+                    pack_kw["before"] = self.choices_box
+                self.details_frame.pack(**pack_kw)
             else:
                 self.details_frame.pack_forget()
             self.fit()
@@ -3423,10 +3430,17 @@ def smoke(report: Path | None, shots: Path | None = None) -> int:
         root.update()
         if app.more.winfo_ismapped():
             raise SystemExit("app smoke: the lesser options stayed open")
+        # Verify Details stays visible even on compact 768p-class windows (height 640).
+        root.geometry(f"{WIDTH}x640")
         app.act("details")
         root.update()
-        if not app.details_frame.winfo_ismapped():
-            raise SystemExit("app smoke: Details panel did not open")
+        if not app.details_frame.winfo_ismapped() or app.details_frame.winfo_height() < 20:
+            raise SystemExit(
+                f"app smoke: Details panel did not open "
+                f"(mapped={app.details_frame.winfo_ismapped()}, h={app.details_frame.winfo_height()})"
+            )
+        app.act("details")
+        root.update()
         patch = root.tk.call("info", "patchlevel")
         root.destroy()
     line = f"app smoke: {len(drawn)} screens drawn with Tk {patch}: {', '.join(drawn)}"
