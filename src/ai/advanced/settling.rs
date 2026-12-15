@@ -3010,6 +3010,41 @@ impl AdvancedAi {
         })
     }
 
+    /// Keep a guard we already have while a recently sighted raider can
+    /// still cover the pair. The mirror drops a hostile when it goes back
+    /// into fog. Both 151803Z and 185645Z lost the civilian within two
+    /// turns of the last sighting. Use the walk's existing threat projection.
+    fn settler_needs_its_recent_guard(&self, g: &Game, pid: usize, uid: u32) -> bool {
+        if !self.live_settler_capture_lessons
+            || !self.formationless_settler_escort()
+            || self.hostile_last_seen.is_empty()
+            || g.host_unit_facts
+                .get(&uid)
+                .and_then(|facts| facts.civ6_id)
+                .is_none()
+        {
+            return false;
+        }
+        let at = g.units[&uid].pos;
+        // Only an existing pair. Do not call a distant guard or wait
+        // for one on the strength of an old sighting.
+        let Some(guard) = self
+            .settler_guards
+            .get(&uid)
+            .and_then(|guard| g.units.get(guard))
+            .filter(|guard| guard.owner == pid)
+        else {
+            return false;
+        };
+        if guard.pos != at
+            && (!g.units[&uid].moved || g.wdist(guard.pos, at) > 1 || !g.can_move(guard.id, at))
+        {
+            return false;
+        }
+        self.barbarian_reach(g, pid, at, SETTLER_ESCORT_THREAT_RADIUS)
+            .covers_from_fog(g, at)
+    }
+
     /// The settler half of `stacked_escort`: keep a guard bound, and hold
     /// position — briefly and boundedly — when the guard has fallen off the
     /// pair.
@@ -3093,7 +3128,11 @@ impl AdvancedAi {
         // the escort is to make the unobserved middle and the first island
         // night survivable, not merely to react after a raider is visible.
         let journey = self.long_settler_escort_journey(g, uid);
-        if !threatened && !camp_near && journey.is_none() {
+        if !threatened
+            && !camp_near
+            && journey.is_none()
+            && !self.settler_needs_its_recent_guard(g, pid, uid)
+        {
             if self.clear_settler_guard_bindings(uid) {
                 think!(self.journal(), Expansion, Detail, "The settler's guard stands down";
                        "no visible hostile within {SETTLER_ESCORT_THREAT_RADIUS} tiles and \
@@ -4564,6 +4603,15 @@ impl AdvancedAi {
             }
             return founded;
         }
+        // On 185645Z turn 34 the host took the Settler and its Archer to
+        // different tiles on a two-step move. Ask for a fresh board after
+        // the first step inside remembered danger, while the Settler can
+        // still react. A new mirror clears the simulated moved flag.
+        if g.units[&uid].moved && self.settler_needs_its_recent_guard(g, pid, uid) {
+            think!(self.journal(), Expansion, Detail, "Settler checks the escort after one step";
+                   "a recent sighting still covers this tile, wait for the host to show where both units landed"; current);
+            return false;
+        }
         if let Some(acted) = self.stacked_escort_pace(g, pid, uid) {
             return acted;
         }
@@ -5329,6 +5377,9 @@ fn settlement_shortlist(ranked: &mut [(Pos, f64)], limit: Option<usize>) -> usiz
     ranked[..n].sort_by_shared(prefilter_order);
     n
 }
+
+#[cfg(test)]
+mod escort_memory_tests;
 
 #[cfg(test)]
 mod detour_site_tests {
