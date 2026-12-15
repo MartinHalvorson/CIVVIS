@@ -340,3 +340,7 @@ civvis-t11-20261215T202507Z -> domination c6ndr DIFFICULTY_IMMORTAL rhai
 civvis-t12-20261215T203510Z -> religious c6nd DIFFICULTY_DEITY rhai
 civvis-t12-20261215T205415Z -> religious c6nd DIFFICULTY_IMMORTAL real-strategy
 civvis-t12-20261215T210558Z -> diplomatic c6 DIFFICULTY_IMMORTAL rhai
+civvis-t12-20261215T212758Z -> religious c6nd DIFFICULTY_DEITY real-strategy
+civvis-t12-20261215T213826Z -> culture c6ndr DIFFICULTY_EMPEROR ai-plus
+civvis-t12-20261215T221634Z -> diplomatic c6 DIFFICULTY_PRINCE ai-plus
+civvis-t12-20261215T225523Z -> diplomatic c6ndr DIFFICULTY_DEITY rhai
