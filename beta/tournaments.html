@@ -1876,7 +1876,7 @@
       return node;
     };
     const count = (n) => Number(n).toLocaleString("en-US");
-    const figure = (x) => (x.bound === "upper" ? "≤" : "") + Math.round(x.elo) + (x.bound === "lower" ? "+" : "");
+    const figure = (x) => (x.bound === "upper" ? "≤" : x.bound === "lower" ? "≥" : "") + Math.round(x.elo);
     const SAYS = { continents6: "6P Continents, every victory on", continents6_no_diplo: "6P Continents, Diplomatic victory off",
       continents6_no_diplo_religion: "6P Continents, Diplomatic and Religious victories off",
       pangaea2_domination: "2P Pangaea duel, Domination or Score only" };
