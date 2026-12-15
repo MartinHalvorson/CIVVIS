@@ -16320,98 +16320,79 @@ function planetGpuMapSettling(map) {
   return now - (map.cameraMovedAt ?? -Infinity) < PLANET_GPU_MAP_SETTLE_MS;
 }
 
+function planetGpuMapFaceVisible(face, frame) {
+  const out = frame.basis?.out; if (!out) return true;
+  const w = typeof MAPW === "number" ? MAPW : 0, h = typeof MAPH === "number" ? MAPH : 0;
+  const half = w && h && frame.centerX !== undefined && frame.centerY !== undefined
+    ? Math.hypot(Math.max(frame.centerX, w - frame.centerX), Math.max(frame.centerY, h - frame.centerY)) : Infinity;
+  return (face & 1 ? -1 : 1) * out[face >> 1] >= Math.cos(Math.min(Math.PI, 1.04 + (half < frame.radius ? Math.asin(half / frame.radius) : Math.PI / 2)));
+}
 function planetGpuMapBakeLines(gl, map, frame) {
   const faceSize = planetGpuMapFaceSize(frame.radius);
   if (faceSize > map.maxCube) return "zoomed past the bake";
-  const signature = [state.seed, frame.spectator, state.view_player ?? "",
-                     frame.scale > PLANET_STRATEGIC_DETAIL_SCALE,
-                     frame.radius >= SKY_MARKERS, DPR].join("|");
-  let bake = map.bake;
-  let whole = !bake || bake.signature !== signature;
-  let dirty = null;
+  const signature = [state.seed, frame.spectator, state.view_player ?? "", frame.scale > PLANET_STRATEGIC_DETAIL_SCALE, frame.radius >= SKY_MARKERS, DPR].join("|");
+  let bake = map.bake, whole = !bake || bake.signature !== signature, dirty = null, wake = false;
   if (!whole) {
-    // A moving camera — or one that moved a moment ago, as Watch as does on
-    // every turn — gets the bake scaled unless it has drifted a long way.
     const drift = frame.radius / bake.radius;
     if (planetGpuMapSettling(map)) {
-      // ...and at most one fresh bake a second while it keeps moving.
       const due = performance.now() - (bake.madeAt ?? -Infinity) > PLANET_GPU_MAP_MOVING_REBAKE_MS;
-      if (Math.abs(drift - 1) > PLANET_GPU_MAP_MOVING_DRIFT && due) whole = true;
-      else if (drift > 2 || drift < .5) return "zooming";
-    } else if (Math.abs(drift - 1) > PLANET_GPU_MAP_REBAKE_DRIFT || faceSize !== bake.faceSize) {
-      whole = true;
-    }
+      if (Math.abs(drift - 1) > PLANET_GPU_MAP_MOVING_DRIFT && due) whole = true; else if (drift > 2 || drift < .5) return "zooming";
+    } else if (Math.abs(drift - 1) > PLANET_GPU_MAP_REBAKE_DRIFT || faceSize !== bake.faceSize) whole = true;
     if (!whole) {
-      if (bake.tiles === state.map.tiles && bake.turn === state.turn &&
-          (frame.spectator || bake.visible === frame.visible)) return "";
-      dirty = planetGpuMapDirtyCells(map, bake, frame);
+      const sameState = bake.tiles === state.map.tiles && bake.turn === state.turn && (frame.spectator || bake.visible === frame.visible);
+      if (bake.pendingFaces?.size) for (const f of bake.pendingFaces) if (planetGpuMapFaceVisible(f, frame)) { wake = true; break; }
+      if (sameState && !wake) return "";
+      dirty = sameState ? new Set() : planetGpuMapDirtyCells(map, bake, frame);
     }
   }
-  const started = performance.now();
-  if (whole) bake = map.bake = {signature, radius:frame.radius, faceSize, madeAt:performance.now()};
-  bake.tiles = state.map.tiles;
-  bake.turn = state.turn;
-  bake.visible = frame.visible;
-  if (!whole && !dirty.size) return "";
-  const size = bake.faceSize;
-  // Painter units are Canvas pixels at the zoom the bake was made at.
-  const k = 2 * size / (Math.PI * bake.radius);
-  const bakeFrame = {...frame, radius:bake.radius,
-                     scale:bake.radius / Math.max(1e-9, frame.radius) * frame.scale};
-  gl.bindTexture(gl.TEXTURE_CUBE_MAP, map.lines);
-  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
-  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-  const canvasContext = cx;
-  let painted = 0;
+  const started = performance.now(), defer = typeof leanEffects === "function" && leanEffects() && Boolean(frame.basis?.out);
+  if (whole) bake = map.bake = {signature, radius:frame.radius, faceSize, madeAt:started, pendingFaces:new Set()};
+  bake.tiles = state.map.tiles; bake.turn = state.turn; bake.visible = frame.visible;
+  if (!whole && !dirty.size && !wake) return "";
+  const size = bake.faceSize, k = 2 * size / (Math.PI * bake.radius);
+  const bakeFrame = {...frame, radius:bake.radius, scale:bake.radius / Math.max(1e-9, frame.radius) * frame.scale};
+  gl.bindTexture(gl.TEXTURE_CUBE_MAP, map.lines); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+  const canvasContext = cx; let painted = 0, usedFace = false;
   try {
     for (let face = 0; face < 6; face++) {
+      if (whole && defer && !planetGpuMapFaceVisible(face, frame)) {
+        gl.texImage2D(gl.TEXTURE_CUBE_MAP_POSITIVE_X + face, 0, gl.RGBA, size, size, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+        bake.pendingFaces.add(face); continue;
+      }
+      const pending = !whole && bake.pendingFaces?.has(face);
+      if (pending && !planetGpuMapFaceVisible(face, frame)) continue;
+      const fullFace = whole || pending;
+      if (!fullFace && !dirty.size) continue;
       const geometry = planetGpuMapFaceGeometry(map, bake, face);
-      const rects = whole ? [null] : planetGpuMapDirtyRects(geometry, dirty, size, k);
+      const rects = fullFace ? [null] : planetGpuMapDirtyRects(geometry, dirty, size, k);
       if (!rects.length) continue;
+      if (fullFace) usedFace = true;
+      if (pending) bake.pendingFaces.delete(face);
       for (const rect of rects) {
-        // Paint the whole face, or just the patch the dirty cells can reach.
-        const canvas = rect ? map.patchCanvas : map.faceCanvas;
-        const g = rect ? map.patchContext : map.faceContext;
+        const canvas = rect ? map.patchCanvas : map.faceCanvas, g = rect ? map.patchContext : map.faceContext;
         const width = rect ? rect.x1 - rect.x0 : size, height = rect ? rect.y1 - rect.y0 : size;
-        if (canvas.width !== width || canvas.height !== height) {
-          canvas.width = width; canvas.height = height;
-        }
+        if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
         const x0 = rect ? rect.x0 : 0, y0 = rect ? rect.y0 : 0;
         const box = rect ? [(x0 - size / 2) / k - geometry.reach, (y0 - size / 2) / k - geometry.reach,
-                            (x0 + width - size / 2) / k + geometry.reach,
-                            (y0 + height - size / 2) / k + geometry.reach] : null;
+                            (x0 + width - size / 2) / k + geometry.reach, (y0 + height - size / 2) / k + geometry.reach] : null;
         const entries = planetGpuMapFaceEntries(map, geometry, box);
-        g.setTransform(1, 0, 0, 1, 0, 0);
-        g.globalAlpha = 1;
-        g.clearRect(0, 0, width, height);
-        g.save();
-        g.setTransform(k, 0, 0, k, size / 2 - x0, size / 2 - y0);
-        cx = g;
-        planetGpuMapPaintGround(entries, bakeFrame);
-        cx = canvasContext;
-        g.restore();
-        if (rect) {
-          gl.texSubImage2D(gl.TEXTURE_CUBE_MAP_POSITIVE_X + face, 0, x0, y0, gl.RGBA,
-                           gl.UNSIGNED_BYTE, canvas);
-        } else {
-          gl.texImage2D(gl.TEXTURE_CUBE_MAP_POSITIVE_X + face, 0, gl.RGBA, gl.RGBA,
-                        gl.UNSIGNED_BYTE, canvas);
-        }
+        g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.clearRect(0, 0, width, height);
+        g.save(); g.setTransform(k, 0, 0, k, size / 2 - x0, size / 2 - y0);
+        cx = g; planetGpuMapPaintGround(entries, bakeFrame); cx = canvasContext; g.restore();
+        if (rect) gl.texSubImage2D(gl.TEXTURE_CUBE_MAP_POSITIVE_X + face, 0, x0, y0, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
+        else gl.texImage2D(gl.TEXTURE_CUBE_MAP_POSITIVE_X + face, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
       }
       painted++;
     }
   } finally {
-    cx = canvasContext;
-    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    cx = canvasContext; gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
     if (whole) map.faceCanvas.width = map.faceCanvas.height = 1;
+    else if (usedFace) map.faceCanvas.width = map.faceCanvas.height = 1;
     if (map.patchCanvas.width * map.patchCanvas.height > 262144) map.patchCanvas.width = map.patchCanvas.height = 1;
   }
-  if (painted) gl.generateMipmap(gl.TEXTURE_CUBE_MAP);
-  PLANET_GPU_MAP_STATS.faceBakes += painted;
-  if (whole) PLANET_GPU_MAP_STATS.fullBakes++;
-  const spent = performance.now() - started;
-  PLANET_GPU_MAP_STATS.bakeMs += spent;
-  PLANET_GPU_MAP_STATS.lineMs += spent;
+  if (painted || whole) gl.generateMipmap(gl.TEXTURE_CUBE_MAP);
+  PLANET_GPU_MAP_STATS.faceBakes += painted; if (whole) PLANET_GPU_MAP_STATS.fullBakes++;
+  const spent = performance.now() - started; PLANET_GPU_MAP_STATS.bakeMs += spent; PLANET_GPU_MAP_STATS.lineMs += spent;
   return "";
 }
 
@@ -23007,32 +22988,43 @@ function drawPlanetGroundInk(cells, scale, radius, visible, spectator, empire) {
   if (!empire && radius >= SKY_MARKERS) drawPlanetSurveyGrid(cells, scale);
 }
 
-// Ownership is a transparent command-map layer over finished ground.
+// Ownership is a transparent command-map layer over finished ground, batched per owner.
 function drawPlanetGroundWash(cells, empire) {
+  const byOwner = new Map();
   for (const cell of cells) {
-    const owner = cell.tile.owner;
-    if (owner === null || owner === undefined) continue;
-    planetPaintPath(cx, cell, .22);
-    const cityState = ownerIsCityState(owner);
-    cx.globalAlpha = TERRITORY_TINT_SCALE * (empire
-      ? (cityState ? .055 : .45)
-      : cityState ? MAP_CIV_HIERARCHY.planetWashCityState
-      : MAP_CIV_HIERARCHY.planetWashMajorStrategic);
-    cx.fillStyle = pcol(owner);
-    cx.fill();
+    const owner = cell.tile.owner; if (owner === null || owner === undefined) continue;
+    let list = byOwner.get(owner); if (!list) byOwner.set(owner, list = []); list.push(cell);
+  }
+  for (const [owner, list] of byOwner) {
+    const cs = ownerIsCityState(owner);
+    cx.globalAlpha = TERRITORY_TINT_SCALE * (empire ? (cs ? .055 : .45) : cs ? MAP_CIV_HIERARCHY.planetWashCityState : MAP_CIV_HIERARCHY.planetWashMajorStrategic);
+    cx.fillStyle = pcol(owner); cx.beginPath(); for (const cell of list) appendPlanetPaintPath(cx, cell, .22); cx.fill();
   }
   cx.globalAlpha = 1;
 }
 
-// The survey grid. `widthScale` lets a baked face hold the line's on-screen
-// width where the face stretches a cell; the Canvas passes none.
+// The survey grid, deduplicated by shared corner pair and batched by line width.
 function drawPlanetSurveyGrid(cells, scale, widthScale = null) {
-  cx.strokeStyle = "rgba(214,235,231,.075)";
+  if (!cells.length) return;
+  cx.strokeStyle = "rgba(214,235,231,.144)";
   const width = Math.max(.3, Math.min(1, scale * .75));
-  cx.lineWidth = width;
-  for (const cell of cells) {
-    if (widthScale) cx.lineWidth = width * widthScale(cell);
-    planetPath(cx, cell.points);
+  const seen = new Set(), buckets = widthScale ? new Map() : null;
+  if (!buckets) { cx.lineWidth = width; cx.beginPath(); }
+  for (const entry of cells) {
+    const pts = entry.points, n = pts.length, ids = entry.cell?.ids, useIds = ids && ids.length === n;
+    let segs = null;
+    if (buckets) { const w = Math.round(width * widthScale(entry) * 16) / 16; segs = buckets.get(w); if (!segs) buckets.set(w, segs = []); }
+    for (let i = 0; i < n; i++) {
+      const j = i + 1 < n ? i + 1 : 0;
+      if (useIds) { const a = ids[i], b = ids[j], edge = a < b ? a * 1048576 + b : b * 1048576 + a; if (seen.has(edge)) continue; seen.add(edge); }
+      const p = pts[i], q = pts[j];
+      if (segs) segs.push(p.x, p.y, q.x, q.y); else { cx.moveTo(p.x, p.y); cx.lineTo(q.x, q.y); }
+    }
+  }
+  if (!buckets) { cx.stroke(); return; }
+  for (const [w, segs] of buckets) {
+    cx.lineWidth = w; cx.beginPath();
+    for (let i = 0; i < segs.length; i += 4) { cx.moveTo(segs[i], segs[i + 1]); cx.lineTo(segs[i + 2], segs[i + 3]); }
     cx.stroke();
   }
 }
