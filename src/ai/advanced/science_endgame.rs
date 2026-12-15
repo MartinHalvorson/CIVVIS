@@ -61,16 +61,33 @@ impl AdvancedAi {
             })
     }
 
+    /// Rocketry opens the pad. Research can run ahead of construction:
+    /// waiting for the Moon queue to protect Nanotechnology leaves the pad
+    /// idle after the Moon. This priority sits below immediate defences in
+    /// advanced_research and drops out during a city emergency.
+    fn launch_research_underway(&self, g: &Game, pid: usize) -> bool {
+        self.science_victory_drive_2
+            && self.active_victory_target(g) == Some(VictoryTarget::Science)
+            && g.players[pid].techs.contains(&crate::name!("rocketry"))
+            && !Self::our_cities_falling(g, pid)
+            && self.threatened_city(g, pid).is_none()
+    }
+
     pub(super) fn science_endgame_research_goal(
         &self,
         g: &Game,
         pid: usize,
     ) -> Option<&'static str> {
-        if !self.science_endgame_lane_committed(g, pid)
-            || !(g.players[pid]
-                .science_projects
-                .contains("launch_moon_landing")
-                || Self::science_project_is_queued(g, pid, "launch_moon_landing"))
+        if !self.science_endgame_lane_committed(g, pid) {
+            return None;
+        }
+        if self.launch_research_underway(g, pid) {
+            return Self::science_drive_milestone(g, pid);
+        }
+        if !g.players[pid]
+            .science_projects
+            .contains("launch_moon_landing")
+            && !Self::science_project_is_queued(g, pid, "launch_moon_landing")
         {
             return None;
         }
@@ -187,6 +204,13 @@ impl AdvancedAi {
         pid: usize,
         goal: Option<&str>,
     ) -> bool {
+        if goal.is_some()
+            && goal == Self::science_drive_milestone(g, pid)
+            && self.launch_research_underway(g, pid)
+            && self.science_endgame_lane_committed(g, pid)
+        {
+            return true;
+        }
         goal.is_some_and(|goal| {
             matches!(
                 goal,
