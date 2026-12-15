@@ -1482,8 +1482,12 @@ struct EnvelopeBoard {
     stamp: (u64, u64, u32, usize),
     /// Where the map's write history stood ([`crate::world::TileGrid::write_chain`]).
     /// The tiles written since are reported by position; a history that
-    /// cannot be followed back here is "everything changed".
+    /// cannot be followed back here falls back to `tiles.differing_positions`.
     map_chain: u64,
+    /// Shared tile-grid snapshot for read-only decision views so rebuilding
+    /// a redacted grid (for example after fog exploration) still diffs only
+    /// the tiles that actually changed instead of wiping every envelope.
+    tiles: Option<crate::world::TileGrid>,
     /// Every field of a unit that the board key hashes, plus the tile it is
     /// flying a patrol over.
     ///

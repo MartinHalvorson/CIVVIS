@@ -561,6 +561,7 @@ impl BasicAi {
             g.current,
         );
         let map_chain = g.map.tiles.write_chain();
+        let keep_tiles = asker.is_none_or(|seat| !g.players[seat].is_barbarian);
         let inert = |unit: &crate::game::Unit| {
             asker == Some(unit.owner)
                 && g.rules.units[unit.kind].class != "military"
@@ -571,7 +572,14 @@ impl BasicAi {
             .filter(|prior| {
                 prior.stamp == stamp && prior.skipped_for.is_none_or(|seat| Some(seat) == asker)
             })
-            .and_then(|prior| g.map.tiles.writes_since(prior.map_chain));
+            .and_then(|prior| {
+                g.map.tiles.writes_since(prior.map_chain).or_else(|| {
+                    prior
+                        .tiles
+                        .as_ref()
+                        .and_then(|tiles| tiles.differing_positions(&g.map.tiles))
+                })
+            });
         if let (Some(prior), Some(mut written)) = (previous.as_mut(), written) {
             if written.len() > 1 {
                 written.sort_unstable();
@@ -589,6 +597,17 @@ impl BasicAi {
             {
                 prior.stamp = stamp;
                 prior.map_chain = map_chain;
+                if keep_tiles {
+                    if !prior
+                        .tiles
+                        .as_ref()
+                        .is_some_and(|t| t.shares_tiles_with(&g.map.tiles))
+                    {
+                        prior.tiles = Some(g.map.tiles.clone());
+                    }
+                } else {
+                    prior.tiles = None;
+                }
                 return EnvelopeChange {
                     touched: Some(touched),
                     written,
@@ -727,6 +746,17 @@ impl BasicAi {
             }
             prior.stamp = stamp;
             prior.map_chain = map_chain;
+            if keep_tiles {
+                if !prior
+                    .tiles
+                    .as_ref()
+                    .is_some_and(|t| t.shares_tiles_with(&g.map.tiles))
+                {
+                    prior.tiles = Some(g.map.tiles.clone());
+                }
+            } else {
+                prior.tiles = None;
+            }
             prior.units_fold = units_fold;
             prior.skipped_for = skipped_for;
             return EnvelopeChange {
@@ -751,6 +781,7 @@ impl BasicAi {
         *previous = Some(EnvelopeBoard {
             stamp,
             map_chain,
+            tiles: keep_tiles.then(|| g.map.tiles.clone()),
             units,
             units_fold,
             skipped_for: None,
