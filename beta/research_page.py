@@ -376,12 +376,56 @@ def window(groups: list[dict], days: int | None) -> dict | None:
 #: Where a run's summary sits on the ledger branch.
 SUMMARY_REF = "refs/remotes/origin/ledger:runs/{tag}/summary.json"
 
+#: The directory of the ledger branch that holds a directory for each run.
+RUNS_REF = SUMMARY_REF.split("/{tag}/")[0]
+
+#: A run's summary, asked of the run's own directory.
+SUMMARY_IN_RUN = "{tree}:" + SUMMARY_REF.split("/{tag}/")[1] + "\n"
+
+
+def run_trees(source: pathlib.Path) -> dict[str, str]:
+    """Each run's directory on the ledger branch, by the run's tag: the object
+    git holds it as, from one listing of `runs`. Empty when there is no
+    ledger to list."""
+    try:
+        listed = subprocess.run(
+            ["git", "-C", str(source), "ls-tree", "-z", RUNS_REF], capture_output=True, check=False
+        )
+    except OSError:
+        return {}
+    trees = {}
+    for entry in listed.stdout.split(b"\0"):
+        head, tab, name = entry.partition(b"\t")
+        fields = head.split()
+        if tab and len(fields) == 3 and fields[1] == b"tree":
+            trees[name.decode("utf-8", "replace")] = fields[2].decode()
+    return trees
+
 
 def summaries(source: pathlib.Path, tags: list[str], said) -> dict[str, object]:
     """What each run's summary on the ledger branch says (`said`, asked of the
     summary), read in one pass. A run whose summary is missing or unreadable
-    is not in the answer."""
-    asked = "".join(SUMMARY_REF.format(tag=tag) + "\n" for tag in tags).encode()
+    is not in the answer.
+
+    Each summary is asked of its run's own directory (`run_trees`), not by
+    its path from the top of the branch. `runs` holds a directory for every
+    run, 366 KB of names on 2026-12-14, and git reads a directory anew each
+    time a path goes through it: asked by path, 7,084 summaries read `runs`
+    7,084 times. On one machine that pass took 4.8 s by path and 2.1 s this
+    way, the same answers, and what is left is the reading of 349 MB of
+    JSON. In a clone that holds one commit of the ledger, as the publish
+    job's does since 2026-12-15, the pages ask often enough that reading by
+    path made a lane's page assembly 194 s where a full clone's took 74 s."""
+    trees = run_trees(source)
+    # A name with a slash in it is no directory of `runs`; it is asked by its
+    # path, as every name was. Any other name `runs` does not list has no
+    # summary to ask for.
+    held = [tag for tag in tags if tag in trees or "/" in tag]
+    if not held:
+        return {}
+    asked = "".join(
+        SUMMARY_IN_RUN.format(tree=trees[tag]) if tag in trees else SUMMARY_REF.format(tag=tag) + "\n" for tag in held
+    ).encode()
     try:
         shown = subprocess.run(
             ["git", "-C", str(source), "cat-file", "--batch"], input=asked, capture_output=True, check=False
@@ -389,7 +433,7 @@ def summaries(source: pathlib.Path, tags: list[str], said) -> dict[str, object]:
     except OSError:
         return {}
     out, at, found = shown.stdout, 0, {}
-    for tag in tags:
+    for tag in held:
         end = out.find(b"\n", at)
         if end < 0:
             break
