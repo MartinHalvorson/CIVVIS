@@ -229,15 +229,16 @@ impl BasicAi {
         if !self.recon_replacement || self.minor || self.barb {
             return false;
         }
-        let owned_recon = g
-            .units
-            .values()
-            .filter(|unit| {
-                unit.owner == pid
-                    && g.rules.units[unit.kind].promotion_class == "recon"
-                    && Self::unit_doctrine(g, unit.id) == UnitDoctrine::Recon
-            })
-            .count();
+        let owned_recon = g.units.by_owner_arc().get(pid).map_or(0, |ids| {
+            ids.iter()
+                .filter(|id| {
+                    g.units.get(id).is_some_and(|unit| {
+                        g.rules.units[unit.kind].promotion_class == "recon"
+                            && Self::unit_doctrine(g, unit.id) == UnitDoctrine::Recon
+                    })
+                })
+                .count()
+        });
         // ★★★★ A SCOUT ALREADY ON THE WAY IS AN EYE. This counted only recon
         // units standing on the map, so on any turn the empire had none,
         // EVERY city that came to `pick_item` read "the empire has no eyes"
@@ -246,10 +247,7 @@ impl BasicAi {
         // are built. One in a queue anywhere is the arm being rebuilt.
         let mut city_count = 0usize;
         let mut queued_recon = 0usize;
-        for city in g.cities.values() {
-            if city.owner != pid {
-                continue;
-            }
+        for city in g.cities.values().filter(|city| city.owner == pid) {
             city_count += 1;
             if holding.is_none_or(|held| city.id < held)
                 && city.queue.iter().any(|item| {
@@ -283,18 +281,29 @@ impl BasicAi {
         // otherwise an empire that has charted its continent keeps building
         // scouts to stare at an ocean.
         let explored = &g.players[pid].explored;
-        g.map.tiles.values().any(|tile| {
-            if explored.contains(&tile.pos) {
-                return false;
-            }
-            let terrain = &g.rules.terrains[tile.terrain];
-            !terrain.water
-                && (if terrain.unknown {
+        with_waterway_rules(&g.rules, |info| {
+            let tiles = g.map.tiles.values().as_slice();
+            for tile in tiles {
+                let tf = info.terrain_flag(tile.terrain);
+                if (tf & WATERWAY_FLAG_WATER) != 0 {
+                    continue;
+                }
+                let passable = if (tf & WATERWAY_FLAG_UNKNOWN) != 0 {
                     tile.assumed_traversable
                 } else {
-                    terrain.passable
-                })
-                && tile.feature.is_none_or(|f| !g.rules.features[f].impassable)
+                    (tf & WATERWAY_FLAG_PASSABLE) != 0
+                };
+                if !passable {
+                    continue;
+                }
+                if tile.feature.is_some_and(|f| info.is_impassable_feature(f)) {
+                    continue;
+                }
+                if !explored.contains(&tile.pos) {
+                    return true;
+                }
+            }
+            false
         })
     }
 
@@ -302,21 +311,25 @@ impl BasicAi {
     /// from the arm count so version 3 can yield an idle peacetime queue to a
     /// land scout without weakening the existing second-eye exception.
     pub(super) fn naval_recon_major_war(&self, g: &Game, pid: usize) -> bool {
+        let by_owner = g.units.by_owner_arc();
         g.players.iter().any(|enemy| {
             enemy.id != pid
                 && enemy.alive
                 && !enemy.is_minor
                 && (!enemy.is_barbarian || self.sea_answers)
                 && g.is_at_war(pid, enemy.id)
-                && (g.units.values().any(|unit| {
-                    unit.owner == enemy.id
-                        && g.map
-                            .get(unit.pos)
-                            .is_some_and(|tile| g.rules.is_water(tile))
+                && (by_owner.get(enemy.id).is_some_and(|ids| {
+                    ids.iter().any(|id| {
+                        g.units.get(id).is_some_and(|unit| {
+                            g.map
+                                .get(unit.pos)
+                                .is_some_and(|tile| g.rules.is_water(tile))
+                        })
+                    })
                 }) || (!enemy.is_barbarian
-                    && g.cities.values().any(|city| {
-                        city.owner == enemy.id && Self::city_pos_is_coastal(g, city.pos)
-                    })))
+                    && g.cities
+                        .values()
+                        .any(|c| c.owner == enemy.id && Self::city_pos_is_coastal(g, c.pos))))
         })
     }
 
@@ -379,17 +392,32 @@ impl BasicAi {
     /// question is the size of the connected body, and `production_value`
     /// cannot afford a flood fill per candidate per city per turn.
     pub(crate) fn city_has_open_water(g: &Game, cid: u32) -> bool {
-        g.cities.get(&cid).is_some_and(|city| {
-            let open_water = |pos| {
-                g.map
-                    .get(pos)
-                    .is_some_and(|tile| matches!(tile.terrain.as_str(), "coast" | "ocean"))
-            };
-            g.nbrs(city.pos).into_iter().any(open_water)
-                // An inland city can launch through its completed Harbor.
-                || city.districts.iter().any(|(district, pos)| {
-                    g.district_family(*district) == "harbor" && open_water(*pos)
-                })
+        let Some(city) = g.cities.get(&cid) else {
+            return false;
+        };
+        let coast = crate::name!("coast");
+        let ocean = crate::name!("ocean");
+        let is_open_tile =
+            |tile: &crate::world::Tile| tile.terrain == coast || tile.terrain == ocean;
+        let adjacent_open = if let Some(idx) = g.map.tiles.index_of(city.pos) {
+            let tiles = g.map.tiles.values().as_slice();
+            g.map
+                .neighbor_indices(idx)
+                .as_slice()
+                .iter()
+                .any(|&nb| is_open_tile(&tiles[nb as usize]))
+        } else {
+            g.nbrs(city.pos)
+                .into_iter()
+                .any(|pos| g.map.get(pos).is_some_and(is_open_tile))
+        };
+        if adjacent_open {
+            return true;
+        }
+        // An inland city can launch through its completed Harbor.
+        let harbor = crate::name!("harbor");
+        city.districts.iter().any(|(district, pos)| {
+            g.district_family(*district) == harbor && g.map.get(*pos).is_some_and(is_open_tile)
         })
     }
 
@@ -421,21 +449,32 @@ impl BasicAi {
     /// answer is exactly the old one. See `mirror::grow_frontier`.
     pub(crate) fn unseen_water_remains(g: &Game, pid: usize) -> bool {
         let explored = &g.players[pid].explored;
-        g.map.tiles.values().any(|tile| {
-            if tile.assumed_navigable && g.rules.is_unknown(tile) {
-                return true;
-            }
-            if explored.contains(&tile.pos) {
-                return false;
-            }
-            let terrain = &g.rules.terrains[tile.terrain];
-            terrain.water
-                && (if terrain.unknown {
+        with_waterway_rules(&g.rules, |info| {
+            let tiles = g.map.tiles.values().as_slice();
+            for tile in tiles {
+                let tf = info.terrain_flag(tile.terrain);
+                if tile.assumed_navigable && (tf & WATERWAY_FLAG_UNKNOWN) != 0 {
+                    return true;
+                }
+                if (tf & WATERWAY_FLAG_WATER) == 0 {
+                    continue;
+                }
+                let passable = if (tf & WATERWAY_FLAG_UNKNOWN) != 0 {
                     tile.assumed_traversable
                 } else {
-                    terrain.passable
-                })
-                && tile.feature.is_none_or(|f| !g.rules.features[f].impassable)
+                    (tf & WATERWAY_FLAG_PASSABLE) != 0
+                };
+                if !passable {
+                    continue;
+                }
+                if tile.feature.is_some_and(|f| info.is_impassable_feature(f)) {
+                    continue;
+                }
+                if !explored.contains(&tile.pos) {
+                    return true;
+                }
+            }
+            false
         })
     }
 
@@ -621,6 +660,7 @@ impl BasicAi {
     /// A ship stranded in a small lake is not the empire's naval eye. Keep
     /// this separate from a ship's combat availability: a linked escort or a
     /// hull with no fresh-water route must not suppress a real explorer.
+    #[cfg(test)]
     pub(crate) fn naval_recon_ship_can_chart(g: &Game, pid: usize, uid: u32) -> bool {
         let Some(unit) = g.units.get(&uid) else {
             return false;
@@ -635,7 +675,7 @@ impl BasicAi {
     pub(crate) fn empire_is_coastal(g: &Game, pid: usize) -> bool {
         g.cities
             .values()
-            .any(|city| city.owner == pid && Self::city_is_coastal(g, city.id))
+            .any(|c| c.owner == pid && Self::city_pos_is_coastal(g, c.pos))
     }
 
     /// Navigation is treated as a capability chain rather than an incidental
@@ -646,23 +686,31 @@ impl BasicAi {
     /// ships of its own, more than one coast to join up, room to settle
     /// overseas, or a war it may have to fight at sea.
     fn naval_ambitions(g: &Game, pid: usize) -> bool {
-        let coastal_cities = g
-            .player_city_ids(pid)
-            .into_iter()
-            .filter(|cid| Self::city_is_coastal(g, *cid))
-            .count();
-        if coastal_cities >= 2 {
-            return true;
+        let mut total_cities = 0usize;
+        let mut coastal_cities = 0usize;
+        for c in g.cities.values().filter(|c| c.owner == pid) {
+            total_cities += 1;
+            if Self::city_pos_is_coastal(g, c.pos) {
+                coastal_cities += 1;
+            }
         }
-        let owns_ships = g.units.values().any(|unit| {
-            unit.owner == pid && g.rules.units[unit.kind].domain.as_deref() == Some("sea")
-        });
-        if owns_ships {
+        if coastal_cities >= 2 {
             return true;
         }
         // A civilization still expanding may need to cross water to do it; a
         // single-city minor never does.
-        if !g.players[pid].is_minor && g.player_city_ids(pid).len() >= 2 {
+        if !g.players[pid].is_minor && total_cities >= 2 {
+            return true;
+        }
+        let by_owner = g.units.by_owner_arc();
+        let owns_ships = by_owner.get(pid).is_some_and(|ids| {
+            ids.iter().any(|id| {
+                g.units
+                    .get(id)
+                    .is_some_and(|unit| g.rules.units[unit.kind].domain.as_deref() == Some("sea"))
+            })
+        });
+        if owns_ships {
             return true;
         }
         g.players.iter().any(|enemy| {
@@ -671,14 +719,17 @@ impl BasicAi {
                 && !enemy.is_barbarian
                 && g.is_at_war(pid, enemy.id)
                 && (g
-                    .player_city_ids(enemy.id)
-                    .into_iter()
-                    .any(|cid| Self::city_is_coastal(g, cid))
-                    || g.units.values().any(|unit| {
-                        unit.owner == enemy.id
-                            && g.map
-                                .get(unit.pos)
-                                .is_some_and(|tile| g.rules.is_water(tile))
+                    .cities
+                    .values()
+                    .any(|c| c.owner == enemy.id && Self::city_pos_is_coastal(g, c.pos))
+                    || by_owner.get(enemy.id).is_some_and(|ids| {
+                        ids.iter().any(|id| {
+                            g.units.get(id).is_some_and(|unit| {
+                                g.map
+                                    .get(unit.pos)
+                                    .is_some_and(|tile| g.rules.is_water(tile))
+                            })
+                        })
                     }))
         })
     }
@@ -703,37 +754,52 @@ impl BasicAi {
         if !player.techs.contains(&crate::name!("shipbuilding")) {
             return Some("shipbuilding");
         }
+        let city_count = g.cities.values().filter(|c| c.owner == pid).count();
         if !player.techs.contains(&crate::name!("celestial_navigation"))
-            && (g.turn >= 30 || g.player_city_ids(pid).len() >= 2)
+            && (g.turn >= 30 || city_count >= 2)
         {
             return Some("celestial_navigation");
         }
-        let has_ocean = g.map.tiles.values().any(|tile| tile.terrain == "ocean");
-        let has_expansion_unit = g
-            .units
-            .values()
-            .any(|unit| unit.owner == pid && unit.kind == "settler");
-        if has_ocean
-            && !player.techs.contains(&crate::name!("cartography"))
-            && (g.turn >= 55 || g.player_city_ids(pid).len() >= 3 || has_expansion_unit)
-        {
-            return Some("cartography");
+        if !player.techs.contains(&crate::name!("cartography")) {
+            let ready = g.turn >= 55
+                || city_count >= 3
+                || g.units.by_owner_arc().get(pid).is_some_and(|ids| {
+                    ids.iter()
+                        .any(|id| g.units.get(id).is_some_and(|unit| unit.kind == "settler"))
+                });
+            if ready {
+                let ocean = crate::name!("ocean");
+                if g.map
+                    .tiles
+                    .values()
+                    .as_slice()
+                    .iter()
+                    .any(|tile| tile.terrain == ocean)
+                {
+                    return Some("cartography");
+                }
+            }
+            return None;
         }
+        let by_owner = g.units.by_owner_arc();
         let naval_war = g.players.iter().any(|enemy| {
             enemy.id != pid
                 && enemy.alive
                 && g.is_at_war(pid, enemy.id)
-                && (g.units.values().any(|unit| {
-                    unit.owner == enemy.id
-                        && g.map
-                            .get(unit.pos)
-                            .is_some_and(|tile| g.rules.is_water(tile))
+                && (by_owner.get(enemy.id).is_some_and(|ids| {
+                    ids.iter().any(|id| {
+                        g.units.get(id).is_some_and(|unit| {
+                            g.map
+                                .get(unit.pos)
+                                .is_some_and(|tile| g.rules.is_water(tile))
+                        })
+                    })
                 }) || g
-                    .player_city_ids(enemy.id)
-                    .into_iter()
-                    .any(|cid| Self::city_is_coastal(g, cid)))
+                    .cities
+                    .values()
+                    .any(|c| c.owner == enemy.id && Self::city_pos_is_coastal(g, c.pos)))
         });
-        if naval_war && player.techs.contains(&crate::name!("cartography")) {
+        if naval_war {
             if !player.techs.contains(&crate::name!("square_rigging")) {
                 return Some("square_rigging");
             }
@@ -783,16 +849,16 @@ impl BasicAi {
                 _ => {}
             }
         };
-        for unit in g.units.values() {
-            if unit.owner == pid {
-                add(unit.kind);
+        if let Some(ids) = g.units.by_owner_arc().get(pid) {
+            for id in ids {
+                if let Some(unit) = g.units.get(id) {
+                    add(unit.kind);
+                }
             }
         }
-        for city in g.cities.values() {
-            if city.owner == pid {
-                if let Some(Item::Unit { unit }) = city.queue.first() {
-                    add(*unit);
-                }
+        for city in g.cities.values().filter(|c| c.owner == pid) {
+            if let Some(Item::Unit { unit }) = city.queue.first() {
+                add(*unit);
             }
         }
         counts
@@ -846,9 +912,135 @@ impl WaterwayBuffers {
     }
 }
 
+const WATERWAY_FLAG_WATER: u8 = 1 << 0;
+const WATERWAY_FLAG_PASSABLE: u8 = 1 << 1;
+const WATERWAY_FLAG_UNKNOWN: u8 = 1 << 2;
+
+struct WaterwayRulesInfo {
+    rules: std::sync::Weak<crate::rules::Rules>,
+    standard_water_terrains: bool,
+    unknown_check: UnknownTerrainCheck,
+    ocean: Name,
+    coast: Name,
+    lake: Name,
+    terrain_flags: Vec<u8>,
+    impassable_feature: Vec<bool>,
+}
+
+impl WaterwayRulesInfo {
+    fn build(rules: &std::sync::Arc<crate::rules::Rules>) -> Self {
+        let ocean = crate::name!("ocean");
+        let coast = crate::name!("coast");
+        let lake = crate::name!("lake");
+        let mut unknown_check = UnknownTerrainCheck::None;
+        let mut standard_water_terrains = true;
+        let mut terrain_flags = Vec::new();
+        for (&name, spec) in &rules.terrains {
+            if spec.unknown {
+                unknown_check = match unknown_check {
+                    UnknownTerrainCheck::None => UnknownTerrainCheck::Single(name),
+                    UnknownTerrainCheck::Single(_) | UnknownTerrainCheck::Multiple => {
+                        UnknownTerrainCheck::Multiple
+                    }
+                };
+            }
+            let is_std = name == coast || name == ocean || name == lake;
+            if is_std {
+                if !spec.water || !spec.passable || spec.unknown {
+                    standard_water_terrains = false;
+                }
+            } else if spec.water {
+                standard_water_terrains = false;
+            }
+            let mut flags = 0u8;
+            if spec.water {
+                flags |= WATERWAY_FLAG_WATER;
+            }
+            if spec.passable {
+                flags |= WATERWAY_FLAG_PASSABLE;
+            }
+            if spec.unknown {
+                flags |= WATERWAY_FLAG_UNKNOWN;
+            }
+            let id = name.id() as usize;
+            if id >= terrain_flags.len() {
+                terrain_flags.resize(id + 1, 0);
+            }
+            terrain_flags[id] = flags;
+        }
+        let mut impassable_feature = Vec::new();
+        for (&name, spec) in &rules.features {
+            if spec.impassable {
+                let id = name.id() as usize;
+                if id >= impassable_feature.len() {
+                    impassable_feature.resize(id + 1, false);
+                }
+                impassable_feature[id] = true;
+            }
+        }
+        Self {
+            rules: std::sync::Arc::downgrade(rules),
+            standard_water_terrains,
+            unknown_check,
+            ocean,
+            coast,
+            lake,
+            terrain_flags,
+            impassable_feature,
+        }
+    }
+
+    #[inline]
+    fn terrain_flag(&self, terrain: Name) -> u8 {
+        self.terrain_flags
+            .get(terrain.id() as usize)
+            .copied()
+            .unwrap_or(0)
+    }
+
+    #[inline]
+    fn is_impassable_feature(&self, feature: Name) -> bool {
+        self.impassable_feature
+            .get(feature.id() as usize)
+            .copied()
+            .unwrap_or(false)
+    }
+}
+
+type WaterwayRulesSlot = Option<WaterwayRulesInfo>;
+
 thread_local! {
     static WATERWAY_POOL: std::cell::RefCell<Option<WaterwayBuffers>> =
         const { std::cell::RefCell::new(None) };
+    static WATERWAY_RULES_CACHE: std::cell::RefCell<[WaterwayRulesSlot; 4]> =
+        const { std::cell::RefCell::new([None, None, None, None]) };
+}
+
+fn with_waterway_rules<R>(
+    rules: &std::sync::Arc<crate::rules::Rules>,
+    f: impl FnOnce(&WaterwayRulesInfo) -> R,
+) -> R {
+    if std::sync::Arc::strong_count(rules) > 1 {
+        let ptr = std::sync::Arc::as_ptr(rules);
+        return WATERWAY_RULES_CACHE.with(|cell| {
+            let mut slots = cell.borrow_mut();
+            if let Some(idx) = slots.iter().position(|slot| {
+                slot.as_ref()
+                    .is_some_and(|s| std::ptr::eq(s.rules.as_ptr(), ptr))
+            }) {
+                if idx > 0 {
+                    slots[..=idx].rotate_right(1);
+                }
+                return f(slots[0].as_ref().unwrap());
+            }
+            let built = WaterwayRulesInfo::build(rules);
+            slots.rotate_right(1);
+            slots[0] = Some(built);
+            f(slots[0].as_ref().unwrap())
+        });
+    }
+    let built = WaterwayRulesInfo::build(rules);
+    f(&built)
 }
 
 #[derive(Clone, Copy)]
@@ -913,29 +1105,16 @@ impl WaterwayTotals {
 
 impl WaterwayCharts {
     pub(super) fn new(g: &Game, pid: usize) -> Self {
-        let ocean = crate::name!("ocean");
-        let coast = crate::name!("coast");
-        let lake = crate::name!("lake");
-        let mut unknown_check = UnknownTerrainCheck::None;
-        let mut standard_water_terrains = true;
-        for (&name, spec) in &g.rules.terrains {
-            if spec.unknown {
-                unknown_check = match unknown_check {
-                    UnknownTerrainCheck::None => UnknownTerrainCheck::Single(name),
-                    UnknownTerrainCheck::Single(_) | UnknownTerrainCheck::Multiple => {
-                        UnknownTerrainCheck::Multiple
-                    }
-                };
-            }
-            let is_std = name == coast || name == ocean || name == lake;
-            if is_std {
-                if !spec.water || !spec.passable || spec.unknown {
-                    standard_water_terrains = false;
-                }
-            } else if spec.water {
-                standard_water_terrains = false;
-            }
-        }
+        let (standard_water_terrains, unknown_check, ocean, coast, lake) =
+            with_waterway_rules(&g.rules, |info| {
+                (
+                    info.standard_water_terrains,
+                    info.unknown_check,
+                    info.ocean,
+                    info.coast,
+                    info.lake,
+                )
+            });
         WaterwayCharts {
             pid,
             can_cross_ocean: BasicAi::naval_recon_can_cross_ocean(g, pid),
@@ -951,25 +1130,25 @@ impl WaterwayCharts {
     }
 
     #[inline]
-    fn navigable_tile(&self, g: &Game, tile: &crate::world::Tile) -> bool {
+    fn navigable_tile(&self, info: &WaterwayRulesInfo, tile: &crate::world::Tile) -> bool {
         if self.standard_water_terrains {
             let t = tile.terrain;
             if !(t == self.coast || t == self.lake || (self.can_cross_ocean && t == self.ocean)) {
                 return false;
             }
-            tile.feature.is_none_or(|f| !g.rules.features[f].impassable)
+            tile.feature.is_none_or(|f| !info.is_impassable_feature(f))
         } else {
             if !self.can_cross_ocean && tile.terrain == self.ocean {
                 return false;
             }
-            let terrain = &g.rules.terrains[tile.terrain];
-            terrain.water
-                && (if terrain.unknown {
+            let tf = info.terrain_flag(tile.terrain);
+            (tf & WATERWAY_FLAG_WATER) != 0
+                && (if (tf & WATERWAY_FLAG_UNKNOWN) != 0 {
                     tile.assumed_traversable
                 } else {
-                    terrain.passable
+                    (tf & WATERWAY_FLAG_PASSABLE) != 0
                 })
-                && tile.feature.is_none_or(|f| !g.rules.features[f].impassable)
+                && tile.feature.is_none_or(|f| !info.is_impassable_feature(f))
         }
     }
 
@@ -1003,35 +1182,44 @@ impl WaterwayCharts {
         self.ensure_buffers(grid_tiles.len());
         let comp_gen = self.active_comp_gen;
         let mut union = WaterwayTotals::default();
-        let mut counted: Vec<u32> = Vec::new();
-        for start in starts {
-            let Some(index) = g.map.tiles.index_of(start) else {
-                continue;
-            };
-            if !self.navigable_tile(g, &grid_tiles[index]) {
-                continue;
-            }
-            let known = {
-                let buf = self.buf.as_ref().unwrap();
-                if buf.comp_gen[index] == comp_gen {
-                    Some(buf.component_of[index])
-                } else {
-                    None
+        let mut counted_stack = [0u32; 8];
+        let mut counted_len = 0usize;
+        let mut counted_overflow: Vec<u32> = Vec::new();
+        with_waterway_rules(&g.rules, |info| {
+            for start in starts {
+                let Some(index) = g.map.tiles.index_of(start) else {
+                    continue;
+                };
+                if !self.navigable_tile(info, &grid_tiles[index]) {
+                    continue;
                 }
-            };
-            let id = match known {
-                None => match self.walk(g, grid_tiles, index, union) {
-                    Some(id) => id,
-                    None => return true,
-                },
-                Some(known) => known,
-            };
-            if !counted.contains(&id) {
-                counted.push(id);
-                union = union.with(self.components[id as usize]);
+                let known = {
+                    let buf = self.buf.as_ref().unwrap();
+                    if buf.comp_gen[index] == comp_gen {
+                        Some(buf.component_of[index])
+                    } else {
+                        None
+                    }
+                };
+                let id = match known {
+                    None => match self.walk(g, info, grid_tiles, index, union) {
+                        Some(id) => id,
+                        None => return true,
+                    },
+                    Some(known) => known,
+                };
+                if !counted_stack[..counted_len].contains(&id) && !counted_overflow.contains(&id) {
+                    if counted_len < counted_stack.len() {
+                        counted_stack[counted_len] = id;
+                        counted_len += 1;
+                    } else {
+                        counted_overflow.push(id);
+                    }
+                    union = union.with(self.components[id as usize]);
+                }
             }
-        }
-        union.can_chart()
+            union.can_chart()
+        })
     }
 
     /// Walk the component holding `start`, which no remembered component
@@ -1041,6 +1229,7 @@ impl WaterwayCharts {
     fn walk(
         &mut self,
         g: &Game,
+        info: &WaterwayRulesInfo,
         grid_tiles: &[crate::world::Tile],
         start_index: usize,
         before: WaterwayTotals,
@@ -1084,7 +1273,7 @@ impl WaterwayCharts {
                                         || (nb_tile.assumed_traversable
                                             && nb_tile
                                                 .feature
-                                                .is_none_or(|f| !g.rules.features[f].impassable)))
+                                                .is_none_or(|f| !info.is_impassable_feature(f))))
                             })
                         }
                         UnknownTerrainCheck::Multiple => g
@@ -1127,19 +1316,19 @@ impl WaterwayCharts {
                     (t == coast || t == lake || (can_cross_ocean && t == ocean))
                         && nb_tile
                             .feature
-                            .is_none_or(|f| !g.rules.features[f].impassable)
+                            .is_none_or(|f| !info.is_impassable_feature(f))
                 } else {
                     (can_cross_ocean || nb_tile.terrain != ocean) && {
-                        let terrain = &g.rules.terrains[nb_tile.terrain];
-                        terrain.water
-                            && (if terrain.unknown {
+                        let tf = info.terrain_flag(nb_tile.terrain);
+                        (tf & WATERWAY_FLAG_WATER) != 0
+                            && (if (tf & WATERWAY_FLAG_UNKNOWN) != 0 {
                                 nb_tile.assumed_traversable
                             } else {
-                                terrain.passable
+                                (tf & WATERWAY_FLAG_PASSABLE) != 0
                             })
                             && nb_tile
                                 .feature
-                                .is_none_or(|f| !g.rules.features[f].impassable)
+                                .is_none_or(|f| !info.is_impassable_feature(f))
                     }
                 };
                 if !navigable {

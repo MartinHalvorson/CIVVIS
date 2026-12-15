@@ -73,13 +73,9 @@ impl<'m> ReplyForecast<'m> {
 
     /// Whether any visible hostile military unit exists on `g`.
     fn visible_hostile(&mut self, g: &Game, pid: usize) -> bool {
-        *self.visible_hostile.get_or_insert_with(|| {
-            g.units.values().any(|enemy| {
-                g.is_at_war(pid, enemy.owner)
-                    && g.rules.units[enemy.kind].class == "military"
-                    && g.unit_visible_to(enemy.id, pid)
-            })
-        })
+        *self
+            .visible_hostile
+            .get_or_insert_with(|| has_visible_hostile_military(g, pid))
     }
 
     fn ensure_first(&mut self, g: &Game, pid: usize) {
@@ -99,7 +95,16 @@ impl<'m> ReplyForecast<'m> {
         self.ensure_first(g, pid);
         let hitting = collect_first_hits(self.first.as_deref().unwrap(), g, pos);
         let structures = self.structures.as_deref().unwrap();
-        reply_damage_lazy_probe(&mut self.probe, g, pid, structures, pos, uid, hp, &hitting)
+        reply_damage_lazy_probe(
+            &mut self.probe,
+            g,
+            pid,
+            structures,
+            pos,
+            uid,
+            hp,
+            hitting.as_slice(),
+        )
     }
 
     fn second_reply_damage(&mut self, g: &Game, pid: usize, pos: Pos, uid: u32, hp: i32) -> f64 {
@@ -125,15 +130,64 @@ impl<'m> ReplyForecast<'m> {
     }
 }
 
-#[inline]
-fn collect_first_hits(first: &[(u32, HostileReach)], g: &Game, pos: Pos) -> Vec<u32> {
-    let mut out = Vec::new();
-    for (id, reach) in first {
-        if reach.contains(&pos) && g.units.contains_key(id) {
-            out.push(*id);
+fn has_visible_hostile_military(g: &Game, pid: usize) -> bool {
+    let by_owner = g.units.by_owner_arc();
+    for (owner, owner_ids) in by_owner.iter().enumerate() {
+        if owner_ids.is_empty() || !g.is_at_war(pid, owner) {
+            continue;
+        }
+        for &id in owner_ids {
+            if let Some(enemy) = g.units.get(&id) {
+                if g.rules.units[enemy.kind].class == "military" && g.unit_visible_to(enemy.id, pid)
+                {
+                    return true;
+                }
+            }
         }
     }
-    out
+    false
+}
+
+struct FirstHits {
+    stack: [u32; 16],
+    len: usize,
+    overflow: Vec<u32>,
+}
+
+impl FirstHits {
+    #[inline]
+    fn as_slice(&self) -> &[u32] {
+        if self.overflow.is_empty() {
+            &self.stack[..self.len]
+        } else {
+            &self.overflow
+        }
+    }
+}
+
+#[inline]
+fn collect_first_hits(first: &[(u32, HostileReach)], g: &Game, pos: Pos) -> FirstHits {
+    let mut stack = [0u32; 16];
+    let mut len = 0usize;
+    let mut overflow: Vec<u32> = Vec::new();
+    for (id, reach) in first {
+        if reach.contains(&pos) && g.units.contains_key(id) {
+            if overflow.is_empty() && len < stack.len() {
+                stack[len] = *id;
+                len += 1;
+            } else {
+                if overflow.is_empty() {
+                    overflow.extend_from_slice(&stack[..len]);
+                }
+                overflow.push(*id);
+            }
+        }
+    }
+    FirstHits {
+        stack,
+        len,
+        overflow,
+    }
 }
 
 #[inline]
@@ -936,11 +990,7 @@ impl AdvancedAi {
             blocked.extend(companions);
             let after = replay(before, pid, actions, &blocked);
             let mut forecast = if shared.is_some()
-                || after.board.units.values().any(|enemy| {
-                    after.board.is_at_war(pid, enemy.owner)
-                        && after.board.rules.units[enemy.kind].class == "military"
-                        && after.board.unit_visible_to(enemy.id, pid)
-                })
+                || has_visible_hostile_military(&after.board, pid)
                 || after
                     .board
                     .cities
@@ -1175,11 +1225,7 @@ impl AdvancedAi {
                 let trial_hp = trial.units[&uid].hp;
                 let trial_air =
                     trial.rules.units[trial.units[&uid].kind].domain.as_deref() == Some("air");
-                let visible_hostile = trial.units.values().any(|enemy| {
-                    trial.is_at_war(pid, enemy.owner)
-                        && trial.rules.units[enemy.kind].class == "military"
-                        && trial.unit_visible_to(enemy.id, pid)
-                });
+                let visible_hostile = has_visible_hostile_military(&trial, pid);
                 let trivial_safe = trial_hp > 0
                     && !visible_hostile
                     && !enemy_city_positions
@@ -1197,7 +1243,7 @@ impl AdvancedAi {
                         stand,
                         uid,
                         unit.hp,
-                        &hits,
+                        hits.as_slice(),
                     );
                     (Some(false), 0, inc)
                 } else if trivial_safe {
@@ -1228,7 +1274,7 @@ impl AdvancedAi {
                         stand,
                         uid,
                         trial_hp,
-                        &hits,
+                        hits.as_slice(),
                     );
                     let inc = if trial_hp == unit.hp {
                         inc_trial
@@ -1240,7 +1286,7 @@ impl AdvancedAi {
                             stand,
                             uid,
                             unit.hp,
-                            &hits,
+                            hits.as_slice(),
                         )
                     };
                     let left = trial_hp - inc_trial.ceil() as i32;
