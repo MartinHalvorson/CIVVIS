@@ -527,33 +527,21 @@ impl Game {
     /// `sight_epoch`, clearing per-viewer entries to `0` (uncomputed) when
     /// sight inputs moved rather than eagerly hashing every seat's army.
     fn prepare_unit_vision_input_stamps(&self) {
-        let epoch = self.units.vision_epoch();
         let sight_epoch = self.units.sight_epoch();
         let n_players = self.players.len();
-        let state = match self.vision_frames.unit_stamps.borrow().as_ref() {
-            Some((cached_epoch, stamps)) if stamps.len() == n_players => {
-                if *cached_epoch == epoch {
-                    0u8
-                } else if self.vision_frames.unit_sight_epoch.get() == Some(sight_epoch) {
-                    1u8
-                } else {
-                    2u8
+        if self.vision_frames.unit_sight_epoch.get() == Some(sight_epoch) {
+            if let Some((_, stamps)) = self.vision_frames.unit_stamps.borrow().as_ref() {
+                if stamps.len() == n_players {
+                    return;
                 }
             }
-            _ => 2u8,
-        };
-        if state == 1 {
-            if let Some((cached_epoch, _)) = self.vision_frames.unit_stamps.borrow_mut().as_mut() {
-                *cached_epoch = epoch;
-            }
-        } else if state == 2 {
-            let mut slot = self.vision_frames.unit_stamps.borrow_mut();
-            let mut stamps = slot.take().map(|(_, stamps)| stamps).unwrap_or_default();
-            stamps.clear();
-            stamps.resize(n_players, 0u64);
-            *slot = Some((epoch, stamps));
-            self.vision_frames.unit_sight_epoch.set(Some(sight_epoch));
         }
+        let mut slot = self.vision_frames.unit_stamps.borrow_mut();
+        let mut stamps = slot.take().map(|(_, stamps)| stamps).unwrap_or_default();
+        stamps.clear();
+        stamps.resize(n_players, 0u64);
+        *slot = Some((sight_epoch, stamps));
+        self.vision_frames.unit_sight_epoch.set(Some(sight_epoch));
     }
 
     /// Read or lazily populate one viewer's unit-source stamp for the current
@@ -694,7 +682,7 @@ impl Game {
         );
         VisionInputMemoKey {
             geometry,
-            units: self.units.vision_epoch(),
+            units: self.units.sight_epoch(),
             diplomacy: self.diplomacy_epoch_with_city_stamps(stamps),
             spies: self.spies_vision_input_stamp(),
         }

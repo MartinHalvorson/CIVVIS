@@ -178,6 +178,8 @@ struct CityYieldNames {
     city_tundra_culture: Name,
     city_mine_quarry_production: Name,
     amani: Name,
+    art_museum: Name,
+    archaeological_museum: Name,
 }
 
 impl CityYieldNames {
@@ -320,6 +322,8 @@ impl CityYieldNames {
             city_tundra_culture: Name::new("city_tundra_culture"),
             city_mine_quarry_production: Name::new("city_mine_quarry_production"),
             amani: Name::new("amani"),
+            art_museum: Name::new("art_museum"),
+            archaeological_museum: Name::new("archaeological_museum"),
         })
     }
 }
@@ -1645,6 +1649,8 @@ struct AdjYieldMaskData {
     tile_count: usize,
     rules: Arc<crate::rules::Rules>,
     has_any: bool,
+    has_any_hacienda: bool,
+    has_any_seastead: bool,
     bits: Vec<u64>,
     triggers: Vec<u32>,
 }
@@ -1680,6 +1686,16 @@ impl AdjYieldNeighborMask {
     #[inline]
     fn has(&self, index: usize) -> bool {
         self.data.has(index)
+    }
+
+    #[inline]
+    fn has_any_hacienda(&self) -> bool {
+        self.data.has_any_hacienda
+    }
+
+    #[inline]
+    fn has_any_seastead(&self) -> bool {
+        self.data.has_any_seastead
     }
 }
 
@@ -1892,28 +1908,32 @@ impl Game {
     }
 
     pub fn city_strength(&self, cid: u32) -> f64 {
-        if let Some(strength) = self.observed_city_strength.get(&cid) {
-            return strength.max(0.0);
+        if !self.observed_city_strength.is_empty() {
+            if let Some(strength) = self.observed_city_strength.get(&cid) {
+                return strength.max(0.0);
+            }
         }
         let city = &self.cities[&cid];
-        let city_state_bonus = self.city_state_envoy_strength(city.owner);
-        let current_best = self
-            .units
-            .values()
-            .filter(|u| u.owner == city.owner)
-            .map(|u| self.rules.units[u.kind].strength)
-            .fold(20.0, f64::max);
-        let strongest_built = self.players[city.owner]
+        let owner = city.owner;
+        let player = &self.players[owner];
+        let city_state_bonus = self.city_state_envoy_strength(owner);
+        let strongest_built = player
             .counters
             .get("strongest_unit_built")
             .map(|v| *v as f64)
-            .unwrap_or(current_best);
+            .unwrap_or_else(|| {
+                self.units
+                    .values()
+                    .filter(|u| u.owner == owner)
+                    .map(|u| self.rules.units[u.kind].strength)
+                    .fold(20.0, f64::max)
+            });
         let garrison = self
             .unit_ids_at(city.pos)
             .iter()
             .filter_map(|id| {
                 let u = &self.units[id];
-                (u.owner == city.owner && self.rules.units[u.kind].class == "military")
+                (u.owner == owner && self.rules.units[u.kind].class == "military")
                     .then(|| self.unit_unembarked_strength(u) - city_state_bonus)
             })
             .fold(0.0, f64::max);
@@ -1932,8 +1952,15 @@ impl Game {
         if self.city_has_palace(city) {
             s += 3.0;
         }
-        s += self.policy_effect(city.owner, crate::name!("city_defense"));
-        s += self.governor_effect(city.owner, city.id, crate::name!("garrison_strength"));
+        if !player.policies.is_empty()
+            || !player.attached_modifiers.is_empty()
+            || self.query_memo.policy_reads_on.get()
+        {
+            s += self.policy_effect(owner, crate::name!("city_defense"));
+        }
+        if !player.governor_roster.is_empty() {
+            s += self.governor_effect(owner, city.id, crate::name!("garrison_strength"));
+        }
         s += city_state_bonus;
         let damaged_penalty = (10.0 - city.hp.clamp(0, 200) as f64 / 20.0).round();
         (s - damaged_penalty).max(0.0)
@@ -2071,7 +2098,10 @@ impl Game {
         let write_chain = self.map.tiles.write_chain();
         let tiles = self.map.tiles.values().as_slice();
         let tile_count = tiles.len();
-        let nazca_line = CityYieldNames::get().nazca_line;
+        let names = CityYieldNames::get();
+        let nazca_line = names.nazca_line;
+        let hacienda = names.hacienda;
+        let seastead = names.seastead;
         let reused_data = {
             let borrowed = self.query_memo.adj_yield_neighbors.borrow();
             if let Some(cached) = borrowed.as_ref() {
@@ -2082,15 +2112,19 @@ impl Game {
                         return Arc::clone(cached);
                     }
                     // When only a small set of tiles was written since `cached`,
-                    // inspect only those tiles; if none toggled `feature_has_adj`
-                    // or `nazca_line`, reuse the existing bitset without scanning
-                    // the whole map.
+                    // inspect only those tiles; if none toggled `feature_has_adj`,
+                    // `nazca_line`, `hacienda`, or `seastead`, reuse the existing
+                    // bitset without scanning the whole map.
                     if let Some(written) = self.map.tiles.writes_since(cached.write_chain) {
                         let mut changed = false;
                         for pos in written {
                             if let Some(idx) = self.map.tiles.index_of(pos) {
-                                if Self::tile_triggers_adj_yield(&tiles[idx], tables, nazca_line)
+                                let tile = &tiles[idx];
+                                let imp = tile.improvement;
+                                if Self::tile_triggers_adj_yield(tile, tables, nazca_line)
                                     != cached.data.triggers(idx)
+                                    || (!cached.data.has_any_hacienda && imp == Some(hacienda))
+                                    || (!cached.data.has_any_seastead && imp == Some(seastead))
                                 {
                                     changed = true;
                                     break;
@@ -2119,7 +2153,16 @@ impl Game {
                 let mut bits: Vec<u64> = Vec::new();
                 let mut triggers: Vec<u32> = Vec::new();
                 let mut has_any = false;
+                let mut has_any_hacienda = false;
+                let mut has_any_seastead = false;
                 for (idx, tile) in tiles.iter().enumerate() {
+                    if let Some(imp) = tile.improvement {
+                        if imp == hacienda {
+                            has_any_hacienda = true;
+                        } else if imp == seastead {
+                            has_any_seastead = true;
+                        }
+                    }
                     let is_trigger = match tile.feature {
                         Some(f) if has_adj.get(f.id() as usize).copied().unwrap_or(false) => true,
                         _ => tile.improvement == Some(nazca_line),
@@ -2142,6 +2185,8 @@ impl Game {
                     tile_count,
                     rules: Arc::clone(&self.rules),
                     has_any,
+                    has_any_hacienda,
+                    has_any_seastead,
                     bits,
                     triggers,
                 })
@@ -2805,9 +2850,47 @@ impl Game {
         let oasis_name = names.oasis;
         let preserve_name = names.preserve;
 
-        let count_farms = tile.improvement == Some(farm_name);
-        let count_haciendas = tile.improvement == Some(plantation_name);
-        let count_seasteads = tile.improvement == Some(fishing_boats_name);
+        let imp_kind = tile.improvement.map(|imp| tables.imp_kind(imp));
+        let cached_tree = imp_kind.and_then(|kind| {
+            city_ctx.and_then(|(_, ctx)| {
+                matches!(
+                    kind,
+                    ImpYieldKind::Mine
+                        | ImpYieldKind::Pasture
+                        | ImpYieldKind::Quarry
+                        | ImpYieldKind::Plantation
+                        | ImpYieldKind::Camp
+                        | ImpYieldKind::FishingBoats
+                        | ImpYieldKind::LumberMill
+                        | ImpYieldKind::Oil
+                        | ImpYieldKind::Farm
+                )
+                .then(|| self.city_imp_tree_bonuses(pid, ctx))
+            })
+        });
+        let adj_mask = city_ctx.and_then(|(_, ctx)| ctx.adj_mask.as_deref());
+        let (count_farms, farm_uncached) = if tile.improvement == Some(farm_name) {
+            if let Some(t) = cached_tree {
+                (
+                    t.farm_adjacency_food > 0.0 || t.farm_pair_adjacency_food != 0.0,
+                    None,
+                )
+            } else {
+                let mech = self.tree_effect(pid, names.farm_adjacency_food);
+                let pair = if mech > 0.0 {
+                    0.0
+                } else {
+                    self.tree_effect(pid, names.farm_pair_adjacency_food)
+                };
+                (mech > 0.0 || pair != 0.0, Some((mech, pair)))
+            }
+        } else {
+            (false, None)
+        };
+        let count_haciendas = tile.improvement == Some(plantation_name)
+            && adj_mask.is_none_or(AdjYieldNeighborMask::has_any_hacienda);
+        let count_seasteads = tile.improvement == Some(fishing_boats_name)
+            && adj_mask.is_none_or(AdjYieldNeighborMask::has_any_seastead);
         let count_sea_resources = !tile.pillaged && tile.improvement == Some(fishery_name);
         let need_fresh_water = !tile.has_river()
             && match city_ctx {
@@ -2836,7 +2919,6 @@ impl Game {
             || count_sea_resources
             || need_fresh_water
             || need_preserve;
-        let adj_mask = city_ctx.and_then(|(_, ctx)| ctx.adj_mask.as_deref());
         let mut yields = self.paying_tile_yields_with_tables(
             tables,
             pos,
@@ -2895,23 +2977,7 @@ impl Game {
                 }
             },
         );
-        if let Some(imp) = tile.improvement {
-            let imp_kind = tables.imp_kind(imp);
-            let cached_tree = city_ctx.and_then(|(_, ctx)| {
-                matches!(
-                    imp_kind,
-                    ImpYieldKind::Mine
-                        | ImpYieldKind::Pasture
-                        | ImpYieldKind::Quarry
-                        | ImpYieldKind::Plantation
-                        | ImpYieldKind::Camp
-                        | ImpYieldKind::FishingBoats
-                        | ImpYieldKind::LumberMill
-                        | ImpYieldKind::Oil
-                        | ImpYieldKind::Farm
-                )
-                .then(|| self.city_imp_tree_bonuses(pid, ctx))
-            });
+        if let Some(imp_kind) = imp_kind {
             match imp_kind {
                 ImpYieldKind::Other => {}
                 ImpYieldKind::Mine => {
@@ -3052,14 +3118,18 @@ impl Game {
                     // stacking with it, exactly as Stirrups does to the Kurgan.
                     let mechanized = match cached_tree {
                         Some(t) => t.farm_adjacency_food,
-                        None => self.tree_effect(pid, names.farm_adjacency_food),
+                        None => farm_uncached
+                            .map(|(m, _)| m)
+                            .unwrap_or_else(|| self.tree_effect(pid, names.farm_adjacency_food)),
                     };
                     if mechanized > 0.0 {
                         yields.food += adjacent_farms * mechanized;
                     } else {
                         let pair = match cached_tree {
                             Some(t) => t.farm_pair_adjacency_food,
-                            None => self.tree_effect(pid, names.farm_pair_adjacency_food),
+                            None => farm_uncached.map(|(_, p)| p).unwrap_or_else(|| {
+                                self.tree_effect(pid, names.farm_pair_adjacency_food)
+                            }),
                         };
                         yields.food += (adjacent_farms / 2.0).floor() * pair;
                     }
@@ -5538,13 +5608,17 @@ impl Game {
                             }
                         }
                     }
-                    let pieces = self.housed_great_work_pieces(city.owner);
-                    let (_, theming_culture, _) = self.city_theming(
-                        city.owner,
-                        cid,
-                        pieces.get(&cid).map(Vec::as_slice).unwrap_or(&[]),
-                    );
-                    ys.culture += theming_culture;
+                    if city.buildings.contains(&names.art_museum)
+                        || city.buildings.contains(&names.archaeological_museum)
+                    {
+                        let pieces = self.housed_great_work_pieces(city.owner);
+                        let (_, theming_culture, _) = self.city_theming(
+                            city.owner,
+                            cid,
+                            pieces.get(&cid).map(Vec::as_slice).unwrap_or(&[]),
+                        );
+                        ys.culture += theming_culture;
+                    }
                 }
             }
         }
@@ -5807,8 +5881,8 @@ impl Game {
                 if route.owner != city.owner {
                     derived_incoming_foreign_routes += 1.0;
                 }
-                let government = self.gov_effects(route.owner);
                 if self.government_trade_partner(route.owner, city.owner) {
+                    let government = self.gov_effects(route.owner);
                     iys.food += government.allied_suzerain_trade_food;
                     iys.production += government.allied_suzerain_trade_production;
                     // ...and the destination half, paid to the city receiving it.
@@ -6048,8 +6122,13 @@ impl Game {
             ys.culture += p.pasture_culture * active_improvements(names.pasture, p.pasture_culture);
             ys.production += p.fishing_boats_production
                 * active_improvements(names.fishing_boats, p.fishing_boats_production);
-            ys.food += p.camp_food * active_improvements(names.camp, p.camp_food);
-            ys.production += p.camp_production * active_improvements(names.camp, p.camp_production);
+            let camp_count = if p.camp_food != 0.0 || p.camp_production != 0.0 {
+                active_improvements(names.camp, 1.0)
+            } else {
+                0.0
+            };
+            ys.food += p.camp_food * camp_count;
+            ys.production += p.camp_production * camp_count;
             ys.faith += p.quarry_faith * active_improvements(names.quarry, p.quarry_faith);
             ys.culture +=
                 p.plantation_culture * active_improvements(names.plantation, p.plantation_culture);
@@ -6770,6 +6849,7 @@ impl Game {
         let industry = crate::name!("industry");
         let park = crate::name!("national_park");
         let has_monopolies = self.game_mode("monopolies");
+        let can_cs = self.player_can_have_cs_bonus(pid);
         let source = if water {
             &tables.builder_water_improvements
         } else {
@@ -6792,7 +6872,7 @@ impl Game {
             }
             if spec.unique_to.as_deref().is_some_and(|owner| {
                 !self.owns_civ_unique(pid, owner)
-                    && !self.grants_city_state_unique_bonus(pid, owner)
+                    && (!can_cs || !self.grants_city_state_unique_bonus(pid, owner))
             }) {
                 continue;
             }
@@ -7020,6 +7100,10 @@ impl Game {
             && self.blocked_city_sites.contains(&pos);
         let foreign_hostile_or_self =
             territory_owner.is_none_or(|owner| owner == pid || self.is_at_war(pid, owner));
+        if may_improve_territory == Some(false) && foreign_hostile_or_self {
+            return;
+        }
+        let can_cs = self.player_can_have_cs_bonus(pid);
         let neighbor_indices = self.map.neighbor_indices(pos_index);
         let mut cached_appeal: Option<i32> = None;
         let fishery_name = crate::name!("fishery");
@@ -7039,30 +7123,14 @@ impl Game {
         } else {
             None
         };
-        let mut stack_candidates = [(crate::name!(""), 0usize); 64];
-        let mut stack_len = 0usize;
-        let mut overflow_candidates: Vec<(Name, usize)> = Vec::new();
-        if builder_prefiltered && prefiltered_memo.is_none() {
-            self.fill_builder_improvement_candidates(pid, water, unlock_bits, tables, |n, idx| {
-                if overflow_candidates.is_empty() && stack_len < stack_candidates.len() {
-                    stack_candidates[stack_len] = (n, idx);
-                    stack_len += 1;
-                } else {
-                    if overflow_candidates.is_empty() {
-                        overflow_candidates.reserve(stack_len + 8);
-                        overflow_candidates.extend_from_slice(&stack_candidates[..stack_len]);
-                    }
-                    overflow_candidates.push((n, idx));
-                }
-            });
-        }
+        let candidates_prefiltered = prefiltered_memo.is_some();
         let candidates: &[(Name, usize)] = if let Some(ref list) = prefiltered_memo {
             list.as_slice()
         } else if builder_prefiltered {
-            if !overflow_candidates.is_empty() {
-                overflow_candidates.as_slice()
+            if water {
+                &tables.builder_water_improvements
             } else {
-                &stack_candidates[..stack_len]
+                &tables.builder_land_improvements
             }
         } else if water {
             &tables.water_improvements
@@ -7179,11 +7247,11 @@ impl Game {
                 {
                     continue;
                 }
-                if (!builder_prefiltered
+                if (!candidates_prefiltered
                     && (!self.unlocked_with_bits(pid, unlock_bits, &spec.tech, &spec.civic)
                         || spec.unique_to.as_deref().is_some_and(|owner| {
                             !self.owns_civ_unique(pid, owner)
-                                && !self.grants_city_state_unique_bonus(pid, owner)
+                                && (!can_cs || !self.grants_city_state_unique_bonus(pid, owner))
                         })))
                     || (spec.requires_flat
                         && t.hills
@@ -7283,7 +7351,7 @@ impl Game {
                     continue;
                 }
                 // Unique replacements suppress their base improvement for that civ.
-                if !builder_prefiltered
+                if !candidates_prefiltered
                     && tables.improvement_has_replacement[spec_idx]
                     && tables
                         .improvement_replacements

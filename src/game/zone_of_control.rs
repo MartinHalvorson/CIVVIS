@@ -138,14 +138,8 @@ impl Game {
                 && self.promotion_effect(u, ZocNames::get().zone_of_control) > 0.0)
     }
 
-    /// Cavalry, Naval Raiders, the Viking Longship, and air units ignore
-    /// incoming ZOC. Civilian/support passengers inherit that ability from
-    /// an escort, matching linked-formation behavior in Civ VI.
-    pub(crate) fn unit_ignores_zoc(&self, uid: u32) -> bool {
-        let Some(unit) = self.units.get(&uid) else {
-            return false;
-        };
-        let tables = zoc_tables(&self.rules);
+    #[inline]
+    pub(super) fn unit_ignores_zoc_ref(&self, unit: &Unit, tables: &ZocTables) -> bool {
         let flags = tables
             .unit_flags
             .get(unit.kind.id() as usize)
@@ -170,40 +164,74 @@ impl Game {
             })
     }
 
-    fn formation_zoc_stopped(&self, uid: u32) -> bool {
+    /// Cavalry, Naval Raiders, the Viking Longship, and air units ignore
+    /// incoming ZOC. Civilian/support passengers inherit that ability from
+    /// an escort, matching linked-formation behavior in Civ VI.
+    pub(crate) fn unit_ignores_zoc(&self, uid: u32) -> bool {
         let Some(unit) = self.units.get(&uid) else {
-            return true;
+            return false;
         };
-        unit.zoc_stopped
-            || (self.is_linked_leader(uid)
-                && unit
-                    .linked_to
-                    .and_then(|peer| self.units.get(&peer))
-                    .is_some_and(|peer| peer.zoc_stopped))
+        self.unit_ignores_zoc_ref(unit, zoc_tables(&self.rules))
+    }
+
+    #[inline]
+    fn action_locked_by_zoc_ref(&self, unit: &Unit) -> bool {
+        if !(unit.started_turn_in_zoc && unit.acted && !unit.moved) {
+            return false;
+        }
+        let tables = zoc_tables(&self.rules);
+        if self.unit_ignores_zoc_ref(unit, tables) {
+            return false;
+        }
+        let Some(index) = self.map.tiles.index_of(unit.pos) else {
+            return false;
+        };
+        let mover = self.zoc_mover(unit);
+        self.in_enemy_zoc_at_with(mover, index, tables, ZocNames::get())
+    }
+
+    #[inline]
+    pub(super) fn formation_movement_locked_by_zoc_for(&self, unit: &Unit) -> bool {
+        if unit.zoc_stopped {
+            return true;
+        }
+        if unit.started_turn_in_zoc
+            && unit.acted
+            && !unit.moved
+            && self.action_locked_by_zoc_ref(unit)
+        {
+            return true;
+        }
+        let Some(peer_id) = unit.linked_to else {
+            return false;
+        };
+        if !self.is_linked_leader(unit.id) {
+            return false;
+        }
+        let Some(peer) = self.units.get(&peer_id) else {
+            return false;
+        };
+        peer.zoc_stopped
+            || (peer.started_turn_in_zoc
+                && peer.acted
+                && !peer.moved
+                && self.action_locked_by_zoc_ref(peer))
     }
 
     pub(super) fn formation_movement_locked_by_zoc(&self, uid: u32) -> bool {
-        if self.formation_zoc_stopped(uid) {
+        let Some(unit) = self.units.get(&uid) else {
             return true;
-        }
-        self.action_locked_by_zoc(uid)
-            || (self.is_linked_leader(uid)
-                && self.units[&uid]
-                    .linked_to
-                    .is_some_and(|peer| self.action_locked_by_zoc(peer)))
+        };
+        self.formation_movement_locked_by_zoc_for(unit)
     }
 
     /// The half of [`Self::formation_movement_locked_by_zoc`] one unit can
     /// answer for itself: it began the turn in a zone of control, has acted
     /// there without moving, and is still inside one.
     fn action_locked_by_zoc(&self, id: u32) -> bool {
-        self.units.get(&id).is_some_and(|unit| {
-            unit.started_turn_in_zoc
-                && unit.acted
-                && !unit.moved
-                && !self.unit_ignores_zoc(id)
-                && self.in_enemy_zoc_for(id, unit.pos)
-        })
+        self.units
+            .get(&id)
+            .is_some_and(|unit| self.action_locked_by_zoc_ref(unit))
     }
 
     /// [`Self::formation_movement_locked_by_zoc`] as it will read when this
@@ -233,20 +261,24 @@ impl Game {
     pub(super) fn formation_zoc_test(&self, uid: u32) -> ZocTest<'_> {
         let tables = zoc_tables(&self.rules);
         let names = ZocNames::get();
-        let subject = |id| {
-            self.units
-                .get(&id)
-                .filter(|_| !self.unit_ignores_zoc(id))
-                .map(|u| self.zoc_mover_with_mask(u, tables))
-                .filter(|m| m.religion.is_some() || m.war_mask != Some(0))
+        let Some(unit) = self.units.get(&uid) else {
+            return ZocTest {
+                mover: None,
+                peer: None,
+                tables,
+                names,
+            };
         };
-        let mover = subject(uid);
-        let peer = self
-            .units
-            .get(&uid)
+        let mover = (!self.unit_ignores_zoc_ref(unit, tables))
+            .then(|| self.zoc_mover_with_mask(unit, tables))
+            .filter(|m| m.religion.is_some() || m.war_mask != Some(0));
+        let peer = unit
+            .linked_to
             .filter(|_| self.is_linked_leader(uid))
-            .and_then(|unit| unit.linked_to)
-            .and_then(subject);
+            .and_then(|peer_id| self.units.get(&peer_id))
+            .filter(|peer| !self.unit_ignores_zoc_ref(peer, tables))
+            .map(|peer| self.zoc_mover_with_mask(peer, tables))
+            .filter(|m| m.religion.is_some() || m.war_mask != Some(0));
         ZocTest {
             mover,
             // Two ordinary escorts of one owner ask exactly the same question.
@@ -254,6 +286,43 @@ impl Game {
             tables,
             names,
         }
+    }
+
+    #[inline]
+    pub(super) fn zoc_enemy_has_cities_for_mask(&self, war_mask: Option<u64>) -> bool {
+        self.zoc_enemy_has_cities(war_mask)
+    }
+
+    #[inline]
+    pub(super) fn unit_in_enemy_zoc_with_war_mask(
+        &self,
+        unit: &Unit,
+        tile_index: usize,
+        war_mask: Option<u64>,
+        enemy_has_cities: bool,
+    ) -> bool {
+        let tables = zoc_tables(&self.rules);
+        if self.unit_ignores_zoc_ref(unit, tables) {
+            return false;
+        }
+        let religious = (tables
+            .unit_flags
+            .get(unit.kind.id() as usize)
+            .copied()
+            .unwrap_or(0)
+            & ZOC_U_RELIGIOUS)
+            != 0;
+        let religion = unit.religion.as_deref().filter(|_| religious);
+        if religion.is_none() && war_mask == Some(0) {
+            return false;
+        }
+        let mover = ZocMover {
+            owner: unit.owner,
+            religion,
+            war_mask,
+            enemy_has_cities,
+        };
+        self.in_enemy_zoc_at_with(mover, tile_index, tables, ZocNames::get())
     }
 
     #[inline]
@@ -340,23 +409,20 @@ impl Game {
         let Some(index) = self.map.tiles.index_of(pos) else {
             return false;
         };
+        let Some(unit) = self.units.get(&uid) else {
+            return false;
+        };
         let tables = zoc_tables(&self.rules);
         let names = ZocNames::get();
-        let subject = |id| {
-            self.units
-                .get(&id)
-                .filter(|_| !self.unit_ignores_zoc(id))
-                .map(|u| self.zoc_mover(u))
-        };
-        let mover = subject(uid);
+        let mover = (!self.unit_ignores_zoc_ref(unit, tables)).then(|| self.zoc_mover(unit));
         if mover.is_some_and(|m| self.in_enemy_zoc_at_with(m, index, tables, names)) {
             return true;
         }
-        self.units
-            .get(&uid)
+        unit.linked_to
             .filter(|_| self.is_linked_leader(uid))
-            .and_then(|unit| unit.linked_to)
-            .and_then(subject)
+            .and_then(|peer_id| self.units.get(&peer_id))
+            .filter(|peer| !self.unit_ignores_zoc_ref(peer, tables))
+            .map(|peer| self.zoc_mover(peer))
             .filter(|other| Some(*other) != mover)
             .is_some_and(|peer| self.in_enemy_zoc_at_with(peer, index, tables, names))
     }
@@ -443,6 +509,7 @@ impl Game {
             .is_some_and(|index| self.in_enemy_zoc_at(mover, index))
     }
 
+    #[cfg(test)]
     pub(super) fn in_enemy_zoc_for(&self, uid: u32, pos: Pos) -> bool {
         let mover = self.zoc_mover(&self.units[&uid]);
         self.map

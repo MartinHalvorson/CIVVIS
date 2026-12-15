@@ -180,6 +180,15 @@ impl SettlementRulesTable {
         }
         let rules_ptr = Arc::as_ptr(rules) as usize;
         TABLES.with(|cell| {
+            if let Ok(slots) = cell.try_borrow() {
+                for slot in slots.iter() {
+                    if let Some(cached) = slot.as_ref() {
+                        if cached.rules_ptr == rules_ptr && cached.rules_weak.strong_count() > 0 {
+                            return f(cached);
+                        }
+                    }
+                }
+            }
             {
                 let mut slots = cell.borrow_mut();
                 if let Some(pos) = slots.iter().position(|slot| {

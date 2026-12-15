@@ -1265,7 +1265,7 @@ impl Game {
         }
         self.host_revealed_research = Arc::new(BTreeSet::new());
         self.host_research_eligibility = Arc::new(BTreeMap::new());
-        let revealed = observations.keys().copied().collect();
+        let revealed: BTreeSet<_> = observations.keys().copied().collect();
         let mut changes = BTreeMap::new();
         for (node, mut parents) in observations {
             let Some(spec) = self.rules.techs.get(&node) else {
@@ -1290,37 +1290,6 @@ impl Game {
             self.host_revealed_research = Arc::new(revealed);
             return Ok(());
         }
-        fn visit(
-            node: Name,
-            rules: &Rules,
-            changes: &BTreeMap<Name, Vec<Name>>,
-            marks: &mut BTreeMap<Name, u8>,
-        ) -> bool {
-            match marks.get(&node) {
-                Some(1) => return false,
-                Some(2) => return true,
-                _ => {}
-            }
-            marks.insert(node, 1);
-            let parents = changes.get(&node).unwrap_or(&rules.techs[node].requires);
-            if parents
-                .iter()
-                .any(|parent| !visit(*parent, rules, changes, marks))
-            {
-                return false;
-            }
-            marks.insert(node, 2);
-            true
-        }
-        let mut marks = BTreeMap::new();
-        if self
-            .rules
-            .techs
-            .keys()
-            .any(|node| !visit(*node, &self.rules, &changes, &mut marks))
-        {
-            return Err("cyclic prerequisites".into());
-        }
         let base = self.rules.clone();
         let mut observed = (*base).clone();
         for (node, parents) in changes {
@@ -1329,6 +1298,34 @@ impl Game {
         // AdvancedAi routes research through this compiled transitive index,
         // not the direct lists alone. Keep every descendant's index coherent.
         observed.tech_ancestors = crate::rules::ancestry(&observed.techs);
+        // The ancestry walk follows each node at most once, including in a
+        // cycle. A node in its own ancestry is exactly a cycle member.
+        let cyclic = |rules: &Rules| {
+            rules
+                .tech_ancestors
+                .iter()
+                .any(|(node, ancestors)| ancestors.contains(node.as_str()))
+        };
+        if cyclic(&observed) {
+            // A revealed technology can name a still hidden parent. The
+            // simulator may have drawn the opposite order for those two
+            // random nodes. Discard only a guessed edge that closes a loop
+            // back through a revealed node. Never drop a host or fixed edge.
+            for (node, spec) in observed.techs.iter_mut() {
+                if !spec.random_prereqs || revealed.contains(node) {
+                    continue;
+                }
+                spec.requires.retain(|parent| {
+                    !(revealed.contains(parent)
+                        && base.techs[parent].random_prereqs
+                        && observed.tech_ancestors[parent].contains(node.as_str()))
+                });
+            }
+            observed.tech_ancestors = crate::rules::ancestry(&observed.techs);
+            if cyclic(&observed) {
+                return Err("cyclic prerequisites".into());
+            }
+        }
         self.host_research_base_rules = Some(base);
         self.host_revealed_research = Arc::new(revealed);
         self.rules = Arc::new(observed);
@@ -1342,7 +1339,13 @@ impl Game {
         self.rules
             .techs
             .iter()
-            .filter(|(node, spec)| spec.requires != base.techs[*node].requires)
+            // Keep the distinction between a revealed random branch and a
+            // guessed one when rebuilding the overlay after loading a save.
+            // A repair to a hidden node is never an observation.
+            .filter(|(node, spec)| {
+                self.host_revealed_research.contains(*node)
+                    && (spec.random_prereqs || spec.requires != base.techs[*node].requires)
+            })
             .map(|(node, spec)| (*node, spec.requires.clone()))
             .collect()
     }

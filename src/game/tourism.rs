@@ -114,7 +114,7 @@ struct ImpTourismRow {
 }
 
 struct TourismRuleTables {
-    rules: Arc<Rules>,
+    rules: std::sync::Weak<Rules>,
     buildings: Vec<BuildingTourismRow>,
     improvements: Vec<ImpTourismRow>,
     district_after_flight: Vec<f64>,
@@ -274,7 +274,7 @@ impl TourismRuleTables {
             .unwrap_or(0.0);
 
         Self {
-            rules: Arc::clone(rules),
+            rules: Arc::downgrade(rules),
             buildings,
             improvements,
             district_after_flight,
@@ -335,25 +335,38 @@ thread_local! {
 
 #[inline]
 fn with_tourism_tables<R>(rules: &Arc<Rules>, f: impl FnOnce(&TourismRuleTables) -> R) -> R {
+    let ptr = Arc::as_ptr(rules);
     TOURISM_TABLES.with(|cell| {
-        let mut slots = cell.borrow_mut();
-        if let Some(t) = slots[0].as_ref() {
-            if Arc::ptr_eq(&t.rules, rules) {
-                return f(t);
+        if let Ok(slots) = cell.try_borrow() {
+            for slot in slots.iter() {
+                if let Some(t) = slot.as_ref() {
+                    if std::ptr::eq(t.rules.as_ptr(), ptr) && t.rules.strong_count() > 0 {
+                        return f(t);
+                    }
+                }
             }
         }
-        for i in 1..TOURISM_TABLES_SLOTS {
-            if slots[i]
-                .as_ref()
-                .is_some_and(|t| Arc::ptr_eq(&t.rules, rules))
-            {
-                slots[..=i].rotate_right(1);
+        if let Ok(mut slots) = cell.try_borrow_mut() {
+            if let Some(i) = slots.iter().position(|slot| {
+                slot.as_ref().is_some_and(|t| {
+                    std::ptr::eq(t.rules.as_ptr(), ptr) && t.rules.strong_count() > 0
+                })
+            }) {
+                if i != 0 {
+                    slots[..=i].rotate_right(1);
+                }
                 return f(slots[0].as_ref().expect("tourism tables initialized"));
             }
+            let built = TourismRuleTables::build(rules);
+            if Arc::strong_count(rules) > 1 {
+                slots.rotate_right(1);
+                slots[0] = Some(built);
+                return f(slots[0].as_ref().expect("tourism tables initialized"));
+            }
+            return f(&built);
         }
-        slots.rotate_right(1);
-        slots[0] = Some(TourismRuleTables::build(rules));
-        f(slots[0].as_ref().expect("tourism tables initialized"))
+        let built = TourismRuleTables::build(rules);
+        f(&built)
     })
 }
 
@@ -813,11 +826,14 @@ impl Game {
                 .map_or(0, |leader| Self::native_market_writing_slots(leader))
         };
         let palace_slots = &self.rules.buildings[names.palace].great_work_slots;
+        let has_observed_palaces = !self.observed_city_palaces.is_empty();
         with_tourism_tables(&self.rules, |tables| {
             self.cities.with_ids_for_owner(pid, |cids| {
+                let mut palace_found = false;
                 for &cid in cids {
                     let city = &self.cities[&cid];
-                    if self.city_has_palace(city) {
+                    if (has_observed_palaces || !palace_found) && self.city_has_palace(city) {
+                        palace_found = true;
                         for (kind, count) in palace_slots {
                             slots.extend(std::iter::repeat_n(
                                 (city.id, kind.clone()),

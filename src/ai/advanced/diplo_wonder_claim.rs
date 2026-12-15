@@ -744,6 +744,20 @@ impl AdvancedAi {
     /// strongest city that can finish one. Exact no-op with the gene off or
     /// for another target.
     pub(super) fn claim_diplo_wonder(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
+        // 171031Z had nineteen points and an idle Johannesburg at t184.
+        // Its Harbor project took the queue while the war held the Statue.
+        // A rear city may take a winning Statue without counting a single
+        // future Congress vote. The Harbor and other wonders stay held.
+        let rear_only = self.rear_cities_open_under_the_hold.is_some();
+        let need = crate::game::DIPLOMATIC_VICTORY_POINTS - g.players[pid].dvp;
+        if rear_only
+            && !(self.statue_claim_outlasts_the_army_hold
+                && self.statue_claim_counts_to_twenty
+                && g.victory_conditions.diplomatic
+                && (1..=DIPLO_FINISHER_POINTS as i64).contains(&need))
+        {
+            return;
+        }
         if !self.diplo_wonder_claim_on(g) {
             return;
         }
@@ -765,9 +779,20 @@ impl AdvancedAi {
         });
         let mut best: Option<(f64, f64, f64, u32, Item)> = None;
         for cid in city_ids {
+            if !self.claim_open_behind_the_front(cid) {
+                continue;
+            }
             let Some((item, points, turns)) = self.diplo_wonder_item(g, pid, cid, plan) else {
                 continue;
             };
+            if rear_only
+                && (points < need as f64
+                    || !matches!(&item, Item::Wonder { wonder, .. } if *wonder == STATUE_OF_LIBERTY)
+                    || g.turn_limit()
+                        .is_some_and(|limit| turns > limit.saturating_sub(g.turn) as f64))
+            {
+                continue;
+            }
             if let Some(head) = g.cities[&cid].queue.first() {
                 if self.early_settler_floor_holds(g, pid, cid, plan)
                     || self.bound_granary_holds(g, pid, cid, plan, head)
@@ -811,7 +836,12 @@ impl AdvancedAi {
         let name = g.cities[&cid].name.clone();
         // `religion-seat-claims-the-mahabodhi`: the journal names the lane's
         // own reason, the two Apostles.
-        let (purpose, gene) = if self.religion_claims_the_mahabodhi(g)
+        let (purpose, gene) = if rear_only {
+            (
+                "a Diplomatic win behind the front",
+                "statue-claim-outlasts-the-army-hold",
+            )
+        } else if self.religion_claims_the_mahabodhi(g)
             && matches!(&item, Item::Wonder { wonder, .. } if *wonder == MAHABODHI_TEMPLE)
         {
             ("its two Apostles", "religion-seat-claims-the-mahabodhi")

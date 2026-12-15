@@ -497,6 +497,94 @@ fn the_cheaper_road_by_the_hosts_quote_wins() {
 }
 
 #[test]
+fn an_incomplete_launch_parent_needs_a_gateway_over_an_available_sibling() {
+    let (mut g, mut ai, plan) = seat(&["smart_materials"]);
+    for tech in [
+        "combined_arms",
+        "advanced_ballistics",
+        "lasers",
+        "nuclear_fission",
+        "nuclear_fusion",
+    ] {
+        g.players[0].techs.insert(Name::new(tech));
+    }
+    // 093707Z turn 215. Advanced Power Cells was itself revealed, so it
+    // could be named. One of its own parents still was not.
+    show(
+        &mut g,
+        &[
+            ("smart_materials", &["nuclear_fusion"]),
+            ("cybernetics", &["nuclear_fusion"]),
+            ("seasteads", &["nanotechnology"]),
+            ("predictive_systems", &["cybernetics"]),
+            ("offworld_mission", &["advanced_power_cells"]),
+        ],
+    );
+    let goal = "offworld_mission";
+    let opening = ai.hidden_goal_step(&g, 0, goal).unwrap();
+    assert_eq!(
+        opening.incomplete,
+        Some(crate::name!("advanced_power_cells"))
+    );
+    assert_eq!(opening.target, crate::name!("robotics"));
+    assert!(matches!(
+        opening.step.as_str(),
+        "computers" | "guidance_systems"
+    ));
+    assert!(AdvancedAi::hidden_goal_reason(goal, &opening)
+        .contains("offworld mission requires advanced power cells"));
+    let mut picked = g.clone();
+    ai.advanced_research(&mut picked, 0, &plan);
+    assert_eq!(
+        picked.players[0].research.as_deref(),
+        Some(opening.step.as_str())
+    );
+    ai.disable_hidden_goal_opens_the_future_tree();
+    assert_eq!(ai.hidden_goal_step(&g, 0, goal), None);
+}
+
+#[test]
+fn a_visible_step_to_a_partly_revealed_goal_comes_before_exploration() {
+    let (mut g, ai, _) = seat(&["smart_materials"]);
+    for tech in [
+        "combined_arms",
+        "advanced_ballistics",
+        "lasers",
+        "nuclear_fission",
+        "nuclear_fusion",
+    ] {
+        g.players[0].techs.insert(Name::new(tech));
+    }
+    show(
+        &mut g,
+        &[
+            ("smart_materials", &["nanotechnology"]),
+            ("cybernetics", &["smart_materials"]),
+            ("offworld_mission", &["advanced_ai", "cybernetics"]),
+            ("predictive_systems", &["nanotechnology"]),
+        ],
+    );
+    assert_eq!(
+        g.host_can_research(0, crate::name!("cybernetics")),
+        Some(true)
+    );
+    assert_eq!(ai.hidden_goal_step(&g, 0, "offworld_mission"), None);
+}
+
+#[test]
+fn an_incomplete_parent_does_not_choose_between_two_unknown_gateways() {
+    let (mut g, ai, _) = seat(&["smart_materials"]);
+    show(
+        &mut g,
+        &[
+            ("smart_materials", &["nanotechnology"]),
+            ("offworld_mission", &["advanced_power_cells"]),
+        ],
+    );
+    assert_eq!(ai.hidden_goal_step(&g, 0, "offworld_mission"), None);
+}
+
+#[test]
 fn off_revealed_simulated_and_unanswered_boards_keep_the_stock_walk() {
     let revealed: [(&str, &[&str]); 2] = [
         ("smart_materials", &["nanotechnology"]),
