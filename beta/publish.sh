@@ -1182,12 +1182,18 @@ simulator_json=""
 if grep -q "CIVVIS_PAGE_MODE" "$source_tree/web/index.html"; then
   simulator_json='  "simulator_pages": ["debugger", "doctor-strange", "doctor-strange-debugger", "edge-of-tomorrow", "moneyball", "three-fronts", "at-worlds-end"],'
 fi
+ledger_commit="$(git -C "$source_tree" rev-parse --verify --quiet refs/remotes/origin/ledger 2>/dev/null || true)"
+ledger_json=""
+if [ -n "$ledger_commit" ]; then
+  ledger_json="  \"ledger\": \"$ledger_commit\","
+fi
 cat > "$out/build.json" <<JSON
 {
   "commit": "$commit",
   "short": "$short",
   "commit_time": "$commit_time",
   "built_at": "$built_at",
+${ledger_json}
   "pages": [$pages_json],
 ${simulator_json}
   "wasm_bytes": $wasm_bytes,
