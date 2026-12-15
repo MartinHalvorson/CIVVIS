@@ -331,7 +331,7 @@ impl Game {
                         && !friendly
                         && tiles[index]
                             .owner_city
-                            .and_then(|cid| self.cities.owner_of(cid))
+                            .and_then(|cid| self.cities.get(&cid).map(|c| c.owner))
                             == Some(u.owner)
                     {
                         friendly = true;
@@ -364,7 +364,7 @@ impl Game {
                             .map
                             .get(position)
                             .and_then(|tile| tile.owner_city)
-                            .and_then(|cid| self.cities.owner_of(cid))
+                            .and_then(|cid| self.cities.get(&cid).map(|c| c.owner))
                             == Some(u.owner)
                     {
                         friendly = true;
@@ -513,12 +513,18 @@ impl Game {
         };
         let tiles = self.map.tiles.values().as_slice();
         if self.city_by_pos.get_index(index).is_some() {
+            let terrain_water = &embark_unit_tables(&self.rules).terrain_water;
             return self
                 .map
                 .neighbor_indices(index)
                 .as_slice()
                 .iter()
-                .any(|&neighbor| self.rules.is_water(&tiles[neighbor as usize]));
+                .any(|&neighbor| {
+                    terrain_water
+                        .get(tiles[neighbor as usize].terrain.id() as usize)
+                        .copied()
+                        .unwrap_or(false)
+                });
         }
         let tile = &tiles[index];
         !tile.pillaged
