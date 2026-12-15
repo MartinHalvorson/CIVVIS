@@ -421,3 +421,50 @@ function measurePlayerHudChrome(hud) {
   return cached.chrome = Math.round(hud.getBoundingClientRect().height - ribbon.getBoundingClientRect().height -
     (Number.isFinite(gap) ? gap : PLAYER_HUD_ROW_GAP));
 }
+
+// Steady-turn #playerhud patching: cache the turn plate and per-row HTML so
+// unchanged rows skip <template> parsing and detached DOM allocation.
+let hudPatchTemplate = null;
+const playerHudPartsCache = new WeakMap();
+let pendingHudParts = null;
+function hudPatchParse(markup) {
+  if (!hudPatchTemplate) hudPatchTemplate = document.createElement("template");
+  hudPatchTemplate.innerHTML = markup;
+  return hudPatchTemplate.content;
+}
+function clearHudPatchTemplate() {
+  if (hudPatchTemplate) hudPatchTemplate.innerHTML = "";
+}
+function patchPlayerHudFast(root, parts) {
+  const prev = playerHudPartsCache.get(root);
+  if (!prev || prev.rowStrings.length !== parts.rowStrings.length) return false;
+  const plate = root.querySelector("section.victory-turn");
+  const ribbon = root.querySelector(".diplomacy-ribbon");
+  if (!plate || !ribbon || ribbon.children.length !== parts.rowStrings.length) return false;
+  if (parts.turnPlate !== prev.turnPlate) {
+    const parsed = hudPatchParse(parts.turnPlate);
+    const fresh = parsed.firstElementChild;
+    if (!fresh || parsed.childElementCount !== 1 || fresh.nodeName !== plate.nodeName) {
+      clearHudPatchTemplate(); return false;
+    }
+    patchHudAttributes(plate, fresh);
+    patchHudChildren(plate, fresh);
+  }
+  if (prev.windowed !== parts.windowed) ribbon.classList.toggle("hud-windowed", parts.windowed);
+  if (prev.rows !== parts.rows) setCssProp(ribbon.style, "--hud-rows", String(parts.rows));
+  for (let i = 0; i < parts.rowStrings.length; i++) {
+    const rowHtml = parts.rowStrings[i];
+    if (rowHtml === prev.rowStrings[i]) continue;
+    const live = ribbon.children[i];
+    const parsed = hudPatchParse(rowHtml);
+    const fresh = parsed.firstElementChild;
+    if (!live || !fresh || parsed.childElementCount !== 1 || fresh.nodeName !== live.nodeName) {
+      clearHudPatchTemplate(); return false;
+    }
+    patchHudAttributes(live, fresh);
+    patchHudChildren(live, fresh);
+  }
+  clearHudPatchTemplate();
+  playerHudPartsCache.set(root, parts);
+  return true;
+}
