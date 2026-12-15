@@ -4335,8 +4335,8 @@ impl AdvancedAi {
                         );
                         continue;
                     }
-                    if let Some(action) = Self::racer_spy_operation(&legal).cloned() {
-                        let _ = g.apply(pid, &action);
+                    if let Some(action) = Self::racer_spy_operation(&legal) {
+                        self.run_post_or_steal(g, pid, action, &legal, on_protected_pad);
                         self.spy_orders_until.insert(
                             spy_id,
                             g.turn + g.standard_duration(SPY_MISSION_ORDER_PATIENCE),
@@ -4441,7 +4441,7 @@ impl AdvancedAi {
                     })
                     .map(|(_, _, action)| action);
                 if let Some(action) = operation {
-                    let _ = g.apply(pid, action);
+                    self.run_post_or_steal(g, pid, action, &legal, on_protected_pad);
                     self.spy_orders_until.insert(
                         spy_id,
                         g.turn + g.standard_duration(SPY_MISSION_ORDER_PATIENCE),

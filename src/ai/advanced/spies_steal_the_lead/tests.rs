@@ -196,7 +196,7 @@ fn an_offered_disrupt_rocketry_keeps_its_place() {
 }
 
 #[test]
-fn off_a_science_aim_nothing_changes() {
+fn off_a_science_aim_without_a_native_quote_nothing_changes() {
     for (target, strategy) in [
         (VictoryTarget::Domination, GrandStrategy::Conquest),
         (VictoryTarget::Culture, GrandStrategy::Culture),
@@ -612,4 +612,121 @@ fn a_steal_priced_under_the_floor_marks_the_city_dry() {
         !ai.steal_dry_cities.contains_key(&racer),
         "good odds: cleared"
     );
+}
+
+fn post_quote(g: &mut Game, spy: u32) -> &mut crate::game::HostSpyTarget {
+    Arc::make_mut(&mut g.host_unit_facts)
+        .get_mut(&spy)
+        .unwrap()
+        .spy_targets
+        .as_mut()
+        .unwrap()
+        .get_mut(STEAL_OPERATION)
+        .unwrap()
+}
+
+fn priced_post() -> (Game, u32, u32) {
+    let (mut g, city, _) = board();
+    let spy = idle_spy(&mut g, city, 2, true);
+    let campus = *g.cities[&city]
+        .districts
+        .get(crate::name!("campus"))
+        .unwrap();
+    host_targets(&mut g, spy, city, campus, Some(0.621094));
+    let turn = g.turn;
+    let quote = post_quote(&mut g, spy);
+    quote.observed_turn = Some(turn);
+    quote.turns = Some(4);
+    Arc::make_mut(&mut g.observed_public_empire_stats)
+        .entry(1)
+        .or_default()
+        .techs = Some(g.players[0].techs.len() + STEAL_MIN_LACKED);
+    (g, spy, city)
+}
+
+#[test]
+fn a_native_culture_seat_behind_on_technology_steals_at_the_offered_plot() {
+    let (mut g, spy, city) = priced_post();
+    let mut off = g.clone();
+    let plan = plan(GrandStrategy::Culture);
+    keeps(VictoryTarget::Culture).advanced_spies(&mut off, 0, &plan);
+    assert_eq!(mission(&off, spy).as_deref(), Some("listening_post"));
+    steals(VictoryTarget::Culture).advanced_spies(&mut g, 0, &plan);
+    assert_eq!(mission(&g, spy).as_deref(), Some(STEAL_OPERATION));
+    assert_eq!(
+        g.spies[&spy].mission.as_ref().unwrap().target,
+        *g.cities[&city]
+            .districts
+            .get(crate::name!("campus"))
+            .unwrap()
+    );
+    assert_eq!(g.players[0].counters["spy_steals"], 1);
+    assert_eq!(g.spies[&spy].city, Some(city));
+}
+
+#[test]
+fn a_post_requires_a_fresh_affordable_offer_and_a_public_gap() {
+    let (g, spy, _) = priced_post();
+    let ai = steals(VictoryTarget::Culture);
+    let legal = g.legal_spy_actions(0, spy);
+    let post = AdvancedAi::racer_spy_operation(&legal).unwrap();
+    let can_steal = |g: &Game| ai.native_listening_post_steal(g, 0, post, &legal).is_some();
+    assert!(can_steal(&g));
+    for price in [None, Some(0.50), Some(f64::NAN), Some(2.0)] {
+        let mut changed = g.clone();
+        post_quote(&mut changed, spy).success = price;
+        assert!(!can_steal(&changed));
+    }
+    let mut stale = g.clone();
+    stale.turn += 1;
+    assert!(!can_steal(&stale));
+    let mut late = g.clone();
+    post_quote(&mut late, spy).turns = Some(g.max_turns);
+    assert!(!can_steal(&late));
+    let mut withheld = g.clone();
+    host_menu(&mut withheld, spy, &["listening_post"]);
+    assert!(!can_steal(&withheld));
+    for gap in [None, Some(g.players[0].techs.len() + 2)] {
+        let mut changed = g.clone();
+        Arc::make_mut(&mut changed.observed_public_empire_stats)
+            .get_mut(&1)
+            .unwrap()
+            .techs = gap;
+        assert!(!can_steal(&changed));
+    }
+    let steal = AdvancedAi::steal_the_lead_offered(&g, spy, &legal).unwrap();
+    assert!(ai
+        .native_listening_post_steal(&g, 0, steal, &legal)
+        .is_none());
+}
+
+#[test]
+fn a_native_post_keeps_war_visibility_shared_agents_and_rocket_coverage() {
+    let (g, spy, city) = priced_post();
+    let ai = steals(VictoryTarget::Culture);
+    let legal = g.legal_spy_actions(0, spy);
+    let post = AdvancedAi::racer_spy_operation(&legal).unwrap();
+    let keeps_post = |g: &Game| ai.native_listening_post_steal(g, 0, post, &legal).is_none();
+    assert!(!keeps_post(&g));
+    let mut war = g.clone();
+    war.at_war.insert((0, 1));
+    assert!(keeps_post(&war));
+    let mut shared = g.clone();
+    idle_spy(&mut shared, city, 2, true);
+    assert!(keeps_post(&shared));
+    let mut foundation = g.clone();
+    Arc::make_mut(&mut foundation.host_visible_spaceport_foundations).insert(city);
+    assert!(keeps_post(&foundation));
+    let mut pad = g.clone();
+    give_district(&mut pad, city, "spaceport");
+    assert!(keeps_post(&pad));
+    let mut flight = g.clone();
+    flight.players[2].science_projects.extend([
+        "launch_earth_satellite".to_string(),
+        "launch_moon_landing".to_string(),
+    ]);
+    assert!(keeps_post(&flight));
+    let mut protected = g.clone();
+    ai.run_post_or_steal(&mut protected, 0, post, &legal, true);
+    assert_eq!(mission(&protected, spy).as_deref(), Some("listening_post"));
 }
