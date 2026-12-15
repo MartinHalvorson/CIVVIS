@@ -960,6 +960,9 @@ impl AdvancedAi {
         /// `advanced/outgrown_hold_lets_the_first_campus_through.rs`.
         outgrown_hold_lets_the_first_campus_through => enable_outgrown_hold_lets_the_first_campus_through, disable_outgrown_hold_lets_the_first_campus_through;
         // ---- append: p-r --------------------------------------------
+        /// Opt-in gene `royal-society-feeds-the-launch`; see
+        /// `advanced/royal_society_feeds_the_launch.rs`.
+        royal_society_feeds_the_launch => enable_royal_society_feeds_the_launch, disable_royal_society_feeds_the_launch;
         /// Opt-in gene `plaza-waits-for-the-backlog-builder`; see
         /// `advanced/plaza_waits_for_the_backlog_builder.rs`.
         plaza_waits_for_the_backlog_builder => enable_plaza_waits_for_the_backlog_builder, disable_plaza_waits_for_the_backlog_builder;
