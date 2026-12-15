@@ -282,9 +282,23 @@ fn three_spreaders_can_take_two_more_cities_before_the_world_alarm() {
 fn an_independent_founder_defends_the_veto_until_it_is_converted() {
     let (mut g, mut ai, _, _) = local_wave(Some(VictoryTarget::Science));
     g.players[3].religion = Some("Buddhism".into());
+    assert!(!ai.faith_war_v2_bars_pact(&g, 0, 1));
+    assert!(!ai.faith_war_before_the_flip_opening(&mut g, 0));
     Arc::make_mut(&mut g.observed_majority_religion).insert(3, "Buddhism".into());
     assert!(!ai.faith_war_v2_bars_pact(&g, 0, 1));
     assert!(!ai.faith_war_before_the_flip_opening(&mut g, 0));
     Arc::make_mut(&mut g.observed_majority_religion).insert(3, FAITH.into());
     assert!(ai.faith_war_before_the_flip_opening(&mut g, 0));
+}
+
+#[test]
+fn a_missionary_pair_alone_does_not_trigger_a_local_war() {
+    let (mut g, mut ai, apostle, _) = local_wave(Some(VictoryTarget::Culture));
+    g.remove_unit(apostle);
+    let another = g.spawn_test_unit("missionary", 1, (6, 8));
+    let unit = g.units.get_mut(&another).unwrap();
+    unit.religion = Some(FAITH.into());
+    unit.charges = 3;
+    assert!(!ai.faith_war_v2_bars_pact(&g, 0, 1));
+    assert!(!ai.faith_war_before_the_flip_opening(&mut g, 0));
 }

@@ -210,7 +210,9 @@ impl AdvancedAi {
             return None;
         }
         let wave = self.conversion_wave(g, pid, rival, faith);
-        if wave.len() < 2 {
+        // Save early wars for a wave led by an Apostle. An ordinary
+        // Missionary push can still trigger the global match-point response.
+        if wave.len() < 2 || !wave.iter().any(|uid| g.units[uid].kind == "apostle") {
             return None;
         }
         let needed = cities.len() / 2 + 1;
@@ -237,16 +239,15 @@ impl AdvancedAi {
         if converted + threat < needed || (converted + 1 < needed && wave.len() < 3) {
             return None;
         }
-        // An independent founder still holding its own majority is also a
-        // veto. In a contested race, leave the early response to religious
-        // units and Congress. Fighting one founder often just helps another.
-        // The global match-point path above remains unconditional.
+        // A rival founder that has not converted still blocks this victory,
+        // even before it secures a majority for its own religion. Leave that
+        // contest to religious units and Congress until global match point.
         if g.players.iter().any(|other| {
             other.id != pid
                 && other.id != rival
                 && g.has_met(pid, other.id)
                 && Self::faith_war_faith(g, other.id)
-                    .is_some_and(|own| own != faith && g.civ_follows_religion(other.id, own))
+                    .is_some_and(|own| own != faith && !g.civ_follows_religion(other.id, faith))
         }) {
             return None;
         }
