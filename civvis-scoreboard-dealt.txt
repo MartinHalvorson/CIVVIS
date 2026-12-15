@@ -301,3 +301,5 @@ civvis-t12-20261215T092536Z -> diplomatic c6 DIFFICULTY_DEITY real-strategy
 civvis-t12-20261215T093620Z -> domination duel DIFFICULTY_DEITY rhai
 civvis-t12-20261215T095614Z -> domination c6 DIFFICULTY_KING ai-plus
 civvis-t12-20261215T101043Z -> culture c6nd DIFFICULTY_PRINCE real-strategy
+civvis-t12-20261215T102448Z -> domination duel DIFFICULTY_DEITY real-strategy
+civvis-t12-20261215T104228Z -> civvis c6ndr DIFFICULTY_PRINCE rhai
