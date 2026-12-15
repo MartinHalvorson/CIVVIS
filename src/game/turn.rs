@@ -613,7 +613,7 @@ impl Game {
         if let Some(Item::District { district, pos }) = self.cities[&cid].queue.first().cloned() {
             self.place_district_foundation(pid, cid, &district, pos);
         }
-        if let Some(memo) = city_memo {
+        if let Some(memo) = city_memo.as_deref_mut() {
             if memo.valid
                 && (self.cities.generation() != pre_cities_gen
                     || self.map.tiles.write_chain() != pre_wc
