@@ -122,6 +122,8 @@ mod tests {
         let choices = (0..3)
             .flat_map(|pid| [format!("A:{pid}"), format!("B:{pid}")])
             .collect();
+        // The chair under test, pid 1, is the seat whose turn it is.
+        game.current = 1;
         game.congress = Some(CongressSession {
             convened: game.turn,
             closes: game.turn + 5,
