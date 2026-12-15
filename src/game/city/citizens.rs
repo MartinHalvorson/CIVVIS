@@ -268,19 +268,21 @@ impl Game {
         weights.science += specialty.science * 0.18;
         weights.culture += specialty.culture * 0.18;
         weights.faith += specialty.faith * 0.18;
-        let specialties = [
-            (specialty.production, "production"),
-            (specialty.gold, "commerce"),
-            (specialty.science, "science"),
-            (specialty.culture, "culture"),
-            (specialty.faith, "faith"),
-        ];
-        if let Some((amount, name)) = specialties
-            .into_iter()
-            .max_by(|a, b| a.0.partial_cmp(&b.0).unwrap().then_with(|| a.1.cmp(b.1)))
-        {
-            if amount > 0.0 {
-                focus = std::borrow::Cow::Borrowed(name);
+        if need_focus {
+            let specialties = [
+                (specialty.production, "production"),
+                (specialty.gold, "commerce"),
+                (specialty.science, "science"),
+                (specialty.culture, "culture"),
+                (specialty.faith, "faith"),
+            ];
+            if let Some((amount, name)) = specialties
+                .into_iter()
+                .max_by(|a, b| a.0.partial_cmp(&b.0).unwrap().then_with(|| a.1.cmp(b.1)))
+            {
+                if amount > 0.0 {
+                    focus = std::borrow::Cow::Borrowed(name);
+                }
             }
         }
 
@@ -612,11 +614,16 @@ impl Game {
         }
         let names = citizen_names();
         let encampment = names.encampment;
+        let map_tiles = self.map.tiles.values().as_slice();
         CITIZEN_SPEC_DISTRICTS.with(|cell| {
             let mut districts = cell.borrow_mut();
             districts.clear();
             for (district, position) in &city.districts {
-                if self.map.tiles[position].pillaged
+                let tile = match self.map.tiles.index_of(*position) {
+                    Some(index) => &map_tiles[index],
+                    None => &self.map.tiles[position],
+                };
+                if tile.pillaged
                     || (city.encampment_pillaged && self.district_is_family(district, encampment))
                 {
                     continue;
@@ -1058,6 +1065,71 @@ impl Game {
                                  all_selected: bool,
                                  ys_out: &mut Yields|
              -> (usize, Option<CitizenPlanSelection>) {
+                if !materialize_plan {
+                    if all_selected && cands.len() == 1 {
+                        let job = &cands[0];
+                        ys_out.add(job.yields);
+                        if farm_food != 0.0 && job.is_active_farm {
+                            ys_out.food += farm_food;
+                        }
+                        return (1, None);
+                    }
+                    if cands.len() <= 32 {
+                        let mut sel_tiles = [((0i32, 0i32), 0u32); 32];
+                        let mut sel_tiles_len = 0usize;
+                        let mut sel_specs = [(farm_name, 0u32); 32];
+                        let mut sel_specs_len = 0usize;
+                        let mut tiles_sorted = true;
+                        let mut prev_pos: Option<Pos> = None;
+                        let mut specs_sorted = true;
+                        let mut prev_spec: Option<Name> = None;
+                        for (idx, job) in cands.iter().enumerate() {
+                            if all_selected || job.selected {
+                                match job.slot {
+                                    CitizenSlot::Tile(pos) => {
+                                        if let Some(prev) = prev_pos {
+                                            if pos < prev {
+                                                tiles_sorted = false;
+                                            }
+                                        }
+                                        prev_pos = Some(pos);
+                                        sel_tiles[sel_tiles_len] = (pos, idx as u32);
+                                        sel_tiles_len += 1;
+                                    }
+                                    CitizenSlot::Specialist(family) => {
+                                        if let Some(prev) = prev_spec {
+                                            if family < prev {
+                                                specs_sorted = false;
+                                            }
+                                        }
+                                        prev_spec = Some(family);
+                                        sel_specs[sel_specs_len] = (family, idx as u32);
+                                        sel_specs_len += 1;
+                                    }
+                                }
+                            }
+                        }
+                        let tiles_slice = &mut sel_tiles[..sel_tiles_len];
+                        if !tiles_sorted && sel_tiles_len > 1 {
+                            sort_small_by_key(tiles_slice, |(pos, _)| *pos);
+                        }
+                        let specs_slice = &mut sel_specs[..sel_specs_len];
+                        if !specs_sorted && sel_specs_len > 1 {
+                            sort_small_by_key(specs_slice, |(family, _)| *family);
+                        }
+                        for &(_, idx) in tiles_slice.iter() {
+                            let job = &cands[idx as usize];
+                            ys_out.add(job.yields);
+                            if farm_food != 0.0 && job.is_active_farm {
+                                ys_out.food += farm_food;
+                            }
+                        }
+                        for &(_, idx) in specs_slice.iter() {
+                            ys_out.add(cands[idx as usize].yields);
+                        }
+                        return (sel_tiles_len + sel_specs_len, None);
+                    }
+                }
                 CITIZEN_YIELD_TILE_IDX.with(|tile_cell| {
                     CITIZEN_YIELD_SPEC_IDX.with(|spec_cell| {
                         let mut sel_tiles = tile_cell.borrow_mut();
@@ -1238,16 +1310,16 @@ impl Game {
             if !self.routes.is_empty() {
                 let has_observed_routes = !self.observed_route_yields.is_empty();
                 for route in self.routes.iter().filter(|r| r.origin == cid) {
-                    if let Some(dest) = self.cities.get(&route.dest) {
+                    if let Some(dest_owner) = self.cities.owner_of(route.dest) {
                         food += if has_observed_routes {
                             self.observed_route_yields
                                 .get(&(cid, route.dest))
                                 .map_or_else(
-                                    || self.route_yields(route.dest, dest.owner == city.owner).food,
+                                    || self.route_yields(route.dest, dest_owner == city.owner).food,
                                     |observed| observed.food,
                                 )
                         } else {
-                            self.route_yields(route.dest, dest.owner == city.owner).food
+                            self.route_yields(route.dest, dest_owner == city.owner).food
                         };
                     }
                 }
