@@ -95,8 +95,121 @@ use crate::reasoning::plain;
 use crate::shared_sort::SharedSort;
 use crate::think;
 use crate::Pos;
+use std::cell::RefCell;
 use std::collections::BTreeSet;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
+
+const RAIDER_U_MILITARY: u8 = 1;
+const RAIDER_U_AIR: u8 = 2;
+const RAIDER_U_SEA: u8 = 4;
+const RAIDER_U_RECON: u8 = 8;
+
+#[derive(Clone, Copy, Default)]
+struct RaiderUnitEntry {
+    flags: u8,
+    moves: f64,
+}
+
+struct RaiderUnitMetaTable {
+    rules: Weak<crate::rules::Rules>,
+    entries: Vec<RaiderUnitEntry>,
+}
+
+impl RaiderUnitMetaTable {
+    fn build(rules: &Arc<crate::rules::Rules>) -> Self {
+        let mut max_id = 0usize;
+        for &name in rules.units.keys() {
+            max_id = max_id.max(name.id() as usize + 1);
+        }
+        let mut entries = vec![RaiderUnitEntry::default(); max_id];
+        for (&name, spec) in &rules.units {
+            let mut flags = 0u8;
+            if spec.class == "military" {
+                flags |= RAIDER_U_MILITARY;
+            }
+            if spec.domain.as_deref() == Some("air") {
+                flags |= RAIDER_U_AIR;
+            } else if spec.domain.as_deref() == Some("sea") {
+                flags |= RAIDER_U_SEA;
+            }
+            if spec.promotion_class == "recon" {
+                flags |= RAIDER_U_RECON;
+            }
+            entries[name.id() as usize] = RaiderUnitEntry {
+                flags,
+                moves: spec.moves,
+            };
+        }
+        Self {
+            rules: Arc::downgrade(rules),
+            entries,
+        }
+    }
+
+    #[inline]
+    fn get(&self, rules: &crate::rules::Rules, kind: crate::name::Name) -> RaiderUnitEntry {
+        if let Some(&entry) = self.entries.get(kind.id() as usize) {
+            if entry.flags != 0 || entry.moves != 0.0 {
+                return entry;
+            }
+        }
+        if let Some(spec) = rules.units.get_interned(kind) {
+            let mut flags = 0u8;
+            if spec.class == "military" {
+                flags |= RAIDER_U_MILITARY;
+            }
+            if spec.domain.as_deref() == Some("air") {
+                flags |= RAIDER_U_AIR;
+            } else if spec.domain.as_deref() == Some("sea") {
+                flags |= RAIDER_U_SEA;
+            }
+            if spec.promotion_class == "recon" {
+                flags |= RAIDER_U_RECON;
+            }
+            RaiderUnitEntry {
+                flags,
+                moves: spec.moves,
+            }
+        } else {
+            RaiderUnitEntry::default()
+        }
+    }
+}
+
+thread_local! {
+    static RAIDER_UNIT_META: RefCell<[Option<RaiderUnitMetaTable>; 2]> =
+        const { RefCell::new([None, None]) };
+}
+
+#[inline]
+fn with_raider_unit_meta<R>(
+    rules: &Arc<crate::rules::Rules>,
+    f: impl FnOnce(&RaiderUnitMetaTable) -> R,
+) -> R {
+    let ptr = Arc::as_ptr(rules);
+    RAIDER_UNIT_META.with(|cell| {
+        let mut slots = cell.borrow_mut();
+        if let Some(t) = slots[0].as_ref() {
+            if t.rules.as_ptr() == ptr && t.rules.strong_count() > 0 {
+                return f(t);
+            }
+        }
+        if let Some(t) = slots[1].as_ref() {
+            if t.rules.as_ptr() == ptr && t.rules.strong_count() > 0 {
+                slots.swap(0, 1);
+                return f(slots[0].as_ref().expect("raider unit meta swapped"));
+            }
+        }
+        let built = RaiderUnitMetaTable::build(rules);
+        if Arc::strong_count(rules) > 1 {
+            slots[1] = slots[0].take();
+            slots[0] = Some(built);
+            f(slots[0].as_ref().expect("raider unit meta initialized"))
+        } else {
+            f(&built)
+        }
+    })
+}
 
 /// Raiders farther than this many times their movement allowance from a
 /// civilian cannot reach it even on roads (a road step costs at least a
@@ -494,7 +607,6 @@ impl AdvancedAi {
         civilian_capture_floor: bool,
         war_only: bool,
     ) -> BarbarianReach {
-        let _memo = g.query_memo();
         let mut raiders = Vec::new();
         // Native/evaluator boards preserve their screened barbarian-only
         // answer. The live host has proved that the same capture rule applies
@@ -506,7 +618,6 @@ impl AdvancedAi {
             || self.live_settler_capture_lessons;
         let uses_memory = current_frame_includes_all_hostiles;
         let has_memory = uses_memory && !self.hostile_last_seen.is_empty();
-        let visible = self.battlefront_visibility(g, pid);
         let in_scope_slow = |owner: usize| {
             owner < g.players.len()
                 && g.is_at_war(pid, owner)
@@ -538,132 +649,174 @@ impl AdvancedAi {
         let tables = g.movement_tables();
         let can_use_geometric_base =
             g.map.sphere().is_none() && g.map.topology != crate::world::Topology::Mobius;
-        let mut add_raider = |kind: &crate::name::Name,
-                              owner: usize,
-                              unit_id: Option<u32>,
-                              from: Pos,
-                              pad: i32,
-                              seen_now: bool| {
-            let dist = flat_dist.dist(g, from, around);
-            if dist > radius + pad {
-                return;
-            }
-            let spec = &g.rules.units[kind];
-            let domain = spec.domain.as_deref();
-            // A recon unit is an engine-managed scout for the BARBARIAN seat;
-            // a major's or a Free City's Scout captures a civilian like
-            // anything else. The owner qualification keeps the native
-            // barbarian-scout exemption while the live/current-hostile frame
-            // can still price a major or Free City Scout.
-            let engine_managed_scout = spec.promotion_class == "recon"
-                && !self.live_barbarian_scouts_capture
-                && (!current_frame_includes_all_hostiles || g.players[owner].is_barbarian);
-            if spec.class != "military" || domain == Some("air") || engine_managed_scout {
-                return;
-            }
-            let movement = unit_id
-                .map(|uid| g.unit_max_moves(uid))
-                .unwrap_or(spec.moves);
-            let farthest = (movement * REACH_SCAN_MOVE_MULTIPLE).ceil() as i32 + 1;
-            if dist > farthest.max(1) + 1 + pad {
-                return;
-            }
-            let is_live_scout =
-                spec.promotion_class == "recon" && self.live_barbarian_scouts_capture;
-            let sea = domain == Some("sea");
-            let can_use_geometric =
-                can_use_geometric_base && g.map.get(from).is_some_and(|tile| tile.pos == from);
-            let floor_radius = if civilian_capture_floor && is_live_scout {
-                // `threat_reach` is the exact movement flood and remains the
-                // source of truth for every native/evaluator unit. On the
-                // live seat, however, the host's conservative scout guard
-                // intentionally ignores terrain/path answers when the
-                // destination contains a civilian. Union only its measured
-                // two-hex land floor so the native route and host refusal
-                // cannot disagree on the first leg.
-                Some(LIVE_SCOUT_CAPTURE_RADIUS)
-            } else if civilian_capture_floor
-                && self.live_settler_capture_lessons
-                && !sea
-                && spec.moves > 0.0
-            {
-                // The host bridge has one deliberately conservative fallback
-                // that the native movement flood cannot reproduce: when
-                // `GetMoveToPathEx` cannot answer for a civilian-occupied
-                // destination, it treats every land tile within the unit's
-                // static `BaseMoves` radius as reachable. Union the same
-                // geometric land floor for the live bridge only.
-                Some(spec.moves.ceil() as i32)
-            } else {
-                None
-            };
-            let (reach, land_floor_radius) = if seen_now {
-                let base_arc: Arc<[Pos]> = unit_id
-                    .map(|uid| g.threat_reach_arc(uid))
-                    .unwrap_or_else(|| Arc::from([]));
-                let (reach_arc, lazy_floor) = if let Some(radius) = floor_radius {
-                    if can_use_geometric {
-                        (base_arc, Some(radius))
+        let mut memo_guard = None;
+        let mut visible_cache: Option<Arc<crate::world::TileBits>> = None;
+        with_raider_unit_meta(&g.rules, |unit_meta| {
+            let mut add_raider = |kind: &crate::name::Name,
+                                  owner: usize,
+                                  unit_id: Option<u32>,
+                                  from: Pos,
+                                  pad: i32,
+                                  seen_now: bool| {
+                let limit = radius + pad;
+                if can_use_geometric_base && (from.1 - around.1).abs() > limit {
+                    return;
+                }
+                let dist = flat_dist.dist(g, from, around);
+                if dist > limit {
+                    return;
+                }
+                let meta = unit_meta.get(&g.rules, *kind);
+                let is_recon = (meta.flags & RAIDER_U_RECON) != 0;
+                // A recon unit is an engine-managed scout for the BARBARIAN seat;
+                // a major's or a Free City's Scout captures a civilian like
+                // anything else. The owner qualification keeps the native
+                // barbarian-scout exemption while the live/current-hostile frame
+                // can still price a major or Free City Scout.
+                let engine_managed_scout = is_recon
+                    && !self.live_barbarian_scouts_capture
+                    && (!current_frame_includes_all_hostiles || g.players[owner].is_barbarian);
+                if (meta.flags & RAIDER_U_MILITARY) == 0
+                    || (meta.flags & RAIDER_U_AIR) != 0
+                    || engine_managed_scout
+                {
+                    return;
+                }
+                if memo_guard.is_none() && unit_id.is_some() {
+                    memo_guard = Some(g.query_memo());
+                }
+                let movement = unit_id
+                    .map(|uid| g.unit_max_moves(uid))
+                    .unwrap_or(meta.moves);
+                let farthest = (movement * REACH_SCAN_MOVE_MULTIPLE).ceil() as i32 + 1;
+                if dist > farthest.max(1) + 1 + pad {
+                    return;
+                }
+                let is_live_scout = is_recon && self.live_barbarian_scouts_capture;
+                let sea = (meta.flags & RAIDER_U_SEA) != 0;
+                let can_use_geometric =
+                    can_use_geometric_base && g.map.get(from).is_some_and(|tile| tile.pos == from);
+                let floor_radius = if civilian_capture_floor && is_live_scout {
+                    // `threat_reach` is the exact movement flood and remains the
+                    // source of truth for every native/evaluator unit. On the
+                    // live seat, however, the host's conservative scout guard
+                    // intentionally ignores terrain/path answers when the
+                    // destination contains a civilian. Union only its measured
+                    // two-hex land floor so the native route and host refusal
+                    // cannot disagree on the first leg.
+                    Some(LIVE_SCOUT_CAPTURE_RADIUS)
+                } else if civilian_capture_floor
+                    && self.live_settler_capture_lessons
+                    && !sea
+                    && meta.moves > 0.0
+                {
+                    // The host bridge has one deliberately conservative fallback
+                    // that the native movement flood cannot reproduce: when
+                    // `GetMoveToPathEx` cannot answer for a civilian-occupied
+                    // destination, it treats every land tile within the unit's
+                    // static `BaseMoves` radius as reachable. Union the same
+                    // geometric land floor for the live bridge only.
+                    Some(meta.moves.ceil() as i32)
+                } else {
+                    None
+                };
+                let (reach, land_floor_radius) = if seen_now {
+                    let base_arc: Arc<[Pos]> = unit_id
+                        .map(|uid| g.threat_reach_arc(uid))
+                        .unwrap_or_else(|| Arc::from([]));
+                    let (reach_arc, lazy_floor) = if let Some(radius) = floor_radius {
+                        if can_use_geometric {
+                            (base_arc, Some(radius))
+                        } else {
+                            let mut tiles = base_arc.to_vec();
+                            tiles.extend(g.wdisk(from, radius).into_iter().filter(|pos| {
+                                g.map.get(*pos).is_some_and(|tile| !tables.is_water(tile))
+                            }));
+                            if tiles.len() > 16 {
+                                tiles.sort_unstable();
+                                tiles.dedup();
+                            }
+                            (Arc::from(tiles), None)
+                        }
                     } else {
-                        let mut tiles = base_arc.to_vec();
-                        tiles.extend(g.wdisk(from, radius).into_iter().filter(|pos| {
-                            g.map.get(*pos).is_some_and(|tile| !tables.is_water(tile))
-                        }));
+                        (base_arc, None)
+                    };
+                    (RaiderReach::Exact(reach_arc), lazy_floor)
+                } else {
+                    // The projection. `threat_reach` is unavailable by
+                    // construction — it starts from the unit's true current
+                    // position, not where the seat last saw it — so this is the
+                    // geometric envelope from the remembered tile, grown by one
+                    // turn of allowance for every turn since.
+                    let projected = (meta.moves.ceil() as i32 + pad).max(1);
+                    if can_use_geometric {
+                        (RaiderReach::Projected { radius: projected }, floor_radius)
+                    } else {
+                        let mut tiles: Vec<Pos> = g
+                            .wdisk(from, projected)
+                            .into_iter()
+                            .filter(|pos| {
+                                g.map
+                                    .get(*pos)
+                                    .is_some_and(|tile| tables.is_water(tile) == sea)
+                            })
+                            .collect();
+                        if let Some(radius) = floor_radius {
+                            tiles.extend(g.wdisk(from, radius).into_iter().filter(|pos| {
+                                g.map.get(*pos).is_some_and(|tile| !tables.is_water(tile))
+                            }));
+                        }
                         if tiles.len() > 16 {
                             tiles.sort_unstable();
                             tiles.dedup();
                         }
-                        (Arc::from(tiles), None)
+                        (RaiderReach::Exact(Arc::from(tiles)), None)
                     }
-                } else {
-                    (base_arc, None)
                 };
-                (RaiderReach::Exact(reach_arc), lazy_floor)
-            } else {
-                // The projection. `threat_reach` is unavailable by
-                // construction — it starts from the unit's true current
-                // position, not where the seat last saw it — so this is the
-                // geometric envelope from the remembered tile, grown by one
-                // turn of allowance for every turn since.
-                let projected = (spec.moves.ceil() as i32 + pad).max(1);
-                if can_use_geometric {
-                    (RaiderReach::Projected { radius: projected }, floor_radius)
-                } else {
-                    let mut tiles: Vec<Pos> = g
-                        .wdisk(from, projected)
-                        .into_iter()
-                        .filter(|pos| {
-                            g.map
-                                .get(*pos)
-                                .is_some_and(|tile| tables.is_water(tile) == sea)
-                        })
-                        .collect();
-                    if let Some(radius) = floor_radius {
-                        tiles.extend(g.wdisk(from, radius).into_iter().filter(|pos| {
-                            g.map.get(*pos).is_some_and(|tile| !tables.is_water(tile))
-                        }));
-                    }
-                    if tiles.len() > 16 {
-                        tiles.sort_unstable();
-                        tiles.dedup();
-                    }
-                    (RaiderReach::Exact(Arc::from(tiles)), None)
-                }
+                raiders.push(Raider {
+                    pos: from,
+                    sea,
+                    reach,
+                    land_floor_radius,
+                });
             };
-            raiders.push(Raider {
-                pos: from,
-                sea,
-                reach,
-                land_floor_radius,
-            });
-        };
 
-        let host_facts_empty = g.host_unit_facts.is_empty();
-        let mut current_keys = crate::fast_map::FastSet::default();
-        for unit in g.units.values() {
-            let scoped = in_scope(unit.owner);
-            if !scoped {
-                if !has_memory || !self.hostile_memory_3 {
+            let host_facts_empty = g.host_unit_facts.is_empty();
+            let mut current_keys = crate::fast_map::FastSet::default();
+            for unit in g.units.values() {
+                let scoped = in_scope(unit.owner);
+                if !scoped {
+                    if !has_memory || !self.hostile_memory_3 {
+                        continue;
+                    }
+                    let key = if host_facts_empty {
+                        unit.id as i64
+                    } else {
+                        super::hostile_memory_key(g, unit)
+                    };
+                    if !self.hostile_last_seen.contains_key(&key) {
+                        continue;
+                    }
+                    let visible =
+                        visible_cache.get_or_insert_with(|| self.battlefront_visibility(g, pid));
+                    if g.sees(visible, unit.pos) && g.unit_visible_to(unit.id, pid) {
+                        current_keys.insert(key);
+                    }
+                    continue;
+                }
+                if !has_memory {
+                    if can_use_geometric_base && (unit.pos.1 - around.1).abs() > radius {
+                        continue;
+                    }
+                    if flat_dist.dist(g, unit.pos, around) > radius {
+                        continue;
+                    }
+                    let visible =
+                        visible_cache.get_or_insert_with(|| self.battlefront_visibility(g, pid));
+                    if !(g.sees(visible, unit.pos) && g.unit_visible_to(unit.id, pid)) {
+                        continue;
+                    }
+                    add_raider(&unit.kind, unit.owner, Some(unit.id), unit.pos, 0, true);
                     continue;
                 }
                 let key = if host_facts_empty {
@@ -671,86 +824,70 @@ impl AdvancedAi {
                 } else {
                     super::hostile_memory_key(g, unit)
                 };
-                if !self.hostile_last_seen.contains_key(&key) {
+                let remembered_record = self.hostile_last_seen.get(&key);
+                if remembered_record.is_none()
+                    && ((can_use_geometric_base && (unit.pos.1 - around.1).abs() > radius)
+                        || flat_dist.dist(g, unit.pos, around) > radius)
+                {
                     continue;
                 }
-                if g.sees(&visible, unit.pos) && g.unit_visible_to(unit.id, pid) {
+                let visible =
+                    visible_cache.get_or_insert_with(|| self.battlefront_visibility(g, pid));
+                let seen_now = g.sees(visible, unit.pos) && g.unit_visible_to(unit.id, pid);
+                // V3 gives the native hidden roster the same treatment as the
+                // live visible-only export: unseen units are represented solely
+                // by their records in the second pass. Their current owner,
+                // kind and movement bonuses are not observations.
+                if self.hostile_memory_3 && !seen_now {
+                    continue;
+                }
+                let (from, pad) = if seen_now {
+                    if remembered_record.is_some() {
+                        current_keys.insert(key);
+                    }
+                    (unit.pos, 0)
+                } else {
+                    let Some(record) = remembered_record else {
+                        continue;
+                    };
                     current_keys.insert(key);
-                }
-                continue;
-            }
-            if !has_memory {
-                if flat_dist.dist(g, unit.pos, around) > radius {
-                    continue;
-                }
-                if !(g.sees(&visible, unit.pos) && g.unit_visible_to(unit.id, pid)) {
-                    continue;
-                }
-                add_raider(&unit.kind, unit.owner, Some(unit.id), unit.pos, 0, true);
-                continue;
-            }
-            let key = if host_facts_empty {
-                unit.id as i64
-            } else {
-                super::hostile_memory_key(g, unit)
-            };
-            let remembered_record = self.hostile_last_seen.get(&key);
-            if remembered_record.is_none() && flat_dist.dist(g, unit.pos, around) > radius {
-                continue;
-            }
-            let seen_now = g.sees(&visible, unit.pos) && g.unit_visible_to(unit.id, pid);
-            // V3 gives the native hidden roster the same treatment as the
-            // live visible-only export: unseen units are represented solely
-            // by their records in the second pass. Their current owner,
-            // kind and movement bonuses are not observations.
-            if self.hostile_memory_3 && !seen_now {
-                continue;
-            }
-            let (from, pad) = if seen_now {
-                if remembered_record.is_some() {
-                    current_keys.insert(key);
-                }
-                (unit.pos, 0)
-            } else {
-                let Some(record) = remembered_record else {
-                    continue;
+                    let elapsed = g.turn.saturating_sub(record.when);
+                    if elapsed > HOSTILE_MEMORY_TURNS {
+                        continue;
+                    }
+                    (record.pos, elapsed as i32)
                 };
-                current_keys.insert(key);
-                let elapsed = g.turn.saturating_sub(record.when);
-                if elapsed > HOSTILE_MEMORY_TURNS {
-                    continue;
-                }
-                (record.pos, elapsed as i32)
-            };
-            add_raider(&unit.kind, unit.owner, Some(unit.id), from, pad, seen_now);
-        }
-
-        // `LiveMirror::new` rebuilds the foreign roster from the visible-only
-        // `hostiles[]` export, so a unit that walked into fog is absent from
-        // `g.units` rather than present with a hidden position. Feed those
-        // remembered records directly into the same projected envelope. The
-        // stable Civ 6 key prevents a currently visible unit from being counted
-        // twice; it also prevents a fresh-board CIVVIS id from being mistaken
-        // for a different hostile.
-        if has_memory {
-            for (key, record) in &self.hostile_last_seen {
-                if current_keys.contains(key) || !in_scope(record.owner) {
-                    continue;
-                }
-                let elapsed = g.turn.saturating_sub(record.when);
-                if elapsed > HOSTILE_MEMORY_TURNS {
-                    continue;
-                }
-                add_raider(
-                    &record.kind,
-                    record.owner,
-                    None,
-                    record.pos,
-                    elapsed as i32,
-                    false,
-                );
+                add_raider(&unit.kind, unit.owner, Some(unit.id), from, pad, seen_now);
             }
-        }
+
+            // `LiveMirror::new` rebuilds the foreign roster from the visible-only
+            // `hostiles[]` export, so a unit that walked into fog is absent from
+            // `g.units` rather than present with a hidden position. Feed those
+            // remembered records directly into the same projected envelope. The
+            // stable Civ 6 key prevents a currently visible unit from being counted
+            // twice; it also prevents a fresh-board CIVVIS id from being mistaken
+            // for a different hostile.
+            if has_memory {
+                for (key, record) in &self.hostile_last_seen {
+                    if current_keys.contains(key) || !in_scope(record.owner) {
+                        continue;
+                    }
+                    let elapsed = g.turn.saturating_sub(record.when);
+                    if elapsed > HOSTILE_MEMORY_TURNS {
+                        continue;
+                    }
+                    add_raider(
+                        &record.kind,
+                        record.owner,
+                        None,
+                        record.pos,
+                        elapsed as i32,
+                        false,
+                    );
+                }
+            }
+        });
+        drop(memo_guard);
         BarbarianReach { raiders }
     }
 
