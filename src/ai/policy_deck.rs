@@ -521,6 +521,9 @@ pub(super) struct ReadingParts {
     cities: Vec<CityReading>,
     city_sum: f64,
     shared_reads: PolicyReadSet,
+    has_shared_memo: bool,
+    shared_memo: crate::game::PolicyMemoShared,
+    reusable_memo: std::cell::RefCell<crate::game::PolicyMemoReusable>,
     empire: EmpireTerms,
     strength_reads: PolicyReadSet,
     influence_reads: PolicyReadSet,
@@ -528,25 +531,218 @@ pub(super) struct ReadingParts {
     income_reads: PolicyReadSet,
 }
 
-// Keep the running total at two points. Urban Planning can change production
-// without changing a single worked tile. A bonus toward the queued unit may
-// change only the price of the finished yields. A card can also change the
-// governor's choices (e.g. via housing), so trace the actual dependencies.
+// Keep the running total at three points: before districts/buildings (worked
+// tiles & citizen plan), before palace (districts, buildings, wonders, works,
+// pop), and full yields before pricing. Building-yield cards (Rationalism,
+// Free Market, Grand Opera, Simultaneum) skip the citizen plan (`FromDistricts`);
+// flat/multiplier cards skip straight to `FromPalace`; production-toward-item
+// cards re-run `PriceOnly`.
 struct CityReading {
     cid: u32,
     base: Option<(crate::rules::Yields, PolicyReadSet)>,
+    after_districts: Option<(crate::rules::Yields, PolicyReadSet)>,
     yields: crate::rules::Yields,
     yield_reads: PolicyReadSet,
     terms: (f64, Option<f64>),
     price_reads: PolicyReadSet,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum CityStage {
     Unchanged,
     PriceOnly,
     FromPalace,
+    FromDistricts,
     Full,
+}
+
+/// Dense bitmask index over all distinct policy effect keys present across the
+/// candidate cards of one review. Lets `policy_card_score_by_parts_compiled`
+/// check inertness with a single bitwise AND instead of repeated
+/// `BTreeSet<String>` string comparisons.
+struct CandidateEffectIndex {
+    bit_by_id: crate::fast_map::FastMap<u32, u32>,
+    overflow_ids: Vec<u32>,
+}
+
+struct CompiledCandidate {
+    card: Name,
+    unknown: bool,
+    mask: u128,
+    overflow: Vec<u32>,
+}
+
+struct CompiledReadSet {
+    opaque: bool,
+    mask: u128,
+    overflow: Vec<u32>,
+    cards: Vec<Name>,
+}
+
+struct CompiledCityReads {
+    base: Option<CompiledReadSet>,
+    after_districts: Option<CompiledReadSet>,
+    yield_reads: CompiledReadSet,
+    price_reads: CompiledReadSet,
+}
+
+struct CompiledReadingParts {
+    shared_reads: CompiledReadSet,
+    strength_reads: CompiledReadSet,
+    influence_reads: CompiledReadSet,
+    maintenance_reads: CompiledReadSet,
+    income_reads: CompiledReadSet,
+    cities: Vec<CompiledCityReads>,
+}
+
+impl CandidateEffectIndex {
+    fn build(
+        rules: &crate::rules::Rules,
+        candidates: &[(usize, String, Name)],
+    ) -> (Self, Vec<CompiledCandidate>) {
+        let mut bit_by_id: crate::fast_map::FastMap<u32, u32> = Default::default();
+        let mut overflow_ids: Vec<u32> = Vec::new();
+        let mut compiled = Vec::with_capacity(candidates.len());
+        for &(_, _, card) in candidates {
+            let Some(spec) = rules.policies.get_interned(card) else {
+                compiled.push(CompiledCandidate {
+                    card,
+                    unknown: true,
+                    mask: 0,
+                    overflow: Vec::new(),
+                });
+                continue;
+            };
+            let mut mask = 0u128;
+            let mut overflow = Vec::new();
+            for (key, _) in spec.effects.iter_named() {
+                let id = key.id();
+                if let Some(&bit) = bit_by_id.get(&id) {
+                    mask |= 1u128 << bit;
+                } else if bit_by_id.len() < 128 {
+                    let bit = bit_by_id.len() as u32;
+                    bit_by_id.insert(id, bit);
+                    mask |= 1u128 << bit;
+                } else {
+                    if !overflow_ids.contains(&id) {
+                        overflow_ids.push(id);
+                    }
+                    if !overflow.contains(&id) {
+                        overflow.push(id);
+                    }
+                }
+            }
+            compiled.push(CompiledCandidate {
+                card,
+                unknown: false,
+                mask,
+                overflow,
+            });
+        }
+        (
+            Self {
+                bit_by_id,
+                overflow_ids,
+            },
+            compiled,
+        )
+    }
+
+    fn compile(&self, reads: &PolicyReadSet) -> CompiledReadSet {
+        if reads.is_opaque() {
+            return CompiledReadSet {
+                opaque: true,
+                mask: 0,
+                overflow: Vec::new(),
+                cards: Vec::new(),
+            };
+        }
+        let mut mask = 0u128;
+        let mut overflow = Vec::new();
+        for effect in reads.effects() {
+            let id = Name::new(effect).id();
+            if let Some(&bit) = self.bit_by_id.get(&id) {
+                mask |= 1u128 << bit;
+            } else if !self.overflow_ids.is_empty() && self.overflow_ids.contains(&id) {
+                overflow.push(id);
+            }
+        }
+        let cards = if reads.cards().is_empty() {
+            Vec::new()
+        } else {
+            reads.cards().iter().copied().collect()
+        };
+        CompiledReadSet {
+            opaque: false,
+            mask,
+            overflow,
+            cards,
+        }
+    }
+}
+
+impl CompiledReadSet {
+    #[inline]
+    fn is_inert(&self, cand: &CompiledCandidate) -> bool {
+        if self.opaque || cand.unknown || (self.mask & cand.mask) != 0 {
+            return false;
+        }
+        if !self.cards.is_empty() && self.cards.contains(&cand.card) {
+            return false;
+        }
+        if !self.overflow.is_empty() && !cand.overflow.is_empty() {
+            return !cand.overflow.iter().any(|id| self.overflow.contains(id));
+        }
+        true
+    }
+}
+
+impl CompiledCityReads {
+    #[inline]
+    fn stage_for(&self, cand: &CompiledCandidate) -> CityStage {
+        if let Some(base) = &self.base {
+            if !base.is_inert(cand) {
+                return CityStage::Full;
+            }
+            if let Some(after_districts) = &self.after_districts {
+                if !after_districts.is_inert(cand) {
+                    return CityStage::FromDistricts;
+                }
+            }
+            if !self.yield_reads.is_inert(cand) {
+                return CityStage::FromPalace;
+            }
+        } else if !self.yield_reads.is_inert(cand) {
+            return CityStage::Full;
+        }
+        if self.price_reads.is_inert(cand) {
+            CityStage::Unchanged
+        } else {
+            CityStage::PriceOnly
+        }
+    }
+}
+
+impl CompiledReadingParts {
+    fn build(parts: &ReadingParts, index: &CandidateEffectIndex) -> Self {
+        Self {
+            shared_reads: index.compile(&parts.shared_reads),
+            strength_reads: index.compile(&parts.strength_reads),
+            influence_reads: index.compile(&parts.influence_reads),
+            maintenance_reads: index.compile(&parts.maintenance_reads),
+            income_reads: index.compile(&parts.income_reads),
+            cities: parts
+                .cities
+                .iter()
+                .map(|city| CompiledCityReads {
+                    base: city.base.as_ref().map(|(_, r)| index.compile(r)),
+                    after_districts: city.after_districts.as_ref().map(|(_, r)| index.compile(r)),
+                    yield_reads: index.compile(&city.yield_reads),
+                    price_reads: index.compile(&city.price_reads),
+                })
+                .collect(),
+        }
+    }
 }
 
 impl CityReading {
@@ -554,13 +750,25 @@ impl CityReading {
         let _memo = g.query_memo();
         // A memo hit can hide a read made in an earlier stage. Always check
         // the stages in order and redo everything from the first hit onward.
-        let base = (!g.is_arena()).then(|| {
-            let trace = g.trace_policy_reads(pid);
-            (g.city_yields_before_palace(cid, None), trace.finish())
-        });
+        let (base, after_districts) = if !g.is_arena() {
+            let before_districts = {
+                let trace = g.trace_policy_reads(pid);
+                (g.city_yields_before_districts(cid, None), trace.finish())
+            };
+            let before_palace = {
+                let trace = g.trace_policy_reads(pid);
+                (
+                    g.city_yields_from_districts_to_palace(cid, before_districts.0),
+                    trace.finish(),
+                )
+            };
+            (Some(before_districts), Some(before_palace))
+        } else {
+            (None, None)
+        };
         let (yields, yield_reads) = {
             let trace = g.trace_policy_reads(pid);
-            let yields = match &base {
+            let yields = match &after_districts {
                 Some((sum, _)) => g.city_yields_from_palace(cid, *sum, true),
                 None => g.city_yields(cid),
             };
@@ -571,6 +779,7 @@ impl CityReading {
         Self {
             cid,
             base,
+            after_districts,
             yields,
             yield_reads,
             terms,
@@ -578,10 +787,16 @@ impl CityReading {
         }
     }
 
+    #[cfg(test)]
     fn stage_for(&self, g: &Game, card: Name) -> CityStage {
         if let Some((_, reads)) = &self.base {
             if !reads.card_is_inert(&g.rules, card) {
                 return CityStage::Full;
+            }
+            if let Some((_, reads)) = &self.after_districts {
+                if !reads.card_is_inert(&g.rules, card) {
+                    return CityStage::FromDistricts;
+                }
             }
             if !self.yield_reads.card_is_inert(&g.rules, card) {
                 return CityStage::FromPalace;
@@ -612,8 +827,19 @@ impl CityReading {
             CityStage::Unchanged => self.terms,
             CityStage::PriceOnly => price_city(g, pid, w, self.cid, self.yields),
             CityStage::FromPalace => {
-                let (base, _) = self.base.as_ref().expect("FromPalace requires base");
-                let y = g.city_yields_from_palace(self.cid, *base, true);
+                let (before_palace, _) = self
+                    .after_districts
+                    .as_ref()
+                    .expect("FromPalace requires after_districts");
+                let y = g.city_yields_from_palace(self.cid, *before_palace, true);
+                price_city(g, pid, w, self.cid, y)
+            }
+            CityStage::FromDistricts => {
+                let (before_districts, _) =
+                    self.base.as_ref().expect("FromDistricts requires base");
+                let before_palace =
+                    g.city_yields_from_districts_to_palace(self.cid, *before_districts);
+                let y = g.city_yields_from_palace(self.cid, before_palace, true);
                 price_city(g, pid, w, self.cid, y)
             }
             CityStage::Full => city_reading(g, pid, w, self.cid),
@@ -729,6 +955,9 @@ impl ReadingParts {
         let (
             cities,
             shared_reads,
+            has_shared_memo,
+            shared_memo,
+            reusable_memo,
             empire,
             strength_reads,
             influence_reads,
@@ -736,7 +965,7 @@ impl ReadingParts {
             income_reads,
         ) = if !probe.is_arena() && city_ids.len() > 1 {
             let _memo = probe.query_memo();
-            let shared_reads = {
+            let (shared_reads, shared_memo) = {
                 let trace = probe.trace_policy_reads(pid);
                 // Pre-warm empire-shared memo entries (`lux_alloc`, `lux_names`,
                 // `regional_slots`, `national_parks`, `powered`, and any per-city
@@ -750,7 +979,7 @@ impl ReadingParts {
                         let _ = probe.city_is_powered(city);
                     }
                 }
-                trace.finish()
+                (trace.finish(), probe.snapshot_policy_memo_shared())
             };
             let cities = city_ids
                 .into_iter()
@@ -758,9 +987,13 @@ impl ReadingParts {
                 .collect::<Vec<_>>();
             let (empire, strength_reads, influence_reads, maintenance_reads, income_reads) =
                 empire_terms_traced(probe, pid, w, net_maintenance, player_income);
+            let reusable_memo = probe.take_policy_memo_reusable();
             (
                 cities,
                 shared_reads,
+                true,
+                shared_memo,
+                reusable_memo,
                 empire,
                 strength_reads,
                 influence_reads,
@@ -779,6 +1012,9 @@ impl ReadingParts {
             (
                 cities,
                 PolicyReadSet::default(),
+                false,
+                crate::game::PolicyMemoShared::default(),
+                crate::game::PolicyMemoReusable::default(),
                 empire,
                 strength_reads,
                 influence_reads,
@@ -798,6 +1034,9 @@ impl ReadingParts {
             cities,
             city_sum,
             shared_reads,
+            has_shared_memo,
+            shared_memo,
+            reusable_memo: std::cell::RefCell::new(reusable_memo),
             empire,
             strength_reads,
             influence_reads,
@@ -830,6 +1069,12 @@ impl ReadingParts {
         stages: &[CityStage],
     ) -> f64 {
         let _memo = needs_memo.then(|| g.query_memo());
+        let outermost = _memo.as_ref().is_some_and(|memo| memo.is_outermost());
+        let mut reusable = self.reusable_memo.borrow_mut();
+        let _reusable_guard = g.attach_policy_memo_reusable(&mut reusable, outermost);
+        if outermost && shared_inert && self.has_shared_memo {
+            g.seed_policy_memo_shared(&self.shared_memo);
+        }
 
         let value = if !any_city_affected {
             self.city_sum
@@ -902,6 +1147,7 @@ pub(super) fn policy_card_score_by_parts(
     )
 }
 
+#[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 fn policy_card_score_by_parts_buf(
     g: &mut Game,
@@ -914,7 +1160,7 @@ fn policy_card_score_by_parts_buf(
     player_income: bool,
     stages: &mut Vec<CityStage>,
 ) -> (f64, usize, String, Name) {
-    let (priority, slot, card) = candidate;
+    let (_, _, card) = candidate;
     let shared_inert = parts.shared_reads.card_is_inert(&g.rules, *card);
     let strength_affected = !parts.strength_reads.card_is_inert(&g.rules, *card);
     let influence_affected = !parts.influence_reads.card_is_inert(&g.rules, *card);
@@ -939,6 +1185,101 @@ fn policy_card_score_by_parts_buf(
         }
     }
 
+    score_classified_candidate(
+        g,
+        pid,
+        w,
+        candidate,
+        parts,
+        current_reading,
+        shared_inert,
+        any_city_affected,
+        needs_memo,
+        strength_affected,
+        influence_affected,
+        maintenance_affected,
+        income_affected,
+        stages,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn policy_card_score_by_parts_compiled(
+    g: &mut Game,
+    pid: usize,
+    w: &Weights,
+    candidate: &(usize, String, Name),
+    compiled_candidate: &CompiledCandidate,
+    parts: &ReadingParts,
+    compiled_parts: &CompiledReadingParts,
+    current_reading: f64,
+    net_maintenance: bool,
+    player_income: bool,
+    stages: &mut Vec<CityStage>,
+) -> (f64, usize, String, Name) {
+    let shared_inert = compiled_parts.shared_reads.is_inert(compiled_candidate);
+    let strength_affected = !compiled_parts.strength_reads.is_inert(compiled_candidate);
+    let influence_affected = !compiled_parts.influence_reads.is_inert(compiled_candidate);
+    let maintenance_affected = net_maintenance
+        && !compiled_parts
+            .maintenance_reads
+            .is_inert(compiled_candidate);
+    let income_affected =
+        player_income && !compiled_parts.income_reads.is_inert(compiled_candidate);
+
+    let mut any_city_affected = !shared_inert;
+    let mut needs_memo =
+        !shared_inert || strength_affected || maintenance_affected || income_affected;
+    stages.clear();
+    if shared_inert {
+        for city in &compiled_parts.cities {
+            let stage = city.stage_for(compiled_candidate);
+            if stage != CityStage::Unchanged {
+                any_city_affected = true;
+                if stage != CityStage::PriceOnly || w.pol_growth != 0.0 {
+                    needs_memo = true;
+                }
+            }
+            stages.push(stage);
+        }
+    }
+
+    score_classified_candidate(
+        g,
+        pid,
+        w,
+        candidate,
+        parts,
+        current_reading,
+        shared_inert,
+        any_city_affected,
+        needs_memo,
+        strength_affected,
+        influence_affected,
+        maintenance_affected,
+        income_affected,
+        stages,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn score_classified_candidate(
+    g: &mut Game,
+    pid: usize,
+    w: &Weights,
+    candidate: &(usize, String, Name),
+    parts: &ReadingParts,
+    current_reading: f64,
+    shared_inert: bool,
+    any_city_affected: bool,
+    needs_memo: bool,
+    strength_affected: bool,
+    influence_affected: bool,
+    maintenance_affected: bool,
+    income_affected: bool,
+    stages: &[CityStage],
+) -> (f64, usize, String, Name) {
+    let (priority, slot, card) = candidate;
     let incumbent = g.players[pid].policies.contains(card);
     let (without, with) = if !any_city_affected
         && !strength_affected
@@ -948,42 +1289,38 @@ fn policy_card_score_by_parts_buf(
     {
         (current_reading, current_reading)
     } else if incumbent {
-        g.players[pid].policies.remove(card);
-        g.board_written();
-        let without = parts.reading_with_classified(
-            g,
-            pid,
-            w,
-            shared_inert,
-            any_city_affected,
-            needs_memo,
-            strength_affected,
-            influence_affected,
-            maintenance_affected,
-            income_affected,
-            stages,
-        );
-        g.players[pid].policies.insert(*card);
-        g.board_written();
+        let without = g.with_toggled_policy(pid, *card, true, |g| {
+            parts.reading_with_classified(
+                g,
+                pid,
+                w,
+                shared_inert,
+                any_city_affected,
+                needs_memo,
+                strength_affected,
+                influence_affected,
+                maintenance_affected,
+                income_affected,
+                stages,
+            )
+        });
         (without, current_reading)
     } else {
-        g.players[pid].policies.insert(*card);
-        g.board_written();
-        let with = parts.reading_with_classified(
-            g,
-            pid,
-            w,
-            shared_inert,
-            any_city_affected,
-            needs_memo,
-            strength_affected,
-            influence_affected,
-            maintenance_affected,
-            income_affected,
-            stages,
-        );
-        g.players[pid].policies.remove(card);
-        g.board_written();
+        let with = g.with_toggled_policy(pid, *card, false, |g| {
+            parts.reading_with_classified(
+                g,
+                pid,
+                w,
+                shared_inert,
+                any_city_affected,
+                needs_memo,
+                strength_affected,
+                influence_affected,
+                maintenance_affected,
+                income_affected,
+                stages,
+            )
+        });
         (current_reading, with)
     };
     let gain = with - without;
@@ -1158,19 +1495,25 @@ pub(super) fn revise_policy_deck_with_bonus(
             None => g.keeping_yields_across(|g| {
                 let parts = ReadingParts::build(g, pid, w, net_maintenance, player_income);
                 let current_reading = parts.reading(w);
+                let (effect_index, compiled_candidates) =
+                    CandidateEffectIndex::build(&g.rules, &candidates);
+                let compiled_parts = CompiledReadingParts::build(&parts, &effect_index);
                 let mut stages = Vec::with_capacity(parts.cities.len());
                 // Candidate scoring temporarily toggles one card at a time and
                 // restores the deck before returning, so what was kept before
                 // the review still holds once scoring finishes.
                 candidates
                     .iter()
-                    .map(|candidate| {
-                        policy_card_score_by_parts_buf(
+                    .zip(compiled_candidates.iter())
+                    .map(|(candidate, compiled_candidate)| {
+                        policy_card_score_by_parts_compiled(
                             g,
                             pid,
                             w,
                             candidate,
+                            compiled_candidate,
                             &parts,
+                            &compiled_parts,
                             current_reading,
                             net_maintenance,
                             player_income,
@@ -1289,8 +1632,9 @@ mod shared_memo_tests {
             tile.resource = Some(luxury);
         }
         let c1 = game.cities.get_mut(&city_ids[1]).unwrap();
-        c1.pop = 10;
+        c1.pop = 15;
         let c1_pos = c1.pos;
+        c1.districts.insert(crate::name!("campus"), c1_pos);
         c1.districts.insert(crate::name!("spaceport"), c1_pos);
         c1.districts.insert(crate::name!("industrial_zone"), c1_pos);
         c1.districts
@@ -1324,21 +1668,70 @@ mod shared_memo_tests {
         let (current, reads) = reading_with_policy_trace(&game, 0, &weights, true, true);
         let parts = ReadingParts::new(&game, 0, &weights, true, true);
         assert_eq!(parts.reading(&weights).to_bits(), current.to_bits());
-        for card in &cards {
-            let Some(spec) = game.rules.policies.get_interned(*card) else {
-                continue;
-            };
-            let candidate = (0usize, spec.slot.clone(), *card);
+        let candidates: Vec<(usize, String, Name)> = cards
+            .iter()
+            .filter_map(|card| {
+                game.rules
+                    .policies
+                    .get_interned(*card)
+                    .map(|spec| (0usize, spec.slot.clone(), *card))
+            })
+            .collect();
+        let (effect_index, compiled_candidates) =
+            CandidateEffectIndex::build(&game.rules, &candidates);
+        let compiled_parts = CompiledReadingParts::build(&parts, &effect_index);
+        let mut stages = Vec::with_capacity(parts.cities.len());
+        // Verify FromDistricts triggers for building-yield cards on the city with
+        // a Campus + Research Lab (or Theater / Commercial Hub) while matching
+        // whole-sweep bits identically.
+        assert_eq!(
+            parts.cities[1].stage_for(&game, crate::name!("rationalism")),
+            CityStage::FromDistricts
+        );
+        for (candidate, compiled_candidate) in candidates.iter().zip(compiled_candidates.iter()) {
+            let card = candidate.2;
+            assert_eq!(
+                compiled_parts.shared_reads.is_inert(compiled_candidate),
+                parts.shared_reads.card_is_inert(&game.rules, card),
+                "shared_reads compiled mismatch for {}",
+                card.as_str()
+            );
+            for (city, compiled_city) in parts.cities.iter().zip(compiled_parts.cities.iter()) {
+                assert!(
+                    compiled_city.stage_for(compiled_candidate) == city.stage_for(&game, card),
+                    "stage compiled mismatch for {} on city {}",
+                    card.as_str(),
+                    city.cid
+                );
+            }
             let whole = policy_card_score(
-                &mut game, 0, &weights, &candidate, current, &reads, true, true,
+                &mut game, 0, &weights, candidate, current, &reads, true, true,
             );
             let by_parts = policy_card_score_by_parts(
-                &mut game, 0, &weights, &candidate, &parts, current, true, true,
+                &mut game, 0, &weights, candidate, &parts, current, true, true,
+            );
+            let compiled = policy_card_score_by_parts_compiled(
+                &mut game,
+                0,
+                &weights,
+                candidate,
+                compiled_candidate,
+                &parts,
+                &compiled_parts,
+                current,
+                true,
+                true,
+                &mut stages,
             );
             assert_eq!(whole.0.to_bits(), by_parts.0.to_bits(), "{}", card.as_str());
+            assert_eq!(whole.0.to_bits(), compiled.0.to_bits(), "{}", card.as_str());
             assert_eq!(
                 (whole.1, &whole.2, whole.3),
                 (by_parts.1, &by_parts.2, by_parts.3)
+            );
+            assert_eq!(
+                (whole.1, &whole.2, whole.3),
+                (compiled.1, &compiled.2, compiled.3)
             );
         }
     }

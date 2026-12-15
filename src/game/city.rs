@@ -3569,8 +3569,16 @@ impl Game {
         let rival = std::mem::take(&mut *memo.rival_yields.borrow_mut());
         let own = std::mem::take(&mut *memo.own_yields.borrow_mut());
         let (epoch, stamp) = (memo.rival_yields_epoch.get(), memo.own_yields_stamp.get());
+        // Pause persistent yield keeping while `what_if` runs speculative
+        // rearrangements (`board_written` clears them after every card anyway),
+        // so counterfactual reads do not hash `own_settings_stamp` or clone
+        // `CitizenPlan` / luxury-split maps just to discard them immediately.
+        let prev_keeps_rival = memo.keeps_rival_yields.replace(false);
+        let prev_keeps_own = memo.keeps_own_yields.replace(false);
         let result = what_if(self);
         let memo = &self.query_memo;
+        memo.keeps_rival_yields.set(prev_keeps_rival);
+        memo.keeps_own_yields.set(prev_keeps_own);
         *memo.rival_yields.borrow_mut() = rival;
         *memo.own_yields.borrow_mut() = own;
         memo.rival_yields_epoch.set(epoch);
@@ -3925,10 +3933,16 @@ impl Game {
     /// buildings, works and population. This can itself depend on policies.
     /// A policy review records those reads before continuing the sum.
     pub(crate) fn city_yields_before_palace(&self, cid: u32, weights: Option<Yields>) -> Yields {
+        let ys = self.city_yields_before_districts(cid, weights);
+        self.city_yields_from_districts_to_palace(cid, ys)
+    }
+
+    /// First half of [`Self::city_yields_before_palace`]: city center,
+    /// worked-tile & specialist citizen plan, and unemployed citizen Gold.
+    pub(crate) fn city_yields_before_districts(&self, cid: u32, weights: Option<Yields>) -> Yields {
         let city = &self.cities[&cid];
         let player = &self.players[city.owner];
         let is_major = !player.is_minor && !player.is_barbarian;
-        let can_have_cs_bonus = !player.is_minor || !player.alliances.is_empty();
         let mut city_ctx: Option<CityTileYieldContext> = None;
         let mut ys = Yields::default();
         let center_tile = &self.map.tiles[&city.pos];
@@ -3970,6 +3984,17 @@ impl Game {
         // (t97-106) and nothing once new plots were worked (t107) — the only
         // per-citizen Gold in the game, and nothing in the other five ledgers.
         ys.gold += 0.5 * (city.pop as f64 - employed as f64).max(0.0);
+        ys
+    }
+
+    /// Second half of [`Self::city_yields_before_palace`]: districts, Nan
+    /// Madol, buildings, regional effects, wonders, products, Great Works, and
+    /// population Science/Culture, added in exact original order onto `ys`.
+    pub(crate) fn city_yields_from_districts_to_palace(&self, cid: u32, mut ys: Yields) -> Yields {
+        let city = &self.cities[&cid];
+        let player = &self.players[city.owner];
+        let can_have_cs_bonus = !player.is_minor || !player.alliances.is_empty();
+        let names = CityYieldNames::get();
         for (dname, dpos) in &city.districts {
             if self.map.tiles[dpos].pillaged
                 || (city.encampment_pillaged && self.district_is_family(dname, names.encampment))

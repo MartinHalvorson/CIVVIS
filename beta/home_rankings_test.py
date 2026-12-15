@@ -722,10 +722,10 @@ class HomeRankings(unittest.TestCase):
         self.assertEqual(
             [(match[2], match[3]) for match in title.finditer(ours)],
             [
-                ("on", "6P Continents Online (T7, T11)"),
-                ("off", "No Diplo, 6P Continents Online (T7, T11)"),
-                ("religion_off", "No Diplo or Religion, 6P Continents Online (T7, T11)"),
-                ("duel", "2P Pangaea Online, only Domination, Score (T9, T11)"),
+                ("on", "6P Continents Online"),
+                ("off", "No Diplo, 6P Continents Online"),
+                ("religion_off", "No Diplo or Religion, 6P Continents Online"),
+                ("duel", "2P Pangaea Online, only Domination, Score"),
             ],
         )
         for page in (TOURNAMENTS, CHARTS):
@@ -1097,14 +1097,15 @@ class HomeRankings(unittest.TestCase):
         # its own with a category per victory kind, all under its own tag.
         t11 = [spec for spec in specs if spec.get("start") == "civvis-t11-"]
         self.assertEqual([spec for spec in specs if spec.get("categories")], [committed, *t11])
-        # Its games count in the benchmark's tables of win rates beside the
-        # benchmark's own, each in the table of its category (operator
-        # 2026-12-05: "games from this tourney should update the respective
-        # cateorgy for our elo scoring and win rates"), which the tables'
-        # titles on this page say: T7 and T11, and for the duels T9 and T11.
-        self.assertEqual(research_page.rated_specs(specs), [committed, *t11])
+        # All single-seat tournament definitions plus unlisted benchmark series
+        # count in the win-rate tables, matching the ELO Leaderboard's stock
+        # Firaxis cohort, without restricting the titles to (T7, T11).
+        self.assertEqual(
+            research_page.rated_specs(specs),
+            [*[spec for spec in specs if not spec.get("by_player")], *research_page.UNLISTED_SERIES],
+        )
         self.assertIs(t11[0].get("win_rates"), True)
-        self.assertEqual(re.findall(r'id="res-title-rates-\w+">[^<(]+\(([^)]+)\)', TOURNAMENTS), ["T7, T11"] * 3 + ["T9, T11"])
+        self.assertEqual(re.findall(r'id="res-title-rates-\w+">[^<(]+\(([^)]+)\)', TOURNAMENTS), [])
         self.assertEqual([(c.get("prefix"), c["match"], c["victories"]) for c in t11[0]["categories"]], [
             ("civvis-t11-", {"players": 6, "map": "Continents.lua"}, {"diplomatic": True, "religious": True}),
             ("civvis-t11-", {"players": 6, "map": "Continents.lua"}, {"diplomatic": False, "religious": True}),

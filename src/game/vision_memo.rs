@@ -16,6 +16,7 @@
 //! and `pub(crate)` methods are unchanged; the code is otherwise unchanged.
 
 use super::*;
+use crate::game::city_roster::CityVisionStamps;
 use crate::shared_sort::SharedSort;
 
 /// How far beyond its own reach a changed tile still drops a kept ray. A
@@ -58,6 +59,14 @@ impl Game {
     pub(super) fn map_vision_geometry_stamp(&self) -> u64 {
         let grid = &self.map.tiles;
         let (epoch, chain) = (grid.epoch(), grid.write_chain());
+        if let Some(geometry) = self.vision_frames.map_geometry.borrow().as_ref() {
+            if geometry.chain == chain
+                && geometry.epoch == epoch
+                && geometry.tiles.len() == grid.len()
+            {
+                return Self::map_geometry_stamp(geometry);
+            }
+        }
         let mut kept = self.vision_frames.map_geometry.borrow_mut();
         if let Some(geometry) = kept.as_mut() {
             if geometry.chain == chain
@@ -318,6 +327,7 @@ impl Game {
         viewer: usize,
         suzerains: &BTreeMap<usize, Option<usize>>,
         unit_stamps: &[u64],
+        city_stamps: &CityVisionStamps,
     ) -> u64 {
         let mut stamp = unit_stamps
             .get(viewer)
@@ -327,7 +337,6 @@ impl Game {
         // hash every tile of every city it owns, roughly 8.6 M tile hashes
         // over a game.  Borders move rarely, so [`Cities`] folds them once per
         // roster state and this reads the owner's number.
-        let city_stamps = self.cities.vision_stamps();
         stamp = vision_key(&[stamp, city_stamps.owned(viewer)]);
         // A suzerain's city-state ring is a sight source.  Hash only the
         // relationships that actually reveal ground; changes to envoys that
@@ -487,6 +496,10 @@ impl Game {
     /// cannot miss a write the way a counter at only two call sites could.
     pub(super) fn diplomacy_epoch(&self) -> u64 {
         let city_stamps = self.cities.vision_stamps();
+        self.diplomacy_epoch_with_city_stamps(&city_stamps)
+    }
+
+    fn diplomacy_epoch_with_city_stamps(&self, city_stamps: &CityVisionStamps) -> u64 {
         let mut stamp = vision_key(&[
             self.players.epoch_beyond_sight(),
             self.cities.generation(),
@@ -494,10 +507,12 @@ impl Game {
             self.turn as u64,
             self.active_emergencies.len() as u64,
         ]);
-        for emergency in &self.active_emergencies {
-            stamp = vision_key(&[stamp, emergency.ends as u64, emergency.members.len() as u64]);
-            for member in &emergency.members {
-                stamp = vision_key(&[stamp, *member as u64]);
+        if !self.active_emergencies.is_empty() {
+            for emergency in &self.active_emergencies {
+                stamp = vision_key(&[stamp, emergency.ends as u64, emergency.members.len() as u64]);
+                for member in &emergency.members {
+                    stamp = vision_key(&[stamp, *member as u64]);
+                }
             }
         }
         stamp
@@ -509,6 +524,18 @@ impl Game {
     /// input-memo lookup. It is still much cheaper than having each shared
     /// viewer rescan the map while rebuilding its full input signature.
     fn spies_vision_input_stamp(&self) -> u64 {
+        if self.spies.is_empty() {
+            const SEED: u64 = 0x9E37_79B9_7F4A_7C15;
+            const STEP1: u64 = {
+                let h = (SEED ^ 0x6b).wrapping_mul(SEED);
+                h ^ (h >> 29)
+            };
+            const EMPTY_SPIES_STAMP: u64 = {
+                let h = STEP1.wrapping_mul(SEED);
+                h ^ (h >> 29)
+            };
+            return EMPTY_SPIES_STAMP;
+        }
         let mut stamp = vision_key(&[0x6b, self.spies.len() as u64]);
         for (&map_id, spy) in &self.spies {
             stamp = vision_key(&[
@@ -529,7 +556,10 @@ impl Game {
     /// The broad inputs that decide whether one pid's exact final visibility
     /// signature may be reused. A visible non-fogged arena reads none of the
     /// roster, diplomacy, or spy inputs, so leave those at stable sentinels.
-    fn vision_input_memo_key(&self) -> VisionInputMemoKey {
+    fn vision_input_memo_key_with_city_stamps(
+        &self,
+        city_stamps: &mut Option<Arc<CityVisionStamps>>,
+    ) -> VisionInputMemoKey {
         let geometry = self.vision_geometry_stamp();
         if self.is_arena() && !self.tactics.fog {
             return VisionInputMemoKey {
@@ -539,10 +569,11 @@ impl Game {
                 spies: 0,
             };
         }
+        let stamps = city_stamps.get_or_insert_with(|| self.cities.vision_stamps());
         VisionInputMemoKey {
             geometry,
             units: self.units.vision_epoch(),
-            diplomacy: self.diplomacy_epoch(),
+            diplomacy: self.diplomacy_epoch_with_city_stamps(stamps),
             spies: self.spies_vision_input_stamp(),
         }
     }
@@ -586,8 +617,9 @@ impl Game {
         pid: usize,
         read: impl FnOnce(u64, u64) -> R,
     ) -> R {
+        let mut city_stamps = None;
         let key = (pid != MIRRORED_SEAT || self.host_observed.is_empty())
-            .then(|| self.vision_input_memo_key());
+            .then(|| self.vision_input_memo_key_with_city_stamps(&mut city_stamps));
         if let Some(key) = key {
             if let Some(stamp) = self.matching_vision_input_stamp(pid, key) {
                 return read(stamp, key.geometry);
@@ -601,7 +633,11 @@ impl Game {
             }
             return read(stamp, geometry);
         }
-        let diplomacy = key.map_or_else(|| self.diplomacy_epoch(), |k| k.diplomacy);
+        let city_stamps = city_stamps.unwrap_or_else(|| self.cities.vision_stamps());
+        let diplomacy = key.map_or_else(
+            || self.diplomacy_epoch_with_city_stamps(&city_stamps),
+            |k| k.diplomacy,
+        );
         self.with_suzerain_read_memo(|| {
             self.with_suzerain_input_map_at(diplomacy, |suzerains| {
                 self.with_unit_vision_input_stamps(|unit_stamps| {
@@ -610,6 +646,7 @@ impl Game {
                         geometry,
                         suzerains,
                         unit_stamps,
+                        &city_stamps,
                     );
                     if let Some(key) = key {
                         self.store_vision_input_stamp(pid, key, stamp);
@@ -663,6 +700,7 @@ impl Game {
         geometry: u64,
         suzerains: &BTreeMap<usize, Option<usize>>,
         unit_stamps: &[u64],
+        city_stamps: &CityVisionStamps,
     ) -> u64 {
         let stamp = vision_key(&[
             geometry,
@@ -679,7 +717,7 @@ impl Game {
                 stamp = vision_key(&[
                     stamp,
                     viewer as u64,
-                    self.base_vision_input_stamp(viewer, suzerains, unit_stamps),
+                    self.base_vision_input_stamp(viewer, suzerains, unit_stamps, city_stamps),
                 ]);
             }
             stamp

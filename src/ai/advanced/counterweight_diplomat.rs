@@ -33,13 +33,21 @@ use crate::think;
 
 impl AdvancedAi {
     /// Whether the counterweight family answers this seat's lane: the
-    /// Domination lane, and the Diplomacy lane under the gene.
+    /// Domination lane, and the Diplomacy lane under
+    /// `counterweight-defends-the-diplomat`.
     pub(super) fn counterweight_lane(&self, g: &Game) -> bool {
         match self.active_victory_target(g) {
             Some(VictoryTarget::Domination) => true,
             Some(VictoryTarget::Diplomacy) => self.counterweight_defends_the_diplomat,
             _ => false,
         }
+    }
+
+    /// Whether the counterweight family answers `pid`'s lane, also opening
+    /// non-Religion lanes under `religious-veto-defence-2` once a rival
+    /// religion engages our veto (`stake >= 0.5`).
+    pub(super) fn counterweight_lane_for(&self, g: &Game, pid: usize) -> bool {
+        self.counterweight_lane(g) || self.religious_veto_v2_counterweight_lane(g, pid)
     }
 
     /// Whether `faith-war-before-the-flip` answers this seat's lane: the
@@ -62,14 +70,17 @@ impl AdvancedAi {
     }
 
     /// Whether the seat defends as one with no faith of its own: it never
-    /// founded, or (under the gene, on the Diplomacy lane) its faith holds
-    /// none of its cities.
+    /// founded, or (under `counterweight-defends-the-diplomat` on Diplomacy,
+    /// or `religious-veto-defence-2` on any non-Religion lane at stake >= 0.5)
+    /// its faith holds none of its cities.
     pub(super) fn counterweight_faithless(&self, g: &Game, pid: usize) -> bool {
         let Some(own) = g.players[pid].religion.as_deref() else {
             return true;
         };
-        self.counterweight_defends_the_diplomat
-            && self.active_victory_target(g) == Some(VictoryTarget::Diplomacy)
+        let allowed = (self.counterweight_defends_the_diplomat
+            && self.active_victory_target(g) == Some(VictoryTarget::Diplomacy))
+            || self.religious_veto_v2_counterweight_lane(g, pid);
+        allowed
             && !g
                 .player_city_ids(pid)
                 .iter()
@@ -98,10 +109,10 @@ impl AdvancedAi {
         plan: &StrategicPlan,
     ) {
         if !self.counterweight_builds_its_source
-            || !matches!(
+            || !(matches!(
                 self.active_victory_target(g),
                 Some(VictoryTarget::Domination) | Some(VictoryTarget::Diplomacy)
-            )
+            ) || self.religious_veto_v2_builds_counterweight_source(g, pid))
             || !g.victory_conditions.religious
             || !self.counterweight_faithless(g, pid)
         {

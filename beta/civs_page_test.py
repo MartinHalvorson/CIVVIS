@@ -222,6 +222,13 @@ class TheOrderOfThePage(unittest.TestCase):
             turns = [t for lo, hi in listed[:-1] for t in range(lo, hi + 1)]
             self.assertEqual(turns, list(range(1, 251)))
 
+    def test_open_ended_chart_bounds_use_left_side_inequalities(self):
+        # Operator 2026-12-14: use ≤ and ≥ on the left of the number rather
+        # than mixing ≤ with a trailing +.
+        self.assertIn('hi === 250 ? "\\u2265" + lo : lo === 1 ? "\\u2264" + hi', PAGE)
+        self.assertIn('hi === null ? "\\u2265" + lo : String(lo)', PAGE)
+        self.assertIn('hi === null ? "\\u2265" + lo + "%"', PAGE)
+
     def test_the_page_carries_one_empty_slot_and_publishing_fills_it(self):
         self.assertEqual(PAGE.count('<script type="application/json" id="civ-data">null</script>'), 1)
         data = {"civs": None, "build_orders": {"tree": [], "note": "</script><b>"}}

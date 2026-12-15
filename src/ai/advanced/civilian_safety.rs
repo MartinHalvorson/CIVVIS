@@ -478,6 +478,7 @@ impl AdvancedAi {
         civilian_capture_floor: bool,
         war_only: bool,
     ) -> BarbarianReach {
+        let _memo = g.query_memo();
         let mut raiders = Vec::new();
         // Native/evaluator boards preserve their screened barbarian-only
         // answer. The live host has proved that the same capture rule applies
@@ -488,8 +489,9 @@ impl AdvancedAi {
             || self.hostile_memory_3
             || self.live_settler_capture_lessons;
         let uses_memory = current_frame_includes_all_hostiles;
+        let has_memory = uses_memory && !self.hostile_last_seen.is_empty();
         let visible = self.battlefront_visibility(g, pid);
-        let in_scope = |owner: usize| {
+        let in_scope_slow = |owner: usize| {
             owner < g.players.len()
                 && g.is_at_war(pid, owner)
                 && if war_only {
@@ -500,13 +502,34 @@ impl AdvancedAi {
                     Some(owner) == g.barb_pid
                 }
         };
+        let in_scope_mask: Option<u64> = (g.players.len() <= 64).then(|| {
+            let mut mask = 0u64;
+            for owner in 0..g.players.len() {
+                if in_scope_slow(owner) {
+                    mask |= 1u64 << owner;
+                }
+            }
+            mask
+        });
+        let in_scope = |owner: usize| match in_scope_mask {
+            Some(mask) => owner < 64 && (mask & (1u64 << owner)) != 0,
+            None => in_scope_slow(owner),
+        };
+        if in_scope_mask == Some(0) && !has_memory {
+            return BarbarianReach { raiders };
+        }
+        let flat_dist = super::settlement_value::FlatDist::of(&g.map);
+        let tables = g.movement_tables();
+        let can_use_geometric_base =
+            g.map.sphere().is_none() && g.map.topology != crate::world::Topology::Mobius;
         let mut add_raider = |kind: &crate::name::Name,
                               owner: usize,
                               unit_id: Option<u32>,
                               from: Pos,
                               pad: i32,
                               seen_now: bool| {
-            if g.wdist(from, around) > radius + pad {
+            let dist = flat_dist.dist(g, from, around);
+            if dist > radius + pad {
                 return;
             }
             let spec = &g.rules.units[kind];
@@ -526,15 +549,14 @@ impl AdvancedAi {
                 .map(|uid| g.unit_max_moves(uid))
                 .unwrap_or(spec.moves);
             let farthest = (movement * REACH_SCAN_MOVE_MULTIPLE).ceil() as i32 + 1;
-            if g.wdist(from, around) > farthest.max(1) + 1 + pad {
+            if dist > farthest.max(1) + 1 + pad {
                 return;
             }
             let is_live_scout =
                 spec.promotion_class == "recon" && self.live_barbarian_scouts_capture;
             let sea = domain == Some("sea");
-            let can_use_geometric = g.map.sphere().is_none()
-                && g.map.topology != crate::world::Topology::Mobius
-                && g.map.get(from).is_some_and(|tile| tile.pos == from);
+            let can_use_geometric =
+                can_use_geometric_base && g.map.get(from).is_some_and(|tile| tile.pos == from);
             let floor_radius = if civilian_capture_floor && is_live_scout {
                 // `threat_reach` is the exact movement flood and remains the
                 // source of truth for every native/evaluator unit. On the
@@ -566,7 +588,7 @@ impl AdvancedAi {
                         Some(radius)
                     } else {
                         tiles.extend(g.wdisk(from, radius).into_iter().filter(|pos| {
-                            g.map.get(*pos).is_some_and(|tile| !g.rules.is_water(tile))
+                            g.map.get(*pos).is_some_and(|tile| !tables.is_water(tile))
                         }));
                         None
                     }
@@ -594,12 +616,12 @@ impl AdvancedAi {
                         .filter(|pos| {
                             g.map
                                 .get(*pos)
-                                .is_some_and(|tile| g.rules.is_water(tile) == sea)
+                                .is_some_and(|tile| tables.is_water(tile) == sea)
                         })
                         .collect();
                     if let Some(radius) = floor_radius {
                         tiles.extend(g.wdisk(from, radius).into_iter().filter(|pos| {
-                            g.map.get(*pos).is_some_and(|tile| !g.rules.is_water(tile))
+                            g.map.get(*pos).is_some_and(|tile| !tables.is_water(tile))
                         }));
                     }
                     if tiles.len() > 16 {
@@ -617,9 +639,25 @@ impl AdvancedAi {
             });
         };
 
-        let mut current_keys = BTreeSet::new();
+        let host_facts_empty = g.host_unit_facts.is_empty();
+        let mut current_keys = crate::fast_map::FastSet::default();
         for unit in g.units.values() {
-            if !self.hostile_memory_3 && !in_scope(unit.owner) {
+            let scoped = in_scope(unit.owner);
+            if !scoped {
+                if !has_memory || !self.hostile_memory_3 {
+                    continue;
+                }
+                let key = if host_facts_empty {
+                    unit.id as i64
+                } else {
+                    super::hostile_memory_key(g, unit)
+                };
+                if !self.hostile_last_seen.contains_key(&key) {
+                    continue;
+                }
+                if g.sees(&visible, unit.pos) && g.unit_visible_to(unit.id, pid) {
+                    current_keys.insert(key);
+                }
                 continue;
             }
             let seen_now = g.sees(&visible, unit.pos) && g.unit_visible_to(unit.id, pid);
@@ -630,30 +668,31 @@ impl AdvancedAi {
             if self.hostile_memory_3 && !seen_now {
                 continue;
             }
-            if self.hostile_memory_3 {
-                // A visible identity supersedes its old record even when
-                // its current owner is no longer hostile.
-                current_keys.insert(super::hostile_memory_key(g, unit));
-            }
-            if !in_scope(unit.owner) {
-                continue;
-            }
-            let key = super::hostile_memory_key(g, unit);
-            if uses_memory {
-                current_keys.insert(key);
-            }
-            // Off, only a unit in sight this turn counts and the memory is
-            // never written, so `seen_now` is the whole gate and `from` is the
-            // unit's own tile — byte for byte what shipped.
             let (from, pad) = if seen_now {
+                if has_memory {
+                    let key = if host_facts_empty {
+                        unit.id as i64
+                    } else {
+                        super::hostile_memory_key(g, unit)
+                    };
+                    if self.hostile_last_seen.contains_key(&key) {
+                        current_keys.insert(key);
+                    }
+                }
                 (unit.pos, 0)
             } else {
-                if !uses_memory {
+                if !has_memory {
                     continue;
                 }
+                let key = if host_facts_empty {
+                    unit.id as i64
+                } else {
+                    super::hostile_memory_key(g, unit)
+                };
                 let Some(record) = self.hostile_last_seen.get(&key) else {
                     continue;
                 };
+                current_keys.insert(key);
                 let elapsed = g.turn.saturating_sub(record.when);
                 if elapsed > HOSTILE_MEMORY_TURNS {
                     continue;
@@ -670,7 +709,7 @@ impl AdvancedAi {
         // stable Civ 6 key prevents a currently visible unit from being counted
         // twice; it also prevents a fresh-board CIVVIS id from being mistaken
         // for a different hostile.
-        if uses_memory {
+        if has_memory {
             for (key, record) in &self.hostile_last_seen {
                 if current_keys.contains(key) || !in_scope(record.owner) {
                     continue;
@@ -707,8 +746,9 @@ impl AdvancedAi {
             || self.hostile_memory_3
             || self.live_settler_capture_lessons;
         let uses_memory = current_frame_includes_all_hostiles;
+        let has_memory = uses_memory && !self.hostile_last_seen.is_empty();
         let visible = self.battlefront_visibility(g, pid);
-        let in_scope = |owner: usize| {
+        let in_scope_slow = |owner: usize| {
             owner < g.players.len()
                 && g.is_at_war(pid, owner)
                 && if current_frame_includes_all_hostiles {
@@ -717,9 +757,26 @@ impl AdvancedAi {
                     Some(owner) == g.barb_pid
                 }
         };
+        let in_scope_mask: Option<u64> = (g.players.len() <= 64).then(|| {
+            let mut mask = 0u64;
+            for owner in 0..g.players.len() {
+                if in_scope_slow(owner) {
+                    mask |= 1u64 << owner;
+                }
+            }
+            mask
+        });
+        let in_scope = |owner: usize| match in_scope_mask {
+            Some(mask) => owner < 64 && (mask & (1u64 << owner)) != 0,
+            None => in_scope_slow(owner),
+        };
+        if in_scope_mask == Some(0) && !has_memory {
+            return nearest;
+        }
+        let flat_dist = super::settlement_value::FlatDist::of(&g.map);
         let mut consider_raider =
             |kind: &crate::name::Name, owner: usize, unit_id: Option<u32>, from: Pos, pad: i32| {
-                let dist = g.wdist(from, around);
+                let dist = flat_dist.dist(g, from, around);
                 if dist >= nearest || dist > radius + pad {
                     return;
                 }
@@ -741,34 +798,56 @@ impl AdvancedAi {
                 nearest = dist;
             };
 
-        let mut current_keys = BTreeSet::new();
+        let host_facts_empty = g.host_unit_facts.is_empty();
+        let mut current_keys = crate::fast_map::FastSet::default();
         for unit in g.units.values() {
-            if !self.hostile_memory_3 && !in_scope(unit.owner) {
+            let scoped = in_scope(unit.owner);
+            if !scoped {
+                if !has_memory || !self.hostile_memory_3 {
+                    continue;
+                }
+                let key = if host_facts_empty {
+                    unit.id as i64
+                } else {
+                    super::hostile_memory_key(g, unit)
+                };
+                if !self.hostile_last_seen.contains_key(&key) {
+                    continue;
+                }
+                if g.sees(&visible, unit.pos) && g.unit_visible_to(unit.id, pid) {
+                    current_keys.insert(key);
+                }
                 continue;
             }
             let seen_now = g.sees(&visible, unit.pos) && g.unit_visible_to(unit.id, pid);
             if self.hostile_memory_3 && !seen_now {
                 continue;
             }
-            if self.hostile_memory_3 {
-                current_keys.insert(super::hostile_memory_key(g, unit));
-            }
-            if !in_scope(unit.owner) {
-                continue;
-            }
-            let key = super::hostile_memory_key(g, unit);
-            if uses_memory {
-                current_keys.insert(key);
-            }
             let (from, pad) = if seen_now {
+                if has_memory {
+                    let key = if host_facts_empty {
+                        unit.id as i64
+                    } else {
+                        super::hostile_memory_key(g, unit)
+                    };
+                    if self.hostile_last_seen.contains_key(&key) {
+                        current_keys.insert(key);
+                    }
+                }
                 (unit.pos, 0)
             } else {
-                if !uses_memory {
+                if !has_memory {
                     continue;
                 }
+                let key = if host_facts_empty {
+                    unit.id as i64
+                } else {
+                    super::hostile_memory_key(g, unit)
+                };
                 let Some(record) = self.hostile_last_seen.get(&key) else {
                     continue;
                 };
+                current_keys.insert(key);
                 let elapsed = g.turn.saturating_sub(record.when);
                 if elapsed > HOSTILE_MEMORY_TURNS {
                     continue;
@@ -778,7 +857,7 @@ impl AdvancedAi {
             consider_raider(&unit.kind, unit.owner, Some(unit.id), from, pad);
         }
 
-        if uses_memory {
+        if has_memory {
             for (key, record) in &self.hostile_last_seen {
                 if current_keys.contains(key) || !in_scope(record.owner) {
                     continue;
