@@ -215,6 +215,8 @@ struct ProductionRuleTables {
     district_family: Vec<Option<Name>>,
     /// Precomputed `spec.specialty` indexed by district `Name::id()`.
     district_specialty: Vec<bool>,
+    /// Civilization names in exact `rules.civs` slot order (indexed by `civ_idx`).
+    civ_names: Box<[Name]>,
 }
 
 #[derive(Default)]
@@ -580,12 +582,13 @@ impl ProductionRuleTables {
             replacing_districts: replacing_districts.into_boxed_slice(),
             district_family,
             district_specialty,
+            civ_names: rules
+                .civs
+                .keys()
+                .copied()
+                .collect::<Vec<_>>()
+                .into_boxed_slice(),
         }
-    }
-
-    #[inline]
-    fn matches(&self, rules: &Arc<crate::rules::Rules>) -> bool {
-        self.rules.strong_count() > 0 && std::ptr::eq(self.rules.as_ptr(), Arc::as_ptr(rules))
     }
 
     #[inline]
@@ -594,38 +597,12 @@ impl ProductionRuleTables {
     }
 }
 
-thread_local! {
-    static PROD_RULE_TABLES: RefCell<[Option<Arc<ProductionRuleTables>>; 2]> =
-        const { RefCell::new([None, None]) };
-    static PROD_SCRATCH: RefCell<ProducibleScratch> = RefCell::new(ProducibleScratch::default());
-}
+type ProdRuleTableSlot = Option<ProductionRuleTables>;
 
-#[inline]
-fn production_rule_tables(rules: &Arc<crate::rules::Rules>) -> Option<Arc<ProductionRuleTables>> {
-    // Only cache shared `Arc<Rules>` instances so tests mutating a unique
-    // `Arc<Rules>` via `Arc::make_mut` never see stale entries.
-    if Arc::strong_count(rules) <= 1 {
-        return None;
-    }
-    PROD_RULE_TABLES.with(|cell| {
-        let mut slots = cell.borrow_mut();
-        if let Some(cached) = slots[0].as_ref() {
-            if cached.matches(rules) {
-                return Some(Arc::clone(cached));
-            }
-        }
-        if let Some(cached) = slots[1].as_ref() {
-            if cached.matches(rules) {
-                let hit = Arc::clone(cached);
-                slots.swap(0, 1);
-                return Some(hit);
-            }
-        }
-        let built = Arc::new(ProductionRuleTables::build(rules));
-        slots[1] = slots[0].take();
-        slots[0] = Some(Arc::clone(&built));
-        Some(built)
-    })
+thread_local! {
+    static PROD_RULE_TABLES: RefCell<[ProdRuleTableSlot; 4]> =
+        const { RefCell::new([None, None, None, None]) };
+    static PROD_SCRATCH: RefCell<ProducibleScratch> = RefCell::new(ProducibleScratch::default());
 }
 
 #[inline]
@@ -636,21 +613,39 @@ fn with_production_rule_tables<R>(
     if Arc::strong_count(rules) <= 1 {
         return f(None);
     }
+    let ptr = Arc::as_ptr(rules);
     PROD_RULE_TABLES.with(|cell| {
-        let Ok(mut slots) = cell.try_borrow_mut() else {
-            return f(None);
-        };
-        if slots[0].as_deref().is_some_and(|t| t.matches(rules)) {
-            return f(slots[0].as_deref());
+        if let Ok(slots) = cell.try_borrow() {
+            if let Some(hit) = slots[0]
+                .as_ref()
+                .filter(|t| std::ptr::eq(t.rules.as_ptr(), ptr))
+            {
+                return f(Some(hit));
+            }
         }
-        if slots[1].as_deref().is_some_and(|t| t.matches(rules)) {
-            slots.swap(0, 1);
-            return f(slots[0].as_deref());
+        if let Ok(mut slots) = cell.try_borrow_mut() {
+            if let Some(idx) = slots.iter().position(|slot| {
+                slot.as_ref()
+                    .is_some_and(|t| std::ptr::eq(t.rules.as_ptr(), ptr))
+            }) {
+                if idx > 0 {
+                    slots[..=idx].rotate_right(1);
+                }
+            } else {
+                let built = ProductionRuleTables::build(rules);
+                slots.rotate_right(1);
+                slots[0] = Some(built);
+            }
         }
-        let built = Arc::new(ProductionRuleTables::build(rules));
-        slots[1] = slots[0].take();
-        slots[0] = Some(built);
-        f(slots[0].as_deref())
+        if let Ok(slots) = cell.try_borrow() {
+            if let Some(hit) = slots[0]
+                .as_ref()
+                .filter(|t| std::ptr::eq(t.rules.as_ptr(), ptr))
+            {
+                return f(Some(hit));
+            }
+        }
+        f(None)
     })
 }
 
@@ -2280,6 +2275,18 @@ impl Game {
                 .insert((pid, cid), Vec::new());
             return Vec::new();
         }
+        with_production_rule_tables(&self.rules, |tables| {
+            self.producible_items_with_tables(pid, cid, is_arena, tables)
+        })
+    }
+
+    fn producible_items_with_tables(
+        &self,
+        pid: usize,
+        cid: u32,
+        is_arena: bool,
+        tables: Option<&ProductionRuleTables>,
+    ) -> Vec<Item> {
         // Every unit, building, district and wonder in the ruleset is offered
         // to the same city in turn, and each offer re-asks that city the same
         // things.
@@ -2317,7 +2324,7 @@ impl Game {
         let names = ProductionNames::get();
         let tech_civic_bits = self.player_tech_civic_bits(pid);
         let player_civ = player.civ.as_str();
-        let player_civ_name = Name::new(player_civ);
+        let minor_or_barb = player.is_minor || player.is_barbarian;
         let uses_civ6_cache: std::cell::Cell<Option<bool>> = std::cell::Cell::new(None);
         let uses_civ6_flag = || -> bool {
             if let Some(v) = uses_civ6_cache.get() {
@@ -2333,10 +2340,19 @@ impl Game {
         let mut is_coastal =
             || -> bool { *coastal_cache.get_or_insert_with(|| self.city_is_coastal(city)) };
 
-        let tables = production_rule_tables(&self.rules);
+        let player_civ_name = if minor_or_barb {
+            crate::name!("")
+        } else {
+            tables
+                .and_then(|t| {
+                    self.player_civ_and_pantheon_idx(pid)
+                        .and_then(|(civ_idx, _)| civ_idx)
+                        .and_then(|idx| t.civ_names.get(idx).copied())
+                })
+                .unwrap_or_else(|| Name::new(player_civ))
+        };
         let district_family_fast = |d: Name| -> Name {
             tables
-                .as_deref()
                 .and_then(|t| t.district_family_of(d))
                 .unwrap_or_else(|| self.district_family(d))
         };
@@ -2353,9 +2369,13 @@ impl Game {
         // invariants once so both the unit catalogue and the building/district
         // catalogues avoid repeating per-item `city.buildings`/`city.districts`
         // scans and `uses_civ6_content` checks.
+        let mut city_buildings_mask = 0u64;
+        let mut built_families_mask = 0u64;
         for &built in &city.buildings {
+            city_buildings_mask |= 1u64 << (built.id() & 63);
+            built_families_mask |= 1u64 << (built.id() & 63);
             scratch.built_families.push(built);
-            let replaces = match tables.as_deref() {
+            let replaces = match tables {
                 Some(t) => t
                     .building_replaces
                     .get(built.id() as usize)
@@ -2368,15 +2388,17 @@ impl Game {
                     .and_then(|s| s.replaces),
             };
             if let Some(replaces) = replaces {
+                built_families_mask |= 1u64 << (replaces.id() & 63);
                 scratch.built_families.push(replaces);
             }
         }
+        let mut all_districts_mask = 0u64;
         let mut built_specialty_count = 0usize;
         for &built in city.districts.keys() {
-            scratch
-                .all_city_district_families
-                .push(district_family_fast(built));
-            let is_spec = match tables.as_deref() {
+            let fam = district_family_fast(built);
+            all_districts_mask |= 1u64 << (fam.id() & 63);
+            scratch.all_city_district_families.push(fam);
+            let is_spec = match tables {
                 Some(t) => t
                     .district_specialty
                     .get(built.id() as usize)
@@ -2388,7 +2410,6 @@ impl Game {
                 built_specialty_count += 1;
             }
         }
-        let minor_or_barb = player.is_minor || player.is_barbarian;
         let has_no_settling =
             city.pop >= 2 && !player.is_minor && self.policy_effect(pid, names.no_settling) > 0.0;
 
@@ -2432,7 +2453,7 @@ impl Game {
             if non_basil_byz {
                 scratch.unit_repl_pairs.push((names.tagma, names.knight));
             }
-            if let Some(t) = tables.as_deref() {
+            if let Some(t) = tables {
                 if uses_civ6_flag() {
                     let mut last_base: Option<Name> = None;
                     for &(base, cand, civ) in t.unit_repl_entries.iter() {
@@ -2620,7 +2641,7 @@ impl Game {
                     items.push(formation_item);
                 }
             };
-            if let Some(t) = tables.as_deref() {
+            if let Some(t) = tables {
                 for meta in t.buildable_unit_meta.iter() {
                     let unlocked = bit_unlocked(tech_civic_bits, meta.tech_bit, meta.civic_bit)
                         .unwrap_or_else(|| {
@@ -2643,11 +2664,14 @@ impl Game {
                         && (!is_arena || self.arena_allows_production(&unit_item))
                         && host_allows(&unit_item)
                         && !((flags & U_SEA) != 0 && !is_coastal())
-                        && !meta
-                            .requires_building
-                            .is_some_and(|b| !built_families.contains(&b))
+                        && !meta.requires_building.is_some_and(|b| {
+                            (built_families_mask & (1u64 << (b.id() & 63))) == 0
+                                || !built_families.contains(&b)
+                        })
                         && !meta.requires_district_fam.is_some_and(|fam| {
-                            fam != names.city_center && !all_city_district_families.contains(&fam)
+                            fam != names.city_center
+                                && ((all_districts_mask & (1u64 << (fam.id() & 63))) == 0
+                                    || !all_city_district_families.contains(&fam))
                         })
                         && (minor_or_barb || resolve_unit_replacement(name) == name)
                         && !bit_has_tech(tech_civic_bits, meta.obsolete_tech_bit).unwrap_or_else(
@@ -2831,19 +2855,24 @@ impl Game {
 
         // Precompute city/player invariants once for the building catalogue.
         let player_society = player.secret_society.as_deref();
+        let mut active_districts_mask = 0u64;
+        let mut project_active_mask = 0u64;
         for (&built, &position) in &city.districts {
             if self.district_is_active(city, built, position) {
                 let family = district_family_fast(built);
+                let bit = 1u64 << (family.id() & 63);
+                project_active_mask |= bit;
                 scratch.project_active_districts.push(family);
                 if !self.unit_ids_at(position).iter().any(|unit| {
                     self.units[unit].owner != pid && self.is_at_war(pid, self.units[unit].owner)
                 }) {
+                    active_districts_mask |= bit;
                     scratch.active_district_families.push(family);
                 }
             }
         }
         if !minor_or_barb || player_society.is_some() {
-            if let Some(t) = tables.as_deref() {
+            if let Some(t) = tables {
                 for &(base, unique_to, req_society) in t.replacing_buildings.iter() {
                     let owned = (!minor_or_barb
                         && unique_to.is_some_and(|civ| civ == player_civ_name && uses_civ6_flag()))
@@ -2888,7 +2917,6 @@ impl Game {
                     return;
                 }
                 let congress_district = tables
-                    .as_deref()
                     .and_then(|t| t.building_district_family.get(name.id() as usize).copied())
                     .unwrap_or_else(|| {
                         spec.district
@@ -2926,9 +2954,7 @@ impl Game {
                 if !spec.buildable && Self::building_required_society(spec) != player_society {
                     return;
                 }
-                let bflags = tables
-                    .as_deref()
-                    .and_then(|t| t.building_flags.get(name.id() as usize).copied());
+                let bflags = tables.and_then(|t| t.building_flags.get(name.id() as usize).copied());
                 if let Some(flags) = bflags {
                     if (flags & B_REQ_SOCIETY_MASK) != 0
                         && (((flags & B_REQ_HERMETIC) != 0
@@ -3058,7 +3084,7 @@ impl Game {
                 }
                 items.push(it);
             };
-            if let Some(t) = tables.as_deref() {
+            if let Some(t) = tables {
                 for meta in t.producible_building_meta.iter() {
                     let bx = meta.extra_flags;
                     if (bx & BX_BUILDABLE) == 0 && player_society.is_none() {
@@ -3066,7 +3092,8 @@ impl Game {
                     }
                     let congress_district = meta.district_family;
                     if congress_district != city_center
-                        && !active_district_families.contains(&congress_district)
+                        && ((active_districts_mask & (1u64 << (congress_district.id() & 63))) == 0
+                            || !active_district_families.contains(&congress_district))
                     {
                         continue;
                     }
@@ -3079,7 +3106,8 @@ impl Game {
                     if !unlocked {
                         continue;
                     }
-                    if city.buildings.contains(&name)
+                    if ((city_buildings_mask & (1u64 << (name.id() & 63))) != 0
+                        && city.buildings.contains(&name))
                         || (!replaced_buildings.is_empty() && replaced_buildings.contains(&name))
                     {
                         continue;
@@ -3208,7 +3236,7 @@ impl Game {
 
         if !player.is_minor && city_owned {
             let mut wonder_candidates: Vec<(Name, &crate::rules::WonderSpec)> = Vec::new();
-            if let Some(t) = tables.as_deref() {
+            if let Some(t) = tables {
                 for meta in t.wonder_meta.iter() {
                     if !has_host_wonder_sites && meta.founded_religion && player.religion.is_none()
                     {
@@ -3335,7 +3363,7 @@ impl Game {
         if city_owned {
             let mut has_laser_projects: Option<bool> = None;
             let mut power_plant: Option<Option<Name>> = None;
-            if let Some(t) = tables.as_deref() {
+            if let Some(t) = tables {
                 let alt_fams: &[Name] = &t.project_alt_district_fams;
                 let req_bldgs: &[Name] = &t.project_req_buildings;
                 for meta in t.project_meta.iter() {
@@ -3354,7 +3382,8 @@ impl Game {
                                 && city.wall_hp < max
                                 && self.turn.saturating_sub(city.last_attacked) >= 3
                         } else if name == names.repair_encampment {
-                            all_city_district_families.contains(&names.encampment)
+                            (all_districts_mask & (1u64 << (names.encampment.id() & 63))) != 0
+                                && all_city_district_families.contains(&names.encampment)
                                 && self.turn.saturating_sub(city.encampment_last_attacked) >= 3
                                 && (city.encampment_pillaged
                                     || city.encampment_hp < 100
@@ -3371,7 +3400,7 @@ impl Game {
                     }
                     if let Some(main_fam) = meta.main_district_fam {
                         let main_ok = main_fam == city_center
-                            || (!project_active_districts.is_empty()
+                            || ((project_active_mask & (1u64 << (main_fam.id() & 63))) != 0
                                 && project_active_districts.contains(&main_fam));
                         let alt_ok = !main_ok && {
                             let (start, len) = meta.alt_district_range;
@@ -3379,7 +3408,8 @@ impl Game {
                                 && alt_fams[start as usize..(start + len) as usize].iter().any(
                                     |&af| {
                                         af == city_center
-                                            || (!project_active_districts.is_empty()
+                                            || ((project_active_mask & (1u64 << (af.id() & 63)))
+                                                != 0
                                                 && project_active_districts.contains(&af))
                                     },
                                 )
@@ -3578,7 +3608,7 @@ impl Game {
             }
         }
         if !minor_or_barb {
-            if let Some(t) = tables.as_deref() {
+            if let Some(t) = tables {
                 for &(base, unique_to) in t.replacing_districts.iter() {
                     if unique_to.is_some_and(|civ| civ == player_civ_name && uses_civ6_flag()) {
                         scratch.replaced_districts.push(base);
@@ -3686,7 +3716,7 @@ impl Game {
                     fresh_sites += usize::from(!foundation);
                 }
             };
-            if let Some(t) = tables.as_deref() {
+            if let Some(t) = tables {
                 for meta in t.buildable_district_meta.iter() {
                     let name = meta.name;
                     let unlocked = bit_unlocked(tech_civic_bits, meta.tech_bit, meta.civic_bit)
