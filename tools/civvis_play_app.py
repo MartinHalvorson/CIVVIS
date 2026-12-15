@@ -124,8 +124,8 @@ SETUPS = (
 #: `QUICK_TABLE_WORDS`, are held here by `test_the_quick_game_says_what_game_it_is`).
 QUICK_NOTE = ("A quick game is our single-player game: 6 players on a Small Continents "
               "map at Online speed, every row at Deity, no game modes, with a random "
-              "leader for you. Each CIVVIS seat plays with the bonuses Civ VI gives its "
-              "own AI at Deity.")
+              "leader for you. CIVVIS seats play fairly with no AI cheats or difficulty "
+              "bonuses.")
 #: How long after the game opened its setup page a quick game may take to say
 #: what it did (it says within 13 s) before the steps are shown instead.
 QUICK_LATE_S = 40.0
@@ -274,9 +274,6 @@ QUICK_DEFAULTS = {
     "map_script": "Continents.lua",
     "map_size": "MAPSIZE_SMALL",
 }
-AI_BONUS_DIFFICULTIES = frozenset({
-    "DIFFICULTY_KING", "DIFFICULTY_EMPEROR", "DIFFICULTY_IMMORTAL", "DIFFICULTY_DEITY",
-})
 #: (key, what the player reads), the default first. `map` is the harness's
 #: see-through wait, its default; `cover` asks it for `--no-see-through`.
 WAITS = (
@@ -428,11 +425,8 @@ def quick_note(options: "Options", leaders: dict[str, str] | None = None) -> str
         named = (leaders or {}).get(options.leader) or options.leader
         who = f"playing as {named}"
     text = (f"{players} players on a {size_word} {map_word} map at {speed_word} speed, "
-            f"every row at {diff_word}, no game modes, {who}.")
-    if options.difficulty in AI_BONUS_DIFFICULTIES:
-        text += f" Each CIVVIS seat plays with the bonuses Civ VI gives its own AI at {diff_word}."
-    else:
-        text += f" No AI difficulty bonuses are added at {diff_word}."
+            f"every row at {diff_word}, no game modes, {who}."
+            " CIVVIS seats play fairly with no AI cheats or difficulty bonuses.")
     if players > SEATS + 1:
         text += f" CIVVIS takes up to {SEATS} opponent rows; the rest play as Civ VI's own AI."
     if options.bbs:

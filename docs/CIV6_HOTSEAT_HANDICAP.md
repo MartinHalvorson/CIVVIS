@@ -59,24 +59,25 @@ builders use the engine's first-city grant. Opening warriors use the engine's
 valid-hex placement, with unplaced warriors deferred to a turn when the seat
 has a capital. A persisted level and pending count prevent duplicate grants.
 
-## The quick game: a row's own Difficulty
+## The quick game: fair play by default
 
 The CIVVIS window's quick game (`civ6_hotseat.py --manual-lobby --front-lobby
---quick-game`) is our single-player game (`QUICK_TABLE`: Small Continents, six
-players, Online, Deity, no game modes), and in a single-player game every
-opponent is an AI with its difficulty's bonuses. So there each CIVVIS row's
-level is `row`: the bonuses of the Difficulty its row is set to, the steps
-above Prince as the table above counts them (Deity: level 4; Prince and below:
-none, said as `no AI bonuses at Prince`). The quick game puts every row at
-Deity in the staging room (`CivvisFrontLobby.lua`, the `PlayerDifficulty`
-parameter's own write, `HANDICAP_TYPE_ID`) and stamps the game configuration
-`CIVVIS_QUICK_TABLE`; `CivvisHotseatHandicap.lua` follows a row's Difficulty
-only in a game carrying that stamp. A player who takes the setup back (a key
-on the setup page) chooses every Difficulty for themselves and no bonus
-follows it, and an install that cannot carry the quick game's scripts drops
-the `row` levels altogether (`install.without_unseated_row_bonuses`): this is
-never a hidden change to the game's difficulty box. A row the player gives to
-Civ VI's own AI is not listed: that AI takes its own bonuses from its row.
+--quick-game`) sets our single-player table (`QUICK_TABLE`: Small Continents,
+six players, Online, Deity, no game modes) and stamps `CIVVIS_QUICK_TABLE`,
+but attaches **no AI cheats or difficulty bonuses** to CIVVIS seats by default
+(neither `CivvisHotseatHandicap.lua` nor `CivvisHotseatHandicap.sql` is
+installed unless `--agent-cheat-level` is explicitly requested). At Prince
+through Deity, every participating row is set to the table's Difficulty so
+CIVVIS and the human player share identical human-slot rules (`+0` combat
+strength, `+0%` yield bonuses, `+0` extra starting units; any Firaxis AI row
+still plays at the selected Difficulty). At Settler, Chieftain, or Warlord,
+`CivvisFrontLobby.lua` clamps CIVVIS Human rows (`SS_TAKEN`, `id ~= 0`) to
+`DIFFICULTY_PRINCE` so Civ VI's `PLAYER_IS_LOW_DIFFICULTY_HUMAN` modifiers
+(`Base/Assets/Gameplay/Data/Leaders.xml:1468-1481, 5950-5955`) never grant
+CIVVIS low-difficulty combat or XP bonuses. Explicit `--agent-cheat-level`
+(and the `"row"` sentinel in `CivvisHotseatHandicap.lua` /
+`install.without_unseated_row_bonuses`) remains available for opt-in handicap
+experiments.
 
 The initial, experimental control is for scripted Hot Seat launches with an
 Ancient Era start. Modifier definitions and lifecycle have offline coverage;

@@ -274,7 +274,7 @@ class HarnessWordsTest(unittest.TestCase):
         self.assertIn("starts by itself", labels["quick"])
         for word in ("map", "leader", "Civ VI"):
             self.assertIn(word, labels["mine"], "the other line reads as the way to choose")
-        for word in ("single-player game", "random leader", "bonuses Civ VI gives its own AI"):
+        for word in ("single-player game", "random leader", "no AI cheats or difficulty bonuses"):
             self.assertIn(word, window.QUICK_NOTE, "the game a quick game is, said before Play")
         # The table's words are the harness's, which the window spells out so
         # it can start without importing the harness.
@@ -336,10 +336,10 @@ class HarnessWordsTest(unittest.TestCase):
 
         note = window.quick_note(custom, dict(leaders))
         for word in ("10 players", "Large Pangaea", "Standard speed", "Prince",
-                     "Trajan", "No AI difficulty bonuses", "up to 5 opponent rows"):
+                     "Trajan", "no AI cheats or difficulty bonuses", "up to 5 opponent rows"):
             self.assertIn(word, note)
         emperor = window.quick_note(window.Options(difficulty="DIFFICULTY_EMPEROR"))
-        self.assertIn("bonuses Civ VI gives its own AI at Emperor", emperor)
+        self.assertIn("no AI cheats or difficulty bonuses", emperor)
 
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / "player-app.json"
