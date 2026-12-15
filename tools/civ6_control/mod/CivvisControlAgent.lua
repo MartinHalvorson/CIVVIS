@@ -9711,10 +9711,13 @@ local function exportState(player, pid, turn, frame, eventKind)
 			return Map.GetPlot(city:GetX(), city:GetY());
 		end);
 		CivvisExportClock.lap("yields");
+		local population = try(function() return city:GetPopulation(); end, -1);
 		cities[#cities + 1] = {
 			districts = placed,
 			wonders = wonders,
 			worked = worked,
+			swap_plots = not terminalSnapshot and eventKind == nil
+				and CivvisTiles.offeredSwaps(city, frame, population) or nil,
 			specialists = specialists,
 			great_works = greatWorks,
 			great_work_turns = greatWorkTurns,
@@ -9764,7 +9767,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 			power = CivvisCityPower(city),
 			x = try(function() return city:GetX(); end, -1),
 			y = try(function() return city:GetY(); end, -1),
-			pop = try(function() return city:GetPopulation(); end, -1),
+			pop = population,
 			-- Expansion2/UI/Replacements/CitySupport.lua:408 includes GP bonuses.
 			district_capacity = try(function()
 				local value = city:GetDistricts():GetNumAllowedDistrictsRequiringPopulation();
@@ -13932,6 +13935,44 @@ local function liveCity(player, id)
 	return try(function() return player:GetCities():FindID(id); end);
 end
 
+-- PlotInfo.lua ShowSwapTiles. Both the export and the final order use
+-- the panel's parameter, including an absent key outside the city panel.
+function CivvisTiles.swapTargets(city)
+	local params = {};
+	if UI and UI.GetInterfaceModeParameter then
+		local key = CityCommandTypes.PARAM_SWAP_TILE_OWNER;
+		params[key] = UI.GetInterfaceModeParameter(key);
+	end
+	local targets = CityManager.GetCommandTargets(city, CityCommandTypes.SWAP_TILE_OWNER, params);
+	return params, targets and targets[CityCommandResults.PLOTS];
+end
+
+-- Only the opening snapshot and small cities can request a transfer.
+-- Keep an empty list when no offers can be read. A missing list is an
+-- older export and the planner cannot tell which plots the panel offered.
+function CivvisTiles.offeredSwaps(city, frame, population)
+	if (frame or 0) ~= 0 or population < 1 or population > 6 then return nil; end
+	if not CityCommandTypes or not CityCommandTypes.SWAP_TILE_OWNER then return nil; end
+	local ok, result = pcall(function()
+		local _, plots = CivvisTiles.swapTargets(city);
+		local offers = {};
+		for _, index in pairs(plots or {}) do
+			local plot = Map.GetPlotByIndex(index);
+			if plot then
+				offers[#offers + 1] = { plot:GetX(), plot:GetY() };
+			end
+		end
+		table.sort(offers, function(a, b)
+			if a[2] == b[2] then return a[1] < b[1]; end
+			return a[2] < b[2];
+		end);
+		return offers;
+	end);
+	if ok then return result; end
+	CivvisK.noteError(result, "plot_swap_targets_unavailable");
+	return {};
+end
+
 -- PlotInfo.lua ShowSwapTiles + OnClickSwapTile. Only transfer a plot
 -- still idle in the named city, and only to an offered destination.
 -- The next tile export supplies the actual result via GetPlotPurchaseCity.
@@ -13953,17 +13994,10 @@ function CivvisTiles.swapIdle(player, pid, subject, verb, x, y)
 			or donor:GetCitizens():IsPlotWorked(x, y) ~= false then
 			return false, "plot_not_idle";
 		end
-		-- PlotInfo uses the current interface parameter for both calls.
-		-- With no parameter the key is absent, including outside the city panel.
+		-- Recheck the offer after earlier orders in this batch.
 		unavailable = "plot_swap_targets_unavailable";
 		local swap = CityCommandTypes.SWAP_TILE_OWNER;
-		local key = CityCommandTypes.PARAM_SWAP_TILE_OWNER;
-		local params = {};
-		if UI and UI.GetInterfaceModeParameter then
-			params[key] = UI.GetInterfaceModeParameter(key);
-		end
-		local targets = CityManager.GetCommandTargets(city, swap, params);
-		local plots = targets and targets[CityCommandResults.PLOTS];
+		local params, plots = CivvisTiles.swapTargets(city);
 		if plots == nil then return false, "plot_swap_not_offered"; end
 		local index = plot:GetIndex();
 		local offered = false;

@@ -238,6 +238,7 @@ impl Game {
                 .get(&id)
                 .filter(|_| !self.unit_ignores_zoc(id))
                 .map(|u| self.zoc_mover_with_mask(u, tables))
+                .filter(|m| m.religion.is_some() || m.war_mask != Some(0))
         };
         let mover = subject(uid);
         let peer = self
@@ -464,6 +465,9 @@ impl Game {
         tables: &ZocTables,
         names: &ZocNames,
     ) -> bool {
+        if mover.religion.is_none() && mover.war_mask == Some(0) {
+            return false;
+        }
         let tiles = self.map.tiles.values().as_slice();
         let gdr = names.giant_death_robot;
         let zoc_eff = names.zone_of_control;
@@ -472,7 +476,6 @@ impl Game {
             let n = n as usize;
             let occupants = self.occ.get_index(n);
             if !occupants.is_empty() {
-                let tile = &tiles[n];
                 for oid in occupants {
                     let other = &self.units[oid];
                     if other.owner == mover.owner {
@@ -533,6 +536,7 @@ impl Game {
                     if !exerted {
                         continue;
                     }
+                    let tile = &tiles[n];
                     let water = target_water.unwrap_or(false);
                     let crosses = tile.river_edges != [false; 6]
                         && !water

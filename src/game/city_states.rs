@@ -315,7 +315,7 @@ impl Game {
         let Some(city) = self.established_governor_city(pid, amani) else {
             return none;
         };
-        if self.cities.owner_of(city) != Some(minor) {
+        if self.cities.get(&city).map(|c| c.owner) != Some(minor) {
             return none;
         }
         let messenger = self.governor_effect(pid, city, crate::name!("city_state_envoys"));
@@ -347,6 +347,111 @@ impl Game {
                     }
                 }
             }
+        }
+        self.suzerain_of_miss(minor, stamp)
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn suzerain_of_miss(&self, minor: usize, stamp: SuzerainStamp) -> Option<usize> {
+        let n_players = self.players.len();
+        if n_players <= 32 && minor < n_players {
+            const NONE_PID: u8 = 0xFF;
+            const TIED_PID: u8 = 0xFE;
+            let mut best_n = [2i64; 32];
+            let mut best_pid = [NONE_PID; 32];
+            let amani = crate::name!("amani");
+            let cs_envoys = crate::name!("city_state_envoys");
+            let cs_mult = crate::name!("city_state_envoys_multiplier");
+            for p in self.players.iter() {
+                if p.is_minor
+                    || !p.alive
+                    || p.id >= 32
+                    || (p.envoys.is_empty() && p.governor_roster.is_empty())
+                {
+                    continue;
+                }
+                let amani_target = if !p.governor_roster.is_empty()
+                    && p.governor_roster
+                        .get_interned(amani)
+                        .is_some_and(|s| s.city.is_some() && self.turn >= s.disabled_until)
+                {
+                    self.established_governor_city(p.id, amani)
+                        .and_then(|cid| self.cities.get(&cid).map(|c| (cid, c.owner)))
+                } else {
+                    None
+                };
+                let mut seen_mask: u32 = 0;
+                if let Some((cid, m)) = amani_target {
+                    if m < n_players {
+                        seen_mask |= 1u32 << m;
+                        let raw = self.raw_envoys_at(p.id, m);
+                        let messenger = self.governor_effect(p.id, cid, cs_envoys);
+                        let multiplier = self.governor_effect(p.id, cid, cs_mult).max(1.0);
+                        let n = if messenger == 0.0 && multiplier == 1.0 {
+                            raw
+                        } else {
+                            ((raw as f64 + messenger) * multiplier).round() as i64
+                        };
+                        if n > best_n[m] {
+                            best_n[m] = n;
+                            best_pid[m] = p.id as u8;
+                        } else if n == best_n[m] && best_pid[m] != NONE_PID {
+                            best_pid[m] = TIED_PID;
+                        }
+                    }
+                }
+                for &(m, count) in &p.envoys {
+                    if m >= n_players {
+                        continue;
+                    }
+                    let bit = 1u32 << m;
+                    if (seen_mask & bit) != 0 {
+                        continue;
+                    }
+                    seen_mask |= bit;
+                    if count < best_n[m] {
+                        continue;
+                    }
+                    if count > best_n[m] {
+                        best_n[m] = count;
+                        best_pid[m] = p.id as u8;
+                    } else if best_pid[m] != NONE_PID {
+                        best_pid[m] = TIED_PID;
+                    }
+                }
+            }
+            let decode = |slot: u8| -> Option<usize> {
+                if slot < 32 {
+                    Some(slot as usize)
+                } else {
+                    None
+                }
+            };
+            let suzerain = decode(best_pid[minor]);
+            let mut stable = self.query_memo.suzerain_stable.borrow_mut();
+            match stable.as_mut() {
+                Some((held, answers)) => {
+                    *held = stamp;
+                    if answers.len() < n_players {
+                        answers.resize(n_players, None);
+                    }
+                    for (slot, &pid) in answers.iter_mut().zip(best_pid[..n_players].iter()) {
+                        *slot = Some(decode(pid));
+                    }
+                    for slot in answers.iter_mut().skip(n_players) {
+                        *slot = None;
+                    }
+                }
+                None => {
+                    let mut answers = Vec::with_capacity(n_players);
+                    for &pid in &best_pid[..n_players] {
+                        answers.push(Some(decode(pid)));
+                    }
+                    *stable = Some((stamp, answers));
+                }
+            }
+            return suzerain;
         }
         let suzerain = self.suzerain_of_uncached(minor);
         let mut stable = self.query_memo.suzerain_stable.borrow_mut();
