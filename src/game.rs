@@ -1607,6 +1607,20 @@ struct VisionFrameCache {
     /// Per seat: the sight it has from everything but its units, under the
     /// key of what that reads (`Game::standing_sight`).
     standing: std::cell::RefCell<Vec<Option<StandingSight>>>,
+    /// Per seat: branch-local memo of tiles already checked for unmet contacts
+    /// while no foreign unit or city moved (`Game::record_contacts_in_sight_bounded`).
+    contacts: std::cell::RefCell<Vec<Option<ContactsMemo>>>,
+}
+
+/// One seat's contact-scan coverage while all unmet units and cities stay put.
+#[derive(Default)]
+struct ContactsMemo {
+    unmet_mask: u64,
+    foreign_epoch: u64,
+    city_gen: u64,
+    map_len: usize,
+    slot_ptr: usize,
+    checked_sight: TileBits,
 }
 
 /// One seat's kept standing sight: the key it was drawn under, and the bits.
@@ -1703,6 +1717,7 @@ impl Clone for VisionFrameCache {
             // Keyed by the content it was drawn from, so a branch may read
             // its parent's until something it reads moves.
             standing: std::cell::RefCell::new(self.standing.borrow().clone()),
+            contacts: std::cell::RefCell::new(Vec::new()),
         }
     }
 }
@@ -4176,6 +4191,9 @@ pub struct Units(
     u64,
     std::cell::Cell<Option<(usize, u64)>>,
     std::cell::Cell<Option<(usize, u64)>>,
+    Option<usize>,
+    u64,
+    u64,
 );
 
 impl Clone for Units {
@@ -4192,6 +4210,9 @@ impl Clone for Units {
             self.6,
             std::cell::Cell::new(self.7.get()),
             std::cell::Cell::new(self.8.get()),
+            self.9,
+            self.10,
+            self.11,
         )
     }
 }
@@ -4209,6 +4230,9 @@ impl Units {
             0,
             std::cell::Cell::new(None),
             std::cell::Cell::new(None),
+            None,
+            0,
+            0,
         )
     }
 
@@ -4222,6 +4246,20 @@ impl Units {
         self.6 = self.6.wrapping_add(1);
         self.7.set(None);
         self.8.set(None);
+        self.9 = None;
+        self.11 = self.11.wrapping_add(1);
+        self.10 = self.11;
+    }
+
+    /// Epoch guaranteed unchanged as long as every unit mutation since it was
+    /// observed modified only existing units whose owner remained `pid`.
+    #[inline]
+    pub(super) fn foreign_epoch_for(&self, pid: usize) -> u64 {
+        if self.9 == Some(pid) {
+            self.10
+        } else {
+            self.11
+        }
     }
 
     #[inline]
@@ -4281,6 +4319,13 @@ impl Units {
         if owner_changed {
             self.3 = self.3.wrapping_add(1);
             *self.5.get_mut() = None;
+            self.9 = None;
+            self.11 = self.11.wrapping_add(1);
+            self.10 = self.11;
+        } else if self.9 != Some(old_owner) {
+            self.9 = Some(old_owner);
+            self.10 = self.11;
+            self.11 = self.11.wrapping_add(1);
         }
         if owner_changed || unit.kind != old_sight.0 {
             self.7.set(None);
@@ -4475,6 +4520,9 @@ impl Units {
         self.6 = self.6.wrapping_add(1);
         self.7.set(None);
         self.8.set(None);
+        self.9 = None;
+        self.11 = self.11.wrapping_add(1);
+        self.10 = self.11;
         let prev = Arc::make_mut(&mut self.0)
             .insert(id, Arc::new(unit))
             .map(arc_into_unit);
@@ -4493,6 +4541,9 @@ impl Units {
         self.6 = self.6.wrapping_add(1);
         self.7.set(None);
         self.8.set(None);
+        self.9 = None;
+        self.11 = self.11.wrapping_add(1);
+        self.10 = self.11;
         let prev = Arc::make_mut(&mut self.0).remove(id).map(arc_into_unit);
         if prev.as_ref().is_some_and(|u| u.air_patrol) {
             self.4 = self.4.wrapping_add(1);
@@ -4659,6 +4710,9 @@ impl FromIterator<(u32, Unit)> for Units {
             0,
             std::cell::Cell::new(None),
             std::cell::Cell::new(None),
+            None,
+            0,
+            0,
         )
     }
 }
@@ -10042,7 +10096,7 @@ pub struct Game {
     /// under, and the tiles it was taken over. Empty means "assume
     /// nothing".
     #[serde(skip)]
-    remembered_under: SharedVec<MemoryUnder>,
+    remembered_under: SharedVec<Arc<MemoryUnder>>,
     /// Whether to keep each player's remembered map of fogged tiles and
     /// cities up to date.
     ///
