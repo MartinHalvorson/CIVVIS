@@ -2065,9 +2065,14 @@ impl BasicAi {
     /// possible first contact by opening more of the frontier, rather than by
     /// knowing where a contact sits under fog.
     pub(super) fn frontier_reveal_value(g: &Game, pid: usize, uid: u32, target: Pos) -> usize {
-        g.map.disk_count(target, g.unit_sight(uid), |pos| {
-            !g.players[pid].explored.contains(&pos)
-        })
+        Self::frontier_reveal_value_with_sight(g, pid, g.unit_sight(uid), target)
+    }
+
+    #[inline]
+    fn frontier_reveal_value_with_sight(g: &Game, pid: usize, sight: i32, target: Pos) -> usize {
+        let explored = &g.players[pid].explored;
+        g.map
+            .disk_count(target, sight, |pos| !explored.contains(&pos))
     }
 
     /// A contact ship needs its home landmass only while it can cross Ocean
@@ -2188,25 +2193,46 @@ impl BasicAi {
         };
         let origin = g.units[&uid].pos;
         let explore_dist = ExploreDist::of(&g.map);
-        let own_city_ids = g.player_city_ids(pid);
+        let own_city_count = g
+            .cities
+            .values()
+            .filter(|city| city.owner == pid)
+            .take(3)
+            .count();
         let opening_wonder_recon = self.garrison_under_fire
-            && own_city_ids.len() <= 2
+            && own_city_count <= 2
             && advanced::AdvancedAi::early_archers_window_open(g, pid);
         // Visible hostiles at war with us: ground around them is not a goal.
         // Live vision only — a threat the seat cannot see does not steer it.
         let threats: Vec<Pos> =
             if (self.explore_commit || opening_wonder_recon) && !g.players[pid].is_barbarian {
-                let visible = g.player_vision_frame(pid);
-                g.units
-                    .values()
-                    .filter(|unit| {
-                        unit.owner != pid
-                            && g.is_at_war(pid, unit.owner)
-                            && g.rules.units[unit.kind].class == "military"
-                            && g.sees(&visible, unit.pos)
-                    })
-                    .map(|unit| unit.pos)
-                    .collect()
+                let war_mask: Option<u64> = (g.players.len() <= 64).then(|| {
+                    let mut mask = 0u64;
+                    for owner in 0..g.players.len() {
+                        if owner != pid && g.is_at_war(pid, owner) {
+                            mask |= 1u64 << owner;
+                        }
+                    }
+                    mask
+                });
+                if war_mask == Some(0) {
+                    Vec::new()
+                } else {
+                    let visible = g.player_vision_frame(pid);
+                    g.units
+                        .values()
+                        .filter(|unit| {
+                            let hostile = match war_mask {
+                                Some(mask) => unit.owner < 64 && (mask & (1u64 << unit.owner)) != 0,
+                                None => unit.owner != pid && g.is_at_war(pid, unit.owner),
+                            };
+                            hostile
+                                && g.sees(&visible, unit.pos)
+                                && g.rules.units[unit.kind].class == "military"
+                        })
+                        .map(|unit| unit.pos)
+                        .collect()
+                }
             } else {
                 Vec::new()
             };
@@ -2322,10 +2348,10 @@ impl BasicAi {
         // Home is the capital (the palace), or the oldest city, or — before
         // the first city — where the unit stands, so the first goal is simply
         // the deepest fog.
-        let home = if self.explore_commit {
-            own_city_ids
-                .iter()
-                .filter_map(|cid| g.cities.get(cid))
+        let home = if self.explore_commit && own_city_count > 0 {
+            g.cities
+                .values()
+                .filter(|city| city.owner == pid)
                 .min_by_key(|city| (std::cmp::Reverse(g.city_has_palace(city)), city.id))
                 .map(|city| city.pos)
         } else {
@@ -2526,6 +2552,13 @@ impl BasicAi {
                 radius += 1;
             }
         }
+        let unit_sight = if !candidates.is_empty()
+            && (contact_sweep || island_home.is_some() || self.explore_commit)
+        {
+            g.unit_sight(uid)
+        } else {
+            0
+        };
         let chosen = if contact_sweep {
             // Rank exactly as the committed sweep would, but keep trying the
             // best horizons until one has a route through territory the unit
@@ -2544,12 +2577,12 @@ impl BasicAi {
                     island_home.as_ref().map_or(0, |home_landmass| {
                         self.island_landfall_value(g, pid, uid, *target, home_landmass)
                     }),
-                    Self::frontier_reveal_value(g, pid, uid, *target) as i32 * 4
+                    Self::frontier_reveal_value_with_sight(g, pid, unit_sight, *target) as i32 * 4
                         + Self::rival_frontier_prior(g, pid, uid, *target, home)
                         + Self::charted_fog_bonus(g, charted.as_ref(), home, *target)
                         - failed_bearing(*target),
-                    home.map_or(0, |home| g.wdist(home, *target)),
-                    std::cmp::Reverse(g.wdist(origin, *target)),
+                    home.map_or(0, |home| explore_dist.dist(g, home, *target)),
+                    std::cmp::Reverse(explore_dist.dist(g, origin, *target)),
                     std::cmp::Reverse(*target),
                 ))
             });
@@ -2572,7 +2605,8 @@ impl BasicAi {
                         candidates
                             .iter()
                             .find(|target| {
-                                g.wdist(origin, **target) <= first + EXPLORE_COMMIT_LOOKAHEAD
+                                explore_dist.dist(g, origin, **target)
+                                    <= first + EXPLORE_COMMIT_LOOKAHEAD
                             })
                             .copied()
                     })
@@ -2584,9 +2618,9 @@ impl BasicAi {
             candidates.into_iter().max_by_key(|target| {
                 (
                     self.island_landfall_value(g, pid, uid, *target, home_landmass),
-                    Self::frontier_reveal_value(g, pid, uid, *target),
-                    home.map_or(0, |home| g.wdist(home, *target)),
-                    std::cmp::Reverse(g.wdist(origin, *target)),
+                    Self::frontier_reveal_value_with_sight(g, pid, unit_sight, *target),
+                    home.map_or(0, |home| explore_dist.dist(g, home, *target)),
+                    std::cmp::Reverse(explore_dist.dist(g, origin, *target)),
                     std::cmp::Reverse(*target),
                 )
             })
@@ -2595,19 +2629,19 @@ impl BasicAi {
             // Distance from home breaks ties so explorers fan outward.
             candidates.into_iter().max_by_key(|target| {
                 (
-                    Self::frontier_reveal_value(g, pid, uid, *target) as i32 * 4
+                    Self::frontier_reveal_value_with_sight(g, pid, unit_sight, *target) as i32 * 4
                         + Self::rival_frontier_prior(g, pid, uid, *target, home)
                         + Self::charted_fog_bonus(g, charted.as_ref(), home, *target)
                         - failed_bearing(*target),
-                    home.map_or(0, |home| g.wdist(home, *target)),
-                    std::cmp::Reverse(g.wdist(origin, *target)),
+                    home.map_or(0, |home| explore_dist.dist(g, home, *target)),
+                    std::cmp::Reverse(explore_dist.dist(g, origin, *target)),
                     std::cmp::Reverse(*target),
                 )
             })
         } else {
             candidates
                 .into_iter()
-                .min_by_key(|target| (g.wdist(origin, *target), *target))
+                .min_by_key(|target| (explore_dist.dist(g, origin, *target), *target))
         };
         if self.explore_commit {
             if let Some(goal) = chosen {

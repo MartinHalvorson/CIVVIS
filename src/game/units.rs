@@ -352,28 +352,24 @@ impl Game {
     pub(crate) fn relocate(&mut self, uid: u32, pos: Pos) {
         let fortification = self
             .map
-            .get(pos)
+            .tiles
+            .index_of(pos)
+            .map(|idx| &self.map.tiles.values().as_slice()[idx])
             .filter(|tile| !tile.pillaged && tile.improvement.is_some())
             .map_or(0, |_| self.improvement_fortification_at(pos));
-        let (old, owner, kind, has_promos) = self
+        let (old, owner) = self
             .units
             .update_in_place(&uid, |unit| {
                 let old = unit.pos;
                 let owner = unit.owner;
-                let kind = unit.kind;
-                let has_promos = !unit.promotions.is_empty();
                 unit.pos = pos;
                 unit.fortify_turns = unit.fortify_turns.max(fortification);
-                (old, owner, kind, has_promos)
+                (old, owner)
             })
             .unwrap();
         self.occ.remove(&self.map.tiles, old, uid);
         self.occ.push(&self.map.tiles, pos, uid);
-        let sight = if has_promos {
-            self.unit_sight(uid)
-        } else {
-            self.rules.units[kind].sight
-        };
+        let sight = self.unit_sight(uid);
         self.reveal(owner, pos, sight);
         // Taking the ENEMY's flag decides a capture-the-flag battle on the
         // spot. Every way a unit changes tiles — a march, a melee advance,
