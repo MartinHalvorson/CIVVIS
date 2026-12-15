@@ -40,24 +40,30 @@ pub struct ExploredSet {
 #[derive(Clone, Default)]
 struct Sets {
     ordered: BTreeSet<Pos>,
-    /// Dense 2D bitset for `0 <= x < 128 && 0 <= y < 256` (2 `u64`s per row,
-    /// ~736 bytes on a 74x46 map), keeping hot `contains` lookups in L1 cache.
+    /// Dense 2D bitset indexed by offset column `col = q + (r >> 1)` and row `r`
+    /// for `0 <= col < 128 && 0 <= r < 256` (2 `u64`s per row, ~736 bytes on a
+    /// 74x46 map), keeping 100% of standard map coordinates — including negative
+    /// axial `q` tiles — in L1 cache so `overflow` stays empty.
     bits: Vec<u64>,
-    /// Fallback hashed index only for negative or out-of-range coordinates.
+    /// Fallback hashed index only for out-of-range coordinates.
     overflow: HashSet<Pos, BuildHasherDefault<FastHasher>>,
 }
 
 impl Sets {
     #[inline]
     fn bit_slot(pos: Pos) -> Option<(usize, u64)> {
-        let ux = pos.0 as u32;
         let uy = pos.1 as u32;
-        if ux < BIT_W && uy < BIT_H {
-            let word = ((uy << 1) | (ux >> 6)) as usize;
-            Some((word, 1u64 << (ux & 63)))
-        } else {
-            None
+        if uy < BIT_H {
+            // `pos.0 -> pos.0.wrapping_add(pos.1 >> 1)` is a bijection on `i32`
+            // for every fixed `pos.1`, so distinct positions never collide while
+            // every valid standard hex-map tile (`0 <= col < 128`) lands inline.
+            let ux = pos.0.wrapping_add(pos.1 >> 1) as u32;
+            if ux < BIT_W {
+                let word = ((uy << 1) | (ux >> 6)) as usize;
+                return Some((word, 1u64 << (ux & 63)));
+            }
         }
+        None
     }
 
     #[inline]
@@ -313,5 +319,35 @@ mod tests {
         assert!(!set.contains(&(5, 300)));
         assert!(set.contains(&(0, 2)));
         assert!(set.contains(&(-3, 9)));
+    }
+
+    #[test]
+    fn negative_axial_q_standard_map_coords_stay_inline_without_collisions() {
+        let mut set = ExploredSet::new();
+        let samples = [
+            (0, 0),
+            (73, 0),
+            (-1, 2),
+            (-1, 3),
+            (-22, 45),
+            (51, 45),
+            (-127, 255),
+            (0, 255),
+        ];
+        for pos in samples {
+            assert!(set.insert(pos), "duplicate insert for {pos:?}");
+        }
+        assert!(
+            set.sets.overflow.is_empty(),
+            "standard offset-column tiles should stay in bits without touching overflow"
+        );
+        for pos in samples {
+            assert!(set.contains(&pos), "missing {pos:?}");
+            assert!(!set.contains(&(pos.0 + 1, pos.1)), "collision near {pos:?}");
+            assert!(!set.contains(&(pos.0 - 1, pos.1)), "collision near {pos:?}");
+        }
+        assert!(set.remove(&(-22, 45)));
+        assert!(!set.contains(&(-22, 45)));
+        assert!(set.contains(&(51, 45)));
     }
 }
