@@ -765,13 +765,37 @@ fn mark_strikes_from_stands(
     let land_only_melee = !sea && unit.kind != "giant_death_robot";
     let grid = &g.map.tiles;
     let tiles = grid.values().as_slice();
+    let tables = g.movement_tables();
     let width = g.map.width;
+    let height = g.map.height;
+    let slots = grid.slot_slice();
     let flat_ring2_map = !host_sight
         && range >= 2
         && g.map.topology.wraps_east_west()
         && g.map.sphere().is_none()
         && !g.map.turns_over()
         && width > 4;
+    let dense_ring2 = flat_ring2_map
+        && grid.is_complete_dense()
+        && height > 0
+        && slots.len() == (width * height) as usize;
+    let ring_idx_at = |q: i32, r: i32| -> Option<usize> {
+        if dense_ring2 {
+            if r < 0 || r >= height {
+                return None;
+            }
+            let mut col = q + (r >> 1);
+            if col < 0 {
+                col += width;
+            } else if col >= width {
+                col -= width;
+            }
+            debug_assert!((0..width).contains(&col));
+            Some(slots[(r * width + col) as usize] as usize)
+        } else {
+            grid.index_of(crate::hex::canon((q, r), width))
+        }
+    };
     for &(from, kept) in stands {
         if kept <= 0.0 {
             continue;
@@ -782,7 +806,7 @@ fn mark_strikes_from_stands(
             && from_idx
                 .map(|i| &tiles[i])
                 .or_else(|| g.map.get(from))
-                .is_some_and(|tile| g.rules.is_water(tile));
+                .is_some_and(|tile| tables.is_water(tile));
         if embarked {
             continue;
         }
@@ -792,7 +816,7 @@ fn mark_strikes_from_stands(
                     let index = ni as usize;
                     if !shot.contains(index) {
                         let ok = if land_only_melee {
-                            !g.rules.is_water(&tiles[index])
+                            !tables.is_water(&tiles[index])
                         } else {
                             g.unit_can_melee_target_domain(uid, tiles[index].pos)
                         };
@@ -825,11 +849,9 @@ fn mark_strikes_from_stands(
                     }
                 }
             } else if let Some(from_i) = from_idx.filter(|_| flat_ring2_map) {
-                let canon = |p: Pos| crate::hex::canon(p, width);
                 let mut ring1_idx = [usize::MAX; 6];
                 for (k, &(dq, dr)) in RING1_DIRS.iter().enumerate() {
-                    let p = canon((from.0 + dq, from.1 + dr));
-                    if let Some(idx) = grid.index_of(p) {
+                    if let Some(idx) = ring_idx_at(from.0 + dq, from.1 + dr) {
                         ring1_idx[k] = idx;
                         shot.mark(idx);
                     }
@@ -837,8 +859,7 @@ fn mark_strikes_from_stands(
                 let mut ring2_unmarked = [(usize::MAX, 0u8, 0u8); 12];
                 let mut ring2_len = 0usize;
                 for (k, &(dq1, dr1)) in RING1_DIRS.iter().enumerate() {
-                    let p_straight = canon((from.0 + dq1 * 2, from.1 + dr1 * 2));
-                    if let Some(idx) = grid.index_of(p_straight) {
+                    if let Some(idx) = ring_idx_at(from.0 + dq1 * 2, from.1 + dr1 * 2) {
                         if !shot.contains(idx) {
                             ring2_unmarked[ring2_len] = (idx, k as u8, k as u8);
                             ring2_len += 1;
@@ -846,8 +867,7 @@ fn mark_strikes_from_stands(
                     }
                     let next = if k == 5 { 0 } else { k + 1 };
                     let (dq2, dr2) = RING1_DIRS[next];
-                    let p_diag = canon((from.0 + dq1 + dq2, from.1 + dr1 + dr2));
-                    if let Some(idx) = grid.index_of(p_diag) {
+                    if let Some(idx) = ring_idx_at(from.0 + dq1 + dq2, from.1 + dr1 + dr2) {
                         if !shot.contains(idx) {
                             ring2_unmarked[ring2_len] = (idx, k as u8, next as u8);
                             ring2_len += 1;
