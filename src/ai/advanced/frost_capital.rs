@@ -340,7 +340,7 @@ mod tests {
 
     /// ★ `civvis-20261104T054226Z`: the Settler stood on snow at axial
     /// (23, 6), lake (Crabs) north, polar sea (two Fish) south, ice beyond.
-    /// The deployment genome founds Bogota there on turn 1 (worth 76.8);
+    /// With the gene off it founds Bogota there on turn 1 (worth 76.8);
     /// under the gene it walks north off the snow and founds nothing yet.
     #[test]
     fn the_snow_start_walks_north_instead_of_founding_on_the_snow() {
@@ -348,6 +348,7 @@ mod tests {
         let mut mirror = live_turn_one("snow_start_20261104T054226Z.jsonl");
         let mut ai = AdvancedAi::new();
         ai.enable_live_bridge();
+        ai.disable_capital_leaves_the_frost();
         let mut g = mirror.game.clone();
         first_settler_turn(&mut g, &mut ai);
         let founded = g
@@ -358,7 +359,7 @@ mod tests {
         assert_eq!(
             founded,
             vec![snow],
-            "the deployment genome founds on the snow"
+            "with the gene off it founds on the snow"
         );
 
         let g = &mut mirror.game;
@@ -389,6 +390,7 @@ mod tests {
         let mut mirror = live_turn_one("tundra_start_20261104T015124Z.jsonl");
         let mut ai = AdvancedAi::new();
         ai.enable_live_bridge();
+        ai.disable_capital_leaves_the_frost();
         let mut g = mirror.game.clone();
         first_settler_turn(&mut g, &mut ai);
         let founded = g
