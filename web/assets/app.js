@@ -503,17 +503,18 @@ function measureCiv6UnitIconBoxes() {
   if (!sheet.width || !sheet.height) return;
   const g = sheet.getContext("2d", {willReadFrequently:true});
   g.drawImage(CIV6_UNIT_ICON_ATLAS, 0, 0);
+  const sheetWidth = sheet.width, sheetHeight = sheet.height;
   let pixels;
-  try { pixels = g.getImageData(0, 0, sheet.width, sheet.height).data; }
+  try { pixels = g.getImageData(0, 0, sheetWidth, sheetHeight).data; }
   catch { return; }
+  finally { sheet.width = sheet.height = 0; }
   for (const [type, index] of CIV6_UNIT_ICON_INDEX) {
     const ox = (index % CIV6_UNIT_ICON_COLUMNS) * CIV6_UNIT_ICON_CELL;
     const oy = Math.floor(index / CIV6_UNIT_ICON_COLUMNS) * CIV6_UNIT_ICON_CELL;
-    if (ox + CIV6_UNIT_ICON_CELL > sheet.width
-        || oy + CIV6_UNIT_ICON_CELL > sheet.height) continue;
+    if (ox + CIV6_UNIT_ICON_CELL > sheetWidth || oy + CIV6_UNIT_ICON_CELL > sheetHeight) continue;
     let x0 = CIV6_UNIT_ICON_CELL, y0 = CIV6_UNIT_ICON_CELL, x1 = -1, y1 = -1;
     for (let y = 0; y < CIV6_UNIT_ICON_CELL; y++) {
-      let at = ((oy + y) * sheet.width + ox) * 4 + 3;   // the alpha byte
+      let at = ((oy + y) * sheetWidth + ox) * 4 + 3;   // the alpha byte
       for (let x = 0; x < CIV6_UNIT_ICON_CELL; x++, at += 4) {
         if (pixels[at] < CIV6_UNIT_ICON_ALPHA_FLOOR) continue;
         if (x < x0) x0 = x;
@@ -523,8 +524,7 @@ function measureCiv6UnitIconBoxes() {
       }
     }
     if (x1 < x0 || y1 < y0) continue;      // an empty cell keeps its full box
-    CIV6_UNIT_ICON_BOXES.set(type,
-                             {x:x0, y:y0, w:x1 - x0 + 1, h:y1 - y0 + 1});
+    CIV6_UNIT_ICON_BOXES.set(type, {x:x0, y:y0, w:x1 - x0 + 1, h:y1 - y0 + 1});
   }
 }
 
@@ -535,26 +535,32 @@ function civ6UnitIconBox(type) {
   return CIV6_UNIT_ICON_BOXES.get(type) || CIV6_UNIT_ICON_FULL_CELL;
 }
 
+function lruCanvasGet(cache, key) {
+  const hit = cache.get(key);
+  if (hit) { cache.delete(key); cache.set(key, hit); }
+  return hit;
+}
+function lruCanvasPut(cache, key, value, limit, canvasOf) {
+  cache.set(key, value);
+  while (cache.size > limit) {
+    const oldest = cache.keys().next().value, evicted = cache.get(oldest), c = canvasOf ? canvasOf(evicted) : evicted;
+    if (c) c.width = c.height = 0;
+    cache.delete(oldest);
+  }
+  return value;
+}
+
 function civ6UnitIconSprite(type, color) {
   const index = CIV6_UNIT_ICON_INDEX.get(type);
   if (!CIV6_UNIT_ICON_ATLAS_READY || index === undefined) return null;
-  const cacheKey = `${index}|${color}`;
-  if (CIV6_UNIT_ICON_CACHE.has(cacheKey)) return CIV6_UNIT_ICON_CACHE.get(cacheKey);
-  const sprite = document.createElement("canvas");
-  sprite.width = sprite.height = CIV6_UNIT_ICON_CELL;
+  const cacheKey = `${index}|${color}`, cached = lruCanvasGet(CIV6_UNIT_ICON_CACHE, cacheKey);
+  if (cached) return cached;
+  const sprite = document.createElement("canvas"); sprite.width = sprite.height = CIV6_UNIT_ICON_CELL;
   const g = sprite.getContext("2d");
-  const sx = (index % CIV6_UNIT_ICON_COLUMNS) * CIV6_UNIT_ICON_CELL;
-  const sy = Math.floor(index / CIV6_UNIT_ICON_COLUMNS) * CIV6_UNIT_ICON_CELL;
-  g.drawImage(CIV6_UNIT_ICON_ATLAS, sx, sy,
-              CIV6_UNIT_ICON_CELL, CIV6_UNIT_ICON_CELL,
-              0, 0, CIV6_UNIT_ICON_CELL, CIV6_UNIT_ICON_CELL);
-  // The atlas is a white alpha mask. Tinting once per jersey colour keeps the
-  // official shape while making a busy map cost only one drawImage per unit.
-  g.globalCompositeOperation = "source-in";
-  g.fillStyle = color;
-  g.fillRect(0, 0, CIV6_UNIT_ICON_CELL, CIV6_UNIT_ICON_CELL);
-  CIV6_UNIT_ICON_CACHE.set(cacheKey, sprite);
-  return sprite;
+  const sx = (index % CIV6_UNIT_ICON_COLUMNS) * CIV6_UNIT_ICON_CELL, sy = Math.floor(index / CIV6_UNIT_ICON_COLUMNS) * CIV6_UNIT_ICON_CELL;
+  g.drawImage(CIV6_UNIT_ICON_ATLAS, sx, sy, CIV6_UNIT_ICON_CELL, CIV6_UNIT_ICON_CELL, 0, 0, CIV6_UNIT_ICON_CELL, CIV6_UNIT_ICON_CELL);
+  g.globalCompositeOperation = "source-in"; g.fillStyle = color; g.fillRect(0, 0, CIV6_UNIT_ICON_CELL, CIV6_UNIT_ICON_CELL);
+  return lruCanvasPut(CIV6_UNIT_ICON_CACHE, cacheKey, sprite, typeof leanEffects === "function" && leanEffects() ? 96 : 256);
 }
 
 // Canvas-drawn fallbacks cover the first frame while the local atlas loads and
@@ -9303,11 +9309,18 @@ function drawCaptureChoice() {
 }
 
 // ---------------------------------------------------------------- renderer
+const HEX_UNIT_X = new Float64Array(6), HEX_UNIT_Y = new Float64Array(6);
+let hexUnitRot = NaN, hexUnitYS = NaN;
 function appendHexPath(x, y, s) {
-  for (let i = 0; i < 6; i++) {
-    const [px, py] = corner(x, y, s, i);
-    i ? cx.lineTo(px, py) : cx.moveTo(px, py);
+  if (hexUnitRot !== cam.rot || hexUnitYS !== YS) {
+    hexUnitRot = cam.rot; hexUnitYS = YS;
+    for (let i = 0; i < 6; i++) {
+      const a = Math.PI / 180 * (60 * i - 30) + cam.rot;
+      HEX_UNIT_X[i] = Math.cos(a); HEX_UNIT_Y[i] = Math.sin(a) * YS;
+    }
   }
+  cx.moveTo(x + s * HEX_UNIT_X[0], y + s * HEX_UNIT_Y[0]);
+  for (let i = 1; i < 6; i++) cx.lineTo(x + s * HEX_UNIT_X[i], y + s * HEX_UNIT_Y[i]);
   cx.closePath();
 }
 function hexPath(x, y, s) {
@@ -12138,7 +12151,8 @@ let worldWonderSpritePixels = 0;
 // rounding up never rasterises below the resolution actually needed.
 function worldWonderSupersample(deviceScale) {
   if (!Number.isFinite(deviceScale) || deviceScale <= 1) return 1;
-  return Math.min(WORLD_WONDER_MAX_SUPERSAMPLE, Math.ceil(deviceScale * 2) / 2);
+  const cap = typeof leanEffects === "function" && leanEffects() ? Math.min(2, WORLD_WONDER_MAX_SUPERSAMPLE) : WORLD_WONDER_MAX_SUPERSAMPLE;
+  return Math.min(cap, Math.ceil(deviceScale * 2) / 2);
 }
 
 // Device pixels per user unit under the context's current transform. Both axes
@@ -12160,6 +12174,7 @@ function cacheWorldWonderSprite(key, canvas) {
     const oldest = WORLD_WONDER_SPRITE_CACHE.keys().next().value;
     const evicted = WORLD_WONDER_SPRITE_CACHE.get(oldest);
     worldWonderSpritePixels -= evicted.width * evicted.height;
+    evicted.width = evicted.height = 0;
     WORLD_WONDER_SPRITE_CACHE.delete(oldest);
   }
   return canvas;
@@ -12250,9 +12265,9 @@ function worldWonderOutlinedSprite(wonder, painter, art, k, supersample = 1) {
                                 Math.sin(angle) * offset);
     }
   };
-  ring(silhouette(WORLD_WONDER_KEYLINE_COLOR), keyline);
-  ring(silhouette(WORLD_WONDER_OUTLINE_COLOR), radius);
-  outlinedContext.drawImage(artCanvas, 0, 0);
+  const keylineMask = silhouette(WORLD_WONDER_KEYLINE_COLOR), outlineMask = silhouette(WORLD_WONDER_OUTLINE_COLOR);
+  try { ring(keylineMask, keyline); ring(outlineMask, radius); outlinedContext.drawImage(artCanvas, 0, 0); }
+  finally { artCanvas.width = artCanvas.height = keylineMask.width = keylineMask.height = outlineMask.width = outlineMask.height = 0; }
   return cacheWorldWonderSprite(cacheKey, outlinedCanvas);
 }
 
@@ -14463,6 +14478,7 @@ function measureCiv6FlagPlates() {
   let pixels;
   try { pixels = g.getImageData(0, 0, width, cell).data; }
   catch { return; }                 // a canvas the browser refuses to read
+  finally { sheet.width = sheet.height = 0; }
   const half = cell / 2;
   const measured = new Map();
   let reach = 0;
@@ -14557,7 +14573,7 @@ function civ6FlagPlateShape(style) {
 function civ6UnitFlagPlate(style, color) {
   if (!civ6FlagPlateShape(style)) return null;
   const key = `${style}|${color}`;
-  const cached = CIV6_FLAG_PLATE_TINTS.get(key);
+  const cached = lruCanvasGet(CIV6_FLAG_PLATE_TINTS, key);
   if (cached) return cached;
   const cell = CIV6_FLAG_PLATE_ATLAS.naturalHeight;
   const sx = CIV6_FLAG_PLATE_STYLES.indexOf(style) * cell;
@@ -14570,8 +14586,7 @@ function civ6UnitFlagPlate(style, color) {
   g.fillRect(0, 0, cell, cell);
   g.globalCompositeOperation = "destination-in";
   g.drawImage(CIV6_FLAG_PLATE_ATLAS, sx, 0, cell, cell, 0, 0, cell, cell);
-  CIV6_FLAG_PLATE_TINTS.set(key, plate);
-  return plate;
+  return lruCanvasPut(CIV6_FLAG_PLATE_TINTS, key, plate, typeof leanEffects === "function" && leanEffects() ? 48 : 128);
 }
 
 // The counter's outline. The cut silhouette when the sheet has been measured;
@@ -15188,7 +15203,9 @@ const PLANET_GPU_MAX_PIXELS = 16_777_216;
 
 function planetGpuHide() {
   if (PLANET_GPU?.canvas) PLANET_GPU.canvas.style.display = "none";
-  if (PLANET_GPU?.labels) PLANET_GPU.labels.canvas.style.display = "none";
+  if (!PLANET_GPU?.labels) return;
+  PLANET_GPU.labels.canvas.style.display = "none";
+  if (typeof leanEffects === "function" && leanEffects() && PLANET_GPU.labels.canvas.width > 1) PLANET_GPU.labels.canvas.width = PLANET_GPU.labels.canvas.height = 1;
 }
 
 // A WebGL call that answers (getError, a link status, readPixels into an
@@ -16408,12 +16425,13 @@ const PLANET_GPU_MARK_UNREAD = new Set(["appeal", "yields", "disaster_yields", "
   "adjacency", "district_yields", "owner_city", "owner_city_name", "continent",
   "coastal_lowland", "river", "river_edges", "cliff_edges", "road"]);
 const PLANET_GPU_MARK_FIELDS = new WeakMap();
+const PLANET_GPU_MARK_DISASTERS = new Set(["blizzard", "dust_storm", "tornado", "hurricane"]);
 function planetGpuMapMarkFields(tile) {
   let fields = PLANET_GPU_MARK_FIELDS.get(tile);
   if (fields === undefined) {
-    fields = JSON.stringify(Object.keys(tile).filter(name => !PLANET_GPU_MARK_UNREAD.has(name))
-      .map(name => [name, tile[name]]));
-    PLANET_GPU_MARK_FIELDS.set(tile, fields);
+    const pairs = [];
+    for (const name in tile) if (!PLANET_GPU_MARK_UNREAD.has(name)) pairs.push([name, tile[name]]);
+    PLANET_GPU_MARK_FIELDS.set(tile, fields = JSON.stringify(pairs));
   }
   return fields;
 }
@@ -16426,13 +16444,13 @@ function planetGpuMapMarkFeature(tile) {
   return tile.feature && tile.feature !== "ice";
 }
 function planetGpuMapMarkKeys(frame) {
-  const campSet = new Set(state.camps.map(key));
-  const cityTiles = new Set(state.cities.map(city => key(city.pos)));
+  const campSet = new Set(), cityTiles = new Set(), disasters = new Map();
+  for (const pos of state.camps) campSet.add(key(pos));
+  for (const city of state.cities) cityTiles.add(key(city.pos));
   const districtBuildings = districtBuildingsByTile();
-  const disasters = new Map();
   for (const event of state.active_disasters || []) {
-    if (!["blizzard", "dust_storm", "tornado", "hurricane"].includes(event.kind)) continue;
-    for (const pos of event.tiles || []) if (!disasters.has(key(pos))) disasters.set(key(pos), event.kind);
+    if (!PLANET_GPU_MARK_DISASTERS.has(event.kind)) continue;
+    for (const pos of event.tiles || []) { const k = key(pos); if (!disasters.has(k)) disasters.set(k, event.kind); }
   }
   const turn = state.turn || 0;
   const wanted = [];
@@ -16468,31 +16486,21 @@ function planetGpuMapMarkKeys(frame) {
   return {wanted, context:{campSet, cityTiles, districtBuildings}};
 }
 
-function planetGpuMapPaintMark(marks, item, context) {
-  const size = marks.slot, columns = marks.atlas / size;
-  const x0 = (item.slot % columns) * size, y0 = Math.floor(item.slot / columns) * size;
-  const g = marks.context;
-  g.setTransform(1, 0, 0, 1, 0, 0);
-  g.globalAlpha = 1;
-  g.clearRect(x0, y0, size, size);
+function planetGpuMapPaintMark(marks, item, context, x0, y0) {
+  const size = marks.slot, g = marks.context;
+  if (x0 === undefined) { const c = marks.atlas / size; x0 = (item.slot % c) * size; y0 = Math.floor(item.slot / c) * size; }
+  g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.clearRect(x0, y0, size, size);
   g.save();
-  // A one-texel gutter keeps every mip level of a sprite to itself.
   g.beginPath(); g.rect(x0 + 1, y0 + 1, size - 2, size - 2); g.clip();
   g.translate(x0 + size / 2, y0 + size / 2);
-  const k = size / (2 * PLANET_GPU_MAP_MARK_HALF);
-  g.scale(k, k);
-  g.globalAlpha = item.alpha;
-  const canvasContext = cx;
+  const k = size / (2 * PLANET_GPU_MAP_MARK_HALF), canvasContext = cx;
+  g.scale(k, k); g.globalAlpha = item.alpha;
   cx = g;
   try {
     const t = item.tile;
     if (PLANET_FLOODPLAIN_FEATURES.has(t.feature)) drawFloodplainPoolCluster(0, 0, 1);
-    drawPlanetStrategicMark(t, item.tileKey, context.cityTiles, context.campSet,
-                            context.districtBuildings);
-  } finally {
-    cx = canvasContext;
-    g.restore();
-  }
+    drawPlanetStrategicMark(t, item.tileKey, context.cityTiles, context.campSet, context.districtBuildings);
+  } finally { cx = canvasContext; g.restore(); }
 }
 
 // What a mark is painted from besides its tile and the reader's settings: the
@@ -16565,8 +16573,6 @@ function planetGpuMapMarks(gl, map, frame) {
   if (!plan) return "too many marks for one atlas";
   if (!marks || marks.signature !== signature || marks.asked !== slot ||
       marks.slot !== plan.size || wanted.length > marks.capacity) {
-    map.markCanvas.width = plan.atlas;
-    map.markCanvas.height = plan.atlas;
     marks = map.marks_ = {signature, asked:slot, slot:plan.size, atlas:plan.atlas,
                           capacity:plan.capacity,
                           context:map.markContext, slotOf:new Map(), keyOf:new Map(),
@@ -16574,7 +16580,7 @@ function planetGpuMapMarks(gl, map, frame) {
   }
   marks.stage = stage;
   const seen = new Set();
-  const paintedSlots = [];
+  const dirtyItems = [];
   for (const item of wanted) {
     seen.add(item.tileKey);
     if (marks.keyOf.get(item.tileKey) === item.markKey) continue;
@@ -16584,11 +16590,10 @@ function planetGpuMapMarks(gl, map, frame) {
       marks.slotOf.set(item.tileKey, slotIndex);
     }
     item.slot = slotIndex;
-    planetGpuMapPaintMark(marks, item, context);
     marks.keyOf.set(item.tileKey, item.markKey);
-    paintedSlots.push(slotIndex);
+    dirtyItems.push(item);
   }
-  const painted = paintedSlots.length;
+  const painted = dirtyItems.length;
   let released = 0;
   for (const [tileKey, slotIndex] of marks.slotOf) {
     if (seen.has(tileKey)) continue;
@@ -16599,25 +16604,34 @@ function planetGpuMapMarks(gl, map, frame) {
   }
   if (painted || released) marks.serial++;
   if (painted || marks.fresh) {
+    const size = marks.slot, columns = marks.atlas / size;
     gl.bindTexture(gl.TEXTURE_2D, map.marks);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-    if (marks.fresh || painted > 48) {
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, map.markCanvas);
-    } else {
-      // A turn changes a handful of sprites: send just those squares.
-      const size = marks.slot, columns = marks.atlas / size;
-      for (const slotIndex of paintedSlots) {
-        const x0 = (slotIndex % columns) * size, y0 = Math.floor(slotIndex / columns) * size;
-        gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, x0);
-        gl.pixelStorei(gl.UNPACK_SKIP_ROWS, y0);
-        gl.texSubImage2D(gl.TEXTURE_2D, 0, x0, y0, size, size, gl.RGBA, gl.UNSIGNED_BYTE,
-                         map.markCanvas);
+    try {
+      if (marks.fresh) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, marks.atlas, marks.atlas, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      if (marks.fresh && painted > 48) {
+        // Stream initial bakes one atlas row at a time (~1-2 MB) instead of keeping a 38-67 MB full-atlas canvas.
+        const byRow = new Map(), g = marks.context;
+        for (const item of dirtyItems) {
+          const row = Math.floor(item.slot / columns);
+          let list = byRow.get(row); if (!list) byRow.set(row, list = []); list.push(item);
+        }
+        map.markCanvas.width = marks.atlas; map.markCanvas.height = size;
+        for (const [row, list] of byRow) {
+          g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.clearRect(0, 0, marks.atlas, size);
+          for (const item of list) planetGpuMapPaintMark(marks, item, context, (item.slot % columns) * size, 0);
+          gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, row * size, gl.RGBA, gl.UNSIGNED_BYTE, map.markCanvas);
+        }
+      } else if (painted) {
+        // Incremental updates paint into one cell (16-64 KB) and upload directly without UNPACK_SKIP.
+        map.markCanvas.width = map.markCanvas.height = size;
+        for (const item of dirtyItems) {
+          planetGpuMapPaintMark(marks, item, context, 0, 0);
+          gl.texSubImage2D(gl.TEXTURE_2D, 0, (item.slot % columns) * size, Math.floor(item.slot / columns) * size, gl.RGBA, gl.UNSIGNED_BYTE, map.markCanvas);
+        }
       }
-      gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0);
-      gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
-    }
-    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    } finally { gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); map.markCanvas.width = map.markCanvas.height = 1; }
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
     gl.generateMipmap(gl.TEXTURE_2D);
     marks.fresh = false;
@@ -16719,6 +16733,11 @@ function planetGpuMapOverlayWalksCells() {
     mapSearchMatches().size || unitIntelLayers().length);
 }
 
+const PLANET_GPU_OCEAN_STOPS = {spectator: null, parch: null};
+const planetGpuOceanStops = spectator => spectator
+  ? (PLANET_GPU_OCEAN_STOPS.spectator ||= new Float32Array(["#46679f", "#14315e", "#091a3a", "#020714"].flatMap(h => rgbOf(h).map(c => c / 255))))
+  : (PLANET_GPU_OCEAN_STOPS.parch ||= new Float32Array(PARCH_SPHERE.flatMap(h => rgbOf(h).map(c => c / 255))));
+
 function drawPlanetGpuMap(camera, scale, radius, centerX, centerY, visible, spectator) {
   const declined = planetGpuMapDeclines(camera);
   if (declined) { PLANET_GPU_MAP_STATS.declined = declined; return false; }
@@ -16789,9 +16808,7 @@ function drawPlanetGpuMap(camera, scale, radius, centerX, centerY, visible, spec
   gl.uniform2f(ocean.at.uCenter, centerPx[0], centerPx[1]);
   gl.uniform2f(ocean.at.uViewport, gpu.width, gpu.height);
   gl.uniform1f(ocean.at.uRadius, radius * DPR);
-  const stops = (spectator ? ["#46679f", "#14315e", "#091a3a", "#020714"] : PARCH_SPHERE)
-    .flatMap(hex => rgbOf(hex).map(channel => channel / 255));
-  gl.uniform3fv(ocean.at.uStops, stops);
+  gl.uniform3fv(ocean.at.uStops, planetGpuOceanStops(spectator));
   gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
   const ground = map.ground;
@@ -24013,34 +24030,29 @@ function settlePlanetEmpireLabels(visible, spectator) {
 // and carried. One size per whole point of type, scaled the last fraction.
 function planetEmpireLabelSprite(name, color, type) {
   const store = PLANET_EMPIRE_LABELS;
-  if (store.spriteDpr !== DPR || store.sprites.size > 400) {
-    store.sprites.clear();
-    store.spriteDpr = DPR;
+  if (store.spriteDpr !== DPR) {
+    for (const old of store.sprites.values()) old.canvas.width = old.canvas.height = 0;
+    store.sprites.clear(); store.spriteDpr = DPR;
   }
-  const id = `${type}|${color}|${name}`;
-  let sprite = store.sprites.get(id);
-  if (sprite) return sprite;
-  const canvas = document.createElement("canvas");
-  const context = canvas.getContext("2d");
+  const id = `${type}|${color}|${name}`, hit = store.sprites.get(id);
+  if (hit) { store.sprites.delete(id); store.sprites.set(id, hit); return hit; }
+  const canvas = document.createElement("canvas"), context = canvas.getContext("2d");
   const font = `900 ${type}px Georgia, serif`;
   context.font = font;
-  const textWidth = context.measureText(name).width;
-  // The floor is for a civilization's type, and would swallow a city-state's.
-  const outline = Math.max(Math.min(2, type * .24), type * .22);
-  canvas.width = Math.ceil((textWidth + outline + 4) * DPR);
-  canvas.height = Math.ceil((type * 1.4 + outline + 4) * DPR);
+  const textWidth = context.measureText(name).width, outline = Math.max(Math.min(2, type * .24), type * .22);
+  canvas.width = Math.ceil((textWidth + outline + 4) * DPR); canvas.height = Math.ceil((type * 1.4 + outline + 4) * DPR);
   const width = canvas.width / DPR, height = canvas.height / DPR;
   context.setTransform(DPR, 0, 0, DPR, 0, 0);
-  context.font = font;
-  context.textAlign = "center"; context.textBaseline = "middle";
-  // Round, because a mitred stroke throws spikes past any margin the image has.
-  context.lineJoin = "round";
-  context.strokeStyle = "#07100f"; context.lineWidth = outline;
-  context.strokeText(name, width / 2, height / 2);
-  context.fillStyle = color;
-  context.fillText(name, width / 2, height / 2);
-  sprite = {canvas, width, height, textWidth, name};
+  context.font = font; context.textAlign = "center"; context.textBaseline = "middle"; context.lineJoin = "round";
+  context.strokeStyle = "#07100f"; context.lineWidth = outline; context.strokeText(name, width / 2, height / 2);
+  context.fillStyle = color; context.fillText(name, width / 2, height / 2);
+  const sprite = {canvas, width, height, textWidth, name}, cap = typeof leanEffects === "function" && leanEffects() ? 120 : 400;
   store.sprites.set(id, sprite);
+  while (store.sprites.size > cap) {
+    const oldest = store.sprites.keys().next().value, evicted = store.sprites.get(oldest);
+    if (evicted?.canvas) evicted.canvas.width = evicted.canvas.height = 0;
+    store.sprites.delete(oldest);
+  }
   return sprite;
 }
 function planetEmpireLabelsSettling() {
@@ -24130,6 +24142,14 @@ function drawPlanetEmpireLabels(context, camera, scale, radius, centerX, centerY
 // the air, and the names then go on the Canvas underneath the sky.
 function paintPlanetEmpireLabelLayer(camera, radius, centerX, centerY) {
   const gpu = PLANET_GPU;
+  if (cam.scale > PLANET_CITY_STATE_NAME_SCALE || radius <= PLANET_EMPIRE_LABEL_MIN_RADIUS) {
+    PLANET_EMPIRE_LABELS.settling = false;
+    if (gpu.labels) {
+      gpu.labels.canvas.style.display = "none";
+      if (typeof leanEffects === "function" && leanEffects() && gpu.labels.canvas.width > 1) gpu.labels.canvas.width = gpu.labels.canvas.height = 1;
+    }
+    return;
+  }
   if (!gpu.labels) {
     const canvas = document.createElement("canvas");
     canvas.id = "planet-empire-labels";
@@ -25838,13 +25858,12 @@ function drawScene() {
   for (const t of mobiusSheetTiles(state.map.tiles)) {
     const [x, y] = hexXY(t.pos[0], t.pos[1]);
     if (x < -halfW || x > halfW || y < topY || y > botY) continue;
-    onscreen.push([y, t]);
+    onscreen.push([y, x, t]);
   }
   onscreen.sort((a, b) => a[0] - b[0]);
-  const tiles = onscreen.map(v => v[1]);
+  const tiles = onscreen.map(v => v[2]);
   const naturalWonderPlacements = buildNaturalWonderPlacements(tiles);
-  const visible = new Set(state.visible.map(key));
-  const visSet = new Set((state.turn_visible || state.visible).map(key));
+  const {visible, turnVisible: visSet} = tileSight();
   const campSet = new Set(state.camps.map(key));
   const workedSet = new Set(state.cities.flatMap(c =>
     c.citizens ? c.citizens.worked_tiles.map(key) : []));
@@ -25860,64 +25879,37 @@ function drawScene() {
         hl[key(a.target)] = 2;
   }
   // --- strategic terrain, painted back-to-front
-  for (const t of tiles) {
-    const [x, y0] = hexXY(t.pos[0], t.pos[1]);
-    const e = elev(t);
-    const y = y0 - e;
+  for (const [y0, x, t] of onscreen) {
     const base = tileGroundColor(t);
-    hexPath(x, y, S + 0.6);
+    hexPath(x, y0 - elev(t), S + 0.6);
     cx.fillStyle = base;
     cx.fill();
   }
   // Volcanic Soil is part of the ground: it sits over the terrain color but
   // under outlines, borders, roads, landforms, features, improvements,
   // resources, districts, cities, and units.
-  for (const t of tiles) {
+  for (const [y0, x, t] of onscreen) {
     if (t.feature !== "volcanic_soil") continue;
-    const [x, y0] = hexXY(t.pos[0], t.pos[1]);
     drawStrategicVolcanicSoil(t, x, y0 - elev(t));
   }
   // Sea ice is ground as well: the tile outlines, the grid and every border
   // cross a field of it the way they cross any other terrain.
   drawFlatIceSheets(tiles);
-  for (const t of tiles) {
-    const [x, y0] = hexXY(t.pos[0], t.pos[1]);
+  if (typeof strokeFlatHexBatch === "function") strokeFlatHexBatch(onscreen, "#00000038");
+  else for (const [y0, x, t] of onscreen) {
     hexPath(x, y0 - elev(t));
     cx.strokeStyle = "#00000038"; cx.lineWidth = 1; cx.stroke();
   }
   // --- hex grid (G)
   if (SHOW_GRID) {
-    cx.strokeStyle = "rgba(255,246,222,.30)";
-    cx.lineWidth = 1;
-    for (const t of tiles) {
-      const [x, y0] = hexXY(t.pos[0], t.pos[1]);
-      hexPath(x, y0 - elev(t));
-      cx.stroke();
+    if (typeof strokeFlatHexBatch === "function") strokeFlatHexBatch(onscreen, "rgba(255,246,222,.30)");
+    else {
+      cx.strokeStyle = "rgba(255,246,222,.30)"; cx.lineWidth = 1;
+      for (const [y0, x, t] of onscreen) { hexPath(x, y0 - elev(t)); cx.stroke(); }
     }
   }
-  for (const t of tiles) {
-    const [x, y0] = hexXY(t.pos[0], t.pos[1]);
-    const y = y0 - elev(t);
-    if (t.owner !== null && t.owner !== undefined) {
-      hexPath(x, y, S + 0.15);
-      cx.globalAlpha = TERRITORY_TINT_SCALE * 0.11;
-      cx.fillStyle = pcol(t.owner);
-      cx.fill();
-    }
-    cx.globalAlpha = 1;
-  }
-      // --- territory wash: translucent empire tint over each owned tile
-  for (const t of tiles) {
-    if (t.owner === null || t.owner === undefined) continue;
-    const [x, yy] = hexXY(t.pos[0], t.pos[1]);
-    hexPath(x, yy - elev(t), S - 0.5);
-    cx.fillStyle = pcol(t.owner);
-    cx.globalAlpha = TERRITORY_TINT_SCALE * (ownerIsCityState(t.owner)
-      ? MAP_CIV_HIERARCHY.flatWashCityState
-      : MAP_CIV_HIERARCHY.flatWashMajorStrategic);
-    cx.fill();
-  }
-  cx.globalAlpha = 1;
+  // --- territory wash: translucent empire tint over each owned tile
+  drawFlatTerritoryWashes(onscreen);
   // Contaminated ground is a state of the tile, not an event: the wash sits
   // over the ownership tint and under everything standing on the hex, and
   // cools as the recovery turn approaches.
@@ -26395,9 +26387,12 @@ function drawScene() {
     // close; this badge has a bounded screen size so every city remains
     // unmistakable while surveying an empire.
     const cityIconRadius = (cityState ? 4.7 : 6.6) * UI_K();
-    drawCityIcon(cx, x, y + cityIconRadius * .16, cityIconRadius,
-                 cityBannerColor(c.owner), cityState ? "#10151d" : pcol2(c.owner),
-                 cityState, Boolean(c.is_capital));
+    if (!drawPlanetMiniCityStamp(cx, x, y + cityIconRadius * .16, cityIconRadius,
+                                 cityBannerColor(c.owner), cityState ? "#10151d" : pcol2(c.owner),
+                                 cityState, Boolean(c.is_capital)))
+      drawCityIcon(cx, x, y + cityIconRadius * .16, cityIconRadius,
+                   cityBannerColor(c.owner), cityState ? "#10151d" : pcol2(c.owner),
+                   cityState, Boolean(c.is_capital));
     // Which faith holds this city. Religion is one of the six ways to win and
     // it spreads city by city across the map, yet the map said nothing at all —
     // a religious conquest rolling through your neighbours was visible only as
@@ -26521,7 +26516,8 @@ function drawScene() {
     // Stacked command tokens may cross a tile edge slightly. Their stable
     // overlap is more legible than clipping each reduced token back to the hex;
     // singleton sizing and moving-unit behavior remain unchanged.
-    const strategicTokenClip = !moving && !stack.stacked;
+    const strategicTokenClip = !moving && !stack.stacked &&
+      Math.hypot(stack.x, stack.y) + rr + tokenOutline / 2 > flatInradius;
     if (strategicTokenClip) { cx.save(); hexPath(tileX, tileY); cx.clip(); }
     // Dim spent units for the selected seat only. Every other army would
     // otherwise brighten on turn start and dim again as it spent its moves.
@@ -27597,6 +27593,8 @@ function miniHexCenter(pos, layout) {
 // `screenToWorld` is the inverse of the flat renderer's scale, pitch, and
 // rotation. Projecting its four screen corners back through the minimap layout
 // gives the real visible quadrilateral instead of a north-up approximation.
+const MINI_HEX_COS = Array.from({length: 6}, (_, i) => Math.cos(Math.PI / 180 * (60 * i - 30)));
+const MINI_HEX_SIN = Array.from({length: 6}, (_, i) => Math.sin(Math.PI / 180 * (60 * i - 30)));
 function drawFlatMiniViewportFootprint(layout) {
   const toMini = (wx, wy) => {
     const rf = wy / (1.5 * S), qf = wx / (S * SQ3) - rf / 2;
@@ -27610,16 +27608,15 @@ function drawFlatMiniViewportFootprint(layout) {
 }
 function miniHexPath(x, y, size) {
   mx2.beginPath();
-  for (let i = 0; i < 6; i++) {
-    const angle = Math.PI / 180 * (60 * i - 30);
-    const px = x + size * Math.cos(angle), py = y + size * Math.sin(angle);
-    i ? mx2.lineTo(px, py) : mx2.moveTo(px, py);
-  }
+  appendMiniHexPath(x, y, size);
+}
+function appendMiniHexPath(x, y, size) {
+  mx2.moveTo(x + size * MINI_HEX_COS[0], y + size * MINI_HEX_SIN[0]);
+  for (let i = 1; i < 6; i++) mx2.lineTo(x + size * MINI_HEX_COS[i], y + size * MINI_HEX_SIN[i]);
   mx2.closePath();
 }
 function miniHexCorner(x, y, size, cornerIndex) {
-  const angle = Math.PI / 180 * (60 * cornerIndex - 30);
-  return [x + size * Math.cos(angle), y + size * Math.sin(angle)];
+  return [x + size * MINI_HEX_COS[cornerIndex], y + size * MINI_HEX_SIN[cornerIndex]];
 }
 function drawMiniNaturalWonderPerimeters(tiles, layout) {
   const segments = [];
@@ -27663,32 +27660,8 @@ function drawMini() {
     mx2.translate(-miniWidth / 2, -miniHeight / 2);
   }
   const layout = miniLayout(miniWidth, miniHeight);
-  const visible = new Set((state.turn_visible || state.visible).map(key));
-  for (const t of tiles) {
-    const [x, y] = miniHexCenter(t.pos, layout);
-    const terrainColor = tileGroundColor(t);
-    mx2.fillStyle = visible.has(key(t.pos)) ? terrainColor : shade(terrainColor, 0.42);
-    miniHexPath(x, y, layout.size + 0.12); mx2.fill();
-  }
-  // Territory. A minimap that cannot show who holds what is a terrain
-  // thumbnail, and empire shapes are the thing anyone actually opens a minimap
-  // for — where a rival is thick, where your own land is thin, which way a
-  // frontier is moving. The main map keeps its territory wash deliberately
-  // faint so the ground shows through; here ownership is the point and terrain
-  // is the backdrop, so it goes on heavier.
-  for (const t of tiles) {
-    if (t.owner === null || t.owner === undefined) continue;
-    const [x, y] = miniHexCenter(t.pos, layout);
-    // cityBannerColor, not pcol: pcol gives every city-state the same near-black
-    // tint, which is invisible at the main map's faint wash but reads as burned
-    // ground at minimap strength. The banner colour carries their TYPE instead,
-    // and matches the hex already drawn for their capital.
-    mx2.fillStyle = cityBannerColor(t.owner);
-    mx2.globalAlpha = TERRITORY_TINT_SCALE * (ownerIsCityState(t.owner)
-      ? MAP_CIV_HIERARCHY.minimapCityState : MAP_CIV_HIERARCHY.minimapMajor);
-    miniHexPath(x, y, layout.size + 0.12); mx2.fill();
-  }
-  mx2.globalAlpha = 1;
+  const visible = tileSight().turnVisible;
+  drawFlatMiniTiles(tiles, layout, visible);
   drawMiniNaturalWonderPerimeters(tiles, layout);
   drawFlatMiniViewportFootprint(layout);
   for (const c of state.cities) {
@@ -27706,9 +27679,12 @@ function drawMini() {
     miniHexPath(x, y, citySize - 0.35); mx2.stroke();
     // Retain the hex backing at thumbnail scale, then put the same city
     // silhouette inside it so the minimap shares the map's settlement grammar.
-    drawCityIcon(mx2, x, y, citySize * (cityState ? .55 : .62),
-                 cityBannerColor(c.owner), cityState ? "#0b0e13" : "#f8edca",
-                 cityState, Boolean(c.is_capital), false);
+    if (!drawPlanetMiniCityStamp(mx2, x, y, citySize * (cityState ? .55 : .62),
+                                 cityBannerColor(c.owner), cityState ? "#0b0e13" : "#f8edca",
+                                 cityState, Boolean(c.is_capital), false))
+      drawCityIcon(mx2, x, y, citySize * (cityState ? .55 : .62),
+                   cityBannerColor(c.owner), cityState ? "#0b0e13" : "#f8edca",
+                   cityState, Boolean(c.is_capital), false);
     mx2.globalAlpha = 1;
   }
   // Detonations. The minimap is the only view that always holds the whole

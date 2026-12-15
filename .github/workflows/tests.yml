@@ -194,6 +194,13 @@ jobs:
       # Quoted so that no YAML reader takes it for `false`, which is the
       # setting it replaces.
       CARGO_PROFILE_CI_LTO: "off"
+      # This job builds one share of the unit tests (the step that does says
+      # why). A helper that only the other share's tests call is unused in
+      # this build, and that is no fault of the change: `rust-warnings`
+      # compiles the whole crate, every test in it, and fails on any warning.
+      # Set for the job and not for the step, so that the sampled `nextest`
+      # run below builds with the same settings and finds the build fresh.
+      RUSTFLAGS: --cap-lints allow
     steps:
       - uses: actions/checkout@v4
       # Which changes need the Rust suite is decided in
@@ -273,14 +280,36 @@ jobs:
       - name: Watch how much memory the build uses
         if: github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true'
         run: nohup python3 tools/ci_peak_memory.py watch "$RUNNER_TEMP/peak-memory.json" > /dev/null 2>&1 &
+      # ★ ONE SHARE OF TWO: THIS JOB BUILDS EVERY SECOND TEST, AND
+      # `rust-unit-tests-second` THE OTHERS. The harness with every test in it was
+      # the gate's longest build and its largest: 442 s and 10.6 GB of the
+      # runner's 15.6 GB on the runner that measured it (2026-12-15), the
+      # memory growing about 0.2 GB a day with the crate, which put the day
+      # the compiler is killed on every pull request at once a few weeks off.
+      # A harness is compiled like a program, so what its tests do not reach
+      # is not built: with every second test the same runner built it in 352
+      # and 371 s and 8.3 GB, with every third in 284 s and 7.6 GB.
+      #
+      # `tools/harness_share.py` switches the other share's tests off for
+      # the length of the build, puts the sources back, and then gives the
+      # command below as it is written here, which runs what was built. Each
+      # test is in one share and only one, and
+      # `tools/test_harness_share.py` checks that on the tree.
+      #
+      # Two and not three: `paired-cost` is required too and takes a median
+      # 509 s, so a third share would shorten this job and not the gate. And
+      # runners: in the busiest three hours of 2026-12-14 the account ran 39
+      # jobs at once at the peak, of the 40 it may; a second job to every
+      # run puts 3% of those hours at 38 or more, a third 7%.
       - name: Run the library's unit tests
         if: github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true'
-        run: cargo test --profile ci --locked --lib --no-fail-fast
+        run: python3 tools/harness_share.py 1/2 -- cargo test --profile ci --locked --lib --no-fail-fast
       - name: Say how much memory the build used
         if: always() && (github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true')
         run: python3 tools/ci_peak_memory.py report "$RUNNER_TEMP/peak-memory.json"
       # On `main` only, where no pull request waits for it: the same binary
-      # again, a process to each test. It is what prints each test's time,
+      # again (this job's share; `rust-unit-tests-second` does the same with the
+      # other), a process to each test. It is what prints each test's time,
       # and what fails when a test has come to depend on another's leavings.
       #
       # ★ ON ONE COMMIT IN SIXTEEN (those whose id ends in 0), NOT EVERY ONE.
@@ -319,11 +348,44 @@ jobs:
             --needs repository-ratchets \
             --pull-request-only scope \
             --rust-lane rust-target-tests \
+            --rust-lane rust-unit-tests-second \
             --rust-lane rust-warnings \
             --site-lane published-build \
             --site-gate "${{ github.event_name == 'pull_request' }}" \
             --tested-main "${{ steps.scope.outputs.merged_main }}" \
             --advisory control-mod
+
+  # The other share of the library's unit tests: `cargo-test` builds every
+  # second test and this job the rest, each in its own compiler process on
+  # its own runner (the step in `cargo-test` says why and how). Everything
+  # that is not the share's number is the same in the two jobs, and
+  # `tools/test_harness_share.py` holds them to that. The last step of
+  # `cargo-test` reads this job like the other compile jobs: a red share is
+  # a red `cargo-test`.
+  rust-unit-tests-second:
+    needs: scope
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.scope.outputs.rust_gate == 'true') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_CI_LTO: "off"
+      RUSTFLAGS: --cap-lints allow
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/rust-gate-toolchain
+      - uses: taiki-e/install-action@nextest
+        if: github.event_name != 'pull_request' && endsWith(github.sha, '0')
+      - name: Watch how much memory the build uses
+        run: nohup python3 tools/ci_peak_memory.py watch "$RUNNER_TEMP/peak-memory.json" > /dev/null 2>&1 &
+      - name: Run the other share of the library's unit tests
+        run: python3 tools/harness_share.py 2/2 -- cargo test --profile ci --locked --lib --no-fail-fast
+      - name: Say how much memory the build used
+        if: always()
+        run: python3 tools/ci_peak_memory.py report "$RUNNER_TEMP/peak-memory.json"
+      - name: Run them again a process to each, for each test's time
+        if: github.event_name != 'pull_request' && endsWith(github.sha, '0')
+        run: cargo nextest run --cargo-profile ci --locked --lib --no-fail-fast
 
   # The repository's ratchets: seven checks that read the tree and compile
   # nothing. They were the last steps of `cargo-test`, after the unit tests,

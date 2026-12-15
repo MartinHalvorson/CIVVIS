@@ -223,6 +223,8 @@ for path in paths:
     text = path.read_text()
     tag = "names the wrapper" if "--supervisor" in text else "⚠ has no --supervisor"
     print(f"  {path.name}: {tag}")
+for path in civvis_collab.install_ledger_publish_service(repo):
+    print(f"  {path.name}: periodic ledger catch-up loaded")
 PY
 fi
 

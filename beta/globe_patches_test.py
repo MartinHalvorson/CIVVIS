@@ -179,6 +179,81 @@ paint();
 assert.deepEqual(uploads,[]);
 """)
 
+    def test_mark_atlas_streams_without_full_atlas_canvas(self):
+        marks_src = between(APP, "// --- marks", "// The stage as the camera has it now")
+        self.check_js(marks_src + """
+const DPR=1, PLANET_STRATEGIC_DETAIL_SCALE=.3, PLANET_STRATEGIC_INRADIUS=10,
+      PLANET_GPU_MAP_MARK_HALF=1.2, PLANET_GPU_MAP_MARK_QUALITY=1,
+      PLANET_GPU_MAP_SETTLE_MS=100,
+      RES_BADGE_DETAIL_SCALE=1, RES_WORD_LABEL_SCALE=2, WORLD_WONDER_LABEL_SCALE=2,
+      SHOW_RESOURCES=true, RESOURCE_DISPLAY="all", SHOW_ARTIFACT_SITES=false,
+      PLANET_FLOODPLAIN_FEATURES=new Set(["floodplains"]);
+let cam={scale:1,rot:0}, cameraZoom=null, dragState=null, touchGesture=null, cameraFlight=null, cx={};
+const main=cx, PLANET_GPU_MAP_STATS={markPaints:0,bakeMs:0,markMs:0};
+const FINE=()=>false, shouldDrawResourceBadges=()=>true,
+      districtBuildingsByTile=()=>new Map(), isNaturalWonder=()=>false,
+      resourceMarkerVisible=()=>false, planetStrategicAlpha=()=>1, hillSeatsLow=()=>false,
+      drawFloodplainPoolCluster=()=>{};
+const painted=[];
+function drawPlanetStrategicMark(t, tileKey) { assert.equal(cx, context); painted.push(tileKey); }
+const ops=[], pixelStores=[];
+let peakMarkPixels=0;
+const gl={TEXTURE_2D:3553, RGBA:6408, UNSIGNED_BYTE:5121, TEXTURE_MIN_FILTER:10241,
+  LINEAR_MIPMAP_LINEAR:9987, UNPACK_PREMULTIPLY_ALPHA_WEBGL:37441, UNPACK_FLIP_Y_WEBGL:37440,
+  UNPACK_SKIP_PIXELS:3316, UNPACK_SKIP_ROWS:3315,
+  bindTexture(){}, texParameteri(){},
+  pixelStorei(p,v){ pixelStores.push([p,v]); },
+  texImage2D(t,l,ifmt,w,h,b,fmt,ty,data){ ops.push(["alloc",w,h,data]); },
+  texSubImage2D(t,l,x,y,fmt,ty,c){
+    peakMarkPixels=Math.max(peakMarkPixels, c.width*c.height);
+    ops.push(["sub",x,y,c.width,c.height]);
+  },
+  generateMipmap(){ ops.push(["mip"]); }};
+const context={setTransform(){}, clearRect(){}, save(){}, restore(){}, beginPath(){}, rect(){},
+               clip(){}, translate(){}, scale(){}, globalAlpha:1};
+const tiles=Array.from({length:60}, (_,i)=>({pos:[i,0], terrain:"grass", hills:true, appeal:i, yields:[1,0]}));
+const map={maxTexture:2048, inradiusMax:.1, marks:1, markCanvas:{width:1,height:1}, markContext:context,
+  cells:tiles.map(()=>({center:[0,0,1]})), cellIndex:new Map(tiles.map((t,i)=>[key(t.pos),i]))};
+state={seed:1, turn:5, camps:[], cities:[], active_disasters:[], map:{tiles}};
+const frame={radius:100, scale:1, spectator:true, visible:new Set()};
+
+// Unread fields must not change the mark field hash.
+const a=planetGpuMapMarkFields({pos:[0,0], terrain:"grass", hills:true, appeal:1, yields:[2], road:1});
+const b=planetGpuMapMarkFields({pos:[0,0], terrain:"grass", hills:true, appeal:9, yields:[9], road:3});
+assert.equal(a, b);
+
+// 1. Fresh bake (>48 marks): null texImage2D + row-strip uploads + canvas shrunk to 1x1.
+assert.equal(planetGpuMapMarks(gl, map, frame), "");
+assert.equal(cx, main);
+const marks=map.marks_, size=marks.slot, cols=marks.atlas/size;
+assert.equal(painted.length, 60);
+assert.deepEqual(ops[0], ["alloc", marks.atlas, marks.atlas, null]);
+const rowSubs=ops.filter(o=>o[0]==="sub");
+assert.ok(rowSubs.length >= 2 && rowSubs.every(o=>o[1]===0 && o[3]===marks.atlas && o[4]===size));
+assert.ok(peakMarkPixels === marks.atlas * size && peakMarkPixels < marks.atlas * marks.atlas);
+assert.equal(map.markCanvas.width, 1);
+assert.equal(map.markCanvas.height, 1);
+assert.ok(!pixelStores.some(([p])=>p===gl.UNPACK_SKIP_PIXELS || p===gl.UNPACK_SKIP_ROWS));
+assert.deepEqual(ops.at(-1), ["mip"]);
+
+// 2. Incremental turn: 2 dirty marks + 10 unread changes -> only 2 single-cell uploads, 1x1 after.
+ops.length=0; painted.length=0; peakMarkPixels=0;
+state={...state, turn:6, map:{tiles:tiles.map((t,i)=>
+  i<2 ? {...t, improvement:"farm"} : (i<12 ? {...t, appeal:t.appeal+10, road:2} : t))}};
+assert.equal(planetGpuMapMarks(gl, map, frame), "");
+assert.equal(painted.length, 2);
+assert.equal(ops.filter(o=>o[0]==="alloc").length, 0);
+const cellSubs=ops.filter(o=>o[0]==="sub");
+assert.equal(cellSubs.length, 2);
+for (const [k, s] of [["0,0", marks.slotOf.get("0,0")], ["1,0", marks.slotOf.get("1,0")]]) {
+  assert.ok(cellSubs.some(o=>o[1]===(s%cols)*size && o[2]===Math.floor(s/cols)*size && o[3]===size && o[4]===size), k);
+}
+assert.equal(peakMarkPixels, size * size);
+assert.equal(map.markCanvas.width, 1);
+assert.equal(map.markCanvas.height, 1);
+assert.deepEqual(ops.at(-1), ["mip"]);
+""")
+
 
 if __name__ == "__main__":
     unittest.main()

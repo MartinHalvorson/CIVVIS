@@ -10963,6 +10963,11 @@ pub struct AdvancedAi {
     /// know it. See `advanced/peace_upgrade_waits_for_writing.rs`.
     /// Opt-in.
     peace_upgrade_waits_for_writing: bool,
+    /// `religious-veto-defence-2`: strict superset of `religious-veto-defence`
+    /// with active home Inquisitor interception, universal last-source
+    /// protection, and cross-lane counterweight defense. See
+    /// `advanced/religious_veto_defence_2.rs`. Opt-in.
+    religious_veto_defence_2: bool,
     // ---- append: s-s ------------------------------------------------
     /// Opt-in gene `space-person-is-worth-the-wait`: a Science seat passes on
     /// a non-space Atomic or Information era Engineer or Scientist while a
@@ -13807,6 +13812,8 @@ mod religion;
 /// win is already done. One opt-in gene; see `advanced/religious_defence.rs`.
 mod religious_defence;
 mod religious_defense_production;
+/// `religious-veto-defence-2`: see `advanced/religious_veto_defence_2.rs`.
+mod religious_veto_defence_2;
 
 /// Price it like the engine: the exact exchange, and the defender priced
 /// where it would stand. Two opt-in genes; see `advanced/engine_pricing.rs`.
@@ -15445,6 +15452,7 @@ impl AdvancedAi {
             pillaged_districts_repair_first: false,
             queue_claim_turns: BTreeMap::new(),
             reserve_garrisons_the_short_cities: false,
+            religious_veto_defence_2: false,
             // ---- append: s-s ----------------------------------------
             science_seat_builds_the_statue: false,
             science_seat_races_the_congress: false,
