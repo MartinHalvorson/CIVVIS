@@ -4,6 +4,40 @@ use crate::game::{Action, Game, Item};
 use crate::think;
 
 impl BasicAi {
+    /// A first-slot Slinger can leave a large empire without a Scout
+    /// until after its second city. On a quiet start with no contacts
+    /// give the Scout the next slot while our Slinger covers home.
+    pub(super) fn scout_after_support(&self, g: &Game, pid: usize, cid: u32) -> bool {
+        if !self.opening_ranged_support
+            || g.turn > g.standard_duration(20)
+            || g.is_arena()
+            || g.players[pid].team.is_some()
+            || g.player_city_ids(pid).len() != 1
+        {
+            return false;
+        }
+        let mut rivals = 0;
+        for player in &g.players {
+            if player.id == pid || player.is_minor || player.is_barbarian || player.is_free_city {
+                continue;
+            }
+            if g.has_met(pid, player.id) {
+                return false;
+            }
+            rivals += 1;
+        }
+        let home = g.cities[&cid].pos;
+        rivals >= 3
+            && !g
+                .barb_camps
+                .keys()
+                .any(|pos| g.players[pid].turn_visible.contains(pos) && g.wdist(home, *pos) <= 5)
+            && g.player_unit_ids(pid).into_iter().any(|uid| {
+                let u = &g.units[&uid];
+                u.kind == "slinger" && !g.is_embarked(u) && g.wdist(home, u.pos) <= 5
+            })
+    }
+
     pub(super) fn play_slinger_first_opening(
         &mut self,
         g: &mut Game,

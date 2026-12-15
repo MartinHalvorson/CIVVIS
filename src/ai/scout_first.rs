@@ -36,11 +36,14 @@ fn scout_item() -> Item {
 
 impl BasicAi {
     pub(super) fn play_scout_first_opening(&mut self, g: &mut Game, pid: usize, cid: u32) -> bool {
-        if !self.scout_first_opening || self.minor || self.barb || self.book_pos != 0 {
+        if !self.scout_first_opening || self.minor || self.barb || self.book_pos > 1 {
             return false;
         }
         let city = &g.cities[&cid];
         if !city.is_capital || city.owner != pid || !city.queue.is_empty() {
+            return false;
+        }
+        if self.book_pos == 1 && !self.scout_after_support(g, pid, cid) {
             return false;
         }
         let home = city.pos;
@@ -97,10 +100,10 @@ impl BasicAi {
         if g.apply(pid, &Action::Produce { city: cid, item }).is_err() {
             return false;
         }
-        self.book_pos = 1;
+        self.book_pos += 1;
         think!(self.journal, Cities, Decision,
-               "{} opens with a Scout", g.cities[&cid].name;
-               "scout-first-opening: a nearby defender covers the capital, no hostile is visible within five tiles, and land frontier remains; this replaces the first opening slot");
+               "{} trains a Scout in opening slot {}", g.cities[&cid].name, self.book_pos;
+               "scout-first-opening: a nearby defender covers the capital, no hostile is visible within five tiles, and land frontier remains; the opening has room for reconnaissance");
         true
     }
 

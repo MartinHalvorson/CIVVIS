@@ -1,7 +1,11 @@
 use super::*;
 
 fn opening() -> (Game, BasicAi, u32) {
-    let mut g = Game::new_full(2, 24, 16, 91_780, 250, 0, false);
+    opening_table(2)
+}
+
+fn opening_table(majors: usize) -> (Game, BasicAi, u32) {
+    let mut g = Game::new_full(majors, 24, 16, 91_780, 250, 0, false);
     g.current = 0;
     let settler = g
         .player_unit_ids(0)
@@ -20,6 +24,7 @@ fn opening() -> (Game, BasicAi, u32) {
         tile.hills = false;
     }
     g.spawn_test_unit("warrior", 0, home);
+    g.players[0].met.clear();
     g.players[0].explored.clear();
     g.players[0].explored.insert(home);
     let mut ai = BasicAi::new();
@@ -151,4 +156,74 @@ fn opening_ranged_support_is_an_opt_in_off_in_both_controllers() {
         "opening-ranged-support",
         |ai| ai.opening_ranged_support(),
     );
+}
+
+fn after_slinger(majors: usize) -> (Game, BasicAi, u32) {
+    let (mut g, mut ai, capital) = opening_table(majors);
+    ai.cities(&mut g, 0);
+    assert_eq!(g.cities[&capital].queue, vec![unit("slinger")]);
+    assert_eq!(ai.book_pos, 1);
+    let home = g.cities[&capital].pos;
+    g.cities.get_mut(&capital).unwrap().queue.clear();
+    g.spawn_test_unit("slinger", 0, home);
+    g.players[0].met.clear();
+    g.turn = 5;
+    (g, ai, capital)
+}
+
+#[test]
+fn opening_scout_follows_support_once_before_first_contact() {
+    let (mut g, mut ai, capital) = after_slinger(6);
+    ai.cities(&mut g, 0);
+    assert_eq!(g.cities[&capital].queue, vec![unit("scout")]);
+    assert_eq!(ai.book_pos, 2);
+    g.cities.get_mut(&capital).unwrap().queue.clear();
+    assert!(!ai.play_scout_first_opening(&mut g, 0, capital));
+}
+
+#[test]
+fn no_extra_scout_after_contact_or_when_the_frontier_is_closed() {
+    for case in 0..8 {
+        let (mut g, mut ai, capital) = after_slinger(if case == 6 { 2 } else { 4 });
+        let home = g.cities[&capital].pos;
+        match case {
+            0 => {
+                g.players[0].met.insert(1);
+            }
+            1 => ai.opening_ranged_support = false,
+            2 => {
+                g.spawn_test_unit("scout", 0, home);
+            }
+            3 => g.players[0].explored.clear(),
+            4 => g.turn = g.standard_duration(20) + 1,
+            5 => g.players[0].team = Some(2),
+            6 => (),
+            7 => ai.scout_first_opening = false,
+            _ => unreachable!(),
+        }
+        assert!(
+            !ai.play_scout_first_opening(&mut g, 0, capital),
+            "case {case}"
+        );
+        assert_eq!(ai.book_pos, 1);
+    }
+}
+
+#[test]
+fn opening_scout_respects_current_visibility_after_support() {
+    for camp in [true, false] {
+        let (mut g, mut ai, capital) = after_slinger(4);
+        let pos = g.nbrs(g.cities[&capital].pos).into_iter().next().unwrap();
+        if camp {
+            g.barb_camps.insert(pos, 10);
+        } else {
+            g.spawn_test_unit("warrior", 1, pos);
+            g.at_war.insert((0, 1));
+        }
+        g.players[0].met.clear();
+        g.players[0].turn_visible.insert(pos);
+        assert!(!ai.play_scout_first_opening(&mut g, 0, capital));
+        g.players[0].turn_visible.remove(&pos);
+        assert!(ai.play_scout_first_opening(&mut g, 0, capital));
+    }
 }
