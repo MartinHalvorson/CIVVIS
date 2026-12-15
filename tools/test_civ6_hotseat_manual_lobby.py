@@ -529,7 +529,7 @@ class PersonFacingInstallTest(unittest.TestCase):
         said = hotseat.QUICK_STEPS.format(start=hotseat.START_CIV, most=len(hotseat.MANUAL_SEATS),
                                           table=hotseat.QUICK_TABLE_WORDS)
         for words in ("Nothing else", "our", "single-player game", hotseat.QUICK_TABLE_WORDS,
-                      "bonuses Civ VI gives its own AI at Deity", "starts the game by itself",
+                      "no AI cheats or difficulty bonuses", "starts the game by itself",
                       "Confirm Settings", "Start Game"):
             self.assertIn(words, " ".join(said.split()))
 
@@ -562,14 +562,21 @@ class PersonFacingInstallTest(unittest.TestCase):
                                              Path("/r"), Path("/r/o"))
         self.assertEqual(config["FrontLobbyTable"],
                          dict(hotseat.QUICK_TABLE, Modes=list(hotseat.play.GAME_MODES)))
-        self.assertEqual(config["HotseatAgentCheatLevels"],
-                         {str(seat): "row" for seat in hotseat.MANUAL_SEATS})
-        self.assertIs(config["HotseatAgentCheatNewGame"], True)
+        self.assertNotIn("HotseatAgentCheatLevels", config,
+                         "quick games attach no AI cheats to CIVVIS seats by default")
+        self.assertNotIn("HotseatAgentCheatNewGame", config)
         picked = hotseat.manual_lobby_config(
             manual_args(front_lobby=True, quick_game=True, front_seats=[1, 2, 4]),
             Path("/r"), Path("/r/o"))
-        self.assertEqual(picked["HotseatAgentCheatLevels"], {"1": "row", "2": "row", "4": "row"},
-                         "a row left to Civ VI's own AI gets that AI's bonuses, not ours")
+        self.assertNotIn("HotseatAgentCheatLevels", picked,
+                         "partial CIVVIS tables also attach no AI cheats by default")
+        opted_in = hotseat.manual_lobby_config(
+            manual_args(front_lobby=True, quick_game=True, front_seats=[1, 2, 4],
+                        agent_cheat_level=[4]),
+            Path("/r"), Path("/r/o"))
+        self.assertEqual(opted_in["HotseatAgentCheatLevels"], {"1": 4, "2": 4, "4": 4},
+                         "explicit --agent-cheat-level still opts in for CIVVIS seats only")
+        self.assertIs(opted_in["HotseatAgentCheatNewGame"], True)
         for plain in (manual_args(), manual_args(front_lobby=True)):
             config = hotseat.manual_lobby_config(plain, Path("/r"), Path("/r/o"))
             self.assertNotIn("FrontLobbyTable", config, "a game set up by hand keeps the page")
@@ -611,6 +618,18 @@ class PersonFacingInstallTest(unittest.TestCase):
         custom_lobby["players"][0]["leader"] = "LEADER_GANDHI"
         self.assertEqual(hotseat.quick_table_read_back(custom_lobby, custom_table),
                          ["leader LEADER_GANDHI (ours LEADER_TRAJAN)"])
+        # Low-difficulty quick tables keep CIVVIS human rows at DIFFICULTY_PRINCE
+        # so Civ VI does not grant PLAYER_IS_LOW_DIFFICULTY_HUMAN bonuses.
+        low_table = {**hotseat.QUICK_TABLE, "Difficulty": "DIFFICULTY_SETTLER"}
+        low_lobby = lobby(players=[
+            {"id": 0, "slot": "human", "difficulty": "DIFFICULTY_SETTLER"},
+            {"id": 1, "slot": "human", "difficulty": "DIFFICULTY_PRINCE"},
+            {"id": 2, "slot": "ai", "difficulty": "DIFFICULTY_SETTLER"},
+        ])
+        self.assertEqual(hotseat.quick_table_read_back(low_lobby, low_table), [])
+        low_lobby["players"][1]["difficulty"] = "DIFFICULTY_SETTLER"
+        self.assertEqual(hotseat.quick_table_read_back(low_lobby, low_table),
+                         ["row 2 not at DIFFICULTY_SETTLER"])
         source = Path(hotseat.__file__).read_text(encoding="utf-8")
         self.assertIn('differs = quick_table_read_back(event, config["FrontLobbyTable"])', source,
                       "the manual run reads it back when the game's record arrives")
@@ -640,20 +659,19 @@ class PersonFacingInstallTest(unittest.TestCase):
         })
         self.assertEqual(config["FrontLobbySeats"], [1, 2, 3],
                          "Tiny has 4 players (rows 0..3), so seats past row 3 are omitted")
-        self.assertEqual(config["HotseatAgentCheatLevels"], {"1": "row", "2": "row", "3": "row"})
+        self.assertNotIn("HotseatAgentCheatLevels", config)
 
         duel = manual_args(front_lobby=True, quick_game=True, quick_map_size="MAPSIZE_DUEL")
         self.assertIsNone(hotseat.read_front_seats(duel))
         duel_cfg = hotseat.manual_lobby_config(duel, Path("/r"), Path("/r/o"))
         self.assertEqual(duel_cfg["FrontLobbySeats"], [1], "Duel has 2 players (rows 0..1)")
-        self.assertEqual(duel_cfg["HotseatAgentCheatLevels"], {"1": "row"})
+        self.assertNotIn("HotseatAgentCheatLevels", duel_cfg)
 
         huge = manual_args(front_lobby=True, quick_game=True, quick_map_size="MAPSIZE_HUGE")
         self.assertIsNone(hotseat.read_front_seats(huge))
         huge_cfg = hotseat.manual_lobby_config(huge, Path("/r"), Path("/r/o"))
         self.assertNotIn("FrontLobbySeats", huge_cfg, "Huge keeps all 5 CIVVIS seats")
-        self.assertEqual(huge_cfg["HotseatAgentCheatLevels"],
-                         {str(seat): "row" for seat in hotseat.MANUAL_SEATS})
+        self.assertNotIn("HotseatAgentCheatLevels", huge_cfg)
 
         out, _ = self.quick_install(self.STOCK_SETUP, self.STOCK_ROOM,
                                     quick_leader="LEADER_TRAJAN",
@@ -667,21 +685,25 @@ class PersonFacingInstallTest(unittest.TestCase):
         self.assertIn('["Difficulty"] = "DIFFICULTY_KING"', room)
         self.assertIn("Seats = { 1, 2, 3 }", room)
 
-    def test_a_quick_game_installs_its_ai_bonuses_only_with_its_table(self) -> None:
+    def test_a_quick_game_installs_no_ai_bonuses_by_default(self) -> None:
         out, _ = self.quick_install(self.STOCK_SETUP, self.STOCK_ROOM)
-        script = (out / f"{install.HOTSEAT_HANDICAP}.lua").read_text(encoding="utf-8")
-        self.assertIn('["1"] = "row"', script)
-        self.assertIn('["5"] = "row"', script)
-        self.assertIn(f"{install.HOTSEAT_HANDICAP}.lua", (out / "CivvisControl.modinfo").read_text())
-        installed = json.loads((out / "config.json").read_text())
-        self.assertEqual(installed["HotseatAgentCheatLevels"]["3"], "row")
-        # The setup page's script is not the one the hook knows: no quick game,
-        # so no table, and no bonus follows the rows the player sets up by hand.
-        out, _ = self.quick_install(self.STOCK_SETUP.replace(b"OnConfirmClick", b"OnConfirm"),
-                                    self.STOCK_ROOM)
         self.assertFalse((out / f"{install.HOTSEAT_HANDICAP}.lua").exists())
-        self.assertNotIn("HotseatAgentCheatLevels", json.loads((out / "config.json").read_text()))
-        self.assertNotIn("Table =", (out / install.FRONT_MENU).read_text(encoding="utf-8"))
+        self.assertFalse((out / f"{install.HOTSEAT_HANDICAP}.sql").exists())
+        self.assertNotIn(f"{install.HOTSEAT_HANDICAP}.lua", (out / "CivvisControl.modinfo").read_text())
+        installed = json.loads((out / "config.json").read_text())
+        self.assertNotIn("HotseatAgentCheatLevels", installed)
+        self.assertNotIn("HotseatAgentCheatNewGame", installed)
+        # Explicit --agent-cheat-level still installs the handicap script when requested.
+        out_opt, _ = self.quick_install(self.STOCK_SETUP, self.STOCK_ROOM, agent_cheat_level=[4])
+        script = (out_opt / f"{install.HOTSEAT_HANDICAP}.lua").read_text(encoding="utf-8")
+        self.assertIn('["1"] = 4', script)
+        # An install that cannot carry the quick game's setup script drops any
+        # row-level bonuses and omits the quick table.
+        out_plain, _ = self.quick_install(self.STOCK_SETUP.replace(b"OnConfirmClick", b"OnConfirm"),
+                                          self.STOCK_ROOM)
+        self.assertFalse((out_plain / f"{install.HOTSEAT_HANDICAP}.lua").exists())
+        self.assertNotIn("HotseatAgentCheatLevels", json.loads((out_plain / "config.json").read_text()))
+        self.assertNotIn("Table =", (out_plain / install.FRONT_MENU).read_text(encoding="utf-8"))
 
     def test_the_workshop_copy_carries_no_quick_table(self) -> None:
         config = hotseat.manual_lobby_config(manual_args(front_lobby=True, quick_game=True),

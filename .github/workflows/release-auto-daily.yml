@@ -61,7 +61,16 @@ jobs:
       - uses: actions/checkout@v4
         with:
           # Every tag and main's history: the newest release and its ancestry.
+          # The commits, and no file of them: the step below asks which
+          # commit a tag holds and whether one commit contains another, and
+          # reads no file. Every file of every branch is 38 GB since the
+          # ledger's game logs, and checking them out was 399 s of this job's
+          # ten minutes on 2026-12-14 and all ten of them on 2026-12-13, when
+          # the job was cancelled inside the checkout and nothing was
+          # released. Without the files it is 21 s (measured on #7709, where
+          # the step read the same from both).
           fetch-depth: 0
+          filter: blob:none
       - name: Pick what civvis.ai serves and the next version
         id: pick
         run: |

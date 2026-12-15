@@ -1833,6 +1833,8 @@ impl AdvancedAi {
                     };
             }
             let tiles = g.map.tiles.values().as_slice();
+            let tables = g.movement_tables();
+            let flat_dist = super::settlement_value::FlatDist::of(&g.map);
             let unbounded_radius =
                 g.map.sphere().is_none() && radius >= g.map.width.saturating_add(g.map.height);
             WALK_FLOOD_SCRATCH.with(|cell| {
@@ -1859,7 +1861,7 @@ impl AdvancedAi {
                     }
                     let cur_tile = &tiles[cur_idx];
                     let cur_is_river_land =
-                        cur_tile.river_edges != [false; 6] && !g.rules.is_water(cur_tile);
+                        cur_tile.river_edges != [false; 6] && !tables.is_water(cur_tile);
                     for &next_idx in g.map.neighbor_indices(cur_idx).as_slice() {
                         let next_idx_u = next_idx as usize;
                         let known = best.by_slot[next_idx_u];
@@ -1874,16 +1876,16 @@ impl AdvancedAi {
                             if scratch.rejected[next_idx_u] == gen {
                                 continue;
                             }
-                            if (!unbounded_radius && g.wdist_capped(start, next, radius) > radius)
-                                || !g.class_can_enter(class, next)
+                            if (!unbounded_radius && flat_dist.dist(g, start, next) > radius)
+                                || !g.class_can_enter_index(tables, class, next_idx_u, next_tile)
                             {
                                 scratch.rejected[next_idx_u] = gen;
                                 continue;
                             }
                         }
-                        let mut step = g.rules.move_cost(next_tile);
+                        let mut step = tables.move_cost(&g.rules, next_tile);
                         if cur_is_river_land
-                            && !g.rules.is_water(next_tile)
+                            && !tables.is_water(next_tile)
                             && g.map
                                 .direction_to(cur, next)
                                 .is_some_and(|d| cur_tile.river_edges[d])

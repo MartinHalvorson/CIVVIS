@@ -37,10 +37,17 @@ jobs:
       QUAL_SOURCE_REF: ${{ inputs.source_ref || github.event.pull_request.base.sha }}
       QUAL_ALLOW_LEGACY: ${{ inputs.allow_legacy_full_map }}
     steps:
+      # The revision this runs from, and then what building a lane reads
+      # beyond it: the ledger's tip without its game logs, which is what the
+      # publish job fetches (.github/scripts/publish-fetch.sh says why that is
+      # everything a lane reads, and how it was measured). This was
+      # `fetch-depth: 0`, every branch and tag with every file, 218 to 586 s
+      # of each of sixteen runs for 38 GB that a lane reads some 2 GB of.
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0
           ref: ${{ github.event.pull_request.head.sha || github.ref }}
+      - name: Fetch what a lane reads
+        run: bash .github/scripts/publish-fetch.sh
       - name: Resolve the requested source
         id: source
         shell: bash
@@ -51,8 +58,10 @@ jobs:
             echo "::error::source_ref must be a commit, branch or tag"
             exit 1
           fi
+          # A source this clone does not hold is fetched as the one commit
+          # a lane is built from: its history is not read.
           if ! sha="$(git rev-parse --verify --end-of-options "$wanted^{commit}" 2>/dev/null)"; then
-            git fetch --no-tags origin "$wanted"
+            git fetch --no-tags --depth=1 origin "$wanted"
             sha="$(git rev-parse --verify 'FETCH_HEAD^{commit}')"
           fi
           echo "sha=$sha" >> "$GITHUB_OUTPUT"

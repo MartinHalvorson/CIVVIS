@@ -182,27 +182,38 @@
 		end);
 		say("table ok=" .. tostring(ok) .. " " .. tostring(told));
 	end
+	-- Difficulties below Prince grant Human slots combat (+1..+3), XP (+15..+45%)
+	-- and loyalty (+7) bonuses (Base/Assets/Gameplay/Data/Leaders.xml:1468-1481,
+	-- 3565-3586, 5950-5955; DLC/Expansion2/Data/Expansion1_Leaders.xml:203-206,
+	-- 771-774). Keep CIVVIS Human rows (SS_TAKEN, id ~= 0) at DIFFICULTY_PRINCE
+	-- on low-difficulty tables so CIVVIS never receives low-difficulty cheats.
+	local LOW_DIFFICULTIES = {
+		DIFFICULTY_SETTLER = true,
+		DIFFICULTY_CHIEFTAIN = true,
+		DIFFICULTY_WARLORD = true,
+	};
 	-- The staging room: every row the game will play at `Table`'s Difficulty
-	-- (the person's, CIVVIS's and Civ VI's own AI rows alike). Never raises.
+	-- (with CIVVIS Human rows clamped to at least Prince). Never raises.
 	local function setDifficulty()
 		if tbl == nil or type(tbl.Difficulty) ~= "string" then return; end
 		local ok, told = pcall(function()
 			local hash = DB.MakeHash(tbl.Difficulty);
+			local princeHash = LOW_DIFFICULTIES[tbl.Difficulty] and DB.MakeHash("DIFFICULTY_PRINCE") or nil;
 			local ids = GameConfiguration.GetParticipatingPlayerIDs();
 			local rows = {};
 			for _, id in ipairs(ids or {}) do
 				local config = PlayerConfigurations[id];
 				local status = config ~= nil and config:GetSlotStatus() or nil;
 				if status == SlotStatus.SS_TAKEN or status == SlotStatus.SS_COMPUTER then
-					config:SetValue("HANDICAP_TYPE_ID", hash);
+					local rowHash = (princeHash ~= nil and status == SlotStatus.SS_TAKEN and id ~= 0)
+						and princeHash or hash;
+					config:SetValue("HANDICAP_TYPE_ID", rowHash);
 					Network.BroadcastPlayerInfo(id);
 					rows[#rows + 1] = tostring(id);
 				end
 			end
-			-- The game's own record that its table is the quick game's: the
-			-- AI bonuses of a CIVVIS row follow its Difficulty only then
-			-- (CivvisHotseatHandicap.lua "row"). A game configuration value is
-			-- saved with the game, as `CIVVIS_SETUP` is (CivvisControlSetup.lua).
+			-- The game's own record that its table is the quick game's. A game
+			-- configuration value is saved with the game, as `CIVVIS_SETUP` is.
 			GameConfiguration.SetValue("CIVVIS_QUICK_TABLE", tbl.Difficulty);
 			pcall(function() Network.BroadcastGameConfig(); end);
 			return tbl.Difficulty .. " rows " .. table.concat(rows, ",");
