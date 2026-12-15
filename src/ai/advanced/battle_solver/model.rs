@@ -227,18 +227,33 @@ impl State {
     }
 
     fn copy_from(&mut self, other: &State) {
-        self.units.clear();
-        self.units.extend_from_slice(&other.units);
-        self.occ.clear();
-        self.occ.extend_from_slice(&other.occ);
-        self.city_hp.clear();
-        self.city_hp.extend_from_slice(&other.city_hp);
-        self.city_wall.clear();
-        self.city_wall.extend_from_slice(&other.city_wall);
-        self.city_side.clear();
-        self.city_side.extend_from_slice(&other.city_side);
-        self.city_support.clear();
-        self.city_support.extend_from_slice(&other.city_support);
+        if self.units.len() == other.units.len() {
+            self.units.copy_from_slice(&other.units);
+        } else {
+            self.units.clear();
+            self.units.extend_from_slice(&other.units);
+        }
+        if self.occ.len() == other.occ.len() {
+            self.occ.copy_from_slice(&other.occ);
+        } else {
+            self.occ.clear();
+            self.occ.extend_from_slice(&other.occ);
+        }
+        if self.city_hp.len() == other.city_hp.len() {
+            self.city_hp.copy_from_slice(&other.city_hp);
+            self.city_wall.copy_from_slice(&other.city_wall);
+            self.city_side.copy_from_slice(&other.city_side);
+            self.city_support.copy_from_slice(&other.city_support);
+        } else {
+            self.city_hp.clear();
+            self.city_hp.extend_from_slice(&other.city_hp);
+            self.city_wall.clear();
+            self.city_wall.extend_from_slice(&other.city_wall);
+            self.city_side.clear();
+            self.city_side.extend_from_slice(&other.city_side);
+            self.city_support.clear();
+            self.city_support.extend_from_slice(&other.city_support);
+        }
     }
 }
 
@@ -353,6 +368,11 @@ pub struct Sim<'b> {
     symmetric_nbrs: bool,
     /// Scratch list of alive enemy tiles for retreat scoring in `act`.
     enemy_tiles: Vec<u16>,
+    /// Scratch buffer for non-shooters during `side_turn` single-pass ordering.
+    order_melee: Vec<u16>,
+    /// Alive opposing unit indices populated at the start of `side_turn` (or
+    /// fallback `act`), in ascending unit index order.
+    active_enemies: Vec<u16>,
 }
 
 impl<'b> Sim<'b> {
@@ -388,6 +408,8 @@ impl<'b> Sim<'b> {
             zoc_side: u8::MAX,
             symmetric_nbrs,
             enemy_tiles: Vec::with_capacity(s.units.len()),
+            order_melee: Vec::with_capacity(s.units.len()),
+            active_enemies: Vec::with_capacity(s.units.len()),
         }
     }
 
@@ -812,6 +834,7 @@ impl<'b> Sim<'b> {
         false
     }
 
+    #[inline(never)]
     fn ensure_tile_flags(&mut self, side: u8) {
         if self.zoc_side == side {
             return;
@@ -937,6 +960,7 @@ impl<'b> Sim<'b> {
     /// for every tile it may stop on, its own tile included. Stops at a zone
     /// of control but keeps the movement for the blow, as `approach_reach`
     /// does.
+    #[inline(never)]
     fn flood(&mut self, i: usize) {
         let unit = self.s.units[i];
         self.stamp = self.stamp.wrapping_add(1);
@@ -1129,11 +1153,13 @@ impl<'b> Sim<'b> {
         v
     }
 
-    fn enemy_near(&self, side: u8, tile: u16) -> (u16, u8) {
+    fn enemy_near_active(&self, tile: u16) -> (u16, u8) {
         let mut best = (NO_TILE, u8::MAX);
-        for other in &self.s.units {
-            if other.alive() && other.side != side {
-                let d = self.b.d(tile, other.tile);
+        let row = &self.b.dist[tile as usize * self.b.tiles..];
+        for &j in &self.active_enemies {
+            let other = &self.s.units[j as usize];
+            if other.alive() {
+                let d = row[other.tile as usize];
                 if d < best.1 {
                     best = (other.tile, d);
                 }
@@ -1142,8 +1168,31 @@ impl<'b> Sim<'b> {
         best
     }
 
-    /// The scripted player's turn for one unit.
+    fn refresh_active_enemies(&mut self, side: u8) {
+        self.active_enemies.clear();
+        for (j, other) in self.s.units.iter().enumerate() {
+            if other.alive() && other.side != side {
+                self.active_enemies.push(j as u16);
+            }
+        }
+    }
+
+    /// The scripted player's turn for one unit. Refreshes `active_enemies` for
+    /// direct callers; `side_turn` populates `active_enemies` once and invokes
+    /// [`Self::act_with_active_enemies`].
     fn act(&mut self, i: usize, posture: Posture) {
+        let me = self.s.units[i];
+        if !me.alive() || me.mp == 0 {
+            return;
+        }
+        self.refresh_active_enemies(me.side);
+        self.act_with_active_enemies(i, posture);
+    }
+
+    /// The scripted player's turn for one unit, assuming `self.active_enemies`
+    /// already holds all alive opposing units in ascending unit index order.
+    #[inline(never)]
+    fn act_with_active_enemies(&mut self, i: usize, posture: Posture) {
         let me = self.s.units[i];
         if !me.alive() || me.mp == 0 {
             return;
@@ -1201,9 +1250,10 @@ impl<'b> Sim<'b> {
             .checked_div(self.cheapest_edge)
             .map_or(i32::MAX, i32::from);
         if me.attacks > 0 {
-            for j in 0..self.s.units.len() {
+            for e_idx in 0..self.active_enemies.len() {
+                let j = self.active_enemies[e_idx] as usize;
                 let other = self.s.units[j];
-                if !other.alive() || other.side == side {
+                if !other.alive() {
                     continue;
                 }
                 let range = self.b.dist[me_dist_base + other.tile as usize];
@@ -1409,7 +1459,7 @@ impl<'b> Sim<'b> {
         let near = if me.attacks > 0 {
             nearest_enemy.0
         } else {
-            self.enemy_near(side, me.tile).0
+            self.enemy_near_active(me.tile).0
         };
         if near == NO_TILE && !self.marches_on(side, low || breaking) {
             return;
@@ -1426,8 +1476,9 @@ impl<'b> Sim<'b> {
         let mut pick_score = f32::MIN;
         if low || breaking {
             self.enemy_tiles.clear();
-            for other in &self.s.units {
-                if other.alive() && other.side != side {
+            for &j in &self.active_enemies {
+                let other = &self.s.units[j as usize];
+                if other.alive() {
                     self.enemy_tiles.push(other.tile);
                 }
             }
@@ -1683,6 +1734,7 @@ impl<'b> Sim<'b> {
     /// closes on us at the fitted chance and otherwise holds. There is no
     /// wounded retreat: the host's units at 25 hp or less that struck nothing
     /// stepped back on about one turn in five and held on two in five.
+    #[inline(never)]
     fn act_as_host(&mut self, i: usize) {
         let me = self.s.units[i];
         let mut flooded = false;
@@ -1699,9 +1751,10 @@ impl<'b> Sim<'b> {
         let mut edge = f32::MIN;
         let mut nearest_enemy: (u16, u8) = (NO_TILE, u8::MAX);
         if me.attacks > 0 {
-            for j in 0..self.s.units.len() {
+            for e_idx in 0..self.active_enemies.len() {
+                let j = self.active_enemies[e_idx] as usize;
                 let other = self.s.units[j];
-                if !other.alive() || other.side == me.side {
+                if !other.alive() {
                     continue;
                 }
                 let distance = self.b.dist[me_dist_base + other.tile as usize];
@@ -1734,7 +1787,7 @@ impl<'b> Sim<'b> {
                 ));
             }
         } else {
-            nearest_enemy = self.enemy_near(me.side, me.tile);
+            nearest_enemy = self.enemy_near_active(me.tile);
         }
         let situation = if targets.is_empty() {
             if let Some((stand, aim)) = self.host_city_blow(i, max_shoot_steps, &mut flooded) {
@@ -1845,6 +1898,7 @@ impl<'b> Sim<'b> {
     }
 
     /// Start of a side's turn: `turn.rs`'s heal, fresh moves, fortify.
+    #[inline(never)]
     pub fn begin_side(&mut self, side: u8) {
         for i in 0..self.s.units.len() {
             let unit = self.s.units[i];
@@ -1939,18 +1993,28 @@ impl<'b> Sim<'b> {
     /// One side's whole scripted turn: shooters first, then the line.
     pub fn side_turn(&mut self, side: u8, posture: Posture) {
         self.order.clear();
-        // Both groups already occur in ascending unit index. Finish the
-        // list before acting so every unit is classified on the same state.
-        for shooter in [true, false] {
-            for (i, unit) in self.s.units.iter().enumerate() {
-                if unit.alive() && unit.side == side && unit.shoots() == shooter {
+        self.order_melee.clear();
+        self.active_enemies.clear();
+        // Both groups occur in ascending unit index. Finish the lists before
+        // acting so every unit is classified on the same state.
+        for (i, unit) in self.s.units.iter().enumerate() {
+            if !unit.alive() {
+                continue;
+            }
+            if unit.side == side {
+                if unit.shoots() {
                     self.order.push(i as u16);
+                } else {
+                    self.order_melee.push(i as u16);
                 }
+            } else {
+                self.active_enemies.push(i as u16);
             }
         }
+        self.order.extend_from_slice(&self.order_melee);
         for k in 0..self.order.len() {
             let i = self.order[k] as usize;
-            self.act(i, posture);
+            self.act_with_active_enemies(i, posture);
         }
     }
 
