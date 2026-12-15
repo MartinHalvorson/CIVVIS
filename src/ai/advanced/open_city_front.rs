@@ -39,7 +39,20 @@ use super::{AdvancedAi, CITY_MAX_HP};
 use crate::game::{City, Game};
 use crate::think;
 use crate::Pos;
+use std::cell::RefCell;
 use std::collections::{BTreeMap, VecDeque};
+
+#[derive(Default)]
+struct OpenCityBfsScratch {
+    gen: u32,
+    seen_gen: Vec<u32>,
+    queue: VecDeque<(usize, i32)>,
+}
+
+thread_local! {
+    static OPEN_CITY_BFS_SCRATCH: RefCell<OpenCityBfsScratch> =
+        RefCell::new(OpenCityBfsScratch::default());
+}
 
 /// Tiles from the open city a field-army taker may stand.
 pub(super) const OPEN_CITY_MARCH: i32 = 8;
@@ -94,29 +107,50 @@ impl AdvancedAi {
     /// Land steps from `from` to every passable land tile within `reach`,
     /// ignoring units and borders. Empty when `from` is not on land.
     pub(super) fn open_city_land_steps(g: &Game, from: Pos, reach: i32) -> BTreeMap<Pos, i32> {
-        let land = |pos: Pos| {
-            g.map
-                .get(pos)
-                .is_some_and(|tile| g.rules.is_passable(tile) && !g.rules.is_water(tile))
-        };
         let mut steps = BTreeMap::new();
-        if !land(from) {
+        let Some(start_idx) = g.map.tiles.index_of(from) else {
+            return steps;
+        };
+        let tiles = g.map.tiles.values().as_slice();
+        let start_tile = &tiles[start_idx];
+        if g.rules.is_water(start_tile) || !g.rules.is_passable(start_tile) {
             return steps;
         }
-        steps.insert(from, 0);
-        let mut queue = VecDeque::from([from]);
-        while let Some(pos) = queue.pop_front() {
-            let here = steps[&pos];
-            if here >= reach {
-                continue;
+        OPEN_CITY_BFS_SCRATCH.with(|cell| {
+            let mut scratch = cell.borrow_mut();
+            scratch.gen = scratch.gen.wrapping_add(1);
+            if scratch.gen == 0 {
+                scratch.seen_gen.fill(0);
+                scratch.gen = 1;
             }
-            for next in g.nbrs(pos) {
-                if !steps.contains_key(&next) && land(next) {
-                    steps.insert(next, here + 1);
-                    queue.push_back(next);
+            if scratch.seen_gen.len() < tiles.len() {
+                scratch.seen_gen.resize(tiles.len(), 0);
+            }
+            let cur_gen = scratch.gen;
+            scratch.queue.clear();
+            scratch.seen_gen[start_idx] = cur_gen;
+            scratch.queue.push_back((start_idx, 0));
+            steps.insert(from, 0);
+            while let Some((idx, here)) = scratch.queue.pop_front() {
+                if here >= reach {
+                    continue;
+                }
+                let next_step = here + 1;
+                for &n in g.map.neighbor_indices(idx).as_slice() {
+                    let ni = n as usize;
+                    if scratch.seen_gen[ni] == cur_gen {
+                        continue;
+                    }
+                    let tile = &tiles[ni];
+                    if g.rules.is_water(tile) || !g.rules.is_passable(tile) {
+                        continue;
+                    }
+                    scratch.seen_gen[ni] = cur_gen;
+                    steps.insert(tile.pos, next_step);
+                    scratch.queue.push_back((ni, next_step));
                 }
             }
-        }
+        });
         steps
     }
 
@@ -132,24 +166,102 @@ impl AdvancedAi {
         min_hp: i32,
         min_strength: f64,
     ) -> Option<(i32, i32)> {
-        let steps = Self::open_city_land_steps(g, city.pos, OPEN_CITY_ROAD_STEPS);
-        self.campaign_field_army(g, pid)
-            .into_iter()
-            .filter_map(|uid| g.units.get(&uid))
-            .filter(|unit| {
-                let spec = &g.rules.units[unit.kind];
-                spec.is_melee_capable()
-                    && !spec.has_ranged_attack()
-                    && unit.hp >= min_hp
-                    && g.unit_strength(unit, false) >= min_strength
-            })
-            .filter_map(|unit| {
-                let tiles = g.wdist(unit.pos, city.pos);
-                (tiles <= OPEN_CITY_MARCH)
-                    .then(|| steps.get(&unit.pos).map(|road| (tiles, *road)))
-                    .flatten()
-            })
-            .min()
+        let start_idx = g.map.tiles.index_of(city.pos)?;
+        let tiles_slice = g.map.tiles.values().as_slice();
+        let start_tile = &tiles_slice[start_idx];
+        if g.rules.is_water(start_tile) || !g.rules.is_passable(start_tile) {
+            return None;
+        }
+        // Pre-filter qualifying melee units within OPEN_CITY_MARCH before running
+        // any BFS: most calls have no qualifying taker in range.
+        let mut candidates: Vec<(usize, i32)> = Vec::new();
+        for uid in self.campaign_field_army(g, pid) {
+            let Some(unit) = g.units.get(&uid) else {
+                continue;
+            };
+            if unit.hp < min_hp {
+                continue;
+            }
+            let spec = &g.rules.units[unit.kind];
+            if !spec.is_melee_capable() || spec.has_ranged_attack() {
+                continue;
+            }
+            let dist = g.wdist(unit.pos, city.pos);
+            if dist > OPEN_CITY_MARCH {
+                continue;
+            }
+            if g.unit_strength(unit, false) < min_strength {
+                continue;
+            }
+            if let Some(idx) = g.map.tiles.index_of(unit.pos) {
+                candidates.push((idx, dist));
+            }
+        }
+        if candidates.is_empty() {
+            return None;
+        }
+        // Sort by `(tiles, idx)` and deduplicate tile indices keeping the exact
+        // same tile distance (same tile => same `dist`).
+        candidates.sort_unstable();
+        candidates.dedup_by_key(|c| c.0);
+        let mut remaining = candidates.len();
+        let mut best: Option<(i32, i32)> = None;
+        OPEN_CITY_BFS_SCRATCH.with(|cell| {
+            let mut scratch = cell.borrow_mut();
+            scratch.gen = scratch.gen.wrapping_add(1);
+            if scratch.gen == 0 {
+                scratch.seen_gen.fill(0);
+                scratch.gen = 1;
+            }
+            if scratch.seen_gen.len() < tiles_slice.len() {
+                scratch.seen_gen.resize(tiles_slice.len(), 0);
+            }
+            let cur_gen = scratch.gen;
+            scratch.queue.clear();
+            scratch.seen_gen[start_idx] = cur_gen;
+            if let Ok(pos) = candidates.binary_search_by_key(&start_idx, |c| c.0) {
+                let cand = (candidates[pos].1, 0);
+                if best.is_none_or(|b| cand < b) {
+                    best = Some(cand);
+                }
+                remaining -= 1;
+                if remaining == 0 {
+                    return;
+                }
+            }
+            scratch.queue.push_back((start_idx, 0));
+            while let Some((idx, here)) = scratch.queue.pop_front() {
+                if here >= OPEN_CITY_ROAD_STEPS {
+                    continue;
+                }
+                let next_step = here + 1;
+                for &n in g.map.neighbor_indices(idx).as_slice() {
+                    let ni = n as usize;
+                    if scratch.seen_gen[ni] == cur_gen {
+                        continue;
+                    }
+                    let tile = &tiles_slice[ni];
+                    if g.rules.is_water(tile) || !g.rules.is_passable(tile) {
+                        continue;
+                    }
+                    scratch.seen_gen[ni] = cur_gen;
+                    if let Ok(pos) = candidates.binary_search_by_key(&ni, |c| c.0) {
+                        let cand = (candidates[pos].1, next_step);
+                        if best.is_none_or(|b| cand < b) {
+                            best = Some(cand);
+                        }
+                        remaining -= 1;
+                        if remaining == 0 {
+                            return;
+                        }
+                    }
+                    if next_step < OPEN_CITY_ROAD_STEPS {
+                        scratch.queue.push_back((ni, next_step));
+                    }
+                }
+            }
+        });
+        best
     }
 
     /// Our best field melee strength, attacking: the yardstick of the tier
