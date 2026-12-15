@@ -7121,6 +7121,155 @@ class TheLadderKeeperIsInstalledSomewhereItSurvives(unittest.TestCase):
                              "an ephemeral bootstrap overwrote the live keeper")
 
 
+class LedgerPublishServiceTests(unittest.TestCase):
+    """Every Civ VI seat gets a periodic catch-up publisher across platforms."""
+
+    def test_macos_plist_carries_marker_interval_and_durable_main_target(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            (home / "civvis-civ6-runs").mkdir()
+            main_repo = home / "CIVVIS"
+            ladder = main_repo / "tools" / "civ6_ladder.py"
+            ladder.parent.mkdir(parents=True)
+            ladder.write_text("#\n", encoding="utf-8")
+            with mock.patch.object(collab.Path, "home", staticmethod(lambda: home)), \
+                    mock.patch.object(collab, "main_worktree", return_value=main_repo), \
+                    mock.patch.object(collab, "repo_root", return_value=home / "task-wt"), \
+                    mock.patch.object(collab.sys, "platform", "darwin"), \
+                    mock.patch.object(collab, "managed_job_is_loaded", return_value=False), \
+                    mock.patch.object(collab, "load_managed_job") as load_job:
+                installed = collab.install_ledger_publish_service(home / "task-wt")
+            plist_path = home / "Library" / "LaunchAgents" / f"{collab.LEDGER_PUBLISH_LABEL}.plist"
+            self.assertEqual(installed, [plist_path])
+            load_job.assert_called_once_with(collab.LEDGER_PUBLISH_LABEL, plist_path)
+            raw = plist_path.read_bytes()
+            self.assertIn(collab.FRESHNESS_MARKER.encode("utf-8"), raw)
+            payload = plistlib.loads(raw)
+            self.assertEqual(payload["Label"], collab.LEDGER_PUBLISH_LABEL)
+            self.assertEqual(payload["StartInterval"], collab.LEDGER_PUBLISH_INTERVAL_SECONDS)
+            self.assertTrue(payload["RunAtLoad"])
+            self.assertEqual(payload["EnvironmentVariables"]["GIT_TERMINAL_PROMPT"], "0")
+            self.assertIn("/opt/homebrew/bin", payload["EnvironmentVariables"]["PATH"])
+            self.assertEqual(
+                payload["ProgramArguments"],
+                [
+                    sys.executable,
+                    str(ladder),
+                    "publish-pending",
+                    "--all-lanes",
+                    "--limit",
+                    str(collab.LEDGER_PUBLISH_LIMIT),
+                ],
+            )
+            # An ephemeral tree never overwrites an existing durable publisher.
+            ephemeral = home / ".civvis-batch" / "repo"
+            (ephemeral / "tools").mkdir(parents=True)
+            (ephemeral / "tools" / "civ6_ladder.py").write_text("#\n", encoding="utf-8")
+            with mock.patch.object(collab.Path, "home", staticmethod(lambda: home)), \
+                    mock.patch.object(collab, "main_worktree", return_value=ephemeral), \
+                    mock.patch.object(collab, "repo_root", return_value=ephemeral), \
+                    mock.patch.object(collab.sys, "platform", "darwin"), \
+                    mock.patch.object(collab, "load_managed_job") as load_ephemeral:
+                kept = collab.install_ledger_publish_service(ephemeral)
+            self.assertEqual(kept, [plist_path])
+            self.assertEqual(plist_path.read_bytes(), raw)
+            load_ephemeral.assert_not_called()
+
+    def test_windows_and_linux_installers_render_managed_schedules(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            (home / "civvis-civ6-runs").mkdir()
+            repo = home / "CIVVIS"
+            ladder = repo / "tools" / "civ6_ladder.py"
+            ladder.parent.mkdir(parents=True)
+            ladder.write_text("#\n", encoding="utf-8")
+            (repo / ".git").mkdir()
+
+            # Windows: hidden VBScript launcher + schtasks every 15 min.
+            win_calls = []
+
+            def fake_win_run(args, **kwargs):
+                win_calls.append(args)
+                rc = 1 if args[:2] == ("schtasks", "/Query") else 0
+                return subprocess.CompletedProcess(args, rc, "", "")
+
+            with mock.patch.object(collab.Path, "home", staticmethod(lambda: home)), \
+                    mock.patch.object(collab, "main_worktree", return_value=repo), \
+                    mock.patch.object(collab, "repo_root", return_value=repo), \
+                    mock.patch.object(collab, "common_git_dir", return_value=repo / ".git"), \
+                    mock.patch.object(collab.sys, "platform", "win32"), \
+                    mock.patch.object(collab.os, "name", "nt"), \
+                    mock.patch.object(collab.shutil, "which", return_value="C:\\Windows\\wscript.exe"), \
+                    mock.patch.object(collab, "run", side_effect=fake_win_run):
+                win_paths = collab.install_ledger_publish_service(repo)
+            self.assertEqual(len(win_paths), 1)
+            vbs = win_paths[0].read_bytes().decode("utf-16")
+            self.assertIn(collab.FRESHNESS_MARKER, vbs)
+            self.assertIn("publish-pending", vbs)
+            self.assertIn("--all-lanes", vbs)
+            self.assertTrue(any(
+                args[:2] == ("schtasks", "/Create")
+                and collab.WINDOWS_LEDGER_PUBLISH_TASK in args
+                for args in win_calls
+            ))
+
+            # Linux: systemd user service + timer.
+            linux_calls = []
+
+            def fake_linux_run(args, **kwargs):
+                linux_calls.append(args)
+                rc = 1 if "is-enabled" in args else 0
+                return subprocess.CompletedProcess(args, rc, "", "")
+
+            with mock.patch.object(collab.Path, "home", staticmethod(lambda: home)), \
+                    mock.patch.object(collab, "main_worktree", return_value=repo), \
+                    mock.patch.object(collab, "repo_root", return_value=repo), \
+                    mock.patch.object(collab.sys, "platform", "linux"), \
+                    mock.patch.object(collab.os, "name", "posix"), \
+                    mock.patch.object(collab.shutil, "which", return_value="/usr/bin/systemctl"), \
+                    mock.patch.object(collab, "run", side_effect=fake_linux_run):
+                linux_paths = collab.install_ledger_publish_service(repo)
+            self.assertEqual(len(linux_paths), 2)
+            svc_text = linux_paths[0].read_text(encoding="utf-8")
+            tmr_text = linux_paths[1].read_text(encoding="utf-8")
+            self.assertIn(collab.FRESHNESS_MARKER, svc_text)
+            self.assertIn("publish-pending", svc_text)
+            self.assertIn("GIT_TERMINAL_PROMPT=0", svc_text)
+            self.assertIn(f"OnUnitActiveSec={collab.LEDGER_PUBLISH_INTERVAL_SECONDS}", tmr_text)
+            self.assertTrue(any("enable" in args and "--now" in args for args in linux_calls))
+
+    def test_non_civ6_host_does_not_install_ledger_publisher(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            with mock.patch.object(collab.Path, "home", staticmethod(lambda: home)):
+                self.assertEqual(collab.install_ledger_publish_service(home), [])
+
+    def test_scheduled_refresh_heals_ledger_publish_service_on_civ6_hosts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            origin = base / "origin.git"
+            seed = base / "seed"
+            clone = base / "clone"
+            subprocess.run(["git", "init", "--bare", "-q", "-b", "main", str(origin)], check=True)
+            subprocess.run(["git", "clone", "-q", str(origin), str(seed)], check=True)
+            subprocess.run(["git", "-C", str(seed), "config", "user.name", "Test"], check=True)
+            subprocess.run(["git", "-C", str(seed), "config", "user.email", "t@example.com"], check=True)
+            (seed / "tools").mkdir()
+            (seed / "tools" / "civ6_ladder.py").write_text("#\n", encoding="utf-8")
+            (seed / "tools" / "civvis_collab.py").write_text(f"# {collab.FRESHNESS_MARKER}\n", encoding="utf-8")
+            subprocess.run(["git", "-C", str(seed), "add", "tools"], check=True)
+            subprocess.run(["git", "-C", str(seed), "commit", "-q", "-m", "init"], check=True)
+            subprocess.run(["git", "-C", str(seed), "push", "-q", "origin", "main"], check=True)
+            subprocess.run(["git", "clone", "-q", str(origin), str(clone)], check=True)
+
+            with mock.patch.object(collab, "install_ledger_publish_service") as install_lp, \
+                    mock.patch.object(collab, "install_push_guard"):
+                collab.refresh_repository(clone, scheduled=False)
+                install_lp.assert_not_called()
+                collab.refresh_repository(clone, scheduled=True)
+                install_lp.assert_called_once()
+
+
 
 if __name__ == "__main__":
     unittest.main()

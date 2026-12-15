@@ -488,7 +488,8 @@ impl AdvancedAi {
                 continue;
             };
             if majority == threat
-                || (self.counterweight_lane(g) && !self.counterfaith_is_safe(g, pid, majority))
+                || (self.counterweight_lane_for(g, pid)
+                    && !self.counterfaith_is_safe(g, pid, majority))
             {
                 continue;
             }

@@ -607,6 +607,9 @@ impl AdvancedAi {
         }
 
         if inquisitor_holding {
+            if self.inquisitor_home_intercept_step(g, pid, uid) {
+                return true;
+            }
             return false;
         }
 

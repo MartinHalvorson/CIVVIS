@@ -231,14 +231,13 @@ RECENT = [("1", 1), ("3", 3)]
 #: it: "put diplo victory allowed to the left of no diplo victory"), each
 #: with the levels it lists. The third, the games with the Religious victory
 #: off as well (operator 2026-11-27: "add a third category to the tournament
-#: for lv 8 deity no diplo no religion"), lists Deity, Immortal and Emperor:
-#: the benchmark played it at Deity alone, and T11 plays it at Lv 8, 7 and 6
-#: (operator 2026-12-04: "80% Lv 8, 10% Lv 7, 10% Lv 6 for the levels"). The
-#: fourth is the 2P Pangaea duels. The games counted are those of every
-#: definition marked `benchmark` or `win_rates` (`tournament_rates`): the
-#: benchmark with its categories, and T11, each game in the table of its own
-#: category (operator 2026-12-05: "games from this tourney should update the
-#: respective cateorgy for our elo scoring and win rates").
+#: for lv 8 deity no diplo no religion"), lists all five levels from Deity
+#: down to Prince, matching the other three tables and the ELO Leaderboard
+#: (T11 and T12 play Lv 4 and Lv 5 here too). The fourth is the 2P Pangaea
+#: duels. Every single-seat tournament definition plus `civvis-t12-` and any
+#: future unlisted `civvis-t<N>-` series (`rated_specs`, `UNLISTED_SERIES`)
+#: counts, each game in the table of its own category (`rate_table`) and
+#: never a modded AI or multi-CIVVIS table.
 TOURNAMENTS = pathlib.Path("data/tournaments.json")
 RATE_LEVELS = LEVELS[::-1]
 #: The columns are the last 2, 7 and 30 days and every game, `None`
@@ -246,10 +245,21 @@ RATE_LEVELS = LEVELS[::-1]
 #: 'All'", then "lets change win rate table cols to 2 days, 7 days, 30 days,
 #: all"; until then the last 1, 3 and 7 days and All).
 RATE_DAYS = [2, 7, 30, None]
-RATE_TABLES = [("on", RATE_LEVELS), ("off", RATE_LEVELS), ("religion_off", [8, 7, 6]),
+RATE_TABLES = [("on", RATE_LEVELS), ("off", RATE_LEVELS), ("religion_off", RATE_LEVELS),
                ("duel", RATE_LEVELS)]
 DUEL_VICTORIES = {"conquest": True, "score": True, "diplomatic": False,
                   "religious": False, "technology": False, "culture": False}
+#: Prefix of a numbered tournament tag (`civvis-t12-`, `civvis-t14-`, ...).
+TOURNAMENT_TAG = re.compile(r"^(civvis-t(\d+)-)")
+#: First numbered series beyond `data/tournaments.json`'s single-seat tables
+#: (T1–T11) that may hold unmodded single-seat Firaxis games (T12, future
+#: T14+, etc.), so new series update the win-rate tables automatically
+#: without needing a hand-edited allowlist. Modded seats (`rival_mods`) and
+#: multi-CIVVIS tables (`+` in `civ`) are excluded in `tournament_games`.
+UNLISTED_SERIES_MIN = 12
+UNLISTED_SERIES = (
+    {"start": "civvis-t12-", "prefix": "civvis-t12-", "indefinite": True, "match": {}},
+)
 
 #: The snapshot of the openings, in the source tree, and what the tree of
 #: build orders lists (operator 2026-11-23: "early build order win rates for
@@ -731,7 +741,8 @@ def tournament_games(rows: list[dict], specs: list[dict], switch=lambda tags: {}
     for series in ranks.tournament_series(rows, specs, detail=True, enforce_victories=False) or []:
         for key, ending in series["played"]:
             at = started(key, ending)
-            if ranks.level(ending.get("difficulty")) in RATE_LEVELS and at and key not in modded:
+            if (ranks.level(ending.get("difficulty")) in RATE_LEVELS and at
+                    and key not in modded and "+" not in str(ending.get("civ") or "")):
                 games[key] = (at, ending)
     known = switch(sorted({tag for key, (_, ending) in games.items() for tag in (ending.get("tag") or key, key)}))
     out = []
@@ -977,16 +988,33 @@ def recent_windows(snapshot: dict) -> dict:
     return out
 
 
-def rated_specs(specs: list[dict]) -> list[dict]:
-    """The definitions whose games the tables of win rates count: the
-    benchmark (`benchmark`, with its categories) and every tournament marked
-    `win_rates`, which plays the benchmark's own categories under its own
-    tags (T11, operator 2026-12-05: "games from this tourney should update
-    the respective cateorgy for our elo scoring and win rates"). On Home the
-    tables name these by their tournament tags, and a legacy ad-hoc
-    tournament should not inflate a labeled cohort; with none marked, every
-    definition counts."""
-    return [spec for spec in specs if spec.get("benchmark") or spec.get("win_rates")] or specs
+def rated_specs(specs: list[dict], rows: list[dict] | None = None) -> list[dict]:
+    """The definitions whose games the tables of win rates count: every
+    single-seat tournament definition (all of T1–T11, excluding multi-CIVVIS
+    `by_player` tables such as T13) plus `UNLISTED_SERIES` (T12) and any
+    unlisted `civvis-t<N>-` series (`N >= UNLISTED_SERIES_MIN`) seen in `rows`
+    whose prefix is not already defined in `specs` (operator 2026-12-14:
+    "Update Firaxis Civ 6 AI benchmark: win rate by level with all the latest
+    games. Appears to be missing many."). Matches the ELO Leaderboard's
+    stock Firaxis cohort (`elo_page.benchmark_games` + unmodded `MOD_SERIES`)."""
+    single = [spec for spec in specs if not spec.get("by_player")]
+    if not single:
+        return []
+    defined = set()
+    for spec in specs:
+        for field in ("prefix", "start"):
+            matched = TOURNAMENT_TAG.match(str(spec.get(field) or ""))
+            if matched:
+                defined.add(matched.group(1))
+    extra = [spec for spec in UNLISTED_SERIES if spec["prefix"] not in defined]
+    seen = defined | {spec["prefix"] for spec in extra}
+    for row in rows or ():
+        matched = TOURNAMENT_TAG.match(ranks.game_key(row) or "")
+        if matched and int(matched.group(2)) >= UNLISTED_SERIES_MIN and matched.group(1) not in seen:
+            prefix = matched.group(1)
+            seen.add(prefix)
+            extra.append({"start": prefix, "prefix": prefix, "indefinite": True, "match": {}})
+    return [*single, *extra]
 
 
 def tournament_rates(source: pathlib.Path, rows: list[dict] | None) -> dict | None:
@@ -1003,7 +1031,7 @@ def tournament_rates(source: pathlib.Path, rows: list[dict] | None) -> dict | No
         if not rows:
             return None
         specs = json.loads((source / TOURNAMENTS).read_text(encoding="utf-8")).get("tournaments") or []
-        return win_rates(tournament_games(rows, rated_specs(specs), lambda tags: tables_of(source, tags)))
+        return win_rates(tournament_games(rows, rated_specs(specs, rows), lambda tags: tables_of(source, tags)))
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
         print(f"research_page: no win rates over the tournaments' games ({error})", file=sys.stderr)
         return None

@@ -10033,6 +10033,17 @@
           "recovery-reads-the-war-2": null
         }
       },
+      "religious-veto-defence": {
+        "rule_on": [
+          "religious-veto-defence"
+        ],
+        "head": null,
+        "ships": "religious-veto-defence",
+        "versions": {
+          "religious-veto-defence": null,
+          "religious-veto-defence-2": null
+        }
+      },
       "research-building-catchup": {
         "rule_on": [],
         "head": null,
@@ -10317,6 +10328,15 @@
         "versions": {
           "wonder-ring-recon": null,
           "wonder-ring-recon-2": null
+        }
+      },
+      "world-religion-condemns-the-faith": {
+        "rule_on": [],
+        "head": null,
+        "ships": null,
+        "versions": {
+          "world-religion-condemns-the-faith": null,
+          "world-religion-condemns-the-faith-2": null
         }
       },
       "wounded-out-of-reach": {

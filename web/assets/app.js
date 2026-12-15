@@ -9303,11 +9303,18 @@ function drawCaptureChoice() {
 }
 
 // ---------------------------------------------------------------- renderer
+const HEX_UNIT_X = new Float64Array(6), HEX_UNIT_Y = new Float64Array(6);
+let hexUnitRot = NaN, hexUnitYS = NaN;
 function appendHexPath(x, y, s) {
-  for (let i = 0; i < 6; i++) {
-    const [px, py] = corner(x, y, s, i);
-    i ? cx.lineTo(px, py) : cx.moveTo(px, py);
+  if (hexUnitRot !== cam.rot || hexUnitYS !== YS) {
+    hexUnitRot = cam.rot; hexUnitYS = YS;
+    for (let i = 0; i < 6; i++) {
+      const a = Math.PI / 180 * (60 * i - 30) + cam.rot;
+      HEX_UNIT_X[i] = Math.cos(a); HEX_UNIT_Y[i] = Math.sin(a) * YS;
+    }
   }
+  cx.moveTo(x + s * HEX_UNIT_X[0], y + s * HEX_UNIT_Y[0]);
+  for (let i = 1; i < 6; i++) cx.lineTo(x + s * HEX_UNIT_X[i], y + s * HEX_UNIT_Y[i]);
   cx.closePath();
 }
 function hexPath(x, y, s) {
@@ -25838,13 +25845,12 @@ function drawScene() {
   for (const t of mobiusSheetTiles(state.map.tiles)) {
     const [x, y] = hexXY(t.pos[0], t.pos[1]);
     if (x < -halfW || x > halfW || y < topY || y > botY) continue;
-    onscreen.push([y, t]);
+    onscreen.push([y, x, t]);
   }
   onscreen.sort((a, b) => a[0] - b[0]);
-  const tiles = onscreen.map(v => v[1]);
+  const tiles = onscreen.map(v => v[2]);
   const naturalWonderPlacements = buildNaturalWonderPlacements(tiles);
-  const visible = new Set(state.visible.map(key));
-  const visSet = new Set((state.turn_visible || state.visible).map(key));
+  const {visible, turnVisible: visSet} = tileSight();
   const campSet = new Set(state.camps.map(key));
   const workedSet = new Set(state.cities.flatMap(c =>
     c.citizens ? c.citizens.worked_tiles.map(key) : []));
@@ -25860,64 +25866,37 @@ function drawScene() {
         hl[key(a.target)] = 2;
   }
   // --- strategic terrain, painted back-to-front
-  for (const t of tiles) {
-    const [x, y0] = hexXY(t.pos[0], t.pos[1]);
-    const e = elev(t);
-    const y = y0 - e;
+  for (const [y0, x, t] of onscreen) {
     const base = tileGroundColor(t);
-    hexPath(x, y, S + 0.6);
+    hexPath(x, y0 - elev(t), S + 0.6);
     cx.fillStyle = base;
     cx.fill();
   }
   // Volcanic Soil is part of the ground: it sits over the terrain color but
   // under outlines, borders, roads, landforms, features, improvements,
   // resources, districts, cities, and units.
-  for (const t of tiles) {
+  for (const [y0, x, t] of onscreen) {
     if (t.feature !== "volcanic_soil") continue;
-    const [x, y0] = hexXY(t.pos[0], t.pos[1]);
     drawStrategicVolcanicSoil(t, x, y0 - elev(t));
   }
   // Sea ice is ground as well: the tile outlines, the grid and every border
   // cross a field of it the way they cross any other terrain.
   drawFlatIceSheets(tiles);
-  for (const t of tiles) {
-    const [x, y0] = hexXY(t.pos[0], t.pos[1]);
+  if (typeof strokeFlatHexBatch === "function") strokeFlatHexBatch(onscreen, "#00000038");
+  else for (const [y0, x, t] of onscreen) {
     hexPath(x, y0 - elev(t));
     cx.strokeStyle = "#00000038"; cx.lineWidth = 1; cx.stroke();
   }
   // --- hex grid (G)
   if (SHOW_GRID) {
-    cx.strokeStyle = "rgba(255,246,222,.30)";
-    cx.lineWidth = 1;
-    for (const t of tiles) {
-      const [x, y0] = hexXY(t.pos[0], t.pos[1]);
-      hexPath(x, y0 - elev(t));
-      cx.stroke();
+    if (typeof strokeFlatHexBatch === "function") strokeFlatHexBatch(onscreen, "rgba(255,246,222,.30)");
+    else {
+      cx.strokeStyle = "rgba(255,246,222,.30)"; cx.lineWidth = 1;
+      for (const [y0, x, t] of onscreen) { hexPath(x, y0 - elev(t)); cx.stroke(); }
     }
   }
-  for (const t of tiles) {
-    const [x, y0] = hexXY(t.pos[0], t.pos[1]);
-    const y = y0 - elev(t);
-    if (t.owner !== null && t.owner !== undefined) {
-      hexPath(x, y, S + 0.15);
-      cx.globalAlpha = TERRITORY_TINT_SCALE * 0.11;
-      cx.fillStyle = pcol(t.owner);
-      cx.fill();
-    }
-    cx.globalAlpha = 1;
-  }
-      // --- territory wash: translucent empire tint over each owned tile
-  for (const t of tiles) {
-    if (t.owner === null || t.owner === undefined) continue;
-    const [x, yy] = hexXY(t.pos[0], t.pos[1]);
-    hexPath(x, yy - elev(t), S - 0.5);
-    cx.fillStyle = pcol(t.owner);
-    cx.globalAlpha = TERRITORY_TINT_SCALE * (ownerIsCityState(t.owner)
-      ? MAP_CIV_HIERARCHY.flatWashCityState
-      : MAP_CIV_HIERARCHY.flatWashMajorStrategic);
-    cx.fill();
-  }
-  cx.globalAlpha = 1;
+  // --- territory wash: translucent empire tint over each owned tile
+  drawFlatTerritoryWashes(onscreen);
   // Contaminated ground is a state of the tile, not an event: the wash sits
   // over the ownership tint and under everything standing on the hex, and
   // cools as the recovery turn approaches.
@@ -26395,9 +26374,12 @@ function drawScene() {
     // close; this badge has a bounded screen size so every city remains
     // unmistakable while surveying an empire.
     const cityIconRadius = (cityState ? 4.7 : 6.6) * UI_K();
-    drawCityIcon(cx, x, y + cityIconRadius * .16, cityIconRadius,
-                 cityBannerColor(c.owner), cityState ? "#10151d" : pcol2(c.owner),
-                 cityState, Boolean(c.is_capital));
+    if (!drawPlanetMiniCityStamp(cx, x, y + cityIconRadius * .16, cityIconRadius,
+                                 cityBannerColor(c.owner), cityState ? "#10151d" : pcol2(c.owner),
+                                 cityState, Boolean(c.is_capital)))
+      drawCityIcon(cx, x, y + cityIconRadius * .16, cityIconRadius,
+                   cityBannerColor(c.owner), cityState ? "#10151d" : pcol2(c.owner),
+                   cityState, Boolean(c.is_capital));
     // Which faith holds this city. Religion is one of the six ways to win and
     // it spreads city by city across the map, yet the map said nothing at all —
     // a religious conquest rolling through your neighbours was visible only as
@@ -26521,7 +26503,8 @@ function drawScene() {
     // Stacked command tokens may cross a tile edge slightly. Their stable
     // overlap is more legible than clipping each reduced token back to the hex;
     // singleton sizing and moving-unit behavior remain unchanged.
-    const strategicTokenClip = !moving && !stack.stacked;
+    const strategicTokenClip = !moving && !stack.stacked &&
+      Math.hypot(stack.x, stack.y) + rr + tokenOutline / 2 > flatInradius;
     if (strategicTokenClip) { cx.save(); hexPath(tileX, tileY); cx.clip(); }
     // Dim spent units for the selected seat only. Every other army would
     // otherwise brighten on turn start and dim again as it spent its moves.
@@ -27597,6 +27580,8 @@ function miniHexCenter(pos, layout) {
 // `screenToWorld` is the inverse of the flat renderer's scale, pitch, and
 // rotation. Projecting its four screen corners back through the minimap layout
 // gives the real visible quadrilateral instead of a north-up approximation.
+const MINI_HEX_COS = Array.from({length: 6}, (_, i) => Math.cos(Math.PI / 180 * (60 * i - 30)));
+const MINI_HEX_SIN = Array.from({length: 6}, (_, i) => Math.sin(Math.PI / 180 * (60 * i - 30)));
 function drawFlatMiniViewportFootprint(layout) {
   const toMini = (wx, wy) => {
     const rf = wy / (1.5 * S), qf = wx / (S * SQ3) - rf / 2;
@@ -27610,16 +27595,15 @@ function drawFlatMiniViewportFootprint(layout) {
 }
 function miniHexPath(x, y, size) {
   mx2.beginPath();
-  for (let i = 0; i < 6; i++) {
-    const angle = Math.PI / 180 * (60 * i - 30);
-    const px = x + size * Math.cos(angle), py = y + size * Math.sin(angle);
-    i ? mx2.lineTo(px, py) : mx2.moveTo(px, py);
-  }
+  appendMiniHexPath(x, y, size);
+}
+function appendMiniHexPath(x, y, size) {
+  mx2.moveTo(x + size * MINI_HEX_COS[0], y + size * MINI_HEX_SIN[0]);
+  for (let i = 1; i < 6; i++) mx2.lineTo(x + size * MINI_HEX_COS[i], y + size * MINI_HEX_SIN[i]);
   mx2.closePath();
 }
 function miniHexCorner(x, y, size, cornerIndex) {
-  const angle = Math.PI / 180 * (60 * cornerIndex - 30);
-  return [x + size * Math.cos(angle), y + size * Math.sin(angle)];
+  return [x + size * MINI_HEX_COS[cornerIndex], y + size * MINI_HEX_SIN[cornerIndex]];
 }
 function drawMiniNaturalWonderPerimeters(tiles, layout) {
   const segments = [];
@@ -27663,32 +27647,8 @@ function drawMini() {
     mx2.translate(-miniWidth / 2, -miniHeight / 2);
   }
   const layout = miniLayout(miniWidth, miniHeight);
-  const visible = new Set((state.turn_visible || state.visible).map(key));
-  for (const t of tiles) {
-    const [x, y] = miniHexCenter(t.pos, layout);
-    const terrainColor = tileGroundColor(t);
-    mx2.fillStyle = visible.has(key(t.pos)) ? terrainColor : shade(terrainColor, 0.42);
-    miniHexPath(x, y, layout.size + 0.12); mx2.fill();
-  }
-  // Territory. A minimap that cannot show who holds what is a terrain
-  // thumbnail, and empire shapes are the thing anyone actually opens a minimap
-  // for — where a rival is thick, where your own land is thin, which way a
-  // frontier is moving. The main map keeps its territory wash deliberately
-  // faint so the ground shows through; here ownership is the point and terrain
-  // is the backdrop, so it goes on heavier.
-  for (const t of tiles) {
-    if (t.owner === null || t.owner === undefined) continue;
-    const [x, y] = miniHexCenter(t.pos, layout);
-    // cityBannerColor, not pcol: pcol gives every city-state the same near-black
-    // tint, which is invisible at the main map's faint wash but reads as burned
-    // ground at minimap strength. The banner colour carries their TYPE instead,
-    // and matches the hex already drawn for their capital.
-    mx2.fillStyle = cityBannerColor(t.owner);
-    mx2.globalAlpha = TERRITORY_TINT_SCALE * (ownerIsCityState(t.owner)
-      ? MAP_CIV_HIERARCHY.minimapCityState : MAP_CIV_HIERARCHY.minimapMajor);
-    miniHexPath(x, y, layout.size + 0.12); mx2.fill();
-  }
-  mx2.globalAlpha = 1;
+  const visible = tileSight().turnVisible;
+  drawFlatMiniTiles(tiles, layout, visible);
   drawMiniNaturalWonderPerimeters(tiles, layout);
   drawFlatMiniViewportFootprint(layout);
   for (const c of state.cities) {
@@ -27706,9 +27666,12 @@ function drawMini() {
     miniHexPath(x, y, citySize - 0.35); mx2.stroke();
     // Retain the hex backing at thumbnail scale, then put the same city
     // silhouette inside it so the minimap shares the map's settlement grammar.
-    drawCityIcon(mx2, x, y, citySize * (cityState ? .55 : .62),
-                 cityBannerColor(c.owner), cityState ? "#0b0e13" : "#f8edca",
-                 cityState, Boolean(c.is_capital), false);
+    if (!drawPlanetMiniCityStamp(mx2, x, y, citySize * (cityState ? .55 : .62),
+                                 cityBannerColor(c.owner), cityState ? "#0b0e13" : "#f8edca",
+                                 cityState, Boolean(c.is_capital), false))
+      drawCityIcon(mx2, x, y, citySize * (cityState ? .55 : .62),
+                   cityBannerColor(c.owner), cityState ? "#0b0e13" : "#f8edca",
+                   cityState, Boolean(c.is_capital), false);
     mx2.globalAlpha = 1;
   }
   // Detonations. The minimap is the only view that always holds the whole

@@ -60,7 +60,7 @@ impl AdvancedAi {
     pub(super) fn small_town_threat(&self, g: &Game, pid: usize, faith: &str) -> Option<String> {
         if !self.counterweight_flips_the_small_towns
             // `counterweight-defends-the-diplomat` opens the Diplomacy lane.
-            || !self.counterweight_lane(g)
+            || !self.counterweight_lane_for(g, pid)
             || !g.victory_conditions.religious
         {
             return None;

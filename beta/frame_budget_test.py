@@ -56,6 +56,7 @@ SHED = "// ---- A page that cannot hold its frame rate sheds what the reader bar
 CITY_BADGE = "// ---- On a lean page a city's badge is stamped from one sheet"
 ACTIVE_TAILS = "// ---- Active movement tails resolve their planet cells once per turn"
 LEAN_HEALTH_WONDERS = "// ---- Lean small health bars and cached natural-wonder perimeters"
+FLAT_BATCHING = "// ---- Flat map, flat minimap, and flat movement-tail batching"
 DEFERRED_INIT = "// ── deferred cross-file init"
 
 
@@ -1224,7 +1225,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "const planetMiniScreenPoint = (p) => [p[0] * 50, p[1] * 50];\n"
         )
         out = node(
-            stand_in + cut("app_setup.js", LEAN_HEALTH_WONDERS, DEFERRED_INIT) + "\n"
+            stand_in + cut("app_setup.js", LEAN_HEALTH_WONDERS, FLAT_BATCHING) + "\n"
             "drawStrategicUnitHealth(10, 10, 6, 70, 0);\n"
             "const after70 = {...cxOps};\n"
             "drawStrategicUnitHealth(10, 10, 6, 20, 0);\n"
@@ -1265,6 +1266,104 @@ class GlobeOverlayFastPaths(unittest.TestCase):
         lines = function("app.js", "planetGpuMapBakeLines")
         self.assertIn("if (whole) map.faceCanvas.width = map.faceCanvas.height = 1;", lines)
         self.assertIn("if (map.patchCanvas.width * map.patchCanvas.height > 262144) map.patchCanvas.width = map.patchCanvas.height = 1;", lines)
+
+    def test_append_hex_path_caches_unit_offsets_matching_corner(self):
+        app_src = (ASSETS / "app.js").read_text(encoding="utf-8")
+        unit_block = app_src[app_src.index("const HEX_UNIT_X ="):app_src.index("function hexPath(")]
+        out = node(
+            "const cam = {rot: 0.35}; let YS = 0.7;\n"
+            "let cosCalls = 0, sinCalls = 0;\n"
+            "const realCos = Math.cos, realSin = Math.sin;\n"
+            "Math.cos = x => { cosCalls++; return realCos(x); };\n"
+            "Math.sin = x => { sinCalls++; return realSin(x); };\n"
+            + function("app.js", "corner") + "\n}\n" + unit_block + "\n"
+            "const pts = [];\n"
+            "const cx = {moveTo(x, y) { pts.push([x, y]); }, lineTo(x, y) { pts.push([x, y]); }, closePath() {}};\n"
+            "appendHexPath(100, 50, 24);\n"
+            "const trig1 = {cosCalls, sinCalls};\n"
+            "appendHexPath(200, 80, 24); appendHexPath(300, 90, 18);\n"
+            "const trig3 = {cosCalls, sinCalls};\n"
+            "const expected = Array.from({length: 6}, (_, i) => corner(100, 50, 24, i));\n"
+            "const maxDiff = Math.max(...expected.map((e, i) => Math.hypot(e[0] - pts[i][0], e[1] - pts[i][1])));\n"
+            "cam.rot = 1.1; appendHexPath(10, 20, 24);\n"
+            "console.log(JSON.stringify({trig1, trig3, afterRot: cosCalls, maxDiff}));\n"
+        )
+        self.assertEqual(out["trig1"], {"cosCalls": 6, "sinCalls": 6})
+        self.assertEqual(out["trig3"], {"cosCalls": 6, "sinCalls": 6})
+        self.assertGreater(out["afterRot"], 12)  # corner() + rot invalidation
+        self.assertLess(out["maxDiff"], 1e-12)
+
+    def test_flat_map_and_minimap_batching_and_flat_tails(self):
+        stand_in = (
+            "const S = 24, TERRITORY_TINT_SCALE = 1, UNIT_TAIL_TURNS = 2;\n"
+            "const MAP_CIV_HIERARCHY = {flatWashCityState: 0.14, flatWashMajorStrategic: 0.2, minimapCityState: 0.35, minimapMajor: 0.45};\n"
+            "const elev = () => 0;\n"
+            "const pcol = o => `#p${o}`, pcol2 = o => `#s${o}`, cityBannerColor = o => `#b${o}`;\n"
+            "const ownerIsCityState = o => o === 9;\n"
+            "const tileGroundColor = t => t.c, shade = (c) => `${c}!`, key = p => `${p[0]},${p[1]}`;\n"
+            "let miniCenterCalls = 0;\n"
+            "const miniHexCenter = (p) => { miniCenterCalls++; return [p[0] * 4, p[1] * 4]; };\n"
+            "let cxStrokes = 0, cxFills = 0, mxFills = 0, hexAppends = 0, miniAppends = 0;\n"
+            "const appendHexPath = () => { hexAppends++; };\n"
+            "const appendMiniHexPath = () => { miniAppends++; };\n"
+            "const cx = {strokeStyle: '', fillStyle: '', lineWidth: 0, globalAlpha: 1, lineCap: '', lineJoin: '',\n"
+            "  save() {}, restore() {}, beginPath() {}, moveTo() {}, lineTo() {},\n"
+            "  stroke() { cxStrokes++; }, fill() { cxFills++; }};\n"
+            "const mx2 = {fillStyle: '', globalAlpha: 1, beginPath() {}, fill() { mxFills++; }};\n"
+            "const cam = {x: 0, y: 0};\n"
+            "const unitMapPoint = (p) => ({x: p[0] * 10, y: p[1] * 10});\n"
+            "const mapPointToView = (pt) => [pt.x, pt.y];\n"
+            "let lean = true; const leanEffects = () => lean;\n"
+            "let routeCalls = 0; const strokeUnitTailRoute = () => { routeCalls++; };\n"
+            "let drawUnitMovementTails = () => {};\n"
+            "let state = {turn: 5, unit_move_trails: [\n"
+            "  {turn: 1, owner: 0, path: [[0,0],[1,0]]},\n"
+            "  {turn: 5, owner: 0, path: [[0,0],[1,0]]},\n"
+            "  {turn: 5, owner: 0, path: [[1,0],[2,0]]},\n"
+            "  {turn: 4, owner: 1, path: [[0,0],[2,0]]},\n"
+            "]};\n"
+        )
+        out = node(
+            stand_in + cut("app_setup.js", FLAT_BATCHING, DEFERRED_INIT) + "\n"
+            "const onscreen = Array.from({length: 100}, (_, i) => [i, i, {pos: [i, 0], c: i % 2 ? '#111' : '#222', owner: i < 60 ? 0 : (i < 80 ? 9 : null)}]);\n"
+            "strokeFlatHexBatch(onscreen, '#00000038');\n"
+            "const gridStrokes = cxStrokes;\n"
+            "drawFlatTerritoryWashes(onscreen);\n"
+            "const washFills = cxFills;\n"
+            "const tiles = onscreen.map(e => e[2]);\n"
+            "const vis = new Set(tiles.slice(0, 50).map(t => key(t.pos)));\n"
+            "drawFlatMiniTiles(tiles, {size: 2}, vis);\n"
+            "cxStrokes = 0;\n"
+            "drawUnitMovementTails(1);\n"
+            "const leanTailStrokes = cxStrokes;\n"
+            "lean = false; drawUnitMovementTails(1);\n"
+            "console.log(JSON.stringify({gridStrokes, washFills, miniCenterCalls, mxFills, leanTailStrokes, routeCalls}));\n"
+        )
+        # 100 hexes in 48-hex chunks -> 3 outline strokes; 60 tiles of owner 0 (2 chunks) + 20 of owner 9 (1 chunk) x 2 layers = 6 fills.
+        self.assertEqual(out["gridStrokes"], 3)
+        self.assertEqual(out["washFills"], 6)
+        # Flat minimap calls miniHexCenter once per tile (100, not 180) and batches 4 terrain colors + 2 owners -> <= 10 fills.
+        self.assertEqual(out["miniCenterCalls"], 100)
+        self.assertLessEqual(out["mxFills"], 10)
+        # 3 active flat trails fall into 2 (owner, age) groups -> 4 strokes on lean; 3 route calls on full.
+        self.assertEqual(out["leanTailStrokes"], 4)
+        self.assertEqual(out["routeCalls"], 3)
+
+    def test_draw_scene_draw_mini_and_mobius_fast_paths(self):
+        scene = function("app.js", "drawScene")
+        self.assertIn("const {visible, turnVisible: visSet} = tileSight();", scene)
+        self.assertIn("strokeFlatHexBatch(onscreen, \"#00000038\")", scene)
+        self.assertIn("drawFlatTerritoryWashes(onscreen);", scene)
+        self.assertIn("Math.hypot(stack.x, stack.y) + rr + tokenOutline / 2 > flatInradius;", scene)
+        self.assertIn("if (!drawPlanetMiniCityStamp(cx, x, y + cityIconRadius * .16, cityIconRadius,", scene)
+        mini = function("app.js", "drawMini")
+        self.assertIn("const visible = tileSight().turnVisible;", mini)
+        self.assertIn("drawFlatMiniTiles(tiles, layout, visible);", mini)
+        self.assertIn("if (!drawPlanetMiniCityStamp(mx2, x, y, citySize * (cityState ? .55 : .62),", mini)
+        mobius = (ASSETS / "app_mobius.js").read_text(encoding="utf-8")
+        paint = mobius[mobius.index("function mobiusStripPaint("):mobius.index("function mobiusStripHit(")]
+        self.assertIn("tileSight().turnVisible", paint)
+        self.assertNotIn("const path = () => {", paint)
 
 
 if __name__ == "__main__":

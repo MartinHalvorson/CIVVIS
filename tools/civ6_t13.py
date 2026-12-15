@@ -348,9 +348,23 @@ def write_record(summary: dict, root: Path | None = None) -> Path:
 
 
 def publish(tag: str, root: Path | None = None) -> str:
-    """Put one table's record on the ledger (`civ6_ladder.publish_run`)."""
+    """Put one table's record on the ledger (`civ6_ladder.publish_run`).
+
+    Notes the attempt in `LEDGER_PUBLISH_LOG` beside the record so a failed
+    publish (network glitch, fetch lock) is picked up by the fleet's periodic
+    `civ6_ladder.py publish-pending` catch-up instead of sitting on disk.
+    """
     import civ6_ladder
-    return civ6_ladder.publish_run(tag, RUNS if root is None else root)
+    runs_dir = RUNS if root is None else root
+    run_dir = runs_dir / tag
+    civ6_ladder._note_publish(run_dir, "starting t13 ledger publish")
+    try:
+        outcome = civ6_ladder.publish_run(tag, runs_dir)
+    except Exception as exc:
+        civ6_ladder._note_publish(run_dir, f"publish failed: {exc!r}")
+        raise
+    civ6_ladder._note_publish(run_dir, outcome)
+    return outcome
 
 
 def tally(summaries: list[dict]) -> list[dict]:
