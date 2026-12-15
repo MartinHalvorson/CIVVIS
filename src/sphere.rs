@@ -60,7 +60,7 @@
 use crate::shared_sort::SharedSort;
 use std::cell::RefCell;
 use std::cmp::Reverse;
-use std::collections::{BinaryHeap, HashMap, VecDeque};
+use std::collections::{BinaryHeap, HashMap};
 use std::sync::atomic::{AtomicU16, AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock, RwLock};
 
@@ -430,8 +430,64 @@ struct RecentRows {
     seen: Vec<(u32, u8)>,
 }
 
+#[derive(Default)]
+struct AStarScratch {
+    stamp: u32,
+    seen: Vec<u32>,
+    best: Vec<u16>,
+    open: BinaryHeap<Reverse<(u16, Reverse<u16>, u32)>>,
+}
+
+impl AStarScratch {
+    fn prepare(&mut self, len: usize) -> u32 {
+        if self.seen.len() < len {
+            self.seen.resize(len, 0);
+            self.best.resize(len, 0);
+        }
+        self.stamp = self.stamp.wrapping_add(1);
+        if self.stamp == 0 {
+            self.seen.fill(0);
+            self.stamp = 1;
+        }
+        self.open.clear();
+        self.stamp
+    }
+}
+
+#[derive(Default)]
+struct DistancesScratch {
+    stamp: u32,
+    wanted_stamp: Vec<u32>,
+    seen_stamp: Vec<u32>,
+    dist: Vec<u16>,
+    frontier: Vec<u32>,
+    next: Vec<u32>,
+}
+
+impl DistancesScratch {
+    fn prepare(&mut self, len: usize) -> u32 {
+        if self.seen_stamp.len() < len {
+            self.wanted_stamp.resize(len, 0);
+            self.seen_stamp.resize(len, 0);
+            self.dist.resize(len, 0);
+        }
+        self.stamp = self.stamp.wrapping_add(1);
+        if self.stamp == 0 {
+            self.wanted_stamp.fill(0);
+            self.seen_stamp.fill(0);
+            self.stamp = 1;
+        }
+        self.frontier.clear();
+        self.next.clear();
+        self.stamp
+    }
+}
+
 thread_local! {
     static RECENT_ROWS: RefCell<RecentRows> = RefCell::default();
+    static WIDE_SEARCH_SCRATCH: RefCell<WideRingSearch> = RefCell::default();
+    static ASTAR_SCRATCH: RefCell<AStarScratch> = RefCell::default();
+    static DISTANCES_SCRATCH: RefCell<DistancesScratch> = RefCell::default();
 }
 
 impl RecentRows {
@@ -522,6 +578,7 @@ pub(crate) struct SphereRingSearch<'a> {
     done: bool,
 }
 
+#[derive(Default)]
 struct WideRingSearch {
     // One bit per storage index. Reading the set bits in order walks the
     // whole visited disk in position order, even across the poles.
@@ -531,6 +588,20 @@ struct WideRingSearch {
 }
 
 impl WideRingSearch {
+    fn reset(&mut self, sphere: &Sphere, from: u32) {
+        let words = sphere.len().div_ceil(64);
+        self.seen.clear();
+        self.seen.resize(words, 0);
+        self.frontier.clear();
+        self.next.clear();
+        for &(cell, distance) in &sphere.ring_indices[from as usize] {
+            Self::mark(&mut self.seen, cell);
+            if distance as i32 == RING_RADIUS {
+                self.frontier.push(cell);
+            }
+        }
+    }
+
     fn mark(seen: &mut [u64], index: u32) -> bool {
         let word = &mut seen[index as usize / 64];
         let bit = 1u64 << (index % 64);
@@ -788,6 +859,10 @@ impl Sphere {
             return ring[at].1 as i32;
         }
 
+        self.distance_beyond_ring(from, to, u16::MAX)
+    }
+
+    fn distance_beyond_ring(&self, from: u32, to: u32, cap: u16) -> i32 {
         if let Some(source) = self.cache_source(from, to) {
             let row = self.search_all(source);
             let distance = row[if source == from { to } else { from } as usize];
@@ -798,7 +873,7 @@ impl Sphere {
             return distance as i32;
         }
 
-        self.search_between(from, to) as i32
+        self.search_between_capped(from, to, cap) as i32
     }
 
     /// Answer a long-distance miss from this thread's recent rows, building a
@@ -834,6 +909,9 @@ impl Sphere {
         if let Some(distance) = self.cached_distance(from, to) {
             return (distance as i32).min(beyond);
         }
+        if self.adjacent[from as usize][..self.degree[from as usize] as usize].contains(&to) {
+            return 1.min(beyond);
+        }
         let ring = &self.ring_indices[from as usize];
         if let Ok(at) = ring.binary_search_by_key(&to, |(index, _)| *index) {
             return (ring[at].1 as i32).min(beyond);
@@ -842,7 +920,8 @@ impl Sphere {
         if cap <= RING_RADIUS || self.lower_bound(from, to) as i32 > cap {
             return beyond;
         }
-        self.distance(a, b).min(beyond)
+        let limit = cap.min(u16::MAX as i32) as u16;
+        self.distance_beyond_ring(from, to, limit).min(beyond)
     }
 
     /// One exact, caller-owned distance row for algorithms that deliberately
@@ -869,12 +948,28 @@ impl Sphere {
         let Some(source) = self.index_of(from) else {
             return vec![i32::MAX; targets.len()];
         };
-        let mut wanted = vec![false; self.len()];
+        DISTANCES_SCRATCH.with(|cell| match cell.try_borrow_mut() {
+            Ok(mut scratch) => self.distances_to_in(&mut scratch, source, targets),
+            Err(_) => {
+                let mut scratch = DistancesScratch::default();
+                self.distances_to_in(&mut scratch, source, targets)
+            }
+        })
+    }
+
+    fn distances_to_in(
+        &self,
+        scratch: &mut DistancesScratch,
+        source: u32,
+        targets: &[Pos],
+    ) -> Vec<i32> {
+        let stamp = scratch.prepare(self.len());
         let mut remaining = 0usize;
         for target in targets {
             if let Some(index) = self.index_of(*target) {
-                if !wanted[index as usize] {
-                    wanted[index as usize] = true;
+                let idx = index as usize;
+                if scratch.wanted_stamp[idx] != stamp {
+                    scratch.wanted_stamp[idx] = stamp;
                     remaining += 1;
                 }
             }
@@ -882,31 +977,52 @@ impl Sphere {
         if remaining == 0 {
             return vec![i32::MAX; targets.len()];
         }
-        let mut distance = vec![u16::MAX; self.len()];
-        distance[source as usize] = 0;
-        let mut queue = VecDeque::from([source]);
-        while let Some(cell) = queue.pop_front() {
-            let at = cell as usize;
-            if wanted[at] {
-                wanted[at] = false;
-                remaining -= 1;
-                if remaining == 0 {
-                    break;
+        let src = source as usize;
+        scratch.seen_stamp[src] = stamp;
+        scratch.dist[src] = 0;
+        if scratch.wanted_stamp[src] == stamp {
+            scratch.wanted_stamp[src] = 0;
+            remaining -= 1;
+        }
+        if remaining > 0 {
+            scratch.frontier.push(source);
+            let mut step = 0u16;
+            'bfs: while !scratch.frontier.is_empty() {
+                step += 1;
+                scratch.next.clear();
+                for i in 0..scratch.frontier.len() {
+                    let at = scratch.frontier[i] as usize;
+                    for &neighbor in &self.adjacent[at][..self.degree[at] as usize] {
+                        let n = neighbor as usize;
+                        if scratch.seen_stamp[n] != stamp {
+                            scratch.seen_stamp[n] = stamp;
+                            scratch.dist[n] = step;
+                            if scratch.wanted_stamp[n] == stamp {
+                                scratch.wanted_stamp[n] = 0;
+                                remaining -= 1;
+                                if remaining == 0 {
+                                    break 'bfs;
+                                }
+                            }
+                            scratch.next.push(neighbor);
+                        }
+                    }
                 }
-            }
-            let next = distance[at] + 1;
-            for neighbor in &self.adjacent[at][..self.degree[at] as usize] {
-                if distance[*neighbor as usize] == u16::MAX {
-                    distance[*neighbor as usize] = next;
-                    queue.push_back(*neighbor);
-                }
+                std::mem::swap(&mut scratch.frontier, &mut scratch.next);
             }
         }
         targets
             .iter()
             .map(|target| {
                 self.index_of(*target)
-                    .map(|index| i32::from(distance[index as usize]))
+                    .map(|index| {
+                        let idx = index as usize;
+                        if scratch.seen_stamp[idx] == stamp {
+                            i32::from(scratch.dist[idx])
+                        } else {
+                            i32::from(u16::MAX)
+                        }
+                    })
                     .unwrap_or(i32::MAX)
             })
             .collect()
@@ -967,24 +1083,26 @@ impl Sphere {
         // Start at the outside of the precomputed rings. The visited bits
         // already give every tile in the disk in storage order, so there
         // is no need to sort the breadth-first walk.
-        let mut wide = self.wide_ring_search(from);
-        let mut count = self.ring_indices[from as usize].len();
-        for _ in RING_RADIUS..radius {
-            if wide.frontier.is_empty() {
-                break;
+        self.with_wide_ring_search(from, |wide| {
+            let mut count = self.ring_indices[from as usize].len();
+            for _ in RING_RADIUS..radius {
+                if wide.frontier.is_empty() {
+                    break;
+                }
+                wide.advance(self);
+                count += wide.frontier.len();
             }
-            wide.advance(self);
-            count += wide.frontier.len();
-        }
-        let mut out = Vec::with_capacity(count);
-        for (word, mut bits) in wide.seen.into_iter().enumerate() {
-            while bits != 0 {
-                out.push(self.pos[word * 64 + bits.trailing_zeros() as usize]);
-                bits &= bits - 1;
+            let mut out = Vec::with_capacity(count);
+            for (word, &bits_ref) in wide.seen.iter().enumerate() {
+                let mut bits = bits_ref;
+                while bits != 0 {
+                    out.push(self.pos[word * 64 + bits.trailing_zeros() as usize]);
+                    bits &= bits - 1;
+                }
             }
-        }
-        debug_assert_eq!(out.len(), count);
-        out
+            debug_assert_eq!(out.len(), count);
+            out
+        })
     }
 
     /// Visit every tile within `radius` steps without allocating the result.
@@ -994,24 +1112,7 @@ impl Sphere {
     /// immediately, though, and allocating a short-lived vector for every
     /// firing origin was pure transport cost.
     pub(crate) fn for_each_disk(&self, center: Pos, radius: i32, mut visit: impl FnMut(Pos)) {
-        let Some(from) = self.index_of(center) else {
-            return;
-        };
-        if radius <= 0 {
-            visit(center);
-            return;
-        }
-        if radius <= RING_RADIUS {
-            for &(pos, distance) in self.ring_within(from, radius) {
-                if distance as i32 <= radius {
-                    visit(pos);
-                }
-            }
-            return;
-        }
-        for pos in self.search_disk(from, radius) {
-            visit(pos);
-        }
+        self.for_each_disk_with_distance(center, radius, |pos, _| visit(pos));
     }
 
     /// Test the cached disk first. Beyond it, a membership test can take
@@ -1037,28 +1138,29 @@ impl Sphere {
         if radius <= RING_RADIUS {
             return false;
         }
-        let mut wide = self.wide_ring_search(from);
-        for _ in RING_RADIUS..radius {
-            if wide.frontier.is_empty() {
-                break;
+        self.with_wide_ring_search(from, |wide| {
+            for _ in RING_RADIUS..radius {
+                if wide.frontier.is_empty() {
+                    break;
+                }
+                wide.advance(self);
+                if wide
+                    .frontier
+                    .iter()
+                    .any(|&cell| wanted(self.pos[cell as usize]))
+                {
+                    return true;
+                }
             }
-            wide.advance(self);
-            if wide
-                .frontier
-                .iter()
-                .any(|&cell| wanted(self.pos[cell as usize]))
-            {
-                return true;
-            }
-        }
-        false
+            false
+        })
     }
 
-    /// [`Sphere::for_each_disk`], also handing each tile's distance from the
-    /// centre when the ring table already holds it (radius up to
-    /// `RING_RADIUS`); `None` beyond, where the disk comes from a search.
-    /// The ring distances are the same exact distances [`Sphere::distance`]
-    /// answers, so a caller can use them instead of asking again.
+    /// [`Sphere::for_each_disk`], also handing each tile's exact distance from
+    /// the centre — from the ring table out to `RING_RADIUS`, and from the
+    /// ring-by-ring frontier expansion beyond it. The distances are the same
+    /// exact distances [`Sphere::distance`] answers, so a caller can use them
+    /// instead of asking again.
     pub(crate) fn for_each_disk_with_distance(
         &self,
         center: Pos,
@@ -1080,9 +1182,20 @@ impl Sphere {
             }
             return;
         }
-        for pos in self.search_disk(from, radius) {
-            visit(pos, None);
+        for &(pos, distance) in &self.rings[from as usize] {
+            visit(pos, Some(distance as i32));
         }
+        self.with_wide_ring_search(from, |wide| {
+            for step in (RING_RADIUS + 1)..=radius {
+                if wide.frontier.is_empty() {
+                    break;
+                }
+                wide.advance(self);
+                for &cell in &wide.frontier {
+                    visit(self.pos[cell as usize], Some(step));
+                }
+            }
+        });
     }
 
     /// Every tile exactly `radius` steps away.
@@ -1106,7 +1219,18 @@ impl Sphere {
                 .map(|(pos, _)| *pos)
                 .collect();
         }
-        let mut out = self.search_ring(from, radius);
+        let mut out = self.with_wide_ring_search(from, |wide| {
+            for _ in RING_RADIUS..radius {
+                if wide.frontier.is_empty() {
+                    return Vec::new();
+                }
+                wide.advance(self);
+            }
+            wide.frontier
+                .iter()
+                .map(|&cell| self.pos[cell as usize])
+                .collect::<Vec<_>>()
+        });
         out.sort_unstable();
         out
     }
@@ -1135,6 +1259,9 @@ impl Sphere {
     }
 
     fn cache_source(&self, from: u32, to: u32) -> Option<u32> {
+        if self.distance_row_count.load(Ordering::Relaxed) >= self.distance_row_capacity() {
+            return None;
+        }
         let observe = |index: u32| {
             self.distance_hits[index as usize]
                 .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |hits| {
@@ -1145,9 +1272,6 @@ impl Sphere {
         };
         let from_hits = observe(from);
         let to_hits = observe(to);
-        if self.distance_row_count.load(Ordering::Relaxed) >= self.distance_row_capacity() {
-            return None;
-        }
         // Prefer the more frequently reused side. Choosing `to` on a tie also
         // matches the common candidate-to-anchor loops in map generation.
         let endpoints = if to_hits >= from_hits {
@@ -1216,35 +1340,64 @@ impl Sphere {
 
     /// Exact point-to-point distance without materializing an all-world row.
     /// Landmark differences are lower bounds by the triangle inequality, so A*
-    /// visits only tiles that can still lie on a shortest path.
+    /// visits only tiles that can still lie on a shortest path, and stops as
+    /// soon as every remaining estimate exceeds `cap`.
+    #[cfg(test)]
     fn search_between(&self, from: u32, to: u32) -> u16 {
-        let mut best = vec![u16::MAX; self.len()];
-        best[from as usize] = 0;
+        self.search_between_capped(from, to, u16::MAX)
+    }
+
+    fn search_between_capped(&self, from: u32, to: u32, cap: u16) -> u16 {
+        ASTAR_SCRATCH.with(|cell| match cell.try_borrow_mut() {
+            Ok(mut scratch) => self.search_between_in(&mut scratch, from, to, cap),
+            Err(_) => {
+                let mut scratch = AStarScratch::default();
+                self.search_between_in(&mut scratch, from, to, cap)
+            }
+        })
+    }
+
+    fn search_between_in(&self, scratch: &mut AStarScratch, from: u32, to: u32, cap: u16) -> u16 {
+        let start_lb = self.lower_bound(from, to);
+        if start_lb > cap {
+            return cap.saturating_add(1);
+        }
+        let stamp = scratch.prepare(self.len());
+        scratch.seen[from as usize] = stamp;
+        scratch.best[from as usize] = 0;
         // Equal estimates pop the tile furthest along first. Every member of
         // a hex grid's diamond of equally short routes ties, so taking the
         // shallowest first expanded the whole diamond before reaching `to`.
-        let mut open =
-            BinaryHeap::from([Reverse((self.lower_bound(from, to), Reverse(0u16), from))]);
-        while let Some(Reverse((_, Reverse(distance), cell))) = open.pop() {
+        scratch.open.push(Reverse((start_lb, Reverse(0u16), from)));
+        while let Some(Reverse((estimate, Reverse(distance), cell))) = scratch.open.pop() {
+            if estimate > cap {
+                return cap.saturating_add(1);
+            }
             if cell == to {
                 return distance;
             }
-            if best[cell as usize] != distance {
+            let at = cell as usize;
+            if scratch.best[at] != distance {
                 continue;
             }
             let next_distance = distance + 1;
-            let at = cell as usize;
-            for neighbor in &self.adjacent[at][..self.degree[at] as usize] {
-                let neighbor = *neighbor;
-                if next_distance >= best[neighbor as usize] {
+            for &neighbor in &self.adjacent[at][..self.degree[at] as usize] {
+                let idx = neighbor as usize;
+                if scratch.seen[idx] == stamp && next_distance >= scratch.best[idx] {
                     continue;
                 }
-                best[neighbor as usize] = next_distance;
-                let estimate = next_distance + self.lower_bound(neighbor, to);
-                open.push(Reverse((estimate, Reverse(next_distance), neighbor)));
+                let next_estimate = next_distance.saturating_add(self.lower_bound(neighbor, to));
+                if next_estimate > cap {
+                    continue;
+                }
+                scratch.seen[idx] = stamp;
+                scratch.best[idx] = next_distance;
+                scratch
+                    .open
+                    .push(Reverse((next_estimate, Reverse(next_distance), neighbor)));
             }
         }
-        u16::MAX
+        cap.saturating_add(1)
     }
 
     fn lower_bound(&self, from: u32, to: u32) -> u16 {
@@ -1255,11 +1408,12 @@ impl Sphere {
             .unwrap_or(0)
     }
 
+    #[cfg(test)]
     fn search_disk(&self, from: u32, radius: i32) -> Vec<Pos> {
         let radius = radius.clamp(0, u16::MAX as i32) as u16;
         let mut distance = vec![u16::MAX; self.len()];
         distance[from as usize] = 0;
-        let mut queue = VecDeque::from([from]);
+        let mut queue = std::collections::VecDeque::from([from]);
         let mut out = Vec::new();
         while let Some(cell) = queue.pop_front() {
             let step = distance[cell as usize];
@@ -1278,28 +1432,17 @@ impl Sphere {
         out
     }
 
-    /// Find one breadth-first boundary without retaining its inner disks.
-    fn search_ring(&self, from: u32, radius: i32) -> Vec<Pos> {
-        let radius = radius.clamp(0, u16::MAX as i32) as u16;
-        let mut distance = vec![u16::MAX; self.len()];
-        distance[from as usize] = 0;
-        let mut queue = VecDeque::from([from]);
-        let mut out = Vec::new();
-        while let Some(cell) = queue.pop_front() {
-            let step = distance[cell as usize];
-            if step == radius {
-                out.push(self.pos[cell as usize]);
-                continue;
+    fn with_wide_ring_search<R>(&self, from: u32, f: impl FnOnce(&mut WideRingSearch) -> R) -> R {
+        WIDE_SEARCH_SCRATCH.with(|cell| match cell.try_borrow_mut() {
+            Ok(mut wide) => {
+                wide.reset(self, from);
+                f(&mut wide)
             }
-            let at = cell as usize;
-            for neighbor in &self.adjacent[at][..self.degree[at] as usize] {
-                if distance[*neighbor as usize] == u16::MAX {
-                    distance[*neighbor as usize] = step + 1;
-                    queue.push_back(*neighbor);
-                }
+            Err(_) => {
+                let mut wide = self.wide_ring_search(from);
+                f(&mut wide)
             }
-        }
-        out
+        })
     }
 
     fn wide_ring_search(&self, from: u32) -> WideRingSearch {
@@ -2725,6 +2868,65 @@ mod tests {
             assert!(
                 (0.93..=1.07).contains(&ratio),
                 "frequency {frequency}: {tiles} tiles against {rectangle}"
+            );
+        }
+    }
+
+    #[test]
+    fn wide_disk_walk_supplies_exact_distances_and_handles_reentrancy() {
+        let globe = sphere(8);
+        let center = globe.pos[globe.len() / 2];
+        let mut visited = Vec::new();
+        globe.for_each_disk_with_distance(center, RING_RADIUS + 3, |pos, dist| {
+            let dist = dist.expect("wide disk walk should hand out every tile's exact distance");
+            assert_eq!(dist, globe.distance(center, pos));
+            visited.push(pos);
+            if dist == RING_RADIUS + 1 && visited.len() <= 200 {
+                // Re-entrant wide searches inside a disk walk must fall back cleanly.
+                let nested_ring = globe.ring(pos, RING_RADIUS + 1);
+                assert!(!nested_ring.is_empty());
+                assert!(globe.disk_any(pos, RING_RADIUS + 1, |q| q == center));
+            }
+        });
+        visited.sort_unstable();
+        assert_eq!(visited, globe.disk(center, RING_RADIUS + 3));
+    }
+
+    #[test]
+    fn capped_point_to_point_search_and_distances_to_scratch_match_exact_rows() {
+        for frequency in [6, 12] {
+            let globe = sphere(frequency);
+            let positions: Vec<Pos> = globe.positions().collect();
+            let source = (globe.len() / 3) as u32;
+            let exact = globe.search_all(source);
+            for target in (0..globe.len()).step_by(19) {
+                let true_dist = exact[target];
+                for cap in [0u16, 1, 5, 6, 7, 9, 14, u16::MAX] {
+                    assert_eq!(
+                        globe.search_between_capped(source, target as u32, cap),
+                        true_dist.min(cap.saturating_add(1)),
+                        "freq {frequency}, {source} -> {target}, cap {cap}"
+                    );
+                }
+            }
+            let from = positions[source as usize];
+            let targets = vec![
+                from,
+                positions[0],
+                positions[0],
+                (-999, -999),
+                positions[globe.len() - 1],
+            ];
+            let got = globe.distances_to(from, &targets);
+            assert_eq!(
+                got,
+                vec![
+                    0,
+                    i32::from(exact[0]),
+                    i32::from(exact[0]),
+                    i32::MAX,
+                    i32::from(exact[globe.len() - 1]),
+                ]
             );
         }
     }

@@ -361,6 +361,139 @@ assert.deepEqual(uploads.splice(0), [["paint", 11], ["mip"]]);
 assert.equal(map.faceCanvas.width, 1);
 """)
 
+    def test_webgl_globe_overlay_batching_and_incremental_sheet_sync(self):
+        setup = (ASSETS / "app_setup.js").read_text(encoding="utf-8")
+        overlay_src = between(
+            setup,
+            "// ---- WebGL 2 batched globe overlays on lean pages",
+            "// ---- A page that cannot hold its frame rate",
+        )
+        self.check_js(overlay_src + """
+let lean = true, sel = null, mapSearchQuery = "", mapSearchCivId = null, sitePick = null;
+const leanEffects = () => lean;
+const unitIntelLayers = () => [];
+const routePreviewNow = () => null;
+const anim = { blasts: [] };
+state = { arena_flags: [] };
+const MAPW = 1000, MAPH = 700, DPR = 1.25;
+let khrDone = false, linkChecks = 0, depthMaskCalls = 0;
+const draws = [], uploads = [], pixelStores = [];
+const scratchCanvases = [];
+const document = {
+  createElement(tag) {
+    const c = { width: 0, height: 0, draws: [],
+      getContext() { return { clearRect() {}, drawImage(...a) { c.draws.push(a); } }; } };
+    scratchCanvases.push(c);
+    return c;
+  }
+};
+const gl = {
+  VERTEX_SHADER: 1, FRAGMENT_SHADER: 2, LINK_STATUS: 3, ARRAY_BUFFER: 4, STATIC_DRAW: 5,
+  STREAM_DRAW: 6, FLOAT: 7, TEXTURE_2D: 8, TEXTURE0: 9, RGBA: 10, UNSIGNED_BYTE: 11,
+  LINEAR: 12, CLAMP_TO_EDGE: 13, TEXTURE_MIN_FILTER: 14, TEXTURE_MAG_FILTER: 15,
+  TEXTURE_WRAP_S: 16, TEXTURE_WRAP_T: 17, SCISSOR_TEST: 18, DEPTH_TEST: 19, BLEND: 20,
+  ONE: 21, ONE_MINUS_SRC_ALPHA: 22, TRIANGLE_STRIP: 23,
+  UNPACK_PREMULTIPLY_ALPHA_WEBGL: 24, UNPACK_FLIP_Y_WEBGL: 25,
+  UNPACK_SKIP_PIXELS: 26, UNPACK_SKIP_ROWS: 27,
+  getExtension(name) { return name === "KHR_parallel_shader_compile" ? { COMPLETION_STATUS_KHR: 99 } : null; },
+  createShader() { return {}; }, shaderSource() {}, compileShader() {}, deleteShader() {},
+  createProgram() { return {}; }, attachShader() {}, linkProgram() {}, deleteProgram() {},
+  getProgramParameter(p, pname) {
+    if (pname === 99) return khrDone;
+    if (pname === 3) { linkChecks++; return true; }
+    return true;
+  },
+  getUniformLocation(p, name) { return name; },
+  createBuffer() { return {}; }, bindBuffer() {}, bufferData() {},
+  createVertexArray() { return {}; }, bindVertexArray() {},
+  enableVertexAttribArray() {}, vertexAttribPointer() {}, vertexAttribDivisor() {},
+  createTexture() { return { id: uploads.length + 1 }; }, bindTexture() {}, texParameteri() {},
+  activeTexture() {}, useProgram() {}, viewport() {},
+  disable() {}, enable() {}, blendFuncSeparate() {},
+  depthMask() { depthMaskCalls++; },
+  uniform1f() {}, uniform1i() {}, uniform2f() {}, uniform4f() {},
+  pixelStorei(p, v) { pixelStores.push([p, v]); },
+  texImage2D(t, l, ifmt, a, b, c) {
+    if (arguments.length === 9) uploads.push(["seed", a, b]);
+    else uploads.push(["full", c.width, c.height]);
+  },
+  texSubImage2D(t, l, x, y, fmt, type, src) { uploads.push(["sub", x, y, src.width, src.height]); },
+  drawArraysInstanced(mode, first, count, instances) { draws.push(["inst", count, instances]); },
+  drawArrays(mode, first, count) { draws.push(["arr", count]); },
+};
+const gpu = { gl, lost: false, width: 1250, height: 875 };
+
+// 1. Async KHR_parallel_shader_compile: frame 1 links without blocking, frame 2 waits while incomplete.
+assert.equal(planetGpuOverlayBegin(gpu, true), false);
+assert.equal(linkChecks, 0);
+assert.equal(planetGpuOverlayBegin(gpu, true), false);
+assert.equal(linkChecks, 0);
+
+// 2. Frame 3: programs ready, 1x1 seed textures created, batch all 5 overlay layers into 5 draw calls.
+khrDone = true;
+assert.equal(planetGpuOverlayBegin(gpu, true), true);
+assert.equal(linkChecks, 3);
+assert.deepEqual(uploads.splice(0), [["seed", 1, 1], ["seed", 1, 1]]);
+
+const citySheet = { canvas: { width: 512, height: 512 }, side: 512, wiped: 0, serial: 1, dirty: [{ x: 0, y: 0, w: 48, h: 48 }] };
+const unitSheet = { canvas: { width: 512, height: 512 }, side: 512, wiped: 0, serial: 1, dirty: [{ x: 0, y: 0, w: 32, h: 32 }] };
+assert.equal(planetGpuOverlayQueueCityBadge(citySheet, { x: 0, y: 0, side: 48 }, 100, 100, 24, 24, 1), true);
+assert.equal(planetGpuOverlayQueueCityBadge(citySheet, { x: 0, y: 0, side: 48 }, 200, 120, 16, 16, 0.78), true);
+planetGpuOverlayQueueTail([10, 20, 30, 40, 30, 40, 50, 60], "#ffffff", "#ff0000", 0.5);
+assert.equal(planetGpuOverlayQueueUnitFlag(unitSheet, { x: 0, y: 0, side: 32 }, 150, 150, 20, 20), true);
+assert.equal(planetGpuOverlayQueueUnitFlag(unitSheet, { x: 0, y: 0, side: 32 }, 180, 150, 20, 20), true);
+// Pause for a clipped/natural-wonder unit: must decline while paused, resume after.
+planetGpuOverlayPause(true);
+assert.equal(planetGpuOverlayActive(), false);
+assert.equal(planetGpuOverlayQueueUnitFlag(unitSheet, { x: 0, y: 0, side: 32 }, 190, 150, 20, 20), false);
+planetGpuOverlayPause(false);
+assert.equal(planetGpuOverlayQueueUnitFlag(unitSheet, { x: 0, y: 0, side: 32 }, 210, 150, 20, 20), true);
+// 1 normal HP bar (2 rects) + 1 low-HP pulsing bar (2 rects + 4 border strips) = 8 solid rects.
+planetGpuOverlayQueueHealth(150, 160, 16, 3, 1, 0.65, "#4fd45c", 0);
+planetGpuOverlayQueueHealth(180, 160, 16, 3, 1, 0.20, "#f04f3f", 0.5);
+assert.equal(planetGpuOverlayQueueRim(500, 350, 280), true);
+
+planetGpuOverlayFlush();
+assert.equal(depthMaskCalls, 0);
+assert.deepEqual(draws.splice(0), [
+  ["inst", 4, 2], // 2 city badges
+  ["inst", 4, 4], // 2 tail segs x (trim + fill)
+  ["inst", 4, 3], // 3 unit flags
+  ["inst", 4, 8], // 8 health bar rects
+  ["arr", 4],     // 1 atmosphere rim quad
+]);
+assert.deepEqual(uploads.splice(0), [["full", 512, 512], ["full", 512, 512]]);
+assert.equal(citySheet.dirty.length, 0);
+assert.equal(unitSheet.dirty.length, 0);
+assert.ok(!pixelStores.some(([p]) => p === gl.UNPACK_SKIP_PIXELS || p === gl.UNPACK_SKIP_ROWS));
+
+// 3. Steady spinning frame: zero texture uploads!
+assert.equal(planetGpuOverlayBegin(gpu, true), true);
+assert.equal(planetGpuOverlayQueueCityBadge(citySheet, { x: 0, y: 0, side: 48 }, 105, 100, 24, 24, 1), true);
+assert.equal(planetGpuOverlayQueueUnitFlag(unitSheet, { x: 0, y: 0, side: 32 }, 155, 150, 20, 20), true);
+planetGpuOverlayFlush();
+assert.deepEqual(uploads.splice(0), []);
+assert.deepEqual(draws.splice(0), [["inst", 4, 1], ["inst", 4, 1]]);
+
+// 4. One new unit flag painted on next turn -> single 32x32 dirty-rect texSubImage2D, scratch shrinks to 1x1.
+unitSheet.serial++;
+unitSheet.dirty.push({ x: 32, y: 0, w: 32, h: 32 });
+assert.equal(planetGpuOverlayBegin(gpu, true), true);
+assert.equal(planetGpuOverlayQueueUnitFlag(unitSheet, { x: 32, y: 0, side: 32 }, 220, 150, 20, 20), true);
+planetGpuOverlayFlush();
+assert.deepEqual(uploads.splice(0), [["sub", 32, 0, 32, 32]]);
+assert.equal(scratchCanvases[0].width, 1);
+assert.equal(scratchCanvases[0].height, 1);
+
+// 5. Interactive/non-spectator/non-lean gates cleanly decline overlay.
+assert.equal(planetGpuOverlayBegin(gpu, false), false);
+sel = { id: 1 }; assert.equal(planetGpuOverlayBegin(gpu, true), false); sel = null;
+lean = false; assert.equal(planetGpuOverlayBegin(gpu, true), false);
+// Color parser handles 8-digit hex alpha accurately.
+const c = planetGpuOverlayColor("#10151dd8");
+assert.ok(Math.abs(c[0] - 16 / 255) < 1e-6 && Math.abs(c[3] - 216 / 255) < 1e-6);
+""")
+
 
 if __name__ == "__main__":
     unittest.main()

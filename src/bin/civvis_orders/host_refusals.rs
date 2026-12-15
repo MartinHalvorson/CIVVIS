@@ -650,9 +650,51 @@ pub(super) struct HostOrderRefusals {
     pub(super) aluminum_barter: super::native_aluminum_barter::AluminumBarterHistory,
     war_permissions: std::collections::BTreeMap<i64, bool>,
     typed_war_permissions: std::collections::BTreeMap<(i64, String), bool>,
+    founding_plot: Option<(i64, i32, i32)>,
 }
 
 impl HostOrderRefusals {
+    /// A religion order names the beliefs, so its identity stays the same as
+    /// the Prophet travels. In civvis-20261214T203212Z, failures en route
+    /// kept the Prophet idle on the highlighted site from turn 75 to 81.
+    /// Allow a fresh try on arrival or when the Pantheon comes through.
+    /// The host still checks FOUND_RELIGION before spending the Prophet.
+    fn observe_founding_plot(&mut self, state: &civvis::mirror::StateSnapshot) {
+        if !state.prophet_pending || state.founded_religion.is_some() {
+            self.founding_plot = None;
+            return;
+        }
+        let Some(prophet) = state.units.iter().find(|u| u.kind == "UNIT_GREAT_PROPHET") else {
+            return;
+        };
+        let here = (prophet.id, prophet.x, prophet.y);
+        // A new frame, refreshed moves, or a momentarily missing highlight
+        // at the same site must never keep clearing fresh refusals.
+        if self.founding_plot == Some(here) {
+            return;
+        }
+        self.founding_plot = None;
+        if state.pantheon.is_none()
+            || prophet.moves <= 0.0
+            || !prophet.great_person.as_ref().is_some_and(|person| {
+                person
+                    .activation_plots
+                    .iter()
+                    .any(|plot| (plot.x, plot.y) == (prophet.x, prophet.y))
+            })
+        {
+            return;
+        }
+        self.founding_plot = Some(here);
+        self.seen.retain(|identity, record| {
+            if identity.0 == "religion" && record.reason == "not_founded" {
+                self.failed_on.remove(identity);
+                return false;
+            }
+            true
+        });
+    }
+
     /// A changed host permission is new evidence, not another blind retry.
     /// Keep ordinary cooldowns while permission stays true or is unknown.
     pub(super) fn observe_war_permissions(&mut self, state: &civvis::mirror::StateSnapshot) {
@@ -814,6 +856,7 @@ pub(super) fn withhold_refused_orders_sparing(
 ) -> (Vec<Order>, Vec<String>, usize) {
     let turn = state.turn;
     refusals.observe_war_permissions(state);
+    refusals.observe_founding_plot(state);
     refusals.sweep(turn);
     let mut allowed = Vec::with_capacity(orders.len());
     let mut withheld = Vec::new();
@@ -863,6 +906,10 @@ pub(super) fn defer_host_peace_retries(
     }
     (allowed, deferred)
 }
+
+#[cfg(test)]
+#[path = "host_refusals/prophet_tests.rs"]
+mod prophet_tests;
 
 #[cfg(test)]
 mod museum_swap_tests {

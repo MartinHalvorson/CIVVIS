@@ -5023,6 +5023,46 @@ impl Game {
         )
     }
 
+    /// Snapshot the kept-yield control flags and reuse counters so a rollback
+    /// to a `Game::clone()` (which resets `query_memo`) restores them without
+    /// deep-cloning the kept derivation maps up front.
+    pub(crate) fn kept_yield_flags(&self) -> (bool, bool, bool, u64, u64, u64, u64) {
+        let m = &self.query_memo;
+        (
+            m.keeps_rival_yields.get(),
+            m.keeps_own_yields.get(),
+            m.audits_rival_yields.get(),
+            m.rival_yields_reused.get(),
+            m.rival_yields_derived.get(),
+            m.kept_plans_reused.get(),
+            m.kept_luxuries_reused.get(),
+        )
+    }
+
+    /// Restore kept-yield control flags and reuse counters onto a rolled-back
+    /// `Game::clone()`.
+    pub(crate) fn restore_kept_yield_flags(
+        &mut self,
+        (keeps_rival, keeps_own, audits, reused, derived, plans, luxuries): (
+            bool,
+            bool,
+            bool,
+            u64,
+            u64,
+            u64,
+            u64,
+        ),
+    ) {
+        let m = &self.query_memo;
+        m.keeps_rival_yields.set(keeps_rival);
+        m.keeps_own_yields.set(keeps_own);
+        m.audits_rival_yields.set(audits);
+        m.rival_yields_reused.set(reused);
+        m.rival_yields_derived.set(derived);
+        m.kept_plans_reused.set(plans);
+        m.kept_luxuries_reused.set(luxuries);
+    }
+
     /// Which kept map answers for this city right now, if either does.
     fn kept_yields_for(&self, cid: u32) -> Option<&std::cell::RefCell<KeptDerivations>> {
         self.kept_derivations_for(self.cities.get(&cid)?.owner)

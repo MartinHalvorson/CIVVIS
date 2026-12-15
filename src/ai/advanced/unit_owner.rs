@@ -562,17 +562,46 @@ impl AdvancedAi {
             self.credit_orders(g, step);
             return out;
         }
-        let mut rehearsal = self.clone();
-        let mut board = g.clone();
-        rehearsal.watch_crossings();
-        pass(&mut rehearsal, &mut board);
-        rehearsal.credit_orders(&board, step);
-        let crossings = rehearsal.watched_crossings();
-        if crossings.is_empty() {
+        let crossings = if !self.journal().is_recording() {
+            // Execute once directly on `(self, g)` while keeping a backup only
+            // in case a crossing forces a retry. On the common no-crossing path
+            // this avoids running the entire pass a second time and preserves
+            // warm kept-yield and settlement caches.
+            let kept_flags = g.kept_yield_flags();
+            let mut backup_ai = self.clone();
+            let mut backup_g = g.clone();
+            self.watch_crossings();
             let out = pass(self, g);
             self.credit_orders(g, step);
-            return out;
-        }
+            let crossings = self.take_watched_crossings();
+            if crossings.is_empty() {
+                return out;
+            }
+            // Carry non-semantic memo caches back across rollback.
+            std::mem::swap(&mut self.settlement_atlas, &mut backup_ai.settlement_atlas);
+            std::mem::swap(
+                &mut self.settlement_prefilter,
+                &mut backup_ai.settlement_prefilter,
+            );
+            std::mem::swap(&mut self.narrows_atlas, &mut backup_ai.narrows_atlas);
+            backup_g.restore_kept_yield_flags(kept_flags);
+            *self = backup_ai;
+            *g = backup_g;
+            crossings
+        } else {
+            let mut rehearsal = self.clone();
+            let mut board = g.clone();
+            rehearsal.watch_crossings();
+            pass(&mut rehearsal, &mut board);
+            rehearsal.credit_orders(&board, step);
+            let crossings = rehearsal.watched_crossings();
+            if crossings.is_empty() {
+                let out = pass(self, g);
+                self.credit_orders(g, step);
+                return out;
+            }
+            crossings
+        };
         let mut held = Vec::new();
         for (uid, owner, crossing) in &crossings {
             self.census.claims.count_refusal(*owner, *crossing);
@@ -599,8 +628,10 @@ impl AdvancedAi {
     }
 
     /// `one-owner-per-unit` for one ladder pass of an owned unit: rehearse
-    /// the pass on a clone, and when it would cross the claim, hand the unit
-    /// to its owner's own step instead. `None` when the real pass may run.
+    /// the pass and, when it would cross the claim, hand the unit to its
+    /// owner's own step instead. Returns `Some((acted, already_credited))`
+    /// when the pass has been executed, or `None` when the caller should run
+    /// the real pass.
     pub(super) fn owned_ladder_pass(
         &mut self,
         g: &mut Game,
@@ -609,29 +640,65 @@ impl AdvancedAi {
         owner: Owner,
         plan: &StrategicPlan,
         decline_settlers: bool,
-    ) -> Option<bool> {
+    ) -> Option<(bool, bool)> {
         if !self.has_unit_orders_seat() {
             return None;
         }
-        let mut rehearsal = self.clone();
-        let mut board = g.clone();
-        rehearsal.watch_crossings();
-        rehearsal.unit_orders_ladder(Some((uid, Some(owner))));
-        rehearsal.unit_orders_name(None);
-        rehearsal.advanced_military_step_with_decline(&mut board, pid, uid, plan, decline_settlers);
-        let named = rehearsal.unit_orders_named().unwrap_or(OrderStep::Other);
-        rehearsal.credit_orders(&board, named);
-        let crossing = rehearsal
-            .watched_crossings()
-            .into_iter()
-            .find(|(crossed, _, _)| *crossed == uid)?;
+        let crossing = if !self.journal().is_recording() {
+            let kept_flags = g.kept_yield_flags();
+            let mut backup_ai = self.clone();
+            let mut backup_g = g.clone();
+            self.watch_crossings();
+            self.unit_orders_ladder(Some((uid, Some(owner))));
+            self.unit_orders_name(None);
+            let acted =
+                self.advanced_military_step_with_decline(g, pid, uid, plan, decline_settlers);
+            let named = self.unit_orders_named().unwrap_or(OrderStep::Other);
+            self.credit_orders(g, named);
+            let crossings = self.take_watched_crossings();
+            let Some(crossing) = crossings
+                .into_iter()
+                .find(|(crossed, _, _)| *crossed == uid)
+            else {
+                return Some((acted, true));
+            };
+            std::mem::swap(&mut self.settlement_atlas, &mut backup_ai.settlement_atlas);
+            std::mem::swap(
+                &mut self.settlement_prefilter,
+                &mut backup_ai.settlement_prefilter,
+            );
+            std::mem::swap(&mut self.narrows_atlas, &mut backup_ai.narrows_atlas);
+            backup_g.restore_kept_yield_flags(kept_flags);
+            *self = backup_ai;
+            *g = backup_g;
+            crossing
+        } else {
+            let mut rehearsal = self.clone();
+            let mut board = g.clone();
+            rehearsal.watch_crossings();
+            rehearsal.unit_orders_ladder(Some((uid, Some(owner))));
+            rehearsal.unit_orders_name(None);
+            rehearsal.advanced_military_step_with_decline(
+                &mut board,
+                pid,
+                uid,
+                plan,
+                decline_settlers,
+            );
+            let named = rehearsal.unit_orders_named().unwrap_or(OrderStep::Other);
+            rehearsal.credit_orders(&board, named);
+            rehearsal
+                .watched_crossings()
+                .into_iter()
+                .find(|(crossed, _, _)| *crossed == uid)?
+        };
         self.census.claims.count_refusal(owner, crossing.2);
         let kind = g.units.get(&uid).map_or("unit", |unit| unit.kind.as_str());
         think!(self.journal(), Military, Detail,
                "Kept {kind} {uid} for its {}: `{}` would have ordered it",
                owner.as_str(), crossing.2.as_str();
                "one-owner-per-unit: the unit takes its owner's step or holds");
-        Some(self.owner_keeps(g, pid, uid, owner, plan))
+        Some((self.owner_keeps(g, pid, uid, owner, plan), false))
     }
 
     /// The owner's own step for a unit whose ladder pass was refused, or a

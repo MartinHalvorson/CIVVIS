@@ -1,4 +1,4 @@
-# [CIVVIS.ai](https://www.civvis.ai/home/) (CIV VI Simulator)
+# [CIVVIS.ai](https://www.civvis.ai/) (CIV VI Simulator)
 
 On a quest to fix Civ 6 AI
 
@@ -11,15 +11,15 @@ Latest (11/30/26): CIVVIS has won on Deity (Lv 8) on all six victory types - [Lv
 
 ## Battle CIVVIS AI in Civ 6
 
-SOTA Civ 6 AI is [playable now(!)](https://civvis.ai/battle-civvis-ai-in-civ-6/) with a bit of technical grit (probably the most fun right now for Lv 6 Emperor - Lv 7 Immortal players)
+SOTA Civ 6 AI is playable now!
 
 It's not a polished process yet but roughly:
 1. Buy or make sure you already own Civ 6 (good to support the original team)
-2. Ask opus 5.5 xhigh or a better model to clone https://civvis.ai/github and setup the game of your choice as a hotseat game. You can play as Player 1 and request your preferred Civ/Leader and request your desired combination of CIVVIS AIs and the original Firaxis AIs. Detail any specific game setup settings that you want and the LLM should be able to set up the game. Probably takes 5-10 minutes the first run through.
+2. Follow the [Windows](https://civvis.ai/battle-civvis-ai-in-civ-6/#windows) or [Mac](https://civvis.ai/battle-civvis-ai-in-civ-6/#mac) instructions to setup a game against CIVVIS agents (1 command and ~1 minute).
 
-An example that worked for me: (fill out later)
+[Here's](https://www.youtube.com/watch?v=gv5xTUIISX4) a 1 minute video showcasing the Mac install.
 
-Video of the game above: (fill out later)
+At present (12/15/26), it's probably the most fun for Lv 7 Immortal players.
 
 That all said, I'm one dev, this is still a WIP, and I haven't tested this on every combination of hardware and software yet so there may be bugs :) Today's LLMs can probably work through any bugs you encounter but please let me know of anything I can help clean up by opening an issue.
 

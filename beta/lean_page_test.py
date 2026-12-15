@@ -653,6 +653,15 @@ class RenderPaintsANewWorldOnce(unittest.TestCase):
         # The camera moves either way; only the paint waits for `render`.
         self.assertEqual(said, [[11, 21, ["map", "chart"]], [31, 41, []]])
 
+    def test_draw_planet_map_hooks_webgl_overlay_without_touching_draw_planet_gpu_map(self):
+        planet = function("app.js", "drawPlanetMap")
+        self.assertIn("planetGpuOverlayBegin(PLANET_GPU, spectator)", planet)
+        self.assertIn("planetGpuOverlayPause(true)", planet)
+        self.assertIn("planetGpuOverlayQueueRim(centerX, centerY, radius)", planet)
+        self.assertIn("planetGpuOverlayFlush();", planet)
+        gpu_map = function("app.js", "drawPlanetGpuMap")
+        self.assertNotIn("planetGpuOverlay", gpu_map)
+
 
 if __name__ == "__main__":
     unittest.main()
