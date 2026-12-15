@@ -79,6 +79,7 @@
 //! actual later founding tile, instead of renewing the opposite march.
 //! Fog stays eligible after confirmed land has failed the existing gates.
 
+use super::settling::SettlerDecisionCache;
 use super::{AdvancedAi, Game};
 use crate::setup::{GameSpeed, MapScript};
 use crate::think;
@@ -98,6 +99,38 @@ impl AdvancedAi {
     /// Whether the board marks `pos` unknown: ground this seat has never seen.
     pub(super) fn plot_is_unseen(g: &Game, pos: Pos) -> bool {
         g.map.get(pos).is_some_and(|tile| g.rules.is_unknown(tile))
+    }
+
+    /// A march into fog is provisional. A colony seen along the way need
+    /// not wait for the original destination to be disproven. Apply the
+    /// same reachable, risk and loyalty filters as on the original pick.
+    pub(super) fn revealed_alternative_to_fog(
+        &self,
+        g: &Game,
+        pid: usize,
+        uid: u32,
+        target: Pos,
+        avoided: Option<Pos>,
+        cache: &mut SettlerDecisionCache,
+    ) -> Option<Pos> {
+        if pid != crate::game::MIRRORED_SEAT
+            || g.host_observed.is_empty()
+            || !self.exhaustion_prefers_seen_ground(g, pid)
+            || self.settler_relaxed_targets.get(&uid) != Some(&target)
+            || !Self::plot_is_unseen(g, target)
+        {
+            return None;
+        }
+        let radius = (g.wdist(g.units.get(&uid)?.pos, target) + 2).min(6);
+        let site =
+            self.exhaustion_legal_site_with_cache(g, pid, uid, radius, avoided, true, cache)?;
+        if self.settler_capture_scars.contains_key(&site)
+            || self.fresh_war_holds_the_ground(site)
+            || self.lens_refuses_the_march(g, pid, uid, site)
+        {
+            return None;
+        }
+        Some(site)
     }
 
     /// Move the unseen plots out of the exhaustion fallback's ranked list and
