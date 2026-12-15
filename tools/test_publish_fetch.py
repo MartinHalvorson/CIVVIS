@@ -37,9 +37,15 @@ LEDGER = {
     "runs/a run with spaces/events.jsonl.gz": b"the log of a run with spaces\n",
     # Not a log, whatever its name ends in.
     "notes/about events.jsonl.gz.md": b"a note\n",
+    # The same content at two paths is one object, asked for twice.
+    "runs/r2/summary.copy.json": b'{"tag": "r1"}\n',
 }
 LOGS = sorted(path for path in LEDGER if path.endswith("/events.jsonl.gz"))
 SMALL = sorted(path for path in LEDGER if path not in LOGS)
+
+#: No command here takes a second. One that has not ended in a minute is a
+#: failure to report, not to wait for.
+PATIENCE = 60
 
 
 class Fixture(unittest.TestCase):
@@ -73,8 +79,11 @@ class Fixture(unittest.TestCase):
         cls.git("config", "uploadpack.allowFilter", "true", cwd=cls.remote)
         cls.git("config", "uploadpack.allowAnySHA1InWant", "true", cwd=cls.remote)
 
+        cls.write(cls.remote, {"README.md": b"the site before\n", "beta/page.html": b"<p>before</p>\n"})
+        cls.commit("a revision promoted once")
         cls.write(cls.remote, {"README.md": b"the promoted site\n", "beta/page.html": b"<p>promoted</p>\n"})
         cls.promoted = cls.commit("the promoted revision")
+        cls.git("tag", "archive/another-name-for-the-promoted-revision", cwd=cls.remote)
         if cls.stable_tag == "lightweight":
             cls.git("tag", "site-stable", cwd=cls.remote)
         elif cls.stable_tag == "annotated":
@@ -102,6 +111,7 @@ class Fixture(unittest.TestCase):
             (cls.remote / "runs" / "r0" / "events.jsonl.gz").unlink()
             cls.write(cls.remote, cls.ledger)
             cls.ledger_tip = cls.commit("the ledger now")
+            cls.git("tag", "archive/another-name-for-the-ledger", cwd=cls.remote)
         cls.git("checkout", "--quiet", "main", cwd=cls.remote)
 
         # The clone, as actions/checkout leaves it without `fetch-depth`.
@@ -116,7 +126,7 @@ class Fixture(unittest.TestCase):
         cls.github_path = cls.scratch / "github-path"
         cls.github_path.write_text("")
         cls.ran = subprocess.run(
-            ["bash", str(SCRIPT)], cwd=cls.clone, capture_output=True, text=True,
+            ["bash", str(SCRIPT)], cwd=cls.clone, capture_output=True, text=True, timeout=PATIENCE,
             env={**cls.env, "RUNNER_TEMP": str(cls.runner_temp), "GITHUB_PATH": str(cls.github_path)})
         # What the clone held when the script was done, before any test read
         # a log and so fetched it.
@@ -128,7 +138,8 @@ class Fixture(unittest.TestCase):
 
     @classmethod
     def git(cls, *args, cwd, env=None, check=True):
-        ran = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, env=env or cls.env)
+        ran = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, env=env or cls.env,
+                             timeout=PATIENCE)
         if check and ran.returncode:
             raise AssertionError(f"git {' '.join(args)}: {ran.stderr}")
         return ran.stdout.strip() if check else ran
@@ -160,7 +171,8 @@ class Fixture(unittest.TestCase):
         return {**self.env, "PATH": os.pathsep.join([*added, self.env["PATH"]]), **more}
 
     def read(self, spec, env):
-        return subprocess.run(["git", "cat-file", "blob", spec], cwd=self.clone, capture_output=True, env=env)
+        return subprocess.run(["git", "cat-file", "blob", spec], cwd=self.clone, capture_output=True, env=env,
+                              timeout=PATIENCE)
 
     def held(self, spec):
         """Whether the clone holds the object, without asking the server."""
@@ -215,7 +227,7 @@ class WhatItFetches(Fixture):
         # And through one process asked for many, as `tree_blobs` asks.
         other = "refs/remotes/origin/ledger:runs/a run with spaces/events.jsonl.gz"
         self.assertFalse(self.held(other))
-        batch = subprocess.run(["git", "cat-file", "--batch"], cwd=self.clone, capture_output=True,
+        batch = subprocess.run(["git", "cat-file", "--batch"], cwd=self.clone, capture_output=True, timeout=PATIENCE,
                                input=(other + "\n").encode(), env=self.with_the_scripts_git(GIT_NO_LAZY_FETCH="1"))
         self.assertIn(LEDGER["runs/a run with spaces/events.jsonl.gz"], batch.stdout)
 
@@ -243,6 +255,7 @@ class WhatItFetches(Fixture):
         self.assertNotIn("a file since removed", self.all_content())
         self.assertNotIn("somebody's work", self.all_content())
         self.assertNotIn("between", self.all_content())
+        self.assertNotIn("before", self.all_content())
 
     def all_content(self):
         """Every blob the clone holds, as text."""
