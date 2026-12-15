@@ -34,19 +34,19 @@ fn the_same_six_per_turn_only_clears_the_friendly_sale() {
     let (mut state, spares, mut orders) = position();
     state.turn = 48;
     orders[0].subject = Some(3);
-    assert_eq!(price_sale(&state, &spares, &mut orders), None);
+    assert_eq!(price_sale(&state, &spares, &mut orders, || 25.0), None);
     assert_eq!(orders[0].pos, Some((200, 0)));
     state.turn = 60;
     orders[0].subject = Some(5);
     assert_eq!(
-        price_sale(&state, &spares, &mut orders),
+        price_sale(&state, &spares, &mut orders, || 25.0),
         Some("RESOURCE_IRON")
     );
     assert_eq!(orders.len(), 1);
     assert_eq!(orders[0].subject, Some(5));
     assert_eq!(orders[0].verb.as_deref(), Some("RESOURCE_IRON=10"));
     assert_eq!(orders[0].pos, Some((100, 0)));
-    assert_eq!(price_sale(&state, &spares, &mut orders), None);
+    assert_eq!(price_sale(&state, &spares, &mut orders, || 25.0), None);
 }
 
 #[test]
@@ -54,14 +54,14 @@ fn an_allied_horse_sale_needs_the_full_free_lot() {
     let (mut state, mut spares, mut orders) = position();
     orders[0].verb = Some("RESOURCE_HORSES=10".into());
     state.rivals[1].diplomatic_state = Some("DIPLO_STATE_ALLIED".into());
-    assert_eq!(price_sale(&state, &spares, &mut orders), None);
+    assert_eq!(price_sale(&state, &spares, &mut orders, || 25.0), None);
     spares[0].resource = "RESOURCE_HORSES".into();
     spares[0].resource_id = "horses".into();
     spares[0].amount = 9;
-    assert_eq!(price_sale(&state, &spares, &mut orders), None);
+    assert_eq!(price_sale(&state, &spares, &mut orders, || 25.0), None);
     spares[0].amount = 10;
     assert_eq!(
-        price_sale(&state, &spares, &mut orders),
+        price_sale(&state, &spares, &mut orders, || 25.0),
         Some("RESOURCE_HORSES")
     );
     assert_eq!(orders[0].pos, Some((100, 0)));
@@ -102,7 +102,7 @@ fn preserve_the_book_without_a_safe_buyer_stockpile_income_and_reserve() {
             _ => orders[0].kind = "buy",
         }
         assert_eq!(
-            price_sale(&state, &spares, &mut orders),
+            price_sale(&state, &spares, &mut orders, || 25.0),
             None,
             "case {case}"
         );
@@ -120,7 +120,7 @@ fn do_not_reprice_mixed_new_or_competing_deals() {
     ] {
         let (state, spares, mut orders) = position();
         orders[0].verb = Some(verb.into());
-        assert_eq!(price_sale(&state, &spares, &mut orders), None);
+        assert_eq!(price_sale(&state, &spares, &mut orders, || 25.0), None);
         assert_eq!(orders[0].pos, Some((200, 0)));
     }
     for (kind, verb) in [
@@ -135,7 +135,59 @@ fn do_not_reprice_mixed_new_or_competing_deals() {
             verb: Some(verb.into()),
             pos: None,
         });
-        assert_eq!(price_sale(&state, &spares, &mut orders), None);
+        assert_eq!(price_sale(&state, &spares, &mut orders, || 25.0), None);
         assert_eq!(orders[0].pos, Some((200, 0)));
+    }
+}
+
+#[test]
+fn a_full_store_credits_one_turn_of_overflow_at_most() {
+    for (status, income, floor) in [
+        ("DIPLO_STATE_FRIENDLY", 4.0, 150),
+        ("DIPLO_STATE_NEUTRAL", 2.0, 160),
+        ("DIPLO_STATE_NEUTRAL", 12.0, 150),
+    ] {
+        let (mut state, spares, mut orders) = position();
+        state.seat.players = 6;
+        state.rivals[1].diplomatic_state = Some(status.into());
+        *state
+            .strategic_resource_income
+            .as_mut()
+            .unwrap()
+            .get_mut("RESOURCE_IRON")
+            .unwrap() = income;
+        assert_eq!(
+            price_sale(&state, &spares, &mut orders, || 25.0),
+            Some("RESOURCE_IRON")
+        );
+        assert_eq!(orders[0].pos, Some((floor, 0)));
+        assert_eq!(orders[0].subject, Some(5));
+        assert_eq!(orders[0].verb.as_deref(), Some("RESOURCE_IRON=10"));
+        assert_eq!(price_sale(&state, &spares, &mut orders, || 25.0), None);
+    }
+}
+
+#[test]
+fn a_duel_spare_room_or_committed_stock_keeps_the_book() {
+    for case in 0..7 {
+        let (mut state, mut spares, mut orders) = position();
+        state.seat.players = 6;
+        state.rivals[1].diplomatic_state = Some("DIPLO_STATE_NEUTRAL".into());
+        let mut capacity = 25.0;
+        match case {
+            0 => state.seat.players = 2,
+            1 => capacity = 30.0,
+            2 => capacity = f64::NAN,
+            3 => spares[0].amount = 9,
+            4 => state.rivals[0].at_war = true,
+            5 => orders[0].subject = Some(3),
+            _ => state.strategic_resource_income = None,
+        }
+        assert_eq!(
+            price_sale(&state, &spares, &mut orders, || capacity),
+            None,
+            "case {case}"
+        );
+        assert_eq!(orders[0].pos, Some((BOOK_FLOOR, 0)));
     }
 }

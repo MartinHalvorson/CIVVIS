@@ -6407,7 +6407,9 @@ fn decide(
             Some("no_need") => {}
             Some(why) => note_bits.push(format!("army_material_buy_hold:{why}")),
         }
-        if let Some(resource) = renewable_surplus::price_sale(state, &spares, &mut orders) {
+        if let Some(resource) = renewable_surplus::price_sale(state, &spares, &mut orders, || {
+            mirror_state.game.strategic_stockpile_capacity(0)
+        }) {
             note_bits.push(format!("renewable_surplus={resource}"));
         }
     }
