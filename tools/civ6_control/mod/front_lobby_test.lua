@@ -26,7 +26,7 @@ local function check(ok, what)
 	end
 end
 
-local AI, HUMAN, CLOSED = 3, 2, 1
+local AI, HUMAN, CLOSED, OPEN = 3, 2, 1, 0
 
 -- One front end: the globals the shipped menu script and the engine give.
 local function world(opts)
@@ -46,19 +46,32 @@ local function world(opts)
 	local configs = setmetatable({}, { __index = function(_, id)
 		return w.rows[id] and w.rows[id].config or nil
 	end })
+	local maxState = opts.map_state or { max_majors = 6, hidden_players = 0, participating = nil }
 	local env = {
 		tostring = tostring, tonumber = tonumber, type = type, pcall = pcall, error = error,
 		ipairs = ipairs, pairs = pairs, table = table, string = string,
 		print = function(text) w.lines[#w.lines + 1] = tostring(text) end,
 		CivvisFrontLobbyConfig = opts.config,
-		SlotStatus = { SS_COMPUTER = AI, SS_TAKEN = HUMAN, SS_CLOSED = CLOSED },
+		SlotStatus = { SS_OPEN = OPEN, SS_COMPUTER = AI, SS_TAKEN = HUMAN, SS_CLOSED = CLOSED },
 		PlayerConfigurations = configs,
+		MapConfiguration = {
+			GetMaxMajorPlayers = function() return maxState.max_majors end,
+			SetMaxMajorPlayers = function(n)
+				maxState.max_majors = n
+				note("SetMaxMajorPlayers:" .. tostring(n))
+			end,
+		},
 		GameConfiguration = {
 			IsHotseat = function() return opts.hotseat ~= false end,
 			GetValue = function(key) return (opts.values or {})[key] end,
 			SetValue = function(key, value)
 				note("config:" .. key .. "=" .. tostring(value))
 				if opts.values then opts.values[key] = value end
+			end,
+			GetHiddenPlayerCount = function() return maxState.hidden_players or 0 end,
+			SetParticipatingPlayerCount = function(n)
+				maxState.participating = n
+				note("SetParticipatingPlayerCount:" .. tostring(n))
 			end,
 			GetParticipatingPlayerIDs = function()
 				local ids = {}
@@ -897,6 +910,114 @@ for _, low in ipairs({ "DIFFICULTY_SETTLER", "DIFFICULTY_CHIEFTAIN", "DIFFICULTY
 		low .. ": Firaxis AI row gets chosen difficulty")
 	check(rows[4].values.HANDICAP_TYPE_ID == nil,
 		low .. ": closed row untouched")
+end
+
+-- 10: Crowded 7/4P Pangaea: 7 players on MAPSIZE_TINY (default 4, stock MaxPlayers 6),
+-- 3 CIVVIS agents (seats 1..3, Prince/fair), 2 Firaxis Deity AIs (seats 4..5),
+-- and 1 no-cheat Prince AI (seat 6). Verifies MaxMajorPlayers raise, participating
+-- count with hidden players, opening closed slots 4..6, MapSize_ValueNeedsChanging
+-- guard in StagingRoom, OnMapMaxMajorPlayersChanged sync, and SeatDifficulties.
+do
+	local bus, values = {}, {}
+	local mapState = { max_majors = 6, hidden_players = 6, participating = 10 }
+	local crowdedTable = {
+		Map = "Pangaea.lua", MapSize = "MAPSIZE_TINY", Players = 7, StartPosition = 2,
+		GameSpeed = "GAMESPEED_ONLINE", Difficulty = "DIFFICULTY_PRINCE",
+		SeatDifficulties = { ["4"] = "DIFFICULTY_DEITY", ["5"] = "DIFFICULTY_DEITY",
+			["6"] = "DIFFICULTY_PRINCE" },
+		ModesOff = true,
+	}
+	local names = { [1] = "CIVVIS HolyRoller", [2] = "CIVVIS TouristTrap", [3] = "CIVVIS JackOfAllTrades" }
+	local rows = { [0] = HUMAN, [1] = AI, [2] = AI, [3] = AI, [4] = CLOSED, [5] = CLOSED, [6] = CLOSED }
+	local P = page()
+	local readyBtn = { IsHidden = function() return false end, IsDisabled = function() return false end }
+	local menu = world({
+		config = { ArmedAt = 1000, WindowSeconds = 1200, Seats = { 1, 2, 3 }, Names = names,
+			Quick = true, Table = crowdedTable },
+		now = 1000, bus = bus, values = values, map_state = mapState, rows = rows,
+	})
+	local setup = world({
+		config = { ArmedAt = 1000, WindowSeconds = 1200, Seats = { 1, 2, 3 }, Names = names,
+			Quick = true, Table = crowdedTable, Modes = MODES, Role = "setup" },
+		now = 1000, bus = bus, values = values, map_state = mapState, rows = rows,
+		parameters = P, controls = { ConfirmButton = readyBtn },
+		above = "function MapSize_ValueNeedsChanging(p) return true end\n",
+	})
+	local room = world({
+		config = { ArmedAt = 1000, WindowSeconds = 1200, Seats = { 1, 2, 3 }, Names = names,
+			Quick = true, Table = crowdedTable, Role = "room" },
+		now = 1000, bus = bus, values = values, map_state = mapState, rows = rows,
+		controls = { ReadyButton = readyBtn },
+		above = "stock_needs_calls = 0\n"
+			.. "function MapSize_ValueNeedsChanging(p) stock_needs_calls = stock_needs_calls + 1; return true end\n"
+			.. "synced_max = nil\n"
+			.. "function OnMapMaxMajorPlayersChanged(n) synced_max = n end\n",
+	})
+	raise(menu)
+	raise(setup)
+	ticks(setup, 2)
+	check(count(setup, "OnConfirmClick") == 1, "crowded: Confirm Settings pressed")
+	check(mapState.max_majors == 7, "crowded: MaxMajorPlayers raised from 6 to 7")
+	check(mapState.participating == 13, "crowded: participating count is 7 majors + 6 hidden = 13")
+	check(values.CIVVIS_QUICK_PLAYERS == 7, "crowded: CIVVIS_QUICK_PLAYERS stamped")
+	check(said(setup, "Players=7"), "crowded: setup logs Players=7")
+	-- StagingRoom's RealizeGameSetup -> FullRefresh -> MapSize_ValueNeedsChanging must NOT
+	-- reset Tiny's MaxMajorPlayers back to 6 while our crowded table is active.
+	check(room.env.MapSize_ValueNeedsChanging({ Value = { Value = "MAPSIZE_TINY" } }) == false,
+		"crowded: MapSize_ValueNeedsChanging preserves raised MaxMajorPlayers on Tiny")
+	check(room.env.stock_needs_calls == 0, "crowded: stock MapSize_ValueNeedsChanging bypassed on crowded Tiny")
+	-- Another map size still delegates to stock MapSize_ValueNeedsChanging.
+	check(room.env.MapSize_ValueNeedsChanging({ Value = { Value = "MAPSIZE_SMALL" } }) == true
+		and room.env.stock_needs_calls == 1,
+		"crowded: other map sizes still delegate to stock MapSize_ValueNeedsChanging")
+	-- Staging room seating + per-seat difficulties.
+	menu.staging()
+	local r = menu.rows
+	check(r[0].status == HUMAN and r[1].status == HUMAN and r[2].status == HUMAN and r[3].status == HUMAN,
+		"crowded: row 0 (human) and rows 1..3 (CIVVIS) are SS_TAKEN")
+	check(r[1].name == "CIVVIS HolyRoller" and r[2].name == "CIVVIS TouristTrap"
+		and r[3].name == "CIVVIS JackOfAllTrades",
+		"crowded: top 3 CIVVIS agents named cleanly")
+	check(r[4].status == AI and r[5].status == AI and r[6].status == AI
+		and r[4].major and r[5].major and r[6].major,
+		"crowded: rows 4..6 opened as major Firaxis AI slots")
+	check(r[0].values.HANDICAP_TYPE_ID == "#DIFFICULTY_PRINCE"
+		and r[1].values.HANDICAP_TYPE_ID == "#DIFFICULTY_PRINCE"
+		and r[2].values.HANDICAP_TYPE_ID == "#DIFFICULTY_PRINCE"
+		and r[3].values.HANDICAP_TYPE_ID == "#DIFFICULTY_PRINCE",
+		"crowded: human and 3 CIVVIS seats set to DIFFICULTY_PRINCE (fair, no cheats)")
+	check(r[4].values.HANDICAP_TYPE_ID == "#DIFFICULTY_DEITY"
+		and r[5].values.HANDICAP_TYPE_ID == "#DIFFICULTY_DEITY",
+		"crowded: 2 Firaxis AI seats set to DIFFICULTY_DEITY")
+	check(r[6].values.HANDICAP_TYPE_ID == "#DIFFICULTY_PRINCE",
+		"crowded: 1 Firaxis AI seat set to no-cheat DIFFICULTY_PRINCE")
+	raise(room)
+	ticks(room, 2)
+	check(room.env.synced_max == 7, "crowded: StagingRoom syncs OnMapMaxMajorPlayersChanged(7)")
+	check(count(room, "OnReadyButton") == 1, "crowded: Start Game pressed")
+	-- Once CIVVIS_QUICK_PLAYERS is cleared (a later non-crowded game), stock check runs again.
+	values.CIVVIS_QUICK_PLAYERS = nil
+	check(room.env.MapSize_ValueNeedsChanging({ Value = { Value = "MAPSIZE_TINY" } }) == true,
+		"crowded: guard releases once CIVVIS_QUICK_PLAYERS is cleared")
+end
+-- Low-difficulty per-seat override on a CIVVIS Human row is still clamped to Prince.
+do
+	local values = {}
+	local tbl = { Map = "Pangaea.lua", MapSize = "MAPSIZE_TINY", Players = 7, StartPosition = 2,
+		GameSpeed = "GAMESPEED_ONLINE", Difficulty = "DIFFICULTY_PRINCE",
+		SeatDifficulties = { ["1"] = "DIFFICULTY_SETTLER", ["4"] = "DIFFICULTY_SETTLER" },
+		ModesOff = true }
+	local l = launch({ table = tbl, seats = { 1, 2, 3 },
+		rows = { [0] = HUMAN, [1] = AI, [2] = AI, [3] = AI, [4] = AI, [5] = AI, [6] = AI },
+		parameters = page(), values = values })
+	raise(l.menu)
+	raise(l.setup)
+	ticks(l.setup, 2)
+	l.menu.staging()
+	check(l.menu.rows[1].values.HANDICAP_TYPE_ID == "#DIFFICULTY_PRINCE",
+		"crowded: CIVVIS human seat clamps Settler override to DIFFICULTY_PRINCE")
+	check(l.menu.rows[4].values.HANDICAP_TYPE_ID == "#DIFFICULTY_SETTLER",
+		"crowded: Firaxis AI seat keeps low-difficulty override")
 end
 
 if failures > 0 then

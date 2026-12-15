@@ -595,6 +595,8 @@ def read_front_seats(args: argparse.Namespace) -> str | None:
         ("--quick-speed", "quick_speed"),
         ("--quick-map", "quick_map"),
         ("--quick-map-size", "quick_map_size"),
+        ("--quick-players", "quick_players"),
+        ("--quick-seat-difficulties", "quick_seat_difficulties"),
     ) if getattr(args, attr, None) is not None]
     if quick_overrides and not getattr(args, "quick_game", False):
         return f"{', '.join(quick_overrides)} sets the quick game's table: give --quick-game too"
@@ -614,6 +616,17 @@ def read_front_seats(args: argparse.Namespace) -> str | None:
         if not re.fullmatch(r"[A-Za-z0-9_./-]+\.(?:lua|Civ6Map)", raw) or ".." in raw:
             return f"--quick-map: {map_script!r} must be a Civ VI map script filename"
         args.quick_map = raw
+    quick_players = getattr(args, "quick_players", None)
+    if quick_players is not None:
+        if isinstance(quick_players, bool) or not isinstance(quick_players, int) or not (
+                2 <= quick_players <= MAX_QUICK_PLAYERS):
+            return f"--quick-players: must be an integer from 2 to {MAX_QUICK_PLAYERS}"
+    seat_diffs_raw = getattr(args, "quick_seat_difficulties", None)
+    if seat_diffs_raw is not None:
+        parsed_diffs, err = parse_quick_seat_difficulties(seat_diffs_raw)
+        if err is not None:
+            return err
+        args.quick_seat_difficulties = parsed_diffs
     given = getattr(args, "front_seats", None)
     if given is None or isinstance(given, list):
         return None
@@ -4397,9 +4410,48 @@ MAP_SIZE_PLAYERS = {
     "MAPSIZE_LARGE": 10,
     "MAPSIZE_HUGE": 12,
 }
+#: Maximum total major players in Civ VI multiplayer/Hot Seat staging room
+#: (`Base/Assets/UI/FrontEnd/Multiplayer/StagingRoom.lua:127`, `MAX_EVER_PLAYERS`).
+MAX_QUICK_PLAYERS = 12
 #: The table as the player reads it (the CIVVIS window's `QUICK_NOTE` too).
 QUICK_TABLE_WORDS = ("6 players on a Small Continents map at Online speed, every row at "
                      "Deity, no game modes")
+
+
+def parse_quick_seat_difficulties(raw) -> tuple[dict[str, str] | None, str | None]:
+    """Parse `--quick-seat-difficulties` (`SEAT=DIFFICULTY_*,...`, 0-indexed seats)."""
+    if isinstance(raw, dict):
+        items = list(raw.items())
+    else:
+        text = str(raw).strip()
+        if not text:
+            return None, "--quick-seat-difficulties: expected SEAT=DIFFICULTY_*, comma separated"
+        items = []
+        for entry in text.split(","):
+            part = entry.strip()
+            if not part:
+                continue
+            sep = "=" if "=" in part else ":" if ":" in part else ""
+            if not sep:
+                return None, f"--quick-seat-difficulties: {part!r} must be SEAT=DIFFICULTY_*"
+            k, v = part.split(sep, 1)
+            items.append((k.strip(), v.strip()))
+    if not items:
+        return None, "--quick-seat-difficulties: expected at least one SEAT=DIFFICULTY_* entry"
+    parsed: dict[str, str] = {}
+    valid = set(play.LADDER)
+    for k, v in items:
+        try:
+            seat = int(k)
+        except (TypeError, ValueError):
+            return None, f"--quick-seat-difficulties: seat {k!r} must be 0..{MAX_QUICK_PLAYERS - 1}"
+        if isinstance(k, bool) or not (0 <= seat < MAX_QUICK_PLAYERS):
+            return None, f"--quick-seat-difficulties: seat {seat} must be 0..{MAX_QUICK_PLAYERS - 1}"
+        diff = str(v).strip().upper()
+        if diff not in valid:
+            return None, f"--quick-seat-difficulties: {v!r} is not one of {', '.join(play.LADDER)}"
+        parsed[str(seat)] = diff
+    return parsed, None
 
 
 def quick_table_for(args: argparse.Namespace) -> dict:
@@ -4413,6 +4465,16 @@ def quick_table_for(args: argparse.Namespace) -> dict:
         table["GameSpeed"] = args.quick_speed
     if getattr(args, "quick_difficulty", None):
         table["Difficulty"] = args.quick_difficulty
+    if getattr(args, "quick_players", None):
+        table["Players"] = int(args.quick_players)
+    seat_diffs = getattr(args, "quick_seat_difficulties", None)
+    if seat_diffs:
+        if isinstance(seat_diffs, str):
+            parsed, err = parse_quick_seat_difficulties(seat_diffs)
+            if err is None and parsed:
+                seat_diffs = parsed
+        if isinstance(seat_diffs, dict) and seat_diffs:
+            table["SeatDifficulties"] = {str(k): str(v) for k, v in seat_diffs.items()}
     leader = getattr(args, "quick_leader", None)
     if leader and str(leader).lower() != play.RANDOM_LEADER:
         table["Leader"] = str(leader)
@@ -4422,7 +4484,7 @@ def quick_table_for(args: argparse.Namespace) -> dict:
 def quick_table_words(table: dict) -> str:
     """A quick-game table as one readable phrase (`QUICK_TABLE_WORDS` for `QUICK_TABLE`)."""
     size = table.get("MapSize") or QUICK_TABLE["MapSize"]
-    players = MAP_SIZE_PLAYERS.get(size, 6)
+    players = table.get("Players") or MAP_SIZE_PLAYERS.get(size, 6)
     size_word = size.removeprefix("MAPSIZE_").title()
     map_raw = Path(str(table.get("Map") or QUICK_TABLE["Map"])).stem
     map_word = {
@@ -4430,10 +4492,18 @@ def quick_table_words(table: dict) -> str:
         "InlandSea": "Inland Sea",
         "Archipelago_XP2": "Archipelago",
     }.get(map_raw, map_raw.replace("_XP2", "").replace("_", " "))
+    map_desc = (map_word if map_word.lower().startswith(size_word.lower() + " ")
+                else f"{size_word} {map_word}")
     speed = (table.get("GameSpeed") or QUICK_TABLE["GameSpeed"]).removeprefix("GAMESPEED_").title()
-    diff = (table.get("Difficulty") or QUICK_TABLE["Difficulty"]).removeprefix("DIFFICULTY_").title()
-    words = (f"{players} players on a {size_word} {map_word} map at {speed} speed, "
-             f"every row at {diff}, no game modes")
+    base_diff = table.get("Difficulty") or QUICK_TABLE["Difficulty"]
+    diff = base_diff.removeprefix("DIFFICULTY_").title()
+    seat_diffs = table.get("SeatDifficulties") or {}
+    if any(v != base_diff for v in seat_diffs.values()):
+        diff_phrase = f"mixed difficulties (base {diff})"
+    else:
+        diff_phrase = f"every row at {diff}"
+    words = (f"{players} players on a {map_desc} map at {speed} speed, "
+             f"{diff_phrase}, no game modes")
     if table.get("Leader"):
         words += f", leader {table['Leader']}"
     return words
@@ -4515,10 +4585,12 @@ def manual_lobby_config(args: argparse.Namespace, run_dir: Path, orders_db: Path
             # already populated by `hotseat_config` above, attaches bonuses).
             table_cfg = quick_table_for(args)
             config["FrontLobbyTable"] = {**table_cfg, "Modes": list(QUICK_MODES)}
-            # Duel (2) and Tiny (4) tables have fewer rows than `MANUAL_SEATS`;
-            # ask the staging room to seat only the rows that exist on this size
-            # so Start Game is not declined for absent seats.
-            table_players = MAP_SIZE_PLAYERS.get(table_cfg["MapSize"], len(MANUAL_SEATS) + 1)
+            # Duel (2) and Tiny (4) tables have fewer rows than `MANUAL_SEATS`
+            # unless `--quick-players` overrides the player count; ask the staging
+            # room to seat only the rows that exist on this table so Start Game is
+            # not declined for absent seats.
+            table_players = (table_cfg.get("Players")
+                             or MAP_SIZE_PLAYERS.get(table_cfg["MapSize"], len(MANUAL_SEATS) + 1))
             requested = seats or list(MANUAL_SEATS)
             fitted = [seat for seat in requested if seat < table_players]
             if fitted and fitted != requested:
@@ -4798,19 +4870,27 @@ def quick_table_read_back(lobby: dict, table: dict | None = None) -> list[str]:
         if lobby.get(field) != want[key]:
             differs.append(f"{field} {lobby.get(field) or '?'} (ours {want[key]})")
     players = [p for p in lobby.get("players") or [] if isinstance(p, dict)]
-    low_table = want["Difficulty"] in LOW_HUMAN_BONUS_DIFFICULTIES
+    wanted_players = want.get("Players")
+    if wanted_players is not None and len(players) != wanted_players:
+        differs.append(f"players {len(players)} (ours {wanted_players})")
+    seat_diffs = want.get("SeatDifficulties") or {}
     off = []
     for p in players:
         pid = int(p.get("id", -1))
-        expected = ("DIFFICULTY_PRINCE"
-                    if low_table and pid != HUMAN_SEAT and p.get("slot") == "human"
-                    else want["Difficulty"])
+        expected = seat_diffs.get(str(pid)) or seat_diffs.get(pid) or want["Difficulty"]
+        if expected in LOW_HUMAN_BONUS_DIFFICULTIES and pid != HUMAN_SEAT and p.get("slot") == "human":
+            expected = "DIFFICULTY_PRINCE"
         if p.get("difficulty") != expected:
-            off.append(pid + 1)
+            off.append((pid + 1, expected))
     off.sort()
     if off:
-        differs.append(f"row{'s' if len(off) > 1 else ''} {', '.join(map(str, off))} not at "
-                       f"{want['Difficulty']}")
+        if seat_diffs:
+            details = ", ".join(f"row {row} expected {exp}" for row, exp in off)
+            differs.append(f"difficulty mismatch ({details})")
+        else:
+            rows = [row for row, _exp in off]
+            differs.append(f"row{'s' if len(rows) > 1 else ''} {', '.join(map(str, rows))} not at "
+                           f"{want['Difficulty']}")
     wanted_leader = want.get("Leader")
     if wanted_leader:
         person = next((p for p in players if p.get("id") == HUMAN_SEAT), {})
@@ -5430,6 +5510,14 @@ def main(argv: list[str] | None = None) -> int:
                     help="with --quick-game: Map script, e.g. Continents.lua or Pangaea.lua")
     ap.add_argument("--quick-map-size", default=None, choices=list(MAP_SIZE_PLAYERS),
                     help="with --quick-game: Map Size (default MAPSIZE_SMALL)")
+    ap.add_argument("--quick-players", type=int, default=None, metavar="N",
+                    help=f"with --quick-game: total major players (2-{MAX_QUICK_PLAYERS}), "
+                         "overriding the map size's default (e.g. 7 on MAPSIZE_TINY for "
+                         "Crowded 7/4P Pangaea)")
+    ap.add_argument("--quick-seat-difficulties", default=None, metavar="SEAT=DIFF,...",
+                    help="with --quick-game: per-seat Difficulty overrides (0-indexed seats), "
+                         "e.g. 4=DIFFICULTY_DEITY,5=DIFFICULTY_DEITY,6=DIFFICULTY_PRINCE; "
+                         "unlisted seats use --quick-difficulty")
     ap.add_argument("--standard-mods", action="store_true",
                     help="with --manual-lobby: ensure the 7 standard Civ VI UI mods are active "
                          "(Quick Deals, Detailed Map Tacks, Extended Policy Cards, Better Report "
