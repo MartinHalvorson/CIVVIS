@@ -229,13 +229,47 @@ impl BasicAi {
                 return Some(self.path_move(g, pid, uid, target));
             }
         }
+        let route_escape = self.live_livelock_route_escape(uid);
+        // Fast quiet-disk exit: when no livelock escape is active and no hazard,
+        // hostile city/district bombardment, or hostile combatant can possibly
+        // reach `here` or any adjacent tile, skip building `MovementRiskFrame`,
+        // `enemy_attack_envelopes`, and per-neighbor `can_move` checks.
+        if !route_escape && !self.envelope_cache_across_own_moves {
+            let nbrs = g.nbrs(here);
+            let any_hazard = Self::movement_hazard_damage(g, pid, here) > 0.0
+                || nbrs
+                    .iter()
+                    .any(|&pos| Self::movement_hazard_damage(g, pid, pos) > 0.0);
+            if !any_hazard
+                && strike_projection::MovementReachCache::any_hostile_combatant_can_reach_disk(
+                    g, pid, here, 1,
+                ) == Some(false)
+            {
+                let mut war = crate::ai::WarMemo::new(g, pid);
+                let any_hostile_city_fire = g.cities.values().any(|city| {
+                    city.owner != pid
+                        && (city.wall_hp > 0 || Self::may_fire_from_district(city))
+                        && war.at_war_with(city.owner)
+                        && ((city.wall_hp > 0 && g.wdist_capped(city.pos, here, 3) <= 3)
+                            || (Self::may_fire_from_district(city)
+                                && g.defending_districts(city).any(|d| {
+                                    d.hp > 0
+                                        && d.wall_hp > 0
+                                        && !d.pillaged
+                                        && g.wdist_capped(d.pos, here, 3) <= 3
+                                })))
+                });
+                if !any_hostile_city_fire {
+                    return None;
+                }
+            }
+        }
         let risk = self.movement_risk_frame(g, pid, uid, target);
         let mut candidates: Vec<Pos> = g
             .nbrs(here)
             .into_iter()
             .filter(|pos| g.can_move(uid, *pos))
             .collect();
-        let route_escape = self.live_livelock_route_escape(uid);
         if !std::iter::once(&here).chain(candidates.iter()).any(|pos| {
             Self::anything_can_reach_from(g, pid, *pos, risk.envelopes.attackers(g, pid, *pos))
         }) && !route_escape
