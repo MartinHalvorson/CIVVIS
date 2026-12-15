@@ -7,6 +7,41 @@ const RETARGET_DISTANCE: i32 = 9;
 const MAX_LOCAL_DISTANCE: i32 = 6;
 const MAX_LOCAL_CASTS: u32 = 3;
 
+/// Two nearby spreaders can each spend up to two charges while keeping a
+/// final charge for the existing escort or scouting policy. This estimates a
+/// joint conversion, never reserves a destination or issues a second order.
+fn pair_can_finish(g: &Game, uid: u32, pos: Pos, rows: &FlipRows) -> bool {
+    let unit = &g.units[&uid];
+    let (add, remove) = AdvancedAi::spreader_strength(g, uid);
+    let mut after = rows.clone();
+    for _ in 0..(unit.charges - 1).min(2) {
+        after.own += add;
+        for other in &mut after.others {
+            *other *= 1.0 - remove;
+        }
+    }
+    g.units.values().any(|partner| {
+        if partner.id == uid
+            || partner.owner != unit.owner
+            || !matches!(partner.kind.as_str(), "apostle" | "missionary")
+            || partner.hp < 70
+            || partner.religion != unit.religion
+            || partner.charges < 2
+            || g.wdist(partner.pos, pos) > 4
+        {
+            return false;
+        }
+        let (pressure, eviction) = AdvancedAi::spreader_strength(g, partner.id);
+        let available = (partner.charges - 1).min(2) as u32;
+        (1..=available).contains(&after.charges(pressure, eviction))
+            && rows.charges(pressure, eviction) > available
+            && (g.wdist(partner.pos, pos) <= 1
+                || (partner.moves_left > 0.0
+                    && g.route_step(partner.id, pos, 1)
+                        .is_some_and(|step| g.can_move(partner.id, step))))
+    })
+}
+
 impl AdvancedAi {
     /// A healthy Apostle which can buy a nearby city with its own charges
     /// should not abandon it for an easier city a long march away. Saladin's
@@ -39,7 +74,7 @@ impl AdvancedAi {
         }
         let unit = g.units.get(&uid)?;
         if unit.owner != pid
-            || unit.kind != "apostle"
+            || !matches!(unit.kind.as_str(), "apostle" | "missionary")
             || unit.hp < 70
             || unit.charges < 2
             || unit.moves_left <= 0.0
@@ -53,18 +88,22 @@ impl AdvancedAi {
         let mut ranked = ranked.into_iter();
         let away = ranked.next()?;
         let away_city = &g.cities[&g.city_at(away)?];
-        if away_city.owner == pid || g.wdist(current, away) < RETARGET_DISTANCE {
+        let trip = g.wdist(current, away);
+        if away_city.owner == pid || trip < 6 {
             return None;
         }
 
         let (spread, eviction) = Self::spreader_strength(g, uid);
         let budget = (unit.charges as u32).min(MAX_LOCAL_CASTS);
         let _memo = g.query_memo();
-        let (needed, distance, cid, index) = ranked
+        let (pair, needed, distance, cid, index) = ranked
             .enumerate()
             .filter_map(|(index, pos)| {
                 let distance = g.wdist(current, pos);
-                if distance > MAX_LOCAL_DISTANCE || !g.host_observed.contains(&pos) {
+                if distance > MAX_LOCAL_DISTANCE
+                    || (trip < RETARGET_DISTANCE && distance > 2)
+                    || !g.host_observed.contains(&pos)
+                {
                     return None;
                 }
                 let id = g.city_at(pos)?;
@@ -88,8 +127,14 @@ impl AdvancedAi {
                 {
                     return None;
                 }
-                let needed = FlipRows::observed(g, city, faith)?.charges(spread, eviction);
-                if !(1..=budget).contains(&needed)
+                let rows = FlipRows::observed(g, city, faith)?;
+                let needed = rows.charges(spread, eviction);
+                let pair = needed > budget;
+                if needed == 0
+                    || (!pair
+                        && unit.kind != "apostle"
+                        && (distance > 4 || needed >= unit.charges as u32))
+                    || (pair && (distance > 4 || !pair_can_finish(g, uid, pos, &rows)))
                     || (distance > 1
                         && !g
                             .route_step(uid, pos, 1)
@@ -97,11 +142,18 @@ impl AdvancedAi {
                 {
                     return None;
                 }
-                Some((needed, distance, id, index + 1))
+                Some((pair, needed, distance, id, index + 1))
             })
             .min()?;
+        if pair {
+            think!(self.journal(), Faith, Decision,
+                   "Spreader {} stays near {} with a second spreader", uid, g.cities[&cid].name;
+                   "local-pair: two nearby spreaders have enough spare charges to convert the observed city {} tiles away", distance;
+                   g.cities[&cid].pos);
+            return Some(index);
+        }
         think!(self.journal(), Faith, Decision,
-               "Apostle {} prioritizes the nearby conversion at {}", uid, g.cities[&cid].name;
+               "Spreader {} prioritizes the nearby conversion at {}", uid, g.cities[&cid].name;
                "native-foothold: {} of its own charges can finish the observed city {} tiles away, before a new {}-tile march", needed, distance, g.wdist(current, away);
                g.cities[&cid].pos);
         Some(index)
