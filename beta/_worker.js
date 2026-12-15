@@ -291,7 +291,9 @@ function precompressedPath(pathname) {
 }
 
 // The engine is the one file that also has a gzip copy, `civvis.wasm.gz`
-// (publish.sh), and the one file a deployment may hold in no other form.
+// (publish.sh), and the one file a deployment may hold in no other form:
+// beta/upload_tree.py leaves the engine itself out of what is uploaded, for
+// the /test lane every time and for any lane whose engine is too large.
 //
 // Cloudflare Pages takes no file over 25 MiB. The engine was 17.9 MB on
 // 2026-12-15 and growing by about a megabyte a day, and past 25 MiB the

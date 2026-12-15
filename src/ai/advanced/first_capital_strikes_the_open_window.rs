@@ -996,32 +996,34 @@ impl AdvancedAi {
             .filter(|unit| {
                 unit.owner != pid
                     && g.is_at_war(pid, unit.owner)
-                    && g.rules.units[unit.kind].class == "military"
                     && g.sees(&visible, unit.pos)
+                    && g.rules.units[unit.kind].class == "military"
             })
             .map(|unit| unit.pos)
             .collect();
         let explored = &g.players[pid].explored;
         let goal = {
             let dead = self.base.explore_dead.borrow();
+            let dead_for_uid = dead.get(&uid);
             let held_goals = self.base.explore_goal.borrow();
-            let usable = |pos: Pos| {
+            let is_dead = |pos: Pos| {
+                dead_for_uid
+                    .and_then(|goals| goals.get(&pos))
+                    .is_some_and(|expiry| *expiry > g.turn)
+            };
+            let clear_of_threats = |pos: Pos| {
+                threats
+                    .iter()
+                    .all(|threat| g.wdist(*threat, pos) > FIRST_CAPITAL_SEARCH_CLEARANCE)
+            };
+            let held = held_goals.get(&uid).map(|(goal, _)| *goal).filter(|&pos| {
                 (FIRST_CAPITAL_SEARCH_INNER..=FIRST_CAPITAL_SEARCH_OUTER)
                     .contains(&g.wdist(home, pos))
                     && !explored.contains(&pos)
+                    && !is_dead(pos)
+                    && clear_of_threats(pos)
                     && g.unit_can_traverse(uid, pos)
-                    && !dead
-                        .get(&uid)
-                        .and_then(|goals| goals.get(&pos))
-                        .is_some_and(|expiry| *expiry > g.turn)
-                    && threats
-                        .iter()
-                        .all(|threat| g.wdist(*threat, pos) > FIRST_CAPITAL_SEARCH_CLEARANCE)
-            };
-            let held = held_goals
-                .get(&uid)
-                .map(|(goal, _)| *goal)
-                .filter(|goal| usable(*goal));
+            });
             match held {
                 Some(goal) => goal,
                 None => {
@@ -1035,21 +1037,35 @@ impl AdvancedAi {
                         .collect();
                     let origin = g.units[&uid].pos;
                     let middle = (FIRST_CAPITAL_SEARCH_INNER + FIRST_CAPITAL_SEARCH_OUTER) / 2;
-                    g.wdisk(home, FIRST_CAPITAL_SEARCH_OUTER)
-                        .into_iter()
-                        .filter(|pos| usable(*pos))
-                        .filter(|pos| {
-                            others
-                                .iter()
-                                .all(|other| g.wdist(*other, *pos) > FIRST_CAPITAL_SEARCH_SPACING)
-                        })
-                        .min_by_key(|pos| {
-                            (
-                                g.wdist(origin, *pos),
-                                (g.wdist(home, *pos) - middle).abs(),
-                                *pos,
-                            )
-                        })?
+                    let mut best: Option<(i32, i32, Pos)> = None;
+                    g.map.for_each_disk_with_distance(
+                        home,
+                        FIRST_CAPITAL_SEARCH_OUTER,
+                        |pos, pre_dist| {
+                            let dist = pre_dist.unwrap_or_else(|| g.wdist(home, pos));
+                            if !(FIRST_CAPITAL_SEARCH_INNER..=FIRST_CAPITAL_SEARCH_OUTER)
+                                .contains(&dist)
+                            {
+                                return;
+                            }
+                            let key = (g.wdist(origin, pos), (dist - middle).abs(), pos);
+                            if best.is_some_and(|cur| key >= cur) {
+                                return;
+                            }
+                            if explored.contains(&pos)
+                                || is_dead(pos)
+                                || !others.iter().all(|other| {
+                                    g.wdist(*other, pos) > FIRST_CAPITAL_SEARCH_SPACING
+                                })
+                                || !clear_of_threats(pos)
+                                || !g.unit_can_traverse(uid, pos)
+                            {
+                                return;
+                            }
+                            best = Some(key);
+                        },
+                    );
+                    best.map(|(_, _, pos)| pos)?
                 }
             }
         };

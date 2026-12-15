@@ -25,7 +25,7 @@ Game = {
 	GetCurrentGameTurn = function() return turn end,
 }
 DealDirection = { OUTGOING = "outgoing", INCOMING = "incoming" }
-DealItemTypes = { FAVOR = "favor", GOLD = "gold" }
+DealItemTypes = { FAVOR = "favor", GOLD = "gold", RESOURCES = "resources" }
 DealProposalAction = { EQUALIZE = "equalize", ACCEPTED = "accepted",
 	ADJUSTED = "adjusted", REJECTED = "rejected" }
 DiplomacyResponseTypes = { INITIAL = 1, ACKNOWLEDGE = 2 }
@@ -43,17 +43,18 @@ DiplomacyManager = {
 	end,
 }
 
-local function item(kind, owner, amount, duration)
+local function item(kind, owner, amount, duration, value)
 	return {
+		GetValueType = function() return value end,
 		GetFromPlayerID = function() return owner end,
 		GetType = function() return kind end,
 		GetAmount = function() return amount end,
 		GetDuration = function() return duration end,
 	}
 end
-local function quote(buy, other, amount, gold, duration, extra)
+local function quote(buy, other, amount, gold, duration, extra, asset)
 	local payer, owner = buy and 0 or other, buy and other or 0
-	local list = { item("favor", owner, amount, 0), item("gold", payer, gold, duration) }
+	local list = { asset or item("favor", owner, amount, 0), item("gold", payer, gold, duration) }
 	if extra then list[3] = item("luxury", payer, 1, 30) end
 	return { Items = function()
 		local i = 0
@@ -70,9 +71,10 @@ DealManager = {
 			IsValid = function() return true end,
 			Validate = function() end,
 			AddItemOfType = function(self, kind, owner)
-				assert(kind == "favor")
+				assert(kind == "favor" or kind == "resources")
 				self.owner = owner
 				return {
+					SetValueType = function(_, value) self.value = value end,
 					SetDuration = function(_, value) self.duration = value end,
 					GetMaxAmount = function()
 						assert(self.duration == 0, "read the lot maximum with lump duration")
@@ -113,11 +115,14 @@ for _, id in ipairs({ 1, 2, 3 }) do
 		IsHuman = function() return id == 3 end }
 end
 
-local function start(kind, limit, others)
+local function reset()
 	turn, now, cash = 70, 100, 500
 	open, asks, sends, outgoing, incoming, caps = nil, {}, {}, {}, nil, {}
 	trade.pending, trade.asked, trade.sessions = {}, {}, {}
-	trade.favorMarket, trade.favorProbeAsked = nil, nil
+	trade.favorMarket, trade.favorProbeAsked, trade.luxuryProbeAsked = nil, nil, nil
+end
+local function start(kind, limit, others)
+	reset()
 	local ok, reason = CivvisApplyOrder(Players[0], 0,
 		{ kind = "favor_market", subject = 1, verb = kind .. ":FAVOR=20;" .. (others or "2"), x = limit }, turn)
 	assert(ok and reason == "favor_market_started")
@@ -205,4 +210,95 @@ turn = turn + 1
 CivvisOnDiplomacyStatement(0, 1, { SessionID = id, StatementType = "MAKE_DEAL" })
 trade.favorMarketTick()
 assert(#sends == 0 and #asks == 1 and open == nil and trade.favorMarket == nil)
+
+-- The same serial session owner can sell one spare for 30 turns. The
+-- catalogue and net holdings can each change between bids.
+local silk = { ResourceClassType = "RESOURCECLASS_LUXURY", ResourceType = "RESOURCE_SILK", Index = 17 }
+GameInfo = { Resources = { [17] = silk, RESOURCE_SILK = silk,
+	RESOURCE_IRON = { ResourceClassType = "RESOURCECLASS_STRATEGIC", Index = 18 } } }
+local copies, available
+Players[0].GetResources = function()
+	return { GetResourceAmount = function(_, id) assert(id == 17); return copies end }
+end
+DealManager.GetPossibleDealItems = function(from, other, kind, draft)
+	assert(from == 0 and kind == "resources" and draft == outgoing[other])
+	return { { ForType = 17, IsValid = true, MaxAmount = available } }
+end
+do
+	-- Read the real exporter with no luxury on the rival's side.
+	local file = assert(io.open(here .. "/CivvisControlAgent.lua"))
+	local source = file:read("*a"); file:close()
+	local expression = assert(source:match("our_tradeable_resources = (try%(function%(%).-end, nil%)),"))
+	local read = assert(loadstring("return " .. expression))
+	local env = setmetatable({
+		cfg = CivvisControlConfig, player = Players[0], pid = 0, otherId = 2, theirLuxuries = {},
+		turn = 71, frame = 0, try = function(f) return f() end,
+	}, { __index = _G })
+	setfenv(read, env)
+	reset()
+	available = 1
+	assert(read().RESOURCE_SILK == 1 and #asks == 0)
+	env.frame = 1
+	assert(read() == nil, "combat replans do not read another catalogue")
+	env.frame, env.turn = 0, 70
+	assert(read() == nil, "preserve the swap window")
+end
+local function sale(others, stock, resource)
+	reset()
+	turn, copies, available = 71, stock or 2, 1
+	trade.favorProbeAsked = { [1] = 69, [2] = 69 }
+	return CivvisApplyOrder(Players[0], 0, { kind = "luxury_market", subject = 1,
+		verb = (resource or "RESOURCE_SILK") .. ";" .. others, x = 50 }, turn)
+end
+local function bid(other, gold, duration, asset)
+	reply(other, quote(false, other, 1, gold, duration, false, asset or item("resources", 0, 1, 30, 17)))
+end
+assert(not sale("2", 1), "keep the last copy")
+assert(not sale("2", 3, "RESOURCE_IRON"), "no strategic exports")
+assert(sale("2,3"))
+ask(1, 1)
+assert(outgoing[1].value == 17 and outgoing[1].owner == 0 and outgoing[1].duration == 30)
+bid(1, 3, 30)
+ask(2, 1)
+bid(2, 80, 0)
+trade.favorMarketTick()
+assert(not open and #asks == 2, "never open the AI auction with a human seat")
+ask(2, 1)
+bid(2, 80, 0)
+assert(#sends == 4 and sends[4][1] == "accepted" and sends[4][2] == 2,
+	"80 now beats three per turn at the resource discount")
+assert(table.concat(lines, "\n"):find("RESOURCE_SILK=1x30", 1, true))
+assert(trade.favorProbeAsked[1] == 69, "luxury quotes leave the favor market alone")
+for _, asset in ipairs({ item("resources", 0, 1, 30, 18), item("resources", 0, 2, 30, 17),
+		item("resources", 0, 1, 0, 17), item("favor", 0, 1, 0), item("resources", 1, 1, 30, 17) }) do
+	assert(sale(""))
+	ask(1, 1)
+	bid(1, 500, 0, asset)
+	trade.favorMarketTick()
+	assert(#asks == 1 and #sends == 1 and not trade.favorMarket, "reject substituted terms")
+end
+assert(sale(""))
+ask(1, 1)
+bid(1, 1, 30)
+trade.favorMarketTick()
+assert(#sends == 1 and not trade.favorMarket, "do not undersell")
+assert(sale(""))
+ask(1, 1)
+bid(1, 4, 30)
+available = 0
+trade.favorMarketTick()
+assert(#sends == 1 and not open, "the re-quote needs a transferable copy")
+assert(sale(""))
+ask(1, 1)
+bid(1, 4, 30)
+ask(1, 1)
+copies = 1
+bid(1, 4, 30)
+assert(#sends == 2, "check stock a final time before accepting")
+assert(sale(""))
+ask(1, 1)
+bid(1, 4, 30)
+ask(1, 1)
+bid(1, 3, 30)
+assert(#sends == 2, "reject a deteriorated bid even if still above the floor")
 realPrint("quick_deals_favor_test: ok")

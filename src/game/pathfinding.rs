@@ -104,12 +104,54 @@ struct UnreachableComponentEntry {
     bits: TileBits,
 }
 
+type BoardZoneEntry = (TraversalClass, Arc<Vec<u8>>, Arc<Vec<u32>>);
+
+struct BoardZonesCache {
+    rules: Arc<crate::rules::Rules>,
+    grid: crate::world::TileGrid,
+    width: i32,
+    height: i32,
+    topology: crate::world::Topology,
+    has_sphere: bool,
+    cities_loc_stamp: u64,
+    cities_len: usize,
+    entries: Vec<BoardZoneEntry>,
+}
+
+const BOARD_ZONES_CACHE_CAP: usize = 2;
+
+#[derive(Default)]
+struct TlsAStarScratch {
+    astar_frontier: super::route_frontier::RouteFrontier,
+    path: Vec<Pos>,
+    parent: Vec<u32>,
+    distance: Vec<i32>,
+    astar_touched: Vec<usize>,
+}
+
+#[cfg(not(test))]
+#[derive(Default)]
+struct TlsMovementScratch {
+    movement_frontier: Vec<usize>,
+    movement_heap: std::collections::BinaryHeap<(u64, usize)>,
+    movement_touched: Vec<usize>,
+    movement_score: Vec<f64>,
+    movement_expanded: Vec<f64>,
+    movement_zoc: Vec<Option<bool>>,
+}
+
 thread_local! {
     static ZONE_CACHE: RefCell<Vec<CachedZoneEntry>> = const { RefCell::new(Vec::new()) };
+    static BOARD_ZONES_CACHE: RefCell<Vec<BoardZonesCache>> = const { RefCell::new(Vec::new()) };
     static UNREACHABLE_COMPONENT_CACHE: RefCell<Vec<UnreachableComponentEntry>> =
         const { RefCell::new(Vec::new()) };
     static FLOOD_REGION_SCRATCH: RefCell<FloodRegionScratch> =
         const { RefCell::new(FloodRegionScratch::new()) };
+    static TLS_ASTAR_SCRATCH: RefCell<TlsAStarScratch> =
+        RefCell::new(TlsAStarScratch::default());
+    #[cfg(not(test))]
+    static TLS_MOVEMENT_SCRATCH: RefCell<TlsMovementScratch> =
+        RefCell::new(TlsMovementScratch::default());
 }
 
 mod hidden_routes;
@@ -428,155 +470,230 @@ impl Game {
         const NO_PARENT: u32 = u32::MAX;
         let _memo = self.query_memo();
         let tile_count = self.map.tiles.len();
-        let mut scratch = self.route_scratch.borrow_mut();
-        if scratch.parent.len() < tile_count {
-            scratch.parent.resize(tile_count, NO_PARENT);
-        }
-        if scratch.distance.len() < tile_count {
-            scratch.distance.resize(tile_count, UNREACHED);
-        }
-        let touched = scratch.astar_touched.len();
-        for index in 0..touched {
-            let slot = scratch.astar_touched[index];
-            scratch.parent[slot] = NO_PARENT;
-            scratch.distance[slot] = UNREACHED;
-        }
-        scratch.astar_touched.clear();
-        scratch.astar_frontier.reset(tile_count);
-        scratch.path.clear();
-        scratch.parent[start_index] = NO_PARENT;
-        scratch.distance[start_index] = 0;
-        scratch.astar_touched.push(start_index);
-        // On equal f-scores, prefer the node furthest along the route. This
-        // avoids breadth-first expansion of an entire open plain/ocean before
-        // following one of several equally short paths to the destination.
-        scratch
-            .astar_frontier
-            .push(self.wdist(start, to), 0, start_index);
-
-        let mut goal = None;
-        let mut start_blocked_dynamic = false;
-        let mut start_entered_outside = false;
-        let city_slots = self.city_by_pos.slots().as_slice();
-        let any_territory_denied = territory_access.iter().any(|&ok| !ok);
-        let (city_bits_fit, denied_city_bits, foreign_city_bits) = self.build_route_city_masks(
-            unit.owner,
-            territory_access.as_slice(),
-            any_territory_denied,
-        );
-        // Every tile queued is measured against `to`. On a globe whose shared
-        // table already holds the target's row, that is one read a tile; on a
-        // planar cylinder map, hoist the width so the inner loop skips
-        // topology dispatch on every edge.
-        let toward = self
-            .map
-            .sphere()
-            .and_then(|sphere| sphere.cached_row_to(to));
-        let flat_cylinder_width = (toward.is_none()
-            && self.map.sphere().is_none()
-            && self.map.topology == crate::world::Topology::Cylinder)
-            .then_some(self.map.width);
-        let flat_rectangle = toward.is_none()
-            && self.map.sphere().is_none()
-            && self.map.topology == crate::world::Topology::Rectangle;
-        while let Some((estimate, traveled, cur_index)) = scratch.astar_frontier.pop() {
-            if traveled != scratch.distance[cur_index] {
-                continue;
-            }
-            // The queued estimate is traveled + max(distance - range, 0).
-            // It equals traveled exactly at a goal, so do not measure this
-            // globe distance a second time when the node leaves the queue.
-            // The initial node has a positive estimate and is already known
-            // to be outside the goal range by the guard above.
-            #[cfg(debug_assertions)]
-            {
-                let cur = if cur_index == start_index {
-                    start
-                } else {
-                    map_tiles[cur_index].pos
-                };
-                debug_assert_eq!(estimate == traveled, self.wdist(cur, to) <= range);
-            }
-            if estimate == traveled {
-                goal = Some(cur_index);
-                break;
-            }
-            let next_distance = traveled + 1;
-            let neighbors = self.map.neighbor_indices(cur_index);
-            if cur_index == start_index {
-                for &neighbor_index in neighbors.as_slice() {
-                    let index = neighbor_index as usize;
-                    if next_distance >= scratch.distance[index] {
-                        continue;
-                    }
-                    let n = map_tiles[index].pos;
-                    if !self.can_enter_neighbor(uid, start, n) {
-                        if !start_blocked_dynamic
-                            && traversal_zones[index] != 0
-                            && self.can_path_through_index_fast(
-                                unit.owner,
-                                index,
-                                territory_access.as_slice(),
-                                any_territory_denied,
-                                city_bits_fit,
-                                &denied_city_bits,
-                                &foreign_city_bits,
-                                map_tiles,
-                                city_slots,
-                            )
-                        {
-                            start_blocked_dynamic = true;
-                        }
-                        continue;
-                    }
-                    if !start_entered_outside
-                        && (traversal_zones[index] == 0
-                            || !self.can_path_through_index_fast(
-                                unit.owner,
-                                index,
-                                territory_access.as_slice(),
-                                any_territory_denied,
-                                city_bits_fit,
-                                &denied_city_bits,
-                                &foreign_city_bits,
-                                map_tiles,
-                                city_slots,
-                            ))
-                    {
-                        start_entered_outside = true;
-                    }
-                    if scratch.distance[index] == UNREACHED {
-                        scratch.astar_touched.push(index);
-                    }
-                    scratch.distance[index] = next_distance;
-                    scratch.parent[index] = cur_index as u32;
-                    let to_go = if to_index == Some(index) {
-                        0
-                    } else if let Some(width) = flat_cylinder_width {
-                        crate::hex::wdistance(n, to, width)
-                    } else if flat_rectangle {
-                        crate::hex::distance(n, to)
-                    } else {
-                        toward
-                            .as_ref()
-                            .and_then(|row| row.distance_from(n))
-                            .unwrap_or_else(|| self.wdist(n, to))
-                    };
-                    let estimate = next_distance + (to_go - range).max(0);
-                    scratch.astar_frontier.push(estimate, next_distance, index);
-                }
+        TLS_ASTAR_SCRATCH.with(|cell| {
+            let mut tls_guard = cell.try_borrow_mut().ok();
+            let mut game_guard = if tls_guard.is_none() {
+                Some(self.route_scratch.borrow_mut())
             } else {
-                for &neighbor_index in neighbors.as_slice() {
-                    let index = neighbor_index as usize;
-                    // As in `first_route_step`: the distance test is an array read
-                    // and `can_path_through_index` touches tile/city state, so test
-                    // the cheap array bounds before reading `map_tiles[index]`.
-                    if next_distance >= scratch.distance[index] || traversal_zones[index] == 0 {
-                        continue;
+                None
+            };
+            let (astar_frontier, path, parent, distance, astar_touched) =
+                if let Some(s) = tls_guard.as_deref_mut() {
+                    (
+                        &mut s.astar_frontier,
+                        &mut s.path,
+                        &mut s.parent,
+                        &mut s.distance,
+                        &mut s.astar_touched,
+                    )
+                } else {
+                    let s = game_guard.as_deref_mut().unwrap();
+                    (
+                        &mut s.astar_frontier,
+                        &mut s.path,
+                        &mut s.parent,
+                        &mut s.distance,
+                        &mut s.astar_touched,
+                    )
+                };
+            if parent.len() < tile_count {
+                parent.resize(tile_count, NO_PARENT);
+            }
+            if distance.len() < tile_count {
+                distance.resize(tile_count, UNREACHED);
+            }
+            for &slot in astar_touched.iter() {
+                parent[slot] = NO_PARENT;
+                distance[slot] = UNREACHED;
+            }
+            astar_touched.clear();
+            astar_frontier.reset(tile_count);
+            path.clear();
+            parent[start_index] = NO_PARENT;
+            distance[start_index] = 0;
+            astar_touched.push(start_index);
+            // On equal f-scores, prefer the node furthest along the route. This
+            // avoids breadth-first expansion of an entire open plain/ocean before
+            // following one of several equally short paths to the destination.
+            astar_frontier.push(self.wdist(start, to), 0, start_index);
+
+            let mut goal = None;
+            let mut start_blocked_dynamic = false;
+            let mut start_entered_outside = false;
+            let city_slots = self.city_by_pos.slots().as_slice();
+            let any_territory_denied = territory_access.iter().any(|&ok| !ok);
+            let (city_bits_fit, denied_city_bits, foreign_city_bits) = self.build_route_city_masks(
+                unit.owner,
+                territory_access.as_slice(),
+                any_territory_denied,
+            );
+            // Every tile queued is measured against `to`. On a globe whose shared
+            // table already holds the target's row, that is one read a tile; on a
+            // planar cylinder map, hoist the width so the inner loop skips
+            // topology dispatch on every edge.
+            let toward = self
+                .map
+                .sphere()
+                .and_then(|sphere| sphere.cached_row_to(to));
+            let flat_cylinder_width = (toward.is_none()
+                && self.map.sphere().is_none()
+                && self.map.topology == crate::world::Topology::Cylinder)
+                .then_some(self.map.width);
+            let flat_rectangle = toward.is_none()
+                && self.map.sphere().is_none()
+                && self.map.topology == crate::world::Topology::Rectangle;
+            let zones = traversal_zones.as_slice();
+            while let Some((estimate, traveled, cur_index)) = astar_frontier.pop() {
+                if traveled != distance[cur_index] {
+                    continue;
+                }
+                // The queued estimate is traveled + max(distance - range, 0).
+                // It equals traveled exactly at a goal, so do not measure this
+                // globe distance a second time when the node leaves the queue.
+                // The initial node has a positive estimate and is already known
+                // to be outside the goal range by the guard above.
+                #[cfg(debug_assertions)]
+                {
+                    let cur = if cur_index == start_index {
+                        start
+                    } else {
+                        map_tiles[cur_index].pos
+                    };
+                    debug_assert_eq!(estimate == traveled, self.wdist(cur, to) <= range);
+                }
+                if estimate == traveled {
+                    goal = Some(cur_index);
+                    break;
+                }
+                let next_distance = traveled + 1;
+                let neighbors = self.map.neighbor_indices(cur_index);
+                if cur_index == start_index {
+                    for &neighbor_index in neighbors.as_slice() {
+                        let index = neighbor_index as usize;
+                        if next_distance >= distance[index] {
+                            continue;
+                        }
+                        let n = map_tiles[index].pos;
+                        if !self.can_enter_neighbor(uid, start, n) {
+                            if !start_blocked_dynamic
+                                && zones[index] != 0
+                                && self.can_path_through_index_fast(
+                                    unit.owner,
+                                    index,
+                                    territory_access.as_slice(),
+                                    any_territory_denied,
+                                    city_bits_fit,
+                                    &denied_city_bits,
+                                    &foreign_city_bits,
+                                    map_tiles,
+                                    city_slots,
+                                )
+                            {
+                                start_blocked_dynamic = true;
+                            }
+                            continue;
+                        }
+                        if !start_entered_outside
+                            && (zones[index] == 0
+                                || !self.can_path_through_index_fast(
+                                    unit.owner,
+                                    index,
+                                    territory_access.as_slice(),
+                                    any_territory_denied,
+                                    city_bits_fit,
+                                    &denied_city_bits,
+                                    &foreign_city_bits,
+                                    map_tiles,
+                                    city_slots,
+                                ))
+                        {
+                            start_entered_outside = true;
+                        }
+                        if distance[index] == UNREACHED {
+                            astar_touched.push(index);
+                        }
+                        distance[index] = next_distance;
+                        parent[index] = cur_index as u32;
+                        let to_go = if to_index == Some(index) {
+                            0
+                        } else if let Some(width) = flat_cylinder_width {
+                            crate::hex::wdistance(n, to, width)
+                        } else if flat_rectangle {
+                            crate::hex::distance(n, to)
+                        } else {
+                            toward
+                                .as_ref()
+                                .and_then(|row| row.distance_from(n))
+                                .unwrap_or_else(|| self.wdist(n, to))
+                        };
+                        let estimate = next_distance + (to_go - range).max(0);
+                        astar_frontier.push(estimate, next_distance, index);
                     }
-                    let enterable = self.can_path_through_index_fast(
+                } else {
+                    for &neighbor_index in neighbors.as_slice() {
+                        let index = neighbor_index as usize;
+                        // As in `first_route_step`: the distance test is an array read
+                        // and `can_path_through_index` touches tile/city state, so test
+                        // the cheap array bounds before reading `map_tiles[index]`.
+                        if next_distance >= distance[index] || zones[index] == 0 {
+                            continue;
+                        }
+                        let enterable = self.can_path_through_index_fast(
+                            unit.owner,
+                            index,
+                            territory_access.as_slice(),
+                            any_territory_denied,
+                            city_bits_fit,
+                            &denied_city_bits,
+                            &foreign_city_bits,
+                            map_tiles,
+                            city_slots,
+                        );
+                        #[cfg(debug_assertions)]
+                        debug_assert_eq!(
+                            enterable,
+                            self.can_path_through_known_traversable(
+                                uid,
+                                map_tiles[index].pos,
+                                territory_access.as_slice()
+                            )
+                        );
+                        if !enterable {
+                            continue;
+                        }
+                        if distance[index] == UNREACHED {
+                            astar_touched.push(index);
+                        }
+                        distance[index] = next_distance;
+                        parent[index] = cur_index as u32;
+                        let to_go = if to_index == Some(index) {
+                            0
+                        } else {
+                            let n = map_tiles[index].pos;
+                            if let Some(width) = flat_cylinder_width {
+                                crate::hex::wdistance(n, to, width)
+                            } else if flat_rectangle {
+                                crate::hex::distance(n, to)
+                            } else {
+                                toward
+                                    .as_ref()
+                                    .and_then(|row| row.distance_from(n))
+                                    .unwrap_or_else(|| self.wdist(n, to))
+                            }
+                        };
+                        let estimate = next_distance + (to_go - range).max(0);
+                        astar_frontier.push(estimate, next_distance, index);
+                    }
+                }
+            }
+            let Some(mut cursor) = goal else {
+                let can_cache_component = neg_key.is_some()
+                    && !start_blocked_dynamic
+                    && !start_entered_outside
+                    && zones[start_index] != 0
+                    && self.can_path_through_index_fast(
                         unit.owner,
-                        index,
+                        start_index,
                         territory_access.as_slice(),
                         any_territory_denied,
                         city_bits_fit,
@@ -585,129 +702,79 @@ impl Game {
                         map_tiles,
                         city_slots,
                     );
-                    #[cfg(debug_assertions)]
-                    debug_assert_eq!(
-                        enterable,
-                        self.can_path_through_known_traversable(
-                            uid,
-                            map_tiles[index].pos,
-                            territory_access.as_slice()
-                        )
-                    );
-                    if !enterable {
-                        continue;
+                let want_caller_bits = range == 0 && reachable_component.is_some();
+                if can_cache_component || want_caller_bits {
+                    let mut bits = TileBits::with_capacity(tile_count);
+                    for &index in astar_touched.iter() {
+                        bits.insert(index);
                     }
-                    let n = map_tiles[index].pos;
-                    if scratch.distance[index] == UNREACHED {
-                        scratch.astar_touched.push(index);
-                    }
-                    scratch.distance[index] = next_distance;
-                    scratch.parent[index] = cur_index as u32;
-                    let to_go = if to_index == Some(index) {
-                        0
-                    } else if let Some(width) = flat_cylinder_width {
-                        crate::hex::wdistance(n, to, width)
-                    } else if flat_rectangle {
-                        crate::hex::distance(n, to)
-                    } else {
-                        toward
-                            .as_ref()
-                            .and_then(|row| row.distance_from(n))
-                            .unwrap_or_else(|| self.wdist(n, to))
-                    };
-                    let estimate = next_distance + (to_go - range).max(0);
-                    scratch.astar_frontier.push(estimate, next_distance, index);
-                }
-            }
-        }
-        let Some(mut cursor) = goal else {
-            let can_cache_component = neg_key.is_some()
-                && !start_blocked_dynamic
-                && !start_entered_outside
-                && traversal_zones[start_index] != 0
-                && self.can_path_through_index_fast(
-                    unit.owner,
-                    start_index,
-                    territory_access.as_slice(),
-                    any_territory_denied,
-                    city_bits_fit,
-                    &denied_city_bits,
-                    &foreign_city_bits,
-                    map_tiles,
-                    city_slots,
-                );
-            let want_caller_bits = range == 0 && reachable_component.is_some();
-            if can_cache_component || want_caller_bits {
-                let mut bits = TileBits::with_capacity(tile_count);
-                for &index in &scratch.astar_touched {
-                    bits.insert(index);
-                }
-                if let (true, Some(neg_key)) = (can_cache_component, neg_key) {
-                    if want_caller_bits {
-                        if let Some(slot) = reachable_component {
-                            *slot = Some(bits.clone());
-                        }
-                    }
-                    let mut border_blockers = Vec::new();
-                    for &index in &scratch.astar_touched {
-                        for &ni in self.map.neighbor_indices(index).as_slice() {
-                            let n_idx = ni as usize;
-                            if !bits.contains(n_idx)
-                                && traversal_zones[n_idx] != 0
-                                && map_tiles[n_idx].owner_city.is_some()
-                            {
-                                border_blockers.push((ni, map_tiles[n_idx].owner_city));
+                    if let (true, Some(neg_key)) = (can_cache_component, neg_key) {
+                        if want_caller_bits {
+                            if let Some(slot) = reachable_component {
+                                *slot = Some(bits.clone());
                             }
                         }
-                    }
-                    border_blockers.sort_unstable();
-                    border_blockers.dedup();
-                    let entry = UnreachableComponentEntry {
-                        key: neg_key,
-                        rules_weak: Arc::downgrade(&self.rules),
-                        slot_weak: Arc::downgrade(self.map.tiles.slot_arc()),
-                        city_slots_weak: Arc::downgrade(self.city_by_pos.slots()),
-                        zones_weak: Arc::downgrade(&traversal_zones),
-                        border_blockers,
-                        bits,
-                    };
-                    UNREACHABLE_COMPONENT_CACHE.with(|cell| {
-                        let mut cache = cell.borrow_mut();
-                        if cache.len() >= UNREACHABLE_COMPONENT_CACHE_CAP {
-                            cache.pop();
+                        let mut border_blockers = Vec::new();
+                        for &index in astar_touched.iter() {
+                            for &ni in self.map.neighbor_indices(index).as_slice() {
+                                let n_idx = ni as usize;
+                                if !bits.contains(n_idx)
+                                    && zones[n_idx] != 0
+                                    && map_tiles[n_idx].owner_city.is_some()
+                                {
+                                    border_blockers.push((ni, map_tiles[n_idx].owner_city));
+                                }
+                            }
                         }
-                        cache.insert(0, entry);
-                    });
-                } else if want_caller_bits {
-                    if let Some(slot) = reachable_component {
-                        *slot = Some(bits);
+                        border_blockers.sort_unstable();
+                        border_blockers.dedup();
+                        let entry = UnreachableComponentEntry {
+                            key: neg_key,
+                            rules_weak: Arc::downgrade(&self.rules),
+                            slot_weak: Arc::downgrade(self.map.tiles.slot_arc()),
+                            city_slots_weak: Arc::downgrade(self.city_by_pos.slots()),
+                            zones_weak: Arc::downgrade(&traversal_zones),
+                            border_blockers,
+                            bits,
+                        };
+                        UNREACHABLE_COMPONENT_CACHE.with(|cell| {
+                            let mut cache = cell.borrow_mut();
+                            if cache.len() >= UNREACHABLE_COMPONENT_CACHE_CAP {
+                                cache.pop();
+                            }
+                            cache.insert(0, entry);
+                        });
+                    } else if want_caller_bits {
+                        if let Some(slot) = reachable_component {
+                            *slot = Some(bits);
+                        }
                     }
                 }
-            }
-            return None;
-        };
-        scratch.path.push(map_tiles[cursor].pos);
-        while cursor != start_index {
-            let previous = scratch.parent[cursor];
-            if previous == NO_PARENT {
                 return None;
+            };
+            path.push(map_tiles[cursor].pos);
+            while cursor != start_index {
+                let previous = parent[cursor];
+                if previous == NO_PARENT {
+                    return None;
+                }
+                cursor = previous as usize;
+                path.push(map_tiles[cursor].pos);
             }
-            cursor = previous as usize;
-            scratch.path.push(map_tiles[cursor].pos);
-        }
-        scratch.path.reverse();
-        let step = *scratch.path.get(1)?;
-        let remaining = scratch.path.len().saturating_sub(1);
-        let mut routing = self.routing.borrow_mut();
-        routing.paths.retain(|route| route.unit != uid);
-        routing.paths.push(PlannedRoute {
-            unit: uid,
-            target: to,
-            range,
-            access_key,
-            path: std::mem::take(&mut scratch.path),
-        });
-        Some((step, remaining))
+            path.reverse();
+            let step = *path.get(1)?;
+            let remaining = path.len().saturating_sub(1);
+            let mut routing = self.routing.borrow_mut();
+            routing.paths.retain(|route| route.unit != uid);
+            routing.paths.push(PlannedRoute {
+                unit: uid,
+                target: to,
+                range,
+                access_key,
+                path: std::mem::take(path),
+            });
+            Some((step, remaining))
+        })
     }
 
     /// Exact number of hex steps in the deterministic long-range route used by
@@ -1230,178 +1297,342 @@ impl Game {
         let zoc = self.formation_zoc_test(uid);
         const UNSEEN: f64 = f64::NEG_INFINITY;
         let tile_count = self.map.tiles.len();
-        let mut scratch = self.route_scratch.borrow_mut();
-        if scratch.movement_score.len() < tile_count {
-            scratch.movement_score.resize(tile_count, UNSEEN);
-            scratch.movement_expanded.resize(tile_count, UNSEEN);
-            scratch.movement_zoc.resize(tile_count, None);
+        #[cfg(not(test))]
+        let mut run_movement =
+            |movement_frontier: &mut Vec<usize>,
+             movement_heap: &mut std::collections::BinaryHeap<(u64, usize)>,
+             movement_touched: &mut Vec<usize>,
+             movement_score: &mut Vec<f64>,
+             movement_expanded: &mut Vec<f64>,
+             movement_zoc: &mut Vec<Option<bool>>| {
+                if movement_score.len() < tile_count {
+                    movement_score.resize(tile_count, UNSEEN);
+                    movement_expanded.resize(tile_count, UNSEEN);
+                    movement_zoc.resize(tile_count, None);
+                }
+                if !movement_touched.is_empty() {
+                    for &slot in movement_touched.iter() {
+                        movement_score[slot] = UNSEEN;
+                        movement_expanded[slot] = UNSEEN;
+                        movement_zoc[slot] = None;
+                    }
+                    movement_touched.clear();
+                }
+                if MAX_FIRST {
+                    movement_heap.clear();
+                } else {
+                    movement_frontier.clear();
+                }
+                let start_index = self.map.tiles.index_of(start).unwrap_or_else(|| {
+                    panic!("movement flood started outside the world map at {start:?}")
+                });
+                movement_score[start_index] = moves;
+                movement_touched.push(start_index);
+                if moves > 0.0 {
+                    if MAX_FIRST {
+                        movement_heap.push((moves.to_bits(), start_index));
+                    } else {
+                        movement_frontier.push(start_index);
+                    }
+                }
+                let map_tiles = self.map.tiles.values().as_slice();
+                loop {
+                    let (cur_index, rem) = if MAX_FIRST {
+                        let Some((rem_bits, cur_index)) = movement_heap.pop() else {
+                            break;
+                        };
+                        let rem = f64::from_bits(rem_bits);
+                        if rem < movement_score[cur_index] || movement_expanded[cur_index] >= rem {
+                            continue;
+                        }
+                        (cur_index, rem)
+                    } else {
+                        let Some(cur_index) = movement_frontier.pop() else {
+                            break;
+                        };
+                        let rem = movement_score[cur_index];
+                        if movement_expanded[cur_index] >= rem {
+                            continue;
+                        }
+                        (cur_index, rem)
+                    };
+                    movement_expanded[cur_index] = rem;
+                    let cur_tile = &map_tiles[cur_index];
+                    debug_assert!(rem > 0.0 && movement_zoc[cur_index] != Some(true));
+                    let source = position(cur_tile);
+                    let source_is_water = tables.is_water(cur_tile);
+                    let fresh = cur_index == start_index && rem >= max_moves;
+                    let neighbors = self.map.neighbor_indices(cur_index);
+                    for &neighbor_index in neighbors.as_slice() {
+                        let index = neighbor_index as usize;
+                        let previous = movement_score[index];
+                        if previous >= rem {
+                            continue;
+                        }
+                        let dest_tile = &map_tiles[index];
+                        let destination = position(dest_tile);
+                        let cost = self.price_step_with_tables(
+                            unit,
+                            &terms,
+                            tables,
+                            source,
+                            source_is_water,
+                            destination,
+                        );
+                        if (rem < cost && !fresh) || (O::NEEDS_MOVEMENT_LEFT && rem <= cost) {
+                            continue;
+                        }
+                        let paid = (rem - cost).max(0.0);
+                        if previous >= paid || !passable(cur_index, index, cur_tile, dest_tile) {
+                            continue;
+                        }
+                        let n = dest_tile.pos;
+                        let new_rem = paid.min(allowance(destination));
+                        let enters_zoc = if V::ZOC_EXHAUSTS_MOVEMENT && new_rem == 0.0 {
+                            false
+                        } else if let Some(cached) = movement_zoc[index] {
+                            debug_assert_eq!(cached, self.enters_enemy_zoc(&zoc, n));
+                            cached
+                        } else {
+                            let value = self.enters_enemy_zoc_index(&zoc, index);
+                            movement_zoc[index] = Some(value);
+                            value
+                        };
+                        let arrival = V::arrival(new_rem, enters_zoc);
+                        let score = arrival.remaining();
+                        debug_assert!(
+                            score <= paid && paid <= rem,
+                            "movement arrival at {n:?} kept {score} with {paid} left \
+                         from {rem}: a step granted movement, which makes the \
+                         unimprovable-arrival skip above unsound"
+                        );
+                        if score > previous {
+                            if previous == UNSEEN {
+                                movement_touched.push(index);
+                            }
+                            movement_score[index] = score;
+                            record_parent_index(index, cur_index);
+                            if score > 0.0 && !arrival.stopped() {
+                                if MAX_FIRST {
+                                    movement_heap.push((score.to_bits(), index));
+                                } else {
+                                    movement_frontier.push(index);
+                                }
+                            }
+                        }
+                    }
+                }
+                output.reserve_reached(movement_touched.len());
+                for &index in movement_touched.iter() {
+                    let value = if index == start_index {
+                        V::start(moves)
+                    } else {
+                        V::arrival(movement_score[index], movement_zoc[index] == Some(true))
+                    };
+                    output.push_reached_indexed(index, map_tiles[index].pos, value);
+                }
+            };
+        #[cfg(not(test))]
+        {
+            TLS_MOVEMENT_SCRATCH.with(|cell| {
+                if let Ok(mut tls) = cell.try_borrow_mut() {
+                    let s = &mut *tls;
+                    run_movement(
+                        &mut s.movement_frontier,
+                        &mut s.movement_heap,
+                        &mut s.movement_touched,
+                        &mut s.movement_score,
+                        &mut s.movement_expanded,
+                        &mut s.movement_zoc,
+                    );
+                } else {
+                    let mut guard = self.route_scratch.borrow_mut();
+                    let s = &mut *guard;
+                    run_movement(
+                        &mut s.movement_frontier,
+                        &mut s.movement_heap,
+                        &mut s.movement_touched,
+                        &mut s.movement_score,
+                        &mut s.movement_expanded,
+                        &mut s.movement_zoc,
+                    );
+                }
+            });
         }
-        if !scratch.movement_touched.is_empty() {
-            let touched = scratch.movement_touched.len();
-            for index in 0..touched {
-                let slot = scratch.movement_touched[index];
-                scratch.movement_score[slot] = UNSEEN;
-                scratch.movement_expanded[slot] = UNSEEN;
-                scratch.movement_zoc[slot] = None;
+        #[cfg(test)]
+        {
+            let mut scratch = self.route_scratch.borrow_mut();
+            if scratch.movement_score.len() < tile_count {
+                scratch.movement_score.resize(tile_count, UNSEEN);
+                scratch.movement_expanded.resize(tile_count, UNSEEN);
+                scratch.movement_zoc.resize(tile_count, None);
             }
-            scratch.movement_touched.clear();
-        }
-        if MAX_FIRST {
-            scratch.movement_heap.clear();
-        } else {
-            scratch.movement_frontier.clear();
-        }
-        let start_index =
-            self.map.tiles.index_of(start).unwrap_or_else(|| {
+            if !scratch.movement_touched.is_empty() {
+                let touched = scratch.movement_touched.len();
+                for index in 0..touched {
+                    let slot = scratch.movement_touched[index];
+                    scratch.movement_score[slot] = UNSEEN;
+                    scratch.movement_expanded[slot] = UNSEEN;
+                    scratch.movement_zoc[slot] = None;
+                }
+                scratch.movement_touched.clear();
+            }
+            if MAX_FIRST {
+                scratch.movement_heap.clear();
+            } else {
+                scratch.movement_frontier.clear();
+            }
+            let start_index = self.map.tiles.index_of(start).unwrap_or_else(|| {
                 panic!("movement flood started outside the world map at {start:?}")
             });
-        scratch.movement_score[start_index] = moves;
-        scratch.movement_touched.push(start_index);
-        if moves > 0.0 {
-            if MAX_FIRST {
-                scratch.movement_heap.push((moves.to_bits(), start_index));
-            } else {
-                scratch.movement_frontier.push(start_index);
-            }
-        }
-        let map_tiles = self.map.tiles.values().as_slice();
-        loop {
-            let (cur_index, rem) = if MAX_FIRST {
-                let Some((rem_bits, cur_index)) = scratch.movement_heap.pop() else {
-                    break;
-                };
-                let rem = f64::from_bits(rem_bits);
-                if rem < scratch.movement_score[cur_index]
-                    || scratch.movement_expanded[cur_index] >= rem
-                {
-                    continue;
-                }
-                (cur_index, rem)
-            } else {
-                let Some(cur_index) = scratch.movement_frontier.pop() else {
-                    break;
-                };
-                let rem = scratch.movement_score[cur_index];
-                // A tile improved twice can sit on the LIFO stack twice; once it
-                // has been expanded at `rem`, any older duplicate entry pops with
-                // the same score and cannot improve any neighbor.
-                if scratch.movement_expanded[cur_index] >= rem {
-                    continue;
-                }
-                (cur_index, rem)
-            };
-            scratch.movement_expanded[cur_index] = rem;
-            let cur_tile = &map_tiles[cur_index];
-            debug_assert!(rem > 0.0 && scratch.movement_zoc[cur_index] != Some(true));
-            let source = position(cur_tile);
-            let source_is_water = tables.is_water(cur_tile);
-            let fresh = cur_index == start_index && rem >= max_moves;
-            let neighbors = self.map.neighbor_indices(cur_index);
-            for &neighbor_index in neighbors.as_slice() {
-                let index = neighbor_index as usize;
-                // ⭐ SKIP THE ARRIVALS THAT CANNOT WIN, BEFORE PAYING FOR THEM.
-                let previous = scratch.movement_score[index];
-                if previous >= rem {
-                    continue;
-                }
-                let dest_tile = &map_tiles[index];
-                let destination = position(dest_tile);
-                let cost = self.price_step_with_tables(
-                    unit,
-                    &terms,
-                    tables,
-                    source,
-                    source_is_water,
-                    destination,
-                );
-                if (rem < cost && !fresh) || (O::NEEDS_MOVEMENT_LEFT && rem <= cost) {
-                    continue;
-                }
-                let paid = (rem - cost).max(0.0);
-                if previous >= paid || !passable(cur_index, index, cur_tile, dest_tile) {
-                    continue;
-                }
-                let n = dest_tile.pos;
-                let new_rem = paid.min(allowance(destination));
-                // Entry may be reconsidered from several neighbors, especially
-                // when ZOC zeroes an earlier arrival. Only the remaining
-                // movement depends on the route: this predicate reads the
-                // fixed formation, destination and board. Its result expires
-                // with this flood, using the same touched list as its scores.
-                // A path with zero left already has the same score with
-                // or without ZOC. Leave the answer unknown in case a
-                // faster route reaches this tile later. An approach must
-                // still report the stop separately.
-                let enters_zoc = if V::ZOC_EXHAUSTS_MOVEMENT && new_rem == 0.0 {
-                    false
-                } else if let Some(cached) = scratch.movement_zoc[index] {
-                    debug_assert_eq!(cached, self.enters_enemy_zoc(&zoc, n));
-                    cached
+            scratch.movement_score[start_index] = moves;
+            scratch.movement_touched.push(start_index);
+            if moves > 0.0 {
+                if MAX_FIRST {
+                    scratch.movement_heap.push((moves.to_bits(), start_index));
                 } else {
-                    let value = self.enters_enemy_zoc_index(&zoc, index);
-                    scratch.movement_zoc[index] = Some(value);
-                    value
+                    scratch.movement_frontier.push(start_index);
+                }
+            }
+            let map_tiles = self.map.tiles.values().as_slice();
+            loop {
+                let (cur_index, rem) = if MAX_FIRST {
+                    let Some((rem_bits, cur_index)) = scratch.movement_heap.pop() else {
+                        break;
+                    };
+                    let rem = f64::from_bits(rem_bits);
+                    if rem < scratch.movement_score[cur_index]
+                        || scratch.movement_expanded[cur_index] >= rem
+                    {
+                        continue;
+                    }
+                    (cur_index, rem)
+                } else {
+                    let Some(cur_index) = scratch.movement_frontier.pop() else {
+                        break;
+                    };
+                    let rem = scratch.movement_score[cur_index];
+                    // A tile improved twice can sit on the LIFO stack twice; once it
+                    // has been expanded at `rem`, any older duplicate entry pops with
+                    // the same score and cannot improve any neighbor.
+                    if scratch.movement_expanded[cur_index] >= rem {
+                        continue;
+                    }
+                    (cur_index, rem)
                 };
-                let arrival = V::arrival(new_rem, enters_zoc);
-                // ⚠ The zone-of-control rule is applied BEFORE the improvement
-                // test, not after it: `flow_past` and `path_to` compare the
-                // zeroed value, so a second arrival at a tile inside a zone of
-                // control never improves on the first and never re-parents it.
-                // Comparing the pre-ZOC movement instead leaves every distance
-                // identical and hands `path_to` a different walk to a
-                // destination under a zone of control.
-                let score = arrival.remaining();
-                // ⭐ THE SKIP ABOVE IS AN ARITHMETIC ARGUMENT, SO CHECK IT.
-                // The guard at the top of this body drops an arrival whose tile
-                // already holds `rem` or better, on the grounds that no arrival
-                // can carry more movement than the tile it came from:
-                // `unit_step_cost` ends `cost.max(0.0)`, `rem > 0` is guaranteed
-                // above, `(rem - cost).max(0.0) <= rem`, `.min(capped_moves_at)`
-                // only lowers it, and both `FloodArrival::arrival` impls keep
-                // that value or zero it for a zone of control. Nothing in the
-                // suite tested that chain -- it held by reading, and a later
-                // change to any link would silently turn the skip into a
-                // wrong answer that only a paired A/B would notice.
-                //
-                // `[profile.ci]` sets `debug-assertions = true` precisely so
-                // guards like this run in the build that gates a merge, so this
-                // is a real check on every one of the ~3,200 tests and costs
-                // nothing in `release`.
-                debug_assert!(
-                    score <= paid && paid <= rem,
-                    "movement arrival at {n:?} kept {score} with {paid} left \
+                scratch.movement_expanded[cur_index] = rem;
+                let cur_tile = &map_tiles[cur_index];
+                debug_assert!(rem > 0.0 && scratch.movement_zoc[cur_index] != Some(true));
+                let source = position(cur_tile);
+                let source_is_water = tables.is_water(cur_tile);
+                let fresh = cur_index == start_index && rem >= max_moves;
+                let neighbors = self.map.neighbor_indices(cur_index);
+                for &neighbor_index in neighbors.as_slice() {
+                    let index = neighbor_index as usize;
+                    // ⭐ SKIP THE ARRIVALS THAT CANNOT WIN, BEFORE PAYING FOR THEM.
+                    let previous = scratch.movement_score[index];
+                    if previous >= rem {
+                        continue;
+                    }
+                    let dest_tile = &map_tiles[index];
+                    let destination = position(dest_tile);
+                    let cost = self.price_step_with_tables(
+                        unit,
+                        &terms,
+                        tables,
+                        source,
+                        source_is_water,
+                        destination,
+                    );
+                    if (rem < cost && !fresh) || (O::NEEDS_MOVEMENT_LEFT && rem <= cost) {
+                        continue;
+                    }
+                    let paid = (rem - cost).max(0.0);
+                    if previous >= paid || !passable(cur_index, index, cur_tile, dest_tile) {
+                        continue;
+                    }
+                    let n = dest_tile.pos;
+                    let new_rem = paid.min(allowance(destination));
+                    // Entry may be reconsidered from several neighbors, especially
+                    // when ZOC zeroes an earlier arrival. Only the remaining
+                    // movement depends on the route: this predicate reads the
+                    // fixed formation, destination and board. Its result expires
+                    // with this flood, using the same touched list as its scores.
+                    // A path with zero left already has the same score with
+                    // or without ZOC. Leave the answer unknown in case a
+                    // faster route reaches this tile later. An approach must
+                    // still report the stop separately.
+                    let enters_zoc = if V::ZOC_EXHAUSTS_MOVEMENT && new_rem == 0.0 {
+                        false
+                    } else if let Some(cached) = scratch.movement_zoc[index] {
+                        debug_assert_eq!(cached, self.enters_enemy_zoc(&zoc, n));
+                        cached
+                    } else {
+                        let value = self.enters_enemy_zoc_index(&zoc, index);
+                        scratch.movement_zoc[index] = Some(value);
+                        value
+                    };
+                    let arrival = V::arrival(new_rem, enters_zoc);
+                    // ⚠ The zone-of-control rule is applied BEFORE the improvement
+                    // test, not after it: `flow_past` and `path_to` compare the
+                    // zeroed value, so a second arrival at a tile inside a zone of
+                    // control never improves on the first and never re-parents it.
+                    // Comparing the pre-ZOC movement instead leaves every distance
+                    // identical and hands `path_to` a different walk to a
+                    // destination under a zone of control.
+                    let score = arrival.remaining();
+                    // ⭐ THE SKIP ABOVE IS AN ARITHMETIC ARGUMENT, SO CHECK IT.
+                    // The guard at the top of this body drops an arrival whose tile
+                    // already holds `rem` or better, on the grounds that no arrival
+                    // can carry more movement than the tile it came from:
+                    // `unit_step_cost` ends `cost.max(0.0)`, `rem > 0` is guaranteed
+                    // above, `(rem - cost).max(0.0) <= rem`, `.min(capped_moves_at)`
+                    // only lowers it, and both `FloodArrival::arrival` impls keep
+                    // that value or zero it for a zone of control. Nothing in the
+                    // suite tested that chain -- it held by reading, and a later
+                    // change to any link would silently turn the skip into a
+                    // wrong answer that only a paired A/B would notice.
+                    //
+                    // `[profile.ci]` sets `debug-assertions = true` precisely so
+                    // guards like this run in the build that gates a merge, so this
+                    // is a real check on every one of the ~3,200 tests and costs
+                    // nothing in `release`.
+                    debug_assert!(
+                        score <= paid && paid <= rem,
+                        "movement arrival at {n:?} kept {score} with {paid} left \
                      from {rem}: a step granted movement, which makes the \
                      unimprovable-arrival skip above unsound"
-                );
-                if score > previous {
-                    if previous == UNSEEN {
-                        scratch.movement_touched.push(index);
-                    }
-                    scratch.movement_score[index] = score;
-                    record_parent_index(index, cur_index);
-                    if score > 0.0 && !arrival.stopped() {
-                        if MAX_FIRST {
-                            scratch.movement_heap.push((score.to_bits(), index));
-                        } else {
-                            scratch.movement_frontier.push(index);
+                    );
+                    if score > previous {
+                        if previous == UNSEEN {
+                            scratch.movement_touched.push(index);
+                        }
+                        scratch.movement_score[index] = score;
+                        record_parent_index(index, cur_index);
+                        if score > 0.0 && !arrival.stopped() {
+                            if MAX_FIRST {
+                                scratch.movement_heap.push((score.to_bits(), index));
+                            } else {
+                                scratch.movement_frontier.push(index);
+                            }
                         }
                     }
                 }
             }
-        }
-        output.reserve_reached(scratch.movement_touched.len());
-        for &index in &scratch.movement_touched {
-            let value = if index == start_index {
-                V::start(moves)
-            } else {
-                // Reapplying ZOC leaves a zeroed score at zero. Approach
-                // scores keep their movement and carry the stop separately.
-                V::arrival(
-                    scratch.movement_score[index],
-                    scratch.movement_zoc[index] == Some(true),
-                )
-            };
-            output.push_reached_indexed(index, map_tiles[index].pos, value);
+            output.reserve_reached(scratch.movement_touched.len());
+            for &index in &scratch.movement_touched {
+                let value = if index == start_index {
+                    V::start(moves)
+                } else {
+                    // Reapplying ZOC leaves a zeroed score at zero. Approach
+                    // scores keep their movement and carry the stop separately.
+                    V::arrival(
+                        scratch.movement_score[index],
+                        scratch.movement_zoc[index] == Some(true),
+                    )
+                };
+                output.push_reached_indexed(index, map_tiles[index].pos, value);
+            }
         }
     }
 
@@ -2031,10 +2262,117 @@ impl Game {
     }
 
     /// [`Self::reachable`]'s answer from `flow`'s flood `best`, kept.
+    /// Computes both the flood's two-ring occupancy region and legal stop list
+    /// in a single tile-index pass over `best`.
     fn keep_stops(&self, uid: u32, start: Pos, best: Vec<(Pos, f64)>) -> Vec<Pos> {
-        let (region, occupants) =
-            self.flood_region_and_occupants(start, best.iter().map(|(pos, _)| *pos));
-        let stops = self.stops_in(uid, start, best.into_iter().map(|(pos, _)| pos));
+        let Some(u) = self.units.get(&uid) else {
+            return Vec::new();
+        };
+        let spec = &self.rules.units[u.kind];
+        let war_mask = self.war_mask_for(u.owner);
+        let has_gp_plots = !self.great_person_plots.is_empty();
+        let tiles = &self.map.tiles;
+        let tiles_slice = tiles.values().as_slice();
+        let len = tiles_slice.len();
+        let mut stops = Vec::with_capacity(best.len());
+        let (region, occupants) = FLOOD_REGION_SCRATCH.with(|cell| {
+            let mut scratch = cell.borrow_mut();
+            if scratch.seen_gen.len() < len {
+                scratch.seen_gen.resize(len, 0);
+            }
+            scratch.gen = scratch.gen.wrapping_add(1);
+            if scratch.gen == 0 {
+                scratch.seen_gen.fill(0);
+                scratch.gen = 1;
+            }
+            let cur_gen = scratch.gen;
+            scratch.touched.clear();
+            scratch.edge.clear();
+            let FloodRegionScratch {
+                seen_gen,
+                touched,
+                edge,
+                ..
+            } = &mut *scratch;
+            let mut off_grid = Vec::new();
+            if let Some(index) = tiles.index_of(start) {
+                seen_gen[index] = cur_gen;
+                touched.push(index as u32);
+            } else {
+                off_grid.push(start);
+            }
+            for (position, _) in best {
+                if let Some(index) = tiles.index_of(position) {
+                    if seen_gen[index] != cur_gen {
+                        seen_gen[index] = cur_gen;
+                        touched.push(index as u32);
+                    }
+                    if position != start
+                        && self.can_stop_indexed_for(
+                            u,
+                            spec,
+                            war_mask,
+                            has_gp_plots,
+                            index,
+                            position,
+                        )
+                    {
+                        stops.push(position);
+                    }
+                } else {
+                    off_grid.push(position);
+                    if position != start && self.can_stop(uid, position) {
+                        stops.push(position);
+                    }
+                }
+            }
+            let base_len = touched.len();
+            for i in 0..base_len {
+                let index = touched[i] as usize;
+                for &neighbor in self.map.neighbor_indices(index).as_slice() {
+                    let nb = neighbor as usize;
+                    if seen_gen[nb] != cur_gen {
+                        seen_gen[nb] = cur_gen;
+                        touched.push(neighbor);
+                        edge.push(neighbor);
+                    }
+                }
+            }
+            for position in off_grid {
+                for neighbor in self.nbrs(position) {
+                    if let Some(nb) = tiles.index_of(neighbor) {
+                        if seen_gen[nb] != cur_gen {
+                            seen_gen[nb] = cur_gen;
+                            touched.push(nb as u32);
+                            edge.push(nb as u32);
+                        }
+                    }
+                }
+            }
+            for &edge_idx in edge.iter() {
+                let index = edge_idx as usize;
+                for &neighbor in self.map.neighbor_indices(index).as_slice() {
+                    let nb = neighbor as usize;
+                    if seen_gen[nb] != cur_gen {
+                        seen_gen[nb] = cur_gen;
+                        touched.push(neighbor);
+                    }
+                }
+            }
+            touched.sort_unstable();
+            let mut region = Vec::with_capacity(touched.len());
+            let mut occupants = Vec::new();
+            for &idx_u32 in touched.iter() {
+                let idx = idx_u32 as usize;
+                region.push(tiles_slice[idx].pos);
+                for id in self.occ.get_index(idx) {
+                    if let Some(unit) = self.units.get_shared(id) {
+                        occupants.push(Arc::clone(unit));
+                    }
+                }
+            }
+            (region.into_boxed_slice(), occupants)
+        });
         let entry = self.kept_flood_with_occupants(uid, &stops, region, occupants);
         self.keep_flood(uid, KeptFloodKind::Stops, entry);
         stops
@@ -2457,14 +2795,88 @@ impl Game {
         let kept = prior
             .and_then(|prior| self.refresh_kept_zones(prior))
             .unwrap_or_else(|| {
-                let traversable = self.routing_traversable(class);
-                let zones = self.label_routing_zones_arc(&traversable);
+                let has_sphere = self.map.sphere().is_some();
+                let cities_loc_stamp = self.cities.location_stamp();
+                let cities_len = self.cities.len();
+                let tls_hit = BOARD_ZONES_CACHE.with(|cell| {
+                    let mut cache = cell.borrow_mut();
+                    let pos = cache.iter().position(|b| {
+                        Arc::ptr_eq(&b.rules, &self.rules)
+                            && b.grid.shares_tiles_with(&self.map.tiles)
+                            && b.width == self.map.width
+                            && b.height == self.map.height
+                            && b.topology == self.map.topology
+                            && b.has_sphere == has_sphere
+                            && b.cities_loc_stamp == cities_loc_stamp
+                            && b.cities_len == cities_len
+                    })?;
+                    if pos > 0 {
+                        cache[..=pos].rotate_right(1);
+                    }
+                    cache[0].entries.iter().find_map(|(c, trav, zones)| {
+                        (*c == class).then(|| (Arc::clone(trav), Arc::clone(zones)))
+                    })
+                });
+                let (traversable, zones) = match tls_hit {
+                    Some(hit) => hit,
+                    None => {
+                        let trav_vec = self.routing_traversable(class);
+                        let zones = self.label_routing_zones_arc(&trav_vec);
+                        let traversable = Arc::new(trav_vec);
+                        BOARD_ZONES_CACHE.with(|cell| {
+                            let mut cache = cell.borrow_mut();
+                            let pos = cache.iter().position(|b| {
+                                Arc::ptr_eq(&b.rules, &self.rules)
+                                    && b.grid.shares_tiles_with(&self.map.tiles)
+                                    && b.width == self.map.width
+                                    && b.height == self.map.height
+                                    && b.topology == self.map.topology
+                                    && b.has_sphere == has_sphere
+                                    && b.cities_loc_stamp == cities_loc_stamp
+                                    && b.cities_len == cities_len
+                            });
+                            let board = if let Some(idx) = pos {
+                                if idx > 0 {
+                                    cache[..=idx].rotate_right(1);
+                                }
+                                &mut cache[0]
+                            } else {
+                                if cache.len() >= BOARD_ZONES_CACHE_CAP {
+                                    cache.pop();
+                                }
+                                cache.insert(
+                                    0,
+                                    BoardZonesCache {
+                                        rules: Arc::clone(&self.rules),
+                                        grid: self.map.tiles.clone(),
+                                        width: self.map.width,
+                                        height: self.map.height,
+                                        topology: self.map.topology,
+                                        has_sphere,
+                                        cities_loc_stamp,
+                                        cities_len,
+                                        entries: Vec::new(),
+                                    },
+                                );
+                                &mut cache[0]
+                            };
+                            if !board.entries.iter().any(|(c, _, _)| *c == class) {
+                                board.entries.push((
+                                    class,
+                                    Arc::clone(&traversable),
+                                    Arc::clone(&zones),
+                                ));
+                            }
+                        });
+                        (traversable, zones)
+                    }
+                };
                 KeptZones {
                     class,
                     rules: Arc::clone(&self.rules),
                     chain: self.map.tiles.write_chain(),
                     cities: Arc::clone(self.city_by_pos.slots()),
-                    traversable: Arc::new(traversable),
+                    traversable,
                     zones,
                 }
             });
@@ -2670,11 +3082,8 @@ impl Game {
                 zones[index] = label;
                 queue.clear();
                 queue.push(index as u32);
-                let mut head = 0;
-                while head < queue.len() {
-                    let cur_index = queue[head] as usize;
-                    head += 1;
-                    let neighbors = self.map.neighbor_indices(cur_index);
+                while let Some(cur_u32) = queue.pop() {
+                    let neighbors = self.map.neighbor_indices(cur_u32 as usize);
                     for &neighbor_index in neighbors.as_slice() {
                         let slot = neighbor_index as usize;
                         if zones[slot] == 0 && traversable[slot] != 0 {
@@ -2936,7 +3345,17 @@ impl Game {
         // allocated for every tile reached. The flood reaches each tile once.
         let mut best = Vec::new();
         self.flow_past_into(uid, start, moves, through_units, &mut best);
-        best.sort_unstable_by_key_shared(|(pos, _)| *pos);
+        if best.len() <= 16 {
+            for i in 1..best.len() {
+                let mut j = i;
+                while j > 0 && best[j].0 < best[j - 1].0 {
+                    best.swap(j, j - 1);
+                    j -= 1;
+                }
+            }
+        } else {
+            best.sort_unstable_by_key_shared(|(pos, _)| *pos);
+        }
         best
     }
 }

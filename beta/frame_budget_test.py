@@ -1598,6 +1598,193 @@ class GlobeOverlayFastPaths(unittest.TestCase):
         self.assertIn("if (cullScreen && (hit.center.x < -200 || hit.center.x > MAPW + 200 ||", planet)
         self.assertIn("if (cullScreen && (wx < -unitPad || wx > MAPW + unitPad || wy < -unitPad || wy > MAPH + unitPad)) continue;", planet)
 
+    def test_wave10_responsive_fit_and_victory_tracker_fast_paths(self):
+        out = node(
+            "let lean = true, nowMs = 10000, styleReads = 0, fontWrites = 0, entryQueries = 0, propReads = 0;\n"
+            "const leanEffects = () => lean;\n"
+            "const performance = { now: () => nowMs };\n"
+            "const getComputedStyle = () => { styleReads++; return {paddingLeft: '4px', paddingRight: '4px'}; };\n"
+            "const responsiveTextRange = { selectNodeContents(){}, getBoundingClientRect: () => ({width: 30}) };\n"
+            "const responsiveTypeFits = new WeakMap(), responsiveTypeRoots = new Set(), responsiveTypeWholeRoots = new Set();\n"
+            "const responsiveTypeWholeAt = new WeakMap(), responsiveTypeSettling = new Set();\n"
+            "let responsiveTypeFrame = 0, responsiveTypeSettleTimer = 0;\n"
+            "const RESPONSIVE_TYPE_WHOLE_EVERY_MS = 4000, RESPONSIVE_TYPE_SETTLE_MS = 4000;\n"
+            "const setTimeout = () => 1, clearTimeout = () => {}, settleResponsiveType = () => {};\n"
+            "const parent = { clientWidth: 100, clientHeight: 20 };\n"
+            "const makeCell = () => {\n"
+            "  let fs = '12px';\n"
+            "  return { isConnected: true, textContent: '123', className: 'c', dataset: {}, parentElement: parent,\n"
+            "    clientWidth: 80, clientHeight: 16, scrollWidth: 40, scrollHeight: 16,\n"
+            "    style: { get fontSize() { return fs; }, set fontSize(v) { fontWrites++; fs = v; } } };\n"
+            "};\n"
+            "const cells = Array.from({length: 5}, makeCell);\n"
+            "const rule = { min: 8, max: 12, parentWidth: true };\n"
+            "const targets = new Map(cells.map(c => [c, rule]));\n"
+            "const responsiveTextTargets = () => targets;\n"
+            "const responsiveFitBox = () => '80,16,40,16,100,20';\n"
+            "const responsiveFitHolds = (el, r) => responsiveTypeFits.has(el);\n"
+            "const responsiveFitWithColumns = s => s;\n"
+            + function("app.js", "responsiveFit") + "\n}\n"
+            + function("app.js", "fitResponsiveType") + "\n}\n"
+            "responsiveFit(cells, targets);\n"
+            "const fitStats = {styleReads, fontWrites};\n"
+            "const root = { isConnected: true };\n"
+            "responsiveTypeWholeAt.set(root, nowMs);\n"
+            "nowMs += 6000; styleReads = 0;\n"
+            "responsiveTypeRoots.add(root); fitResponsiveType();\n"
+            "const leanSkippedAt6s = styleReads === 0;\n"
+            "nowMs += 7000; responsiveTypeRoots.add(root); fitResponsiveType();\n"
+            "const leanRefitAt13s = styleReads === 1;\n"
+            "lean = false; styleReads = 0; nowMs += 5000;\n"
+            "responsiveTypeRoots.add(root); fitResponsiveType();\n"
+            "const fullRefitAt5s = styleReads === 1;\n"
+            "const DEDICATED_DISPLAY = false, DEDICATED_VICTORY_LEADERS = 2, DEFAULT_VICTORY_LEADERS = 3, VICTORY_TYPE_FLOOR = 8;\n"
+            "let victoryTrackerRows = null, victoryTypeGuard = {key: '', type: 0};\n"
+            "const victoryBandMetrics = () => ({line: 12, meter: 4, rowGap: 2, head: 14, headGap: 2, dot: 6, dotGap: 3});\n"
+            "const victoryBandHeight = () => 40;\n"
+            "const chooseVictoryLayout = () => ({columns: 1, rows: 2, type: 11});\n"
+            "const victoryRailBox = () => ({width: 220, height: 300});\n"
+            "const makeEntry = (name, focus) => ({ hidden: false, dataset: focus ? {victoryFocus: 'true'} : {},\n"
+            "  querySelector: () => ({ textContent: name, scrollWidth: 50, clientWidth: 100 }) });\n"
+            "const makeTrack = () => {\n"
+            "  const list = [makeEntry('Rome', false), makeEntry('Greece', false), makeEntry('Egypt', true)];\n"
+            "  return { querySelectorAll(s) { if (s === '.victory-entry') entryQueries++; return list; } };\n"
+            "};\n"
+            "const tracks = [makeTrack(), makeTrack()];\n"
+            "const vStyle = {};\n"
+            "const vHud = { dataset: {}, style: { getPropertyValue(k) { propReads++; return vStyle[k] || ''; }, setProperty(k, v) { vStyle[k] = v; } },\n"
+            "  querySelector: s => s === '.hud-rail' ? {} : null,\n"
+            "  querySelectorAll: s => s === '.victory-track' ? tracks : [] };\n"
+            + function("app.js", "applyVictoryType") + "\n}\n"
+            + function("app.js", "fitVictoryTracker") + "\n}\n"
+            + function("app.js", "syncVictoryLeaderCapacity") + "\n}\n"
+            "syncVictoryLeaderCapacity(vHud);\n"
+            "const queries1 = entryQueries, props1 = propReads;\n"
+            "syncVictoryLeaderCapacity(vHud);\n"
+            "const queries2 = entryQueries - queries1, props2 = propReads - props1;\n"
+            "console.log(JSON.stringify({fitStats, leanSkippedAt6s, leanRefitAt13s, fullRefitAt5s, queries1, queries2, props1, props2}));\n"
+        )
+        # 5 siblings share 1 parent -> 1 getComputedStyle call; all already at 12px -> 0 fontSize writes!
+        self.assertEqual(out["fitStats"], {"styleReads": 1, "fontWrites": 0})
+        self.assertTrue(out["leanSkippedAt6s"])
+        self.assertTrue(out["leanRefitAt13s"])
+        self.assertTrue(out["fullRefitAt5s"])
+        # 2 tracks -> exactly 2 .victory-entry queries per sync (not 6!), and memoized applyVictoryType does 1 column check on steady sync.
+        self.assertEqual(out["queries1"], 2)
+        self.assertEqual(out["queries2"], 2)
+        self.assertLessEqual(out["props2"], 1)
+
+    def test_wave11_webgl_shader_gating_aniso_cap_and_instance_subdata(self):
+        app_src = (ASSETS / "app.js").read_text(encoding="utf-8")
+        fs = app_src[app_src.index("const PLANET_GPU_MAP_GROUND_FS ="):app_src.index("const PLANET_GPU_MAP_OCEAN_VS =")]
+        self.assertIn("if (uInk > .5)", fs)
+        self.assertIn("dFdx(markUv)", fs)
+        self.assertIn("if (vMarkSlot.z > .5)", fs)
+        self.assertIn("textureGrad(uMarks, markUv, markDx, markDy)", fs)
+        out = node(
+            "let lean = true; const leanEffects = () => lean;\n"
+            "let anisoSet = [];\n"
+            "const glTex = { TEXTURE_MIN_FILTER: 1, LINEAR_MIPMAP_LINEAR: 2, TEXTURE_MAG_FILTER: 3, LINEAR: 4,\n"
+            "  TEXTURE_WRAP_S: 5, TEXTURE_WRAP_T: 6, CLAMP_TO_EDGE: 7,\n"
+            "  createTexture: () => ({}), bindTexture(){}, texParameteri(){},\n"
+            "  getExtension: () => ({TEXTURE_MAX_ANISOTROPY_EXT: 99, MAX_TEXTURE_MAX_ANISOTROPY_EXT: 100}),\n"
+            "  getParameter: () => 16,\n"
+            "  texParameterf: (t, p, v) => { anisoSet.push(v); } };\n"
+            + function("app.js", "planetGpuMapTexture") + "\n}\n"
+            "planetGpuMapTexture(glTex, 0); lean = false; planetGpuMapTexture(glTex, 0);\n"
+            "const PLANET_STRATEGIC_DETAIL_SCALE = 0.3;\n"
+            "const PLANET_GPU_RGB_HEX = new Map();\n"
+            "const tileGroundColor = t => t.c, rgbOf = h => h === '#112233' ? [17,34,51] : [68,85,102];\n"
+            "let bufData = 0, bufSub = 0;\n"
+            "const glBuf = { ARRAY_BUFFER: 1, DYNAMIC_DRAW: 2, bindBuffer(){},\n"
+            "  bufferData() { bufData++; }, bufferSubData() { bufSub++; } };\n"
+            "let state = {turn: 1}, TMAP = new Map([['0,0', {c: '#112233'}], ['1,0', {c: '#112233'}]]);\n"
+            "const map = { cells: [{}, {}], cellKeys: ['0,0', '1,0'], dynamicBuffer: {}, marks_: null, instances: null };\n"
+            "const frame = { scale: 1, visible: new Set(['0,0', '1,0']), spectator: true };\n"
+            + function("app.js", "planetGpuMapInstances") + "\n}\n"
+            "planetGpuMapInstances(glBuf, map, frame);\n"
+            "const after1 = {bufData, bufSub};\n"
+            "state = {turn: 2}; TMAP = new Map([['0,0', {c: '#112233'}], ['1,0', {c: '#112233'}]]);\n"
+            "planetGpuMapInstances(glBuf, map, frame);\n"
+            "const after2Unchanged = {bufData, bufSub};\n"
+            "state = {turn: 3}; TMAP = new Map([['0,0', {c: '#445566'}], ['1,0', {c: '#112233'}]]);\n"
+            "planetGpuMapInstances(glBuf, map, frame);\n"
+            "const after3Changed = {bufData, bufSub};\n"
+            "console.log(JSON.stringify({anisoSet, after1, after2Unchanged, after3Changed}));\n"
+        )
+        self.assertEqual(out["anisoSet"], [2, 8])
+        self.assertEqual(out["after1"], {"bufData": 1, "bufSub": 0})
+        self.assertEqual(out["after2Unchanged"], {"bufData": 1, "bufSub": 0})
+        self.assertEqual(out["after3Changed"], {"bufData": 1, "bufSub": 1})
+
+    def test_wave11_minimap_bg_cache_batched_stars_and_palette_memo(self):
+        palette_src = (ASSETS / "app_palette.js").read_text(encoding="utf-8")
+        pal_block = palette_src[palette_src.index("function shade("):palette_src.index("function clothMat(")]
+        out = node(
+            pal_block + "\n"
+            "const r1 = rgbOf('#5e9440'), r2 = rgbOf('#5e9440');\n"
+            "const palOk = r1 === r2 && r1[0] === 0x5e && shade('#5e9440', 0.5) === shade('#5e9440', 0.5)\n"
+            "  && tone('#5e9440', 1.2) === tone('#5e9440', 1.2) && litBase('#101010') === litBase('#101010');\n"
+            "let hashCalls = 0, starFills = 0, starRects = 0;\n"
+            "const SKY_BUBBLE_LY = 1, LIGHT_YEAR = 1, MAPW = 800, MAPH = 600;\n"
+            "const knowsNeighbourhood = () => false, skyFade = () => 0;\n"
+            "const hash2 = (a, b) => { hashCalls++; return ((a * 37 + b * 17) % 97) / 97; };\n"
+            "const cx = { fillStyle: '', globalAlpha: 1, save(){}, restore(){}, beginPath(){},\n"
+            "  rect(){ starRects++; }, fill(){ starFills++; } };\n"
+            "let SKY_STAR_BUCKETS = null;\n"
+            + function("app.js", "drawSkyStars") + "\n}\n"
+            "drawSkyStars(1, 100);\n"
+            "const star1 = {hashCalls, starFills, starRects};\n"
+            "drawSkyStars(1, 100);\n"
+            "const star2 = {hashCalls, starFills, starRects};\n"
+            "const PARCH = '#d8c184', TERRITORY_TINT_SCALE = 1, AZIMUTHAL_MINI_SQUARE_HALF = 1.9, AZIMUTHAL_MINI_FILL_CHUNK = 48;\n"
+            "const MAP_CIV_HIERARCHY = {minimapCityState: 0.35, minimapMajor: 0.45, cityStateMarker: 0.8};\n"
+            "const key = p => p.join(','), tileGroundColor = t => t.c, cityBannerColor = () => '#ff0000', ownerIsCityState = () => false;\n"
+            "const leanEffects = () => true;\n"
+            + function("app.js", "planetMiniCellColor") + "\n}\n"
+            "const reuse = [0, 0, 0];\n"
+            "const cOut = planetMiniCellColor({pos:[0,0], c:'#5e9440', owner:0}, new Set(['0,0']), true, reuse);\n"
+            "const colorInPlace = cOut === reuse && Math.round(cOut[0]) > 100;\n"
+            "let bgFills = 0, mainDraws = 0, DPR = 1, basisX = 1;\n"
+            "const makeMiniCtx = (isBg) => ({ fillStyle:'', strokeStyle:'', lineWidth:1, lineJoin:'', globalAlpha:1,\n"
+            "  setTransform(){}, fillRect(){}, save(){}, restore(){}, beginPath(){}, clip(){}, rect(){}, arc(){}, closePath(){},\n"
+            "  fill(){ if (isBg) bgFills++; }, stroke(){}, drawImage(){ mainDraws++; } });\n"
+            "let mx2 = makeMiniCtx(false);\n"
+            "const document = { createElement: () => ({ width:0, height:0, getContext: () => makeMiniCtx(true) }) };\n"
+            "const planetReady = () => true, planetMap = () => true, syncMiniCanvas = () => ({width:200, height:200});\n"
+            "const planetMiniProjection = (w, h) => ({kind:'azimuthal', width:w, height:h, half:100, centerX:100, centerY:100,\n"
+            "  basis:{out:[basisX,0,0], right:[0,1,0], up:[0,0,1]}});\n"
+            "const tileSight = () => ({turnVisible: new Set(['0,0'])});\n"
+            "const entry = {key:'0,0', cell:{center:[1,0,0]}, tile:null, color:null};\n"
+            "const idx = {entries:[entry], coloured:null};\n"
+            "const planetMiniCellIndex = () => idx, planetMiniClipPath = () => {}, planetMiniOutlinePath = () => {};\n"
+            "const planetMiniCornerScreen = () => ({}), planetMiniCellShows = () => true, planetMiniCellPath = () => {};\n"
+            "const dot3 = () => 1, drawPlanetMiniNaturalWonderPerimeters = () => {}, drawPlanetMiniViewportFootprint = () => {};\n"
+            "const PLANET = {cells: new Map()}, anim = {blasts: []};\n"
+            "let state = {view_player: null, cities: []}, TMAP = new Map([['0,0', {pos:[0,0], c:'#5e9440', owner:null}]]);\n"
+            "let PLANET_MINI_BG = null;\n"
+            + function("app.js", "drawPlanetMini") + "\n}\n"
+            "drawPlanetMini();\n"
+            "const mini1 = {bgFills, mainDraws};\n"
+            "state = {view_player: null, cities: []}; TMAP = new Map([['0,0', {pos:[0,0], c:'#5e9440', owner:null}]]);\n"
+            "drawPlanetMini();\n"
+            "const mini2Cached = {bgFills, mainDraws};\n"
+            "basisX = 0.8; drawPlanetMini();\n"
+            "const mini3Rotated = {bgFills, mainDraws};\n"
+            "state = {view_player: null, cities: []}; TMAP = new Map([['0,0', {pos:[0,0], c:'#12305c', owner:0}]]);\n"
+            "drawPlanetMini();\n"
+            "const mini4Recolored = {bgFills, mainDraws};\n"
+            "console.log(JSON.stringify({palOk, star1, star2, colorInPlace, mini1, mini2Cached, mini3Rotated, mini4Recolored}));\n"
+        )
+        self.assertTrue(out["palOk"])
+        self.assertTrue(out["colorInPlace"])
+        self.assertEqual(out["star1"], {"hashCalls": 520, "starFills": 4, "starRects": 130})
+        self.assertEqual(out["star2"], {"hashCalls": 520, "starFills": 8, "starRects": 260})
+        self.assertEqual(out["mini1"], {"bgFills": 1, "mainDraws": 1})
+        self.assertEqual(out["mini2Cached"], {"bgFills": 1, "mainDraws": 2})
+        self.assertEqual(out["mini3Rotated"], {"bgFills": 2, "mainDraws": 3})
+        self.assertEqual(out["mini4Recolored"], {"bgFills": 3, "mainDraws": 4})
+
 
 if __name__ == "__main__":
     unittest.main()
