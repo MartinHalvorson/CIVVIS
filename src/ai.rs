@@ -7944,7 +7944,7 @@ impl BasicAi {
         let home_index = g.map.tiles.index_of(home)?;
         struct LandmassBoardCache {
             rules: std::sync::Arc<crate::rules::Rules>,
-            grid: crate::world::TileGrid,
+            grid: crate::world::TileGridWeak,
             width: i32,
             height: i32,
             topology: crate::world::Topology,
@@ -7974,7 +7974,7 @@ impl BasicAi {
             let has_sphere = g.map.sphere().is_some();
             if let Some(cache) = scratch.cache.as_ref() {
                 if std::sync::Arc::ptr_eq(&cache.rules, &g.rules)
-                    && cache.grid.shares_tiles_with(&g.map.tiles)
+                    && cache.grid.matches(&g.map.tiles)
                     && cache.width == g.map.width
                     && cache.height == g.map.height
                     && cache.topology == g.map.topology
@@ -8029,7 +8029,7 @@ impl BasicAi {
             }
             let board_matches = cache.as_ref().is_some_and(|c| {
                 std::sync::Arc::ptr_eq(&c.rules, &g.rules)
-                    && c.grid.shares_tiles_with(&g.map.tiles)
+                    && c.grid.matches(&g.map.tiles)
                     && c.width == g.map.width
                     && c.height == g.map.height
                     && c.topology == g.map.topology
@@ -8038,7 +8038,7 @@ impl BasicAi {
             if !board_matches {
                 *cache = Some(LandmassBoardCache {
                     rules: std::sync::Arc::clone(&g.rules),
-                    grid: g.map.tiles.clone(),
+                    grid: g.map.tiles.weak_token(),
                     width: g.map.width,
                     height: g.map.height,
                     topology: g.map.topology,
