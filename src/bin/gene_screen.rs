@@ -1918,6 +1918,21 @@ struct Row {
     city_two_turn: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     city_three_turn: Option<u32>,
+    /// This seat's road to the Statue of Liberty, as game turns: Civil
+    /// Engineering learned, its first Harbor, the first turn one of its cities
+    /// held Production in the Statue, and the turn it held the finished
+    /// Statue. `None` where it never got there. Live (2026-12-07/08, Deity
+    /// Small) our seat started the Statue the turn it was offered (126-166)
+    /// and finished it 19-28 turns later; on the Deity proxy every loss with
+    /// `diplomat-budgets-the-congress` on ended at 17-19 points without it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    statue_civic_turn: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    statue_harbor_turn: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    statue_started_turn: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    statue_built_turn: Option<u32>,
     /// Techs at RAW game turn `LIVE_PACE_GAME_TURN`, the mark the live ladder
     /// reads. Only `civ6_trajectory_fidelity.py` consumes it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -3243,6 +3258,65 @@ fn field_seat(target: VictoryTarget, lane_genes: &[String]) -> AdvancedAi {
 /// city. `counts` are the seats' cities at the START of game turn `turn`, as
 /// `run_game_observed` reads them, so a count first reached now was reached
 /// during the turn before. Each turn is kept once, the first time.
+/// The most Production one of `seat`'s cities holds in a Statue of Liberty,
+/// paused or building.
+fn statue_progress(game: &Game, seat: usize) -> f64 {
+    game.player_city_ids(seat)
+        .into_iter()
+        .filter_map(|cid| game.cities.get(&cid))
+        .map(|city| {
+            let saved: f64 = city
+                .production_progress
+                .iter()
+                .filter(|(key, _)| key.starts_with("wonder:statue_of_liberty:"))
+                .map(|(_, progress)| *progress)
+                .sum();
+            let building = city.queue.first().is_some_and(|item| {
+                matches!(item, civvis::game::Item::Wonder { wonder, .. } if wonder.as_str() == "statue_of_liberty")
+            });
+            saved + if building { city.production } else { 0.0 }
+        })
+        .fold(0.0, f64::max)
+}
+
+/// Record, per seat, the first turn of each step on its road to the Statue of
+/// Liberty: Civil Engineering, a Harbor, Production in the Statue, and the
+/// finished Statue (see `Row::statue_civic_turn`). Each turn is kept once.
+fn note_statue_marks(marks: &mut [[Option<u32>; 4]], game: &Game, seats: &[usize]) {
+    for &seat in seats {
+        let Some(mark) = marks.get_mut(seat) else {
+            continue;
+        };
+        if mark.iter().all(Option::is_some) {
+            continue;
+        }
+        let cities: Vec<_> = game
+            .player_city_ids(seat)
+            .into_iter()
+            .filter_map(|cid| game.cities.get(&cid))
+            .collect();
+        let reached = [
+            game.players[seat]
+                .civics
+                .contains(&civvis::name!("civil_engineering")),
+            cities
+                .iter()
+                .any(|city| game.city_has_district_family(city, civvis::name!("harbor"))),
+            statue_progress(game, seat) > 0.0,
+            cities.iter().any(|city| {
+                city.wonders
+                    .keys()
+                    .any(|wonder| wonder.as_str() == "statue_of_liberty")
+            }),
+        ];
+        for (slot, now) in mark.iter_mut().zip(reached) {
+            if slot.is_none() && now {
+                *slot = Some(game.turn);
+            }
+        }
+    }
+}
+
 fn note_city_milestones(
     milestones: &mut [[Option<u32>; 2]],
     counts: impl Iterator<Item = usize>,
@@ -3517,6 +3591,8 @@ fn play_game_with_target(
     // The turns each seat founded its second and third city. See
     // `note_city_milestones`.
     let mut city_milestones: Vec<[Option<u32>; 2]> = vec![[None; 2]; world.players.len()];
+    // Each measured seat's road to the Statue. See `note_statue_marks`.
+    let mut statue_marks: Vec<[Option<u32>; 4]> = vec![[None; 4]; world.players.len()];
     let mut trajectories = vec![Vec::new(); world.players.len()];
     let mut traces: Vec<Vec<TraceSample>> = vec![Vec::new(); world.players.len()];
     // ⭐ The edge ledger's marks (`edge_ledger::MARKS`), on this game's clock.
@@ -3640,6 +3716,7 @@ fn play_game_with_target(
             g.players.iter().map(|p| g.player_city_ids(p.id).len()),
             g.turn,
         );
+        note_statue_marks(&mut statue_marks, g, &measured);
     };
     let mut rival_war_turns: Vec<Vec<u32>> = vec![Vec::new(); world.players.len()];
     // ⭐ `--rival-host-tactics` / `--chair-tactics-census`: the chairs play
@@ -3787,6 +3864,12 @@ fn play_game_with_target(
             // with an unfinished one.
             row.cities_at_game_turn_60 = cities_at_live_band.as_ref().map(|counts| counts[seat]);
             [row.city_two_turn, row.city_three_turn] = city_milestones[seat];
+            [
+                row.statue_civic_turn,
+                row.statue_harbor_turn,
+                row.statue_started_turn,
+                row.statue_built_turn,
+            ] = statue_marks[seat];
             row.techs_at_game_turn_150 = techs_at_live_pace.as_ref().map(|counts| counts[seat]);
             row.districts = Some(
                 world
@@ -3981,23 +4064,7 @@ fn row_for_seat(
                 }
                 .to_string()
             }),
-        statue_progress: game
-            .player_city_ids(seat)
-            .into_iter()
-            .filter_map(|cid| game.cities.get(&cid))
-            .map(|city| {
-                let saved: f64 = city
-                    .production_progress
-                    .iter()
-                    .filter(|(key, _)| key.starts_with("wonder:statue_of_liberty:"))
-                    .map(|(_, progress)| *progress)
-                    .sum();
-                let building = city.queue.first().is_some_and(|item| {
-                    matches!(item, civvis::game::Item::Wonder { wonder, .. } if wonder.as_str() == "statue_of_liberty")
-                });
-                saved + if building { city.production } else { 0.0 }
-            })
-            .fold(0.0, f64::max),
+        statue_progress: statue_progress(game, seat),
         faith: game.players[seat].faith,
         inquisition: game.players[seat]
             .counters
@@ -4078,6 +4145,10 @@ fn row_for_seat(
         cities_at_game_turn_60: None,
         city_two_turn: None,
         city_three_turn: None,
+        statue_civic_turn: None,
+        statue_harbor_turn: None,
+        statue_started_turn: None,
+        statue_built_turn: None,
         techs_at_game_turn_150: None,
         districts: None,
         specialty_districts: None,
@@ -10103,6 +10174,10 @@ mod tests {
             cities_at_game_turn_60: None,
             city_two_turn: None,
             city_three_turn: None,
+            statue_civic_turn: None,
+            statue_harbor_turn: None,
+            statue_started_turn: None,
+            statue_built_turn: None,
             techs_at_game_turn_150: None,
             districts: None,
             specialty_districts: None,
