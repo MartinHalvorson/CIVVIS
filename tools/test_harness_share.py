@@ -30,6 +30,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
@@ -142,6 +143,19 @@ class TheTree(unittest.TestCase):
         self.assertFalse([path for path in self.files
                           if path.relative_to(ROOT).parts[:2] == ("src", "bin")])
         self.assertIn(ROOT / "src" / "lib.rs", self.files)
+
+    def test_the_files_are_counted_in_one_order_whatever_order_the_disk_gives(self):
+        # Two jobs on two runners number the tests separately, and a test is
+        # in one share only if they number them alike.
+        found = share.library_sources(ROOT)
+        self.assertEqual(found, sorted(found))
+        listing = Path.rglob
+
+        def backwards(self, pattern):
+            return reversed(sorted(listing(self, pattern)))
+
+        with mock.patch.object(Path, "rglob", backwards):
+            self.assertEqual(share.library_sources(ROOT), found)
 
     def test_every_test_of_the_library_stands_alone_on_its_line(self):
         # The split counts lines that are `#[test]` and nothing more. A test
@@ -365,6 +379,7 @@ class ARun(unittest.TestCase):
 
     def test_what_is_not_a_share_or_not_a_command_is_refused(self):
         for arguments in (("3/2", "--", str(self.stand_in)), ("1/2", str(self.stand_in)),
+                          ("1/2", "-x", str(self.stand_in), "test"),
                           ("1/2", "--"), ("1/2",), ()):
             done = self.tool(*arguments)
             self.assertEqual(done.returncode, 2, arguments)
@@ -475,7 +490,18 @@ class TheGate(unittest.TestCase):
             self.assertIn(f"--rust-lane {name} ", gate)
             text = self.jobs[name]
             self.assertIn("    needs: scope\n", text)
-            self.assertIn("needs.scope.outputs.rust_gate == 'true'", text)
+            # When the job runs is what the other compile jobs say, to the
+            # letter, and when it runs its share is built: no step of it
+            # that the verdict rests on has a condition of its own.
+            self.assertIn(
+                "    if: ${{ !cancelled() && (github.event_name != 'pull_request' "
+                "|| needs.scope.outputs.rust_gate == 'true') }}\n", text)
+            self.assertEqual(text.count("    if: ${{"), 1)
+            (step,) = [step for step in text.split("\n      - ")
+                       if "python3 tools/harness_share.py " in step]
+            self.assertNotIn("if:", step)
+            self.assertNotIn("continue-on-error", text)
+            self.assertNotIn("|| true", text)
 
     def test_each_measures_its_build_and_samples_its_tests_one_to_a_process(self):
         for name in self.shares:
