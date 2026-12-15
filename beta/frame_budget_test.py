@@ -1598,6 +1598,82 @@ class GlobeOverlayFastPaths(unittest.TestCase):
         self.assertIn("if (cullScreen && (hit.center.x < -200 || hit.center.x > MAPW + 200 ||", planet)
         self.assertIn("if (cullScreen && (wx < -unitPad || wx > MAPW + unitPad || wy < -unitPad || wy > MAPH + unitPad)) continue;", planet)
 
+    def test_wave10_responsive_fit_and_victory_tracker_fast_paths(self):
+        out = node(
+            "let lean = true, nowMs = 10000, styleReads = 0, fontWrites = 0, entryQueries = 0, propReads = 0;\n"
+            "const leanEffects = () => lean;\n"
+            "const performance = { now: () => nowMs };\n"
+            "const getComputedStyle = () => { styleReads++; return {paddingLeft: '4px', paddingRight: '4px'}; };\n"
+            "const responsiveTextRange = { selectNodeContents(){}, getBoundingClientRect: () => ({width: 30}) };\n"
+            "const responsiveTypeFits = new WeakMap(), responsiveTypeRoots = new Set(), responsiveTypeWholeRoots = new Set();\n"
+            "const responsiveTypeWholeAt = new WeakMap(), responsiveTypeSettling = new Set();\n"
+            "let responsiveTypeFrame = 0, responsiveTypeSettleTimer = 0;\n"
+            "const RESPONSIVE_TYPE_WHOLE_EVERY_MS = 4000, RESPONSIVE_TYPE_SETTLE_MS = 4000;\n"
+            "const setTimeout = () => 1, clearTimeout = () => {}, settleResponsiveType = () => {};\n"
+            "const parent = { clientWidth: 100, clientHeight: 20 };\n"
+            "const makeCell = () => {\n"
+            "  let fs = '12px';\n"
+            "  return { isConnected: true, textContent: '123', className: 'c', dataset: {}, parentElement: parent,\n"
+            "    clientWidth: 80, clientHeight: 16, scrollWidth: 40, scrollHeight: 16,\n"
+            "    style: { get fontSize() { return fs; }, set fontSize(v) { fontWrites++; fs = v; } } };\n"
+            "};\n"
+            "const cells = Array.from({length: 5}, makeCell);\n"
+            "const rule = { min: 8, max: 12, parentWidth: true };\n"
+            "const targets = new Map(cells.map(c => [c, rule]));\n"
+            "const responsiveTextTargets = () => targets;\n"
+            "const responsiveFitBox = () => '80,16,40,16,100,20';\n"
+            "const responsiveFitHolds = (el, r) => responsiveTypeFits.has(el);\n"
+            "const responsiveFitWithColumns = s => s;\n"
+            + function("app.js", "responsiveFit") + "\n}\n"
+            + function("app.js", "fitResponsiveType") + "\n}\n"
+            "responsiveFit(cells, targets);\n"
+            "const fitStats = {styleReads, fontWrites};\n"
+            "const root = { isConnected: true };\n"
+            "responsiveTypeWholeAt.set(root, nowMs);\n"
+            "nowMs += 6000; styleReads = 0;\n"
+            "responsiveTypeRoots.add(root); fitResponsiveType();\n"
+            "const leanSkippedAt6s = styleReads === 0;\n"
+            "nowMs += 7000; responsiveTypeRoots.add(root); fitResponsiveType();\n"
+            "const leanRefitAt13s = styleReads === 1;\n"
+            "lean = false; styleReads = 0; nowMs += 5000;\n"
+            "responsiveTypeRoots.add(root); fitResponsiveType();\n"
+            "const fullRefitAt5s = styleReads === 1;\n"
+            "const DEDICATED_DISPLAY = false, DEDICATED_VICTORY_LEADERS = 2, DEFAULT_VICTORY_LEADERS = 3, VICTORY_TYPE_FLOOR = 8;\n"
+            "let victoryTrackerRows = null, victoryTypeGuard = {key: '', type: 0};\n"
+            "const victoryBandMetrics = () => ({line: 12, meter: 4, rowGap: 2, head: 14, headGap: 2, dot: 6, dotGap: 3});\n"
+            "const victoryBandHeight = () => 40;\n"
+            "const chooseVictoryLayout = () => ({columns: 1, rows: 2, type: 11});\n"
+            "const victoryRailBox = () => ({width: 220, height: 300});\n"
+            "const makeEntry = (name, focus) => ({ hidden: false, dataset: focus ? {victoryFocus: 'true'} : {},\n"
+            "  querySelector: () => ({ textContent: name, scrollWidth: 50, clientWidth: 100 }) });\n"
+            "const makeTrack = () => {\n"
+            "  const list = [makeEntry('Rome', false), makeEntry('Greece', false), makeEntry('Egypt', true)];\n"
+            "  return { querySelectorAll(s) { if (s === '.victory-entry') entryQueries++; return list; } };\n"
+            "};\n"
+            "const tracks = [makeTrack(), makeTrack()];\n"
+            "const vStyle = {};\n"
+            "const vHud = { dataset: {}, style: { getPropertyValue(k) { propReads++; return vStyle[k] || ''; }, setProperty(k, v) { vStyle[k] = v; } },\n"
+            "  querySelector: s => s === '.hud-rail' ? {} : null,\n"
+            "  querySelectorAll: s => s === '.victory-track' ? tracks : [] };\n"
+            + function("app.js", "applyVictoryType") + "\n}\n"
+            + function("app.js", "fitVictoryTracker") + "\n}\n"
+            + function("app.js", "syncVictoryLeaderCapacity") + "\n}\n"
+            "syncVictoryLeaderCapacity(vHud);\n"
+            "const queries1 = entryQueries, props1 = propReads;\n"
+            "syncVictoryLeaderCapacity(vHud);\n"
+            "const queries2 = entryQueries - queries1, props2 = propReads - props1;\n"
+            "console.log(JSON.stringify({fitStats, leanSkippedAt6s, leanRefitAt13s, fullRefitAt5s, queries1, queries2, props1, props2}));\n"
+        )
+        # 5 siblings share 1 parent -> 1 getComputedStyle call; all already at 12px -> 0 fontSize writes!
+        self.assertEqual(out["fitStats"], {"styleReads": 1, "fontWrites": 0})
+        self.assertTrue(out["leanSkippedAt6s"])
+        self.assertTrue(out["leanRefitAt13s"])
+        self.assertTrue(out["fullRefitAt5s"])
+        # 2 tracks -> exactly 2 .victory-entry queries per sync (not 6!), and memoized applyVictoryType does 1 column check on steady sync.
+        self.assertEqual(out["queries1"], 2)
+        self.assertEqual(out["queries2"], 2)
+        self.assertLessEqual(out["props2"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()
