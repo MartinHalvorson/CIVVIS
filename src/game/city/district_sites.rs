@@ -287,18 +287,24 @@ impl Game {
             }
         }
         if let Some(limit) = spec.max_per_empire {
-            let mut empire_family_count = 0usize;
-            for cid in self.cities.ids_for_owner(city.owner) {
-                let candidate = &self.cities[&cid];
-                empire_family_count += candidate
-                    .districts
-                    .keys()
-                    .filter(|built| self.district_is_family(*built, dname))
-                    .count()
-                    + self.city_foundation_count(candidate, Some(dname));
-                if empire_family_count >= limit {
-                    return false;
+            let under_limit = self.cities.with_ids_for_owner(city.owner, |cids| {
+                let mut empire_family_count = 0usize;
+                for cid in cids {
+                    let candidate = &self.cities[cid];
+                    empire_family_count += candidate
+                        .districts
+                        .keys()
+                        .filter(|built| self.district_is_family(*built, dname))
+                        .count()
+                        + self.city_foundation_count(candidate, Some(dname));
+                    if empire_family_count >= limit {
+                        return false;
+                    }
                 }
+                true
+            });
+            if !under_limit {
+                return false;
             }
         }
         if !spec.excludes.is_empty()
@@ -851,20 +857,22 @@ impl Game {
         }
         let accepts_new = accepts_new_city_gates
             && spec.max_per_empire.is_none_or(|limit| {
-                let mut empire_family_count = 0usize;
-                for other_cid in self.cities.ids_for_owner(city.owner) {
-                    let candidate = &self.cities[&other_cid];
-                    empire_family_count += candidate
-                        .districts
-                        .keys()
-                        .filter(|built| self.district_is_family(*built, dname))
-                        .count()
-                        + self.city_foundation_count(candidate, Some(dname));
-                    if empire_family_count >= limit {
-                        return false;
+                self.cities.with_ids_for_owner(city.owner, |cids| {
+                    let mut empire_family_count = 0usize;
+                    for other_cid in cids {
+                        let candidate = &self.cities[other_cid];
+                        empire_family_count += candidate
+                            .districts
+                            .keys()
+                            .filter(|built| self.district_is_family(*built, dname))
+                            .count()
+                            + self.city_foundation_count(candidate, Some(dname));
+                        if empire_family_count >= limit {
+                            return false;
+                        }
                     }
-                }
-                true
+                    true
+                })
             });
 
         // Districts with no adjacency bonuses, no foreign-continent gold effect,
@@ -1965,19 +1973,21 @@ impl Game {
         let mut completed = 0usize;
         let mut target_placed = 0usize;
         let target_family = self.district_family(district);
-        for cid in self.cities.ids_for_owner(pid) {
-            let city = &self.cities[&cid];
-            for &built in city.districts.keys() {
-                let family = self.district_family(built);
-                if built != names.thanh && available.contains(&family) {
-                    completed += 1;
+        self.cities.with_ids_for_owner(pid, |cids| {
+            for cid in cids {
+                let city = &self.cities[cid];
+                for &built in city.districts.keys() {
+                    let family = self.district_family(built);
+                    if built != names.thanh && available.contains(&family) {
+                        completed += 1;
+                    }
+                    if family == target_family {
+                        target_placed += 1;
+                    }
                 }
-                if family == target_family {
-                    target_placed += 1;
-                }
+                target_placed += self.city_foundation_count(city, Some(target_family));
             }
-            target_placed += self.city_foundation_count(city, Some(target_family));
-        }
+        });
         if completed < a
             || target_placed as f64 + f64::EPSILON >= completed as f64 / a as f64
             || (purchased && target_placed == 0)
