@@ -11,6 +11,38 @@
 //! `pub(in crate::game)`, the same reach; the code is otherwise unchanged.
 
 use super::*;
+use std::sync::OnceLock;
+
+#[derive(Clone, Copy)]
+struct ParkNames {
+    mountain: Name,
+    coast: Name,
+    lake: Name,
+    jungle: Name,
+    marsh: Name,
+    appeal: Name,
+    rainforest_marsh_adjacent_appeal: Name,
+    empire_appeal: Name,
+    city_appeal: Name,
+}
+
+impl ParkNames {
+    #[inline]
+    fn get() -> &'static Self {
+        static NAMES: OnceLock<ParkNames> = OnceLock::new();
+        NAMES.get_or_init(|| Self {
+            mountain: crate::name!("mountain"),
+            coast: crate::name!("coast"),
+            lake: crate::name!("lake"),
+            jungle: crate::name!("jungle"),
+            marsh: crate::name!("marsh"),
+            appeal: crate::name!("appeal"),
+            rainforest_marsh_adjacent_appeal: crate::name!("rainforest_marsh_adjacent_appeal"),
+            empire_appeal: crate::name!("empire_appeal"),
+            city_appeal: crate::name!("city_appeal"),
+        })
+    }
+}
 
 impl Game {
     /// Gathering Storm appeal of a tile from adjacent terrain, features,
@@ -43,24 +75,22 @@ impl Game {
         if !cache.is_empty() {
             return;
         }
-        let grid = &self.map.tiles;
-        let edge: Vec<i32> = grid
-            .values()
-            .map(|tile| self.add_neighbor_appeal(0, tile, None, 0))
+        let names = ParkNames::get();
+        let tiles = self.map.tiles.values().as_slice();
+        let edge: Vec<i32> = tiles
+            .iter()
+            .map(|tile| self.add_neighbor_appeal(0, tile, None, 0, 0, names))
             .collect();
-        cache.reserve(grid.len());
-        for tile in grid.values() {
-            let pos = tile.pos;
+        cache.reserve(tiles.len());
+        for (index, tile) in tiles.iter().enumerate() {
             if tile.owner_city.is_some() {
                 continue;
             }
             let mut appeal = i32::from(tile.has_river());
-            for neighbor in self.nbrs(pos) {
-                if let Some(index) = grid.index_of(neighbor) {
-                    appeal += edge[index];
-                }
+            for &ni in self.map.neighbor_indices(index).as_slice() {
+                appeal += edge[ni as usize];
             }
-            cache.insert(pos, appeal);
+            cache.insert(tile.pos, appeal);
         }
     }
 
@@ -70,32 +100,32 @@ impl Game {
         mut appeal: i32,
         adjacent: &crate::world::Tile,
         owner_city_id: Option<u32>,
+        city_gov_appeal: i32,
         biosphere: i32,
+        names: &ParkNames,
     ) -> i32 {
-        if matches!(adjacent.terrain.as_str(), "mountain" | "coast" | "lake") {
+        if adjacent.terrain == names.mountain
+            || adjacent.terrain == names.coast
+            || adjacent.terrain == names.lake
+        {
             appeal += 1;
         }
         // Features.Appeal, read rather than listed: Woods and an Oasis are
         // +1, Rainforest, Marsh and Floodplains -1, and a natural wonder is
         // +2 -- except the Cliffs of Dover and Uluru, which are +4.
-        appeal += adjacent
-            .feature
-            .as_ref()
-            .and_then(|feature| self.rules.features.get_interned(*feature))
-            .map_or(0, |spec| spec.appeal.round() as i32);
-        if adjacent.owner_city == owner_city_id
-            && adjacent.improvement.is_none()
-            && adjacent.feature.is_some()
-        {
-            if let Some(city_id) = owner_city_id {
-                if let Some(city) = self.cities.get(&city_id) {
-                    appeal +=
-                        self.governor_effect(city.owner, city.id, crate::name!("appeal")) as i32;
-                }
+        if let Some(feature) = adjacent.feature {
+            if let Some(spec) = self.rules.features.get_interned(feature) {
+                appeal += spec.appeal.round() as i32;
             }
-        }
-        if biosphere != 0 && matches!(adjacent.feature.as_deref(), Some("jungle" | "marsh")) {
-            appeal += biosphere;
+            if city_gov_appeal != 0
+                && adjacent.owner_city == owner_city_id
+                && adjacent.improvement.is_none()
+            {
+                appeal += city_gov_appeal;
+            }
+            if biosphere != 0 && (feature == names.jungle || feature == names.marsh) {
+                appeal += biosphere;
+            }
         }
 
         if adjacent.wonder.is_some() {
@@ -103,24 +133,19 @@ impl Game {
         }
         if adjacent.pillaged {
             appeal -= 1;
+        } else if let Some(improvement) = adjacent.improvement {
+            if let Some(spec) = self.rules.improvements.get_interned(improvement) {
+                if !spec.effects.is_empty() {
+                    if let Some(&v) = spec.effects.get("adjacent_appeal") {
+                        appeal += v as i32;
+                    }
+                }
+            }
         }
         if let Some(district) = adjacent.district {
-            appeal += self
-                .rules
-                .districts
-                .get_interned(district)
-                .map(|spec| spec.appeal.round() as i32)
-                .unwrap_or(0);
-        }
-
-        if !adjacent.pillaged {
-            appeal += adjacent
-                .improvement
-                .as_ref()
-                .and_then(|improvement| self.rules.improvements.get_interned(*improvement))
-                .and_then(|improvement| improvement.effects.get("adjacent_appeal"))
-                .copied()
-                .unwrap_or(0.0) as i32;
+            if let Some(spec) = self.rules.districts.get_interned(district) {
+                appeal += spec.appeal.round() as i32;
+            }
         }
         appeal
     }
@@ -130,46 +155,60 @@ impl Game {
         // below reads the six neighbours the board can see; the host's
         // reads the ones it has, fog included, plus every modifier the model
         // does not carry.
-        if let Some(appeal) = self.observed_appeal.get(&position) {
-            return *appeal;
+        if !self.observed_appeal.is_empty() {
+            if let Some(appeal) = self.observed_appeal.get(&position) {
+                return *appeal;
+            }
         }
-        let Some(tile) = self.map.get(position) else {
+        let Some(index) = self.map.tiles.index_of(position) else {
             return 0;
         };
+        let tiles = self.map.tiles.values().as_slice();
+        let tile = &tiles[index];
+        let names = ParkNames::get();
         let owner_city_id = tile.owner_city;
-        let owner = owner_city_id
-            .and_then(|city_id| self.cities.get(&city_id))
-            .map(|city| city.owner);
-        let biosphere = owner
-            .map(|pid| {
-                self.empire_wonder_effect(pid, crate::name!("rainforest_marsh_adjacent_appeal"))
-            })
-            .unwrap_or(0.0) as i32;
-        let mut appeal = i32::from(tile.has_river());
-        for neighbor in self.nbrs(position) {
-            let Some(adjacent) = self.map.get(neighbor) else {
-                continue;
+        let owner_city = owner_city_id.and_then(|city_id| self.cities.get(&city_id));
+        let (biosphere, empire_appeal, city_gov_appeal) = if let Some(city) = owner_city {
+            let owner = city.owner;
+            let (bio, emp) = if self.cities.player_has_any_wonder(owner) {
+                (
+                    self.empire_wonder_effect(owner, names.rainforest_marsh_adjacent_appeal) as i32,
+                    self.empire_wonder_effect(owner, names.empire_appeal) as i32,
+                )
+            } else {
+                (0, 0)
             };
-            appeal = self.add_neighbor_appeal(appeal, adjacent, owner_city_id, biosphere);
+            let gov = if !self.players[owner].governor_roster.is_empty() {
+                self.governor_effect(owner, city.id, names.appeal) as i32
+            } else {
+                0
+            };
+            (bio, emp, gov)
+        } else {
+            (0, 0, 0)
+        };
+        let mut appeal = i32::from(tile.has_river()) + empire_appeal;
+        for &ni in self.map.neighbor_indices(index).as_slice() {
+            appeal = self.add_neighbor_appeal(
+                appeal,
+                &tiles[ni as usize],
+                owner_city_id,
+                city_gov_appeal,
+                biosphere,
+                names,
+            );
         }
-        if let Some(owner) = owner {
-            appeal += self.empire_wonder_effect(owner, crate::name!("empire_appeal")) as i32;
-        }
-        if let Some(city) = tile
-            .owner_city
-            .and_then(|city_id| self.cities.get(&city_id))
-        {
-            appeal += city
-                .wonders
-                .keys()
-                .map(|wonder| {
-                    self.rules.wonders[wonder]
-                        .effects
-                        .get("city_appeal")
-                        .copied()
-                        .unwrap_or(0.0) as i32
-                })
-                .sum::<i32>();
+        if let Some(city) = owner_city {
+            if !city.wonders.is_empty() {
+                for wonder in city.wonders.keys() {
+                    let effects = &self.rules.wonders[wonder].effects;
+                    if !effects.is_empty() {
+                        if let Some(v) = effects.get_name(names.city_appeal) {
+                            appeal += v as i32;
+                        }
+                    }
+                }
+            }
         }
         appeal
     }
