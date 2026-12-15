@@ -659,13 +659,14 @@ tables. No simulator figure is read, and a person's duel against our agents
 alone (no Firaxis AI seat) is not in this reading; it still rates them in the
 one table's self-play columns. The mods rated are T13's AI mods (Real Strategy
 v2.3.1, RHAI v3.2.8, RHAI v5.222 Beta and AI+ of 2019-03-15). Mods without
-extra audited AI bonuses sit on the scale by their Civilization VI difficulty
-level (0–4); RHAI v5.222 Beta carries its audited AI-only bonuses in
-`elo_page.MOD_CHEAT_LEVELS` (`docs/CHEAT_SCALE.md`), placing it at 1–6 stars
-(★ at Lv 4 Prince, ★★ at Lv 5 King, ★★★ at Lv 6 Emperor, ★★★★★ at Lv 7
-Immortal, ★★★★★★ at Lv 8 Deity) so every level of RHAI v5.222 Beta stands
-under **Cheating** rather than **Non-cheating**. The difficulty mods and other
-bonus-only AI mods remain in no reading.
+AI-only cheats (Real Strategy v2.3.1 and AI+) sit on the scale by their
+Civilization VI difficulty level (0–4); RHAI v3.2.8 (+1 mod step: 1–5 stars)
+and RHAI v5.222 Beta (+2 mod steps: 2–6 stars) carry their audited AI-only
+bonuses in `elo_page.MOD_CHEAT_LEVELS` (`docs/CHEAT_SCALE.md`), so every level
+of both RHAI versions stands under **Cheating** rather than **Non-cheating**.
+Hovering over the Scale of Cheating cell on any ELO table explains the audited
+rules changes for every rated mod (`elo_page.MOD_CHEAT_NOTES`). The difficulty
+mods and other bonus-only AI mods remain in no reading.
 
 **One fit for all of them.** `elo_page.fit_tables` is the model
 `strategy_elo` fits, for any table: a player wins with probability its seats

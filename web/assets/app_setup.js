@@ -2459,6 +2459,8 @@ function planetCellCenter(cell, camera, scale, centerX, centerY, behind = -Infin
               active, groups: [...groupMap.values()]};
     }
     const minZ = onSheet ?? .025;
+    const cull = !onSheet && typeof planetGroundProjection === "function" && planetGroundProjection() >= .999999 &&
+      typeof MAPW === "number" && typeof MAPH === "number";
     if (typeof leanEffects === "function" && leanEffects() && typeof cx !== "undefined" && cx) {
       let opened = false;
       for (const group of kept.groups) {
@@ -2472,6 +2474,10 @@ function planetCellCenter(cell, camera, scale, centerX, centerY, behind = -Infin
             const center = cell && cellByKey.centerOf(cell);
             if (!center || center.z < minZ) { prev = null; drawing = false; continue; }
             if (prev) {
+              if (cull && ((prev.x < -16 && center.x < -16) || (prev.x > MAPW + 16 && center.x > MAPW + 16) ||
+                           (prev.y < -16 && center.y < -16) || (prev.y > MAPH + 16 && center.y > MAPH + 16))) {
+                drawing = false; prev = center; continue;
+              }
               if (!hasSeg) {
                 if (!opened) { cx.save(); cx.lineCap = "round"; cx.lineJoin = "round"; opened = true; }
                 cx.beginPath();
@@ -2494,14 +2500,17 @@ function planetCellCenter(cell, camera, scale, centerX, centerY, behind = -Infin
     }
     for (const trail of kept.active) {
       const alpha = unitAlpha * trail.alpha;
-      let run = [];
+      let run = [], minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
       const flush = () => {
-        if (run.length > 1) strokePlanetTailRoute(run, trail.color, trail.trim, alpha);
-        run = [];
+        if (run.length > 1 && (!cull || (maxX >= -16 && minX <= MAPW + 16 && maxY >= -16 && minY <= MAPH + 16)))
+          strokePlanetTailRoute(run, trail.color, trail.trim, alpha);
+        run = []; minX = Infinity; maxX = -Infinity; minY = Infinity; maxY = -Infinity;
       };
       for (const cell of trail.cells) {
         const center = cell && cellByKey.centerOf(cell);
         if (!center || center.z < minZ) { flush(); continue; }
+        if (center.x < minX) minX = center.x; if (center.x > maxX) maxX = center.x;
+        if (center.y < minY) minY = center.y; if (center.y > maxY) maxY = center.y;
         run.push(center);
       }
       flush();

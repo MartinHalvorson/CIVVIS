@@ -528,6 +528,7 @@
   .elo-table td.is-ident { max-width: 18em; overflow: hidden; color: var(--text); font-weight: 600; text-overflow: ellipsis; }
   .elo-table td.is-ident small { margin-left: 6px; color: var(--muted); font-size: 11.5px; font-weight: 400; }
   .elo-table td.is-cheat { color: var(--text); text-align: left; letter-spacing: 0.5px; }
+  .elo-table td.is-cheat[title] { cursor: help; }
   /* A player given no bonus says so, a little faint (operator 2026-12-13:
      "add a somewhat faint (none) to the scale of cheating col for strategies
      that don't cheat"). */
@@ -1442,6 +1443,13 @@
         const cheat = el("td", "is-cheat" + (r.cheating == null ? " is-none" : r.cheating > 0 ? "" : " is-fair"),
           r.cheating == null ? "–" : r.cheating > 0 ? stars(r.cheating) : NONE);
         if (r.cheating != null) cheat.setAttribute("aria-label", String(r.cheating));
+        cheat.title = r.kind === "mods"
+          ? "AI mods rated on Home and Tournaments:\n"
+            + "• Real Strategy v2.3.1 (0–4★): no AI-only rules changes (AI preference lists and Great Work activation only).\n"
+            + "• AI+ (2019-03-15) (0–4★): no AI-only bonuses; shared diplomacy/warmonger threshold tweaks for all players.\n"
+            + "• RHAI v3.2.8 (1–5★, +1 mod step): AI-only +1–2 Luxury Amenities, free strategics, 35% upgrade & -1/-2/-4 maintenance discounts, free Rationalism, policy/belief yields, Spaceport AA Guns/Supply Convoys & late free AA/SAM.\n"
+            + "• RHAI v5.222 Beta (2–6★, +2 mod steps): Lua unit/Settler/Builder discounts (30–97% off), up to 95% upgrade discounts, Siege Move-and-Shoot, spy boosts (+3 CS visibility), +8–42% Tourism, and Immortal/Deity Gov Plaza Settlers & IZ/CH/Harbor Builders."
+          : helped(r);
         row.append(name, cheat);
         for (const side of SIDES) cells(row, r, side, sort);
         body.append(row);

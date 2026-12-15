@@ -175,7 +175,7 @@ def elo_record(ledger: bool = True, no_diplo: bool = True, dev_first: bool = Fal
             # 54, HolyRoller closing the game out.
             "boosted": [{"id": "holy", "name": "HolyRoller", "tilt": "Religion", "cheat": 2, **rated(1900, 260, 6, 5), "levels": [[8, 6, 5]]}],
             "mods": [{"id": "real-strategy", "name": "Real Strategy v2.3.1", "level": 8, **rated(1460, 300, 8, 1)},
-                     {"id": "rhai", "name": "RHAI v3.2.8", "level": 4, **rated(1080, 240, 9, 6)},
+                     {"id": "real-strategy", "name": "Real Strategy v2.3.1", "level": 4, **rated(1080, 240, 9, 6)},
                      *([{"id": "ai-plus", "name": "AI+ (2019-03-15)", "level": 4, **rated(950, 240, 9, 4)}] if dev_first else [])],
             "people": [{"name": "dev", **rated(1950 if dev_first else 1330, 280, 4, 2), "levels": [[8, 4, 2]]}],
             "centaurs": [{"person": "dev", "turn": 54, "id": "holy", "name": "HolyRoller", "tilt": "Religion",
@@ -757,6 +757,10 @@ class Drawn(unittest.TestCase):
         self.assertEqual(said[10], "Lv 9\nScale of cheating 5: 5 steps of the bonuses Civilization VI hands its own AI, one more "
                                   "than Deity’s. The game has no such level: CIVVIS hands them to an AI. None is rated yet")
         self.assertEqual(said[11], "Mods of Civilization VI’s AI: none is rated yet")
+        self.assertEqual(drawn["cells"][11][2][:39], "AI mods rated on Home and Tournaments:\n")
+        self.assertIn("RHAI v3.2.8", drawn["cells"][11][2])
+        self.assertIn("RHAI v5.222 Beta", drawn["cells"][11][2])
+        self.assertIn("Scale of cheating 4:", drawn["cells"][1][2])
         self.assertEqual(drawn["cells"][6][4], "Civilization VI, 6P Continents Online, Diplo on: won 2 of 12 benchmark games, each against five "
                                                "of the classic Firaxis AI (Lv 8: 2 of 12), rated against the levels’ figures in this column; "
                                                "95% interval 1110–1390")
@@ -923,11 +927,10 @@ class Drawn(unittest.TestCase):
             ["is-agent", "1", "HolyRoller Religion", none, "1570 ±170", "1710 ±175", dash, dash],
             ["is-agent", "2", "MoonshotMaven Science", none, "1590 ±160", "1540 ±150", dash, dash],
             ["is-person", "3", "Dev", none, dash, "1330 ±280", dash, dash],
-            ["is-mod", "4", "RHAI v3.2.8 Lv 4 Prince", none, dash, "1080 ±240", dash, dash],
+            ["is-mod", "4", "Real Strategy v2.3.1 Lv 4 Prince", none, dash, "1080 ±240", dash, dash],
             ["is-level", "5", "Firaxis AI Lv 4 Prince", none, "1000 base", "1000 base", dash, "1000 base"],
             ["is-agent", "", "SiegeTheDay Domination", none, dash, dash, dash, "1290 ±175"],
-            ["is-agent", "", "JackOfAllTrades Balanced", none, dash, dash, dash, dash],
-            ["is-mod", "", "Real Strategy v2.3.1 Lv 4 Prince", none, dash, dash, dash, dash]])
+            ["is-agent", "", "JackOfAllTrades Balanced", none, dash, dash, dash, dash]])
         # A margin over 200 is white: the uncertain figures are the ones
         # marked (operator 2026-12-10: "we should highlight elo margins of
         # error over 200 games in white too"; 2026-12-13: "right now we
@@ -935,15 +938,17 @@ class Drawn(unittest.TestCase):
         # highlight the over"). Dev's ±280 and the mod's ±240 are;
         # MoonshotMaven's ±160 on 260 games, white until then, and the rest
         # at 200 or under stay grey.
-        self.assertEqual([[at for at, wide in enumerate(row) if wide] for row in read["wide"]], [[], [], [4], [4], [], [], [], []])
+        self.assertEqual([[at for at, wide in enumerate(row) if wide] for row in read["wide"]], [[], [], [4], [4], [], [], []])
         self.assertEqual([ink.split(" ")[0] for ink in read["inks"]], ["grey", "unsure"])
         self.assertIn("unsure rgb(255, 255, 255)", read["inks"])
         self.assertIn("CIVVIS AI strategy · Scale of Cheating 0: plays with no bonus", read["titles"][0][1])
+        self.assertIn("Scale of Cheating 0 (none)", read["titles"][3][2])
+        self.assertIn("Real Strategy v2.3.1 makes no AI-only rules changes", read["titles"][3][2])
         # No star is no bonus: the cell says "(none)", a little faint
         # (operator 2026-12-13: "add a somewhat faint (none) to the scale of
         # cheating col for strategies that don't cheat"), and says so in a
         # number to a reader who is read the page.
-        self.assertEqual(read["stars"], ["0"] * 8)
+        self.assertEqual(read["stars"], ["0"] * 7)
         # Gold, silver and bronze medals mark ranks 1, 2, 3 on the scoreboard,
         # and CIVVIS AI rows carry a light blue tint and luminous light blue name.
         medals = self.dev.evaluate("""[...document.querySelectorAll('.fair-elo tbody tr')].map(row => {
@@ -1020,22 +1025,39 @@ class Drawn(unittest.TestCase):
         # "(none)".
         self.assertEqual(both["stars"][:5], ["2", "4", "0", "0", "4"])
         self.assertEqual([row[3] for row in both["rows"]], ["★" * int(said) or none for said in both["stars"]])
-        self.assertEqual(len(both["rows"]), 8 + 4 + 1 + 4 + 5 + 4)
+        self.assertEqual(len(both["rows"]), 7 + 4 + 1 + 5 + 5 + 4)
         self.assertIn("Scale of Cheating 2: plays with 2 steps of the AI bonuses Civilization VI hands its own AI over Prince",
                       both["titles"][0][1])
-        # RHAI v5.222 Beta sits under Cheating at every level (1, 2, 3, 5, 6
-        # stars) with tooltips explaining the audited mod cheats.
-        rhai5 = [(row[2], row[3], title[1]) for row, title in zip(both["rows"], both["titles"])
+        # Both RHAI versions sit under Cheating at every level (RHAI v3.2.8:
+        # 1–5 stars; RHAI v5.222 Beta: 2–6 stars), and hovering the cheat stars
+        # cell explains every mod's audited rules changes.
+        rhai3 = [(row[2], row[3], title[2]) for row, title in zip(both["rows"], both["titles"])
+                 if row[2].startswith("RHAI v3.2.8")]
+        self.assertEqual([(name, st) for name, st, _ in rhai3], [
+            ("RHAI v3.2.8 Lv 4 Prince", "★"),
+            ("RHAI v3.2.8 Lv 5 King", "★★"),
+            ("RHAI v3.2.8 Lv 6 Emperor", "★★★"),
+            ("RHAI v3.2.8 Lv 7 Immortal", "★★★★"),
+            ("RHAI v3.2.8 Lv 8 Deity", "★★★★★"),
+        ])
+        self.assertIn("RHAI v3.2.8 AI-only rules changes", rhai3[0][2])
+        self.assertIn("free AA Guns per Spaceport", rhai3[0][2])
+        rhai5 = [(row[2], row[3], title[2]) for row, title in zip(both["rows"], both["titles"])
                  if row[2].startswith("RHAI v5.222 Beta")]
         self.assertEqual([(name, st) for name, st, _ in rhai5], [
-            ("RHAI v5.222 Beta Lv 4 Prince", "★"),
-            ("RHAI v5.222 Beta Lv 5 King", "★★"),
-            ("RHAI v5.222 Beta Lv 6 Emperor", "★★★"),
+            ("RHAI v5.222 Beta Lv 4 Prince", "★★"),
+            ("RHAI v5.222 Beta Lv 5 King", "★★★"),
+            ("RHAI v5.222 Beta Lv 6 Emperor", "★★★★"),
             ("RHAI v5.222 Beta Lv 7 Immortal", "★★★★★"),
             ("RHAI v5.222 Beta Lv 8 Deity", "★★★★★★"),
         ])
-        self.assertIn("Scale of Cheating 1: Prince (0) + 1 mod step", rhai5[0][2])
-        self.assertIn("Scale of Cheating 6: Deity (4) + 2 mod steps", rhai5[4][2])
+        self.assertIn("Prince (0) + 2 mod steps", rhai5[0][2])
+        self.assertIn("Siege Move-and-Shoot", rhai5[0][2])
+        self.assertIn("Deity (4)", rhai5[4][2])
+        self.assertIn("RHAI v5.222 Beta Immortal cheats", rhai5[4][2])
+        rs_deity = next(title[2] for row, title in zip(both["rows"], both["titles"])
+                        if row[2] == "Real Strategy v2.3.1 Lv 8 Deity")
+        self.assertIn("Real Strategy v2.3.1 adds no extra AI-only rules changes", rs_deity)
         # Non-cheating unchecked: the cheating alone, still ranked by the
         # column the page opened on (the bonused strategy first there).
         self.dev.evaluate("document.querySelector('[data-fair-check=fair]').click()")
@@ -1082,13 +1104,12 @@ class Drawn(unittest.TestCase):
             ["is-agent", "", "MoonshotMaven Science", none, dash, dash, dash, dash],
             ["is-agent", "", "SiegeTheDay Domination", none, dash, dash, dash, dash],
             ["is-person", "", "Dev", none, dash, dash, dash, dash],
-            ["is-mod", "", "Real Strategy v2.3.1 Lv 4 Prince", none, dash, dash, dash, dash],
-            ["is-mod", "", "RHAI v3.2.8 Lv 4 Prince", none, dash, dash, dash, dash]])
+            ["is-mod", "", "Real Strategy v2.3.1 Lv 4 Prince", none, dash, dash, dash, dash]])
         # The same rows as Firaxis play, in its own order.
         self.assertEqual(sorted(row[2] for row in read["rows"]), sorted(row[2] for row in firaxis["rows"]))
         # Every self-play margin is ±30 or under, on 400 tables: none is
         # over 200, so none is white.
-        self.assertEqual([[at for at, wide in enumerate(row) if wide] for row in read["wide"]], [[]] * 8)
+        self.assertEqual([[at for at, wide in enumerate(row) if wide] for row in read["wide"]], [[]] * 7)
         self.assertEqual(read["titles"][0][3], "HolyRoller · 6P Continents, every victory on, CIVVIS self-play: 1920 ±30 "
                                                "(95% interval 1890–1950); won 250 of 400 self-play tables")
         self.assertEqual(read["titles"][0][5], "HolyRoller · 6P Continents, Diplomatic and Religious victories off, CIVVIS self-play: 1837 "
@@ -1119,7 +1140,7 @@ class Drawn(unittest.TestCase):
         self.dev.evaluate("document.querySelector('[data-fair-check=cheat]').click()")
         cheating = self.dev.evaluate(self.FAIR_READ)
         self.assertEqual((cheating["title"], cheating["scale"]), ("ELO Leaderboard: Civ 6 AI", "CIVVIS self-play · non-cheating and cheating"))
-        self.assertEqual(len(cheating["rows"]), 8 + 4 + 1 + 4 + 5 + 4)
+        self.assertEqual(len(cheating["rows"]), 7 + 4 + 1 + 5 + 5 + 4)
         self.dev.evaluate("document.querySelector('[data-fair-check=cheat]').click()")
         # A column with nothing rated in the play switched to gives the
         # ranking to the one the page opens on: the duel is Firaxis play's alone.
@@ -1252,9 +1273,9 @@ class Drawn(unittest.TestCase):
         for at, when in enumerate(("as it opens", "after the presses")):
             self.assertEqual({key: tournaments[at][key] for key in same}, {key: home[at][key] for key in same}, when)
             self.assertFalse(tournaments[at]["hidden"], when)
-        self.assertEqual((home[0]["sorted"], home[0]["title"], len(home[0]["rows"])), (["continents6_no_diplo"], "ELO Leaderboard: Civ 6 no-cheat AI", 8))
+        self.assertEqual((home[0]["sorted"], home[0]["title"], len(home[0]["rows"])), (["continents6_no_diplo"], "ELO Leaderboard: Civ 6 no-cheat AI", 7))
         self.assertEqual((home[1]["sorted"], home[1]["title"], home[1]["play"], len(home[1]["rows"])),
-                         (["continents6"], "ELO Leaderboard: Civ 6 AI", ["self"], 8 + 4 + 1 + 4 + 5 + 4 + 1))
+                         (["continents6"], "ELO Leaderboard: Civ 6 AI", ["self"], 7 + 4 + 1 + 5 + 5 + 4 + 1))
         self.assertEqual((home[0]["named"], tournaments[0]["named"]), ("home-elo-title", "tour-elo-title"))
         self.assertEqual(self.dev.console, [])
 
@@ -1405,7 +1426,7 @@ class Drawn(unittest.TestCase):
                 ["is-person", "Dev", self.DASH, None, "No medal while first; gold goes to the first AI model"],
                 ["is-agent", "HolyRollerReligion", "1", "fair-elo-medal is-gold", "Gold medal"],
                 ["is-agent", "MoonshotMavenScience", "2", "fair-elo-medal is-silver", "Silver medal"],
-                ["is-mod", "RHAI v3.2.8Lv 4 Prince", "3", "fair-elo-medal is-bronze", "Bronze medal"],
+                ["is-mod", "Real Strategy v2.3.1Lv 4 Prince", "3", "fair-elo-medal is-bronze", "Bronze medal"],
                 ["is-level", "Firaxis AILv 4 Prince", "4", None, ""],
             ], page)
         # With Cheating checked on Home, Dev still leads unmedaled and the top
@@ -1428,7 +1449,7 @@ class Drawn(unittest.TestCase):
             ["is-centaur", "dev-54-holyrollerReligion", self.DASH, None, "No medal before the first AI model"],
             ["is-agent", "HolyRollerReligion", "1", "fair-elo-medal is-gold", "Gold medal"],
             ["is-agent", "MoonshotMavenScience", "2", "fair-elo-medal is-silver", "Silver medal"],
-            ["is-mod", "RHAI v3.2.8Lv 4 Prince", "3", "fair-elo-medal is-bronze", "Bronze medal"],
+            ["is-mod", "Real Strategy v2.3.1Lv 4 Prince", "3", "fair-elo-medal is-bronze", "Bronze medal"],
             ["is-level", "Firaxis AILv 4 Prince", "4", None, ""],
         ])
         self.dev.evaluate("document.querySelector('[data-fair-check=centaur]').click()")
