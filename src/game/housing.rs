@@ -20,6 +20,8 @@ struct BuildingHousingRow {
     governor: f64,
     is_wall: bool,
     any_housing: bool,
+    is_shrine_family: bool,
+    is_temple_family: bool,
 }
 
 struct HousingRuleTables {
@@ -57,12 +59,16 @@ impl HousingRuleTables {
                     .unwrap_or(0.0)
             };
             let any_housing = base != 0.0 || coastal != 0.0 || governor != 0.0;
+            let is_shrine_family = b == names.shrine || spec.replaces == Some(names.shrine);
+            let is_temple_family = b == names.temple || spec.replaces == Some(names.temple);
             buildings[b.id() as usize] = BuildingHousingRow {
                 base,
                 coastal,
                 governor,
                 is_wall: spec.outer_defense > 0,
                 any_housing,
+                is_shrine_family,
+                is_temple_family,
             };
         }
 
@@ -263,7 +269,8 @@ impl Game {
     /// The one thing [`Self::city_site_water`] reads that is not the site's
     /// own ground.
     pub(crate) fn mohenjo_daro_waters_every_city(&self, pid: usize) -> bool {
-        self.grants_city_state_unique_bonus(pid, "Mohenjo-Daro")
+        self.player_can_have_cs_bonus(pid)
+            && self.grants_city_state_unique_bonus(pid, "Mohenjo-Daro")
     }
 
     pub(crate) fn city_site_water(&self, pid: usize, pos: Pos) -> (bool, bool) {
@@ -622,11 +629,16 @@ impl Game {
             let mut active_wall_levels = 0.0;
             let count_walls = government.wall_level_housing != 0.0;
             if !city.buildings.is_empty() {
+                let mut has_active_shrine = false;
+                let mut has_active_temple = false;
+                let check_religious = !city.pressure.is_empty();
                 for b in &city.buildings {
                     let row = htables.building(*b);
                     let need_housing = row.any_housing;
                     let need_wall = count_walls && row.is_wall;
-                    if !need_housing && !need_wall {
+                    let need_shrine = check_religious && !has_active_shrine && row.is_shrine_family;
+                    let need_temple = check_religious && !has_active_temple && row.is_temple_family;
+                    if !need_housing && !need_wall && !need_shrine && !need_temple {
                         continue;
                     }
                     if (has_pillaged && city.pillaged_buildings.contains(b))
@@ -646,22 +658,22 @@ impl Game {
                     if need_wall {
                         active_wall_levels += 1.0;
                     }
+                    if need_shrine {
+                        has_active_shrine = true;
+                    }
+                    if need_temple {
+                        has_active_temple = true;
+                    }
                 }
-                if !city.pressure.is_empty() {
+                if has_active_shrine || has_active_temple {
                     if let Some(religion) = self.city_religion(city) {
-                        let shrine_housing =
-                            self.religion_belief_effect(religion, names.shrine_housing);
-                        if shrine_housing != 0.0
-                            && self.city_has_active_building_family(city, names.shrine)
-                        {
-                            s.buildings += shrine_housing;
+                        if has_active_shrine {
+                            s.buildings +=
+                                self.religion_belief_effect(religion, names.shrine_housing);
                         }
-                        let temple_housing =
-                            self.religion_belief_effect(religion, names.temple_housing);
-                        if temple_housing != 0.0
-                            && self.city_has_active_building_family(city, names.temple)
-                        {
-                            s.buildings += temple_housing;
+                        if has_active_temple {
+                            s.buildings +=
+                                self.religion_belief_effect(religion, names.temple_housing);
                         }
                     }
                 }

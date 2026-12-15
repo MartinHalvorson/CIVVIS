@@ -1227,6 +1227,39 @@ impl Game {
         } else {
             None
         };
+        // A city-local `Action::Produce` (non-wonder building, non-spy unit
+        // without strategic resource cost, project, or repair) cannot alter
+        // any other city's producible catalog; record before `do_produce`
+        // mutates the queue so we only evict that city's cached catalog.
+        let produce_invalidation = match action {
+            Action::Produce { city, item } => {
+                let spy = crate::name!("spy");
+                let old_is_spy = self.cities.get(city).is_some_and(|c| {
+                    c.queue
+                        .iter()
+                        .any(|q| matches!(q, Item::Unit { unit } if *unit == spy))
+                });
+                let item_is_global = match item {
+                    Item::District { .. } | Item::Wonder { .. } | Item::Product { .. } => true,
+                    Item::Building { building } => self
+                        .rules
+                        .buildings
+                        .get_interned(*building)
+                        .is_none_or(|spec| spec.wonder),
+                    Item::Unit { unit } | Item::Formation { unit, .. } => {
+                        *unit == spy
+                            || self
+                                .rules
+                                .units
+                                .get_interned(*unit)
+                                .is_none_or(|spec| spec.requires_resource.is_some())
+                    }
+                    Item::Project { .. } | Item::Repair { .. } => false,
+                };
+                Some((*city, old_is_spy || item_is_global))
+            }
+            _ => None,
+        };
         let r = match action {
             Action::Move { unit, to } => self.do_move(pid, *unit, *to),
             Action::MoveTo { unit, to } => self.do_move_to(pid, *unit, *to),
@@ -1419,8 +1452,19 @@ impl Game {
             // `producible_items` is intentionally retained across short
             // read-only decision helpers, rather than only one `QueryMemo`.
             // Once an action succeeds any one of its prerequisites may have
-            // changed, so the next helper must derive a fresh catalog.
-            self.query_memo.producible.borrow_mut().clear();
+            // changed, so the next helper must derive a fresh catalog — except
+            // a city-local `Action::Produce`, which only invalidates that city.
+            match produce_invalidation {
+                Some((cid, false)) => {
+                    self.query_memo
+                        .producible
+                        .borrow_mut()
+                        .retain(|&(_, entry_cid), _| entry_cid != cid);
+                }
+                _ => {
+                    self.query_memo.producible.borrow_mut().clear();
+                }
+            }
             // A planning world's EndTurn keeps only what planning reads.
             // On a seat's private copy the close is the last thing the world
             // ever does: the plan harvest reads the actions logged before it,
