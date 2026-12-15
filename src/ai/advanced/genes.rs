@@ -6636,6 +6636,14 @@ pub const GENES: &[Gene] = &[
     // in. A Conquest or Recovery seat with that bank and no Plaza founds one.
     // Opt-in; see `advanced/faith_bank_founds_the_plaza.rs`.
     Gene { tag: "faith-bank-founds-the-plaza", field: "faith_bank_founds_the_plaza", kind: Kind::OptIn, enable: AdvancedAi::enable_faith_bank_founds_the_plaza, disable: AdvancedAi::disable_faith_bank_founds_the_plaza },
+    // Version 2 of `faith-war-at-match-point`: decouples from
+    // `faith-war-before-the-flip-2` so match-point defense fires on the
+    // deployment and live genomes without waiting for a city flip, runs
+    // `plan_heretic_hunt` with pursuit on every lane, guards friendships and
+    // alliances against imminent religious victors, and recruits an emergency
+    // home condemner when undefended. Opt-in; see
+    // `advanced/faith_war_at_match_point_2.rs`.
+    Gene { tag: "faith-war-at-match-point-2", field: "faith_war_at_match_point_2", kind: Kind::OptIn, enable: AdvancedAi::enable_faith_war_at_match_point_2, disable: AdvancedAi::disable_faith_war_at_match_point_2 },
     // ---- append: g-k ------------------------------------------------
     // `heritage-tourism-takes-the-held-art`: a Culture seat housing Art and
     // Artifacts worth 8+ Tourism a turn puts Heritage Tourism first, and the
