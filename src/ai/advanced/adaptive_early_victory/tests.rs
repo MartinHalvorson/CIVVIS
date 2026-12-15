@@ -144,6 +144,52 @@ fn the_opening_window_and_minimum_clock_scale_with_speed() {
 }
 
 #[test]
+fn unassigned_capital_or_score_duel_opens_for_points() {
+    let mut g = opening(2);
+    g.victory_conditions = VictoryConditions::parse("domination,score").unwrap();
+    assert_eq!(choice(&g), Some(VictoryTarget::Score));
+    let mut ai = adaptive();
+    ai.retarget(VictoryTarget::Science);
+    ai.plan_observed_turn(&mut g, 0);
+    assert_eq!(ai.victory_target(), Some(VictoryTarget::Score));
+
+    ai.retarget(VictoryTarget::Domination);
+    ai.choose_early_victory(&g, 0);
+    assert_eq!(ai.victory_target(), Some(VictoryTarget::Domination));
+    let mut off = AdvancedAi::new();
+    off.choose_early_victory(&g, 0);
+    assert_eq!(off.victory_target(), None);
+}
+
+#[test]
+fn points_opening_needs_both_conditions_and_no_other_lane() {
+    let mut g = opening(2);
+    for enabled in [
+        "domination",
+        "score",
+        "domination,score,religious",
+        "domination,score,science",
+        "domination,score,culture",
+        "domination,score,diplomatic",
+    ] {
+        g.victory_conditions = VictoryConditions::parse(enabled).unwrap();
+        assert_eq!(choice(&g), None, "{enabled}");
+    }
+    for players in [3, 4, 6] {
+        let mut g = opening(players);
+        g.victory_conditions = VictoryConditions::parse("domination,score").unwrap();
+        assert_eq!(choice(&g), None);
+    }
+    g.victory_conditions = VictoryConditions::parse("domination,score").unwrap();
+    g.turn = 26;
+    assert_eq!(choice(&g), None);
+    g.turn = 1;
+    g.players[0].team = Some(5);
+    g.players[1].team = Some(5);
+    assert_eq!(choice(&g), None);
+}
+
+#[test]
 fn small_tables_teams_and_advanced_starts_keep_their_own_openings() {
     for players in 2..=3 {
         assert_eq!(choice(&opening(players)), None);

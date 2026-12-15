@@ -30,11 +30,10 @@ const B_REQUIRES_RIVER_CITY: u8 = 1 << 4;
 const B_REQUIRES_FRESH_WATER_CITY: u8 = 1 << 5;
 
 const BX_BUILDABLE: u8 = 1 << 0;
-const BX_HAS_UNIQUE_TO: u8 = 1 << 1;
-const BX_HAS_REQS_OR_EX: u8 = 1 << 2;
-const BX_OUTER_DEFENSE: u8 = 1 << 3;
-const BX_WONDER: u8 = 1 << 4;
-const BX_COASTAL: u8 = 1 << 5;
+const BX_HAS_REQS_OR_EX: u8 = 1 << 1;
+const BX_OUTER_DEFENSE: u8 = 1 << 2;
+const BX_WONDER: u8 = 1 << 3;
+const BX_COASTAL: u8 = 1 << 4;
 
 const U_BUILDABLE: u8 = 1 << 0;
 const U_RELIGIOUS: u8 = 1 << 1;
@@ -43,7 +42,6 @@ const U_SEA: u8 = 1 << 3;
 const U_AIR: u8 = 1 << 4;
 const U_MILITARY: u8 = 1 << 5;
 const U_CAN_FORMATIONS: u8 = 1 << 6;
-const U_HAS_UNIQUE_TO: u8 = 1 << 7;
 
 const P_IS_REPAIR: u8 = 1 << 0;
 const P_REPEATABLE: u8 = 1 << 1;
@@ -125,6 +123,7 @@ struct UnitFastMeta {
     upgrade_to_buildable: bool,
     upgrade_to_tech_bit: u8,
     upgrade_to_civic_bit: u8,
+    unique_to: Option<Name>,
     requires_building: Option<Name>,
     requires_district_fam: Option<Name>,
     upgrade_to: Option<Name>,
@@ -140,6 +139,7 @@ struct ProducibleBuildingMeta {
     civic_bit: u8,
     flags: u8,
     extra_flags: u8,
+    unique_to: Option<Name>,
 }
 
 #[derive(Clone, Copy)]
@@ -170,10 +170,12 @@ struct BuildableDistrictMeta {
     tech_bit: u8,
     civic_bit: u8,
     specialty: bool,
-    has_unique_to: bool,
+    unique_to: Option<Name>,
     max_per_city: Option<u8>,
     has_excludes: bool,
 }
+
+type ReplacingBuildingEntry = (Name, Option<Name>, Option<&'static str>);
 
 struct ProductionRuleTables {
     rules: Weak<crate::rules::Rules>,
@@ -181,6 +183,8 @@ struct ProductionRuleTables {
     buildable_unit_meta: Box<[UnitFastMeta]>,
     /// Per-unit fast metadata indexed by unit `Name::id()`.
     unit_by_id: Vec<Option<UnitFastMeta>>,
+    /// Compact list of `(base, cand, unique_to_civ)` for unique unit replacements.
+    unit_repl_entries: Box<[(Name, Name, Name)]>,
     /// Pre-filtered non-purchase-only buildings with bit-indexed metadata in exact `rules.buildings` order.
     producible_building_meta: Box<[ProducibleBuildingMeta]>,
     /// Precomputed `(tech_bit, civic_bit)` indexed by building `Name::id()`.
@@ -195,8 +199,8 @@ struct ProductionRuleTables {
     project_req_buildings: Box<[Name]>,
     /// For each base building `id`, the unique/society buildings with `replaces == Some(id)`.
     building_replaced_by: Vec<Box<[Name]>>,
-    /// Compact list of `(candidate_name, base_name)` for buildings with `replaces.is_some()`.
-    replacing_buildings: Box<[(Name, Name)]>,
+    /// Compact list of `(base_name, unique_to_civ, required_society)` for buildings with `replaces.is_some()`.
+    replacing_buildings: Box<[ReplacingBuildingEntry]>,
     /// Precomputed `spec.replaces` indexed by building `Name::id()`.
     building_replaces: Vec<Option<Name>>,
     /// Precomputed `B_*` effect flags indexed by building `Name::id()`.
@@ -205,8 +209,8 @@ struct ProductionRuleTables {
     building_district_family: Vec<Name>,
     /// For each base district `id`, the unique districts with `replaces == Some(id)`.
     district_replaced_by: Vec<Box<[Name]>>,
-    /// Compact list of `(candidate_name, base_name)` for districts with `replaces.is_some()`.
-    replacing_districts: Box<[(Name, Name)]>,
+    /// Compact list of `(base_name, unique_to_civ)` for districts with `replaces.is_some()`.
+    replacing_districts: Box<[(Name, Option<Name>)]>,
     /// Precomputed district family indexed by district `Name::id()`.
     district_family: Vec<Option<Name>>,
     /// Precomputed `spec.specialty` indexed by district `Name::id()`.
@@ -268,9 +272,6 @@ impl ProductionRuleTables {
             if spec.can_formations {
                 flags |= U_CAN_FORMATIONS;
             }
-            if spec.unique_to.is_some() {
-                flags |= U_HAS_UNIQUE_TO;
-            }
             let has_replacement =
                 uname == names.tagma || rules.unit_replacements.get_interned(uname).is_some();
             let (
@@ -307,6 +308,7 @@ impl ProductionRuleTables {
                 upgrade_to_buildable,
                 upgrade_to_tech_bit,
                 upgrade_to_civic_bit,
+                unique_to: spec.unique_to.as_deref().map(Name::new),
                 requires_building: spec.requires_building,
                 requires_district_fam: spec.requires_district.map(district_family_of),
                 upgrade_to: spec.upgrade_to,
@@ -318,11 +320,21 @@ impl ProductionRuleTables {
                 buildable_unit_meta.push(meta);
             }
         }
+        let mut unit_repl_entries: Vec<(Name, Name, Name)> = Vec::new();
+        for (&base, candidates) in &rules.unit_replacements {
+            for &cand in candidates {
+                if cand != base {
+                    if let Some(civ) = rules.units[cand].unique_to.as_deref() {
+                        unit_repl_entries.push((base, cand, Name::new(civ)));
+                    }
+                }
+            }
+        }
 
         let mut producible_building_meta: Vec<ProducibleBuildingMeta> =
             Vec::with_capacity(rules.buildings.len());
         let mut building_replaced_lists: Vec<Vec<Name>> = Vec::new();
-        let mut replacing_buildings: Vec<(Name, Name)> = Vec::new();
+        let mut replacing_buildings: Vec<(Name, Option<Name>, Option<&'static str>)> = Vec::new();
         let mut building_replaces: Vec<Option<Name>> = Vec::new();
         let mut building_flags: Vec<u8> = Vec::new();
         let mut building_district_family: Vec<Name> = Vec::new();
@@ -402,9 +414,6 @@ impl ProductionRuleTables {
                 if spec.buildable {
                     extra_flags |= BX_BUILDABLE;
                 }
-                if spec.unique_to.is_some() {
-                    extra_flags |= BX_HAS_UNIQUE_TO;
-                }
                 if !spec.requires.is_empty()
                     || !spec.requires_any.is_empty()
                     || !spec.excludes.is_empty()
@@ -427,10 +436,15 @@ impl ProductionRuleTables {
                     civic_bit: cb,
                     flags,
                     extra_flags,
+                    unique_to: spec.unique_to.as_deref().map(Name::new),
                 });
             }
             if let Some(base) = spec.replaces {
-                replacing_buildings.push((bname, base));
+                replacing_buildings.push((
+                    base,
+                    spec.unique_to.as_deref().map(Name::new),
+                    Game::building_required_society(spec),
+                ));
                 let bid = base.id() as usize;
                 if bid >= building_replaced_lists.len() {
                     building_replaced_lists.resize_with(bid + 1, Vec::new);
@@ -442,11 +456,12 @@ impl ProductionRuleTables {
         let mut buildable_district_meta: Vec<BuildableDistrictMeta> =
             Vec::with_capacity(rules.districts.len());
         let mut district_replaced_lists: Vec<Vec<Name>> = Vec::new();
-        let mut replacing_districts: Vec<(Name, Name)> = Vec::new();
+        let mut replacing_districts: Vec<(Name, Option<Name>)> = Vec::new();
         let mut district_family: Vec<Option<Name>> = Vec::new();
         let mut district_specialty: Vec<bool> = Vec::new();
         for (&dname, spec) in &rules.districts {
             let fam = district_family_of(dname);
+            let unique_to = spec.unique_to.as_deref().map(Name::new);
             if spec.buildable {
                 buildable_district_meta.push(BuildableDistrictMeta {
                     name: dname,
@@ -454,7 +469,7 @@ impl ProductionRuleTables {
                     tech_bit: tech_bit_of(rules, spec.tech),
                     civic_bit: civic_bit_of(rules, spec.civic),
                     specialty: spec.specialty,
-                    has_unique_to: spec.unique_to.is_some(),
+                    unique_to,
                     max_per_city: spec.max_per_city.and_then(|v| u8::try_from(v).ok()),
                     has_excludes: !spec.excludes.is_empty(),
                 });
@@ -467,7 +482,7 @@ impl ProductionRuleTables {
             district_family[id] = Some(fam);
             district_specialty[id] = spec.specialty;
             if let Some(base) = spec.replaces {
-                replacing_districts.push((dname, base));
+                replacing_districts.push((base, unique_to));
                 let did = base.id() as usize;
                 if did >= district_replaced_lists.len() {
                     district_replaced_lists.resize_with(did + 1, Vec::new);
@@ -542,6 +557,7 @@ impl ProductionRuleTables {
             rules: Arc::downgrade(rules),
             buildable_unit_meta: buildable_unit_meta.into_boxed_slice(),
             unit_by_id,
+            unit_repl_entries: unit_repl_entries.into_boxed_slice(),
             producible_building_meta: producible_building_meta.into_boxed_slice(),
             building_tech_civic,
             buildable_district_meta: buildable_district_meta.into_boxed_slice(),
@@ -655,6 +671,7 @@ struct ProductionNames {
     requires_voidsingers: Name,
     repair_outer_defenses: Name,
     repair_encampment: Name,
+    encampment: Name,
     spaceport: Name,
     flood_barrier: Name,
     corps_fleets: Name,
@@ -695,6 +712,7 @@ impl ProductionNames {
             requires_voidsingers: crate::name!("requires_voidsingers"),
             repair_outer_defenses: crate::name!("repair_outer_defenses"),
             repair_encampment: crate::name!("repair_encampment"),
+            encampment: crate::name!("encampment"),
             spaceport: crate::name!("spaceport"),
             flood_barrier: crate::name!("flood_barrier"),
             corps_fleets: crate::name!("corps_fleets"),
@@ -2299,10 +2317,18 @@ impl Game {
         let names = ProductionNames::get();
         let tech_civic_bits = self.player_tech_civic_bits(pid);
         let player_civ = player.civ.as_str();
-        let mut uses_civ6_cache: Option<bool> = None;
-        let mut owns_civ_unique = |civ: &str| -> bool {
-            civ == player_civ && *uses_civ6_cache.get_or_insert_with(|| self.uses_civ6_content(pid))
+        let player_civ_name = Name::new(player_civ);
+        let uses_civ6_cache: std::cell::Cell<Option<bool>> = std::cell::Cell::new(None);
+        let uses_civ6_flag = || -> bool {
+            if let Some(v) = uses_civ6_cache.get() {
+                v
+            } else {
+                let v = self.uses_civ6_content(pid);
+                uses_civ6_cache.set(Some(v));
+                v
+            }
         };
+        let mut owns_civ_unique = |civ: &str| -> bool { civ == player_civ && uses_civ6_flag() };
         let mut coastal_cache: Option<bool> = None;
         let mut is_coastal =
             || -> bool { *coastal_cache.get_or_insert_with(|| self.city_is_coastal(city)) };
@@ -2406,18 +2432,33 @@ impl Game {
             if non_basil_byz {
                 scratch.unit_repl_pairs.push((names.tagma, names.knight));
             }
-            for (&base, candidates) in &self.rules.unit_replacements {
-                if non_basil_byz && base == names.knight {
-                    continue;
+            if let Some(t) = tables.as_deref() {
+                if uses_civ6_flag() {
+                    let mut last_base: Option<Name> = None;
+                    for &(base, cand, civ) in t.unit_repl_entries.iter() {
+                        if civ != player_civ_name || (non_basil_byz && base == names.knight) {
+                            continue;
+                        }
+                        if last_base != Some(base) {
+                            scratch.unit_repl_pairs.push((base, cand));
+                            last_base = Some(base);
+                        }
+                    }
                 }
-                if let Some(&cand) = candidates.iter().find(|&&cand| {
-                    self.rules.units[cand]
-                        .unique_to
-                        .as_deref()
-                        .is_some_and(&mut owns_civ_unique)
-                }) {
-                    if cand != base {
-                        scratch.unit_repl_pairs.push((base, cand));
+            } else {
+                for (&base, candidates) in &self.rules.unit_replacements {
+                    if non_basil_byz && base == names.knight {
+                        continue;
+                    }
+                    if let Some(&cand) = candidates.iter().find(|&&cand| {
+                        self.rules.units[cand]
+                            .unique_to
+                            .as_deref()
+                            .is_some_and(&mut owns_civ_unique)
+                    }) {
+                        if cand != base {
+                            scratch.unit_repl_pairs.push((base, cand));
+                        }
                     }
                 }
             }
@@ -2594,11 +2635,9 @@ impl Game {
                     let unit_item = Item::Unit { unit: name };
                     let unit_ok = city_owned
                         && (flags & (U_RELIGIOUS | U_ROCK_OR_NAT)) == 0
-                        && ((flags & U_HAS_UNIQUE_TO) == 0
-                            || !self.rules.units[name]
-                                .unique_to
-                                .as_deref()
-                                .is_some_and(|civ| !owns_civ_unique(civ)))
+                        && meta
+                            .unique_to
+                            .is_none_or(|civ| civ == player_civ_name && uses_civ6_flag())
                         && !(name == names.settler
                             && (player.is_minor || city.pop < 2 || has_no_settling))
                         && (!is_arena || self.arena_allows_production(&unit_item))
@@ -2805,16 +2844,10 @@ impl Game {
         }
         if !minor_or_barb || player_society.is_some() {
             if let Some(t) = tables.as_deref() {
-                for &(cand_name, base) in &t.replacing_buildings {
-                    let candidate = &self.rules.buildings[cand_name];
+                for &(base, unique_to, req_society) in t.replacing_buildings.iter() {
                     let owned = (!minor_or_barb
-                        && candidate
-                            .unique_to
-                            .as_deref()
-                            .is_some_and(&mut owns_civ_unique))
-                        || player_society.is_some_and(|ps| {
-                            Self::building_required_society(candidate) == Some(ps)
-                        });
+                        && unique_to.is_some_and(|civ| civ == player_civ_name && uses_civ6_flag()))
+                        || (player_society.is_some() && req_society == player_society);
                     if owned {
                         scratch.replaced_buildings.push(base);
                     }
@@ -3062,18 +3095,13 @@ impl Game {
                     {
                         continue;
                     }
-                    if (bx & (BX_HAS_UNIQUE_TO | BX_HAS_REQS_OR_EX)) != 0
-                        || (bx & BX_BUILDABLE) == 0
-                    {
-                        let spec = &self.rules.buildings[name];
-                        if (bx & BX_HAS_UNIQUE_TO) != 0
-                            && spec
-                                .unique_to
-                                .as_deref()
-                                .is_some_and(|civ| !owns_civ_unique(civ))
-                        {
+                    if let Some(civ) = meta.unique_to {
+                        if civ != player_civ_name || !uses_civ6_flag() {
                             continue;
                         }
+                    }
+                    if (bx & BX_HAS_REQS_OR_EX) != 0 || (bx & BX_BUILDABLE) == 0 {
+                        let spec = &self.rules.buildings[name];
                         if (bx & BX_HAS_REQS_OR_EX) != 0
                             && (!spec.requires.iter().all(|req| built_families.contains(req))
                                 || (!spec.requires_any.is_empty()
@@ -3319,7 +3347,24 @@ impl Game {
                     let name = meta.name;
                     let it = Item::Project { project: name };
                     if is_repair {
-                        if self.can_produce(pid, cid, &it) {
+                        let may_repair = if name == names.repair_outer_defenses {
+                            let max =
+                                *max_wall_hp.get_or_insert_with(|| self.city_max_wall_hp(city));
+                            max > 0
+                                && city.wall_hp < max
+                                && self.turn.saturating_sub(city.last_attacked) >= 3
+                        } else if name == names.repair_encampment {
+                            all_city_district_families.contains(&names.encampment)
+                                && self.turn.saturating_sub(city.encampment_last_attacked) >= 3
+                                && (city.encampment_pillaged
+                                    || city.encampment_hp < 100
+                                    || city.encampment_wall_hp
+                                        < *max_wall_hp
+                                            .get_or_insert_with(|| self.city_max_wall_hp(city)))
+                        } else {
+                            true
+                        };
+                        if may_repair && self.can_produce(pid, cid, &it) {
                             items.push(it);
                         }
                         continue;
@@ -3419,7 +3464,24 @@ impl Game {
                     }
                     let it = Item::Project { project: name };
                     if is_repair {
-                        if self.can_produce(pid, cid, &it) {
+                        let may_repair = if name == names.repair_outer_defenses {
+                            let max =
+                                *max_wall_hp.get_or_insert_with(|| self.city_max_wall_hp(city));
+                            max > 0
+                                && city.wall_hp < max
+                                && self.turn.saturating_sub(city.last_attacked) >= 3
+                        } else if name == names.repair_encampment {
+                            all_city_district_families.contains(&names.encampment)
+                                && self.turn.saturating_sub(city.encampment_last_attacked) >= 3
+                                && (city.encampment_pillaged
+                                    || city.encampment_hp < 100
+                                    || city.encampment_wall_hp
+                                        < *max_wall_hp
+                                            .get_or_insert_with(|| self.city_max_wall_hp(city)))
+                        } else {
+                            true
+                        };
+                        if may_repair && self.can_produce(pid, cid, &it) {
                             items.push(it);
                         }
                         continue;
@@ -3517,12 +3579,8 @@ impl Game {
         }
         if !minor_or_barb {
             if let Some(t) = tables.as_deref() {
-                for &(cand_name, base) in &t.replacing_districts {
-                    if self.rules.districts[cand_name]
-                        .unique_to
-                        .as_deref()
-                        .is_some_and(&mut owns_civ_unique)
-                    {
+                for &(base, unique_to) in t.replacing_districts.iter() {
+                    if unique_to.is_some_and(|civ| civ == player_civ_name && uses_civ6_flag()) {
                         scratch.replaced_districts.push(base);
                     }
                 }
@@ -3641,13 +3699,10 @@ impl Game {
                     {
                         continue;
                     }
-                    if meta.has_unique_to
-                        && self.rules.districts[name]
-                            .unique_to
-                            .as_deref()
-                            .is_some_and(|civ| !owns_civ_unique(civ))
-                    {
-                        continue;
+                    if let Some(civ) = meta.unique_to {
+                        if civ != player_civ_name || !uses_civ6_flag() {
+                            continue;
+                        }
                     }
                     if let Some(scan) = scan_for_districts.as_deref() {
                         let has_foundation = scan.foundations.iter().any(|&(_, fd, _)| fd == name);

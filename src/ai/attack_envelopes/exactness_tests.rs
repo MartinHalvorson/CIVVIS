@@ -24,6 +24,36 @@ fn board() -> (Game, u32, u32) {
     (g, enemy, ours)
 }
 
+/// Two planners may miss the outer key on the same change. The second
+/// sees a warmed enemy store and no delta, but may only reuse the table
+/// built for that store, never one it read before the first miss.
+#[test]
+fn parallel_planners_reuse_only_the_table_for_their_board() {
+    let (war, enemy, _) = board();
+    let ai = BasicAi::new();
+    let mut peace = war.clone();
+    peace.at_war.clear();
+    let expected = EnvelopeReach::from_tiles(war.attack_reach(enemy));
+    assert!(ai.enemy_attack_envelopes(&peace, 0).is_empty());
+    std::thread::scope(|scope| {
+        for _ in 0..4 {
+            let (planner, war, peace) = (ai.clone(), war.clone(), peace.clone());
+            let expected = &expected;
+            scope.spawn(move || {
+                for _ in 0..128 {
+                    let table = planner.enemy_attack_envelopes(&war, 0);
+                    let (_, reach) = table
+                        .iter()
+                        .find(|(id, _)| *id == enemy)
+                        .expect("the peace table must not leak into a wartime branch");
+                    assert_eq!(reach.as_ref(), expected);
+                    assert!(planner.enemy_attack_envelopes(&peace, 0).is_empty());
+                }
+            });
+        }
+    });
+}
+
 /// The outer table is handed back whole on a key hit, so its key moves with
 /// every input the per-enemy delta and stamp track.
 #[test]
