@@ -2744,28 +2744,28 @@ pub struct TileBits {
 #[derive(Clone)]
 pub(crate) struct SharedSight {
     bits: std::sync::Arc<TileBits>,
-    /// Compact non-zero `(word_index, word_mask)` entries of a unit/city sight
-    /// ray so unioning skips all zero words across row gaps and cylinder wrap
-    /// seams.
-    non_zero: std::sync::Arc<[(u32, u64)]>,
-    word_len: usize,
+    /// Inclusive start and exclusive end word indices spanning every non-zero
+    /// word in `bits.words`, so `SharedSight::new` performs zero heap
+    /// allocations and `add_to` vectorizes over just the live slice.
+    start: u32,
+    end: u32,
 }
 
 impl SharedSight {
     #[inline]
     pub(crate) fn new(bits: std::sync::Arc<TileBits>) -> Self {
         let words = &bits.words;
-        let word_len = words.len();
-        let non_zero: std::sync::Arc<[(u32, u64)]> = words
-            .iter()
-            .enumerate()
-            .filter_map(|(idx, &word)| (word != 0).then_some((idx as u32, word)))
-            .collect();
-        Self {
-            bits,
-            non_zero,
-            word_len,
-        }
+        let (start, end) = match words.iter().position(|&w| w != 0) {
+            Some(first) => {
+                let last = words[first..]
+                    .iter()
+                    .rposition(|&w| w != 0)
+                    .map_or(first, |offset| first + offset);
+                (first as u32, (last + 1) as u32)
+            }
+            None => (0, 0),
+        };
+        Self { bits, start, end }
     }
 
     pub(crate) fn bits(&self) -> &std::sync::Arc<TileBits> {
@@ -2774,12 +2774,19 @@ impl SharedSight {
 
     #[inline]
     pub(crate) fn add_to(&self, into: &mut TileBits) {
-        if into.words.len() < self.word_len {
-            into.words.resize(self.word_len, 0);
+        let src_words = &self.bits.words;
+        if into.words.len() < src_words.len() {
+            into.words.resize(src_words.len(), 0);
         }
-        let target = into.words.as_mut_slice();
-        for &(idx, mask) in self.non_zero.iter() {
-            target[idx as usize] |= mask;
+        let start = self.start as usize;
+        let end = self.end as usize;
+        if start < end {
+            for (dst, &src) in into.words[start..end]
+                .iter_mut()
+                .zip(&src_words[start..end])
+            {
+                *dst |= src;
+            }
         }
     }
 }
@@ -3017,5 +3024,31 @@ mod cow_overlay_tests {
         assert!(!tok2.matches(&other));
         drop(grid);
         assert!(!tok2.matches(&other));
+    }
+
+    #[test]
+    fn shared_sight_span_preserves_exact_bits_and_length() {
+        for word_count in [0usize, 1, 8, 54, 70] {
+            let mut bits = TileBits::with_capacity(word_count * 64 + 64);
+            for w in 0..word_count {
+                bits.insert(w * 64 + (w % 64));
+            }
+            let shared = SharedSight::new(std::sync::Arc::new(bits.clone()));
+            if word_count == 0 {
+                assert_eq!((shared.start, shared.end), (0, 0));
+            } else {
+                assert_eq!(
+                    (shared.start as usize, shared.end as usize),
+                    (0, word_count)
+                );
+            }
+            let mut dst = TileBits::with_capacity(64);
+            shared.add_to(&mut dst);
+            assert_eq!(dst.words.len(), bits.words.len());
+            assert_eq!(dst.iter().count(), word_count);
+            for w in 0..word_count {
+                assert!(dst.contains(w * 64 + (w % 64)));
+            }
+        }
     }
 }
