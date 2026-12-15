@@ -16323,8 +16323,7 @@ function planetGpuMapSettling(map) {
 function planetGpuMapFaceVisible(face, frame) {
   const out = frame.basis?.out; if (!out) return true;
   const w = typeof MAPW === "number" ? MAPW : 0, h = typeof MAPH === "number" ? MAPH : 0;
-  const half = w && h && frame.centerX !== undefined && frame.centerY !== undefined
-    ? Math.hypot(Math.max(frame.centerX, w - frame.centerX), Math.max(frame.centerY, h - frame.centerY)) : Infinity;
+  const half = w && h && frame.centerX !== undefined && frame.centerY !== undefined ? Math.hypot(Math.max(frame.centerX, w - frame.centerX), Math.max(frame.centerY, h - frame.centerY)) : Infinity;
   return (face & 1 ? -1 : 1) * out[face >> 1] >= Math.cos(Math.min(Math.PI, 1.04 + (half < frame.radius ? Math.asin(half / frame.radius) : Math.PI / 2)));
 }
 function planetGpuMapBakeLines(gl, map, frame) {
@@ -16369,18 +16368,34 @@ function planetGpuMapBakeLines(gl, map, frame) {
       if (fullFace) usedFace = true;
       if (pending) bake.pendingFaces.delete(face);
       for (const rect of rects) {
-        const canvas = rect ? map.patchCanvas : map.faceCanvas, g = rect ? map.patchContext : map.faceContext;
+        // Paint the whole face, or just the patch the dirty cells can reach.
+        const canvas = rect ? map.patchCanvas : map.faceCanvas;
+        const g = rect ? map.patchContext : map.faceContext;
         const width = rect ? rect.x1 - rect.x0 : size, height = rect ? rect.y1 - rect.y0 : size;
-        if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
+        if (canvas.width !== width || canvas.height !== height) {
+          canvas.width = width; canvas.height = height;
+        }
         const x0 = rect ? rect.x0 : 0, y0 = rect ? rect.y0 : 0;
         const box = rect ? [(x0 - size / 2) / k - geometry.reach, (y0 - size / 2) / k - geometry.reach,
-                            (x0 + width - size / 2) / k + geometry.reach, (y0 + height - size / 2) / k + geometry.reach] : null;
+                            (x0 + width - size / 2) / k + geometry.reach,
+                            (y0 + height - size / 2) / k + geometry.reach] : null;
         const entries = planetGpuMapFaceEntries(map, geometry, box);
-        g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.clearRect(0, 0, width, height);
-        g.save(); g.setTransform(k, 0, 0, k, size / 2 - x0, size / 2 - y0);
-        cx = g; planetGpuMapPaintGround(entries, bakeFrame); cx = canvasContext; g.restore();
-        if (rect) gl.texSubImage2D(gl.TEXTURE_CUBE_MAP_POSITIVE_X + face, 0, x0, y0, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
-        else gl.texImage2D(gl.TEXTURE_CUBE_MAP_POSITIVE_X + face, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
+        g.setTransform(1, 0, 0, 1, 0, 0);
+        g.globalAlpha = 1;
+        g.clearRect(0, 0, width, height);
+        g.save();
+        g.setTransform(k, 0, 0, k, size / 2 - x0, size / 2 - y0);
+        cx = g;
+        planetGpuMapPaintGround(entries, bakeFrame);
+        cx = canvasContext;
+        g.restore();
+        if (rect) {
+          gl.texSubImage2D(gl.TEXTURE_CUBE_MAP_POSITIVE_X + face, 0, x0, y0, gl.RGBA,
+                           gl.UNSIGNED_BYTE, canvas);
+        } else {
+          gl.texImage2D(gl.TEXTURE_CUBE_MAP_POSITIVE_X + face, 0, gl.RGBA, gl.RGBA,
+                        gl.UNSIGNED_BYTE, canvas);
+        }
       }
       painted++;
     }
@@ -23007,8 +23022,7 @@ function drawPlanetGroundWash(cells, empire) {
 function drawPlanetSurveyGrid(cells, scale, widthScale = null) {
   if (!cells.length) return;
   cx.strokeStyle = "rgba(214,235,231,.144)";
-  const width = Math.max(.3, Math.min(1, scale * .75));
-  const seen = new Set(), buckets = widthScale ? new Map() : null;
+  const width = Math.max(.3, Math.min(1, scale * .75)), seen = new Set(), buckets = widthScale ? new Map() : null;
   if (!buckets) { cx.lineWidth = width; cx.beginPath(); }
   for (const entry of cells) {
     const pts = entry.points, n = pts.length, ids = entry.cell?.ids, useIds = ids && ids.length === n;
@@ -23017,16 +23031,11 @@ function drawPlanetSurveyGrid(cells, scale, widthScale = null) {
     for (let i = 0; i < n; i++) {
       const j = i + 1 < n ? i + 1 : 0;
       if (useIds) { const a = ids[i], b = ids[j], edge = a < b ? a * 1048576 + b : b * 1048576 + a; if (seen.has(edge)) continue; seen.add(edge); }
-      const p = pts[i], q = pts[j];
-      if (segs) segs.push(p.x, p.y, q.x, q.y); else { cx.moveTo(p.x, p.y); cx.lineTo(q.x, q.y); }
+      const p = pts[i], q = pts[j]; if (segs) segs.push(p.x, p.y, q.x, q.y); else { cx.moveTo(p.x, p.y); cx.lineTo(q.x, q.y); }
     }
   }
   if (!buckets) { cx.stroke(); return; }
-  for (const [w, segs] of buckets) {
-    cx.lineWidth = w; cx.beginPath();
-    for (let i = 0; i < segs.length; i += 4) { cx.moveTo(segs[i], segs[i + 1]); cx.lineTo(segs[i + 2], segs[i + 3]); }
-    cx.stroke();
-  }
+  for (const [w, segs] of buckets) { cx.lineWidth = w; cx.beginPath(); for (let i = 0; i < segs.length; i += 4) { cx.moveTo(segs[i], segs[i + 1]); cx.lineTo(segs[i + 2], segs[i + 3]); } cx.stroke(); }
 }
 
 // The globe used to substitute a few text characters for the command map's
