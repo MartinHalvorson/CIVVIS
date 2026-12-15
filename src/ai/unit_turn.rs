@@ -938,15 +938,15 @@ impl BasicAi {
         g: &mut Game,
         pid: usize,
         uid: u32,
-    ) -> (Option<bool>, Option<f64>) {
+    ) -> (Option<bool>, Option<f64>, Option<f64>) {
         if !self.precise_evacuation {
-            return (None, None);
+            return (None, None, None);
         }
         if g.is_arena() {
-            return (None, None);
+            return (None, None, None);
         }
         let Some(unit) = g.units.get(&uid) else {
-            return (None, Some(0.0));
+            return (None, Some(0.0), None);
         };
         let spec = &g.rules.units[unit.kind];
         if unit.owner != pid
@@ -955,7 +955,7 @@ impl BasicAi {
             || spec.domain.as_deref() == Some("air")
             || (!spec.is_melee_capable() && !spec.has_ranged_attack())
         {
-            return (None, Some(0.0));
+            return (None, Some(0.0), None);
         }
         let here = unit.pos;
         let hp = unit.hp;
@@ -971,14 +971,18 @@ impl BasicAi {
                 && Self::movement_hazard_damage(g, pid, here) <= 0.0
                 && g.map.get(here).is_some()
             {
-                return (None, Some(0.0));
+                return (None, Some(0.0), Some(0.0));
             }
             let here_envelopes = self.enemy_attack_envelopes_for_tile(g, pid, here);
             if hp > 0 && !Self::anything_can_reach(g, pid, here, &here_envelopes) {
-                return (None, Some(0.0));
+                let here_inc = g
+                    .map
+                    .get(here)
+                    .map(|_| Self::movement_hazard_damage(g, pid, here));
+                return (None, Some(0.0), here_inc);
             }
             if g.map.get(here).is_none() {
-                return (None, None);
+                return (None, None, None);
             }
             let incoming = Self::incoming_damage(g, pid, uid, here, &here_envelopes);
             let killing_blow = if garrisoned {
@@ -994,10 +998,10 @@ impl BasicAi {
             let lethal =
                 incoming.total > 0.0 && incoming.total + f64::from(margin) >= f64::from(hp);
             if !lethal {
-                return (None, Some(killing_blow));
+                return (None, Some(killing_blow), Some(incoming.total));
             }
             if self.can_survive_by_attacking(g, pid, uid, self.ranged_hp_reserve(g, uid)) {
-                return (None, Some(killing_blow));
+                return (None, Some(killing_blow), Some(incoming.total));
             }
             (self.enemy_attack_envelopes(g, pid), true, incoming.total)
         } else {
@@ -1010,14 +1014,14 @@ impl BasicAi {
                 remembered.map(|d| d.position),
                 &envelopes,
             ) else {
-                return (None, None);
+                return (None, None, None);
             };
             let margin = self.veteran_hp_margin(g, uid) + self.ranged_hp_reserve(g, uid);
             let lethal =
                 holding.incoming > 0.0 && holding.incoming + f64::from(margin) >= f64::from(hp);
             if lethal && self.can_survive_by_attacking(g, pid, uid, self.ranged_hp_reserve(g, uid))
             {
-                return (None, None);
+                return (None, None, Some(holding.incoming));
             }
             (envelopes, lethal, holding.incoming)
         };
@@ -1043,7 +1047,7 @@ impl BasicAi {
             .and_then(|memory| memory.danger)
             .map(|danger| danger.position);
         let Some(holding) = Self::evacuation_tile(g, pid, uid, here, danger, &envelopes) else {
-            return (None, None);
+            return (None, None, None);
         };
         let mut candidates: Vec<EvacuationTile> = g
             .reachable(uid)
@@ -1068,7 +1072,7 @@ impl BasicAi {
             }
             _ => Some(self.fortify_or_stop(g, pid, uid)),
         };
-        (acted, None)
+        (acted, None, None)
     }
 
     /// What a candidate tile is worth against the fact that this unit has been
@@ -2069,36 +2073,61 @@ impl BasicAi {
         if g.rules.units[unit.kind].domain.as_deref() != Some("sea") {
             return self.nearest_enemy(g, pid, uid, enemy_ids);
         }
-        g.units
-            .values()
-            .filter(|enemy| {
-                enemy_ids.contains(&enemy.owner)
-                    && Self::waterborne(g, enemy.id)
-                    && (!self.minor
-                        || (self.barb && self.barbarian_tactics)
-                        || Self::minor_home(g, pid)
-                            .is_some_and(|home| g.wdist(home, enemy.pos) <= MINOR_DEFENSE_RADIUS))
-                    && self.barbarian_target_allowed_for_controller(g, uid, enemy.pos)
-            })
-            .map(|enemy| (g.wdist(unit.pos, enemy.pos), 0, enemy.pos))
-            .chain(
-                g.cities
-                    .values()
-                    .filter(|city| {
-                        enemy_ids.contains(&city.owner)
-                            && !AdvancedAi::native_revolt_retaking_would_not_hold(g, pid, city.id)
-                            && Self::city_is_coastal(g, city.id)
-                            && (!self.minor
-                                || (self.barb && self.barbarian_tactics)
-                                || Self::minor_home(g, pid).is_some_and(|home| {
-                                    g.wdist(home, city.pos) <= MINOR_DEFENSE_RADIUS
-                                }))
-                            && self.barbarian_target_allowed_for_controller(g, uid, city.pos)
-                    })
-                    .map(|city| (g.wdist(unit.pos, city.pos), 1, city.pos)),
-            )
-            .min()
-            .map(|(_, _, pos)| pos)
+        let enemy_mask: Option<u64> = (g.players.len() <= 64).then(|| {
+            let mut mask = 0u64;
+            for &owner in enemy_ids {
+                if owner < 64 {
+                    mask |= 1u64 << owner;
+                }
+            }
+            mask
+        });
+        let is_enemy = |owner: usize| match enemy_mask {
+            Some(m) => owner < 64 && (m & (1u64 << owner)) != 0,
+            None => enemy_ids.contains(&owner),
+        };
+        let check_minor_home = self.minor && !(self.barb && self.barbarian_tactics);
+        let minor_home = check_minor_home.then(|| Self::minor_home(g, pid)).flatten();
+        if check_minor_home && minor_home.is_none() {
+            return None;
+        }
+        let mut best: Option<(i32, u8, Pos)> = None;
+        for enemy in g.units.values() {
+            if !is_enemy(enemy.owner) || !Self::waterborne(g, enemy.id) {
+                continue;
+            }
+            let d = g.wdist(unit.pos, enemy.pos);
+            let key = (d, 0u8, enemy.pos);
+            if best.is_some_and(|b| key >= b) {
+                continue;
+            }
+            if minor_home.is_none_or(|home| {
+                g.wdist_capped(home, enemy.pos, MINOR_DEFENSE_RADIUS) <= MINOR_DEFENSE_RADIUS
+            }) && self.barbarian_target_allowed_for_controller(g, uid, enemy.pos)
+            {
+                best = Some(key);
+            }
+        }
+        for city in g.cities.values() {
+            if !is_enemy(city.owner) {
+                continue;
+            }
+            let d = g.wdist(unit.pos, city.pos);
+            let key = (d, 1u8, city.pos);
+            if best.is_some_and(|b| key >= b) {
+                continue;
+            }
+            if !AdvancedAi::native_revolt_retaking_would_not_hold(g, pid, city.id)
+                && Self::city_is_coastal(g, city.id)
+                && minor_home.is_none_or(|home| {
+                    g.wdist_capped(home, city.pos, MINOR_DEFENSE_RADIUS) <= MINOR_DEFENSE_RADIUS
+                })
+                && self.barbarian_target_allowed_for_controller(g, uid, city.pos)
+            {
+                best = Some(key);
+            }
+        }
+        best.map(|(_, _, pos)| pos)
     }
 
     /// Objective for a ship assigned to colony protection. A linked ship
@@ -2328,15 +2357,7 @@ impl BasicAi {
         // Live vision only — a threat the seat cannot see does not steer it.
         let threats: Vec<Pos> =
             if (self.explore_commit || opening_wonder_recon) && !g.players[pid].is_barbarian {
-                let war_mask: Option<u64> = (g.players.len() <= 64).then(|| {
-                    let mut mask = 0u64;
-                    for owner in 0..g.players.len() {
-                        if owner != pid && g.is_at_war(pid, owner) {
-                            mask |= 1u64 << owner;
-                        }
-                    }
-                    mask
-                });
+                let war_mask = g.war_mask_cached(pid);
                 if war_mask == Some(0) {
                     Vec::new()
                 } else {
@@ -3386,8 +3407,9 @@ impl BasicAi {
         // envelopes next turn, and needs to evacuate before it spends this
         // turn on a low-value attack or march.
         let mut cached_killing_blow = None;
+        let mut cached_here_incoming = None;
         if self.precise_evacuation {
-            let (acted, kb) = self.retreat_step_with_killing_blow(g, pid, uid);
+            let (acted, kb, here_inc) = self.retreat_step_with_killing_blow(g, pid, uid);
             if let Some(acted) = acted {
                 // A threat-created retreat is recovery, not merely a two-turn
                 // positional dodge. Keep this unit at the safe destination until
@@ -3396,6 +3418,7 @@ impl BasicAi {
                 return Some(acted);
             }
             cached_killing_blow = kb;
+            cached_here_incoming = here_inc;
         }
         let withdraw_at_hp = self.w.withdraw_hp.round() as i32;
         let return_at_hp = self.w.rejoin_hp.max(self.w.withdraw_hp + 5.0).round() as i32;
@@ -3435,13 +3458,25 @@ impl BasicAi {
         }
 
         if self.precise_evacuation {
-            let envelopes = self.enemy_attack_envelopes(g, pid);
             let here = g.units[&uid].pos;
-            let holding = Self::evacuation_tile(g, pid, uid, here, None, &envelopes);
             // Once safely inside friendly borders, spending the turn stationary
             // is faster than sacrificing another healing tick to chase a city.
-            // Keep the threat check in front of this: friendly ground covered by
-            // an enemy envelope is not a place to wait merely because it heals.
+            // Probe only `here` (reusing `retreat_step`'s single-tile result
+            // when available) before paying for full-world attack envelopes.
+            if g.unit_heal_rate(uid) >= 15 {
+                let here_incoming = match cached_here_incoming {
+                    Some(inc) => Some(inc),
+                    None => g.map.get(here).map(|_| {
+                        let here_envelopes = self.enemy_attack_envelopes_for_tile(g, pid, here);
+                        Self::evacuation_incoming_damage(g, pid, uid, here, &here_envelopes)
+                    }),
+                };
+                if here_incoming.is_some_and(|inc| inc <= 1e-9) {
+                    return Some(self.fortify_or_stop(g, pid, uid));
+                }
+            }
+            let envelopes = self.enemy_attack_envelopes(g, pid);
+            let holding = Self::evacuation_tile(g, pid, uid, here, None, &envelopes);
             if g.unit_heal_rate(uid) >= 15 && holding.is_some_and(|tile| tile.incoming <= 1e-9) {
                 return Some(self.fortify_or_stop(g, pid, uid));
             }
@@ -3491,21 +3526,39 @@ impl BasicAi {
         };
         let mut friendly_tiles = crate::fast_map::FastSet::default();
         let tiles_slice = g.map.tiles.values().as_slice();
-        let mut city_bits = crate::world::TileBits::with_capacity(tiles_slice.len());
+        let mut friendly_city_bits = [0u64; 8];
+        let mut friendly_city_bits_fit = true;
+        let mut any_friendly_city = false;
         for city in g.cities.values() {
-            if let Some(idx) = g.map.tiles.index_of(city.pos) {
-                city_bits.insert(idx);
+            if is_friendly_healing(city.owner) {
+                any_friendly_city = true;
+                let cid = city.id as usize;
+                if cid < 512 {
+                    friendly_city_bits[cid >> 6] |= 1u64 << (cid & 63);
+                } else {
+                    friendly_city_bits_fit = false;
+                }
             }
         }
+        let city_is_friendly_healing = |cid: u32| -> bool {
+            if !any_friendly_city {
+                return false;
+            }
+            let idx = cid as usize;
+            if friendly_city_bits_fit && idx < 512 {
+                (friendly_city_bits[idx >> 6] & (1u64 << (idx & 63))) != 0
+            } else {
+                g.cities
+                    .get(&cid)
+                    .is_some_and(|city| is_friendly_healing(city.owner))
+            }
+        };
         for (index, raw_tile) in tiles_slice.iter().enumerate() {
             let pos = raw_tile.pos;
             let qualifies = if g.map.tiles.index_of(pos) == Some(index) {
                 raw_tile.district.is_some()
-                    || (city_bits.contains(index) && g.city_at(pos).is_some())
-                    || raw_tile
-                        .owner_city
-                        .and_then(|cid| g.cities.get(&cid))
-                        .is_some_and(|city| is_friendly_healing(city.owner))
+                    || g.city_at(pos).is_some()
+                    || raw_tile.owner_city.is_some_and(city_is_friendly_healing)
             } else {
                 g.healing_location(pid, pos).rate() >= 15
             };
@@ -3553,11 +3606,11 @@ impl BasicAi {
         if let Some(acted) = self.healing_step(g, pid, uid) {
             return acted;
         }
-        if self.unit_objective_memory {
-            if let Some(acted) = self.retreat_step(g, pid, uid) {
-                return acted;
-            }
-        }
+        // `healing_step` already runs `retreat_step_with_killing_blow` whenever
+        // `self.precise_evacuation && !g.is_arena()` and leaves `g` and
+        // `unit_memories` untouched on `None`; in every other case
+        // `retreat_step` returns `None` unconditionally. Calling it again here
+        // would only repeat the same envelope lookup.
         let upos = g.units[&uid].pos;
         let rules = std::sync::Arc::clone(&g.rules);
         let spec = &rules.units[g.units[&uid].kind];
