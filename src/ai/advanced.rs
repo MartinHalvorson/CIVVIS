@@ -14012,7 +14012,6 @@ pub mod victory_portfolio;
 /// `advanced/banked_work_finishes_first.rs`.
 mod banked_work_finishes_first;
 mod campus_policy;
-mod route_policy;
 /// `each-civ-draws-its-width`: a drawn city width past the shared ten. See
 /// `advanced/each_civ_draws_its_width.rs`.
 mod each_civ_draws_its_width;
@@ -14084,6 +14083,7 @@ mod peacetime_deterrence_ceiling_3;
 /// `gene_screen --rival-pace` on its rival chairs; see
 /// `advanced/rival_pace.rs`.
 mod rival_pace;
+mod route_policy;
 mod theology_fights;
 
 /// `growth-to-settle`: while the opening is behind the pace and no city can
