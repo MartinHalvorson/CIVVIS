@@ -15378,8 +15378,9 @@ function createPlanetGpu() {
       // slower than the Canvas painter it replaces, so the browser is asked to
       // refuse rather than emulate. It also presents in step with the 2D ink
       // above it, which a desynchronized surface does not promise.
+      const antialias = !(typeof leanEffects === "function" && leanEffects());
       gl = canvas.getContext("webgl2", {
-        alpha: false, antialias: true, depth: true, stencil: false,
+        alpha: false, antialias, depth: true, stencil: false,
         preserveDrawingBuffer: false, desynchronized: false,
         powerPreference: "high-performance", failIfMajorPerformanceCaveat: true,
       });
@@ -15399,7 +15400,7 @@ function createPlanetGpu() {
     // WebGL 1 context it has always asked for, on any machine that grants one.
     try {
       gl = canvas.getContext("webgl", {
-        alpha: false, antialias: true, depth: true, stencil: false,
+        alpha: false, antialias: !(typeof leanEffects === "function" && leanEffects()), depth: true, stencil: false,
         preserveDrawingBuffer: false, desynchronized: true,
         powerPreference: "high-performance",
       });
@@ -16020,11 +16021,12 @@ function planetGpuMapResources(gpu) {
   const faceCanvas = document.createElement("canvas");
   const patchCanvas = document.createElement("canvas");
   const markCanvas = document.createElement("canvas");
+  const bakeOpts = typeof leanEffects === "function" && leanEffects() ? {willReadFrequently: true} : undefined;
   gpu.map = {
     ground, ocean, groundVao, oceanVao, staticBuffer, dynamicBuffer, lines, marks,
-    faceCanvas, faceContext:faceCanvas.getContext("2d"),
-    patchCanvas, patchContext:patchCanvas.getContext("2d"),
-    markCanvas, markContext:markCanvas.getContext("2d"),
+    faceCanvas, faceContext:faceCanvas.getContext("2d", bakeOpts),
+    patchCanvas, patchContext:patchCanvas.getContext("2d", bakeOpts),
+    markCanvas, markContext:markCanvas.getContext("2d", bakeOpts),
     maxTexture:Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE), PLANET_GPU_MAP_ATLAS_MAX),
     maxCube:Math.min(gl.getParameter(gl.MAX_CUBE_MAP_TEXTURE_SIZE), PLANET_GPU_MAP_FACE_MAX),
     planet:null, cells:[], cellKeys:[], cellIndex:new Map(), cellFaces:[], faceCells:[],
@@ -16377,6 +16379,8 @@ function planetGpuMapBakeLines(gl, map, frame) {
   } finally {
     cx = canvasContext;
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    if (whole) map.faceCanvas.width = map.faceCanvas.height = 1;
+    if (map.patchCanvas.width * map.patchCanvas.height > 262144) map.patchCanvas.width = map.patchCanvas.height = 1;
   }
   if (painted) gl.generateMipmap(gl.TEXTURE_CUBE_MAP);
   PLANET_GPU_MAP_STATS.faceBakes += painted;

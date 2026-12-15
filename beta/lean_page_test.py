@@ -372,7 +372,8 @@ class AFlagIsStampedFromOneSheetOnALeanPage(unittest.TestCase):
         made, half = said["made"], self.half(said["made"])
         self.assertEqual(said["styles"], ["style of warrior", "style of warrior"])
         # One sheet, and the flag painted on it once: at its place's centre, at the picture's radius, in device pixels.
-        self.assertEqual(said["canvases"], [[2048, 2048]])
+        # Normal-sized flags start on a 512x512 sheet (16x smaller backing than 2048x2048) and grow only if needed.
+        self.assertEqual(said["canvases"], [[512, 512]])
         self.assertEqual(said["painted"], [["sheet", "warrior", 0, 0, round(made, 4), 1.2, False, [1.25, 0, 0, 1.25, half, half]]])
         # Nothing of it can land on a neighbour's place.
         self.assertEqual(said["did"], ["save", ["rect", 0, 0, half * 2, half * 2], "clip", "restore"])
@@ -460,6 +461,18 @@ class AFlagIsStampedFromOneSheetOnALeanPage(unittest.TestCase):
         self.assertEqual(said["out"], [[1, 0], [2, 0], [3, 0], [4, 0], [1, 1], [2, 1]])
         self.assertEqual(said["cleared"], [["clear", 0, 0, 2048, 2048]])
         self.assertEqual([said["stamped"], said["canvases"]], [6, 1])  # every flag was still drawn, from the same sheet
+
+    def test_sheet_starts_small_and_grows_on_demand_up_to_cap(self):
+        said = self.flags(
+            "drawPlanetUnitFlag(warrior, 10, 20, 8, 1.2);"
+            "const initial = [canvases[0].width, canvases[0].height, unitFlagSheet.wiped];"
+            "drawPlanetUnitFlag({id: 2, type: 'warrior', owner: 1}, 10, 20, 180, 1.2);"
+            "const grown = [canvases[0].width, canvases[0].height, unitFlagSheet.wiped, canvases.length];"
+            "drawPlanetUnitFlag(warrior, 10, 20, 8, 1.2);"
+            "console.log(JSON.stringify({initial, grown, stamped: map.stamped.length, places: unitFlagSheet.places.size}));")
+        self.assertEqual(said["initial"], [512, 512, 0])
+        self.assertEqual(said["grown"], [1024, 1024, 1, 1])
+        self.assertEqual([said["stamped"], said["places"]], [3, 2])
 
     def test_a_flag_drawn_through_or_too_large_for_the_sheet_is_left_to_the_painters(self):
         said = self.flags("cx.globalAlpha = 0.45; drawPlanetUnitFlag(warrior, 10, 20, 8, 1.2); cx.globalAlpha = 1;"
