@@ -70,12 +70,13 @@ pub(super) fn theaters(ai: &AdvancedAi, g: &Game, pid: usize) -> Vec<Theater> {
     if mine.is_empty() {
         return Vec::new();
     }
+    let mut war = crate::ai::WarMemo::new(g, pid);
     let mut hostile = Vec::new();
     for unit in g.units.values() {
         if unit.owner != pid
-            && g.is_at_war(pid, unit.owner)
+            && war.at_war_with(unit.owner)
             && fights_on_land(g, unit.id)
-            && g.unit_visible_to(unit.id, pid)
+            && g.unit_detected_by(unit, pid)
         {
             hostile.push(unit.id);
         }
@@ -188,12 +189,32 @@ pub(super) fn snapshot(
         hostiles.sort_by_key_shared(|h| g.wdist(anchor, g.units[h].pos));
         hostiles.truncate(MAX_HOSTILES);
     }
-    let mut ground: Vec<Pos> = Vec::new();
+    let map_tiles = g.map.tiles.values().as_slice();
+    let mut seen_bits = crate::world::TileBits::with_capacity(map_tiles.len());
+    let mut off_grid: Vec<Pos> = Vec::new();
     for uid in members.iter().chain(hostiles.iter()) {
-        ground.extend(g.wdisk(g.units[uid].pos, GROUND_RADIUS));
+        g.map.for_each_disk(g.units[uid].pos, GROUND_RADIUS, |p| {
+            if let Some(idx) = g.map.tiles.index_of(p) {
+                seen_bits.insert(idx);
+            } else {
+                off_grid.push(p);
+            }
+        });
     }
-    ground.sort_unstable();
-    ground.dedup();
+    let mut ground: Vec<Pos> = Vec::with_capacity(MAX_TILES.min(map_tiles.len()) + off_grid.len());
+    for idx in seen_bits.iter() {
+        ground.push(map_tiles[idx].pos);
+    }
+    if !off_grid.is_empty() {
+        ground.extend(off_grid);
+        ground.sort_unstable();
+        ground.dedup();
+    }
+    let flat_cylinder_width = (g.map.sphere().is_none()
+        && g.map.topology == crate::world::Topology::Cylinder)
+        .then_some(g.map.width);
+    let flat_rectangle =
+        g.map.sphere().is_none() && g.map.topology == crate::world::Topology::Rectangle;
     if ground.len() > MAX_TILES {
         // Keep the tiles closest to any member.
         let anchors: Vec<Pos> = members
@@ -201,7 +222,21 @@ pub(super) fn snapshot(
             .chain(hostiles.iter())
             .map(|uid| g.units[uid].pos)
             .collect();
-        ground.sort_by_key_shared(|p| anchors.iter().map(|a| g.wdist(*p, *a)).min().unwrap_or(99));
+        ground.sort_by_key_shared(|p| {
+            anchors
+                .iter()
+                .map(|a| {
+                    if let Some(width) = flat_cylinder_width {
+                        crate::hex::wdistance(*p, *a, width)
+                    } else if flat_rectangle {
+                        crate::hex::distance(*p, *a)
+                    } else {
+                        g.wdist(*p, *a)
+                    }
+                })
+                .min()
+                .unwrap_or(99)
+        });
         ground.truncate(MAX_TILES);
         ground.sort_unstable();
     }
@@ -212,6 +247,7 @@ pub(super) fn snapshot(
     }
 
     // Everyone on this ground.
+    let mut war = crate::ai::WarMemo::new(g, pid);
     let mut unit_ids: Vec<u32> = members.clone();
     let others: Vec<u32> = g
         .units
@@ -221,8 +257,8 @@ pub(super) fn snapshot(
                 && index.contains_key(&u.pos)
                 && fights_on_land(g, u.id)
                 && (u.owner == pid
-                    || (g.is_at_war(pid, u.owner)
-                        && (hostiles.contains(&u.id) || g.unit_visible_to(u.id, pid))))
+                    || (war.at_war_with(u.owner)
+                        && (hostiles.contains(&u.id) || g.unit_detected_by(u, pid))))
         })
         .map(|u| u.id)
         .collect();
@@ -286,26 +322,49 @@ pub(super) fn snapshot(
     let classes_n = classes.len().max(1);
 
     // Ground: neighbours, rivers, footing, ownership of the tile.
+    let tables = g.movement_tables();
     let mut nbrs = vec![[NO_TILE; 6]; tiles];
     let mut river = vec![0u8; tiles];
     let mut defense = vec![0.0f32; tiles];
     let mut land = vec![false; tiles];
     let mut blocked = vec![false; tiles];
     for (t, pos) in ground.iter().enumerate() {
-        for (d, n) in g.nbrs(*pos).into_iter().enumerate().take(6) {
-            if let Some(k) = index.get(&n) {
-                nbrs[t][d] = *k;
-                if g.battle_crosses_river(*pos, n) {
-                    river[t] |= 1 << d;
+        if let Some(tile_idx) = g.map.tiles.index_of(*pos) {
+            let tile = &map_tiles[tile_idx];
+            for (d, &n_idx) in g
+                .map
+                .neighbor_indices(tile_idx)
+                .as_slice()
+                .iter()
+                .enumerate()
+                .take(6)
+            {
+                let n = map_tiles[n_idx as usize].pos;
+                if let Some(k) = index.get(&n) {
+                    nbrs[t][d] = *k;
+                    if g.battle_crosses_river(*pos, n) {
+                        river[t] |= 1 << d;
+                    }
                 }
             }
+            defense[t] = g.tile_defense_bonus(*pos) as f32;
+            land[t] = !tables.is_water(tile);
+        } else {
+            for (d, n) in g.nbrs(*pos).into_iter().enumerate().take(6) {
+                if let Some(k) = index.get(&n) {
+                    nbrs[t][d] = *k;
+                    if g.battle_crosses_river(*pos, n) {
+                        river[t] |= 1 << d;
+                    }
+                }
+            }
+            defense[t] = g.tile_defense_bonus(*pos) as f32;
+            land[t] = g.map.get(*pos).is_some_and(|tile| !tables.is_water(tile));
         }
-        defense[t] = g.tile_defense_bonus(*pos) as f32;
-        land[t] = g.map.get(*pos).is_some_and(|tile| !g.rules.is_water(tile));
     }
     for other in g.units.values() {
         if other.owner != pid
-            && !g.is_at_war(pid, other.owner)
+            && !war.at_war_with(other.owner)
             && g.rules.units[other.kind].class == "military"
         {
             if let Some(&t) = index.get(&other.pos) {
@@ -333,7 +392,14 @@ pub(super) fn snapshot(
         let pa = ground[a];
         let row_a = a * tiles;
         for b in (a + 1)..tiles {
-            let d = g.wdist(pa, ground[b]).min(250) as u8;
+            let d = if let Some(width) = flat_cylinder_width {
+                crate::hex::wdistance(pa, ground[b], width)
+            } else if flat_rectangle {
+                crate::hex::distance(pa, ground[b])
+            } else {
+                g.wdist(pa, ground[b])
+            }
+            .min(250) as u8;
             dist[row_a + b] = d;
             dist[b * tiles + a] = d;
         }

@@ -24,7 +24,18 @@ impl Projection {
         })
     }
 
+    #[cfg(test)]
     fn covers(&self, g: &Game, pid: usize, pos: Pos) -> bool {
+        self.covers_with_width(g, pid, pos, None)
+    }
+
+    fn covers_with_width(
+        &self,
+        g: &Game,
+        pid: usize,
+        pos: Pos,
+        flat_cylinder_width: Option<i32>,
+    ) -> bool {
         if let Some(reach) = self.combined.get() {
             return reach.contains(&pos);
         }
@@ -33,7 +44,12 @@ impl Projection {
         // movement to attack is in that flood. The sight disk also includes
         // the attack range from its farthest tile. See envelope_board_change.
         if let Some((origin, radius)) = self.bounds {
-            if g.wdist_capped(origin, pos, radius) > radius {
+            let out_of_range = if let Some(width) = flat_cylinder_width {
+                crate::hex::wdistance(origin, pos, width) > radius
+            } else {
+                g.wdist_capped(origin, pos, radius) > radius
+            };
+            if out_of_range {
                 return false;
             }
         }
@@ -62,9 +78,13 @@ impl Projections {
         pid: usize,
         pos: Pos,
     ) -> impl Iterator<Item = u32> + 'a {
-        self.0
-            .iter()
-            .filter_map(move |row| row.covers(g, pid, pos).then_some(row.id))
+        let flat_cylinder_width = (g.map.sphere().is_none()
+            && g.map.topology == crate::world::Topology::Cylinder)
+            .then_some(g.map.width);
+        self.0.iter().filter_map(move |row| {
+            row.covers_with_width(g, pid, pos, flat_cylinder_width)
+                .then_some(row.id)
+        })
     }
 
     pub(super) fn damage(&self, g: &Game, pid: usize, uid: u32, pos: Pos) -> IncomingDamage {
