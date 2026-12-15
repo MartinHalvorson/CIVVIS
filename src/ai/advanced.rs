@@ -13723,6 +13723,7 @@ mod site_lookahead;
 /// plots, and the tile a very valuable site needs bought. Opt-in gene
 /// `district-planning`. See `advanced/district_planning.rs`.
 mod district_planning;
+mod early_campus_foundation;
 /// `science-heads-keep-their-queue`: see `advanced/science_heads_keep_their_queue.rs`.
 mod science_heads_keep_their_queue;
 /// `science-universities-pass-the-claims`: see
@@ -30656,6 +30657,7 @@ impl AdvancedAi {
         // `near-done-work-finishes`: every city's head before any production
         // writer runs. Empty while the gene is off.
         let near_done_heads = self.near_done_heads(g, pid);
+        let early_campus_queues = self.early_campus_queues(g, pid, &plan);
         let first_campus_queues = self.native_duel_first_campus_queues(g, pid, &plan);
         let screened_first_campus = self.observe_screened_first_campus(g, pid, &plan);
         let banked_library = self.native_banked_capital_library(g, pid, &plan);
@@ -31332,6 +31334,7 @@ impl AdvancedAi {
         // objective. The final queue and the projected post-movement screen
         // still have to qualify, so the claim cannot displace a defender.
         self.claim_screened_first_campus(g, pid, &plan, screened_first_campus);
+        self.open_early_campus(g, pid, &plan, early_campus_queues);
         if let Some(review) = builder_review {
             self.finish_host_builder_review(g, pid, review);
         }
