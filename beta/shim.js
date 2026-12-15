@@ -25,6 +25,9 @@
 (function () {
   "use strict";
 
+  const UTF8_ENCODER = new TextEncoder();
+  const UTF8_DECODER = new TextDecoder();
+
   const here = new URL(".", document.currentScript.src);
   const WASM_URL = new URL("civvis.wasm", here).href;
   const WORKER_URL = new URL("worker.js", here).href;
@@ -121,6 +124,16 @@
   // and a fast one has time for six.
   const PAUSED_POLL_MS = 1000;
   const pausedWaits = new Set();
+  // While the world is paused and untouched, every 1 s poll asks for the same
+  // unchanged snapshot. Keep a clean copy so idle polls do not wake the worker
+  // or serialize, transfer, decode, and JSON.parse ~450 KB every second.
+  let pausedAnswer = null;
+  function clonePausedAnswer(value) {
+    if (!value || typeof value !== "object") return value;
+    const copy = { ...value };
+    if (value.map && typeof value.map === "object") copy.map = { ...value.map };
+    return copy;
+  }
   function pausedHold() {
     return new Promise((done) => {
       const letGo = () => { clearTimeout(timer); pausedWaits.delete(letGo); done(); };
@@ -129,6 +142,7 @@
     });
   }
   function endPausedHolds() {
+    pausedAnswer = null;
     for (const letGo of [...pausedWaits]) letGo();
   }
 
@@ -225,7 +239,7 @@
     pending.delete(id);
     if (!ok) { waiting.reject(new Error(error)); return; }
     if (waiting.raw) { waiting.resolve(answer); return; }
-    const parsed = JSON.parse(new TextDecoder().decode(answer));
+    const parsed = JSON.parse(UTF8_DECODER.decode(answer));
     // A fork's frames are not the page's: they are not what it is watching.
     if (!waiting.on && waiting.path.startsWith("/state")) {
       const bytes = answer.byteLength;
@@ -1196,7 +1210,7 @@
     const bytes = new Uint8Array(await response.arrayBuffer());
     const text = bytes[0] === 0x1f && bytes[1] === 0x8b
       ? await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))).text()
-      : new TextDecoder().decode(bytes);
+      : UTF8_DECODER.decode(bytes);
     return JSON.parse(text);
   }
   if (baked) OPENING_SEED = baked.seed;
@@ -1452,7 +1466,7 @@
           civ: game.players?.[game.human_seats?.[0] ?? 0]?.civ ?? null,
           difficulty: game.difficulty ?? null,
           savedAt: Date.now(),
-        }, new TextEncoder().encode(text));
+        }, UTF8_ENCODER.encode(text));
         localStorage.removeItem(key);
       } catch (error) {
         // A half-written entry is not a save. It stays where it is and costs
@@ -1552,7 +1566,7 @@
       if (held === null) return json({ error: `there is no save called ${parsed.name}` });
       // Spliced, not parsed: the engine reads this request, and nothing on the
       // page needs to look inside the game on its way there.
-      const game = new TextDecoder().decode(held);
+      const game = UTF8_DECODER.decode(held);
       return json(await ask("POST", "/load", `{"game":${game}}`));
     }
 
@@ -1587,7 +1601,19 @@
 
     const started = performance.now();
     const worldRead = method === "GET" && path === "/state";
-    let answer = await ((worldRead && takeAhead(target)) || askOpening(method, target, body));
+    const pausedKey = wantsNextTurn && paused
+      ? `${queryValue(target, "have") || ""}|${queryValue(target, "think") || ""}|${queryValue(target, "sight") || ""}|${queryValue(target, "planet") || ""}`
+      : null;
+    const reusedPaused = pausedKey !== null && pausedAnswer !== null && pausedAnswer.key === pausedKey;
+    let answer = reusedPaused
+      ? clonePausedAnswer(pausedAnswer.answer)
+      : await ((worldRead && takeAhead(target)) || askOpening(method, target, body));
+    if (!reusedPaused && pausedKey !== null && paused && answer &&
+        answer.paused === true && !answer.error && answer.autosave_due == null) {
+      pausedAnswer = { key: pausedKey, answer: clonePausedAnswer(answer) };
+    } else if (!paused || (worldRead && answer && answer.paused === false)) {
+      pausedAnswer = null;
+    }
     // The page's own read of the world — the watching loop's, or the read it
     // opens on — and so the one whose successor it will ask for next. The
     // planet's geometry is read through `/state` too and is neither.
