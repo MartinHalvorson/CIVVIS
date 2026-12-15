@@ -191,6 +191,48 @@ fn the_seen_legal_tier_passes_over_unseen_plots() {
     assert!(ai.base.valid_settle_site(&g, 0, seen));
 }
 
+#[test]
+fn only_a_provisional_native_fog_march_rechecks_nearby_confirmed_land() {
+    let (mut g, uid) = board();
+    g.difficulty = "prince".into();
+    let mut ai = agent(true);
+    let here = g.units[&uid].pos;
+    let target = g
+        .wdisk(here, 9)
+        .into_iter()
+        .find(|pos| g.wdist(here, *pos) > 6 && ai.base.valid_settle_site(&g, 0, *pos))
+        .unwrap();
+    let check = |ai: &AdvancedAi, g: &Game, avoided| {
+        ai.revealed_alternative_to_fog(g, 0, uid, target, avoided, &mut Default::default())
+    };
+    let mut known = g.clone();
+    fog(&mut g, target);
+    ai.settler_relaxed_targets.insert(uid, target);
+    assert_eq!(check(&ai, &g, None), None);
+    Arc::make_mut(&mut g.host_observed).insert(here);
+    let site = check(&ai, &g, None).expect("the board still has nearby known ground");
+    assert!(g.wdist(here, site) <= 6);
+    assert!(!AdvancedAi::plot_is_unseen(&g, site));
+    assert!(ai.base.valid_settle_site(&g, 0, site));
+    ai.settler_capture_scars.insert(site, g.turn + 3);
+    assert_ne!(check(&ai, &g, None), Some(site));
+    ai.settler_capture_scars.clear();
+    ai.settler_dead_sites
+        .entry(uid)
+        .or_default()
+        .insert(site, g.turn + 3);
+    assert_ne!(check(&ai, &g, None), Some(site));
+    ai.settler_dead_sites.remove(&uid);
+    assert_ne!(check(&ai, &g, Some(site)), Some(site));
+    Arc::make_mut(&mut known.host_observed).insert(here);
+    assert_eq!(check(&ai, &known, None), None);
+    ai.settler_relaxed_targets.remove(&uid);
+    assert_eq!(check(&ai, &g, None), None);
+    ai.settler_relaxed_targets.insert(uid, target);
+    ai.disable_settler_fallback_takes_seen_ground();
+    assert_eq!(check(&ai, &g, None), None);
+}
+
 /// The whole fallback with the gene on, over a board where every other
 /// plot five or more tiles from the capital is fog: whatever ranks, the
 /// Settler is sent to seen ground while seen ground is legal and reachable.
