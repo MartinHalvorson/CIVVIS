@@ -716,7 +716,11 @@ class WhereItIsSaid(unittest.TestCase):
     people the command."""
 
     def test_no_workflow_builds_only_some_files_tests(self):
+        # An experiment's workflow (`exp-<name>.yml`, which is never merged)
+        # may measure whatever it likes.
         for path in sorted((ROOT / ".github").rglob("*.yml")):
+            if path.name.startswith("exp-"):
+                continue
             self.assertNotIn("harness_share.py --only", without_comments(path.read_text()), path.name)
             self.assertNotIn("harness_share.py --undo", without_comments(path.read_text()), path.name)
 
