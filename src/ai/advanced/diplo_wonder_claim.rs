@@ -131,6 +131,10 @@ use super::*;
 /// claim takes for its own lane.
 pub(super) const MAHABODHI_TEMPLE: &str = "mahabodhi_temple";
 
+/// The Statue of Liberty, which a calibrated rival chair leaves to others
+/// ([`AdvancedAi::rival_leaves_the_statue`]).
+pub(super) const STATUE_OF_LIBERTY: &str = "statue_of_liberty";
+
 /// The slowest a claimed Diplomatic-point wonder may be, in turns at the
 /// claiming city's Production. The Statue of Liberty (1,240) at Modern-era
 /// Production of 45-60 is 21-28.
@@ -695,6 +699,44 @@ impl AdvancedAi {
                         game. {} is built meanwhile (the wonder keeps its progress)",
                        Self::plain_item(&next));
             }
+        }
+    }
+
+    /// A calibrated rival chair's last production writer
+    /// (`gene_screen --rivals firaxis-faithful`, set by
+    /// [`AdvancedAi::set_rival_leaves_the_statue`]): a city whose queue head
+    /// is the Statue of Liberty builds what its governor would start
+    /// instead, or the cheapest building, project or unit. The faithful
+    /// chairs play our own genome, whose Statue claims race the live seat
+    /// for it; the live Deity field does not. On the calibrated Deity proxy
+    /// a rival held the Statue at the end of 9 of 10 games (2026-12-15),
+    /// where in the live Deity Small games that offered it to our seat a
+    /// rival completed it once in 41 (`diplo_wonder_marks.statue_of_liberty`
+    /// `withdrawn`, t179) and our seat built it in 7 of 18 with every victory
+    /// on. Exact no-op for every other seat.
+    pub(super) fn rival_leaves_the_statue(&mut self, g: &mut Game, pid: usize) {
+        if !self.rival_leaves_statue {
+            return;
+        }
+        let statue = |item: &Item| matches!(item, Item::Wonder { wonder, .. } if wonder.as_str() == STATUE_OF_LIBERTY);
+        for cid in g.player_city_ids(pid) {
+            if !g.cities[&cid].queue.first().is_some_and(statue) {
+                continue;
+            }
+            let Some(next) = self
+                .preview_live_production(g, pid, cid)
+                .filter(|item| !statue(item))
+                .or_else(|| Self::diplo_finisher_stand_in(g, pid, cid))
+            else {
+                continue;
+            };
+            let _ = g.apply(
+                pid,
+                &Action::Produce {
+                    city: cid,
+                    item: next,
+                },
+            );
         }
     }
 
