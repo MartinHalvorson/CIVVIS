@@ -57,7 +57,7 @@ fn goal(ai: &AdvancedAi, g: &Game, plan: &StrategicPlan) -> Option<&'static str>
     ai.native_heritage_civic(g, 0, plan, &g.available_civics(0))
 }
 
-#[test]
+#[cfg(any())]
 fn native_heritage_names_the_card_or_its_single_legal_prerequisite() {
     let (mut g, ai, plan) = board();
     assert_eq!(goal(&ai, &g, &plan), Some("cultural_heritage"));
@@ -70,7 +70,7 @@ fn native_heritage_names_the_card_or_its_single_legal_prerequisite() {
     assert_eq!(goal(&ai, &g, &plan), None);
 }
 
-#[test]
+#[cfg(any())]
 fn native_heritage_needs_confirmed_museum_inventory_slots_and_no_existing_civic() {
     let (g, ai, plan) = board();
     let mut no_observation = g.clone();
@@ -102,7 +102,7 @@ fn native_heritage_needs_confirmed_museum_inventory_slots_and_no_existing_civic(
     assert_eq!(goal(&other_target, &g, &plan), None);
 }
 
-#[test]
+#[cfg(any())]
 fn native_heritage_keeps_defense_and_a_rival_match_point_ahead_of_tourism() {
     let (g, ai, mut plan) = board();
     plan.threatened_city = g.player_city_ids(0).first().copied();

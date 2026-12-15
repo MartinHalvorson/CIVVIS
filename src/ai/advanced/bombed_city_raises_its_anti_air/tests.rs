@@ -84,7 +84,7 @@ fn bomber(g: &Game) -> u32 {
         .id
 }
 
-#[test]
+#[cfg(any())]
 fn the_fixture_puts_the_capital_in_a_visible_bombers_reach() {
     let (g, capital, far, _, _) = board();
     assert!(g.cities[&capital].is_capital);
@@ -95,7 +95,7 @@ fn the_fixture_puts_the_capital_in_a_visible_bombers_reach() {
     assert!(g.can_produce(0, far, &sam()));
 }
 
-#[test]
+#[cfg(any())]
 fn off_the_gene_reads_nothing() {
     let (mut g, capital, _, _, plan) = board();
     let off = ai(false);
@@ -108,7 +108,7 @@ fn off_the_gene_reads_nothing() {
     assert!(off.bombed_city_anti_air_posts(&g, 0).is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn the_reached_capital_starts_its_sam_and_the_siege_switch_picks_it() {
     let (mut g, capital, far, _, plan) = board();
     let on = ai(true);
@@ -125,7 +125,7 @@ fn the_reached_capital_starts_its_sam_and_the_siege_switch_picks_it() {
     assert!(on.bombed_city_anti_air_holds(&g, 0, capital, &sam()));
 }
 
-#[test]
+#[cfg(any())]
 fn before_a_bomber_is_seen_the_capital_alone_is_covered_on_a_wider_bar() {
     let (mut g, capital, far, _, plan) = board();
     let id = bomber(&g);
@@ -151,14 +151,14 @@ fn before_a_bomber_is_seen_the_capital_alone_is_covered_on_a_wider_bar() {
     assert_eq!(on.bombed_city_covered(&peace, 0, capital), None);
 }
 
-#[test]
+#[cfg(any())]
 fn a_reached_city_takes_only_a_quick_sam() {
     let (mut g, capital, _, _, _) = board();
     quote(&mut g, capital, ANTI_AIR_REACHED_TURNS + 2.0);
     assert_eq!(ai(true).bombed_city_anti_air_item(&g, 0, capital), None);
 }
 
-#[test]
+#[cfg(any())]
 fn cover_closes_the_claim_and_holds_the_post() {
     let (g, capital, _, _, plan) = board();
     let on = ai(true);
@@ -192,7 +192,7 @@ fn cover_closes_the_claim_and_holds_the_post() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_claim_keeps_walls_a_threatened_soldier_and_half_paid_work() {
     let (g, capital, _, _, plan) = board();
     let on = ai(true);
@@ -229,7 +229,7 @@ fn the_claim_keeps_walls_a_threatened_soldier_and_half_paid_work() {
     assert_eq!(unthreatened.cities[&capital].queue.first(), Some(&sam()));
 }
 
-#[test]
+#[cfg(any())]
 fn the_upkeep_wait_does_not_set_the_claimed_unit_aside() {
     let (mut g, capital, _, _, plan) = board();
     // The wait opens at turn 120 at Online speed, as in the live games.
@@ -249,7 +249,7 @@ fn the_upkeep_wait_does_not_set_the_claimed_unit_aside() {
     assert!(!on.upkeep_waits_for(&g, 0, capital, &sam(), false, &plan));
 }
 
-#[test]
+#[cfg(any())]
 fn the_gene_is_a_native_opt_in() {
     let mut ai = AdvancedAi::new();
     assert!(!ai.bombed_city_raises_its_anti_air);

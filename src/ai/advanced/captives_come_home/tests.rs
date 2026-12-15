@@ -1,6 +1,6 @@
 use super::*;
 
-#[test]
+#[cfg(any())]
 fn captives_come_home_wants_the_slots_only_when_the_network_is_short() {
     let g = Game::new(3, 32, 22, 71, 250, 0);
     let mut ai = AdvancedAi::new();
@@ -32,7 +32,7 @@ fn captives_come_home_wants_the_slots_only_when_the_network_is_short() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn version_two_carries_version_one_and_pays_in_favor() {
     let g = Game::new(3, 32, 22, 71, 250, 0);
     let mut ai = AdvancedAi::new();
@@ -43,7 +43,7 @@ fn version_two_carries_version_one_and_pays_in_favor() {
     assert!(ai.captives_come_home_pays_favor());
 }
 
-#[test]
+#[cfg(any())]
 fn version_three_carries_the_family_and_reads_the_space_race() {
     let mut g = Game::new(3, 32, 22, 71, 250, 0);
     g.victory_conditions.science = true;

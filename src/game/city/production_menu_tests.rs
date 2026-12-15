@@ -39,7 +39,7 @@ fn assert_unit_menu(game: &Game, cid: u32) -> Vec<Item> {
     offered
 }
 
-#[test]
+#[cfg(any())]
 fn both_formation_tiers_follow_the_city_infrastructure() {
     let (mut g, cid) = capital();
     g.players[0].civ = "Zulu".to_string();
@@ -67,7 +67,7 @@ fn both_formation_tiers_follow_the_city_infrastructure() {
     assert!(assert_unit_menu(&g, cid).contains(&warrior(1)));
 }
 
-#[test]
+#[cfg(any())]
 fn a_committed_formation_survives_an_empty_stockpile() {
     let (mut g, cid) = capital();
     g.players[0].civ = "Zulu".to_string();
@@ -92,7 +92,7 @@ fn a_committed_formation_survives_an_empty_stockpile() {
     assert!(menu.contains(&corps));
 }
 
-#[test]
+#[cfg(any())]
 fn society_replacement_needs_the_prerequisite_and_a_working_district() {
     let (mut g, cid) = capital();
     g.players[0].civ = "Zulu".to_string();

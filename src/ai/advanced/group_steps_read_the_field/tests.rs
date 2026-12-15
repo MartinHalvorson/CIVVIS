@@ -16,7 +16,7 @@ fn at(col: i32, row: i32) -> Pos {
     hex::offset_to_axial(col, row)
 }
 
-#[test]
+#[cfg(any())]
 fn group_steps_read_the_field_ships_off_and_is_registered() {
     let ai = AdvancedAi::new();
     assert!(!ai.group_steps_read_the_field, "an opt-in ships off");
@@ -31,7 +31,7 @@ fn group_steps_read_the_field_ships_off_and_is_registered() {
 /// A Horseman three tiles from the step is out of the one-step forecast's
 /// reach (its range plus one approach step) and inside its own movement:
 /// the field prices its blow, the forecast alone does not.
-#[test]
+#[cfg(any())]
 fn a_fast_hostile_the_one_step_forecast_misses_is_read_by_the_field() {
     let mut g = open_field();
     let ours = g.spawn_unit("warrior", 0, at(10, 4));

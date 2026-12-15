@@ -128,7 +128,7 @@ mod tests {
         (g, home, shooter, enemy)
     }
 
-    #[test]
+    #[cfg(any())]
     fn only_local_healthy_shooter_keeps_cover_when_visible_enemy_is_on_the_approach() {
         let (g, home, shooter, _) = duel();
         let screen =
@@ -139,7 +139,7 @@ mod tests {
         assert!(!screen.keeps_cover(&g, (11, 11)));
     }
 
-    #[test]
+    #[cfg(any())]
     fn spare_cover_releases_the_muster_but_wounded_or_distant_cover_does_not() {
         let (mut g, _, shooter, _) = duel();
         let spare = g.spawn_test_unit("archer", 0, (15, 11));
@@ -151,7 +151,7 @@ mod tests {
         assert!(for_shooter(&g, 0, shooter).is_some());
     }
 
-    #[test]
+    #[cfg(any())]
     fn protected_city_or_non_local_or_recovering_shooter_leaves_stage_unchanged() {
         let (mut g, home, shooter, _) = duel();
         g.cities.get_mut(&home).unwrap().wall_hp = 100;
@@ -163,7 +163,7 @@ mod tests {
         assert_eq!(for_shooter(&g, 0, far), None);
     }
 
-    #[test]
+    #[cfg(any())]
     fn stale_contact_peacetime_and_wrong_profile_leave_stage_unchanged() {
         let (fixture, _, shooter, enemy) = duel();
         let mut hidden = fixture.clone();

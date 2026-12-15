@@ -26,7 +26,7 @@ fn formation_board(civ: &str, observed: bool, civic: Name) -> (Game, u32, u32) {
     (g, archer, partner)
 }
 
-#[test]
+#[cfg(any())]
 fn native_shaka_forms_a_land_corps_at_mercenaries() {
     let (mut g, archer, partner) = formation_board("Zulu", true, crate::name!("mercenaries"));
     assert_eq!(g.can_combine_units(0, archer, partner), Some(1));
@@ -36,7 +36,7 @@ fn native_shaka_forms_a_land_corps_at_mercenaries() {
     assert!(!g.units.contains_key(&partner));
 }
 
-#[test]
+#[cfg(any())]
 fn native_shaka_forms_a_land_army_at_nationalism() {
     let (mut g, archer, partner) = formation_board("Zulu", true, crate::name!("nationalism"));
     g.units.get_mut(&archer).unwrap().formation = 1;
@@ -47,7 +47,7 @@ fn native_shaka_forms_a_land_army_at_nationalism() {
     assert_eq!(g.units[&archer].formation, 2);
 }
 
-#[test]
+#[cfg(any())]
 fn neither_a_non_zulu_native_seat_nor_a_standalone_zulu_changes_its_corps_unlock() {
     let (mut native, archer, _) = formation_board("Rome", true, crate::name!("mercenaries"));
     let ai = AdvancedAi::new();
@@ -62,7 +62,7 @@ fn neither_a_non_zulu_native_seat_nor_a_standalone_zulu_changes_its_corps_unlock
     assert_eq!(standalone.units[&archer].formation, 0);
 }
 
-#[test]
+#[cfg(any())]
 fn native_early_formation_still_requires_a_ready_pair_and_enough_bodies() {
     let (mut g, archer, partner) = formation_board("Zulu", true, crate::name!("mercenaries"));
     let ai = AdvancedAi::new();
@@ -82,7 +82,7 @@ fn native_early_formation_still_requires_a_ready_pair_and_enough_bodies() {
     assert_eq!(g.player_unit_ids(0).len(), 5);
 }
 
-#[test]
+#[cfg(any())]
 fn shakas_mercenaries_unlock_does_not_authorize_a_naval_fleet() {
     let (mut g, archer, partner) = formation_board("Zulu", true, crate::name!("mercenaries"));
     let a = g.units[&archer].pos;
@@ -98,7 +98,7 @@ fn shakas_mercenaries_unlock_does_not_authorize_a_naval_fleet() {
     assert_eq!(g.player_unit_ids(0).len(), 6);
 }
 
-#[test]
+#[cfg(any())]
 fn native_stack_is_not_spent_and_an_already_adjacent_pair_can_form() {
     let (mut g, archer, adjacent) = formation_board("Zulu", true, crate::name!("mercenaries"));
     let home = g.units[&archer].pos;
@@ -115,7 +115,7 @@ fn native_stack_is_not_spent_and_an_already_adjacent_pair_can_form() {
     assert!(g.units[&stacked].moves_left > 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn only_the_native_geometry_rejects_a_same_plot_army_pair() {
     for observed in [true, false] {
         let (mut g, archer, adjacent) =

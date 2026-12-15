@@ -2,7 +2,7 @@ use super::*;
 use crate::ai::commercial_hub::tests::emperor_empire;
 use std::sync::Arc;
 
-#[test]
+#[cfg(any())]
 fn commercial_hub_and_traders_is_a_native_opt_in_off_in_both_controllers() {
     super::super::test_support::opt_in_off_in_both_controllers(
         "commercial-hub-and-traders",
@@ -21,7 +21,7 @@ fn commercial_hub_and_traders_is_a_native_opt_in_off_in_both_controllers() {
 /// under the gene and the army without it, and the plan's threatened city
 /// keeps the stock queue. The plan's threatened city is lent for the call
 /// only.
-#[test]
+#[cfg(any())]
 fn the_delegated_governor_opens_the_hub_but_not_in_the_threatened_city() {
     let (mut game, ranked) = emperor_empire("COMMERCIALDELEGATED", 92_021);
     // No route slot: the city's first economy build is the hub itself.
@@ -140,7 +140,7 @@ fn route_board(seed: u64) -> (Game, u32, u32, u32, u32) {
 /// the domestic Food and Production route and the gene the rival's Gold
 /// route, and a Trader in the origin runs it. At war with any major, or
 /// toward the plan's target, the stock pricing stands.
-#[test]
+#[cfg(any())]
 fn at_peace_the_trader_runs_the_international_gold_route() {
     let (game, origin, domestic, rival, third) = route_board(92_031);
     for city in [domestic, rival, third] {

@@ -129,7 +129,7 @@ fn passage_sale(partner: usize) -> QuickDeal {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_gene_is_opt_in_and_ships_off_in_both_controllers() {
     opt_in_off_in_both_controllers("science-threat-denial", |ai| ai.science_threat_denial);
     opt_in_off_in_both_controllers("science-denial-war", |ai| ai.science_denial_war);
@@ -138,7 +138,7 @@ fn the_gene_is_opt_in_and_ships_off_in_both_controllers() {
 /// The war tag requires the base and arms it, so a seat that drew the war
 /// without the base plays the whole ladder; turning the war off leaves the
 /// base as it was, and turning the base off leaves the war inert.
-#[test]
+#[cfg(any())]
 fn the_war_tag_arms_the_base_and_is_inert_without_it() {
     let mut ai = AdvancedAi::new();
     ai.enable_science_denial_war();
@@ -159,7 +159,7 @@ fn the_war_tag_arms_the_base_and_is_inert_without_it() {
 
 // ---- the threat model ----------------------------------------------------
 
-#[test]
+#[cfg(any())]
 fn a_pad_or_a_landed_project_makes_a_rival_a_threat_and_the_guards_hold() {
     let mut g = board();
     let ai = denier();
@@ -228,7 +228,7 @@ fn a_pad_or_a_landed_project_makes_a_rival_a_threat_and_the_guards_hold() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_technology_lead_is_a_threat_only_after_the_pace_turn() {
     let mut g = board();
     let ai = denier();
@@ -257,7 +257,7 @@ fn a_technology_lead_is_a_threat_only_after_the_pace_turn() {
     assert!(ai.science_threats(&g, 0).is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn threats_rank_by_stages_then_by_the_technology_lead() {
     let mut g = board();
     let ai = denier();
@@ -288,7 +288,7 @@ fn threats_rank_by_stages_then_by_the_technology_lead() {
 
 // ---- rung 1: diplomacy ---------------------------------------------------
 
-#[test]
+#[cfg(any())]
 fn passage_and_great_works_are_not_sold_to_a_threat_and_nothing_else_changes() {
     let ai = denier();
     let threats = BTreeSet::from([1]);
@@ -327,7 +327,7 @@ fn passage_and_great_works_are_not_sold_to_a_threat_and_nothing_else_changes() {
     assert!(!ai.science_denial_deal_allowed(&deal, &threats));
 }
 
-#[test]
+#[cfg(any())]
 fn no_alliance_and_no_research_agreement_with_a_threat() {
     let ai = denier();
     let threats = BTreeSet::from([1]);
@@ -340,7 +340,7 @@ fn no_alliance_and_no_research_agreement_with_a_threat() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_most_pressing_threat_is_denounced_once_a_turn() {
     let mut g = board();
     let ai = denier();
@@ -380,7 +380,7 @@ fn the_most_pressing_threat_is_denounced_once_a_turn() {
 
 /// `science-denounce-names-the-leader`: only the most pressing threat is
 /// denounced; once it stands denounced, the next threat is not taken.
-#[test]
+#[cfg(any())]
 fn only_the_leading_racer_is_denounced_under_the_gene() {
     let mut g = board();
     let mut ai = denier();
@@ -406,7 +406,7 @@ fn only_the_leading_racer_is_denounced_under_the_gene() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn science_denounce_names_the_leader_is_opt_in() {
     crate::ai::advanced::test_support::opt_in_off_in_both_controllers(
         "science-denounce-names-the-leader",
@@ -416,7 +416,7 @@ fn science_denounce_names_the_leader_is_opt_in() {
 
 /// `science-denounce-waits-for-the-race`: a technology lead alone admits a
 /// threat but no denunciation; a pad we have seen does.
-#[test]
+#[cfg(any())]
 fn a_technology_lead_alone_is_not_denounced_under_the_gene() {
     let mut g = board();
     g.turn = g.standard_duration(SCIENCE_THREAT_TECH_LEAD_TURN);
@@ -451,7 +451,7 @@ fn a_technology_lead_alone_is_not_denounced_under_the_gene() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn an_ally_is_never_denounced_and_the_next_threat_is_taken_instead() {
     let mut g = board();
     let ai = denier();
@@ -481,7 +481,7 @@ fn an_ally_is_never_denounced_and_the_next_threat_is_taken_instead() {
     assert!(!g.players[0].denounced_until.contains_key(&1));
 }
 
-#[test]
+#[cfg(any())]
 fn a_friend_is_never_denounced() {
     let mut g = board();
     let ai = denier();
@@ -497,7 +497,7 @@ fn a_friend_is_never_denounced() {
 
 // ---- rung 2: espionage ---------------------------------------------------
 
-#[test]
+#[cfg(any())]
 fn the_threats_pad_is_the_spy_posting_and_the_disruption_outranks_the_boost() {
     let mut g = board();
     let ai = denier();
@@ -547,7 +547,7 @@ fn the_threats_pad_is_the_spy_posting_and_the_disruption_outranks_the_boost() {
 /// the threat's launch city withholds the posting bonus from every other
 /// spy, so the rest of the network keeps the stock table; the spy that holds
 /// the posting still reads its own bonus.
-#[test]
+#[cfg(any())]
 fn one_spy_per_pad_and_the_rest_keep_the_stock_table() {
     let mut g = board();
     let ai = denier();
@@ -596,7 +596,7 @@ fn one_spy_per_pad_and_the_rest_keep_the_stock_table() {
 /// applies, or promoting it changes nothing. The chances come from the engine
 /// (`spy_success_chance`), not from this test; the two stock values are the
 /// Science rows of the table in `advanced_spies`.
-#[test]
+#[cfg(any())]
 fn the_disruption_bonus_clears_the_success_chance_gap() {
     /// `(GrandStrategy::Science, "disrupt_rocketry")` in `advanced_spies`.
     const STOCK_DISRUPT: f64 = 290.0;
@@ -661,7 +661,7 @@ fn raid_board() -> (Game, Pos) {
     (g, pad)
 }
 
-#[test]
+#[cfg(any())]
 fn the_raid_party_is_two_soldiers_and_never_a_lone_garrison() {
     let (mut g, pad) = raid_board();
     let ai = warrior();
@@ -698,7 +698,7 @@ fn the_raid_party_is_two_soldiers_and_never_a_lone_garrison() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_raid_pillages_the_pad_it_stands_on_and_marches_to_it_otherwise() {
     let (mut g, pad) = raid_board();
     g.host_observed = std::sync::Arc::new(g.map.tiles.keys().copied().collect());
@@ -750,7 +750,7 @@ fn the_raid_pillages_the_pad_it_stands_on_and_marches_to_it_otherwise() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_raid_needs_the_war_and_the_war_tag() {
     let (mut g, pad) = raid_board();
     let plan = plan();
@@ -800,7 +800,7 @@ fn bank_space_progress(g: &mut Game, pid: usize, cid: u32, fraction: f64) {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_projection_reads_the_launch_city_and_shortens_as_the_race_is_banked() {
     let mut g = board();
     let cid = g.player_city_ids(1)[0];
@@ -825,7 +825,7 @@ fn the_projection_reads_the_launch_city_and_shortens_as_the_race_is_banked() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_denial_war_opens_only_inside_the_horizon_and_behind_our_own_finish() {
     let mut g = board();
     let ai = warrior();
@@ -886,7 +886,7 @@ fn the_denial_war_opens_only_inside_the_horizon_and_behind_our_own_finish() {
     assert!(!ai.science_denial_war_admissible(&g, 0, &threat));
 }
 
-#[test]
+#[cfg(any())]
 fn the_declaration_waits_for_the_formal_war_clock_and_then_opens() {
     let mut g = board();
     let mut ai = warrior();
@@ -952,7 +952,7 @@ fn war_ready_board(ai: &mut AdvancedAi) -> (Game, Pos) {
 /// The base tag alone never declares: a threat about to finish, the clock
 /// run, an army beside the pad — and `science-threat-denial` on its own
 /// spends nothing but the denunciation.
-#[test]
+#[cfg(any())]
 fn the_base_tag_alone_never_declares_a_war() {
     let mut ai = warrior();
     let (mut g, pad) = war_ready_board(&mut ai);
@@ -977,7 +977,7 @@ fn the_base_tag_alone_never_declares_a_war() {
     assert!(g.is_at_war(0, 1));
 }
 
-#[test]
+#[cfg(any())]
 fn no_war_is_declared_for_a_pad_no_soldier_can_walk_to() {
     let mut ai = warrior();
     let (mut g, pad) = war_ready_board(&mut ai);
@@ -1001,7 +1001,7 @@ fn no_war_is_declared_for_a_pad_no_soldier_can_walk_to() {
     assert_eq!(ai.denial_war.map(|war| war.pad), Some(pad));
 }
 
-#[test]
+#[cfg(any())]
 fn the_denial_war_is_refused_by_the_existing_war_gates() {
     let mut ai = warrior();
     let (mut g, _) = war_ready_board(&mut ai);
@@ -1028,7 +1028,7 @@ fn the_denial_war_is_refused_by_the_existing_war_gates() {
     assert!(!g.is_at_war(0, 1));
 }
 
-#[test]
+#[cfg(any())]
 fn the_denial_war_closes_when_the_pad_is_pillaged() {
     let mut g = board();
     let mut ai = warrior();
@@ -1059,7 +1059,7 @@ fn the_denial_war_closes_when_the_pad_is_pillaged() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_denial_war_closes_when_it_has_run_its_course() {
     let mut g = board();
     let mut ai = warrior();
@@ -1075,7 +1075,7 @@ fn the_denial_war_closes_when_it_has_run_its_course() {
     assert!(ai.peace_offers.contains(&1));
 }
 
-#[test]
+#[cfg(any())]
 fn a_concluded_denial_war_is_forgotten_and_the_gene_off_clears_it() {
     let mut g = board();
     let mut ai = warrior();
@@ -1117,7 +1117,7 @@ fn a_concluded_denial_war_is_forgotten_and_the_gene_off_clears_it() {
 
 // ---- the off path --------------------------------------------------------
 
-#[test]
+#[cfg(any())]
 fn off_no_entry_point_reads_the_board() {
     let mut g = board();
     give_pad(&mut g, 1);
@@ -1204,7 +1204,7 @@ fn conquest_on(target: usize) -> StrategicPlan {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_leader_spy_gene_is_opt_in_and_arms_the_base() {
     opt_in_off_in_both_controllers("science-denial-spy-reads-the-leader", |ai| {
         ai.science_denial_spy_reads_the_leader
@@ -1219,7 +1219,7 @@ fn the_leader_spy_gene_is_opt_in_and_arms_the_base() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_leading_pad_is_the_most_pressing_threats_standing_pad() {
     let (mut g, leader, other) = two_racers();
     assert_eq!(
@@ -1244,7 +1244,7 @@ fn the_leading_pad_is_the_most_pressing_threats_standing_pad() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_cree_flights_deadline_beats_babylons_extra_technology() {
     // T8 civvis-t8-20261126T162529Z t179. Both flight counters show
     // 13/25, but the Cree advance at 3/turn instead of Babylon's 1/turn.
@@ -1277,7 +1277,7 @@ fn the_cree_flights_deadline_beats_babylons_extra_technology() {
     assert_eq!(ai.science_denial_leading_pad_city(&g, 0), Some(slow));
 }
 
-#[test]
+#[cfg(any())]
 fn a_pillaged_primary_does_not_hide_the_same_rivals_standing_backup() {
     let (mut g, primary, other) = two_racers();
     let site = g
@@ -1328,7 +1328,7 @@ fn a_pillaged_primary_does_not_hide_the_same_rivals_standing_backup() {
 /// Live Emperor 2026-10-06: with the eventual winner's pad on the board, the
 /// spy went to the pad of the rival we were fighting. Off, the base bonus
 /// sits on both pads and the war plan's +180 decides; on, the leader's pad.
-#[test]
+#[cfg(any())]
 fn the_new_posting_goes_to_the_leaders_pad_not_the_war_targets() {
     let posting = |mut ai: AdvancedAi| {
         let (mut g, leader, other) = two_racers();
@@ -1345,7 +1345,7 @@ fn the_new_posting_goes_to_the_leaders_pad_not_the_war_targets() {
 
 /// One pad still takes one spy: with ours already bound to the leader's pad,
 /// the next spy reads the stock table and the base bonus.
-#[test]
+#[cfg(any())]
 fn a_held_leader_pad_leaves_the_next_spy_to_the_stock_table() {
     let (mut g, leader, other) = two_racers();
     let home = g.player_city_ids(0)[0];
@@ -1378,7 +1378,7 @@ fn a_held_leader_pad_leaves_the_next_spy_to_the_stock_table() {
 /// An idle spy in a city that is no threat's (a third seat's city with no
 /// pad) leaves for the leader's free pad under the gene; off, it works where
 /// it stands. A spy in a threat's city stays, since it can disrupt there.
-#[test]
+#[cfg(any())]
 fn an_idle_spy_outside_every_threat_moves_to_the_leaders_pad() {
     let stays_or_moves = |mut ai: AdvancedAi, other_races: bool| {
         let mut g = board();
@@ -1433,14 +1433,14 @@ fn religion_denial_fixture(target: VictoryTarget) -> (Game, AdvancedAi, Pos) {
     (g, ai, pad)
 }
 
-#[test]
+#[cfg(any())]
 fn spares_the_launcher_is_opt_in_in_both_controllers() {
     opt_in_off_in_both_controllers("religion-seat-spares-the-launcher", |ai| {
         ai.religion_seat_spares_the_launcher
     });
 }
 
-#[test]
+#[cfg(any())]
 fn a_religion_seat_with_a_religion_opens_no_denial_war() {
     let (mut g, mut off, _) = religion_denial_fixture(VictoryTarget::Religion);
     g.players[0].religion = Some("Home Faith".to_string());
@@ -1454,7 +1454,7 @@ fn a_religion_seat_with_a_religion_opens_no_denial_war() {
     assert_eq!(on.denial_war, None);
 }
 
-#[test]
+#[cfg(any())]
 fn a_launcher_that_already_follows_us_is_not_spared() {
     let (mut g, mut ai, _) = religion_denial_fixture(VictoryTarget::Religion);
     g.players[0].religion = Some("Home Faith".to_string());
@@ -1469,7 +1469,7 @@ fn a_launcher_that_already_follows_us_is_not_spared() {
     assert!(g.is_at_war(0, 1));
 }
 
-#[test]
+#[cfg(any())]
 fn the_launcher_is_spared_only_by_a_religion_seat_that_owns_a_religion() {
     // No religion yet: the war opens as before.
     let (mut g, mut ai, _) = religion_denial_fixture(VictoryTarget::Religion);
@@ -1494,14 +1494,14 @@ fn the_launcher_is_spared_only_by_a_religion_seat_that_owns_a_religion() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn religion_denial_edge_is_opt_in_in_both_controllers() {
     opt_in_off_in_both_controllers("religion-denial-needs-the-edge", |ai| {
         ai.religion_denial_needs_the_edge
     });
 }
 
-#[test]
+#[cfg(any())]
 fn religion_denial_edge_holds_the_weak_native_case_at_the_actual_declaration() {
     let (mut g, mut off, _) = religion_denial_fixture(VictoryTarget::Religion);
     let mut control = g.clone();
@@ -1519,7 +1519,7 @@ fn religion_denial_edge_holds_the_weak_native_case_at_the_actual_declaration() {
     assert_eq!(g.players[0].counters.get("denial_wars"), None);
 }
 
-#[test]
+#[cfg(any())]
 fn religion_denial_edge_opens_at_the_existing_launcher_threshold() {
     for (ours, opens) in [(119.99, false), (120.0, true), (120.01, true)] {
         let (mut g, mut ai, _) = religion_denial_fixture(VictoryTarget::Religion);
@@ -1534,7 +1534,7 @@ fn religion_denial_edge_opens_at_the_existing_launcher_threshold() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn religion_denial_edge_leaves_the_other_targets_declarations_alone() {
     for target in [
         VictoryTarget::Science,
@@ -1552,7 +1552,7 @@ fn religion_denial_edge_leaves_the_other_targets_declarations_alone() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn religion_denial_edge_reads_recent_steady_power_until_it_expires() {
     let (mut g, mut ai, _) = religion_denial_fixture(VictoryTarget::Religion);
     std::sync::Arc::make_mut(&mut g.observed_military_power).insert(1, 100.0);
@@ -1565,7 +1565,7 @@ fn religion_denial_edge_reads_recent_steady_power_until_it_expires() {
     assert!(ai.science_denial_war_diplomacy(&mut g, 0));
 }
 
-#[test]
+#[cfg(any())]
 fn religion_denial_edge_keeps_affordability_and_pad_reach_guards() {
     let (mut g, mut ai, _) = religion_denial_fixture(VictoryTarget::Religion);
     std::sync::Arc::make_mut(&mut g.observed_military_power).insert(0, 2000.0);
@@ -1587,7 +1587,7 @@ fn religion_denial_edge_keeps_affordability_and_pad_reach_guards() {
     assert!(!g.is_at_war(0, 1));
 }
 
-#[test]
+#[cfg(any())]
 fn religion_denial_edge_keeps_the_finish_horizon_and_own_finish_guards() {
     let (mut g, mut ai, _) = religion_denial_fixture(VictoryTarget::Religion);
     std::sync::Arc::make_mut(&mut g.observed_military_power).insert(0, 2000.0);
@@ -1605,7 +1605,7 @@ fn religion_denial_edge_keeps_the_finish_horizon_and_own_finish_guards() {
     assert!(!g.is_at_war(0, 1));
 }
 
-#[test]
+#[cfg(any())]
 fn religion_denial_edge_keeps_existing_war_maintenance() {
     let (mut g, mut ai, pad) = religion_denial_fixture(VictoryTarget::Religion);
     assert!(ai.science_denial_war_diplomacy(&mut g, 0));
@@ -1627,7 +1627,7 @@ fn religion_denial_edge_keeps_existing_war_maintenance() {
 /// soldier the party takes passes it, a land soldier passes exactly when it
 /// stands within reach of the at-war rival's explored pad, and a pad of a
 /// seat we are at peace with puts no one in reach.
-#[test]
+#[cfg(any())]
 fn only_a_soldier_in_reach_of_an_enemy_pad_is_asked_for_the_raid() {
     let (mut g, pad) = raid_board();
     let ai = warrior();

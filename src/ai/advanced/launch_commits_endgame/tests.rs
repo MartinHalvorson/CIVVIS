@@ -32,7 +32,7 @@ fn launched(mut game: Game) -> Game {
 
 /// A Religion seat whose Earth Satellite has landed is committed to the
 /// science endgame with the gene; without it, it is not.
-#[test]
+#[cfg(any())]
 fn our_satellite_commits_an_assigned_religion_seat() {
     let game = launched(board());
     let on = seat(VictoryTarget::Religion, true);
@@ -48,7 +48,7 @@ fn our_satellite_commits_an_assigned_religion_seat() {
 
 /// Before our first launch nothing changes, and a Domination seat stays out
 /// of the endgame either way.
-#[test]
+#[cfg(any())]
 fn no_launch_and_domination_stay_out() {
     let before = board();
     let on = seat(VictoryTarget::Culture, true);

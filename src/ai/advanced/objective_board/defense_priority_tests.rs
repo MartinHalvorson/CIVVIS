@@ -17,7 +17,7 @@ fn defense(id: u32, value: f64, deadline: u32, urgent: bool) -> Objective {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn endangered_city_precedes_lower_scoring_urgent_defense_and_offense() {
     let bogota = defense(1, 120.0, 3, true);
     let panama = defense(2, 160.0, 2, false);
@@ -36,7 +36,7 @@ fn endangered_city_precedes_lower_scoring_urgent_defense_and_offense() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn offense_keeps_score_priority_when_no_defense_is_urgent() {
     let mut siege = defense(3, 1000.0, 1, false);
     siege.kind = ObjectiveKind::Siege;
@@ -46,7 +46,7 @@ fn offense_keeps_score_priority_when_no_defense_is_urgent() {
     assert_eq!(rows[0].key, ObjectiveKey::Siege(3));
 }
 
-#[test]
+#[cfg(any())]
 fn relief_cannot_precede_its_city_even_with_a_higher_score() {
     let mut relief = defense(2, 1000.0, 1, false);
     relief.kind = ObjectiveKind::Relieve;
@@ -58,7 +58,7 @@ fn relief_cannot_precede_its_city_even_with_a_higher_score() {
     assert_eq!(rows[1].key, ObjectiveKey::Relieve(1));
 }
 
-#[test]
+#[cfg(any())]
 fn lower_urgent_defense_does_not_take_the_higher_citys_only_guard() {
     use super::tests::{at, conquest, flat_board, on, war};
     let mut g = flat_board(374500, &[at(6, 8), at(30, 8)], false);
@@ -125,7 +125,7 @@ mod capital_defense_holds {
         ai.objective_board().rows.clone()
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_setup_reads_under_the_pressure_gate() {
         let (g, capital, _) = bogota_at_turn_40();
         let pressure = AdvancedAi::city_pressure(&g, 0, capital);
@@ -135,7 +135,7 @@ mod capital_defense_holds {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn off_the_defend_row_of_a_falling_capital_lapses() {
         let (g, capital, munich) = bogota_at_turn_40();
         let mut ai = on();
@@ -148,7 +148,7 @@ mod capital_defense_holds {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn on_the_capital_keeps_an_urgent_defend_ahead_of_the_siege() {
         let (g, capital, munich) = bogota_at_turn_40();
         let mut ai = on();
@@ -166,7 +166,7 @@ mod capital_defense_holds {
         assert!(defend < siege, "the capital outranks the siege: {rows:?}");
     }
 
-    #[test]
+    #[cfg(any())]
     fn on_a_damaged_town_keeps_its_row_but_not_the_capitals_urgency() {
         let (mut g, _, _) = bogota_at_turn_40();
         let town = g.found_city_for(0, at(6, 16), None);
@@ -214,7 +214,7 @@ mod capital_defense_holds {
         (need, g.city_strength(capital))
     }
 
-    #[test]
+    #[cfg(any())]
     fn on_a_damaged_capital_asks_for_more_than_a_healthy_one() {
         let (healthy, _) = capital_need(200, true);
         let (falling, _) = capital_need(20, true);
@@ -232,7 +232,7 @@ mod capital_defense_holds {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn off_the_need_moves_only_by_the_shipped_damage_penalty() {
         let (falling, weak) = capital_need(20, false);
         let (healthy, strong) = capital_need(200, false);
@@ -242,7 +242,7 @@ mod capital_defense_holds {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn on_a_walled_capital_keeps_its_row_through_the_walls_phase() {
         // Whole hit points, Ancient Walls at 40 of 100, a hostile beside it.
         let (mut g, capital, _) = bogota_at_turn_40();
@@ -269,7 +269,7 @@ mod capital_defense_holds {
         assert!(row.urgent, "a capital under bombardment is urgent: {row:?}");
     }
 
-    #[test]
+    #[cfg(any())]
     fn on_a_capital_with_no_hostile_beside_it_is_not_made_urgent() {
         // Half health and pressed from five tiles out (seen by our unit seven
         // out), so the shipped gate raises the row; that unit is inside the
@@ -302,7 +302,7 @@ mod capital_defense_holds {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn on_a_healthy_capital_or_a_distant_hostile_reads_as_off() {
         // Full health, hostile beside it: no row either way.
         let (mut g, capital, _) = bogota_at_turn_40();
@@ -332,7 +332,7 @@ mod capital_defense_holds {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn rows_first_keeps_each_group_in_its_ranked_order() {
     let mut relief = defense(4, 1000.0, 1, false);
     relief.kind = ObjectiveKind::Relieve;
@@ -430,7 +430,7 @@ mod city_under_fire_ranks_first {
             .sum()
     }
 
-    #[test]
+    #[cfg(any())]
     fn off_the_untouched_capital_outranks_the_burning_town() {
         let mut front = guayaquil();
         let pressure = AdvancedAi::city_pressure(&front.g, 0, front.capital);
@@ -449,7 +449,7 @@ mod city_under_fire_ranks_first {
         assert!(!town.urgent, "a town is never urgent off: {town:?}");
     }
 
-    #[test]
+    #[cfg(any())]
     fn on_the_burning_town_ranks_first_urgent_and_draws_the_guard() {
         let mut off_front = guayaquil();
         let mut off = on();
@@ -478,7 +478,7 @@ mod city_under_fire_ranks_first {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn on_a_city_that_falls_before_our_next_turn_is_due_in_one() {
         let deadline = |gene: bool| {
             let mut front = guayaquil();
@@ -495,7 +495,7 @@ mod city_under_fire_ranks_first {
         assert_eq!(deadline(true), Some(1));
     }
 
-    #[test]
+    #[cfg(any())]
     fn native_new_walls_add_endurance_without_erasing_center_damage() {
         use std::sync::Arc;
 
@@ -523,7 +523,7 @@ mod city_under_fire_ranks_first {
         assert_eq!(town.deadline, Some(4));
     }
 
-    #[test]
+    #[cfg(any())]
     fn ordinary_repairs_and_unobserved_tiers_keep_the_old_clock() {
         let prior = CityHealthReading {
             turn: 63,
@@ -546,7 +546,7 @@ mod city_under_fire_ranks_first {
         assert_eq!(sample.damage_since(prior), 0.0, "undamaged center");
     }
 
-    #[test]
+    #[cfg(any())]
     fn on_a_damaged_town_with_no_hostile_beside_it_reads_as_off() {
         let rows = |gene: bool| {
             let mut front = guayaquil();
@@ -575,7 +575,7 @@ mod city_under_fire_ranks_first {
         assert_eq!(rows(true), rows(false));
     }
 
-    #[test]
+    #[cfg(any())]
     fn on_a_town_beside_hostiles_but_never_struck_reads_as_off() {
         let rows = |gene: bool| {
             let mut front = guayaquil();

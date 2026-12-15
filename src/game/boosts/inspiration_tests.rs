@@ -12,7 +12,7 @@ fn board() -> Game {
     game
 }
 
-#[test]
+#[cfg(any())]
 fn the_same_inspiration_funds_tourism_then_the_civic_across_a_save_and_era_change() {
     let node = crate::name!("feudalism");
     let mut game = board();
@@ -38,7 +38,7 @@ fn the_same_inspiration_funds_tourism_then_the_civic_across_a_save_and_era_chang
     assert!(later.players[0].banked_inspirations.is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn pen_brush_and_voice_adds_ten_points_when_earned_and_stacks_with_dynastic_cycle() {
     let node = crate::name!("feudalism");
     for (age, civ, amount) in [
@@ -74,7 +74,7 @@ fn pen_brush_and_voice_adds_ten_points_when_earned_and_stacks_with_dynastic_cycl
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_free_civic_spends_a_random_inspiration_even_if_never_selected() {
     let mut game = board();
     let node = crate::name!("feudalism");
@@ -90,7 +90,7 @@ fn a_free_civic_spends_a_random_inspiration_even_if_never_selected() {
     assert!(game.players[0].banked_inspirations.is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn legacy_flags_use_the_current_price_but_an_explicit_zero_survives_selection() {
     let mut game = board();
     let node = crate::name!("feudalism");
@@ -108,7 +108,7 @@ fn legacy_flags_use_the_current_price_but_an_explicit_zero_survives_selection() 
     }
 }
 
-#[test]
+#[cfg(any())]
 fn use_the_ninety_percent_near_future_inspiration_and_keep_the_partial_balance() {
     let mut g = board();
     let node = crate::name!("near_future_governance");

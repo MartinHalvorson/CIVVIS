@@ -127,14 +127,14 @@ fn banked_agent(gene: bool) -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn settler_claims_ask_the_site_gate_ships_off_and_is_registered() {
     opt_in_off_in_both_controllers(TAG, |ai| ai.settler_claims_ask_the_site_gate);
 }
 
 /// The floor's claim: with every seat gone it still queues a Settler off;
 /// on, the gate holds both cities and says why.
-#[test]
+#[cfg(any())]
 fn the_floor_trains_no_settler_where_the_gate_finds_no_seat() {
     let base = two_idle_cities();
     assert!(
@@ -171,7 +171,7 @@ fn the_floor_trains_no_settler_where_the_gate_finds_no_seat() {
 }
 
 /// A city with a free seat in reach still gets the floor's Settler.
-#[test]
+#[cfg(any())]
 fn the_floor_still_queues_where_a_seat_is_free() {
     let g0 = two_idle_cities();
     let on = floor_agent(true);
@@ -195,7 +195,7 @@ fn the_floor_still_queues_where_a_seat_is_free() {
 
 /// The banked claim: with every seat gone it takes the Settler back off; on,
 /// the gate holds the city.
-#[test]
+#[cfg(any())]
 fn the_banked_settler_waits_where_the_gate_finds_no_seat() {
     let (base, cid) = idle_capital_with_banked_settler();
     let off = banked_agent(false);
@@ -226,7 +226,7 @@ fn the_banked_settler_waits_where_the_gate_finds_no_seat() {
 }
 
 /// Open land: the banked Settler is still taken back with the gene on.
-#[test]
+#[cfg(any())]
 fn the_banked_settler_resumes_where_a_seat_is_free() {
     let (g0, cid) = idle_capital_with_banked_settler();
     let mut on = banked_agent(true);

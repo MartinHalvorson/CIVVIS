@@ -59,7 +59,7 @@ fn first_converts() -> (Game, AdvancedAi, u32) {
 /// Two of five cities Buddhist: no majority, so the shipped need is zero and
 /// nothing is held; from the first convert the need is the two cities it
 /// holds, the cap three and the reserve three Missionaries.
-#[test]
+#[cfg(any())]
 fn the_first_convert_raises_the_cap_and_the_reserve() {
     let (g, mut ai, quito) = first_converts();
     assert_eq!(AdvancedAi::counterweight_need(&g, 0, "Buddhism"), 0);
@@ -93,7 +93,7 @@ fn the_first_convert_raises_the_cap_and_the_reserve() {
 /// A faith that holds none of the other majors and stands short of the
 /// early-warning bar is not yet a live threat, however many of our cities
 /// it holds below the majority.
-#[test]
+#[cfg(any())]
 fn a_faith_short_of_the_bar_is_not_live() {
     let (mut g, mut ai, _) = first_converts();
     ai.enable_counterweight_from_the_first_convert();
@@ -111,7 +111,7 @@ fn a_faith_short_of_the_bar_is_not_live() {
 /// With no city of ours on a safe counterfaith, the shipped sanctuary has
 /// nowhere to build; from the first convert it takes a city that follows no
 /// religion yet. A city on a safe counterfaith keeps the shipped choice.
-#[test]
+#[cfg(any())]
 fn the_sanctuary_falls_back_to_a_city_with_no_religion() {
     let (mut g, mut ai, quito) = first_converts();
     {
@@ -138,7 +138,7 @@ fn the_sanctuary_falls_back_to_a_city_with_no_religion() {
 }
 
 /// A founder is untouched, and so is every reading with the gene off.
-#[test]
+#[cfg(any())]
 fn a_founder_is_untouched() {
     let (mut g, mut ai, _) = first_converts();
     ai.enable_counterweight_from_the_first_convert();

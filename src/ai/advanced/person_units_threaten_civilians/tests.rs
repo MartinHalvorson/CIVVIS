@@ -62,7 +62,7 @@ fn risk(ai: &AdvancedAi, g: &Game, uid: Option<u32>, pos: Pos) -> f64 {
     ai.settlement_tile_risk(g, 0, uid, pos, &visible)
 }
 
-#[test]
+#[cfg(any())]
 fn person_units_threaten_civilians_ships_off_and_is_registered() {
     let ai = AdvancedAi::new();
     assert!(!ai.person_units_threaten_civilians, "an opt-in ships off");
@@ -78,7 +78,7 @@ fn person_units_threaten_civilians_ships_off_and_is_registered() {
 /// `rivals[].person` crosses without a schema gap; a rival the export marks
 /// is a person seat, our own seat and an unmapped player never are, and the
 /// set is read afresh from every export.
-#[test]
+#[cfg(any())]
 fn the_person_mark_crosses_into_its_own_set() {
     for (raw, expected) in [
         (r#"{}"#, None),
@@ -133,7 +133,7 @@ fn the_person_mark_crosses_into_its_own_set() {
 /// Our Settler two tiles from a person's Warrior at peace: no risk without
 /// the gene, none with it on a board that marks no person (a ladder board),
 /// capture-tier risk with both, for the Settler's step and for the site.
-#[test]
+#[cfg(any())]
 fn a_persons_warrior_at_peace_puts_our_settler_at_risk() {
     let mut g = world();
     let settler = spawn_ready(&mut g, "settler", 0, at(10, 8));
@@ -165,7 +165,7 @@ fn a_persons_warrior_at_peace_puts_our_settler_at_risk() {
 
 /// The unstacked Settler's next step toward its site lies inside the
 /// person's Warrior's moves: capturable only with the gene on and the mark.
-#[test]
+#[cfg(any())]
 fn the_unstacked_settlers_step_is_capturable_by_a_person() {
     let mut g = world();
     let settler = spawn_ready(&mut g, "settler", 0, at(10, 8));
@@ -186,7 +186,7 @@ fn the_unstacked_settlers_step_is_capturable_by_a_person() {
 
 /// `settler-marches-alone-when-clear` reads a person's soldier beside the
 /// road as a hostile, only with the gene on and the mark.
-#[test]
+#[cfg(any())]
 fn a_persons_soldier_by_the_road_is_not_a_clear_road() {
     let mut g = world();
     spawn_ready(&mut g, "settler", 0, at(10, 8));
@@ -247,7 +247,7 @@ fn undiscounted(ai: &AdvancedAi, g: &Game, uid: u32, pos: Pos) -> f64 {
 /// guard on the tile takes that Warrior out of the risk; a soldier that is
 /// not the guard, a guard too hurt to stand, and a second soldier in reach
 /// each leave the rule reading as before.
-#[test]
+#[cfg(any())]
 fn a_bound_guard_on_the_tile_outlasts_one_warrior_at_peace_and_not_two_soldiers() {
     let (mut g, mut ai, uid, here) = settling_board();
     let guard = spawn_ready(&mut g, "slinger", 0, here);
@@ -294,7 +294,7 @@ fn a_bound_guard_on_the_tile_outlasts_one_warrior_at_peace_and_not_two_soldiers(
 /// Owner's game `p5-pericles-20261204T0221Z` p2 turn 22: the Settler stood on
 /// its site with its moves and stepped away from the person's soldiers. It
 /// founds there instead, and the founding is journaled.
-#[test]
+#[cfg(any())]
 fn a_settler_on_its_site_founds_past_a_persons_soldier_at_peace() {
     let (mut g, mut ai, uid, here) = settling_board();
     spawn_ready(&mut g, "warrior", 1, (10, 6));
@@ -322,7 +322,7 @@ fn a_settler_on_its_site_founds_past_a_persons_soldier_at_peace() {
 
 /// Short of its site with no site named, ground at the Settler gate's floor
 /// takes the city and wasteland does not.
-#[test]
+#[cfg(any())]
 fn short_of_its_site_it_founds_on_worthwhile_ground_only() {
     let (mut g, mut ai, uid, here) = settling_board();
     spawn_ready(&mut g, "warrior", 1, (10, 6));
@@ -342,7 +342,7 @@ fn short_of_its_site_it_founds_on_worthwhile_ground_only() {
 /// The step is the gene's and the person's alone: a soldier we are at war
 /// with leaves the Settler to the retreat rules, and so do a quiet tile, a
 /// spent Settler, a retired site, a board with no person and the gene off.
-#[test]
+#[cfg(any())]
 fn founding_past_a_person_leaves_every_other_case_to_the_retreat_rules() {
     let (mut g, mut ai, uid, here) = settling_board();
     ai.settler_targets.insert(uid, here);

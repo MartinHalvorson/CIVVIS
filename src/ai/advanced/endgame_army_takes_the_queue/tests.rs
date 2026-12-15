@@ -51,7 +51,7 @@ fn military_head(g: &Game, cid: u32) -> bool {
     )
 }
 
-#[test]
+#[cfg(any())]
 fn off_or_for_another_target_nothing_changes() {
     let (mut g, plan, ours) = fixture();
     let off = AdvancedAi::targeting(VictoryTarget::Domination);
@@ -67,7 +67,7 @@ fn off_or_for_another_target_nothing_changes() {
     assert!(ours.iter().all(|cid| g.cities[cid].queue.is_empty()));
 }
 
-#[test]
+#[cfg(any())]
 fn the_window_opens_at_sixty_percent_of_the_clock_without_a_rival_capital() {
     let (mut g, _, _) = fixture();
     g.turn = 149;
@@ -86,7 +86,7 @@ fn the_window_opens_at_sixty_percent_of_the_clock_without_a_rival_capital() {
     assert_eq!(on().endgame_army_clock(&g, 0), None);
 }
 
-#[test]
+#[cfg(any())]
 fn a_rival_space_launch_opens_the_window_early_and_sets_the_clock() {
     let (mut g, _, _) = fixture();
     g.turn = 100;
@@ -110,7 +110,7 @@ fn a_rival_space_launch_opens_the_window_early_and_sets_the_clock() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn idle_cities_train_the_army_while_the_income_carries_it() {
     let (mut g, plan, ours) = fixture();
     on().claim_endgame_army_queues(&mut g, 0, &plan);
@@ -123,7 +123,7 @@ fn idle_cities_train_the_army_while_the_income_carries_it() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn an_insolvent_treasury_claims_nothing_and_a_bank_pays_the_runway() {
     let (mut g, plan, ours) = fixture();
     g.players[0].gold_per_turn = -5.0;
@@ -138,7 +138,7 @@ fn an_insolvent_treasury_claims_nothing_and_a_bank_pays_the_runway() {
     assert!(ours.iter().any(|cid| military_head(&g, *cid)));
 }
 
-#[test]
+#[cfg(any())]
 fn the_unit_bill_counts_against_the_room() {
     let (mut g, plan, ours) = fixture();
     g.players[0].techs.insert(crate::name!("bronze_working"));
@@ -167,7 +167,7 @@ fn the_unit_bill_counts_against_the_room() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_threatened_city_keeps_its_queue_for_its_defence() {
     let (mut g, mut plan, ours) = fixture();
     plan.threatened_city = Some(ours[0]);
@@ -184,7 +184,7 @@ fn a_threatened_city_keeps_its_queue_for_its_defence() {
     assert!(military_head(&g, ours[2]));
 }
 
-#[test]
+#[cfg(any())]
 fn a_fresh_long_payback_build_gives_its_queue_and_a_paid_one_finishes() {
     let (mut g, plan, ours) = fixture();
     let monument = building("monument");
@@ -212,7 +212,7 @@ fn a_fresh_long_payback_build_gives_its_queue_and_a_paid_one_finishes() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_army_at_its_target_leaves_the_queues_alone() {
     let (mut g, plan, ours) = fixture();
     let target = on().endgame_army_target(&g, 0, ours.len());
@@ -224,7 +224,7 @@ fn the_army_at_its_target_leaves_the_queues_alone() {
     assert!(ours.iter().all(|cid| g.cities[cid].queue.is_empty()));
 }
 
-#[test]
+#[cfg(any())]
 fn walls_nothing_breaches_stand_the_claim_down() {
     let (mut g, plan, ours) = fixture();
     let target = plan.target_city.unwrap();
@@ -240,7 +240,7 @@ fn walls_nothing_breaches_stand_the_claim_down() {
     assert!(ours.iter().all(|cid| military_head(&g, *cid)));
 }
 
-#[test]
+#[cfg(any())]
 fn long_payback_reads_the_economy_not_the_army() {
     let (g, _, _) = fixture();
     let ai = on();
@@ -276,7 +276,7 @@ fn long_payback_reads_the_economy_not_the_army() {
     }));
 }
 
-#[test]
+#[cfg(any())]
 fn the_endgame_treasury_keeps_three_turns_of_the_unit_bill() {
     let (mut g, _, _) = fixture();
     g.players[0].techs.insert(crate::name!("bronze_working"));

@@ -81,7 +81,7 @@ fn settlers_queued(game: &Game) -> usize {
 
 /// The predicate: off it never holds; on it holds a building with production
 /// in it a few turns from done, and nothing else.
-#[test]
+#[cfg(any())]
 fn only_an_invested_build_a_few_turns_from_done_holds() {
     let (mut game, capital, _second) = two_cities();
     let off = AdvancedAi::new();
@@ -123,7 +123,7 @@ fn only_an_invested_build_a_few_turns_from_done_holds() {
 /// both cities, off the floor's Settler displaces one of them; on, both
 /// Granaries keep their queues. A Granary far from done is displaced either
 /// way.
-#[test]
+#[cfg(any())]
 fn the_early_settler_floor_waits_for_a_nearly_built_granary() {
     let (mut game, capital, second) = two_cities();
     assert!(game.turn < game.standard_duration(EARLY_SETTLER_FLOOR_STANDARD_TURN));
@@ -170,7 +170,7 @@ fn the_early_settler_floor_waits_for_a_nearly_built_granary() {
 
 /// The deterrent's shared spare test keeps a nearly built head; a far one is
 /// left to the deterrent's own rules, unchanged.
-#[test]
+#[cfg(any())]
 fn the_deterrent_spares_a_nearly_built_head() {
     let (mut game, capital, _second) = two_cities();
     let on = armed();

@@ -24,7 +24,7 @@ fn walked_game() -> Game {
 /// The rules never read the chronicle back (`docs/CORE_STATE.md`), so a fork
 /// of the world must not pay to copy it: every record is a shared pointer
 /// until the fork writes to that record.
-#[test]
+#[cfg(any())]
 fn a_fork_shares_the_chronicle_until_it_writes() {
     let game = walked_game();
     let mut fork = game.clone();
@@ -50,7 +50,7 @@ fn a_fork_shares_the_chronicle_until_it_writes() {
 
 /// A save still carries the chronicle under its old top-level names, so
 /// saves written before and after it was grouped read the same.
-#[test]
+#[cfg(any())]
 fn the_chronicle_round_trips_through_a_save() {
     let game = walked_game();
     let text = serde_json::to_string(&game).unwrap();

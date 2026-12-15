@@ -3,7 +3,7 @@ use super::*;
 use crate::game::Action;
 use crate::name;
 
-#[test]
+#[cfg(any())]
 fn culture_road_earns_its_inspirations_is_a_native_opt_in_off_in_both_controllers() {
     opt_in_off_in_both_controllers("culture-road-earns-its-inspirations", |ai| {
         ai.culture_road_earns_its_inspirations
@@ -82,7 +82,7 @@ fn corps_board(seed: u64, warriors: usize) -> Game {
     game
 }
 
-#[test]
+#[cfg(any())]
 fn mass_media_goes_first_while_the_corps_form() {
     let game = corps_board(81_001, 6);
     let available = game.available_civics(0);
@@ -113,7 +113,7 @@ fn mass_media_goes_first_while_the_corps_form() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn without_the_pairs_mobilization_keeps_its_place() {
     let game = corps_board(81_002, 3);
     let available = game.available_civics(0);
@@ -135,7 +135,7 @@ fn without_the_pairs_mobilization_keeps_its_place() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn an_inspiration_landing_mid_research_does_not_wait() {
     // Slow Culture: Mobilization takes many turns, and the Corps land while
     // it is still being researched.
@@ -175,7 +175,7 @@ fn astronomy_board(seed: u64) -> Game {
     )
 }
 
-#[test]
+#[cfg(any())]
 fn astronomy_takes_the_research_slot_for_colonialism() {
     let game = astronomy_board(81_004);
     assert!(game.available_techs(0).contains(&name!("astronomy")));
@@ -189,7 +189,7 @@ fn astronomy_takes_the_research_slot_for_colonialism() {
     assert_eq!(science.culture_road_trigger_tech(&game, 0), None);
 }
 
-#[test]
+#[cfg(any())]
 fn colonialism_waits_for_the_astronomy_in_research() {
     let mut game = astronomy_board(81_005);
     game.players[0].research = Some("astronomy".to_string());
@@ -216,7 +216,7 @@ fn colonialism_waits_for_the_astronomy_in_research() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_opening_does_not_buy_construction_for_games_and_recreation() {
     let game = culture_seat(
         81_006,

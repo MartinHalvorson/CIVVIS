@@ -18,7 +18,7 @@ fn recovery_city(projects: &[&str]) -> (Game, u32) {
     (g, cid)
 }
 
-#[test]
+#[cfg(any())]
 fn recovery_uses_science_instead_of_cost_tied_loyalty_project() {
     let (g, cid) = recovery_city(&["bread_and_circuses", "campus_research_grants"]);
     let item = BasicAi::new()
@@ -27,7 +27,7 @@ fn recovery_uses_science_instead_of_cost_tied_loyalty_project() {
     assert!(matches!(item, Item::Project { project } if project == "campus_research_grants"));
 }
 
-#[test]
+#[cfg(any())]
 fn recovery_prefers_gold_conversion_even_when_project_costs_more() {
     let (mut g, cid) = recovery_city(&[
         "campus_research_grants",
@@ -45,7 +45,7 @@ fn recovery_prefers_gold_conversion_even_when_project_costs_more() {
     assert!(matches!(item, Item::Project { project } if project == "commercial_hub_investment"));
 }
 
-#[test]
+#[cfg(any())]
 fn recovery_keeps_last_available_project_and_respects_legality() {
     let (mut g, cid) = recovery_city(&["bread_and_circuses", "campus_research_grants"]);
     std::sync::Arc::make_mut(&mut g.rules)

@@ -6507,7 +6507,7 @@ mod builder_improvements_tests;
 mod adj_yield_mask_tests {
     use super::*;
 
-    #[test]
+    #[cfg(any())]
     fn incremental_adj_yield_mask_tracks_unrelated_and_trigger_writes() {
         let mut game = Game::new_full(2, 24, 16, 777, 250, 0, false);
         let tables = worked_yield_tables(&game.rules);

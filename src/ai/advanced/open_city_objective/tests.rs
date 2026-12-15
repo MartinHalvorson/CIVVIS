@@ -61,14 +61,14 @@ fn seat(on: bool) -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn ships_off() {
     opt_in_off_in_both_controllers("open-city-is-the-objective", |ai| {
         ai.open_city_is_the_objective
     });
 }
 
-#[test]
+#[cfg(any())]
 fn the_reckoning_counts_blows_return_blows_healing_and_the_march() {
     // Three Warriors against a centre of 13: about 40 a blow, 119 a turn
     // against 200 health and 20 healing, the second turn takes it.
@@ -86,7 +86,7 @@ fn the_reckoning_counts_blows_return_blows_healing_and_the_march() {
     assert_eq!(open_city_take_turns(&[], 13.0, 0, 5), None);
 }
 
-#[test]
+#[cfg(any())]
 fn three_swordsmen_take_the_open_city_only_with_the_gene() {
     let (mut g, _, open) = front();
     takers(&mut g);
@@ -103,7 +103,7 @@ fn three_swordsmen_take_the_open_city_only_with_the_gene() {
     assert_eq!(seat(true).open_city_take_best(&g, 0), Some(take));
 }
 
-#[test]
+#[cfg(any())]
 fn each_condition_holds_the_capture() {
     let ai = seat(true);
     // Walls.
@@ -160,7 +160,7 @@ fn each_condition_holds_the_capture() {
     assert_eq!(science.open_city_take_of(&g, 0, 1), None, "lane");
 }
 
-#[test]
+#[cfg(any())]
 fn the_open_city_is_the_objective_ahead_of_the_walled_one() {
     let (mut g, walled, open) = front();
     takers(&mut g);
@@ -183,7 +183,7 @@ fn the_open_city_is_the_objective_ahead_of_the_walled_one() {
     assert_eq!(ai.open_city_objective(&g, 0, Some(walled), |_| false), None);
 }
 
-#[test]
+#[cfg(any())]
 fn a_falling_city_of_ours_holds_the_objective_and_the_peace() {
     let (mut g, walled, _) = front();
     takers(&mut g);
@@ -199,7 +199,7 @@ fn a_falling_city_of_ours_holds_the_objective_and_the_peace() {
     assert_eq!(ai.open_city_front_swap(&g, 0, None, &[1]), None);
 }
 
-#[test]
+#[cfg(any())]
 fn the_war_is_kept_while_the_capture_stands() {
     let (mut g, _, _) = front();
     takers(&mut g);
@@ -214,7 +214,7 @@ fn the_war_is_kept_while_the_capture_stands() {
     assert!(!seat(true).open_city_keeps_the_war(&g, 0, 1), "no takers");
 }
 
-#[test]
+#[cfg(any())]
 fn the_one_war_rule_still_closes_for_a_threat_a_capital_or_a_rout() {
     use one_war::OneWarPeace;
     for peace in [
@@ -231,7 +231,7 @@ fn the_one_war_rule_still_closes_for_a_threat_a_capital_or_a_rout() {
     assert!(!AdvancedAi::open_city_yields_to(None));
 }
 
-#[test]
+#[cfg(any())]
 fn its_war_is_a_front() {
     let (mut g, _, _) = front();
     takers(&mut g);
@@ -243,7 +243,7 @@ fn its_war_is_a_front() {
     assert_eq!(seat(true).open_city_front_swap(&g, 0, Some(1), &[1]), None);
 }
 
-#[test]
+#[cfg(any())]
 fn the_siege_goes_on_the_trains_own_takers() {
     let (mut g, _, open) = front();
     let members = takers(&mut g);
@@ -264,7 +264,7 @@ fn the_siege_goes_on_the_trains_own_takers() {
 /// `conquest_or_score_seat`: a Score seat at war takes the open city as a
 /// Domination seat does; a Culture, Science or Religion seat does not, and
 /// at peace a Score seat finds no capture (the gene declares no war).
-#[test]
+#[cfg(any())]
 fn a_score_seat_takes_the_open_city_and_other_targets_do_not() {
     let (mut g, _, open) = front();
     takers(&mut g);

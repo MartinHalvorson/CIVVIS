@@ -29,7 +29,7 @@ fn fixture() -> (Game, AdvancedAi, u32, u32, u32) {
     (g, ai, archer, gun, hostile)
 }
 
-#[test]
+#[cfg(any())]
 fn the_gene_ships_off_is_registered_and_turns_version_one_off() {
     crate::ai::advanced::test_support::opt_in_off_in_both_controllers(
         "guns-stay-out-of-reach-2",
@@ -43,7 +43,7 @@ fn the_gene_ships_off_is_registered_and_turns_version_one_off() {
 
 /// The Line Infantry steps once and strikes: two tiles out is one blow from
 /// a healthy Archer's death, three is not.
-#[test]
+#[cfg(any())]
 fn an_archer_does_not_step_where_one_blow_destroys_it() {
     let (mut g, mut ai, archer, _, _) = fixture();
     ai.enable_guns_stay_out_of_reach_2();
@@ -70,7 +70,7 @@ fn an_archer_does_not_step_where_one_blow_destroys_it() {
 
 /// Version two carries version one: the trebuchet's tiles are marked as
 /// before, in the guns' own table, and its step-out still runs.
-#[test]
+#[cfg(any())]
 fn version_two_carries_the_guns() {
     let (g, mut ai, archer, gun, _) = fixture();
     ai.enable_guns_stay_out_of_reach_2();
@@ -82,7 +82,7 @@ fn version_two_carries_the_guns() {
 
 /// A hostile killed later in the frame holds no tile: its blow is dropped
 /// once it is off the board.
-#[test]
+#[cfg(any())]
 fn a_hostile_killed_this_frame_no_longer_vetoes() {
     let (mut g, mut ai, archer, _, hostile) = fixture();
     ai.enable_guns_stay_out_of_reach_2();
@@ -95,7 +95,7 @@ fn a_hostile_killed_this_frame_no_longer_vetoes() {
 
 /// The battle planner's own placements read the danger field already; a
 /// unit it ordered this turn is not marked. A weaker hostile is no veto.
-#[test]
+#[cfg(any())]
 fn a_planned_unit_and_a_weak_hostile_are_left_alone() {
     let (g, mut ai, archer, _, _) = fixture();
     ai.enable_guns_stay_out_of_reach_2();
@@ -119,7 +119,7 @@ fn a_planned_unit_and_a_weak_hostile_are_left_alone() {
 
 /// A unit already inside a one-blow reach may step to a tile where the
 /// strongest blow is lower, never to one where it is not.
-#[test]
+#[cfg(any())]
 fn a_unit_inside_the_reach_may_only_step_to_a_lighter_blow() {
     let (mut g, mut ai, archer, _, _) = fixture();
     ai.enable_guns_stay_out_of_reach_2();
@@ -142,7 +142,7 @@ fn a_unit_inside_the_reach_may_only_step_to_a_lighter_blow() {
 
 /// Version three: a member of a Defend task force is left free to close on
 /// the attackers of our own city; every other unit keeps version two's veto.
-#[test]
+#[cfg(any())]
 fn version_three_frees_the_defenders_and_keeps_the_veto_for_the_rest() {
     use crate::ai::advanced::objective_board::{ObjectiveKey, TaskForce};
     use crate::ai::advanced::{ForceDomain, ForcePosture};

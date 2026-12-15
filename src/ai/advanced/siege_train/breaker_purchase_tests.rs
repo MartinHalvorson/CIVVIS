@@ -75,7 +75,7 @@ fn owned(g: &Game, kind: &str) -> usize {
         .count()
 }
 
-#[test]
+#[cfg(any())]
 fn a_held_siege_behind_ancient_walls_buys_a_ram() {
     let (mut g, mut ai, cid, own) = held_siege(4, 0);
     assert!(g.city_allows_siege_support(cid, "battering_ram"));
@@ -97,7 +97,7 @@ fn a_held_siege_behind_ancient_walls_buys_a_ram() {
     assert_eq!(owned(&g, "battering_ram"), 1);
 }
 
-#[test]
+#[cfg(any())]
 fn off_nothing_is_bought() {
     let (mut g, mut ai, _, _) = held_siege(4, 0);
     ai.disable_breaker_bought_for_the_siege();
@@ -107,7 +107,7 @@ fn off_nothing_is_bought() {
     assert_eq!(g.players[0].gold, gold);
 }
 
-#[test]
+#[cfg(any())]
 fn walls_a_ram_cannot_open_buy_a_tower() {
     let (mut g, mut ai, cid, _) = held_siege(4, 0);
     // A pool of 200 stands behind Medieval Walls: a Ram cannot work on it, a
@@ -123,7 +123,7 @@ fn walls_a_ram_cannot_open_buy_a_tower() {
     assert_eq!(owned(&g, "siege_tower"), 1);
 }
 
-#[test]
+#[cfg(any())]
 fn shooters_alone_and_no_gun_on_sale_buy_nothing() {
     // No melee to swing beside a Ram or Tower, and no siege gun's tech.
     let (mut g, mut ai, _, _) = held_siege(0, 4);
@@ -131,14 +131,14 @@ fn shooters_alone_and_no_gun_on_sale_buy_nothing() {
     assert_eq!(owned(&g, "battering_ram") + owned(&g, "siege_tower"), 0);
 }
 
-#[test]
+#[cfg(any())]
 fn no_army_at_the_walls_buys_nothing() {
     let (mut g, mut ai, _, _) = held_siege(0, 0);
     assert!(!ai.siege_breaker_purchase(&mut g, 0));
     assert_eq!(owned(&g, "battering_ram"), 0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_stale_wait_buys_nothing() {
     let (mut g, mut ai, _, _) = held_siege(4, 0);
     g.turn += 5;

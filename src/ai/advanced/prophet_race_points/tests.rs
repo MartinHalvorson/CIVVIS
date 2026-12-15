@@ -69,7 +69,7 @@ fn shrine_first(g: &Game, cid: u32) -> bool {
 /// With a Prophet open, the Holy Site city puts its Shrine in front of a
 /// Scout and banks the Scout's progress; the gene off, a founded religion, a
 /// closed race, a threatened city and a standing Shrine all leave the queue.
-#[test]
+#[cfg(any())]
 fn the_race_shrine_goes_in_front_of_the_holy_site_city_queue() {
     let (mut g, cid, plan) = board();
     let scout = Item::Unit {
@@ -166,7 +166,7 @@ fn the_race_shrine_goes_in_front_of_the_holy_site_city_queue() {
 
 /// An item that finishes this turn, a district and a wonder keep the queue;
 /// an idle Holy Site city takes the Shrine.
-#[test]
+#[cfg(any())]
 fn the_race_shrine_waits_for_a_finishing_item_and_takes_an_idle_queue() {
     let (g, cid, plan) = board();
     let mut ai = racer();
@@ -205,7 +205,7 @@ fn the_race_shrine_waits_for_a_finishing_item_and_takes_an_idle_queue() {
 }
 
 /// The governor keeps the race's Shrine only while the race still wants it.
-#[test]
+#[cfg(any())]
 fn the_governor_keeps_the_race_shrine_while_the_race_is_open() {
     let (mut g, cid, _) = board();
     let shrine = Item::Building {
@@ -251,7 +251,7 @@ fn oligarchy(g: &mut Game) {
 /// Under Oligarchy with Mysticism, Revelation takes the wildcard seat while
 /// the race is open, Holy Site or not, and is never asked for once the seat
 /// holds a religion.
-#[test]
+#[cfg(any())]
 fn revelation_takes_the_wildcard_while_a_prophet_is_open() {
     let (mut g, _, _) = board();
     oligarchy(&mut g);

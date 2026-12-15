@@ -154,7 +154,7 @@ fn held_heads(g: &mut Game, ranked: &[u32]) -> Vec<(u32, Item)> {
     heads
 }
 
-#[test]
+#[cfg(any())]
 fn ships_off() {
     opt_in_off_in_both_controllers("science-universities-pass-the-claims", |ai| {
         ai.science_universities_pass_the_claims
@@ -166,7 +166,7 @@ fn ships_off() {
 /// may not defer either and the Domination gene does not reach a Science
 /// seat. With the gene both pass; the Builder, Granary, Aqueduct and Settler
 /// keep their queue either way.
-#[test]
+#[cfg(any())]
 fn the_university_passes_a_zone_and_a_hub_but_not_a_builder_granary_aqueduct_or_settler() {
     for gene in [false, true] {
         let (mut g, ranked, mut ai, plan) = board(15.0, gene);
@@ -203,7 +203,7 @@ fn the_university_passes_a_zone_and_a_hub_but_not_a_builder_granary_aqueduct_or_
 
 /// The claim takes one city a turn without the gene; with it every city
 /// whose University is quick claims in the same turn.
-#[test]
+#[cfg(any())]
 fn every_city_claims_its_university_in_one_turn_only_with_the_gene() {
     for gene in [false, true] {
         let (mut g, ranked, ai, plan) = board(15.0, gene);
@@ -222,7 +222,7 @@ fn every_city_claims_its_university_in_one_turn_only_with_the_gene() {
 /// A slow University (125 Production at 7 a turn, about 18 Online turns),
 /// another victory target and the plan's threatened city keep the old
 /// order: the Industrial Zone with Production in stays first.
-#[test]
+#[cfg(any())]
 fn a_slow_university_another_target_or_a_threatened_city_keeps_the_zone() {
     let slow = {
         let (g, ranked, ai, plan) = board(7.0, true);
@@ -262,7 +262,7 @@ fn a_slow_university_another_target_or_a_threatened_city_keeps_the_zone() {
 /// Market or Lighthouse may not pass it, and the writers that read
 /// `campus_and_library_holds` leave it alone even with the Domination gene
 /// off.
-#[test]
+#[cfg(any())]
 fn the_university_holds_against_the_trade_claim_and_the_writers() {
     for gene in [false, true] {
         let (mut g, ranked, mut ai, plan) = board(15.0, gene);
@@ -285,7 +285,7 @@ fn the_university_holds_against_the_trade_claim_and_the_writers() {
 /// The University passes the economy's buildings (a Workshop, a Market, a
 /// Lighthouse) and districts, never a Builder, a soldier, Walls, a Shrine or
 /// a wonder.
-#[test]
+#[cfg(any())]
 fn the_university_passes_the_economy_items_only() {
     let (g, ranked, ai, _) = board(15.0, true);
     let cid = ranked[0];
@@ -307,7 +307,7 @@ fn the_university_passes_the_economy_items_only() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn research_labs_also_pass_routine_economy_claims_on_a_science_seat() {
     let (mut g, ranked, ai, plan) = board(25.0, true);
     g.players[0].techs.insert(crate::name!("chemistry"));

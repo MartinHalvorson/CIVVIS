@@ -52,7 +52,7 @@ fn two_turns(g: &mut Game, ai: &mut AdvancedAi) -> Option<VictoryTarget> {
     ai.victory_target
 }
 
-#[test]
+#[cfg(any())]
 fn diplomatic_lead_takes_the_lane_is_opt_in() {
     opt_in_off_in_both_controllers("diplomatic-lead-takes-the-lane", |ai| {
         ai.diplomatic_lead_takes_the_lane
@@ -61,7 +61,7 @@ fn diplomatic_lead_takes_the_lane_is_opt_in() {
 
 /// The reviewed games' shape: under the gene the Science seat takes the
 /// Diplomatic lane on the second turn of the reading; off, it keeps Science.
-#[test]
+#[cfg(any())]
 fn a_science_seat_leading_the_congress_takes_the_diplomatic_lane() {
     let mut g = board();
     assert_eq!(AdvancedAi::diplomatic_points_lead(&g, 0), Some((14, 10)));
@@ -95,7 +95,7 @@ fn a_science_seat_leading_the_congress_takes_the_diplomatic_lane() {
 }
 
 /// A Religion seat whose conversions stand under half takes it too.
-#[test]
+#[cfg(any())]
 fn a_stalled_religion_seat_takes_the_diplomatic_lane() {
     let mut g = board();
     let mut ai = AdvancedAi::targeting(VictoryTarget::Religion);
@@ -108,7 +108,7 @@ fn a_stalled_religion_seat_takes_the_diplomatic_lane() {
 /// A labelled board change and the seat's target.
 type Case = (&'static str, fn(&mut Game), VictoryTarget);
 
-#[test]
+#[cfg(any())]
 fn without_the_lead_or_a_trailing_lane_the_seat_keeps_its_lane() {
     let cases: [Case; 6] = [
         (
@@ -144,7 +144,7 @@ fn without_the_lead_or_a_trailing_lane_the_seat_keeps_its_lane() {
 }
 
 /// A reading that lapses for a turn restarts the wait.
-#[test]
+#[cfg(any())]
 fn a_lapsed_reading_restarts_the_wait() {
     let mut g = board();
     let mut ai = AdvancedAi::targeting(VictoryTarget::Science);

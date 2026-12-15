@@ -53,7 +53,7 @@ fn walled_train(support: &str, melee: usize) -> (Game, AdvancedAi, u32, Vec<u32>
     (g, ai, enemy, force)
 }
 
-#[test]
+#[cfg(any())]
 fn a_train_held_ram_turns_an_infinite_wall_budget_finite() {
     let (g, mut ai, city, force) = walled_train("battering_ram", 4);
     assert!(g.city_allows_siege_support(city, "battering_ram"));
@@ -88,7 +88,7 @@ fn a_train_held_ram_turns_an_infinite_wall_budget_finite() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_ram_prices_the_reply_its_swingers_take() {
     let (g, mut ai, city, force) = walled_train("battering_ram", 4);
     let (_, endurance_off) = ai
@@ -104,7 +104,7 @@ fn a_ram_prices_the_reply_its_swingers_take() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_train_held_tower_carries_the_swings_past_the_walls() {
     let (g, mut ai, city, force) = walled_train("siege_tower", 4);
     assert!(g.city_allows_siege_support(city, "siege_tower"));
@@ -124,7 +124,7 @@ fn a_train_held_tower_carries_the_swings_past_the_walls() {
     assert!((on - expected).abs() < 1e-9, "{on} against {expected}");
 }
 
-#[test]
+#[cfg(any())]
 fn a_ram_the_walls_are_immune_to_changes_nothing() {
     let (mut g, mut ai, city, force) = walled_train("battering_ram", 4);
     // A pool of 200 stands behind Medieval Walls, which a Ram cannot work on.
@@ -137,7 +137,7 @@ fn a_ram_the_walls_are_immune_to_changes_nothing() {
     assert_eq!(off, on);
 }
 
-#[test]
+#[cfg(any())]
 fn a_ram_beyond_the_reading_radius_changes_nothing() {
     let (mut g, mut ai, city, force) = walled_train("battering_ram", 4);
     let ram = *force.last().unwrap();

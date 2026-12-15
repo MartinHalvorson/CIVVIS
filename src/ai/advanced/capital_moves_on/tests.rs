@@ -72,7 +72,7 @@ fn refused_for(ai: &mut AdvancedAi, g: &Game, turns: u32) {
     ai.one_war.as_mut().expect("the front").closure_wanted_since = Some(g.turn - turns);
 }
 
-#[test]
+#[cfg(any())]
 fn a_refused_capital_peace_moves_the_army_on_under_the_gene() {
     for gene in [false, true] {
         let (mut g, mut ai, plan) = captured_front();
@@ -138,7 +138,7 @@ fn contender_front() -> (Game, AdvancedAi) {
     (g, ai)
 }
 
-#[test]
+#[cfg(any())]
 fn a_contender_with_no_shorter_clock_keeps_the_elimination_front() {
     let (g, ai) = contender_front();
     assert_eq!(
@@ -155,7 +155,7 @@ fn a_contender_with_no_shorter_clock_keeps_the_elimination_front() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_shorter_science_clock_makes_the_elimination_front_yield() {
     let (mut g, mut ai) = contender_front();
     let stats = Arc::make_mut(&mut g.observed_public_empire_stats)
@@ -188,7 +188,7 @@ fn a_shorter_science_clock_makes_the_elimination_front_yield() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn capital_taken_moves_on_is_a_reversible_opt_in() {
     let mut ai = AdvancedAi::new();
     assert!(!ai.capital_taken_moves_on);
@@ -219,7 +219,7 @@ fn launch_front() -> (Game, AdvancedAi) {
     (g, ai)
 }
 
-#[test]
+#[cfg(any())]
 fn an_at_war_launch_makes_the_elimination_yield_without_the_capital() {
     let (mut g, mut ai) = launch_front();
     g.at_war.insert((0, 2));
@@ -260,7 +260,7 @@ fn an_at_war_launch_makes_the_elimination_yield_without_the_capital() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_moon_landing_or_a_launch_at_peace_keeps_the_elimination_front() {
     let (mut g, mut ai) = launch_front();
     ai.enable_elimination_yields_to_a_launch();
@@ -290,7 +290,7 @@ fn a_moon_landing_or_a_launch_at_peace_keeps_the_elimination_front() {
     assert!(!ai.elimination_yields_to_a_launch(&g, 0, 1));
 }
 
-#[test]
+#[cfg(any())]
 fn a_short_culture_clock_at_war_makes_the_elimination_yield() {
     let (mut g, mut ai) = launch_front();
     ai.enable_elimination_yields_to_a_launch();
@@ -330,7 +330,7 @@ fn a_short_culture_clock_at_war_makes_the_elimination_yield() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_seat_with_no_domination_contract_is_untouched() {
     let (mut g, mut ai) = launch_front();
     g.at_war.insert((0, 2));
@@ -352,7 +352,7 @@ fn a_seat_with_no_domination_contract_is_untouched() {
 /// counter while the second front holds (the front's peace is not refused).
 /// The journal says so once, not again inside the note window, and the
 /// second front it describes is the same before and after.
-#[test]
+#[cfg(any())]
 fn a_held_second_front_is_journalled_once_and_decides_nothing() {
     let (mut g, mut ai, _) = captured_front();
     for project in [

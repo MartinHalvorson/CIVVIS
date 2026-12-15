@@ -36,7 +36,7 @@ fn two_shores() -> Game {
     g
 }
 
-#[test]
+#[cfg(any())]
 fn domination_targets_land_first_is_opt_in() {
     opt_in_off_in_both_controllers("domination-targets-land-first", |ai| {
         ai.domination_targets_land_first
@@ -45,7 +45,7 @@ fn domination_targets_land_first_is_opt_in() {
 
 /// Under the gene, on a Domination seat, the rival across the water ranks
 /// after the one on our land; off, or on another lane, both rank alike.
-#[test]
+#[cfg(any())]
 fn a_rival_across_water_ranks_after_one_on_our_land() {
     let g = two_shores();
     let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);

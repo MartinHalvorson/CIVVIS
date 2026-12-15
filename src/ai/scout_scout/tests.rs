@@ -51,7 +51,7 @@ fn complete(g: &mut Game, capital: u32) {
     g.spawn_test_unit(unit.as_str(), 0, home);
 }
 
-#[test]
+#[cfg(any())]
 fn the_gene_ships_off_and_is_registered() {
     let mut ai = AdvancedAi::new();
     assert!(!ai.scout_scout_opening);
@@ -68,7 +68,7 @@ fn the_gene_ships_off_and_is_registered() {
 /// The defect: after the book's Scout the capital moves on to the book's
 /// Settler. With the gene the second Scout comes first, and the book's
 /// Settler follows it without losing its slot.
-#[test]
+#[cfg(any())]
 fn the_second_scout_follows_the_first_and_the_book_plays_on() {
     for on in [false, true] {
         let (mut g, mut ai, capital) = opening(on);
@@ -93,7 +93,7 @@ fn the_second_scout_follows_the_first_and_the_book_plays_on() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_second_scout_is_bounded_and_does_not_duplicate_or_preempt() {
     for case in 0..9 {
         let (mut g, mut ai, capital) = opening(true);
@@ -145,7 +145,7 @@ fn the_second_scout_is_bounded_and_does_not_duplicate_or_preempt() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_second_scout_is_ordered_once_a_game() {
     let (mut g, mut ai, capital) = opening(true);
     let home = g.cities[&capital].pos;

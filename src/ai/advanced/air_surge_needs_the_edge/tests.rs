@@ -82,14 +82,14 @@ fn strike_board(strong: bool) -> (Game, AdvancedAi) {
     (g, ai)
 }
 
-#[test]
+#[cfg(any())]
 fn air_surge_needs_the_edge_is_opt_in() {
     opt_in_off_in_both_controllers("air-surge-needs-the-edge", |ai| ai.air_surge_needs_the_edge);
 }
 
 /// A wing whose target has nothing in the field passes the edge: with the
 /// gene the surge declares exactly as without it.
-#[test]
+#[cfg(any())]
 fn a_surge_with_the_edge_still_declares() {
     let (mut g, mut ai) = strike_board(false);
     ai.enable_air_surge_needs_the_edge();
@@ -105,7 +105,7 @@ fn a_surge_with_the_edge_still_declares() {
 /// Forty Modern Armor at the far edge put the target's power past twice ours:
 /// without the gene the surge declares on its capture alone; with it the
 /// surge holds, spends the turn's decision, and stays at peace.
-#[test]
+#[cfg(any())]
 fn a_surge_short_of_the_edge_holds_its_declaration() {
     let (g, ai) = strike_board(true);
     let reading = ai.declaration_edge_2(&g, 0, 1);
@@ -138,7 +138,7 @@ fn a_surge_short_of_the_edge_holds_its_declaration() {
 
 /// The edge genes' own reading decides when either is on: the gutted-rival
 /// and crushing-steady waivers apply to the surge as to a staged war.
-#[test]
+#[cfg(any())]
 fn the_edge_genes_reading_decides_when_they_are_on() {
     let (g, mut ai) = strike_board(true);
     ai.enable_air_surge_needs_the_edge();

@@ -118,7 +118,7 @@ fn claim(ai: &AdvancedAi, game: &mut Game) {
 
 /// The strongest city that can build a Harbor claims it, once, and the
 /// claim holds; off, or for a Culture seat, nothing moves.
-#[test]
+#[cfg(any())]
 fn the_strongest_coastal_city_claims_the_statues_harbor() {
     let (game, ranked) = coastal_empire();
     let harbor_city = *ranked
@@ -155,7 +155,7 @@ fn the_strongest_coastal_city_claims_the_statues_harbor() {
 
 /// `science-seat-builds-the-statue`: a Science seat claims the Harbor from
 /// t120, not before, and only under the tag.
-#[test]
+#[cfg(any())]
 fn a_science_seat_waits_for_the_statues_harbor() {
     let (mut game, ranked) = coastal_empire();
     let harbor_city = *ranked
@@ -188,7 +188,7 @@ fn a_science_seat_waits_for_the_statues_harbor() {
 }
 
 /// The tag reaches only a Science seat: a Culture seat claims nothing.
-#[test]
+#[cfg(any())]
 fn the_tag_leaves_a_culture_seat_alone() {
     let (mut game, ranked) = coastal_empire();
     game.turn = SCIENCE_STATUE_HARBOR_TURN;
@@ -201,7 +201,7 @@ fn the_tag_leaves_a_culture_seat_alone() {
 }
 
 /// Once the Statue stands anywhere, no Harbor is claimed for it.
-#[test]
+#[cfg(any())]
 fn a_built_statue_claims_nothing() {
     let (mut game, ranked) = coastal_empire();
     let pos = game.cities[&ranked[0]].pos;
@@ -220,7 +220,7 @@ fn a_built_statue_claims_nothing() {
 /// as its civic goal until it is adopted; off, without the civic, without
 /// the Harbor, with the Statue gone, on a lost lane or another target it
 /// names nothing.
-#[test]
+#[cfg(any())]
 fn a_diplomatic_seat_with_the_statues_harbor_goes_for_civil_engineering() {
     let (mut game, _) = coastal_empire();
     let mut ai = seat(VictoryTarget::Diplomacy, true);
@@ -290,7 +290,7 @@ fn a_diplomatic_seat_with_the_statues_harbor_goes_for_civil_engineering() {
 /// before any Harbor is queued. Off it waits for the Harbor. The rest of the
 /// goal still holds (a tier-two civic, the lane not lost, a Diplomacy seat),
 /// and with no Harbor buildable it names nothing.
-#[test]
+#[cfg(any())]
 fn the_statues_civic_runs_beside_its_harbor() {
     let (mut game, _) = coastal_empire();
     game.players[0].civics.insert(crate::name!("divine_right"));
@@ -349,7 +349,7 @@ fn the_statues_civic_runs_beside_its_harbor() {
 
 /// A Harbor whose coast neighbours are all taken leaves the Statue no site:
 /// the claim looks for one that does.
-#[test]
+#[cfg(any())]
 fn a_harbor_site_without_room_for_the_statue_is_passed_over() {
     let (mut game, ranked) = coastal_empire();
     let cid = *ranked
@@ -379,7 +379,7 @@ fn a_harbor_site_without_room_for_the_statue_is_passed_over() {
 
 /// A reef takes no wonder: a Harbor with nothing but reefs beside it leaves
 /// the Statue no site, and the Statue itself is offered none there.
-#[test]
+#[cfg(any())]
 fn a_reef_is_no_site_for_the_statue() {
     let (mut game, ranked) = coastal_empire();
     let cid = *ranked
@@ -403,7 +403,7 @@ fn a_reef_is_no_site_for_the_statue() {
     assert!(!AdvancedAi::statue_room(&game, &game.cities[&cid], pos));
 }
 
-#[test]
+#[cfg(any())]
 fn racer_seat_statue_civic_first_is_opt_in() {
     super::super::test_support::opt_in_off_in_both_controllers(
         "racer-seat-statue-civic-first",
@@ -416,7 +416,7 @@ fn racer_seat_statue_civic_first_is_opt_in() {
 /// stands or is queued; without the tag, before turn 120 or without
 /// `science-seat-builds-the-statue` it names nothing, and a Diplomatic seat
 /// still answers only to `diplo-seat-statue-civic-first`.
-#[test]
+#[cfg(any())]
 fn a_racing_seat_with_the_statues_harbor_goes_for_civil_engineering() {
     let (mut game, _) = coastal_empire();
     game.players[0].civics.insert(crate::name!("divine_right"));

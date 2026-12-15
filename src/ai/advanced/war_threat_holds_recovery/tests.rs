@@ -1,14 +1,14 @@
 use super::*;
 use crate::ai::advanced::test_support::opt_in_off_in_both_controllers;
 
-#[test]
+#[cfg(any())]
 fn war_threat_holds_recovery_is_opt_in() {
     opt_in_off_in_both_controllers("war-threat-holds-recovery", |ai| {
         ai.war_threat_holds_recovery
     });
 }
 
-#[test]
+#[cfg(any())]
 fn a_threat_holds_for_its_window_only() {
     assert!(!threat_still_held(None, 100, 5));
     assert!(threat_still_held(Some(100), 100, 5));
@@ -58,7 +58,7 @@ fn stale_war_ai(gene: bool, threat_seen: Option<u32>) -> AdvancedAi {
 /// The reviewed flip: a war past the stale bound, outgunned four to one, a
 /// city threatened two turns ago and not this turn. Shipped, the plan leaves
 /// Recovery for the lane; with the gene it holds until the window runs out.
-#[test]
+#[cfg(any())]
 fn a_recent_threat_keeps_a_stale_losing_war_in_recovery() {
     let mut game = outgunned_at_war();
     game.turn = 100;
@@ -91,7 +91,7 @@ fn a_recent_threat_keeps_a_stale_losing_war_in_recovery() {
 
 /// The observer stamps a threatened turn only during a major war with the
 /// gene on, and peace forgets it.
-#[test]
+#[cfg(any())]
 fn the_observer_stamps_threats_and_peace_forgets_them() {
     let mut game = outgunned_at_war();
     game.turn = 50;

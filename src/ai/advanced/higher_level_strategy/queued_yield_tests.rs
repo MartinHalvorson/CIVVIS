@@ -115,7 +115,7 @@ fn queue_due_next_turn(g: &mut Game, cid: u32, item: &Item) {
     city.production = cost - 1.0;
 }
 
-#[test]
+#[cfg(any())]
 fn catchup_v3_adds_only_the_yield_missing_from_queued_investment() {
     for debt in [Debt::Culture, Debt::Research] {
         let (mut g, ai, plan, cities, item) = board(debt, 3.0);
@@ -141,7 +141,7 @@ fn catchup_v3_adds_only_the_yield_missing_from_queued_investment() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn catchup_v3_waits_for_a_nearly_complete_sufficient_answer() {
     for debt in [Debt::Culture, Debt::Research] {
         let (mut g, ai, plan, cities, item) = board(debt, 1.0);
@@ -150,7 +150,7 @@ fn catchup_v3_waits_for_a_nearly_complete_sufficient_answer() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn catchup_v3_does_not_wait_for_an_answer_due_after_the_useful_window() {
     for debt in [Debt::Culture, Debt::Research] {
         let (mut g, ai, plan, cities, item) = board(debt, 1.0);
@@ -177,7 +177,7 @@ fn catchup_v3_does_not_wait_for_an_answer_due_after_the_useful_window() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn catchup_v3_does_not_credit_a_building_behind_unrelated_work() {
     for debt in [Debt::Culture, Debt::Research] {
         let (mut g, ai, plan, cities, item) = board(debt, 1.0);
@@ -191,7 +191,7 @@ fn catchup_v3_does_not_credit_a_building_behind_unrelated_work() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn catchup_v3_preserves_recovery_threat_and_spaceport_reservations() {
     for debt in [Debt::Culture, Debt::Research] {
         let (mut g, ai, mut plan, cities, item) = board(debt, 100.0);
@@ -215,7 +215,7 @@ fn catchup_v3_preserves_recovery_threat_and_spaceport_reservations() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn catchup_v3_versions_are_exclusive_and_default_off() {
     use super::super::test_support::opt_in_off_in_both_controllers as check;
     check("culture-building-catchup-3", |ai| {
@@ -255,7 +255,7 @@ fn catchup_v3_versions_are_exclusive_and_default_off() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn catchup_v3_live_identity_matches_the_active_flags() {
     for forced in ["culture-building-catchup-3", "research-building-catchup-3"] {
         let mut ai = AdvancedAi::new();

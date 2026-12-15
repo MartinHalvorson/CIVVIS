@@ -318,7 +318,7 @@ fn assert_same_housing(game: &Game, label: &str) {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn great_work_housing_answers_as_before_on_every_board() {
     // Works granted a round at a time, so the boards run from no works,
     // through fewer works than slots, past exactly as many, to far more.

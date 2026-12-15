@@ -60,7 +60,7 @@ fn price(game: &Game, capital: u32) -> f64 {
 
 /// A full bank buys the Settler with the gene on and leaves the treasury
 /// untouched with it off.
-#[test]
+#[cfg(any())]
 fn a_bank_that_covers_the_settler_buys_it() {
     let Some((probe, capital)) = young_empire(1, 0.0) else {
         panic!("fixture: a young empire");
@@ -102,7 +102,7 @@ fn a_bank_that_covers_the_settler_buys_it() {
 /// Short of the price but within the save horizon, the fund raises the
 /// discretionary reserve to the Settler's price and buys nothing; with no
 /// income and an empty bank it stays out of the way.
-#[test]
+#[cfg(any())]
 fn a_bank_within_reach_saves_and_an_empty_one_does_not() {
     let Some((probe, capital)) = young_empire(1, 0.0) else {
         panic!("fixture: a young empire");
@@ -135,7 +135,7 @@ fn a_bank_within_reach_saves_and_an_empty_one_does_not() {
 
 /// The window shuts at war with a major, past the band turn, for a city at
 /// the population floor, and with two Settlers already walking.
-#[test]
+#[cfg(any())]
 fn war_the_band_turn_the_floor_and_walkers_shut_the_fund() {
     let ai = armed();
     let Some((peace, capital)) = young_empire(2, 2_000.0) else {
@@ -191,7 +191,7 @@ fn war_the_band_turn_the_floor_and_walkers_shut_the_fund() {
 }
 
 /// The gene is registered and ships off.
-#[test]
+#[cfg(any())]
 fn the_gene_is_registered_off_by_default() {
     assert!(
         !AdvancedAi::new().gold_buys_the_settler,

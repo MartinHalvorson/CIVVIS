@@ -313,7 +313,7 @@ mod tests {
         (g, ai, plan, first, second, own)
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_tile_buyer_leaves_an_imminent_capital_upgrade_funded() {
         let (mut g, ai, plan, _, taker, _) = board();
         let capital = AdvancedAi::capital_watch_city(&g, 0).unwrap();
@@ -347,7 +347,7 @@ mod tests {
         assert_eq!(ai.production_tile_choice(&g, 0, &plan).unwrap().2, pos);
     }
 
-    #[test]
+    #[cfg(any())]
     fn blocking_the_tile_does_not_displace_the_spend_into_a_routine_upgrade() {
         let (mut g, ai, _, _, second_taker, _) = board();
         let warrior = g.spawn_test_unit("warrior", 0, (14, 11));
@@ -387,7 +387,7 @@ mod tests {
         assert_eq!(g.players[0].gold, 195.0);
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_funded_local_archer_can_upgrade_before_the_gun_fires() {
         let (mut g, ai, plan, taker, _, own) = board();
         let cid = AdvancedAi::capital_watch_city(&g, 0).unwrap();

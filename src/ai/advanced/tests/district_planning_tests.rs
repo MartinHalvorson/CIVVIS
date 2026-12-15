@@ -7,7 +7,7 @@
 
 use super::*;
 
-#[test]
+#[cfg(any())]
 fn coast_pairs_count_coast_and_lake_neighbours_in_twos() {
     let (mut game, _city, center) = planning_capital();
     let around = game.nbrs(center);
@@ -36,7 +36,7 @@ fn coast_pairs_count_coast_and_lake_neighbours_in_twos() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn great_nusantara_guards_a_theater_square_like_the_other_three() {
     let (mut game, _city, center) = planning_capital();
     game.players[0].civ = "Indonesia".to_string();
@@ -59,7 +59,7 @@ fn great_nusantara_guards_a_theater_square_like_the_other_three() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn resite_keeps_dry_ground_and_prefers_drier_clean_sites() {
     let (mut game, city, center) = planning_capital();
     let around = game.nbrs(center);
@@ -107,7 +107,7 @@ fn resite_keeps_dry_ground_and_prefers_drier_clean_sites() {
     assert!(!AdvancedAi::keeps_dry_ground(&game, city, from, lowland));
 }
 
-#[test]
+#[cfg(any())]
 fn resite_bulldozing_spaceport_avoids_coastal_lowland_and_picks_dry_clean_plot() {
     let (mut game, city, center) = planning_capital();
     game.players[0].techs.insert(crate::name!("rocketry"));

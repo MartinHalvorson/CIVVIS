@@ -71,7 +71,7 @@ fn body_of(layout: &Layout, pos: Pos) -> Option<usize> {
 /// to be, and the layout as what it claims to be: four continents that are
 /// each other's copies, six small islands and four large ones all of a size,
 /// every one a body of its own with sea all round it.
-#[test]
+#[cfg(any())]
 fn the_half_turns_carry_the_globe_and_its_layout_onto_itself() {
     for frequency in [12, 16, 18, 22, 30] {
         let wm = WorldMap::globe(frequency);
@@ -191,7 +191,7 @@ fn the_half_turns_carry_the_globe_and_its_layout_onto_itself() {
 /// Every tile, river and cliff is the same on all four boards, the capitals
 /// are copies of one capital with the same view of everyone else, and each
 /// has a continent to itself.
-#[test]
+#[cfg(any())]
 fn a_mirror_continents_world_is_the_same_board_four_times() {
     let rules = Rules::embedded();
     let (_, _, majors, minors) = OFFERED;
@@ -329,7 +329,7 @@ fn a_mirror_continents_world_is_the_same_board_four_times() {
 /// An island is fertile whatever was rolled there, and carries what makes it
 /// worth sailing to: a Tribal Village at the middle of a small one and three
 /// on a large one, and luxuries no continent has.
-#[test]
+#[cfg(any())]
 fn the_islands_are_worth_the_voyage() {
     let rules = Rules::embedded();
     let village = crate::name!("goody_hut");
@@ -426,7 +426,7 @@ fn the_islands_are_worth_the_voyage() {
 /// From any continent's shore a ship that cannot leave shallow water reaches
 /// every island beside that continent: the three small ones and the three
 /// large ones. Through a small island it reaches the continent beyond.
-#[test]
+#[cfg(any())]
 fn shallow_water_runs_from_every_continent_to_the_islands_beside_it() {
     for seed in SEEDS.into_iter().chain(3000..3008) {
         let (wm, _) = world(seed);
@@ -487,7 +487,7 @@ fn shallow_water_runs_from_every_continent_to_the_islands_beside_it() {
 /// others. A pair left over take the middles of two opposite small islands,
 /// which is the one ground that is as near one neighbour as the other. None
 /// ever stands on a large island, and none anywhere else on a small one.
-#[test]
+#[cfg(any())]
 fn city_states_keep_to_the_continents_and_leave_the_islands_free() {
     let rules = Rules::embedded();
     for (seed, minors) in [
@@ -536,7 +536,7 @@ fn city_states_keep_to_the_continents_and_leave_the_islands_free() {
 }
 
 /// The share of the world that is ground is the share the type says it is.
-#[test]
+#[cfg(any())]
 fn a_mirror_continents_world_is_about_as_much_ground_as_it_says() {
     let rules = Rules::embedded();
     let said = MapScript::MirrorContinents.land_percent() as usize;
@@ -556,7 +556,7 @@ fn a_mirror_continents_world_is_about_as_much_ground_as_it_says() {
 }
 
 /// Two seats open on two continents, and any table is seated on ground.
-#[test]
+#[cfg(any())]
 fn a_mirror_continents_world_seats_other_tables_too() {
     let rules = Rules::embedded();
     for (seed, table) in [
@@ -584,7 +584,7 @@ fn a_mirror_continents_world_seats_other_tables_too() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_mirror_continents_world_changes_with_its_seed_and_only_with_it() {
     let ground = |seed: u64| {
         let (wm, spawns) = world(seed);

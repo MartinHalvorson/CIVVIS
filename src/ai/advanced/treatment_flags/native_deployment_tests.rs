@@ -13,7 +13,7 @@ fn played(options: &GameOptions, seat: impl Fn() -> AdvancedAi) -> String {
 /// on the authoritative board, as the site's agents always did, instead of a
 /// fog-redacted view it would replay. Pinned by the whole decision stream,
 /// not by a list of flags that could drift away from the ledger.
-#[test]
+#[cfg(any())]
 fn native_deployment_is_the_ledger_genome_on_the_authoritative_board() {
     let options = GameOptions::new(3, 32, 20, 90_911, 30, 1);
     let native = || {

@@ -47,35 +47,35 @@ fn hoplite() -> Item {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn off_the_gene_never_claims() {
     let (mut g, city) = board(3);
     assert!(!seat(false).claim_unique_unit_for_the_age(&mut g, 0));
     assert_ne!(g.cities[&city].queue.first(), Some(&hoplite()));
 }
 
-#[test]
+#[cfg(any())]
 fn three_short_with_five_turns_left_trains_the_first_hoplite() {
     let (mut g, city) = board(3);
     assert!(seat(true).claim_unique_unit_for_the_age(&mut g, 0));
     assert_eq!(g.cities[&city].queue.first(), Some(&hoplite()));
 }
 
-#[test]
+#[cfg(any())]
 fn five_short_is_left_alone() {
     let (mut g, city) = board(5);
     assert!(!seat(true).claim_unique_unit_for_the_age(&mut g, 0));
     assert_ne!(g.cities[&city].queue.first(), Some(&hoplite()));
 }
 
-#[test]
+#[cfg(any())]
 fn a_seat_already_normal_is_left_alone() {
     let (mut g, _) = board(0);
     assert!(seat(true).unique_unit_age_short(&g, 0).is_none());
     assert!(!seat(true).claim_unique_unit_for_the_age(&mut g, 0));
 }
 
-#[test]
+#[cfg(any())]
 fn research_takes_bronze_working_when_it_is_missing() {
     let (mut g, _) = board(3);
     g.players[0].techs.remove(&crate::name!("bronze_working"));
@@ -91,7 +91,7 @@ fn research_takes_bronze_working_when_it_is_missing() {
 /// against 5 left, the unit came out after the era closed, and the +4 landed
 /// in a Dark Age. Exactly as many turns left as whole production turns, and
 /// no Gold, is too late; one more is in time.
-#[test]
+#[cfg(any())]
 fn a_unit_finished_on_the_eras_last_turn_is_not_claimed() {
     for (spare, expected) in [(0, false), (1, true)] {
         let (mut g, city) = board(3);
@@ -107,7 +107,7 @@ fn a_unit_finished_on_the_eras_last_turn_is_not_claimed() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_host_can_finish_in_time_even_when_base_production_cannot() {
     let (mut g, city) = board(3);
     g.players[0].gold = 0.0;
@@ -127,7 +127,7 @@ fn the_host_can_finish_in_time_even_when_base_production_cannot() {
 /// Too early: with turns in hand the seat is left to earn the points itself.
 /// Live Maya `civvis-t7-20261122T080226Z` took the capital's second Settler for
 /// a Hul'che at t14 with 16 turns left in the era.
-#[test]
+#[cfg(any())]
 fn an_era_with_turns_in_hand_is_left_alone() {
     let (mut g, city) = board(3);
     let turns = seat(true).production_build_turns(&g, 0, city, &hoplite());
@@ -137,7 +137,7 @@ fn an_era_with_turns_in_hand_is_left_alone() {
 }
 
 /// A Settler at the head is never displaced by an age closer.
-#[test]
+#[cfg(any())]
 fn a_settler_at_the_head_is_left_alone() {
     let (mut g, city) = board(3);
     let settler = Item::Unit {

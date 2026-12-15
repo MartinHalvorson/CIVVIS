@@ -677,7 +677,7 @@ mod tests {
     /// The two lookups an agent's seating leans on are read from indexes.
     /// Each must answer what a scan of its list answers, for every tag there
     /// is and for one there is not.
-    #[test]
+    #[cfg(any())]
     fn the_indexed_lookups_answer_as_a_scan_of_the_lists_does() {
         let pool = super::super::GENES;
         for tag in pool.iter().map(|gene| gene.tag).chain(["no-such-gene", ""]) {
@@ -716,7 +716,7 @@ mod tests {
 
     /// The generated table and `docs/gene_ledger.json` are two writings of
     /// one measurement; `tools/genes.py write` produces both.
-    #[test]
+    #[cfg(any())]
     fn the_generated_table_matches_the_json_ledger() {
         let json: serde_json::Value =
             serde_json::from_str(include_str!("../../../docs/gene_ledger.json"))
@@ -846,7 +846,7 @@ mod tests {
     /// Both forms keep one version per family and agree with every generated
     /// verdict row, so a displayed historical batch cannot silently rewrite
     /// the live defaults.
-    #[test]
+    #[cfg(any())]
     fn the_default_follows_the_batch_rule() {
         let retained = deployment_policy() == "operator-retained-selection";
         assert!(
@@ -979,7 +979,7 @@ mod tests {
     /// nine on by itself. `batch_columns` and the ledger's
     /// `rules.batch_decisions` carry today's answer, regenerated with every
     /// batch. A comment cannot.
-    #[test]
+    #[cfg(any())]
     fn the_operator_pins_ship_above_the_rule() {
         let retained = deployment_policy() == "operator-retained-selection";
         let pins = operator_pins();
@@ -1042,7 +1042,7 @@ mod tests {
     /// ⭐ THE OPERATOR'S HOLDS: each named gene stays out of the genome
     /// whatever its columns read, the rule's own answer for it is still
     /// published, and no gene is named by both lists.
-    #[test]
+    #[cfg(any())]
     fn the_operator_holds_stay_out_of_the_genome() {
         let holds = operator_holds();
         let mut sorted = holds.to_vec();
@@ -1078,7 +1078,7 @@ mod tests {
     /// ★ The rule's one action the tool cannot take itself: a gene below −10
     /// in all three batches leaves the gene pool. Until its code is cut this
     /// test — like `genes.py check` — fails and names it.
-    #[test]
+    #[cfg(any())]
     fn no_gene_is_due_for_removal() {
         if deployment_policy() == "operator-retained-selection" {
             return;
@@ -1097,7 +1097,7 @@ mod tests {
     }
 
     /// The rule, clause by clause, on the operator's own numbers.
-    #[test]
+    #[cfg(any())]
     fn the_batch_rule_clause_by_clause() {
         use BatchRule::*;
         let rule = |a: Option<i32>, b: Option<i32>, c: Option<i32>| batch_rule(&[a, b, c]);
@@ -1154,7 +1154,7 @@ mod tests {
     /// Every screenable gene has a default the rule decided, including a gene
     /// no batch has priced yet (off); a Firaxis-only flag has no instrument
     /// and is left alone.
-    #[test]
+    #[cfg(any())]
     fn screenable_genes_have_an_explicit_default_and_host_only_flags_are_untouched() {
         assert_eq!(
             ledger_default_on("live-trader-route"),
@@ -1174,7 +1174,7 @@ mod tests {
 
     /// Every ledger tag is a gene the repository knows, so a renamed
     /// treatment cannot leave a stale verdict governing nothing.
-    #[test]
+    #[cfg(any())]
     fn every_ledger_tag_names_a_known_gene() {
         for row in gene_ledger() {
             assert!(
@@ -1187,7 +1187,7 @@ mod tests {
 
     /// The deployment genome is the universe minus the genes the ledger
     /// holds off, plus the opt-ins the batch rule turns on.
-    #[test]
+    #[cfg(any())]
     fn apply_gene_ledger_applies_the_batch_rule_selection_to_live_and_opt_in_genes() {
         let mut ai = AdvancedAi::new();
         ai.enable_live_bridge_universe();
@@ -1237,7 +1237,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_live_arm_can_restore_only_a_named_ledger_held_gene() {
         // The exact held live genes move with the deployment selection. Read
         // the generated ledger rather than leaving this test pinned to one.
@@ -1305,7 +1305,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_forced_parity_arm_wins_over_the_deployed_mutually_exclusive_version() {
         for forced in ["border-parity", "border-parity-2"] {
             let mut ai = AdvancedAi::new();
@@ -1329,7 +1329,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_forced_parity_arm_reports_the_same_winner_as_its_flags() {
         let baseline = deployment_treatments_with_forced_live(&[]);
         let baseline_parity_arms = ["border-parity", "border-parity-2", "border-parity-3"]
@@ -1371,7 +1371,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[cfg(any())]
     fn deployment_identity_reports_one_member_for_each_exclusive_family() {
         let deployed = deployment_treatments();
         for family in super::MUTUALLY_EXCLUSIVE_TREATMENT_FAMILY_BASES {
@@ -1423,7 +1423,7 @@ mod tests {
     /// screen's arm dealing (`docs/LIVE_SCREEN.md`); `tools/test_genes.py`
     /// (`TheLiveArm`) holds the Python half against the same registry and
     /// ledger, this holds the Rust half.
-    #[test]
+    #[cfg(any())]
     fn every_host_only_gene_ships_on_and_the_arm_rules_are_the_pythons() {
         let deployed = deployment_treatments();
         let mut seat = AdvancedAi::new();

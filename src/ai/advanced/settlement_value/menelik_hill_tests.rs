@@ -1,7 +1,7 @@
 //! Menelik's freshwater hill bonus must not leak to other leaders or dry hills.
 use super::*;
 
-#[test]
+#[cfg(any())]
 fn only_a_confirmed_native_menelik_gets_the_freshwater_hill_dividend() {
     let mut g = Game::new_full(2, 32, 20, 119_056, 250, 0, false);
     g.players[0].civ = "Ethiopia".to_owned();

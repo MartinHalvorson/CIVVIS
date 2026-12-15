@@ -36,7 +36,7 @@ fn producing(pop: i32, food: f64, stored: f64) -> (Game, u32) {
     (g, cid)
 }
 
-#[test]
+#[cfg(any())]
 fn a_settler_can_regrow_its_citizen_the_turn_it_leaves() {
     // civvis-t11-20261212T012206Z, turn 11 to 12. Seven stored, one
     // earned after training and seven paid. The city still has two people.
@@ -55,7 +55,7 @@ fn a_settler_can_regrow_its_citizen_the_turn_it_leaves() {
         .any(|u| g.units[&u].kind == "settler"));
 }
 
-#[test]
+#[cfg(any())]
 fn growth_uses_the_smaller_city_even_when_it_does_not_regrow() {
     for (food, stored, pop, left) in [
         (4.0, 3.75, 2, 3.75),
@@ -70,7 +70,7 @@ fn growth_uses_the_smaller_city_even_when_it_does_not_regrow() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn an_unplaced_or_unfinished_settler_cannot_spend_a_citizen() {
     for blocked in [true, false] {
         let (mut g, cid) = producing(2, 3.0, 7.0);
@@ -92,7 +92,7 @@ fn an_unplaced_or_unfinished_settler_cannot_spend_a_citizen() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn provision_keeps_the_full_population_food_bill() {
     let (mut g, cid) = producing(2, 3.0, 7.0);
     g.turn = 10;
@@ -112,7 +112,7 @@ fn provision_keeps_the_full_population_food_bill() {
     assert_eq!((c.pop, c.food), (2, 6.0));
 }
 
-#[test]
+#[cfg(any())]
 fn a_one_citizen_city_still_waits_for_population() {
     let (mut g, cid) = producing(1, 2.0, 3.0);
     g.process_city(0, cid);

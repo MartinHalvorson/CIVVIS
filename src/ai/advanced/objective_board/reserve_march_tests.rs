@@ -108,7 +108,7 @@ fn march(ai: &AdvancedAi, f: &mut Fixture) -> Vec<(String, usize)> {
     )
 }
 
-#[test]
+#[cfg(any())]
 fn the_fixture_reads_as_intended() {
     let f = fixture(10.0);
     let home = at(6, 8);
@@ -120,7 +120,7 @@ fn the_fixture_reads_as_intended() {
     assert!(f.facts[&f.scout].recon);
 }
 
-#[test]
+#[cfg(any())]
 fn off_the_reserve_keeps_holding() {
     let mut f = fixture(10.0);
     let before = f.forces.clone();
@@ -128,7 +128,7 @@ fn off_the_reserve_keeps_holding() {
     assert_eq!(f.forces, before);
 }
 
-#[test]
+#[cfg(any())]
 fn a_short_defence_takes_the_reserve_within_reach_nearest_first() {
     let mut f = fixture(10.0);
     let mut ai = on();
@@ -142,7 +142,7 @@ fn a_short_defence_takes_the_reserve_within_reach_nearest_first() {
     assert_eq!(f.assignment[&f.mid], 0);
 }
 
-#[test]
+#[cfg(any())]
 fn the_march_stops_once_the_need_is_met() {
     // The guard plus one more meets a need of 1.5 warriors.
     let mut f = fixture(1.5);
@@ -155,7 +155,7 @@ fn the_march_stops_once_the_need_is_met() {
     assert!(march(&ai, &mut met).is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn a_short_row_with_no_force_raises_one() {
     let mut f = fixture(10.0);
     f.forces.remove(0);

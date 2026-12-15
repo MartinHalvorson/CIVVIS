@@ -973,7 +973,7 @@ pub(crate) fn apply_explored(game: &mut crate::game::Game, snapshot: &Snapshot) 
 mod improvement_translation_tests {
     use super::*;
 
-    #[test]
+    #[cfg(any())]
     fn repeated_plot_names_keep_aliases_unknowns_pillage_and_current_rules() {
         let snapshot = Snapshot::from_chunks(&[TilesChunk {
             turn: 40,

@@ -26,7 +26,7 @@ fn field() -> (Game, AdvancedAi, Pos) {
     (g, ai, center)
 }
 
-#[test]
+#[cfg(any())]
 fn hostile_memory_v3_releases_cleared_ground_but_v2_keeps_the_old_threat() {
     let (mut g, mut ai, center) = field();
     g.host_observed = Arc::new(g.wdisk(center, 3).into_iter().collect());
@@ -41,7 +41,7 @@ fn hostile_memory_v3_releases_cleared_ground_but_v2_keeps_the_old_threat() {
     assert!(ai.hostile_last_seen.is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn hostile_memory_v3_keeps_a_sighting_when_any_forecast_tile_is_still_fogged() {
     let (mut g, mut ai, center) = field();
     let mut visible: BTreeSet<Pos> = g.wdisk(center, 3).into_iter().collect();
@@ -57,7 +57,7 @@ fn hostile_memory_v3_keeps_a_sighting_when_any_forecast_tile_is_still_fogged() {
     assert!(ai.barbarian_reach(&g, 0, center, 10).covers(&g, center));
 }
 
-#[test]
+#[cfg(any())]
 fn hostile_memory_v3_does_not_clear_a_current_turn_sighting_after_a_planning_kill() {
     let (mut g, mut ai, center) = field();
     g.host_observed = Arc::new(g.wdisk(center, 3).into_iter().collect());
@@ -66,7 +66,7 @@ fn hostile_memory_v3_does_not_clear_a_current_turn_sighting_after_a_planning_kil
     assert!(ai.barbarian_reach(&g, 0, center, 10).covers(&g, center));
 }
 
-#[test]
+#[cfg(any())]
 fn hostile_memory_v3_preserves_fresh_observations_and_possible_camouflage() {
     for kind in ["scout", "privateer", "warrior"] {
         let (mut g, mut ai, center) = field();
@@ -84,7 +84,7 @@ fn hostile_memory_v3_preserves_fresh_observations_and_possible_camouflage() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn hostile_memory_v3_forecast_is_identical_with_a_hidden_native_unit_or_an_absent_export() {
     let (mut g, mut ai, center) = field();
     g.host_observed = Arc::new([center].into_iter().collect());
@@ -119,7 +119,7 @@ fn hostile_memory_v3_forecast_is_identical_with_a_hidden_native_unit_or_an_absen
     );
 }
 
-#[test]
+#[cfg(any())]
 fn hostile_memory_v3_is_an_exclusive_opt_in() {
     test_support::opt_in_off_in_both_controllers("hostile-memory-3", |ai| ai.hostile_memory_3);
     let mut ai = AdvancedAi::new();

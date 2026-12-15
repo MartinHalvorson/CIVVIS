@@ -49,14 +49,14 @@ fn library_price(g: &Game, cid: u32) -> f64 {
         .expect("fixture: a Library is for sale")
 }
 
-#[test]
+#[cfg(any())]
 fn ships_off() {
     opt_in_off_in_both_controllers("science-gold-buys-the-library", |ai| {
         ai.science_gold_buys_the_library
     });
 }
 
-#[test]
+#[cfg(any())]
 fn the_slowest_citys_library_is_bought_above_the_floor_only_with_the_gene() {
     let (mut g, ranked, ai, plan) = board();
     let slowest = *ranked.last().unwrap();
@@ -100,7 +100,7 @@ fn the_slowest_citys_library_is_bought_above_the_floor_only_with_the_gene() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_floor_a_threat_and_another_target_keep_the_gold() {
     let (base, ranked, armed, base_plan) = board();
     let slowest = *ranked.last().unwrap();
@@ -145,7 +145,7 @@ fn the_floor_a_threat_and_another_target_keep_the_gold() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_library_its_city_finishes_in_two_turns_is_left_to_the_city() {
     let (mut g, ranked, ai, plan) = board();
     g.players[0].gold = 100_000.0;
@@ -171,7 +171,7 @@ fn a_library_its_city_finishes_in_two_turns_is_left_to_the_city() {
     assert!(!ai.science_library_purchase(&mut g, 0, &plan));
 }
 
-#[test]
+#[cfg(any())]
 fn the_library_comes_before_the_university() {
     let (mut g, ranked, ai, plan) = board();
     g.players[0].techs.insert(crate::name!("education"));

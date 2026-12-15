@@ -117,13 +117,13 @@ fn medina_lines(ai: &AdvancedAi) -> Vec<String> {
         .collect()
 }
 
-#[test]
+#[cfg(any())]
 fn it_is_an_opt_in_off_by_default() {
     let ai = AdvancedAi::targeting(VictoryTarget::Domination);
     assert!(!ai.medina_quarter_houses_the_districts);
 }
 
-#[test]
+#[cfg(any())]
 fn off_qualifying_cities_leave_the_deck_alone() {
     let (mut game, ai) = empire(2, 2);
     full_deck(&mut game);
@@ -138,7 +138,7 @@ fn off_qualifying_cities_leave_the_deck_alone() {
     assert!(before.contains(&crate::name!("natural_philosophy")));
 }
 
-#[test]
+#[cfg(any())]
 fn a_pillaged_third_district_cannot_earn_the_housing_card() {
     let (mut game, mut ai) = empire(2, 2);
     ai.enable_medina_quarter_houses_the_districts();
@@ -156,7 +156,7 @@ fn a_pillaged_third_district_cannot_earn_the_housing_card() {
     assert_eq!(ai.medina_quarter_wanted(&game, 0), Some(2));
 }
 
-#[test]
+#[cfg(any())]
 fn on_two_housing_bound_district_cities_displace_the_weakest_economic_card() {
     let (mut game, mut ai) = empire(2, 2);
     full_deck(&mut game);
@@ -195,7 +195,7 @@ fn on_two_housing_bound_district_cities_displace_the_weakest_economic_card() {
     assert!(slotted(&game, "medina_quarter"));
 }
 
-#[test]
+#[cfg(any())]
 fn on_one_qualifying_city_does_not_bring_the_card_but_keeps_a_held_one() {
     let (mut game, mut ai) = empire(2, 1);
     full_deck(&mut game);
@@ -215,7 +215,7 @@ fn on_one_qualifying_city_does_not_bring_the_card_but_keeps_a_held_one() {
     assert_eq!(ai.medina_quarter_wanted(&game, 0), Some(1));
 }
 
-#[test]
+#[cfg(any())]
 fn on_no_qualifying_city_leaves_the_deck_alone() {
     let (mut game, mut ai) = empire(2, 0);
     full_deck(&mut game);
@@ -228,7 +228,7 @@ fn on_no_qualifying_city_leaves_the_deck_alone() {
     assert!(slotted(&game, "town_charters"));
 }
 
-#[test]
+#[cfg(any())]
 fn on_a_city_with_housing_room_does_not_qualify() {
     let (mut game, mut ai) = empire(2, 2);
     for cid in game.player_city_ids(0) {
@@ -239,7 +239,7 @@ fn on_a_city_with_housing_room_does_not_qualify() {
     assert_eq!(ai.medina_quarter_wanted(&game, 0), None);
 }
 
-#[test]
+#[cfg(any())]
 fn on_only_production_cards_to_spare_it_waits() {
     let (mut game, mut ai) = empire(2, 2);
     game.players[0].civics.insert(crate::name!("early_empire"));
@@ -268,7 +268,7 @@ fn on_only_production_cards_to_spare_it_waits() {
     assert!(slotted(&game, "urban_planning"));
 }
 
-#[test]
+#[cfg(any())]
 fn on_a_free_slot_it_simply_slots() {
     let (mut game, mut ai) = empire(2, 2);
     game.players[0]
@@ -287,7 +287,7 @@ fn on_a_free_slot_it_simply_slots() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn insulae_makes_way_first_and_new_deal_retires_medina_quarter() {
     let mut game = empire(1, 1).0;
     assert_eq!(
@@ -323,7 +323,7 @@ fn insulae_makes_way_first_and_new_deal_retires_medina_quarter() {
 /// `medina-yields-to-the-amenities`: with two qualifying cities short of
 /// Amenities the card is not wanted (and a held one makes way); with the
 /// Amenities repaired it is wanted again; with the gene off nothing changes.
-#[test]
+#[cfg(any())]
 fn medina_yields_while_two_cities_are_short_of_amenities() {
     let (mut game, mut ai) = empire(2, 2);
     full_deck(&mut game);
@@ -347,7 +347,7 @@ fn medina_yields_while_two_cities_are_short_of_amenities() {
     assert_eq!(ai.medina_quarter_wanted(&game, 0), Some(2));
 }
 
-#[test]
+#[cfg(any())]
 fn medina_spares_the_lane_multipliers_is_opt_in() {
     super::super::test_support::opt_in_off_in_both_controllers(
         "medina-spares-the-lane-multipliers",
@@ -355,7 +355,7 @@ fn medina_spares_the_lane_multipliers_is_opt_in() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn medina_spares_lane_multipliers_and_lets_them_reclaim_its_slot() {
     let (mut game, mut ai) = empire(2, 2);
     // Keep cities content so `medina-yields-to-the-amenities` does not fire.

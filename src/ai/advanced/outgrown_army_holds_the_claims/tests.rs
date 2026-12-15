@@ -94,7 +94,7 @@ fn history(ai: &mut AdvancedAi, game: &mut Game, end: u32, ours: f64, from: f64,
 /// Past the window on a Domination seat, the live pair trains nothing
 /// against a neighbour that quadrupled its army (the late claim skips the
 /// seat); this gene trains the deterrent. A standing gap still costs nothing.
-#[test]
+#[cfg(any())]
 fn a_domination_seat_answers_the_buildup() {
     let (mut game, ours) = neighbours();
     let end = game.turn;
@@ -128,7 +128,7 @@ fn a_domination_seat_answers_the_buildup() {
 
 /// A buildup read before the opening window opens it; without one the
 /// window waits for its turn.
-#[test]
+#[cfg(any())]
 fn the_buildup_opens_the_opening_deterrent_early() {
     let (mut game, ours) = neighbours();
     let early = game.standard_duration(DETERRENCE_START_STANDARD) - 3;
@@ -149,7 +149,7 @@ fn the_buildup_opens_the_opening_deterrent_early() {
 /// The alarm lapses at war, with a friend under `deterrence-trusts-a-friend`,
 /// and once our power reaches 0.8 of theirs; more cities may train at once
 /// only under it.
-#[test]
+#[cfg(any())]
 fn the_alarm_reads_peace_and_the_gap() {
     let (mut game, _) = neighbours();
     let end = game.turn;

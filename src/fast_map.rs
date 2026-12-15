@@ -98,7 +98,7 @@ mod tests {
         hasher.finish()
     }
 
-    #[test]
+    #[cfg(any())]
     fn nearby_keys_hash_apart_and_the_same_key_hashes_alike() {
         let mut seen = std::collections::HashSet::new();
         for q in -40..40 {

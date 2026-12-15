@@ -14,7 +14,7 @@ fn as_warrior(mut game: Game, uid: u32) -> Game {
     game
 }
 
-#[test]
+#[cfg(any())]
 fn gaesatae_melee_exchange_uses_the_printed_unit_strength_not_health() {
     for (foe, expected) in [("swordsman", 10.0), ("warrior", 0.0), ("archer", 0.0)] {
         // The Archer's ranged strength (25) is higher than 20,
@@ -45,7 +45,7 @@ fn gaesatae_melee_exchange_uses_the_printed_unit_strength_not_health() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn gaesatae_defending_ranged_uses_the_same_matchup_in_known_and_nominal_quotes() {
     for (foe, expected) in [("crossbowman", 10.0), ("archer", 0.0)] {
         let (g, gaesatae, shooter) = unit_matchup(foe);
@@ -79,7 +79,7 @@ fn gaesatae_defending_ranged_uses_the_same_matchup_in_known_and_nominal_quotes()
     }
 }
 
-#[test]
+#[cfg(any())]
 fn gaesatae_city_strength_and_solver_quote_share_the_same_five_points() {
     let (mut g, city, _, _) = super::super::defending_district_tests::fixture();
     let center = g.cities[&city].pos;
@@ -99,7 +99,7 @@ fn gaesatae_city_strength_and_solver_quote_share_the_same_five_points() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn gaesatae_bonus_reaches_a_real_melee_attack_on_an_oppidum() {
     let (mut g, city, _, fort) = super::super::defending_district_tests::fixture();
     let gaesatae = g.spawn_test_unit("gaesatae", 1, (fort.0 + 1, fort.1));

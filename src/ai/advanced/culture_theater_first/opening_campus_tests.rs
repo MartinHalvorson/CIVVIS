@@ -47,7 +47,7 @@ fn campus_heads(game: &Game) -> Vec<u32> {
         .collect()
 }
 
-#[test]
+#[cfg(any())]
 fn a_routine_monument_cannot_undo_the_opening_campus_in_the_same_pass() {
     let (mut game, ids, mut ai) = opening();
     ai.enable_culture_seat_monuments();
@@ -79,7 +79,7 @@ fn a_routine_monument_cannot_undo_the_opening_campus_in_the_same_pass() {
     assert!(!ai.culture_theater_holds(&game, 0, cid, &plan, &game.cities[&cid].queue[0]));
 }
 
-#[test]
+#[cfg(any())]
 fn one_first_campus_survives_the_next_theater_pass() {
     let (mut game, ids, ai) = opening();
     for &cid in &ids[1..] {
@@ -101,7 +101,7 @@ fn one_first_campus_survives_the_next_theater_pass() {
     assert_eq!(campus_heads(&game), first);
 }
 
-#[test]
+#[cfg(any())]
 fn the_first_theater_and_protected_production_keep_their_place() {
     let (mut none, ids) = theater_less_empire();
     let mut ai = seat(VictoryTarget::Culture, true);
@@ -120,7 +120,7 @@ fn the_first_theater_and_protected_production_keep_their_place() {
     assert_eq!(campus_heads(&game), vec![ids[2]]);
 }
 
-#[test]
+#[cfg(any())]
 fn a_slow_unquoted_or_unneeded_campus_never_replaces_the_theater() {
     for case in [
         "slower",

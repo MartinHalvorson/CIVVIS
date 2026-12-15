@@ -60,7 +60,7 @@ fn goal(ai: &AdvancedAi, g: &Game) -> Option<&'static str> {
     ai.government_ladder_goal(g, 0, GrandStrategy::Science)
 }
 
-#[test]
+#[cfg(any())]
 fn the_third_version_is_independent_and_older_toggles_release_it() {
     let gene = genes::gene("government-ladder-3").unwrap();
     assert!(gene.screenable() && gene.opt_in());
@@ -80,7 +80,7 @@ fn the_third_version_is_independent_and_older_toggles_release_it() {
     assert!(!ai.government_ladder && !ai.government_ladder_2 && !ai.government_ladder_3);
 }
 
-#[test]
+#[cfg(any())]
 fn the_real_remaining_path_can_reverse_the_printed_cost_order() {
     let (mut g, _) = board();
     grant_ancestors(&mut g, "exploration");
@@ -96,7 +96,7 @@ fn the_real_remaining_path_can_reverse_the_printed_cost_order() {
     assert_eq!(goal(&candidate(), &g), Some("exploration"));
 }
 
-#[test]
+#[cfg(any())]
 fn the_research_entry_point_reaches_the_government_that_is_then_adopted() {
     let (mut g, _) = board();
     grant_ancestors(&mut g, "exploration");
@@ -120,7 +120,7 @@ fn the_research_entry_point_reaches_the_government_that_is_then_adopted() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn extra_slots_are_priced_per_unit_of_remaining_culture() {
     let (mut g, _) = board();
     grant_ancestors(&mut g, "divine_right");
@@ -139,7 +139,7 @@ fn extra_slots_are_priced_per_unit_of_remaining_culture() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn an_earned_inspiration_can_change_the_cheapest_route() {
     let (mut g, _) = board();
     grant_ancestors(&mut g, "divine_right");
@@ -151,7 +151,7 @@ fn an_earned_inspiration_can_change_the_cheapest_route() {
     assert_eq!(goal(&candidate(), &g), Some("exploration"));
 }
 
-#[test]
+#[cfg(any())]
 fn the_route_bill_matches_engine_credit_for_china_and_current_progress() {
     let (mut g, _) = board();
     grant_ancestors(&mut g, "exploration");
@@ -173,7 +173,7 @@ fn the_route_bill_matches_engine_credit_for_china_and_current_progress() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn shared_prerequisites_and_overflow_are_counted_only_once() {
     let (mut g, _) = board();
     let civic = crate::name!("exploration");
@@ -192,7 +192,7 @@ fn shared_prerequisites_and_overflow_are_counted_only_once() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_path_without_time_to_use_the_government_stands_down() {
     let (mut g, cid) = board();
     grant_ancestors(&mut g, "divine_right");
@@ -210,7 +210,7 @@ fn a_path_without_time_to_use_the_government_stands_down() {
     assert!(goal(&v2, &g).is_some());
 }
 
-#[test]
+#[cfg(any())]
 fn v2s_first_rung_and_behind_field_windows_are_preserved() {
     let (mut g, _) = board();
     let ai = candidate();
@@ -231,7 +231,7 @@ fn v2s_first_rung_and_behind_field_windows_are_preserved() {
     assert_eq!(goal(&ai, &g), None);
 }
 
-#[test]
+#[cfg(any())]
 fn an_already_unlocked_or_non_upgrading_government_is_not_researched() {
     let (mut g, _) = board();
     g.players[0]

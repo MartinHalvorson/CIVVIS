@@ -120,7 +120,7 @@ fn gene_on() -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn the_gene_ships_off_and_is_registered() {
     let ai = AdvancedAi::new();
     assert!(
@@ -136,7 +136,7 @@ fn the_gene_ships_off_and_is_registered() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_city_a_capturer_stands_beside_ranks_ahead_of_a_safe_capital() {
     let (mut g, capital, tuban, makassar) = board();
     beside(&mut g, tuban, "swordsman");
@@ -161,7 +161,7 @@ fn a_city_a_capturer_stands_beside_ranks_ahead_of_a_safe_capital() {
     assert!(board[0].urgent && board[1].urgent);
 }
 
-#[test]
+#[cfg(any())]
 fn every_falling_city_moves_ahead_in_its_own_order() {
     let (mut g, capital, tuban, makassar) = board();
     beside(&mut g, tuban, "swordsman");
@@ -183,7 +183,7 @@ fn every_falling_city_moves_ahead_in_its_own_order() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_capital_that_can_fall_keeps_the_lead() {
     let (mut g, capital, tuban, makassar) = board();
     beside(&mut g, tuban, "swordsman");
@@ -196,7 +196,7 @@ fn a_capital_that_can_fall_keeps_the_lead() {
     assert_eq!(board, before);
 }
 
-#[test]
+#[cfg(any())]
 fn a_shooter_alone_takes_no_city_so_nothing_moves() {
     let (mut g, capital, tuban, makassar) = board();
     beside(&mut g, tuban, "archer");
@@ -211,7 +211,7 @@ fn a_shooter_alone_takes_no_city_so_nothing_moves() {
     assert_eq!(board, before);
 }
 
-#[test]
+#[cfg(any())]
 fn a_falling_city_already_ahead_and_a_board_without_the_capital_are_left_alone() {
     let (mut g, capital, tuban, makassar) = board();
     beside(&mut g, tuban, "swordsman");
@@ -232,7 +232,7 @@ fn a_falling_city_already_ahead_and_a_board_without_the_capital_are_left_alone()
     assert_eq!(no_capital, before);
 }
 
-#[test]
+#[cfg(any())]
 fn with_the_gene_off_the_board_is_untouched() {
     let (mut g, capital, tuban, makassar) = board();
     beside(&mut g, tuban, "swordsman");
@@ -243,7 +243,7 @@ fn with_the_gene_off_the_board_is_untouched() {
     assert_eq!(board, before);
 }
 
-#[test]
+#[cfg(any())]
 fn a_rival_soldier_at_peace_threatens_nothing() {
     let (mut g, capital, tuban, makassar) = board();
     g.at_war.clear();

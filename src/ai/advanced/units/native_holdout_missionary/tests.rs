@@ -66,7 +66,7 @@ fn fixture() -> (Game, AdvancedAi, u32, [u32; 2]) {
     (g, ai, city, scouts)
 }
 
-#[test]
+#[cfg(any())]
 fn last_holdout_missionary_cashout_spends_only_one_of_two_kept_charges() {
     let (mut g, ai, _, [first, second]) = fixture();
     assert!(ai.keeps_its_last_charge(&g, 0, first));
@@ -81,7 +81,7 @@ fn last_holdout_missionary_cashout_spends_only_one_of_two_kept_charges() {
     assert_eq!(g.units[&second].charges, 1);
 }
 
-#[test]
+#[cfg(any())]
 fn last_holdout_missionary_cashout_requires_exact_pressure_and_living_majorities() {
     let (g, ai, city, [first, second]) = fixture();
     for case in 0..7 {

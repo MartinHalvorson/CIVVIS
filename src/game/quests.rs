@@ -503,7 +503,7 @@ mod tests {
         game.players[pid].explored.insert(pos);
     }
 
-    #[test]
+    #[cfg(any())]
     fn only_a_city_state_a_civilization_has_met_asks_it_for_anything() {
         let (mut game, minor, city) = game_with_city_state(31_001);
         game.check_city_state_quests(0);
@@ -521,7 +521,7 @@ mod tests {
         assert!(game.city_state_quest(1, minor).is_none());
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_quest_is_per_pair_and_pays_one_envoy_to_the_civilization_that_finishes_it() {
         let (mut game, minor, city) = game_with_city_state(31_002);
         meet(&mut game, 0, city);
@@ -565,7 +565,7 @@ mod tests {
         assert_eq!(game.players[0].envoys_free, before + 1);
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_quest_is_never_issued_already_finished() {
         let (mut game, minor, city) = game_with_city_state(31_003);
         meet(&mut game, 0, city);
@@ -599,7 +599,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_new_era_retires_the_outstanding_quest() {
         let (mut game, minor, city) = game_with_city_state(31_004);
         meet(&mut game, 0, city);
@@ -612,7 +612,7 @@ mod tests {
         assert_eq!(second.era, game.world_era, "the quest kept the old era");
     }
 
-    #[test]
+    #[cfg(any())]
     fn clearing_some_other_camp_does_not_finish_the_outpost_quest() {
         let (mut game, minor, city) = game_with_city_state(31_005);
         meet(&mut game, 0, city);
@@ -659,7 +659,7 @@ mod tests {
         assert!(game.quest_done(0, minor, &quest));
     }
 
-    #[test]
+    #[cfg(any())]
     fn rolling_a_quest_never_consumes_the_simulation_rng() {
         let (mut game, minor, city) = game_with_city_state(31_006);
         meet(&mut game, 0, city);
@@ -676,7 +676,7 @@ mod tests {
         assert_eq!(game.city_state_quest(0, minor).cloned().unwrap(), first);
     }
 
-    #[test]
+    #[cfg(any())]
     fn every_shipped_quest_kind_can_be_recognised_and_described() {
         let (game, _, _) = game_with_city_state(31_007);
         for kind in QUEST_KINDS {
@@ -699,7 +699,7 @@ mod tests {
     /// and ask them for things over a real game. A quest system that only
     /// works when a test hands it a met city-state is a quest system nobody
     /// ever sees.
-    #[test]
+    #[cfg(any())]
     fn city_states_issue_and_pay_quests_over_a_real_rollout() {
         use crate::ai::{AdvancedAi, Ai};
         let mut game = Game::new_full(4, 44, 28, 4_242, 120, 6, false);

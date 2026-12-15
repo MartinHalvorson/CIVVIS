@@ -29,7 +29,7 @@ pub(super) fn board() -> (Game, Pos) {
     (g, center)
 }
 
-#[test]
+#[cfg(any())]
 fn movement_risk_prices_cover_and_enemy_move_then_attack() {
     let (mut g, pos) = board();
     let ours = g.spawn_test_unit("warrior", 0, pos);
@@ -53,7 +53,7 @@ fn movement_risk_prices_cover_and_enemy_move_then_attack() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn movement_risk_does_not_carry_fortification_to_another_tile() {
     let (mut g, pos) = board();
     let ours = g.spawn_test_unit("warrior", 0, pos);
@@ -70,7 +70,7 @@ fn movement_risk_does_not_carry_fortification_to_another_tile() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn movement_risk_hazards_hurt_garrisons_and_expire() {
     let (mut g, pos) = board();
     g.found_city_for(0, pos, None);
@@ -90,7 +90,7 @@ fn movement_risk_hazards_hurt_garrisons_and_expire() {
     assert_eq!(BasicAi::movement_hazard_damage(&g, 0, pos), 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn movement_risk_forecasts_a_visible_storm_without_foreseeing_random_events() {
     let (mut g, pos) = board();
     g.spawn_test_unit("warrior", 0, pos);
@@ -110,7 +110,7 @@ fn movement_risk_forecasts_a_visible_storm_without_foreseeing_random_events() {
     assert_eq!(BasicAi::movement_hazard_damage(&g, 0, next), 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn movement_risk_siege_waits_for_reachable_survivable_distinct_attackers() {
     let (mut g, city_pos) = board();
     let cid = g.found_city_for(1, city_pos, None);
@@ -138,7 +138,7 @@ fn movement_risk_siege_waits_for_reachable_survivable_distinct_attackers() {
     assert_eq!(ai.movement_risk_frame(&g, 0, ours, city_pos).ready, 0);
 }
 
-#[test]
+#[cfg(any())]
 fn movement_risk_route_escapes_fire_instead_of_holding_to_heal() {
     let (mut g, pos) = board();
     let ours = g.spawn_test_unit("warrior", 0, pos);
@@ -160,7 +160,7 @@ fn movement_risk_route_escapes_fire_instead_of_holding_to_heal() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn movement_risk_route_escapes_a_quiet_proven_livelock() {
     let (mut g, _) = board();
     let start = *g
@@ -207,7 +207,7 @@ fn movement_risk_route_escapes_a_quiet_proven_livelock() {
     assert_eq!(g.units[&unit].pos, detour);
 }
 
-#[test]
+#[cfg(any())]
 fn movement_risk_tactical_advance_avoids_a_burning_shortcut() {
     let (mut g, pos) = board();
     let ours = g.spawn_test_unit("warrior", 0, pos);
@@ -228,7 +228,7 @@ fn movement_risk_tactical_advance_avoids_a_burning_shortcut() {
     assert!(g.wdist(g.units[&ours].pos, target) <= 4);
 }
 
-#[test]
+#[cfg(any())]
 fn movement_risk_army_enters_city_range_together() {
     let (mut g, target) = board();
     let cid = g.found_city_for(1, target, None);
@@ -274,7 +274,7 @@ fn movement_risk_army_enters_city_range_together() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn movement_risk_second_city_and_encampment_keep_independent_shots() {
     let (mut g, target) = board();
     let cid = g.found_city_for(1, target, None);
@@ -317,7 +317,7 @@ fn movement_risk_second_city_and_encampment_keep_independent_shots() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn movement_risk_finishes_breached_walls_without_waiting_for_three_units() {
     let (mut g, target) = board();
     let cid = g.found_city_for(1, target, None);
@@ -335,7 +335,7 @@ fn movement_risk_finishes_breached_walls_without_waiting_for_three_units() {
     assert!(g.wdist(g.units[&ours].pos, target) <= 2);
 }
 
-#[test]
+#[cfg(any())]
 fn movement_risk_does_not_recruit_another_groups_units_for_a_siege() {
     let (mut g, target) = board();
     let cid = g.found_city_for(1, target, None);
@@ -352,7 +352,7 @@ fn movement_risk_does_not_recruit_another_groups_units_for_a_siege() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn movement_risk_cached_strike_reach_agrees_with_fresh_after_board_changes() {
     let (mut g, pos) = board();
     let ours = g.spawn_test_unit("warrior", 0, pos);

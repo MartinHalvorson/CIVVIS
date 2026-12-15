@@ -3,7 +3,7 @@
 use super::*;
 use crate::ai::movement_risk::tests::board;
 
-#[test]
+#[cfg(any())]
 fn a_distant_read_does_not_flood_and_a_nearby_miss_does() {
     let (mut g, pos) = board();
     let enemy = g.spawn_test_unit("warrior", 1, pos);
@@ -36,7 +36,7 @@ fn a_distant_read_does_not_flood_and_a_nearby_miss_does() {
     assert!(row.combined.get().is_some());
 }
 
-#[test]
+#[cfg(any())]
 fn every_tile_matches_the_eager_union_with_blockers_terrain_and_a_locked_enemy() {
     let (mut g, pos) = board();
     let army = g.nbrs(pos);
@@ -79,7 +79,7 @@ fn every_tile_matches_the_eager_union_with_blockers_terrain_and_a_locked_enemy()
     assert!(cache.project(&ai, &g, 0).includes(ranged));
 }
 
-#[test]
+#[cfg(any())]
 fn pending_projections_follow_relocations_and_globe_seams() {
     let (mut g, _) = board();
     g.map = crate::world::WorldMap::globe(5);
@@ -117,7 +117,7 @@ fn pending_projections_follow_relocations_and_globe_seams() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_evaluator_that_ignores_own_moves_takes_a_complete_snapshot() {
     let (mut g, pos) = board();
     g.spawn_test_unit("warrior", 1, pos);

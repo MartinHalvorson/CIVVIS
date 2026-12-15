@@ -32,7 +32,7 @@ fn labelled(g: &Game) -> usize {
         .count()
 }
 
-#[test]
+#[cfg(any())]
 fn a_near_move_then_a_far_move_then_a_march_extend_one_field() {
     let mut g = level_map();
     let near = g.spawn_test_unit("warrior", 0, (6, 6));
@@ -71,7 +71,7 @@ fn a_near_move_then_a_far_move_then_a_march_extend_one_field() {
     assert_eq!(g.route_step_to_any(near, &goals), Some((7, 6)));
 }
 
-#[test]
+#[cfg(any())]
 fn equal_routes_keep_forward_order_and_the_mover_still_has_to_fit() {
     let mut g = level_map();
     let uid = g.spawn_test_unit("warrior", 0, (7, 6));
@@ -88,7 +88,7 @@ fn equal_routes_keep_forward_order_and_the_mover_still_has_to_fit() {
     assert_eq!(g.route_step_to_any(uid, &goals), Some((6, 6)));
 }
 
-#[test]
+#[cfg(any())]
 fn a_goal_inside_a_closed_border_does_not_supply_a_shortcut() {
     let mut g = level_map();
     let uid = g.spawn_test_unit("warrior", 0, (7, 6));

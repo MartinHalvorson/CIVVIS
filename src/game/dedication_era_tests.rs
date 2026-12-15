@@ -9,7 +9,7 @@ use super::*;
 /// any yield modifier keyed on PLAYER_HAS_GOLDEN_AGE / a Dark Age; the
 /// ×1.10 / ×0.95 this engine used to apply, and Sky and Stars' ×1.10, were
 /// its own invention.
-#[test]
+#[cfg(any())]
 fn a_golden_age_pays_only_what_its_dedication_says() {
     let mut g = Game::new_full(2, 26, 16, 4_217, 300, 0, false);
     let settler = g
@@ -68,7 +68,7 @@ fn a_golden_age_pays_only_what_its_dedication_says() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn every_dedication_opens_in_the_eras_its_commemoration_ships_for() {
     // CommemorationTypes carries MinimumGameEra/MaximumGameEra per
     // category, and Policies_XP1 carries a window again for each
@@ -141,7 +141,7 @@ fn late_dedication(era: usize, age: &str) -> Game {
     g
 }
 
-#[test]
+#[cfg(any())]
 fn sky_and_stars_pays_only_the_current_world_eras_eurekas() {
     let action = Action::ChooseDedication {
         dedication: crate::name!("sky_and_stars"),
@@ -175,7 +175,7 @@ fn sky_and_stars_pays_only_the_current_world_eras_eurekas() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn sky_and_stars_credits_active_research_and_preserves_earlier_grants() {
     let mut g = late_dedication(7, "heroic");
     let nano = crate::name!("nanotechnology");

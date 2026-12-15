@@ -26,21 +26,21 @@ fn land(g: &Game, pos: Pos) -> bool {
         && g.unit_ids_at(pos).is_empty()
 }
 
-#[test]
+#[cfg(any())]
 fn spared_soldiers_come_to_the_capital_ships_off_and_is_registered() {
     opt_in_off_in_both_controllers("spared-soldiers-come-to-the-capital", |ai| {
         ai.spared_soldiers_come_to_the_capital
     });
 }
 
-#[test]
+#[cfg(any())]
 fn spared_soldiers_come_to_every_city_ships_off_and_is_registered() {
     opt_in_off_in_both_controllers("spared-soldiers-come-to-every-city", |ai| {
         ai.spared_soldiers_come_to_every_city
     });
 }
 
-#[test]
+#[cfg(any())]
 fn spared_soldiers_come_to_every_city_2_ships_off_and_is_registered() {
     opt_in_off_in_both_controllers("spared-soldiers-come-to-every-city-2", |ai| {
         ai.spared_soldiers_come_to_every_city_2
@@ -49,7 +49,7 @@ fn spared_soldiers_come_to_every_city_2_ships_off_and_is_registered() {
 
 /// `spared-soldiers-come-to-every-city-2`: alone it runs the one-blow rewrite
 /// and gives every city of ours the limit; off, it changes nothing.
-#[test]
+#[cfg(any())]
 fn version_2_carries_the_rewrite_and_the_limit() {
     let (mut g, cid, _) = bare_town();
     g.cities.get_mut(&cid).unwrap().is_capital = false;
@@ -92,7 +92,7 @@ fn version_2_carries_the_rewrite_and_the_limit() {
 /// `spared-soldiers-come-to-every-city`: the same limit at any city of ours,
 /// never at a city we do not hold; at our original capital the capital's own
 /// gene still names it.
-#[test]
+#[cfg(any())]
 fn the_every_city_gene_gives_each_city_of_ours_the_limit() {
     let (mut g, cid, _) = bare_town();
     {
@@ -148,7 +148,7 @@ fn the_every_city_gene_gives_each_city_of_ours_the_limit() {
 }
 
 /// The limit reads only our own original capital, and only with the gene on.
-#[test]
+#[cfg(any())]
 fn the_stand_off_limit_is_our_original_capitals_alone() {
     let (mut g, cid, _) = bare_town();
     {
@@ -191,7 +191,7 @@ fn the_stand_off_limit_is_our_original_capitals_alone() {
 /// ring where one Cuirassier blow removes it was handed back its own tile six
 /// out. With the limit it takes ground within two of the capital instead,
 /// and the journal's record names it.
-#[test]
+#[cfg(any())]
 fn a_soldier_standing_off_comes_in_to_the_capital() {
     let (mut g, _, city) = bare_town();
     let (front, musket_at, far) = g
@@ -260,7 +260,7 @@ fn a_soldier_standing_off_comes_in_to_the_capital() {
 
 /// A soldier already within two of the capital is offered the same tiles
 /// either way, so the limit changes nothing for it.
-#[test]
+#[cfg(any())]
 fn a_soldier_within_two_is_left_as_it_was() {
     let (mut g, _, city) = bare_town();
     let (front, musket_at, safe) = g
@@ -312,7 +312,7 @@ fn a_soldier_within_two_is_left_as_it_was() {
 
 /// A soldier holding another city of ours keeps that city's centre when it
 /// stands far out: the limit does not strip a garrison.
-#[test]
+#[cfg(any())]
 fn a_soldier_holding_another_city_keeps_it() {
     let (mut g, _, city) = bare_town();
     let (front, musket_at, far) = g

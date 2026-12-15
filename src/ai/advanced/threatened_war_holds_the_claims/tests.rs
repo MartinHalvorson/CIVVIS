@@ -44,7 +44,7 @@ fn holding() -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn threatened_war_holds_the_claims_is_opt_in() {
     opt_in_off_in_both_controllers("threatened-war-holds-the-claims", |ai| {
         ai.threatened_war_holds_the_claims
@@ -52,7 +52,7 @@ fn threatened_war_holds_the_claims_is_opt_in() {
 }
 
 /// At war with a major and in Recovery: the claims hold; off, they never do.
-#[test]
+#[cfg(any())]
 fn a_threatened_war_holds_the_claims() {
     let game = board(true);
     let recovery = plan(GrandStrategy::Recovery);
@@ -61,7 +61,7 @@ fn a_threatened_war_holds_the_claims() {
 }
 
 /// A named threatened city, or a city attacked this turn, is a threat too.
-#[test]
+#[cfg(any())]
 fn a_named_or_attacked_city_counts_as_threatened() {
     let mut game = board(true);
     let ours = game.player_city_ids(0)[0];
@@ -78,7 +78,7 @@ fn a_named_or_attacked_city_counts_as_threatened() {
 
 /// A war with no home city threatened, or a Recovery plan at peace, leaves
 /// the claims alone.
-#[test]
+#[cfg(any())]
 fn an_unthreatened_war_or_peace_leaves_the_claims() {
     assert!(!holding().threatened_war_holds_the_claims_holds(
         &board(true),

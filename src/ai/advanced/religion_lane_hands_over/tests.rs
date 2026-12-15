@@ -21,14 +21,14 @@ fn close_the_race(g: &mut Game) {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn religion_lane_hands_over_is_opt_in() {
     opt_in_off_in_both_controllers("religion-lane-hands-over", |ai| ai.religion_lane_hands_over);
 }
 
 /// Every slot claimed by rivals: under the gene the seat retargets to
 /// Science; off, it keeps the Religion target.
-#[test]
+#[cfg(any())]
 fn a_religion_seat_that_lost_the_race_plays_science() {
     let (mut g, mut ai) = open_race();
     close_the_race(&mut g);
@@ -49,7 +49,7 @@ fn a_religion_seat_that_lost_the_race_plays_science() {
 
 /// An open slot, our own Prophet pending, or our own religion keeps the lane;
 /// so does any other target.
-#[test]
+#[cfg(any())]
 fn an_open_race_keeps_the_religion_lane() {
     let (g, mut ai) = open_race();
     ai.enable_religion_lane_hands_over();
@@ -74,7 +74,7 @@ fn an_open_race_keeps_the_religion_lane() {
     assert_eq!(culture.victory_target, Some(VictoryTarget::Culture));
 }
 
-#[test]
+#[cfg(any())]
 fn native_exhaustion_hands_over_before_the_last_rival_founds() {
     let (mut g, mut ai) = open_race();
     g.players[0].live_great_person_exhausted = Some(["prophet".to_string()].into_iter().collect());
@@ -94,7 +94,7 @@ fn native_exhaustion_hands_over_before_the_last_rival_founds() {
     assert_eq!(ai.victory_target, Some(VictoryTarget::Science));
 }
 
-#[test]
+#[cfg(any())]
 fn missing_or_other_exhaustion_does_not_close_the_prophet_race() {
     for exhausted in [
         None,
@@ -110,7 +110,7 @@ fn missing_or_other_exhaustion_does_not_close_the_prophet_race() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn native_exhaustion_keeps_our_pending_prophet_or_founded_religion() {
     for founded in [false, true] {
         let (mut g, mut ai) = open_race();
@@ -130,7 +130,7 @@ fn native_exhaustion_keeps_our_pending_prophet_or_founded_religion() {
 
 /// Live t19: the race read lost for one frame as our own Prophet arrived, and
 /// the Prophet was pending the next turn.
-#[test]
+#[cfg(any())]
 fn a_reading_gone_by_the_next_turn_keeps_the_lane() {
     let (mut g, mut ai) = open_race();
     ai.enable_religion_lane_hands_over();

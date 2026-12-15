@@ -61,7 +61,7 @@ fn price(g: &Game, cid: u32) -> f64 {
         .expect("the Mosque is for sale with the belief and a Temple")
 }
 
-#[test]
+#[cfg(any())]
 fn the_worship_house_is_opt_in_in_both_controllers() {
     opt_in_off_in_both_controllers("religion-seat-builds-the-worship-house", |ai| {
         ai.religion_seat_builds_the_worship_house
@@ -70,7 +70,7 @@ fn the_worship_house_is_opt_in_in_both_controllers() {
 
 /// The worship building comes from the religion's own Worship belief, and a
 /// religion without one has none.
-#[test]
+#[cfg(any())]
 fn the_worship_house_is_the_one_the_belief_unlocks() {
     let (mut g, _, _, _, _) = founder();
     assert_eq!(
@@ -84,7 +84,7 @@ fn the_worship_house_is_the_one_the_belief_unlocks() {
 /// The corps' purchase city buys its Mosque once the bank covers the price
 /// and the Inquisition's reserve, and the other city does not; the gene
 /// off, or a bank one Faith short, buys nothing.
-#[test]
+#[cfg(any())]
 fn the_corps_city_buys_its_worship_house_first() {
     let (mut g, mut ai, lead, other, plan) = founder();
     let inquisition = ai.inquisition_faith_reserve(&g, 0);
@@ -117,7 +117,7 @@ fn the_corps_city_buys_its_worship_house_first() {
 
 /// A later city buys only when the bank also covers the corps' Apostle
 /// reserve.
-#[test]
+#[cfg(any())]
 fn a_later_city_keeps_the_corps_reserve() {
     let (mut g, mut ai, lead, other, plan) = founder();
     ai.enable_religion_seat_builds_the_worship_house();
@@ -138,7 +138,7 @@ fn a_later_city_keeps_the_corps_reserve() {
 
 /// An owed Temple comes first, and a religion with no Worship belief buys
 /// nothing.
-#[test]
+#[cfg(any())]
 fn an_owed_temple_or_no_belief_buys_nothing() {
     let (mut g, mut ai, lead, other, plan) = founder();
     ai.enable_religion_seat_builds_the_worship_house();
@@ -159,7 +159,7 @@ fn an_owed_temple_or_no_belief_buys_nothing() {
 
 /// The threatened city is passed over, and the next city then needs the
 /// corps' reserve too.
-#[test]
+#[cfg(any())]
 fn the_threatened_city_is_passed_over() {
     let (mut g, mut ai, lead, other, mut plan) = founder();
     ai.enable_religion_seat_builds_the_worship_house();

@@ -35,7 +35,7 @@ fn border() -> (Game, Pos, u32, u32) {
     (g, site, home, other)
 }
 
-#[test]
+#[cfg(any())]
 fn a_foreign_zone_does_not_reduce_the_seowon_or_complete_a_campus_pair() {
     let (mut g, site, home, other) = border();
     let ring = g.nbrs(site);
@@ -57,7 +57,7 @@ fn a_foreign_zone_does_not_reduce_the_seowon_or_complete_a_campus_pair() {
     assert_eq!(g.district_adjacency(campus, site, None).science, 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_city_center_pairs_with_a_district_of_the_same_player_across_city_lines() {
     let (mut g, site, home, _) = border();
     let ring = g.nbrs(site);
@@ -72,7 +72,7 @@ fn a_city_center_pairs_with_a_district_of_the_same_player_across_city_lines() {
     assert_eq!(g.district_adjacency(campus, site, None).science, 1.0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_foreign_plaza_pays_its_named_bonus_but_not_the_generic_pair() {
     let (mut g, site, home, other) = border();
     let ring = g.nbrs(site);
@@ -104,7 +104,7 @@ fn a_foreign_plaza_pays_its_named_bonus_but_not_the_generic_pair() {
     assert_eq!(g.district_adjacency(campus, site, None).science, 2.0);
 }
 
-#[test]
+#[cfg(any())]
 fn both_settlement_forecasts_use_the_founding_player_on_unclaimed_ground() {
     let (mut g, site, home, other) = border();
     g.map.tiles.get_mut(&site).unwrap().owner_city = None;

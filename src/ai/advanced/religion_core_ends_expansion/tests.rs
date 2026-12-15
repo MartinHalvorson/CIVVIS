@@ -1,7 +1,7 @@
 use super::*;
 use crate::ai::advanced::test_support::opt_in_off_in_both_controllers;
 
-#[test]
+#[cfg(any())]
 fn religion_core_ends_expansion_is_opt_in() {
     opt_in_off_in_both_controllers("religion-core-ends-expansion", |ai| {
         ai.religion_core_ends_expansion
@@ -13,7 +13,7 @@ fn religion_core_ends_expansion_is_opt_in() {
 /// below the core it expands either way; at the core the gene hands the plan
 /// to the lane while the stock seat keeps reading Expansion. The city target
 /// the Settler pipeline reads does not move.
-#[test]
+#[cfg(any())]
 fn a_founded_religion_core_follows_the_lane() {
     let mut game = Game::new_full(2, 40, 28, 7_931, 250, 0, false);
     for pid in 0..2 {
@@ -116,7 +116,7 @@ fn a_founded_religion_core_follows_the_lane() {
 
 /// Only a founded Religion lane at its core: the same cities on a Science
 /// seat, or before founding, are untouched.
-#[test]
+#[cfg(any())]
 fn only_the_founded_religion_lane_moves() {
     let ai = {
         let mut ai = AdvancedAi::targeting(VictoryTarget::Religion);

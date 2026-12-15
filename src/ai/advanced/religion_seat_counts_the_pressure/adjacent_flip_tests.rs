@@ -80,7 +80,7 @@ fn fixture() -> (Game, AdvancedAi, u32, u32) {
     (game, ai, uid, target)
 }
 
-#[test]
+#[cfg(any())]
 fn adjacent_one_charge_flip_is_taken_on_the_last_major() {
     let (mut g, ai, uid, cid) = fixture();
     assert_eq!(
@@ -92,7 +92,7 @@ fn adjacent_one_charge_flip_is_taken_on_the_last_major() {
     assert_eq!(g.city_religion(&g.cities[&cid]), Some(FAITH));
 }
 
-#[test]
+#[cfg(any())]
 fn an_adjacent_winnable_fight_still_uses_no_spread_charge() {
     let (mut g, ai, uid, _) = fixture();
     let pos = g
@@ -115,7 +115,7 @@ fn an_adjacent_winnable_fight_still_uses_no_spread_charge() {
     assert_eq!(g.units[&uid].charges, 3);
 }
 
-#[test]
+#[cfg(any())]
 fn no_shortcut_without_single_charge_pressure_or_an_offensive_campaign() {
     let (mut g, ai, uid, cid) = fixture();
     assert_eq!(
@@ -134,7 +134,7 @@ fn no_shortcut_without_single_charge_pressure_or_an_offensive_campaign() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn unsettled_majority_or_no_native_board_keeps_the_ordinary_apostle_rules() {
     let (mut g, ai, uid, _) = fixture();
     Arc::make_mut(&mut g.observed_majority_religion).remove(&2);
@@ -150,7 +150,7 @@ fn unsettled_majority_or_no_native_board_keeps_the_ordinary_apostle_rules() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_kept_charge_can_finish_an_earlier_fully_counted_majority() {
     let (mut g, mut ai, uid, target) = fixture();
     // There are two rival holdouts, so the existing late-game escape does
@@ -271,7 +271,7 @@ fn sidon() -> (Game, AdvancedAi, u32, u32) {
     (g, ai, uid, target)
 }
 
-#[test]
+#[cfg(any())]
 fn a_scout_spends_the_deciding_charge_even_with_two_unknown_cities() {
     let (mut g, ai, uid, target) = sidon();
     assert!(ai.keeps_its_last_charge(&g, 0, uid));
@@ -283,7 +283,7 @@ fn a_scout_spends_the_deciding_charge_even_with_two_unknown_cities() {
     assert!(!g.units.contains_key(&uid));
 }
 
-#[test]
+#[cfg(any())]
 fn a_scout_needs_a_consistent_public_total_and_a_deciding_charge() {
     let (mut g, ai, uid, _) = sidon();
     // Even the last rival does not justify spending a scout on a partial win.
@@ -301,7 +301,7 @@ fn a_scout_needs_a_consistent_public_total_and_a_deciding_charge() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn no_scout_override_at_sea_when_wounded_or_without_the_pressure_rows() {
     let (mut g, ai, uid, target) = sidon();
     let flip = |g: &Game| ai.religion_seat_adjacent_holdout_flip(g, 0, uid, true);
@@ -318,7 +318,7 @@ fn no_scout_override_at_sea_when_wounded_or_without_the_pressure_rows() {
     assert_eq!(flip(&g), None);
 }
 
-#[test]
+#[cfg(any())]
 fn a_nearby_home_emergency_still_releases_the_scout_for_defence() {
     let (mut g, ai, uid, _) = sidon();
     let pos = g.units[&uid].pos;

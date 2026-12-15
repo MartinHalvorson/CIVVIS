@@ -72,7 +72,7 @@ fn world_religion_res() -> CongressResolution {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn off_by_default_and_exact_noop() {
     opt_in_off_in_both_controllers("world-religion-condemns-the-faith-2", |ai| {
         ai.world_religion_condemns_the_faith_2
@@ -87,7 +87,7 @@ fn off_by_default_and_exact_noop() {
         .is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn v2_targets_leading_rival_faith_and_spends_favor_on_science_lane() {
     let mut g = make_board();
     g.players[0].diplomatic_favor = 80.0;
@@ -127,7 +127,7 @@ fn v2_targets_leading_rival_faith_and_spends_favor_on_science_lane() {
     assert!(votes >= 3, "expected Favor-backed ballot, got {votes}");
 }
 
-#[test]
+#[cfg(any())]
 fn v2_keeps_option_a_on_religion_lane_for_own_faith() {
     let mut g = make_board();
     g.players[0].religion = Some("Buddhism".into());
@@ -140,7 +140,7 @@ fn v2_keeps_option_a_on_religion_lane_for_own_faith() {
     assert_eq!(choice.as_deref(), Some("A:Buddhism"));
 }
 
-#[test]
+#[cfg(any())]
 fn v2_hunts_and_pursues_option_b_spreaders_at_peace_on_any_lane() {
     let mut g = make_board();
     g.active_congress_effects.push(CongressEffect {

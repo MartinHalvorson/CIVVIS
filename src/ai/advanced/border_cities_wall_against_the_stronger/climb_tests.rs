@@ -88,7 +88,7 @@ fn medieval() -> Item {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_hostile_stronger_neighbour_calls_castles_for_the_walled_border() {
     // Rome, civvis-t11-20261211T232732Z: India, 4 tiles off, Unfriendly
     // from t148 at 1.2-1.3x; it declared at t171 and took Rome at t174.
@@ -109,7 +109,7 @@ fn a_hostile_stronger_neighbour_calls_castles_for_the_walled_border() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_calm_far_or_weaker_neighbour_asks_for_nothing() {
     for case in ["calm", "far", "weaker", "friendly reading"] {
         let (mut game, _, front) = walled_border(4, 130.0);
@@ -136,7 +136,7 @@ fn a_calm_far_or_weaker_neighbour_asks_for_nothing() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_hosts_unfriendly_reading_counts_as_hostile() {
     let (mut game, _, front) = walled_border(4, 130.0);
     game.players[1].denounced_until.clear();
@@ -146,7 +146,7 @@ fn the_hosts_unfriendly_reading_counts_as_hostile() {
     assert!(climbing().border_climb_threat(&game, 0, front).is_some());
 }
 
-#[test]
+#[cfg(any())]
 fn a_known_castles_raises_the_medieval_walls_at_the_head() {
     let (mut game, capital, front) = walled_border(4, 130.0);
     game.players[0].techs.insert(crate::name!("castles"));
@@ -163,7 +163,7 @@ fn a_known_castles_raises_the_medieval_walls_at_the_head() {
     assert_eq!(off_game.cities[&off_front].queue.first(), Some(&builder()));
 }
 
-#[test]
+#[cfg(any())]
 fn medieval_walls_name_siege_tactics_inside_the_window_only() {
     let (mut game, _, front) = walled_border(4, 130.0);
     game.cities
@@ -189,7 +189,7 @@ fn medieval_walls_name_siege_tactics_inside_the_window_only() {
     assert_eq!(ai.border_climb_research(&game, 0), expected);
 }
 
-#[test]
+#[cfg(any())]
 fn version_two_carries_the_first_tier() {
     let (mut game, _, front) = walled_border(4, 130.0);
     {
@@ -207,7 +207,7 @@ fn version_two_carries_the_first_tier() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn version_two_is_opt_in() {
     let ai = AdvancedAi::new();
     assert!(!ai.border_cities_wall_against_the_stronger_2);

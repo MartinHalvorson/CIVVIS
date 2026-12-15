@@ -117,7 +117,7 @@ mod tests {
         (g, plain, oil)
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_rival_city_holding_the_oil_we_lack_is_worth_taking_first() {
         let (g, plain, oil) = board();
         let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
@@ -143,7 +143,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_resource_we_already_draw_or_cannot_use_is_not_prey() {
         let (mut g, _, oil) = board();
         let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);

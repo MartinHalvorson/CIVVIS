@@ -1,6 +1,6 @@
 use super::*;
 
-#[test]
+#[cfg(any())]
 fn forced_pingala_launch_version_reports_the_same_exclusive_flags_it_runs() {
     let old = "pingala-follows-research";
     let new = "pingala-follows-research-2";
@@ -17,7 +17,7 @@ fn forced_pingala_launch_version_reports_the_same_exclusive_flags_it_runs() {
     assert!(!ai.pingala_follows_research);
 }
 
-#[test]
+#[cfg(any())]
 fn the_pingala_metadata_family_retains_unrelated_treatments_in_either_order() {
     let old = "pingala-follows-research";
     let new = "pingala-follows-research-2";

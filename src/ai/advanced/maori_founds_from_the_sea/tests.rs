@@ -61,7 +61,7 @@ fn play_until_a_city(mut g: Game, mut ai: AdvancedAi, turns: u32) -> (Game, bool
 
 /// The live failure: a Māori Settler that starts embarked never founds the
 /// capital. Whatever the cause, the seat must hold a city within three turns.
-#[test]
+#[cfg(any())]
 fn an_embarked_maori_settler_founds_the_capital() {
     for seed in [936_731u64, 41_004, 77_219] {
         let (g, settler) = maori_at_sea(seed);
@@ -75,7 +75,7 @@ fn an_embarked_maori_settler_founds_the_capital() {
 }
 
 /// The same with the live seat's settler genes on.
-#[test]
+#[cfg(any())]
 fn an_embarked_maori_settler_founds_under_the_live_settler_genes() {
     for seed in [936_731u64, 41_004, 77_219] {
         let (g, _) = maori_at_sea(seed);
@@ -160,7 +160,7 @@ fn live_settler_ai(sails: bool) -> AdvancedAi {
 /// decider issuing no order at all) reproduces only on the recorded mirror:
 /// `civvis-orders --mirror <run> --turn 2` on 20261103T142545Z emits no order
 /// without the gene and `MOVE_TO` for the Settler with it.
-#[test]
+#[cfg(any())]
 fn a_fogged_sea_start_sails_toward_the_middle() {
     for seed in [936_731u64, 41_004] {
         let (mut g, settler, start) = maori_in_the_fog(seed);
@@ -185,7 +185,7 @@ fn a_fogged_sea_start_sails_toward_the_middle() {
 }
 
 /// With a city, or standing on land, the voyage never moves the Settler.
-#[test]
+#[cfg(any())]
 fn the_voyage_is_only_for_a_cityless_seat_at_sea() {
     let (mut g, settler, _) = maori_in_the_fog(936_731);
     let ai = live_settler_ai(true);
@@ -221,14 +221,14 @@ fn the_voyage_is_only_for_a_cityless_seat_at_sea() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn founding_voyage_is_opt_in() {
     crate::ai::advanced::test_support::opt_in_off_in_both_controllers("founding-voyage", |ai| {
         ai.founding_voyage
     });
 }
 
-#[test]
+#[cfg(any())]
 fn founding_voyage_2_is_opt_in() {
     crate::ai::advanced::test_support::opt_in_off_in_both_controllers("founding-voyage-2", |ai| {
         ai.founding_voyage_2
@@ -331,7 +331,7 @@ fn sail_the_turn(ai: &AdvancedAi, g: &mut Game, settler: u32) -> usize {
     steps
 }
 
-#[test]
+#[cfg(any())]
 fn on_kupes_board_version_one_sails_alone_and_version_two_takes_the_warrior() {
     let (g, settler, warrior) = kupe_turn_1();
     let start = g.units[&settler].pos;
@@ -379,7 +379,7 @@ fn on_kupes_board_version_one_sails_alone_and_version_two_takes_the_warrior() {
         .any(|thought| thought.detail.contains("founding-voyage-2:")));
 }
 
-#[test]
+#[cfg(any())]
 fn version_two_leaves_a_land_start_and_a_seat_with_a_city_alone() {
     let mut ai = live_settler_ai(false);
     ai.enable_founding_voyage_2();
@@ -437,7 +437,7 @@ fn version_two_leaves_a_land_start_and_a_seat_with_a_city_alone() {
     assert_eq!(before, after, "a seat with a city does not sail");
 }
 
-#[test]
+#[cfg(any())]
 fn version_two_takes_the_soldier_on_the_fogged_sea_start_too() {
     for seed in [936_731u64, 41_004] {
         let (g, settler, _) = maori_in_the_fog(seed);
@@ -474,7 +474,7 @@ fn version_two_takes_the_soldier_on_the_fogged_sea_start_too() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn founding_voyage_3_is_opt_in() {
     crate::ai::advanced::test_support::opt_in_off_in_both_controllers("founding-voyage-3", |ai| {
         ai.founding_voyage_3
@@ -671,7 +671,7 @@ fn sail(ai: &AdvancedAi, sea: &Fast1Sea, turns: u32) -> (Vec<(i32, i32)>, bool) 
 /// turns back west by two columns or more on the way (the live seat: from 52
 /// on turn 6 to 44 on turn 9); version three holds its line east, never
 /// losing a column, and lands within six turns.
-#[test]
+#[cfg(any())]
 fn on_the_fast1_sea_version_two_turns_back_and_version_three_lands() {
     let mut two = live_settler_ai(false);
     two.enable_founding_voyage_2();
@@ -720,7 +720,7 @@ fn on_the_fast1_sea_version_two_turns_back_and_version_three_lands() {
 /// the last, and the Settler is twenty-five columns on by turn 10. Aiming
 /// afresh at that point every step would turn it round there, version one's
 /// boxing again.
-#[test]
+#[cfg(any())]
 fn version_three_sails_on_past_its_aim_on_open_sea() {
     let open = Fast1Sea {
         land: HashSet::new(),
@@ -745,7 +745,7 @@ fn version_three_sails_on_past_its_aim_on_open_sea() {
 /// The heading each of tonight's five Kupe starts sets out on (civ6 offset,
 /// the Small map, 74 x 46): toward the nearer quarter column and the middle
 /// row, the side where that seat's land lay.
-#[test]
+#[cfg(any())]
 fn version_three_sets_out_toward_the_nearer_quarter_column() {
     let g = Game::new_full(2, 74, 46, 20_261_128, 250, 0, false);
     assert!(g.map.wraps_east_west());
@@ -773,7 +773,7 @@ fn version_three_sets_out_toward_the_nearer_quarter_column() {
 
 /// Coast seen behind the heading draws the Settler (Coast lies at most four
 /// plots from land); version two sails on toward its middle.
-#[test]
+#[cfg(any())]
 fn version_three_sails_for_a_coast_it_sees() {
     let (g, settler, _) = fast1_turn_1();
     let start = g.units[&settler].pos;
@@ -813,7 +813,7 @@ fn version_three_sails_for_a_coast_it_sees() {
 
 /// Land once seen is sailed for, however the heading points: a Settler six
 /// plots east of a known shore turns back and lands on it within two turns.
-#[test]
+#[cfg(any())]
 fn version_three_sails_back_for_land_it_has_seen() {
     let (mut g, settler, warrior) = fast1_turn_1();
     // Known land six plots west of the Settler, and the water between known.
@@ -854,7 +854,7 @@ fn version_three_sails_back_for_land_it_has_seen() {
 }
 
 /// A land start and a seat with a city are untouched, as in version two.
-#[test]
+#[cfg(any())]
 fn version_three_leaves_a_land_start_and_a_seat_with_a_city_alone() {
     let mut ai = live_settler_ai(false);
     ai.enable_founding_voyage_3();

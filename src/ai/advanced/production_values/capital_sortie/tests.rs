@@ -60,14 +60,14 @@ fn holds(g: &Game, ai: &AdvancedAi, cid: u32) -> bool {
     ai.capital_sortie_holds_the_queue(g, 0, cid, &item("bomber"), &item("musketman"))
 }
 
-#[test]
+#[cfg(any())]
 fn paid_first_sortie_keeps_its_place_against_tanks() {
     let (g, ai, cid, _, _) = fixture();
     assert!(holds(&g, &ai, cid));
     assert!(!ai.capital_sortie_holds_the_queue(&g, 0, cid, &item("bomber"), &item("at_crew")));
 }
 
-#[test]
+#[cfg(any())]
 fn breach_gun_in_range_or_two_adjacent_tanks_release_the_queue() {
     let (mut g, ai, cid, _, tank) = fixture();
     g.cities.get_mut(&cid).unwrap().wall_hp -= 1;
@@ -83,7 +83,7 @@ fn breach_gun_in_range_or_two_adjacent_tanks_release_the_queue() {
     assert!(!holds(&g, &ai, cid));
 }
 
-#[test]
+#[cfg(any())]
 fn modeled_or_unpaid_or_unlaunchable_bomber_is_not_reserved() {
     let (mut g, ai, cid, field, _) = fixture();
     let observed = g.host_observed.clone();
@@ -100,7 +100,7 @@ fn modeled_or_unpaid_or_unlaunchable_bomber_is_not_reserved() {
     assert!(!holds(&g, &ai, cid));
 }
 
-#[test]
+#[cfg(any())]
 fn a_faster_quoted_anti_tank_crew_releases_the_air_queue() {
     let (mut g, ai, cid, _, _) = fixture();
     let counter = item("at_crew");

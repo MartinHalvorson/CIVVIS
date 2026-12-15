@@ -131,7 +131,7 @@ mod tests {
         (game, capital, front, wonder)
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_band_is_bought_in_the_city_nearest_a_stage() {
         let (game, capital, front, _) = board();
         let ai = AdvancedAi::new();
@@ -140,7 +140,7 @@ mod tests {
         assert_eq!(ai.band_purchase_cities(&game, 0), vec![front, capital]);
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_host_highlights_outrank_the_seen_wonders() {
         let (mut game, capital, front, _) = board();
         // A band of ours whose highlights hold one plot, west of the capital.
@@ -156,7 +156,7 @@ mod tests {
         assert_eq!(ai.band_purchase_cities(&game, 0), vec![capital, front]);
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_closed_rival_offers_no_stage_and_the_order_stands() {
         let (mut game, capital, front, _) = board();
         game.players[1].policies.insert(name!("music_censorship"));

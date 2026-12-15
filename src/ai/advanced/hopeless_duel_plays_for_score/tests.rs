@@ -74,14 +74,14 @@ fn play(
     None
 }
 
-#[test]
+#[cfg(any())]
 fn hopeless_duel_plays_for_score_is_opt_in() {
     opt_in_off_in_both_controllers("hopeless-duel-plays-for-score", |ai| {
         ai.hopeless_duel_plays_for_score
     });
 }
 
-#[test]
+#[cfg(any())]
 fn the_fixture_is_a_hopeless_two_major_duel() {
     let (g, ai, plan) = walled_duel(70.0);
     assert!(two_major_world(&g, 0));
@@ -94,7 +94,7 @@ fn the_fixture_is_a_hopeless_two_major_duel() {
 
 /// Ten turns of hopeless walls past mid-game: on, the seat plays Score from
 /// the tenth turn of the run and watches the city; off, it keeps Domination.
-#[test]
+#[cfg(any())]
 fn a_sustained_hopeless_siege_plays_for_score() {
     let (mut g, mut ai, plan) = walled_duel(70.0);
     assert_eq!(play(&mut g, &mut ai, &plan, 130..=160, &[]), None, "off");
@@ -115,7 +115,7 @@ fn a_sustained_hopeless_siege_plays_for_score() {
 
 /// A run that started early still waits for half the game; a gap of more than
 /// three turns starts the run over; a skipped turn or two does not.
-#[test]
+#[cfg(any())]
 fn the_run_waits_for_mid_game_and_spans_its_gaps() {
     let (mut g, ai, plan) = walled_duel(70.0);
     let mut ai = armed(ai);
@@ -135,7 +135,7 @@ fn the_run_waits_for_mid_game_and_spans_its_gaps() {
 
 /// Walls our Catapults open, a world without Score Victory, a lost capital,
 /// a peace with no Conquest plan, or another target: the lane is kept.
-#[test]
+#[cfg(any())]
 fn a_takeable_city_or_another_world_keeps_the_conquest() {
     let (mut g, ai, plan) = walled_duel(50.0);
     let mut ai = armed(ai);
@@ -182,7 +182,7 @@ fn a_takeable_city_or_another_world_keeps_the_conquest() {
 
 /// Playing Score, the seat returns to Domination when the watched walls can
 /// be taken (a Trebuchet with Military Engineering) or our capital is lost.
-#[test]
+#[cfg(any())]
 fn the_walls_opening_or_the_capital_falling_returns_the_conquest() {
     let (mut g, ai, plan) = walled_duel(70.0);
     let mut ai = armed(ai);

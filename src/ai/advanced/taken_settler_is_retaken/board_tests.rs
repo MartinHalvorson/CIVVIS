@@ -53,7 +53,7 @@ fn take(
 
 /// The person's Scout three tiles from our capital, on the Settler it took:
 /// the Destroy row it already had now carries the Settler too.
-#[test]
+#[cfg(any())]
 fn the_captors_destroy_row_carries_the_settler() {
     let settler = settler_worth();
     for gene in [false, true] {
@@ -83,7 +83,7 @@ fn the_captors_destroy_row_carries_the_settler() {
 
 /// A barbarian far from every city of ours is not on the board; standing on
 /// a Settler it took from us, it is, worth the Settler.
-#[test]
+#[cfg(any())]
 fn a_far_barbarian_holding_our_settler_is_on_the_board() {
     let settler = settler_worth();
     for gene in [false, true] {

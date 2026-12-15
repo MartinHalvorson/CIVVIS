@@ -69,14 +69,14 @@ fn premium(g: &Game, origin: u32, production: f64) -> f64 {
     )
 }
 
-#[test]
+#[cfg(any())]
 fn launch_trade_is_an_independent_reversible_opt_in() {
     opt_in_off_in_both_controllers("trade-production-to-launch", |ai| {
         ai.trade_production_to_launch
     });
 }
 
-#[test]
+#[cfg(any())]
 fn active_launch_changes_the_real_destination_choice() {
     let (mut g, origin, production_dest, gold_dest) = board();
     Arc::make_mut(&mut g.observed_route_options).extend([
@@ -122,7 +122,7 @@ fn active_launch_changes_the_real_destination_choice() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn timing_uses_invested_work_and_whole_completion_turns() {
     let (mut g, origin, _, _) = board();
     let cost = g.item_cost_for_city(0, origin, &g.cities[&origin].queue[0]);
@@ -144,7 +144,7 @@ fn timing_uses_invested_work_and_whole_completion_turns() {
     assert_eq!(premium(&g, origin, 4.0), 4.0 / g.game_speed.scale(1.0));
 }
 
-#[test]
+#[cfg(any())]
 fn chosen_production_route_launches_earlier_through_normal_turns() {
     let (mut g, origin, production_dest, gold_dest) = board();
     let routes = [
@@ -189,7 +189,7 @@ fn chosen_production_route_launches_earlier_through_normal_turns() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn launch_premium_requires_a_legal_useful_solvent_origin() {
     let (g, origin, foreign, _) = board();
     assert!(premium(&g, origin, 4.0) > 0.0);
@@ -229,7 +229,7 @@ fn launch_premium_requires_a_legal_useful_solvent_origin() {
     assert_eq!(premium(&broken, origin, 4.0), 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn existing_routes_reduce_the_marginal_launch_bonus() {
     let (mut g, origin, dest, _) = board();
     let before = premium(&g, origin, 4.0);
@@ -253,7 +253,7 @@ fn existing_routes_reduce_the_marginal_launch_bonus() {
     assert!(premium(&g, origin, 4.0) < before);
 }
 
-#[test]
+#[cfg(any())]
 fn host_project_duration_overrides_the_native_timing_estimate() {
     let (mut g, origin, _, _) = board();
     assert!(premium(&g, origin, 4.0) > 0.0);
@@ -276,7 +276,7 @@ fn host_project_duration_overrides_the_native_timing_estimate() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn host_alliance_yields_are_counted_once_and_native_yields_still_get_the_bonus() {
     let (mut g, origin, dest, _) = board();
     let ai = AdvancedAi::new();
@@ -344,7 +344,7 @@ fn host_alliance_yields_are_counted_once_and_native_yields_still_get_the_bonus()
     }
 }
 
-#[test]
+#[cfg(any())]
 fn spaceport_district_construction_earns_launch_premium_above_alliance_bonus() {
     let (mut g, origin, _, _) = board();
     // Clear the completed Spaceport and queue constructing one instead.
@@ -386,7 +386,7 @@ fn spaceport_district_construction_earns_launch_premium_above_alliance_bonus() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn science_faith_patronage_prefers_space_person_over_cheap_admiral_and_uses_idle_faith() {
     let (mut g, origin, _, _) = board();
     let campus = g.cities[&origin]

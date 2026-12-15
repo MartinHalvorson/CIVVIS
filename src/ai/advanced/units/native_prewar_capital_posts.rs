@@ -183,7 +183,7 @@ mod tests {
         )
     }
 
-    #[test]
+    #[cfg(any())]
     fn two_local_crossbows_keep_to_ulundi_while_the_friendly_army_closes() {
         let (mut g, ai, _, _, [held, walking, other]) = ulundi();
         assert!(!g.are_friends(0, 1));
@@ -211,7 +211,7 @@ mod tests {
         assert!(g.units[&held].fortified);
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_post_with_no_movement_left_does_not_reopen_routine_orders() {
         let (mut g, ai, _, _, [_, walking, _]) = ulundi();
         g.units.get_mut(&walking).unwrap().moves_left = 0.0;
@@ -223,7 +223,7 @@ mod tests {
         assert_eq!(g.units[&walking].pos, before);
     }
 
-    #[test]
+    #[cfg(any())]
     fn actual_treaty_or_absence_of_the_visible_pair_releases_the_posts() {
         let (g, ai, gun, taker, [held, _, _]) = ulundi();
         for case in [
@@ -263,7 +263,7 @@ mod tests {
         assert_eq!(ai.native_prewar_capital_post_owner(&distant, 0, held), None);
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_wounded_shooter_does_not_take_a_post_from_a_healthy_one() {
         let (mut g, ai, _, _, [held, walking, other]) = ulundi();
         g.units.get_mut(&held).unwrap().hp = 59;

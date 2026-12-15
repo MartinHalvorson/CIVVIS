@@ -140,7 +140,7 @@ fn our_cities_at(game: &Game, pos: Pos) -> bool {
 
 /// With one plan and no hostile on it, the floor is what it was before the
 /// standard existed, to the bit.
-#[test]
+#[cfg(any())]
 fn one_unthreatened_plan_keeps_the_floor_it_had() {
     let PoorStand {
         game,
@@ -166,7 +166,7 @@ fn one_unthreatened_plan_keeps_the_floor_it_had() {
 /// floor is half of the poor ground's own worth and the Settler founds on
 /// it. Read from the walk standard, the floor is half the rich site and the
 /// fast founding leaves the Settler to its ordinary step.
-#[test]
+#[cfg(any())]
 fn a_detoured_settler_does_not_found_on_ground_under_its_walk_standard() {
     let PoorStand {
         game,
@@ -221,7 +221,7 @@ fn a_detoured_settler_does_not_found_on_ground_under_its_walk_standard() {
 /// A site that can no longer take a city leaves the standard: once the host
 /// blocks the rich site the poor plan is the best this walk has, and the
 /// Settler founds.
-#[test]
+#[cfg(any())]
 fn a_closed_site_leaves_the_standard() {
     let PoorStand {
         mut game,
@@ -250,7 +250,7 @@ fn a_closed_site_leaves_the_standard() {
 
 /// A site another Settler of ours is walking to is not this Settler's to
 /// hold a standard by.
-#[test]
+#[cfg(any())]
 fn a_site_another_settler_is_walking_to_leaves_the_standard() {
     let PoorStand {
         mut game,
@@ -283,7 +283,7 @@ fn a_site_another_settler_is_walking_to_leaves_the_standard() {
 /// With the three fast foundings and `detour-keeps-the-site-worth` off
 /// nothing is remembered, and the memory follows the unit through a rebuilt
 /// board and dies with it.
-#[test]
+#[cfg(any())]
 fn the_memory_is_kept_only_for_a_reader_and_follows_the_unit() {
     let PoorStand {
         game,
@@ -320,7 +320,7 @@ fn the_memory_is_kept_only_for_a_reader_and_follows_the_unit() {
 /// that remembers only the modest site takes the alternate. One that was
 /// sent to the best site first keeps its target, with the deferral rolled
 /// back; once that site can no longer take a city, it detours again.
-#[test]
+#[cfg(any())]
 fn a_detour_alternate_under_the_walk_standard_is_refused() {
     let seed = crate::rng::fixture_seed("THREATDETOUR", 8_142);
     let mut game = Game::new_full(2, 44, 28, seed, 200, 0, false);

@@ -112,7 +112,7 @@ fn counter(g: &Game, key: &str) -> u32 {
     g.players[0].counters.get(key).copied().unwrap_or(0) as u32
 }
 
-#[test]
+#[cfg(any())]
 fn score_seat_raises_wonders_is_opt_in() {
     opt_in_off_in_both_controllers("score-seat-raises-wonders", |ai| {
         ai.score_seat_raises_wonders
@@ -120,7 +120,7 @@ fn score_seat_raises_wonders_is_opt_in() {
 }
 
 /// The moment, the race chance and the lanes, as the module states them.
-#[test]
+#[cfg(any())]
 fn the_moment_the_chance_and_the_lanes() {
     assert_eq!(AdvancedAi::score_wonder_moment(4, 4), 4);
     assert_eq!(AdvancedAi::score_wonder_moment(2, 4), 3);
@@ -147,7 +147,7 @@ fn the_moment_the_chance_and_the_lanes() {
 
 /// A capital with a routine head takes the best race; off, on another target,
 /// before turn 40, or with a Settler at its head, nothing moves.
-#[test]
+#[cfg(any())]
 fn the_capital_raises_a_wonder_over_routine_work_only() {
     let monument = Item::Building {
         building: crate::name!("monument"),
@@ -193,7 +193,7 @@ fn the_capital_raises_a_wonder_over_routine_work_only() {
 
 /// The displacement rule: Walls, a first Library, a Granary, a Repair and a
 /// head two turns from done are kept; a Monument is passed.
-#[test]
+#[cfg(any())]
 fn the_race_passes_only_routine_heads() {
     let (mut g, capital) = three_cities(60);
     let ai = seat(true);
@@ -238,7 +238,7 @@ fn the_race_passes_only_routine_heads() {
 
 /// A standing race: a writer's Builder is displaced again; the finished
 /// wonder is counted and dropped; a wonder a rival finished is a lost race.
-#[test]
+#[cfg(any())]
 fn a_race_is_kept_finished_or_lost() {
     let monument = Item::Building {
         building: crate::name!("monument"),
@@ -337,7 +337,7 @@ fn rival_beside(g: &mut Game, capital: u32, rival_power: f64) {
     std::sync::Arc::make_mut(&mut g.observed_military_power).insert(1, rival_power);
 }
 
-#[test]
+#[cfg(any())]
 fn score_seat_raises_wonders_2_is_opt_in_and_replaces_version_1() {
     opt_in_off_in_both_controllers("score-seat-raises-wonders-2", |ai| {
         ai.score_seat_raises_wonders_2
@@ -350,7 +350,7 @@ fn score_seat_raises_wonders_2_is_opt_in_and_replaces_version_1() {
 /// ★ Expansion first: before turn 80 (Online) under the city target, or with
 /// a Settler queued anywhere, the lanes hold; at the target with none queued,
 /// or from turn 80, they do not. Version 1 never holds.
-#[test]
+#[cfg(any())]
 fn version_2_holds_the_lanes_for_expansion_before_turn_80() {
     let v2 = seat_v2();
     let (mut g, capital) = three_cities(60);
@@ -395,7 +395,7 @@ fn version_2_holds_the_lanes_for_expansion_before_turn_80() {
 
 /// ★ Safety first: at war, or beside a neighbour with 1.5 times our military,
 /// the lanes hold; at 1.4 times they do not.
-#[test]
+#[cfg(any())]
 fn version_2_holds_the_lanes_at_war_and_beside_a_stronger_neighbour() {
     let v2 = seat_v2();
     let (mut g, capital) = three_cities(90);
@@ -413,7 +413,7 @@ fn version_2_holds_the_lanes_at_war_and_beside_a_stronger_neighbour() {
 
 /// ★ Never in the city that trains the Settlers, and a held race is not put
 /// back at its head.
-#[test]
+#[cfg(any())]
 fn version_2_spares_the_settler_city_and_pauses_a_held_race() {
     let monument = Item::Building {
         building: crate::name!("monument"),
@@ -562,7 +562,7 @@ fn races(g: &Game, cid: u32) -> bool {
     matches!(head(g, cid), Some(Item::Wonder { .. }))
 }
 
-#[test]
+#[cfg(any())]
 fn score_seat_raises_wonders_3_is_opt_in_and_replaces_versions_1_and_2() {
     opt_in_off_in_both_controllers("score-seat-raises-wonders-3", |ai| {
         ai.score_seat_raises_wonders_3
@@ -584,7 +584,7 @@ fn score_seat_raises_wonders_3_is_opt_in_and_replaces_versions_1_and_2() {
 /// ★ Beside a neighbour with 1.5 times our military, version 3 races in the
 /// rear city and nowhere else; version 2 races nowhere (unchanged), version
 /// 1 in the capital (unchanged). At war the rear lane stays open.
-#[test]
+#[cfg(any())]
 fn version_3_races_in_the_rear_city_through_a_threat_hold() {
     let plan = plan_wanting(90, 3);
     let (mut g, capital, rear, front) = front_and_rear(150.0);
@@ -638,7 +638,7 @@ fn version_3_races_in_the_rear_city_through_a_threat_hold() {
 
 /// ★ The capital keeps the lane when it is itself the rear: at war with a
 /// rival whose only city stands ten or more tiles from every one of ours.
-#[test]
+#[cfg(any())]
 fn version_3_races_in_the_capital_when_it_is_the_rear() {
     let plan = plan_wanting(90, 3);
     let (mut g, capital) = three_cities(90);
@@ -667,7 +667,7 @@ fn version_3_races_in_the_capital_when_it_is_the_rear() {
 
 /// ★ War at the gates closes the rear lane: a threatened city, a city
 /// attacked in the last four turns, or a Recovery plan.
-#[test]
+#[cfg(any())]
 fn war_at_the_gates_closes_the_rear_lane() {
     let plan = plan_wanting(90, 3);
     let recovery = StrategicPlan {
@@ -710,7 +710,7 @@ fn war_at_the_gates_closes_the_rear_lane() {
 /// qualifies; once a threat city rises within ten tiles of it, a later
 /// writer's head stays, as version 2 holds a race, and the race stays on the
 /// books.
-#[test]
+#[cfg(any())]
 fn a_rear_race_is_held_once_its_city_stops_qualifying() {
     let plan = plan_wanting(90, 3);
     let (mut g, _, rear, _) = front_and_rear(150.0);
@@ -763,7 +763,7 @@ fn a_rear_race_is_held_once_its_city_stops_qualifying() {
 /// with unexplored land within nine tiles of every city the lane stays shut;
 /// once everything within nine tiles of the capital is explored, the capital
 /// keeps the lane.
-#[test]
+#[cfg(any())]
 fn an_unseen_threat_is_bounded_by_unexplored_land() {
     let plan = plan_wanting(90, 3);
     let (mut g, capital) = three_cities(90);

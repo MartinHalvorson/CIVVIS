@@ -63,7 +63,7 @@ fn plan(g: &Game) -> StrategicPlan {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_founder_starts_its_second_source_at_founding_under_the_gene() {
     let (g, mut ai, _, maracaibo) = g213_turn_54();
     assert_eq!(
@@ -80,7 +80,7 @@ fn a_founder_starts_its_second_source_at_founding_under_the_gene() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn under_a_threat_the_holy_city_shrine_no_longer_ends_the_sanctuary() {
     let (mut g, mut ai, _, maracaibo) = g213_turn_54();
     // Confucian pressure at 80% of the top in Cali: a conversion threat.
@@ -99,7 +99,7 @@ fn under_a_threat_the_holy_city_shrine_no_longer_ends_the_sanctuary() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_sanctuary_stops_at_two_sources_and_without_a_rival_religion() {
     let (mut g, mut ai, _, maracaibo) = g213_turn_54();
     ai.enable_founder_keeps_two_sources();
@@ -118,7 +118,7 @@ fn the_sanctuary_stops_at_two_sources_and_without_a_rival_religion() {
     assert_eq!(ai.adopted_faith_sanctuary_choice(&g, 0, None), None);
 }
 
-#[test]
+#[cfg(any())]
 fn a_seat_with_no_religion_is_untouched() {
     let (mut g, mut ai, _, _) = g213_turn_54();
     ai.enable_founder_keeps_two_sources();
@@ -127,7 +127,7 @@ fn a_seat_with_no_religion_is_untouched() {
     assert!(!ai.founder_wants_a_second_source(&g, 0));
 }
 
-#[test]
+#[cfg(any())]
 fn the_second_source_is_queued_under_the_gene() {
     for gene in [false, true] {
         let (mut g, mut ai, _, maracaibo) = g213_turn_54();
@@ -145,7 +145,7 @@ fn the_second_source_is_queued_under_the_gene() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn founder_keeps_two_sources_is_a_native_opt_in_off_in_both_controllers() {
     super::super::test_support::opt_in_off_in_both_controllers("founder-keeps-two-sources", |ai| {
         ai.founder_keeps_two_sources

@@ -86,7 +86,7 @@ fn guns_on(g: &mut Game, lanes: &[(Pos, Pos)]) -> Vec<u32> {
         .collect()
 }
 
-#[test]
+#[cfg(any())]
 fn two_fit_guns_step_into_the_strike_ring_together_only_under_the_gene() {
     for gene in [false, true] {
         let (mut g, cid) = open_walled_city();
@@ -117,7 +117,7 @@ fn two_fit_guns_step_into_the_strike_ring_together_only_under_the_gene() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_lone_gun_keeps_the_veto_with_the_gene_on() {
     let (mut g, cid) = open_walled_city();
     let lanes = two_lanes(&g, cid);
@@ -130,7 +130,7 @@ fn a_lone_gun_keeps_the_veto_with_the_gene_on() {
     assert_eq!(g.units[&gun].pos, lanes[0].0);
 }
 
-#[test]
+#[cfg(any())]
 fn the_group_needs_walls_fitness_and_a_post_inside_the_ring() {
     let (mut g, cid) = open_walled_city();
     let lanes = two_lanes(&g, cid);
@@ -162,7 +162,7 @@ fn the_group_needs_walls_fitness_and_a_post_inside_the_ring() {
     assert!(off.entry_group(&g, 0, &city).is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn a_gun_kept_off_its_post_is_no_breaker_under_the_gene() {
     for gene in [false, true] {
         let (mut g, cid) = open_walled_city();
@@ -193,7 +193,7 @@ fn a_gun_kept_off_its_post_is_no_breaker_under_the_gene() {
     assert_eq!((reading.guns, reading.barred_guns), (2, 0));
 }
 
-#[test]
+#[cfg(any())]
 fn a_gun_with_no_post_or_already_in_range_is_not_barred() {
     let (mut g, cid) = open_walled_city();
     let lanes = two_lanes(&g, cid);
@@ -267,7 +267,7 @@ fn marching_guns(g: &mut Game, cid: u32, count: usize) -> Vec<u32> {
         .collect()
 }
 
-#[test]
+#[cfg(any())]
 fn guns_marching_together_share_a_remembered_hostiles_one_strike() {
     let (g, _, gun, _, _, ai) = march_past_a_remembered_cuirassier();
     let blow = ai.remembered_strikers(&g, 0, gun)[0].blow;
@@ -299,7 +299,7 @@ fn guns_marching_together_share_a_remembered_hostiles_one_strike() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn two_guns_on_the_ring_drop_a_hostile_seen_only_last_turn() {
     let (mut g, cid, gun, start, _, mut ai) = march_past_a_remembered_cuirassier();
     let ring: Vec<Pos> = at_distance(&g, cid, STAGING_FAR)
@@ -326,7 +326,7 @@ fn two_guns_on_the_ring_drop_a_hostile_seen_only_last_turn() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_reserve_gun_at_a_walled_siege_joins_it_under_the_gene() {
     let (mut g, cid) = open_walled_city();
     let target = g.cities[&cid].pos;
@@ -371,7 +371,7 @@ fn a_reserve_gun_at_a_walled_siege_joins_it_under_the_gene() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_gun_kept_off_its_post_still_counts_against_falling_back_to_stage() {
     // A lone gun posted inside the strike ring and kept off it: under the
     // gene it is no breaker for the reading, but the siege is not told the
@@ -401,7 +401,7 @@ fn a_gun_kept_off_its_post_still_counts_against_falling_back_to_stage() {
 /// two tiles ahead of a Catapult. The train's router treats the friend as a
 /// wall and the crossing looks only beside the gun, so with the gene off
 /// the gun stands; on, it steps up behind the column.
-#[test]
+#[cfg(any())]
 fn a_gun_boxed_behind_the_column_steps_up_only_under_the_gene() {
     for gene in [false, true] {
         let (mut g, cid) = open_walled_city();

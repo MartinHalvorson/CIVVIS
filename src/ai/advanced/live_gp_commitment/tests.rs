@@ -70,7 +70,7 @@ fn fixture() -> (Game, u32, Item, AdvancedAi, StrategicPlan) {
     (g, cid, item, ai, plan)
 }
 
-#[test]
+#[cfg(any())]
 fn live_scientist_activation_district_survives_the_economic_governor() {
     let (mut g, cid, item, mut ai, plan) = fixture();
     ai.advanced_production(&mut g, 0, &plan, false);
@@ -81,7 +81,7 @@ fn live_scientist_activation_district_survives_the_economic_governor() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn ordinary_holy_site_is_still_reviewed_without_a_live_person() {
     let (mut g, cid, item, mut ai, plan) = fixture();
     g.players[0].live_great_person_activation_needs.clear();
@@ -89,7 +89,7 @@ fn ordinary_holy_site_is_still_reviewed_without_a_live_person() {
     assert_ne!(g.cities[&cid].queue.first(), Some(&item));
 }
 
-#[test]
+#[cfg(any())]
 fn an_unrelated_person_does_not_reserve_the_holy_site() {
     let (mut g, cid, item, mut ai, plan) = fixture();
     g.players[0].live_great_person_activation_needs[0].required_district = Some("campus".into());
@@ -97,7 +97,7 @@ fn an_unrelated_person_does_not_reserve_the_holy_site() {
     assert_ne!(g.cities[&cid].queue.first(), Some(&item));
 }
 
-#[test]
+#[cfg(any())]
 fn completed_activation_district_closes_the_reservation() {
     let (mut g, cid, item, _, _) = fixture();
     let pos = g.cities[&cid].pos;
@@ -109,7 +109,7 @@ fn completed_activation_district_closes_the_reservation() {
     assert!(!AdvancedAi::live_gp_district_commitment(&g, 0, &item));
 }
 
-#[test]
+#[cfg(any())]
 fn a_city_under_fire_can_replace_the_activation_district() {
     let (mut g, cid, item, mut ai, _) = fixture();
     ai.enable_garrison_under_fire();

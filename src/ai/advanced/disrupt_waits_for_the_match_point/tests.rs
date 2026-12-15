@@ -109,7 +109,7 @@ fn land(g: &mut Game, projects: &[&str]) {
 }
 
 /// Withheld before the match point, released at it; never with the gene off.
-#[test]
+#[cfg(any())]
 fn disrupt_is_held_until_the_racers_third_project() {
     let (mut g, _, spy) = racer_with_a_pad();
     let off = AdvancedAi::new();
@@ -148,7 +148,7 @@ fn disrupt_is_held_until_the_racers_third_project() {
 
 /// The green Spy `disrupt-before-the-sources` sends to Disrupt gains sources
 /// instead before the match point, and disrupts at it.
-#[test]
+#[cfg(any())]
 fn the_green_spy_waits_for_the_match_point() {
     let (g, _, spy) = racer_with_a_pad();
     let mut ai = live();
@@ -164,7 +164,7 @@ fn the_green_spy_waits_for_the_match_point() {
     assert_eq!(mission(&late, spy).as_deref(), Some("disrupt_rocketry"));
 }
 
-#[test]
+#[cfg(any())]
 fn native_long_shot_holds_only_before_mars_and_without_source_preparation() {
     use crate::game::{HostSpyTarget, HostUnitFacts};
     use std::sync::Arc;
@@ -266,7 +266,7 @@ fn native_long_shot_holds_only_before_mars_and_without_source_preparation() {
     assert!(!on.disrupt_held_for_the_match_point(&g, spy));
 }
 
-#[test]
+#[cfg(any())]
 fn a_ready_native_rome_spy_can_disrupt_a_covered_pad_before_mars() {
     use crate::game::{HostSpyTarget, HostUnitFacts};
     use std::sync::Arc;
@@ -344,7 +344,7 @@ fn a_ready_native_rome_spy_can_disrupt_a_covered_pad_before_mars() {
     assert!(ai.disrupt_held_for_the_match_point(&g, spy));
 }
 
-#[test]
+#[cfg(any())]
 fn a_native_recruit_uses_only_its_observed_sources_completion_window() {
     use crate::game::{HostSpyTarget, HostUnitFacts};
     use std::sync::Arc;

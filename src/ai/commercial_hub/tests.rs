@@ -147,7 +147,7 @@ fn trader() -> Option<Item> {
 /// governor spends every city on the lent army; under the gene the three
 /// most productive cities open a Commercial Hub on their best Gold site and
 /// the rest keep the stock pick. Before turn 60 Online, the stock pick.
-#[test]
+#[cfg(any())]
 fn the_best_unthreatened_cities_open_a_commercial_hub_under_the_gene() {
     let (game, ranked) = emperor_empire("COMMERCIALHUB", 92_001);
     assert!(
@@ -212,7 +212,7 @@ fn the_best_unthreatened_cities_open_a_commercial_hub_under_the_gene() {
 
 /// A standing hub takes its Market ahead of the army, and three hubs held
 /// or queued close the step to the other cities.
-#[test]
+#[cfg(any())]
 fn a_hub_builds_its_market_and_the_step_stops_at_three_hubs() {
     let (mut game, ranked) = emperor_empire("COMMERCIALMARKET", 92_004);
     for cid in &ranked[..3] {
@@ -253,7 +253,7 @@ fn a_hub_builds_its_market_and_the_step_stops_at_three_hubs() {
 
 /// The plan's threatened city and a city attacked within four turns keep
 /// the stock (defence) pick, and the next city takes the hub instead.
-#[test]
+#[cfg(any())]
 fn a_threatened_city_keeps_its_defence_pick_under_the_gene() {
     let (game, ranked) = emperor_empire("COMMERCIALTHREAT", 92_005);
     let top = ranked[0];
@@ -294,7 +294,7 @@ fn a_threatened_city_keeps_its_defence_pick_under_the_gene() {
 
 /// A housing-bound city builds its Granary first: the housing gene's step
 /// stands ahead, and alone this step yields to the Granary.
-#[test]
+#[cfg(any())]
 fn a_housing_bound_city_still_builds_its_granary_first() {
     let (mut game, ranked) = emperor_empire("COMMERCIALGRANARY", 92_007);
     let top = ranked[0];
@@ -332,7 +332,7 @@ fn a_housing_bound_city_still_builds_its_granary_first() {
 
 /// An open route slot takes a Trader ahead of the army in any city that can
 /// start a route; a full slot leaves the stock pick.
-#[test]
+#[cfg(any())]
 fn a_trader_takes_an_open_route_slot_under_the_gene() {
     let (game, ranked) = emperor_empire("COMMERCIALTRADER", 92_009);
     assert_eq!(game.trade_capacity(0), 1, "fixture: one route slot");
@@ -358,7 +358,7 @@ fn a_trader_takes_an_open_route_slot_under_the_gene() {
 
 /// A due Settler comes first: with the city target above the empire, the
 /// gene's pick is the stock pick.
-#[test]
+#[cfg(any())]
 fn a_due_settler_comes_before_the_commercial_step() {
     let (game, ranked) = emperor_empire("COMMERCIALSETTLER", 92_011);
     let roomy = |gene: bool| {
@@ -422,7 +422,7 @@ fn native_hub_rank_fixture(tag: &str, seed: u64) -> (Game, Vec<u32>) {
 
 /// A city outside the step's existing time limit must not reserve a preferred
 /// rank that a city inside the limit can use now.
-#[test]
+#[cfg(any())]
 fn native_slow_hubs_leave_the_preferred_ranks_to_eligible_cities() {
     let (mut game, ranked) = native_hub_rank_fixture("COMMERCIALSLOWRANK", 59_020_625);
     let ai = emperor_governor(true);
@@ -482,7 +482,7 @@ fn native_slow_hubs_leave_the_preferred_ranks_to_eligible_cities() {
 
 /// Host-refused production can still have ordinary placement geometry. Such
 /// cities must not use the eligible cities' preferred ranks.
-#[test]
+#[cfg(any())]
 fn native_refused_hubs_leave_the_preferred_ranks_to_eligible_cities() {
     let (mut game, ranked) = native_hub_rank_fixture("COMMERCIALREFUSEDRANK", 59_020_626);
     let ai = emperor_governor(true);

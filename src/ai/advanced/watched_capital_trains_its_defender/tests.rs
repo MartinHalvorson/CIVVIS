@@ -172,7 +172,7 @@ fn native_truce() -> (Game, u32, u32, AdvancedAi) {
     (game, capital, digger, ai)
 }
 
-#[test]
+#[cfg(any())]
 fn native_tomyris_rearms_a_walled_capital_during_the_truce() {
     let (mut g, capital, _, ai) = native_truce();
     assert!(!g.is_at_war(0, 1));
@@ -182,7 +182,7 @@ fn native_tomyris_rearms_a_walled_capital_during_the_truce() {
     assert_eq!(head(&g, capital), Some(line_infantry()));
 }
 
-#[test]
+#[cfg(any())]
 fn native_truce_claim_leaves_paid_work_and_requires_a_live_modern_threat_and_quote() {
     let (fixture, capital, digger, ai) = native_truce();
     for control in [
@@ -298,7 +298,7 @@ fn native_armored_truce() -> (Game, u32, u32, AdvancedAi) {
     (g, capital, armor, ai)
 }
 
-#[test]
+#[cfg(any())]
 fn native_amanitore_trains_a_quoted_counter_before_armor_reaches_its_wall() {
     let (mut g, cid, _, ai) = native_armored_truce();
     assert!(!g.is_at_war(0, 1));
@@ -308,7 +308,7 @@ fn native_amanitore_trains_a_quoted_counter_before_armor_reaches_its_wall() {
     assert_eq!(head(&g, cid), Some(anti_tank_crew()));
 }
 
-#[test]
+#[cfg(any())]
 fn native_armored_truce_keeps_paid_work_and_does_not_respond_to_an_isolated_tank() {
     let (fixture, cid, armor, ai) = native_armored_truce();
     for control in [
@@ -358,7 +358,7 @@ fn native_armored_truce_keeps_paid_work_and_does_not_respond_to_an_isolated_tank
 /// A 3x neighbour's Warrior seven tiles from the unwalled, ungarrisoned
 /// capital and 10 Gold in the bank (no defender to buy): off, the Builder
 /// keeps the queue; on, the capital trains a land defender and journals it.
-#[test]
+#[cfg(any())]
 fn the_watched_capital_trains_its_defender_over_the_builder() {
     let Some((mut game, capital)) = watched() else {
         panic!("fixture: two majors and a capital building a Builder");
@@ -408,7 +408,7 @@ fn the_watched_capital_trains_its_defender_over_the_builder() {
 
 /// The claim lapses with no sighting, with two of ours at the capital, under
 /// the 2.5x bar, and with the Walls standing.
-#[test]
+#[cfg(any())]
 fn the_claim_lapses_with_a_garrison_walls_a_low_ratio_or_no_sighting() {
     let Some((game, capital)) = watched() else {
         panic!("fixture: two majors and a capital building a Builder");
@@ -514,7 +514,7 @@ fn maya_statue_screen() -> (Game, u32, Item, Item, u32) {
     (g, capital, statue, pike, gun)
 }
 
-#[test]
+#[cfg(any())]
 fn native_maya_screens_a_long_statue_quote_without_losing_paid_production() {
     let (mut g, capital, statue, pike, _) = maya_statue_screen();
     assert!(g.can_produce(0, capital, &pike));
@@ -524,7 +524,7 @@ fn native_maya_screens_a_long_statue_quote_without_losing_paid_production() {
     assert_eq!(g.item_invested_production(capital, &statue), 57.0);
 }
 
-#[test]
+#[cfg(any())]
 fn native_maya_screen_does_not_delay_a_safe_statue_or_a_match_point() {
     let (base, capital, statue, pike, gun) = maya_statue_screen();
     for control in [

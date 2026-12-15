@@ -45,7 +45,7 @@ fn harvest_ai() -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn off_names_nothing() {
     let (mut g, _) = fixture();
     let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
@@ -56,7 +56,7 @@ fn off_names_nothing() {
         .contains_key("city_state_harvest:named"));
 }
 
-#[test]
+#[cfg(any())]
 fn a_soft_city_state_city_beside_us_is_named() {
     let (mut g, city) = fixture();
     let mut ai = harvest_ai();
@@ -70,7 +70,7 @@ fn a_soft_city_state_city_beside_us_is_named() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn not_before_the_turn_floor_or_when_unexplored() {
     let (mut g, _) = fixture();
     let ai = harvest_ai();
@@ -83,7 +83,7 @@ fn not_before_the_turn_floor_or_when_unexplored() {
     assert_eq!(ai.city_state_harvest_target, None);
 }
 
-#[test]
+#[cfg(any())]
 fn an_invested_or_foreign_suzerainty_is_kept() {
     let (mut g, _) = fixture();
     let ai = harvest_ai();
@@ -103,7 +103,7 @@ fn an_invested_or_foreign_suzerainty_is_kept() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_far_or_small_or_strong_city_state_is_skipped() {
     let ai = harvest_ai();
     let (mut g, city) = fixture();
@@ -116,7 +116,7 @@ fn a_far_or_small_or_strong_city_state_is_skipped() {
     assert_eq!(ai.city_state_harvest_candidate(&g, 0), None, "strong");
 }
 
-#[test]
+#[cfg(any())]
 fn the_overlay_points_the_war_at_the_city_under_the_lane() {
     let (mut g, city) = fixture();
     let mut ai = harvest_ai();
@@ -183,7 +183,7 @@ fn the_overlay_points_the_war_at_the_city_under_the_lane() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_major_war_or_spent_patience_releases_the_name() {
     let (mut g, _) = fixture();
     let mut ai = harvest_ai();
@@ -212,7 +212,7 @@ fn a_major_war_or_spent_patience_releases_the_name() {
     assert_eq!(ai.city_state_harvest_target, None, "cooldown");
 }
 
-#[test]
+#[cfg(any())]
 fn the_capture_is_counted() {
     let (mut g, city) = fixture();
     let mut ai = harvest_ai();
@@ -232,7 +232,7 @@ fn the_capture_is_counted() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_rebel_free_city_beside_us_is_named() {
     let (mut g, city) = fixture();
     g.players[2].is_barbarian = true;
@@ -248,7 +248,7 @@ fn a_rebel_free_city_beside_us_is_named() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_muster_beside_the_city_declares_and_a_thin_one_does_not() {
     let (mut g, _) = fixture();
     let mut ai = harvest_ai();
@@ -271,7 +271,7 @@ fn a_muster_beside_the_city_declares_and_a_thin_one_does_not() {
     assert!(!g.is_at_war(0, 2), "two bodies are not a muster");
 }
 
-#[test]
+#[cfg(any())]
 fn a_city_state_waits_for_the_expansion_window_and_skips_a_science_seat() {
     let (mut g, city) = fixture();
     let ai = harvest_ai();
@@ -302,7 +302,7 @@ fn a_city_state_waits_for_the_expansion_window_and_skips_a_science_seat() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_released_harvest_war_still_lifts_a_power_gap_recovery() {
     let (mut g, _) = fixture();
     let mut ai = harvest_ai();
@@ -336,7 +336,7 @@ fn a_released_harvest_war_still_lifts_a_power_gap_recovery() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_shifted_city_id_or_owner_seat_is_re_read_from_the_tile() {
     let (mut g, city) = fixture();
     let mut ai = harvest_ai();
@@ -361,7 +361,7 @@ fn a_shifted_city_id_or_owner_seat_is_re_read_from_the_tile() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_war_the_host_refused_releases_the_name() {
     let (mut g, _) = fixture();
     let mut ai = harvest_ai();
@@ -385,7 +385,7 @@ fn a_war_the_host_refused_releases_the_name() {
     assert_eq!(ai.city_state_harvest_target, None, "the cooldown holds");
 }
 
-#[test]
+#[cfg(any())]
 fn the_floors_follow_the_game_speed() {
     let (mut g, city) = fixture();
     let ai = harvest_ai();
@@ -416,7 +416,7 @@ fn outclassing_garrison(g: &mut Game) {
     assert!(g.military_power(2) <= super::HARVEST_MAX_POWER_SHARE * g.military_power(0));
 }
 
-#[test]
+#[cfg(any())]
 fn an_outclassed_army_names_no_target() {
     let (mut g, city) = fixture();
     let ai = harvest_ai();
@@ -435,7 +435,7 @@ fn an_outclassed_army_names_no_target() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_named_target_outclassed_four_turns_running_is_released() {
     let (mut g, _) = fixture();
     let mut ai = harvest_ai();

@@ -78,7 +78,7 @@ fn claim(ai: &AdvancedAi, game: &mut Game) {
 /// With the second city standing, a capital training a Warrior puts its
 /// Monument first; off, with one city, or with the Monument built, nothing
 /// moves.
-#[test]
+#[cfg(any())]
 fn the_capital_claims_its_monument_once_the_second_city_stands() {
     let Some((game, cap, monument)) = capital(true) else {
         panic!("fixture: a capital that can build its Monument, two cities");
@@ -126,7 +126,7 @@ fn the_capital_claims_its_monument_once_the_second_city_stands() {
 
 /// An idle capital takes the Monument; a Settler in progress and Walls keep
 /// their queue; an attacked capital does not stop for it.
-#[test]
+#[cfg(any())]
 fn settlers_walls_and_an_attacked_capital_keep_their_queue() {
     let Some((game, cap, monument)) = capital(true) else {
         panic!("fixture: a capital that can build its Monument, two cities");

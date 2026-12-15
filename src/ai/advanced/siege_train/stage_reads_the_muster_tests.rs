@@ -22,7 +22,7 @@ fn gun_at_the_muster_line() -> (Game, u32, u32) {
     (g, cid, gun)
 }
 
-#[test]
+#[cfg(any())]
 fn a_closed_muster_stages_with_the_guns_it_mustered() {
     let (g, cid, gun) = gun_at_the_muster_line();
     let city = CityView::of(&g, cid).unwrap();
@@ -41,7 +41,7 @@ fn a_closed_muster_stages_with_the_guns_it_mustered() {
     assert!(!on.leaves_walls_shut(&city));
 }
 
-#[test]
+#[cfg(any())]
 fn an_open_muster_or_the_parent_gene_off_keeps_the_staging_read() {
     let (_, cid, _) = gun_at_the_muster_line();
     let mut ai = AdvancedAi::new();

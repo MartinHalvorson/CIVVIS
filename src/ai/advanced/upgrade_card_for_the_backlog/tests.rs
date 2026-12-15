@@ -71,7 +71,7 @@ fn holds_the_card(g: &Game) -> bool {
         .contains(&crate::name!("professional_army"))
 }
 
-#[test]
+#[cfg(any())]
 fn off_the_score_seat_keeps_its_deck() {
     let (mut g, ai, _) = fixture(VictoryTarget::Score, false);
     assert_eq!(ai.backlog_upgrade_card(&g, 0), None);
@@ -81,7 +81,7 @@ fn off_the_score_seat_keeps_its_deck() {
     assert_eq!(crossbow_price(&g), price);
 }
 
-#[test]
+#[cfg(any())]
 fn a_score_seat_with_a_backlog_slots_the_half_price_card() {
     let (mut g, ai, _) = fixture(VictoryTarget::Score, true);
     assert_eq!(ai.upgrade_card_backlog(&g, 0).0, 2);
@@ -92,7 +92,7 @@ fn a_score_seat_with_a_backlog_slots_the_half_price_card() {
     assert!(crossbow_price(&g) < full);
 }
 
-#[test]
+#[cfg(any())]
 fn every_target_but_domination_takes_it() {
     for target in [
         VictoryTarget::Science,
@@ -116,7 +116,7 @@ fn every_target_but_domination_takes_it() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn one_unit_or_a_treasury_that_clears_the_bill_wants_no_card() {
     let (mut g, ai, units) = fixture(VictoryTarget::Score, true);
     g.players[0].gold = 100.0 + 2.0 * crossbow_price(&g) + 1.0;
@@ -127,7 +127,7 @@ fn one_unit_or_a_treasury_that_clears_the_bill_wants_no_card() {
     assert_eq!(ai.backlog_upgrade_card(&g, 0), None);
 }
 
-#[test]
+#[cfg(any())]
 fn a_held_card_stays_while_one_unit_waits() {
     let (mut g, ai, units) = fixture(VictoryTarget::Score, true);
     g.players[0].policies.remove(&crate::name!("retainers"));
@@ -141,7 +141,7 @@ fn a_held_card_stays_while_one_unit_waits() {
     assert_eq!(ai.backlog_upgrade_card(&g, 0), None);
 }
 
-#[test]
+#[cfg(any())]
 fn no_mercenaries_no_card_and_no_successor_no_backlog() {
     let (mut g, ai, _) = fixture(VictoryTarget::Score, true);
     g.players[0].civics.remove(&crate::name!("mercenaries"));

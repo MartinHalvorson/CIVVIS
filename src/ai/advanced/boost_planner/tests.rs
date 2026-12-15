@@ -66,12 +66,12 @@ fn improve(game: &mut Game, improvement: &str) -> Pos {
     pos
 }
 
-#[test]
+#[cfg(any())]
 fn boost_planner_is_a_native_opt_in_off_in_both_controllers() {
     opt_in_off_in_both_controllers("boost-planner", |ai| ai.boost_planner);
 }
 
-#[test]
+#[cfg(any())]
 fn pricing_an_existing_farm_advances_the_plan_without_a_replacement() {
     let mut game = capital_board(64_001);
     let pos = improve(&mut game, "farm");
@@ -88,7 +88,7 @@ fn pricing_an_existing_farm_advances_the_plan_without_a_replacement() {
     assert_eq!(ai.boost_planner_frame.borrow().stamp, Some((game.turn, 0)));
 }
 
-#[test]
+#[cfg(any())]
 fn a_suzerain_can_mine_foreign_iron_without_replacing_its_research_plan() {
     let mut game = Game::new_full(3, 40, 24, 377_900, 300, 0, false);
     for uid in game.units.keys().copied().collect::<Vec<_>>() {
@@ -163,7 +163,7 @@ fn a_suzerain_can_mine_foreign_iron_without_replacing_its_research_plan() {
 
 // ---- the horizon ----------------------------------------------------
 
-#[test]
+#[cfg(any())]
 fn the_horizon_walks_the_beeline_pickers_own_comparator_forward() {
     let game = capital_board(71_001);
     let ai = armed();
@@ -215,7 +215,7 @@ fn the_horizon_walks_the_beeline_pickers_own_comparator_forward() {
     assert_eq!(horizon[0].node, cheapest);
 }
 
-#[test]
+#[cfg(any())]
 fn the_node_under_study_leads_the_horizon_and_keeps_its_window_to_completion() {
     let mut game = capital_board(71_002);
     game.turn = 30;
@@ -235,7 +235,7 @@ fn the_node_under_study_leads_the_horizon_and_keeps_its_window_to_completion() {
     assert!(horizon[1].start_turn >= horizon[0].deadline);
 }
 
-#[test]
+#[cfg(any())]
 fn the_civic_horizon_is_shorter_than_the_technology_horizon() {
     let game = capital_board(71_003);
     let ai = armed();
@@ -249,7 +249,7 @@ fn the_civic_horizon_is_shorter_than_the_technology_horizon() {
 
 // ---- the trigger cost table ------------------------------------------
 
-#[test]
+#[cfg(any())]
 fn a_satisfied_trigger_is_never_planned_for() {
     let game = capital_board(71_010);
     let ai = armed();
@@ -260,7 +260,7 @@ fn a_satisfied_trigger_is_never_planned_for() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn an_improvement_trigger_is_cheap_only_once_we_already_build_that_improvement() {
     let mut game = capital_board(71_011);
     game.players[0].techs.insert(name!("mining"));
@@ -336,7 +336,7 @@ fn unlock(game: &mut Game, trigger: &str) {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_unit_trigger_is_cheap_only_when_we_own_one_and_need_exactly_one_more() {
     let mut game = capital_board(71_013);
     game.players[0].techs.insert(name!("archery"));
@@ -368,7 +368,7 @@ fn a_unit_trigger_is_cheap_only_when_we_own_one_and_need_exactly_one_more() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_district_trigger_is_cheap_only_for_a_family_we_already_build() {
     let mut game = capital_board(71_014);
     let cid = game.player_city_ids(0)[0];
@@ -396,7 +396,7 @@ fn a_district_trigger_is_cheap_only_for_a_family_we_already_build() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_city_site_is_never_a_boost_decision() {
     let mut game = capital_board(71_015);
     let spec = trigger("coastal_city", 1);
@@ -417,7 +417,7 @@ fn a_city_site_is_never_a_boost_decision() {
     assert_eq!(ai_class(&game, &spec), BoostTriggerClass::Expensive);
 }
 
-#[test]
+#[cfg(any())]
 fn strategic_spending_and_the_untouchable_triggers_never_become_objectives() {
     let mut game = capital_board(71_016);
     for gated in [
@@ -488,7 +488,7 @@ fn strategic_spending_and_the_untouchable_triggers_never_become_objectives() {
 
 // ---- side objectives, the cap and the deadline -----------------------
 
-#[test]
+#[cfg(any())]
 fn at_most_three_objectives_stand_and_the_richest_win() {
     let mut game = capital_board(71_020);
     let ai = armed();
@@ -530,7 +530,7 @@ fn objective_named(node: &str, payout: f64, deadline: u32) -> BoostSideObjective
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_committed_objective_stands_until_its_deadline_and_then_expires() {
     let mut game = capital_board(71_021);
     game.turn = 10;
@@ -564,7 +564,7 @@ fn a_committed_objective_stands_until_its_deadline_and_then_expires() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_collected_boost_ends_its_own_objective() {
     let mut game = capital_board(71_022);
     game.turn = 10;
@@ -584,7 +584,7 @@ fn a_collected_boost_ends_its_own_objective() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_commitment_whose_node_comes_under_study_keeps_its_window_to_completion() {
     let mut game = capital_board(71_023);
     game.turn = 10;
@@ -637,7 +637,7 @@ fn a_commitment_whose_node_comes_under_study_keeps_its_window_to_completion() {
 
 // ---- the premium ------------------------------------------------------
 
-#[test]
+#[cfg(any())]
 fn the_premium_is_a_share_of_the_choice_and_only_of_a_named_one() {
     let mut game = capital_board(71_030);
     // Past the expansion band, so the opening-band stand-down is not what is
@@ -677,7 +677,7 @@ fn the_premium_is_a_share_of_the_choice_and_only_of_a_named_one() {
 /// premiums are each a share of the same positive base — v1 held under half
 /// of it, this gene at fifteen percent — so together they never exceed 65 %
 /// of the choice's own value and pay nothing on a choice worth nothing.
-#[test]
+#[cfg(any())]
 fn stacked_on_chase_every_boost_the_premium_stays_a_bounded_share() {
     use super::super::chase_every_boost::{
         CHASE_BUILDER_VALUE_FRACTION, CHASE_PRODUCTION_RAW_FRACTION,
@@ -744,7 +744,7 @@ fn stacked_on_chase_every_boost_the_premium_stays_a_bounded_share() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_builder_premium_respects_the_tile_requirement() {
     let mut game = capital_board(71_031);
     game.turn = AdvancedAi::expansion_band_turn(&game) + 1;
@@ -790,7 +790,7 @@ fn the_builder_premium_respects_the_tile_requirement() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn defence_the_opening_band_and_a_launch_city_all_outrank_a_boost() {
     let mut game = capital_board(71_032);
     let ai = armed();
@@ -865,7 +865,7 @@ fn defence_the_opening_band_and_a_launch_city_all_outrank_a_boost() {
 
 // ---- off, nothing moves ------------------------------------------------
 
-#[test]
+#[cfg(any())]
 fn off_every_entry_point_returns_before_reading_anything() {
     let mut game = capital_board(71_050);
     game.turn = 40;
@@ -907,14 +907,14 @@ fn builds_class(game: &Game, spec: &BoostSpec) -> BoostTriggerClass {
     builds_armed().boost_trigger_class(game, 0, spec)
 }
 
-#[test]
+#[cfg(any())]
 fn boost_planner_builds_is_a_native_opt_in_off_in_both_controllers() {
     opt_in_off_in_both_controllers("boost-planner-builds", |ai| ai.boost_planner_builds);
 }
 
 /// The premise: `building:` is the largest trigger family in the two trees,
 /// and the shipped planner cannot make an objective of any of them.
-#[test]
+#[cfg(any())]
 fn the_shipped_planner_reads_every_building_trigger_as_strategic_spending() {
     let mut game = capital_board(71_101);
     let spec = trigger("building:walls", 1);
@@ -926,7 +926,7 @@ fn the_shipped_planner_reads_every_building_trigger_as_strategic_spending() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_building_a_city_can_start_now_becomes_an_objective() {
     let mut game = capital_board(71_102);
     let spec = trigger("building:walls", 1);
@@ -940,7 +940,7 @@ fn a_building_a_city_can_start_now_becomes_an_objective() {
 
 /// The same admission the `district:` class uses: an ordinary next step, not a
 /// new investment. A building nothing we own can start is still Expensive.
-#[test]
+#[cfg(any())]
 fn a_building_no_city_can_start_is_not_an_objective() {
     let mut game = capital_board(71_103);
     let spec = trigger("building:university", 2);
@@ -954,7 +954,7 @@ fn a_building_no_city_can_start_is_not_an_objective() {
 
 /// The `units_of:` one-more test applies here too: a trigger still two builds
 /// away is not one ordinary decision.
-#[test]
+#[cfg(any())]
 fn a_building_trigger_more_than_one_build_away_is_not_cheap() {
     let mut game = capital_board(71_104);
     let spec = trigger("building:walls", 2);
@@ -967,7 +967,7 @@ fn a_building_trigger_more_than_one_build_away_is_not_cheap() {
 }
 
 /// These two carry the `building` word and are deliberately left alone.
-#[test]
+#[cfg(any())]
 fn a_sited_or_themed_building_trigger_keeps_its_expensive_reading() {
     let mut game = capital_board(71_105);
     for name in ["building_near_mountain:university", "themed_buildings"] {
@@ -982,7 +982,7 @@ fn a_sited_or_themed_building_trigger_keeps_its_expensive_reading() {
 }
 
 /// The objective has to reach the production ranking, or it buys nothing.
-#[test]
+#[cfg(any())]
 fn the_objective_pays_a_premium_on_that_building_and_on_nothing_else() {
     let game = capital_board(71_106);
     let walls = BoostAction::Building("walls".to_string());

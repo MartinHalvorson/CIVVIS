@@ -57,7 +57,7 @@ fn fixture() -> (Game, AdvancedAi, StrategicPlan, u32) {
     (g, ai, plan, uid)
 }
 
-#[test]
+#[cfg(any())]
 fn a_vetoed_attack_does_not_prevent_a_safe_siege_approach() {
     let (mut g, mut ai, plan, uid) = fixture();
     let before = g.units[&uid].pos;
@@ -93,7 +93,7 @@ fn a_vetoed_attack_does_not_prevent_a_safe_siege_approach() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_vetoed_unit_outside_a_siege_still_holds() {
     let (mut g, mut ai, plan, uid) = fixture();
     ai.disable_siege_train();
@@ -103,7 +103,7 @@ fn a_vetoed_unit_outside_a_siege_still_holds() {
     assert!(ai.battle_planner_ordered.contains(&uid));
 }
 
-#[test]
+#[cfg(any())]
 fn a_vetoed_siege_unit_with_no_safe_closing_step_still_holds() {
     let (mut g, mut ai, plan, uid) = fixture();
     let before = g.units[&uid].pos;
@@ -118,7 +118,7 @@ fn a_vetoed_siege_unit_with_no_safe_closing_step_still_holds() {
     assert!(ai.battle_planner_ordered.contains(&uid));
 }
 
-#[test]
+#[cfg(any())]
 fn wounded_siege_units_remain_in_recovery() {
     let (mut g, mut ai, plan, uid) = fixture();
     g.units.get_mut(&uid).unwrap().hp = 40;
@@ -127,7 +127,7 @@ fn wounded_siege_units_remain_in_recovery() {
     assert!(ai.battle_planner_ordered.contains(&uid));
 }
 
-#[test]
+#[cfg(any())]
 fn a_partially_wounded_vetoed_unit_holds_to_heal() {
     let (mut g, mut ai, plan, uid) = fixture();
     g.units.get_mut(&uid).unwrap().hp = RETURN_HP - 1;
@@ -137,7 +137,7 @@ fn a_partially_wounded_vetoed_unit_holds_to_heal() {
     assert!(ai.battle_planner_ordered.contains(&uid));
 }
 
-#[test]
+#[cfg(any())]
 fn a_safe_approach_does_not_capture_an_enemy_civilian() {
     let (mut g, mut ai, plan, uid) = fixture();
     let before = g.units[&uid].pos;

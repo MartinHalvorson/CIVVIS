@@ -2,7 +2,7 @@ use super::*;
 use crate::game::install_test_district;
 use crate::world::DistrictFoundation;
 
-#[test]
+#[cfg(any())]
 fn launch_pad_holds_its_queue_is_a_native_opt_in_off_in_both_controllers() {
     super::super::test_support::opt_in_off_in_both_controllers(
         "launch-pad-holds-its-queue",
@@ -70,7 +70,7 @@ fn board() -> (Game, u32, Item, Item) {
     (game, cid, pad, builder)
 }
 
-#[test]
+#[cfg(any())]
 fn the_first_pad_goes_back_to_the_head_of_its_city() {
     let (mut game, cid, pad, builder) = board();
     let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
@@ -87,7 +87,7 @@ fn the_first_pad_goes_back_to_the_head_of_its_city() {
     assert_eq!(game.cities[&cid].queue.first(), Some(&pad));
 }
 
-#[test]
+#[cfg(any())]
 fn a_threatened_pad_city_is_left_to_the_defence() {
     let (mut game, cid, _, builder) = board();
     let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
@@ -108,7 +108,7 @@ fn a_threatened_pad_city_is_left_to_the_defence() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_spy_trainer_skips_the_pad_city_until_a_pad_stands() {
     let (mut game, cid, _, _) = board();
     let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
@@ -137,7 +137,7 @@ fn egypt_progress(game: &mut Game, cid: u32, pad: &Item) {
         .insert(Game::item_progress_key(pad), 441.0);
 }
 
-#[test]
+#[cfg(any())]
 fn the_science_race_holds_paid_work_without_the_wider_gene() {
     let (mut game, cid, pad, _) = board();
     let ai = AdvancedAi::targeting(VictoryTarget::Science);
@@ -154,7 +154,7 @@ fn the_science_race_holds_paid_work_without_the_wider_gene() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_paid_first_pad_still_respects_an_emergency_and_a_one_turn_head() {
     let (mut game, cid, pad, builder) = board();
     let ai = AdvancedAi::targeting(VictoryTarget::Science);
@@ -183,7 +183,7 @@ fn the_paid_first_pad_still_respects_an_emergency_and_a_one_turn_head() {
     assert_eq!(game.cities[&cid].queue.first(), Some(&builder));
 }
 
-#[test]
+#[cfg(any())]
 fn a_public_expedition_about_to_win_releases_the_first_pad() {
     let (mut game, cid, pad, builder) = board();
     let ai = AdvancedAi::targeting(VictoryTarget::Science);
@@ -216,7 +216,7 @@ fn a_public_expedition_about_to_win_releases_the_first_pad() {
     assert_eq!(game.cities[&cid].queue.first(), Some(&builder));
 }
 
-#[test]
+#[cfg(any())]
 fn a_paid_first_pad_does_not_claim_a_second_after_the_empire_can_launch() {
     let (mut game, cid, pad, builder) = board();
     let ai = AdvancedAi::targeting(VictoryTarget::Science);

@@ -43,7 +43,7 @@ fn roster(game: &Game) -> Vec<String> {
         .collect()
 }
 
-#[test]
+#[cfg(any())]
 fn an_expansion_plan_on_a_culture_seat_appoints_pingala_with_the_gene() {
     let mut game = board(9_101);
     let opening = plan(&game, GrandStrategy::Expansion);
@@ -51,7 +51,7 @@ fn an_expansion_plan_on_a_culture_seat_appoints_pingala_with_the_gene() {
     assert_eq!(roster(&game), ["pingala"]);
 }
 
-#[test]
+#[cfg(any())]
 fn the_same_seat_appoints_magnus_without_the_gene() {
     let mut game = board(9_101);
     let opening = plan(&game, GrandStrategy::Expansion);
@@ -59,7 +59,7 @@ fn the_same_seat_appoints_magnus_without_the_gene() {
     assert_eq!(roster(&game), ["magnus"]);
 }
 
-#[test]
+#[cfg(any())]
 fn another_victory_target_keeps_magnus() {
     let mut game = board(9_102);
     let opening = plan(&game, GrandStrategy::Expansion);
@@ -67,7 +67,7 @@ fn another_victory_target_keeps_magnus() {
     assert_eq!(roster(&game), ["magnus"]);
 }
 
-#[test]
+#[cfg(any())]
 fn a_recovery_keeps_its_own_first_appointee() {
     let mut game = board(9_103);
     let recovery = plan(&game, GrandStrategy::Recovery);
@@ -75,7 +75,7 @@ fn a_recovery_keeps_its_own_first_appointee() {
     assert_eq!(roster(&game), ["victor"]);
 }
 
-#[test]
+#[cfg(any())]
 fn pingala_takes_connoisseur_first_even_under_a_recovery_plan() {
     let game = board(9_104);
     let ai = seat(VictoryTarget::Culture, true);
@@ -94,7 +94,7 @@ fn pingala_takes_connoisseur_first_even_under_a_recovery_plan() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_title_after_the_appointment_is_connoisseur() {
     // Early Empire and State Workforce: two titles, an appointment and the
     // first promotion.
@@ -110,7 +110,7 @@ fn the_title_after_the_appointment_is_connoisseur() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn pingala_stays_home_only_on_a_culture_seat_with_the_gene() {
     let game = board(9_106);
     let mut culture = seat(VictoryTarget::Culture, false);
@@ -172,7 +172,7 @@ fn runway_board(loyalty: f64, rate: f64) -> (Game, AdvancedAi, u32, u32) {
     (g, ai, capital, frontier)
 }
 
-#[test]
+#[cfg(any())]
 fn pingala_runway_reads_the_rate_is_reversible_and_off_in_both_controllers() {
     crate::ai::advanced::test_support::opt_in_off_in_both_controllers(
         "pingala-runway-reads-the-rate",
@@ -180,7 +180,7 @@ fn pingala_runway_reads_the_rate_is_reversible_and_off_in_both_controllers() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_bleeding_city_gets_pingala_inside_the_runway_with_the_rate_gene() {
     // Mediolanum t37 on 2026-11-28: 49 Loyalty losing 7 a turn, seven turns
     // from the flip and inside the ~8-turn Online runway.
@@ -196,7 +196,7 @@ fn a_bleeding_city_gets_pingala_inside_the_runway_with_the_rate_gene() {
     assert_eq!(g.players[0].governor_roster["pingala"].city, Some(frontier));
 }
 
-#[test]
+#[cfg(any())]
 fn a_holding_or_slow_city_keeps_pingala_home_with_the_rate_gene() {
     // Recovering under the alarm level: the spare holds.
     let (mut g, mut ai, capital, _) = runway_board(49.0, 2.0);

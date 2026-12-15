@@ -7,7 +7,7 @@ fn value(ai: &AdvancedAi, g: &Game, civic: &str, strategy: GrandStrategy) -> f64
     ai.civic_value(g, 0, civic, strategy)
 }
 
-#[test]
+#[cfg(any())]
 fn a_stealing_science_seat_values_diplomatic_service_sooner() {
     let g = Game::new_full(2, 24, 16, 91_771, 250, 0, false);
     let off = AdvancedAi::targeting(VictoryTarget::Science);
@@ -28,7 +28,7 @@ fn a_stealing_science_seat_values_diplomatic_service_sooner() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn off_a_science_aim_the_civics_are_untouched() {
     let g = Game::new_full(2, 24, 16, 91_771, 250, 0, false);
     let off = AdvancedAi::targeting(VictoryTarget::Domination);

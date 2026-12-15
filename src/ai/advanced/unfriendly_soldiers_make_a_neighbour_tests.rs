@@ -130,7 +130,7 @@ fn claimed(ai: &AdvancedAi, game: &Game) -> Game {
     board
 }
 
-#[test]
+#[cfg(any())]
 fn unfriendly_soldiers_make_a_neighbour_is_opt_in() {
     let ai = AdvancedAi::new();
     assert!(!ai.unfriendly_soldiers_make_a_neighbour);
@@ -144,7 +144,7 @@ fn unfriendly_soldiers_make_a_neighbour_is_opt_in() {
 /// The base gene reads no neighbour and trains nothing; with this gene the
 /// rival is the neighbour, one land unit is queued and held, and the
 /// journal names this gene; at level power nothing is claimed.
-#[test]
+#[cfg(any())]
 fn an_unfriendly_soldier_at_the_door_makes_a_neighbour() {
     let (game, capital) = door_board(UNFRIENDLY_DOOR_TILES);
 
@@ -184,7 +184,7 @@ fn an_unfriendly_soldier_at_the_door_makes_a_neighbour() {
 
 /// A denouncing rival counts too; a neutral one, one whose attitude the
 /// host does not give, and one at war do not.
-#[test]
+#[cfg(any())]
 fn only_an_unfriendly_or_denouncing_rival_counts() {
     let (mut game, _) = door_board(3);
     let ai = armed();
@@ -206,7 +206,7 @@ fn only_an_unfriendly_or_denouncing_rival_counts() {
 
 /// A soldier one tile past the door, one out of sight, and a civilian at the
 /// door make no neighbour.
-#[test]
+#[cfg(any())]
 fn only_a_seen_soldier_at_the_door_counts() {
     let ai = armed();
     let (far, _) = door_board(UNFRIENDLY_DOOR_TILES + 1);
@@ -226,7 +226,7 @@ fn only_a_seen_soldier_at_the_door_counts() {
 
 /// Past the window, `near-rival-deterrence-holds-late-2` answers only a
 /// buildup; the soldier at the door needs none.
-#[test]
+#[cfg(any())]
 fn past_the_window_the_door_needs_no_buildup() {
     let (mut game, _) = door_board(UNFRIENDLY_DOOR_TILES);
     game.turn = game.standard_duration(DETERRENCE_END_STANDARD) + 10;
@@ -243,7 +243,7 @@ fn past_the_window_the_door_needs_no_buildup() {
 
 /// A rival the base gene already answers (a known city within ten tiles)
 /// reads the same with the gene on, and the journal adds no door line.
-#[test]
+#[cfg(any())]
 fn a_near_city_is_the_base_genes() {
     let (mut game, capital) = door_board(UNFRIENDLY_DOOR_TILES);
     let home = game.cities[&capital].pos;

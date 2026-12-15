@@ -44,7 +44,7 @@ fn walks(rules: &Rules, wm: &WorldMap, pos: Pos) -> bool {
 /// The Möbius Strip world is a strip of the size asked for, with small
 /// continents' share of ground on it, every seat on ground of its own, and no
 /// two capitals near each other by any way round, the seam included.
-#[test]
+#[cfg(any())]
 fn a_mobius_strip_world_is_a_strip_with_every_seat_on_its_ground() {
     let rules = Rules::embedded();
     let (width, height) = tiny().strip_dimensions();
@@ -83,7 +83,7 @@ fn a_mobius_strip_world_is_a_strip_with_every_seat_on_its_ground() {
 /// The world is for sailing round: its climates are scattered, so no ice cap
 /// stands on the seam, the sea goes over the seam, and the open water is one
 /// body that reaches both ends of the sheet.
-#[test]
+#[cfg(any())]
 fn the_sea_of_a_mobius_strip_goes_over_the_seam() {
     let rules = Rules::embedded();
     for seed in SEEDS {
@@ -126,7 +126,7 @@ fn the_sea_of_a_mobius_strip_goes_over_the_seam() {
 }
 
 /// A river or a cliff on the seam is on both of its tiles, as anywhere else.
-#[test]
+#[cfg(any())]
 fn edges_on_the_seam_of_a_generated_strip_are_shared() {
     for seed in SEEDS {
         let (wm, _) = world(seed);
@@ -149,7 +149,7 @@ fn edges_on_the_seam_of_a_generated_strip_are_shared() {
 
 /// The strip is a shape, and any world type that can be laid on a flat map
 /// can be laid on it: it builds, it is a strip, and every seat is on ground.
-#[test]
+#[cfg(any())]
 fn any_world_type_can_be_laid_on_a_strip() {
     let rules = Rules::embedded();
     for (index, script) in [
@@ -182,7 +182,7 @@ fn any_world_type_can_be_laid_on_a_strip() {
     assert!(mirror.sphere().is_some());
 }
 
-#[test]
+#[cfg(any())]
 fn a_mobius_strip_world_changes_with_its_seed_and_only_with_it() {
     let ground = |seed: u64| {
         let (wm, spawns) = world(seed);

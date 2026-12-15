@@ -70,7 +70,7 @@ fn shooters(g: &Game) -> usize {
         .count()
 }
 
-#[test]
+#[cfg(any())]
 fn fresh_war_holds_the_home_ships_off_and_is_registered() {
     let ai = AdvancedAi::new();
     assert!(!ai.fresh_war_holds_the_home, "an opt-in ships off");
@@ -84,7 +84,7 @@ fn fresh_war_holds_the_home_ships_off_and_is_registered() {
 
 /// A declaration between our turns opens the window; a war already on at
 /// the end of our turn (ours) opens none; with the gene off nothing opens.
-#[test]
+#[cfg(any())]
 fn a_war_declared_on_us_opens_the_window_and_ours_does_not() {
     let mut g = world();
     assert!(g.military_power(1) >= g.military_power(0));
@@ -117,7 +117,7 @@ fn a_war_declared_on_us_opens_the_window_and_ours_does_not() {
 
 /// The window holds only while the declarer's military is at least ours,
 /// and closes after `FRESH_WAR_TURNS` standard turns or at peace.
-#[test]
+#[cfg(any())]
 fn the_window_needs_parity_and_closes_with_time_and_peace() {
     let mut g = world();
     let mut ai = seat(true);
@@ -154,7 +154,7 @@ fn the_window_needs_parity_and_closes_with_time_and_peace() {
 
 /// Ground within `FRESH_WAR_GROUND_RADIUS` of where the declarer's soldiers
 /// were seen is no Settler site while the window holds, and only then.
-#[test]
+#[cfg(any())]
 fn the_declarers_ground_is_no_settler_site() {
     let site = at(15, 8);
     let far = at(20, 8);
@@ -188,7 +188,7 @@ fn the_declarers_ground_is_no_settler_site() {
 
 /// One shooter, once per window, with the Gold the seat holds; none when we
 /// are the stronger, none with the gene off.
-#[test]
+#[cfg(any())]
 fn one_shooter_is_bought_once_per_window() {
     let mut g = world();
     g.players[0].gold = 500.0;

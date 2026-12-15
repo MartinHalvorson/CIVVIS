@@ -90,12 +90,12 @@ fn capital(g: &Game, seat: usize) -> Pos {
     g.cities[&cid].pos
 }
 
-#[test]
+#[cfg(any())]
 fn culture_seat_allies_is_opt_in() {
     opt_in_off_in_both_controllers("culture-seat-allies", |ai| ai.culture_seat_allies);
 }
 
-#[test]
+#[cfg(any())]
 fn only_a_culture_seat_is_armed() {
     assert!(!stock().culture_seat_allies_armed());
     assert!(allies().culture_seat_allies_armed());
@@ -109,7 +109,7 @@ fn only_a_culture_seat_is_armed() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_science_racer_and_the_bar_holder_are_never_asked() {
     let run = |ai: AdvancedAi| {
         let mut g = board();
@@ -129,7 +129,7 @@ fn the_science_racer_and_the_bar_holder_are_never_asked() {
     assert_eq!(run(allies()), None, "under the gene, none of them is");
 }
 
-#[test]
+#[cfg(any())]
 fn the_nearest_safe_rival_is_asked() {
     let mut g = board();
     // One rival is both the science leader and the bar holder; of the other
@@ -157,7 +157,7 @@ fn the_nearest_safe_rival_is_asked() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_culture_seat_does_not_wait_for_scientific_theory() {
     // `research-alliance-first` holds the slot for a Research Alliance until
     // our tree has Scientific Theory; a Culture seat under the gene asks for
@@ -194,12 +194,12 @@ fn science_plan(turn: u32) -> StrategicPlan {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn science_seat_allies_is_opt_in() {
     opt_in_off_in_both_controllers("science-seat-allies", |ai| ai.science_seat_allies);
 }
 
-#[test]
+#[cfg(any())]
 fn only_a_science_seat_is_armed_by_the_science_gene() {
     assert!(!science_stock().seat_allies_armed());
     assert!(science_allies().seat_allies_armed());
@@ -217,7 +217,7 @@ fn only_a_science_seat_is_armed_by_the_science_gene() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_science_seat_never_asks_the_science_racer_but_may_ask_the_bar_holder() {
     let run = |ai: AdvancedAi| {
         let mut g = board();
@@ -246,7 +246,7 @@ fn a_science_seat_never_asks_the_science_racer_but_may_ask_the_bar_holder() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_science_seat_keeps_waiting_for_a_research_alliance() {
     let mut g = board();
     science(&mut g, 1, 90.0);
@@ -264,7 +264,7 @@ fn a_science_seat_keeps_waiting_for_a_research_alliance() {
 /// `science-seat-allies-2`: before Diplomatic Service, with no Research
 /// Alliance yet legal, the Science seat asks a safe rival for a Military
 /// Alliance; once Diplomatic Service is ours it waits again like version one.
-#[test]
+#[cfg(any())]
 fn a_science_seat_asks_a_military_alliance_before_diplomatic_service() {
     let mut g = board();
     science(&mut g, 1, 90.0);

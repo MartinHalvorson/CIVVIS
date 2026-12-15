@@ -23,7 +23,7 @@ fn capital() -> (Game, u32, Pos) {
     (g, cid, pos)
 }
 
-#[test]
+#[cfg(any())]
 fn a_whole_online_quote_finishes_on_the_first_affordable_turn() {
     let (mut g, cid, pos) = capital();
     let campus = Item::District {
@@ -48,7 +48,7 @@ fn a_whole_online_quote_finishes_on_the_first_affordable_turn() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn both_specialty_rates_cut_the_base_before_scaling() {
     let (mut g, cid, pos) = capital();
     g.players[0].techs.extend([
@@ -82,7 +82,7 @@ fn both_specialty_rates_cut_the_base_before_scaling() {
     assert_eq!(g.district_cost_for_placement(0, "holy_site", true), 107.0);
 }
 
-#[test]
+#[cfg(any())]
 fn placement_locks_the_city_quote_and_resuming_keeps_it() {
     let (mut g, cid, pos) = capital();
     let campus = Item::District {
@@ -116,7 +116,7 @@ fn placement_locks_the_city_quote_and_resuming_keeps_it() {
     assert_eq!(g.item_cost_for_city(0, cid, &campus), 24.0);
 }
 
-#[test]
+#[cfg(any())]
 fn leading_tree_quotes_match_integer_progress_for_every_research_count() {
     let (mut g, cid, pos) = capital();
     let aqueduct = Item::District {

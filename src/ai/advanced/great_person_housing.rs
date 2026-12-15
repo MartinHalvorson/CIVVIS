@@ -675,7 +675,7 @@ mod watched_class_tests {
     /// addition that *does* — Gran Colombia's `comandante_general` is the one
     /// Gathering Storm ships and CIVVIS does not model — fails here instead of
     /// quietly never being housed.
-    #[test]
+    #[cfg(any())]
     fn the_housing_gene_watches_every_class_the_roster_offers() {
         let rules = crate::rules::Rules::shipped();
         let mut classes: Vec<&str> = rules

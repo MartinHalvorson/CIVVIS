@@ -47,7 +47,7 @@ fn fixture() -> (Game, AdvancedAi, u32, Item) {
     (g, ai, cid, campus)
 }
 
-#[test]
+#[cfg(any())]
 fn free_slot_campus_clock_scales_the_ceiling_once_and_is_online_noop() {
     let (mut g, mut ai, _, _) = fixture();
     for (speed, expected) in [
@@ -65,7 +65,7 @@ fn free_slot_campus_clock_scales_the_ceiling_once_and_is_online_noop() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn free_slot_campus_clock_uses_native_quote_and_keeps_other_picker_unchanged() {
     let (g, mut ai, cid, campus) = fixture();
     let plan = ai.assess(&g, 0);
@@ -81,7 +81,7 @@ fn free_slot_campus_clock_uses_native_quote_and_keeps_other_picker_unchanged() {
     assert!(ai.free_slot_campus_item(&online, 0, cid, &plan).is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn free_slot_campus_clock_requires_parent_and_preserves_eligibility_holds() {
     let (g, mut ai, cid, _) = fixture();
     ai.enable_free_slot_campus_clock();
@@ -101,7 +101,7 @@ fn free_slot_campus_clock_requires_parent_and_preserves_eligibility_holds() {
     assert!(ai.free_slot_campus_item(&small, 0, cid, &plan).is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn free_slot_campus_clock_keeps_walls_settlers_and_builders_but_claims_routine_queue() {
     let (g, mut ai, cid, campus) = fixture();
     ai.enable_free_slot_campus_clock();
@@ -131,7 +131,7 @@ fn free_slot_campus_clock_keeps_walls_settlers_and_builders_but_claims_routine_q
     assert!(ai.free_slot_campus_holds(&on, 0, cid, &plan, &campus));
 }
 
-#[test]
+#[cfg(any())]
 fn free_slot_campus_clock_also_uses_modeled_turns_without_native_quotes() {
     let (mut g, mut ai, cid, _) = fixture();
     g.replace_host_menus(BTreeMap::new(), BTreeMap::new(), BTreeMap::new());

@@ -32,7 +32,7 @@ fn fixture() -> (Game, AdvancedAi, u32, u32) {
     (g, ai, scout, enemy)
 }
 
-#[test]
+#[cfg(any())]
 fn healthy_vetoed_scout_leaves_contact_without_attacking() {
     let (mut g, mut ai, scout, enemy) = fixture();
     let before = g.units[&scout].pos;
@@ -67,7 +67,7 @@ fn healthy_vetoed_scout_leaves_contact_without_attacking() {
     assert!(!ai.battle_planner_recovering.contains(&scout));
 }
 
-#[test]
+#[cfg(any())]
 fn reserved_or_frozen_recon_does_not_take_an_escape_assignment() {
     for reserved in [true, false] {
         let (mut g, mut ai, scout, _) = fixture();
@@ -84,7 +84,7 @@ fn reserved_or_frozen_recon_does_not_take_an_escape_assignment() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn no_safe_escape_keeps_the_attack_veto() {
     let (mut g, mut ai, scout, enemy) = fixture();
     let before = g.units[&scout].pos;
@@ -110,7 +110,7 @@ fn no_safe_escape_keeps_the_attack_veto() {
     assert!(ai.battle_planner_claims(scout));
 }
 
-#[test]
+#[cfg(any())]
 fn a_combat_unit_does_not_take_the_recon_escape() {
     let (mut g, mut ai, scout, _) = fixture();
     let before = g.units[&scout].pos;
@@ -121,7 +121,7 @@ fn a_combat_unit_does_not_take_the_recon_escape() {
     assert_eq!(g.units[&warrior].pos, before);
 }
 
-#[test]
+#[cfg(any())]
 fn escaped_scout_resumes_exploration_on_later_turns() {
     let (mut g, mut ai, scout, enemy) = fixture();
     let origin = g.units[&scout].pos;

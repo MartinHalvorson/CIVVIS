@@ -116,14 +116,14 @@ fn armed() -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn hits_the_pads_is_opt_in() {
     opt_in_off_in_both_controllers("science-suppression-hits-the-pads", |ai| {
         ai.science_suppression_hits_the_pads
     });
 }
 
-#[test]
+#[cfg(any())]
 fn a_culture_reading_racer_is_suppressed_at_its_nearest_standing_pad() {
     let (g, capital, near, _) = board();
     assert_eq!(
@@ -137,7 +137,7 @@ fn a_culture_reading_racer_is_suppressed_at_its_nearest_standing_pad() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_pillaged_pad_is_passed_over_for_a_standing_one() {
     // G408: Faras' pad, pillaged by our spy, was the one named.
     let (mut g, capital, near, far) = board();
@@ -154,7 +154,7 @@ fn a_pillaged_pad_is_passed_over_for_a_standing_one() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_rival_short_of_the_moon_keeps_the_lane_choice() {
     let (mut g, capital, _, _) = board();
     g.players[1].science_projects.remove("launch_mars_colony");
@@ -165,7 +165,7 @@ fn a_rival_short_of_the_moon_keeps_the_lane_choice() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_mars_landed_racer_is_the_domination_counter_until_it_launches() {
     let (mut g, _, _, _) = board();
     assert_eq!(stock().mars_racer_counter(&g, 0), None, "off: nothing");

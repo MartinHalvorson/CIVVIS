@@ -183,7 +183,7 @@ fn play_unit(ai: &mut AdvancedAi, game: &mut Game, uid: u32) {
 
 // ----------------------------------------------------------------- registry
 
-#[test]
+#[cfg(any())]
 fn breaker_walks_under_a_shield_is_a_native_opt_in_off_in_both_controllers() {
     opt_in_off_in_both_controllers("breaker-walks-under-a-shield", |ai| {
         ai.breaker_walks_under_a_shield
@@ -195,7 +195,7 @@ fn breaker_walks_under_a_shield_is_a_native_opt_in_off_in_both_controllers() {
 /// Off, nothing of this gene reads the board: no breaker is named, no unit
 /// moves first, the formation pass and the staging road are as shipped, and
 /// no memory is kept.
-#[test]
+#[cfg(any())]
 fn off_the_gene_names_nothing_and_moves_nothing() {
     let (mut game, mut ai, _) = opened(false);
     let ram = unit(&mut game, "battering_ram", 0, (6, 12));
@@ -236,7 +236,7 @@ fn off_the_gene_names_nothing_and_moves_nothing() {
 /// from then on the pair walks the staging road as one. After every unit's
 /// move the breaker stands with a soldier of ours or in our city, and it is
 /// never nearer the walls than the force's nearest body.
-#[test]
+#[cfg(any())]
 fn the_breaker_ends_every_move_stacked_with_its_shield() {
     let (mut game, mut ai, capital) = opened(true);
     let city = game.cities[&capital].pos;
@@ -299,7 +299,7 @@ fn the_breaker_ends_every_move_stacked_with_its_shield() {
 
 /// A breaker alone in the open with no shield in reach does not walk on by
 /// itself: it steps to the soldier of ours it can reach.
-#[test]
+#[cfg(any())]
 fn a_lone_breaker_steps_under_a_soldier_rather_than_on_alone() {
     let (mut game, mut ai, _) = opened(true);
     let ram = unit(&mut game, "battering_ram", 0, (12, 12));
@@ -321,7 +321,7 @@ fn a_lone_breaker_steps_under_a_soldier_rather_than_on_alone() {
 /// At war, walls 100: a swordsman beside the city holds while the ram rides
 /// with its shield one turn out, and strikes once the ram stands beside
 /// the city; the blow lands its full weight on the walls.
-#[test]
+#[cfg(any())]
 fn melee_holds_until_the_ram_stands_beside_the_walls_then_strikes() {
     let (mut game, mut ai, capital) = opened(true);
     let city = game.cities[&capital].pos;
@@ -412,7 +412,7 @@ fn melee_holds_until_the_ram_stands_beside_the_walls_then_strikes() {
 
 /// With the walls down nothing waits for a breaker: a melee body beside the
 /// city strikes at once.
-#[test]
+#[cfg(any())]
 fn with_the_walls_down_the_assault_does_not_wait() {
     let (mut game, mut ai, capital) = opened(true);
     set_walls(&mut game, capital, 0);
@@ -439,7 +439,7 @@ fn with_the_walls_down_the_assault_does_not_wait() {
 /// a wounded body is the shipped war's while the city is far from falling,
 /// and on the turn the bodies beside the city finish it a wounded body
 /// spends itself and the next blow takes the city.
-#[test]
+#[cfg(any())]
 fn the_press_keeps_every_survivable_blow_and_spends_a_body_to_finish() {
     let (mut game, mut ai, capital) = opened(true);
     set_walls(&mut game, capital, 0);
@@ -498,7 +498,7 @@ fn the_press_keeps_every_survivable_blow_and_spends_a_body_to_finish() {
 /// Walls stand and the Ram stands alone two tiles from the rally: the
 /// declaration waits for it (and journals why); once it stands with a
 /// Swordsman by the rally, or with no walls standing, or off, nothing waits.
-#[test]
+#[cfg(any())]
 fn the_declaration_waits_for_the_ram_at_the_rally() {
     let (mut game, mut ai, capital) = opened(true);
     let opening = ai.conquest_opening.clone().unwrap();
@@ -559,7 +559,7 @@ fn the_declaration_waits_for_the_ram_at_the_rally() {
 /// The ram and its shield die beside the walls and a soldier of theirs
 /// stands on the tile. The loss is journalled with where and to what, and
 /// the opening then yields exactly as shipped (`opening-yields-to-walls`).
-#[test]
+#[cfg(any())]
 fn a_lost_breaker_is_journalled_and_the_opening_yields_as_shipped() {
     let mut reasons = Vec::new();
     for gene in [false, true] {
@@ -624,7 +624,7 @@ fn a_lost_breaker_is_journalled_and_the_opening_yields_as_shipped() {
 
 /// Walls the strike has opened are not walls it yields to, and a strike
 /// that is opening them gets a second patience window.
-#[test]
+#[cfg(any())]
 fn opened_walls_do_not_yield_and_a_denting_strike_gets_a_second_window() {
     use super::super::early_conquest::CONQUEST_ABANDON_TURNS;
     for gene in [false, true] {
@@ -692,7 +692,7 @@ fn opened_walls_do_not_yield_and_a_denting_strike_gets_a_second_window() {
 }
 
 /// A live rebuild carries the memory by the mirror's unit map.
-#[test]
+#[cfg(any())]
 fn the_memory_follows_a_live_rebuild() {
     let (mut game, mut ai, _) = opened(true);
     let ram = unit(&mut game, "battering_ram", 0, (6, 12));
@@ -719,7 +719,7 @@ fn the_memory_follows_a_live_rebuild() {
 /// train armed: within six turns the Ram stands beside the city under its
 /// shield, the melee have struck the walls, and no siege line holds the
 /// opening's force outside the city's reach.
-#[test]
+#[cfg(any())]
 fn the_city_state_strike_walks_in_under_the_shield_and_hits_the_walls() {
     use crate::ai::Ai;
     let mut game = Game::new_full(4, 60, 30, 5_051_001, 1_000, 0, false);

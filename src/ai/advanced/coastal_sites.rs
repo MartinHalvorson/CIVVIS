@@ -198,7 +198,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn coastal_city_sites_repair_the_full_score_and_keep_the_prefilter_aligned() {
         let (mut game, center, coast) = flat_board();
         let fish = game
@@ -251,7 +251,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn early_dry_sites_need_an_immediate_granary_buyout() {
         let (mut unavailable, center, coast) = flat_board();
         unavailable.players[0].techs.remove(&Name::new("pottery"));

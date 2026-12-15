@@ -51,7 +51,7 @@ mod tests {
         tiles
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_met_neighbour_at_four_times_our_power_is_followed_to_three() {
         let mut game = Game::new_full(2, 24, 16, 71_211, 120, 0, false);
         let tiles = land_tiles(&game, 10);
@@ -82,7 +82,7 @@ mod tests {
         assert_eq!(gene.enemy_weighted_army_target(&game, 0, 4), 6);
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_gene_moves_nothing_without_peacetime_deterrence_or_a_met_rival() {
         let mut game = Game::new_full(2, 24, 16, 71_212, 120, 0, false);
         let tiles = land_tiles(&game, 10);

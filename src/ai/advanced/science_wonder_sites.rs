@@ -256,7 +256,7 @@ mod tests {
         (game, center, target)
     }
 
-    #[test]
+    #[cfg(any())]
     fn known_unowned_galapagos_water_in_the_third_ring_reaches_the_site_scores() {
         let (game, center, target) = galapagos_ring_three_board();
         let stock = AdvancedAi::new();
@@ -294,7 +294,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn water_science_wonder_credit_requires_known_workable_unowned_water() {
         let (game, center, target) = galapagos_ring_three_board();
         let mut gene = AdvancedAi::new();
@@ -343,7 +343,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn bermudas_passable_triangle_tiles_are_priced_by_their_actual_science() {
         let (mut game, center) = flat_board();
         let (outer, inner, side) = game

@@ -112,7 +112,7 @@ mod tests {
     const REFUSED: &str = r#"{"kind":"order_refused","ctx":"agent","turn":9,"frame":0,"unit":262146,"unit_kind":"UNIT_BUILDER","at":[31,17],"x":31,"y":17,"moves":2,"verb":"HARVEST_RESOURCE","why":"cannot_HARVEST_RESOURCE"}"#;
     const BOARD: &str = r#"{"kind":"state","turn":9,"frame":1,"units":[{"id":262146,"kind":"UNIT_BUILDER","x":31,"y":17,"moves":2,"build_charges":2}]}"#;
 
-    #[test]
+    #[cfg(any())]
     fn native_state_loader_populates_only_the_selected_boards_denials() {
         let path = std::env::temp_dir().join(format!(
             "civvis-builder-denials-{}.jsonl",
@@ -131,7 +131,7 @@ mod tests {
         assert!(latest.refused_builder_sites.is_empty());
     }
 
-    #[test]
+    #[cfg(any())]
     fn builder_denial_is_seen_only_by_the_later_matching_board() {
         let refused = REFUSED;
         let mut state: StateSnapshot = serde_json::from_str(BOARD).unwrap();

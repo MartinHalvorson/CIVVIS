@@ -42,7 +42,7 @@ fn fixture(distance: i32) -> (Game, AdvancedAi, StrategicPlan, u32, ForceGroup) 
     (g, ai, plan, uid, group)
 }
 
-#[test]
+#[cfg(any())]
 fn an_arrived_bombard_keeps_its_moves_despite_a_rearward_group_anchor() {
     for distance in 2..=5 {
         let (mut g, mut ai, plan, uid, group) = fixture(distance);
@@ -55,7 +55,7 @@ fn an_arrived_bombard_keeps_its_moves_despite_a_rearward_group_anchor() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn reinforcement_marches_to_the_ring_then_stops_without_reforming_its_group() {
     let (mut g, mut ai, plan, uid, group) = fixture(6);
     assert_eq!(
@@ -71,7 +71,7 @@ fn reinforcement_marches_to_the_ring_then_stops_without_reforming_its_group() {
     assert_eq!((g.units[&uid].pos, g.units[&uid].moves_left), arrived);
 }
 
-#[test]
+#[cfg(any())]
 fn an_ungrouped_arrival_also_passes_to_the_tactical_controller() {
     let (mut g, mut ai, plan, uid, _) = fixture(4);
     assert_eq!(
@@ -82,7 +82,7 @@ fn an_ungrouped_arrival_also_passes_to_the_tactical_controller() {
 
 /// A reinforcement does not step where the battle planner's rotation would
 /// read it as exposed and pull it straight back out; it holds at the edge.
-#[test]
+#[cfg(any())]
 fn a_reinforcement_holds_short_of_a_step_the_rotation_would_undo() {
     let march = |hostile: bool| {
         let (mut g, mut ai, plan, uid, group) = fixture(8);

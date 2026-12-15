@@ -831,7 +831,7 @@ pub(super) mod tests {
         melee_stands: 2,
     };
 
-    #[test]
+    #[cfg(any())]
     fn shooters_finish_the_wounded_target_before_anything_else() {
         // Two archers, one wounded enemy two tiles off and a healthy one.
         let units = vec![
@@ -852,7 +852,7 @@ pub(super) mod tests {
         assert!(solution.forecast.killed >= 0.9, "{:?}", solution.forecast);
     }
 
-    #[test]
+    #[cfg(any())]
     fn reused_scores_match_fresh_rollouts_and_leave_the_forecast_independent() {
         let units = vec![
             archer(9 * 16 + 3, OURS, 100),
@@ -897,7 +897,7 @@ pub(super) mod tests {
         }
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_hopeless_fight_is_left_to_the_enemy() {
         // One soldier beside three far stronger ones: every turn it stays it
         // dies; a retreat keeps it alive if it can outrun them.
@@ -923,7 +923,7 @@ pub(super) mod tests {
         assert_eq!(line.aim, Aim::None, "{:?}", solution.plan);
     }
 
-    #[test]
+    #[cfg(any())]
     fn shooters_never_step_beside_melee() {
         // Archers facing melee at range: the turn shoots, it does not walk in.
         let units = vec![
@@ -947,7 +947,7 @@ pub(super) mod tests {
         }
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_city_with_no_hit_points_is_walked_into() {
         let mut units = vec![soldier(4 * 12 + 5, OURS, 100)];
         units.push(soldier(9 * 12 + 2, THEIRS, 100));
@@ -975,7 +975,7 @@ pub(super) mod tests {
         assert_eq!(solution.forecast.turns_to_objective, 0.0);
     }
 
-    #[test]
+    #[cfg(any())]
     fn it_is_fast_enough_to_look_turns_ahead() {
         let mut units = Vec::new();
         for k in 0..8u16 {

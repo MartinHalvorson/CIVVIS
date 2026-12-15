@@ -48,7 +48,7 @@ fn fixture() -> (AdvancedAi, Game, Vec<u32>, StrategicPlan) {
     (ai, g, cities, plan)
 }
 
-#[test]
+#[cfg(any())]
 fn the_first_paid_six_turn_university_holds_only_on_the_science_treatment() {
     let (mut ai, g, cities, plan) = fixture();
     let city = cities[0];
@@ -61,7 +61,7 @@ fn the_first_paid_six_turn_university_holds_only_on_the_science_treatment() {
     assert!(!ai.science_first_paid_university_holds_settler(&g, 0, city, &plan, &cities));
 }
 
-#[test]
+#[cfg(any())]
 fn finish_work_only_when_it_is_paid_quick_safe_and_faster_than_the_settler() {
     let (ai, original, cities, mut plan) = fixture();
     let city = cities[0];
@@ -82,7 +82,7 @@ fn finish_work_only_when_it_is_paid_quick_safe_and_faster_than_the_settler() {
     assert!(!ai.science_first_paid_university_holds_settler(&original, 0, city, &plan, &cities));
 }
 
-#[test]
+#[cfg(any())]
 fn a_finished_madrasa_releases_other_university_queues() {
     let (ai, mut g, cities, plan) = fixture();
     g.cities

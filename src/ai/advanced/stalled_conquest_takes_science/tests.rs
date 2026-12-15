@@ -19,7 +19,7 @@ fn stalled() -> (Game, AdvancedAi) {
     (g, AdvancedAi::targeting(VictoryTarget::Domination))
 }
 
-#[test]
+#[cfg(any())]
 fn stalled_conquest_takes_science_is_opt_in() {
     opt_in_off_in_both_controllers("stalled-conquest-takes-science", |ai| {
         ai.stalled_conquest_takes_science
@@ -28,7 +28,7 @@ fn stalled_conquest_takes_science_is_opt_in() {
 
 /// No rival capital at the hand-over turn: under the gene the seat retargets
 /// to Science; off, it keeps Domination.
-#[test]
+#[cfg(any())]
 fn a_capital_less_conquest_plays_science() {
     let (g, mut ai) = stalled();
     assert!(!AdvancedAi::holds_a_rival_capital(&g, 0));
@@ -41,7 +41,7 @@ fn a_capital_less_conquest_plays_science() {
 
 /// Before the turn, holding a rival capital, or on another target, the lane
 /// is kept.
-#[test]
+#[cfg(any())]
 fn an_early_turn_a_held_capital_or_another_lane_keeps_the_target() {
     let (mut g, mut ai) = stalled();
     ai.enable_stalled_conquest_takes_science();

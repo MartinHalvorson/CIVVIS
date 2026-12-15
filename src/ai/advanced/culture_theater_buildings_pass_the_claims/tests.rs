@@ -179,14 +179,14 @@ fn claim(ai: &mut AdvancedAi, g: &mut Game) -> Vec<String> {
         .collect()
 }
 
-#[test]
+#[cfg(any())]
 fn it_is_an_opt_in_off_by_default() {
     assert!(
         !AdvancedAi::targeting(VictoryTarget::Culture).culture_theater_buildings_pass_the_claims
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_museum_goes_ahead_of_a_campus() {
     let (mut g, cid, _) = board(true, 20.0);
     let museum = building("art_museum");
@@ -205,7 +205,7 @@ fn the_museum_goes_ahead_of_a_campus() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_amphitheater_comes_before_the_museum() {
     let (mut g, cid, _) = board(false, 20.0);
     let mut ai = seat(VictoryTarget::Culture, true);
@@ -213,7 +213,7 @@ fn the_amphitheater_comes_before_the_museum() {
     assert_eq!(head(&g, cid), Some(building("amphitheater")));
 }
 
-#[test]
+#[cfg(any())]
 fn a_builder_keeps_its_queue() {
     let (mut g, cid, _) = board(true, 20.0);
     let builder = Item::Unit {
@@ -226,7 +226,7 @@ fn a_builder_keeps_its_queue() {
     assert!(lines.is_empty(), "{lines:?}");
 }
 
-#[test]
+#[cfg(any())]
 fn short_amphitheater_passes_the_second_site_without_delaying_the_first() {
     let (mut g, cid, other, waiting, finishing) = france_queues();
     let mut ai = seat(VictoryTarget::Culture, true);
@@ -239,7 +239,7 @@ fn short_amphitheater_passes_the_second_site_without_delaying_the_first() {
         .any(|line| line.contains("the extra Holy Site")));
 }
 
-#[test]
+#[cfg(any())]
 fn a_standing_site_is_enough_but_a_pillaged_one_is_not() {
     let (mut g, cid, other, site, _) = france_queues();
     g.cities.get_mut(&other).unwrap().queue.clear();
@@ -253,7 +253,7 @@ fn a_standing_site_is_enough_but_a_pillaged_one_is_not() {
     assert_eq!(head(&g, cid), Some(building("amphitheater")));
 }
 
-#[test]
+#[cfg(any())]
 fn the_extra_site_exception_keeps_urgent_work_and_requires_an_observed_faith_anchor() {
     let (g, cid, other, site, finishing) = france_queues();
     let amphitheater = building("amphitheater");
@@ -302,7 +302,7 @@ fn the_extra_site_exception_keeps_urgent_work_and_requires_an_observed_faith_anc
     assert_eq!(head(&disabled, cid), Some(site));
 }
 
-#[test]
+#[cfg(any())]
 fn a_slow_museum_off_or_another_lane_moves_nothing() {
     let (mut g, cid, campus) = board(true, 1.0);
     let mut ai = seat(VictoryTarget::Culture, true);

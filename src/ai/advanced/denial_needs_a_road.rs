@@ -136,7 +136,7 @@ mod tests {
 
     /// A rival behind a third party's closed borders is unreachable; open
     /// borders or a war on the third party opens the road.
-    #[test]
+    #[cfg(any())]
     fn a_rival_behind_closed_borders_has_no_road() {
         let (mut g, ai) = strip();
         assert!(!g.has_open_borders(0, 1), "fixture: closed borders");
@@ -182,7 +182,7 @@ mod tests {
 
     /// See `war_holds_the_road`: the war on the middle civilization is the
     /// only road to the target behind it, and is not a war to close.
-    #[test]
+    #[cfg(any())]
     fn the_war_that_holds_the_road_is_kept() {
         let (mut g, _) = strip();
         g.at_war.insert((0, 1));

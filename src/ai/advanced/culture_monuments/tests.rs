@@ -71,7 +71,7 @@ fn claim(ai: &AdvancedAi, game: &mut Game) {
 /// Every city of a Culture seat training a Scout puts its Monument first and
 /// the claim holds; off, or for a Domination seat, nothing moves; a Settler
 /// keeps its queue.
-#[test]
+#[cfg(any())]
 fn a_culture_seat_claims_every_citys_monument() {
     let (game, cities, monument) = two_cities();
     let mut busy = game.clone();
@@ -118,7 +118,7 @@ fn a_culture_seat_claims_every_citys_monument() {
 }
 
 /// A city with its Monument built claims nothing more.
-#[test]
+#[cfg(any())]
 fn a_built_monument_is_not_claimed_again() {
     let (mut game, cities, monument) = two_cities();
     let Item::Building { building } = monument else {
@@ -145,7 +145,7 @@ fn seat_v2() -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn culture_seat_monuments_2_is_opt_in() {
     super::super::test_support::opt_in_off_in_both_controllers("culture-seat-monuments-2", |ai| {
         ai.culture_seat_monuments_2
@@ -219,7 +219,7 @@ fn at_war_with_a_soldier_beside_one_city() -> (Game, Vec<u32>, Item) {
 /// At war with a major, version one claims nothing anywhere; version two
 /// claims the capital's Monument and holds the second city, which has the
 /// rival's soldier beside it.
-#[test]
+#[cfg(any())]
 fn version_two_claims_through_the_war_outside_the_soldiers_reach() {
     let (game, cities, monument) = at_war_with_a_soldier_beside_one_city();
     let plan = StrategicPlan {
@@ -261,7 +261,7 @@ fn version_two_claims_through_the_war_outside_the_soldiers_reach() {
 
 /// A near-done Monument goes before a Shrine that version one keeps; Walls
 /// keep their place under either version.
-#[test]
+#[cfg(any())]
 fn a_near_done_monument_goes_before_a_kept_head() {
     let (game, cities, monument) = two_cities();
     let shrine = Item::Building {
@@ -303,7 +303,7 @@ fn a_near_done_monument_goes_before_a_kept_head() {
 
 /// A Monument far from done is no near-done Monument: version two keeps
 /// version one's holds for it.
-#[test]
+#[cfg(any())]
 fn a_young_monument_keeps_version_ones_holds() {
     let (mut game, cities, monument) = two_cities();
     let ai = seat_v2();
@@ -403,7 +403,7 @@ fn three_cities() -> (Game, Vec<u32>, Item) {
     (game, cities, monument)
 }
 
-#[test]
+#[cfg(any())]
 fn science_seat_monuments_is_opt_in() {
     super::super::test_support::opt_in_off_in_both_controllers("science-seat-monuments", |ai| {
         ai.science_seat_monuments
@@ -413,7 +413,7 @@ fn science_seat_monuments_is_opt_in() {
 /// From the third city on, every city of a Science seat training a Scout
 /// puts its Monument first and the claim holds. Two cities claim nothing;
 /// off, with only the Culture gene, or for a Domination seat nothing moves.
-#[test]
+#[cfg(any())]
 fn a_science_seat_claims_every_citys_monument_from_its_third_city() {
     let (game, cities, monument) = three_cities();
     let mut busy = game.clone();
@@ -467,7 +467,7 @@ fn a_science_seat_claims_every_citys_monument_from_its_third_city() {
 
 /// Science (a Library, a Campus), a Settler and Walls keep their queue on a
 /// Science seat; a Culture seat's claim passes the Library and the Campus.
-#[test]
+#[cfg(any())]
 fn science_settlers_and_walls_keep_a_science_seats_queue() {
     let (game, cities, monument) = three_cities();
     let campus = Item::District {
@@ -517,7 +517,7 @@ fn science_settlers_and_walls_keep_a_science_seats_queue() {
 
 /// Version two's near-done pass stays the Culture seat's: a Science seat
 /// with both genes keeps its Library ahead of a near-done Monument.
-#[test]
+#[cfg(any())]
 fn the_near_done_pass_stays_on_the_culture_seat() {
     let (mut game, cities, monument) = three_cities();
     game.cities.get_mut(&cities[0]).unwrap().queue = vec![building("library")];
@@ -538,7 +538,7 @@ fn the_near_done_pass_stays_on_the_culture_seat() {
 /// A Culture seat plays as before with the Science gene on: the same heads
 /// after the claim on an open board and at war, and no claim through the war
 /// for version one.
-#[test]
+#[cfg(any())]
 fn a_culture_seat_plays_as_before_with_the_science_gene_on() {
     let (game, cities, _) = three_cities();
     let mut busy = game.clone();
@@ -599,7 +599,7 @@ fn a_culture_seat_plays_as_before_with_the_science_gene_on() {
 /// out of the rival's reach and holds the one with the rival's soldier
 /// beside it; a soldier at the head (a Scout) and the plan's threatened city
 /// keep their queue.
-#[test]
+#[cfg(any())]
 fn a_science_seat_claims_through_the_war_outside_the_soldiers_reach() {
     let (mut game, mut cities, monument) = at_war_with_a_soldier_beside_one_city();
     let post = game

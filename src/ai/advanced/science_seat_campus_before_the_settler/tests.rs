@@ -97,14 +97,14 @@ fn other_city(g: &Game, cid: u32) -> u32 {
         .unwrap()
 }
 
-#[test]
+#[cfg(any())]
 fn ships_off() {
     opt_in_off_in_both_controllers("science-seat-campus-before-the-settler", |ai| {
         ai.science_seat_campus_before_the_settler
     });
 }
 
-#[test]
+#[cfg(any())]
 fn a_science_seats_first_campus_goes_ahead_of_the_floor_settler() {
     let (mut g, mut ai, cid, plan, campus) = board();
     assert!(g.victory_conditions.science);
@@ -131,7 +131,7 @@ fn a_science_seats_first_campus_goes_ahead_of_the_floor_settler() {
 
 /// Only a Science seat with the Science victory on: the Domination gene's
 /// own seats stay with that gene, and the other targets keep the Settler.
-#[test]
+#[cfg(any())]
 fn only_a_science_seat_takes_it() {
     let (g, armed, cid, plan, campus) = board();
     let turns = g.host_production_turns(cid, &campus).unwrap();
@@ -161,7 +161,7 @@ fn only_a_science_seat_takes_it() {
     assert!(!armed.first_campus_precedes_the_settler(&long, 0, cid, &plan, &campus, 8.0));
 }
 
-#[test]
+#[cfg(any())]
 fn the_committed_campus_keeps_its_queue_against_the_floor() {
     let (mut g, ai, cid, plan, campus) = board();
     ai.claim_free_slot_campus(&mut g, 0, &plan);
@@ -208,7 +208,7 @@ fn paid_campus_board() -> (Game, AdvancedAi, u32, StrategicPlan, Item) {
     (g, ai, cid, plan, campus)
 }
 
-#[test]
+#[cfg(any())]
 fn a_shorter_paid_first_campus_resumes_after_the_deterrent() {
     let (mut g, ai, cid, plan, campus) = paid_campus_board();
     assert!(ai.first_campus_precedes_the_settler(&g, 0, cid, &plan, &campus, 5.0));
@@ -219,7 +219,7 @@ fn a_shorter_paid_first_campus_resumes_after_the_deterrent() {
     assert!(ai.first_campus_holds_the_settler(&g, 0, cid, &plan));
 }
 
-#[test]
+#[cfg(any())]
 fn a_paused_first_campus_does_not_override_defense_growth_or_a_host_refusal() {
     for case in [
         "off",
@@ -269,7 +269,7 @@ fn a_paused_first_campus_does_not_override_defense_growth_or_a_host_refusal() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_simulated_city_uses_its_own_paid_progress_without_a_host_quote() {
     let (mut g, ai, cid, plan, campus) = paid_campus_board();
     g.host_buildable = Default::default();

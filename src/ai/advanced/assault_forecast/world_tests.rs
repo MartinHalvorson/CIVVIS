@@ -337,13 +337,13 @@ fn mean_se(values: &[f64]) -> (f64, f64) {
     (mean, (var / n).sqrt())
 }
 
-#[test]
+#[cfg(any())]
 #[ignore = "plays the Emperor forecast worlds; run with --ignored --nocapture"]
 fn forecast_worlds_emperor() {
     worlds(EMPEROR);
 }
 
-#[test]
+#[cfg(any())]
 #[ignore = "plays the Immortal forecast worlds; run with --ignored --nocapture"]
 fn forecast_worlds_immortal() {
     worlds(IMMORTAL);

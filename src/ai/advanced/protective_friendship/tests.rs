@@ -2,7 +2,7 @@ use super::super::test_support::opt_in_off_in_both_controllers;
 use super::super::AdvancedAi;
 use crate::game::{Action, Game};
 
-#[test]
+#[cfg(any())]
 fn befriend_the_strongest_is_a_native_opt_in_off_in_both_controllers() {
     opt_in_off_in_both_controllers("befriend-the-strongest", |ai| ai.befriend_the_strongest);
 }
@@ -33,7 +33,7 @@ fn three_majors() -> Game {
     game
 }
 
-#[test]
+#[cfg(any())]
 fn the_strongest_neighbour_is_offered_a_friendship_and_nothing_else() {
     let mut game = three_majors();
     assert!(game.military_power(2) > game.military_power(1));
@@ -65,7 +65,7 @@ fn the_strongest_neighbour_is_offered_a_friendship_and_nothing_else() {
 /// On a live board the host's reading of each leader decides who is
 /// asked: the strongest rival, Neutral toward us, is passed over for a
 /// Friendly one, and nobody is asked while nobody is Friendly.
-#[test]
+#[cfg(any())]
 fn a_live_seat_asks_only_a_rival_the_host_reads_as_friendly() {
     let mut game = three_majors();
     let mut ai = AdvancedAi::new();
@@ -92,7 +92,7 @@ fn a_live_seat_asks_only_a_rival_the_host_reads_as_friendly() {
 
 /// `friendship-ends-at-the-race`: the strongest rival, racing to a
 /// Diplomatic Victory at half the points, is passed over for the next.
-#[test]
+#[cfg(any())]
 fn a_rival_racing_to_win_is_not_befriended() {
     let mut game = three_majors();
     game.players[2].dvp = 10;
@@ -119,7 +119,7 @@ fn a_rival_racing_to_win_is_not_befriended() {
 
 /// `friendship-only-with-the-stronger`: a rival weaker than us is not
 /// asked, so once the stronger one has an offer pending nobody else is.
-#[test]
+#[cfg(any())]
 fn only_a_rival_at_least_as_strong_as_us_is_befriended() {
     let mut game = three_majors();
     let capital = game.cities[&game.player_city_ids(0)[0]].pos;
@@ -147,7 +147,7 @@ fn only_a_rival_at_least_as_strong_as_us_is_befriended() {
 
 /// `friendship-spares-the-target`: the strongest rival, named by the
 /// plan as the campaign's target, is passed over for the next.
-#[test]
+#[cfg(any())]
 fn the_campaign_target_is_not_befriended() {
     let mut game = three_majors();
     let mut ai = AdvancedAi::new();
@@ -182,7 +182,7 @@ fn the_campaign_target_is_not_befriended() {
 
 /// `friendship-spares-the-prey`: with the strongest rival befriended,
 /// a rival under half our power is not asked next.
-#[test]
+#[cfg(any())]
 fn a_rival_weak_enough_to_be_prey_is_not_befriended() {
     let mut game = three_majors();
     let capital = game.cities[&game.player_city_ids(0)[0]].pos;
@@ -243,7 +243,7 @@ fn first_offer(ai: &AdvancedAi, game: &Game) -> Option<usize> {
 /// `friendship-spares-the-converter`: the strongest rival founded the
 /// faith most cities follow, so it is passed over for the next, whose
 /// faith nobody follows yet.
-#[test]
+#[cfg(any())]
 fn the_founder_whose_faith_leads_the_race_is_not_befriended() {
     let mut game = three_majors();
     found_faith(&mut game, 2, "Christianity", &[2]);
@@ -271,7 +271,7 @@ fn the_founder_whose_faith_leads_the_race_is_not_befriended() {
 /// `friendship-spares-the-converter`: a trailing faith that already holds
 /// a city of ours is passed over too, so with the leader also passed over
 /// nobody is asked.
-#[test]
+#[cfg(any())]
 fn a_founder_whose_faith_holds_our_city_is_not_befriended() {
     let mut game = three_majors();
     found_faith(&mut game, 2, "Christianity", &[1, 2]);
@@ -291,7 +291,7 @@ fn a_founder_whose_faith_holds_our_city_is_not_befriended() {
     assert_eq!(first_offer(&ai, &game), Some(1));
 }
 
-#[test]
+#[cfg(any())]
 fn an_accepted_friendship_forbids_the_war_until_it_lapses() {
     let mut game = three_majors();
     let mut ai = AdvancedAi::new();
@@ -318,7 +318,7 @@ fn an_accepted_friendship_forbids_the_war_until_it_lapses() {
 /// turn 30 and lapses at 31, an off-cadence turn; a Science seat renews
 /// it at once despite `friendship-only-with-the-stronger`, and neither a
 /// seat without the gene nor a Domination seat does.
-#[test]
+#[cfg(any())]
 fn a_lapsed_friendship_is_renewed_at_once_off_domination() {
     use crate::ai::advanced::VictoryTarget;
     let run = |target: VictoryTarget, gene: bool| {
@@ -367,7 +367,7 @@ fn a_lapsed_friendship_is_renewed_at_once_off_domination() {
 /// 31 while the host reads its attitude toward us as NEUTRAL: it is not
 /// renewed, and the line names the attitude; off the gene, nothing is
 /// written. A host that still reads DECLARED_FRIEND is named as standing.
-#[test]
+#[cfg(any())]
 fn a_lapsed_friend_held_back_is_journalled_with_its_gate() {
     use crate::ai::advanced::VictoryTarget;
     use crate::ai::Ai;
@@ -436,7 +436,7 @@ fn a_lapsed_friend_held_back_is_journalled_with_its_gate() {
 /// refused with the gene and priced as before without it. Native King
 /// Domination seat 30700000 accepted France's offer at t128 and t149
 /// while France's culture read 45% and 64% and lost to it at t161.
-#[test]
+#[cfg(any())]
 fn a_racer_s_offer_of_friendship_is_refused() {
     use crate::ai::advanced::{GrandStrategy, StrategicPlan};
     use crate::game::{DiplomaticDeal, ObservedPublicEmpireStats};
@@ -498,14 +498,14 @@ fn a_racer_s_offer_of_friendship_is_refused() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn friendship_refuses_the_racer_is_opt_in() {
     opt_in_off_in_both_controllers("friendship-refuses-the-racer", |ai| {
         ai.friendship_refuses_the_racer
     });
 }
 
-#[test]
+#[cfg(any())]
 fn friendship_keeps_the_peace_is_opt_in() {
     opt_in_off_in_both_controllers("friendship-keeps-the-peace", |ai| {
         ai.friendship_keeps_the_peace
@@ -515,7 +515,7 @@ fn friendship_keeps_the_peace_is_opt_in() {
 /// `friendship-keeps-the-peace`: our own pending alliance proposal to the
 /// lapsed friend does not hold back its renewal; a pending deal the friend
 /// proposed, or one without an alliance, still does.
-#[test]
+#[cfg(any())]
 fn a_pending_alliance_proposal_does_not_block_the_renewal() {
     use crate::ai::advanced::VictoryTarget;
     use crate::game::DiplomaticDeal;

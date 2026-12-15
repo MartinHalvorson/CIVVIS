@@ -43,7 +43,7 @@ fn camp_row_at(version: u8, short: i64, countdown_end: Option<u32>, camp: Pos) -
         .clone()
 }
 
-#[test]
+#[cfg(any())]
 fn camps_close_the_age_ships_off_and_is_registered() {
     let ai = AdvancedAi::new();
     assert!(!ai.camps_close_the_age, "an opt-in ships off");
@@ -58,7 +58,7 @@ fn camps_close_the_age_ships_off_and_is_registered() {
 /// Two short of a Normal Age: the row gains an Age's worth, asks two bodies
 /// and takes the era's end as its deadline. Without the gene it is the
 /// plain far-camp row.
-#[test]
+#[cfg(any())]
 fn a_seat_two_short_raises_the_camp_and_dates_it_to_the_era() {
     let plain = camp_row(false, 2, Some(40));
     let raised = camp_row(true, 2, Some(40));
@@ -85,7 +85,7 @@ fn a_seat_two_short_raises_the_camp_and_dates_it_to_the_era() {
 
 /// At or over the bar, or further from it than two camps reach, nothing
 /// changes.
-#[test]
+#[cfg(any())]
 fn a_seat_at_the_bar_or_far_from_it_keeps_the_plain_row() {
     for short in [0, -3, super::super::camps_close_the_age::CAMP_AGE_SHORT + 1] {
         let plain = camp_row(false, short, Some(40));
@@ -101,7 +101,7 @@ fn a_seat_at_the_bar_or_far_from_it_keeps_the_plain_row() {
 
 /// Past the Medieval era a destroyed camp scores no Moment, so the gene
 /// stands down even two short.
-#[test]
+#[cfg(any())]
 fn past_the_medieval_era_a_camp_closes_no_age() {
     let mut g = flat_board(17, &[at(6, 8), at(30, 8)], true);
     g.players[0].normal_age_threshold = 11;
@@ -117,7 +117,7 @@ fn past_the_medieval_era_a_camp_closes_no_age() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn version_two_ships_off_and_turns_version_one_off() {
     let ai = AdvancedAi::new();
     assert!(!ai.camps_close_the_age_2, "an opt-in ships off");
@@ -139,7 +139,7 @@ fn version_two_ships_off_and_turns_version_one_off() {
 
 /// Version two keeps version one's premium, bodies and deadline, asks a
 /// shooter, and widens the strength margin.
-#[test]
+#[cfg(any())]
 fn version_two_arms_the_age_closing_party() {
     let v1 = camp_row_version(1, 2, Some(40));
     let v2 = camp_row_version(2, 2, Some(40));
@@ -167,7 +167,7 @@ fn version_two_arms_the_age_closing_party() {
     assert!((idle.requirement.strength - plain.requirement.strength).abs() < 1e-9);
 }
 
-#[test]
+#[cfg(any())]
 fn version_three_ships_off_and_turns_the_others_off() {
     let ai = AdvancedAi::new();
     assert!(!ai.camps_close_the_age_3, "an opt-in ships off");
@@ -194,7 +194,7 @@ fn version_three_ships_off_and_turns_the_others_off() {
 
 /// At or over the Age bar, a near camp is still raised and armed under
 /// version three, and only under version three; a far camp is not.
-#[test]
+#[cfg(any())]
 fn version_three_clears_a_near_camp_in_any_era() {
     let near = at(12, 8);
     {

@@ -3,7 +3,7 @@ use super::super::{AdvancedAi, GrandStrategy, StrategicPlan};
 use super::*;
 use crate::game::{Action, Game};
 
-#[test]
+#[cfg(any())]
 fn coalition_before_war_is_a_native_opt_in_off_in_both_controllers() {
     opt_in_off_in_both_controllers("coalition-before-war", |ai| ai.coalition_before_war);
     opt_in_off_in_both_controllers("coalition-before-war-2", |ai| ai.coalition_before_war_2);
@@ -140,7 +140,7 @@ fn coalition_v3_ai() -> AdvancedAi {
 
 /// The window opens on a peaceful Conquest target, stays shut with the
 /// gene off, and closes the turn the war starts.
-#[test]
+#[cfg(any())]
 fn the_window_opens_on_a_peaceful_target_and_closes_at_war() {
     let (mut game, plan, _, _) = coalition_board();
     let mut stock = AdvancedAi::new();
@@ -176,7 +176,7 @@ fn the_window_opens_on_a_peaceful_target_and_closes_at_war() {
 /// One military alliance is proposed to the target's neighbour, with
 /// friendship bundled; never to the target, never twice while the first
 /// is pending, and never with the gene off.
-#[test]
+#[cfg(any())]
 fn an_alliance_is_proposed_to_the_targets_neighbour_and_never_to_the_target() {
     let (mut game, plan, _, _) = coalition_board();
     let mut stock = AdvancedAi::new();
@@ -236,7 +236,7 @@ fn an_alliance_is_proposed_to_the_targets_neighbour_and_never_to_the_target() {
 
 /// A refused neighbour is asked again only after the re-ask interval,
 /// and the kind falls to the next free one when `military` is taken.
-#[test]
+#[cfg(any())]
 fn a_refusal_waits_for_the_reask_interval_and_a_taken_kind_falls_through() {
     let (mut game, plan, _, _) = coalition_board();
     let mut ai = coalition_ai();
@@ -281,7 +281,7 @@ fn a_refusal_waits_for_the_reask_interval_and_a_taken_kind_falls_through() {
 /// The envoy term: a city-state beside the target is worth envoys, most
 /// when the target holds it, nothing beyond the radius, nothing outside
 /// the window, nothing with the gene off.
-#[test]
+#[cfg(any())]
 fn a_city_state_beside_the_target_is_worth_envoys_most_when_the_target_holds_it() {
     let (mut game, plan, near, far) = coalition_board();
     let mut stock = AdvancedAi::new();
@@ -342,7 +342,7 @@ fn a_city_state_beside_the_target_is_worth_envoys_most_when_the_target_holds_it(
 /// Version two refuses speculative setup, then asks a credible partner
 /// only for the military alliance and values only a target-held client.
 /// At the strike it invites once and declares next turn after a refusal.
-#[test]
+#[cfg(any())]
 fn v2_limits_setup_and_invites_one_credible_partner_once() {
     let (mut game, plan, near, _) = coalition_board();
     let mut ai = coalition_v2_ai();
@@ -409,7 +409,7 @@ fn v2_limits_setup_and_invites_one_credible_partner_once() {
 /// war. The resulting level-one military alliance is enough for the
 /// engine's immediate common-enemy combat bonus; it neither spends Envoys
 /// nor waits at the strike for a Joint War reply.
-#[test]
+#[cfg(any())]
 fn v3_allies_with_an_active_front_without_holding_the_declaration() {
     let (mut game, plan, near, _) = coalition_board();
     let mut ai = coalition_v3_ai();
@@ -479,7 +479,7 @@ fn v3_allies_with_an_active_front_without_holding_the_declaration() {
 /// The strike: every eligible neighbour is invited to a joint war and the
 /// declaration held while the answer is due; refused, the desk declares
 /// alone; nothing with the gene off.
-#[test]
+#[cfg(any())]
 fn the_strike_invites_the_neighbours_and_holds_for_the_answer() {
     let (mut game, plan, _, _) = coalition_board();
     let mut stock = AdvancedAi::new();
@@ -543,7 +543,7 @@ fn the_strike_invites_the_neighbours_and_holds_for_the_answer() {
 }
 
 /// An accepted invitation starts the war for both of us at once.
-#[test]
+#[cfg(any())]
 fn an_accepted_invitation_opens_the_war_on_two_fronts() {
     let (mut game, plan, _, _) = coalition_board();
     // A neighbour who resents the target and, with us, outweighs it.

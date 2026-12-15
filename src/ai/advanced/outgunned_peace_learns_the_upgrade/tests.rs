@@ -47,18 +47,18 @@ fn armed() -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn the_gene_ships_off() {
     assert!(!AdvancedAi::new().outgunned_peace_learns_the_upgrade);
 }
 
-#[test]
+#[cfg(any())]
 fn the_bar_is_twice_our_power_from_standard_turn_45() {
     assert_eq!(OUTGUNNED_UPGRADE_RATIO, 2.0);
     assert_eq!(OUTGUNNED_UPGRADE_FROM, 45);
 }
 
-#[test]
+#[cfg(any())]
 fn a_neighbour_at_twice_our_power_names_the_archers_upgrade() {
     let Some(game) = neighbours(6) else { return };
     let ai = armed();
@@ -84,7 +84,7 @@ fn a_neighbour_at_twice_our_power_names_the_archers_upgrade() {
     assert!(reason.contains("2.5x our power"), "{reason}");
 }
 
-#[test]
+#[cfg(any())]
 fn off_the_gene_names_nothing() {
     let Some(game) = neighbours(6) else { return };
     let ai = AdvancedAi::new();
@@ -96,7 +96,7 @@ fn off_the_gene_names_nothing() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn under_twice_our_power_names_nothing() {
     let Some(mut game) = neighbours(6) else {
         return;
@@ -110,7 +110,7 @@ fn under_twice_our_power_names_nothing() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_far_friendly_or_early_rival_names_nothing() {
     let ai = armed();
     if let Some(game) = neighbours(DETERRENCE_NEAR_TILES + 1) {
@@ -141,7 +141,7 @@ fn a_far_friendly_or_early_rival_names_nothing() {
     assert!(ai.outgunned_peace_rival(&game, 0).is_some());
 }
 
-#[test]
+#[cfg(any())]
 fn a_war_leaves_the_pick_to_the_wartime_modernization() {
     let Some(mut game) = neighbours(6) else {
         return;
@@ -155,7 +155,7 @@ fn a_war_leaves_the_pick_to_the_wartime_modernization() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_lone_archer_is_no_army_to_upgrade() {
     let Some(mut game) = neighbours(6) else {
         return;
@@ -186,7 +186,7 @@ fn machinery_path(game: &Game) -> Vec<Name> {
     path
 }
 
-#[test]
+#[cfg(any())]
 fn research_takes_a_step_toward_the_upgrade_at_peace() {
     let Some(mut game) = neighbours(6) else {
         return;

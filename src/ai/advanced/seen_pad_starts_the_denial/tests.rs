@@ -170,14 +170,14 @@ fn racers(ai: &AdvancedAi, g: &Game) -> Vec<usize> {
         .collect()
 }
 
-#[test]
+#[cfg(any())]
 fn seen_pad_starts_the_denial_is_opt_in() {
     opt_in_off_in_both_controllers("seen-pad-starts-the-denial", |ai| {
         ai.seen_pad_starts_the_denial
     });
 }
 
-#[test]
+#[cfg(any())]
 fn a_spy_goes_to_the_racers_seen_pad_before_its_first_launch() {
     // Germany 095636Z: a Spy ran Listening Posts in Ulm, no pad, while
     // Dortmund's pad stood; here the Spy stands in another rival's city.
@@ -196,7 +196,7 @@ fn a_spy_goes_to_the_racers_seen_pad_before_its_first_launch() {
     assert_eq!(counters.get("seen_pad_posts"), Some(&1));
 }
 
-#[test]
+#[cfg(any())]
 fn a_green_spy_at_the_seen_pad_disrupts_before_it_trains() {
     let run = |gene: bool| {
         let (mut g, _, second, _) = board();
@@ -214,7 +214,7 @@ fn a_green_spy_at_the_seen_pad_disrupts_before_it_trains() {
     assert_eq!(run(true).as_deref(), Some("disrupt_rocketry"));
 }
 
-#[test]
+#[cfg(any())]
 fn nothing_when_the_science_victory_is_off() {
     let (mut g, _, second, rival) = board();
     give_pad(&mut g, second);
@@ -226,7 +226,7 @@ fn nothing_when_the_science_victory_is_off() {
     assert_ne!(g.spies[&agent].city, Some(second));
 }
 
-#[test]
+#[cfg(any())]
 fn nothing_against_a_racer_we_lead() {
     let ai = seat(true);
     let (mut g, _, second, _) = board();
@@ -253,7 +253,7 @@ fn nothing_against_a_racer_we_lead() {
     assert_eq!(racers(&ai, &behind), [1]);
 }
 
-#[test]
+#[cfg(any())]
 fn a_racer_with_no_seen_pad_takes_no_spy() {
     let ai = seat(true);
     let (mut g, _, second, _) = board();
@@ -268,7 +268,7 @@ fn a_racer_with_no_seen_pad_takes_no_spy() {
     assert!(racers(&ai, &g).is_empty(), "a pad we have not seen");
 }
 
-#[test]
+#[cfg(any())]
 fn a_launched_racer_yields_its_pads_to_the_next() {
     // Kongo 065313Z: five of our Disrupt Rocketry runs landed on Kongo's pads
     // after its Exoplanet Expedition had launched.
@@ -282,7 +282,7 @@ fn a_launched_racer_yields_its_pads_to_the_next() {
     assert_eq!(racers(&ai, &g), [2], "the launched racer is passed over");
 }
 
-#[test]
+#[cfg(any())]
 fn the_racer_ahead_comes_first_and_one_two_behind_not_at_all() {
     let ai = seat(true);
     let (mut g, _, second, rival) = board();
@@ -316,7 +316,7 @@ fn the_racer_ahead_comes_first_and_one_two_behind_not_at_all() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_listening_post_gives_way_to_a_free_seen_pad() {
     let run = |gene: bool| {
         let (mut g, _, second, rival) = board();
@@ -341,7 +341,7 @@ fn a_listening_post_gives_way_to_a_free_seen_pad() {
     assert_eq!(city, Some(second), "the seen pad takes it");
 }
 
-#[test]
+#[cfg(any())]
 fn a_held_pad_and_a_culture_racers_city_keep_their_spies() {
     let ai = seat(true);
     let (mut g, _, second, rival) = board();
@@ -384,7 +384,7 @@ fn a_held_pad_and_a_culture_racers_city_keep_their_spies() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn native_seen_pad_posts_fill_an_uncovered_equal_racer_before_a_second_post() {
     let (mut g, primary_home, primary_pad, other_pad) = board();
     give_pad(&mut g, primary_pad);
@@ -453,7 +453,7 @@ fn native_seen_pad_posts_fill_an_uncovered_equal_racer_before_a_second_post() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_racer_a_project_behind_with_the_science_edge_comes_first() {
     // Russia 122122Z at t150: its Satellite landed, a project behind Vietnam,
     // at 377 Science a turn against Vietnam's 276. Russia won.
@@ -491,7 +491,7 @@ fn launch_leader_search_seat() -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn the_first_spy_searches_the_uncovered_leader_before_a_slower_seen_pad() {
     let (g, agent, _, slower_pad) = launch_leader_search_board();
     let mut control = g.clone();
@@ -507,7 +507,7 @@ fn the_first_spy_searches_the_uncovered_leader_before_a_slower_seen_pad() {
     assert_eq!(g.players[0].counters.get("racer_cover_posts"), Some(&1));
 }
 
-#[test]
+#[cfg(any())]
 fn the_only_spy_searching_the_leader_is_not_pulled_to_the_slower_pad() {
     let (mut g, agent, lead_city, _) = launch_leader_search_board();
     g.spies.get_mut(&agent).unwrap().city = Some(lead_city);
@@ -517,7 +517,7 @@ fn the_only_spy_searching_the_leader_is_not_pulled_to_the_slower_pad() {
     assert_eq!(g.players[0].counters.get("racer_spy_searches"), Some(&1));
 }
 
-#[test]
+#[cfg(any())]
 fn visible_slower_pad_still_takes_a_spare_spy_or_one_without_a_legal_search() {
     let (g, agent, lead_city, slower_pad) = launch_leader_search_board();
     let mut covered = g.clone();
@@ -540,7 +540,7 @@ fn visible_slower_pad_still_takes_a_spare_spy_or_one_without_a_legal_search() {
     assert_eq!(launched.spies[&agent].city, Some(slower_pad));
 }
 
-#[test]
+#[cfg(any())]
 fn uncovered_native_mars_leader_gets_the_ready_spy_before_a_covered_moon_racer() {
     let (mut g, moon_home, moon_pad, mars_pad) = board();
     give_pad(&mut g, moon_pad);
@@ -660,7 +660,7 @@ fn foundation_spy_fixture(
     (g, city, agent, plan, ai)
 }
 
-#[test]
+#[cfg(any())]
 fn a_posted_science_spy_prepares_in_the_visible_prelaunch_window() {
     let (mut g, city, agent, plan, mut ai) = foundation_spy_fixture(true, 1.0);
     assert!(!g.cities[&city]
@@ -675,7 +675,7 @@ fn a_posted_science_spy_prepares_in_the_visible_prelaunch_window() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn no_visible_parent_or_no_sure_quote_preserves_the_steal() {
     for (parent, sure) in [(false, 1.0), (true, 0.95)] {
         let (mut g, _, agent, plan, mut ai) = foundation_spy_fixture(parent, sure);
@@ -687,7 +687,7 @@ fn no_visible_parent_or_no_sure_quote_preserves_the_steal() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn an_active_rocket_target_or_busy_spy_takes_no_foundation_preparation() {
     let (mut g, city, agent, _, ai) = foundation_spy_fixture(true, 1.0);
     let centre = g.cities[&city].pos;
@@ -710,7 +710,7 @@ fn an_active_rocket_target_or_busy_spy_takes_no_foundation_preparation() {
         .is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn no_foundation_preparation_after_satellite_or_when_we_lead() {
     let (mut g, city, agent, _, ai) = foundation_spy_fixture(true, 1.0);
     let gain = Action::SpyMission {

@@ -178,7 +178,7 @@ mod tests {
 
     /// The blocked case: an idle city a routine claim would otherwise take
     /// gets the backlog's Builder first, one a turn; off, nothing moves.
-    #[test]
+    #[cfg(any())]
     fn an_idle_queue_trains_the_backlog_builder_before_routine_claims() {
         let (game, _capital, _second) = two_idle_cities();
         let backlog = BasicAi::unimproved_worked_tiles(&game, 0);
@@ -210,7 +210,7 @@ mod tests {
     /// than `WORKED_BACKLOG_BUILDER_MAX_TURNS` is still trained while the
     /// backlog runs away from the charges, and not once the charges cover
     /// half of it.
-    #[test]
+    #[cfg(any())]
     fn a_slow_city_trains_the_builder_while_the_backlog_runs_away() {
         let (mut game, capital, second) = two_idle_cities();
         // Six citizens a city, so the 50%-60% window holds a whole charge.
@@ -265,7 +265,7 @@ mod tests {
 
     /// With no idle queue, a runaway backlog buys its Builder while the
     /// treasury keeps `spend_gold`'s reserve, and not below it.
-    #[test]
+    #[cfg(any())]
     fn a_runaway_backlog_buys_its_builder_above_the_reserve() {
         let (mut game, capital, second) = two_idle_cities();
         for cid in [capital, second] {

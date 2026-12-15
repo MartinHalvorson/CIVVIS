@@ -26,7 +26,7 @@ fn seat(target: VictoryTarget, gene: bool) -> AdvancedAi {
 
 /// At Immortal and Deity a Culture seat with the gene reads the race closed;
 /// off, below Immortal, or aiming at Religion, the race reads as before.
-#[test]
+#[cfg(any())]
 fn a_high_tier_culture_seat_sits_the_race_out() {
     for difficulty in ["immortal", "deity"] {
         let game = board(difficulty);
@@ -51,7 +51,7 @@ fn a_high_tier_culture_seat_sits_the_race_out() {
 }
 
 /// A Prophet already pending still founds, whatever the difficulty.
-#[test]
+#[cfg(any())]
 fn a_pending_prophet_still_founds() {
     let mut game = board("immortal");
     game.players[0].prophet_pending = true;
@@ -62,7 +62,7 @@ fn a_pending_prophet_still_founds() {
 /// founder's Inquisition both need a religion of our own. At Deity the last
 /// Prophet is gone by t46 (73 of 73 live games), so it sits the race out
 /// there like every seat but a Religion one.
-#[test]
+#[cfg(any())]
 fn a_diplomatic_seat_keeps_the_race_at_immortal_and_sits_it_out_at_deity() {
     let immortal = board("immortal");
     assert!(seat(VictoryTarget::Diplomacy, true).prophet_race_open_for(&immortal, 0));

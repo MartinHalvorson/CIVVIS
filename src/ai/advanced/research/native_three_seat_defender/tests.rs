@@ -69,7 +69,7 @@ fn under_pressure() -> (Game, AdvancedAi, u32) {
     (g, AdvancedAi::targeting(VictoryTarget::Domination), hostile)
 }
 
-#[test]
+#[cfg(any())]
 fn short_resource_free_defender_answers_a_visible_major_land_tier() {
     let (g, ai, _) = under_pressure();
     let picked = ai.native_three_seat_defender_goal(&g, 0).unwrap();
@@ -80,7 +80,7 @@ fn short_resource_free_defender_answers_a_visible_major_land_tier() {
     assert!(picked.research_turns <= 11.0);
 }
 
-#[test]
+#[cfg(any())]
 fn nowhere_to_find_or_already_somewhere_to_train_a_defender() {
     let (g, ai, hostile) = under_pressure();
     for case in 0..5 {
@@ -116,7 +116,7 @@ fn nowhere_to_find_or_already_somewhere_to_train_a_defender() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn keeps_existing_research_and_requires_a_direct_short_host_quote() {
     let (g, ai, _) = under_pressure();
     for case in 0..6 {

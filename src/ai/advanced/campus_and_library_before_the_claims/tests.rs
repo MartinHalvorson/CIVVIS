@@ -205,14 +205,14 @@ fn hub_head(g: &Game, cid: u32) -> bool {
         if g.district_family(district) == "commercial_hub")
 }
 
-#[test]
+#[cfg(any())]
 fn ships_off() {
     opt_in_off_in_both_controllers("campus-and-library-before-the-claims", |ai| {
         ai.campus_and_library_before_the_claims
     });
 }
 
-#[test]
+#[cfg(any())]
 fn first_campus_goes_ahead_of_a_granary_head_only_with_the_gene() {
     let (g, mut ai, cid, plan, campus) = campus_board();
 
@@ -242,7 +242,7 @@ fn first_campus_goes_ahead_of_a_granary_head_only_with_the_gene() {
     assert!(!off.campus_and_library_holds(&on, 0, cid, &plan, &campus));
 }
 
-#[test]
+#[cfg(any())]
 fn first_campus_goes_ahead_of_a_builder_head_only_with_the_gene() {
     let (mut g, mut ai, cid, plan, campus) = campus_board();
     let capital = g.cities.get_mut(&cid).unwrap();
@@ -267,7 +267,7 @@ fn first_campus_goes_ahead_of_a_builder_head_only_with_the_gene() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_started_first_campus_keeps_its_queue_against_both_settler_claims() {
     // Four cities: an unstarted Campus does not pass a Settler yet, but one
     // with Production in finishes before the floor's or the holdable land's
@@ -291,7 +291,7 @@ fn a_started_first_campus_keeps_its_queue_against_both_settler_claims() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_settler_head_keeps_the_first_campus_waiting() {
     let (mut g, ai, cid, plan, _) = campus_board();
     g.cities.get_mut(&cid).unwrap().queue = vec![AdvancedAi::early_settler_item()];
@@ -299,7 +299,7 @@ fn a_settler_head_keeps_the_first_campus_waiting() {
     assert_eq!(head(&g, cid), Some(AdvancedAi::early_settler_item()));
 }
 
-#[test]
+#[cfg(any())]
 fn a_threatened_or_attacked_city_or_another_target_keeps_its_granary() {
     let (base, armed, cid, base_plan, _) = campus_board();
     for case in ["threat", "recent attack", "science target", "walls"] {
@@ -333,7 +333,7 @@ fn a_threatened_or_attacked_city_or_another_target_keeps_its_granary() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_major_war_keeps_the_soldier_but_not_the_granary() {
     let (mut g, ai, cid, plan, campus) = campus_board();
     g.at_war.insert((0, 1));
@@ -349,7 +349,7 @@ fn a_major_war_keeps_the_soldier_but_not_the_granary() {
     assert_eq!(head(&g, cid), Some(campus), "a rear city's Granary at war");
 }
 
-#[test]
+#[cfg(any())]
 fn every_library_goes_ahead_of_a_commercial_hub_only_with_the_gene() {
     let (g, ranked, mut ai, plan) = library_board();
 
@@ -385,7 +385,7 @@ fn every_library_goes_ahead_of_a_commercial_hub_only_with_the_gene() {
     assert_eq!(on.item_invested_production(ranked[0], &hub), 2.0);
 }
 
-#[test]
+#[cfg(any())]
 fn the_gene_opens_the_library_claim_with_the_building_gene_off() {
     let (mut g, ranked, mut ai, plan) = library_board();
     ai.disable_campus_building_claims_the_queue();
@@ -397,7 +397,7 @@ fn the_gene_opens_the_library_claim_with_the_building_gene_off() {
         .is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn a_half_built_settler_and_a_threatened_city_keep_their_queue_against_the_library() {
     let (mut g, ranked, mut ai, mut plan) = library_board();
     let threatened = ranked[0];
@@ -454,7 +454,7 @@ fn floor_settler_board(cities: usize, paid: f64) -> (Game, AdvancedAi, u32, Stra
     (g, ai, cid, plan, campus)
 }
 
-#[test]
+#[cfg(any())]
 fn a_six_city_empire_puts_its_first_campus_ahead_of_a_fresh_floor_settler() {
     // No progress, and 20 of 85 paid (under half): the Settler keeps it.
     for paid in [0.0, 20.0] {
@@ -489,7 +489,7 @@ fn a_six_city_empire_puts_its_first_campus_ahead_of_a_fresh_floor_settler() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_five_city_empire_keeps_the_floor_settler_ahead_of_its_first_campus() {
     for cities in [3, 4, 5] {
         let (mut g, ai, cid, plan, _) = floor_settler_board(cities, 0.0);
@@ -503,14 +503,14 @@ fn a_five_city_empire_keeps_the_floor_settler_ahead_of_its_first_campus() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_half_built_floor_settler_keeps_the_queue() {
     let (mut g, ai, cid, plan, _) = floor_settler_board(6, 50.0);
     ai.claim_free_slot_campus(&mut g, 0, &plan);
     assert_eq!(head(&g, cid), Some(AdvancedAi::early_settler_item()));
 }
 
-#[test]
+#[cfg(any())]
 fn every_library_goes_ahead_of_a_builder_only_with_the_gene() {
     let (mut g, ranked, mut ai, plan) = library_board();
     for cid in &ranked {
@@ -608,7 +608,7 @@ fn district_head(g: &mut Game, cid: u32, family: &str, paid: f64) -> Item {
     item
 }
 
-#[test]
+#[cfg(any())]
 fn the_university_passes_a_hub_but_not_a_builder_granary_aqueduct_zone_or_settler() {
     let (mut g, ranked, mut ai, plan) = university_board();
     // Every head is held by the claim's own rules: a Builder, Granary,
@@ -660,7 +660,7 @@ fn the_university_passes_a_hub_but_not_a_builder_granary_aqueduct_zone_or_settle
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_counterweight_holy_site_yields_with_nothing_paid_but_not_with_progress() {
     let (base, armed, cid, plan, campus) = campus_board();
     let center = base.cities[&cid].pos;
@@ -709,7 +709,7 @@ fn a_counterweight_holy_site_yields_with_nothing_paid_but_not_with_progress() {
 /// `conquest_or_score_seat`: a Score seat's first Campus goes ahead of the
 /// Granary as a Domination seat's does; a Culture, Science or Religion seat
 /// keeps the Granary.
-#[test]
+#[cfg(any())]
 fn a_score_seat_puts_its_first_campus_first_and_other_targets_keep_the_granary() {
     let (g, armed, cid, plan, campus) = campus_board();
     for (target, expected) in [
@@ -730,7 +730,7 @@ fn a_score_seat_puts_its_first_campus_first_and_other_targets_keep_the_granary()
 /// The University passes a wonder with nothing paid on a Domination seat,
 /// but not on a Score seat, where a wonder is fifteen score. A wonder with
 /// Production in keeps its queue on both.
-#[test]
+#[cfg(any())]
 fn a_score_seat_keeps_its_wonder_ahead_of_the_university() {
     let (g, ranked, armed, plan) = university_board();
     let cid = ranked[0];

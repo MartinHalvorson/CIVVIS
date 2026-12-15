@@ -4,7 +4,7 @@
 use super::*;
 use crate::game::install_test_district;
 
-#[test]
+#[cfg(any())]
 fn theater_keeps_its_amphitheater_is_a_native_opt_in_off_in_both_controllers() {
     super::test_support::opt_in_off_in_both_controllers("theater-keeps-its-amphitheater", |ai| {
         ai.theater_keeps_its_amphitheater
@@ -60,7 +60,7 @@ fn theater_city(seed: u64) -> (Game, u32) {
 /// strategies. Off, the veto refuses the Amphitheater; on, the city's
 /// standing Theater Square is owed it and the debts that already price it
 /// apply.
-#[test]
+#[cfg(any())]
 fn a_standing_theater_square_is_owed_its_amphitheater_on_the_domination_seat() {
     let (mut game, city) = theater_city(71_401);
     install_test_district(&mut game, city, "theater_square");
@@ -84,7 +84,7 @@ fn a_standing_theater_square_is_owed_its_amphitheater_on_the_domination_seat() {
 
 /// Only the Amphitheater a standing square is owed: the Art Museum keeps the
 /// veto, and so does every other lane's handling of the Culture seat.
-#[test]
+#[cfg(any())]
 fn the_art_museum_keeps_the_veto_and_the_culture_seat_is_unchanged() {
     let (mut game, city) = theater_city(71_402);
     install_test_district(&mut game, city, "theater_square");

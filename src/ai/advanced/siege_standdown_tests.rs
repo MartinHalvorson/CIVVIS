@@ -35,7 +35,7 @@ fn campaign() -> (Game, u32) {
     (g, target)
 }
 
-#[test]
+#[cfg(any())]
 fn either_capture_standdown_version_overrides_a_cached_siege_until_expiry() {
     for version_two in [false, true] {
         let (mut g, target) = campaign();

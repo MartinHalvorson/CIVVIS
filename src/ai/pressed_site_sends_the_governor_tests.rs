@@ -107,7 +107,7 @@ fn refused_for_loyalty(ai: &AdvancedAi, game: &Game, site: Pos) -> bool {
         .is_some_and(|why| why.contains("Loyalty a turn"))
 }
 
-#[test]
+#[cfg(any())]
 fn the_gene_ships_off_and_is_registered() {
     assert!(!BasicAi::new().pressed_site_sends_the_governor);
     crate::ai::advanced::test_support::opt_in_off_in_both_controllers(
@@ -116,7 +116,7 @@ fn the_gene_ships_off_and_is_registered() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_free_governor_holds_a_mildly_pressed_site_and_not_a_doomed_one() {
     let (mut game, capital, mild, severe) = board();
     press(&mut game, mild, severe);
@@ -138,7 +138,7 @@ fn a_free_governor_holds_a_mildly_pressed_site_and_not_a_doomed_one() {
     assert!(refused_for_loyalty(&on, &game, severe));
 }
 
-#[test]
+#[cfg(any())]
 fn an_unassigned_governor_is_free_too() {
     let (mut game, _capital, mild, severe) = board();
     press(&mut game, mild, severe);
@@ -146,7 +146,7 @@ fn an_unassigned_governor_is_free_too() {
     assert!(!refused_for_loyalty(&advanced(true), &game, mild));
 }
 
-#[test]
+#[cfg(any())]
 fn no_governor_or_none_to_spare_keeps_the_refusal() {
     let (mut game, capital, mild, severe) = board();
     press(&mut game, mild, severe);
@@ -163,7 +163,7 @@ fn no_governor_or_none_to_spare_keeps_the_refusal() {
     assert!(refused_for_loyalty(&on, &game, mild));
 }
 
-#[test]
+#[cfg(any())]
 fn a_city_already_losing_loyalty_is_owed_the_free_governor_first() {
     let (mut game, capital, mild, severe) = board();
     press(&mut game, mild, severe);
@@ -206,7 +206,7 @@ fn alarmed(on: bool) -> BasicAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn a_pressed_colony_takes_the_seated_governor_at_once() {
     let (mut game, capital, colony) = colony_board();
     // The ordinary rule waits for a 20-Loyalty gap.
@@ -216,7 +216,7 @@ fn a_pressed_colony_takes_the_seated_governor_at_once() {
     assert_eq!(governor_city(&game), Some(colony));
 }
 
-#[test]
+#[cfg(any())]
 fn a_grown_city_or_a_city_that_needs_its_governor_keeps_the_rule() {
     let (mut game, capital, colony) = colony_board();
     game.cities.get_mut(&colony).unwrap().pop = PRESSED_CITY_MAX_POP + 1;

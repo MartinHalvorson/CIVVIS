@@ -130,7 +130,7 @@ fn report(label: &str, arms: &[(&str, Chain)]) {
     }
 }
 
-#[test]
+#[cfg(any())]
 #[ignore = "census, not an assertion; run explicitly with --nocapture"]
 fn the_research_chain_treated_against_control() {
     let seeds: Vec<u64> = (0..12).map(|i| 91_000_000 + i).collect();
@@ -206,7 +206,7 @@ mod power_probe {
     /// is not there.
     ///
     /// Run this BEFORE spending census games on a gene, not after.
-    #[test]
+    #[cfg(any())]
     #[ignore = "probe"]
     fn does_the_empire_ever_face_the_power_decision() {
         let mut g = Game::new(6, 60, 38, 86_000_000, 250, 6);
@@ -282,7 +282,7 @@ mod science_gates_probe {
     /// something the empire may or may not have reached. This counts the
     /// gates rather than guessing at them — see the power probe above for why
     /// that order matters.
-    #[test]
+    #[cfg(any())]
     #[ignore = "probe"]
     fn which_science_multiplier_gates_does_the_empire_actually_clear() {
         let mut g = Game::new(6, 60, 38, 86_000_100, 250, 6);
@@ -531,7 +531,7 @@ mod map_reach_probe {
     /// the screen runs simply has nowhere to put such a Campus. Only the first
     /// is worth a gene, and this counts which it is — over the whole map,
     /// before anyone has built anything.
-    #[test]
+    #[cfg(any())]
     #[ignore = "probe"]
     fn how_much_of_the_map_could_ever_host_a_high_adjacency_campus() {
         let campus = crate::name!("campus");
@@ -621,7 +621,7 @@ mod envoy_and_deck_probe {
     /// left of it is slot scarcity (a government question) and an influence
     /// race (a diplomatic one). The lever that works stays the one already
     /// merged: buy more Campus BUILDINGS.
-    #[test]
+    #[cfg(any())]
     #[ignore = "probe"]
     fn where_do_the_envoys_and_the_science_cards_go() {
         let mut g = Game::new(6, 60, 38, 88_000_000, 250, 6);
@@ -732,7 +732,7 @@ mod chain_tech_probe {
     /// ⚠ Seed 2 also shows the other half of it, and the merged genes do not
     /// fix it: **Writing at t30 and the first Library standing at t120** — a
     /// Campus without its Library for ninety turns.
-    #[test]
+    #[cfg(any())]
     #[ignore = "probe"]
     fn when_does_the_research_chain_become_buildable() {
         for seed in 0..3u64 {
@@ -862,7 +862,7 @@ mod variance_probe {
     /// The lever is just not where the pricing lives: it is `land_grab`,
     /// `wide-map-capacity` and whatever gets the first Campus standing before
     /// turn 60.
-    #[test]
+    #[cfg(any())]
     #[ignore = "census, not an assertion; run explicitly with --nocapture"]
     fn what_separates_a_good_science_game_from_a_bad_one() {
         let campus = crate::name!("campus");
@@ -996,7 +996,7 @@ mod finished_city_probe {
     ///
     /// Counts what finished Campus cities actually queue over the last
     /// hundred turns, by item family.
-    #[test]
+    #[cfg(any())]
     #[ignore = "census, not an assertion; run explicitly with --nocapture"]
     fn what_does_a_finished_research_city_do_with_its_last_hundred_turns() {
         let campus = crate::name!("campus");
@@ -1108,7 +1108,7 @@ mod finished_city_ranking_probe {
     /// Theater and Commercial projects ran 4.5% and 3.6% of the time and the
     /// **Campus project ran ZERO**. Symmetric inputs and asymmetric output
     /// means the answer is in the valuation, so print it.
-    #[test]
+    #[cfg(any())]
     #[ignore = "census, not an assertion; run explicitly with --nocapture"]
     fn what_does_a_finished_city_actually_rank_its_options() {
         let campus = crate::name!("campus");

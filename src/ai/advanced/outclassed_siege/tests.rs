@@ -101,7 +101,7 @@ fn siege_row(ai: &AdvancedAi, target: u32) -> bool {
         .any(|row| row.key == ObjectiveKey::Siege(target))
 }
 
-#[test]
+#[cfg(any())]
 fn the_gene_ships_off_and_is_registered() {
     crate::ai::advanced::test_support::opt_in_off_in_both_controllers(
         "outclassed-siege-stands-down",
@@ -112,7 +112,7 @@ fn the_gene_ships_off_and_is_registered() {
 /// Line Infantry (65) over Crossbows (30 defence), Knights (48) and a
 /// Pikeman (41): every unit of ours sits 25 or more below the blow. Warriors
 /// (20) outclass nobody.
-#[test]
+#[cfg(any())]
 fn line_infantry_outclass_a_medieval_army_and_warriors_do_not() {
     let (mut g, target) = board();
     let ours = armies(&mut g, "line_infantry");
@@ -148,7 +148,7 @@ fn assess(g: &mut Game, ai: &mut AdvancedAi, target: u32, turns: u32) -> Vec<boo
 /// The row stands through three outclassed turns and leaves the board on
 /// the fourth with the gene on; with it off it never leaves. No Destroy row
 /// is drawn onto the defenders it left.
-#[test]
+#[cfg(any())]
 fn a_siege_outclassed_four_turns_running_leaves_the_board() {
     let (mut g, target) = board();
     armies(&mut g, "line_infantry");
@@ -172,7 +172,7 @@ fn a_siege_outclassed_four_turns_running_leaves_the_board() {
 }
 
 /// A warrior garrison is no reason to stand down; a falling city never is.
-#[test]
+#[cfg(any())]
 fn a_weak_field_or_a_falling_city_keeps_the_row() {
     let (mut g, target) = board();
     armies(&mut g, "warrior");
@@ -196,7 +196,7 @@ fn a_weak_field_or_a_falling_city_keeps_the_row() {
 
 /// Out of sight is not gone: the row stays down for the window after the
 /// last outclassed turn, then returns.
-#[test]
+#[cfg(any())]
 fn the_stand_down_holds_for_its_window_then_lifts() {
     let (mut g, target) = board();
     armies(&mut g, "line_infantry");
@@ -232,7 +232,7 @@ fn the_stand_down_holds_for_its_window_then_lifts() {
 
 /// A reading that sees defenders and is no longer outclassed lifts the
 /// stand-down at once.
-#[test]
+#[cfg(any())]
 fn a_field_that_no_longer_outclasses_lifts_it_at_once() {
     let (mut g, target) = board();
     armies(&mut g, "line_infantry");

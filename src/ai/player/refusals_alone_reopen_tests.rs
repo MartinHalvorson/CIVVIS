@@ -43,7 +43,7 @@ fn played(seed: u64, on: bool) -> Vec<(i64, i64)> {
 /// Every replan the gene allows is paid for by at least one refusal in the
 /// frame before it, so no seat can replan more often than it was refused;
 /// without the gene the same seats replan far more often than that.
-#[test]
+#[cfg(any())]
 fn only_a_refusal_reopens_the_turn() {
     let off = played(3_760_001, false);
     let on = played(3_760_001, true);

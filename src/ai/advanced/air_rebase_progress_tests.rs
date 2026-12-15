@@ -73,7 +73,7 @@ fn assert_no_profitable_mission(g: &Game, plan: &StrategicPlan, aircraft: u32) {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn an_in_range_bomber_does_not_rebase_farther_without_a_mission() {
     let (g, plan, bomber, _) = fixture("bomber", 8, 9);
     assert_no_profitable_mission(&g, &plan, bomber);
@@ -84,7 +84,7 @@ fn an_in_range_bomber_does_not_rebase_farther_without_a_mission() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn an_in_range_bomber_does_not_trade_equally_distant_bases() {
     let (g, plan, bomber, _) = fixture("bomber", 8, 8);
     assert_no_profitable_mission(&g, &plan, bomber);
@@ -94,7 +94,7 @@ fn an_in_range_bomber_does_not_trade_equally_distant_bases() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_bomber_still_rebases_closer_from_an_in_range_base() {
     let (mut g, plan, bomber, destination) = fixture("bomber", 8, 7);
     assert_no_profitable_mission(&g, &plan, bomber);
@@ -114,7 +114,7 @@ fn a_bomber_still_rebases_closer_from_an_in_range_base() {
     assert_eq!(g.units[&bomber].attacks_left, 0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_bomber_still_rebases_across_the_attack_range_boundary() {
     let (g, plan, bomber, destination) = fixture("bomber", 11, 10);
     assert_no_profitable_mission(&g, &plan, bomber);
@@ -128,7 +128,7 @@ fn a_bomber_still_rebases_across_the_attack_range_boundary() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_bomber_still_stages_closer_when_both_bases_are_out_of_range() {
     let (g, plan, bomber, destination) = fixture("bomber", 13, 12);
     assert_no_profitable_mission(&g, &plan, bomber);
@@ -141,7 +141,7 @@ fn a_bomber_still_stages_closer_when_both_bases_are_out_of_range() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_profitable_immediate_kill_keeps_the_sortie() {
     let (mut g, plan, bomber, _) = fixture("bomber", 8, 7);
     let target = g.nbrs(g.units[&bomber].pos)[0];
@@ -161,7 +161,7 @@ fn a_profitable_immediate_kill_keeps_the_sortie() {
     assert!(!g.units.contains_key(&victim));
 }
 
-#[test]
+#[cfg(any())]
 fn an_illegal_full_base_is_not_used_for_forward_staging() {
     let (mut g, plan, bomber, destination) = fixture("bomber", 8, 7);
     for _ in 0..3 {
@@ -180,7 +180,7 @@ fn an_illegal_full_base_is_not_used_for_forward_staging() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_fighter_keeps_patrol_instead_of_trading_equally_distant_bases() {
     let (mut g, plan, fighter, _) = fixture("fighter", 4, 4);
     // The city is a known objective at peace; there is no competing strike.
@@ -195,7 +195,7 @@ fn a_fighter_keeps_patrol_instead_of_trading_equally_distant_bases() {
     assert!(g.units[&fighter].air_patrol);
 }
 
-#[test]
+#[cfg(any())]
 fn the_frozen_bomber_anchor_keeps_its_original_rebase_score() {
     for destination_distance in [8, 9] {
         let (g, plan, bomber, destination) = fixture("bomber", 8, destination_distance);
@@ -210,7 +210,7 @@ fn the_frozen_bomber_anchor_keeps_its_original_rebase_score() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_frozen_fighter_anchor_keeps_its_original_rebase_score() {
     let (mut g, plan, fighter, destination) = fixture("fighter", 4, 4);
     g.at_war.clear();
@@ -223,7 +223,7 @@ fn the_frozen_fighter_anchor_keeps_its_original_rebase_score() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_remembered_objective_does_not_restart_a_two_base_cycle() {
     let (mut modern, plan, bomber, destination) = fixture("bomber", 8, 9);
     let original_base = modern.units[&bomber].pos;

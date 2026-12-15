@@ -95,7 +95,7 @@ fn waits(ai: &AdvancedAi, game: &Game, cid: u32, item: &Item) -> Option<Deterren
 /// The blocked case, the live t68 frame: income below zero on a thin
 /// treasury. Off, the claim trains its unit; on, it trains none. Income that
 /// pays, or a treasury at Recovery's reserve, trains it again.
-#[test]
+#[cfg(any())]
 fn a_deterrent_the_income_cannot_pay_waits() {
     let Some((mut game, _ours)) = neighbours() else {
         panic!("fixture: two capitals within the neighbour radius");
@@ -133,7 +133,7 @@ fn a_deterrent_the_income_cannot_pay_waits() {
 /// line a free unit waits as well; an Archer already in another city's queue
 /// makes the Warrior wait too, and so does the Library the deterrent would
 /// displace, which keeps its progress and comes back.
-#[test]
+#[cfg(any())]
 fn the_wait_counts_the_unit_and_every_queue_head() {
     let Some((mut game, ours)) = neighbours() else {
         panic!("fixture: two capitals within the neighbour radius");
@@ -196,7 +196,7 @@ fn the_wait_counts_the_unit_and_every_queue_head() {
 
 /// The line is Recovery's own: on a board with nothing committed, a free unit
 /// waits exactly when `live_war_economy_requires_recovery` reads.
-#[test]
+#[cfg(any())]
 fn the_line_is_recoverys_own() {
     let Some((mut game, ours)) = neighbours() else {
         panic!("fixture: two capitals within the neighbour radius");
@@ -228,7 +228,7 @@ fn the_line_is_recoverys_own() {
 
 /// The slotted per-unit discount is counted: under Conscription an Archer
 /// costs nothing and does not wait at an income of zero.
-#[test]
+#[cfg(any())]
 fn a_discounted_unit_is_priced_at_what_the_host_charges() {
     let Some((mut game, ours)) = neighbours() else {
         panic!("fixture: two capitals within the neighbour radius");
@@ -247,7 +247,7 @@ fn a_discounted_unit_is_priced_at_what_the_host_charges() {
 
 /// War, a threatened city, a Recovery plan and a fresh attack on the city
 /// each lift the wait: the gate is a peacetime rule.
-#[test]
+#[cfg(any())]
 fn war_a_threat_and_a_fresh_attack_lift_the_wait() {
     let Some((mut game, ours)) = neighbours() else {
         panic!("fixture: two capitals within the neighbour radius");

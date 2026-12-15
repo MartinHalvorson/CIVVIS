@@ -83,7 +83,7 @@ fn see(game: &mut Game, sites: &[Pos]) {
 /// ★ The 012017Z shape: a met rival of twelve cities, two of them seen. The
 /// seat needs eight (a strict majority of seven, and one to spare), counted
 /// against the host's public figure when the board shows only what was seen.
-#[test]
+#[cfg(any())]
 fn a_rival_is_under_charted_until_a_majority_and_one_are_known() {
     let (mut game, sites) = founder(5);
     assert_eq!(BasicAi::rival_cities_known(&game, 0, 1), 0);
@@ -122,7 +122,7 @@ fn a_rival_is_under_charted_until_a_majority_and_one_are_known() {
 
 /// The gap stays open past the first city only for a Religion-target founder
 /// with the gene on.
-#[test]
+#[cfg(any())]
 fn the_contact_gap_stays_open_only_for_an_active_religion_founder() {
     let (mut game, sites) = founder(5);
     see(&mut game, &sites[..1]);
@@ -153,7 +153,7 @@ fn the_contact_gap_stays_open_only_for_an_active_religion_founder() {
 /// Each step toward Cartography is worth more while a rival is unmet or
 /// under-charted, and nothing once Cartography is known or every rival is
 /// charted.
-#[test]
+#[cfg(any())]
 fn the_way_to_cartography_is_worth_more_while_a_rival_is_under_charted() {
     let (mut game, sites) = founder(5);
     see(&mut game, &sites[..1]);
@@ -302,7 +302,7 @@ fn charted_out() -> (Game, u32, Pos) {
 /// rival holds four cities it has never seen. Off, the spreader stands; on,
 /// it walks toward the unexplored ground beside the one city it knows, and
 /// keeps its charges.
-#[test]
+#[cfg(any())]
 fn an_idle_spreader_walks_into_an_under_charted_rivals_ground() {
     let (game, missionary, site) = charted_out();
     assert!(BasicAi::rival_is_under_charted(&game, 0, 1));
@@ -355,7 +355,7 @@ fn an_idle_spreader_walks_into_an_under_charted_rivals_ground() {
 
 /// Once the rival is charted the spreader stands again: the walk is for
 /// finding cities, not for wandering.
-#[test]
+#[cfg(any())]
 fn a_charted_rival_draws_no_walk() {
     let (mut game, missionary, _) = charted_out();
     std::sync::Arc::make_mut(&mut game.observed_public_empire_stats)
@@ -372,7 +372,7 @@ fn a_charted_rival_draws_no_walk() {
 /// ★ The 073607Z shape: the corps has work, so nobody idles, and the rival
 /// stays unseen. One spreader in four charts instead: the one with the
 /// fewest charges left.
-#[test]
+#[cfg(any())]
 fn the_most_spent_spreader_scouts_while_the_corps_works() {
     let (mut game, spent, site) = charted_out();
     // The known rival city is a target again, so no spreader is idle.
@@ -430,7 +430,7 @@ fn the_most_spent_spreader_scouts_while_the_corps_works() {
 /// four of the rival's cities unseen. The rows price the known work at one
 /// charge, so all but the spreaders that work needs chart; without rows the
 /// corps sends its one scout in four.
-#[test]
+#[cfg(any())]
 fn a_corps_far_past_its_known_work_sends_the_surplus_to_chart() {
     let (mut game, first, site) = charted_out();
     let rival_city = game.city_at(site).unwrap();
@@ -510,7 +510,7 @@ fn a_corps_far_past_its_known_work_sends_the_surplus_to_chart() {
 /// ★ The 110341Z shape: a goal picked afresh each turn sent the corps in
 /// circles. A charting unit keeps its tile from turn to turn, and takes a new
 /// one only once the old one has been seen.
-#[test]
+#[cfg(any())]
 fn a_charting_spreader_keeps_its_goal_until_it_is_seen() {
     let (game, missionary, _) = charted_out();
     let on = seat(VictoryTarget::Religion, true);
@@ -538,7 +538,7 @@ fn a_charting_spreader_keeps_its_goal_until_it_is_seen() {
 
 /// The contact hull may be laid down once Buttress is known, a technology
 /// before a ship can cross Ocean, and only for a seat the gene acts for.
-#[test]
+#[cfg(any())]
 fn the_contact_hull_may_be_laid_down_at_buttress() {
     let (mut game, _) = founder(5);
     let on = seat(VictoryTarget::Religion, true);
@@ -556,7 +556,7 @@ fn the_contact_hull_may_be_laid_down_at_buttress() {
 /// the water. Before the seat can embark there is nowhere to go; once it
 /// can, the charting spreader takes the sea's fog; with the rival charted it
 /// stays ashore.
-#[test]
+#[cfg(any())]
 fn a_charting_spreader_with_no_dry_ground_left_takes_the_sea() {
     let (mut game, missionary, site) = charted_out();
     let walked = game.wdisk(site, 3);

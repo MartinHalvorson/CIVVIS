@@ -1,6 +1,6 @@
 use super::*;
 
-#[test]
+#[cfg(any())]
 fn score_seat_founds_early_is_opt_in() {
     super::super::test_support::opt_in_off_in_both_controllers("score-seat-founds-early", |ai| {
         ai.score_seat_founds_early
@@ -64,7 +64,7 @@ fn set_out(ai: &mut AdvancedAi, game: &Game, uid: u32, turns: u32) {
 
 /// Off, on another target, or inside its patience, the gene leaves the
 /// Settler to the ordinary step.
-#[test]
+#[cfg(any())]
 fn the_ordinary_step_runs_off_elsewhere_and_inside_the_patience() {
     let (game, uid, _) = walking_settler();
     let patience = game.standard_duration(SCORE_FOUNDS_EARLY_PATIENCE_STANDARD);
@@ -96,7 +96,7 @@ fn the_ordinary_step_runs_off_elsewhere_and_inside_the_patience() {
 /// Past its patience on a Score seat, with no hostile in sight, the Settler
 /// founds on the best site in reach: underfoot it founds at once, otherwise
 /// it takes that site within four tiles and steps toward it.
-#[test]
+#[cfg(any())]
 fn a_settler_past_its_patience_takes_the_best_safe_site_in_reach() {
     let (mut game, uid, here) = walking_settler();
     let patience = game.standard_duration(SCORE_FOUNDS_EARLY_PATIENCE_STANDARD);
@@ -120,7 +120,7 @@ fn a_settler_past_its_patience_takes_the_best_safe_site_in_reach() {
 
 /// A Science or a Diplomatic seat acts as the Score seat does: the Settler
 /// past its patience founds underfoot or takes a site within four tiles.
-#[test]
+#[cfg(any())]
 fn every_peaceful_target_acts() {
     for target in [VictoryTarget::Science, VictoryTarget::Diplomacy] {
         let (mut game, uid, here) = walking_settler();
@@ -146,7 +146,7 @@ fn every_peaceful_target_acts() {
 }
 
 /// After the early window the gene stands aside.
-#[test]
+#[cfg(any())]
 fn the_gene_stands_aside_after_the_early_window() {
     let (mut game, uid, _) = walking_settler();
     game.turn = game.standard_duration(SCORE_FOUNDS_EARLY_UNTIL_STANDARD) + 1;

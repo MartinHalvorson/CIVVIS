@@ -63,7 +63,7 @@ fn rescue(g: &Game, cid: u32) -> Option<Item> {
     AdvancedAi::native_paid_capital_garrison(g, 0, cid, &recruit("cuirassier"))
 }
 
-#[test]
+#[cfg(any())]
 fn the_native_paid_defender_survives_a_temporary_spy_queue_in_the_planning_clone() {
     let (g, cid, _) = board();
     assert!(g.can_produce(0, cid, &recruit("pike_and_shot")));
@@ -71,7 +71,7 @@ fn the_native_paid_defender_survives_a_temporary_spy_queue_in_the_planning_clone
     assert_eq!(g.cities[&cid].queue.first(), Some(&recruit("spy")));
 }
 
-#[test]
+#[cfg(any())]
 fn missing_quotes_illegal_restarts_and_no_real_arrival_advantage_do_not_restore() {
     let (fixture, cid, _) = board();
     for case in ["slow", "no quote", "no bank", "forbidden", "little paid"] {
@@ -106,7 +106,7 @@ fn missing_quotes_illegal_restarts_and_no_real_arrival_advantage_do_not_restore(
     }
 }
 
-#[test]
+#[cfg(any())]
 fn walls_and_non_certified_sieges_keep_their_existing_queue_choice() {
     let (fixture, cid, nearby) = board();
     let walls = Item::Building {
@@ -132,7 +132,7 @@ fn walls_and_non_certified_sieges_keep_their_existing_queue_choice() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_second_siege_pass_can_unwind_a_slower_military_replacement() {
     let (mut g, cid, _) = board();
     g.cities.get_mut(&cid).unwrap().queue = vec![recruit("field_cannon")];

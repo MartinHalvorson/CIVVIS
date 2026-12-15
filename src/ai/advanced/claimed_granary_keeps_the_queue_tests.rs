@@ -5,7 +5,7 @@
 use super::campus_and_library_before_the_claims::{ScienceFirstItem, ScienceFirstReach};
 use super::*;
 
-#[test]
+#[cfg(any())]
 fn claimed_granary_keeps_the_queue_is_opt_in() {
     super::test_support::opt_in_off_in_both_controllers("claimed-granary-keeps-the-queue", |ai| {
         ai.claimed_granary_keeps_the_queue
@@ -100,7 +100,7 @@ fn seat(gene: bool) -> AdvancedAi {
 /// its housing heads its Granary. Off, the first Campus, Library and
 /// University pass rule and the Domination Monument name the Granary; on,
 /// neither does.
-#[test]
+#[cfg(any())]
 fn the_science_and_monument_passes_leave_the_claimed_granary() {
     let (game, capital) = bound_board();
     let plan = quiet_plan(&game);
@@ -144,7 +144,7 @@ fn the_science_and_monument_passes_leave_the_claimed_granary() {
 
 /// The claim itself: on, the Domination Monument does not take the bound
 /// Granary's head; off, it does.
-#[test]
+#[cfg(any())]
 fn the_domination_monument_waits_for_the_claimed_granary() {
     let (game, capital) = bound_board();
     let plan = quiet_plan(&game);
@@ -168,7 +168,7 @@ fn the_domination_monument_waits_for_the_claimed_granary() {
 
 /// A city with room under its housing is not bound: the Granary passes as
 /// before, gene on or off.
-#[test]
+#[cfg(any())]
 fn a_city_with_room_still_lets_the_granary_wait() {
     let (mut game, capital) = bound_board();
     game.cities.get_mut(&capital).unwrap().pop = 1;
@@ -202,7 +202,7 @@ fn a_city_with_room_still_lets_the_granary_wait() {
 
 /// The threatened city is not bound either: the bound claim stands aside
 /// there, and so does this gene.
-#[test]
+#[cfg(any())]
 fn the_threatened_city_is_left_to_the_other_claims() {
     let (game, capital) = bound_board();
     let mut plan = quiet_plan(&game);

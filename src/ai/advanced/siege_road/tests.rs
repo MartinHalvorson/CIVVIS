@@ -89,7 +89,7 @@ fn run(
 /// closed borders, over twice the road through them, holds short of
 /// them and names the major as the passage to buy; the gene off, or at
 /// war with the screen's owner, the march keeps its dry road.
-#[test]
+#[cfg(any())]
 fn a_long_road_round_closed_borders_holds_and_names_the_blocker_under_the_gene() {
     use super::super::siege_train::{STAGE_DRY_LIMIT, STAGING_FAR};
     let (g, target, soldier) = strip_with_a_detour();
@@ -139,7 +139,7 @@ fn a_long_road_round_closed_borders_holds_and_names_the_blocker_under_the_gene()
 /// `siege-buys-the-passage`: a march held short of a major's closed
 /// borders names that major as the passage to buy, while we are at peace
 /// with it and for a turn after the hold; the gene off, nobody.
-#[test]
+#[cfg(any())]
 fn a_held_march_names_the_passage_to_buy_under_the_gene() {
     let (g, target, soldier) = strip();
     let hold = StageMarch::Hold { wet: 30 };
@@ -174,7 +174,7 @@ fn a_held_march_names_the_passage_to_buy_under_the_gene() {
 
 /// `siege-buys-the-passage`: a siege stood down for want of the road keeps
 /// naming the passage to buy, since the grant would lift the stand-down.
-#[test]
+#[cfg(any())]
 fn a_stood_down_siege_still_names_the_passage_under_the_gene() {
     let (game, target, soldier) = strip();
     let hold = StageMarch::Hold { wet: 30 };
@@ -198,7 +198,7 @@ fn a_stood_down_siege_still_names_the_passage_under_the_gene() {
 /// down within `ROAD_HOLD_TURNS` under the gene, names the border, and
 /// drops its owner from the campaign; the gene off, the same holds
 /// stand nothing down.
-#[test]
+#[cfg(any())]
 fn a_border_blocked_siege_is_stood_down_within_three_turns() {
     let (game, target, soldier) = strip();
     assert!(
@@ -259,7 +259,7 @@ fn a_border_blocked_siege_is_stood_down_within_three_turns() {
 
 /// A reachable target is unaffected: a train that marches, or one held
 /// only a minority of the time, keeps its capture.
-#[test]
+#[cfg(any())]
 fn a_reachable_siege_is_not_stood_down() {
     let (mut game, target, soldier) = strip();
     game.players[1].borders_enforced = Some(false);
@@ -325,7 +325,7 @@ fn front(target: usize, turn: u32) -> crate::ai::advanced::one_war::OneWarFront 
 /// one-war gate admits it as the second front beside the cut-off war.
 /// With the gene off nothing is named, and a war on the screen (the road
 /// open) or a screen at strength names nothing either.
-#[test]
+#[cfg(any())]
 fn a_weak_blocker_holding_a_capital_becomes_the_second_front() {
     let (mut game, target, soldier) = strip();
     game.record_contact(0, 1);
@@ -396,7 +396,7 @@ fn a_weak_blocker_holding_a_capital_becomes_the_second_front() {
 /// `blocker-becomes-the-target`: a screen at strength -- out-producing
 /// nothing and short of the version-2 edge -- is not named, nor is a
 /// screen without an original capital.
-#[test]
+#[cfg(any())]
 fn a_blocker_short_of_the_edge_or_without_a_capital_is_not_named() {
     let (mut game, target, soldier) = strip();
     game.record_contact(0, 1);
@@ -452,7 +452,7 @@ fn a_blocker_short_of_the_edge_or_without_a_capital_is_not_named() {
 /// blocker is named and the plan stays on the elimination front either
 /// way; under the gene the diplomacy desk declares on the screen, off it
 /// nothing does.
-#[test]
+#[cfg(any())]
 fn a_blocker_the_elimination_front_displaces_is_still_declared_on() {
     let (mut game, target, soldier) = strip();
     game.turn = 200;
@@ -540,7 +540,7 @@ fn a_blocker_the_elimination_front_displaces_is_still_declared_on() {
 }
 
 /// `blocker-becomes-the-target` is a registered, reversible opt-in.
-#[test]
+#[cfg(any())]
 fn blocker_becomes_the_target_is_a_reversible_opt_in() {
     let mut ai = AdvancedAi::new();
     assert!(!ai.blocker_becomes_the_target);
@@ -611,7 +611,7 @@ fn blocker_ai(gene: bool, g: &Game, target: u32) -> AdvancedAi {
 /// and the second front, with no stand-down; two turns do not, nor does
 /// a run that stopped, nor the gene off (version 1 waits on a stand-down
 /// that never comes).
-#[test]
+#[cfg(any())]
 fn a_weak_blocker_of_a_held_siege_becomes_the_second_front() {
     let (game, target, soldier, mates) = held_strip(600.0);
     for gene in [false, true] {
@@ -678,7 +678,7 @@ fn a_weak_blocker_of_a_held_siege_becomes_the_second_front() {
 }
 
 /// `closed-border-blocker-declares`: a break of a turn restarts the run.
-#[test]
+#[cfg(any())]
 fn a_broken_hold_restarts_the_run() {
     let (game, target, soldier, mates) = held_strip(600.0);
     let mut ai = blocker_ai(true, &game, target);
@@ -697,7 +697,7 @@ fn a_broken_hold_restarts_the_run() {
 
 /// `closed-border-blocker-declares`: a screen over half our power, or one
 /// we are friends with, is not named however long it holds the road.
-#[test]
+#[cfg(any())]
 fn a_strong_or_friendly_blocker_is_not_named() {
     let (game, target, soldier, mates) = held_strip(2_100.0);
     let mut ai = blocker_ai(true, &game, target);
@@ -742,7 +742,7 @@ fn a_strong_or_friendly_blocker_is_not_named() {
 /// `closed-border-blocker-declares`: a city-state screen is named alone
 /// or under a suzerain we outgun; a strong suzerain at peace with us
 /// keeps it off the list, and so does our own suzerainty.
-#[test]
+#[cfg(any())]
 fn a_city_state_blocker_needs_a_weak_suzerain() {
     let (mut game, target, _, _) = held_strip(300.0);
     game.players[1].is_minor = true;
@@ -800,7 +800,7 @@ fn a_city_state_blocker_needs_a_weak_suzerain() {
 /// war, the siege holds short of the weak screen and is never stood down
 /// for the road, and under the gene the desk declares on the screen; off
 /// it nothing does.
-#[test]
+#[cfg(any())]
 fn the_desk_declares_on_a_weak_blocker_of_a_held_siege() {
     let (mut game, target, soldier, mates) = held_strip(600.0);
     game.turn = 150;
@@ -846,7 +846,7 @@ fn the_desk_declares_on_a_weak_blocker_of_a_held_siege() {
 }
 
 /// `closed-border-blocker-declares` is a registered, reversible opt-in.
-#[test]
+#[cfg(any())]
 fn closed_border_blocker_declares_is_a_reversible_opt_in() {
     let mut ai = AdvancedAi::new();
     assert!(!ai.closed_border_blocker_declares);

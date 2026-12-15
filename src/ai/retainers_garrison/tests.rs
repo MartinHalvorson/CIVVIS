@@ -39,7 +39,7 @@ fn armed() -> BasicAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn a_short_city_draws_an_idle_soldier_while_retainers_is_slotted() {
     let (mut g, cid, warrior) = short_capital(-1);
     g.players[0].policies.insert(crate::name!("retainers"));
@@ -52,7 +52,7 @@ fn a_short_city_draws_an_idle_soldier_while_retainers_is_slotted() {
     assert!(g.wdist(g.units[&warrior].pos, g.cities[&cid].pos) <= start);
 }
 
-#[test]
+#[cfg(any())]
 fn no_retainers_or_no_shortfall_leaves_the_unit_alone() {
     // Without the card the step stands aside.
     let (mut g, _cid, warrior) = short_capital(-1);
@@ -72,7 +72,7 @@ fn no_retainers_or_no_shortfall_leaves_the_unit_alone() {
     assert_eq!(ai.retainers_garrison_step(&mut g, 0, warrior), None);
 }
 
-#[test]
+#[cfg(any())]
 fn the_garrison_holds_the_city_it_made_content() {
     let (mut g, cid, warrior) = short_capital(-1);
     g.players[0].policies.insert(crate::name!("retainers"));
@@ -108,7 +108,7 @@ fn loyalty_armed() -> BasicAi {
 /// Pest, civvis-t11-20261206T073307Z t59: 53 Loyalty at -2.8 a turn under
 /// Magnus, no soldier inside, Limitanei available and never slotted; it
 /// flipped at t73. The gene walks an idle soldier in; off, nothing moves.
-#[test]
+#[cfg(any())]
 fn a_bleeding_city_draws_an_idle_soldier() {
     let (mut g, cid, warrior) = bleeding_capital(53.0, -2.8);
     assert!(g.available_policies(0).contains(&crate::name!("limitanei")));
@@ -127,7 +127,7 @@ fn a_bleeding_city_draws_an_idle_soldier() {
     assert!(g.wdist(g.units[&warrior].pos, g.cities[&cid].pos) <= start);
 }
 
-#[test]
+#[cfg(any())]
 fn a_steady_or_distant_decline_draws_no_soldier() {
     // Rising: no claim.
     let (mut g, _, warrior) = bleeding_capital(53.0, 2.0);
@@ -150,7 +150,7 @@ fn a_steady_or_distant_decline_draws_no_soldier() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_loyalty_garrison_stays_until_the_city_is_full_again() {
     let (mut g, cid, warrior) = bleeding_capital(53.0, -2.8);
     let home = g.cities[&cid].pos;

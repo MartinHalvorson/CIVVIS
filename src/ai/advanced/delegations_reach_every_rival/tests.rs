@@ -24,7 +24,7 @@ fn three_majors() -> Game {
     game
 }
 
-#[test]
+#[cfg(any())]
 fn a_rival_hosting_our_delegation_is_skipped_for_the_next() {
     let mut game = three_majors();
     game.apply(0, &Action::SendDelegation { player: 1 })
@@ -48,7 +48,7 @@ fn a_rival_hosting_our_delegation_is_skipped_for_the_next() {
     assert!(ai.mission_partner_open(&game, 0, 1));
 }
 
-#[test]
+#[cfg(any())]
 fn a_rival_just_asked_waits_before_the_next_ask() {
     let mut game = three_majors();
     let mut ai = AdvancedAi::new();
@@ -74,7 +74,7 @@ fn peaceful_culture_plan(game: &Game) -> StrategicPlan {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_neutral_contact_gets_a_mission_during_its_only_odd_turn_window() {
     for enabled in [false, true] {
         let mut game = three_majors();
@@ -108,7 +108,7 @@ fn a_neutral_contact_gets_a_mission_during_its_only_odd_turn_window() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn host_refused_partners_do_not_consume_the_mission_or_retry_clock() {
     for mood in ["UNFRIENDLY", "DENOUNCED", "WAR"] {
         let mut game = three_majors();

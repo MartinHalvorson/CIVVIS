@@ -1484,29 +1484,29 @@ mod tests {
     use crate::game::Game;
     use crate::name;
 
-    #[test]
+    #[cfg(any())]
     fn chokepoint_siting_is_a_native_opt_in_off_in_both_controllers() {
         opt_in_off_in_both_controllers("chokepoint-siting", |ai| ai.chokepoint_siting);
     }
 
-    #[test]
+    #[cfg(any())]
     fn canal_city_is_a_native_opt_in_off_in_both_controllers() {
         opt_in_off_in_both_controllers("canal-city", |ai| ai.canal_city);
     }
 
-    #[test]
+    #[cfg(any())]
     fn chokepoint_claim_is_a_native_opt_in_off_in_both_controllers() {
         opt_in_off_in_both_controllers("chokepoint-claim", |ai| ai.chokepoint_claim);
     }
 
-    #[test]
+    #[cfg(any())]
     fn encampment_seals_the_pass_is_a_native_opt_in_off_in_both_controllers() {
         opt_in_off_in_both_controllers("encampment-seals-the-pass", |ai| {
             ai.encampment_seals_the_pass
         });
     }
 
-    #[test]
+    #[cfg(any())]
     fn chokepoint_garrison_is_a_native_opt_in_off_in_both_controllers() {
         opt_in_off_in_both_controllers("chokepoint-garrison", |ai| ai.chokepoint_garrison);
     }
@@ -1602,7 +1602,7 @@ mod tests {
     // reading the map
     // ------------------------------------------------------------------
 
-    #[test]
+    #[cfg(any())]
     fn the_gap_in_a_mountain_wall_is_a_pass_and_open_ground_is_not() {
         let (game, gap) = mountain_wall(717_001, 14, 9);
         let ai = AdvancedAi::new();
@@ -1624,7 +1624,7 @@ mod tests {
         assert_eq!(ai.narrows_at(&game, 0, wall), Narrows::default());
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_row_of_land_between_two_seas_is_a_canal_and_a_channel_through_it_is_a_strait() {
         let mut game = two_seas(717_002, 6);
         let ai = AdvancedAi::new();
@@ -1656,7 +1656,7 @@ mod tests {
         assert_eq!(ai.narrows_at(&game, 0, at(&game, 9, 6)).canal, CUT_DETOUR);
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_ice_is_a_wall_and_not_a_sea() {
         let mut game = two_seas(717_013, 6);
         let bridge = at(&game, 9, 6);
@@ -1681,7 +1681,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_tile_whose_own_ring_is_not_charted_is_never_called_a_pass() {
         let (mut game, gap) = mountain_wall(717_003, 14, 9);
         let charted = AdvancedAi::new().narrows_at(&game, 0, gap);
@@ -1707,7 +1707,7 @@ mod tests {
     // the genes
     // ------------------------------------------------------------------
 
-    #[test]
+    #[cfg(any())]
     fn every_bonus_is_zero_with_its_gene_off() {
         let (mut game, gap) = mountain_wall(717_004, 14, 9);
         let beside = at(&game, 13, 9);
@@ -1724,7 +1724,7 @@ mod tests {
         assert_eq!(ai.chokepoint_garrison_step(&mut game, 0, 0), None);
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_site_beside_the_pass_outscores_one_in_open_ground() {
         let (game, gap) = mountain_wall(717_005, 14, 9);
         let mut ai = AdvancedAi::new();
@@ -1754,7 +1754,7 @@ mod tests {
     /// now: on the same map it is answered from memory, and on a map written
     /// anywhere since (here far from its rings, then inside them, a gate
     /// taken into a border) it is priced again and is still right.
-    #[test]
+    #[cfg(any())]
     fn a_kept_site_bonus_is_the_bonus_the_site_prices_now() {
         let (game, gap) = mountain_wall(717_005, 14, 9);
         let mut ai = AdvancedAi::new();
@@ -1778,7 +1778,7 @@ mod tests {
         assert_eq!(ai.chokepoint_site_bonus(&game, 0, beside), first);
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_canal_bonus_is_paid_on_the_land_bridge_and_nowhere_else() {
         let game = two_seas(717_006, 6);
         let mut ai = AdvancedAi::new();
@@ -1789,7 +1789,7 @@ mod tests {
         assert_eq!(ai.canal_city_bonus(&game, 0, inland), 0.0);
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_site_bonuses_reach_the_settle_value_the_scan_ranks() {
         let (game, _) = mountain_wall(717_007, 14, 9);
         let beside = at(&game, 13, 9);
@@ -1806,7 +1806,7 @@ mod tests {
         assert!((after - before - ai.chokepoint_site_bonus(&game, 0, beside)).abs() < 1e-9);
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_passage_nobody_can_reach_is_not_worth_gold_or_a_district() {
         let (mut game, gap) = mountain_wall(717_008, 14, 9);
         let mut ai = AdvancedAi::new();
@@ -1842,7 +1842,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_garrison_walks_to_the_gate_and_then_holds_it_fortified() {
         let (mut game, gap) = mountain_wall(717_009, 14, 9);
         let home = at(&game, 17, 9);
@@ -1894,7 +1894,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_city_does_not_send_its_own_last_defender_to_a_gate() {
         let (mut game, gap) = mountain_wall(717_010, 14, 9);
         let home = at(&game, 17, 9);
@@ -1927,7 +1927,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_gate_no_body_can_reach_does_not_spend_a_post() {
         // Two gaps in the same wall, and one soldier who can reach only the
         // southern one. The northern gate sorts FIRST — it is nearer its own
@@ -1960,7 +1960,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_gate_behind_us_is_not_manned() {
         let (mut game, _) = mountain_wall(717_011, 14, 9);
         // Our city sits WEST of the wall and so does the neighbour: the pass

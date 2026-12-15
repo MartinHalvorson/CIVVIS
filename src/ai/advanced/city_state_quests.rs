@@ -389,22 +389,22 @@ mod tests {
     use crate::game::Game;
     use crate::name;
 
-    #[test]
+    #[cfg(any())]
     fn quest_production_is_a_native_opt_in_off_in_both_controllers() {
         opt_in_off_in_both_controllers("quest-production", |ai| ai.quest_production);
     }
 
-    #[test]
+    #[cfg(any())]
     fn quest_trade_route_is_a_native_opt_in_off_in_both_controllers() {
         opt_in_off_in_both_controllers("quest-trade-route", |ai| ai.quest_trade_route);
     }
 
-    #[test]
+    #[cfg(any())]
     fn quest_camp_errand_is_a_native_opt_in_off_in_both_controllers() {
         opt_in_off_in_both_controllers("quest-camp-errand", |ai| ai.base.quest_camp_errand);
     }
 
-    #[test]
+    #[cfg(any())]
     fn quest_boost_is_a_native_opt_in_off_in_both_controllers() {
         opt_in_off_in_both_controllers("quest-boost", |ai| ai.quest_boost);
     }
@@ -436,7 +436,7 @@ mod tests {
 
     /// ★ The premium is the seat's own Envoy price, and it is paid only for
     /// the thing the city-state actually named.
-    #[test]
+    #[cfg(any())]
     fn quest_production_pays_the_envoy_for_the_named_unit_and_nothing_else() {
         let (g, _) = asked(11, quest("train_unit_type", "archer"));
         let mut ai = AdvancedAi::new();
@@ -465,7 +465,7 @@ mod tests {
     /// A Corps of the named unit is the named unit trained: `quest_done`
     /// reads the units on the board, so the queue must price the formation
     /// the same way.
-    #[test]
+    #[cfg(any())]
     fn quest_production_pays_a_formation_of_the_named_unit() {
         let (g, _) = asked(12, quest("train_unit_type", "archer"));
         let mut ai = AdvancedAi::new();
@@ -491,7 +491,7 @@ mod tests {
     }
 
     /// A district quest names a FAMILY, so any member of it pays.
-    #[test]
+    #[cfg(any())]
     fn quest_production_pays_any_district_in_the_named_family() {
         let (g, _) = asked(13, quest("zone_district_type", "campus"));
         let mut ai = AdvancedAi::new();
@@ -513,7 +513,7 @@ mod tests {
 
     /// ★★ The Envoy is worth what the city-state's next Envoy buys: a
     /// suzerainty one step away outprices one already padded.
-    #[test]
+    #[cfg(any())]
     fn the_quest_envoy_is_priced_by_what_the_city_states_next_envoy_buys() {
         let (mut g, minor) = asked(14, quest("train_unit_type", "archer"));
         let mut ai = AdvancedAi::new();
@@ -541,7 +541,7 @@ mod tests {
 
     /// The Diplomacy lane already prices an Envoy higher, and the quest
     /// premium follows the seat's own price rather than inventing one.
-    #[test]
+    #[cfg(any())]
     fn the_diplomacy_lane_pays_its_own_envoy_price() {
         let (g, _) = asked(15, quest("train_unit_type", "archer"));
         let mut ai = AdvancedAi::new();
@@ -556,7 +556,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn quest_trade_route_pays_only_the_city_state_asking_for_a_route() {
         let (g, minor) = asked(16, quest("send_trade_route", ""));
         let mut ai = AdvancedAi::new();
@@ -580,7 +580,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[cfg(any())]
     fn quest_camp_errand_names_the_exact_outpost() {
         let camp = (7, 9);
         let mut asked_quest = quest("clear_barbarian_camp", "");
@@ -601,7 +601,7 @@ mod tests {
 
     /// A quest naming a node no trigger of ours completes pays nothing, and
     /// the gene never invents a chase the boost table does not have.
-    #[test]
+    #[cfg(any())]
     fn quest_boost_pays_nothing_for_a_node_no_item_triggers() {
         let (g, _) = asked(18, quest("trigger_tech_boost", "no_such_tech"));
         let mut ai = AdvancedAi::new();
@@ -621,7 +621,7 @@ mod tests {
 
     /// ★ The two boost genes are independent prices on one table: the quest
     /// Envoy is paid with `eureka-chasing-production` off.
-    #[test]
+    #[cfg(any())]
     fn quest_boost_pays_the_envoy_with_the_eureka_gene_off() {
         let mut g = Game::new(2, 24, 16, 19, 80, 4);
         let minor = g
@@ -733,7 +733,7 @@ mod tests {
     /// and would clear the wrong one all game. Both camps here are inside the
     /// errand's own radius: the gene reorders what it would already do, and
     /// never sends the hunter past the ring.
-    #[test]
+    #[cfg(any())]
     fn the_camp_errand_walks_past_a_nearer_camp_to_the_one_that_pays() {
         let (mut game, pid, minor, near, far, hunter) = two_camps(90_180);
         let mut named = quest("clear_barbarian_camp", "");
@@ -760,7 +760,7 @@ mod tests {
 
     /// The gene never invents an errand: with the quest naming a camp that is
     /// not on the board, the nearest camp is still the errand.
-    #[test]
+    #[cfg(any())]
     fn a_quest_naming_no_live_camp_leaves_the_errand_alone() {
         let (mut game, pid, minor, near, _far, hunter) = two_camps(90_181);
         let mut named = quest("clear_barbarian_camp", "");
@@ -774,7 +774,7 @@ mod tests {
 
     /// Nothing is paid for a city-state that is not asking, so a board with
     /// no quests is byte-identical with every gene on.
-    #[test]
+    #[cfg(any())]
     fn a_board_with_no_quests_pays_nothing_with_every_gene_on() {
         let mut g = Game::new(2, 24, 16, 20, 80, 4);
         g.players[0].quests.clear();

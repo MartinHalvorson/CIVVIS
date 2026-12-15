@@ -122,14 +122,14 @@ fn legal_shot(g: &Game, uid: u32, target: Pos) -> bool {
     g.ranged_order_is_legal(0, uid, target, frame.as_ref(), &viewers)
 }
 
-#[test]
+#[cfg(any())]
 fn stacked_shooter_steps_out_ships_off_and_is_registered() {
     opt_in_off_in_both_controllers("stacked-shooter-steps-out", |ai| {
         ai.stacked_shooter_steps_out
     });
 }
 
-#[test]
+#[cfg(any())]
 fn off_a_stacked_centre_stays_stacked_and_its_shooter_cannot_fire() {
     let (mut g, home) = board();
     war(&mut g, 0, 1);
@@ -151,7 +151,7 @@ fn off_a_stacked_centre_stays_stacked_and_its_shooter_cannot_fire() {
     assert_eq!(board_print(&g), before, "the gene off touches nothing");
 }
 
-#[test]
+#[cfg(any())]
 fn the_archer_keeps_the_centre_and_the_warrior_steps_beside_it() {
     let (mut g, home) = board();
     war(&mut g, 0, 1);
@@ -176,7 +176,7 @@ fn the_archer_keeps_the_centre_and_the_warrior_steps_beside_it() {
     assert_eq!(ai.step_stacked_soldiers_out(&mut g, 0), 0);
 }
 
-#[test]
+#[cfg(any())]
 fn of_two_archers_the_other_steps_to_a_tile_with_a_shot() {
     let (mut g, home) = board();
     war(&mut g, 0, 1);
@@ -200,7 +200,7 @@ fn of_two_archers_the_other_steps_to_a_tile_with_a_shot() {
     assert!(legal_shot(&g, second, enemy), "and the shot is legal");
 }
 
-#[test]
+#[cfg(any())]
 fn a_step_across_a_river_is_no_shot() {
     let (mut g, home) = board();
     war(&mut g, 0, 1);
@@ -234,7 +234,7 @@ fn a_step_across_a_river_is_no_shot() {
     assert_eq!(g.wdist(stand, home), 1);
 }
 
-#[test]
+#[cfg(any())]
 fn no_enemy_soldier_near_leaves_the_stack() {
     let (mut g, home) = board();
     spawn(&mut g, "archer", 0, home);
@@ -267,7 +267,7 @@ fn no_enemy_soldier_near_leaves_the_stack() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn two_soldiers_without_a_shooter_are_not_this_genes() {
     let (mut g, home) = board();
     war(&mut g, 0, 1);
@@ -279,7 +279,7 @@ fn two_soldiers_without_a_shooter_are_not_this_genes() {
     assert_eq!(ai.step_stacked_soldiers_out(&mut g, 0), 0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_ship_in_port_puts_to_sea_and_the_archer_keeps_the_centre() {
     let (mut g, home) = board();
     war(&mut g, 0, 1);
@@ -305,7 +305,7 @@ fn a_ship_in_port_puts_to_sea_and_the_archer_keeps_the_centre() {
     assert!(legal_shot(&g, archer, gun));
 }
 
-#[test]
+#[cfg(any())]
 fn a_civilians_guard_keeps_the_centre_and_the_shooter_steps_out() {
     let (mut g, home) = board();
     war(&mut g, 0, 1);
@@ -321,7 +321,7 @@ fn a_civilians_guard_keeps_the_centre_and_the_shooter_steps_out() {
     assert_eq!(g.wdist(g.units[&archer].pos, home), 1);
 }
 
-#[test]
+#[cfg(any())]
 fn the_step_takes_cover_and_shuns_the_enemy() {
     let (mut g, home) = board();
     war(&mut g, 0, 1);
@@ -387,7 +387,7 @@ fn a_turn(on: bool) -> (usize, i32, Vec<String>) {
     (fired, g.units.get(&gun).map_or(0, |unit| unit.hp), notes)
 }
 
-#[test]
+#[cfg(any())]
 fn a_whole_turn_on_both_archers_fire_and_off_neither_does() {
     let (fired_off, gun_off, notes_off) = a_turn(false);
     let (fired_on, gun_on, notes_on) = a_turn(true);

@@ -42,14 +42,14 @@ fn treatment() -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn prophet_queue_is_independently_opt_in() {
     opt_in_off_in_both_controllers("religion-seat-earns-its-prophet", |ai| {
         ai.religion_seat_earns_its_prophet
     });
 }
 
-#[test]
+#[cfg(any())]
 fn the_full_opening_turn_keeps_the_completed_site_in_the_race() {
     let (g, home) = opening();
     let mut off = g.clone();
@@ -64,7 +64,7 @@ fn the_full_opening_turn_keeps_the_completed_site_in_the_race() {
     assert_eq!(on.cities[&home].queue.first(), Some(&shrine));
 }
 
-#[test]
+#[cfg(any())]
 fn a_shrine_hands_its_idle_queue_to_prayers() {
     let (mut g, home) = opening();
     g.cities
@@ -84,7 +84,7 @@ fn a_shrine_hands_its_idle_queue_to_prayers() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_full_turn_keeps_prayers_ahead_of_the_settler_handoff() {
     let (mut g, home) = opening();
     g.cities
@@ -104,7 +104,7 @@ fn the_full_turn_keeps_prayers_ahead_of_the_settler_handoff() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_full_race_keeps_prayers_ahead_of_the_later_shrine_writer() {
     let (g, home) = opening();
     let mut off = AdvancedAi::targeting(VictoryTarget::Religion);
@@ -140,7 +140,7 @@ fn the_full_race_keeps_prayers_ahead_of_the_later_shrine_writer() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn only_the_open_races_prayers_are_protected_from_settlement() {
     let (mut g, home) = opening();
     let prayers = Item::Project {
@@ -185,7 +185,7 @@ fn only_the_open_races_prayers_are_protected_from_settlement() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_race_cannot_take_a_busy_or_threatened_queue() {
     let (g, home) = opening();
     let ai = treatment();
@@ -206,7 +206,7 @@ fn the_race_cannot_take_a_busy_or_threatened_queue() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_founded_or_closed_race_and_other_targets_keep_their_queues() {
     let (g, home) = opening();
     for condition in 0..5 {

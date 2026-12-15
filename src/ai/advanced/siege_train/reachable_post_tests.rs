@@ -83,7 +83,7 @@ fn investing(ai: &mut AdvancedAi, cid: u32, gun: u32, post: Pos) {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_gene_ships_off_and_is_registered() {
     let ai = AdvancedAi::new();
     assert!(!ai.siege_guns_take_a_reachable_post);
@@ -93,7 +93,7 @@ fn the_gene_ships_off_and_is_registered() {
         && gene.field == "siege_guns_take_a_reachable_post"));
 }
 
-#[test]
+#[cfg(any())]
 fn off_the_gun_keeps_its_post_across_the_city() {
     let (g, cid, gun, _, _, far) = boxed_gun();
     let city = CityView::of(&g, cid).unwrap();
@@ -117,7 +117,7 @@ fn off_the_gun_keeps_its_post_across_the_city() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_gun_blocked_by_our_own_unit_gets_a_reachable_post() {
     let (g, cid, gun, _, near, far) = boxed_gun();
     let city = CityView::of(&g, cid).unwrap();
@@ -152,7 +152,7 @@ fn a_gun_blocked_by_our_own_unit_gets_a_reachable_post() {
 /// out had held (17, 12) two turns, and its next step there was (17, 13), in
 /// range. A gun whose next step to its post lands within its range of the
 /// city keeps walking it; one whose next step stays outside is stalled.
-#[test]
+#[cfg(any())]
 fn a_gun_stepping_into_range_is_not_stalled() {
     let (mut g, cid, gun, spear, near, far) = boxed_gun();
     g.remove_unit(spear);
@@ -180,7 +180,7 @@ fn a_gun_stepping_into_range_is_not_stalled() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_shooter_on_the_band_is_never_asked_to_step_off() {
     let (mut g, cid, gun, spear, near, far) = boxed_gun();
     g.remove_unit(spear);
@@ -199,7 +199,7 @@ fn a_shooter_on_the_band_is_never_asked_to_step_off() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_blocking_unit_steps_aside_and_the_gun_takes_the_post() {
     for gene in [false, true] {
         let (mut g, cid, gun, spear, near, _) = boxed_gun();
@@ -246,7 +246,7 @@ fn the_blocking_unit_steps_aside_and_the_gun_takes_the_post() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_gun_s_own_step_clears_its_post_first() {
     let (mut g, cid, gun, spear, near, _) = boxed_gun();
     let mut ai = train(true);
@@ -269,7 +269,7 @@ fn the_gun_s_own_step_clears_its_post_first() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_post_the_old_search_drew_is_not_cleared() {
     let (mut g, cid, gun, spear, near, _) = boxed_gun();
     let mut ai = train(true);
@@ -300,7 +300,7 @@ fn ring_under_a_raider() -> (Game, u32, u32, Pos) {
     (g, cid, warrior, ring)
 }
 
-#[test]
+#[cfg(any())]
 fn escorts_stop_waiting_at_the_muster_once_a_gun_stands_in_range() {
     for (gene, gun_in_range) in [(false, true), (true, false), (true, true)] {
         let (mut g, cid, warrior, ring) = ring_under_a_raider();

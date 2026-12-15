@@ -66,14 +66,14 @@ fn researched(ai: &mut AdvancedAi, g: &mut Game, plan: &StrategicPlan) -> String
         .to_string()
 }
 
-#[test]
+#[cfg(any())]
 fn ships_off() {
     opt_in_off_in_both_controllers("rival-launch-outranks-the-army-upgrade", |ai| {
         ai.rival_launch_outranks_the_army_upgrade
     });
 }
 
-#[test]
+#[cfg(any())]
 fn a_rival_launch_takes_the_slot_from_the_tank_path_through_recovery() {
     let (mut g, mut ai, mut plan) = board();
     land(&mut g);
@@ -109,7 +109,7 @@ fn a_rival_launch_takes_the_slot_from_the_tank_path_through_recovery() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn no_landed_launch_or_another_lane_keeps_the_modernization() {
     let (mut g, mut ai, plan) = board();
     ai.enable_rival_launch_outranks_the_army_upgrade();

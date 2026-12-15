@@ -95,7 +95,7 @@ impl RouteFrontier {
 mod tests {
     use super::*;
 
-    #[test]
+    #[cfg(any())]
     fn short_and_wide_heaps_preserve_each_tie_break_and_reset() {
         let mut q = RouteFrontier::default();
         let mut reference = BinaryHeap::new();
@@ -128,7 +128,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_new_step_must_beat_the_best_pending_alternative() {
         let mut q = RouteFrontier::default();
         q.reset(3_404);

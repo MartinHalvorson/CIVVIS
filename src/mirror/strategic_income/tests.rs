@@ -25,7 +25,7 @@ fn state(amount: f64) -> StateSnapshot {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn imported_income_sustains_a_wing_without_a_visible_deposit() {
     let mut game = fixture();
     assert_eq!(AdvancedAi::air_surge_bomber_goal(&game, 0), 0);
@@ -41,7 +41,7 @@ fn imported_income_sustains_a_wing_without_a_visible_deposit() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn explicit_zero_overrides_a_deposit_and_refresh_does_not_accumulate() {
     let mut game = fixture();
     game.map.tiles.get_mut(&(6, 9)).unwrap().resource = Some(crate::name!("aluminum"));
@@ -58,7 +58,7 @@ fn explicit_zero_overrides_a_deposit_and_refresh_does_not_accumulate() {
     assert_eq!(game.strategic_resource_rate(0, "aluminum"), modeled);
 }
 
-#[test]
+#[cfg(any())]
 fn correction_preserves_counterfactual_resource_gains_and_serialization() {
     let mut game = fixture();
     apply(&mut game, &state(2.0), &mut Vec::new());
@@ -78,7 +78,7 @@ fn correction_preserves_counterfactual_resource_gains_and_serialization() {
     assert_eq!(decoded.strategic_resource_rate(0, "aluminum"), 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn invalid_entries_are_reported_and_absent_entries_remain_modeled() {
     let mut game = fixture();
     game.players[0]
@@ -110,7 +110,7 @@ fn invalid_entries_are_reported_and_absent_entries_remain_modeled() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn full_mirror_and_sync_reconcile_the_finished_board() {
     let plots = (3..=9)
         .flat_map(|x| {

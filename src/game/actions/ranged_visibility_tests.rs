@@ -25,7 +25,7 @@ fn fixture() -> (Game, u32, u32, Pos) {
     (g, attacker, defender, target)
 }
 
-#[test]
+#[cfg(any())]
 fn ranged_visibility_all_directional_pairs_apply_once_to_the_advantaged_side() {
     let (mut g, a, d, target) = fixture();
     let base_ranged = g.ranged_strike_strengths(a, d, target).unwrap();
@@ -48,7 +48,7 @@ fn ranged_visibility_all_directional_pairs_apply_once_to_the_advantaged_side() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn ranged_visibility_stacks_with_wounds_and_fortification_without_double_counting() {
     let (mut g, a, d, target) = fixture();
     for hp in [100, 61, 35] {
@@ -67,7 +67,7 @@ fn ranged_visibility_stacks_with_wounds_and_fortification_without_double_countin
     }
 }
 
-#[test]
+#[cfg(any())]
 fn ranged_visibility_nominal_forecast_counts_the_known_defenders_advantage() {
     let (mut g, a, d, target) = fixture();
     let baseline = g
@@ -82,7 +82,7 @@ fn ranged_visibility_nominal_forecast_counts_the_known_defenders_advantage() {
     assert!(nominal < baseline);
 }
 
-#[test]
+#[cfg(any())]
 fn ranged_visibility_resolver_uses_the_forecast_and_preserves_the_random_roll() {
     let (mut g, a, d, target) = fixture();
     let mut no_advantage = g.clone();

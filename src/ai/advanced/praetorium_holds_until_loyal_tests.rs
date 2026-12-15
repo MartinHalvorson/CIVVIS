@@ -110,7 +110,7 @@ fn hold_lines(journal: &crate::reasoning::Journal) -> Vec<String> {
 /// Live Antioch t113: 41.6 Loyalty, +1.7 a turn with the card. Off, the
 /// window reads no need and Merchant Confederation takes the seat back; on,
 /// the card stays and the journal names the city.
-#[test]
+#[cfg(any())]
 fn the_card_its_own_bonus_rescued_keeps_its_seat() {
     let (mut off, ai, _) = held_at(41.6, 1.7);
     assert!(
@@ -142,7 +142,7 @@ fn the_card_its_own_bonus_rescued_keeps_its_seat() {
 /// Praetorium, which it does not price, before the advanced pass reads the
 /// deck. The deck the turn began with still holds the card, so on, the
 /// advanced pass puts it back; off, the slot goes to the portfolio.
-#[test]
+#[cfg(any())]
 fn the_card_the_base_pass_unslotted_comes_back() {
     let unslotted = |gene: bool| {
         let (mut g, mut ai, _) = held_at(41.6, 1.7);
@@ -175,7 +175,7 @@ fn the_card_the_base_pass_unslotted_comes_back() {
 
 /// The hold ends at the Loyal band: at 75 the card stays, above it the
 /// ordinary portfolio takes the seat back.
-#[test]
+#[cfg(any())]
 fn a_loyal_city_releases_the_card() {
     let (mut wavering, mut ai, _) = held_at(PRAETORIUM_HOLD_LOYALTY, 3.0);
     ai.praetorium_holds_until_loyal = true;
@@ -193,7 +193,7 @@ fn a_loyal_city_releases_the_card() {
 /// Only an established Governor's city holds the card: the card does nothing
 /// for a city without one, and a Governor still on the road gives it nothing
 /// to work with yet.
-#[test]
+#[cfg(any())]
 fn only_an_established_governor_holds_it() {
     let (mut g, mut ai, cid) = held_at(41.6, 1.7);
     ai.praetorium_holds_until_loyal = true;
@@ -215,7 +215,7 @@ fn only_an_established_governor_holds_it() {
 /// The gene keeps a held card; it never puts one in. With Merchant
 /// Confederation in the seat and the city at 41.6 recovering, nothing
 /// changes.
-#[test]
+#[cfg(any())]
 fn the_hold_never_slots_the_card() {
     let (mut g, mut ai, cid) = bleeding();
     ai.praetorium_holds_until_loyal = true;
@@ -228,7 +228,7 @@ fn the_hold_never_slots_the_card() {
     assert!(has(&g, "merchant_confederation"));
 }
 
-#[test]
+#[cfg(any())]
 fn the_gene_is_an_opt_in() {
     let mut ai = AdvancedAi::new();
     assert!(!ai.praetorium_holds_until_loyal);

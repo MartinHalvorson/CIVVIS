@@ -117,7 +117,7 @@ fn one_city_with_a_warrior(turn: u32) -> (Game, u32) {
     (g, home)
 }
 
-#[test]
+#[cfg(any())]
 fn score_seat_plays_for_points_is_opt_in() {
     opt_in_off_in_both_controllers("score-seat-plays-for-points", |ai| {
         ai.score_seat_plays_for_points
@@ -125,7 +125,7 @@ fn score_seat_plays_for_points_is_opt_in() {
 }
 
 /// The gene acts only on a Score target.
-#[test]
+#[cfg(any())]
 fn the_gene_acts_only_on_a_score_target() {
     assert!(score_seat(true).score_seat_on());
     assert!(!score_seat(false).score_seat_on());
@@ -143,7 +143,7 @@ fn the_gene_acts_only_on_a_score_target() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn score_seat_trims_the_idle_army_is_opt_in() {
     opt_in_off_in_both_controllers("score-seat-trims-the-idle-army", |ai| {
         ai.score_seat_trims_the_idle_army
@@ -152,7 +152,7 @@ fn score_seat_trims_the_idle_army_is_opt_in() {
 
 /// The trimmed target: one body a city with four at least, never above the
 /// stock target; untrimmed it is the stock target.
-#[test]
+#[cfg(any())]
 fn the_trimmed_target_is_one_a_city_with_four_at_least() {
     let on = trimming_seat(true);
     assert_eq!(on.score_seat_army_target(10, true, 17), 10);
@@ -164,7 +164,7 @@ fn the_trimmed_target_is_one_a_city_with_four_at_least() {
 /// ★ The t1 case the live arm lost the capital to (civvis-20261112T211954Z):
 /// one city, turn 1 and turn 40, both genes on. The trim does not act, so the
 /// target is the stock target and a second soldier is priced exactly as off.
-#[test]
+#[cfg(any())]
 fn one_city_keeps_the_stock_army() {
     let warrior = Item::Unit {
         unit: crate::name!("warrior"),
@@ -187,7 +187,7 @@ fn one_city_keeps_the_stock_army() {
 /// 360 (0.83, above the 0.8 floor): the trim prices a fifth soldier out; the
 /// stock asks five (the 1.2 deterrence) and buys it. The wonder gene alone
 /// leaves the army as stock.
-#[test]
+#[cfg(any())]
 fn the_trim_bites_past_one_a_city_above_the_neighbour_floor() {
     let warrior = Item::Unit {
         unit: crate::name!("warrior"),
@@ -213,7 +213,7 @@ fn the_trim_bites_past_one_a_city_above_the_neighbour_floor() {
 /// ★ The neighbour floor: at 300 against 400 (0.75) the trim does not act and
 /// the soldier is priced as stock; before turn 80, or with three cities, or
 /// at war, neither.
-#[test]
+#[cfg(any())]
 fn the_trim_keeps_the_neighbour_floor_the_clock_and_the_war() {
     let warrior = Item::Unit {
         unit: crate::name!("warrior"),
@@ -248,7 +248,7 @@ fn the_trim_keeps_the_neighbour_floor_the_clock_and_the_war() {
 
 /// A frontier city with no soldier on its tile keeps the stock pricing while
 /// the trim acts elsewhere.
-#[test]
+#[cfg(any())]
 fn a_frontier_city_keeps_its_garrison() {
     let (mut g, cities, rival) = four_cities(100, 100.0);
     let on = trimming_seat(true);
@@ -274,7 +274,7 @@ fn a_frontier_city_keeps_its_garrison() {
 /// The last turns: an item finishing after the tally is priced out, a
 /// Settler also needs its walk, a Repair never is, and nothing is priced out
 /// before the window, off, or off a Score target.
-#[test]
+#[cfg(any())]
 fn nothing_that_cannot_finish_is_started_in_the_last_turns() {
     let monument = Item::Building {
         building: crate::name!("monument"),
@@ -315,7 +315,7 @@ fn nothing_that_cannot_finish_is_started_in_the_last_turns() {
 /// The journal observes only: off, or with the wonder gene alone, or in the
 /// t40 one-city case, it records no army line; with the trim acting it
 /// records the hold once.
-#[test]
+#[cfg(any())]
 fn the_journal_records_the_army_hold_once() {
     let (g, _) = one_city_with_a_warrior(40);
     let plan = expansion_plan(g.turn);

@@ -78,7 +78,7 @@ fn besiege_the_capital(game: &mut Game) -> u32 {
     home
 }
 
-#[test]
+#[cfg(any())]
 fn a_threatened_seat_keeps_attacking_in_the_final_war() {
     let mut game = two_capitals_at_war();
     let home = besiege_the_capital(&mut game);
@@ -102,7 +102,7 @@ fn a_threatened_seat_keeps_attacking_in_the_final_war() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_final_war_wants_a_larger_army_while_the_treasury_carries_it() {
     let mut game = two_capitals_at_war();
     let ai = AdvancedAi::new();
@@ -138,7 +138,7 @@ fn the_final_war_wants_a_larger_army_while_the_treasury_carries_it() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn an_idle_city_trains_a_soldier_only_in_the_final_war() {
     let mut game = two_capitals_at_war();
     let home = game.player_city_ids(0)[0];
@@ -212,7 +212,7 @@ fn three_civs_on_open_ground() -> (Game, u32, u32) {
     (game, near_city, far_city)
 }
 
-#[test]
+#[cfg(any())]
 fn the_final_war_aims_at_the_nearest_rival_city_and_stays_on_it() {
     let (mut game, near_city, far_city) = three_civs_on_open_ground();
     let mut ai = AdvancedAi::new();

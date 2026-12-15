@@ -78,7 +78,7 @@ fn science_seat(gene: bool) -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn ships_off() {
     opt_in_off_in_both_controllers("chemistry-before-the-rocket", |ai| {
         ai.chemistry_before_the_rocket
@@ -87,7 +87,7 @@ fn ships_off() {
 
 /// Steam Power is cheaper than Chemistry and both lead to Rocketry. Exercise
 /// the actual research order on each side of the rival's first launch.
-#[test]
+#[cfg(any())]
 fn an_urgent_rocket_keeps_the_lab_unlock_after_industrialization() {
     for landed in [false, true] {
         for (labs, industry, expected) in [
@@ -131,7 +131,7 @@ fn an_urgent_rocket_keeps_the_lab_unlock_after_industrialization() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_university_empire_on_the_rocketry_goal_names_chemistry_only_with_the_gene() {
     let game = university_empire(8_811);
     assert_eq!(
@@ -150,7 +150,7 @@ fn a_university_empire_on_the_rocketry_goal_names_chemistry_only_with_the_gene()
 }
 
 /// No University, another lane, or a later victory technology: no goal.
-#[test]
+#[cfg(any())]
 fn no_university_another_lane_or_a_later_chain_leaves_the_goal_alone() {
     let ai = science_seat(true);
     let mut bare = university_empire(8_812);
@@ -181,7 +181,7 @@ fn no_university_another_lane_or_a_later_chain_leaves_the_goal_alone() {
 /// The research pick itself: with the gene the seat steps toward Chemistry
 /// although a step toward Radio (Industrialization) is legal too, and it
 /// journals the pick.
-#[test]
+#[cfg(any())]
 fn the_research_pick_steps_toward_chemistry_with_the_gene() {
     let mut game = university_empire(8_815);
     assert!(

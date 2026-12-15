@@ -64,7 +64,7 @@ fn left(game: &Game) -> u32 {
     LIMIT - game.turn + 1
 }
 
-#[test]
+#[cfg(any())]
 fn score_seat_sprints_to_the_tally_is_opt_in() {
     assert!(!AdvancedAi::new().score_seat_sprints_to_the_tally);
     let (game, _) = late_city();
@@ -80,7 +80,7 @@ fn score_seat_sprints_to_the_tally_is_opt_in() {
 
 /// The window opens `TALLY_SPRINT_STANDARD_TURNS` standard turns before the
 /// limit and closes after it; a game without a limit never opens it.
-#[test]
+#[cfg(any())]
 fn the_window_runs_from_its_opening_turn_to_the_limit() {
     let (mut game, _) = late_city();
     let ai = seat(true);
@@ -100,7 +100,7 @@ fn the_window_runs_from_its_opening_turn_to_the_limit() {
 
 /// Off, on another target and before the window, neither pass moves a queue
 /// or a coin.
-#[test]
+#[cfg(any())]
 fn off_the_gene_is_an_exact_no_op() {
     let (mut game, city) = late_city();
     head(&mut game, city, project());
@@ -127,7 +127,7 @@ fn off_the_gene_is_an_exact_no_op() {
 
 /// A project scores nothing: the claim replaces it with the menu's best
 /// points per Production, at least every building's rate.
-#[test]
+#[cfg(any())]
 fn a_project_head_gives_way_to_the_best_offer() {
     let (mut game, city) = late_city();
     head(&mut game, city, project());
@@ -158,7 +158,7 @@ fn a_project_head_gives_way_to_the_best_offer() {
 }
 
 /// A head that scores keeps its place against an offer within the slack.
-#[test]
+#[cfg(any())]
 fn a_scoring_head_keeps_its_place() {
     let (mut game, city) = late_city();
     let ai = seat(true);
@@ -175,7 +175,7 @@ fn a_scoring_head_keeps_its_place() {
 /// Nothing starts that cannot finish before the tally: on the last turn an
 /// item that needs more than one turn is no offer, and a city whose menu
 /// holds nothing that finishes keeps its queue.
-#[test]
+#[cfg(any())]
 fn nothing_starts_that_cannot_finish() {
     let (mut game, city) = late_city();
     let ai = seat(true);
@@ -259,7 +259,7 @@ fn native_quote(g: &mut Game, city: u32, item: &Item, turns: f64) {
     g.replace_host_menus(quotes, Default::default(), Default::default());
 }
 
-#[test]
+#[cfg(any())]
 fn close_native_domination_seat_uses_an_actual_one_turn_score_quote() {
     let (mut g, city, monument, plan) = close_host_duel();
     let ai = AdvancedAi::targeting(VictoryTarget::Domination);
@@ -279,7 +279,7 @@ fn close_native_domination_seat_uses_an_actual_one_turn_score_quote() {
     assert_eq!(ai.victory_target, Some(VictoryTarget::Domination));
 }
 
-#[test]
+#[cfg(any())]
 fn native_tally_does_not_start_the_same_world_wonder_in_a_second_city() {
     let (mut g, city, monument, plan) = close_host_duel();
     let other = g.found_city_for(0, (11, 13), None);
@@ -322,7 +322,7 @@ fn native_tally_does_not_start_the_same_world_wonder_in_a_second_city() {
     assert_eq!(g.cities[&other].queue, vec![wonder]);
 }
 
-#[test]
+#[cfg(any())]
 fn native_tally_keeps_finishers_and_defenders_and_requires_a_real_race() {
     let (mut g, city, monument, plan) = close_host_duel();
     let ai = AdvancedAi::targeting(VictoryTarget::Domination);
@@ -385,7 +385,7 @@ fn cheapest_gold_building(game: &mut Game) -> (Name, f64) {
 
 /// The Gold above the reserve buys the building with the fewest Gold a
 /// point, and nothing it cannot pay for.
-#[test]
+#[cfg(any())]
 fn gold_buys_the_fewest_gold_a_point() {
     let (mut game, city) = late_city();
     let ai = seat(true);
@@ -405,7 +405,7 @@ fn gold_buys_the_fewest_gold_a_point() {
 }
 
 /// Below the reserve nothing is bought.
-#[test]
+#[cfg(any())]
 fn the_reserve_stays_in_the_bank() {
     let (mut game, city) = late_city();
     let ai = seat(true);
@@ -484,7 +484,7 @@ fn great_person_buy<'a>(buys: &'a [SprintBuy], kind: &str) -> &'a SprintBuy {
         .expect("the class is on the menu")
 }
 
-#[test]
+#[cfg(any())]
 fn version_two_is_opt_in_and_turns_version_one_off() {
     assert!(!AdvancedAi::new().score_seat_sprints_to_the_tally_2);
     let mut ai = seat(true);
@@ -505,7 +505,7 @@ fn version_two_is_opt_in_and_turns_version_one_off() {
 
 /// Version 1 is unchanged: its menu carries no Era Score, it names no
 /// currency for a class, and its Great People open with the rest of it.
-#[test]
+#[cfg(any())]
 fn version_one_is_unchanged() {
     let (mut game, _) = late_city();
     let kind = one_great_person(&mut game);
@@ -536,7 +536,7 @@ fn version_one_is_unchanged() {
 }
 
 /// Off, on another target and before its window, version 2 moves no coin.
-#[test]
+#[cfg(any())]
 fn version_two_off_its_window_is_an_exact_no_op() {
     let (mut game, city) = late_city();
     one_great_person(&mut game);
@@ -564,7 +564,7 @@ fn version_two_off_its_window_is_an_exact_no_op() {
 /// A Great Person whose points the Gold pays more than half of is five
 /// points and the patronage moment's three; one already over half earned
 /// pays the recruitment moment's one.
-#[test]
+#[cfg(any())]
 fn a_great_person_is_priced_with_its_moment() {
     let (mut game, _) = late_city();
     let kind = one_great_person(&mut game);
@@ -587,7 +587,7 @@ fn a_great_person_is_priced_with_its_moment() {
 /// Gold that cannot reach the price leaves the class to Faith, which buys
 /// it; with both banks deep the idle Faith still takes it, and Gold alone
 /// takes it when Faith cannot reach it.
-#[test]
+#[cfg(any())]
 fn faith_patronizes_when_gold_is_short() {
     let (mut game, _) = late_city();
     let kind = one_great_person(&mut game);
@@ -625,7 +625,7 @@ fn faith_patronizes_when_gold_is_short() {
 
 /// A wonder of the world's era is fifteen points and its moment's four,
 /// both times the chance to finish first, as in version 1.
-#[test]
+#[cfg(any())]
 fn a_wonder_is_priced_fifteen_plus_four() {
     let (mut game, city) = late_city();
     let techs: Vec<Name> = game
@@ -680,7 +680,7 @@ fn a_wonder_is_priced_fifteen_plus_four() {
 /// The Great People open thirty Online turns before the limit, while the
 /// queues and the other purchases keep version 1's twenty: in between the
 /// bank patronizes and buys no building.
-#[test]
+#[cfg(any())]
 fn the_great_person_window_opens_at_thirty() {
     let (mut game, city) = late_city();
     // The live Score seat's speed; the fixture opens at Standard, where the

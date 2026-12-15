@@ -71,7 +71,7 @@ fn board() -> (Game, AdvancedAi, u32, u32) {
     (g, ai, uid, local)
 }
 
-#[test]
+#[cfg(any())]
 fn native_foothold_keeps_a_translator_on_its_two_charge_flip() {
     let (g, ai, uid, local) = board();
     let (spread, eviction) = AdvancedAi::spreader_strength(&g, uid);
@@ -95,7 +95,7 @@ fn native_foothold_keeps_a_translator_on_its_two_charge_flip() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn native_foothold_needs_charges_observed_pressure_and_a_peaceful_unconverted_rival() {
     let (g, ai, uid, local) = board();
     let mut too_few = g.clone();

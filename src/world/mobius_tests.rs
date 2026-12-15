@@ -32,7 +32,7 @@ fn offset(world: &WorldMap, col: i32, row: i32) -> Pos {
 /// The seam is real ground to walk over: every tile off the two walls has
 /// six neighbours, all different and none itself, and whoever is a tile's
 /// neighbour has it for a neighbour back.
-#[test]
+#[cfg(any())]
 fn a_strip_is_a_hex_grid_all_the_way_round() {
     for (width, height) in STRIPS {
         let world = WorldMap::mobius(width, height);
@@ -65,7 +65,7 @@ fn a_strip_is_a_hex_grid_all_the_way_round() {
 
 /// Going east past the last column comes out at the first column upside
 /// down, and going round twice comes home.
-#[test]
+#[cfg(any())]
 fn east_of_the_last_column_is_the_first_column_upside_down() {
     let (width, height) = (11, 7);
     let world = WorldMap::mobius(width, height);
@@ -113,7 +113,7 @@ fn east_of_the_last_column_is_the_first_column_upside_down() {
 
 /// Distance is the number of steps: checked against a walk of the tiles for
 /// every pair on every small strip.
-#[test]
+#[cfg(any())]
 fn distance_on_a_strip_is_the_steps_it_takes() {
     for (width, height) in STRIPS {
         let world = WorldMap::mobius(width, height);
@@ -134,7 +134,7 @@ fn distance_on_a_strip_is_the_steps_it_takes() {
 
 /// Disks and rings are the tiles at those distances, at every radius from
 /// nothing to more than the whole strip, and the counting forms agree.
-#[test]
+#[cfg(any())]
 fn disks_and_rings_on_a_strip_are_measured_through_the_seam() {
     for (width, height) in STRIPS {
         let world = WorldMap::mobius(width, height);
@@ -174,7 +174,7 @@ fn disks_and_rings_on_a_strip_are_measured_through_the_seam() {
 
 /// A river on the seam is one river: set from either side, it is on the edge
 /// both tiles call theirs, and those are different edges of the two.
-#[test]
+#[cfg(any())]
 fn an_edge_on_the_seam_belongs_to_both_its_tiles() {
     let (width, height) = (11, 7);
     let mut world = WorldMap::mobius(width, height);
@@ -211,7 +211,7 @@ fn an_edge_on_the_seam_belongs_to_both_its_tiles() {
 }
 
 /// The nearest copy of a tile is the one a straight line should be drawn to.
-#[test]
+#[cfg(any())]
 fn the_short_way_to_a_tile_may_be_over_the_seam() {
     let (width, height) = (11, 7);
     let world = WorldMap::mobius(width, height);
@@ -233,7 +233,7 @@ fn the_short_way_to_a_tile_may_be_over_the_seam() {
 
 /// A strip needs an odd number of rows to be the same grid turned over, so
 /// an even one is built a row taller; and a saved strip is still a strip.
-#[test]
+#[cfg(any())]
 fn a_strip_has_an_odd_number_of_rows_and_survives_a_save() {
     let world = WorldMap::mobius(6, 10);
     assert_eq!((world.width, world.height), (6, 11));

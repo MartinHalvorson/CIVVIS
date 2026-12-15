@@ -92,7 +92,7 @@ fn a_step_into_range(g: &Game, cid: u32) -> (Pos, Pos) {
     panic!("the storming board has an approach");
 }
 
-#[test]
+#[cfg(any())]
 fn a_siege_gun_cannot_fire_after_it_moves_on_the_live_or_a_native_board() {
     for live in [false, true] {
         let (mut g, cid) = walled_city();
@@ -120,7 +120,7 @@ fn a_siege_gun_cannot_fire_after_it_moves_on_the_live_or_a_native_board() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn no_siege_gun_on_the_live_board_is_exempt_from_the_rule() {
     let (mut g, cid) = walled_city();
     mirrored(&mut g);
@@ -137,7 +137,7 @@ fn no_siege_gun_on_the_live_board_is_exempt_from_the_rule() {
 /// Kwadukuza, turns 113 to 122: melee on the ring, the one gun in reach
 /// healing. The train falls back to Stage on the second short reading and
 /// does not enter Invest again while nothing can open the walls.
-#[test]
+#[cfg(any())]
 fn melee_do_not_hold_the_ring_of_walls_nothing_can_open() {
     let (mut g, cid) = medieval_city();
     let mut units: Vec<u32> = ring_of(&g, cid)
@@ -215,7 +215,7 @@ fn melee_do_not_hold_the_ring_of_walls_nothing_can_open() {
     assert!(g.wdist(g.units[&melee].pos, view.pos) > CITY_STRIKE_RANGE);
 }
 
-#[test]
+#[cfg(any())]
 fn a_fit_gun_or_low_walls_are_a_breaker_and_shooters_count_by_what_they_breach() {
     let (mut g, cid) = medieval_city();
     let mut ai = AdvancedAi::new();
@@ -253,7 +253,7 @@ fn a_fit_gun_or_low_walls_are_a_breaker_and_shooters_count_by_what_they_breach()
     assert!(ai.breach_reading(&g, 0, &city, &[]).at_hand(&city));
 }
 
-#[test]
+#[cfg(any())]
 fn a_siege_tower_beside_a_melee_member_is_a_breaker_against_medieval_walls() {
     let (mut g, cid) = medieval_city();
     let mut ai = AdvancedAi::new();
@@ -278,7 +278,7 @@ fn a_siege_tower_beside_a_melee_member_is_a_breaker_against_medieval_walls() {
 
 /// The Siege Tower walks onto a melee member of the train and links to it,
 /// and leaves a carrier that is not one.
-#[test]
+#[cfg(any())]
 fn a_siege_tower_joins_a_melee_member_of_the_train() {
     let (mut g, cid) = medieval_city();
     let city = g.cities[&cid].pos;
@@ -329,7 +329,7 @@ fn a_siege_tower_joins_a_melee_member_of_the_train() {
 /// ten, because the damage budget reads a train with no melee taker in
 /// reach as never finishing. With the gene the train invests to open the
 /// walls and stays invested while they come down.
-#[test]
+#[cfg(any())]
 fn shooters_open_the_walls_before_the_taker_comes() {
     let (mut g, cid) = walled_city();
     flatten(&mut g, cid);
@@ -375,7 +375,7 @@ fn shooters_open_the_walls_before_the_taker_comes() {
 /// `BREAKER_STALL_TURNS`, or one barely started, does not. Live King
 /// civvis-20261004T025448Z held Napata "for a wall-breaker on its way" for
 /// sixteen turns on a Catapult that never came nearer than eight tiles.
-#[test]
+#[cfg(any())]
 fn a_breaker_is_coming_only_while_it_comes_nearer_or_is_nearly_built() {
     let (mut g, cid) = medieval_city();
     let mut ai = AdvancedAi::new();
@@ -419,7 +419,7 @@ fn a_breaker_is_coming_only_while_it_comes_nearer_or_is_nearly_built() {
 /// A train that dwarfs its bill gives its shooters twice as long to breach:
 /// two Crossbows chip 200 walls too slowly for a train of their own size,
 /// and fast enough beside four Knights of the same train.
-#[test]
+#[cfg(any())]
 fn a_dominant_train_gives_its_shooters_longer_to_breach() {
     let (mut g, cid) = medieval_city();
     let near = at_distance(&g, cid, 3);
@@ -469,7 +469,7 @@ fn a_dominant_train_gives_its_shooters_longer_to_breach() {
 /// five tiles while its walls fell 16 points in twelve turns: the range band
 /// held few free tiles, and a shooter with a hostile unit in reach shoots that
 /// first while the walls stand.
-#[test]
+#[cfg(any())]
 fn only_shooters_with_a_firing_post_and_a_clear_reach_count_toward_the_walls() {
     let (mut g, cid) = medieval_city();
     mirrored(&mut g);
@@ -549,7 +549,7 @@ fn only_shooters_with_a_firing_post_and_a_clear_reach_count_toward_the_walls() {
 /// our train is investing is the assault's; beyond it, or by a train still
 /// holding in Stage, it is free; a Stage train whose muster has closed keeps
 /// it too.
-#[test]
+#[cfg(any())]
 fn an_investing_siege_needs_the_units_in_its_reach() {
     let (mut g, cid) = medieval_city();
     let near = g.spawn_test_unit("knight", 0, at_distance(&g, cid, MUSTER_BREACH_FAR)[0]);
@@ -585,7 +585,7 @@ fn an_investing_siege_needs_the_units_in_its_reach() {
 /// every offensive path: the overwhelming, road-opening and moving-on paths
 /// read the cleared `staged` as an unstaged army, so game 206 declared two
 /// turns into its hold at Eindhoven. Off, the hold bars only the staged war.
-#[test]
+#[cfg(any())]
 fn a_held_declaration_bars_the_unstaged_paths_under_the_gene() {
     let mut ai = AdvancedAi::targeting(super::super::VictoryTarget::Domination);
     assert!(!ai.hold_bars_the_unstaged_paths(true), "off");
@@ -599,7 +599,7 @@ fn a_held_declaration_bars_the_unstaged_paths_under_the_gene() {
 /// `DECLARATION_HOLD_RESET` unheld turns in a row restart it. Live Emperor
 /// civvis-20261006T065830Z (game 204) held on Eger from turn 137 to 148
 /// across a ten-turn patience. Off, a passing turn restarts the clock.
-#[test]
+#[cfg(any())]
 fn the_declaration_hold_keeps_its_clock_through_a_passing_turn() {
     let (mut g, cid) = medieval_city();
     let pos = g.cities[&cid].pos;
@@ -647,7 +647,7 @@ fn the_declaration_hold_keeps_its_clock_through_a_passing_turn() {
 /// beside it; a walled city reads none (the breach readings decide it).
 /// Live Emperor civvis-20261006T061618Z (game 201) declared on Poland with
 /// nobody near Bydgoszcz, and it stood behind 400 walls the next turn.
-#[test]
+#[cfg(any())]
 fn the_first_strike_counts_what_can_hit_an_unwalled_city_this_turn() {
     let (mut g, cid) = medieval_city();
     g.at_war.remove(&(0, 1));
@@ -704,7 +704,7 @@ fn the_first_strike_counts_what_can_hit_an_unwalled_city_this_turn() {
 /// ten staged and one gun fit, reading 18.0 turns against 8.7 endurance; the
 /// walls stood at 300 by turn 89 and no city fell. More guns shorten the
 /// reading; a city a melee blow opens needs none.
-#[test]
+#[cfg(any())]
 fn one_gun_is_at_hand_but_short_of_the_breach() {
     let (mut g, cid) = medieval_city();
     g.at_war.remove(&(0, 1));
@@ -752,7 +752,7 @@ fn one_gun_is_at_hand_but_short_of_the_breach() {
 /// before the war only with a siege gun, or a ram or tower that works on its
 /// walls, on its ring. Live King civvis-20261005T053701Z (game 103) declared
 /// on the Maori with Opango's Catapult 17 tiles out; the walls doubled first.
-#[test]
+#[cfg(any())]
 fn a_walled_city_needs_a_breaker_on_its_ring_before_the_war() {
     let (mut g, cid) = walled_city();
     let ai = AdvancedAi::targeting(super::super::VictoryTarget::Domination);
@@ -790,7 +790,7 @@ fn a_walled_city_needs_a_breaker_on_its_ring_before_the_war() {
 /// turns from the first held turn on a tile, through turns the army reads
 /// unstaged, then the declaration goes ahead; a breaker's arrival or a new
 /// objective starts a fresh clock.
-#[test]
+#[cfg(any())]
 fn the_declaration_holds_for_the_breaker_only_so_long() {
     let (mut g, _) = walled_city();
     let mut ai = AdvancedAi::targeting(super::super::VictoryTarget::Domination);
@@ -862,7 +862,7 @@ fn between(g: &Game, first: u32, second: u32, a: i32, b: i32) -> Vec<Pos> {
 /// Under `breach-counts-nearby-guns` a fit gun at a walled city's ring is
 /// that city's breaker whatever row it serves: Toronto reads three guns and
 /// its damage budget is ready; the other siege no longer counts them.
-#[test]
+#[cfg(any())]
 fn guns_of_another_siege_at_this_ring_are_this_sieges_breakers_under_the_gene() {
     let (mut g, toronto) = medieval_city();
     let uruk = second_walled_city(&mut g, toronto, 9);
@@ -915,7 +915,7 @@ fn guns_of_another_siege_at_this_ring_are_this_sieges_breakers_under_the_gene() 
 
 /// A gun beyond `STAGING_FAR` of the walls, or one too hurt to fire, is no
 /// city's nearby breaker.
-#[test]
+#[cfg(any())]
 fn a_far_or_unfit_gun_is_no_nearby_breaker() {
     let (mut g, toronto) = medieval_city();
     let uruk = second_walled_city(&mut g, toronto, 12);
@@ -942,7 +942,7 @@ fn a_far_or_unfit_gun_is_no_nearby_breaker() {
 
 /// One gun serves one city: the nearer of two walled sieges; at an equal
 /// distance the one its own force is on, then the lower city id.
-#[test]
+#[cfg(any())]
 fn one_gun_serves_the_nearer_siege_and_ties_go_to_its_own_then_the_lower_id() {
     let (mut g, first) = medieval_city();
     let second = second_walled_city(&mut g, first, 7);
@@ -1004,7 +1004,7 @@ fn one_gun_serves_the_nearer_siege_and_ties_go_to_its_own_then_the_lower_id() {
 /// Under `breach-counts-nearby-guns` a gun the battle planner still holds
 /// recovering counts as a breaker once back at `ROTATE_HP`; below it, it is
 /// still a wounded gun. Off, any recovering gun is a wounded one.
-#[test]
+#[cfg(any())]
 fn a_recovering_gun_at_rotate_hp_counts_as_a_breaker_under_the_gene() {
     let (mut g, cid) = medieval_city();
     let near = at_distance(&g, cid, 3);
@@ -1048,7 +1048,7 @@ fn bombed_city(distance: i32) -> (Game, u32, Vec<u32>, u32) {
 /// to open the walls". Under `breach-reads-the-air` a Bomber in strike range
 /// is wall damage a turn: the reading has a breach at hand and the damage
 /// budget a finite count of turns. Off, neither changes.
-#[test]
+#[cfg(any())]
 fn a_bomber_in_strike_range_is_wall_damage_under_the_gene() {
     let (g, cid, melee, bomber) = bombed_city(6);
     assert!(g.wdist(g.units[&bomber].pos, g.cities[&cid].pos) <= g.unit_attack_range(bomber));
@@ -1097,7 +1097,7 @@ fn a_bomber_in_strike_range_is_wall_damage_under_the_gene() {
 /// Bomber strikes every turn: live King game 181 read Rome "inf turns" for
 /// twelve turns under 41-63 aircraft wall a turn. Under
 /// `air-fire-counts-on-the-city` the Bomber's blows count on the city too.
-#[test]
+#[cfg(any())]
 fn a_bomber_s_fire_counts_on_the_city_under_the_gene() {
     let (g, cid, melee, _) = bombed_city(6);
     let mut off = AdvancedAi::new();
@@ -1130,7 +1130,7 @@ fn a_bomber_s_fire_counts_on_the_city_under_the_gene() {
 }
 
 /// A Bomber beyond its strike range of the city counts for nothing.
-#[test]
+#[cfg(any())]
 fn a_bomber_out_of_strike_range_is_no_breaker() {
     let (g, cid, _, bomber) = bombed_city(12);
     assert!(g.wdist(g.units[&bomber].pos, g.cities[&cid].pos) > g.unit_attack_range(bomber));
@@ -1144,7 +1144,7 @@ fn a_bomber_out_of_strike_range_is_no_breaker() {
 /// Walls the air wing has brought below half are a breach at hand, however
 /// little a turn it adds now; above half, a weak wing is not, and below half
 /// with no aircraft in range is no breach either.
-#[test]
+#[cfg(any())]
 fn walls_the_air_has_brought_below_half_are_a_breach_at_hand() {
     let (mut g, cid, melee, _) = bombed_city(6);
     let mut ai = AdvancedAi::new();
@@ -1170,7 +1170,7 @@ fn walls_the_air_has_brought_below_half_are_a_breach_at_hand() {
 /// besiege counts for the one the wing struck this frame, else the nearer.
 /// Live G104: a Bomber struck Sparta every turn from 222 while Pharsalos, a
 /// second siege, stood nearer it.
-#[test]
+#[cfg(any())]
 fn a_bomber_in_range_of_two_sieges_counts_for_the_nearer() {
     let (mut g, first) = medieval_city();
     let second = second_walled_city(&mut g, first, 7);

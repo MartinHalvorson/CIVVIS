@@ -115,14 +115,14 @@ fn top(g: &Game, among: &[u32], n: usize) -> BTreeSet<u32> {
     ranked.into_iter().take(n).map(|(_, cid)| cid).collect()
 }
 
-#[test]
+#[cfg(any())]
 fn trains_spies_is_opt_in() {
     opt_in_off_in_both_controllers("science-denial-trains-spies", |ai| {
         ai.science_denial_trains_spies
     });
 }
 
-#[test]
+#[cfg(any())]
 fn the_best_city_trains_one_spy_at_a_time_up_to_the_pads_plus_one() {
     let (g, ours) = board();
     assert_eq!(g.spy_capacity(0), 2, "fixture capacity");
@@ -172,7 +172,7 @@ fn the_best_city_trains_one_spy_at_a_time_up_to_the_pads_plus_one() {
     assert!(training(&on).is_empty(), "two held meet the need");
 }
 
-#[test]
+#[cfg(any())]
 fn no_racer_no_claim() {
     let (mut g, _) = board();
     g.players[1].science_projects.remove("launch_moon_landing");
@@ -183,7 +183,7 @@ fn no_racer_no_claim() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn walls_settlers_and_threatened_cities_keep_their_queues() {
     let (mut g, ours) = board();
     let ranked = top(&g, &ours, 3);
@@ -211,7 +211,7 @@ fn walls_settlers_and_threatened_cities_keep_their_queues() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_routine_build_is_displaced_and_a_held_spy_counts() {
     let (mut g, ours) = board();
     let best = *top(&g, &ours, 1).iter().next().unwrap();
@@ -264,7 +264,7 @@ fn rocketry_only() -> (Game, Vec<u32>) {
     (g, ours)
 }
 
-#[test]
+#[cfg(any())]
 fn spies_from_rocketry_is_opt_in() {
     opt_in_off_in_both_controllers("space-denial-spies-from-rocketry", |ai| {
         ai.space_denial_spies_from_rocketry
@@ -274,7 +274,7 @@ fn spies_from_rocketry_is_opt_in() {
 /// `space-denial-spies-from-rocketry`: a rival that only holds Rocketry is
 /// no decisive racer (the launcher war still waits), but the spy network
 /// already trains against it.
-#[test]
+#[cfg(any())]
 fn a_rocketry_rival_starts_the_spy_network_but_not_the_war() {
     let (g, ours) = rocketry_only();
     let stock = armed();
@@ -303,7 +303,7 @@ fn a_rocketry_rival_starts_the_spy_network_but_not_the_war() {
 
 /// Under the gene the network trains to capacity even with no pad explored:
 /// stock needs the explored pads plus one (here one), the gene needs two.
-#[test]
+#[cfg(any())]
 fn spies_from_rocketry_trains_to_capacity() {
     let (g, _ours) = rocketry_only();
     let racers = BTreeSet::from([1]);

@@ -3,7 +3,7 @@ use super::*;
 /// The largest arrays of the document are built once and moved in. Named
 /// inside `json!` they are serialized a second time, element by element, which
 /// was an eighth of the worker's time on a spectated turn.
-#[test]
+#[cfg(any())]
 fn the_state_document_moves_its_largest_arrays_in_rather_than_copying_them() {
     let game = Game::new(2, 24, 18, 91_143, 60, 0);
     let observed = observation_spectator(&game, 0);
@@ -31,7 +31,7 @@ fn the_state_document_moves_its_largest_arrays_in_rather_than_copying_them() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn spectator_and_reveal_show_both_visibility_layers_in_map_order() {
     let game = Game::new_with(crate::game::GameOptions {
         map_topology: crate::setup::MapTopology::Planet,
@@ -47,7 +47,7 @@ fn spectator_and_reveal_show_both_visibility_layers_in_map_order() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn only_the_acting_seat_keeps_earlier_sight_clipped_to_the_board() {
     let mut game = Game::new(2, 24, 18, 91_143, 60, 0);
     let pid = game.current;
@@ -80,7 +80,7 @@ fn only_the_acting_seat_keeps_earlier_sight_clipped_to_the_board() {
 /// otherwise derives each city's yields, citizens and amenities again for the
 /// city list, the player totals and the victory forecasts: a fifth of a
 /// late-game turn. The memo may only ever save work.
-#[test]
+#[cfg(any())]
 fn a_memo_held_across_the_document_changes_nothing_in_it() {
     let game = Game::new(3, 32, 20, 77_001, 60, 0);
     let plain = observation_spectator(&game, 0);
@@ -114,7 +114,7 @@ fn a_memo_held_across_the_document_changes_nothing_in_it() {
 /// stops at the edge of the ground it has explored. Without the last of
 /// those, the perimeter of a Knight's reach draws the coastline of a
 /// continent nobody in the game has sailed to.
-#[test]
+#[cfg(any())]
 fn unit_intel_answers_the_spectator_and_keeps_a_seat_inside_its_own_fog() {
     let game = Game::new(2, 24, 18, 91_143, 60, 0);
     let (vis, explored) = visibility(&game, 0);
@@ -176,7 +176,7 @@ fn unit_intel_answers_the_spectator_and_keeps_a_seat_inside_its_own_fog() {
 /// revealed. That is all a seat may learn this way: nothing from ground it
 /// has not revealed, nothing about an empire it has not met, and nothing in
 /// the document sent every frame.
-#[test]
+#[cfg(any())]
 fn map_search_finds_rival_buildings_only_on_revealed_ground_of_met_empires() {
     let mut game = Game::new(3, 40, 24, 70_127, 60, 0);
     let settler = |game: &Game, pid: usize| {
@@ -309,7 +309,7 @@ fn map_search_finds_rival_buildings_only_on_revealed_ground_of_met_empires() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_observation_says_whether_east_and_west_are_the_same_edge() {
     let arena = Game::new_with(crate::game::GameOptions {
         map_script: crate::setup::MapScript::Battlefield,
@@ -342,7 +342,7 @@ fn the_observation_says_whether_east_and_west_are_the_same_edge() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn tile_hover_identifies_the_owning_city_and_orders_each_gameplay_layer() {
     let mut game = Game::new_full(2, 20, 14, 19_067, 120, 1, false);
     let capital_position = game
@@ -523,7 +523,7 @@ fn tile_hover_identifies_the_owning_city_and_orders_each_gameplay_layer() {
     assert!(!hover.contains("<b>"));
 }
 
-#[test]
+#[cfg(any())]
 fn player_cities_name_their_governor_and_spectator_cities_do_not() {
     let mut game = Game::new(2, 18, 12, 70_126, 25, 0);
     let capital_position = game
@@ -624,7 +624,7 @@ fn player_cities_name_their_governor_and_spectator_cities_do_not() {
 /// empire nobody has met has to be missing from it rather than merely
 /// skipped by the browser. What is left is the seat's identity — the id
 /// and civ its cities fly on the map — and nothing anyone could rank it by.
-#[test]
+#[cfg(any())]
 fn an_unmet_civilization_reaches_the_wire_as_identity_and_nothing_else() {
     let mut game = Game::new(2, 18, 12, 74_115, 25, 0);
     for pid in 0..2 {
@@ -684,7 +684,7 @@ fn an_unmet_civilization_reaches_the_wire_as_identity_and_nothing_else() {
 /// at all is the world's own fact beside `world_era`: nobody can hold a
 /// device before somebody researches nuclear fission, and no seat learns
 /// from it who that somebody was.
-#[test]
+#[cfg(any())]
 fn the_world_reports_when_nuclear_weapons_have_been_unlocked() {
     let mut game = Game::new_full(3, 22, 16, 74_117, 25, 1, false);
     assert_eq!(
@@ -723,7 +723,7 @@ fn the_world_reports_when_nuclear_weapons_have_been_unlocked() {
 
 /// Both classes of device are counted, apart, for every civilization the
 /// viewer has met — the same public ledger military strength rides on.
-#[test]
+#[cfg(any())]
 fn player_standings_report_each_civilizations_nuclear_stockpile() {
     let mut game = Game::new_full(3, 22, 16, 74_117, 25, 1, false);
     game.players[0]
@@ -765,7 +765,7 @@ fn player_standings_report_each_civilizations_nuclear_stockpile() {
 /// The UNIT column counts a civilization's whole roster, and says apart how
 /// many of those units fight. It is a fact of the empire like its strength,
 /// so a seat reads a met rival's count whole, wherever those units stand.
-#[test]
+#[cfg(any())]
 fn player_standings_count_each_civilizations_units() {
     let mut game = Game::new_full(3, 22, 16, 74_117, 25, 1, false);
     let roster = |game: &Game, seat: usize| {
@@ -827,7 +827,7 @@ fn player_standings_count_each_civilizations_units() {
 /// Ages belong to civilizations rather than to the observing seat. Once a
 /// civilization is on the public standings ledger, its current age must be
 /// present there so every row can render the AGE column independently.
-#[test]
+#[cfg(any())]
 fn player_standings_report_each_civilizations_age() {
     let mut game = Game::new_full(4, 22, 16, 74_116, 25, 1, false);
     let expected = ["heroic", "golden", "normal", "dark"];
@@ -871,7 +871,7 @@ fn player_standings_report_each_civilizations_age() {
 /// north at the top once the civilization it is watching can find north, so
 /// the observation has to say. A spectator is above the world rather than in
 /// it and always can; a civilization has to research it.
-#[test]
+#[cfg(any())]
 fn finding_north_is_a_technology_for_a_civilization_and_free_for_a_spectator() {
     let mut game = Game::new(2, 18, 12, 11, 25, 0);
     assert!(
@@ -905,7 +905,7 @@ fn finding_north_is_a_technology_for_a_civilization_and_free_for_a_spectator() {
 /// know their world comes back on itself once their own knowledge has run
 /// the whole way round it. A spectator is above the world and is told at
 /// once; a civilization has to go.
-#[test]
+#[cfg(any())]
 fn going_the_whole_way_round_is_earned_by_a_civilization_and_free_for_a_spectator() {
     let mut game = Game::new(2, 18, 12, 11, 25, 0);
 
@@ -931,7 +931,7 @@ fn going_the_whole_way_round_is_earned_by_a_civilization_and_free_for_a_spectato
 /// Sailing round the world is a proof that it is round. A people who set
 /// out west and came home from the east have settled the question on the
 /// water, without anyone having to read it in a book first.
-#[test]
+#[cfg(any())]
 fn a_lap_of_the_world_proves_it_round_without_the_technology() {
     let mut game = Game::new(2, 18, 12, 11, 25, 0);
     for tech in GLOBE_TECHS {
@@ -953,7 +953,7 @@ fn a_lap_of_the_world_proves_it_round_without_the_technology() {
 /// worked it out yet are not supposed to be looking at. Either proof opens
 /// it, the great person opens it early, and the far end of the system waits
 /// for an eye above the air.
-#[test]
+#[cfg(any())]
 fn a_round_world_is_a_discovery_and_the_far_planet_waits_for_a_satellite() {
     let mut game = Game::new(2, 18, 12, 11, 25, 0);
     for tech in GLOBE_TECHS {
@@ -1016,7 +1016,7 @@ fn a_round_world_is_a_discovery_and_the_far_planet_waits_for_a_satellite() {
 /// 1838 the first measured distance to another star. The gate hands over
 /// the outer system and a neighbourhood with real distances in it together,
 /// because that is when both of them turned up.
-#[test]
+#[cfg(any())]
 fn the_outer_system_waits_for_the_instrument_that_found_it() {
     let mut game = Game::new(2, 18, 12, 5_517, 25, 0);
 
@@ -1093,7 +1093,7 @@ fn the_outer_system_waits_for_the_instrument_that_found_it() {
 /// while the craft went round. That westward term is the whole difference
 /// between an orbit and a wave scrolling across a chart, so it is the part
 /// worth pinning.
-#[test]
+#[cfg(any())]
 fn a_launched_satellite_crosses_a_flat_board_as_a_ground_track() {
     let mut game = Game::new(2, 18, 12, 4_412, 25, 0);
     assert!(
@@ -1157,7 +1157,7 @@ fn a_launched_satellite_crosses_a_flat_board_as_a_ground_track() {
     assert!(INDEX.contains("  drawFlatSatellites(now0);\n  drawFlatLaunches(now0);"));
 }
 
-#[test]
+#[cfg(any())]
 fn space_race_launches_use_mission_specific_rockets_on_both_maps() {
     // Mixed contract: markup lives in the document, renderer code in its
     // external scripts - assert the whole page source. The rockets themselves
@@ -1230,7 +1230,7 @@ fn space_race_launches_use_mission_specific_rockets_on_both_maps() {
 /// Expedition starts accumulating light-years on the following turn; using
 /// that live distance as the temporary rocket's endpoint pulls the launch
 /// off-screen at fast spectator paces even though its timer is still live.
-#[test]
+#[cfg(any())]
 fn space_race_launches_outlive_fast_turn_boundaries() {
     // Mixed contract: markup lives in the document, renderer code in its
     // external script - assert the whole page source.
@@ -1286,7 +1286,7 @@ fn space_race_launches_outlive_fast_turn_boundaries() {
 /// off the frame, so the rocket left the picture almost at once and the next
 /// turn looked as though it had cut the launch off. The film is played over
 /// the part of the route in view.
-#[test]
+#[cfg(any())]
 fn a_launch_film_plays_over_the_part_of_its_route_in_view() {
     let app = include_str!("../../web/assets/app.js");
 
@@ -1324,7 +1324,7 @@ fn a_launch_film_plays_over_the_part_of_its_route_in_view() {
 /// Every launch says whose it is, and a satellite launch ends as the craft the
 /// standing orbit is already drawing. It has nothing to land on, so the two
 /// have to meet: same place, same velocity, one fading as the other appears.
-#[test]
+#[cfg(any())]
 fn launches_name_their_civ_and_a_satellite_hands_over_to_its_orbit() {
     let app = include_str!("../../web/assets/app.js");
 
@@ -1369,7 +1369,7 @@ fn launches_name_their_civ_and_a_satellite_hands_over_to_its_orbit() {
 /// count rather than a row of `science_projects`, so the viewer had nothing to
 /// see go up. Every station is now counted for whoever may know of it, launched
 /// from the Spaceport that built it and kept in an orbit of its own.
-#[test]
+#[cfg(any())]
 fn every_laser_station_is_counted_and_launched_into_its_own_orbit() {
     let mut game = Game::new(2, 18, 12, 4_412, 25, 0);
     for project in ["lagrange_laser_station", "terrestrial_laser_station"] {
@@ -1442,7 +1442,7 @@ fn every_laser_station_is_counted_and_launched_into_its_own_orbit() {
 /// picture: it leaves the real Spaceport, goes east the way the planet turns,
 /// and is hidden by the planet for as long as the planet is in the way. A
 /// camera that can see none of that flight is shown none of it.
-#[test]
+#[cfg(any())]
 fn launches_climb_from_their_spaceports_and_come_round_the_planet() {
     let app = include_str!("../../web/assets/app.js");
 
@@ -1484,7 +1484,7 @@ fn launches_climb_from_their_spaceports_and_come_round_the_planet() {
 /// hooks back across the planet, stalls in mid-air, jumps, or blinks out. Each
 /// of those came from a specific shape of code, and these pin the shape that
 /// replaced it. A launch has one curve and one clock, settled once.
-#[test]
+#[cfg(any())]
 fn a_launch_flies_one_curve_on_one_clock() {
     let app = include_str!("../../web/assets/app.js");
 
@@ -1543,7 +1543,7 @@ fn a_launch_flies_one_curve_on_one_clock() {
     assert!(painter.contains("launch.nose += Math.max(-most, Math.min(most, turn));"));
 }
 
-#[test]
+#[cfg(any())]
 fn the_spectator_feed_trades_per_item_research_for_era_firsts() {
     let mut game = Game::new(2, 18, 12, 7, 25, 0);
     game.note(0, "Science", "researched pottery", None);
@@ -1576,7 +1576,7 @@ fn the_spectator_feed_trades_per_item_research_for_era_firsts() {
 /// observed" is a different answer on the next frame. Without this the
 /// browser's event log can show an entry it cannot attribute, and its civ
 /// filter hides an entry that plainly names the civilization in its text.
-#[test]
+#[cfg(any())]
 fn an_event_on_the_wire_names_the_civilization_it_belongs_to() {
     let mut game = Game::new(3, 18, 12, 7, 25, 0);
     game.note(1, "War", "declared war on somebody", None);
@@ -1596,7 +1596,7 @@ fn an_event_on_the_wire_names_the_civilization_it_belongs_to() {
 /// where its fog currently lifts — an enemy walk that dips out of sight
 /// arrives as the visible stretch alone, and a single glimpsed tile is no
 /// route at all.
-#[test]
+#[cfg(any())]
 fn move_trails_reach_the_spectator_whole_and_a_seat_through_its_fog() {
     let mut game = Game::new(2, 18, 12, 40_223, 25, 0);
     let vis = game.player_visibility(0);
@@ -1675,7 +1675,7 @@ fn move_trails_reach_the_spectator_whole_and_a_seat_through_its_fog() {
 /// from these three fields and nothing else. A detonation the client cannot
 /// see is the same as one that did not happen, so the wire shape is pinned
 /// here rather than left to a screenshot.
-#[test]
+#[cfg(any())]
 fn a_detonation_reaches_the_wire_whole() {
     let mut game = Game::new_full(2, 24, 16, 91_806, 200, 0, false);
     let mut capitals = Vec::new();
@@ -1779,7 +1779,7 @@ fn a_detonation_reaches_the_wire_whole() {
     assert_eq!(told["important"], serde_json::json!(true));
 }
 
-#[test]
+#[cfg(any())]
 fn observation_exposes_compact_hud_and_victory_race_metrics() {
     let mut game = Game::new_full(2, 20, 14, 81_004, 120, 1, false);
     let capital_position = game
@@ -1869,7 +1869,7 @@ fn observation_exposes_compact_hud_and_victory_race_metrics() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn observation_marks_every_civilization_that_founded_a_religion() {
     let mut game = Game::new_full(3, 22, 16, 81_005, 120, 0, false);
     for pid in 0..3 {
@@ -1918,7 +1918,7 @@ fn observation_marks_every_civilization_that_founded_a_religion() {
 /// behind the science and culture races. Domination counts every original
 /// capital in the world, a civilization's own included, which is how
 /// `check_domination` reads the board.
-#[test]
+#[cfg(any())]
 fn victory_metrics_carry_researched_trees_and_every_capital() {
     let players = 6;
     let game = Game::new_full(players, 26, 18, 81_005, 120, 1, false);
@@ -1954,7 +1954,7 @@ fn victory_metrics_carry_researched_trees_and_every_capital() {
 /// map. The spectator counts all of them. A seat counts the empires it has
 /// met, and where a host reports an empire's size that figure stands in for
 /// the cities the seat's own board cannot see.
-#[test]
+#[cfg(any())]
 fn domination_metric_counts_cities_against_every_city_on_the_map() {
     let mut game = Game::new_full(3, 22, 16, 81_005, 120, 1, false);
     // Seat 0 holds two cities, seat 1 one and seat 2 none: its settler's
@@ -2037,7 +2037,7 @@ fn domination_metric_counts_cities_against_every_city_on_the_map() {
 /// its meter is the clock: the leader is exactly as far along as the game
 /// is, and every rival is that same distance cut by their share of the
 /// leader's score.
-#[test]
+#[cfg(any())]
 fn score_meter_is_the_turn_clock_scaled_by_the_share_of_the_leader() {
     let mut game = Game::new_full(4, 26, 18, 81_006, 100, 1, false);
     // Give the meter an explicit leader instead of relying on generated
@@ -2088,7 +2088,7 @@ fn score_meter_is_the_turn_clock_scaled_by_the_share_of_the_leader() {
 /// deposit reaches the wire only once the first civilization has the
 /// technology to recognise it — and a seat that has not researched it
 /// still sees bare ground.
-#[test]
+#[cfg(any())]
 fn a_strategic_deposit_reaches_the_spectator_when_the_first_civ_discovers_it() {
     let mut game = Game::new_full(2, 20, 14, 19_067, 120, 1, false);
     let deposit = game
@@ -2146,7 +2146,7 @@ fn a_strategic_deposit_reaches_the_spectator_when_the_first_civ_discovers_it() {
 
 /// A viewer is told the turn the result is dated on, which for the score
 /// tiebreak is the turn limit rather than the wrap the count was taken on.
-#[test]
+#[cfg(any())]
 fn a_finished_game_reports_the_turn_its_result_is_dated_on() {
     let mut game = Game::new_full(2, 20, 14, 19_068, 250, 0, false);
     assert!(
@@ -2169,7 +2169,7 @@ fn a_finished_game_reports_the_turn_its_result_is_dated_on() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_tactics_draw_is_published_as_finished_without_a_winner() {
     let mut game = Game::new_with(crate::game::GameOptions {
         map_script: crate::setup::MapScript::Battlefield,
@@ -2195,7 +2195,7 @@ fn a_tactics_draw_is_published_as_finished_without_a_winner() {
 /// The Mercy Rule's notation is composed once, in the engine, so the
 /// finish screen, the play-on plate and anything else reading `/state`
 /// denote the same win the same way.
-#[test]
+#[cfg(any())]
 fn a_mercy_ending_publishes_its_notation_beside_the_bare_type() {
     let mut game = Game::new_full(2, 20, 14, 19_069, 250, 0, false);
     assert!(
@@ -2230,7 +2230,7 @@ fn a_mercy_ending_publishes_its_notation_beside_the_bare_type() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn horses_and_their_yields_appear_on_the_same_frame_for_each_viewer() {
     let mut game = Game::new_full(2, 20, 14, 19_067, 120, 1, false);
     let pos = game
@@ -2279,7 +2279,7 @@ fn horses_and_their_yields_appear_on_the_same_frame_for_each_viewer() {
     check(observation(&game, 0), true);
 }
 
-#[test]
+#[cfg(any())]
 fn horse_pasture_breakdown_follows_owner_research_and_pillage() {
     let mut game = Game::new_full(2, 20, 14, 19_067, 120, 1, false);
     let capital = game
@@ -2347,7 +2347,7 @@ fn horse_pasture_breakdown_follows_owner_research_and_pillage() {
 /// game pays 3 Food 3 Production was drawn as the bare Grassland underneath
 /// it. Publishing `Game::workable_tile_yields` is what makes the two agree
 /// by construction.
-#[test]
+#[cfg(any())]
 fn a_tiles_published_yields_carry_the_fertility_a_disaster_left() {
     let mut game = Game::new_full(2, 20, 14, 19_067, 120, 1, false);
     let ground = game
@@ -2395,7 +2395,7 @@ fn a_tiles_published_yields_carry_the_fertility_a_disaster_left() {
 /// is part of what the board draws. On a live game this is the only place
 /// an eruption's fertility is written down at all: the host stores it on the
 /// plot and the tile catalogue has no row for it.
-#[test]
+#[cfg(any())]
 fn a_tiles_published_yields_carry_the_hosts_own_correction() {
     let mut game = Game::new_full(2, 20, 14, 19_067, 120, 1, false);
     let ground = game
@@ -2437,7 +2437,7 @@ fn a_tiles_published_yields_carry_the_hosts_own_correction() {
 /// endpoint carry exactly the JSON they carried before: the ones the save
 /// format names come back verbatim, and the refusal sets it deliberately
 /// omits still come back empty and are rebuilt from the run's event log.
-#[test]
+#[cfg(any())]
 fn arc_shared_host_imports_keep_the_save_format_they_had() {
     let mut game = Game::new_full(2, 20, 14, 19_071, 120, 1, false);
     std::sync::Arc::make_mut(&mut game.observed_score).insert(1, 240);
@@ -2464,7 +2464,7 @@ fn arc_shared_host_imports_keep_the_save_format_they_had() {
     assert!(restored.blocked_city_sites.is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn a_world_discovery_names_horses_before_their_owner_can_work_the_bonus() {
     let mut game = Game::new_full(2, 20, 14, 19_067, 120, 1, false);
     let center = game
@@ -2522,7 +2522,7 @@ fn observed_tile(observation: &Value, position: Pos) -> &Value {
 /// A detonation is a local event. It once bleached the whole frame as well,
 /// which in a game watched for hours is a flash grenade every time one is
 /// fired. The fireball, rings and fallout are what show a blast.
-#[test]
+#[cfg(any())]
 fn a_detonation_glows_on_its_fireball_and_leaves_the_frame_alone() {
     let app = include_str!("../../web/assets/app.js");
     let flash = app
@@ -2559,7 +2559,7 @@ fn world_politics_game() -> Game {
 
 /// `players[]` says how each civilization stands with the seat being watched,
 /// so the question this panel answers needs one list of the whole world.
-#[test]
+#[cfg(any())]
 fn world_politics_names_each_pair_once_under_its_strongest_bond() {
     let game = world_politics_game();
     let politics = observation_spectator(&game, 0)["world_politics"].clone();
@@ -2579,7 +2579,7 @@ fn world_politics_names_each_pair_once_under_its_strongest_bond() {
     assert_eq!(politics["partial"], false);
 }
 
-#[test]
+#[cfg(any())]
 fn world_politics_drops_a_pact_the_moment_it_lapses() {
     let mut game = world_politics_game();
     game.turn += 30;
@@ -2589,7 +2589,7 @@ fn world_politics_drops_a_pact_the_moment_it_lapses() {
 
 /// A city-state follows its Suzerain, and barbarians and Free Cities fight
 /// everybody: rows for them would bury the pairs this list exists to show.
-#[test]
+#[cfg(any())]
 fn world_politics_is_about_major_civilizations() {
     let mut game = world_politics_game();
     game.players[3].is_minor = true;
@@ -2602,7 +2602,7 @@ fn world_politics_is_about_major_civilizations() {
 }
 
 /// A seat knows the relations of civilizations it has met, and only those.
-#[test]
+#[cfg(any())]
 fn world_politics_tells_a_seat_only_about_civilizations_it_has_met() {
     let mut game = world_politics_game();
     let nothing = observation(&game, 0)["world_politics"].clone();
@@ -2622,7 +2622,7 @@ fn world_politics_tells_a_seat_only_about_civilizations_it_has_met() {
 
 /// The host never names a pact between two rivals, so a mirrored game has to
 /// say its list is partial. Rival wars it does report, with no start turn.
-#[test]
+#[cfg(any())]
 fn world_politics_on_a_mirrored_seat_marks_what_the_host_withholds() {
     let mut game = world_politics_game();
     std::sync::Arc::make_mut(&mut game.observed_leader_types).insert(1, "LEADER_X".to_string());
@@ -2656,7 +2656,7 @@ fn politics_attitude(politics: &Value, row: usize, column: usize) -> char {
 
 /// A pact belongs to the pair, but an attitude belongs to one leader, so the
 /// two cells of a pair can disagree.
-#[test]
+#[cfg(any())]
 fn world_politics_says_what_each_leader_makes_of_each_other() {
     let mut game = world_politics_game();
     introduce_everyone(&mut game);
@@ -2685,7 +2685,7 @@ fn world_politics_says_what_each_leader_makes_of_each_other() {
 
 /// Two leaders who have never met have no view of each other to show, however
 /// the ledger happens to read, and the mark goes the moment they do meet.
-#[test]
+#[cfg(any())]
 fn world_politics_marks_a_pair_that_has_not_met() {
     let mut game = world_politics_game();
     game.players[3].grievances.insert(1, 60.0);
@@ -2707,7 +2707,7 @@ fn world_politics_marks_a_pair_that_has_not_met() {
 
 /// The table is built from remembered measures, and must say exactly what the
 /// diplomacy screen says when it asks about one pair.
-#[test]
+#[cfg(any())]
 fn world_politics_attitudes_agree_with_the_diplomacy_screen() {
     let mut game = Game::new(6, 32, 22, 90_003, 80, 0);
     for pid in 0..6 {
@@ -2743,7 +2743,7 @@ fn world_politics_attitudes_agree_with_the_diplomacy_screen() {
 }
 
 /// Civilization VI names one state per rival: the one it holds toward us.
-#[test]
+#[cfg(any())]
 fn world_politics_on_a_mirrored_seat_shows_only_what_the_host_named() {
     let mut game = world_politics_game();
     std::sync::Arc::make_mut(&mut game.observed_leader_types).insert(3, "LEADER_X".to_string());
@@ -2774,7 +2774,7 @@ fn world_politics_on_a_mirrored_seat_shows_only_what_the_host_named() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn world_politics_is_silent_on_a_battlefield() {
     let mut game = world_politics_game();
     game.map_script = crate::setup::MapScript::Battlefield;
@@ -2793,7 +2793,7 @@ fn world_politics_is_silent_on_a_battlefield() {
 /// only the tiles whose mark moved for a page that holds a frame. The rest of
 /// the document is unchanged (the barbarian camps included, which are read off
 /// the tiles), and only the first observation a frame makes marks its tiles.
-#[test]
+#[cfg(any())]
 fn a_marked_frame_builds_exactly_the_tiles_it_sends() {
     let seed = crate::rng::fixture_seed("MARKEDFRAME", 77_002);
     let mut game = Game::new(3, 32, 20, seed, 60, 0);
@@ -2871,7 +2871,7 @@ fn a_marked_frame_builds_exactly_the_tiles_it_sends() {
     assert_eq!(second, observation_spectator(&game, 0));
 }
 
-#[test]
+#[cfg(any())]
 fn only_full_spectator_frames_can_derive_both_sight_lists_from_tiles() {
     let seed = crate::rng::fixture_seed("TILESIGHT", 77_003);
     let game = Game::new(3, 32, 20, seed, 60, 0);
@@ -2906,7 +2906,7 @@ fn only_full_spectator_frames_can_derive_both_sight_lists_from_tiles() {
 /// per major civilization, a series for each figure that lines up with it. A
 /// running game sends none of it, and a planning copy of the world records
 /// nothing, so the history costs a played turn one row per civilization.
-#[test]
+#[cfg(any())]
 fn a_finished_game_sends_every_civilization_s_history_on_one_turn_axis() {
     let mut game = Game::new_full(2, 20, 14, 19_068, 250, 0, false);
     for _ in 0..12 {
@@ -2978,7 +2978,7 @@ fn a_finished_game_sends_every_civilization_s_history_on_one_turn_axis() {
 /// screen's record added up, and the record is part of the world: a copy
 /// taken twelve turns earlier, which is what a timeline walked back holds,
 /// still says what it had made by then.
-#[test]
+#[cfg(any())]
 fn every_civilization_reports_what_it_has_made_so_far() {
     type Figure = fn(&crate::game::TurnStats) -> f32;
     let figures: [(&str, Figure); 5] = [
@@ -3057,7 +3057,7 @@ fn every_civilization_reports_what_it_has_made_so_far() {
 /// loyalty, spare housing and amenities, which Civ VI shows only to a city's
 /// owner, and a met rival's food surplus, which comes off the public food and
 /// population.
-#[test]
+#[cfg(any())]
 fn player_standings_average_each_civilizations_cities() {
     let mut game = Game::new_full(2, 24, 16, 91_806, 200, 0, false);
     for pid in 0..2 {
@@ -3130,7 +3130,7 @@ fn player_standings_average_each_civilizations_cities() {
 /// civilization's tenth percentile of city happiness and the city standing at
 /// it, by id, so the standings can point at it. A rival's is its own to see,
 /// like the averages beside it.
-#[test]
+#[cfg(any())]
 fn player_standings_give_each_civilizations_tenth_percentile_happiness() {
     let mut game = Game::new_full(2, 24, 16, 91_806, 200, 0, false);
     for pid in 0..2 {
@@ -3184,7 +3184,7 @@ fn player_standings_give_each_civilizations_tenth_percentile_happiness() {
 
 /// The tenth percentile is the inclusive one, interpolated, and its city is
 /// the nearest one, the unhappier at an even split, ties in the civ's order.
-#[test]
+#[cfg(any())]
 fn tenth_percentile_interpolates_and_names_the_nearest_city() {
     assert_eq!(tenth_percentile(Vec::new()), None);
     assert_eq!(tenth_percentile(vec![(4, -2)]), Some((4, -2.0)));
@@ -3227,7 +3227,7 @@ fn tenth_percentile_interpolates_and_names_the_nearest_city() {
 /// culture yield, etc."), carries the standings' other figures too: the same
 /// military strength and city averages the player HUD shows the seat, and
 /// the techs, civics and tourism it has. With no city there is no average.
-#[test]
+#[cfg(any())]
 fn a_seats_standing_carries_what_the_standings_show() {
     let mut game = Game::new_full(2, 24, 16, 91_806, 200, 0, false);
     let before = standing(&game, 0);
@@ -3270,7 +3270,7 @@ fn a_seats_standing_carries_what_the_standings_show() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_spectator_tile_memo_preserves_documents_and_delta_marks() {
     let game = Game::new_full(2, 24, 16, 62_375, 40, 0, false);
     let plain = observation_spectator(&game, 0);

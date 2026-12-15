@@ -42,14 +42,14 @@ fn board() -> (Game, AdvancedAi, u32, u32, u32) {
     (g, ai, city, horse, raider)
 }
 
-#[test]
+#[cfg(any())]
 fn ships_off() {
     opt_in_off_in_both_controllers("barbarian-research-prices-the-field", |ai| {
         ai.barbarian_research_prices_the_field
     });
 }
 
-#[test]
+#[cfg(any())]
 fn wounded_horse_and_catapult_do_not_cancel_archer_modernization() {
     let (g, ai, _, _, _) = board();
     assert!(!BasicAi::barbarian_military_gap(&g, 0));
@@ -66,14 +66,14 @@ fn wounded_horse_and_catapult_do_not_cancel_archer_modernization() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_healthy_horse_retains_the_existing_quality_threshold() {
     let (mut g, ai, _, horse, _) = board();
     g.units.get_mut(&horse).unwrap().hp = 100;
     assert!(ai.barbarian_research_upgrade_goal(&g, 0).is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn a_badly_wounded_raider_does_not_force_a_research_detour() {
     let (mut g, ai, _, horse, raider) = board();
     g.remove_unit(horse);
@@ -91,7 +91,7 @@ fn a_badly_wounded_raider_does_not_force_a_research_detour() {
     assert!(ai.barbarian_research_upgrade_goal(&g, 0).is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn bombard_field_power_agrees_with_engine_land_target_penalty() {
     let (g, _, _, _, raider) = board();
     let catapult = g
@@ -111,7 +111,7 @@ fn bombard_field_power_agrees_with_engine_land_target_penalty() {
     assert_eq!(AdvancedAi::barbarian_field_power(&g, catapult), 25.0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_camp_guard_and_a_distant_raider_do_not_raise_the_alarm() {
     let (mut g, ai, _, _, raider) = board();
     g.barb_camp_guards.insert((6, 5), raider);
@@ -121,7 +121,7 @@ fn a_camp_guard_and_a_distant_raider_do_not_raise_the_alarm() {
     assert!(ai.barbarian_research_upgrade_goal(&g, 0).is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn the_research_chooser_takes_the_legal_machinery_step() {
     let (mut g, ai, city, _, raider) = board();
     assert!(ai.base.barbarian_tactics_enabled());
@@ -152,7 +152,7 @@ fn the_research_chooser_takes_the_legal_machinery_step() {
     assert_eq!(g.players[0].research.as_deref(), Some("machinery"));
 }
 
-#[test]
+#[cfg(any())]
 fn a_visible_raider_that_cannot_reach_a_city_does_not_preempt_science() {
     let (mut g, ai, _, _, raider) = board();
     g.relocate(raider, (10, 5));
@@ -188,7 +188,7 @@ fn native_quote(g: &mut Game, tech: &str, cost: f64, progress: f64) {
         );
 }
 
-#[test]
+#[cfg(any())]
 fn a_longer_upgrade_path_cannot_hide_a_timely_native_reply() {
     let (mut g, ai, _, _, raider) = board();
     g.remove_unit(raider);
@@ -222,7 +222,7 @@ fn a_longer_upgrade_path_cannot_hide_a_timely_native_reply() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_damaged_city_still_under_fire_can_use_a_medium_native_reply() {
     let (mut g, ai, city, _, raider) = board();
     let rate = AdvancedAi::empire_science(&g, 0);

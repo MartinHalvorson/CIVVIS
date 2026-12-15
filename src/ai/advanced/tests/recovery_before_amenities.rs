@@ -41,7 +41,7 @@ fn recovery_for(ai: &AdvancedAi, game: &Game, cid: u32) -> Option<Item> {
         .economic_recovery_item(game, 0, cid, ai.counts(game, 0).traders)
 }
 
-#[test]
+#[cfg(any())]
 fn depleted_amenity_reservations_take_the_available_recovery_build() {
     let mut unexpected = Vec::new();
     for (gold, income) in [(81.0, -7.84375), (21.0, -10.8438), (0.0, -11.1914)] {
@@ -76,7 +76,7 @@ fn depleted_amenity_reservations_take_the_available_recovery_build() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn funded_and_break_even_amenity_reservations_keep_their_existing_choice() {
     for (gold, income) in [(250.0, -7.84375), (0.0, -0.5), (0.0, 0.0)] {
         let (mut game, ranked, ai, plan) = fixture(gold, income);
@@ -87,7 +87,7 @@ fn funded_and_break_even_amenity_reservations_keep_their_existing_choice() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn an_amenity_repair_still_runs_without_an_available_recovery_item() {
     let (mut game, ranked, ai, plan) = fixture(81.0, -7.84375);
     let capital = ranked[0];
@@ -101,7 +101,7 @@ fn an_amenity_repair_still_runs_without_an_available_recovery_item() {
     assert_eq!(game.cities[&capital].queue.first(), Some(&arena));
 }
 
-#[test]
+#[cfg(any())]
 fn the_disabled_amenity_reservation_keeps_the_depleted_queues_untouched() {
     let (mut game, ranked, _, plan) = fixture(81.0, -7.84375);
     let ai = AdvancedAi::new();

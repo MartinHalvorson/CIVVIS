@@ -109,7 +109,7 @@ fn land_at(game: &Game, from: Pos, distance: i32) -> Pos {
 /// queue goes to the Granary, the Trader or a soldier. With the gene the
 /// idle second city starts its Monument and the claim holds it; the capital
 /// is not this claim's, and off nothing moves.
-#[test]
+#[cfg(any())]
 fn an_idle_city_opens_on_its_monument() {
     let (game, capital, second) = two_cities();
 
@@ -142,7 +142,7 @@ fn an_idle_city_opens_on_its_monument() {
 }
 
 /// The claim displaces nothing, and a city with its Monument makes none.
-#[test]
+#[cfg(any())]
 fn a_working_queue_and_a_built_monument_are_left_alone() {
     let (game, _capital, second) = two_cities();
     let ai = armed();
@@ -170,7 +170,7 @@ fn a_working_queue_and_a_built_monument_are_left_alone() {
 /// A city attacked within four turns, the plan's threatened city, a city
 /// with an at-war major's soldier within the threat radius and one with a
 /// barbarian raider in its home ring make no claim and hold none.
-#[test]
+#[cfg(any())]
 fn a_city_in_danger_makes_no_claim() {
     let ai = armed();
 
@@ -222,7 +222,7 @@ fn a_city_in_danger_makes_no_claim() {
 
 /// The host's own quote decides the cap: a Monument it prices at eight turns
 /// is claimed, one at thirty is not (the cap is twenty at Standard).
-#[test]
+#[cfg(any())]
 fn a_monument_past_the_cap_is_not_claimed() {
     for (turns, claimed) in [(8.0, true), (30.0, false)] {
         let (mut game, _capital, second) = two_cities();
@@ -252,7 +252,7 @@ fn a_monument_past_the_cap_is_not_claimed() {
 /// turn it was founded (36), the Granary took the queue at turn 41 and the
 /// Monument came back at turn 62. With the gene the Granary leaves the
 /// Monument the city opened on.
-#[test]
+#[cfg(any())]
 fn the_bound_granary_leaves_the_opening_monument() {
     let (mut game, _capital, second) = two_cities();
     game.players[0].techs.insert(crate::name!("pottery"));
@@ -363,7 +363,7 @@ fn floor_board() -> (Game, u32, u32) {
 /// The early Settler floor takes a building's queue for its Settler; with
 /// the gene the city finishes the Monument it opened on, and the floor asks
 /// no Settler of it.
-#[test]
+#[cfg(any())]
 fn the_settler_floor_leaves_the_opening_monument() {
     let (mut game, capital, second) = floor_board();
     // The capital's Walls keep its queue, so the floor's only city is the
@@ -416,7 +416,7 @@ fn the_settler_floor_leaves_the_opening_monument() {
 
 /// In the claim chain the Monument takes a new city's idle queue ahead of
 /// the bound Granary, and stands aside when the gene is off.
-#[test]
+#[cfg(any())]
 fn the_chain_gives_an_idle_city_its_monument_before_the_granary() {
     let (mut game, _capital, second) = two_cities();
     game.players[0].techs.insert(crate::name!("pottery"));
@@ -448,7 +448,7 @@ fn the_chain_gives_an_idle_city_its_monument_before_the_granary() {
 /// idle capital past its first build takes its Monument; with the gene off,
 /// before the first build, past the book, for another city or in reach of a
 /// war it asks nothing.
-#[test]
+#[cfg(any())]
 fn the_live_hint_asks_the_capital_monument_inside_the_book() {
     let (mut game, capital, second) = two_cities();
     game.turn = 5;

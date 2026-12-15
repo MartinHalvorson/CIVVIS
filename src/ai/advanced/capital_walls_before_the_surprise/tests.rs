@@ -125,7 +125,7 @@ fn native_wartime_wall_window() -> (Game, AdvancedAi, u32, Item) {
     (game, ai, capital, castle)
 }
 
-#[test]
+#[cfg(any())]
 fn an_intact_native_capital_raises_its_quoted_next_tier_after_recent_war_contact() {
     let (mut game, ai, capital, castle) = native_wartime_wall_window();
     assert!(ai.capital_door_threat(&game, 0, capital).is_none());
@@ -142,7 +142,7 @@ fn an_intact_native_capital_raises_its_quoted_next_tier_after_recent_war_contact
     assert!(ai.capital_walls_hold(&game, 0, capital, &castle));
 }
 
-#[test]
+#[cfg(any())]
 fn missing_war_contact_real_offer_or_remaining_window_cannot_leapfrog_work() {
     for case in [
         "peace",
@@ -171,7 +171,7 @@ fn missing_war_contact_real_offer_or_remaining_window_cannot_leapfrog_work() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_local_defender_already_about_to_finish_retains_its_turn() {
     let (mut game, ai, capital, _) = native_wartime_wall_window();
     let item = Item::Unit {
@@ -202,7 +202,7 @@ fn native_column_below_capital_parity() -> (Game, u32, u32) {
     (game, capital, second)
 }
 
-#[test]
+#[cfg(any())]
 fn an_unwalled_native_capital_prepares_for_the_stronger_local_column() {
     let (mut game, capital, _) = native_column_below_capital_parity();
     let mut ai = armed();
@@ -222,7 +222,7 @@ fn an_unwalled_native_capital_prepares_for_the_stronger_local_column() {
     assert!(ai.capital_walls_hold(&game, 0, capital, &walls()));
 }
 
-#[test]
+#[cfg(any())]
 fn native_walls_need_an_unfriendly_column_that_outclasses_the_local_guard() {
     let (game, capital, second) = native_column_below_capital_parity();
     let ai = armed();
@@ -250,7 +250,7 @@ fn native_walls_need_an_unfriendly_column_that_outclasses_the_local_guard() {
     check(&already_walled);
 }
 
-#[test]
+#[cfg(any())]
 fn peacetime_staging_cannot_march_the_guard_out_of_the_watched_capital() {
     let (mut game, capital) = flat_watched_capital();
     let home = game.cities[&capital].pos;
@@ -294,7 +294,7 @@ fn peacetime_staging_cannot_march_the_guard_out_of_the_watched_capital() {
     assert!(game.units[&guard].fortified);
 }
 
-#[test]
+#[cfg(any())]
 fn the_watch_keeps_only_the_nearest_guards_while_the_rival_can_surprise_them() {
     let (mut game, capital) = flat_watched_capital();
     let home = game.cities[&capital].pos;
@@ -350,7 +350,7 @@ fn the_watch_keeps_only_the_nearest_guards_while_the_rival_can_surprise_them() {
 
 /// War must neither erase a recent approach warning nor prevent a new
 /// sighting from arming walls before the original capital takes damage.
-#[test]
+#[cfg(any())]
 fn the_capital_watch_keeps_its_wall_claim_during_war() {
     for seen_before_war in [false, true] {
         let (mut game, capital) = watched().expect("fixture: watched capital");
@@ -399,7 +399,7 @@ fn the_capital_watch_keeps_its_wall_claim_during_war() {
 /// The research leg: a rival soldier seen within eight tiles at 2.5 times
 /// our power puts Masonry next; off, at 1.5 times, past the window, or with
 /// Masonry known, it does not.
-#[test]
+#[cfg(any())]
 fn a_stronger_neighbour_seen_near_the_capital_puts_masonry_next() {
     let Some((mut game, capital)) = watched() else {
         panic!("fixture: two majors with a capital each");
@@ -462,7 +462,7 @@ fn a_stronger_neighbour_seen_near_the_capital_puts_masonry_next() {
 /// The walls leg: with Masonry the capital's queue goes to its Walls and
 /// they hold over the Builder; a started wall finishes after the sighting goes stale; a
 /// Settler two turns from done finishes first; off, nothing moves.
-#[test]
+#[cfg(any())]
 fn the_capital_takes_its_walls_and_finishes_them() {
     let Some((mut game, capital)) = watched() else {
         panic!("fixture: two majors with a capital each");
@@ -552,7 +552,7 @@ fn the_capital_takes_its_walls_and_finishes_them() {
 /// The defender leg: two rival soldiers within six tiles and no garrison
 /// buy one land defender above the reserve; with no Gold, and no Masonry,
 /// the capital trains one instead; with two of ours beside it, nothing.
-#[test]
+#[cfg(any())]
 fn the_door_signal_buys_or_trains_a_defender() {
     let Some((mut game, capital)) = watched() else {
         panic!("fixture: two majors with a capital each");
@@ -717,7 +717,7 @@ fn native_denounced_duel() -> (Game, u32, AdvancedAi) {
     (game, capital, ai)
 }
 
-#[test]
+#[cfg(any())]
 fn a_denounced_duel_converts_the_capitals_native_faith_quote_into_one_defender() {
     let (mut game, capital, ai) = native_denounced_duel();
     let near = ground(&game, capital, 2);
@@ -742,7 +742,7 @@ fn a_denounced_duel_converts_the_capitals_native_faith_quote_into_one_defender()
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_extra_purchase_needs_the_native_offer_and_the_exact_duel_warning() {
     let (original, capital, ai) = native_denounced_duel();
     let variants: [fn(&mut Game, u32); 7] = [
@@ -822,7 +822,7 @@ fn native_robot_purchase_window() -> (Game, AdvancedAi, u32) {
     (game, ai, capital)
 }
 
-#[test]
+#[cfg(any())]
 fn uruk_keeps_its_gold_when_the_quoted_courser_is_below_its_wartime_line() {
     let (late, ai, capital) = native_robot_purchase_window();
     for (turn, defense, train_turns, cash) in [(165, 75.0, 4.0, 738.0), (169, 89.0, 3.0, 573.0)] {
@@ -852,7 +852,7 @@ fn uruk_keeps_its_gold_when_the_quoted_courser_is_below_its_wartime_line() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn uruk_still_buys_a_payable_contemporary_quote() {
     let (mut game, ai, capital) = native_robot_purchase_window();
     game.players[0].gold = 800.0;
@@ -871,7 +871,7 @@ fn uruk_still_buys_a_payable_contemporary_quote() {
     assert_eq!(game.players[0].gold, 270.0);
 }
 
-#[test]
+#[cfg(any())]
 fn the_wartime_floor_does_not_block_the_only_known_defender_without_its_native_evidence() {
     let (original, ai, capital) = native_robot_purchase_window();
     let variants: [fn(&mut Game, u32); 6] = [

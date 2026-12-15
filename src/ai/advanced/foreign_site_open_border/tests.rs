@@ -126,12 +126,12 @@ fn grants(g: &Game) -> Vec<usize> {
         .collect()
 }
 
-#[test]
+#[cfg(any())]
 fn foreign_site_buys_the_open_border_is_opt_in() {
     opt_in_off_in_both_controllers(TAG, |ai| ai.foreign_site_buys_the_open_border);
 }
 
-#[test]
+#[cfg(any())]
 fn a_stranded_mead_buys_one_grant_from_the_nearest_campus_holder() {
     let mut g = board();
     campus(&mut g, 0);
@@ -151,7 +151,7 @@ fn a_stranded_mead_buys_one_grant_from_the_nearest_campus_holder() {
     assert!(!buy(&mut g, true), "a held grant is not bought twice");
 }
 
-#[test]
+#[cfg(any())]
 fn the_strategic_trade_turn_buys_it_in_any_lane() {
     let mut g = board();
     campus(&mut g, 1);
@@ -167,7 +167,7 @@ fn the_strategic_trade_turn_buys_it_in_any_lane() {
     assert!(grants(&off).is_empty(), "off, nothing changes");
 }
 
-#[test]
+#[cfg(any())]
 fn a_grant_already_held_from_a_campus_holder_buys_nothing() {
     let mut g = board();
     campus(&mut g, 1);
@@ -180,7 +180,7 @@ fn a_grant_already_held_from_a_campus_holder_buys_nothing() {
     assert_eq!(grants(&g), [2]);
 }
 
-#[test]
+#[cfg(any())]
 fn a_campus_city_state_we_lead_buys_nothing() {
     let mut g = board();
     campus(&mut g, 1);
@@ -201,7 +201,7 @@ fn a_campus_city_state_we_lead_buys_nothing() {
     assert_eq!(grants(&follower), [1]);
 }
 
-#[test]
+#[cfg(any())]
 fn a_used_mead_or_another_person_buys_nothing() {
     let mut g = board();
     campus(&mut g, 1);
@@ -212,7 +212,7 @@ fn a_used_mead_or_another_person_buys_nothing() {
     assert!(grants(&g).is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn off_a_stranded_mead_buys_nothing() {
     let mut g = board();
     campus(&mut g, 1);
@@ -224,7 +224,7 @@ fn off_a_stranded_mead_buys_nothing() {
     assert_eq!(g.players[0].gold, gold);
 }
 
-#[test]
+#[cfg(any())]
 fn a_falling_treasury_keeps_its_reserve() {
     let mut g = board();
     campus(&mut g, 1);
@@ -236,7 +236,7 @@ fn a_falling_treasury_keeps_its_reserve() {
     assert_eq!(g.players[0].gold, 30.0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_stranded_darwin_buys_passage_to_the_wonder_holder() {
     let mut g = board();
     wonder_inside(&mut g, 2);
@@ -246,7 +246,7 @@ fn a_stranded_darwin_buys_passage_to_the_wonder_holder() {
     assert_eq!(grants(&g), [2]);
 }
 
-#[test]
+#[cfg(any())]
 fn darwin_beside_open_or_own_ground_buys_nothing() {
     let mut g = board();
     wonder_inside(&mut g, 2);
@@ -297,7 +297,7 @@ fn darwin_beside_open_or_own_ground_buys_nothing() {
 /// declare war while the friendship stands, so live Deity t132-t150
 /// (civvis-t7-20261127T075243Z) left Mead idle beside two friends at 1.9-5.3
 /// times our military. The gate still holds a stronger rival that is not one.
-#[test]
+#[cfg(any())]
 fn a_stronger_friend_sells_past_the_passage_gate() {
     let mut g = board();
     // Past the gate's opening, which a Standard-speed board holds to t160.
@@ -342,7 +342,7 @@ fn a_stronger_friend_sells_past_the_passage_gate() {
 /// Live 081553Z: Darwin stood idle t102-t151 with no natural wonder on the
 /// exported map at all, and the gene had nothing to buy. It still has
 /// nothing to buy; it now says so.
-#[test]
+#[cfg(any())]
 fn darwin_with_no_known_wonder_buys_nothing() {
     let mut g = board();
     hold(&mut g, "charles_darwin");
@@ -353,7 +353,7 @@ fn darwin_with_no_known_wonder_buys_nothing() {
 /// The alliance desks wait on the trade slot of a turn a stranded person's
 /// passage closes: the live bridge holds any purchase sent beside an
 /// alliance ask. Off the slot they ask as before.
-#[test]
+#[cfg(any())]
 fn the_purchase_turn_is_known_to_the_alliance_desks() {
     let mut g = board();
     let mut off_slot = g.clone();

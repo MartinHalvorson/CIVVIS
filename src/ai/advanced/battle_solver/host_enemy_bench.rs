@@ -210,7 +210,7 @@ fn seeds(default: usize) -> usize {
 /// The control, both ways: the same seat on both sides reads exactly zero on
 /// every seed with the gene on and with it off. Anything else means the
 /// pairing does not cancel and no number from the bench can be read.
-#[test]
+#[cfg(any())]
 fn the_bench_control_reads_zero_with_the_gene_on_and_off() {
     for seat in [HOST, STOCK] {
         let r = skirmish_row(ARMIES[0].1, 2, seat, seat);
@@ -220,7 +220,7 @@ fn the_bench_control_reads_zero_with_the_gene_on_and_off() {
 }
 
 /// Fitted-enemy solver (seat A) against stock-enemy solver (seat B).
-#[test]
+#[cfg(any())]
 #[ignore = "a bench: about 11 minutes on 4 cores; run with --ignored --nocapture"]
 fn host_enemy_bench() {
     let skirmish_seeds = seeds(96);

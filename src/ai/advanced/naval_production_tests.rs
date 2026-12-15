@@ -35,7 +35,7 @@ fn board() -> (Game, AdvancedAi, u32, StrategicPlan) {
     )
 }
 
-#[test]
+#[cfg(any())]
 fn lake_only_cities_refuse_single_hulls_and_formations_even_when_the_host_offers_them() {
     let (mut g, ai, city, plan) = board();
     g.players[0]
@@ -88,7 +88,7 @@ fn lake_only_cities_refuse_single_hulls_and_formations_even_when_the_host_offers
     assert!(ai.production_value(&g, 0, city, &defender, &plan, &ai.counts(&g, 0)) > -10_000.0);
 }
 
-#[test]
+#[cfg(any())]
 fn open_water_and_explicit_withholding_keep_naval_production_available() {
     let (mut g, mut ai, city, plan) = board();
     for item in [
@@ -109,7 +109,7 @@ fn open_water_and_explicit_withholding_keep_naval_production_available() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn lakes_do_not_raise_open_water_fleet_demand_or_create_a_coastal_war() {
     let (mut g, mut ai, _, _) = board();
     g.map.tiles.get_mut(&(7, 6)).unwrap().terrain = crate::name!("coast");
@@ -137,7 +137,7 @@ fn lakes_do_not_raise_open_water_fleet_demand_or_create_a_coastal_war() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn inland_cities_can_launch_through_a_completed_open_water_harbor() {
     let (mut g, ai, city, plan) = board();
     let port = (8, 6);

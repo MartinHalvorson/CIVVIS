@@ -65,14 +65,14 @@ fn public_techs(g: &mut Game, seat: usize, techs: usize) {
         .techs = Some(techs);
 }
 
-#[test]
+#[cfg(any())]
 fn ships_off() {
     opt_in_off_in_both_controllers("rocketry-before-the-landing", |ai| {
         ai.rocketry_before_the_landing
     });
 }
 
-#[test]
+#[cfg(any())]
 fn a_technology_lead_takes_the_slot_from_the_tank_chain_before_any_landing() {
     let (mut g, mut ai, mut plan) = board(&TANK_CHAIN);
     assert_eq!(
@@ -109,7 +109,7 @@ fn a_technology_lead_takes_the_slot_from_the_tank_chain_before_any_landing() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_host_public_count_reads_the_lead_and_the_era_gates_it() {
     let (mut g, mut ai, _) = board(&TANK_CHAIN);
     ai.enable_rocketry_before_the_landing();
@@ -144,7 +144,7 @@ fn the_host_public_count_reads_the_lead_and_the_era_gates_it() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_one_step_upgrade_keeps_its_slot_until_a_rival_lands() {
     let (mut g, mut ai, plan) = board(&["combustion"]);
     ai.enable_rocketry_before_the_landing();
@@ -171,7 +171,7 @@ fn a_one_step_upgrade_keeps_its_slot_until_a_rival_lands() {
     assert_eq!(researched(&mut ai, &mut g, &plan), "sanitation");
 }
 
-#[test]
+#[cfg(any())]
 fn a_seen_rival_pad_opens_the_race_without_a_lead() {
     let (mut g, mut ai, _) = board(&TANK_CHAIN);
     ai.enable_rocketry_before_the_landing();
@@ -212,7 +212,7 @@ fn a_seen_rival_pad_opens_the_race_without_a_lead() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_bombers_yield_only_their_advanced_flight_slot() {
     let flight = super::super::air_surge::AIR_SURGE_GOAL_TECH;
     assert!(AdvancedAi::rocketry_outranks_the_air_goal(

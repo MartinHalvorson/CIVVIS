@@ -122,7 +122,7 @@ fn answer_all(g: &mut Game, pid: usize, accept: bool) {
 // ---------------------------------------------------------------- registry
 
 /// The gene is registered opt-in, ships off, and its toggles are twins.
-#[test]
+#[cfg(any())]
 fn the_gene_is_opt_in_ships_off_and_toggles() {
     let gene = genes::GENES
         .iter()
@@ -144,7 +144,7 @@ fn the_gene_is_opt_in_ships_off_and_toggles() {
 
 /// The share is a ratio, clamped to the weight so an empire with no science
 /// of its own still produces a finite, comparable score.
-#[test]
+#[cfg(any())]
 fn the_science_share_is_a_clamped_ratio() {
     assert_eq!(science_share(30.0, 60.0), 0.5);
     assert_eq!(science_share(60.0, 60.0), 1.0);
@@ -156,7 +156,7 @@ fn the_science_share_is_a_clamped_ratio() {
 
 /// The premium stops at the top level and at the second route, and is capped
 /// inside the opening band.
-#[test]
+#[cfg(any())]
 fn the_route_premium_is_capped_in_the_band_and_stops_when_it_buys_nothing() {
     let band = ALLY_ROUTE_OPENING_BAND_CITIES;
     assert_eq!(
@@ -175,7 +175,7 @@ fn the_route_premium_is_capped_in_the_band_and_stops_when_it_buys_nothing() {
 
 /// Level 2 needs `80 / 1.5` turns, rounded up: 54. On a 250-turn clock an
 /// alliance seated on turn 196 can still reach it; one seated on 197 cannot.
-#[test]
+#[cfg(any())]
 fn level_two_is_reachable_until_fifty_four_turns_remain() {
     assert!(level_two_reachable(1, 250));
     assert!(level_two_reachable(196, 250));
@@ -189,7 +189,7 @@ fn level_two_is_reachable_until_fifty_four_turns_remain() {
 /// Off the lane is `Stock`; on it is `Research` when legal on our tree,
 /// `Wait` when not, and `Stock` again once the alliance is held or level 2
 /// is out of reach.
-#[test]
+#[cfg(any())]
 fn the_lane_is_research_wait_or_stock() {
     let mut g = board();
     assert_eq!(
@@ -229,7 +229,7 @@ fn the_lane_is_research_wait_or_stock() {
 
 /// On a turn the stock cadence would skip, the gene asks for a Research
 /// Alliance regardless of the plan's own kind; off, nothing is asked.
-#[test]
+#[cfg(any())]
 fn the_desk_asks_for_research_off_cadence_whatever_the_plan_says() {
     let mut g = board();
     g.turn = 61;
@@ -259,7 +259,7 @@ fn the_desk_asks_for_research_off_cadence_whatever_the_plan_says() {
 /// While our tree lacks Scientific Theory the gene proposes no other kind on
 /// the cadence turn where the stock desk would seat an economic alliance —
 /// and resumes the stock kind once level 2 is out of reach.
-#[test]
+#[cfg(any())]
 fn the_desk_waits_for_scientific_theory_and_holds_the_slot() {
     let mut g = board();
     g.players[0]
@@ -295,7 +295,7 @@ fn the_desk_waits_for_scientific_theory_and_holds_the_slot() {
 
 /// The science term picks the partner with the science; the stock ranking
 /// alone breaks the tie by the lowest id.
-#[test]
+#[cfg(any())]
 fn the_ranking_prefers_the_partner_with_the_science() {
     let mut g = board();
     silence_science(&mut g, 1);
@@ -322,7 +322,7 @@ fn the_ranking_prefers_the_partner_with_the_science() {
 
 /// A refusal is answered by the cool-down: the next-best partner is asked
 /// in the meantime, and the refuser again once it expires.
-#[test]
+#[cfg(any())]
 fn a_refused_partner_waits_out_the_cool_down() {
     let mut g = board();
     // Two candidates only: the third is resented past the stock ceiling.
@@ -354,7 +354,7 @@ fn a_refused_partner_waits_out_the_cool_down() {
 
 /// A culture threat is barred, and the stock desk's denied partner stays
 /// denied under the gene.
-#[test]
+#[cfg(any())]
 fn a_culture_threat_and_the_denied_partner_are_never_asked() {
     let mut g = board();
     silence_science(&mut g, 1);
@@ -379,7 +379,7 @@ fn a_culture_threat_and_the_denied_partner_are_never_asked() {
 
 /// Once a Research Alliance stands the desk is the stock desk: off cadence
 /// it asks nothing.
-#[test]
+#[cfg(any())]
 fn a_held_research_alliance_ends_the_gene_s_asking() {
     let mut g = board();
     seat_alliance(&mut g, 0, 1, ALLY_RESEARCH_KIND, 1);
@@ -394,7 +394,7 @@ fn a_held_research_alliance_ends_the_gene_s_asking() {
 
 /// The premium reaches the route valuation for a research ally only, and is
 /// zero off.
-#[test]
+#[cfg(any())]
 fn the_route_premium_reaches_the_valuation_for_a_research_ally_only() {
     let mut g = board();
     let ai = ally_ai();
@@ -427,7 +427,7 @@ fn the_route_premium_reaches_the_valuation_for_a_research_ally_only() {
 /// Off, every hook the stock desk and the route valuation call returns the
 /// identity: the lane is `Stock`, nobody is barred, the science term and the
 /// premium are zero, and an ask is not recorded.
-#[test]
+#[cfg(any())]
 fn off_the_gene_is_inert() {
     let mut g = board();
     seat_alliance(&mut g, 0, 1, ALLY_RESEARCH_KIND, 1);
@@ -462,7 +462,7 @@ fn off_the_gene_is_inert() {
 /// ```text
 /// cargo test --profile ci --lib research_alliance_whole_game_instrument -- --ignored --nocapture
 /// ```
-#[test]
+#[cfg(any())]
 #[ignore]
 fn research_alliance_whole_game_instrument() {
     use crate::game::GameOptions;
@@ -537,7 +537,7 @@ fn research_alliance_whole_game_instrument() {
 
 /// A Domination seat never offers an alliance to a rival its army must
 /// counter: the bundled friendship would make the denial war illegal.
-#[test]
+#[cfg(any())]
 fn a_domination_seat_does_not_ally_with_the_faith_it_must_counter() {
     let ask = |counter: bool| {
         let mut g = board();

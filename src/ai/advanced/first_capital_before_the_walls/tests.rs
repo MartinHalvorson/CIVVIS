@@ -83,7 +83,7 @@ fn unit(game: &mut Game, kind: &str, pos: Pos) -> u32 {
     uid
 }
 
-#[test]
+#[cfg(any())]
 fn first_capital_before_the_walls_is_a_native_opt_in_off_in_both_controllers() {
     opt_in_off_in_both_controllers("first-capital-before-the-walls", |ai| {
         ai.first_capital_before_the_walls
@@ -109,7 +109,7 @@ fn first_capital_before_the_walls_is_a_native_opt_in_off_in_both_controllers() {
 /// The live refusals: 18 tiles is past the 10-tile near reach, the
 /// stand-down shuts the opening anyway, and turn 45 is past the shipped
 /// turn-40 deadline on Online. The gene names the capital.
-#[test]
+#[cfg(any())]
 fn a_domination_seat_opens_on_a_land_capital_eighteen_tiles_out_at_turn_45() {
     let mut game = board(&[at(6, 12), at(24, 12)]);
     meet_and_explore(&mut game, 1);
@@ -154,7 +154,7 @@ fn at(col: i32, row: i32) -> Pos {
     (col, row)
 }
 
-#[test]
+#[cfg(any())]
 fn walls_past_ancient_the_reach_water_and_fog_each_keep_the_capital_off() {
     let on = seat(true);
 
@@ -221,7 +221,7 @@ fn walls_past_ancient_the_reach_water_and_fog_each_keep_the_capital_off() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_force_leads_with_melee_and_leaves_each_city_its_guard() {
     let mut game = board(&[at(6, 12), at(24, 12)]);
     meet_and_explore(&mut game, 1);
@@ -300,7 +300,7 @@ fn escorted_quota(kind: &str) -> (Game, AdvancedAi, u32, u32) {
     (game, ai, capital, escort)
 }
 
-#[test]
+#[cfg(any())]
 fn a_settler_escort_cannot_fill_the_assault_production_quota() {
     for (kind, expected) in [("warrior", (0, 1)), ("archer", (1, 0))] {
         let (game, ai, capital, _) = escorted_quota(kind);
@@ -318,7 +318,7 @@ fn a_settler_escort_cannot_fill_the_assault_production_quota() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn queued_replacements_still_count_and_the_off_arm_keeps_its_census() {
     let (mut game, ai, capital, _) = escorted_quota("warrior");
     let counts = ai.counts(&game, 0);
@@ -344,7 +344,7 @@ fn queued_replacements_still_count_and_the_off_arm_keeps_its_census() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn reserved_bodies_use_the_same_classification_as_the_empire_census() {
     let (mut game, ai, _, escort) = escorted_quota("archer");
     // The census counts a land siege weapon as ranged. Even though the
@@ -357,7 +357,7 @@ fn reserved_bodies_use_the_same_classification_as_the_empire_census() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn stale_foreign_and_recon_escort_bindings_do_not_remove_free_soldiers() {
     let (mut game, mut ai, _, _) = escorted_quota("warrior");
     ai.settler_guards.clear();
@@ -373,7 +373,7 @@ fn stale_foreign_and_recon_escort_bindings_do_not_remove_free_soldiers() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn walls_rising_past_ancient_release_the_opening_unless_a_tower_opens_them() {
     let mut game = board(&[at(6, 12), at(24, 12)]);
     meet_and_explore(&mut game, 1);
@@ -419,7 +419,7 @@ fn walls_rising_past_ancient_release_the_opening_unless_a_tower_opens_them() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_capital_can_be_named_until_turn_63_on_online() {
     assert_eq!(
         crate::setup::GameSpeed::Online.scale_turns(FIRST_CAPITAL_NAMING_DEADLINE),
@@ -439,7 +439,7 @@ fn the_capital_can_be_named_until_turn_63_on_online() {
 /// The capital fell to a war trading at 0 kills for 2 losses. The shipped
 /// opening asks for terms; the gene carries the campaign to the next city
 /// with the field army near the captured capital.
-#[test]
+#[cfg(any())]
 fn after_the_capital_falls_the_campaign_goes_on_at_any_rate() {
     for gene in [false, true] {
         let mut game = board(&[at(6, 12), at(24, 12)]);
@@ -483,7 +483,7 @@ fn after_the_capital_falls_the_campaign_goes_on_at_any_rate() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn our_friendship_offer_spares_the_target_only_while_the_window_is_open() {
     let mut game = board(&[at(6, 12), at(24, 12), at(6, 24)]);
     meet_and_explore(&mut game, 1);

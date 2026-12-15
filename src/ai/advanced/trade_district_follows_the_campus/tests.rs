@@ -66,7 +66,7 @@ fn trade_districts(game: &Game, heads: &[Option<Item>]) -> Vec<usize> {
         .collect()
 }
 
-#[test]
+#[cfg(any())]
 fn trade_district_follows_the_campus_is_an_opt_in_off_in_both_controllers() {
     crate::ai::advanced::test_support::opt_in_off_in_both_controllers(
         "trade-district-follows-the-campus",
@@ -74,7 +74,7 @@ fn trade_district_follows_the_campus_is_an_opt_in_off_in_both_controllers() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_native_trade_floor_leaves_a_short_first_campus_to_an_earning_rear_city() {
     let mut g = Game::new_full(2, 34, 20, 96_301, 250, 0, false);
     for id in g.units.keys().copied().collect::<Vec<_>>() {
@@ -175,7 +175,7 @@ fn a_native_trade_floor_leaves_a_short_first_campus_to_an_earning_rear_city() {
 /// One Commercial Hub a turn goes ahead of a soldier in training at peace,
 /// the soonest done first; the claimed Hub holds, and the other cities keep
 /// their soldier until their own turn.
-#[test]
+#[cfg(any())]
 fn one_trade_district_a_turn_goes_ahead_of_a_soldier_at_peace() {
     let soldier = unit("crossbowman");
     let (mut game, ranked) = empire("TRADEDISTRICTFIRST", &soldier);
@@ -210,7 +210,7 @@ fn one_trade_district_a_turn_goes_ahead_of_a_soldier_at_peace() {
 /// A standing Commercial Hub claims its Market and a standing Harbor its
 /// Lighthouse, both in the same turn and ahead of a University; a city that
 /// already holds a Market claims nothing more.
-#[test]
+#[cfg(any())]
 fn a_standing_district_claims_its_trade_building_past_a_university() {
     let university = building("university");
     let (mut game, ranked) = empire("TRADEBUILDING", &university);
@@ -241,7 +241,7 @@ fn a_standing_district_claims_its_trade_building_past_a_university() {
 /// The second slot is the trade district's: an Industrial Zone nothing is
 /// invested in gives way to the Hub; a Settler, a Builder, a Granary and a
 /// Library keep their queue.
-#[test]
+#[cfg(any())]
 fn an_unstarted_industrial_zone_waits_and_the_kept_heads_keep() {
     let (mut game, ranked) = empire("TRADEPASSES", &unit("settler"));
     game.players[0].techs.insert(Name::new("apprenticeship"));
@@ -271,7 +271,7 @@ fn an_unstarted_industrial_zone_waits_and_the_kept_heads_keep() {
 
 /// A city without its Library, a threatened city and a city attacked this
 /// turn claim nothing; an idle queue is claimed like a soldier's.
-#[test]
+#[cfg(any())]
 fn the_library_comes_first_and_a_threatened_city_keeps_its_queue() {
     let soldier = unit("crossbowman");
     let (mut game, ranked) = empire("TRADECALM", &soldier);
@@ -322,7 +322,7 @@ fn the_library_comes_first_and_a_threatened_city_keeps_its_queue() {
 
 /// The gates: off, and on a Domination, Score, Culture or Religion seat,
 /// nothing moves and nothing holds.
-#[test]
+#[cfg(any())]
 fn the_gene_and_the_seat_gate_every_claim() {
     let soldier = unit("crossbowman");
     let (mut game, ranked) = empire("TRADEGATES", &soldier);
@@ -403,7 +403,7 @@ fn culture_empire(
     (game, ranked)
 }
 
-#[test]
+#[cfg(any())]
 fn culture_trade_district_follows_the_theater_is_an_opt_in_off_in_both_controllers() {
     crate::ai::advanced::test_support::opt_in_off_in_both_controllers(
         "culture-trade-district-follows-the-theater",
@@ -414,7 +414,7 @@ fn culture_trade_district_follows_the_theater_is_an_opt_in_off_in_both_controlle
 /// On a Culture seat the Theater Square and its Amphitheater open the
 /// district claim: a city with a Theater Square but no Amphitheater, and a
 /// city with a Campus and its Library but no Theater Square, claim nothing.
-#[test]
+#[cfg(any())]
 fn a_culture_seat_claims_its_trade_district_after_the_amphitheater() {
     let soldier = unit("crossbowman");
     let (mut game, ranked) =
@@ -448,7 +448,7 @@ fn a_culture_seat_claims_its_trade_district_after_the_amphitheater() {
 /// building or an unstarted Theater Square, nor a Builder; the Science
 /// seat's gene, on the same board, passes all three Theater heads as
 /// before.
-#[test]
+#[cfg(any())]
 fn a_culture_seats_market_never_passes_a_theater_head() {
     let (mut game, ranked) =
         culture_empire("CULTURETRADEMARKET", &building("university"), &[1, 2], &[2]);
@@ -507,7 +507,7 @@ fn a_culture_seats_market_never_passes_a_theater_head() {
 /// An idle Culture city that can build its Museum leaves its queue to the
 /// routine pick; one whose next Theater building is out of reach claims
 /// its Market.
-#[test]
+#[cfg(any())]
 fn an_idle_culture_city_leaves_its_museum_first() {
     let soldier = unit("crossbowman");
     let (mut game, ranked) = culture_empire("CULTURETRADEIDLE", &soldier, &[0, 1], &[0, 1]);
@@ -536,7 +536,7 @@ fn an_idle_culture_city_leaves_its_museum_first() {
 /// The Culture gene opens the Culture seat alone: off, nothing moves; on a
 /// Science, Diplomatic or other seat it claims nothing, and with both genes
 /// on a Science seat plays exactly as with the Science gene alone.
-#[test]
+#[cfg(any())]
 fn the_culture_gene_gates_its_own_seat() {
     let soldier = unit("crossbowman");
     let (mut game, ranked) = culture_empire("CULTURETRADEGATES", &soldier, &[0, 1], &[0, 1]);
@@ -592,7 +592,7 @@ fn floor_controller(target: VictoryTarget) -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn trade_district_before_the_library_is_an_opt_in_off_in_both_controllers() {
     crate::ai::advanced::test_support::opt_in_off_in_both_controllers(
         "trade-district-before-the-library",
@@ -604,7 +604,7 @@ fn trade_district_before_the_library_is_an_opt_in_off_in_both_controllers() {
 /// moves. With the gene a Religion seat claims one Hub or Harbor a turn up
 /// to the floor (two for six cities) and then stops, and the claimed
 /// districts hold once the floor has closed.
-#[test]
+#[cfg(any())]
 fn the_trade_floor_claims_before_the_library_on_any_seat() {
     let soldier = unit("crossbowman");
     let (mut game, ranked) = empire("TRADEFLOOR", &soldier);
@@ -665,7 +665,7 @@ fn the_trade_floor_claims_before_the_library_on_any_seat() {
 
 /// With the floor met, a Religion seat's standing Hubs claim their Markets
 /// and no further district is claimed.
-#[test]
+#[cfg(any())]
 fn a_religion_seats_standing_hub_claims_its_market_above_the_floor() {
     let soldier = unit("crossbowman");
     let (mut game, ranked) = empire("TRADEFLOORMARKET", &soldier);

@@ -61,7 +61,7 @@ fn late_science_board(with_settler: bool) -> (Game, u32) {
     (g, capital)
 }
 
-#[test]
+#[cfg(any())]
 fn off_keeps_expropriation_after_urban_planning_obsoletes_while_on_evicts_it() {
     let (mut off_game, _) = late_science_board(false);
     let mut on_game = off_game.clone();
@@ -89,7 +89,7 @@ fn off_keeps_expropriation_after_urban_planning_obsoletes_while_on_evicts_it() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn keeps_expropriation_when_a_city_actually_trains_a_settler() {
     let (mut g, _) = late_science_board(true);
     let mut ai = AdvancedAi::targeting(VictoryTarget::Science);

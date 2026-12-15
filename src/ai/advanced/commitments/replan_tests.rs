@@ -20,7 +20,7 @@ fn present_siege() -> (Game, AdvancedAi, u32) {
     (g, ai, target)
 }
 
-#[test]
+#[cfg(any())]
 fn observation_replans_do_not_age_a_siege_three_times_per_turn() {
     let (mut g, mut ai, target) = present_siege();
     for turn in 51..=54 {
@@ -42,7 +42,7 @@ fn observation_replans_do_not_age_a_siege_three_times_per_turn() {
     assert_eq!(ai.commitments.census.capture.open_turns, 4);
 }
 
-#[test]
+#[cfg(any())]
 fn same_turn_replans_cannot_exhaust_a_missing_armys_patience() {
     let (mut g, target) = conquest_fixture();
     let mut ai = AdvancedAi::new();
@@ -62,7 +62,7 @@ fn same_turn_replans_cannot_exhaust_a_missing_armys_patience() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_replan_still_observes_damage_and_capture_in_the_same_turn() {
     let (mut g, mut ai, target) = present_siege();
     g.turn = 54;

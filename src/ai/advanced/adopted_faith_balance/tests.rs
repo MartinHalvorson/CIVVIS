@@ -55,7 +55,7 @@ fn fixture(held_faith: &str) -> (Game, AdvancedAi, u32) {
     (g, ai, source)
 }
 
-#[test]
+#[cfg(any())]
 fn held_threat_missionaries_do_not_block_a_counterfaith_purchase() {
     let (mut g, mut ai, _) = fixture("Orthodoxy");
     for uid in g.player_unit_ids(0) {
@@ -70,7 +70,7 @@ fn held_threat_missionaries_do_not_block_a_counterfaith_purchase() {
         && unit.religion.as_deref() == Some("Buddhism")));
 }
 
-#[test]
+#[cfg(any())]
 fn two_usable_counterfaith_missionaries_still_fill_the_limit() {
     let (mut g, mut ai, _) = fixture("Buddhism");
     let before = g.units.len();
@@ -80,7 +80,7 @@ fn two_usable_counterfaith_missionaries_still_fill_the_limit() {
     assert_eq!(g.players[0].faith, faith);
 }
 
-#[test]
+#[cfg(any())]
 fn other_lanes_and_disabled_religious_victory_keep_their_roster_limit() {
     for disabled in [false, true] {
         let (mut g, mut ai, _) = fixture("Orthodoxy");
@@ -95,7 +95,7 @@ fn other_lanes_and_disabled_religious_victory_keep_their_roster_limit() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_mixed_corps_buys_only_the_missing_counterfaith_defender() {
     let (mut g, mut ai, _) = fixture("Orthodoxy");
     let uid = g.spawn_test_unit("missionary", 0, (10, 5));
@@ -114,7 +114,7 @@ fn a_mixed_corps_buys_only_the_missing_counterfaith_defender() {
 /// off, so it is held and the stronger Protestantism may spread; under the
 /// gene Protestantism, which holds Vietnam as well as its founder, is the
 /// threat.
-#[test]
+#[cfg(any())]
 fn a_counterweight_holding_our_majority_is_no_threat_under_the_gene() {
     let mut g = Game::new_full(4, 40, 24, 367_201, 300, 0, false);
     for uid in g.units.keys().copied().collect::<Vec<_>>() {

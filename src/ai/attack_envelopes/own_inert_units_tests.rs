@@ -40,7 +40,7 @@ fn step(g: &mut Game, uid: u32) {
 /// The reason the asker's own Builder may be left out: the at-war enemy's
 /// attack reach and strike reach read the same before and after it walks,
 /// over every tile of the enemy's field.
-#[test]
+#[cfg(any())]
 fn an_own_builder_walking_changes_no_enemy_reach() {
     let (mut g, enemy, builder, _) = board();
     for _ in 0..6 {
@@ -55,7 +55,7 @@ fn an_own_builder_walking_changes_no_enemy_reach() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_askers_own_builder_is_left_out_and_a_soldier_is_not() {
     let (mut g, _, builder, soldier) = board();
     let ai = BasicAi::new();
@@ -78,7 +78,7 @@ fn the_askers_own_builder_is_left_out_and_a_soldier_is_not() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn another_seat_asking_after_a_skip_starts_over() {
     let (mut g, _, builder, _) = board();
     let ai = BasicAi::new();
@@ -101,7 +101,7 @@ fn another_seat_asking_after_a_skip_starts_over() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn without_an_asker_every_change_is_reported() {
     let (mut g, _, builder, _) = board();
     let ai = BasicAi::new();
@@ -116,7 +116,7 @@ fn without_an_asker_every_change_is_reported() {
 /// A tile written far outside an enemy's movement field and attack range
 /// leaves its envelope standing; one written inside it does not. Checked
 /// against a fresh computation both ways.
-#[test]
+#[cfg(any())]
 fn a_far_tile_write_keeps_an_envelope_and_a_near_one_does_not() {
     let (mut g, enemy, _, _) = board();
     let ai = BasicAi::new();

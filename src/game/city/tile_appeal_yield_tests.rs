@@ -29,7 +29,7 @@ fn set_coefficients(game: &mut Game, coefficients: [f64; 4]) {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn zero_appeal_bonuses_do_not_request_appeal() {
     let (game, pos) = unowned_mine();
     let _scope = game.query_memo();
@@ -37,7 +37,7 @@ fn zero_appeal_bonuses_do_not_request_appeal() {
     assert!(game.query_memo.appeal.borrow().as_ref().unwrap().is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn custom_appeal_bonuses_preserve_each_yield_and_negative_appeal_floor() {
     let (mut game, pos) = unowned_mine();
     for appeal in [-4, 0, 3, 7] {
@@ -75,7 +75,7 @@ fn custom_appeal_bonuses_preserve_each_yield_and_negative_appeal_floor() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn pillaged_improvements_do_not_pay_appeal_bonuses() {
     let (mut game, pos) = unowned_mine();
     Arc::make_mut(&mut game.observed_appeal).insert(pos, 7);

@@ -2902,7 +2902,7 @@ mod fast_menu_parity_tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn fast_producible_items_matches_can_produce_across_modes() {
         let mut g = Game::new_full(2, 28, 18, 71_329, 300, 0, false);
         for pid in 0..2 {

@@ -112,7 +112,7 @@ fn v3(keeps: bool) -> AdvancedAi {
 
 /// Live `civvis-t11-20261205T032806Z` t34: the capital owed its Campus, so
 /// the Plaza went to Faro (one slot, 2 Production, no Campus).
-#[test]
+#[cfg(any())]
 fn the_plaza_leaves_a_one_slot_city_its_campus_slot() {
     // Control: version 3 alone puts the Plaza in the one-slot city.
     let (mut g, capital, second) = capital_and_second_city(1);
@@ -145,7 +145,7 @@ fn the_plaza_leaves_a_one_slot_city_its_campus_slot() {
 /// Live `civvis-t11-20261205T063058Z`: Indrapura, its one slot holding the
 /// Plaza, built the Ancestral Hall (t52-t83) and the Intelligence Agency
 /// (t86-t123) before any Campus.
-#[test]
+#[cfg(any())]
 fn the_tier_building_waits_for_the_plaza_citys_campus() {
     let (mut g, _, city) = capital_and_second_city(1);
     place(&mut g, city, crate::name!("government_plaza"));

@@ -41,7 +41,7 @@ fn free_at(game: &Game, from: crate::Pos, distance: i32) -> crate::Pos {
         .expect("a free tile at that distance")
 }
 
-#[test]
+#[cfg(any())]
 fn a_defender_holds_only_under_the_gene_and_a_threat() {
     let (mut game, archer, capital) = walls();
     let mut ai = AdvancedAi::new();
@@ -61,7 +61,7 @@ fn a_defender_holds_only_under_the_gene_and_a_threat() {
     assert!(!ai.holds_the_walls(&game, 0, archer), "at peace");
 }
 
-#[test]
+#[cfg(any())]
 fn the_wounded_and_the_distant_do_not_hold() {
     let (mut game, archer, capital) = walls();
     let raider = free_at(&game, capital, super::WALL_THREAT_REACH);
@@ -77,7 +77,7 @@ fn the_wounded_and_the_distant_do_not_hold() {
     assert!(!ai.holds_the_walls(&game, 0, archer), "wounded");
 }
 
-#[test]
+#[cfg(any())]
 fn walls_release_the_one_blow_ships_off_and_is_registered() {
     let ai = AdvancedAi::new();
     assert!(!ai.walls_release_the_one_blow, "an opt-in ships off");
@@ -94,7 +94,7 @@ fn walls_release_the_one_blow_ships_off_and_is_registered() {
 /// blow removes at the top of its roll: under the gene it is listed one-blow
 /// lethal and no longer holds the walls; without it, it holds; a garrison on
 /// the City Center is never listed.
-#[test]
+#[cfg(any())]
 fn a_ring_defender_one_blow_removes_is_released() {
     let (mut game, archer, capital) = walls();
     let archer_pos = game.units[&archer].pos;

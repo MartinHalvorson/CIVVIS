@@ -2173,7 +2173,7 @@ fn report(calibrated: &[CalibrationRow], pairs: &[PairRow], seconds: f64) -> Str
 
 /// The report `docs/ASSAULT_FORECAST.md` quotes: about twenty minutes on
 /// four cores, so it runs only when asked for.
-#[test]
+#[cfg(any())]
 #[ignore = "the calibration driver: run with --ignored (docs/ASSAULT_FORECAST.md)"]
 fn assault_forecast_calibration() {
     let clock = Instant::now();

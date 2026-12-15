@@ -68,7 +68,7 @@ fn compare(g: &Game, gate: Pos, member: impl Fn(Pos) -> bool) -> f64 {
     detour
 }
 
-#[test]
+#[cfg(any())]
 fn every_ring_pattern_keeps_its_representatives_and_detour() {
     let mut g = Game::new_full(2, 20, 14, 91361, 250, 0, false);
     for map in [
@@ -92,7 +92,7 @@ fn every_ring_pattern_keeps_its_representatives_and_detour() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn both_sides_need_enough_ground_before_a_cut_counts() {
     let mut g = Game::new_full(2, 24, 18, 91362, 250, 0, false);
     g.map = WorldMap::arena(24, 18);

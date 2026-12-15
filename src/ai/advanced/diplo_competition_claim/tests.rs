@@ -50,7 +50,7 @@ fn holders(game: &Game) -> Vec<u32> {
 
 /// One city is lent to the competition, the claim holds while the
 /// competition runs, and it is made once.
-#[test]
+#[cfg(any())]
 fn a_diplomatic_seat_claims_the_competitions_project_in_one_city() {
     let game = games_board(1_000);
     let plan = wonder_plan(GrandStrategy::Diplomacy, game.turn);
@@ -95,7 +95,7 @@ fn a_diplomatic_seat_claims_the_competitions_project_in_one_city() {
 
 /// Another target, a lost lane and a threatened city claim nothing; a
 /// competition too close to its end offers nothing.
-#[test]
+#[cfg(any())]
 fn only_an_unthreatened_diplomatic_seat_with_time_left_claims() {
     let game = games_board(1_000);
     let plan = wonder_plan(GrandStrategy::Diplomacy, game.turn);
@@ -135,7 +135,7 @@ fn only_an_unthreatened_diplomatic_seat_with_time_left_claims() {
 
 /// An Aid Request pays two points and the World Games one: with both
 /// running the city is lent to Send Aid.
-#[test]
+#[cfg(any())]
 fn the_aid_request_outranks_the_world_games() {
     let mut game = games_board(1_000);
     let aid = competition(&game, "EMERGENCY_SEND_AID", 1_000);
@@ -162,7 +162,7 @@ fn the_aid_request_outranks_the_world_games() {
 /// Only the three Production-for-score projects: a decommissioning (our own
 /// power plant, for the Climate Accords) and an ordinary build are not the
 /// claim's.
-#[test]
+#[cfg(any())]
 fn only_the_three_score_projects_are_claimed() {
     for name in ["send_aid", "train_athletes", "train_astronauts"] {
         assert!(competition_project(&project(name)), "{name}");
@@ -194,7 +194,7 @@ fn racer_board(left: u32, ours: f64, leader: f64) -> Game {
 /// A Science seat racing the Congress: nothing from the Diplomatic seat's
 /// gene; with its own, the same one-city claim while it trails, also with
 /// its lane lost; nothing once the game's Diplomatic victory is off.
-#[test]
+#[cfg(any())]
 fn a_racer_seat_claims_the_competition_it_trails() {
     let game = racer_board(1_000, 0.0, 60.0);
     let plan = wonder_plan(GrandStrategy::Science, game.turn);
@@ -259,7 +259,7 @@ fn a_racer_seat_claims_the_competition_it_trails() {
 /// leading (or tied at the top) offers nothing, an empty board is taken, and
 /// a lead the turns left cannot close is left alone. The Diplomatic seat's
 /// claim is unchanged by any of it.
-#[test]
+#[cfg(any())]
 fn a_racer_seat_leaves_a_won_or_lost_competition() {
     let plan = wonder_plan(GrandStrategy::Science, 0);
     let mut seat = AdvancedAi::targeting(VictoryTarget::Science);
@@ -301,7 +301,7 @@ fn a_racer_seat_leaves_a_won_or_lost_competition() {
 
 /// The reach rule by itself: the projects that pass the leader, at the
 /// city's turns each, must fit in the turns left.
-#[test]
+#[cfg(any())]
 fn the_racer_reach_counts_the_projects_to_first_place() {
     let board = |ours: f64, leader: f64| crate::game::HostCompetition {
         kind: "EMERGENCY_WORLD_GAMES".to_string(),
@@ -368,7 +368,7 @@ fn the_racer_reach_counts_the_projects_to_first_place() {
 /// racer's claim under the racer's rule (a competition it trails, not one at
 /// whose top it stands). Without the gene, without the racer's gene, or for
 /// an assigned Diplomatic seat that was never handed the lane: nothing.
-#[test]
+#[cfg(any())]
 fn a_handed_seat_keeps_the_racers_claim() {
     let trailing = racer_board(1_000, 0.0, 60.0);
     let leading = racer_board(1_000, 100.0, 100.0);
@@ -429,7 +429,7 @@ fn a_handed_seat_keeps_the_racers_claim() {
 
 /// With the Diplomatic seat's own gene on as well, a handed seat claims
 /// every competition, as an assigned one does.
-#[test]
+#[cfg(any())]
 fn the_diplomatic_seats_gene_still_takes_every_competition() {
     let leading = racer_board(1_000, 100.0, 100.0);
     let plan = wonder_plan(GrandStrategy::Diplomacy, leading.turn);

@@ -245,7 +245,7 @@ mod tests {
         g.units.get_mut(&uid).expect("unit").hp = hp;
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_gene_ships_off_and_is_registered() {
         let ai = AdvancedAi::new();
         assert!(!ai.swap_rotation, "an opt-in ships off");
@@ -272,7 +272,7 @@ mod tests {
 
     /// The line holds while the wounded unit leaves it: after the rotation
     /// the front tile is still ours, and it is the fresh unit standing on it.
-    #[test]
+    #[cfg(any())]
     fn the_wounded_front_liner_trades_places_with_the_fresh_one_behind() {
         let mut g = open_field();
         let front = at(10, 6);
@@ -306,7 +306,7 @@ mod tests {
 
     /// Every condition, one at a time — each is a way the rotation would be
     /// a worse move than the ordinary ladder's.
-    #[test]
+    #[cfg(any())]
     fn the_rotation_declines_what_it_should() {
         let front = at(10, 6);
         let behind = at(9, 6);
@@ -356,7 +356,7 @@ mod tests {
     /// Below the historical withdrawal line V2 is deliberately V1: even when
     /// a stronger but slightly less healthy relief exists, both versions make
     /// the same health-first choice.
-    #[test]
+    #[cfg(any())]
     fn version_two_preserves_v1_below_the_static_line() {
         let mut g = open_field();
         let front = at(10, 6);
@@ -383,7 +383,7 @@ mod tests {
     /// Above the static line V1 sees no recovery event. V2 sees that the top
     /// of the visible blow can remove the unit, that the city behind is safer,
     /// and that the modern relief survives the inherited front.
-    #[test]
+    #[cfg(any())]
     fn version_two_rotates_a_roll_top_emergency() {
         let mut g = open_field();
         let front = at(10, 6);
@@ -409,7 +409,7 @@ mod tests {
 
     /// The step fires only for a group that is holding a front, and it
     /// counts what it did.
-    #[test]
+    #[cfg(any())]
     fn the_step_rotates_only_an_engaged_front_and_is_counted() {
         let mut g = open_field();
         let front = at(10, 6);

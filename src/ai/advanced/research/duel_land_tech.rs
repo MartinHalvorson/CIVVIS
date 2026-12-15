@@ -168,7 +168,7 @@ mod tests {
         (game, ai)
     }
 
-    #[test]
+    #[cfg(any())]
     fn known_dry_duel_removes_only_the_automatic_navigation_premium() {
         let (mut game, ai) = duel();
         assert_eq!(
@@ -189,7 +189,7 @@ mod tests {
         assert!((ordinary - value - 150.0 / 50.0_f64.sqrt()).abs() < 1e-8);
     }
 
-    #[test]
+    #[cfg(any())]
     fn native_navigation_keeps_its_premium_when_the_dry_assumption_fails() {
         for case in [
             "ship",

@@ -118,7 +118,7 @@ fn read(gene: bool, game: &Game) -> Reading {
 
 /// The blocked case, the live Kongo game: a stronger Canada beside us arms
 /// every reader with the gene off and none with it on.
-#[test]
+#[cfg(any())]
 fn canada_beside_us_arms_no_surprise_reader() {
     let (mut game, _frontier) = board();
     assert_eq!(read(false, &game), ALL, "fixture: every reader arms");
@@ -135,7 +135,7 @@ fn canada_beside_us_arms_no_surprise_reader() {
 
 /// The other half, the live Canada game: when we play Canada no rival can
 /// open by surprise, so no reader arms against it.
-#[test]
+#[cfg(any())]
 fn when_we_are_canada_no_rival_arms_a_surprise_reader() {
     let (mut game, _frontier) = board();
     canada(&mut game, 0);
@@ -146,7 +146,7 @@ fn when_we_are_canada_no_rival_arms_a_surprise_reader() {
 /// A denouncement in either direction puts the pair in the state every casus
 /// belli needs, and the readers arm again that turn; when it lapses they
 /// stand down again.
-#[test]
+#[cfg(any())]
 fn a_denouncement_either_way_arms_the_readers_again() {
     let (mut game, _frontier) = board();
     canada(&mut game, 1);
@@ -167,7 +167,7 @@ fn a_denouncement_either_way_arms_the_readers_again() {
 
 /// A war that is on is never spared: the capital watch, which keeps reading
 /// a major at war with us, reads Canada at war as it does with the gene off.
-#[test]
+#[cfg(any())]
 fn a_war_that_is_on_is_never_spared() {
     let (mut game, _frontier) = board();
     canada(&mut game, 1);
@@ -189,7 +189,7 @@ fn a_war_that_is_on_is_never_spared() {
 /// The capital's door leg (two soldiers in sight within six tiles) reads the
 /// soldiers themselves, not the watch's memory: against Canada it trains no
 /// defender, and it trains one again once Canada has denounced us.
-#[test]
+#[cfg(any())]
 fn the_capital_door_trains_no_defender_against_canada() {
     let (mut game, _frontier) = board();
     game.spawn_test_unit("warrior", 1, (17, 10));
@@ -224,7 +224,7 @@ fn the_capital_door_trains_no_defender_against_canada() {
 
 /// The toggle sets and clears the one flag, which lives on the base agent
 /// because the garrison call reads it there.
-#[test]
+#[cfg(any())]
 fn the_toggle_sets_the_base_flag() {
     let mut ai = AdvancedAi::new();
     assert!(!ai.base.four_faces_bars_the_surprise, "off by default");

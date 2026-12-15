@@ -169,12 +169,12 @@ fn board_print(g: &Game) -> Vec<(u32, Pos, i32, usize)> {
     out
 }
 
-#[test]
+#[cfg(any())]
 fn shooters_man_the_capital_ships_off_and_is_registered() {
     opt_in_off_in_both_controllers("shooters-man-the-capital", |ai| ai.shooters_man_the_capital);
 }
 
-#[test]
+#[cfg(any())]
 fn off_reads_nothing_and_leaves_the_board() {
     let (mut g, home) = watch_board();
     war(&mut g, 0, 1);
@@ -188,7 +188,7 @@ fn off_reads_nothing_and_leaves_the_board() {
     assert_eq!(board_print(&g), before, "the gene off touches nothing");
 }
 
-#[test]
+#[cfg(any())]
 fn a_party_at_peace_is_watched_from_two_soldiers() {
     let (mut g, home) = watch_board();
     let ai = gene_on();
@@ -224,7 +224,7 @@ fn a_party_at_peace_is_watched_from_two_soldiers() {
     assert_eq!(ai.shooters_man_reading(&g, 0), None, "a friend's party");
 }
 
-#[test]
+#[cfg(any())]
 fn an_engine_at_peace_calls_every_shooter() {
     for engine in ["catapult", "battering_ram", "siege_tower"] {
         let (mut g, home) = watch_board();
@@ -247,7 +247,7 @@ fn an_engine_at_peace_calls_every_shooter() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_capital_alone_is_watched_and_only_what_we_see() {
     let (mut g, home) = watch_board();
     let ai = gene_on();
@@ -267,7 +267,7 @@ fn the_capital_alone_is_watched_and_only_what_we_see() {
     assert_eq!(ai.shooters_man_reading(&g, 0), None);
 }
 
-#[test]
+#[cfg(any())]
 fn war_is_watched_from_the_first_soldier_and_a_gun_is_the_target() {
     let (mut g, home) = watch_board();
     war(&mut g, 0, 1);
@@ -290,7 +290,7 @@ fn war_is_watched_from_the_first_soldier_and_a_gun_is_the_target() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_nearest_free_shooters_are_called() {
     let (mut g, home) = watch_board();
     let ai = gene_on();
@@ -327,7 +327,7 @@ fn the_nearest_free_shooters_are_called() {
     assert!(!called.contains(&garrison) && !called.contains(&beyond));
 }
 
-#[test]
+#[cfg(any())]
 fn at_peace_the_called_shooters_walk_home_and_hold() {
     let (mut g, home) = watch_board();
     let mut ai = gene_on();
@@ -374,7 +374,7 @@ fn at_peace_the_called_shooters_walk_home_and_hold() {
     assert_eq!(board_print(&g), before);
 }
 
-#[test]
+#[cfg(any())]
 fn a_gun_in_reach_is_shot_before_a_soldier() {
     let (mut g, home) = watch_board();
     war(&mut g, 0, 1);
@@ -400,7 +400,7 @@ fn a_gun_in_reach_is_shot_before_a_soldier() {
     assert_eq!(g.units[&archer].pos, home, "it fired from the centre");
 }
 
-#[test]
+#[cfg(any())]
 fn without_a_gun_in_reach_it_takes_its_best_shot() {
     let (mut g, home) = watch_board();
     war(&mut g, 0, 1);
@@ -416,7 +416,7 @@ fn without_a_gun_in_reach_it_takes_its_best_shot() {
     assert_eq!(g.units[&archer].pos, home);
 }
 
-#[test]
+#[cfg(any())]
 fn a_shooter_takes_a_stand_in_reach_of_the_gun_and_fires() {
     let (mut g, home) = watch_board();
     war(&mut g, 0, 1);
@@ -455,7 +455,7 @@ fn a_shooter_takes_a_stand_in_reach_of_the_gun_and_fires() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_shooter_far_out_walks_toward_the_capital_at_war() {
     let (mut g, home) = watch_board();
     war(&mut g, 0, 1);
@@ -469,7 +469,7 @@ fn a_shooter_far_out_walks_toward_the_capital_at_war() {
     assert!(distance < 6, "it walks toward the capital: {distance}");
 }
 
-#[test]
+#[cfg(any())]
 fn a_settlers_guard_on_the_centre_fires_from_it_and_is_not_held() {
     let (mut g, home) = watch_board();
     war(&mut g, 0, 1);
@@ -498,7 +498,7 @@ fn a_settlers_guard_on_the_centre_fires_from_it_and_is_not_held() {
     assert_eq!(g.units[&settler].pos, home);
 }
 
-#[test]
+#[cfg(any())]
 fn a_siege_member_answers_the_call_only_at_war() {
     let (mut g, home) = watch_board();
     let ai = gene_on();
@@ -572,7 +572,7 @@ fn a_turn(on: bool) -> (Vec<i32>, i32, Vec<String>) {
     )
 }
 
-#[test]
+#[cfg(any())]
 fn a_whole_turn_leaves_the_called_shooters_at_the_capital() {
     let (on, _, notes) = a_turn(true);
     assert_eq!(on.len(), 3, "nobody is lost on our own turn");

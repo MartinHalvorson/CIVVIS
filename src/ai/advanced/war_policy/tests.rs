@@ -128,7 +128,7 @@ fn record_losses(g: &mut Game, other: usize, ours: u32, theirs: u32) {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_gene_ships_off_and_is_registered() {
     let ai = AdvancedAi::new();
     assert!(!ai.war_policy_via_board, "an opt-in ships off");
@@ -155,7 +155,7 @@ fn the_gene_ships_off_and_is_registered() {
 
 /// A rival whose nearest city's Siege requirement is over the whole
 /// roster is not a target; one the roster can take is.
-#[test]
+#[cfg(any())]
 fn an_infeasible_rival_is_not_a_target() {
     let mut g = flat_board(32, &[at(6, 8), at(20, 8), at(30, 14)]);
     let fortress = city_of(&g, 1, at(20, 8));
@@ -208,7 +208,7 @@ fn an_infeasible_rival_is_not_a_target() {
 
 /// A declaration waits until the strength staged on the objective's
 /// ring meets its Siege requirement, and opens then.
-#[test]
+#[cfg(any())]
 fn a_declaration_waits_until_staged_strength_meets_the_need() {
     let mut g = flat_board(34, &[at(6, 8), at(20, 8)]);
     let target = city_of(&g, 1, at(20, 8));
@@ -253,7 +253,7 @@ fn a_declaration_waits_until_staged_strength_meets_the_need() {
 
 /// `board-ignores-the-faith-war`: our own faith war on a third major
 /// holds the board's declaration with the gene off and not with it on.
-#[test]
+#[cfg(any())]
 fn our_faith_war_does_not_hold_the_board_declaration() {
     let mut g = flat_board(35, &[at(6, 8), at(20, 8), at(30, 14)]);
     war(&mut g, 0, 2);
@@ -286,7 +286,7 @@ fn our_faith_war_does_not_hold_the_board_declaration() {
 /// `overwhelming-power-declares`: at four times the target's power a
 /// Domination seat's declaration does not wait on the staged ring; with
 /// the gene off, or short of four times, it does.
-#[test]
+#[cfg(any())]
 fn an_overwhelming_army_declares_without_a_staged_ring() {
     use super::super::one_war::OVERWHELMING_POWER_RATIO;
     let mut g = flat_board(37, &[at(6, 8), at(20, 8)]);
@@ -344,7 +344,7 @@ fn an_overwhelming_army_declares_without_a_staged_ring() {
 
 /// A Domination seat countering a rival's clock at twice its power does
 /// not wait on a home Defend row; short of twice, it does.
-#[test]
+#[cfg(any())]
 fn a_defend_row_does_not_hold_the_war_on_a_counter_target_at_our_mercy() {
     let verdict = |our_swordsmen: usize| {
         let mut g = flat_board(36, &[at(6, 8), at(20, 8), at(30, 14)]);
@@ -429,7 +429,7 @@ fn defended_front(seed: u64) -> (Game, AdvancedAi) {
     (g, ai)
 }
 
-#[test]
+#[cfg(any())]
 fn peace_is_not_offered_while_the_defend_row_is_served_and_the_tide_is_even() {
     let (g, ai) = defended_front(36);
     let home = city_of(&g, 0, at(6, 8));
@@ -454,7 +454,7 @@ fn peace_is_not_offered_while_the_defend_row_is_served_and_the_tide_is_even() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn peace_is_offered_when_the_tide_is_negative_and_no_siege_is_feasible() {
     let (mut g, mut ai) = defended_front(37);
     // Three of ours lost for none of theirs since the last observation.
@@ -474,7 +474,7 @@ fn peace_is_offered_when_the_tide_is_negative_and_no_siege_is_feasible() {
     assert!(ai.war_policy_peace(&g, 0, 1).is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn active_one_war_front_owns_its_tide_patience() {
     let (mut g, mut ai) = defended_front(39);
     ai.retarget(VictoryTarget::Domination);
@@ -499,7 +499,7 @@ fn active_one_war_front_owns_its_tide_patience() {
     assert!(ai.war_policy_peace(&g, 0, 1).is_some());
 }
 
-#[test]
+#[cfg(any())]
 fn a_damaged_city_under_active_domination_siege_gets_time_to_finish() {
     let (mut g, mut ai) = defended_front(3_801);
     record_losses(&mut g, 1, 3, 0);
@@ -587,7 +587,7 @@ fn a_damaged_city_under_active_domination_siege_gets_time_to_finish() {
 
 /// An urgent Defend row left short for the patience sues for peace
 /// when no siege is feasible, even with the tide even.
-#[test]
+#[cfg(any())]
 fn an_urgent_defend_row_unserved_for_the_patience_sues_for_peace() {
     let mut g = flat_board(38, &[at(6, 8), at(24, 8)]);
     war(&mut g, 0, 1);

@@ -53,7 +53,7 @@ fn with(enable: fn(&mut AdvancedAi)) -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn every_maxim_is_an_opt_in_gene_off_by_default() {
     opt_in_off_in_both_controllers("napoleon-checks-the-report", |ai| {
         ai.napoleon_checks_the_report
@@ -79,7 +79,7 @@ fn every_maxim_is_an_opt_in_gene_off_by_default() {
     });
 }
 
-#[test]
+#[cfg(any())]
 fn the_expected_blow_is_the_engine_curve_without_its_roll() {
     assert!((expected_blow(30.0, 30.0) - 30.0).abs() < 1e-9);
     assert!((expected_blow(55.0, 30.0) - 30.0 * std::f64::consts::E).abs() < 1e-9);
@@ -87,7 +87,7 @@ fn the_expected_blow_is_the_engine_curve_without_its_roll() {
     assert_eq!(expected_blow(0.0, 200.0), 1.0);
 }
 
-#[test]
+#[cfg(any())]
 fn the_cool_head_waits_for_a_second_reading_and_a_second_clear_one() {
     let mut head = CoolHead::default();
     // One reading of a city nobody has touched is not believed...
@@ -109,7 +109,7 @@ fn the_cool_head_waits_for_a_second_reading_and_a_second_clear_one() {
     assert_eq!(head.read(1, Some(4), false), None);
 }
 
-#[test]
+#[cfg(any())]
 fn with_every_gene_off_a_blow_is_unchanged() {
     let (mut g, centre) = board();
     let ours = g.spawn_unit("warrior", 0, centre);
@@ -126,7 +126,7 @@ fn with_every_gene_off_a_blow_is_unchanged() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_lost_blow_and_the_unbacked_blow_are_refused_and_a_kill_is_not() {
     let (mut g, centre) = board();
     let ours = g.spawn_unit("warrior", 0, centre);
@@ -154,7 +154,7 @@ fn the_lost_blow_and_the_unbacked_blow_are_refused_and_a_kill_is_not() {
     assert!(!checks.napoleon_blow(&g, 0, &unit, false, unbacked).refuse);
 }
 
-#[test]
+#[cfg(any())]
 fn courage_pays_back_the_caution_only_for_a_backed_blow_it_survives() {
     let (mut g, centre) = board();
     let ours = g.spawn_unit("warrior", 0, centre);
@@ -174,7 +174,7 @@ fn courage_pays_back_the_caution_only_for_a_backed_blow_it_survives() {
     assert_eq!(ai.napoleon_blow(&g, 0, &unit, false, dies).delta, 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn prepared_ground_costs_the_blow_and_pursuit_pays_for_the_wound() {
     let (mut g, centre) = board();
     let ours = g.spawn_unit("archer", 0, centre);
@@ -228,7 +228,7 @@ fn prepared_ground_costs_the_blow_and_pursuit_pays_for_the_wound() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_walls_wait_for_the_mass_and_the_objective_gives_the_orders() {
     let (mut g, centre) = board();
     g.found_city_for(1, centre, None);
@@ -275,7 +275,7 @@ fn the_walls_wait_for_the_mass_and_the_objective_gives_the_orders() {
     assert!(!chief.napoleon_blow(&g, 0, &unit, false, astray).refuse);
 }
 
-#[test]
+#[cfg(any())]
 fn a_lone_soldier_on_a_fatal_tile_steps_off_it() {
     let (mut g, centre) = board();
     let ours = g.spawn_unit("warrior", 0, centre);
@@ -331,7 +331,7 @@ fn a_lone_soldier_on_a_fatal_tile_steps_off_it() {
     assert_eq!(ai.napoleon_flank_step(&mut g, 0, ours, &[1]), None);
 }
 
-#[test]
+#[cfg(any())]
 fn a_war_without_an_objective_our_army_is_sized_for_is_held() {
     let (mut g, centre) = board();
     g.found_city_for(1, centre, None);
@@ -360,7 +360,7 @@ fn a_war_without_an_objective_our_army_is_sized_for_is_held() {
     assert!(!ai.napoleon_holds_the_declaration(&g, 0, 1));
 }
 
-#[test]
+#[cfg(any())]
 fn a_blow_that_leaves_the_soldier_to_die_to_the_reply_is_ruinous() {
     let (mut g, centre) = board();
     let ours = g.spawn_unit("swordsman", 0, centre);

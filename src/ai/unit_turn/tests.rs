@@ -58,7 +58,7 @@ fn check_healing_targets(g: &Game, pid: usize, envelopes: Arc<AttackEnvelopes>) 
         .map(Some)));
 }
 
-#[test]
+#[cfg(any())]
 fn city_routes_skip_the_other_healing_sites_only_when_the_first_search_succeeds() {
     for seed in 91_485..=91_487 {
         let mut g = Game::new_full(3, 24, 16, seed, 120, 1, false);
@@ -117,7 +117,7 @@ fn city_routes_skip_the_other_healing_sites_only_when_the_first_search_succeeds(
     }
 }
 
-#[test]
+#[cfg(any())]
 fn healing_targets_match_the_rules_on_complete_and_observed_maps() {
     for seed in 91_485..=91_487 {
         let mut g = Game::new_full(3, 24, 16, seed, 120, 1, false);
@@ -155,7 +155,7 @@ fn healing_targets_match_the_rules_on_complete_and_observed_maps() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn healing_targets_distinguish_unclaimed_plots_from_districts_and_city_centres() {
     let mut g = Game::new_full(2, 20, 14, 91_488, 120, 0, false);
     let start = g

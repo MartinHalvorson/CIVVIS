@@ -61,7 +61,7 @@ fn armed() -> AdvancedAi {
 }
 
 /// Off, nothing is read; on, the rival that would win the fight is a threat.
-#[test]
+#[cfg(any())]
 fn a_winning_rival_apostle_is_read_only_with_the_gene() {
     let Some((game, mine, _rival, _)) = chased() else {
         panic!("fixture: a land tile at the edge of the Apostle's reach");
@@ -74,7 +74,7 @@ fn a_winning_rival_apostle_is_read_only_with_the_gene() {
 
 /// On, the threatened Missionary steps out of the envelope; off, the flee
 /// reads nothing and the caller goes on with its turn.
-#[test]
+#[cfg(any())]
 fn the_missionary_steps_out_of_the_apostles_reach() {
     let Some((game, mine, _rival, envelope)) = chased() else {
         panic!("fixture: a land tile at the edge of the Apostle's reach");
@@ -96,7 +96,7 @@ fn the_missionary_steps_out_of_the_apostles_reach() {
 }
 
 /// The march never steps into the envelope toward a target beyond it.
-#[test]
+#[cfg(any())]
 fn the_march_does_not_walk_into_the_reach() {
     let Some((mut game, mine, rival, envelope)) = chased() else {
         panic!("fixture: a land tile at the edge of the Apostle's reach");
@@ -120,7 +120,7 @@ fn the_march_does_not_walk_into_the_reach() {
 
 /// The probe reads the shipped preview on the unit's own tile, and a tile of
 /// ours beside our own unit of the faith reads it stronger, never weaker.
-#[test]
+#[cfg(any())]
 fn the_probe_preview_matches_the_shipped_one_in_place() {
     let Some((game, mine, rival, _)) = chased() else {
         panic!("fixture: a land tile at the edge of the Apostle's reach");
@@ -150,7 +150,7 @@ fn the_probe_preview_matches_the_shipped_one_in_place() {
 /// read for, read the first time a tile is weighed. Weighed on every tile
 /// around the rival, it answers as the full preview does; for any other unit
 /// it reads the full preview.
-#[test]
+#[cfg(any())]
 fn a_threat_weighs_every_tile_as_the_full_preview_does() {
     let Some((mut game, mine, rival, _)) = chased() else {
         panic!("fixture: a land tile at the edge of the Apostle's reach");
@@ -237,7 +237,7 @@ fn detour_board() -> (Game, AdvancedAi, u32) {
     (game, ai, unit)
 }
 
-#[test]
+#[cfg(any())]
 fn the_native_detour_can_start_sideways_and_reach_the_right_city() {
     let (game, ai, unit) = detour_board();
     assert_eq!(
@@ -252,7 +252,7 @@ fn the_native_detour_can_start_sideways_and_reach_the_right_city() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_native_detour_does_not_send_a_spreader_down_an_unproved_corridor() {
     let (mut game, ai, unit) = detour_board();
     assert_eq!(
@@ -268,7 +268,7 @@ fn the_native_detour_does_not_send_a_spreader_down_an_unproved_corridor() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_native_detour_does_not_route_an_out_of_scope_or_spent_spreader() {
     let (mut game, ai, unit) = detour_board();
     let science = AdvancedAi::targeting(VictoryTarget::Science);

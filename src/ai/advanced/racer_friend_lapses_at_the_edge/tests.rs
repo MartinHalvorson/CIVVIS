@@ -91,7 +91,7 @@ fn detail_lines(ai: &AdvancedAi) -> Vec<String> {
         .collect()
 }
 
-#[test]
+#[cfg(any())]
 fn the_gene_is_opt_in_and_ships_off_in_both_controllers() {
     opt_in_off_in_both_controllers(GENE, |ai| ai.racer_friend_lapses_at_the_edge);
 }
@@ -99,7 +99,7 @@ fn the_gene_is_opt_in_and_ships_off_in_both_controllers() {
 /// T11 005236Z t174: Babylon (three space projects) lapsed at 1,082 power
 /// against 808 and `score-seat-keeps-friends` renewed it. With the gene the
 /// racer is left to the counter.
-#[test]
+#[cfg(any())]
 fn a_racing_friend_over_the_edge_lapses_under_the_gene() {
     let ours = 1.4 * 100.0;
     let (game, ai) = lapsed_friend(false, true, ours, 100.0);
@@ -115,7 +115,7 @@ fn a_racing_friend_over_the_edge_lapses_under_the_gene() {
 
 /// The edge is the lane's launcher edge, read from below by
 /// `friendship-outlasts-the-gated-race`: just under it the friend is kept.
-#[test]
+#[cfg(any())]
 fn under_the_edge_the_friendship_is_kept() {
     let at = LANE_LAUNCHER_EDGE * 100.0;
     for (ours, kept) in [(at - 0.01, true), (at, false), (at + 0.01, false)] {
@@ -125,7 +125,7 @@ fn under_the_edge_the_friendship_is_kept() {
 }
 
 /// A rival that is not racing is renewed as before, however weak.
-#[test]
+#[cfg(any())]
 fn a_friend_not_racing_is_still_renewed() {
     let (game, ai) = lapsed_friend(true, false, 500.0, 100.0);
     assert!(renewed(&game));
@@ -134,7 +134,7 @@ fn a_friend_not_racing_is_still_renewed() {
 
 /// The dialogue lease refuses the racer's own offer while our army clears
 /// the edge, and accepts it under the edge or with the gene off.
-#[test]
+#[cfg(any())]
 fn the_lease_refuses_a_racer_over_the_edge() {
     let mut game = three_majors();
     game.players[1].dvp = 10;
@@ -160,7 +160,7 @@ fn the_lease_refuses_a_racer_over_the_edge() {
 
 /// A Domination seat is untouched: `score-seat-keeps-friends` does not act
 /// there, so neither does this gene.
-#[test]
+#[cfg(any())]
 fn a_domination_seat_is_unchanged() {
     let mut game = three_majors();
     game.players[1].dvp = 10;

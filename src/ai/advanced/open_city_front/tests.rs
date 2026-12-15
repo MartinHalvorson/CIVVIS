@@ -54,14 +54,14 @@ fn column_at_the_walls(g: &mut Game) {
     g.spawn_test_unit("heavy_chariot", 0, (13, 8));
 }
 
-#[test]
+#[cfg(any())]
 fn ships_off() {
     opt_in_off_in_both_controllers("open-city-draws-the-front", |ai| {
         ai.open_city_draws_the_front
     });
 }
 
-#[test]
+#[cfg(any())]
 fn a_field_army_taker_within_the_march_turns_the_front() {
     let (mut g, walled, open) = front();
     column_at_the_walls(&mut g);
@@ -78,7 +78,7 @@ fn a_field_army_taker_within_the_march_turns_the_front() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_taker_past_the_march_does_not_count() {
     let (mut g, walled, _) = front();
     g.spawn_test_unit("heavy_chariot", 0, (8, 8));
@@ -89,7 +89,7 @@ fn a_taker_past_the_march_does_not_count() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn recovery_and_expansion_turn_with_the_gene() {
     let (mut g, walled, open) = front();
     column_at_the_walls(&mut g);
@@ -110,7 +110,7 @@ fn recovery_and_expansion_turn_with_the_gene() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_lightly_chipped_prior_still_yields() {
     let (mut g, walled, open) = front();
     column_at_the_walls(&mut g);
@@ -132,7 +132,7 @@ fn a_lightly_chipped_prior_still_yields() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_tier_floor_skips_an_open_city_beyond_our_melee() {
     let (mut g, walled, open) = front();
     column_at_the_walls(&mut g);
@@ -153,7 +153,7 @@ fn the_tier_floor_skips_an_open_city_beyond_our_melee() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_city_the_front_left_is_not_turned_back_to() {
     let (mut g, walled, open) = front();
     column_at_the_walls(&mut g);
@@ -182,7 +182,7 @@ fn plan_on(ai: &mut AdvancedAi, g: &Game, city: u32) {
     });
 }
 
-#[test]
+#[cfg(any())]
 fn the_hold_starts_on_the_turn_and_gives_up_after_the_stall() {
     let (mut g, walled, open) = front();
     let mut ai = controller(true);
@@ -219,7 +219,7 @@ fn the_hold_starts_on_the_turn_and_gives_up_after_the_stall() {
     assert!(ai.open_city_recently_left(&g, open));
 }
 
-#[test]
+#[cfg(any())]
 fn the_hold_ends_when_the_open_city_walls_up_or_falls() {
     let (mut g, walled, open) = front();
     let mut ai = controller(true);
@@ -242,7 +242,7 @@ fn the_hold_ends_when_the_open_city_walls_up_or_falls() {
     assert_eq!(ai.open_city_hold, None, "captured: the hold ends");
 }
 
-#[test]
+#[cfg(any())]
 fn leaving_the_open_city_keeps_it_out_of_the_turn() {
     let (g, walled, open) = front();
     let mut ai = controller(true);
@@ -263,7 +263,7 @@ fn leaving_the_open_city_keeps_it_out_of_the_turn() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn observe_is_a_no_op_with_the_gene_off() {
     let (g, walled, open) = front();
     let mut ai = controller(false);

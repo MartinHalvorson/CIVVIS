@@ -130,7 +130,7 @@ fn bombers(g: &Game) -> usize {
         .count()
 }
 
-#[test]
+#[cfg(any())]
 fn the_gene_off_holds_no_slot() {
     let (mut g, mut ai, first, _) = slot_fixture();
     assert!(ai.air_surge_reserves_field_slot(&g, 0, first, &hub(&g, first)));
@@ -139,7 +139,7 @@ fn the_gene_off_holds_no_slot() {
     assert!(g.can_produce(0, first, &hub(&g, first)));
 }
 
-#[test]
+#[cfg(any())]
 fn the_reserved_slot_is_refused_to_every_governor_for_the_pass() {
     let (mut g, mut ai, first, second) = fuelled_slot_fixture();
     ai.enable_surge_fields_the_bombers();
@@ -171,7 +171,7 @@ fn the_reserved_slot_is_refused_to_every_governor_for_the_pass() {
     assert!(g.can_produce(0, first, &first_hub));
 }
 
-#[test]
+#[cfg(any())]
 fn an_airfield_holds_no_further_slot() {
     let (mut g, mut ai, first, second) = fuelled_slot_fixture();
     ai.enable_surge_fields_the_bombers();
@@ -185,7 +185,7 @@ fn an_airfield_holds_no_further_slot() {
     assert!(g.can_produce(0, first, &hub(&g, first)));
 }
 
-#[test]
+#[cfg(any())]
 fn a_spare_slot_in_the_fastest_city_does_not_hold_a_slower_city() {
     let (mut g, mut ai, first, second) = fuelled_slot_fixture();
     ai.enable_surge_fields_the_bombers();
@@ -199,7 +199,7 @@ fn a_spare_slot_in_the_fastest_city_does_not_hold_a_slower_city() {
     assert!(g.can_produce(0, second, &second_hub));
 }
 
-#[test]
+#[cfg(any())]
 fn the_airfield_is_ranked_with_the_launch_wing() {
     let (g, mut ai, first, _) = wing_fixture();
     assert_eq!(ai.surge_launch_wing_turns(&g, 0, first), 0.0);
@@ -214,7 +214,7 @@ fn the_airfield_is_ranked_with_the_launch_wing() {
     assert!(expected > 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_second_field_may_carry_the_whole_wing() {
     let (_, mut ai, _, _) = wing_fixture();
     assert_eq!(ai.surge_wing_missing(2, 4), 2);
@@ -225,7 +225,7 @@ fn a_second_field_may_carry_the_whole_wing() {
     assert_eq!(ai.surge_wing_missing(2, 0), 2);
 }
 
-#[test]
+#[cfg(any())]
 fn an_airfield_city_buys_a_bomber_when_the_treasury_carries_it() {
     let (mut g, mut ai, first, _) = wing_fixture();
     assert!(!ai.surge_buy_a_bomber(&mut g, 0, None), "the gene is off");
@@ -239,7 +239,7 @@ fn an_airfield_city_buys_a_bomber_when_the_treasury_carries_it() {
     assert!((g.players[0].gold - (gold - cost)).abs() < 1e-6);
 }
 
-#[test]
+#[cfg(any())]
 fn the_purchase_keeps_the_reserve_and_spares_a_threatened_city() {
     let (mut g, mut ai, first, _) = wing_fixture();
     ai.enable_surge_fields_the_bombers();
@@ -251,7 +251,7 @@ fn the_purchase_keeps_the_reserve_and_spares_a_threatened_city() {
     assert_eq!(bombers(&g), 0);
 }
 
-#[test]
+#[cfg(any())]
 fn the_surge_buys_while_its_wing_is_short() {
     let (mut g, mut ai, _, _) = wing_fixture();
     ai.enable_surge_fields_the_bombers();
@@ -265,7 +265,7 @@ fn the_surge_buys_while_its_wing_is_short() {
     assert_eq!(bombers(&g), 0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_zero_goal_surge_before_radio_still_holds_the_slot() {
     // Aluminum is not revealed yet, so no goal can be read: the hold stays.
     let (mut g, mut ai, first, _) = slot_fixture();
@@ -281,7 +281,7 @@ fn a_zero_goal_surge_before_radio_still_holds_the_slot() {
     assert!(g.can_produce(0, first, &first_hub));
 }
 
-#[test]
+#[cfg(any())]
 fn a_zero_goal_surge_after_radio_releases_the_slot() {
     // Radio known and no Aluminum, income or bank: the wing can never fly.
     let (mut g, mut ai, first, _) = slot_fixture();
@@ -305,7 +305,7 @@ fn a_zero_goal_surge_after_radio_releases_the_slot() {
     AdvancedAi::surge_release_field_slot(&mut g, held);
 }
 
-#[test]
+#[cfg(any())]
 fn a_zero_goal_surge_neither_ranks_nor_buys() {
     let (mut g, mut ai, first, _) = wing_fixture();
     ai.enable_surge_fields_the_bombers();

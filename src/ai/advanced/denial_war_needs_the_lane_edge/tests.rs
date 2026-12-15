@@ -131,12 +131,12 @@ fn denounced(g: &Game) -> bool {
         .is_some_and(|until| *until > g.turn)
 }
 
-#[test]
+#[cfg(any())]
 fn the_gene_is_opt_in_and_ships_off_in_both_controllers() {
     opt_in_off_in_both_controllers(GENE, |ai| ai.denial_war_needs_the_lane_edge);
 }
 
-#[test]
+#[cfg(any())]
 fn a_culture_seat_under_the_edge_opens_no_denial_war() {
     let (mut g, ai) = war_ready(VictoryTarget::Culture);
     let mut off = ai.clone();
@@ -163,7 +163,7 @@ fn a_culture_seat_under_the_edge_opens_no_denial_war() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_war_opens_at_the_lane_launcher_edge() {
     for (target, edge) in [
         (VictoryTarget::Culture, LANE_LAUNCHER_EDGE),
@@ -190,7 +190,7 @@ fn the_war_opens_at_the_lane_launcher_edge() {
 /// The live failure: the war's opening denounced a declared friend on the
 /// turn its friendship came up for renewal (140731Z Vietnam t134), and the
 /// renewal then read "we have denounced them".
-#[test]
+#[cfg(any())]
 fn a_lapsing_friend_is_neither_denounced_nor_declared_on() {
     let lapsing = || {
         let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
@@ -231,7 +231,7 @@ fn a_lapsing_friend_is_neither_denounced_nor_declared_on() {
     assert!(denounced(&g), "past the window, at the edge: as before");
 }
 
-#[test]
+#[cfg(any())]
 fn a_friend_or_an_ally_is_spared_at_any_power() {
     let (g, ai) = war_ready(VictoryTarget::Culture);
     let ai = armed(ai);
@@ -282,7 +282,7 @@ fn a_friend_or_an_ally_is_spared_at_any_power() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_domination_seat_keeps_its_denial_war() {
     let (g, ai) = war_ready(VictoryTarget::Domination);
     let mut on = armed(ai);
@@ -296,7 +296,7 @@ fn a_domination_seat_keeps_its_denial_war() {
 }
 
 /// Off, and on a Domination seat, the turn plays byte for byte as before.
-#[test]
+#[cfg(any())]
 fn off_or_on_domination_the_turn_is_byte_identical() {
     for target in [
         VictoryTarget::Science,

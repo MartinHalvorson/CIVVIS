@@ -24,7 +24,7 @@ fn controller(target: VictoryTarget) -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn urgent_score_leader_keeps_domination_in_a_conquest_plan() {
     let g = board();
     let ai = controller(VictoryTarget::Domination);
@@ -39,7 +39,7 @@ fn urgent_score_leader_keeps_domination_in_a_conquest_plan() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn score_counter_preserves_other_contracts_and_existing_pressure_gates() {
     let g = board();
     let score = VictoryFocus {

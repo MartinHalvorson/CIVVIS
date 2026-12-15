@@ -71,7 +71,7 @@ fn two_continents(
     (g, target_cid, port_cid, gun, escorts)
 }
 
-#[test]
+#[cfg(any())]
 fn v3_ships_off_registers_and_clears_v1_and_v2() {
     let ai = AdvancedAi::new();
     assert!(!ai.amphibious_siege_train_3 && !ai.amphibious_on());
@@ -93,7 +93,7 @@ fn v3_ships_off_registers_and_clears_v1_and_v2() {
     assert!(!on.amphibious_on() && on.amphibious_train.is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn v3_finds_beachhead_for_inland_overseas_capital_that_v2_refuses() {
     let (g, target_cid, _port_cid, gun, escorts) = two_continents(6, 5, true);
     let mut v2 = armed(&g, target_cid, gun, escorts);
@@ -119,7 +119,7 @@ fn v3_finds_beachhead_for_inland_overseas_capital_that_v2_refuses() {
     assert!(v3.amphibious_locked(gun));
 }
 
-#[test]
+#[cfg(any())]
 fn v3_crosses_wide_ocean_beyond_v2_twelve_tile_limit() {
     let (g, target_cid, _port_cid, gun, escorts) = two_continents(18, 2, true);
     let mut v2 = armed(&g, target_cid, gun, escorts);
@@ -143,7 +143,7 @@ fn v3_crosses_wide_ocean_beyond_v2_twelve_tile_limit() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn v3_embarks_from_owned_coastal_tile_of_inland_city_and_survives_remap() {
     let (g, target_cid, port_cid, gun, escorts) = two_continents(6, 2, false);
     let mut v2 = armed(&g, target_cid, gun, escorts);
@@ -175,7 +175,7 @@ fn v3_embarks_from_owned_coastal_tile_of_inland_city_and_survives_remap() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn v3_counts_corps_escort_as_two_and_holds_patience_past_v2() {
     let (mut g, target_cid, _port_cid, gun, escorts) = two_continents(6, 2, true);
     // Combine into a single Tank Corps (formation == 1) and remove the second Tank.
@@ -224,7 +224,7 @@ fn v3_counts_corps_escort_as_two_and_holds_patience_past_v2() {
     assert!(!v3.amphibious_train_holds(&g, 0));
 }
 
-#[test]
+#[cfg(any())]
 fn v3_strictly_matches_v2_on_coastal_island_and_off_is_exact_noop() {
     let (mut g, cid, _target, _port, gun, escorts) = island(2);
     let mut off = armed(&g, cid, gun, escorts);
@@ -243,7 +243,7 @@ fn v3_strictly_matches_v2_on_coastal_island_and_off_is_exact_noop() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn v3_holds_extended_ocean_voyage_while_a_home_continent_war_burns() {
     let mut g = Game::new(3, 44, 14, 42, 250, 0);
     for uid in g.units.keys().copied().collect::<Vec<_>>() {

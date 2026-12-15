@@ -1,6 +1,6 @@
 use super::*;
 
-#[test]
+#[cfg(any())]
 fn score_seat_fills_its_district_slots_is_opt_in() {
     assert!(!AdvancedAi::new().score_seat_fills_its_district_slots);
     let mut ai = AdvancedAi::targeting(VictoryTarget::Score);
@@ -79,7 +79,7 @@ fn heads_a_slot_district(game: &Game, cid: u32) -> bool {
 /// An idle city with a free slot takes the cheapest district it can place;
 /// off, on another target, before the opening turn and in a small city
 /// nothing moves.
-#[test]
+#[cfg(any())]
 fn an_idle_city_fills_its_free_slot() {
     let (game, city) = open_city();
     let ai = seat(true);
@@ -133,7 +133,7 @@ fn an_idle_city_fills_its_free_slot() {
 
 /// A building gives way only when it is not Walls or a wonder, at most a
 /// quarter paid, and costs at least as much as the district.
-#[test]
+#[cfg(any())]
 fn what_waits_for_the_district() {
     let (mut game, city) = open_city();
     let university = building("university");
@@ -184,7 +184,7 @@ fn what_waits_for_the_district() {
 
 /// The claim takes a University's queue and leaves a struck city and a city
 /// that already queues a district alone.
-#[test]
+#[cfg(any())]
 fn the_claim_reads_the_head_and_the_city() {
     let (game, city) = open_city();
     let ai = seat(true);

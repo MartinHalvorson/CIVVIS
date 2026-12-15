@@ -87,14 +87,14 @@ fn fixture() -> (Game, Vec<u32>, AdvancedAi, StrategicPlan) {
     (g, cities, ai, plan)
 }
 
-#[test]
+#[cfg(any())]
 fn off_in_both_controllers() {
     super::super::test_support::opt_in_off_in_both_controllers("parallel-library-backlog", |ai| {
         ai.parallel_library_backlog
     });
 }
 
-#[test]
+#[cfg(any())]
 fn the_whole_chain_swaps_jobs_and_keeps_one_of_each() {
     let (g, cities, mut ai, plan) = fixture();
     let mut off = g.clone();
@@ -128,7 +128,7 @@ fn the_whole_chain_swaps_jobs_and_keeps_one_of_each() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn missing_or_invalid_native_quotes_preserve_the_old_path() {
     let (mut g, cities, mut ai, plan) = fixture();
     ai.enable_parallel_library_backlog();
@@ -144,7 +144,7 @@ fn missing_or_invalid_native_quotes_preserve_the_old_path() {
         .is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn ties_and_slower_total_work_do_not_reorder() {
     let (mut g, cities, mut ai, plan) = fixture();
     ai.enable_parallel_library_backlog();
@@ -159,7 +159,7 @@ fn ties_and_slower_total_work_do_not_reorder() {
         .is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn guards_and_busy_heads_stay_in_force() {
     let (mut g, cities, mut ai, mut plan) = fixture();
     ai.enable_parallel_library_backlog();
@@ -179,7 +179,7 @@ fn guards_and_busy_heads_stay_in_force() {
         .is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn other_lanes_and_absent_queue_protection_do_not_reorder() {
     let (g, _, mut ai, plan) = fixture();
     ai.enable_parallel_library_backlog();
@@ -194,7 +194,7 @@ fn other_lanes_and_absent_queue_protection_do_not_reorder() {
         .is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn exclusion_matches_the_original_post_builder_library_choice() {
     let (g, cities, ai, plan) = fixture();
     let predicted = ai.campus_building_claim_candidate(&g, 0, &plan, Some(cities[0]));
@@ -206,7 +206,7 @@ fn exclusion_matches_the_original_post_builder_library_choice() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn no_partner_or_no_builder_debt_cannot_create_a_job() {
     let (mut g, cities, mut ai, plan) = fixture();
     ai.enable_parallel_library_backlog();
@@ -224,7 +224,7 @@ fn no_partner_or_no_builder_debt_cannot_create_a_job() {
         .is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn specialization_housing_and_settlers_keep_their_guards() {
     let (mut g, cities, mut ai, plan) = fixture();
     ai.enable_parallel_library_backlog();

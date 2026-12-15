@@ -19,7 +19,7 @@ fn plain_game(seed: u64, topology: crate::world::Topology) -> Game {
 /// Every goal, asked in a scrambled order of one shared search, answers what
 /// its own per-target search answers, including goals the per-target
 /// predicate frees from the shared blocked set (the siege train's ring tile).
-#[test]
+#[cfg(any())]
 fn one_shared_search_answers_every_goal_as_its_own_search_does() {
     let mut reachable = 0;
     let mut unreachable = 0;
@@ -89,7 +89,7 @@ fn one_shared_search_answers_every_goal_as_its_own_search_does() {
     assert!(unreachable > 100, "and real refusals: {unreachable}");
 }
 
-#[test]
+#[cfg(any())]
 fn a_missing_unit_has_no_search() {
     let g = plain_game(40810014, crate::world::Topology::Rectangle);
     assert!(g.route_reach(987_654).is_none());

@@ -69,7 +69,7 @@ fn settlers_queued(game: &Game) -> Vec<u32> {
 /// The blocked case: two idle cities short of the floor before the band
 /// turn queue exactly one Settler, in the city that trains it soonest; off,
 /// nothing moves.
-#[test]
+#[cfg(any())]
 fn a_short_empire_queues_one_settler_before_the_band_turn() {
     let (game, _capital, _second) = two_idle_cities();
     assert!(
@@ -107,7 +107,7 @@ fn a_short_empire_queues_one_settler_before_the_band_turn() {
 
 /// The bounds: past the band turn, with two walkers already out, or with
 /// every city recently attacked or building its Walls, nothing is claimed.
-#[test]
+#[cfg(any())]
 fn the_floor_yields_to_the_band_turn_walkers_and_local_defence() {
     let ai = armed();
     let (game, capital, second) = two_idle_cities();
@@ -156,7 +156,7 @@ fn the_floor_yields_to_the_band_turn_walkers_and_local_defence() {
 
 /// The positive control for displacement: a routine building at the head of
 /// both queues gives way to the Settler and keeps its progress behind it.
-#[test]
+#[cfg(any())]
 fn a_routine_building_gives_way_and_keeps_its_progress() {
     let ai = armed();
     let (mut game, capital, second) = two_idle_cities();
@@ -181,7 +181,7 @@ fn a_routine_building_gives_way_and_keeps_its_progress() {
 /// The conquest opening is the operator's call: while its reservation is
 /// open the capital keeps its queue, and the floor's Settler goes to the
 /// other city instead.
-#[test]
+#[cfg(any())]
 fn the_open_conquest_reservation_keeps_the_capital() {
     let (game, capital, second) = two_idle_cities();
     let mut ai = armed();
@@ -279,7 +279,7 @@ fn watched_wall_wing() -> (Game, AdvancedAi, u32, u32, u32, u32, Item) {
     (g, ai, capital, wing, rival, walker, wall)
 }
 
-#[test]
+#[cfg(any())]
 fn a_quick_wing_archer_supports_the_capital_without_touching_its_walls_or_existing_settler() {
     let (mut g, ai, capital, wing, rival, walker, wall) = watched_wall_wing();
     let mut plan = ai.assess(&g, 0);

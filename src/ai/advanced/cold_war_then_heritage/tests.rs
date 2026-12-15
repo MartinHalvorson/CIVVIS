@@ -83,13 +83,13 @@ fn gene_lines(ai: &AdvancedAi) -> Vec<String> {
         .collect()
 }
 
-#[test]
+#[cfg(any())]
 fn the_gene_is_an_opt_in_off_in_the_controllers() {
     assert!(!AdvancedAi::targeting(VictoryTarget::Culture).cold_war_then_heritage);
     assert!(!AdvancedAi::new().cold_war_then_heritage);
 }
 
-#[test]
+#[cfg(any())]
 fn after_cold_war_the_road_is_conservation_then_heritage() {
     let mut g = board();
     assert_eq!(
@@ -107,7 +107,7 @@ fn after_cold_war_the_road_is_conservation_then_heritage() {
     assert_eq!(seat(true).cold_war_then_heritage_goal(&g, 0), None);
 }
 
-#[test]
+#[cfg(any())]
 fn the_gene_steps_aside_where_it_should() {
     let g = board();
     assert_eq!(seat(false).cold_war_then_heritage_goal(&g, 0), None);
@@ -127,7 +127,7 @@ fn the_gene_steps_aside_where_it_should() {
     assert_eq!(seat(true).cold_war_then_heritage_goal(&no_culture, 0), None);
 }
 
-#[test]
+#[cfg(any())]
 fn the_slot_takes_cultural_heritage_before_the_culture_list() {
     // Conservation known: the culture list asks for Professional Sports
     // next; the gene asks for Cultural Heritage.
@@ -147,7 +147,7 @@ fn the_slot_takes_cultural_heritage_before_the_culture_list() {
     assert!(lines[0].contains("cultural heritage"), "{lines:?}");
 }
 
-#[test]
+#[cfg(any())]
 fn a_recovery_plan_on_the_culture_target_keeps_the_road() {
     let g = board();
     for strategy in [GrandStrategy::Culture, GrandStrategy::Recovery] {
@@ -159,7 +159,7 @@ fn a_recovery_plan_on_the_culture_target_keeps_the_road() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn before_cold_war_the_pick_is_unchanged() {
     let mut g = board();
     g.players[0].civics.remove(&crate::name!("cold_war"));

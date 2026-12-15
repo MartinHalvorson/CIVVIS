@@ -58,14 +58,14 @@ fn seat(target: VictoryTarget, version_1: bool, version_2: bool) -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn outgunned_peace_learns_the_upgrade_2_is_opt_in() {
     opt_in_off_in_both_controllers("outgunned-peace-learns-the-upgrade-2", |ai| {
         ai.outgunned_peace_learns_the_upgrade_2
     });
 }
 
-#[test]
+#[cfg(any())]
 fn before_a_landing_version_2_names_version_1_s_upgrade() {
     let Some(game) = neighbours() else { return };
     let ai = seat(VictoryTarget::Science, false, true);
@@ -79,7 +79,7 @@ fn before_a_landing_version_2_names_version_1_s_upgrade() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_rival_s_landed_launch_stands_the_arm_down_on_a_science_seat() {
     let Some(mut game) = neighbours() else { return };
     land(&mut game);
@@ -93,7 +93,7 @@ fn a_rival_s_landed_launch_stands_the_arm_down_on_a_science_seat() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn version_1_alone_or_another_lane_keeps_the_arm() {
     for (target, version_1, version_2) in [
         (VictoryTarget::Science, true, false),

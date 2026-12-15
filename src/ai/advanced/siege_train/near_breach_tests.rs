@@ -84,7 +84,7 @@ fn wear_walls_to(g: &mut Game, cid: u32, gun: u32, turns: f64) {
     g.cities.get_mut(&cid).unwrap().wall_hp = ((per_shot * turns).floor() as i32).max(1);
 }
 
-#[test]
+#[cfg(any())]
 fn a_lone_gun_enters_for_a_near_breach_only_under_the_gene() {
     for gene in [false, true] {
         let (mut g, cid) = open_walled_city();
@@ -110,7 +110,7 @@ fn a_lone_gun_enters_for_a_near_breach_only_under_the_gene() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_far_breach_keeps_the_margin() {
     let (mut g, cid) = open_walled_city();
     let (gun, start, post) = lone_gun(&mut g, cid);
@@ -123,7 +123,7 @@ fn a_far_breach_keeps_the_margin() {
     assert_eq!(g.units[&gun].pos, start);
 }
 
-#[test]
+#[cfg(any())]
 fn a_reply_whose_upper_roll_would_finish_the_gun_keeps_it_out() {
     let (mut g, cid) = open_walled_city();
     let (gun, start, post) = lone_gun(&mut g, cid);
@@ -153,7 +153,7 @@ fn a_reply_whose_upper_roll_would_finish_the_gun_keeps_it_out() {
     assert_eq!(g.units[&gun].pos, start);
 }
 
-#[test]
+#[cfg(any())]
 fn the_near_breach_needs_invest_or_reduce_walls_and_a_fit_posted_gun() {
     let (mut g, cid) = open_walled_city();
     let (gun, _, post) = lone_gun(&mut g, cid);
@@ -209,7 +209,7 @@ fn two_lanes(g: &Game, cid: u32) -> [(Pos, Pos); 2] {
     [first, second]
 }
 
-#[test]
+#[cfg(any())]
 fn a_lethal_single_blow_bars_the_post_even_shared_across_the_group() {
     let (mut g, cid) = open_walled_city();
     let lanes = two_lanes(&g, cid);

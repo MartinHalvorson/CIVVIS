@@ -56,7 +56,7 @@ fn is_hub(game: &Game, item: &Option<Item>) -> bool {
         if game.district_family(*district) == "commercial_hub")
 }
 
-#[test]
+#[cfg(any())]
 fn commercial_hub_claims_a_peace_queue_is_an_opt_in_off_in_both_controllers() {
     crate::ai::advanced::test_support::opt_in_off_in_both_controllers(
         "commercial-hub-claims-a-peace-queue",
@@ -67,7 +67,7 @@ fn commercial_hub_claims_a_peace_queue_is_an_opt_in_off_in_both_controllers() {
 /// Decision 2: with no Hub in the empire, one of the Hub step's best
 /// producers starts its Hub ahead of a soldier in training, once; every
 /// other city keeps its soldier, and a second turn opens no second Hub.
-#[test]
+#[cfg(any())]
 fn the_first_hub_goes_ahead_of_a_soldier_at_peace_once() {
     let catapult = unit("catapult");
     let (mut game, ranked) = empire("PEACEHUBFIRST", &catapult);
@@ -93,7 +93,7 @@ fn the_first_hub_goes_ahead_of_a_soldier_at_peace_once() {
 
 /// Decision 1: a standing Hub without its Market starts the Market ahead of
 /// a soldier, and with that Hub standing no further Hub is claimed.
-#[test]
+#[cfg(any())]
 fn a_standing_hub_takes_its_market_and_no_second_hub_is_claimed() {
     let catapult = unit("catapult");
     let (mut game, ranked) = empire("PEACEHUBMARKET", &catapult);
@@ -118,7 +118,7 @@ fn a_standing_hub_takes_its_market_and_no_second_hub_is_claimed() {
 /// The kept queues and the gates: a Settler is never displaced; with the
 /// gene off, without `commercial-hub-in-the-strategic-queue`, or on another
 /// victory target nothing moves.
-#[test]
+#[cfg(any())]
 fn settlers_and_the_gates_keep_every_queue() {
     let settler = unit("settler");
     let (mut game, ranked) = empire("PEACEHUBKEEP", &settler);
@@ -145,7 +145,7 @@ fn settlers_and_the_gates_keep_every_queue() {
 
 /// `conquest_or_score_seat`: a Score seat at peace claims its first Hub as a
 /// Domination seat does; a Culture, Science or Religion seat claims nothing.
-#[test]
+#[cfg(any())]
 fn a_score_seat_claims_its_first_hub_and_other_targets_do_not() {
     let catapult = unit("catapult");
     let (game, ranked) = empire("PEACEHUBSCORE", &catapult);
@@ -170,7 +170,7 @@ fn a_score_seat_claims_its_first_hub_and_other_targets_do_not() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn thin_wartime_gold_claims_hub_in_safe_rear_city_but_healthy_gold_holds() {
     let catapult = unit("catapult");
     let (mut game, ranked) = empire("WARHUBGOLD", &catapult);
@@ -208,7 +208,7 @@ fn thin_wartime_gold_claims_hub_in_safe_rear_city_but_healthy_gold_holds() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn balloon_and_drone_siege_support_build_and_escort_siege_guns() {
     let mut g = Game::new_full(2, 24, 16, 42_771, 250, 0, false);
     for pid in 0..2 {

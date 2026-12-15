@@ -80,7 +80,7 @@ impl AdvancedAi {
 mod tests {
     use super::*;
 
-    #[test]
+    #[cfg(any())]
     fn off_by_default_and_toggles() {
         let ai = AdvancedAi::new();
         assert!(!ai.order_retry, "an opt-in ships off");

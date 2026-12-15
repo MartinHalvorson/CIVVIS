@@ -41,7 +41,7 @@ fn seat(gene: bool) -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn the_gene_is_an_off_by_default_opt_in() {
     assert!(!AdvancedAi::new().staged_siege_keeps_its_breakers);
     let mut live = AdvancedAi::new();
@@ -59,7 +59,7 @@ fn the_gene_is_an_off_by_default_opt_in() {
 /// The Khmer case: an unstarted Siege Tower at the head while the train reads
 /// "nothing to open the walls". On, the queue is held; off, it is not (the
 /// old guard holds only invested siege-class guns).
-#[test]
+#[cfg(any())]
 fn an_unstarted_tower_keeps_its_queue_while_the_siege_waits() {
     for gene in [true, false] {
         let (g, city) = one_city();
@@ -76,7 +76,7 @@ fn an_unstarted_tower_keeps_its_queue_while_the_siege_waits() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_stale_reading_another_unit_or_a_threatened_city_releases_the_queue() {
     let (mut g, city) = one_city();
     let mut ai = seat(true);

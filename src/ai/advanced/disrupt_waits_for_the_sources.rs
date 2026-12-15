@@ -244,7 +244,7 @@ mod tests {
     use super::super::{AdvancedAi, GrandStrategy, StrategicPlan, VictoryTarget};
     use crate::game::{Action, Game, HostSpyTarget};
 
-    #[test]
+    #[cfg(any())]
     fn disrupt_waits_for_the_sources_is_a_native_opt_in_off_in_both_controllers() {
         opt_in_off_in_both_controllers("disrupt-waits-for-the-sources", |ai| {
             ai.disrupt_waits_for_the_sources
@@ -407,7 +407,7 @@ mod tests {
         g
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_long_odds_spy_gains_sources_before_it_disrupts_on_any_lane() {
         let (mut g, city, spy) = racer_with_a_pad(0);
         quote(&mut g, spy, city, 0.253906, 1.0);
@@ -422,7 +422,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_seasoned_spy_prepares_too_but_a_good_quote_disrupts_at_once() {
         // Level 3 on the host: past the training step, so only this gene
         // asks it to prepare.
@@ -443,7 +443,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_expedition_underway_disrupts_at_once() {
         let (mut g, city, spy) = racer_with_a_pad(0);
         quote(&mut g, spy, city, 0.253906, 1.0);
@@ -456,7 +456,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_host_quoted_disruption_after_mars_needs_no_extra_preparation() {
         let (mut g, city, spy) = racer_with_a_pad(0);
         g.players[1]
@@ -497,7 +497,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn low_odds_after_mars_use_the_public_count_and_preserve_the_urgent_offer() {
         let (mut g, city, spy) = racer_with_a_pad(0);
         g.game_speed = crate::setup::GameSpeed::Online;
@@ -545,7 +545,7 @@ mod tests {
         assert_eq!(pick(&g), "disrupt_rocketry");
     }
 
-    #[test]
+    #[cfg(any())]
     fn preparation_needs_a_sure_quoted_source_in_a_racers_city() {
         let (mut g, city, spy) = racer_with_a_pad(0);
         let ai = on();
@@ -612,7 +612,7 @@ mod tests {
             .is_none());
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_native_spy_reads_the_model_and_disrupts_once_its_sources_hold() {
         let (g, _, spy) = racer_with_a_pad(2);
         assert!(

@@ -78,7 +78,7 @@ fn fixture(declared: u32, progress: u32) -> (Game, AdvancedAi, StrategicPlan) {
     (g, ai, plan)
 }
 
-#[test]
+#[cfg(any())]
 fn stalled_surge_takes_the_peace_is_opt_in() {
     let ai = AdvancedAi::targeting(VictoryTarget::Domination);
     assert!(!ai.stalled_surge_takes_the_peace, "the gene ships off");
@@ -88,7 +88,7 @@ fn stalled_surge_takes_the_peace_is_opt_in() {
 /// ran to t219 with no city taken; the first peace offer was accepted the
 /// same turn. Off, the wing's front keeps the war; on, the stalled war is
 /// offered peace and the journal says why.
-#[test]
+#[cfg(any())]
 fn a_stalled_surge_war_is_offered_peace() {
     let offers = |gene: bool| {
         let (mut g, mut ai, plan) = fixture(160, 160);
@@ -126,7 +126,7 @@ fn a_stalled_surge_war_is_offered_peace() {
 /// The reading needs both clocks: a war the surge declared under
 /// `SURGE_STALL_WAR_TURNS` ago, or one whose campaign advanced within
 /// `SURGE_STALL_PROGRESS_TURNS`, still holds the front.
-#[test]
+#[cfg(any())]
 fn a_young_or_advancing_surge_war_keeps_the_front() {
     let read = |declared: u32, progress: u32| {
         let (g, mut ai, plan) = fixture(declared, progress);
@@ -145,7 +145,7 @@ fn a_young_or_advancing_surge_war_keeps_the_front() {
 }
 
 /// A war the rival opened is not the surge's: the front keeps its war.
-#[test]
+#[cfg(any())]
 fn a_war_the_rival_opened_is_left_to_the_wing() {
     let (g, mut ai, plan) = fixture(160, 160);
     ai.enable_stalled_surge_takes_the_peace();

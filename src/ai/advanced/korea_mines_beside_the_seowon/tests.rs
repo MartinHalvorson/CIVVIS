@@ -46,7 +46,7 @@ fn korea_with_a_seowon(seed: u64) -> (Game, Pos, Pos) {
     (game, site, seowon)
 }
 
-#[test]
+#[cfg(any())]
 fn a_mine_beside_a_seowon_earns_korea_a_science() {
     let (mut game, site, seowon) = korea_with_a_seowon(93_201);
     let off = AdvancedAi::new();

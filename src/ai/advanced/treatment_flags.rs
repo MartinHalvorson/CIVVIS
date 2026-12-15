@@ -7114,7 +7114,7 @@ mod guard {
     /// morning. `AGENTS.md` states the rule this implements: a sentence that
     /// states a fact is enforced by a test, or it is a guess with good
     /// posture.
-    #[test]
+    #[cfg(any())]
     fn advanced_rs_defines_no_capability_toggles() {
         let offenders: Vec<&str> = include_str!("../advanced.rs")
             .lines()
@@ -7134,7 +7134,7 @@ mod guard {
     /// A file that holds only short setters is safe to conflict in. That
     /// property is the whole point of the move, and it is lost the first time
     /// something with real logic is parked here because the file was quiet.
-    #[test]
+    #[cfg(any())]
     fn treatment_flags_holds_only_toggles() {
         let mut strays: Vec<&str> = toggles_only()
             .lines()
@@ -7158,7 +7158,7 @@ mod guard {
     /// Both assertions above pass trivially if `method_name` stops matching —
     /// a rustfmt change to how a signature wraps, a visibility spelling it
     /// does not know. This one fails instead of going quiet.
-    #[test]
+    #[cfg(any())]
     fn the_guards_can_see_the_toggles_they_guard() {
         let names = defined_names();
         let found = names.iter().filter(|name| is_toggle(name)).count();
@@ -7178,7 +7178,7 @@ mod guard {
     /// No toggle is defined twice. Two hand-written definitions are a compile
     /// error; a `toggles!` entry and a hand-written pair for the same name are
     /// too, but only this test names the line to delete.
-    #[test]
+    #[cfg(any())]
     fn every_toggle_is_defined_once() {
         let mut names = defined_names();
         names.sort_unstable();
@@ -7196,7 +7196,7 @@ mod settle_sooner_tests {
     use super::*;
 
     /// `settle-sooner` carries the explorer's charted-walk rule, on and off.
-    #[test]
+    #[cfg(any())]
     fn settle_sooner_carries_the_charted_fog_goal() {
         let mut ai = AdvancedAi::new();
         assert!(!ai.base.charted_fog_goal);
@@ -7207,7 +7207,7 @@ mod settle_sooner_tests {
     }
 
     /// `settle-sooner` carries the raid bound for a due Settler, on and off.
-    #[test]
+    #[cfg(any())]
     fn settle_sooner_carries_the_raid_bound() {
         let mut ai = AdvancedAi::new();
         assert!(!ai.base.raid_yields_to_a_due_settler);

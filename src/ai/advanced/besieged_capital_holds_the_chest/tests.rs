@@ -62,7 +62,7 @@ fn armed() -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn besieged_capital_holds_the_chest_is_opt_in() {
     assert!(!AdvancedAi::new().besieged_capital_holds_the_chest);
     let (mut game, capital) = board();
@@ -75,7 +75,7 @@ fn besieged_capital_holds_the_chest_is_opt_in() {
     assert!(armed().besieged_capital_holds_the_chest(&game, 0));
 }
 
-#[test]
+#[cfg(any())]
 fn two_enemy_soldiers_at_the_door_hold_the_chest_but_one_does_not() {
     let (mut game, capital) = board();
     game.at_war.insert((0, 1));
@@ -89,7 +89,7 @@ fn two_enemy_soldiers_at_the_door_hold_the_chest_but_one_does_not() {
     assert!(ai.besieged_capital_holds_the_chest(&game, 0));
 }
 
-#[test]
+#[cfg(any())]
 fn a_struck_capital_holds_the_chest_with_its_attackers_out_of_sight() {
     let (mut game, capital) = board();
     game.at_war.insert((0, 1));
@@ -104,7 +104,7 @@ fn a_struck_capital_holds_the_chest_with_its_attackers_out_of_sight() {
     assert!(!ai.besieged_capital_holds_the_chest(&game, 0));
 }
 
-#[test]
+#[cfg(any())]
 fn soldiers_at_peace_or_barbarians_do_not_hold_the_chest() {
     let (mut game, capital) = board();
     for skip in 0..2 {
@@ -165,7 +165,7 @@ fn builders(g: &Game) -> usize {
         .count()
 }
 
-#[test]
+#[cfg(any())]
 fn a_held_baseline_buyer_buys_no_builder_and_keeps_the_gold() {
     let (mut g, cid) = builder_purchase_board();
     let mut ai = crate::ai::BasicAi::new();

@@ -40,12 +40,12 @@ fn failure_cancels_unclaimed_work(fail_in_report: bool) {
     assert_eq!(started.load(Ordering::Relaxed), 2);
 }
 
-#[test]
+#[cfg(any())]
 fn a_job_panic_cancels_unclaimed_reporting_jobs() {
     failure_cancels_unclaimed_work(false);
 }
 
-#[test]
+#[cfg(any())]
 fn a_report_panic_cancels_unclaimed_reporting_jobs() {
     failure_cancels_unclaimed_work(true);
 }

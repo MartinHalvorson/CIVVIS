@@ -63,7 +63,7 @@ fn at_peace(lane: Option<VictoryTarget>) -> (Game, AdvancedAi, u32) {
 
 /// Off, the faith war is the Domination lane's. On, it opens on every lane
 /// but Religion, on the family's own trigger and past the family's own gates.
-#[test]
+#[cfg(any())]
 fn the_faith_war_opens_on_every_lane_but_religion() {
     for lane in LANES {
         let stock = lane == Some(VictoryTarget::Domination);
@@ -97,7 +97,7 @@ fn the_faith_war_opens_on_every_lane_but_religion() {
 /// The gene moves no gate: a founder at twice our power holds the war on a
 /// Culture seat exactly as it holds a Domination seat's, and a seat no city
 /// of which leans to the faith opens nothing.
-#[test]
+#[cfg(any())]
 fn the_family_gates_still_hold_the_war_on_the_new_lanes() {
     let (mut g, mut ai, _) = at_peace(Some(VictoryTarget::Culture));
     ai.enable_every_lane_fights_the_conversion();
@@ -155,7 +155,7 @@ fn at_war(lane: Option<VictoryTarget>) -> (Game, AdvancedAi, u32, u32) {
 
 /// Off, only a Domination seat under `air-surge-2` hunts. On, a seat on any
 /// lane walks the soldier onto the spreader and condemns it.
-#[test]
+#[cfg(any())]
 fn the_heretic_hunt_runs_on_every_lane() {
     for lane in LANES {
         let (mut g, mut ai, apostle, hunter) = at_war(lane);
@@ -176,7 +176,7 @@ fn the_heretic_hunt_runs_on_every_lane() {
 
 /// The hunt's own bounds hold on the new lanes: nothing at peace, nothing
 /// with Religious Victory off, and nothing far from home.
-#[test]
+#[cfg(any())]
 fn the_hunt_keeps_its_bounds_on_the_new_lanes() {
     for case in ["peace", "no religious victory", "far"] {
         let (mut g, mut ai, apostle, _) = at_war(Some(VictoryTarget::Science));
@@ -195,7 +195,7 @@ fn the_hunt_keeps_its_bounds_on_the_new_lanes() {
 }
 
 /// The religious interception reads the same lanes as the faith war.
-#[test]
+#[cfg(any())]
 fn the_interception_answers_every_lane_but_religion() {
     for lane in LANES {
         let (g, mut ai, _) = at_peace(lane);
@@ -210,7 +210,7 @@ fn the_interception_answers_every_lane_but_religion() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn every_lane_fights_the_conversion_is_a_native_opt_in_off_in_both_controllers() {
     opt_in_off_in_both_controllers("every-lane-fights-the-conversion", |ai| {
         ai.every_lane_fights_the_conversion

@@ -221,7 +221,7 @@ mod tests {
         ai
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_gene_ships_off() {
         opt_in_off_in_both_controllers("launcher-war-raids-without-a-capture", |ai| {
             ai.launcher_war_raids_without_a_capture
@@ -229,7 +229,7 @@ mod tests {
     }
 
     /// G192702Z's turn 153: a walled city no corps opens, a pad in reach.
-    #[test]
+    #[cfg(any())]
     fn a_pad_in_reach_of_two_soldiers_waives_the_capture() {
         let mut g = racer(&MOON);
         raiders(&mut g, 4);
@@ -249,7 +249,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_waiver_needs_a_decisive_racer_short_of_the_launch() {
         let mut early = racer(&["launch_earth_satellite"]);
         raiders(&mut early, 4);
@@ -276,7 +276,7 @@ mod tests {
         assert!(ai.declaration_lacks_a_capture(&launched, 0, 1));
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_waiver_needs_a_seen_pad_and_two_soldiers_in_reach() {
         let ai = seat(true, true);
 

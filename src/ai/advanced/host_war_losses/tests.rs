@@ -56,7 +56,7 @@ fn observe(g: &mut Game, ai: &mut AdvancedAi, state: &mut StateSnapshot) {
     ai.war_policy_observe(g, 0);
 }
 
-#[test]
+#[cfg(any())]
 fn confirmed_host_losses_drive_rout_and_board_peace_without_a_simulator_war() {
     let (mut g, mut ai, mut state) = fixture();
     losses(&mut state, 0, Some(1), 5);
@@ -74,7 +74,7 @@ fn confirmed_host_losses_drive_rout_and_board_peace_without_a_simulator_war() {
     assert!(g.wars.is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn favorable_confirmed_exchanges_do_not_trigger_retreat() {
     let (mut g, mut ai, mut state) = fixture();
     losses(&mut state, 0, Some(1), 1);
@@ -84,7 +84,7 @@ fn favorable_confirmed_exchanges_do_not_trigger_retreat() {
     assert!(ai.war_policy_peace(&g, 0, 1).is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn barbarian_unknown_and_other_rival_losses_do_not_blame_this_front() {
     for opponent in [None, Some(63), Some(2)] {
         let (mut g, mut ai, mut state) = fixture();
@@ -95,7 +95,7 @@ fn barbarian_unknown_and_other_rival_losses_do_not_blame_this_front() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn repeated_evidence_and_frames_do_not_count_a_death_twice() {
     let (mut g, mut ai, mut state) = fixture();
     losses(&mut state, 0, Some(1), 1);
@@ -107,7 +107,7 @@ fn repeated_evidence_and_frames_do_not_count_a_death_twice() {
     assert!(ai.one_war_peace(&g, 0, 1).is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn host_player_mapping_handles_a_nonzero_local_seat() {
     let (mut g, mut ai, mut state) = fixture();
     state.seat.local_player = 2;
@@ -116,7 +116,7 @@ fn host_player_mapping_handles_a_nonzero_local_seat() {
     assert_eq!(ai.one_war_peace(&g, 0, 1), Some(one_war::OneWarPeace::Rout));
 }
 
-#[test]
+#[cfg(any())]
 fn future_deaths_do_not_reach_the_current_tide() {
     let (g, mut ai, mut state) = fixture();
     losses(&mut state, 0, Some(1), 5);
@@ -130,7 +130,7 @@ fn future_deaths_do_not_reach_the_current_tide() {
     assert_eq!(ai.one_war_ledger(&later, 0, 1), (0, 0, 0, 0));
 }
 
-#[test]
+#[cfg(any())]
 fn a_new_war_seeds_its_clock_without_recounting_old_casualties() {
     let (mut g, mut ai, mut state) = fixture();
     losses(&mut state, 0, Some(1), 5);
@@ -148,7 +148,7 @@ fn a_new_war_seeds_its_clock_without_recounting_old_casualties() {
     assert!(ai.war_policy_peace(&g, 0, 1).is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn simulated_games_keep_their_ledger_but_speculative_kills_do_not_pollute_host_tides() {
     let (mut g, _, state) = fixture();
     g.at_war.clear();

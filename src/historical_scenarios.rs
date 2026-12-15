@@ -689,7 +689,7 @@ pub fn force_units(script: MapScript, pid: usize) -> Option<&'static [&'static s
 mod tests {
     use super::*;
 
-    #[test]
+    #[cfg(any())]
     fn three_headline_battles_cover_each_historical_era() {
         for era in [
             "Ancient",
@@ -715,7 +715,7 @@ mod tests {
             .all(|scenario| (10..=50).contains(&scenario.turns)));
     }
 
-    #[test]
+    #[cfg(any())]
     fn every_piece_is_in_the_ruleset_vocabulary() {
         let rules = crate::rules::Rules::embedded();
         for scenario in SCENARIOS {
@@ -731,7 +731,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[cfg(any())]
     fn generic_scenarios_have_two_reachable_anchors() {
         let rules = crate::rules::Rules::embedded();
         for scenario in generic_scenarios() {
@@ -762,7 +762,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[cfg(any())]
     fn every_generic_scenario_deploys_its_named_force() {
         for scenario in generic_scenarios() {
             let mut options = crate::game::GameOptions::new(

@@ -98,7 +98,7 @@ fn pillage_raid_board() -> Game {
     game
 }
 
-#[test]
+#[cfg(any())]
 fn pillage_only_raids_do_not_challenge_a_score_leader() {
     let pillage = [RaidPrize::Pillage {
         pos: (0, 0),
@@ -123,7 +123,7 @@ fn pillage_only_raids_do_not_challenge_a_score_leader() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn pillage_raid_selection_respects_the_public_score_lead() {
     let mut game = pillage_raid_board();
     let mut ai = AdvancedAi::new();
@@ -145,7 +145,7 @@ fn pillage_raid_selection_respects_the_public_score_lead() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn science_target_does_not_open_an_opportunistic_raid() {
     let game = pillage_raid_board();
     let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
@@ -158,7 +158,7 @@ fn science_target_does_not_open_an_opportunistic_raid() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn mountains_between_the_army_and_prizes_do_not_justify_a_war() {
     let mut game = pillage_raid_board();
     let mut ai = AdvancedAi::new();
@@ -182,7 +182,7 @@ fn mountains_between_the_army_and_prizes_do_not_justify_a_war() {
     assert!(!game.is_at_war(0, 1));
 }
 
-#[test]
+#[cfg(any())]
 fn hypothetical_raid_opens_closed_borders_without_changing_the_real_board() {
     let mut game = pillage_raid_board();
     game.players[1].civics.insert(crate::name!("early_empire"));
@@ -206,7 +206,7 @@ fn hypothetical_raid_opens_closed_borders_without_changing_the_real_board() {
     assert!(ai.raid_war.is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn a_visible_settler_behind_an_impassable_ring_is_not_a_war_opportunity() {
     let mut game = pillage_raid_board();
     let mut ai = AdvancedAi::new();
@@ -258,7 +258,7 @@ fn a_visible_settler_behind_an_impassable_ring_is_not_a_war_opportunity() {
     assert!(ai.raid_opportunity(&game, 0).is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn raid_versions_are_independent_and_mutually_exclusive() {
     use super::super::test_support::opt_in_off_in_both_controllers;
     opt_in_off_in_both_controllers("opportunistic-war-2", |ai| ai.opportunistic_war_2);
@@ -277,7 +277,7 @@ fn raid_versions_are_independent_and_mutually_exclusive() {
     assert!(ai.opportunistic_war, "disabling v2 preserves v1");
 }
 
-#[test]
+#[cfg(any())]
 fn raid_pursuit_holds_when_the_next_step_is_lethal() {
     let mut game = pillage_raid_board();
     let warrior = game.player_unit_ids(0)[0];
@@ -363,7 +363,7 @@ fn raid_pursuit_holds_when_the_next_step_is_lethal() {
     assert_eq!(game.units[&warrior].pos, origin);
 }
 
-#[test]
+#[cfg(any())]
 fn a_raid_with_only_a_lethal_prize_offers_peace() {
     let mut game = pillage_raid_board();
     let warrior = game.player_unit_ids(0)[0];

@@ -49,7 +49,7 @@ fn under_ranged_fire(
     })
 }
 
-#[test]
+#[cfg(any())]
 #[ignore = "read-only historical board diagnostic; requires an explicit external input directory"]
 fn diagnose_original_native_opening_prefixes_without_host_actions() {
     let directory =

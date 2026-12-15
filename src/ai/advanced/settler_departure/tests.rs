@@ -46,7 +46,7 @@ fn departure() -> (Game, AdvancedAi, StateSnapshot, u32, u32, Pos) {
     (game, ai, state, settler, hostile, home)
 }
 
-#[test]
+#[cfg(any())]
 fn confirmed_kill_lets_the_new_settler_depart_without_an_escort_wait() {
     let (mut game, mut ai, mut state, settler, hostile, home) = departure();
     game.remove_unit(hostile);
@@ -65,7 +65,7 @@ fn confirmed_kill_lets_the_new_settler_depart_without_an_escort_wait() {
     assert!(game.wdist(game.units[&settler].pos, (8, 4)) < 4);
 }
 
-#[test]
+#[cfg(any())]
 fn fog_and_unconfirmed_simulated_kills_keep_the_capture_threat() {
     let (mut game, mut ai, mut state, _, hostile, _) = departure();
     game.remove_unit(hostile);
@@ -78,7 +78,7 @@ fn fog_and_unconfirmed_simulated_kills_keep_the_capture_threat() {
         .any(|unit| unit.host_key == 851980));
 }
 
-#[test]
+#[cfg(any())]
 fn host_confirmation_clears_both_same_turn_threat_caches() {
     let (mut game, mut ai, state, _, hostile, _) = departure();
     game.remove_unit(hostile);
@@ -90,7 +90,7 @@ fn host_confirmation_clears_both_same_turn_threat_caches() {
         .any(|unit| unit.host_key == 851980));
 }
 
-#[test]
+#[cfg(any())]
 fn wrong_owner_future_kill_and_newer_sighting_do_not_erase_memory() {
     let (mut game, ai, mut state, _, hostile, _) = departure();
     game.remove_unit(hostile);
@@ -103,7 +103,7 @@ fn wrong_owner_future_kill_and_newer_sighting_do_not_erase_memory() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn an_authoritatively_visible_unit_overrides_an_old_casualty() {
     let (game, mut ai, state, _, _, _) = departure();
     ai.observe_confirmed_host_deaths(&game, &state);

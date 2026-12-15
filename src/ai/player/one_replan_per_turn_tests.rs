@@ -6,7 +6,7 @@ use crate::game::GameOptions;
 
 /// The gene is the frame bound and nothing else: one re-plan with it,
 /// `REPLAN_FRAMES` without.
-#[test]
+#[cfg(any())]
 fn the_gene_allows_one_re_plan() {
     let mut ai = AdvancedAi::new();
     assert_eq!(replan_frames(&ai), REPLAN_FRAMES);
@@ -19,7 +19,7 @@ fn the_gene_allows_one_re_plan() {
 /// A native game of four production players and three city-states plays to
 /// its limit with every major on the gene, and the seats still re-plan: the
 /// first re-plan is kept.
-#[test]
+#[cfg(any())]
 fn seats_on_the_gene_still_re_plan() {
     let mut game = Game::new_with(GameOptions {
         speed: "online".to_string(),

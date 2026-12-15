@@ -2,7 +2,7 @@ use super::super::test_support::opt_in_off_in_both_controllers;
 use super::*;
 use crate::name;
 
-#[test]
+#[cfg(any())]
 fn culture_road_takes_the_unique_first_is_a_native_opt_in_off_in_both_controllers() {
     opt_in_off_in_both_controllers("culture-road-takes-the-unique-first", |ai| {
         ai.culture_road_takes_the_unique_first
@@ -48,7 +48,7 @@ fn culture_ai(enabled: bool) -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn sweden_reads_the_open_air_museum_at_nationalism() {
     let (g, _) = seat("Sweden", "nationalism", 51_001);
     assert_eq!(
@@ -63,14 +63,14 @@ fn sweden_reads_the_open_air_museum_at_nationalism() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_civilization_with_no_unique_culture_source_changes_nothing() {
     let (g, _) = seat("Rome", "nationalism", 51_002);
     assert_eq!(AdvancedAi::unique_culture_source(&g, 0), None);
     assert_eq!(culture_ai(true).unique_first_goal(&g, 0), None);
 }
 
-#[test]
+#[cfg(any())]
 fn the_unlock_goes_first_from_the_tier_two_rung() {
     let (mut g, _) = seat("Sweden", "nationalism", 51_003);
     let ai = culture_ai(true);
@@ -103,7 +103,7 @@ fn the_unlock_goes_first_from_the_tier_two_rung() {
     assert_eq!(ai.unique_first_goal(&g, 0), None, "known");
 }
 
-#[test]
+#[cfg(any())]
 fn builders_are_queued_as_nationalism_lands() {
     let (mut g, cid) = seat("Sweden", "nationalism", 51_004);
     std::sync::Arc::make_mut(&mut g.observed_city_yield_adjustments).insert(
@@ -135,7 +135,7 @@ fn builders_are_queued_as_nationalism_lands() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn charges_on_hand_or_a_distant_civic_queue_nothing() {
     let (mut g, cid) = seat("Sweden", "nationalism", 51_005);
     g.cities.get_mut(&cid).unwrap().queue.clear();

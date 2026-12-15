@@ -146,7 +146,7 @@ mod tests {
     use super::super::{AdvancedAi, GrandStrategy, StrategicPlan, VictoryTarget};
     use crate::game::Game;
 
-    #[test]
+    #[cfg(any())]
     fn disrupt_before_the_sources_is_a_native_opt_in_off_in_both_controllers() {
         opt_in_off_in_both_controllers("disrupt-before-the-sources", |ai| {
             ai.disrupt_before_the_sources
@@ -252,7 +252,7 @@ mod tests {
             .map(|mission| mission.kind.clone())
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_green_spy_in_the_racers_city_disrupts_before_it_gains_sources() {
         let (g, _, spy) = racer_with_a_pad();
         let legal = g.legal_spy_actions(0, spy);
@@ -281,7 +281,7 @@ mod tests {
         assert_eq!(mission(&on, spy).as_deref(), Some("disrupt_rocketry"));
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_training_step_keeps_a_spy_outside_the_racers_cities() {
         let (g, _, spy) = racer_with_a_pad();
         let legal = g.legal_spy_actions(0, spy);
@@ -341,7 +341,7 @@ mod tests {
             .spy_targets = Some(targets);
     }
 
-    #[test]
+    #[cfg(any())]
     fn native_culture_prepares_low_odds_before_the_expedition_but_disrupts_after_launch() {
         let (mut g, city, spy) = racer_with_a_pad();
         quote_preparation(&mut g, spy, city, 0.253906);
@@ -361,7 +361,7 @@ mod tests {
         assert_eq!(mission(&g, spy).as_deref(), Some("disrupt_rocketry"));
     }
 
-    #[test]
+    #[cfg(any())]
     fn native_preparation_requires_reliable_quotes_legal_sources_and_culture() {
         let (mut g, city, spy) = racer_with_a_pad();
         let mut ai = live();

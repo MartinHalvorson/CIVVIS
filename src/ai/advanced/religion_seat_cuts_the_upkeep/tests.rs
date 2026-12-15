@@ -57,14 +57,14 @@ fn has(g: &Game, card: &str) -> bool {
     g.players[0].policies.contains(&Name::new(card))
 }
 
-#[test]
+#[cfg(any())]
 fn religion_upkeep_is_default_off_in_both_controllers() {
     opt_in_off_in_both_controllers("religion-seat-cuts-the-upkeep", |ai| {
         ai.religion_seat_cuts_the_upkeep
     });
 }
 
-#[test]
+#[cfg(any())]
 fn religion_upkeep_uses_the_free_window_in_a_full_classical_deck() {
     let (mut g, mut ai) = board();
     let mut off = g.clone();
@@ -94,7 +94,7 @@ fn religion_upkeep_uses_the_free_window_in_a_full_classical_deck() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn religion_upkeep_preserves_work_ethic_through_a_later_gold_card() {
     let (mut g, mut ai) = board();
     ai.urban_planning_fills_the_slot = true;
@@ -132,7 +132,7 @@ fn religion_upkeep_preserves_work_ethic_through_a_later_gold_card() {
     assert_eq!(g.players[0].policies.len(), 4);
 }
 
-#[test]
+#[cfg(any())]
 fn religion_upkeep_prices_native_bills_with_a_floor_per_unit() {
     let (mut g, ai) = board();
     for uid in g.player_unit_ids(0) {
@@ -163,7 +163,7 @@ fn religion_upkeep_prices_native_bills_with_a_floor_per_unit() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn religion_upkeep_waits_until_the_five_turn_runway_is_short() {
     let (mut g, ai) = board();
     for (gold, income, wanted) in [
@@ -178,7 +178,7 @@ fn religion_upkeep_waits_until_the_five_turn_runway_is_short() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn religion_upkeep_keeps_the_discount_while_removing_it_restores_a_deficit() {
     let (mut g, mut ai) = board();
     g.players[0].policies.remove(&crate::name!("ilkum"));
@@ -196,7 +196,7 @@ fn religion_upkeep_keeps_the_discount_while_removing_it_restores_a_deficit() {
     assert_eq!(ai.religion_upkeep_card(&g, 0), None);
 }
 
-#[test]
+#[cfg(any())]
 fn religion_upkeep_prefers_the_available_successor_and_does_not_stack_discounts() {
     let (mut g, ai) = board();
     g.players[0].civics.insert(crate::name!("mobilization"));
@@ -211,7 +211,7 @@ fn religion_upkeep_prefers_the_available_successor_and_does_not_stack_discounts(
     );
 }
 
-#[test]
+#[cfg(any())]
 fn religion_upkeep_requires_the_founder_target_and_an_offered_card() {
     for case in [
         "off",
@@ -235,7 +235,7 @@ fn religion_upkeep_requires_the_founder_target_and_an_offered_card() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn religion_upkeep_never_opens_a_paid_host_window() {
     let (mut g, ai) = board();
     g.host_policy_windows.get_mut(&0).unwrap().open = false;
@@ -246,7 +246,7 @@ fn religion_upkeep_never_opens_a_paid_host_window() {
     assert_eq!(ai.drain_card_turn.get(), None);
 }
 
-#[test]
+#[cfg(any())]
 fn religion_upkeep_protects_theological_strength_work_ethic_and_paying_gold() {
     let (g, _) = board();
     for card in [

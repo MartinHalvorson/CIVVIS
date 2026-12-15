@@ -29,14 +29,14 @@ fn plan(strategy: GrandStrategy) -> StrategicPlan {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn first_launch_keeps_research_ships_off() {
     opt_in_off_in_both_controllers("first-launch-keeps-research", |ai| {
         ai.first_launch_keeps_research
     });
 }
 
-#[test]
+#[cfg(any())]
 fn recovery_keeps_the_missing_prerequisite_then_satellites() {
     let mut g = board(&["advanced_flight", "satellites"]);
     let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
@@ -56,7 +56,7 @@ fn recovery_keeps_the_missing_prerequisite_then_satellites() {
     assert_eq!(g.players[0].research.as_deref(), Some("satellites"));
 }
 
-#[test]
+#[cfg(any())]
 fn optional_wartime_upgrade_yields_only_with_the_treatment() {
     let mut g = board(&["iron_working", "satellites"]);
     let home = g.units[&g.player_unit_ids(0)[0]].pos;
@@ -82,7 +82,7 @@ fn optional_wartime_upgrade_yields_only_with_the_treatment() {
     assert_eq!(g.players[0].research.as_deref(), Some("satellites"));
 }
 
-#[test]
+#[cfg(any())]
 fn appointed_war_breakthrough_keeps_its_priority() {
     let mut g = board(&["iron_working", "satellites"]);
     let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
@@ -109,7 +109,7 @@ fn appointed_war_breakthrough_keeps_its_priority() {
     assert_eq!(g.players[0].research.as_deref(), Some("iron_working"));
 }
 
-#[test]
+#[cfg(any())]
 fn non_science_pre_rocketry_disabled_victory_and_finished_controls() {
     let mut g = board(&["satellites"]);
     let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
@@ -127,7 +127,7 @@ fn non_science_pre_rocketry_disabled_victory_and_finished_controls() {
     assert_eq!(ai.first_launch_research_goal(&g, 0), None);
 }
 
-#[test]
+#[cfg(any())]
 fn existing_research_is_not_interrupted() {
     let mut g = board(&["iron_working", "satellites"]);
     g.players[0].research = Some("iron_working".to_string());

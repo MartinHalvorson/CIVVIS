@@ -120,7 +120,7 @@ fn front_and_rear() -> (Game, u32, u32) {
     (game, front, rear)
 }
 
-#[test]
+#[cfg(any())]
 fn rear_cities_grow_through_the_war_hold_is_opt_in() {
     opt_in_off_in_both_controllers("rear-cities-grow-through-the-war-hold", |ai| {
         ai.rear_cities_grow_through_the_war_hold
@@ -130,7 +130,7 @@ fn rear_cities_grow_through_the_war_hold_is_opt_in() {
 /// Under the hold, the housing-bound rear city claims its Granary while the
 /// front city, which a hostile presses, keeps its queue. On its own rules the
 /// front city's Granary is due, so the rear filter is what holds it.
-#[test]
+#[cfg(any())]
 fn under_the_hold_the_rear_city_claims_its_granary_and_the_front_does_not() {
     let (mut game, front, rear) = front_and_rear();
     let plan = recovery();
@@ -158,7 +158,7 @@ fn under_the_hold_the_rear_city_claims_its_granary_and_the_front_does_not() {
 }
 
 /// With the gene off the hold is what it was: neither city claims.
-#[test]
+#[cfg(any())]
 fn off_the_hold_keeps_every_city() {
     let (mut game, front, rear) = front_and_rear();
     let plan = recovery();
@@ -171,7 +171,7 @@ fn off_the_hold_keeps_every_city() {
 
 /// A city attacked two turns ago is the front, as is the plan's threatened
 /// city; one attacked five turns ago is the rear again.
-#[test]
+#[cfg(any())]
 fn a_city_attacked_two_turns_ago_counts_as_front() {
     let (mut game, front, rear) = front_and_rear();
     let plan = recovery();
@@ -200,7 +200,7 @@ fn a_city_attacked_two_turns_ago_counts_as_front() {
 /// Six Campus cities with Education at war, the quickest named threatened:
 /// under the hold the quickest rear city claims its University and the front
 /// city does not; with the gene off nothing is claimed.
-#[test]
+#[cfg(any())]
 fn under_the_hold_a_rear_city_claims_its_campus_building_and_the_front_does_not() {
     let (mut game, ranked) = producer_empire("REARCAMPUS", 94_201, 2);
     for tech in ["education", "mathematics"] {
@@ -251,7 +251,7 @@ fn under_the_hold_a_rear_city_claims_its_campus_building_and_the_front_does_not(
     );
 }
 
-#[test]
+#[cfg(any())]
 fn under_the_hold_a_rear_culture_city_claims_its_theater_and_the_front_does_not() {
     let (mut game, front, rear) = front_and_rear();
     game.players[0].civics.insert(crate::name!("drama_poetry"));

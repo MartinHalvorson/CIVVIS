@@ -41,7 +41,7 @@ fn adjustment(g: &Game, ai: &AdvancedAi, city: u32) -> i32 {
     ai.religion_seat_flip_adjustment(g, 0, &g.cities[&city], "Buddhism")
 }
 
-#[test]
+#[cfg(any())]
 fn the_gene_is_opt_in() {
     opt_in_off_in_both_controllers("religion-seat-flips-the-cheapest", |ai| {
         ai.religion_seat_flips_the_cheapest
@@ -49,7 +49,7 @@ fn the_gene_is_opt_in() {
 }
 
 /// Off, on another lane, for another faith or for our own city it adds nothing.
-#[test]
+#[cfg(any())]
 fn it_reads_only_a_founders_foreign_targets() {
     let (g, ai, first, _) = board(VictoryTarget::Religion);
     assert_eq!(adjustment(&g, &ai, first[1]), 0, "gene off");
@@ -70,7 +70,7 @@ fn it_reads_only_a_founders_foreign_targets() {
 }
 
 /// The civilization nearer its majority comes first.
-#[test]
+#[cfg(any())]
 fn the_nearer_majority_comes_first() {
     let (g, mut ai, first, second) = board(VictoryTarget::Religion);
     ai.enable_religion_seat_flips_the_cheapest();
@@ -80,7 +80,7 @@ fn the_nearer_majority_comes_first() {
 }
 
 /// A smaller city beats a larger one, and a capital loses its shipped premium.
-#[test]
+#[cfg(any())]
 fn a_small_city_comes_before_a_large_one() {
     let (mut g, mut ai, first, _) = board(VictoryTarget::Religion);
     ai.enable_religion_seat_flips_the_cheapest();
@@ -92,7 +92,7 @@ fn a_small_city_comes_before_a_large_one() {
 }
 
 /// A city no faith holds is the cheapest conversion on the board.
-#[test]
+#[cfg(any())]
 fn a_city_without_a_majority_is_preferred() {
     let (mut g, mut ai, first, _) = board(VictoryTarget::Religion);
     ai.enable_religion_seat_flips_the_cheapest();

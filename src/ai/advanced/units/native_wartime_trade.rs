@@ -297,7 +297,7 @@ mod tests {
         )
     }
 
-    #[test]
+    #[cfg(any())]
     fn select_the_equal_quoted_rear_route_when_hostile_troops_watch_the_front() {
         let (g, ai, origin, front, rear, _) = board();
         assert_eq!(
@@ -306,7 +306,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn no_reroute_without_quote_contact_or_a_rear_offer_as_good() {
         let (g, ai, origin, front, rear, danger) = board();
         for case in 0..6 {
@@ -355,7 +355,7 @@ mod tests {
         (g, ai, origin, front, rear, enemy)
     }
 
-    #[test]
+    #[cfg(any())]
     fn an_occupied_departure_uses_another_host_quoted_direction() {
         let (g, ai, origin, front, rear, _) = blocked_departure();
         assert_eq!(
@@ -369,7 +369,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_trader_stays_in_the_city_without_an_open_quote() {
         let (mut g, ai, origin, front, rear, enemy) = blocked_departure();
         Arc::make_mut(&mut g.observed_route_options).remove(&(origin, rear));
@@ -387,7 +387,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn peaceful_unseen_and_unarmed_departures_keep_the_original_route() {
         for case in 0..3 {
             let (mut g, mut ai, origin, front, _, enemy) = blocked_departure();

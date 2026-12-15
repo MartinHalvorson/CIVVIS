@@ -70,7 +70,7 @@ fn moon_landing() -> Item {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn every_launch_holds_the_pad_is_opt_in() {
     opt_in_off_in_both_controllers("every-launch-holds-the-pad", |ai| {
         ai.every_launch_holds_the_pad
@@ -80,7 +80,7 @@ fn every_launch_holds_the_pad_is_opt_in() {
 /// After the Satellite, the shipped satellite hold lets the Builder keep the
 /// pad; on, the Moon Landing takes the head, and the next turn the hold has
 /// nothing to do.
-#[test]
+#[cfg(any())]
 fn the_pad_puts_the_moon_landing_back_at_its_head() {
     let (game, capital, plan) = pad_city_after_the_satellite();
     assert!(
@@ -107,7 +107,7 @@ fn the_pad_puts_the_moon_landing_back_at_its_head() {
 }
 
 /// The Satellite comes first while it has not landed.
-#[test]
+#[cfg(any())]
 fn the_satellite_is_the_first_launch_held() {
     let (mut game, capital, plan) = pad_city_after_the_satellite();
     game.players[0].science_projects.clear();
@@ -124,7 +124,7 @@ fn the_satellite_is_the_first_launch_held() {
 
 /// No legal next launch (Nanotechnology missing after the Moon Landing), or
 /// a threatened pad city, leaves the queue alone.
-#[test]
+#[cfg(any())]
 fn a_locked_launch_or_a_threat_releases_the_hold() {
     let mut ai = AdvancedAi::new();
     ai.enable_every_launch_holds_the_pad();

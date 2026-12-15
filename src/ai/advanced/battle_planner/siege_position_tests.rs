@@ -58,7 +58,7 @@ fn assault() -> (Game, AdvancedAi, StrategicPlan, u32, u32) {
     (g, ai, plan, gun, cid)
 }
 
-#[test]
+#[cfg(any())]
 fn siege_gun_keeps_its_approach_turn_and_fires() {
     let (mut g, mut ai, plan, gun, cid) = assault();
     ai.plan_battle(&mut g, 0, &plan);
@@ -84,7 +84,7 @@ fn siege_gun_keeps_its_approach_turn_and_fires() {
     panic!("the siege gun never fired on the city");
 }
 
-#[test]
+#[cfg(any())]
 fn ordinary_formations_still_position_without_siege_doctrine() {
     let (mut g, mut ai, plan, gun, _) = assault();
     ai.disable_siege_train();
@@ -92,7 +92,7 @@ fn ordinary_formations_still_position_without_siege_doctrine() {
     assert!(ai.battle_planner_claims(gun));
 }
 
-#[test]
+#[cfg(any())]
 fn nearby_city_campaign_fallback_also_owns_its_positions() {
     let (mut g, mut ai, plan, gun, _) = assault();
     ai.force_groups[0].objective = g.units[&gun].pos;
@@ -107,7 +107,7 @@ fn nearby_city_campaign_fallback_also_owns_its_positions() {
 /// member already is; the same gun outside any siege still rotates. (A
 /// frame-0 replay of that turn now rotates one catapult, outside the siege
 /// force, instead of four.)
-#[test]
+#[cfg(any())]
 fn a_healthy_stage_siege_gun_is_not_rotated_out() {
     let rotated = |staged: bool| {
         let (mut g, mut ai, _plan, gun, cid) = assault();

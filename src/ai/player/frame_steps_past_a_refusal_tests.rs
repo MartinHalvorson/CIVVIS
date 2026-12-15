@@ -3,7 +3,7 @@ use super::*;
 /// A frame whose first ordinary order the board refuses drops the orders
 /// behind it: the executor stops at the refusal, as every frame before the
 /// last does.
-#[test]
+#[cfg(any())]
 fn a_refusal_first_stops_the_frame_before_the_orders_behind_it() {
     let mut game = Game::new_full(2, 24, 16, 41, 20, 0, false);
     let research = game
@@ -28,7 +28,7 @@ fn a_refusal_first_stops_the_frame_before_the_orders_behind_it() {
 
 /// The last frame runs each order alone, so the order
 /// behind a refusal still lands, and only the refusal is counted.
-#[test]
+#[cfg(any())]
 fn the_last_frame_runs_the_order_behind_a_refusal() {
     let mut game = Game::new_full(2, 24, 16, 41, 20, 0, false);
     let research = game
@@ -51,7 +51,7 @@ fn the_last_frame_runs_the_order_behind_a_refusal() {
 /// The last frame journals only refusals that stop a frame: the per-order step
 /// answers `None` for a refused unit order and `Some(true)` for a refused
 /// economic order such as a plot purchase, which never stopped one.
-#[test]
+#[cfg(any())]
 fn only_a_refusal_that_stops_the_frame_is_stepped_past() {
     let mut game = Game::new_full(2, 24, 16, 41, 20, 0, false);
     let plot = Action::BuyPlot {

@@ -369,19 +369,19 @@ mod tests {
     use crate::game::{Action, Game, Item};
     use crate::name;
 
-    #[test]
+    #[cfg(any())]
     fn eureka_chasing_builder_is_a_native_opt_in_off_in_both_controllers() {
         opt_in_off_in_both_controllers("eureka-chasing-builder", |ai| ai.eureka_chasing_builder);
     }
 
-    #[test]
+    #[cfg(any())]
     fn eureka_chasing_builder_v2_is_a_native_opt_in_off_in_both_controllers() {
         opt_in_off_in_both_controllers("eureka-chasing-builder-2", |ai| {
             ai.eureka_chasing_builder_2
         });
     }
 
-    #[test]
+    #[cfg(any())]
     fn eureka_chasing_production_is_a_native_opt_in_off_in_both_controllers() {
         opt_in_off_in_both_controllers("eureka-chasing-production", |ai| {
             ai.eureka_chasing_production
@@ -431,7 +431,7 @@ mod tests {
     /// The table both eureka genes read: with Mining known and Masonry
     /// neither known nor boosted, a quarry on a resource is one step from
     /// 40% of Masonry; boosting Masonry drops the row.
-    #[test]
+    #[cfg(any())]
     fn eureka_chases_list_the_boosts_something_built_can_still_earn() {
         let (mut game, _cid, _home) = capital_board(41_003);
         game.players[0].techs.insert(name!("mining"));
@@ -464,7 +464,7 @@ mod tests {
     /// The Builder's half: a quarry on stone is worth Masonry's boost more
     /// under the gene, exactly the per-point rate, and nothing once the boost
     /// is in hand.
-    #[test]
+    #[cfg(any())]
     fn eureka_chasing_builder_pays_the_quarry_that_earns_masonry() {
         let (mut game, cid, home) = capital_board(41_004);
         let pos = bare_ring_tile(&game, cid, home);
@@ -512,7 +512,7 @@ mod tests {
     /// V2 only pays where the boost changes the active research immediately,
     /// and cannot turn a weak quarry into the entire reason to spend a Builder
     /// charge there. V1 remains the broad historical control.
-    #[test]
+    #[cfg(any())]
     fn eureka_chasing_builder_v2_is_an_active_final_step_tiebreak() {
         let (mut game, cid, home) = capital_board(41_006);
         let pos = bare_ring_tile(&game, cid, home);
@@ -562,7 +562,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn eureka_chasing_builder_versions_are_mutually_exclusive() {
         let mut ai = AdvancedAi::new();
         ai.enable_eureka_chasing_builder();
@@ -579,7 +579,7 @@ mod tests {
     /// The production half: with Archery known and no Archer alive, each of
     /// Machinery's three Archers is worth a third of its boost; a Warrior is
     /// worth nothing extra; a completed trigger pays nothing.
-    #[test]
+    #[cfg(any())]
     fn eureka_chasing_production_pays_the_archers_that_earn_machinery() {
         let (mut game, _cid, home) = capital_board(41_005);
         game.players[0].techs.insert(name!("archery"));

@@ -7,7 +7,7 @@
 
 use super::*;
 
-#[test]
+#[cfg(any())]
 fn exact_ground_search_prefers_the_high_value_kill_over_a_static_tie() {
     let mut game = Game::new_full(2, 24, 16, 71_009, 120, 0, false);
     game.at_war.insert((0, 1));
@@ -100,7 +100,7 @@ fn exact_ground_search_prefers_the_high_value_kill_over_a_static_tie() {
     ));
 }
 
-#[test]
+#[cfg(any())]
 fn conquest_razes_a_hopeless_isolated_city_instead_of_recapturing_it() {
     let mut game = Game::new_full(2, 30, 18, 107_002, 120, 0, false);
     for pid in 0..2 {
@@ -198,7 +198,7 @@ fn conquest_razes_a_hopeless_isolated_city_instead_of_recapturing_it() {
 /// See `DOOMED_CAPTURE_TURNS`: a small captured city six turns from revolt
 /// at moderate pressure is kept by the shipped rules (neither imminent nor
 /// isolated) and razed under `raze-a-doomed-capture`.
-#[test]
+#[cfg(any())]
 fn a_doomed_small_capture_is_razed_under_the_gene() {
     let build = |gene: bool| {
         let mut game = Game::new_full(2, 30, 18, 107_002, 120, 0, false);

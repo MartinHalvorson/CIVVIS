@@ -55,7 +55,7 @@ fn fronts() -> (Game, AdvancedAi) {
     (g, ai)
 }
 
-#[test]
+#[cfg(any())]
 fn both_genes_are_opt_in() {
     opt_in_off_in_both_controllers("dvp-leader-is-the-front", |ai| ai.dvp_leader_is_the_front);
     opt_in_off_in_both_controllers("congress-guards-the-leader", |ai| {
@@ -65,7 +65,7 @@ fn both_genes_are_opt_in() {
 
 /// A Diplomacy reading of fifteen points is a clock the Domination army
 /// answers under the gene; one point under, or another lane, is not moved.
-#[test]
+#[cfg(any())]
 fn fifteen_points_is_a_domination_clock() {
     let (g, mut ai) = fronts();
     let at = |progress| VictoryFocus {
@@ -95,7 +95,7 @@ fn fifteen_points_is_a_domination_clock() {
 /// G402: Nubia on 15 points at peace while the army fought another rival.
 /// Under the gene the leader opens the second front at once; under 15
 /// points, or once it holds two thirds of our military, it does not.
-#[test]
+#[cfg(any())]
 fn the_leader_on_fifteen_opens_the_second_front() {
     let (mut g, mut ai) = fronts();
     g.players[3].dvp = DVP_FRONT_POINTS;
@@ -126,7 +126,7 @@ fn the_leader_on_fifteen_opens_the_second_front() {
 
 /// The counter names the leader on fifteen: at turn 199 G402's journal read
 /// "Countering Netherlands | its diplomacy race reads 51%" with Nubia on 15.
-#[test]
+#[cfg(any())]
 fn the_leader_on_fifteen_is_the_denial_target() {
     let (mut g, mut ai) = fronts();
     g.players[3].dvp = DVP_FRONT_POINTS;

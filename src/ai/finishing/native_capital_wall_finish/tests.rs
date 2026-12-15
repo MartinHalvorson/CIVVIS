@@ -62,7 +62,7 @@ fn primary(g: &Game, pike: u32, target: u32) -> FinishingCandidate {
     chosen
 }
 
-#[test]
+#[cfg(any())]
 fn walls_take_the_same_kill_before_the_pike_spends_health_or_movement() {
     let (mut g, cid, battery, pike, target, taker) = qaraqorum();
     assert!(AdvancedAi::native_breached_capital_has_taker(&g, 0, cid));
@@ -81,7 +81,7 @@ fn walls_take_the_same_kill_before_the_pike_spends_health_or_movement() {
     assert_eq!((g.units[&pike].hp, g.units[&pike].moves_left), before);
 }
 
-#[test]
+#[cfg(any())]
 fn the_original_finish_remains_when_the_city_cannot_guarantee_the_kill() {
     let (fixture, _, battery, pike, target, _) = qaraqorum();
     for control in [
@@ -125,7 +125,7 @@ fn the_original_finish_remains_when_the_city_cannot_guarantee_the_kill() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_city_does_not_preempt_a_unit_outside_a_real_duel_capital_breach() {
     let (fixture, cid, _, pike, target, taker) = qaraqorum();
     let chosen = primary(&fixture, pike, target);

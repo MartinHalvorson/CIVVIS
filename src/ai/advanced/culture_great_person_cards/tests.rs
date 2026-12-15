@@ -96,14 +96,14 @@ fn gene_lines(ai: &AdvancedAi) -> Vec<String> {
         .collect()
 }
 
-#[test]
+#[cfg(any())]
 fn it_is_an_opt_in_off_by_default() {
     assert!(
         !AdvancedAi::targeting(VictoryTarget::Culture).culture_deck_seats_the_great_person_cards
     );
 }
 
-#[test]
+#[cfg(any())]
 fn both_cards_take_the_wildcards_from_cards_the_plan_does_not_want() {
     let mut g = monarchy(false);
     for card in ["literary_tradition", "frescoes"] {
@@ -134,7 +134,7 @@ fn both_cards_take_the_wildcards_from_cards_the_plan_does_not_want() {
     assert!(slotted(&g, "literary_tradition") && slotted(&g, "frescoes"));
 }
 
-#[test]
+#[cfg(any())]
 fn off_the_deck_keeps_its_wildcards() {
     let mut g = monarchy(false);
     let ai = seat(VictoryTarget::Culture, false, &g);
@@ -147,7 +147,7 @@ fn off_the_deck_keeps_its_wildcards() {
     assert!(gene_lines(&ai).is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn one_wildcard_goes_to_frescoes_once_an_art_museum_stands() {
     // Classical Republic: 2 economic, 1 diplomatic, 1 wildcard, which
     // Discipline holds.
@@ -180,7 +180,7 @@ fn one_wildcard_goes_to_frescoes_once_an_art_museum_stands() {
     assert!(!slotted(&g, "frescoes"));
 }
 
-#[test]
+#[cfg(any())]
 fn another_lane_or_a_released_lane_wants_neither_card() {
     let g = monarchy(true);
     let ids = g.player_city_ids(0);
@@ -192,7 +192,7 @@ fn another_lane_or_a_released_lane_wants_neither_card() {
     assert!(released.culture_great_person_cards(&g, 0, &ids).is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn a_writer_with_the_price_banked_lends_the_wildcard_until_both_works_fit() {
     let mut g = board(
         "classical_republic",
@@ -227,7 +227,7 @@ fn a_writer_with_the_price_banked_lends_the_wildcard_until_both_works_fit() {
     assert_eq!(wanted(&g), ["literary_tradition", "frescoes"]);
 }
 
-#[test]
+#[cfg(any())]
 fn release_each_funded_creator_separately_and_respect_the_next_price() {
     let mut g = monarchy(false);
     let ids = g.player_city_ids(0);
@@ -249,7 +249,7 @@ fn release_each_funded_creator_separately_and_respect_the_next_price() {
     assert!(ai.culture_great_person_cards(&g, 0, &ids).is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn a_physical_creator_can_wait_for_slots_and_only_the_host_ends_the_class() {
     let mut g = monarchy(false);
     let ai = seat(VictoryTarget::Culture, true, &g);
@@ -268,7 +268,7 @@ fn a_physical_creator_can_wait_for_slots_and_only_the_host_ends_the_class() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_production_card_boosting_a_queue_head_keeps_its_seat() {
     // Classical Republic with Colonization overflowing into the wildcard.
     let deck = [

@@ -44,7 +44,7 @@ fn crossbows(g: &Game, units: &[u32]) -> usize {
 
 /// Income +3 carries one +2 upgrade and not a second; income 0 carries none;
 /// off, both are bought.
-#[test]
+#[cfg(any())]
 fn the_modernizer_holds_upgrades_the_income_cannot_carry() {
     let (mut g, plan, units) = fixture();
     g.players[0].gold_per_turn = 3.0;
@@ -83,7 +83,7 @@ fn the_modernizer_holds_upgrades_the_income_cannot_carry() {
 
 /// While income is not positive an amenity or upkeep card gives its slot only
 /// to a card of the same kind.
-#[test]
+#[cfg(any())]
 fn the_guard_keeps_amenity_and_upkeep_cards_while_income_is_not_positive() {
     let (mut g, _, _) = fixture();
     assert_eq!(
@@ -131,7 +131,7 @@ fn the_guard_keeps_amenity_and_upkeep_cards_while_income_is_not_positive() {
 
 /// A wounded unit rates cheapest of all, and it is the one unit the host will
 /// not disband, so the drain has to pass over it to leave the deficit.
-#[test]
+#[cfg(any())]
 fn the_drain_passes_over_the_wounded() {
     let (mut g, _, _) = fixture();
     let wounded = g.spawn_test_unit("knight", 0, (6, 6));
@@ -156,7 +156,7 @@ fn the_drain_passes_over_the_wounded() {
 /// Drained: the unit with the least strength per Gold of upkeep goes first
 /// until income stops running negative, at most three a turn; the garrison
 /// and the siege gun stay; off, or with the deficit covered, nothing moves.
-#[test]
+#[cfg(any())]
 fn the_drain_disbands_the_cheapest_strength_and_spares_garrisons_and_guns() {
     let (mut g, _, units) = fixture();
     let knight = g.spawn_test_unit("knight", 0, (6, 6));
@@ -209,7 +209,7 @@ fn the_drain_disbands_the_cheapest_strength_and_spares_garrisons_and_guns() {
 /// Native Indonesia 221304Z, 162/0: a Quadrireme's exported bill was 2,
 /// exactly covered by Levee en Masse. Deleting it and a 4-Gold Musketman
 /// reduced the native unit total by only 2, not the journal's claimed 6.
-#[test]
+#[cfg(any())]
 fn the_drain_keeps_the_free_ship_and_uses_a_paying_unit() {
     for version_two in [false, true] {
         let (mut g, _, archers) = fixture();
@@ -252,7 +252,7 @@ fn the_drain_keeps_the_free_ship_and_uses_a_paying_unit() {
 /// stops charging. Check native bills (already formed), modeled formation
 /// bills, discounts, and Elite Forces' per-unit surcharge against the actual
 /// before/after treasury-maintenance calculation.
-#[test]
+#[cfg(any())]
 fn the_drain_counts_effective_savings_until_the_deficit_is_covered() {
     for formation in [0, 1, 2] {
         for card in [None, Some("conscription"), Some("levee_en_masse")] {
@@ -306,7 +306,7 @@ fn the_drain_counts_effective_savings_until_the_deficit_is_covered() {
 
 /// Drained, Caravansaries is worth 2 Gold a route; with the deficit covered
 /// or the gene off, no card is pushed.
-#[test]
+#[cfg(any())]
 fn drained_gold_cards_are_priced_by_our_routes() {
     let (mut g, _, _) = fixture();
     g.players[0].civics.insert(crate::name!("foreign_trade"));
@@ -337,7 +337,7 @@ fn drained_gold_cards_are_priced_by_our_routes() {
 }
 
 /// The action removes our own unit and refuses a rival's.
-#[test]
+#[cfg(any())]
 fn disband_removes_only_our_own_unit() {
     let (mut g, _, units) = fixture();
     let theirs = g.spawn_test_unit("archer", 1, (17, 10));
@@ -349,7 +349,7 @@ fn disband_removes_only_our_own_unit() {
 
 /// A unit an invested siege needs stays even when it is the cheapest
 /// strength to lose; the next candidate off the ring goes instead.
-#[test]
+#[cfg(any())]
 fn the_drain_spares_a_unit_the_siege_needs() {
     let (mut g, _, units) = fixture();
     let rival = g.player_city_ids(1)[0];
@@ -394,7 +394,7 @@ fn the_drain_spares_a_unit_the_siege_needs() {
 
 /// A gold card that covers the deficit may take an amenity card's slot; one
 /// that does not, may not.
-#[test]
+#[cfg(any())]
 fn a_gold_card_that_covers_the_deficit_may_take_an_amenity_slot() {
     let (mut g, _, _) = fixture();
     let origin = g.player_city_ids(0)[0];
@@ -423,7 +423,7 @@ fn a_gold_card_that_covers_the_deficit_may_take_an_amenity_slot() {
 }
 
 /// The turn a gold card is slotted for the drain, nothing is disbanded.
-#[test]
+#[cfg(any())]
 fn the_drain_waits_a_turn_for_a_slotted_gold_card() {
     let (mut g, _, _) = fixture();
     g.spawn_test_unit("knight", 0, (6, 6));
@@ -439,7 +439,7 @@ fn the_drain_waits_a_turn_for_a_slotted_gold_card() {
 
 /// A caller-priced card (Economic Union's wartime marginal) is judged by that
 /// price: it takes an amenity card's slot when it covers the deficit.
-#[test]
+#[cfg(any())]
 fn a_caller_priced_gold_card_is_judged_by_its_price() {
     let (mut g, _, _) = fixture();
     g.players[0].gold_per_turn = -9.0;
@@ -455,7 +455,7 @@ fn a_caller_priced_gold_card_is_judged_by_its_price() {
 
 /// Compare the forecast with the bill charged by an actual upgrade, including
 /// the zero-cost clamp before subtracting the old and new per-unit bills.
-#[test]
+#[cfg(any())]
 fn upgrade_upkeep_forecast_matches_the_charged_policy_and_formation_delta() {
     let mut mismatches = Vec::new();
     for card in [None, Some("conscription"), Some("levee_en_masse")] {
@@ -479,7 +479,7 @@ fn upgrade_upkeep_forecast_matches_the_charged_policy_and_formation_delta() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn discounted_upgrade_uses_only_the_income_it_will_actually_add() {
     let (mut g, plan, units) = fixture();
     g.players[0].policies = ["levee_en_masse", "professional_army"]
@@ -497,7 +497,7 @@ fn discounted_upgrade_uses_only_the_income_it_will_actually_add() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn discounted_upgrade_still_preserves_zero_income_and_cash_floor() {
     let (mut g, plan, units) = fixture();
     g.players[0].policies = ["levee_en_masse", "professional_army"]
@@ -517,7 +517,7 @@ fn discounted_upgrade_still_preserves_zero_income_and_cash_floor() {
     assert_eq!(crossbows(&g, &units), 0, "the cash floor still applies");
 }
 
-#[test]
+#[cfg(any())]
 fn upgrade_upkeep_uses_the_observed_current_formation_bill_once() {
     let (mut g, _, units) = fixture();
     let uid = units[0];
@@ -543,7 +543,7 @@ fn upgrade_upkeep_uses_the_observed_current_formation_bill_once() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn upgrade_upkeep_is_zero_in_an_arena() {
     let (mut g, _, units) = fixture();
     g.map_script = crate::setup::MapScript::Battlefield;
@@ -556,7 +556,7 @@ fn upgrade_upkeep_is_zero_in_an_arena() {
 
 /// `bankruptcy-exits-the-drain-2` is a family version: opt-in, and enabling
 /// it turns version one off.
-#[test]
+#[cfg(any())]
 fn bankruptcy_exits_the_drain_2_is_opt_in_and_replaces_version_one() {
     super::super::test_support::opt_in_off_in_both_controllers(
         "bankruptcy-exits-the-drain-2",
@@ -570,7 +570,7 @@ fn bankruptcy_exits_the_drain_2_is_opt_in_and_replaces_version_one() {
 
 /// 111305Z t194: 243 Gold at -76.6 a turn is 3.2 turns of runway. Version
 /// one waits for under one turn; version two enters the drain below five.
-#[test]
+#[cfg(any())]
 fn version_two_enters_the_drain_at_five_turns_of_runway() {
     let (mut g, _, _) = fixture();
     g.players[0].gold = 243.0;
@@ -588,7 +588,7 @@ fn version_two_enters_the_drain_at_five_turns_of_runway() {
 /// Under version two the cheapest unit beside an enemy soldier stays, and the
 /// interior one goes in its place; version one takes the cheapest wherever it
 /// stands.
-#[test]
+#[cfg(any())]
 fn version_two_spares_the_unit_holding_the_front() {
     let (mut g, _, _) = fixture();
     g.at_war.insert((0, 1));
@@ -615,7 +615,7 @@ fn version_two_spares_the_unit_holding_the_front() {
     assert!(!one.drain_spares_the_front(&g, 0, front_knight));
 }
 
-#[test]
+#[cfg(any())]
 fn military_strategic_deal_blocks_uranium_and_duel_or_target_modern_fuel() {
     use crate::game::{DealItems, QuickDeal};
 

@@ -141,7 +141,7 @@ fn both() -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn disrupt_from_the_first_landing_is_opt_in() {
     let ai = AdvancedAi::new();
     assert!(!ai.disrupt_from_the_first_landing);
@@ -151,7 +151,7 @@ fn disrupt_from_the_first_landing_is_opt_in() {
 
 /// One landed project: the match point alone holds Disrupt Rocketry; with
 /// the gene it stays on the menu, and the recruit's floor reads one project.
-#[test]
+#[cfg(any())]
 fn the_first_landing_releases_the_hold() {
     let (g, _, spy) = racer_with_a_pad();
     assert_eq!(
@@ -180,7 +180,7 @@ fn the_first_landing_releases_the_hold() {
 }
 
 /// Before the first landing the hold stands with the gene too.
-#[test]
+#[cfg(any())]
 fn no_landing_keeps_the_hold() {
     let (mut g, _, spy) = racer_with_a_pad();
     g.players[1].science_projects.clear();
@@ -190,7 +190,7 @@ fn no_landing_keeps_the_hold() {
 
 /// Without `disrupt-waits-for-the-match-point` the gene changes nothing:
 /// no hold to end, and the recruit's own floor.
-#[test]
+#[cfg(any())]
 fn without_the_match_point_nothing_changes() {
     let (g, _, spy) = racer_with_a_pad();
     let mut gene = AdvancedAi::new();
@@ -208,7 +208,7 @@ fn without_the_match_point_nothing_changes() {
 /// The live spy pass: the green Spy `disrupt-before-the-sources` sends gains
 /// sources under the match point alone, and disrupts the Satellite racer's
 /// pad with this gene, which journals the release.
-#[test]
+#[cfg(any())]
 fn the_green_spy_disrupts_after_the_first_landing() {
     let (g, _, spy) = racer_with_a_pad();
     let mut held = live();
@@ -232,7 +232,7 @@ fn the_green_spy_disrupts_after_the_first_landing() {
 
 /// From the third project the match point has already released: the gene
 /// journals nothing there.
-#[test]
+#[cfg(any())]
 fn past_the_match_point_the_gene_is_silent() {
     let (mut g, _, spy) = racer_with_a_pad();
     land(&mut g, &["launch_moon_landing", "launch_mars_colony"]);

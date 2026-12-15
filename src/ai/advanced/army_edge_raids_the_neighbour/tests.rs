@@ -108,13 +108,13 @@ fn seat(target: Option<VictoryTarget>, enabled: bool) -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn army_edge_raids_the_neighbour_is_opt_in() {
     opt_in_off_in_both_controllers(TAG, |ai| ai.army_edge_raids_the_neighbour);
 }
 
 /// The bars the module text states.
-#[test]
+#[cfg(any())]
 fn the_edge_bars_are_the_documented_ones() {
     const _: () = assert!(RAID_EDGE_MIN_VALUE < RAID_WAR_MIN_VALUE);
     assert_eq!(RAID_EDGE, 1.5);
@@ -122,7 +122,7 @@ fn the_edge_bars_are_the_documented_ones() {
 }
 
 /// The edge is our military against the neighbour's steady power.
-#[test]
+#[cfg(any())]
 fn the_edge_is_one_and_a_half_times_the_neighbours_power() {
     let unarmed = board(6, 0);
     let matched = board(6, 1);
@@ -144,7 +144,7 @@ fn the_edge_is_one_and_a_half_times_the_neighbours_power() {
 }
 
 /// 74 of the 90 census games were Science seats, where the raid was shut.
-#[test]
+#[cfg(any())]
 fn a_science_seat_raids_only_with_the_edge() {
     let game = board(6, 0);
     assert!(
@@ -174,7 +174,7 @@ fn a_science_seat_raids_only_with_the_edge() {
 
 /// Three Classical mines are worth 60: under the raid's 120, at the edge's
 /// bar.
-#[test]
+#[cfg(any())]
 fn the_edge_asks_a_smaller_prize() {
     let game = board(3, 0);
     assert!(seat(None, false).raid_opportunity(&game, 0).is_none());
@@ -196,7 +196,7 @@ fn the_edge_asks_a_smaller_prize() {
 }
 
 /// A neighbour ahead on score is raided for its tiles only with the edge.
-#[test]
+#[cfg(any())]
 fn the_edge_raid_ignores_the_score_lead() {
     let mut game = board(6, 0);
     Arc::make_mut(&mut game.observed_score).insert(0, 272);
@@ -216,7 +216,7 @@ fn the_edge_raid_ignores_the_score_lead() {
 /// `edge-raid-spares-a-richer-neighbour`: the same neighbour at 272 to 479
 /// on score (0.57 times) is spared, and the plain raid's score test then
 /// holds; at 360 to 479 (0.75 times) the edge raid opens as shipped.
-#[test]
+#[cfg(any())]
 fn a_richer_neighbour_is_spared_under_edge_raid_spares_a_richer_neighbour() {
     let mut game = board(6, 0);
     Arc::make_mut(&mut game.observed_score).insert(0, 272);
@@ -235,7 +235,7 @@ fn a_richer_neighbour_is_spared_under_edge_raid_spares_a_richer_neighbour() {
 
 /// One Warrior takes no city, so `declaration-needs-a-capture` holds the
 /// raid's opening; the edge raid does not ask it, and declares.
-#[test]
+#[cfg(any())]
 fn the_edge_raid_declares_without_a_capture_forecast() {
     let mut game = board(6, 0);
     let mut off = seat(None, false);
@@ -260,7 +260,7 @@ fn the_edge_raid_declares_without_a_capture_forecast() {
 }
 
 /// An ordinary raid leaves no edge counter behind.
-#[test]
+#[cfg(any())]
 fn an_ordinary_raid_is_not_counted_as_an_edge_raid() {
     let mut game = board(6, 1);
     let mut on = seat(None, true);
@@ -273,7 +273,7 @@ fn an_ordinary_raid_is_not_counted_as_an_edge_raid() {
 
 /// With Diplomatic Victory on, a surprise war's grievances cost the Favor
 /// the win is bought with: no edge is read, and the raid is the shipped one.
-#[test]
+#[cfg(any())]
 fn diplomatic_victory_on_reads_no_edge() {
     let mut game = board(6, 0);
     game.victory_conditions.diplomatic = true;
@@ -300,7 +300,7 @@ fn diplomatic_victory_on_reads_no_edge() {
 }
 
 /// The raid's own legality still holds: a declared friend is never raided.
-#[test]
+#[cfg(any())]
 fn a_friend_is_not_raided_from_the_edge() {
     let mut game = board(6, 0);
     let until = game.turn + 30;

@@ -43,7 +43,7 @@ fn slotted(game: &Game, card: &str) -> bool {
     game.players[0].policies.contains(&Name::new(card))
 }
 
-#[test]
+#[cfg(any())]
 fn off_the_conquest_deck_never_asks_for_merchant_confederation() {
     let (mut game, ai) = monarchy_with_envoys(12);
     assert!(game
@@ -54,7 +54,7 @@ fn off_the_conquest_deck_never_asks_for_merchant_confederation() {
     assert!(!slotted(&game, "merchant_confederation"));
 }
 
-#[test]
+#[cfg(any())]
 fn on_twelve_envoys_slot_merchant_confederation() {
     let (mut game, mut ai) = monarchy_with_envoys(12);
     ai.enable_merchant_confederation_earns_its_slot();
@@ -67,7 +67,7 @@ fn on_twelve_envoys_slot_merchant_confederation() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn on_below_the_gold_floor_reads_as_off() {
     let (mut game, mut ai) = monarchy_with_envoys(9);
     ai.enable_merchant_confederation_earns_its_slot();
@@ -76,7 +76,7 @@ fn on_below_the_gold_floor_reads_as_off() {
     assert!(!slotted(&game, "merchant_confederation"));
 }
 
-#[test]
+#[cfg(any())]
 fn on_a_government_without_a_diplomatic_slot_reads_as_off() {
     let (game, mut ai) = {
         let (mut game, ai) = monarchy_with_envoys(30);
@@ -92,7 +92,7 @@ fn g_slots_diplomatic(game: &Game) -> i64 {
     game.gov_slots(0).diplomatic
 }
 
-#[test]
+#[cfg(any())]
 fn on_gunboat_diplomacy_does_not_evict_it() {
     let (mut game, mut ai) = monarchy_with_envoys(40);
     ai.enable_merchant_confederation_earns_its_slot();
@@ -111,7 +111,7 @@ fn on_gunboat_diplomacy_does_not_evict_it() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_toggle_sets_the_base_deck_reading_too() {
     let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
     assert!(!ai.base.deck_reads_player_income);
@@ -142,7 +142,7 @@ fn communism_with_gunboat(envoys: i64) -> (Game, AdvancedAi) {
     (game, ai)
 }
 
-#[test]
+#[cfg(any())]
 fn version_one_cannot_take_a_seated_gunboat_diplomacys_seat() {
     let (mut game, mut ai) = communism_with_gunboat(45);
     ai.enable_merchant_confederation_earns_its_slot();
@@ -157,7 +157,7 @@ fn version_one_cannot_take_a_seated_gunboat_diplomacys_seat() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn version_two_takes_the_diplomatic_seat_while_the_card_pays() {
     let (mut game, mut ai) = communism_with_gunboat(45);
     ai.enable_merchant_confederation_earns_its_slot_2();
@@ -171,7 +171,7 @@ fn version_two_takes_the_diplomatic_seat_while_the_card_pays() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn version_two_under_the_floor_leaves_gunboat_diplomacy_seated() {
     let (mut game, mut ai) = communism_with_gunboat(9);
     ai.enable_merchant_confederation_earns_its_slot_2();

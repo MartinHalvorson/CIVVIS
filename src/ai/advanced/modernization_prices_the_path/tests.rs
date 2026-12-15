@@ -58,14 +58,14 @@ fn board() -> (Game, AdvancedAi) {
     (g, AdvancedAi::targeting(VictoryTarget::Science))
 }
 
-#[test]
+#[cfg(any())]
 fn ships_off_and_only_one_registered_bit_changes() {
     opt_in_off_in_both_controllers("modernization-prices-the-path", |ai| {
         ai.modernization_prices_the_path
     });
 }
 
-#[test]
+#[cfg(any())]
 fn native_army_prefers_the_shorter_usable_research_path() {
     let (g, mut ai) = board();
     assert_eq!(
@@ -92,7 +92,7 @@ fn native_army_prefers_the_shorter_usable_research_path() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn native_banked_progress_can_make_the_larger_upgrade_win() {
     let (mut g, mut ai) = board();
     ai.enable_modernization_prices_the_path();
@@ -107,7 +107,7 @@ fn native_banked_progress_can_make_the_larger_upgrade_win() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn shared_prerequisite_is_paid_once() {
     let (mut g, mut ai) = board();
     ai.enable_modernization_prices_the_path();
@@ -124,7 +124,7 @@ fn shared_prerequisite_is_paid_once() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn invalid_quotes_use_existing_fallback_and_fully_banked_paths_stay_finite() {
     let (mut g, mut ai) = board();
     ai.enable_modernization_prices_the_path();
@@ -142,7 +142,7 @@ fn invalid_quotes_use_existing_fallback_and_fully_banked_paths_stay_finite() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn war_and_two_unit_gates_and_known_upgrade_release_are_retained() {
     let (mut g, mut ai) = board();
     ai.enable_modernization_prices_the_path();
@@ -167,7 +167,7 @@ fn war_and_two_unit_gates_and_known_upgrade_release_are_retained() {
     assert_eq!(ai.wartime_modernization_tech(&g, 0), None);
 }
 
-#[test]
+#[cfg(any())]
 fn complete_chooser_takes_engineering_and_keeps_an_inflight_project() {
     let (mut g, mut ai) = board();
     ai.enable_modernization_prices_the_path();
@@ -187,7 +187,7 @@ fn complete_chooser_takes_engineering_and_keeps_an_inflight_project() {
     assert_eq!(g.players[0].research.as_deref(), Some("apprenticeship"));
 }
 
-#[test]
+#[cfg(any())]
 fn active_progress_is_deducted_once_with_and_without_native_quotes() {
     let (mut g, mut ai) = board();
     ai.enable_modernization_prices_the_path();

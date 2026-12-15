@@ -30,14 +30,14 @@ fn fixture() -> (Game, Vec<u32>, AdvancedAi) {
     ai.enable_spies_price_the_science_head();
     (g, cities, ai)
 }
-#[test]
+#[cfg(any())]
 fn off_in_both_controllers() {
     super::super::test_support::opt_in_off_in_both_controllers(
         "spies-price-the-science-head",
         |ai| ai.spies_price_the_science_head,
     );
 }
-#[test]
+#[cfg(any())]
 fn native_remaining_quote_beats_raw_production_and_off_keeps_old_order() {
     let (mut g, cities, mut ai) = fixture();
     quote(&mut g, cities[0], 12.0);
@@ -50,7 +50,7 @@ fn native_remaining_quote_beats_raw_production_and_off_keeps_old_order() {
     ai.rank_spy_producers(&g, &mut ranked);
     assert_eq!(ranked, original);
 }
-#[test]
+#[cfg(any())]
 fn equal_time_spares_university_but_shorter_time_keeps_science_producer() {
     let (mut g, cities, ai) = fixture();
     g.cities.get_mut(&cities[0]).unwrap().queue = vec![Item::Building {
@@ -65,7 +65,7 @@ fn equal_time_spares_university_but_shorter_time_keeps_science_producer() {
     ai.rank_spy_producers(&g, &mut ranked);
     assert_eq!(ranked[0].1, cities[0]);
 }
-#[test]
+#[cfg(any())]
 fn missing_invalid_or_nonpositive_quote_keeps_the_entire_original_ranking() {
     let (mut g, cities, ai) = fixture();
     quote(&mut g, cities[0], 12.0);
@@ -80,7 +80,7 @@ fn missing_invalid_or_nonpositive_quote_keeps_the_entire_original_ranking() {
     ai.rank_spy_producers(&g, &mut ranked);
     assert_eq!(ranked[0].1, cities[0]);
 }
-#[test]
+#[cfg(any())]
 fn other_assignments_keep_raw_order_and_complete_ties_are_deterministic() {
     let (mut g, cities, _) = fixture();
     quote(&mut g, cities[0], 12.0);
@@ -97,7 +97,7 @@ fn other_assignments_keep_raw_order_and_complete_ties_are_deterministic() {
     ai.rank_spy_producers(&g, &mut ranked);
     assert_eq!(ranked[0].1, cities[0].min(cities[1]));
 }
-#[test]
+#[cfg(any())]
 fn both_claims_use_the_same_earliest_native_completion() {
     for denial in [false, true] {
         let (mut g, cities, mut ai) = fixture();

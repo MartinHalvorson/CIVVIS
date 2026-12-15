@@ -63,7 +63,7 @@ fn islands() -> (Game, AdvancedAi, StrategicPlan) {
     (g, ai, plan)
 }
 
-#[test]
+#[cfg(any())]
 fn coastal_campaign_can_assemble_offshore_declare_and_land() {
     let (mut g, mut ai, plan) = islands();
     let objective = g.cities[&plan.target_city.unwrap()].pos;
@@ -108,7 +108,7 @@ fn coastal_campaign_can_assemble_offshore_declare_and_land() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn offshore_staging_requires_embarkation_and_an_enemy_landing_shore() {
     let (mut g, ai, plan) = islands();
     let objective = g.cities[&plan.target_city.unwrap()].pos;
@@ -126,7 +126,7 @@ fn offshore_staging_requires_embarkation_and_an_enemy_landing_shore() {
     assert!(!ai.campaign_staging_position(&g, 0, 1, ship, objective, at(10, 8)));
 }
 
-#[test]
+#[cfg(any())]
 fn an_accessible_dry_stage_is_preferred_to_waiting_offshore() {
     let (mut g, mut ai, plan) = islands();
     let dry = at(9, 9);

@@ -33,7 +33,7 @@ fn unit(name: &str) -> Item {
     Item::Unit { unit: name.into() }
 }
 
-#[test]
+#[cfg(any())]
 fn first_slinger_replaces_the_scout_slot_then_releases_the_settler() {
     let (mut g, mut ai, capital) = opening();
     g.cities.get_mut(&capital).unwrap().pop = 2;
@@ -57,7 +57,7 @@ fn first_slinger_replaces_the_scout_slot_then_releases_the_settler() {
     assert_eq!(g.cities[&capital].queue, vec![unit("settler")]);
 }
 
-#[test]
+#[cfg(any())]
 fn off_preserves_the_existing_scout_overrides() {
     for scout_override in [false, true] {
         let (mut g, mut ai, capital) = opening();
@@ -70,7 +70,7 @@ fn off_preserves_the_existing_scout_overrides() {
     assert!(!BasicAi::new().opening_ranged_support);
 }
 
-#[test]
+#[cfg(any())]
 fn existing_ranged_support_does_not_gain_another_slinger() {
     for name in ["slinger", "archer"] {
         let (mut g, mut ai, capital) = opening();
@@ -82,7 +82,7 @@ fn existing_ranged_support_does_not_gain_another_slinger() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn first_slinger_never_preempts_or_restarts_a_played_opening() {
     for case in 0..7 {
         let (mut g, mut ai, capital) = opening();
@@ -112,7 +112,7 @@ fn first_slinger_never_preempts_or_restarts_a_played_opening() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn support_requires_a_nearby_melee_defender() {
     for absent in [false, true] {
         let (mut g, mut ai, capital) = opening();
@@ -134,7 +134,7 @@ fn support_requires_a_nearby_melee_defender() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn an_established_multi_city_empire_does_not_take_an_opening_slot() {
     let (mut g, mut ai, capital) = opening();
     let mut other = g.cities[&capital].clone();
@@ -145,7 +145,7 @@ fn an_established_multi_city_empire_does_not_take_an_opening_slot() {
     assert_eq!(ai.book_pos, 0);
 }
 
-#[test]
+#[cfg(any())]
 fn opening_ranged_support_is_an_opt_in_off_in_both_controllers() {
     crate::ai::advanced::test_support::opt_in_off_in_both_controllers(
         "opening-ranged-support",

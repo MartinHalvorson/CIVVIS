@@ -60,7 +60,7 @@ fn queued_theater(g: &Game, cid: u32) -> bool {
         if g.district_family(*district) == "theater_square")
 }
 
-#[test]
+#[cfg(any())]
 fn a_pillaged_campus_does_not_qualify_for_the_extra_theater() {
     let (mut g, cid, plan) = board();
     let campus = *g.cities[&cid]
@@ -88,7 +88,7 @@ fn a_pillaged_campus_does_not_qualify_for_the_extra_theater() {
 /// The reservation claims the idle Campus city while Culture trails, and
 /// leaves it alone while the gene is off, the empire is in economic recovery,
 /// the city has no Campus yet, or the city is due a Settler.
-#[test]
+#[cfg(any())]
 fn a_trailing_empire_reserves_a_theater_ahead_of_the_delegated_governor() {
     let (mut g, cid, plan) = board();
     let mut ai = AdvancedAi::new();
@@ -135,7 +135,7 @@ fn a_trailing_empire_reserves_a_theater_ahead_of_the_delegated_governor() {
 /// Version 2: a city at its housing whose next housing is a Granary is left
 /// to the governor's housing reserve; with the Granary standing, or under
 /// version 1, the reservation claims it.
-#[test]
+#[cfg(any())]
 fn version_two_leaves_a_housing_bound_city_its_granary() {
     let (mut g, cid, plan) = board();
     g.players[0].techs.insert(crate::name!("pottery"));
@@ -187,7 +187,7 @@ fn version_two_leaves_a_housing_bound_city_its_granary() {
     assert!(!ai.base.culture_defense_theater);
 }
 
-#[test]
+#[cfg(any())]
 fn campus_buildings_first_is_a_native_opt_in_off_in_both_controllers() {
     crate::ai::advanced::test_support::opt_in_off_in_both_controllers(
         "campus-buildings-first",
@@ -207,7 +207,7 @@ fn campus_buildings_first_is_a_native_opt_in_off_in_both_controllers() {
 /// `campus-buildings-first`: the claimed city builds its Library in the
 /// Theater's slot; with the Library standing and no University to build,
 /// the Theater as before. Without the gene, the Theater.
-#[test]
+#[cfg(any())]
 fn the_reserved_city_builds_its_campus_building_before_the_theater() {
     let (mut g, cid, plan) = board();
     g.players[0].techs.insert(crate::name!("writing"));

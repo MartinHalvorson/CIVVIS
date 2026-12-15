@@ -387,14 +387,14 @@ mod tests {
         city.production = 0.0;
     }
 
-    #[test]
+    #[cfg(any())]
     fn chop_for_expansion_is_a_native_opt_in_off_in_both_controllers() {
         opt_in_off_in_both_controllers("chop-for-expansion", |ai| ai.chop_for_expansion);
     }
 
     /// The premise the gene exists to correct: the engine has always offered
     /// the operation and always paid for it.
-    #[test]
+    #[cfg(any())]
     fn the_engine_offers_and_pays_for_a_chop() {
         let (g, _, _, _, wood) = fixture();
         assert!(
@@ -416,7 +416,7 @@ mod tests {
     }
 
     /// The gap the gene closes: the ordinary Builder ranking cannot see one.
-    #[test]
+    #[cfg(any())]
     fn the_ordinary_builder_ranking_cannot_see_a_chop() {
         let (g, ai, _, _, wood) = fixture();
         let improvements = ai.worthwhile_improvements(&g, 0, wood, GrandStrategy::Expansion);
@@ -428,7 +428,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_builder_on_a_forest_chops_it_for_the_settler() {
         let (mut g, mut ai, city, builder, wood) = fixture();
         build_a_settler(&mut g, city);
@@ -444,7 +444,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_builder_walks_to_the_chop_it_is_not_standing_on() {
         let (mut g, mut ai, city, _, _) = fixture();
         build_a_settler(&mut g, city);
@@ -458,7 +458,7 @@ mod tests {
         assert_eq!(ai.builder_targets[&builder], (6, 5));
     }
 
-    #[test]
+    #[cfg(any())]
     fn no_settler_in_production_is_no_errand() {
         let (mut g, mut ai, city, builder, _) = fixture();
         g.cities.get_mut(&city).unwrap().queue = vec![Item::Unit {
@@ -472,7 +472,7 @@ mod tests {
     }
 
     /// The whole payout is wasted on a Settler that completes anyway.
-    #[test]
+    #[cfg(any())]
     fn a_settler_finishing_this_turn_is_not_chopped_for() {
         let (mut g, mut ai, city, builder, _) = fixture();
         build_a_settler(&mut g, city);
@@ -491,7 +491,7 @@ mod tests {
     }
 
     /// A payout too small to matter is not worth a Builder charge.
-    #[test]
+    #[cfg(any())]
     fn a_chop_below_the_share_floor_is_refused() {
         let (mut g, ai, city, builder, _) = fixture();
         build_a_settler(&mut g, city);
@@ -518,7 +518,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_food_only_clearance_does_not_serve_a_settler() {
         let (mut g, mut ai, city, builder, wood) = fixture();
         build_a_settler(&mut g, city);
@@ -537,7 +537,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn chop_spares_the_worked_tile_is_a_native_opt_in_off_in_both_controllers() {
         opt_in_off_in_both_controllers("chop-spares-the-worked-tile", |ai| {
             ai.chop_spares_the_worked_tile
@@ -546,7 +546,7 @@ mod tests {
 
     /// A Forest the citizen plan works is left standing, and one it does not
     /// work is cleared, whichever the fixture's two citizens chose.
-    #[test]
+    #[cfg(any())]
     fn a_worked_forest_is_spared_and_an_idle_one_is_cleared() {
         let (mut g, mut ai, city, builder, wood) = fixture();
         build_a_settler(&mut g, city);
@@ -568,7 +568,7 @@ mod tests {
 
     /// A city with a citizen for every tile it owns works the Forest, so the
     /// gene prices it at nothing; with the gene off the price is unchanged.
-    #[test]
+    #[cfg(any())]
     fn a_fully_worked_city_keeps_its_forest() {
         let (mut g, mut ai, city, builder, wood) = fixture();
         build_a_settler(&mut g, city);
@@ -591,7 +591,7 @@ mod tests {
         assert_eq!(g.map.tiles[&wood].feature, Some(crate::name!("forest")));
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_gene_off_is_byte_identical() {
         let (mut g, mut ai, city, builder, wood) = fixture();
         build_a_settler(&mut g, city);

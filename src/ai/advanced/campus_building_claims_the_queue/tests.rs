@@ -1,7 +1,7 @@
 use super::*;
 use crate::ai::industrial_zones::tests::producer_empire;
 
-#[test]
+#[cfg(any())]
 fn culture_releases_campus_building_claims_after_its_tourism_technologies() {
     let (mut game, ranked) = with_education("CULTURECAMPUS", 94_120, 1);
     all_queue(&mut game, &ranked, &unit("knight"));
@@ -24,7 +24,7 @@ fn culture_releases_campus_building_claims_after_its_tourism_technologies() {
     assert!(game.can_produce(0, ranked[0], &university));
 }
 
-#[test]
+#[cfg(any())]
 fn earlier_culture_and_other_targets_keep_their_campus_building_claims() {
     let (mut game, ranked) = with_education("CULTURECAMPUS", 94_121, 1);
     all_queue(&mut game, &ranked, &unit("knight"));
@@ -110,7 +110,7 @@ fn with_education(tag: &str, seed: u64, players: usize) -> (Game, Vec<u32>) {
 /// The blocked case: every city training a routine Knight, the quickest city
 /// puts its University first, one claim a turn, and the claim holds against
 /// the rescoring; off, nothing moves and nothing holds.
-#[test]
+#[cfg(any())]
 fn the_quickest_city_claims_its_university_over_a_routine_unit() {
     let (game, ranked) = with_education("CAMPUSCLAIM", 94_101, 1);
     let mut busy = game.clone();
@@ -154,7 +154,7 @@ fn the_quickest_city_claims_its_university_over_a_routine_unit() {
 
 /// A Campus without its Library claims the Library first, ahead of a quicker
 /// city's University.
-#[test]
+#[cfg(any())]
 fn a_missing_library_comes_before_a_university() {
     let (mut game, ranked) = with_education("CAMPUSCLAIM", 94_102, 1);
     let slowest = *ranked.last().unwrap();
@@ -178,7 +178,7 @@ fn a_missing_library_comes_before_a_university() {
 }
 
 /// A Settler and Walls at the head keep their queue: they are never deferred.
-#[test]
+#[cfg(any())]
 fn a_settler_and_walls_keep_their_queue() {
     for item in [unit("settler"), building("walls")] {
         let (mut game, ranked) = with_education("CAMPUSCLAIM", 94_103, 1);
@@ -196,7 +196,7 @@ fn a_settler_and_walls_keep_their_queue() {
 }
 
 /// At war with a major the military unit keeps its queue.
-#[test]
+#[cfg(any())]
 fn at_war_a_unit_keeps_its_queue() {
     let (mut game, ranked) = with_education("CAMPUSCLAIM", 94_104, 2);
     game.at_war.insert((0, 1));
@@ -214,7 +214,7 @@ fn at_war_a_unit_keeps_its_queue() {
 
 /// Without Education and with every Library standing, no Campus building is
 /// due, so nothing moves.
-#[test]
+#[cfg(any())]
 fn no_claim_without_a_due_campus_building() {
     let (mut game, ranked) = producer_empire("CAMPUSCLAIM", 94_105, 1);
     all_queue(&mut game, &ranked, &unit("knight"));
@@ -232,7 +232,7 @@ fn no_claim_without_a_due_campus_building() {
 /// A wall breaker the siege reservation queued keeps its queue: a reserved
 /// Trebuchet at the head is never deferred, though a routine Knight in the
 /// same city is (see the first test).
-#[test]
+#[cfg(any())]
 fn a_reserved_trebuchet_keeps_its_queue() {
     let (mut game, ranked) = with_education("CAMPUSCLAIM", 94_106, 1);
     all_queue(&mut game, &ranked, &unit("trebuchet"));

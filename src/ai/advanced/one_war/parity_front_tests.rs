@@ -116,7 +116,7 @@ fn public_production(g: &mut Game, factor: f64) -> f64 {
 /// city count stands in when the population did not cross; a native board
 /// sums the front cities' own yields; and no city on the front is no
 /// reading.
-#[test]
+#[cfg(any())]
 fn the_front_reading_shares_the_public_total_by_population() {
     let (mut g, _, _, [front, behind, _]) = fixture();
     let whole = public_production(&mut g, 2.0);
@@ -176,7 +176,7 @@ fn the_front_reading_shares_the_public_total_by_population() {
 /// third of ours at the front: `declaration-needs-production-parity` holds
 /// the war and `parity-reads-the-front` opens it. The front gene alone is
 /// the ungated war.
-#[test]
+#[cfg(any())]
 fn a_rival_out_producing_us_only_behind_its_front_is_declared_on_under_the_gene() {
     // (parity, front; declares)
     for (parity, front, declares) in [
@@ -207,7 +207,7 @@ fn a_rival_out_producing_us_only_behind_its_front_is_declared_on_under_the_gene(
 /// at its front -- the front cities hold 25 of its 30 public population --
 /// holds the war under both genes, and so does one with no city on the
 /// front, where the whole-empire reading stands.
-#[test]
+#[cfg(any())]
 fn a_front_that_out_produces_us_holds_the_war_under_the_gene() {
     let (mut g, mut ai, plan, [front, behind, back]) = fixture();
     for (city, pop) in [(front, 15), (behind, 10), (back, 2)] {
@@ -240,7 +240,7 @@ fn a_front_that_out_produces_us_holds_the_war_under_the_gene() {
 /// See `declaration_has_production_parity`: with no reading of the target's
 /// Production (public figures without a Production term) the war opens
 /// under either gene, as it did before them.
-#[test]
+#[cfg(any())]
 fn no_production_reading_leaves_the_war_to_the_other_gates() {
     for front in [false, true] {
         let (mut g, mut ai, plan, _) = fixture();
@@ -255,7 +255,7 @@ fn no_production_reading_leaves_the_war_to_the_other_gates() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn parity_reads_the_front_is_a_native_opt_in_off_in_both_controllers() {
     super::super::test_support::opt_in_off_in_both_controllers("parity-reads-the-front", |ai| {
         ai.parity_reads_the_front

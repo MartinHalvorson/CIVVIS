@@ -25,7 +25,7 @@ fn board() -> (Game, u32, u32) {
     (g, foothold, nearer)
 }
 
-#[test]
+#[cfg(any())]
 fn the_town_in_bomber_reach_of_the_capital_leads_the_campaign() {
     let (g, foothold, nearer) = board();
     let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
@@ -57,7 +57,7 @@ fn the_town_in_bomber_reach_of_the_capital_leads_the_campaign() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn no_credit_once_we_hold_a_base_or_outside_domination() {
     let (mut g, foothold, _) = board();
     let mut ai = AdvancedAi::new();

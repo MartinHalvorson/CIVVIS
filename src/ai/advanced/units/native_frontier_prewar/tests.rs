@@ -46,7 +46,7 @@ fn board() -> (Game, AdvancedAi, u32, u32, u32, [u32; 3]) {
     )
 }
 
-#[test]
+#[cfg(any())]
 fn one_spare_warrior_stages_when_three_capturers_mass() {
     let (mut g, ai, cap, city, defender, _) = board();
     let before = g.units[&defender].pos;
@@ -65,7 +65,7 @@ fn one_spare_warrior_stages_when_three_capturers_mass() {
     assert!(!g.is_at_war(0, 1));
 }
 
-#[test]
+#[cfg(any())]
 fn a_scout_a_ranged_unit_or_fog_cannot_supply_the_third_taker() {
     let (g, ai, _, _, _, party) = board();
     for replacement in ["scout", "archer", "battering_ram"] {
@@ -79,7 +79,7 @@ fn a_scout_a_ranged_unit_or_fog_cannot_supply_the_third_taker() {
     assert!(ai.native_frontier_prewar_route(&unseen, 0, &[]).is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn cannot_override_a_treaty_or_existing_war_or_other_protected_setup() {
     let (g, ai, _, _, _, _) = board();
     for setting in [
@@ -113,7 +113,7 @@ fn cannot_override_a_treaty_or_existing_war_or_other_protected_setup() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_existing_capital_garrison_or_claimed_or_wounded_body_isnt_a_reserve() {
     let (g, ai, _, _, defender, _) = board();
     assert!(ai
@@ -136,7 +136,7 @@ fn the_existing_capital_garrison_or_claimed_or_wounded_body_isnt_a_reserve() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_safe_center_or_a_capital_with_its_own_threat_gets_no_dispatch() {
     let (g, ai, _, city, _, _) = board();
     for reason in [

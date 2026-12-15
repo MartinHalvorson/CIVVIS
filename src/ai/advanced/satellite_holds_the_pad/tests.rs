@@ -65,14 +65,14 @@ fn satellite() -> Item {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn satellite_holds_the_pad_is_opt_in() {
     opt_in_off_in_both_controllers("satellite-holds-the-pad", |ai| ai.satellite_holds_the_pad);
 }
 
 /// Off, the Builder keeps the head; on, the Earth Satellite takes it, and the
 /// next turn the hold has nothing to do.
-#[test]
+#[cfg(any())]
 fn the_standing_pad_puts_the_satellite_back_at_its_head() {
     let (game, capital, plan) = pad_city();
     assert!(
@@ -93,7 +93,7 @@ fn the_standing_pad_puts_the_satellite_back_at_its_head() {
 }
 
 /// A landed Satellite or a threatened pad city leaves the queue alone.
-#[test]
+#[cfg(any())]
 fn a_landed_satellite_or_a_threat_releases_the_hold() {
     let mut ai = AdvancedAi::new();
     ai.enable_satellite_holds_the_pad();

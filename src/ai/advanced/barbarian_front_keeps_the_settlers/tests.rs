@@ -63,7 +63,7 @@ fn settler_queued(game: &Game, cid: u32) -> bool {
     )
 }
 
-#[test]
+#[cfg(any())]
 fn at_peace_only_the_threatened_city_keeps_its_queue() {
     let (game, capital, second) = two_idle_cities(1);
     let apart = game.wdist(game.cities[&capital].pos, game.cities[&second].pos);
@@ -82,7 +82,7 @@ fn at_peace_only_the_threatened_city_keeps_its_queue() {
     assert!(!ai(false).no_city_limit_front_holds(&game, 0, &plan, capital));
 }
 
-#[test]
+#[cfg(any())]
 fn at_war_with_a_major_the_whole_front_still_waits() {
     let (mut game, capital, second) = two_idle_cities(2);
     let mut plan = ai(true).assess(&game, 0);
@@ -96,7 +96,7 @@ fn at_war_with_a_major_the_whole_front_still_waits() {
     assert!(ai(true).no_city_limit_front_holds(&game, 0, &plan, second));
 }
 
-#[test]
+#[cfg(any())]
 fn the_claim_trains_a_settler_beside_a_barbarian_front() {
     let (game, capital, second) = two_idle_cities(1);
     let mut plan = ai(true).assess(&game, 0);

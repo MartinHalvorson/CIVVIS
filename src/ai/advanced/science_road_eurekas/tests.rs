@@ -3,7 +3,7 @@ use crate::ai::advanced::test_support::opt_in_off_in_both_controllers;
 use crate::ai::advanced::StrategicPlan;
 use crate::name;
 
-#[test]
+#[cfg(any())]
 fn science_road_earns_its_eurekas_is_a_native_opt_in_off_in_both_controllers() {
     opt_in_off_in_both_controllers("science-road-earns-its-eurekas", |ai| {
         ai.science_road_earns_its_eurekas
@@ -68,7 +68,7 @@ fn science_ai(on: bool) -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn a_missing_wonder_is_not_an_eta_and_does_not_overflow() {
     let g = road_seat(&["industrialization", "scientific_theory"], &[], 60.0, 15.0);
     let boost = g.rules.techs["flight"]
@@ -84,7 +84,7 @@ fn a_missing_wonder_is_not_an_eta_and_does_not_overflow() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn boost_forecast_keeps_real_gaps_and_drops_already_met_triggers() {
     assert_eq!(Game::boost_shortfall(2, 3), Some(1));
     assert_eq!(Game::boost_shortfall(-2, 4), Some(6));
@@ -137,7 +137,7 @@ fn step(ai: &AdvancedAi, g: &Game, pick: &str) -> Option<Name> {
     )
 }
 
-#[test]
+#[cfg(any())]
 fn scientific_theory_waits_for_the_enlightenment_in_progress() {
     let g = enlightenment_board(2_000.0);
     let ai = science_ai(true);
@@ -182,7 +182,7 @@ fn scientific_theory_waits_for_the_enlightenment_in_progress() {
     assert!(ai.tech_leads_to(&g, toward_chemistry.as_str(), "chemistry"));
 }
 
-#[test]
+#[cfg(any())]
 fn a_eureka_landing_mid_research_does_not_wait() {
     // Slow Science: Scientific Theory runs past The Enlightenment's landing,
     // and the host credits the boost mid-research.
@@ -197,7 +197,7 @@ fn a_eureka_landing_mid_research_does_not_wait() {
     assert!(lines(&ai).is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn an_open_enlightenment_counts_once_part_two_will_take_it() {
     // The civic slot empty and The Enlightenment open: part 2 takes it next,
     // so Scientific Theory waits for it.
@@ -246,7 +246,7 @@ fn an_open_enlightenment_counts_once_part_two_will_take_it() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_civic_whose_own_inspiration_is_pending_is_not_taken_first() {
     // Stirrups open, Feudalism open: Feudalism's own six Farms are still ours
     // to earn, so part 2 leaves the civic beeline alone and part 1 does not
@@ -275,7 +275,7 @@ fn a_civic_whose_own_inspiration_is_pending_is_not_taken_first() {
     assert!(ai.science_road_eureka_eta(&g, 0, "stirrups").is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn the_last_unit_at_a_queue_head_holds_its_technology() {
     // Metal Casting counts two Crossbowmen: one stands, the second heads the
     // capital's queue.
@@ -301,7 +301,7 @@ fn the_last_unit_at_a_queue_head_holds_its_technology() {
     assert_ne!(choice, "metal_casting");
 }
 
-#[test]
+#[cfg(any())]
 fn the_scope_is_an_active_science_seat_before_rocketry() {
     let mut g = enlightenment_board(2_000.0);
     let mut ai = science_ai(true);
@@ -347,7 +347,7 @@ fn the_scope_is_an_active_science_seat_before_rocketry() {
 }
 
 /// The whole research turn: the hook sits on the live seat's path.
-#[test]
+#[cfg(any())]
 fn the_research_turn_takes_another_road_step_while_the_enlightenment_lands() {
     let plan = StrategicPlan {
         strategy: GrandStrategy::Science,

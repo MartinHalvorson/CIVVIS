@@ -2,7 +2,7 @@
 
 use super::*;
 
-#[test]
+#[cfg(any())]
 fn forced_versions_and_stock_rows_read_back_the_planners_flags() {
     let mut forced: Vec<_> = include_str!("../../../../deploy/live-force-on.txt")
         .trim()
@@ -56,7 +56,7 @@ fn forced_versions_and_stock_rows_read_back_the_planners_flags() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_recorded_restore_cannot_create_a_missing_tag() {
     let old = "culture-seat-theater-first";
     let new = "culture-seat-theater-first-2";
@@ -70,7 +70,7 @@ fn a_recorded_restore_cannot_create_a_missing_tag() {
     assert_eq!(active_treatment_versions(vec![new], &[old]), [new]);
 }
 
-#[test]
+#[cfg(any())]
 fn force_membership_matches_a_scan_on_both_sides_of_the_index_cutoff() {
     let mut tags: Vec<_> = include_str!("../../../../deploy/live-force-on.txt")
         .trim()

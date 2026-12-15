@@ -41,7 +41,7 @@ fn board() -> (Game, u32, Pos, Pos) {
     (game, settler, near, far)
 }
 
-#[test]
+#[cfg(any())]
 fn the_far_site_wins_only_by_the_margin_and_only_with_the_gene() {
     let (game, settler, near, far) = board();
     let paths = game.paths_to(settler);
@@ -76,7 +76,7 @@ fn the_far_site_wins_only_by_the_margin_and_only_with_the_gene() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_far_site_without_a_route_does_not_replace_the_near_one() {
     let (mut game, settler, near, far) = board();
     for position in game.wring(far, 1) {

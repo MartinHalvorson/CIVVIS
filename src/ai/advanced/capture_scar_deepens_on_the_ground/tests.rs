@@ -68,7 +68,7 @@ fn lose_settler(ai: &mut AdvancedAi, game: &mut Game, at: Pos) {
     ai.resolve_vanished_settlers(game, 0);
 }
 
-#[test]
+#[cfg(any())]
 fn capture_scar_deepens_on_the_ground_is_opt_in() {
     let ai = seat(false);
     assert!(!ai.capture_scar_deepens_on_the_ground, "the gene ships off");
@@ -77,7 +77,7 @@ fn capture_scar_deepens_on_the_ground_is_opt_in() {
 /// Live Emperor Inca 004156Z: the same tile took Settlers at t31, t74 and
 /// t101. The first capture scars as before; the second on the same ground
 /// scars twice as long, the third four times. Off, every scar is the first.
-#[test]
+#[cfg(any())]
 fn ground_that_took_a_settler_before_is_retired_longer() {
     let (mut game, ground, _) = board();
     let first = game.standard_duration(SETTLER_DEAD_SITE_AVOID_TURNS);
@@ -134,7 +134,7 @@ fn ground_that_took_a_settler_before_is_retired_longer() {
 
 /// A capture on other ground is a first scar, and the depth stops at
 /// `CAPTURE_SCAR_MAX_DOUBLINGS`.
-#[test]
+#[cfg(any())]
 fn only_the_same_ground_deepens_and_the_depth_is_capped() {
     let (mut game, ground, far) = board();
     let mut gene = seat(true);

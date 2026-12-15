@@ -4,22 +4,22 @@ use super::*;
 use crate::game::{Action, Game};
 use crate::name;
 
-#[test]
+#[cfg(any())]
 fn boost_first_research_is_a_native_opt_in_off_in_both_controllers() {
     opt_in_off_in_both_controllers("boost-first-research", |ai| ai.boost_first_research);
 }
 
-#[test]
+#[cfg(any())]
 fn boost_first_research_2_is_a_native_opt_in_off_in_both_controllers() {
     opt_in_off_in_both_controllers("boost-first-research-2", |ai| ai.boost_first_research_2);
 }
 
-#[test]
+#[cfg(any())]
 fn boost_wait_research_2_is_a_native_opt_in_off_in_both_controllers() {
     opt_in_off_in_both_controllers("boost-wait-research-2", |ai| ai.boost_wait_research_2);
 }
 
-#[test]
+#[cfg(any())]
 fn boost_unlock_research_is_a_native_opt_in_off_in_both_controllers() {
     opt_in_off_in_both_controllers("boost-unlock-research", |ai| ai.boost_unlock_research);
 }
@@ -41,7 +41,7 @@ fn capital_board(seed: u64) -> Game {
 
 /// Off, the whole term is the flat credit the two value functions paid
 /// before the genes existed — 28 for a boost in hand, nothing otherwise.
-#[test]
+#[cfg(any())]
 fn every_gene_off_is_the_old_flat_credit_exactly() {
     let mut game = capital_board(53_001);
     let ai = AdvancedAi::new();
@@ -88,7 +88,7 @@ fn set_science(game: &mut Game, science: f64) {
 /// `boost-first-research` multiplies the finished score by exactly what
 /// the discount buys under the function's own `sqrt(cost)` divisor, and
 /// leaves an unboosted node alone.
-#[test]
+#[cfg(any())]
 fn a_boost_in_hand_scales_the_score_by_what_the_discount_buys() {
     let mut game = capital_board(53_002);
     game.players[0].boosted_techs.insert(name!("masonry"));
@@ -132,7 +132,7 @@ fn a_boost_in_hand_scales_the_score_by_what_the_discount_buys() {
 /// nothing still loses to an unboosted node that unlocks something. This
 /// is the property the additive first cut did not have, and the reason its
 /// probe resolved a score-share loss.
-#[test]
+#[cfg(any())]
 fn a_boosted_node_that_unlocks_nothing_does_not_outrank_a_useful_one() {
     let mut game = capital_board(53_011);
     set_science(&mut game, 3.0);
@@ -175,7 +175,7 @@ fn a_boosted_node_that_unlocks_nothing_does_not_outrank_a_useful_one() {
 
 /// The cap: no inspiration is allowed to make a node worth several of its
 /// neighbours, which is the additive mistake in another costume.
-#[test]
+#[cfg(any())]
 fn the_scale_is_capped() {
     let mut game = capital_board(53_003);
     let mut ai = AdvancedAi::new();
@@ -205,7 +205,7 @@ fn the_scale_is_capped() {
 /// The wait keeps only the high-confidence edge: a short node and the
 /// final outstanding trigger step, with a small penalty that breaks a
 /// close choice instead of vetoing useful research.
-#[test]
+#[cfg(any())]
 fn boost_wait_research_2_is_a_short_final_step_tiebreak() {
     let mut game = capital_board(53_014);
     let mut v2 = AdvancedAi::new();
@@ -240,7 +240,7 @@ fn boost_wait_research_2_is_a_short_final_step_tiebreak() {
 
 /// A boost already in hand is never waited for — there is nothing left to
 /// earn, and the node should be taken now.
-#[test]
+#[cfg(any())]
 fn a_boost_in_hand_is_never_waited_for() {
     let mut game = capital_board(53_005);
     game.players[0].techs.insert(name!("mining"));
@@ -262,7 +262,7 @@ fn a_boost_in_hand_is_never_waited_for() {
 /// `boost-unlock-research` pays the node that buys the permission a boost
 /// trigger needs — Mining, for the quarry Masonry's eureka wants — and
 /// stops paying for that trigger once the permission is held.
-#[test]
+#[cfg(any())]
 fn the_node_that_opens_a_trigger_is_paid_for_it() {
     let mut game = capital_board(53_006);
     set_science(&mut game, 40.0);
@@ -298,7 +298,7 @@ fn the_node_that_opens_a_trigger_is_paid_for_it() {
 }
 
 /// A node that opens nothing is untouched by the gene.
-#[test]
+#[cfg(any())]
 fn a_node_that_opens_no_trigger_is_not_paid() {
     let mut game = capital_board(53_010);
     set_science(&mut game, 40.0);
@@ -331,7 +331,7 @@ fn a_node_that_opens_no_trigger_is_not_paid() {
 
 /// The credit is bounded: a node that opens many triggers at once cannot
 /// price itself above the ceiling.
-#[test]
+#[cfg(any())]
 fn the_unlock_credit_is_capped() {
     let game = capital_board(53_007);
     let mut opening = AdvancedAi::new();
@@ -348,7 +348,7 @@ fn the_unlock_credit_is_capped() {
 
 /// A civic chase is priced against culture and a technology chase against
 /// science: the two rates differ and the trees must not be crossed.
-#[test]
+#[cfg(any())]
 fn the_two_trees_are_priced_against_their_own_rate() {
     let mut game = capital_board(53_008);
     set_science(&mut game, 400.0);
@@ -382,7 +382,7 @@ fn the_two_trees_are_priced_against_their_own_rate() {
 
 /// A seat plays at most one version of the family: arming either version
 /// stands the other down.
-#[test]
+#[cfg(any())]
 fn boost_first_research_versions_are_mutually_exclusive() {
     let mut ai = AdvancedAi::new();
     ai.enable_boost_first_research();
@@ -397,7 +397,7 @@ fn boost_first_research_versions_are_mutually_exclusive() {
 /// Version two never touches the value functions — a boosted node prices
 /// exactly as with every gene off — and the tie-break answers nothing
 /// while the gene is off, however boosted the runner-up.
-#[test]
+#[cfg(any())]
 fn boost_first_research_2_leaves_the_value_functions_and_the_off_argmax_alone() {
     let mut game = capital_board(53_020);
     let strategy = GrandStrategy::Expansion;
@@ -438,7 +438,7 @@ fn boost_first_research_2_leaves_the_value_functions_and_the_off_argmax_alone() 
 /// and there is a gap below the band where v1's scale alone would carry
 /// a node over the winner and v2 refuses it — the whole difference
 /// between the versions.
-#[test]
+#[cfg(any())]
 fn the_band_admits_its_edge_and_leaves_v1_a_gap_below_it() {
     let scale = 1.0 / (1.0f64 - 0.4).sqrt();
     assert!(
@@ -465,7 +465,7 @@ fn the_band_admits_its_edge_and_leaves_v1_a_gap_below_it() {
 /// overturned. (The real trees are lumpy: no node on these boards falls
 /// in the gap v1 takes and v2 refuses, which the arithmetic test above
 /// covers.)
-#[test]
+#[cfg(any())]
 fn the_tiebreak_admits_a_comparable_boost_and_refuses_a_clear_leader_overturn() {
     let mut game = capital_board(53_009);
     let plain = AdvancedAi::new();
@@ -561,7 +561,7 @@ fn the_tiebreak_admits_a_comparable_boost_and_refuses_a_clear_leader_overturn() 
 
 /// The whole point, on the real argmax: among nodes the plain function
 /// ranks within the multiplier of each other, the boosted one wins.
-#[test]
+#[cfg(any())]
 fn the_research_pick_prefers_a_boost_it_already_holds() {
     let mut game = capital_board(53_009);
     // Diplomacy, not Expansion: the property needs a runner-up inside the

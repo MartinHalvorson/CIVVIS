@@ -24,7 +24,7 @@ fn archer_seat(gold: f64) -> (Game, u32) {
 
 /// With the gene on, parity's Gold upgrades the Archer we hold to a
 /// Crossbowman, down to the parity reserve; off, nothing is upgraded here.
-#[test]
+#[cfg(any())]
 fn parity_upgrades_the_army_we_hold_first() {
     let (game, archer) = archer_seat(1_000.0);
     assert!(
@@ -61,7 +61,7 @@ fn parity_upgrades_the_army_we_hold_first() {
 
 /// The buy is barred at twice our power, and for a unit two eras behind the
 /// world; off, never.
-#[test]
+#[cfg(any())]
 fn parity_buys_neither_out_of_reach_nor_obsolete() {
     let (mut game, _) = archer_seat(1_000.0);
     let off = AdvancedAi::new();

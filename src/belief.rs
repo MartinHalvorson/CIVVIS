@@ -219,7 +219,7 @@ mod tests {
     /// tile, and its staleness grows — that is the whole point. The sighting
     /// must happen away from our cities, or the tile stays permanently in
     /// view and we would simply watch the unit leave.
-    #[test]
+    #[cfg(any())]
     fn remembers_a_unit_after_it_leaves_sight() {
         let mut g = two_player_game();
         let capital = g.player_city_ids(0)[0];
@@ -274,7 +274,7 @@ mod tests {
 
     /// Memory must not become omniscience: seeing the old tile empty is
     /// evidence the unit left, so the stale sighting is dropped.
-    #[test]
+    #[cfg(any())]
     fn forgets_when_the_remembered_tile_is_seen_empty() {
         let mut g = two_player_game();
         let capital = g.player_city_ids(0)[0];

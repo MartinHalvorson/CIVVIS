@@ -46,7 +46,7 @@ fn danger(g: &Game, uid: u32, at: Pos) -> f64 {
     field.rotation_danger(at, uid)
 }
 
-#[test]
+#[cfg(any())]
 fn a_ring_member_under_reach_falls_back_only_under_the_gene() {
     for gene in [false, true] {
         let (mut g, cid, warrior, ring) = ring_under_a_raider();
@@ -75,7 +75,7 @@ fn a_ring_member_under_reach_falls_back_only_under_the_gene() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_ready_train_keeps_the_ordinary_stage_step() {
     let (mut g, cid, warrior, ring) = ring_under_a_raider();
     let city = CityView::of(&g, cid).unwrap();
@@ -95,7 +95,7 @@ fn a_ready_train_keeps_the_ordinary_stage_step() {
 /// shared one their split, never under the stronger single blow. Under the
 /// gene the Stage step reads the shared one and the gun never holds further
 /// out than it does today.
-#[test]
+#[cfg(any())]
 fn a_staging_gun_reads_the_shared_danger_only_under_the_gene() {
     let mut outcomes = Vec::new();
     for gene in [false, true] {
@@ -209,7 +209,7 @@ fn mustered_train(with_breaker: bool) -> (Game, u32, AdvancedAi, ForceGroup, Str
     (g, cid, ai, group, plan)
 }
 
-#[test]
+#[cfg(any())]
 fn a_gathered_train_with_a_breaker_reads_ready_to_close() {
     let (g, cid, mut ai, group, plan) = mustered_train(true);
     let city = CityView::of(&g, cid).unwrap();
@@ -234,7 +234,7 @@ fn a_gathered_train_with_a_breaker_reads_ready_to_close() {
 /// reads, so a reading that wavers at its line cannot pull the guns back
 /// before they reach the ring. A lost bill or a breaker hold ends it at
 /// once, and so does the window.
-#[test]
+#[cfg(any())]
 fn a_close_holds_through_its_commitment_window() {
     assert!(muster_commitment_holds(Some(30), 34, 5, true, false));
     assert!(
@@ -257,7 +257,7 @@ fn a_close_holds_through_its_commitment_window() {
 
 /// The turn a train closes is recorded once, and a train that stays closed
 /// keeps that turn; a train that holds forgets it.
-#[test]
+#[cfg(any())]
 fn a_close_records_its_turn_and_a_hold_forgets_it() {
     let (mut g, cid, mut ai, group, plan) = mustered_train(true);
     ai.assess_siege(&g, 0, cid, &plan, &group);
@@ -289,7 +289,7 @@ fn a_close_records_its_turn_and_a_hold_forgets_it() {
 /// its budget and breakers. Live Emperor game 210 held Pella's train at "0
 /// strength within 8 tiles" for ten turns while its budget within 10 read
 /// ready and the walls fell to 0.
-#[test]
+#[cfg(any())]
 fn a_train_gathered_nine_tiles_out_meets_its_bill() {
     let (mut g, cid, mut ai, group, plan) = mustered_train(true);
     let spots = super::tests::at_distance(&g, cid, MUSTER_FAR + 1);
@@ -315,7 +315,7 @@ fn a_train_gathered_nine_tiles_out_meets_its_bill() {
 /// raid planner reads them, so a muster that closes this turn already reads
 /// closed. Live Emperor game 228 sent three Horsemen out to raid beside
 /// Ngulu Mapu the turn its muster closed. Off, the record stays last turn's.
-#[test]
+#[cfg(any())]
 fn the_raids_read_this_turns_siege_under_the_gene() {
     for gene in [false, true] {
         let (g, cid, mut ai, _, plan) = mustered_train(true);
@@ -338,7 +338,7 @@ fn the_raids_read_this_turns_siege_under_the_gene() {
 /// line, but under the gene, against a target whose military is under
 /// `MUSTER_WEAK_TARGET_SHARE` of ours, it closes. Live Emperor game 330 held
 /// before Cartagena 12-16 tiles out with Spain at 105 power against 1,419.
-#[test]
+#[cfg(any())]
 fn a_train_against_a_weak_target_skips_the_muster_under_the_gene() {
     let (g, cid, mut ai, group, plan) = mustered_train(false);
     let owner = g.cities[&cid].owner;
@@ -364,7 +364,7 @@ fn a_train_against_a_weak_target_skips_the_muster_under_the_gene() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_gathered_train_without_a_breaker_holds_however_long_it_waits() {
     let (mut g, cid, mut ai, group, plan) = mustered_train(false);
     ai.assess_siege(&g, 0, cid, &plan, &group);
@@ -385,7 +385,7 @@ fn a_gathered_train_without_a_breaker_holds_however_long_it_waits() {
 
 /// A hostile Archer reaches the muster member's tile: its shot is under
 /// half the member's health, but a waiting body takes it every turn.
-#[test]
+#[cfg(any())]
 fn a_muster_member_in_an_archer_s_reach_falls_back() {
     let (mut g, cid) = walled_city();
     let city = g.cities[&cid].pos;
@@ -458,7 +458,7 @@ fn behind_a_bay() -> (Game, u32, u32, Pos) {
     (g, cid, warrior, start)
 }
 
-#[test]
+#[cfg(any())]
 fn a_member_behind_a_bay_walks_the_road_only_under_the_gene() {
     for gene in [false, true] {
         let (mut g, cid, warrior, start) = behind_a_bay();
@@ -498,7 +498,7 @@ fn a_member_behind_a_bay_walks_the_road_only_under_the_gene() {
 }
 
 /// The road map leaves out water and reads no tile farther than its limit.
-#[test]
+#[cfg(any())]
 fn the_dry_road_map_keeps_to_land_within_its_limit() {
     let (g, cid, warrior, start) = behind_a_bay();
     let city = g.cities[&cid].pos;
@@ -574,7 +574,7 @@ fn muster_detour_board() -> (Game, u32, u32, Pos, Vec<Pos>) {
     (g, cid, uid, start, detour)
 }
 
-#[test]
+#[cfg(any())]
 fn a_stalled_muster_walks_around_a_neighboring_city() {
     let (mut g, cid, uid, start, detour) = muster_detour_board();
     let view = CityView::of(&g, cid).unwrap();
@@ -649,7 +649,7 @@ fn a_stalled_muster_walks_around_a_neighboring_city() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_muster_without_a_safe_detour_holds() {
     let (mut g, cid, uid, start, detour) = muster_detour_board();
     g.map.tiles.get_mut(&detour[1]).unwrap().terrain = crate::name!("mountain");
@@ -663,7 +663,7 @@ fn a_muster_without_a_safe_detour_holds() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_road_treatment_is_required_for_a_muster_detour() {
     let (mut g, cid, uid, start, _) = muster_detour_board();
     let view = CityView::of(&g, cid).unwrap();

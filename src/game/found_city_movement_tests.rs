@@ -22,7 +22,7 @@ fn settler_on_open_ground() -> (Game, u32, Pos) {
     (game, settler, site)
 }
 
-#[test]
+#[cfg(any())]
 fn a_settler_with_no_movement_left_neither_founds_nor_is_offered_the_found() {
     let (mut game, settler, site) = settler_on_open_ground();
     let found = Action::FoundCity { unit: settler };

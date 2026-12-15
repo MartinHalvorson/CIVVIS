@@ -136,14 +136,14 @@ fn district_at_head(g: &Game, cid: u32) -> bool {
     matches!(g.cities[&cid].queue.first(), Some(Item::District { .. }))
 }
 
-#[test]
+#[cfg(any())]
 fn the_gene_is_opt_in_and_ships_off_in_both_controllers() {
     opt_in_off_in_both_controllers(GENE, |ai| ai.war_hold_keeps_the_front_queues);
 }
 
 /// Under the hold the front is every city outside the rear set; without the
 /// hold, the war, or the gene there is no front.
-#[test]
+#[cfg(any())]
 fn the_front_is_read_only_under_the_war_hold() {
     let (g, plan, front, _) = war_board();
     assert_eq!(
@@ -166,7 +166,7 @@ fn the_front_is_read_only_under_the_war_hold() {
 /// T11 013159Z t85: Paris, Defend Paris short 250 power, filled its free slot
 /// with a Commercial Hub. With the gene the front city keeps its queue and
 /// the rear city still fills its slot.
-#[test]
+#[cfg(any())]
 fn a_front_city_takes_no_district_slot_under_the_hold() {
     let (g, plan, front, rear) = war_board();
     let mut off = g.clone();

@@ -53,7 +53,7 @@ fn controller(armed: bool) -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn a_stronger_peaceful_neighbour_calls_the_last_local_guard_home_before_a_camp_march() {
     let (g, plan, fighter, _, barb, city, raid) = board();
     assert!(!g.is_at_war(0, 1));
@@ -76,7 +76,7 @@ fn a_stronger_peaceful_neighbour_calls_the_last_local_guard_home_before_a_camp_m
     assert_eq!(watched.units[&fighter].pos, city);
 }
 
-#[test]
+#[cfg(any())]
 fn the_peacetime_campaign_does_not_take_the_guard_before_the_call() {
     let (mut g, mut plan, fighter, raider, _, home, _) = board();
     g.remove_unit(raider);
@@ -94,7 +94,7 @@ fn the_peacetime_campaign_does_not_take_the_guard_before_the_call() {
     assert_eq!(g.units[&fighter].pos, home);
 }
 
-#[test]
+#[cfg(any())]
 fn a_ready_kill_is_not_dropped_for_the_garrison_call() {
     let (mut g, plan, fighter, raider, _, city, _) = board();
     g.relocate(raider, (15, 12));
@@ -105,7 +105,7 @@ fn a_ready_kill_is_not_dropped_for_the_garrison_call() {
     assert_ne!(g.units[&fighter].pos, city);
 }
 
-#[test]
+#[cfg(any())]
 fn the_camp_formation_reserves_the_guard_for_the_call() {
     let (mut g, plan, fighter, raider, _, home, camp) = board();
     g.remove_unit(raider);

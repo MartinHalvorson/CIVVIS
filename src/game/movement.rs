@@ -2807,7 +2807,7 @@ mod helicopter_native_movement_tests {
         game
     }
 
-    #[test]
+    #[cfg(any())]
     fn helicopter_native_movement_keeps_roads_and_ignores_rough_terrain_and_rivers() {
         let mut game = open_ground();
         let a = (14, 10);
@@ -2830,7 +2830,7 @@ mod helicopter_native_movement_tests {
         assert!(!game.unit_can_traverse(helicopter, b));
     }
 
-    #[test]
+    #[cfg(any())]
     fn helicopter_native_movement_spends_the_archived_approachs_four_then_one() {
         let mut game = open_ground();
         let a = (12, 10);

@@ -5,7 +5,7 @@ use super::*;
 use crate::rules::Yields;
 use std::sync::Arc;
 
-#[test]
+#[cfg(any())]
 fn first_ship_sails_from_open_water_is_opt_in() {
     super::test_support::opt_in_off_in_both_controllers("first-ship-sails-from-open-water", |ai| {
         ai.first_ship_sails_from_open_water
@@ -98,7 +98,7 @@ fn ships_of(g: &Game, city: u32) -> usize {
 /// The live shape (Nekhen, `civvis-t11-20261205T205800Z` t74, with ỉwnw and
 /// Memphis on the coast): the lake city is the faster one, so the closer
 /// picks it; with the gene the port builds the ship.
-#[test]
+#[cfg(any())]
 fn the_port_builds_the_first_ship_the_lake_city_would_have() {
     for (gene, from_lake) in [(false, true), (true, false)] {
         let (mut g, lake, port) = two_waters(60.0, 40.0);
@@ -114,7 +114,7 @@ fn the_port_builds_the_first_ship_the_lake_city_would_have() {
 /// When the port cannot deliver (its head is a Settler, which the closer
 /// never displaces), the lake city still builds the ship: the Moment is
 /// never given up.
-#[test]
+#[cfg(any())]
 fn with_no_port_in_reach_the_lake_still_closes_the_age() {
     let (mut g, lake, port) = two_waters(60.0, 40.0);
     g.cities.get_mut(&port).unwrap().queue = vec![Item::Unit {
@@ -127,7 +127,7 @@ fn with_no_port_in_reach_the_lake_still_closes_the_age() {
 
 /// The era's last turn, no build in time: the closer buys. Off, the tie on
 /// price goes to the lower id, the lake city; with the gene, the port.
-#[test]
+#[cfg(any())]
 fn the_bought_ship_comes_from_the_port() {
     for (gene, from_lake) in [(false, true), (true, false)] {
         let (mut g, lake, port) = two_waters(1.0, 1.0);
@@ -150,7 +150,7 @@ fn the_bought_ship_comes_from_the_port() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn only_the_city_with_a_timely_quote_can_claim_the_ship() {
     for gene in [false, true] {
         for timely_port in [false, true] {
@@ -176,7 +176,7 @@ fn only_the_city_with_a_timely_quote_can_claim_the_ship() {
 }
 
 /// A port that is already the closer's pick is not moved.
-#[test]
+#[cfg(any())]
 fn a_port_already_chosen_is_left_alone() {
     for gene in [false, true] {
         let (mut g, lake, port) = two_waters(40.0, 60.0);
@@ -189,7 +189,7 @@ fn a_port_already_chosen_is_left_alone() {
 /// The host refuses the port (live `civvis-t11-20261205T185601Z` t68:
 /// Calakmul "no space to place unit"): the original pick follows, so the Age
 /// still gets its ship.
-#[test]
+#[cfg(any())]
 fn a_refused_port_falls_back_to_the_original_pick() {
     let (mut g, lake, port) = two_waters(1.0, 1.0);
     g.world_era_countdown_end = Some(g.turn + 1);

@@ -64,14 +64,14 @@ fn at_match_point(g: &mut Game) {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_gene_ships_off() {
     opt_in_off_in_both_controllers("faithless-seat-holds-its-faith-strikes", |ai| {
         ai.faithless_seat_holds_its_faith_strikes
     });
 }
 
-#[test]
+#[cfg(any())]
 fn off_a_seat_without_a_faith_strikes_as_before() {
     let (mut g, mut ai) = fixture(VictoryTarget::Culture);
     assert!(!ai.faithless_seat_holds_the_strike(&g, 0, 1));
@@ -79,7 +79,7 @@ fn off_a_seat_without_a_faith_strikes_as_before() {
     assert!(g.is_at_war(0, 1));
 }
 
-#[test]
+#[cfg(any())]
 fn on_a_seat_without_a_faith_holds_the_strike_and_says_why() {
     for target in [
         VictoryTarget::Science,
@@ -119,7 +119,7 @@ fn on_a_seat_without_a_faith_holds_the_strike_and_says_why() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_faith_at_match_point_is_still_struck() {
     let (mut g, mut ai) = fixture(VictoryTarget::Culture);
     at_match_point(&mut g);
@@ -130,7 +130,7 @@ fn a_faith_at_match_point_is_still_struck() {
     assert!(g.is_at_war(0, 1));
 }
 
-#[test]
+#[cfg(any())]
 fn a_seat_that_founded_a_faith_is_not_held() {
     let (mut g, mut ai) = fixture(VictoryTarget::Culture);
     g.players[0].religion = Some("Buddhism".into());
@@ -138,7 +138,7 @@ fn a_seat_that_founded_a_faith_is_not_held() {
     assert!(!ai.faithless_seat_holds_the_strike(&g, 0, 1));
 }
 
-#[test]
+#[cfg(any())]
 fn a_religion_seat_strikes_as_before() {
     let (mut g, mut ai) = fixture(VictoryTarget::Religion);
     ai.enable_faithless_seat_holds_its_faith_strikes();

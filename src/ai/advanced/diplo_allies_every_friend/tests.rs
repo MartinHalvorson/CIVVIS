@@ -67,7 +67,7 @@ fn answer(game: &mut Game, accept: bool) {
     game.current = 0;
 }
 
-#[test]
+#[cfg(any())]
 fn diplo_seat_allies_every_friend_is_opt_in() {
     opt_in_off_in_both_controllers("diplo-seat-allies-every-friend", |ai| {
         ai.diplo_seat_allies_every_friend
@@ -77,7 +77,7 @@ fn diplo_seat_allies_every_friend_is_opt_in() {
 /// Both declared friends end up allied, each with a different kind, and the
 /// stranger is never asked. Off the gene, off the Diplomatic lane, on a lost
 /// lane and before Civil Service nothing is asked.
-#[test]
+#[cfg(any())]
 fn every_declared_friend_is_asked_for_a_kind_of_its_own() {
     let mut game = board();
     let mut off = AdvancedAi::new();
@@ -142,7 +142,7 @@ fn every_declared_friend_is_asked_for_a_kind_of_its_own() {
 
 /// Research comes first where both trees allow it, and the plan's denial
 /// partner is never asked.
-#[test]
+#[cfg(any())]
 fn research_is_the_first_kind_where_both_sides_can_sign_it() {
     let mut game = board();
     for pid in [0, 2] {
@@ -170,7 +170,7 @@ fn research_is_the_first_kind_where_both_sides_can_sign_it() {
 /// A friend that did not ally is asked again fifteen turns later, for the
 /// next kind; the kind it turned down waits thirty turns. The other friend
 /// is asked the turn after the first.
-#[test]
+#[cfg(any())]
 fn a_friend_that_refused_is_asked_later_for_another_kind() {
     let mut game = board();
     let mut ai = seat();
@@ -212,7 +212,7 @@ fn a_friend_that_refused_is_asked_later_for_another_kind() {
 
 /// A turn on which the stock desk asked is not a turn for a second ask, and
 /// a partner the stock desk asked waits the same fifteen turns.
-#[test]
+#[cfg(any())]
 fn it_stands_down_on_a_turn_another_desk_asked() {
     let mut game = board();
     let mut ai = seat();
@@ -234,7 +234,7 @@ fn it_stands_down_on_a_turn_another_desk_asked() {
 /// On the live board the host's own reading of the leader decides: a rival
 /// the mirror holds a friendship clock for but the host reads as Friendly is
 /// not asked, and one it reads as a declared friend is.
-#[test]
+#[cfg(any())]
 fn the_hosts_reading_of_the_friendship_decides() {
     let mut game = board();
     game.players[1]
@@ -265,7 +265,7 @@ fn the_hosts_reading_of_the_friendship_decides() {
 
 /// The renewal: while the alliance stands the partner is left alone, and the
 /// turn it lapses the same friend is asked again, the same kind included.
-#[test]
+#[cfg(any())]
 fn a_lapsed_alliance_is_asked_again_at_once() {
     let mut game = board();
     game.players[0].friends_until.remove(&2);

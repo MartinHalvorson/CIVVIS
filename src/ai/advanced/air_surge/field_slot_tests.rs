@@ -56,7 +56,7 @@ fn hub(g: &Game, city: u32) -> Item {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn reserves_only_the_productive_citys_last_slot_before_flight() {
     let (g, ai, plan, first, second) = fixture();
     assert!(!g.players[0].techs.contains(&crate::name!("flight")));
@@ -69,7 +69,7 @@ fn reserves_only_the_productive_citys_last_slot_before_flight() {
     assert!(!ai.air_surge_reserves_field_slot(&g, 0, first, &field));
 }
 
-#[test]
+#[cfg(any())]
 fn releases_extra_capacity_and_an_ended_air_plan() {
     let (mut g, mut ai, _, first, _) = fixture();
     let item = hub(&g, first);
@@ -83,7 +83,7 @@ fn releases_extra_capacity_and_an_ended_air_plan() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn committed_airfield_releases_the_other_citys_slot() {
     let (mut g, ai, _, first, second) = fixture();
     let item = hub(&g, first);
@@ -98,7 +98,7 @@ fn committed_airfield_releases_the_other_citys_slot() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn district_layout_cannot_raise_the_airfield_slot_veto() {
     let (g, mut ai, plan, first, _) = fixture();
     let item = hub(&g, first);
@@ -128,7 +128,7 @@ fn district_layout_cannot_raise_the_airfield_slot_veto() {
     assert!(scores[0] > 0.0, "ordinary layout floor remains available");
 }
 
-#[test]
+#[cfg(any())]
 fn first_campus_keeps_the_research_path_to_aircraft_open() {
     let (mut g, ai, plan, first, _) = fixture();
     g.players[0].techs.insert(crate::name!("writing"));

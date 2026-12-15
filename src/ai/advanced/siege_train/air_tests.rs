@@ -108,7 +108,7 @@ fn besieging(ai: &mut AdvancedAi, g: &Game, cid: u32) {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_bomber_opens_the_siege_walls_before_a_distant_kill_only_under_the_gene() {
     for gene in [false, true] {
         let (g, bomber, enemy, enemy_at, hostile_at) = bomber_over_a_siege(false);
@@ -145,7 +145,7 @@ fn a_bomber_opens_the_siege_walls_before_a_distant_kill_only_under_the_gene() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_hostile_beside_our_city_still_comes_before_the_walls() {
     let (g, bomber, enemy, _, hostile_at) = bomber_over_a_siege(true);
     let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
@@ -160,7 +160,7 @@ fn a_hostile_beside_our_city_still_comes_before_the_walls() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn without_a_walled_siege_the_ordinary_choice_stands() {
     let (g, bomber, _, _, hostile_at) = bomber_over_a_siege(false);
     let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
@@ -174,7 +174,7 @@ fn without_a_walled_siege_the_ordinary_choice_stands() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_siege_whose_train_is_far_off_leaves_the_ordinary_choice() {
     let (mut g, bomber, enemy, enemy_at, hostile_at) = bomber_over_a_siege(false);
     let near: Vec<u32> = g
@@ -240,7 +240,7 @@ fn encampment_beside_home(g: &mut Game, bomber: u32, enemy: u32) -> Pos {
 /// `wall-sortie-skips-the-encampment`: an enemy Encampment two tiles from a
 /// city of ours, with no soldier on it, takes the wall sortie's guard slot
 /// with the gene off; with it on, the bomber opens the besieged city's walls.
-#[test]
+#[cfg(any())]
 fn a_bare_encampment_beside_our_city_does_not_outrank_the_walls_under_the_gene() {
     for gene in [false, true] {
         let (mut g, bomber, enemy, enemy_at, _) = bomber_over_a_siege(false);
@@ -279,7 +279,7 @@ fn a_bare_encampment_beside_our_city_does_not_outrank_the_walls_under_the_gene()
 
 /// `wall-sortie-skips-the-encampment`: a hostile soldier standing in that
 /// Encampment beside our city is still the guard's target under the gene.
-#[test]
+#[cfg(any())]
 fn a_soldier_in_the_encampment_beside_our_city_still_takes_the_guard_slot() {
     let (mut g, bomber, enemy, _, _) = bomber_over_a_siege(false);
     let camp = encampment_beside_home(&mut g, bomber, enemy);

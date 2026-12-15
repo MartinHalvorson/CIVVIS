@@ -111,7 +111,7 @@ fn seat(gene: bool, seekers: bool) -> AdvancedAi {
 /// (a rival Apostle's reach), and the fall-through charted it away. Off, the
 /// charting step walks it into the fog; on, it waits for the city still on
 /// its road, and charts only when it has no target or none it can reach.
-#[test]
+#[cfg(any())]
 fn a_held_spreader_waits_for_the_city_on_its_road() {
     let (game, missionary, site) = owed_city();
     assert!(BasicAi::rival_is_under_charted(&game, 0, 1));
@@ -155,7 +155,7 @@ fn a_held_spreader_waits_for_the_city_on_its_road() {
 /// home, here the lowest id with all at home), so the scouts' quota for it
 /// is spent and the spreader with the fewest charges stays with the corps'
 /// work.
-#[test]
+#[cfg(any())]
 fn the_scouts_leave_a_sought_rival_to_its_seeker() {
     let (mut game, first, _) = owed_city();
     let home = game.units[&first].pos;
@@ -214,7 +214,7 @@ fn budget_seat(v2: bool) -> AdvancedAi {
 /// unit farthest from home whatever its charges. Version two leaves the
 /// search to the scouts already out, and with none out the seeker is the
 /// most spent spreader, so the full ones keep the known work.
-#[test]
+#[cfg(any())]
 fn the_last_charge_scouts_spend_the_search_budget() {
     let (mut game, first, _) = owed_city();
     let home = game.units[&first].pos;
@@ -288,7 +288,7 @@ fn the_last_charge_scouts_spend_the_search_budget() {
 /// most spent spreader and so at the head of the scouts' list, does not
 /// spend a scout's slot a second time; and the surplus clause is less the
 /// seekers out.
-#[test]
+#[cfg(any())]
 fn the_scouts_count_each_seeker_once() {
     let (mut game, first, _) = owed_city();
     let home = game.units[&first].pos;

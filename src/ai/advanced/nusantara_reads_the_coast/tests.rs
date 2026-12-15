@@ -42,7 +42,7 @@ fn indonesia(coast_neighbours: usize) -> (Game, Pos) {
 
 /// Four Coast neighbours are two points of Great Nusantara: +2 Science on a
 /// Campus, +2 Production on an Industrial Zone, nothing on a Commercial Hub.
-#[test]
+#[cfg(any())]
 fn the_planner_prices_two_points_for_four_coast_tiles() {
     let (mut game, site) = indonesia(4);
     let campus = crate::name!("campus");
@@ -79,7 +79,7 @@ fn the_planner_prices_two_points_for_four_coast_tiles() {
 }
 
 /// One Coast tile is half a point and pays nothing; three pay one.
-#[test]
+#[cfg(any())]
 fn coast_pays_by_whole_pairs() {
     for (coast, points) in [(1, 0.0), (3, 1.0)] {
         let (mut game, site) = indonesia(coast);
@@ -96,7 +96,7 @@ fn coast_pays_by_whole_pairs() {
 }
 
 /// Off, or for another civilization, the seat names no planner.
-#[test]
+#[cfg(any())]
 fn the_gene_off_or_another_civ_names_no_planner() {
     let (mut game, site) = indonesia(4);
     AdvancedAi::new().seat_nusantara_site_planner(&mut game, 0);

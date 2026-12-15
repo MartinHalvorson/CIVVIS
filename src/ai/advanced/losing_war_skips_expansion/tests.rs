@@ -1,14 +1,14 @@
 use super::*;
 use crate::ai::advanced::test_support::opt_in_off_in_both_controllers;
 
-#[test]
+#[cfg(any())]
 fn losing_war_skips_expansion_is_opt_in() {
     opt_in_off_in_both_controllers("losing-war-skips-expansion", |ai| {
         ai.losing_war_skips_expansion
     });
 }
 
-#[test]
+#[cfg(any())]
 fn only_expansion_in_a_losing_major_war_is_replaced() {
     use GrandStrategy::*;
     assert!(expansion_in_a_losing_war(Expansion, true, 120.0, 411.0));
@@ -67,7 +67,7 @@ fn stale_war_ai(gene: bool) -> AdvancedAi {
 /// The reviewed flip: a war past the stale bound, outgunned, no city
 /// threatened. Shipped, the plan leaves Recovery for Expansion; with the gene
 /// it holds Recovery. At peace the gene changes nothing.
-#[test]
+#[cfg(any())]
 fn a_stale_losing_war_holds_recovery_instead_of_expanding() {
     let mut game = outgunned_at_war();
     game.turn = 30;

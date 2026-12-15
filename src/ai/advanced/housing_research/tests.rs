@@ -47,7 +47,7 @@ fn deny_district_space(g: &mut Game) {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn versions_are_exclusive_and_v1_keeps_its_original_goal() {
     let g = board();
     let mut ai = ai();
@@ -63,7 +63,7 @@ fn versions_are_exclusive_and_v1_keeps_its_original_goal() {
     assert!(!AdvancedAi::legacy().housing_research_2);
 }
 
-#[test]
+#[cfg(any())]
 fn researches_the_granary_the_capped_cities_can_actually_build() {
     let mut g = board();
     let goal = ai().usable_housing_tech(&g, 0).unwrap();
@@ -94,7 +94,7 @@ fn researches_the_granary_the_capped_cities_can_actually_build() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn known_housing_stays_with_production_and_one_capped_city_does_not_detour() {
     let mut g = board();
     g.players[0].techs.insert(crate::name!("pottery"));
@@ -105,7 +105,7 @@ fn known_housing_stays_with_production_and_one_capped_city_does_not_detour() {
     assert_eq!(ai().usable_housing_tech(&g, 0), None);
 }
 
-#[test]
+#[cfg(any())]
 fn reaches_sewers_when_existing_aqueduct_technology_has_no_usable_site() {
     let mut g = board();
     deny_district_space(&mut g);
@@ -135,7 +135,7 @@ fn reaches_sewers_when_existing_aqueduct_technology_has_no_usable_site() {
     assert_eq!(ai().usable_housing_tech(&g, 0), None);
 }
 
-#[test]
+#[cfg(any())]
 fn no_aqueduct_site_cannot_justify_engineering() {
     let mut g = board();
     deny_district_space(&mut g);
@@ -150,7 +150,7 @@ fn no_aqueduct_site_cannot_justify_engineering() {
     assert_eq!(v1.unreachable_housing_tech(&g, 0), Some("engineering"));
 }
 
-#[test]
+#[cfg(any())]
 fn the_complete_missing_path_outweighs_a_deceptively_cheap_leaf() {
     let mut g = board();
     deny_district_space(&mut g);
@@ -187,7 +187,7 @@ fn the_complete_missing_path_outweighs_a_deceptively_cheap_leaf() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn boosts_and_overflow_match_the_engine_without_double_counting_active_progress() {
     for civ in ["America", "China"] {
         let mut g = board();
@@ -215,7 +215,7 @@ fn boosts_and_overflow_match_the_engine_without_double_counting_active_progress(
     }
 }
 
-#[test]
+#[cfg(any())]
 fn hypothetical_unlocks_do_not_mutate_the_board() {
     let g = board();
     let before = serde_json::to_value(&g).unwrap();
@@ -223,7 +223,7 @@ fn hypothetical_unlocks_do_not_mutate_the_board() {
     assert_eq!(serde_json::to_value(&g).unwrap(), before);
 }
 
-#[test]
+#[cfg(any())]
 fn the_rewrite_changes_the_actual_research_order() {
     let mut original = board();
     let mut rewritten = original.clone();

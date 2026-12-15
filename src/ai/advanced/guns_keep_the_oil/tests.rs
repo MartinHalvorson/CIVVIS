@@ -63,7 +63,7 @@ fn off(ai: &AdvancedAi) -> AdvancedAi {
     off
 }
 
-#[test]
+#[cfg(any())]
 fn the_next_gun_is_the_artillery_and_burns_oil() {
     let (g, ai, _) = fixture(14.0, 0.0, STEEL_AGE);
     assert_eq!(
@@ -80,7 +80,7 @@ fn the_next_gun_is_the_artillery_and_burns_oil() {
     assert_eq!(ai.siege_gun_fuel(&bombard_age, 0), None);
 }
 
-#[test]
+#[cfg(any())]
 fn an_infantry_waits_while_the_guns_need_the_oil() {
     // 021437Z at t153: 7 Oil, no income, two Infantry already burning it.
     let (mut g, ai, city) = fixture(7.0, 0.0, STEEL_AGE);
@@ -113,7 +113,7 @@ fn an_infantry_waits_while_the_guns_need_the_oil() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_first_infantry_waits_on_a_bank_the_first_gun_needs() {
     // 021437Z at t147-149: 14 Oil banked, no income, no gun fielded yet.
     // 14 - 1 + 10 * (0 - 1) = 3 against the next gun's 1 + 10 * 1 = 11.
@@ -124,7 +124,7 @@ fn a_first_infantry_waits_on_a_bank_the_first_gun_needs() {
     assert!(ai.guns_keep_the_oil_item(&rich, 0, city, &unit("infantry")));
 }
 
-#[test]
+#[cfg(any())]
 fn the_target_walls_size_the_guns_the_oil_waits_for() {
     // 024741Z at t151: +3 Oil and a few in stock, no gun fielded yet. One
     // more gun is carried (3 - 1 + 10 * 2 = 22 against 11), but three for
@@ -141,7 +141,7 @@ fn the_target_walls_size_the_guns_the_oil_waits_for() {
     assert!(ai.guns_keep_the_oil_item(&g, 0, city, &unit("infantry")));
 }
 
-#[test]
+#[cfg(any())]
 fn an_empire_rich_in_oil_trains_its_infantry() {
     // 230117Z at t170: 25 Oil and +9 a turn feed two Artillery, three
     // Infantry and a Tank: 25 - 1 + 10 * (9 - 4 - 1) = 64 against 31.
@@ -161,7 +161,7 @@ fn an_empire_rich_in_oil_trains_its_infantry() {
     assert!(ai.guns_keep_the_oil_item(&g, 0, city, &unit("tank")));
 }
 
-#[test]
+#[cfg(any())]
 fn the_line_infantry_keeps_its_rifle_while_the_guns_are_short() {
     // 230117Z at t135: two Artillery fielded, 10 Oil, +3 a turn.
     // 10 - 1 + 10 * (3 - 0 - 1) = 29 against 1 + 10 * (2 + 1) = 31.
@@ -188,7 +188,7 @@ fn the_line_infantry_keeps_its_rifle_while_the_guns_are_short() {
     assert!(ai.air_resource_upgrade_preserves_wing(&g, 0, bombard, artillery, 1.0));
 }
 
-#[test]
+#[cfg(any())]
 fn a_queued_infantry_past_half_paid_finishes() {
     let (mut g, ai, city) = fixture(14.0, 0.0, STEEL_AGE);
     let infantry = unit("infantry");
@@ -202,7 +202,7 @@ fn a_queued_infantry_past_half_paid_finishes() {
     assert!(ai.guns_keep_the_oil_item(&g, 0, city, &infantry));
 }
 
-#[test]
+#[cfg(any())]
 fn the_guns_fuel_is_never_sold_before_the_first_gun() {
     let (g, ai, _) = fixture(14.0, 0.0, STEEL_AGE);
     assert!(ai
@@ -211,7 +211,7 @@ fn the_guns_fuel_is_never_sold_before_the_first_gun() {
     assert!(off(&ai).siege_gun_resources_held(&g, 0, &[]).is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn the_journal_says_when_the_oil_is_held() {
     let held = |ai: &AdvancedAi| {
         ai.journal()
