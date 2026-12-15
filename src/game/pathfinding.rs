@@ -468,7 +468,7 @@ impl Game {
         // unit how it moves once instead of at every neighbour it considers.
         const UNREACHED: i32 = i32::MAX;
         const NO_PARENT: u32 = u32::MAX;
-        let _memo = self.query_memo();
+        let _memo = self.movement_query_memo();
         let tile_count = self.map.tiles.len();
         TLS_ASTAR_SCRATCH.with(|cell| {
             let mut tls_guard = cell.try_borrow_mut().ok();
@@ -3273,7 +3273,7 @@ impl Game {
         zones: &[u32],
         enough: impl Fn(&[i32]) -> bool,
     ) -> Option<Arc<Vec<i32>>> {
-        let _memo = self.query_memo();
+        let _memo = self.movement_query_memo();
         let unit = self.units.get(&uid)?;
         let territory_access = self.unit_territory_access(unit);
         let access_key = self.route_access_key(unit, territory_access.as_slice());
