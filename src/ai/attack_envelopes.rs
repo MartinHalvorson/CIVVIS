@@ -115,8 +115,8 @@ impl EnvelopeUnitFlags {
 thread_local! {
     static ENVELOPE_SENSITIVE_SCRATCH: RefCell<SensitiveScratch> =
         const { RefCell::new(SensitiveScratch::new()) };
-    static ENVELOPE_UNIT_FLAGS: RefCell<[Option<EnvelopeUnitFlags>; 2]> =
-        const { RefCell::new([None, None]) };
+    static ENVELOPE_UNIT_FLAGS: RefCell<[Option<EnvelopeUnitFlags>; 4]> =
+        const { RefCell::new([None, None, None, None]) };
 }
 
 #[inline]
@@ -136,15 +136,17 @@ fn with_envelope_unit_flags<R>(
     }
     ENVELOPE_UNIT_FLAGS.with(|cell| {
         let mut slots = cell.borrow_mut();
-        if slots[0].as_ref().is_some_and(|t| t.matches(rules)) {
-            return f(slots[0].as_ref().unwrap());
-        }
-        if slots[1].as_ref().is_some_and(|t| t.matches(rules)) {
-            slots.swap(0, 1);
+        if let Some(idx) = slots
+            .iter()
+            .position(|slot| slot.as_ref().is_some_and(|t| t.matches(rules)))
+        {
+            if idx != 0 {
+                slots[..=idx].rotate_right(1);
+            }
             return f(slots[0].as_ref().unwrap());
         }
         let built = EnvelopeUnitFlags::for_rules(rules);
-        slots[1] = slots[0].take();
+        slots.rotate_right(1);
         slots[0] = Some(built);
         f(slots[0].as_ref().unwrap())
     })
@@ -185,28 +187,37 @@ impl BasicAi {
         // old hit path. Production's key is complete and can double as the
         // raw-reach key on a miss instead of hashing every unit a second time.
         let belligerence = Self::envelope_belligerence_fingerprint(g);
-        let (key, production_reach_key, production_units_fold) = if self
-            .envelope_cache_across_own_moves
-        {
-            (
+        let city_fp = Self::envelope_city_fingerprint(g);
+        let (key, production_reach_key, production_units_fold) =
+            if self.envelope_cache_across_own_moves {
                 (
-                    g.turn,
-                    pid,
-                    Self::attack_envelope_fingerprint_with_belligerence(g, Some(pid), belligerence),
-                ),
-                None,
-                None,
-            )
-        } else {
-            let units_fold = g.units_fold_kept(None, || Self::envelope_units_fold(g, None));
-            let full_fingerprint =
-                Self::attack_envelope_fingerprint_with_units_fold(g, belligerence, units_fold);
-            (
-                (g.turn, pid, full_fingerprint),
-                Some((g.turn, full_fingerprint)),
-                Some(units_fold),
-            )
-        };
+                    (
+                        g.turn,
+                        pid,
+                        Self::attack_envelope_fingerprint_with_belligerence_and_city(
+                            g,
+                            Some(pid),
+                            belligerence,
+                            city_fp,
+                        ),
+                    ),
+                    None,
+                    None,
+                )
+            } else {
+                let units_fold = g.units_fold_kept(None, || Self::envelope_units_fold(g, None));
+                let full_fingerprint = Self::attack_envelope_fingerprint_with_units_fold_and_city(
+                    g,
+                    belligerence,
+                    city_fp,
+                    units_fold,
+                );
+                (
+                    (g.turn, pid, full_fingerprint),
+                    Some((g.turn, full_fingerprint)),
+                    Some(units_fold),
+                )
+            };
         // A poisoned lock only means another worker panicked mid-store; the
         // value inside is a complete entry or `None`, either of which is safe
         // to read.
@@ -271,7 +282,12 @@ impl BasicAi {
                 (
                     (
                         g.turn,
-                        Self::attack_envelope_fingerprint_with_units_fold(g, belligerence, uf),
+                        Self::attack_envelope_fingerprint_with_units_fold_and_city(
+                            g,
+                            belligerence,
+                            city_fp,
+                            uf,
+                        ),
                     ),
                     Some(uf),
                 )
@@ -286,6 +302,7 @@ impl BasicAi {
             pid,
             reach_key,
             belligerence,
+            city_fp,
             full_units_fold,
             prior_envelopes,
         );
@@ -319,25 +336,33 @@ impl BasicAi {
     /// answer intact, including on speculative boards.
     #[cfg(test)]
     pub(super) fn attack_envelope_fingerprint(g: &Game, skip_owner: Option<usize>) -> u64 {
-        Self::attack_envelope_fingerprint_with_belligerence(
+        Self::attack_envelope_fingerprint_with_belligerence_and_city(
             g,
             skip_owner,
             Self::envelope_belligerence_fingerprint(g),
+            Self::envelope_city_fingerprint(g),
         )
     }
 
-    fn attack_envelope_fingerprint_with_belligerence(
+    fn attack_envelope_fingerprint_with_belligerence_and_city(
         g: &Game,
         skip_owner: Option<usize>,
         belligerence: u64,
+        city_fp: u64,
     ) -> u64 {
         let units_fold = g.units_fold_kept(skip_owner, || Self::envelope_units_fold(g, skip_owner));
-        Self::attack_envelope_fingerprint_with_units_fold(g, belligerence, units_fold)
+        Self::attack_envelope_fingerprint_with_units_fold_and_city(
+            g,
+            belligerence,
+            city_fp,
+            units_fold,
+        )
     }
 
-    fn attack_envelope_fingerprint_with_units_fold(
+    fn attack_envelope_fingerprint_with_units_fold_and_city(
         g: &Game,
         belligerence: u64,
+        city_fp: u64,
         units_fold: u64,
     ) -> u64 {
         let mut hash = FINGERPRINT_SEED;
@@ -364,7 +389,7 @@ impl BasicAi {
         // between two asks: kept while no unit is written.
         mix(units_fold);
         mix(g.cities.len() as u64);
-        mix(Self::envelope_city_fingerprint(g));
+        mix(city_fp);
         hash
     }
 
@@ -696,6 +721,7 @@ impl BasicAi {
             g,
             asker,
             Self::envelope_belligerence_fingerprint(g),
+            Self::envelope_city_fingerprint(g),
             None,
         )
         .0
@@ -711,18 +737,14 @@ impl BasicAi {
         g: &Game,
         asker: Option<usize>,
         belligerence: u64,
+        city_fp: u64,
         units_fold: Option<u64>,
     ) -> (EnvelopeChange, bool) {
         let mut previous = self
             .envelope_board
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let stamp = (
-            belligerence,
-            Self::envelope_city_fingerprint(g),
-            g.turn,
-            g.current,
-        );
+        let stamp = (belligerence, city_fp, g.turn, g.current);
         let map_chain = g.map.tiles.write_chain();
         let inert = |unit: &crate::game::Unit| {
             asker == Some(unit.owner)
@@ -991,12 +1013,14 @@ impl BasicAi {
         g.cities.location_stamp()
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn compute_enemy_attack_envelopes(
         &self,
         g: &Game,
         pid: usize,
         reach_key: (u32, u64),
         belligerence: u64,
+        city_fp: u64,
         units_fold: Option<u64>,
         prior_envelopes: Option<std::sync::Arc<AttackEnvelopes>>,
     ) -> std::sync::Arc<AttackEnvelopes> {
@@ -1011,7 +1035,13 @@ impl BasicAi {
                 removed,
             },
             reuse_ok,
-        ) = self.envelope_board_change_with_belligerence(g, Some(pid), belligerence, units_fold);
+        ) = self.envelope_board_change_with_belligerence(
+            g,
+            Some(pid),
+            belligerence,
+            city_fp,
+            units_fold,
+        );
         if let Some(touched) = delta.as_mut() {
             if touched.len() == 2 && touched[0] == touched[1] {
                 touched.pop();
