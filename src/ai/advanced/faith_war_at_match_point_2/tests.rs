@@ -277,3 +277,14 @@ fn three_spreaders_can_take_two_more_cities_before_the_world_alarm() {
     ai.plan_heretic_hunt(&mut g, 0, &BTreeSet::new());
     assert!(!g.units.contains_key(&apostle) || !g.units.contains_key(&third));
 }
+
+#[test]
+fn an_independent_founder_defends_the_veto_until_it_is_converted() {
+    let (mut g, mut ai, _, _) = local_wave(Some(VictoryTarget::Science));
+    g.players[3].religion = Some("Buddhism".into());
+    Arc::make_mut(&mut g.observed_majority_religion).insert(3, "Buddhism".into());
+    assert!(!ai.faith_war_v2_bars_pact(&g, 0, 1));
+    assert!(!ai.faith_war_before_the_flip_opening(&mut g, 0));
+    Arc::make_mut(&mut g.observed_majority_religion).insert(3, FAITH.into());
+    assert!(ai.faith_war_before_the_flip_opening(&mut g, 0));
+}

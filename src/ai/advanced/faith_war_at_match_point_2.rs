@@ -237,6 +237,19 @@ impl AdvancedAi {
         if converted + threat < needed || (converted + 1 < needed && wave.len() < 3) {
             return None;
         }
+        // An independent founder still holding its own majority is also a
+        // veto. In a contested race, leave the early response to religious
+        // units and Congress. Fighting one founder often just helps another.
+        // The global match-point path above remains unconditional.
+        if g.players.iter().any(|other| {
+            other.id != pid
+                && other.id != rival
+                && g.has_met(pid, other.id)
+                && Self::faith_war_faith(g, other.id)
+                    .is_some_and(|own| own != faith && g.civ_follows_religion(other.id, own))
+        }) {
+            return None;
+        }
         Some((
             MatchPoint {
                 majors,
