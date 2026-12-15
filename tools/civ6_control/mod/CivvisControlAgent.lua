@@ -2154,7 +2154,9 @@ end;
 -- A bare global: the main chunk is at its local ceiling.
 CivvisRivalAi = function(turn)
 	if type(turn) ~= "number" or turn % 5 ~= 0 then return nil; end
-	local data = try(function() return ExposedMembers.RST.Data; end, nil);
+	local data = try(function()
+		return ExposedMembers and ExposedMembers.RST and ExposedMembers.RST.Data or nil;
+	end, nil);
 	if type(data) ~= "table" then return nil; end
 	local out, any = {}, false;
 	for _, id in ipairs(try(function() return PlayerManager.GetAliveMajorIDs(); end, {})) do
