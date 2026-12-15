@@ -584,7 +584,8 @@ line is in the job log.
 
 The Rust gate is several jobs of `tests.yml` that compile side by side, and
 `cargo-test` is still the only name `main` requires for them. `cargo-test`
-runs the library's unit tests; `rust-target-tests` runs the binaries' own
+and `rust-unit-tests-second` run the library's unit tests, half each (below);
+`rust-target-tests` runs the binaries' own
 tests, the integration tests, the doc-tests and the developer tools' tests,
 all from one build with the `developer-tools` feature on; `rust-warnings`
 compiles every target without that feature and holds the crate at zero
@@ -595,9 +596,33 @@ failure to read is the sibling job it names. A red run of the Rust tests
 names every failing test, not the first one (`--no-fail-fast`): read the
 whole list and fix all of it before pushing again, and pass the same flag to
 `cargo test` locally for the same reason. The unit tests run there as they do
-locally, every test in one process (a process to each took half as long
+locally, in one process (a process to each took half as long
 again); one `main` commit in sixteen also runs them a process each, which is
 where each test's time is printed.
+
+The gate builds the unit tests in two shares, and only the gate does. One
+harness with every test in it was the gate's longest build and its largest
+(442 s and 10.6 GB of a runner's 15.6 GB on 2026-12-15, the memory growing
+about 0.2 GB a day), and what a harness's tests do not reach is not
+compiled: with every second test the same runner built it in 352 to 371 s
+and 8.3 GB. So `cargo-test` builds the odd tests and `rust-unit-tests-second`
+the even ones, counted in the order of their files and lines:
+`tools/harness_share.py` switches the other share's tests off for the length
+of the build (`#[test]` becomes `#[cfg(any())]` on the same line), puts the
+sources back, and runs what it built. Every test is in exactly one share;
+`tools/test_harness_share.py` checks that on the tree, and fails on a
+`#[cfg(any())]` line anywhere in `src`, so a share cannot be committed. What
+this asks of a change:
+
+- Write `#[test]` on a line of its own, as every test already is.
+- Do not call a `#[test]` function from another function: the two can land
+  in different shares, and then one share does not compile though the whole
+  crate does. Give the shared part a function of its own.
+- A share is built with its lints capped, because a helper that only the
+  other share's tests call is unused in it. `rust-warnings` still compiles
+  everything and fails on any warning.
+- A test that fails in either job is run locally as before
+  (`cargo test --profile ci --locked --lib NAME`); nothing local changes.
 
 That list is not something to go and find in the log, which for a failed
 `cargo-test` is about a megabyte with colour codes that defeat a plain

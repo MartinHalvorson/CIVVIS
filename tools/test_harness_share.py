@@ -1,0 +1,496 @@
+#!/usr/bin/env python3
+"""The gate builds the library's unit tests in shares, and loses none.
+
+`tools/harness_share.py` rewrites the sources for the length of one build so
+that a job compiles every `n`th test and not the others. What can go wrong
+with that is silent: a test in no share is a test nobody runs, and a tree
+left rewritten is a commit that switches tests off. So this file holds:
+
+* the arithmetic, on small texts and on the tree itself: every test is kept
+  by one share and only one;
+* the tree to the form the arithmetic counts on (a `#[test]` alone on its
+  line) and to holding no line the rewrite writes;
+* a run, with a stand-in for cargo that says what it saw: the build sees the
+  share, the run sees the tree as committed with the times it had, and the
+  sources come back whatever the build did;
+* the count after the run;
+* the workflow: the jobs between them give every share once, of the same
+  command, built with the same settings.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tools"))
+
+import harness_share as share  # noqa: E402
+
+TOOL = ROOT / "tools" / "harness_share.py"
+WORKFLOW = ROOT / ".github" / "workflows" / "tests.yml"
+
+SEVEN = (
+    b"fn helper() {}\n"
+    b"#[test]\n"
+    b"fn one() {}\n"
+    b"mod tests {\n"
+    b"    #[test]\n"
+    b"    fn two() {}\n"
+    b"    #[test]\r\n"
+    b"    fn three() {}\r\n"
+    b"\t#[test]\n"
+    b"\tfn four() {}\n"
+    b"    #[test]\n"
+    b"    #[ignore]\n"
+    b"    fn five() {}\n"
+    b"    #[test]\n"
+    b"    fn six() {}\n"
+    b"    #[test]\n"
+    b"    fn seven() {}\n"
+    b"}\n"
+)
+
+
+def tests_of(data: bytes) -> list[int]:
+    return [at for at, line in enumerate(data.split(b"\n")) if share.is_test(line)]
+
+
+class TheSplit(unittest.TestCase):
+    """One text, cut into shares."""
+
+    def test_every_test_is_kept_by_one_share_and_only_one(self):
+        places = tests_of(SEVEN)
+        self.assertEqual(len(places), 7)
+        for of in (1, 2, 3, 4, 7, 9):
+            keepers = {place: [] for place in places}
+            for which in range(1, of + 1):
+                data, seen, kept = share.split(SEVEN, 0, which, of)
+                self.assertEqual(seen, 7)
+                self.assertEqual(kept, len(tests_of(data)))
+                for place in tests_of(data):
+                    keepers[place].append(which)
+            self.assertEqual([len(who) for who in keepers.values()], [1] * 7, of)
+
+    def test_a_test_that_is_not_kept_is_switched_off_where_it_stood(self):
+        data, _, _ = share.split(SEVEN, 0, 1, 2)
+        before, after = SEVEN.split(b"\n"), data.split(b"\n")
+        self.assertEqual(len(before), len(after))
+        changed = [(old, new) for old, new in zip(before, after) if old != new]
+        self.assertEqual(changed, [
+            (b"    #[test]", b"    #[cfg(any())]"),
+            (b"\t#[test]", b"\t#[cfg(any())]"),
+            (b"    #[test]", b"    #[cfg(any())]"),
+        ])
+
+    def test_a_line_ending_of_the_other_kind_is_kept(self):
+        data, _, _ = share.split(SEVEN, 0, 2, 3)
+        self.assertIn(b"    #[cfg(any())]\r\n    fn three() {}\r\n", data)
+
+    def test_neighbours_go_to_different_shares(self):
+        for of in (2, 3):
+            kept = [tests_of(share.split(SEVEN, 0, which, of)[0]) for which in range(1, of + 1)]
+            order = sorted((place, which) for which, places in enumerate(kept) for place in places)
+            owners = [which for _, which in order]
+            self.assertTrue(all(a != b for a, b in zip(owners, owners[1:])), owners)
+
+    def test_the_count_carries_on_from_the_files_before(self):
+        first = tests_of(share.split(SEVEN, 0, 1, 2)[0])
+        shifted = tests_of(share.split(SEVEN, 1, 1, 2)[0])
+        self.assertEqual(sorted(first + shifted), tests_of(SEVEN))
+        self.assertEqual(share.split(SEVEN, 2, 1, 2)[0], share.split(SEVEN, 0, 1, 2)[0])
+
+    def test_a_line_that_only_mentions_a_test_is_left_alone(self):
+        text = (b"// #[test]\n"
+                b"let text = \"#[test]\";\n"
+                b"#[test] fn inline() {}\n"
+                b"#[tests]\n"
+                b"#[cfg(test)]\n")
+        for which in (1, 2):
+            data, seen, kept = share.split(text, 0, which, 2)
+            self.assertEqual((data, seen, kept), (text, 0, 0))
+
+    def test_one_share_of_one_is_the_file_itself(self):
+        self.assertEqual(share.split(SEVEN, 0, 1, 1), (SEVEN, 7, 7))
+
+    def test_a_share_is_written_as_one_number_over_another(self):
+        self.assertEqual(share.parse_share("2/3"), (2, 3))
+        self.assertEqual(share.parse_share("10/12"), (10, 12))
+        for wrong in ("0/3", "4/3", "3", "1/0", "a/b", "1/3 ", "-1/3", "1/3/5", ""):
+            with self.assertRaises(share.Refused, msg=wrong):
+                share.parse_share(wrong)
+
+
+class TheTree(unittest.TestCase):
+    """The repository's own sources, as the split meets them."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.files = {path: path.read_bytes() for path in share.library_sources(ROOT)}
+
+    def test_the_library_has_tests_and_the_binaries_tests_are_not_counted(self):
+        self.assertGreater(sum(len(tests_of(data)) for data in self.files.values()), 5000)
+        self.assertFalse([path for path in self.files
+                          if path.relative_to(ROOT).parts[:2] == ("src", "bin")])
+        self.assertIn(ROOT / "src" / "lib.rs", self.files)
+
+    def test_every_test_of_the_library_stands_alone_on_its_line(self):
+        # The split counts lines that are `#[test]` and nothing more. A test
+        # written any other way would be in every share: built and run by
+        # every job, and counted by none.
+        strays = []
+        for path, data in self.files.items():
+            if share.TEST not in data:
+                continue
+            for number, line in enumerate(data.split(b"\n"), 1):
+                code = line.split(b"//", 1)[0]
+                if share.TEST in code and not share.is_test(line):
+                    strays.append(f"{path.relative_to(ROOT)}:{number}")
+        self.assertFalse(
+            strays,
+            "put `#[test]` on a line of its own (tools/harness_share.py): " + ", ".join(strays[:10]),
+        )
+
+    def test_no_file_is_committed_the_way_a_share_builds_it(self):
+        # `#[cfg(any())]` is what the split writes over a test that is not
+        # its share's. In a commit it is a test switched off for everybody.
+        held = []
+        for top in ("src", "tests"):
+            for path in sorted((ROOT / top).rglob("*.rs")):
+                data = path.read_bytes()
+                if share.NOT_THIS_SHARE not in data:
+                    continue
+                held += [f"{path.relative_to(ROOT)}:{number}"
+                         for number, line in enumerate(data.split(b"\n"), 1)
+                         if share.NOT_THIS_SHARE in line]
+        self.assertFalse(
+            held,
+            "a run of tools/harness_share.py was ended before it put the sources back, "
+            "or the line is new: `git checkout -- src` undoes the first, and the second "
+            "has to be spelled another way (`#[cfg(false)]`): " + ", ".join(held[:10]),
+        )
+
+    def test_two_three_and_four_shares_each_hold_every_test_once(self):
+        with_tests = [(path, data) for path, data in self.files.items() if share.TEST in data]
+        for of in (2, 3, 4):
+            totals = [0] * of
+            before = 0
+            for path, data in with_tests:
+                places = tests_of(data)
+                keepers = dict.fromkeys(places, 0)
+                for which in range(1, of + 1):
+                    rewritten, seen, kept = share.split(data, before, which, of)
+                    self.assertEqual(seen, len(places), path)
+                    lines = rewritten.split(b"\n")
+                    still = [place for place in places if share.is_test(lines[place])]
+                    self.assertEqual(len(still), kept, path)
+                    self.assertTrue(all(lines[place].strip() == share.NOT_THIS_SHARE
+                                        for place in places if place not in still), path)
+                    for place in still:
+                        keepers[place] += 1
+                    totals[which - 1] += kept
+                self.assertEqual(set(keepers.values()) - {1}, set(), f"{path} in {of}")
+                before += len(places)
+            self.assertEqual(sum(totals), before)
+            self.assertLessEqual(max(totals) - min(totals), 1, totals)
+
+
+STAND_IN = r'''#!/usr/bin/env python3
+"""A stand-in for cargo: says what the sources are as it runs."""
+import os, pathlib, sys, time
+tests = off = 0
+for path in sorted(pathlib.Path("src").rglob("*.rs")):
+    for line in path.read_bytes().split(b"\n"):
+        tests += line.strip() == b"#[test]"
+        off += line.strip() == b"#[cfg(any())]"
+building = "--no-run" in sys.argv
+with open("seen.txt", "a") as seen:
+    seen.write(f"{'build' if building else 'run'} tests={tests} off={off} "
+               f"times={sorted(p.stat().st_mtime_ns for p in pathlib.Path('src').rglob('*.rs'))} "
+               f"args={' '.join(sys.argv[1:])}\n")
+if building:
+    time.sleep(float(os.environ.get("STAND_IN_SLEEP", "0")))
+    sys.exit(int(os.environ.get("STAND_IN_BUILD", "0")))
+print("running the tests")
+report = os.environ.get("STAND_IN_REPORT", "")
+if report != "nothing":
+    ran = int(report) if report else tests
+    print(f"test result: ok. {ran - 1} passed; 0 failed; 1 ignored; 0 measured; "
+          f"0 filtered out; finished in 0.01s", flush=True)
+sys.exit(int(os.environ.get("STAND_IN_RUN", "0")))
+'''
+
+OLD = 1_600_000_000_000_000_000
+
+
+class ARun(unittest.TestCase):
+    """The tool itself, in a small tree of its own, with a stand-in for cargo."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="harness-share-"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        (self.tmp / "tools").mkdir()
+        shutil.copy(TOOL, self.tmp / "tools" / "harness_share.py")
+        (self.tmp / "src" / "ai").mkdir(parents=True)
+        (self.tmp / "src" / "bin").mkdir()
+        self.sources = {
+            "src/lib.rs": b"mod ai;\n#[test]\nfn top() {}\n",
+            "src/ai/mod.rs": SEVEN,
+            "src/ai/plain.rs": b"pub fn nothing_to_test() {}\n",
+            "src/bin/tool.rs": b"#[test]\nfn the_binarys_own() {}\n",
+        }
+        for at, (name, data) in enumerate(sorted(self.sources.items())):
+            path = self.tmp / name
+            path.write_bytes(data)
+            os.utime(path, ns=(OLD + at, OLD + at))
+        self.stand_in = self.tmp / "cargo-stand-in"
+        self.stand_in.write_text(STAND_IN)
+        self.stand_in.chmod(0o755)
+
+    def tool(self, *arguments: str, **env: str) -> subprocess.CompletedProcess:
+        return subprocess.run(
+            [sys.executable, "-B", str(self.tmp / "tools" / "harness_share.py"), *arguments],
+            cwd=self.tmp, capture_output=True, text=True, timeout=60,
+            env={**os.environ, **env},
+        )
+
+    def run_share(self, which: str = "1/2", **env: str) -> subprocess.CompletedProcess:
+        return self.tool(which, "--", str(self.stand_in), "test", "--lib", **env)
+
+    def seen(self) -> list[str]:
+        path = self.tmp / "seen.txt"
+        return path.read_text().splitlines() if path.exists() else []
+
+    def assert_as_it_was(self):
+        for at, (name, data) in enumerate(sorted(self.sources.items())):
+            path = self.tmp / name
+            self.assertEqual(path.read_bytes(), data, name)
+            self.assertEqual(path.stat().st_mtime_ns, OLD + at, name)
+
+    def test_the_build_sees_the_share_and_the_run_sees_the_tree_as_committed(self):
+        done = self.run_share("1/2")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        build, run = self.seen()
+        # Eight library tests and the binary's one, which no share touches.
+        self.assertTrue(build.startswith("build tests=5 off=4 "), build)
+        self.assertTrue(build.endswith("args=test --lib --no-run"), build)
+        self.assertTrue(run.startswith("run tests=9 off=0 "), run)
+        self.assertTrue(run.endswith("args=test --lib"), run)
+
+    def test_the_other_share_builds_the_other_tests(self):
+        self.assertEqual(self.run_share("2/2").returncode, 0)
+        self.assertTrue(self.seen()[0].startswith("build tests=5 off=4 "))
+        said = self.run_share("2/2").stdout
+        self.assertIn("share 2 of 2: 4 of the library's 8 tests are in this build", said)
+        first = self.run_share("1/2").stdout
+        self.assertIn("share 1 of 2: 4 of the library's 8 tests are in this build", first)
+
+    def test_the_files_get_back_their_bytes_and_the_times_they_had(self):
+        self.assertEqual(self.run_share("1/3").returncode, 0)
+        self.assert_as_it_was()
+        build, run = self.seen()
+        times = [OLD + at for at in range(len(self.sources))]
+        # What cargo goes by: at the run, every file is as old as it was.
+        self.assertIn(f"times={times}", run)
+        self.assertNotIn(f"times={times}", build)
+
+    def test_what_the_command_prints_is_passed_on_and_its_status_is_the_tools(self):
+        done = self.run_share("1/2", STAND_IN_REPORT="4", STAND_IN_RUN="101")
+        self.assertEqual(done.returncode, 101)
+        self.assertIn("running the tests\n", done.stdout)
+        self.assertIn("test result: ok. 3 passed; 0 failed; 1 ignored", done.stdout)
+        self.assertIn("share 1 of 2: ran 4 of the 4 tests it kept", done.stdout)
+        self.assertNotIn("::error::", done.stdout)
+        self.assertNotIn("::warning::", done.stdout)
+
+    def test_a_build_that_fails_ends_there_with_its_status_and_the_sources_back(self):
+        done = self.run_share("1/2", STAND_IN_BUILD="101")
+        self.assertEqual(done.returncode, 101)
+        self.assertEqual(len(self.seen()), 1)
+        self.assertIn("::error::share 1 of 2 of the unit tests did not build", done.stdout)
+        self.assert_as_it_was()
+
+    def test_a_command_that_does_not_exist_leaves_the_tree_as_it_was(self):
+        done = self.tool("1/2", "--", str(self.tmp / "no-such-command"), "test")
+        self.assertEqual(done.returncode, 2)
+        self.assertIn("there is no", done.stderr)
+        self.assert_as_it_was()
+
+    def test_a_binary_that_ran_too_few_fails_though_it_passed(self):
+        done = self.run_share("1/2", STAND_IN_REPORT="3")
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("::error::share 1 of 2 kept 4 tests and its binary ran 3", done.stdout)
+
+    def test_the_few_a_feature_hides_are_allowed_for(self):
+        self.assertEqual(share.LEAST_RUN, 0.95)
+        sources = b"".join(b"#[test]\nfn t() {}\n" for _ in range(200))
+        (self.tmp / "src" / "ai" / "many.rs").write_bytes(sources)
+        self.assertEqual(self.run_share("1/1", STAND_IN_REPORT="198").returncode, 0)
+        self.assertEqual(self.run_share("1/1", STAND_IN_REPORT="197").returncode, 1)
+
+    def test_one_that_ran_more_is_a_warning_and_the_verdict_stands(self):
+        done = self.run_share("1/2", STAND_IN_REPORT="8")
+        self.assertEqual(done.returncode, 0)
+        self.assertIn("::warning::share 1 of 2 kept 4 tests and its binary ran 8", done.stdout)
+        failed = self.run_share("1/2", STAND_IN_REPORT="8", STAND_IN_RUN="101")
+        self.assertEqual(failed.returncode, 101)
+
+    def test_a_pass_that_reports_no_tests_fails(self):
+        done = self.run_share("1/2", STAND_IN_REPORT="nothing")
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("reported", done.stdout)
+        self.assertIn("::error::", done.stdout)
+        failed = self.run_share("1/2", STAND_IN_REPORT="nothing", STAND_IN_RUN="7")
+        self.assertEqual(failed.returncode, 7)
+
+    def test_a_tree_that_is_already_a_share_is_refused_untouched(self):
+        path = self.tmp / "src" / "ai" / "mod.rs"
+        left = share.split(SEVEN, 0, 1, 2)[0]
+        path.write_bytes(left)
+        done = self.run_share("2/2")
+        self.assertEqual(done.returncode, 2)
+        self.assertIn("src/ai/mod.rs:5 already holds `#[cfg(any())]`", done.stderr)
+        self.assertEqual(self.seen(), [])
+        self.assertEqual(path.read_bytes(), left)
+        self.assertEqual((self.tmp / "src" / "lib.rs").read_bytes(), self.sources["src/lib.rs"])
+
+    def test_what_is_not_a_share_or_not_a_command_is_refused(self):
+        for arguments in (("3/2", "--", str(self.stand_in)), ("1/2", str(self.stand_in)),
+                          ("1/2", "--"), ("1/2",), ()):
+            done = self.tool(*arguments)
+            self.assertEqual(done.returncode, 2, arguments)
+            self.assertEqual(self.seen(), [], arguments)
+        self.assert_as_it_was()
+
+    def test_ended_in_the_middle_of_its_build_it_puts_the_sources_back_first(self):
+        for number in (signal.SIGTERM, signal.SIGINT):
+            (self.tmp / "seen.txt").unlink(missing_ok=True)
+            process = subprocess.Popen(
+                [sys.executable, "-B", str(self.tmp / "tools" / "harness_share.py"),
+                 "1/2", "--", str(self.stand_in), "test"],
+                cwd=self.tmp, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                env={**os.environ, "STAND_IN_SLEEP": "30"},
+            )
+            try:
+                deadline = time.monotonic() + 20
+                while not self.seen() and time.monotonic() < deadline:
+                    time.sleep(0.05)
+                self.assertTrue(self.seen(), "the build never began")
+                self.assertNotEqual((self.tmp / "src" / "ai" / "mod.rs").read_bytes(), SEVEN)
+                process.send_signal(number)
+                process.communicate(timeout=20)
+            finally:
+                if process.poll() is None:
+                    process.kill()
+                    process.communicate()
+            self.assertEqual(process.returncode, 128 + number)
+            self.assertEqual(len(self.seen()), 1)
+            self.assert_as_it_was()
+
+
+def job_texts() -> dict[str, str]:
+    """Each job of the gate's workflow, by name, as written."""
+    jobs = WORKFLOW.read_text().split("\njobs:\n", 1)[1]
+    names = re.findall(r"^  ([a-z][a-z0-9-]*):\n", jobs, flags=re.M)
+    parts = re.split(r"^  [a-z][a-z0-9-]*:\n", jobs, flags=re.M)[1:]
+    return dict(zip(names, parts))
+
+
+def without_comments(text: str) -> str:
+    return "\n".join(line for line in text.split("\n") if not line.lstrip().startswith("#"))
+
+
+class TheGate(unittest.TestCase):
+    """The workflow gives every share to one job, and the same build to each."""
+
+    COMMAND = "cargo test --profile ci --locked --lib --no-fail-fast"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.jobs = {name: without_comments(text) for name, text in job_texts().items()}
+        cls.shares = {}
+        for name, text in cls.jobs.items():
+            for which, of, command in re.findall(
+                    r"python3 tools/harness_share\.py (\d+)/(\d+) -- (.+)", text):
+                cls.shares.setdefault(name, []).append((int(which), int(of), command))
+
+    def test_the_jobs_between_them_run_every_share_once(self):
+        self.assertTrue(self.shares, "no job builds a share")
+        self.assertTrue(all(len(found) == 1 for found in self.shares.values()), self.shares)
+        of = {found[0][1] for found in self.shares.values()}
+        self.assertEqual(len(of), 1, f"the jobs do not agree on how many shares there are: {self.shares}")
+        (of,) = of
+        self.assertEqual(sorted(found[0][0] for found in self.shares.values()),
+                         list(range(1, of + 1)))
+        self.assertGreaterEqual(of, 2)
+
+    def test_every_share_is_of_the_gates_one_command(self):
+        self.assertEqual({found[0][2] for found in self.shares.values()}, {self.COMMAND})
+
+    def test_the_required_check_runs_the_first_and_the_others_are_named_for_theirs(self):
+        # In words: other tests of the workflow find where a job ends by a
+        # name made of letters and hyphens.
+        ordinal = {2: "second", 3: "third", 4: "fourth"}
+        self.assertEqual(self.shares["cargo-test"][0][0], 1)
+        for name, found in self.shares.items():
+            if name != "cargo-test":
+                self.assertEqual(name, f"rust-unit-tests-{ordinal[found[0][0]]}")
+
+    def test_no_step_runs_the_whole_harness_where_a_pull_request_waits(self):
+        for name, text in self.jobs.items():
+            for line in text.split("\n"):
+                if "cargo test" in line and "--lib" in line and "harness_share.py" not in line:
+                    self.fail(f"{name} builds the library's whole harness: {line.strip()}")
+
+    def test_every_share_is_built_with_the_same_settings(self):
+        wanted = ("      CARGO_INCREMENTAL: 0\n",
+                  '      CARGO_PROFILE_CI_LTO: "off"\n',
+                  "      RUSTFLAGS: --cap-lints allow\n")
+        for name in self.shares:
+            env = self.jobs[name].split("    env:\n", 1)[1].split("    steps:\n", 1)[0]
+            for line in wanted:
+                self.assertIn(line, env, name)
+            self.assertEqual(len(env.strip().split("\n")), len(wanted), f"{name}: {env}")
+
+    def test_the_jobs_that_only_run_a_share_are_the_same_but_for_its_number(self):
+        others = {name: self.jobs[name] for name in self.shares if name != "cargo-test"}
+        self.assertTrue(others)
+        plain = {re.sub(r"\b\d+/(\d+) -- ", r"K/\1 -- ", text.rstrip()) for text in others.values()}
+        self.assertEqual(len(plain), 1, "the share jobs differ in more than their share")
+
+    def test_each_is_a_rust_job_the_required_check_reads(self):
+        gate = self.jobs["cargo-test"]
+        for name in self.shares:
+            if name == "cargo-test":
+                continue
+            self.assertIn(f"--rust-lane {name} ", gate)
+            text = self.jobs[name]
+            self.assertIn("    needs: scope\n", text)
+            self.assertIn("needs.scope.outputs.rust_gate == 'true'", text)
+
+    def test_each_measures_its_build_and_samples_its_tests_one_to_a_process(self):
+        for name in self.shares:
+            text = self.jobs[name]
+            order = [text.index(step) for step in (
+                "tools/ci_peak_memory.py watch ",
+                "python3 tools/harness_share.py ",
+                "tools/ci_peak_memory.py report ",
+                "cargo nextest run --cargo-profile ci --locked --lib --no-fail-fast",
+            )]
+            self.assertEqual(order, sorted(order), name)
+            self.assertIn("uses: taiki-e/install-action@nextest\n"
+                          "        if: github.event_name != 'pull_request' && endsWith(github.sha, '0')",
+                          text, name)
+
+
+if __name__ == "__main__":
+    unittest.main()
