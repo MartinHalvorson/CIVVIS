@@ -1,4 +1,4 @@
-# [CIVVIS.ai](https://www.civvis.ai/home/) (CIV VI Simulator)
+# [CIVVIS.ai](https://www.civvis.ai/) (CIV VI Simulator)
 
 On a quest to fix Civ 6 AI
 
