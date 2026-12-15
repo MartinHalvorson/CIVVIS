@@ -301,13 +301,21 @@ impl Game {
     /// already includes her, and storing it raw counted her twice.
     pub(crate) fn amani_envoy_terms(&self, pid: usize, minor: usize) -> (f64, f64) {
         let none = (0.0, 1.0);
-        if self.players[pid].governor_roster.is_empty() {
+        let roster = &self.players[pid].governor_roster;
+        if roster.is_empty() {
             return none;
         }
-        let Some(city) = self.established_governor_city(pid, crate::name!("amani")) else {
+        let amani = crate::name!("amani");
+        if roster
+            .get_interned(amani)
+            .is_none_or(|s| s.city.is_none() || self.turn < s.disabled_until)
+        {
+            return none;
+        }
+        let Some(city) = self.established_governor_city(pid, amani) else {
             return none;
         };
-        if self.cities.get(&city).map(|city| city.owner) != Some(minor) {
+        if self.cities.owner_of(city) != Some(minor) {
             return none;
         }
         let messenger = self.governor_effect(pid, city, crate::name!("city_state_envoys"));
@@ -368,33 +376,44 @@ impl Game {
     }
 
     pub(super) fn suzerain_of_uncached(&self, minor: usize) -> Option<usize> {
-        let mut best: Option<(i64, usize)> = None;
+        let amani = crate::name!("amani");
+        let mut best_n: i64 = 2;
+        let mut best_pid: Option<usize> = None;
         let mut tied = false;
         for p in self.players.iter() {
             if p.is_minor || !p.alive {
                 continue;
             }
-            let n = if p.envoys.is_empty() && p.governor_roster.is_empty() {
-                0
-            } else {
+            let has_amani = !p.governor_roster.is_empty()
+                && p.governor_roster
+                    .get_interned(amani)
+                    .is_some_and(|s| s.city.is_some() && self.turn >= s.disabled_until);
+            if !has_amani && p.envoys.is_empty() {
+                continue;
+            }
+            let n = if has_amani {
                 self.envoys_at(p.id, minor)
+            } else {
+                p.envoys
+                    .iter()
+                    .find(|&&(m, _)| m == minor)
+                    .map_or(0, |&(_, count)| count)
             };
-            match best {
-                Some((bn, _)) if n == bn => tied = true,
-                Some((bn, _)) if n > bn => {
-                    best = Some((n, p.id));
-                    tied = false;
-                }
-                None => {
-                    best = Some((n, p.id));
-                    tied = false;
-                }
-                _ => {}
+            if n < best_n {
+                continue;
+            }
+            if n > best_n {
+                best_n = n;
+                best_pid = Some(p.id);
+                tied = false;
+            } else if best_pid.is_some() {
+                tied = true;
             }
         }
-        match best {
-            Some((n, pid)) if n >= 3 && !tied => Some(pid),
-            _ => None,
+        if tied {
+            None
+        } else {
+            best_pid
         }
     }
 
@@ -461,17 +480,26 @@ impl Game {
             return false;
         };
         let has_alliances = !player.alliances.is_empty();
-        if !has_alliances
-            && (player.is_minor
-                || !player.alive
-                || (player.envoys.is_empty() && player.governor_roster.is_empty()))
-        {
-            return false;
+        if !has_alliances {
+            if player.is_minor || !player.alive {
+                return false;
+            }
+            let amani_est = !player.governor_roster.is_empty()
+                && player
+                    .governor_roster
+                    .get_interned(crate::name!("amani"))
+                    .is_some_and(|s| s.city.is_some() && self.turn >= s.disabled_until);
+            if !amani_est && !player.envoys.iter().any(|&(_, n)| n >= 3) {
+                return false;
+            }
         }
         let mut economic_partner: Option<Option<usize>> = None;
         let mut suzerain_matched = false;
         for minor in &self.players {
             if !minor.is_minor || !minor.alive || minor.is_barbarian || minor.civ != city_state {
+                continue;
+            }
+            if !has_alliances && self.envoys_at(pid, minor.id) < 3 {
                 continue;
             }
             let suzerain = self.suzerain_of(minor.id);
