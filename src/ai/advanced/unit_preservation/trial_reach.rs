@@ -56,8 +56,22 @@ use crate::name::Name;
 use crate::shared_sort::SharedSort;
 use crate::Pos;
 
+struct CachedRulesMoveFloors {
+    rules: std::sync::Weak<crate::rules::Rules>,
+    min_terrain_cost: f64,
+    rules_max_adj_move: f64,
+    rules_max_naval_wonder: f64,
+}
+
+type RulesMoveFloorsSlot = Option<CachedRulesMoveFloors>;
+type MapRoadMinSlot = Option<(crate::world::TileGridWeak, u64, f64)>;
+
 thread_local! {
     static READS_SCRATCH: std::cell::RefCell<Vec<u64>> = const { std::cell::RefCell::new(Vec::new()) };
+    static RULES_MOVE_FLOORS_CACHE: std::cell::RefCell<[RulesMoveFloorsSlot; 4]> =
+        const { std::cell::RefCell::new([None, None, None, None]) };
+    static MAP_ROAD_MIN_CACHE: std::cell::RefCell<[MapRoadMinSlot; 2]> =
+        const { std::cell::RefCell::new([None, None]) };
 }
 
 fn audit_enabled() -> bool {
@@ -110,46 +124,107 @@ fn road_min_cost(max_road: u8, has_ggb: bool) -> f64 {
     }
 }
 
+fn rules_movement_floors(rules: &Arc<crate::rules::Rules>) -> (f64, f64, f64) {
+    let compute = || {
+        let min_terrain = rules
+            .terrains
+            .values()
+            .map(|s| s.move_cost)
+            .fold(1.0_f64, f64::min);
+        let min_feature = rules
+            .features
+            .values()
+            .map(|s| s.move_cost)
+            .fold(0.0_f64, f64::min);
+        let min_terrain_cost = (min_terrain + min_feature).clamp(0.0, 1.0);
+        let rules_max_adj_move = rules
+            .units
+            .values()
+            .filter_map(|spec| spec.effects.get("adjacent_movement").copied())
+            .fold(0.0_f64, f64::max);
+        let rules_max_naval_wonder: f64 = rules
+            .wonders
+            .values()
+            .filter_map(|spec| spec.effects.get("naval_movement").copied())
+            .filter(|&v| v > 0.0)
+            .sum();
+        (min_terrain_cost, rules_max_adj_move, rules_max_naval_wonder)
+    };
+    if Arc::strong_count(rules) > 1 {
+        let ptr = Arc::as_ptr(rules);
+        return RULES_MOVE_FLOORS_CACHE.with(|cell| {
+            let mut slots = cell.borrow_mut();
+            if let Some(idx) = slots.iter().position(|slot| {
+                slot.as_ref()
+                    .is_some_and(|s| std::ptr::eq(s.rules.as_ptr(), ptr))
+            }) {
+                if idx > 0 {
+                    slots[..=idx].rotate_right(1);
+                }
+                let hit = slots[0].as_ref().unwrap();
+                return (
+                    hit.min_terrain_cost,
+                    hit.rules_max_adj_move,
+                    hit.rules_max_naval_wonder,
+                );
+            }
+            let (min_terrain_cost, rules_max_adj_move, rules_max_naval_wonder) = compute();
+            slots.rotate_right(1);
+            slots[0] = Some(CachedRulesMoveFloors {
+                rules: Arc::downgrade(rules),
+                min_terrain_cost,
+                rules_max_adj_move,
+                rules_max_naval_wonder,
+            });
+            (min_terrain_cost, rules_max_adj_move, rules_max_naval_wonder)
+        });
+    }
+    compute()
+}
+
+fn map_base_road_min(g: &Game) -> f64 {
+    let weak = g.map.tiles.weak_token();
+    let chain = g.map.tiles.write_chain();
+    MAP_ROAD_MIN_CACHE.with(|cell| {
+        let mut slots = cell.borrow_mut();
+        if let Some((w, c, v)) = slots[0].as_ref() {
+            if *w == weak && *c == chain {
+                return *v;
+            }
+        }
+        if let Some((w, c, v)) = slots[1].as_ref() {
+            if *w == weak && *c == chain {
+                let val = *v;
+                slots.swap(0, 1);
+                return val;
+            }
+        }
+        let ggb = TrialReachNames::get().golden_gate_bridge;
+        let mut max_road = 0u8;
+        let mut has_ggb = false;
+        for tile in g.map.tiles.values().as_slice() {
+            if tile.road > max_road {
+                max_road = tile.road;
+            }
+            if tile.wonder == Some(ggb) {
+                has_ggb = true;
+            }
+            if max_road >= 5 {
+                break;
+            }
+        }
+        let val = road_min_cost(max_road, has_ggb);
+        slots[1] = slots[0].take();
+        slots[0] = Some((weak, chain, val));
+        val
+    })
+}
+
 fn board_movement_floors(g: &Game) -> (f64, f64, f64, f64, bool) {
     let exotic_topology = g.map.sphere().is_some() || g.map.turns_over();
-    let min_terrain = g
-        .rules
-        .terrains
-        .values()
-        .map(|s| s.move_cost)
-        .fold(1.0_f64, f64::min);
-    let min_feature = g
-        .rules
-        .features
-        .values()
-        .map(|s| s.move_cost)
-        .fold(0.0_f64, f64::min);
-    let min_terrain_cost = (min_terrain + min_feature).clamp(0.0, 1.0);
-    let ggb = TrialReachNames::get().golden_gate_bridge;
-    let mut max_road = 0u8;
-    let mut has_ggb = false;
-    for tile in g.map.tiles.values().as_slice() {
-        if tile.road > max_road {
-            max_road = tile.road;
-        }
-        if tile.wonder == Some(ggb) {
-            has_ggb = true;
-        }
-    }
-    let base_road_min = road_min_cost(max_road, has_ggb);
-    let rules_max_adj_move = g
-        .rules
-        .units
-        .values()
-        .filter_map(|spec| spec.effects.get("adjacent_movement").copied())
-        .fold(0.0_f64, f64::max);
-    let rules_max_naval_wonder: f64 = g
-        .rules
-        .wonders
-        .values()
-        .filter_map(|spec| spec.effects.get("naval_movement").copied())
-        .filter(|&v| v > 0.0)
-        .sum();
+    let (min_terrain_cost, rules_max_adj_move, rules_max_naval_wonder) =
+        rules_movement_floors(&g.rules);
+    let base_road_min = map_base_road_min(g);
     (
         min_terrain_cost,
         base_road_min,
@@ -402,6 +477,10 @@ pub(super) struct TrialReach {
     rules_max_adj_move: f64,
     rules_max_naval_wonder: f64,
     exotic_topology: bool,
+    base_support_mask: u64,
+    /// Cached `(range, max_one_turn_steps)` on `base` (valid when `same_chain`,
+    /// `support_owners_mask == base_support_mask`, and the hostile is unchanged).
+    hostile_bounds: FastMap<u32, (i32, Option<i32>)>,
     /// `None` for a hostile that is read fresh on every trial (an air unit,
     /// or one the base board does not hold).
     hostiles: FastMap<u32, Option<Hostile>>,
@@ -419,6 +498,7 @@ impl TrialReach {
             rules_max_naval_wonder,
             exotic_topology,
         ) = board_movement_floors(g);
+        let base_support_mask = g.units.support_owners_mask(&g.rules);
         Self {
             pid,
             base: g.speculative_clone(),
@@ -431,6 +511,8 @@ impl TrialReach {
             rules_max_adj_move,
             rules_max_naval_wonder,
             exotic_topology,
+            base_support_mask,
+            hostile_bounds: FastMap::default(),
             hostiles: FastMap::default(),
             #[cfg(test)]
             kept: 0,
@@ -587,12 +669,20 @@ impl TrialReach {
     pub(super) fn first_reaches(&mut self, trial: &Game) -> Vec<(u32, HostileReach)> {
         let pid = self.pid;
         let change = self.change(trial);
-        let ids: Vec<u32> = trial
-            .units
-            .values()
-            .filter(|unit| hostile_in_field(trial, pid, unit))
-            .map(|unit| unit.id)
-            .collect();
+        let by_owner = trial.units.by_owner_arc();
+        let mut ids: Vec<u32> = Vec::new();
+        for (owner, owner_ids) in by_owner.iter().enumerate() {
+            if owner_ids.is_empty() || !trial.is_at_war(pid, owner) {
+                continue;
+            }
+            for &id in owner_ids {
+                if let Some(unit) = trial.units.get(&id) {
+                    if hostile_in_field(trial, pid, unit) {
+                        ids.push(id);
+                    }
+                }
+            }
+        }
         let mut reaches = Vec::with_capacity(ids.len());
         for id in ids {
             let kept = change.as_ref().and_then(|change| {
@@ -658,6 +748,9 @@ impl TrialReach {
             let change = change_slot.get_or_insert_with(|| self.change(trial));
             self.min_step_for_trial(trial, change.as_ref())
         };
+        let can_reuse_bounds = same_chain
+            && trial.turn == self.stamp.0
+            && trial.units.support_owners_mask(&trial.rules) == self.base_support_mask;
         let mut probe: Option<Game> = None;
         let mut hitting = Vec::new();
         for (id, first_entry) in first_reaches {
@@ -669,16 +762,42 @@ impl TrialReach {
                 hitting.push(id);
                 continue;
             }
-            let range = trial.unit_attack_range(id).max(1);
-            let steps = hostile_max_one_turn_steps(
-                trial,
-                pid,
-                id,
-                min_step,
-                self.rules_max_adj_move,
-                self.rules_max_naval_wonder,
-                self.exotic_topology,
-            );
+            let unchanged = can_reuse_bounds
+                && self
+                    .base
+                    .units
+                    .get(&id)
+                    .is_some_and(|was| std::ptr::eq(was, enemy) || was == enemy);
+            let (range, steps) = if unchanged {
+                if let Some(&cached) = self.hostile_bounds.get(&id) {
+                    cached
+                } else {
+                    let r = trial.unit_attack_range(id).max(1);
+                    let st = hostile_max_one_turn_steps(
+                        trial,
+                        pid,
+                        id,
+                        min_step,
+                        self.rules_max_adj_move,
+                        self.rules_max_naval_wonder,
+                        self.exotic_topology,
+                    );
+                    self.hostile_bounds.insert(id, (r, st));
+                    (r, st)
+                }
+            } else {
+                let r = trial.unit_attack_range(id).max(1);
+                let st = hostile_max_one_turn_steps(
+                    trial,
+                    pid,
+                    id,
+                    min_step,
+                    self.rules_max_adj_move,
+                    self.rules_max_naval_wonder,
+                    self.exotic_topology,
+                );
+                (r, st)
+            };
             if let Some(steps) = steps {
                 if trial.wdist(enemy.pos, tile) > 2 * steps + range {
                     continue;
@@ -1077,15 +1196,23 @@ pub(super) fn second_turn_hitting_hostiles_fresh(
 /// Build the exact ascending first-turn strike reaches on `g` without a
 /// `TrialReach` or `DangerField`.
 pub(super) fn first_reaches_fresh(g: &Game, pid: usize) -> Vec<(u32, HostileReach)> {
-    let mut reaches: Vec<(u32, HostileReach)> = g
-        .units
-        .values()
-        .filter(|unit| hostile_in_field(g, pid, unit))
-        .filter_map(|unit| {
-            let reach = HostileReach::new(Arc::from(strike_reach_of(g, pid, unit.id)));
-            (!reach.is_empty()).then_some((unit.id, reach))
-        })
-        .collect();
+    let by_owner = g.units.by_owner_arc();
+    let mut reaches: Vec<(u32, HostileReach)> = Vec::new();
+    for (owner, owner_ids) in by_owner.iter().enumerate() {
+        if owner_ids.is_empty() || !g.is_at_war(pid, owner) {
+            continue;
+        }
+        for &id in owner_ids {
+            if let Some(unit) = g.units.get(&id) {
+                if hostile_in_field(g, pid, unit) {
+                    let reach = HostileReach::new(Arc::from(strike_reach_of(g, pid, unit.id)));
+                    if !reach.is_empty() {
+                        reaches.push((unit.id, reach));
+                    }
+                }
+            }
+        }
+    }
     if reaches.windows(2).any(|pair| pair[0].0 > pair[1].0) {
         reaches.sort_by_key_shared(|(id, _)| *id);
     }
