@@ -18,7 +18,9 @@ left rewritten is a commit that switches tests off. So this file holds:
   command, built with the same settings;
 * the other way of choosing tests, by the files somebody names on their own
   machine: what a path means, where such a run builds and with what
-  settings, and that a change made to a file while the build ran is kept.
+  settings, and that a change made to a file while the build ran is kept;
+* the third way, by what a branch changed: which files count as changed,
+  and which modules beside them are built too.
 """
 
 from __future__ import annotations
@@ -524,7 +526,8 @@ class TheTestsOfTheFilesYouName(InATreeOfItsOwn):
                           ("--undo", "src/game"), ("--only", "src/game", "--undo")):
             done = self.tool(*arguments)
             self.assertEqual(done.returncode, 2, arguments)
-            self.assertIn("usage: harness_share.py --only PATH", done.stderr, arguments)
+            self.assertTrue(done.stderr.startswith("usage: harness_share.py "), arguments)
+            self.assertIn("harness_share.py --only PATH", done.stderr, arguments)
             self.assertEqual(self.seen(), [], arguments)
         self.assert_as_it_was()
 
@@ -711,6 +714,248 @@ class TheTestsOfTheFilesYouName(InATreeOfItsOwn):
         self.assertEqual(share.switch_on(SEVEN), (SEVEN, 0))
 
 
+MANY = b"#[test]\nfn one_of_many() {}\n"
+
+
+@unittest.skipUnless(shutil.which("git"), "needs git")
+class TheTestsOfWhatChanged(InATreeOfItsOwn):
+    """`--changed`: the tests in the files a branch changed, and the small
+    test modules beside them."""
+
+    SOURCES = {
+        "src/lib.rs": b"mod ai;\n#[test]\nfn top() {}\n",
+        "src/main.rs": b"#[test]\nfn the_programs_own() {}\n",
+        "src/bin/tool.rs": b"#[test]\nfn the_binarys_own() {}\n",
+        "src/tests.rs": b"#[test]\nfn a_whole_game() {}\n",
+        "src/ai/mod.rs": SEVEN,
+        "src/ai/plain.rs": b"pub fn nothing_to_test() {}\n",
+        "src/game.rs": b"mod city;\n#[test]\nfn game() {}\n",
+        "src/game/city.rs": b"#[test]\nfn a() {}\n#[test]\nfn b() {}\n",
+        "src/game/city/tests.rs": b"#[test]\nfn c() {}\n#[test]\nfn d() {}\n#[test]\nfn e() {}\n",
+        "src/game/city/inner/more.rs": b"#[test]\nfn further_in() {}\n",
+        "src/game/city_tests.rs": b"#[test]\nfn by_name() {}\n",
+        "src/game/tests.rs": b"#[test]\nfn f() {}\n#[test]\nfn g() {}\n",
+        "src/game/tests/deep.rs": b"#[test]\nfn h() {}\n",
+        "src/game/rules.rs": b"#[test]\nfn rule() {}\n",
+        "src/game/big.rs": b"pub fn big() {}\n",
+        "src/game/big/many.rs": MANY * 101,
+    }
+    # `src/game/city.rs`, its directory, its tests by name, and its
+    # directory's `tests.rs` and `tests/`.
+    BESIDE_THE_CITY = 2 + (3 + 1) + 1 + 2 + 1
+
+    def setUp(self):
+        super().setUp()
+        (self.tmp / ".gitignore").write_text("src/game/scratch.rs\ntarget/\nseen.txt\n")
+        self.git("init", "-q", "-b", "main")
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "where the branch leaves main")
+        self.git("checkout", "-q", "-b", "work")
+
+    def surroundings(self, **env: str) -> dict:
+        plain = {name: value for name, value in super().surroundings().items()
+                 if not name.startswith("GIT_")}
+        return {**plain, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1", **env}
+
+    def git(self, *arguments: str) -> str:
+        done = subprocess.run(
+            ["git", "-c", "user.name=a test", "-c", "user.email=nobody@example.invalid",
+             "-c", "commit.gpgsign=false", *arguments],
+            cwd=self.tmp, capture_output=True, text=True, env=self.surroundings())
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return done.stdout.strip()
+
+    def edit(self, *names: str):
+        for name in names:
+            with open(self.tmp / name, "ab") as file:
+                file.write(b"// a changed line\n")
+
+    def changed(self, *command: str, **env: str) -> subprocess.CompletedProcess:
+        command = command or (str(self.stand_in), "test", "--lib")
+        return self.tool("--changed", "--", *command, **env)
+
+    def built(self) -> int:
+        """How many of the library's tests the one build of this run held."""
+        (self.tmp / "seen.txt").unlink(missing_ok=True)
+        done = self.changed()
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        build, run = self.seen()
+        # The run is of the tree as it is; the two binaries' tests are in
+        # neither count the tool gives.
+        every = int(re.match(r"run tests=(\d+) off=0 ", run).group(1))
+        tests, off = (int(number) for number in re.match(r"build tests=(\d+) off=(\d+) ", build).groups())
+        self.assertEqual(tests + off, every)
+        self.assertIn(f"changed: {tests - 2} of the library's {every - 2} tests are in this build", done.stdout)
+        return tests - 2
+
+    def assert_nothing_to_build(self, saying: str):
+        (self.tmp / "seen.txt").unlink(missing_ok=True)
+        done = self.changed()
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn(saying, done.stdout)
+        self.assertEqual(self.seen(), [])
+
+    def test_a_branch_that_changed_nothing_has_nothing_to_build(self):
+        self.assert_nothing_to_build("no file of the library differs from where this branch left main")
+        self.assert_as_it_was()
+
+    def test_a_changed_file_brings_the_small_test_modules_beside_it(self):
+        self.edit("src/game/city.rs")
+        self.assertEqual(self.built(), self.BESIDE_THE_CITY)
+        self.assert_as_it_was(but=("src/game/city.rs",))
+        said = self.changed().stdout.splitlines()
+        self.assertEqual(said[0], "changed: 1 of the library's files differ from where this branch "
+                                  f"left main ({self.git('rev-parse', 'main')[:10]}): src/game/city.rs")
+        self.assertEqual(said[1], "changed: and the small test modules beside them: src/game/city "
+                                  "src/game/city_tests.rs src/game/tests.rs src/game/tests")
+
+    def test_changed_is_committed_or_staged_or_neither(self):
+        self.edit("src/game/rules.rs")
+        beside_the_rules = 1 + 2 + 1
+        self.assertEqual(self.built(), beside_the_rules)
+        self.git("add", "src/game/rules.rs")
+        self.assertEqual(self.built(), beside_the_rules)
+        self.git("commit", "-q", "-m", "a rule")
+        self.assertEqual(self.built(), beside_the_rules)
+        self.edit("src/ai/mod.rs")
+        self.assertEqual(self.built(), beside_the_rules + 7)
+
+    def test_a_new_file_counts_and_an_ignored_one_does_not(self):
+        (self.tmp / "src/game/scratch.rs").write_bytes(b"#[test]\nfn scratch() {}\n")
+        self.assert_nothing_to_build("no file of the library differs")
+        (self.tmp / "src/game/new.rs").write_bytes(b"#[test]\nfn new() {}\n")
+        self.assertEqual(self.built(), 1 + 2 + 1)
+
+    def test_a_deleted_file_is_not_a_file_to_build(self):
+        self.git("rm", "-q", "src/game/rules.rs")
+        self.assert_nothing_to_build("no file of the library differs")
+
+    def test_a_module_with_more_tests_than_the_cap_is_not_built_with_its_file(self):
+        self.assertEqual(share.NEARBY_MOST, 100)
+        # Beside `src/game/big.rs` are 101 tests; its directory's own are 3.
+        self.edit("src/game/big.rs")
+        self.assertEqual(self.built(), 2 + 1)
+        self.assertNotIn(" src/game/big ", self.changed().stdout.replace("\n", " ") + " ")
+        big = self.tmp / "src/game/big.rs"
+        self.assertNotIn(big.with_suffix(""), share.beside(self.tmp, [big]))
+        # At one fewer it is built.
+        (self.tmp / "src/game/big/many.rs").write_bytes(MANY * 100)
+        self.assertIn(big.with_suffix(""), share.beside(self.tmp, [big]))
+        # And a module with no test in it is not a module of tests.
+        (self.tmp / "src/game/big/many.rs").write_bytes(b"pub fn none() {}\n")
+        self.assertNotIn(big.with_suffix(""), share.beside(self.tmp, [big]))
+
+    def test_at_the_crates_root_the_whole_games_are_not_beside_anything(self):
+        # `src/game.rs`: itself. `src/game/` holds 112 tests, and `src/tests.rs`
+        # is not the tests of `src/game.rs`.
+        self.edit("src/game.rs")
+        self.assertEqual(self.built(), 1)
+        self.assertNotIn("beside them", self.changed().stdout)
+        self.edit("src/lib.rs")
+        self.assertEqual(self.built(), 2)
+
+    def test_changed_files_with_no_test_in_or_beside_them_have_nothing_to_build(self):
+        self.edit("src/ai/plain.rs")
+        self.assert_nothing_to_build("no test is in those files: there is nothing to build")
+        self.assert_as_it_was(but=("src/ai/plain.rs",))
+
+    def test_what_is_not_the_library_is_not_counted(self):
+        self.edit("src/main.rs", "src/bin/tool.rs", "cargo-stand-in")
+        (self.tmp / "docs.md").write_text("a document\n")
+        (self.tmp / "tools" / "other.rs").write_bytes(b"#[test]\nfn not_the_librarys() {}\n")
+        self.assert_nothing_to_build("no file of the library differs")
+
+    def test_what_main_did_since_the_branch_left_it_is_not_this_branchs_change(self):
+        self.git("checkout", "-q", "main")
+        self.edit("src/ai/mod.rs")
+        self.git("commit", "-q", "-am", "main moves on")
+        self.git("checkout", "-q", "work")
+        self.assert_nothing_to_build("no file of the library differs")
+        self.edit("src/game/city.rs")
+        self.assertEqual(self.built(), self.BESIDE_THE_CITY)
+
+    def test_the_fetched_main_is_asked_before_the_local_one(self):
+        # A local `main` nobody has updated says the branch changed more than
+        # it did. The branch was started from the fetched one.
+        self.edit("src/game/rules.rs")
+        self.git("commit", "-q", "-am", "already on the fetched main")
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        self.assert_nothing_to_build("no file of the library differs")
+        self.edit("src/game/city.rs")
+        self.assertEqual(self.built(), self.BESIDE_THE_CITY)
+        self.assertIn(self.git("rev-parse", "origin/main")[:10], self.changed().stdout)
+
+    def test_without_a_main_to_compare_with_it_refuses(self):
+        self.edit("src/game/city.rs")
+        self.git("branch", "-m", "main", "trunk")
+        done = self.changed()
+        self.assertEqual(done.returncode, 2)
+        self.assertIn("--changed needs a git checkout with origin/main or main in it", done.stderr)
+        shutil.rmtree(self.tmp / ".git")
+        self.assertEqual(self.changed().returncode, 2)
+        self.assertEqual(self.seen(), [])
+
+    def test_changed_takes_no_path_and_an_empty_command_is_not_a_request(self):
+        self.edit("src/game/city.rs")
+        for arguments in (("--changed", "src/game"), ("--changed", "--"), ("--changed", "--undo"),
+                          ("--only", "--changed"), ("--changed", "--only", "src/game")):
+            done = self.tool(*arguments)
+            self.assertEqual(done.returncode, 2, arguments)
+            self.assertTrue(done.stderr.startswith("usage: harness_share.py --changed"), arguments)
+            self.assertEqual(self.seen(), [], arguments)
+
+    def test_it_is_built_and_run_as_the_files_you_name_are(self):
+        self.edit("src/game/city.rs")
+        directory = self.tmp / "on-the-path"
+        directory.mkdir()
+        shutil.copy(self.stand_in, directory / "cargo")
+        done = self.tool("--changed", PATH=f"{directory}{os.pathsep}{os.environ['PATH']}")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        build, run = self.seen()
+        self.assertTrue(build.endswith(" args=test --profile ci --locked --lib --no-fail-fast --no-run"), build)
+        given = eval(re.search(r" given=(\{.*?\}) args=", build).group(1))  # the stand-in's own dict
+        self.assertEqual(given, {"CARGO_TARGET_DIR": str(self.tmp / "target" / "harness-share"),
+                                 "RUSTFLAGS": "--cap-lints allow", "CARGO_PROFILE_CI_LTO": "off"})
+        self.assertIn("building into target/harness-share", done.stdout)
+        # A filter of one's own runs fewer than were built, and that is no failure.
+        (self.tmp / "seen.txt").unlink()
+        filtered = self.changed(str(self.stand_in), "test", "--lib", "--", "city", STAND_IN_REPORT="2")
+        self.assertEqual(filtered.returncode, 0, filtered.stdout)
+        self.assertIn(f"changed: ran 2 of the {self.BESIDE_THE_CITY} tests it kept", filtered.stdout)
+        self.assertTrue(self.seen()[0].endswith(" args=test --lib --no-run -- city"))
+        self.assertEqual(self.changed(STAND_IN_RUN="101").returncode, 101)
+        self.assertEqual(self.changed(STAND_IN_BUILD="101").returncode, 101)
+
+    def test_a_file_changed_while_the_build_ran_keeps_the_change(self):
+        self.edit("src/game/city.rs")
+        done = self.changed(STAND_IN_EDIT="src/ai/mod.rs")
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("1 files changed while the build ran (src/ai/mod.rs)", done.stdout)
+        self.assertEqual((self.tmp / "src/ai/mod.rs").read_bytes(),
+                         SEVEN + b"// a line somebody added while the build ran\n")
+        self.assertEqual(len(self.seen()), 1)
+
+
+class WhatIsBesideAFileOfTheRealTree(unittest.TestCase):
+    def test_the_cap_is_what_keeps_one_file_from_meaning_every_test_of_the_ai(self):
+        advanced = ROOT / "src" / "ai" / "advanced.rs"
+        self.assertTrue(advanced.is_file())
+        self.assertGreater(share.tests_in(advanced.with_suffix("")), 50 * share.NEARBY_MOST)
+        near = share.beside(ROOT, [advanced])
+        self.assertNotIn(advanced.with_suffix(""), near)
+        self.assertLessEqual(sum(share.tests_in(path) for path in near), 4 * share.NEARBY_MOST)
+
+    def test_the_whole_games_are_at_the_crates_root(self):
+        self.assertGreater(share.tests_in(ROOT / "src" / "tests.rs"), 0)
+        self.assertEqual(share.beside(ROOT, [ROOT / "src" / "lib.rs"]), [])
+
+    def test_counting_a_file_and_a_directory(self):
+        rules = ROOT / "src" / "rules"
+        self.assertEqual(share.tests_in(rules), sum(share.tests_in(path) for path in rules.rglob("*.rs")))
+        self.assertGreater(share.tests_in(rules / "tests.rs"), 0)
+        self.assertEqual(share.tests_in(ROOT / "src" / "no_such_file.rs"), 0)
+
+
 class WhereItIsSaid(unittest.TestCase):
     """The gate uses shares and never a choice by path, and the guide tells
     people the command."""
@@ -721,18 +966,21 @@ class WhereItIsSaid(unittest.TestCase):
         for path in sorted((ROOT / ".github").rglob("*.yml")):
             if path.name.startswith("exp-"):
                 continue
-            self.assertNotIn("harness_share.py --only", without_comments(path.read_text()), path.name)
-            self.assertNotIn("harness_share.py --undo", without_comments(path.read_text()), path.name)
+            for form in ("--only", "--undo", "--changed"):
+                self.assertNotIn(f"harness_share.py {form}", without_comments(path.read_text()), path.name)
 
     def test_the_guide_and_the_agents_file_give_the_command(self):
         guide = (ROOT / "docs" / "VERSION_CONTROL.md").read_text()
         self.assertIn("python3 tools/harness_share.py --only ", guide)
         self.assertIn("python3 tools/harness_share.py --undo", guide)
+        self.assertIn("python3 tools/harness_share.py --changed", guide)
         self.assertIn("tools/harness_share.py --only", (ROOT / "AGENTS.md").read_text())
+        self.assertIn("python3 tools/harness_share.py --changed", (ROOT / "AGENTS.md").read_text())
 
     def test_what_the_tool_says_of_itself_is_how_it_is_called(self):
         text = TOOL.read_text()
-        for line in ("    python3 tools/harness_share.py --only src/game/city/tests.rs\n",
+        for line in ("    python3 tools/harness_share.py --changed\n",
+                     "    python3 tools/harness_share.py --only src/game/city/tests.rs\n",
                      "    python3 tools/harness_share.py --undo\n",
                      "    python3 tools/harness_share.py 2/3 -- cargo test --profile ci --locked --lib --no-fail-fast\n"):
             self.assertIn(line, text)
