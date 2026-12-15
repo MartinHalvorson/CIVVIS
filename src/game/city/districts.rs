@@ -43,6 +43,11 @@ pub(crate) struct CachedDistrictAdj {
     resource_class: Vec<u8>,
     terrain_water: Vec<bool>,
     policy_adj_pct: Vec<[f64; 6]>,
+    /// Indexed by `rules.beliefs.pantheon` position (`player_fast.pantheon_idx`):
+    /// amounts matching `PANTHEON_HOLY_SITE_ADJACENCY` order.
+    pantheon_holy_site_adj: Vec<Option<[f64; 3]>>,
+    /// Indexed by building `Name::id()`: `holy_site_woods_adj` effect amount.
+    building_holy_site_woods_adj: Vec<f64>,
 }
 
 impl CachedDistrictAdj {
@@ -197,6 +202,36 @@ impl CachedDistrictAdj {
                 policy_adj_pct[id] = row;
             }
         }
+        let mut pantheon_holy_site_adj: Vec<Option<[f64; 3]>> =
+            Vec::with_capacity(rules.beliefs.pantheon.len());
+        let hs_entries = pantheon_holy_site_entries();
+        for (_, spec) in &rules.beliefs.pantheon {
+            if spec.effects.is_empty() {
+                pantheon_holy_site_adj.push(None);
+                continue;
+            }
+            let row = [
+                spec.effects.get_name(hs_entries[0].1).unwrap_or(0.0),
+                spec.effects.get_name(hs_entries[1].1).unwrap_or(0.0),
+                spec.effects.get_name(hs_entries[2].1).unwrap_or(0.0),
+            ];
+            pantheon_holy_site_adj.push(row.iter().any(|&v| v != 0.0).then_some(row));
+        }
+        let mut building_holy_site_woods_adj: Vec<f64> = Vec::new();
+        for (&bname, spec) in &rules.buildings {
+            if spec.effects.is_empty() {
+                continue;
+            }
+            if let Some(val) = spec.effects.get_name(adj_names.holy_site_woods_adj) {
+                if val != 0.0 {
+                    let id = bname.id() as usize;
+                    if id >= building_holy_site_woods_adj.len() {
+                        building_holy_site_woods_adj.resize(id + 1, 0.0);
+                    }
+                    building_holy_site_woods_adj[id] = val;
+                }
+            }
+        }
         Self {
             district_family,
             district_info,
@@ -207,6 +242,8 @@ impl CachedDistrictAdj {
             resource_class,
             terrain_water,
             policy_adj_pct,
+            pantheon_holy_site_adj,
+            building_holy_site_woods_adj,
         }
     }
 
@@ -704,6 +741,33 @@ impl Game {
 
     pub fn district_yields(&self, dname: impl AsName, dpos: Pos) -> Yields {
         let dname = dname.as_name();
+        if self.query_memo.keeps_rival_yields.get() {
+            if let Some(index) = self.map.tiles.index_of(dpos) {
+                let tile = &self.map.tiles.values().as_slice()[index];
+                if !tile.pillaged && tile.district == Some(dname) {
+                    if let Some(cid) = tile.owner_city {
+                        if let Some(city) = self.cities.get(&cid) {
+                            let encampment_disabled = city.encampment_pillaged
+                                && self.district_is_family(dname, crate::name!("encampment"));
+                            if !encampment_disabled {
+                                if let Some(kept) =
+                                    self.kept_district_yields(city.owner, cid, dname, dpos)
+                                {
+                                    return kept;
+                                }
+                                let ys = crate::game::remembered(
+                                    &self.query_memo.district_yields,
+                                    (dname, dpos),
+                                    || self.district_yields_uncached(dname, dpos),
+                                );
+                                self.keep_district_yields(city.owner, cid, dname, dpos, ys);
+                                return ys;
+                            }
+                        }
+                    }
+                }
+            }
+        }
         crate::game::remembered(&self.query_memo.district_yields, (dname, dpos), || {
             self.district_yields_uncached(dname, dpos)
         })
@@ -742,7 +806,7 @@ impl Game {
         }
     }
 
-    fn district_yields_uncached(&self, dname: Name, dpos: Pos) -> Yields {
+    pub(super) fn district_yields_uncached(&self, dname: Name, dpos: Pos) -> Yields {
         with_district_adj_cache(&self.rules, |cache| {
             let cached_info = cache.and_then(|c| c.info(dname));
             let mut spec_opt: Option<&crate::rules::DistrictSpec> = None;
@@ -950,7 +1014,7 @@ impl Game {
                     ys.gold += foreign_gold;
                 }
                 if coast_or_lake
-                    && (!self.players[owner].is_minor || !self.players[owner].alliances.is_empty())
+                    && self.player_can_have_cs_bonus(owner)
                     && self.grants_city_state_unique_bonus(owner, "Nan Madol")
                 {
                     ys.culture += 2.0;
@@ -1712,7 +1776,45 @@ impl Game {
                 // the plot rather than as a terrain of its own. No id in this
                 // family appears in `Expansion2_RemoveData.xml`.
                 if self.players[pid].pantheon.is_some() {
-                    if let Some(pantheon) = self.player_pantheon_spec(pid) {
+                    let fast_amounts = cache.and_then(|c| {
+                        self.player_civ_and_pantheon_idx(pid)
+                            .and_then(|(_, p_idx)| p_idx)
+                            .and_then(|idx| c.pantheon_holy_site_adj.get(idx).copied())
+                    });
+                    if let Some(opt_row) = fast_amounts {
+                        if let Some(row) = opt_row {
+                            for (&(plot, _, plot_name), &amount) in
+                                pantheon_holy_site_entries().iter().zip(row.iter())
+                            {
+                                if amount == 0.0 {
+                                    continue;
+                                }
+                                let tiles = neighbors
+                                    .iter()
+                                    .flatten()
+                                    .filter(|t| {
+                                        t.terrain == plot_name || t.feature == Some(plot_name)
+                                    })
+                                    .count();
+                                let paid = Yields {
+                                    faith: tiles as f64 * amount,
+                                    ..Yields::default()
+                                };
+                                adj.add(paid);
+                                if let Some(detail) = detail.as_deref_mut() {
+                                    if tiles > 0 {
+                                        detail.push(AdjacencySource {
+                                            source: format!("pantheon_{plot}"),
+                                            count: tiles,
+                                            percent: 0.0,
+                                            yields: paid,
+                                            raw: paid,
+                                        });
+                                    }
+                                }
+                            }
+                        }
+                    } else if let Some(pantheon) = self.player_pantheon_spec(pid) {
                         if !pantheon.effects.is_empty() {
                             for &(plot, effect_name, plot_name) in pantheon_holy_site_entries() {
                                 let amount = pantheon.effects.get_name(effect_name).unwrap_or(0.0);
@@ -1747,7 +1849,29 @@ impl Game {
                     }
                 }
                 if summary.forests > 0 && !city.buildings.is_empty() {
-                    let per_wood = self.city_building_effect(city, names.holy_site_woods_adj);
+                    let per_wood = if let Some(c) = cache {
+                        if c.building_holy_site_woods_adj.is_empty() {
+                            0.0
+                        } else {
+                            let mut sum = 0.0;
+                            for b in &city.buildings {
+                                let v = c
+                                    .building_holy_site_woods_adj
+                                    .get(b.id() as usize)
+                                    .copied()
+                                    .unwrap_or(0.0);
+                                if v != 0.0
+                                    && !city.pillaged_buildings.contains(b)
+                                    && self.building_district_is_active(city, b)
+                                {
+                                    sum += v;
+                                }
+                            }
+                            sum
+                        }
+                    } else {
+                        self.city_building_effect(city, names.holy_site_woods_adj)
+                    };
                     if per_wood != 0.0 {
                         let paid = Yields {
                             faith: summary.forests as f64 * per_wood,
@@ -1827,6 +1951,10 @@ impl Game {
                 };
                 if (family == names.commercial_hub || family == names.harbor)
                     && !player.governor_roster.is_empty()
+                    && player
+                        .governor_roster
+                        .values()
+                        .any(|s| s.city == Some(city.id))
                 {
                     percent += self.governor_effect(pid, city.id, names.commercial_harbor_adj_pct);
                 }
