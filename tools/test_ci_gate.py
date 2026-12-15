@@ -790,14 +790,41 @@ class TheWorkflowKeepsTheBargain(unittest.TestCase):
             with self.subTest(job=name):
                 self.assertNotRegex(body, r"(?m)^    name:")
 
+    #: The one compiler flag a job of the gate may set, and only a job that
+    #: builds a share of the unit tests (`tools/harness_share.py`): a helper
+    #: that only the other share's tests call is unused in that build.
+    SHARE_FLAGS = "      RUSTFLAGS: --cap-lints allow\n"
+
+    def builds_a_share(self, job: str) -> bool:
+        return "python3 tools/harness_share.py " in re.sub(r"(?m)^\s*#.*$", "", job)
+
     def test_the_rust_jobs_compile_as_cargo_test_does(self):
         jobs = workflow_jobs()
         environment = re.search(r"(?m)^    env:\n((?:      .*\n)+)", jobs["cargo-test"])
         self.assertIsNotNone(environment)
+        self.assertIn(self.SHARE_FLAGS, environment.group(0))
+        shared = environment.group(0).replace(self.SHARE_FLAGS, "")
+        self.assertRegex(shared, r"\A    env:\n(?:      [A-Z_]+: .+\n)+\Z")
         for name in gate_arguments("--rust-lane"):
             with self.subTest(job=name):
-                self.assertIn(environment.group(0), jobs[name])
+                own = re.search(r"(?m)^    env:\n((?:      .*\n)+)", jobs[name])
+                self.assertIsNotNone(own)
+                self.assertEqual(own.group(0).replace(self.SHARE_FLAGS, ""), shared)
                 self.assertIn("uses: ./.github/actions/rust-gate-toolchain", jobs[name])
+
+    def test_only_a_share_of_the_unit_tests_is_built_with_its_warnings_capped(self):
+        """`rust-warnings` is the job that holds the crate to no warning, and
+        it reads every test: it must never be the one that cannot see them."""
+        jobs = workflow_jobs()
+        sharing = [name for name in ("cargo-test", *gate_arguments("--rust-lane"))
+                   if self.builds_a_share(jobs[name])]
+        self.assertGreaterEqual(len(sharing), 2, sharing)
+        self.assertNotIn("rust-warnings", sharing)
+        for name, body in jobs.items():
+            with self.subTest(job=name):
+                code = re.sub(r"(?m)^\s*#.*$", "", body)
+                self.assertEqual(code.count("cap-lints"), 1 if name in sharing else 0)
+                self.assertEqual(self.SHARE_FLAGS in code, name in sharing)
 
     def test_the_compiling_jobs_ask_for_no_linker_and_install_none(self):
         """The compiler links with its own LLD on the runners' target, ahead
@@ -810,7 +837,10 @@ class TheWorkflowKeepsTheBargain(unittest.TestCase):
         compiling = ("cargo-test", *gate_arguments("--rust-lane"))
         for name in compiling:
             with self.subTest(job=name):
-                self.assertNotIn("RUSTFLAGS", jobs[name])
+                # The one flag there is caps lints in a share of the unit
+                # tests and names no linker.
+                flags = re.findall(r"(?m)^.*RUSTFLAGS.*\n", re.sub(r"(?m)^\s*#.*\n", "", jobs[name]))
+                self.assertEqual(flags, [self.SHARE_FLAGS] if self.builds_a_share(jobs[name]) else [])
                 self.assertNotIn("fuse-ld", jobs[name])
                 self.assertNotIn("install-apt-packages", jobs[name])
                 self.assertNotRegex(jobs[name], r"\bapt(?:-get)?\b")
@@ -846,15 +876,17 @@ class TheWorkflowKeepsTheBargain(unittest.TestCase):
         count). Every command of the gate that runs Rust tests runs them all.
         """
         workflow = WORKFLOW.read_text(encoding="utf-8")
-        commands = re.findall(r"(?m)^\s+run: (cargo (?:nextest run|test)\b.*)$", workflow)
-        # The unit tests, the same again a process each on `main`, the other
-        # targets, the doc-tests and the tools.
-        self.assertEqual(len(commands), 5, commands)
+        commands = re.findall(
+            r"(?m)^\s+run: (?:python3 tools/harness_share\.py \d+/\d+ -- )?(cargo (?:nextest run|test)\b.*)$",
+            workflow)
+        # The unit tests in their two shares, each share again a process to
+        # a test on `main`, the other targets, the doc-tests and the tools.
+        self.assertEqual(len(commands), 7, commands)
         for command in commands:
             with self.subTest(command=command):
                 self.assertIn(" --no-fail-fast", command)
         # And none is hidden in a script block where the pattern cannot see it.
-        self.assertEqual(len(re.findall(r"\bcargo (?:nextest run|test) ", re.sub(r"(?m)^\s*#.*$", "", workflow))), 5)
+        self.assertEqual(len(re.findall(r"\bcargo (?:nextest run|test) ", re.sub(r"(?m)^\s*#.*$", "", workflow))), 7)
 
     def steps_of(self, job: str) -> dict:
         """Each named step of a job: its `if` (or None) and its `run`."""
@@ -875,8 +907,16 @@ class TheWorkflowKeepsTheBargain(unittest.TestCase):
         the step every pull request with a Rust change waits for."""
         steps = self.steps_of("cargo-test")
         condition, command = steps["Run the library's unit tests"]
-        self.assertEqual(command, "cargo test --profile ci --locked --lib --no-fail-fast")
+        # Its share of them (`tools/harness_share.py`, which builds the
+        # share and then gives the command as it is written here).
+        self.assertRegex(command, r"\Apython3 tools/harness_share\.py 1/[2-9] -- cargo test ")
+        self.assertEqual(self.the_command_a_share_runs(command),
+                         "cargo test --profile ci --locked --lib --no-fail-fast")
         self.assertEqual(condition, "github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true'")
+
+    @staticmethod
+    def the_command_a_share_runs(step: str) -> str:
+        return re.sub(r"\Apython3 tools/harness_share\.py \d+/\d+ -- ", "", step)
 
     # One `main` commit in sixteen: a commit's id is as good as a die, and
     # unlike a die it gives the same answer when the run is run again.
@@ -897,7 +937,7 @@ class TheWorkflowKeepsTheBargain(unittest.TestCase):
         self.assertLess(order.index("Run the library's unit tests"), order.index(again))
         # Whatever it selects, the verdict's command selects: same profile,
         # same target, the two spellings of one build.
-        verdict = steps["Run the library's unit tests"][1]
+        verdict = self.the_command_a_share_runs(steps["Run the library's unit tests"][1])
         self.assertEqual(steps[again][1].replace("nextest run --cargo-profile", "test --profile"), verdict)
         # And nothing else in the job needs nextest, so nothing can run
         # where it was not installed.
@@ -920,8 +960,17 @@ class TheWorkflowKeepsTheBargain(unittest.TestCase):
         self.assertIsNotNone(ending, sampled)
         # The verdict is never sampled: every commit's tests run once.
         self.assertNotIn("endsWith", steps["Run the library's unit tests"][0])
-        uncommented = "\n".join(workflow_jobs().values())
-        self.assertEqual(uncommented.count("endsWith(github.sha"), 2)
+        # The install and the run, in each job that builds a share of the
+        # unit tests: the same sample in all of them, so that a sampled
+        # commit has every test's time and not one share's.
+        jobs = workflow_jobs()
+        sharing = [name for name, body in jobs.items() if self.builds_a_share(body)]
+        self.assertIn("cargo-test", sharing)
+        uncommented = "\n".join(jobs.values())
+        self.assertEqual(uncommented.count("endsWith(github.sha"), 2 * len(sharing))
+        for name in sharing:
+            with self.subTest(job=name):
+                self.assertEqual(jobs[name].count(steps[again][0]), 2)
 
     def test_the_two_test_jobs_take_every_test_target(self):
         """`--lib`, every shipping binary and `--test '*'` are everything
