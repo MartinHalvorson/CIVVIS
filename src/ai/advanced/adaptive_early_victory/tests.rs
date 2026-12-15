@@ -1,0 +1,159 @@
+//! Opening assignment, compatibility with the other planners and lost races.
+
+use super::*;
+use crate::ai::advanced::test_support::opt_in_off_in_both_controllers;
+use crate::game::VictoryConditions;
+use crate::setup::GameSpeed;
+
+fn opening(players: usize) -> Game {
+    let mut g = Game::new_full(players, 60, 40, 396_818, 250, 0, false);
+    g.game_speed = GameSpeed::Online;
+    g.players[0].civ = "Rome".to_string();
+    g.victory_conditions = VictoryConditions::default();
+    g.victory_conditions.diplomatic = true;
+    g.victory_conditions.religious = true;
+    g.victory_conditions.science = true;
+    g
+}
+
+fn adaptive() -> AdvancedAi {
+    let mut ai = AdvancedAi::new();
+    ai.enable_adaptive_early_victory();
+    ai.enable_religion_lane_hands_over();
+    ai
+}
+
+fn choice(g: &Game) -> Option<VictoryTarget> {
+    let mut ai = adaptive();
+    ai.choose_early_victory(g, 0);
+    ai.victory_target()
+}
+
+#[test]
+fn opt_in_only_and_wired_before_planning() {
+    opt_in_off_in_both_controllers("adaptive-early-victory", |ai| ai.adaptive_early_victory);
+    let mut g = opening(6);
+    let mut off = AdvancedAi::new();
+    off.choose_early_victory(&g, 0);
+    assert_eq!(off.victory_target(), None);
+    let mut ai = adaptive();
+    ai.plan_observed_turn(&mut g, 0);
+    assert_eq!(ai.victory_target(), Some(VictoryTarget::Diplomacy));
+}
+
+#[test]
+fn enabled_assignments_portfolio_and_counter_campaigns_take_precedence() {
+    let mut g = opening(6);
+    let mut ai = adaptive();
+    for lane in VictoryTarget::ALL {
+        ai.retarget(lane);
+        ai.choose_early_victory(&g, 0);
+        assert_eq!(ai.victory_target(), Some(lane));
+    }
+    g.victory_conditions.science = false;
+    ai.retarget_against(VictoryTarget::Science, 2);
+    ai.release_disabled_target(&g);
+    ai.choose_early_victory(&g, 0);
+    assert_eq!(ai.victory_target(), Some(VictoryTarget::Science));
+    assert_eq!(ai.forced_target_player(), Some(2));
+
+    let mut portfolio = adaptive();
+    portfolio.enable_victory_portfolio();
+    portfolio.choose_early_victory(&g, 0);
+    assert_eq!(portfolio.victory_target(), None);
+}
+
+#[test]
+fn disabled_assignment_yields_to_a_live_race_and_neither_disabled_race_is_chosen() {
+    let mut g = opening(6);
+    g.victory_conditions.diplomatic = false;
+    let mut ai = adaptive();
+    ai.retarget(VictoryTarget::Diplomacy);
+    ai.plan_observed_turn(&mut g, 0);
+    assert_eq!(ai.victory_target(), Some(VictoryTarget::Religion));
+    g.victory_conditions.religious = false;
+    assert_eq!(choice(&g), None);
+}
+
+#[test]
+fn a_contested_prophet_requires_a_usable_exit() {
+    let mut g = opening(6);
+    g.victory_conditions.diplomatic = false;
+    let mut ai = adaptive();
+    ai.disable_religion_lane_hands_over();
+    ai.choose_early_victory(&g, 0);
+    assert_eq!(ai.victory_target(), None);
+    assert_eq!(choice(&g), Some(VictoryTarget::Religion));
+    g.victory_conditions.science = false;
+    g.victory_conditions.culture = false;
+    g.victory_conditions.domination = false;
+    assert_eq!(choice(&g), None);
+    g.players[0].prophet_pending = true;
+    assert_eq!(choice(&g), Some(VictoryTarget::Religion));
+}
+
+#[test]
+fn a_lost_prophet_race_stays_lost_after_the_handover() {
+    let mut g = opening(6);
+    g.victory_conditions.diplomatic = false;
+    let mut ai = adaptive();
+    ai.choose_early_victory(&g, 0);
+    assert_eq!(ai.victory_target(), Some(VictoryTarget::Religion));
+    for rival in 1..=g.max_religions() {
+        g.players[rival].religion = Some(format!("faith_{rival}"));
+    }
+    assert_eq!(choice(&g), None);
+    ai.hand_over_a_lost_religion_lane(&g, 0);
+    assert_eq!(ai.victory_target(), Some(VictoryTarget::Religion));
+    g.turn += 1;
+    ai.hand_over_a_lost_religion_lane(&g, 0);
+    ai.choose_early_victory(&g, 0);
+    assert_eq!(ai.victory_target(), Some(VictoryTarget::Science));
+}
+
+#[test]
+fn kongo_requires_evidence_it_can_found() {
+    let mut g = opening(4);
+    g.victory_conditions.diplomatic = false;
+    g.players[0].civ = "Kongo".to_string();
+    assert_eq!(choice(&g), None);
+    g.players[0].religion = Some("founded".to_string());
+    assert_eq!(choice(&g), Some(VictoryTarget::Religion));
+}
+
+#[test]
+fn the_opening_window_and_minimum_clock_scale_with_speed() {
+    for (speed, last, minimum) in [
+        (GameSpeed::Online, 25, 200),
+        (GameSpeed::Quick, 33, 264),
+        (GameSpeed::Standard, 50, 400),
+        (GameSpeed::Epic, 75, 600),
+        (GameSpeed::Marathon, 150, 1200),
+    ] {
+        let mut g = opening(4);
+        g.game_speed = speed;
+        g.turn = last;
+        g.max_turns = minimum;
+        assert_eq!(choice(&g), Some(VictoryTarget::Diplomacy));
+        g.max_turns -= 1;
+        assert_eq!(choice(&g), None);
+        g.max_turns += 1;
+        g.turn += 1;
+        assert_eq!(choice(&g), None);
+    }
+}
+
+#[test]
+fn small_tables_teams_and_advanced_starts_keep_their_own_openings() {
+    for players in 2..=3 {
+        assert_eq!(choice(&opening(players)), None);
+    }
+    let mut g = opening(4);
+    g.players[0].team = Some(5);
+    g.players[2].team = Some(5);
+    assert_eq!(choice(&g), None);
+    g.players[2].team = None;
+    assert_eq!(choice(&g), Some(VictoryTarget::Diplomacy));
+    g.world_era = 2;
+    assert_eq!(choice(&g), None);
+}

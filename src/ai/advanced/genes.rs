@@ -5497,6 +5497,9 @@ pub const GENES: &[Gene] = &[
     // Holy Site discipline for adaptive seats. See
     // `advanced/adaptive_and_diplomat_monuments.rs`.
     Gene { tag: "adaptive-and-diplomat-monuments", field: "adaptive_and_diplomat_monuments", kind: Kind::OptIn, enable: AdvancedAi::enable_adaptive_and_diplomat_monuments, disable: AdvancedAi::disable_adaptive_and_diplomat_monuments },
+    // Commit an unassigned opening to Diplomacy or a viable Prophet race.
+    // See `advanced/adaptive_early_victory.rs`.
+    Gene { tag: "adaptive-early-victory", field: "adaptive_early_victory", kind: Kind::OptIn, enable: AdvancedAi::enable_adaptive_early_victory, disable: AdvancedAi::disable_adaptive_early_victory },
     // `army-edge-raids-the-neighbour` (operator 2026-12-08: "our civvis
     // strategies should be more aggressive ... actively scout out and disrupt
     // our neighbors to slow their progress"). In the 90 six-player T11/T12
