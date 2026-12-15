@@ -184,6 +184,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 
 | Gene | Default | Description | Best version \| Total versions |
 |---|---|---|---:|
+| `adaptive-and-diplomat-monuments` | off (unmeasured) | Opt-in gene `adaptive-and-diplomat-monuments`; see `advanced/adaptive_and_diplomat_monuments.rs`. | 1 \| 1 |
 | `faith-war-at-match-point-2` | off (unmeasured) | Opt-in gene `faith-war-at-match-point-2`; see `advanced/faith_war_at_match_point_2.rs`. | 1 \| 2 |
 | `religious-veto-defence-2` | off (unmeasured) | Opt-in gene `religious-veto-defence-2`: active home Inquisitor interception, universal source guard, and cross-lane counterweight defense; see `advanced/religious_veto_defence_2.rs`. | 1 \| 2 |
 | `world-religion-condemns-the-faith-2` | off (unmeasured) | Opt-in gene `world-religion-condemns-the-faith-2`: coordinated option B World Congress targeting and peacetime heretic hunt; see `advanced/world_religion_condemns_2.rs`. | 1 \| 2 |
