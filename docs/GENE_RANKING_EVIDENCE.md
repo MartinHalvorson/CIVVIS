@@ -189,6 +189,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | `diplomat-budgets-the-congress` | off (unmeasured) | Opt-in gene `diplomat-budgets-the-congress`; see `advanced/diplomat_budgets_the_congress.rs`. | 1 \| 1 |
 | `faith-war-at-match-point-2` | off (unmeasured) | Opt-in gene `faith-war-at-match-point-2`; see `advanced/faith_war_at_match_point_2.rs`. | 1 \| 2 |
 | `religious-veto-defence-2` | off (unmeasured) | Opt-in gene `religious-veto-defence-2`: active home Inquisitor interception, universal source guard, and cross-lane counterweight defense; see `advanced/religious_veto_defence_2.rs`. | 1 \| 2 |
+| `royal-society-feeds-the-launch` | off (unmeasured) | Opt-in gene `royal-society-feeds-the-launch`; see `advanced/royal_society_feeds_the_launch.rs`. | 1 \| 1 |
 | `world-religion-condemns-the-faith-2` | off (unmeasured) | Opt-in gene `world-religion-condemns-the-faith-2`: coordinated option B World Congress targeting and peacetime heretic hunt; see `advanced/world_religion_condemns_2.rs`. | 1 \| 2 |
 
 ## Removed from the code

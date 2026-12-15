@@ -10161,6 +10161,12 @@ pub struct AdvancedAi {
     /// `advanced/outgrown_hold_lets_the_first_campus_through.rs`. Opt-in.
     outgrown_hold_lets_the_first_campus_through: bool,
     // ---- append: p-r ------------------------------------------------
+    /// Opt-in gene `royal-society-feeds-the-launch`: claims the Government
+    /// Plaza chain through Royal Society for Science-committed seats, reserves
+    /// Builder `ContributeProject` for Space Race launches and Laser Stations,
+    /// and supplies the Spaceport with Gold-bought and nearby-trained Builders.
+    /// See `advanced/royal_society_feeds_the_launch.rs`. Off by default.
+    royal_society_feeds_the_launch: bool,
     /// `plaza-waits-for-the-backlog-builder`: the Science Plaza's claims leave
     /// a city's queue to the worked backlog's held Builder. See
     /// `advanced/plaza_waits_for_the_backlog_builder.rs`. Off by default.
@@ -13313,6 +13319,10 @@ mod rival_launch_outranks_the_army_upgrade;
 /// `rocketry-before-the-landing`: see
 /// `advanced/rocketry_before_the_landing.rs`.
 mod rocketry_before_the_landing;
+/// `royal-society-feeds-the-launch`: Royal Society and Builder project rushing
+/// for Space Race launches and Laser Stations. See
+/// `advanced/royal_society_feeds_the_launch.rs`.
+mod royal_society_feeds_the_launch;
 /// `russia-settles-the-tundra`: see `advanced/russia_tundra.rs`.
 mod russia_tundra;
 /// `stacked-great-people-step-apart`: see
@@ -30586,6 +30596,10 @@ impl AdvancedAi {
             // or Temple, before the general purchase pass. Exact no-op while
             // the gene is off. See `advanced/culture_faith_sources.rs`.
             self.buy_culture_shrine(g, pid, &plan);
+            // `royal-society-feeds-the-launch`: surplus-Gold launch Builders
+            // near the Spaceport once Royal Society stands. Exact no-op while
+            // the gene is off. See `advanced/royal_society_feeds_the_launch.rs`.
+            self.buy_royal_society_builder(g, pid, &plan);
         }
         if self.victory_planning && !emergency_city_defense && !surprise_defense_purchase {
             self.advanced_gold_spending(g, pid, &plan);

@@ -7122,6 +7122,12 @@ pub const GENES: &[Gene] = &[
     // see `advanced/outgrown_hold_lets_the_first_campus_through.rs`.
     Gene { tag: "outgrown-hold-lets-the-first-campus-through", field: "outgrown_hold_lets_the_first_campus_through", kind: Kind::OptIn, enable: AdvancedAi::enable_outgrown_hold_lets_the_first_campus_through, disable: AdvancedAi::disable_outgrown_hold_lets_the_first_campus_through },
     // ---- append: p-r ------------------------------------------------
+    // `royal-society-feeds-the-launch`: claims the Government Plaza chain
+    // through Royal Society for Science-committed seats, reserves Builder
+    // `ContributeProject` for Space Race launches and Laser Stations, and
+    // supplies the Spaceport with Builders. See
+    // `advanced/royal_society_feeds_the_launch.rs`.
+    Gene { tag: "royal-society-feeds-the-launch", field: "royal_society_feeds_the_launch", kind: Kind::OptIn, enable: AdvancedAi::enable_royal_society_feeds_the_launch, disable: AdvancedAi::disable_royal_society_feeds_the_launch },
     // Live T11/T12 2026-12-05/06: in 42 games the Science Plaza's tier claim
     // (the Ancestral Hall, then the Intelligence Agency) went back over the
     // worked backlog's Builder in the same frame, a median 5.5 turns (up to 19)
