@@ -326,19 +326,34 @@ impl TourismRuleTables {
     }
 }
 
+const TOURISM_TABLES_SLOTS: usize = 4;
+
 thread_local! {
-    static TOURISM_TABLES: RefCell<Option<TourismRuleTables>> = const { RefCell::new(None) };
+    static TOURISM_TABLES: RefCell<[Option<TourismRuleTables>; TOURISM_TABLES_SLOTS]> =
+        const { RefCell::new([None, None, None, None]) };
 }
 
 #[inline]
 fn with_tourism_tables<R>(rules: &Arc<Rules>, f: impl FnOnce(&TourismRuleTables) -> R) -> R {
     TOURISM_TABLES.with(|cell| {
-        let mut slot = cell.borrow_mut();
-        let valid = slot.as_ref().is_some_and(|t| Arc::ptr_eq(&t.rules, rules));
-        if !valid {
-            *slot = Some(TourismRuleTables::build(rules));
+        let mut slots = cell.borrow_mut();
+        if let Some(t) = slots[0].as_ref() {
+            if Arc::ptr_eq(&t.rules, rules) {
+                return f(t);
+            }
         }
-        f(slot.as_ref().expect("tourism tables initialized"))
+        for i in 1..TOURISM_TABLES_SLOTS {
+            if slots[i]
+                .as_ref()
+                .is_some_and(|t| Arc::ptr_eq(&t.rules, rules))
+            {
+                slots[..=i].rotate_right(1);
+                return f(slots[0].as_ref().expect("tourism tables initialized"));
+            }
+        }
+        slots.rotate_right(1);
+        slots[0] = Some(TourismRuleTables::build(rules));
+        f(slots[0].as_ref().expect("tourism tables initialized"))
     })
 }
 
