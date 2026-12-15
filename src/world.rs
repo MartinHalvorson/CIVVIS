@@ -124,7 +124,7 @@ impl Tile {
     /// `TileGrid::differing_positions` have already checked `pos` and nearly
     /// every pair compared is equal.
     #[inline]
-    fn same_contents(&self, other: &Tile) -> bool {
+    pub(crate) fn same_contents(&self, other: &Tile) -> bool {
         let Tile {
             pos: _,
             terrain,
@@ -203,6 +203,14 @@ pub struct RememberedTile {
     pub seen_turn: u32,
 }
 
+#[inline]
+fn next_tile_memory_epoch() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+
+const TILE_MEMORY_WRITE_LOG: usize = 64;
+
 /// JSON cannot directly encode tuple-keyed maps. Keep fast position lookup at
 /// runtime while serializing player map memory as a stable list of snapshots.
 #[derive(Clone, Default, Serialize, Deserialize)]
@@ -228,6 +236,12 @@ pub struct TileMemory {
     /// of redacted entries here lets a decision view share `self.tiles` via
     /// `Arc::clone` instead of deep-cloning and dropping the whole BTreeMap.
     overrides: Option<std::sync::Arc<Vec<(Pos, RememberedTile)>>>,
+    /// Monotonic version advancing whenever `tiles` or `overrides` changes,
+    /// while staying unchanged across `mark_seen` / `mark_seen_many`.
+    content_epoch: u64,
+    /// Recent `(epoch, Option<Pos>)` content writes (`None` = bulk/reset),
+    /// letting decision-view caching patch only changed remembered tiles.
+    writes: std::sync::Arc<Vec<(u64, Option<Pos>)>>,
 }
 
 pub struct TileMemoryIter<'a> {
@@ -377,6 +391,61 @@ impl TileMemory {
         } else {
             self.overrides = Some(std::sync::Arc::new(redacted));
         }
+        self.record_content_write(None);
+    }
+
+    #[inline]
+    pub(crate) fn content_epoch(&self) -> u64 {
+        self.content_epoch
+    }
+
+    /// Positions whose remembered tile content changed since `epoch`, or `None`
+    /// when history has wrapped, been bulk-reset, or starts at an empty epoch.
+    pub(crate) fn writes_since(&self, epoch: u64) -> Option<Vec<Pos>> {
+        if epoch == self.content_epoch {
+            return Some(Vec::new());
+        }
+        if epoch == 0 {
+            return None;
+        }
+        let at = self.writes.iter().rposition(|&(seen, _)| seen == epoch)?;
+        self.writes[at + 1..].iter().map(|&(_, pos)| pos).collect()
+    }
+
+    #[inline]
+    fn record_content_write(&mut self, at: Option<Pos>) {
+        let epoch = next_tile_memory_epoch();
+        self.content_epoch = epoch;
+        let log = std::sync::Arc::make_mut(&mut self.writes);
+        if at.is_none() {
+            log.clear();
+        } else if log.len() >= TILE_MEMORY_WRITE_LOG {
+            log.drain(..TILE_MEMORY_WRITE_LOG / 2);
+        }
+        log.push((epoch, at));
+    }
+
+    fn record_content_write_batch(&mut self, positions: &[Pos]) {
+        if positions.is_empty() {
+            return;
+        }
+        if positions.len() > TILE_MEMORY_WRITE_LOG / 2 {
+            self.record_content_write(None);
+            return;
+        }
+        let epoch = next_tile_memory_epoch();
+        self.content_epoch = epoch;
+        let log = std::sync::Arc::make_mut(&mut self.writes);
+        if log.len() + positions.len() > TILE_MEMORY_WRITE_LOG {
+            let drop_n = (log.len() + positions.len() - TILE_MEMORY_WRITE_LOG)
+                .max(TILE_MEMORY_WRITE_LOG / 2)
+                .min(log.len());
+            log.drain(..drop_n);
+        }
+        let last = positions.len() - 1;
+        for (i, &pos) in positions.iter().enumerate() {
+            log.push((if i == last { epoch } else { 0 }, Some(pos)));
+        }
     }
 
     /// Fold any sparse overlay into `self.tiles` before mutating `self.tiles`.
@@ -458,6 +527,7 @@ impl TileMemory {
                 _ => {}
             }
         }
+        self.record_content_write(Some(position));
     }
 
     /// Batch version of [`Self::remember`] that clones each `Arc` map at most once.
@@ -466,10 +536,19 @@ impl TileMemory {
             return;
         }
         self.materialize_overrides();
+        let track_positions = tiles.len() <= TILE_MEMORY_WRITE_LOG / 2;
+        let mut written_positions: Vec<Pos> = if track_positions {
+            Vec::with_capacity(tiles.len())
+        } else {
+            Vec::new()
+        };
         let tile_map = std::sync::Arc::make_mut(&mut self.tiles);
         let stamp_map = std::sync::Arc::make_mut(&mut self.stamps);
         let mut res_changes: Vec<(Pos, bool)> = Vec::new();
         for (position, tile) in tiles {
+            if track_positions {
+                written_positions.push(position);
+            }
             let has_res = tile.tile.resource.is_some();
             let had_res = tile_map
                 .insert(position, tile)
@@ -493,6 +572,11 @@ impl TileMemory {
                 }
             }
         }
+        if track_positions {
+            self.record_content_write_batch(&written_positions);
+        } else {
+            self.record_content_write(None);
+        }
     }
 
     pub fn forget_all(&mut self) {
@@ -506,6 +590,7 @@ impl TileMemory {
         if !self.resource_positions.is_empty() {
             std::sync::Arc::make_mut(&mut self.resource_positions).clear();
         }
+        self.record_content_write(None);
     }
 }
 
@@ -532,11 +617,19 @@ impl From<Vec<RememberedTile>> for TileMemory {
             .iter()
             .filter_map(|(&pos, remembered)| remembered.tile.resource.is_some().then_some(pos))
             .collect();
+        let (content_epoch, writes) = if map.is_empty() {
+            (0, std::sync::Arc::new(Vec::new()))
+        } else {
+            let epoch = next_tile_memory_epoch();
+            (epoch, std::sync::Arc::new(vec![(epoch, None)]))
+        };
         TileMemory {
             tiles: std::sync::Arc::new(map),
             stamps: std::sync::Arc::new(stamps),
             resource_positions: std::sync::Arc::new(resource_positions),
             overrides: None,
+            content_epoch,
+            writes,
         }
     }
 }
@@ -1068,12 +1161,6 @@ impl TileGrid {
         );
         self.writes = std::sync::Arc::new(log);
         self.tiles = std::sync::Arc::new(tiles);
-    }
-
-    #[inline]
-    pub(crate) fn tiles_mut_slice(&mut self) -> &mut [Tile] {
-        self.note_write(None);
-        std::sync::Arc::make_mut(&mut self.tiles).as_mut_slice()
     }
 
     pub fn iter(&self) -> impl Iterator<Item = (&Pos, &Tile)> + '_ {
@@ -2425,6 +2512,11 @@ impl TileBits {
         self.words
             .get(index / 64)
             .is_some_and(|word| word & (1 << (index % 64)) != 0)
+    }
+
+    #[inline]
+    pub(crate) fn words(&self) -> &[u64] {
+        &self.words
     }
 
     pub fn union_with(&mut self, other: &TileBits) {
