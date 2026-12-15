@@ -76,13 +76,18 @@
 -- 14 of 36 seat changes against 7 of 36 with it off (docs/CIV6_COMPUTER_CONTROL.md).
 -- And it is the wait's: nothing is marked while the held seat itself plays.
 local held = nil;
+local waiting = nil;     -- true while the see-through cover is up (even if player == held)
 local kept = { count = 0, last = "" };
 -- A publish may already contain the corrective hide for a visibility
 -- report. Keep outstanding units separate so one hide cannot clear another
--- unit's refresh. A new model (UnitAddedToMap) always needs its refresh.
+-- unit's refresh. A new model (UnitAddedToMap, UnitTeleported, etc.) always
+-- needs its refresh.
 local pending, outstanding = {}, 0;
 local retelling = false;
 local playing = nil;     -- the last seat that played and is not the held one
+local lastLocal = nil;   -- last Game.GetLocalPlayer() seen (clears stale `told` on seat change)
+local turnOwner = nil;   -- current turn owner from PlayerTurnStarted/Activated/RemotePlayerTurnBegin
+local waitCapped = 0;    -- refreshes capped during the current wait (for end-of-wait sweep)
 local refreshed = { count = 0, marks = 0, echoes = 0, capped = 0 };
 local told = {};         -- "owner:unit" -> the plot it stood on when it last marked
 local function set(pid)
@@ -95,10 +100,41 @@ local function get()
 	pcall(function() player = Game.GetLocalPlayer(); end);
 	return observer, player;
 end
+local function away(player)
+	return player ~= held or waiting == true;
+end
+local function noteSeat(player, owner)
+	if type(player) == "number" and player >= 0 and player ~= held then playing = player; end
+	if type(player) == "number" and player >= 0 and player ~= lastLocal then
+		if lastLocal ~= nil then told = {}; end
+		lastLocal = player;
+	end
+	if type(owner) == "number" and owner >= 0 and owner ~= turnOwner then
+		turnOwner = owner;
+		told = {};
+	end
+end
+local function bounceSeat()
+	if type(playing) == "number" and playing >= 0 and playing ~= held then return playing; end
+	local found = nil;
+	pcall(function()
+		if Game ~= nil and type(Game.GetPlayers) == "function" then
+			for _, p in ipairs(Game.GetPlayers{ Alive = true }) do
+				local id = p:GetID();
+				if type(id) == "number" and id >= 0 and id ~= held then
+					found = id;
+					break;
+				end
+			end
+		end
+	end);
+	return found;
+end
 -- The held seat is the observer again, if it is not. True when it was put back.
 local function keep(moment)
 	if held == nil then return false; end
-	local observer = get();
+	local observer, player = get();
+	noteSeat(player, nil);
 	if observer == held then return false; end
 	if not set(held) then return false; end
 	kept.count = kept.count + 1;
@@ -112,10 +148,23 @@ local function hold(pid)
 	held = pid;
 	pending, outstanding = {}, 0;
 	told = {};
-	if pid == nil then return true; end
+	waitCapped = 0;
+	turnOwner = nil;
+	if pid == nil then
+		waiting = false;
+		lastLocal = nil;
+		return true;
+	end
 	if playing == pid then playing = nil; end
 	keep("hold");
 	return get() == pid;
+end
+local function setWaiting(on)
+	waiting = on == true;
+	if waiting then
+		waitCapped = 0;
+	end
+	return waiting;
 end
 -- A unit of another seat's came into view (`state` VISIBLE) or onto the map
 -- (`state` nil). A submarine may still be concealed on a visible plot.
@@ -125,8 +174,23 @@ pcall(function()
 	REVEALED = RevealedState.REVEALED or REVEALED;
 	VISIBLE = RevealedState.VISIBLE or VISIBLE;
 end);
-local function shown(owner, unitID, state)
-	if held == nil or owner == held then return false; end
+local function findUnit(owner, unitID)
+	local unit = nil;
+	pcall(function() unit = UnitManager.GetUnit(owner, unitID); end);
+	if unit ~= nil then return unit; end
+	pcall(function()
+		if Players ~= nil and Players[owner] ~= nil then
+			unit = Players[owner]:GetUnits():FindID(unitID);
+		end
+	end);
+	return unit;
+end
+local function forget(owner, unitID)
+	if owner == nil or unitID == nil then return; end
+	told[tostring(owner) .. ":" .. tostring(unitID)] = nil;
+end
+local function shown(owner, unitID, state, evX, evY)
+	if held == nil or owner == nil or unitID == nil or owner == held then return false; end
 	local key = tostring(owner) .. ":" .. tostring(unitID);
 	if state ~= nil and state ~= VISIBLE then
 		if (state == HIDDEN or state == REVEALED) and pending[key] == "visibility" then
@@ -135,29 +199,37 @@ local function shown(owner, unitID, state)
 		end
 		return false;
 	end
-	-- The held seat's own turn: what the game shows now it shows to them, and
-	-- nothing holds their camera then (a change of observer moves it; while
-	-- the cover is up the cover puts it back).
+	-- The held seat's own active turn: what the game shows now it shows to
+	-- them, and nothing holds their camera then (a change of observer moves
+	-- it; while the cover is up `waiting` is true and the cover puts it back).
 	local _, player = get();
-	if player == held then return false; end
-	local seen, at = true, nil;
+	noteSeat(player, nil);
+	if not away(player) then return false; end
+	local unit = findUnit(owner, unitID);
+	if unit == nil then return false; end
+	local ux, uy = evX, evY;
+	pcall(function() ux, uy = unit:GetX(), unit:GetY(); end);
+	local at = (type(ux) == "number" and type(uy) == "number")
+		and (tostring(ux) .. "," .. tostring(uy)) or nil;
+	-- Fail closed: if visibility cannot be confirmed true for `held`, refresh.
+	local seen = false;
 	pcall(function()
-		local unit = UnitManager.GetUnit(owner, unitID);
-		if unit == nil then return; end
-		at = tostring(unit:GetX()) .. "," .. tostring(unit:GetY());
 		local vis = PlayersVisibility[held];
-		seen = vis:IsVisible(unit:GetX(), unit:GetY()) == true;
-		if seen and type(vis.IsUnitVisible) == "function" then
+		if vis == nil or type(ux) ~= "number" or type(uy) ~= "number" then return; end
+		if vis:IsVisible(ux, uy) ~= true then seen = false; return; end
+		if type(vis.IsUnitVisible) == "function" then
 			seen = vis:IsUnitVisible(unit) == true;
+		else
+			seen = true;
 		end
 	end);
 	if seen then told[key] = nil; return false; end
 	if state == nil and pending[key] then pending[key] = "added"; end
 	-- The temporary observer can report its entire army synchronously,
 	-- including units we have yet to hear about. The return to the held
-	-- seat below already covers them. Keep real additions and changed
-	-- positions, and the usual plot check for delayed reports.
-	if at ~= nil and (told[key] == at or (retelling and state == VISIBLE and told[key] == nil)) then
+	-- seat below already covers them. Model-creation/replacement events
+	-- (`state == nil`) are never observer-bounce echoes.
+	if state ~= nil and at ~= nil and (told[key] == at or (retelling and state == VISIBLE and told[key] == nil)) then
 		told[key] = at;
 		refreshed.echoes = refreshed.echoes + 1;
 		return false;
@@ -173,36 +245,59 @@ end
 -- The observer another seat's and the held seat's again, when the picture is
 -- stale and the fog is the held seat's (a seat change the engine has just
 -- made is `keep`'s, and is a fresh telling by itself).
--- ...and never more than `REFRESH_CAP` times while one seat is the local
--- player (its turn and what follows it): whatever a game does that `told`
--- does not know of, a refresh that asks for the next ends there, and the
--- units it leaves drawn go at the next seat change (`refreshed.capped`).
+-- ...and never more than `REFRESH_CAP` times per active seat / turn owner:
+-- whatever a game does that `told` does not know of, a refresh that asks for
+-- the next ends there, and each subsequent seat / AI / Barbarian turn gets
+-- its own fresh count (with one end-of-wait `sweep` if anything capped).
 local REFRESH_CAP = 24;
-local spent = { seat = nil, count = 0 };
-local function refresh()
-	local observer, player = get();
-	if type(player) == "number" and player >= 0 and player ~= held then playing = player; end
-	if spent.seat ~= player then spent.seat, spent.count = player, 0; end
-	if held == nil or outstanding == 0 or retelling then return false; end
-	if observer ~= held or playing == nil then
-		-- (A picture left stale as the held seat's own turn begins has this
-		-- one publish, before their hand-over is pressed: not a later one.)
-		if player == held then pending, outstanding = {}, 0; end
-		return false;
-	end
-	pending, outstanding = {}, 0;
-	if spent.count >= REFRESH_CAP then
-		refreshed.capped = refreshed.capped + 1;
-		return false;
-	end
-	spent.count = spent.count + 1;
+local spent = { key = nil, count = 0 };
+local function bounce(seat)
 	retelling = true;
-	local changed = set(playing);
+	local changed = set(seat);
 	retelling = false;
 	if not changed then return false; end
 	set(held);
 	refreshed.count = refreshed.count + 1;
 	return true;
+end
+local function refresh()
+	local observer, player = get();
+	noteSeat(player, nil);
+	local turnKey = tostring(player) .. ":" .. tostring(turnOwner);
+	if spent.key ~= turnKey then spent.key, spent.count = turnKey, 0; end
+	if held == nil or outstanding == 0 or retelling then return false; end
+	local target = bounceSeat();
+	if observer ~= held or target == nil then
+		-- (A picture left stale as the held seat's own turn begins has this
+		-- one publish, before their hand-over is pressed: not a later one.)
+		if not away(player) then pending, outstanding = {}, 0; end
+		return false;
+	end
+	pending, outstanding = {}, 0;
+	if spent.count >= REFRESH_CAP then
+		refreshed.capped = refreshed.capped + 1;
+		waitCapped = waitCapped + 1;
+		return false;
+	end
+	spent.count = spent.count + 1;
+	return bounce(target);
+end
+-- One final clean bounce at the end of a wait if anything stayed pending,
+-- capped, or slipped (when returning to `held`, observer is already `held` so
+-- the engine does not re-tell unit visibility on its own).
+local function sweep(force)
+	if held == nil or retelling then return false; end
+	if not force and outstanding == 0 and waitCapped == 0 then return false; end
+	local observer = get();
+	if observer ~= held then
+		waitCapped = 0;
+		return keep("sweep");
+	end
+	local target = bounceSeat();
+	pending, outstanding, waitCapped = {}, 0, 0;
+	if target == nil then return false; end
+	told = {};
+	return bounce(target);
 end
 -- Every moment of a turn this side can hear, by either table a gameplay script
 -- is given. A name this build does not raise is skipped (the pcall), and a
@@ -214,12 +309,21 @@ local MOMENTS = {
 		"PlayerTurnActivated", "PlayerTurnDeactivated", "RemotePlayerTurnBegin",
 		"RemotePlayerTurnEnd", "TurnBegin", "TurnEnd", "GameCoreEventPublishComplete" },
 };
+local TURN_BEGIN_MOMENTS = {
+	PlayerTurnStarted = true, PlayerTurnStartComplete = true,
+	PlayerTurnActivated = true, RemotePlayerTurnBegin = true,
+};
 local heard = 0;
 local function listen(source, names)
 	if type(source) ~= "table" and type(source) ~= "userdata" then return; end
 	for _, name in ipairs(names) do
 		local added = pcall(function()
-			source[name].Add(function()
+			source[name].Add(function(first)
+				if TURN_BEGIN_MOMENTS[name] and type(first) == "number" and first >= 0 then
+					pcall(noteSeat, nil, first);
+				elseif name == "LocalPlayerChanged" and type(first) == "number" and first >= 0 then
+					pcall(noteSeat, first, nil);
+				end
 				pcall(keep, name);
 				if name == "GameCoreEventPublishComplete" then pcall(refresh); end
 			end);
@@ -229,12 +333,59 @@ local function listen(source, names)
 end
 pcall(function() listen(GameEvents, MOMENTS.GameEvents); end);
 pcall(function() listen(Events, MOMENTS.Events); end);
+pcall(function() Events.GameCoreEventPlaybackComplete.Add(function()
+	pcall(keep, "GameCoreEventPlaybackComplete");
+end); end);
 pcall(function() Events.UnitVisibilityChanged.Add(function(owner, unitID, state)
 	pcall(shown, owner, unitID, state);
 end); end);
-pcall(function() Events.UnitAddedToMap.Add(function(owner, unitID) pcall(shown, owner, unitID, nil); end); end);
+pcall(function() Events.UnitAddedToMap.Add(function(owner, unitID, x, y)
+	pcall(shown, owner, unitID, nil, x, y);
+end); end);
+pcall(function() Events.UnitRemovedFromMap.Add(function(owner, unitID)
+	pcall(forget, owner, unitID);
+end); end);
+-- Base/Assets/UI/TutorialUIRoot.lua:2733 OnUnitMoved(player, unit, x, y, locallyVisible, stateChange)
+pcall(function() Events.UnitMoved.Add(function(owner, unitID, x, y, locallyVisible, stateChange)
+	pcall(forget, owner, unitID);
+	if stateChange == true and locallyVisible == true then
+		pcall(shown, owner, unitID, nil, x, y);
+	end
+end); end);
+-- Base/Assets/UI/UnitFlagManager.lua:1131, 1151, 1810, 1825; UnitCaptured.lua:8.
+pcall(function() Events.UnitTeleported.Add(function(owner, unitID, x, y)
+	pcall(forget, owner, unitID);
+	pcall(shown, owner, unitID, nil, x, y);
+end); end);
+pcall(function() Events.UnitEmbarkedStateChanged.Add(function(owner, unitID)
+	pcall(shown, owner, unitID, nil);
+end); end);
+pcall(function() Events.UnitUpgraded.Add(function(owner, unitID)
+	pcall(shown, owner, unitID, nil);
+end); end);
+pcall(function() Events.UnitFormCorps.Add(function(owner, unitID)
+	pcall(shown, owner, unitID, nil);
+end); end);
+pcall(function() Events.UnitFormArmy.Add(function(owner, unitID)
+	pcall(shown, owner, unitID, nil);
+end); end);
+pcall(function() Events.UnitCaptured.Add(function(currentUnitOwner, unitID, owningPlayer, capturingPlayer)
+	pcall(forget, currentUnitOwner, unitID);
+	pcall(shown, capturingPlayer or owningPlayer or currentUnitOwner, unitID, nil);
+end); end);
+-- Base/Assets/UI/UnitFlagManager.lua:1714-1734 CombatVisBegin(kVisData).
+pcall(function() Events.CombatVisBegin.Add(function(kVisData)
+	if type(kVisData) ~= "table" then return; end
+	for _, member in pairs(kVisData) do
+		if type(member) == "table" and type(member.playerID) == "number" and member.componentID ~= nil then
+			local isUnit = ComponentType == nil or ComponentType.UNIT == nil
+				or member.componentType == ComponentType.UNIT;
+			if isUnit then pcall(shown, member.playerID, member.componentID, nil); end
+		end
+	end
+end); end);
 ExposedMembers.CivvisObserver = {
-	set = set, get = get, hold = hold, keep = keep,
+	set = set, get = get, hold = hold, keep = keep, waiting = setWaiting, sweep = sweep,
 	-- (...and how often the units were told afresh, of how many units marked.)
 	-- (...and how many shown units were a refresh's own echo: `told`.)
 	-- (...and how often a refresh was not made, the seat's count spent.)
