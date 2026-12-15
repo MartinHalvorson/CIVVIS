@@ -341,6 +341,10 @@ class HarnessWordsTest(unittest.TestCase):
             self.assertIn(word, note)
         emperor = window.quick_note(window.Options(difficulty="DIFFICULTY_EMPEROR"))
         self.assertIn("no AI cheats or difficulty bonuses", emperor)
+        small_small = window.quick_note(window.Options(
+            map_size="MAPSIZE_SMALL", map_script="Small_Continents.lua"))
+        self.assertNotIn("Small Small", small_small)
+        self.assertIn("Small Continents map", small_small)
 
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / "player-app.json"
