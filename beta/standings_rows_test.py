@@ -132,6 +132,43 @@ class TheKeyIsTheTablesContent(unittest.TestCase):
         # What the Rust suite pins, and what makes the key worth having.
         self.assertIn("if (key === ratedPlayerFloorKey || (!names.length && !ratings.length)) return false;", rule)
 
+    def test_elo_delta_floor_is_memoized_and_probes_are_deduplicated(self):
+        probe_block = cut("const HUD_PROBE_FACE =", "let eloDeltaFloorKey =")
+        elo_block = cut("let eloDeltaFloorKey =", "const HUD_PLAYER_MIN_TYPE_SIZE")
+        out = node(
+            "const HUD_ELO_MIN_FLOOR = 24, HUD_ELO_MAX_TYPE_SIZE = 13;\n"
+            "let colSyncs = 0, probesCreated = 0, measuredCalls = 0;\n"
+            "const getComputedStyle = () => ({fontFamily:'ui',fontWeight:'700',fontStyle:'normal',fontStretch:'normal',"
+            "fontVariant:'normal',fontKerning:'auto',fontOpticalSizing:'auto',fontVariantNumeric:'tabular-nums',"
+            "letterSpacing:'0px',paddingLeft:'2px',paddingRight:'2px',borderLeftWidth:'0px',borderRightWidth:'0px'});\n"
+            "const body = { append(...els) { probesCreated += els.length; } };\n"
+            "let deltas = ['0', '+12', '0', '0', '+12', '-4'];\n"
+            "const styleBag = {};\n"
+            "const hud = { querySelectorAll: () => deltas.map(t => ({textContent: t, parentElement: {}})),\n"
+            "  style: { getPropertyValue: k => styleBag[k] || '', setProperty(k, v) { styleBag[k] = v; } } };\n"
+            "const document = { body, fonts: {status: 'loaded'}, getElementById: () => hud,\n"
+            "  createElement: () => ({ style: {}, textContent: '', remove(){},\n"
+            "    getBoundingClientRect() { return {width: this.textContent.length * 10}; } }) };\n"
+            "const syncRatedPlayerFloors = () => false;\n"
+            "const syncPlayerHudColumns = () => { colSyncs++; };\n"
+            + probe_block + "\n"
+            "const origWidest = widestPlayerHudText;\n"
+            "widestPlayerHudText = (cells, sz) => { measuredCalls++; return origWidest(cells, sz); };\n"
+            + elo_block + "\n"
+            "const m1 = syncPlayerHudEloFloor(), p1 = probesCreated, c1 = measuredCalls;\n"
+            "deltas = ['-4', '0', '+12', '0', '+12', '0'];\n"
+            "const m2 = syncPlayerHudEloFloor(), p2 = probesCreated, c2 = measuredCalls;\n"
+            "deltas = ['-4', '0', '+125', '0', '+12', '0'];\n"
+            "const m3 = syncPlayerHudEloFloor(), p3 = probesCreated, c3 = measuredCalls;\n"
+            "console.log(JSON.stringify({m1, m2, m3, p1, p2, p3, c1, c2, c3, colSyncs, floor: styleBag['--hud-ident-num-min']}));\n"
+        )
+        # First pass deduplicates 6 cells into 3 unique text probes ('0', '+12', '-4').
+        self.assertEqual((out["m1"], out["m2"], out["m3"]), (True, False, True))
+        self.assertEqual((out["c1"], out["c2"], out["c3"]), (1, 1, 2))
+        self.assertEqual((out["p1"], out["p2"]), (3, 3))
+        self.assertEqual(out["p3"], 7)  # +4 unique texts ('-4', '0', '+125', '+12')
+        self.assertEqual(out["floor"], "45px")
+
 
 if __name__ == "__main__":
     unittest.main()
