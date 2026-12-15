@@ -1583,10 +1583,11 @@ impl Game {
             return Err("stopped by zone of control".into());
         }
         if linked_to.is_none()
-            && self
-                .map
-                .get(from)
-                .is_some_and(|tile| tile.district.is_some())
+            && self.map.get(from).is_some_and(|tile| {
+                tile.district.is_some_and(|district| {
+                    self.district_is_family(district, crate::name!("aerodrome"))
+                })
+            })
             && self.airlift_destinations(pid, uid).contains(&to)
         {
             self.relocate(uid, to);
@@ -1714,15 +1715,13 @@ impl Game {
         // reached a defender.
         bonus += t
             .feature
-            .as_deref()
-            .and_then(|feature| self.rules.features.get(feature))
+            .and_then(|feature| self.rules.features.get_interned(feature))
             .map(|spec| spec.defense)
             .unwrap_or(0.0);
-        if t.wonder.as_deref().is_some_and(|wonder| {
+        if t.wonder.is_some_and(|wonder| {
             self.rules.wonders[wonder]
                 .effects
-                .get("defensive_structure")
-                .copied()
+                .get_name(crate::name!("defensive_structure"))
                 .unwrap_or(0.0)
                 > 0.0
         }) {
