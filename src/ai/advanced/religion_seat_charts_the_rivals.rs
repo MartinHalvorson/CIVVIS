@@ -372,6 +372,37 @@ impl AdvancedAi {
             && g.players[pid].techs.contains(&crate::name!("buttress"))
     }
 
+    /// When the founder has spreaders ready for a sea crossing, make
+    /// Cartography a goal. A score bonus cannot compete against a named
+    /// peacetime upgrade. Persia (T12 20261215T113524Z) had converted both
+    /// known rivals by turn 90. It knew Cartography on turn 104 and met
+    /// the last of the five on turn 126, with a large corps already out.
+    /// Only count our faith's units with a charge beyond the one they
+    /// keep for scouting or religious combat.
+    pub(super) fn religion_corps_needs_ocean(&self, g: &Game, pid: usize) -> bool {
+        let player = &g.players[pid];
+        if !self.religion_seat_charts_the_rivals_active(g, pid)
+            || player.techs.contains(&crate::name!("cartography"))
+            || Self::at_war_with_a_major(g, pid)
+            || BasicAi::contact_fleet_missing_majors(g, pid).0 == 0
+        {
+            return false;
+        }
+        let ready = g.units.values().filter(|unit| {
+            unit.owner == pid
+                && unit.charges > 1
+                && matches!(unit.kind.as_str(), "missionary" | "apostle")
+                && unit.religion == player.religion
+        });
+        ready.take(2).count() == 2
+            && player.explored.iter().any(|pos| {
+                g.map
+                    .tiles
+                    .get(pos)
+                    .is_some_and(|tile| tile.terrain == crate::name!("ocean"))
+            })
+    }
+
     /// What the gene adds to `tech` in the research score: zero, or
     /// [`CARTOGRAPHY_VALUE`] for a step toward Cartography while a living
     /// major is unmet, unlocated or under-charted and the empire is coastal.

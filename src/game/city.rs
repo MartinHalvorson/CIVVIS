@@ -3640,6 +3640,32 @@ impl Game {
         QueryMemo {
             game: self,
             outermost,
+            kind: QueryMemoKind::Full,
+        }
+    }
+
+    /// Lightweight query memo for pathfinding scopes that only read traversal,
+    /// movement, territory access, suzerainty, and tech/civic tree effects.
+    /// Avoids installing and tearing down the 23 city/yield/tourism/great-work
+    /// maps on every standalone route search.
+    pub(in crate::game) fn movement_query_memo(&self) -> QueryMemo<'_> {
+        let outermost = self.query_memo.traversal.borrow().is_none();
+        if outermost {
+            let q = &self.query_memo;
+            QUERY_MEMO_SPARES.with(|cell| {
+                let mut spares = cell.borrow_mut();
+                *q.traversal.borrow_mut() = Some(std::mem::take(&mut spares.traversal));
+                *q.movement.borrow_mut() = Some(std::mem::take(&mut spares.movement));
+                *q.unit_territory_access.borrow_mut() =
+                    Some(std::mem::take(&mut spares.unit_territory_access));
+                *q.suzerain.borrow_mut() = Some(std::mem::take(&mut spares.suzerain));
+                *q.tree_effects.borrow_mut() = Some(std::mem::take(&mut spares.tree_effects));
+            });
+        }
+        QueryMemo {
+            game: self,
+            outermost,
+            kind: QueryMemoKind::Movement,
         }
     }
 
