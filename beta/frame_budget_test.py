@@ -1785,6 +1785,66 @@ class GlobeOverlayFastPaths(unittest.TestCase):
         self.assertEqual(out["mini3Rotated"], {"bgFills": 2, "mainDraws": 3})
         self.assertEqual(out["mini4Recolored"], {"bgFills": 3, "mainDraws": 4})
 
+    def test_wave12_sky_bodies_cache_offcanvas_reject_belt_batch_and_skynav_reuse(self):
+        out = node(
+            "const state = {};\n"
+            "const SKY_RUNG_ORDER = {chart:0, alone:1, eye:2, glass:3, space:4};\n"
+            "const SKY_SYSTEM = [{id:'earth', rung:'eye'}, {id:'sun', rung:'eye', floor:3, size:109}, {id:'mars', rung:'eye', floor:2, size:0.53}];\n"
+            "const SKY_STARS = [{id:'sirius', kind:'star', rung:'glass', floor:1, size:0.01}];\n"
+            "const exoBody = {id:'exo', rung:'space', floor:2, size:1};\n"
+            "let curRung = 'space';\n"
+            "const skyRung = () => curRung, skyExoBody = () => exoBody;\n"
+            + function("app.js", "visibleSkyBodies") + "\n}\n"
+            "const v1 = visibleSkyBodies(), v2 = visibleSkyBodies();\n"
+            "curRung = 'eye'; const v3 = visibleSkyBodies();\n"
+            "curRung = 'space';\n"
+            "let hashCalls = 0, beltFills = 0, beltRects = 0;\n"
+            "const SKY_BELT = {inner: 2.06, outer: 3.28, count: 40}, AU = 100;\n"
+            "const SKY_SUN = {id:'sun'}, skyRungAtLeast = () => true, skyStageSpan = () => 1000;\n"
+            "const skyFade = (v, lo, hi) => Math.max(0, Math.min(1, (v - lo) / (hi - lo))), skyBodyPos = b => [50000, 50000];\n"
+            "const hash2 = (a, b) => { hashCalls++; return ((a * 31 + b * 17) % 97) / 97; };\n"
+            "const cx = { globalAlpha: 1, fillStyle: '', save(){}, restore(){}, beginPath(){},\n"
+            "  rect(){ beltRects++; }, fill(){ beltFills++; } };\n"
+            + function("app.js", "drawSkyBelt") + "\n}\n"
+            "drawSkyBelt(1, 0, 0, 1); const b1 = {hashCalls, beltFills, beltRects};\n"
+            "drawSkyBelt(1, 0, 0, 1); const b2 = {hashCalls, beltFills, beltRects};\n"
+            "let placedIds = [], scaleStopCalls = 0, dockCalls = 0, ladderWrites = 0;\n"
+            "const MAPW = 800, MAPH = 600, SKY_BUBBLE_LY = 10, LIGHT_YEAR = 1e6;\n"
+            "const SKY_EARTH = {id:'earth', floor:2, size:1, separation:100};\n"
+            "const skyAlone = () => false, skyCrews = () => ({satellite:[], moon:[], mars:[], expedition:[]});\n"
+            "const knowsNeighbourhood = () => true, skyLabelReset = () => {}, drawSkyNeighbourhood = () => {};\n"
+            "const drawSkyOrbits = () => {}, drawSkyBall = () => {}, skySunDirection = () => ({x:0,y:0});\n"
+            "const skyOnCanvas = () => false;\n"
+            "const skyPlacement = (b, r, cx0, cy0) => { placedIds.push(b.id); return {...b, x:cx0 + 50000*r, y:cy0 + 50000*r, r:2}; };\n"
+            "const activeSkyLaunches = () => [], drawSkyExpeditions = () => {}, drawSkySatellites = () => {};\n"
+            "const drawSkyLaunches = () => {}, drawSkyScale = () => {}, skyDepth = () => 0;\n"
+            "const performance = { now: () => 0 };\n"
+            + function("app.js", "drawPlanetSky") + "\n}\n"
+            "drawPlanetSky({chart:false}, 200, 400, 300);\n"
+            "let SKY_NAV_UP = true, SKY_NAV_KEY = 'earth/Earth,system/Solar System', SKY_NAV_MARK = 'world:earth', SKY_NAV_SPAN = '10 km';\n"
+            "let _lv = '500';\n"
+            "const skyNavBar = {hidden: false}, skyNavWorldRow = {hidden: false}, skyNavScaleRow = {hidden: false};\n"
+            "const skyNavSpan = {textContent: '10 km'}, skyNavLadderHeld = false;\n"
+            "const skyNavLadder = { get value() { return _lv; }, set value(v) { ladderWrites++; _lv = v; } };\n"
+            "const skyNavShowing = () => true, syncSkyNavDockGeometry = () => { dockCalls++; };\n"
+            "const skyWorldStops = () => [{id:'earth', label:'Earth', body:{id:'earth'}}];\n"
+            "const skyScaleStops = () => { scaleStopCalls++; return [{id:'system', label:'Solar System', x:0, y:0}]; };\n"
+            "const planetEarthRadius = () => 50, SKY_PAN = {x:0, y:0}, skyArrival = () => 0.9;\n"
+            "const skySpanLabel = () => '10 km', skyStageWidth = () => 10, skyLadderAt = () => 0.5;\n"
+            + function("app.js", "skyNavHere") + "\n}\n"
+            + function("app.js", "syncSkyNav") + "\n}\n"
+            "syncSkyNav();\n"
+            "console.log(JSON.stringify({sameCache: v1 === v2, eyeLen: v3.length, b1, b2, placedIds, scaleStopCalls, dockCalls, ladderWrites}));\n"
+        )
+        self.assertTrue(out["sameCache"])
+        self.assertEqual(out["eyeLen"], 2)
+        self.assertEqual(out["b1"], {"hashCalls": 120, "beltFills": 1, "beltRects": 40})
+        self.assertEqual(out["b2"], {"hashCalls": 120, "beltFills": 2, "beltRects": 80})
+        # Off-canvas Mars and Sirius are skipped without allocating skyPlacement spreads; Sun + Exo stay available.
+        self.assertEqual(sorted(out["placedIds"]), ["exo", "sun"])
+        # syncSkyNav reuses scales for skyNavHere (1 call, not 2), skips redundant dock sync, skips unchanged ladder write.
+        self.assertEqual((out["scaleStopCalls"], out["dockCalls"], out["ladderWrites"]), (1, 1, 0))
+
 
 if __name__ == "__main__":
     unittest.main()
