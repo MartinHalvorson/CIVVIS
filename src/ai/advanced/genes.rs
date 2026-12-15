@@ -5661,6 +5661,12 @@ pub const GENES: &[Gene] = &[
     // `advanced/besieged_capital_holds_the_chest.rs`.
     Gene { tag: "besieged-capital-holds-the-chest", field: "besieged_capital_holds_the_chest", kind: Kind::OptIn, enable: AdvancedAi::enable_besieged_capital_holds_the_chest, disable: AdvancedAi::disable_besieged_capital_holds_the_chest },
     // ---- append: c-d ------------------------------------------------
+    // `diplomat-budgets-the-congress`: evaluates `world_leader` first for
+    // Diplomatic seats, uses the 1-vote `B:self` gambit when outvoted as DVP
+    // leader, vetoes rival match points, and splits remaining Favor evenly
+    // across the session's other resolutions. See
+    // `advanced/diplomat_budgets_the_congress.rs`.
+    Gene { tag: "diplomat-budgets-the-congress", field: "diplomat_budgets_the_congress", kind: Kind::OptIn, enable: AdvancedAi::enable_diplomat_budgets_the_congress, disable: AdvancedAi::disable_diplomat_budgets_the_congress },
     // `diplo-wonder-takes-skyscrapers`: while a city builds a wonder worth
     // Diplomatic Victory points, Skyscrapers leads the strategic policy pass.
     // See `advanced/diplo_wonder_takes_skyscrapers.rs`.
