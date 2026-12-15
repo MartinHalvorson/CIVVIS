@@ -103,8 +103,19 @@ impl BeginTurnCityMemo {
     }
 }
 
+#[derive(Clone, Copy)]
+struct UnitResetUpdate {
+    uid: u32,
+    moves: f64,
+    attacks: i32,
+    heal: i32,
+    improvement_fortification: i32,
+    land_military: bool,
+    acted: bool,
+}
+
 thread_local! {
-    static UNIT_RESET_SCRATCH: std::cell::RefCell<Vec<(u32, f64, i32, i32, i32, bool, bool)>> =
+    static UNIT_RESET_SCRATCH: std::cell::RefCell<Vec<UnitResetUpdate>> =
         const { std::cell::RefCell::new(Vec::new()) };
     static CITY_TURN_MEMO_SCRATCH: std::cell::RefCell<BeginTurnCityMemo> =
         std::cell::RefCell::new(BeginTurnCityMemo::default());
@@ -230,7 +241,7 @@ impl Game {
                     let land_military = spec.class == "military"
                         && spec.domain.as_deref() != Some("sea")
                         && !embarked;
-                    updates.push((
+                    updates.push(UnitResetUpdate {
                         uid,
                         moves,
                         attacks,
@@ -238,24 +249,22 @@ impl Game {
                         improvement_fortification,
                         land_military,
                         acted,
-                    ));
+                    });
                 }
             }
-            for &(uid, moves, attacks, heal, improvement_fortification, land_military, acted) in
-                &updates
-            {
-                self.units.update_in_place(&uid, |u| {
-                    u.moves_left = moves;
-                    u.attacks_left = attacks;
+            for &upd in &updates {
+                self.units.update_in_place(&upd.uid, |u| {
+                    u.moves_left = upd.moves;
+                    u.attacks_left = upd.attacks;
                     u.moved = false;
                     u.zoc_stopped = false;
-                    u.hp = (u.hp + heal).min(100);
-                    if land_military && (u.fortified || !acted) {
+                    u.hp = (u.hp + upd.heal).min(100);
+                    if upd.land_military && (u.fortified || !upd.acted) {
                         u.fortify_turns = (u.fortify_turns + 1).min(2);
-                    } else if acted {
+                    } else if upd.acted {
                         u.fortify_turns = 0;
                     }
-                    u.fortify_turns = u.fortify_turns.max(improvement_fortification);
+                    u.fortify_turns = u.fortify_turns.max(upd.improvement_fortification);
                     u.acted = false;
                 });
             }
@@ -604,7 +613,7 @@ impl Game {
         if let Some(Item::District { district, pos }) = self.cities[&cid].queue.first().cloned() {
             self.place_district_foundation(pid, cid, &district, pos);
         }
-        if let Some(memo) = city_memo.as_deref_mut() {
+        if let Some(memo) = city_memo {
             if memo.valid
                 && (self.cities.generation() != pre_cities_gen
                     || self.map.tiles.write_chain() != pre_wc
@@ -793,7 +802,7 @@ impl Game {
                 mutated_yield_inputs = true;
             }
         }
-        if let Some(memo) = city_memo.as_deref_mut() {
+        if let Some(memo) = city_memo {
             if memo.valid
                 && (mutated_yield_inputs
                     || self.cities[&cid].pop != pop
