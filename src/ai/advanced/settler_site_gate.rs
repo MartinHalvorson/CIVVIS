@@ -32,6 +32,7 @@
 //!
 //! Off (the default) nothing here runs; the arm prices exactly as before.
 use super::{AdvancedAi, SETTLEMENT_SPACING};
+use crate::ai::BasicAi;
 use crate::game::Game;
 use crate::Pos;
 
@@ -93,6 +94,47 @@ impl SettlerSiteGateHold {
 }
 
 impl AdvancedAi {
+    /// The ranked walker cannot name an unknown tile. Give production and
+    /// the city target the same test. In 18 native Deity games on Dec 14–15,
+    /// 29 of 53 holdable-land starts cited a tile still unknown to the seat.
+    /// 21 of those 29 turned out to be water. Leave the opening wave alone,
+    /// as the mature-empire backlog brake does. A scout can still reveal
+    /// the first few sites faster than the first cities can train Settlers.
+    pub(super) fn settler_production_sites<'a>(
+        &self,
+        g: &'a Game,
+        pid: usize,
+        cities: usize,
+    ) -> impl Fn(Pos) -> bool + Copy + 'a {
+        let survey = self.settler_keeps_its_named_site
+            && cities >= BasicAi::SETTLER_BACKLOG_V2_MIN_CITIES
+            && {
+                let (walking, queued) = Self::early_settler_census(g, pid);
+                walking + queued >= 2
+            };
+        move |site| !survey || !Self::plot_is_unseen(g, site)
+    }
+
+    /// A Settler exploring the frontier still needs a seat. Count it
+    /// against the next available site until its destination is known.
+    pub(super) fn settler_production_targets(
+        &self,
+        g: &Game,
+        pid: usize,
+        accepts: impl Fn(Pos) -> bool,
+    ) -> Vec<Pos> {
+        self.settler_targets
+            .iter()
+            .filter(|(uid, _)| {
+                g.units
+                    .get(uid)
+                    .is_some_and(|unit| unit.owner == pid && unit.kind == "settler")
+            })
+            .map(|(_, target)| *target)
+            .filter(|&site| accepts(site))
+            .collect()
+    }
+
     /// The pure verdict: `sites` best-first as `settle_sites` returns them,
     /// `claimed` the targets live Settlers already hold, `settlers` how many
     /// Settlers are alive (claimed ones included), `floor` the least the best
@@ -158,25 +200,20 @@ impl AdvancedAi {
         pid: usize,
         from: Pos,
     ) -> (Vec<(Pos, f64)>, Vec<Pos>, f64) {
+        let cities = g.player_city_ids(pid).len();
+        let accepts = self.settler_production_sites(g, pid, cities);
         let mut sites = self.settle_sites(g, pid, from, 11);
+        sites.retain(|&(site, _)| accepts(site));
         if sites.is_empty() && g.players[pid].techs.contains(&crate::name!("shipbuilding")) {
             sites = self.settle_sites(g, pid, from, g.map.width + g.map.height);
+            sites.retain(|&(site, _)| accepts(site));
         }
         sites.retain(|(site, _)| {
             self.exhaustion_site_unpriceable(g, pid, *site).is_none()
                 && !Self::inside_rival_sphere(g, pid, *site)
         });
-        let claimed: Vec<Pos> = self
-            .settler_targets
-            .iter()
-            .filter(|(uid, _)| {
-                g.units
-                    .get(uid)
-                    .is_some_and(|unit| unit.owner == pid && unit.kind == "settler")
-            })
-            .map(|(_, target)| *target)
-            .collect();
-        let floor = Self::settler_site_gate_floor(g.player_city_ids(pid).len());
+        let claimed = self.settler_production_targets(g, pid, accepts);
+        let floor = Self::settler_site_gate_floor(cities);
         (sites, claimed, floor)
     }
 }

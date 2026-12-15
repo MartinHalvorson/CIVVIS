@@ -416,16 +416,8 @@ impl AdvancedAi {
         floor: f64,
         walkers: usize,
     ) -> (usize, Option<(Pos, f64)>) {
-        let claimed: Vec<Pos> = self
-            .settler_targets
-            .iter()
-            .filter(|(uid, _)| {
-                g.units
-                    .get(uid)
-                    .is_some_and(|unit| unit.owner == pid && unit.kind == "settler")
-            })
-            .map(|(_, target)| *target)
-            .collect();
+        let accepts = self.settler_production_sites(g, pid, g.player_city_ids(pid).len());
+        let claimed = self.settler_production_targets(g, pid, accepts);
         let unseated = walkers.saturating_sub(claimed.len());
         let rival_cities = Self::holdable_land_threats(g, pid).rival_cities;
         let mut worth_at: BTreeMap<Pos, f64> = BTreeMap::new();
@@ -443,7 +435,7 @@ impl AdvancedAi {
                 false,
                 Some(&mut shared),
             ) {
-                if worth >= floor {
+                if worth >= floor && accepts(site) {
                     let entry = worth_at.entry(site).or_insert(worth);
                     *entry = entry.max(worth);
                 }

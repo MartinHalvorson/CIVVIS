@@ -171,6 +171,7 @@ impl AdvancedAi {
         rival_cities: &[Pos],
         floor: f64,
     ) -> Vec<(Pos, f64)> {
+        let accepts = self.settler_production_sites(g, pid, g.player_city_ids(pid).len());
         let mut best: BTreeMap<Pos, f64> = BTreeMap::new();
         // Every origin scans the same board for the same seat, so the site
         // values and the exclusion disks are shared, as `map_settlement_room`
@@ -189,7 +190,7 @@ impl AdvancedAi {
                 false,
                 Some(&mut shared),
             ) {
-                if worth >= floor {
+                if worth >= floor && accepts(site) {
                     let entry = best.entry(site).or_insert(worth);
                     *entry = entry.max(worth);
                 }
@@ -233,16 +234,8 @@ impl AdvancedAi {
             return wanted;
         }
         let (walkers, _) = Self::early_settler_census(g, pid);
-        let claimed: Vec<Pos> = self
-            .settler_targets
-            .iter()
-            .filter(|(uid, _)| {
-                g.units
-                    .get(uid)
-                    .is_some_and(|unit| unit.owner == pid && unit.kind == "settler")
-            })
-            .map(|(_, target)| *target)
-            .collect();
+        let accepts = self.settler_production_sites(g, pid, cities.len());
+        let claimed = self.settler_production_targets(g, pid, accepts);
         let unseated = walkers.saturating_sub(claimed.len());
         let origins: Vec<Pos> = cities.iter().map(|cid| g.cities[cid].pos).collect();
         let seats = self.good_land_seats(g, pid, &origins);

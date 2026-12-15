@@ -48,6 +48,105 @@ fn armed() -> AdvancedAi {
     ai
 }
 
+/// Keep the neighbours and their yields. The centre, the only plot the
+/// host has not blocked, can look valuable before a scout reveals it.
+#[test]
+fn a_city_trains_for_the_surveyed_site_only_after_it_is_revealed() {
+    let (mut game, capital, _) = two_idle_cities();
+    let from = game.cities[&capital].pos;
+    let clear = HoldableLandThreats::default();
+    let mut ai = armed();
+    let (site, _) = ai.holdable_land_seat(&game, 0, from, 0, &clear).unwrap();
+    // Grow the rest of the empire away from this frontier.
+    while game.player_city_ids(0).len() < BasicAi::SETTLER_BACKLOG_V2_MIN_CITIES {
+        let pos = game
+            .map
+            .tiles
+            .iter()
+            .find(|(p, tile)| {
+                !game.rules.is_water(tile)
+                    && game.rules.is_passable(tile)
+                    && game.wdist(**p, site) > 6
+                    && game.cities.values().all(|c| game.wdist(**p, c.pos) >= 4)
+            })
+            .map(|(&p, _)| p)
+            .unwrap();
+        game.found_city_for(0, pos, None);
+    }
+    let known = game.map.tiles[&site].clone();
+    let others: Vec<_> = game
+        .map
+        .tiles
+        .keys()
+        .copied()
+        .filter(|p| *p != site)
+        .collect();
+    std::sync::Arc::make_mut(&mut game.blocked_city_sites).extend(others);
+    std::sync::Arc::make_mut(&mut game.rules).enable_unknown_terrain();
+    let tile = game.map.tiles.get_mut(&site).unwrap();
+    tile.terrain = crate::name!("unknown");
+    tile.feature = None;
+    tile.resource = None;
+    tile.assumed_traversable = true;
+    assert_eq!(ai.settler_site_gate_inputs(&game, 0, from).0[0].0, site);
+    assert_eq!(ai.no_city_limit_free_seats(&game, 0, &[from], 0.0, 0).0, 1);
+
+    ai.enable_settler_keeps_its_named_site();
+    assert!(ai.settler_site_gate_inputs(&game, 0, from).0.is_empty());
+    assert!(ai.holdable_land_seat(&game, 0, from, 0, &clear).is_err());
+    assert!(ai
+        .holdable_seats_worth(&game, 0, &[from], &[], 0.0)
+        .is_empty());
+    assert_eq!(
+        ai.no_city_limit_free_seats(&game, 0, &[from], 0.0, 0),
+        (0, None)
+    );
+    let mut plan = ai.assess(&game, 0);
+    plan.desired_cities = game.player_city_ids(0).len() + 1;
+    ai.claim_holdable_land_settler(&mut game, 0, &plan);
+    assert!(settlers_queued(&game).is_empty());
+
+    *game.map.tiles.get_mut(&site).unwrap() = known;
+    assert_eq!(ai.settler_site_gate(&game, 0, from, 0).unwrap().0, site);
+    assert_eq!(
+        ai.holdable_land_seat(&game, 0, from, 0, &clear).unwrap().0,
+        site
+    );
+    assert_eq!(
+        ai.holdable_seats_worth(&game, 0, &[from], &[], 0.0)[0].0,
+        site
+    );
+    assert_eq!(ai.no_city_limit_free_seats(&game, 0, &[from], 0.0, 0).0, 1);
+    ai.claim_holdable_land_settler(&mut game, 0, &plan);
+    assert_eq!(settlers_queued(&game).len(), 1);
+}
+
+#[test]
+fn a_walker_exploring_an_unknown_tile_still_needs_a_site() {
+    let (mut game, capital, _) = two_idle_cities();
+    let from = game.cities[&capital].pos;
+    let mut ai = armed();
+    let site = ai.settler_site_gate(&game, 0, from, 0).unwrap().0;
+    let uid = game.spawn_unit("settler", 0, from);
+    ai.settler_targets.insert(uid, site);
+    std::sync::Arc::make_mut(&mut game.rules).enable_unknown_terrain();
+    let terrain = game.map.tiles[&site].terrain;
+    game.map.tiles.get_mut(&site).unwrap().terrain = crate::name!("unknown");
+    let mature = BasicAi::SETTLER_BACKLOG_V2_MIN_CITIES;
+    let targets = |ai: &AdvancedAi, game: &Game, cities| {
+        ai.settler_production_targets(game, 0, ai.settler_production_sites(game, 0, cities))
+    };
+    assert_eq!(targets(&ai, &game, mature), vec![site]);
+    ai.enable_settler_keeps_its_named_site();
+    assert_eq!(targets(&ai, &game, mature - 1), vec![site], "opening wave");
+    assert!(targets(&ai, &game, mature).is_empty());
+    assert_eq!(ai.settler_targets[&uid], site, "keep exploring");
+    game.map.tiles.get_mut(&site).unwrap().terrain = terrain;
+    assert_eq!(targets(&ai, &game, mature), vec![site]);
+    game.remove_unit(uid);
+    assert!(targets(&ai, &game, mature).is_empty());
+}
+
 fn settlers_queued(game: &Game) -> Vec<u32> {
     game.player_city_ids(0)
         .into_iter()

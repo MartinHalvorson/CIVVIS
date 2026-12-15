@@ -340,10 +340,13 @@ impl AdvancedAi {
         threats: &HoldableLandThreats,
         radius: i32,
     ) -> Result<(Pos, f64), String> {
+        let cities = g.player_city_ids(pid).len();
+        let accepts = self.settler_production_sites(g, pid, cities);
         let mut sites = self.settle_sites(g, pid, from, radius);
         let found = sites.len();
         sites.retain(|(site, _)| {
-            self.exhaustion_site_unpriceable(g, pid, *site).is_none()
+            accepts(*site)
+                && self.exhaustion_site_unpriceable(g, pid, *site).is_none()
                 && !Self::inside_rival_sphere(g, pid, *site)
         });
         let acceptable = sites.len();
@@ -372,17 +375,8 @@ impl AdvancedAi {
             }
             true
         });
-        let claimed: Vec<Pos> = self
-            .settler_targets
-            .iter()
-            .filter(|(uid, _)| {
-                g.units
-                    .get(uid)
-                    .is_some_and(|unit| unit.owner == pid && unit.kind == "settler")
-            })
-            .map(|(_, target)| *target)
-            .collect();
-        let floor = Self::settler_site_gate_floor(g.player_city_ids(pid).len());
+        let claimed = self.settler_production_targets(g, pid, accepts);
+        let floor = Self::settler_site_gate_floor(cities);
         Self::settler_site_gate_verdict(g, &sites, &claimed, walkers, floor).map_err(|hold| {
             let refused: Vec<String> = refused
                 .iter()
