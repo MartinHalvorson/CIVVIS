@@ -81,6 +81,25 @@
 //! here runs.
 
 use super::*;
+use crate::fast_map::FastMap;
+
+struct FogBfsScratch {
+    gen: u32,
+    seen_gen: Vec<u32>,
+    steps: Vec<i32>,
+    queue: VecDeque<usize>,
+}
+
+thread_local! {
+    static FOG_BFS_SCRATCH: std::cell::RefCell<FogBfsScratch> = const {
+        std::cell::RefCell::new(FogBfsScratch {
+            gen: 0,
+            seen_gen: Vec::new(),
+            steps: Vec::new(),
+            queue: VecDeque::new(),
+        })
+    };
+}
 
 /// What one step of the charted walk costs a fog goal, in the ranking's own
 /// points (a tile the goal would uncover is 4).
@@ -117,7 +136,7 @@ impl BasicAi {
         g: &Game,
         pid: usize,
         uid: u32,
-    ) -> Option<HashMap<Pos, i32>> {
+    ) -> Option<FastMap<Pos, i32>> {
         if !self.charted_fog_goal {
             return None;
         }
@@ -205,24 +224,7 @@ impl BasicAi {
                 true
             };
 
-            struct FogBfsScratch {
-                gen: u32,
-                seen_gen: Vec<u32>,
-                steps: Vec<i32>,
-                queue: VecDeque<usize>,
-            }
-            thread_local! {
-                static FOG_BFS_SCRATCH: std::cell::RefCell<FogBfsScratch> =
-                    const {
-                        std::cell::RefCell::new(FogBfsScratch {
-                            gen: 0,
-                            seen_gen: Vec::new(),
-                            steps: Vec::new(),
-                            queue: VecDeque::new(),
-                        })
-                    };
-            }
-            let mut frontier: HashMap<Pos, i32> = HashMap::new();
+            let mut frontier: FastMap<Pos, i32> = FastMap::default();
             FOG_BFS_SCRATCH.with(|cell| {
                 let mut scratch = cell.borrow_mut();
                 let tile_count = tiles.len();
@@ -247,6 +249,11 @@ impl BasicAi {
                         if scratch.seen_gen[next_idx] == gen {
                             continue;
                         }
+                        // Every check below depends only on `next_idx`, and BFS
+                        // expands `here` in non-decreasing order, so the first
+                        // visit to any neighbor (charted, fog, or blocked) settles
+                        // it once and avoids re-testing it from up to 5 other edges.
+                        scratch.seen_gen[next_idx] = gen;
                         let next_tile = &tiles[next_idx];
                         let next = next_tile.pos;
                         if explored.contains(&next) {
@@ -255,7 +262,6 @@ impl BasicAi {
                                 && g.class_can_enter_index(tables, class, next_idx, next_tile)
                                 && open_index(next_idx, next_tile)
                             {
-                                scratch.seen_gen[next_idx] = gen;
                                 scratch.steps[next_idx] = here + 1;
                                 scratch.queue.push_back(next_idx);
                             }
@@ -263,7 +269,7 @@ impl BasicAi {
                             && open_index(next_idx, next_tile)
                         {
                             // Breadth first: the first walk to reach it is a shortest.
-                            frontier.entry(next).or_insert(here + 1);
+                            frontier.insert(next, here + 1);
                         }
                     }
                 }
@@ -300,9 +306,9 @@ impl BasicAi {
         {
             return None;
         }
-        let mut steps: HashMap<Pos, i32> = HashMap::new();
+        let mut steps: FastMap<Pos, i32> = FastMap::default();
         steps.insert(origin, 0);
-        let mut frontier: HashMap<Pos, i32> = HashMap::new();
+        let mut frontier: FastMap<Pos, i32> = FastMap::default();
         let mut queue: VecDeque<Pos> = VecDeque::new();
         queue.push_back(origin);
         while let Some(pos) = queue.pop_front() {
@@ -336,6 +342,147 @@ impl BasicAi {
         uid: u32,
         target: Pos,
     ) -> Option<i32> {
+        if !self.charted_fog_goal {
+            return None;
+        }
+        let unit = g.units.get(&uid)?;
+        if g.rules.units[unit.kind].domain.as_deref() == Some("sea") {
+            return None;
+        }
+        let class = g.unit_traversal(uid)?;
+        let explored = &g.players[pid].explored;
+        if explored.contains(&target) {
+            return None;
+        }
+        let origin = unit.pos;
+        let tables = g.movement_tables();
+        if let (Some(origin_idx), Some(target_idx)) =
+            (g.map.tiles.index_of(origin), g.map.tiles.index_of(target))
+        {
+            let tiles = g.map.tiles.values().as_slice();
+            let origin_tile = &tiles[origin_idx];
+            if tables.is_unknown(origin_tile) || tables.is_water(origin_tile) {
+                return None;
+            }
+            let target_tile = &tiles[target_idx];
+            if !g.class_can_enter_index(tables, class, target_idx, target_tile) {
+                return None;
+            }
+            let player_count = g.players.len();
+            let mut open_owner = [false; 64];
+            let mut open_owner_overflow = Vec::new();
+            let use_inline = player_count <= 64;
+            if use_inline {
+                for (held, slot) in open_owner.iter_mut().take(player_count).enumerate() {
+                    *slot = held == pid || g.is_at_war(pid, held) || g.has_open_borders(pid, held);
+                }
+            } else {
+                open_owner_overflow = (0..player_count)
+                    .map(|held| {
+                        held == pid || g.is_at_war(pid, held) || g.has_open_borders(pid, held)
+                    })
+                    .collect();
+            }
+            let owner_open = |held: usize| {
+                if use_inline {
+                    open_owner.get(held).copied().unwrap_or(false)
+                } else {
+                    open_owner_overflow.get(held).copied().unwrap_or(false)
+                }
+            };
+            let mut denied_city_bits = [0u64; 8];
+            let mut foreign_city_bits = [0u64; 8];
+            let mut city_bits_fit = true;
+            for city in g.cities.values() {
+                let cid = city.id as usize;
+                if cid >= 512 {
+                    city_bits_fit = false;
+                    break;
+                }
+                if !owner_open(city.owner) {
+                    denied_city_bits[cid >> 6] |= 1u64 << (cid & 63);
+                }
+                if city.owner != pid {
+                    foreign_city_bits[cid >> 6] |= 1u64 << (cid & 63);
+                }
+            }
+            let has_closed_borders = !g.closed_borders.is_empty();
+            let open_index = |index: usize, tile: &crate::world::Tile| -> bool {
+                if let Some(cid) = g.city_id_at_index(index) {
+                    let is_foreign = if city_bits_fit {
+                        let c = cid as usize;
+                        c < 512 && (foreign_city_bits[c >> 6] & (1u64 << (c & 63))) != 0
+                    } else {
+                        g.cities.get(&cid).is_some_and(|city| city.owner != pid)
+                    };
+                    if is_foreign {
+                        return false;
+                    }
+                }
+                if has_closed_borders && g.closed_borders.contains(&tile.pos) {
+                    return false;
+                }
+                if let Some(cid) = tile.owner_city {
+                    let is_denied = if city_bits_fit {
+                        let c = cid as usize;
+                        c < 512 && (denied_city_bits[c >> 6] & (1u64 << (c & 63))) != 0
+                    } else {
+                        g.cities
+                            .get(&cid)
+                            .is_some_and(|city| !owner_open(city.owner))
+                    };
+                    if is_denied {
+                        return false;
+                    }
+                }
+                true
+            };
+            if !open_index(target_idx, target_tile) {
+                return None;
+            }
+            return FOG_BFS_SCRATCH.with(|cell| {
+                let mut scratch = cell.borrow_mut();
+                let tile_count = tiles.len();
+                if scratch.seen_gen.len() < tile_count {
+                    scratch.seen_gen.resize(tile_count, 0);
+                    scratch.steps.resize(tile_count, 0);
+                }
+                scratch.gen = scratch.gen.wrapping_add(1);
+                if scratch.gen == 0 {
+                    scratch.seen_gen.fill(0);
+                    scratch.gen = 1;
+                }
+                let gen = scratch.gen;
+                scratch.queue.clear();
+                scratch.seen_gen[origin_idx] = gen;
+                scratch.steps[origin_idx] = 0;
+                scratch.queue.push_back(origin_idx);
+                while let Some(cur_idx) = scratch.queue.pop_front() {
+                    let here = scratch.steps[cur_idx];
+                    for &next_idx_u32 in g.map.neighbor_indices(cur_idx).as_slice() {
+                        let next_idx = next_idx_u32 as usize;
+                        if next_idx == target_idx {
+                            return Some((here + 1) - CHARTED_WALK_MEASURE_BASE);
+                        }
+                        if scratch.seen_gen[next_idx] == gen {
+                            continue;
+                        }
+                        scratch.seen_gen[next_idx] = gen;
+                        let next_tile = &tiles[next_idx];
+                        if explored.contains(&next_tile.pos)
+                            && !tables.is_unknown(next_tile)
+                            && !tables.is_water(next_tile)
+                            && g.class_can_enter_index(tables, class, next_idx, next_tile)
+                            && open_index(next_idx, next_tile)
+                        {
+                            scratch.steps[next_idx] = here + 1;
+                            scratch.queue.push_back(next_idx);
+                        }
+                    }
+                }
+                None
+            });
+        }
         self.charted_fog_frontier(g, pid, uid)?
             .get(&target)
             .map(|steps| steps - CHARTED_WALK_MEASURE_BASE)
@@ -388,7 +535,7 @@ impl BasicAi {
     /// not hold (the rule is not in play).
     pub(super) fn charted_fog_bonus(
         g: &Game,
-        frontier: Option<&HashMap<Pos, i32>>,
+        frontier: Option<&FastMap<Pos, i32>>,
         home: Option<Pos>,
         target: Pos,
     ) -> i32 {

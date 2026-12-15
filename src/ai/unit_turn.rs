@@ -607,11 +607,35 @@ impl BasicAi {
                     || (has_struck && struck_tiles.contains(&position))
             };
             let tiles_slice = g.map.tiles.values().as_slice();
+            let dense_flat = g.map.sphere().is_none()
+                && g.map.tiles.is_complete_dense()
+                && matches!(
+                    g.map.topology,
+                    crate::world::Topology::Cylinder | crate::world::Topology::Rectangle
+                );
+            let map_width = g.map.width;
+            let map_height = g.map.height;
+            let wraps = g.map.topology == crate::world::Topology::Cylinder;
+            let slot_slice = g.map.tiles.slot_slice();
             let mut last_cid = u32::MAX;
             let mut last_owner: Option<usize> = None;
             for (index, raw_tile) in tiles_slice.iter().enumerate() {
                 let position = raw_tile.pos;
-                let aligned = g.map.tiles.index_of(position) == Some(index);
+                let aligned = if dense_flat && position.1 >= 0 && position.1 < map_height {
+                    let mut col = position.0 + (position.1 >> 1);
+                    if wraps {
+                        if col < 0 || col >= map_width {
+                            col = col.rem_euclid(map_width);
+                        }
+                        slot_slice[(position.1 * map_width + col) as usize] as usize == index
+                    } else if col >= 0 && col < map_width {
+                        slot_slice[(position.1 * map_width + col) as usize] as usize == index
+                    } else {
+                        false
+                    }
+                } else {
+                    g.map.tiles.index_of(position) == Some(index)
+                };
                 if aligned {
                     let Some(cid) = raw_tile.owner_city else {
                         continue;
@@ -783,11 +807,17 @@ impl BasicAi {
                 .filter(|next| g.can_move(uid, *next));
         }
         let cities = Self::healing_cities(g, pid);
-        g.route_step_to_any(uid, &cities)
+        let step_to_city = (!cities.is_empty())
+            .then(|| g.route_step_to_any(uid, &cities))
+            .flatten();
+        step_to_city
             .or_else(|| {
                 let targets = self.safe_healing_targets(g, pid, envelopes);
                 debug_assert_eq!(targets.cities, cities);
-                g.route_step_to_any(uid, &targets.friendly_tiles)
+                let step_to_friendly = (!targets.friendly_tiles.is_empty())
+                    .then(|| g.route_step_to_any(uid, &targets.friendly_tiles))
+                    .flatten();
+                step_to_friendly
                     .or_else(|| self.safe_neutral_healing_step(g, pid, uid, envelopes, &targets))
             })
             .filter(|next| g.can_move(uid, *next))
@@ -811,7 +841,7 @@ impl BasicAi {
         g.legal_unit_combat_actions(pid, uid)
             .into_iter()
             .any(|action| {
-                let mut future = g.clone();
+                let mut future = g.speculative_clone();
                 if future.apply(pid, &action).is_err() {
                     return false;
                 }

@@ -32,8 +32,10 @@
 //! 2 Production purchases that offered no gain in combined Food and Production
 //! over a lower-production job, 148 went unworked for the next ten turns
 //! (Deity Science, Dec 6–12). Check this marginal purchase against the actual
-//! assignments where the city has room to grow. Keep richer tiles and
-//! visible resources eligible.
+//! assignments where the city has room to grow. Count the other yields
+//! the citizen would leave, too. In 20261214T073309Z turn 19, the apparent
+//! upgrade would replace 2 Food and 3 Gold. It went unworked for ten turns.
+//! Keep richer tiles and visible resources eligible.
 
 use super::*;
 
@@ -75,10 +77,15 @@ fn plain_tile_lacks_upgrade(g: &Game, pid: usize, cid: u32, pos: Pos) -> bool {
     if g.city_housing_headroom(&g.cities[&cid]) < 1.0 {
         return false;
     }
+    // The gain must survive pricing the rest of that same citizen's job.
+    // One point on the settlement scale is half a Food. Below that, 43
+    // of 49 matched purchases sat unused for the next ten turns.
+    let value = AdvancedAi::settlement_yield_value(tile);
     !worked.iter().any(|&old| {
         let prior = g.workable_tile_yields(old);
         tile.production >= prior.production + 1.0
             && tile.food + tile.production > prior.food + prior.production
+            && value >= AdvancedAi::settlement_yield_value(prior) + 1.0
     })
 }
 

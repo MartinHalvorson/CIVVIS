@@ -2779,7 +2779,8 @@ pub struct BasicAi {
     /// Per enemy, its last envelope. Consulted only when the board key missed,
     /// and reused when [`Self::envelope_board_change`] says nothing inside that
     /// enemy's radius moved. See [`EnemyEnvelope`].
-    enemy_envelope_cache: std::sync::Arc<std::sync::Mutex<HashMap<u32, EnemyEnvelope>>>,
+    enemy_envelope_cache:
+        std::sync::Arc<std::sync::Mutex<crate::fast_map::FastMap<u32, EnemyEnvelope>>>,
     /// The board those envelopes were measured against. See [`EnvelopeBoard`].
     envelope_board: std::sync::Arc<std::sync::Mutex<Option<EnvelopeBoard>>>,
     /// Every tile any hostile envelope covers, unioned once and kept against
@@ -4735,7 +4736,9 @@ impl BasicAi {
             open_water_navy: false,
             unit_memories: RefCell::new(BTreeMap::new()),
             attack_envelope_cache: std::sync::Arc::new(std::sync::Mutex::new(None)),
-            enemy_envelope_cache: std::sync::Arc::new(std::sync::Mutex::new(HashMap::new())),
+            enemy_envelope_cache: std::sync::Arc::new(std::sync::Mutex::new(
+                crate::fast_map::FastMap::default(),
+            )),
             envelope_board: std::sync::Arc::new(std::sync::Mutex::new(None)),
             covered_tiles_cache: std::sync::Arc::new(std::sync::Mutex::new(None)),
             safe_healing_targets_cache: FreshOnClone::default(),

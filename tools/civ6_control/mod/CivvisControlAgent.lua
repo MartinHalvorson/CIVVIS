@@ -14587,6 +14587,7 @@ CivvisTrade.favorMarketReply = function(pid, other, action, session)
 		local relative = best and (terms.total * best.amount - best.total * terms.amount) or 0;
 		if best == nil or (buying and relative < 0) or (not buying and relative > 0)
 				or (relative == 0 and terms.amount > best.amount) then
+			terms.quote_session = session.sessionID;
 			market.best = terms;
 		end
 	end
@@ -14692,7 +14693,24 @@ CivvisTrade.favorMarketTick = function()
 	local other = market.targets[market.index];
 	local commit = other == nil;
 	if commit and market.best == nil then trade.favorMarket = nil; return; end
-	if commit then other = market.best.target; end
+	if commit then
+		other = market.best.target;
+		-- CloseSession releases our local entry before the host necessarily
+		-- drops the probe. If the last quote won, a recheck on the next
+		-- pulse can still see that session. Keep the bid until it closes
+		-- under the original deadline, without touching either working deal.
+		local probe = market.best.quote_session;
+		if probe ~= nil and try(function()
+			return DiplomacyManager.FindOpenSessionID(market.pid, other);
+		end, nil) == probe then
+			if not market.waiting_for_close then
+				market.waiting_for_close = true;
+				emit("deal_session", { turn = market.turn, target = other, phase = "quote_closing",
+					session = probe });
+			end
+			return;
+		end
+	end
 	market.committing, market.running, market.target, market.answered = commit, true, other, false;
 	market.index = market.index + 1;
 	local ok, asked = pcall(trade.favorMarketAsk, market, other, commit);

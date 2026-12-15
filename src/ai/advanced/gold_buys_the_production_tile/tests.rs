@@ -104,6 +104,63 @@ fn a_real_gain_can_still_replace_the_same_citizens_job() {
 }
 
 #[test]
+fn a_plain_hill_has_to_pay_for_the_gold_or_other_yields_the_citizen_leaves() {
+    let (mut game, _, hill, first) = observed_hill_choice();
+    game.map.tiles.get_mut(&first).unwrap().hills = false;
+    let ai = armed();
+    let plan = ai.assess(&game, 0);
+    for bonus in [
+        Yields {
+            gold: 3.0,
+            ..Yields::default()
+        },
+        Yields {
+            science: 2.0,
+            ..Yields::default()
+        },
+        Yields {
+            culture: 1.0,
+            faith: 1.0,
+            ..Yields::default()
+        },
+    ] {
+        Arc::make_mut(&mut game.observed_tile_yield_adjustments).insert(first, bonus);
+        assert!(!ai.production_tile_purchase(&mut game, 0, &plan));
+        assert_eq!(game.players[0].gold, 500.0);
+    }
+    // Two Gold still leave a gain of half a Food on the same job.
+    Arc::make_mut(&mut game.observed_tile_yield_adjustments).insert(
+        first,
+        Yields {
+            gold: 2.0,
+            ..Yields::default()
+        },
+    );
+    assert_eq!(ai.production_tile_choice(&game, 0, &plan).unwrap().2, hill);
+    assert_eq!(game.map.tiles[&hill].owner_city, None);
+}
+
+#[test]
+fn an_expensive_job_does_not_hide_an_upgrade_for_a_different_citizen() {
+    let (mut game, city, hill, first) = observed_hill_choice();
+    game.map.tiles.get_mut(&first).unwrap().hills = false;
+    Arc::make_mut(&mut game.observed_tile_yield_adjustments).insert(
+        first,
+        Yields {
+            gold: 3.0,
+            ..Yields::default()
+        },
+    );
+    let second = game.observed_city_worked_tiles[&city][1];
+    let tile = game.map.tiles.get_mut(&second).unwrap();
+    tile.hills = false;
+    tile.feature = None;
+    let ai = armed();
+    let plan = ai.assess(&game, 0);
+    assert_eq!(ai.production_tile_choice(&game, 0, &plan).unwrap().2, hill);
+}
+
+#[test]
 fn the_comparison_uses_the_food_the_host_pays_on_the_new_tile() {
     let (mut game, _, hill, _) = observed_hill_choice();
     Arc::make_mut(&mut game.observed_tile_yield_adjustments).insert(
