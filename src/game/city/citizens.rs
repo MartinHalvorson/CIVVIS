@@ -954,7 +954,12 @@ impl Game {
     ) -> (usize, Option<CitizenPlanSelection>) {
         let city = &self.cities[&cid];
         let trace_policy_reads = self.query_memo.policy_reads_on.get();
-        if let Some(memo) = self.query_memo.tile_yields.borrow_mut().as_mut() {
+        let names = citizen_names();
+        let farm_name = names.farm;
+        let tables = super::worked_yield_tables(&self.rules);
+        let has_tile_adj = !self.observed_tile_yield_adjustments.is_empty();
+        let mut tile_memo_guard = self.query_memo.tile_yields.borrow_mut();
+        if let Some(memo) = tile_memo_guard.as_mut() {
             let need = city.owned_tiles.len() + 1;
             if memo.capacity() - memo.len() < need && !memo.contains_key(&city.pos) {
                 memo.reserve(need);
@@ -964,8 +969,15 @@ impl Game {
             Some(c) => c,
             None => {
                 let center_tile = &self.map.tiles[&city.pos];
-                let mut c =
-                    self.workable_tile_yields_for_city_lazy(city, city.pos, center_tile, city_ctx);
+                let mut c = self.workable_tile_yields_for_city_with_memo(
+                    city,
+                    city.pos,
+                    center_tile,
+                    tables,
+                    city_ctx,
+                    tile_memo_guard.as_mut(),
+                    has_tile_adj,
+                );
                 c.food = c.food.max(2.0);
                 c.production = c.production.max(1.0);
                 c
@@ -976,10 +988,6 @@ impl Game {
         const USABLE_TILE_TIER: u8 = 1;
         const SPECIALIST_TIER: u8 = 2;
         const BARREN_TILE_TIER: u8 = 3;
-
-        let names = citizen_names();
-        let farm_name = names.farm;
-        let tables = super::worked_yield_tables(&self.rules);
 
         // A zero food weight means food is a constraint, not an objective.
         // The Settler budget uses that state: rank every usable job by its
@@ -1043,7 +1051,15 @@ impl Game {
                 {
                     continue;
                 }
-                let ys = self.workable_tile_yields_for_city_lazy(city, pos, tile, city_ctx);
+                let ys = self.workable_tile_yields_for_city_with_memo(
+                    city,
+                    pos,
+                    tile,
+                    tables,
+                    city_ctx,
+                    tile_memo_guard.as_mut(),
+                    has_tile_adj,
+                );
                 let fallback_tier = if growth_supported && ys.food > 0.0 {
                     FOOD_TILE_TIER
                 } else if ys.total() > 0.0 {
@@ -1064,6 +1080,7 @@ impl Game {
                     is_active_farm,
                 });
             }
+            drop(tile_memo_guard);
             let tile_cand_count = cands.len();
             if !city.districts.is_empty() && !city.buildings.is_empty() {
                 CITIZEN_SPEC_JOBS.with(|spec_cell| {
@@ -1544,22 +1561,36 @@ impl Game {
                 if food + 1e-9 >= food_target {
                     break;
                 }
+                let mut max_unsel_food = f64::NEG_INFINITY;
+                for c in cands.iter() {
+                    if !c.selected && c.food > max_unsel_food {
+                        max_unsel_food = c.food;
+                    }
+                }
+                if max_unsel_food == f64::NEG_INFINITY {
+                    break;
+                }
                 let need = food_target - food;
                 let mut best: Option<(f64, f64, CitizenJobKey, CitizenJobKey, usize, usize)> = None;
-                for (out, a) in cands
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, c)| c.selected && !c.locked)
-                {
-                    for (inside, b) in cands.iter().enumerate().filter(|(_, c)| !c.selected) {
-                        let food_gain = b.food - a.food;
+                for (out, a) in cands.iter().enumerate() {
+                    if !a.selected || a.locked || max_unsel_food - a.food <= 1e-9 {
+                        continue;
+                    }
+                    let a_food = a.food;
+                    let a_value = a.value;
+                    let a_key = a.key;
+                    for (inside, b) in cands.iter().enumerate() {
+                        if b.selected {
+                            continue;
+                        }
+                        let food_gain = b.food - a_food;
                         if food_gain <= 1e-9 {
                             continue;
                         }
-                        let value_gain = b.value - a.value;
+                        let value_gain = b.value - a_value;
                         let useful_food = food_gain.min(need);
                         let efficiency = value_gain / useful_food;
-                        let candidate = (efficiency, value_gain, a.key, b.key, out, inside);
+                        let candidate = (efficiency, value_gain, a_key, b.key, out, inside);
                         if best
                             .as_ref()
                             .map(|old| {
