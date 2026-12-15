@@ -583,6 +583,7 @@ mod housing;
 /// Loyalty: city loyalty, its pressures and effects, and Free Cities. See
 /// `game/loyalty.rs`.
 mod loyalty;
+pub(crate) use loyalty::{LoyaltyEmpireCtx, SpeculativeLoyaltyBounds};
 /// Modifiers: government and policy effects, and attached modifiers. See
 /// `game/modifiers.rs`.
 mod modifiers;
@@ -2576,7 +2577,7 @@ impl Drop for PolicyReadTrace<'_> {
 /// them with it. That is the whole of the argument that they are exact: a
 /// plan and a split are functions of board state the yield already reads, so
 /// whatever must drop the yield is all that can change them.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct KeptDerivations {
     pub(crate) yields: BTreeMap<u32, Yields>,
     /// By city: the unweighted citizen plan.

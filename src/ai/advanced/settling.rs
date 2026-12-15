@@ -16,8 +16,10 @@
 //! the code is otherwise unchanged. The scoring behind `settle_value` is in
 //! `settlement_value.rs`.
 
+use super::settlement_value::SiteThreats;
 use super::*;
 use crate::game::adjacency::PlotAdjacencies;
+use crate::game::{LoyaltyEmpireCtx, SpeculativeLoyaltyBounds};
 use crate::shared_sort::SharedSort;
 
 #[cfg(test)]
@@ -110,6 +112,23 @@ pub(super) struct SettlerDecisionCache {
     /// Both `from` and board state are fixed for this Settler decision, and the
     /// scan does not consult `settler_dead_sites` or `settler_threat_deferrals`.
     scanned: ScannedSettleSites,
+    /// Map slots within `UNRESOLVED_MAJOR_BORDER_RADIUS` of any tile in
+    /// `g.unseen_major_borders`; inner `None` when `g.unseen_major_borders` is empty.
+    unseen_major_border_near: Option<Option<TileBits>>,
+    /// Map slots in `g.players[pid].explored`.
+    explored_bits: Option<TileBits>,
+    /// `(pos, pop)` of all own cities (`city.owner == pid`).
+    own_cities: Option<Vec<(Pos, i32)>>,
+    /// Positions of all visible rival major cities.
+    rival_major_cities: Option<Vec<Pos>>,
+    /// Empire-wide loyalty constants shared across all speculative loyalty checks.
+    loyalty_ctx: Option<LoyaltyEmpireCtx>,
+    /// Whether `pressed-site-sends-the-governor` has a spare Governor available.
+    spare_governor: Option<bool>,
+    /// Cached exact `settle_site_forecast_revolt` results for this board.
+    pub(super) site_forecasts: crate::fast_map::FastMap<Pos, Option<(f64, f64)>>,
+    /// Cached boolean `settle_site_loyalty_verdict(g, pid, site).is_some()` results.
+    loyalty_verdict_is_some: crate::fast_map::FastMap<Pos, bool>,
 }
 
 impl SettlerDecisionCache {
@@ -228,6 +247,199 @@ impl SettlerDecisionCache {
             });
         }
         BasicAi::first_reachable_settle_site(g, uid, candidates)
+    }
+
+    /// Cached equivalent of `AdvancedAi::beside_unresolved_major_border(g, site)`.
+    pub(super) fn beside_unresolved_major_border(&mut self, g: &Game, site: Pos) -> bool {
+        if g.unseen_major_borders.is_empty() {
+            return false;
+        }
+        let bits = self.unseen_major_border_near.get_or_insert_with(|| {
+            let mut near = TileBits::with_capacity(g.map.tiles.len());
+            for &border in g.unseen_major_borders.iter() {
+                g.map
+                    .for_each_disk(border, UNRESOLVED_MAJOR_BORDER_RADIUS, |pos| {
+                        if let Some(idx) = g.map.tiles.index_of(pos) {
+                            near.insert(idx);
+                        }
+                    });
+            }
+            Some(near)
+        });
+        match (bits.as_ref(), g.map.tiles.index_of(site)) {
+            (Some(near), Some(idx)) => near.contains(idx),
+            _ => AdvancedAi::beside_unresolved_major_border(g, site),
+        }
+    }
+
+    fn ensure_city_lists(&mut self, g: &Game, pid: usize) {
+        if self.own_cities.is_some() {
+            return;
+        }
+        let mut own = Vec::new();
+        let mut rival_major = Vec::new();
+        for city in g.cities.values() {
+            if city.owner == pid {
+                own.push((city.pos, city.pop));
+            } else if !g.players[city.owner].is_minor && !g.players[city.owner].is_barbarian {
+                rival_major.push(city.pos);
+            }
+        }
+        self.own_cities = Some(own);
+        self.rival_major_cities = Some(rival_major);
+    }
+
+    /// Cached equivalent of `AdvancedAi::beyond_loyalty_reach(g, pid, site)`.
+    pub(super) fn beyond_loyalty_reach(&mut self, g: &Game, pid: usize, site: Pos) -> bool {
+        self.ensure_city_lists(g, pid);
+        if self
+            .own_cities
+            .as_ref()
+            .unwrap()
+            .iter()
+            .any(|&(cpos, _)| g.wdist(cpos, site) <= FRONTIER_LOYALTY_RADIUS)
+        {
+            return false;
+        }
+        let explored = self.explored_bits.get_or_insert_with(|| {
+            let mut bits = TileBits::with_capacity(g.map.tiles.len());
+            for &pos in &g.players[pid].explored {
+                if let Some(idx) = g.map.tiles.index_of(pos) {
+                    bits.insert(idx);
+                }
+            }
+            bits
+        });
+        g.map.disk_any(site, 9, |pos| {
+            g.map
+                .tiles
+                .index_of(pos)
+                .is_some_and(|idx| !explored.contains(idx))
+        })
+    }
+
+    /// Cached equivalent of `AdvancedAi::inside_rival_sphere(g, pid, site)`.
+    pub(super) fn inside_rival_sphere(&mut self, g: &Game, pid: usize, site: Pos) -> bool {
+        self.ensure_city_lists(g, pid);
+        let nearest_rival = self
+            .rival_major_cities
+            .as_ref()
+            .unwrap()
+            .iter()
+            .map(|&cpos| g.wdist(cpos, site))
+            .min();
+        let Some(rival) = nearest_rival else {
+            return false;
+        };
+        if rival > 9 {
+            return false;
+        }
+        let nearest_own = self
+            .own_cities
+            .as_ref()
+            .unwrap()
+            .iter()
+            .map(|&(cpos, _)| g.wdist(cpos, site))
+            .min();
+        match nearest_own {
+            Some(own) => rival <= own,
+            None => true,
+        }
+    }
+
+    /// Cached equivalent of `AdvancedAi::visible_major_city_near(g, pid, site)`.
+    pub(super) fn visible_major_city_near(&mut self, g: &Game, pid: usize, site: Pos) -> bool {
+        self.ensure_city_lists(g, pid);
+        self.rival_major_cities
+            .as_ref()
+            .unwrap()
+            .iter()
+            .any(|&cpos| g.wdist(cpos, site) <= UNRESOLVED_MAJOR_BORDER_RADIUS)
+    }
+
+    pub(super) fn loyalty_ctx_for(&mut self, g: &Game, pid: usize) -> &LoyaltyEmpireCtx {
+        self.loyalty_ctx
+            .get_or_insert_with(|| g.loyalty_empire_ctx(pid))
+    }
+
+    pub(super) fn has_spare_governor(&mut self, base: &BasicAi, g: &Game, pid: usize) -> bool {
+        *self
+            .spare_governor
+            .get_or_insert_with(|| base.pressed_site_held_by_a_governor(g, pid, -1.0))
+    }
+
+    /// Cached exact `AdvancedAi::settle_site_forecast_revolt(g, pid, site)` with
+    /// clone-free safe-bound short-circuiting.
+    pub(super) fn site_forecast_revolt(
+        &mut self,
+        g: &Game,
+        pid: usize,
+        site: Pos,
+    ) -> Option<(f64, f64)> {
+        if let Some(&cached) = self.site_forecasts.get(&site) {
+            return cached;
+        }
+        let result = {
+            let ctx = self.loyalty_ctx_for(g, pid);
+            match g.speculative_settlement_loyalty_bounds(pid, site, ctx) {
+                SpeculativeLoyaltyBounds::LockedZero => None,
+                // Worst-case amenity (-6) + starvation (-4) = -10.
+                // Revolt requires `loyalty_per_turn <= -100 / 40 = -2.5`.
+                SpeculativeLoyaltyBounds::Range { base } if base >= 7.6 => None,
+                _ => {
+                    let loyalty_per_turn =
+                        g.speculative_settlement_loyalty_per_turn(pid, site, Some(ctx));
+                    (loyalty_per_turn < -f64::EPSILON)
+                        .then(|| 100.0 / -loyalty_per_turn)
+                        .filter(|turns_to_flip| *turns_to_flip <= SETTLE_TARGET_LOYALTY_RISK_TURNS)
+                        .map(|turns_to_flip| (loyalty_per_turn, turns_to_flip))
+                }
+            }
+        };
+        self.site_forecasts.insert(site, result);
+        result
+    }
+
+    /// Exact boolean equivalent of `ai.unheld_site_revolt(g, pid, site, ..).is_some()`,
+    /// short-circuiting both safe (`base >= 7.6`) and clearly doomed sites without
+    /// cloning the board.
+    pub(super) fn unheld_site_revolt_is_some(
+        &mut self,
+        base_ai: &BasicAi,
+        g: &Game,
+        pid: usize,
+        site: Pos,
+    ) -> bool {
+        let spare_gov = self.has_spare_governor(base_ai, g, pid);
+        if let Some(&cached) = self.site_forecasts.get(&site) {
+            return cached.is_some_and(|(rate, _)| !(spare_gov && rate < 0.0 && rate + 8.0 >= 2.0));
+        }
+        let bounds = {
+            let ctx = self.loyalty_ctx_for(g, pid);
+            g.speculative_settlement_loyalty_bounds(pid, site, ctx)
+        };
+        match bounds {
+            SpeculativeLoyaltyBounds::LockedZero => {
+                self.site_forecasts.insert(site, None);
+                false
+            }
+            SpeculativeLoyaltyBounds::Range { base } if base >= 7.6 => {
+                self.site_forecasts.insert(site, None);
+                false
+            }
+            // Best-case amenity (+6) + non-starvation (0) = +6.
+            // Without a spare Governor, `base + 6 <= -2.6 < -2.5` guarantees
+            // `turns_to_flip < 40.0`. With a spare Governor, `base + 6 <= -6.1 < -6.0`
+            // guarantees a Governor cannot hold it (`rate + 8 < 2`).
+            SpeculativeLoyaltyBounds::Range { base }
+                if base <= if spare_gov { -12.1 } else { -8.6 } =>
+            {
+                true
+            }
+            _ => self
+                .site_forecast_revolt(g, pid, site)
+                .is_some_and(|(rate, _)| !(spare_gov && rate < 0.0 && rate + 8.0 >= 2.0)),
+        }
     }
 }
 
@@ -437,20 +649,29 @@ impl AdvancedAi {
         bits
     }
 
-    pub(super) fn settlement_route_risk(
+    pub(super) fn settlement_route_risk_with_threats(
         &self,
         g: &Game,
         pid: usize,
         uid: u32,
         path: &[Pos],
         visible: &TileBits,
+        threats: &SiteThreats<'_>,
     ) -> (f64, f64) {
         let mut previous = g.units[&uid].pos;
         let mut movement_cost = 0.0;
         let mut risk = 0.0;
         for (index, position) in path.iter().enumerate() {
             movement_cost += g.step_cost(previous, *position);
-            let tile_risk = self.settlement_tile_risk(g, pid, Some(uid), *position, visible);
+            let tile_risk = self.settlement_tile_risk_with_threats(
+                g,
+                pid,
+                Some(uid),
+                *position,
+                visible,
+                threats,
+                true,
+            );
             risk += tile_risk * if index < 3 { 1.15 } else { 0.75 };
             previous = *position;
         }
@@ -1253,25 +1474,39 @@ impl AdvancedAi {
             return cache.first_reachable_settle_site(g, uid, &candidates);
         }
         let visible = cache.visible_for(self, g, pid);
+        let mut threats_slot: Option<SiteThreats<'_>> = None;
         // Do not name a site that the native march would immediately drop
         // on the same threat picture. Risk in the score alone can still let
         // a rich but exposed site win, particularly beyond this turn's walk.
-        if self.settler_routing_recovery_on() && !self.commitment_patience {
+        if self.settler_routing_recovery_on() && !self.commitment_patience && !candidates.is_empty()
+        {
+            let threats = threats_slot.get_or_insert_with(|| self.site_threats(g, pid, &visible));
             candidates.retain(|(position, _)| {
-                !self.settler_destination_over_risk_limit(g, pid, uid, *position, &visible)
+                self.settlement_tile_risk_with_threats(
+                    g,
+                    pid,
+                    Some(uid),
+                    *position,
+                    &visible,
+                    threats,
+                    true,
+                ) <= SETTLER_STEP_RISK_LIMIT
             });
         }
-        if matches!(ground, SettlerSiteGround::SurveyedWithLandDeparture) {
+        if matches!(ground, SettlerSiteGround::SurveyedWithLandDeparture) && !candidates.is_empty()
+        {
+            let threats = threats_slot.get_or_insert_with(|| self.site_threats(g, pid, &visible));
             candidates.retain(|(position, _)| {
                 g.route_step(uid, *position, 0).is_some_and(|step| {
                     Self::settler_detour_site_is_surveyed(g, step)
                         && g.can_move(uid, step)
-                        && self.settlement_tile_risk_with_support(
+                        && self.settlement_tile_risk_with_threats(
                             g,
                             pid,
                             Some(uid),
                             step,
                             &visible,
+                            threats,
                             false,
                         ) <= SETTLER_STEP_RISK_LIMIT
                 })
@@ -1291,8 +1526,10 @@ impl AdvancedAi {
                 .take(SETTLEMENT_ROUTE_CANDIDATE_LIMIT)
                 .filter_map(|(position, site_value)| {
                     let path = paths.get(position)?;
-                    let (movement_cost, risk) =
-                        self.settlement_route_risk(g, pid, uid, path, &visible);
+                    let threats =
+                        threats_slot.get_or_insert_with(|| self.site_threats(g, pid, &visible));
+                    let (movement_cost, risk) = self
+                        .settlement_route_risk_with_threats(g, pid, uid, path, &visible, threats);
                     Some((*position, *site_value - movement_cost * 0.8 - risk))
                 })
                 .collect::<Vec<_>>();
@@ -1321,18 +1558,29 @@ impl AdvancedAi {
                 && !paths.contains_key(&preferred.0)
                 && !g.can_found_city(uid)
             {
+                let threats =
+                    threats_slot.get_or_insert_with(|| self.site_threats(g, pid, &visible));
                 let timed = candidates.iter().filter_map(|&(site, value)| {
                     let credit = Self::native_maya_ring_credit(g, capital, site);
                     if credit == 0.0
                         || value + credit <= preferred.1
                         || g.wdist_capped(from, site, MAYA_RING_WALK_STEPS) > MAYA_RING_WALK_STEPS
-                        || self.settler_destination_over_risk_limit(g, pid, uid, site, &visible)
+                        || self.settlement_tile_risk_with_threats(
+                            g,
+                            pid,
+                            Some(uid),
+                            site,
+                            &visible,
+                            threats,
+                            true,
+                        ) > SETTLER_STEP_RISK_LIMIT
                     {
                         return None;
                     }
                     let cost = if let Some(path) = paths.get(&site) {
-                        let (movement, risk) =
-                            self.settlement_route_risk(g, pid, uid, path, &visible);
+                        let (movement, risk) = self.settlement_route_risk_with_threats(
+                            g, pid, uid, path, &visible, threats,
+                        );
                         movement * 0.8 + risk
                     } else {
                         let steps = g.route_distance(uid, site, 0)?;
@@ -1345,12 +1593,13 @@ impl AdvancedAi {
                         {
                             return None;
                         }
-                        let risk = self.settlement_tile_risk_with_support(
+                        let risk = self.settlement_tile_risk_with_threats(
                             g,
                             pid,
                             Some(uid),
                             first,
                             &visible,
+                            threats,
                             false,
                         );
                         if risk > SETTLER_STEP_RISK_LIMIT {
@@ -1852,11 +2101,11 @@ impl AdvancedAi {
         let loyalty = if self.base.loyalty_rate_alarm
             || self.active_victory_target(g) == Some(VictoryTarget::Science)
         {
-            self.settle_site_loyalty_verdict(g, pid, surveyed)
+            self.settle_site_loyalty_verdict_is_some_cached(g, pid, surveyed, cache)
         } else {
-            self.settle_site_frontier_loyalty_verdict(g, pid, surveyed)
+            self.settle_site_frontier_loyalty_verdict_is_some_cached(g, pid, surveyed, cache)
         };
-        if loyalty.is_some() {
+        if loyalty {
             return None;
         }
         think!(self.journal(), Expansion, Detail,
@@ -2637,6 +2886,115 @@ impl AdvancedAi {
         site: Pos,
     ) -> Option<String> {
         self.settle_site_loyalty_verdict_with(g, pid, site, &SiteForecast::new())
+    }
+
+    /// Cached boolean equivalent of
+    /// `self.settle_site_frontier_loyalty_verdict(g, pid, site).is_some()`.
+    pub(super) fn settle_site_frontier_loyalty_verdict_is_some_cached(
+        &self,
+        g: &Game,
+        pid: usize,
+        site: Pos,
+        cache: &mut SettlerDecisionCache,
+    ) -> bool {
+        if g.native_settlement_pressure(pid, site).is_some()
+            && cache.unheld_site_revolt_is_some(&self.base, g, pid, site)
+        {
+            return true;
+        }
+        if self.frontier_loyalty
+            && cache.beyond_loyalty_reach(g, pid, site)
+            && !self.fog_veto_yields(g, pid, site)
+        {
+            return true;
+        }
+        if self.frontier_loyalty
+            && cache.beside_unresolved_major_border(g, site)
+            && !self.hidden_border_yields(g, pid, site)
+        {
+            return true;
+        }
+        if self.frontier_loyalty
+            && cache.visible_major_city_near(g, pid, site)
+            && cache.unheld_site_revolt_is_some(&self.base, g, pid, site)
+        {
+            return true;
+        }
+        self.native_settlement_risk_verdict(g, pid, site).is_some()
+    }
+
+    /// Cached boolean equivalent of
+    /// `self.settle_site_loyalty_verdict(g, pid, site).is_some()`, storing
+    /// outcomes per `Pos` so repeated passes (`seen_only = true` followed by
+    /// `seen_only = false`, preferred + exhaustion) never re-evaluate a site.
+    pub(super) fn settle_site_loyalty_verdict_is_some_cached(
+        &self,
+        g: &Game,
+        pid: usize,
+        site: Pos,
+        cache: &mut SettlerDecisionCache,
+    ) -> bool {
+        if let Some(&verdict) = cache.loyalty_verdict_is_some.get(&site) {
+            return verdict;
+        }
+        let verdict = self.settle_site_frontier_loyalty_verdict_is_some_cached(g, pid, site, cache)
+            || ((self.exhaustion_loyalty_guard
+                || self.active_victory_target(g) == Some(VictoryTarget::Science))
+                && cache.inside_rival_sphere(g, pid, site))
+            || cache.unheld_site_revolt_is_some(&self.base, g, pid, site);
+        cache.loyalty_verdict_is_some.insert(site, verdict);
+        verdict
+    }
+
+    /// Cached equivalent of `settle_site_frontier_loyalty_verdict` for callers
+    /// that only format a reason string when Detail journaling is enabled.
+    pub(super) fn settle_site_frontier_loyalty_verdict_cached(
+        &self,
+        g: &Game,
+        pid: usize,
+        site: Pos,
+        cache: &mut SettlerDecisionCache,
+    ) -> Option<String> {
+        if !self.journal().wants(crate::reasoning::Level::Detail) {
+            return self
+                .settle_site_frontier_loyalty_verdict_is_some_cached(g, pid, site, cache)
+                .then(String::new);
+        }
+        let forecast = SiteForecast::new();
+        if let Some(exact) = cache.site_forecasts.get(&site).copied() {
+            let _ = forecast.set(exact);
+        }
+        let why = self.settle_site_frontier_loyalty_verdict_with(g, pid, site, &forecast);
+        if let Some(&exact) = forecast.get() {
+            cache.site_forecasts.insert(site, exact);
+        }
+        why
+    }
+
+    /// Cached equivalent of `settle_site_loyalty_verdict` for callers that
+    /// only format a reason string when Detail journaling is enabled.
+    pub(super) fn settle_site_loyalty_verdict_cached(
+        &self,
+        g: &Game,
+        pid: usize,
+        site: Pos,
+        cache: &mut SettlerDecisionCache,
+    ) -> Option<String> {
+        if !self.journal().wants(crate::reasoning::Level::Detail) {
+            return self
+                .settle_site_loyalty_verdict_is_some_cached(g, pid, site, cache)
+                .then(String::new);
+        }
+        let forecast = SiteForecast::new();
+        if let Some(exact) = cache.site_forecasts.get(&site).copied() {
+            let _ = forecast.set(exact);
+        }
+        let why = self.settle_site_loyalty_verdict_with(g, pid, site, &forecast);
+        if let Some(&exact) = forecast.get() {
+            cache.site_forecasts.insert(site, exact);
+        }
+        cache.loyalty_verdict_is_some.insert(site, why.is_some());
+        why
     }
 
     /// [`Self::settle_site_loyalty_verdict`] sharing `forecast`, the site's
@@ -3462,9 +3820,14 @@ impl AdvancedAi {
                     break None;
                 };
                 let verdict = if self.base.loyalty_rate_alarm || science_targeted {
-                    self.settle_site_loyalty_verdict(g, pid, pos)
+                    self.settle_site_loyalty_verdict_cached(g, pid, pos, &mut decision_cache)
                 } else {
-                    self.settle_site_frontier_loyalty_verdict(g, pid, pos)
+                    self.settle_site_frontier_loyalty_verdict_cached(
+                        g,
+                        pid,
+                        pos,
+                        &mut decision_cache,
+                    )
                 };
                 let Some(why) = verdict else {
                     if local_fallback {

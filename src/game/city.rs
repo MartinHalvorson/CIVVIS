@@ -3311,6 +3311,41 @@ impl Game {
         self.query_memo.own_yields.borrow_mut().clear();
     }
 
+    /// Clone `self` while preserving `keep_rival_yields` / `keep_own_yields` /
+    /// `audit_rival_yields` flags and any already-derived kept yields for the
+    /// identical board state (used by `unit-preservation`'s proposal turn so it
+    /// does not run the whole turn with keeping disabled).
+    pub(crate) fn clone_keeping_yields(&self) -> Self {
+        let out = self.clone();
+        let src = &self.query_memo;
+        if src.keeps_rival_yields.get() {
+            let dst = &out.query_memo;
+            dst.keeps_rival_yields.set(true);
+            dst.keeps_own_yields.set(src.keeps_own_yields.get());
+            dst.audits_rival_yields.set(src.audits_rival_yields.get());
+            *dst.rival_yields.borrow_mut() = src.rival_yields.borrow().clone();
+            *dst.own_yields.borrow_mut() = src.own_yields.borrow().clone();
+            dst.own_yields_stamp.set(src.own_yields_stamp.get());
+            dst.rival_yields_epoch.set(src.rival_yields_epoch.get());
+        }
+        out
+    }
+
+    /// Fold kept-yield reuse counters from a proposal clone back into `self`
+    /// so `rival_yields_reused()` / `kept_plans_reused()` reflect the proposal.
+    pub(crate) fn absorb_kept_yield_counts(&self, other: &Self) {
+        let dst = &self.query_memo;
+        let src = &other.query_memo;
+        dst.rival_yields_reused
+            .set(dst.rival_yields_reused.get() + src.rival_yields_reused.get());
+        dst.rival_yields_derived
+            .set(dst.rival_yields_derived.get() + src.rival_yields_derived.get());
+        dst.kept_plans_reused
+            .set(dst.kept_plans_reused.get() + src.kept_plans_reused.get());
+        dst.kept_luxuries_reused
+            .set(dst.kept_luxuries_reused.get() + src.kept_luxuries_reused.get());
+    }
+
     /// Run `what_if`, which may rearrange the board in place and must put it
     /// back exactly as it found it, then hand back what
     /// [`Game::keep_rival_yields`] held before it, with the tile epoch and

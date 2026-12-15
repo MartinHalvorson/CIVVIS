@@ -15378,8 +15378,9 @@ function createPlanetGpu() {
       // slower than the Canvas painter it replaces, so the browser is asked to
       // refuse rather than emulate. It also presents in step with the 2D ink
       // above it, which a desynchronized surface does not promise.
+      const antialias = !(typeof leanEffects === "function" && leanEffects());
       gl = canvas.getContext("webgl2", {
-        alpha: false, antialias: true, depth: true, stencil: false,
+        alpha: false, antialias, depth: true, stencil: false,
         preserveDrawingBuffer: false, desynchronized: false,
         powerPreference: "high-performance", failIfMajorPerformanceCaveat: true,
       });
@@ -15399,7 +15400,7 @@ function createPlanetGpu() {
     // WebGL 1 context it has always asked for, on any machine that grants one.
     try {
       gl = canvas.getContext("webgl", {
-        alpha: false, antialias: true, depth: true, stencil: false,
+        alpha: false, antialias: !(typeof leanEffects === "function" && leanEffects()), depth: true, stencil: false,
         preserveDrawingBuffer: false, desynchronized: true,
         powerPreference: "high-performance",
       });
@@ -16020,11 +16021,12 @@ function planetGpuMapResources(gpu) {
   const faceCanvas = document.createElement("canvas");
   const patchCanvas = document.createElement("canvas");
   const markCanvas = document.createElement("canvas");
+  const bakeOpts = typeof leanEffects === "function" && leanEffects() ? {willReadFrequently: true} : undefined;
   gpu.map = {
     ground, ocean, groundVao, oceanVao, staticBuffer, dynamicBuffer, lines, marks,
-    faceCanvas, faceContext:faceCanvas.getContext("2d"),
-    patchCanvas, patchContext:patchCanvas.getContext("2d"),
-    markCanvas, markContext:markCanvas.getContext("2d"),
+    faceCanvas, faceContext:faceCanvas.getContext("2d", bakeOpts),
+    patchCanvas, patchContext:patchCanvas.getContext("2d", bakeOpts),
+    markCanvas, markContext:markCanvas.getContext("2d", bakeOpts),
     maxTexture:Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE), PLANET_GPU_MAP_ATLAS_MAX),
     maxCube:Math.min(gl.getParameter(gl.MAX_CUBE_MAP_TEXTURE_SIZE), PLANET_GPU_MAP_FACE_MAX),
     planet:null, cells:[], cellKeys:[], cellIndex:new Map(), cellFaces:[], faceCells:[],
@@ -16377,6 +16379,8 @@ function planetGpuMapBakeLines(gl, map, frame) {
   } finally {
     cx = canvasContext;
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    if (whole) map.faceCanvas.width = map.faceCanvas.height = 1;
+    if (map.patchCanvas.width * map.patchCanvas.height > 262144) map.patchCanvas.width = map.patchCanvas.height = 1;
   }
   if (painted) gl.generateMipmap(gl.TEXTURE_CUBE_MAP);
   PLANET_GPU_MAP_STATS.faceBakes += painted;
@@ -25258,6 +25262,7 @@ function drawPlanetUnitFlag(unit, x, y, r, outline) {
   return style;
 }
 function drawPlanetCityStamp() { return false; }
+function drawPlanetMiniCityStamp() { return false; }
 function drawPlanetMap() {
   cityPlateBoxes = [];
   if (!planetMap()) { planetGpuHide(); return false; }
@@ -27284,7 +27289,7 @@ function paintMiniViewportFootprint(points, clip = null) {
   }
   miniViewportPath(points);
   mx2.fillStyle = "rgba(255, 223, 133, .18)"; mx2.fill();
-  mx2.lineJoin = "round"; mx2.shadowColor = "rgba(0,0,0,.78)"; mx2.shadowBlur = 2;
+  mx2.lineJoin = "round"; mx2.shadowColor = "rgba(0,0,0,.78)"; mx2.shadowBlur = typeof leanEffects === "function" && leanEffects() ? 0 : 2;
   mx2.strokeStyle = "rgba(8,14,17,.88)"; mx2.lineWidth = 2.4; mx2.stroke();
   mx2.shadowBlur = 0; mx2.strokeStyle = "#ffe4a2"; mx2.lineWidth = 1.35; mx2.stroke();
   mx2.restore();
@@ -27430,7 +27435,7 @@ function drawPlanetMini() {
   // the active chart or globe rather than allowed to spill past the frame.
   mx2.save();
   planetMiniClipPath(projection); mx2.clip();
-  mx2.lineJoin = "round";
+  mx2.lineJoin = (typeof leanEffects === "function" && leanEffects()) ? "miter" : "round";
   for (const [packed, cells] of batches) {
     const style = `rgb(${packed >> 16 & 255},${packed >> 8 & 255},${packed & 255})`;
     mx2.fillStyle = style; mx2.strokeStyle = style; mx2.lineWidth = 1;
@@ -27457,9 +27462,12 @@ function drawPlanetMini() {
     if (!center || !planetMiniContains(center, projection, cityRadius)) continue;
     const [x, y] = center;
     mx2.globalAlpha = cityState ? MAP_CIV_HIERARCHY.cityStateMarker : 1;
-    drawCityIcon(mx2, x, y, cityRadius, cityBannerColor(city.owner),
-                 cityState ? "#0b0e13" : "#f8edca", cityState,
-                 Boolean(city.is_capital));
+    if (!drawPlanetMiniCityStamp(mx2, x, y, cityRadius, cityBannerColor(city.owner),
+                                 cityState ? "#0b0e13" : "#f8edca", cityState,
+                                 Boolean(city.is_capital)))
+      drawCityIcon(mx2, x, y, cityRadius, cityBannerColor(city.owner),
+                   cityState ? "#0b0e13" : "#f8edca", cityState,
+                   Boolean(city.is_capital));
     mx2.globalAlpha = 1;
   }
   // Detonations use the same flash and ring vocabulary as the flat minimap.

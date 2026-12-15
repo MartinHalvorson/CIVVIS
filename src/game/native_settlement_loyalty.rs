@@ -470,13 +470,27 @@ impl Game {
     /// nearby-city contribution, not the full rate. Actual owned-city readbacks
     /// and normal turn processing continue to use `city_loyalty_per_turn`.
     pub fn settlement_loyalty_per_turn(&self, city: &City) -> f64 {
+        self.settlement_loyalty_per_turn_with_ctx(city, None)
+    }
+
+    pub(crate) fn settlement_loyalty_per_turn_with_ctx(
+        &self,
+        city: &City,
+        ctx: Option<&super::loyalty::LoyaltyEmpireCtx>,
+    ) -> f64 {
         let pressure = self.native_settlement_pressure(city.owner, city.pos);
         match pressure {
             Some(pressure) => {
-                self.loyalty_change_for_city_with_pressure(city.owner, city.id, Some(pressure))
-                    .delta
+                self.loyalty_change_for_city_with_ctx(
+                    city.owner,
+                    city.id,
+                    Some(pressure),
+                    false,
+                    ctx,
+                )
+                .delta
             }
-            None => self.city_loyalty_per_turn(city),
+            None => self.city_loyalty_per_turn_with_ctx(city, ctx),
         }
     }
 }

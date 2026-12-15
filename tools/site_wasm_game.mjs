@@ -67,6 +67,21 @@ export function canonicalMoveRefusalNotices(reasoning) {
   return {...reasoning, thoughts};
 }
 
+// Each roster asks for its world by name. `default` is the four-major Tennis
+// Ball world the engine opened on until 2026-12-07. It used to be taken as
+// whatever the engine opened on, so the day that became six majors on
+// Continents every `default` game stopped at "unexpected game settings" and
+// site_wasm_pair.py, which plays both rosters, stopped at its first game.
+// `six` is asked for exactly as it always was.
+export function worldRequest(seed, roster) {
+  const worlds={
+    default:{num_players:4,num_city_states:6,width:75,height:32,map_script:'tenins_ball'},
+    six:{num_players:6,num_city_states:9,width:74,height:46,map_script:'continents'},
+  };
+  if (!Object.hasOwn(worlds,roster)) throw new Error('unknown roster');
+  return {seed,...worlds[roster],map_topology:'planet',game_speed:'online',max_turns:250,spectate:true,paused:false,force:true};
+}
+
 export async function playGame(path, seedArg='7', roster='default', report='/tmp/civvis-browser-game.json') {
 if (!['default','six'].includes(roster)) throw new Error('unknown roster');
 const seed=Number(seedArg);
@@ -99,7 +114,7 @@ function record(state) {
   traceWallMs+=performance.now()-before;
 }
 const cpuStart=process.cpuUsage(),before=performance.now();
-if(roster==='six') ask('POST','/new',{seed,num_players:6,num_city_states:9,width:74,height:46,map_script:'continents',map_topology:'planet',game_speed:'online',max_turns:250,spectate:true,paused:false,force:true});
+ask('POST','/new',worldRequest(seed,roster));
 ask('POST','/pace',{ms:0,paused:false});
 let state=ask('GET','/state?painted=&viewer=h&think=0');
 const majors=state.players.filter(p=>!p.is_minor&&!p.is_barbarian).length;

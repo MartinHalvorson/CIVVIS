@@ -306,8 +306,11 @@ class TheRustGateAsksAboutThisPullRequestOnly(Fixture):
             self.git(self.full, "diff", "--name-only",
                      self.old_main, self.merge).splitlines()))
         limited = self.shallow(self.merge)
+        # And it names the `main` the merge was built on, not the lagging
+        # base: that is the commit whose own run the gate asks whether a
+        # failure of the site's check came with `main` (`tools/ci_gate.py`).
         self.assertEqual(self.decide(limited, self.old_main, self.head),
-                         "rust_gate=false")
+                         f"merged_main={self.new_main}\nrust_gate=false")
 
     def test_this_pull_requests_rust_still_runs_the_suite(self):
         self.git(self.full, "checkout", "feature")
@@ -318,7 +321,7 @@ class TheRustGateAsksAboutThisPullRequestOnly(Fixture):
         merge = self.git(self.full, "rev-parse", "HEAD")
         limited = self.shallow(merge, "rust")
         self.assertEqual(self.decide(limited, self.old_main, head),
-                         "rust_gate=true")
+                         f"merged_main={self.new_main}\nrust_gate=true")
 
     def test_a_head_checkout_falls_back_to_the_wider_comparison(self):
         """Not GitHub's merge: compare with the event's base, as before."""
@@ -329,8 +332,10 @@ class TheRustGateAsksAboutThisPullRequestOnly(Fixture):
                  "Merge origin/main")
         ready = self.git(self.full, "rev-parse", "HEAD")
         limited = self.shallow(ready, "ready")
+        # The commit named is then the event's base: a commit of `main`
+        # with a run of its own all the same.
         self.assertEqual(self.decide(limited, self.old_main, ready),
-                         "rust_gate=true")
+                         f"merged_main={self.old_main}\nrust_gate=true")
 
 
 class BothGatesAskThroughTheTool(unittest.TestCase):
