@@ -101,6 +101,10 @@ class FairPlay(unittest.TestCase):
                 game_args(players=4, civvis_seats=2, difficulty="DIFFICULTY_DEITY"), path, path / "orders.sqlite"),
             "a level of none": lambda path: hotseat.hotseat_config(
                 game_args(players=2, agent_cheat_level=[0]), path, path / "orders.sqlite"),
+            "a quick playtest game at Deity": lambda path: hotseat.manual_lobby_config(
+                game_args(front_lobby=True, quick_game=True, quick_difficulty="DIFFICULTY_DEITY",
+                          manual_lobby=True),
+                path, path / "orders.sqlite"),
         }
         for name, config in tables.items():
             with self.subTest(name), tempfile.TemporaryDirectory() as temp:

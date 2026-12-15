@@ -187,10 +187,15 @@ The question a player asks first, so the answer with its evidence:
    confirms it, seats CIVVIS in the five rows under yours and starts. The
    game you get is said under the choice before you press Play: 6 players on
    a Small Continents map at Online speed, every row at Deity, no game modes,
-   with a random leader for you (Gathering Storm rules), and each CIVVIS seat
-   with the bonuses Civ VI gives its own AI at Deity: the table the
-   single-player ladder plays (Lv 8, 6P Continents; `civ6_hotseat.QUICK_TABLE`
-   says where each value comes from). The civs are placed as in a
+   with a random leader for you (Gathering Storm rules), and CIVVIS seats
+   playing fairly with no AI cheats or difficulty bonuses (only Civ VI's own AI
+   rows receive Civ VI's difficulty bonuses; explicit `--agent-cheat-level`
+   remains available for handicap experiments): the map and speed of the
+   single-player ladder (6P Continents, Online; `civ6_hotseat.QUICK_TABLE`
+   says where each value comes from). Historically (2026-12-08 through
+   2026-12-14) quick games auto-attached `QUICK_AI_BONUSES` (`"row"`, giving
+   CIVVIS seats Deity `+4` combat strength, yield multipliers, and extra
+   starting units); removed so playtesting against CIVVIS has zero AI cheats. The civs are placed as in a
    single-player game too: Standard start positions, where Hot Seat's own
    default is Balanced (the ladder never changes it; besides the map, the
    speed and the difficulty it is the only setup default Hot Seat has of its

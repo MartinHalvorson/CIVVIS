@@ -4365,21 +4365,27 @@ Civ VI and your game alone.
 #: Prince), and the game modes, which persist from the last game set up on the
 #: install (see `civ6_play.GAME_MODES`). Every other setting has one default
 #: for both (2026-12-08, every SetupParameters row with a `SupportsSinglePlayer`
-#: or `SupportsHotSeat` of 0, the expansions' and DLCs' included). A quick game sets this table on the setup page
-#: before it confirms and puts every row at its Difficulty
-#: (mod/CivvisFrontLobby.lua `Table`). The opponents are the other half of a
-#: single-player game: there each is a Deity AI, so each CIVVIS row plays with
-#: the bonuses Civ VI gives its own AI at its row's Difficulty
-#: (`QUICK_AI_BONUSES`, CivvisHotseatHandicap.lua "row"; docs/CIV6_HOTSEAT_HANDICAP.md).
-#: `--quick-game` names it; a game the player sets up by hand is theirs.
+#: or `SupportsHotSeat` of 0, the expansions' and DLCs' included). A quick game
+#: sets this table on the setup page before it confirms and puts every row at
+#: its Difficulty (mod/CivvisFrontLobby.lua `Table`; at Settler, Chieftain, or
+#: Warlord, CIVVIS Human rows are clamped to Prince so Civ VI's
+#: `PLAYER_IS_LOW_DIFFICULTY_HUMAN` modifiers never grant CIVVIS combat or XP
+#: bonuses). CIVVIS seats play fairly with no AI cheats or difficulty bonuses
+#: by default (`docs/CIV6_HOTSEAT_HANDICAP.md`; explicit `--agent-cheat-level`
+#: still opts in). `--quick-game` names it; a game the player sets up by hand
+#: is theirs.
 QUICK_TABLE = {"Map": "Continents.lua", "MapSize": "MAPSIZE_SMALL", "StartPosition": 2,
                "GameSpeed": "GAMESPEED_ONLINE", "Difficulty": "DIFFICULTY_DEITY",
                "ModesOff": True}
+#: Difficulties below Prince where Civ VI gives Human slots combat and XP
+#: bonuses (`Base/Assets/Gameplay/Data/Leaders.xml:1468-1481, 5950-5955`).
+LOW_HUMAN_BONUS_DIFFICULTIES = frozenset({
+    "DIFFICULTY_SETTLER", "DIFFICULTY_CHIEFTAIN", "DIFFICULTY_WARLORD",
+})
 #: The game modes a quick game switches off: every one the ladder clears.
 QUICK_MODES = tuple(play.GAME_MODES)
-#: Each CIVVIS row's AI bonus level in a quick game: its row's own Difficulty
-#: (`modinstall.ROW_LEVEL`, which the installer drops when the quick game
-#: itself cannot be installed).
+#: Row-level AI bonus sentinel (`modinstall.ROW_LEVEL`), retained for explicit
+#: handicap tooling and tests; quick games do not attach AI cheats by default.
 QUICK_AI_BONUSES = modinstall.ROW_LEVEL
 #: Civ VI's standard map sizes (`Base/Assets/Configuration/Data/MapSizes.xml`)
 #: and each size's `DefaultPlayers`.
@@ -4438,7 +4444,7 @@ CIVVIS is installed. Now:
   1. {start}
   2. Nothing else. Civ VI opens its Hot Seat setup page, sets it to our
      single-player game ({table}), confirms it, seats the rows named CIVVIS
-     (up to {most}, each with the bonuses Civ VI gives its own AI at Deity)
+     (up to {most}, playing fairly with no AI cheats or difficulty bonuses)
      and starts the game by itself.
 If it stops on the setup page or in the staging room, press Confirm Settings
 or Start Game yourself: whatever CIVVIS could not press is left to you.
@@ -4504,9 +4510,9 @@ def manual_lobby_config(args: argparse.Namespace, run_dir: Path, orders_db: Path
             # front lobby).
             config["FrontLobbyQuick"] = True
             # Our single-player table (`QUICK_TABLE`), with any `--quick-*`
-            # overrides from the initial screen, and the CIVVIS rows' AI
-            # bonuses at their rows' Difficulty: a row the player gave to
-            # Civ VI's own AI gets that AI's own, so it is not listed.
+            # overrides from the initial screen. CIVVIS seats play fairly with
+            # no AI cheats by default (only an explicit `--agent-cheat-level`,
+            # already populated by `hotseat_config` above, attaches bonuses).
             table_cfg = quick_table_for(args)
             config["FrontLobbyTable"] = {**table_cfg, "Modes": list(QUICK_MODES)}
             # Duel (2) and Tiny (4) tables have fewer rows than `MANUAL_SEATS`;
@@ -4517,10 +4523,15 @@ def manual_lobby_config(args: argparse.Namespace, run_dir: Path, orders_db: Path
             fitted = [seat for seat in requested if seat < table_players]
             if fitted and fitted != requested:
                 config["FrontLobbySeats"] = fitted
-            cheat_seats = fitted or requested
-            config["HotseatAgentCheatLevels"] = {
-                str(seat): QUICK_AI_BONUSES for seat in cheat_seats}
-            config["HotseatAgentCheatNewGame"] = True
+            if config.get("HotseatAgentCheatLevels"):
+                active_seats = {str(seat) for seat in (fitted or requested)}
+                kept = {k: v for k, v in config["HotseatAgentCheatLevels"].items()
+                        if k in active_seats}
+                if kept:
+                    config["HotseatAgentCheatLevels"] = kept
+                else:
+                    config.pop("HotseatAgentCheatLevels", None)
+                    config.pop("HotseatAgentCheatNewGame", None)
     wanted_mods = requested_player_mods(args)
     if wanted_mods:
         config["PlayerMods"] = wanted_mods
@@ -4787,8 +4798,16 @@ def quick_table_read_back(lobby: dict, table: dict | None = None) -> list[str]:
         if lobby.get(field) != want[key]:
             differs.append(f"{field} {lobby.get(field) or '?'} (ours {want[key]})")
     players = [p for p in lobby.get("players") or [] if isinstance(p, dict)]
-    off = sorted(int(p.get("id", -1)) + 1 for p in players
-                 if p.get("difficulty") != want["Difficulty"])
+    low_table = want["Difficulty"] in LOW_HUMAN_BONUS_DIFFICULTIES
+    off = []
+    for p in players:
+        pid = int(p.get("id", -1))
+        expected = ("DIFFICULTY_PRINCE"
+                    if low_table and pid != HUMAN_SEAT and p.get("slot") == "human"
+                    else want["Difficulty"])
+        if p.get("difficulty") != expected:
+            off.append(pid + 1)
+    off.sort()
     if off:
         differs.append(f"row{'s' if len(off) > 1 else ''} {', '.join(map(str, off))} not at "
                        f"{want['Difficulty']}")
@@ -5395,8 +5414,8 @@ def main(argv: list[str] | None = None) -> int:
                          "install")
     ap.add_argument("--quick-game", action="store_true",
                     help="with --front-lobby: Civ VI also sets our single-player game "
-                         f"({QUICK_TABLE_WORDS}; each CIVVIS row with the bonuses Civ VI gives "
-                         "its own AI at its row's Difficulty), presses Confirm Settings and "
+                         f"({QUICK_TABLE_WORDS}; CIVVIS rows play fairly with no AI cheats or "
+                         "difficulty bonuses), presses Confirm Settings and "
                          "Start Game by itself, so nothing is set up by hand. Each is pressed "
                          "once and only when the button is enabled; what could not be pressed "
                          "is left to you. It rides on copies of this install's own setup page "
