@@ -21,7 +21,7 @@ It's not a polished process yet but roughly:
 
 At present (12/15/26), it's probably the most fun for Lv 7 Immortal players.
 
-That all said, I'm one dev, this is still a WIP, and I haven't tested this on every combination of hardware and software yet so there may be bugs :) Today's LLMs can probably work through any bugs you encounter but please let me know of anything I can help clean up by opening an issue.
+(I haven't tested this on every combination of hardware and software yet so there may be bugs :) Today's LLMs can probably work through any bugs you encounter but please let me know of anything I can help clean up by opening an issue.)
 
 ## CIVVIS (CIV VI Simulator)
 
