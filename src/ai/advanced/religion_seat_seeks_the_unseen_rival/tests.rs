@@ -133,6 +133,48 @@ fn seat(target: VictoryTarget, charts: bool, seeks: bool) -> AdvancedAi {
     ai
 }
 
+#[test]
+fn a_seeker_takes_a_durable_conversion_before_leaving() {
+    use crate::game::ObservedCityFaith;
+    use std::sync::Arc;
+
+    let Board {
+        mut game,
+        far,
+        located,
+        ..
+    } = board();
+    let cid = game.city_at(located).unwrap();
+    let start = game.units[&far].pos;
+    game.victory_conditions.religious = true;
+    Arc::make_mut(&mut game.host_observed).insert(located);
+    Arc::make_mut(&mut game.observed_majority_religion).insert(0, "Buddhism".into());
+    Arc::make_mut(&mut game.observed_city_religion_markers).insert(cid);
+    Arc::make_mut(&mut game.observed_city_faiths).insert(
+        cid,
+        vec![ObservedCityFaith {
+            religion: Some("Islam".into()),
+            followers: 1,
+            pressure: 150.0,
+            per_turn: 5.0,
+        }],
+    );
+    let mut before = game.clone();
+    let mut ai = seat(VictoryTarget::Religion, true, true);
+    assert_eq!(
+        ai.unseen_rival_seekers(&game, 0, "Buddhism", true),
+        vec![far]
+    );
+    assert!(ai.advanced_missionary_step(&mut before, 0, far, true));
+    assert_ne!(before.units[&far].pos, start);
+    assert_eq!(before.units[&far].charges, 3);
+
+    ai.enable_religion_seat_counts_the_pressure();
+    assert!(ai.advanced_missionary_step(&mut game, 0, far, true));
+    assert_eq!(game.units[&far].pos, start);
+    assert_eq!(game.units[&far].charges, 2);
+}
+
 /// ★ The 082214Z shape: Portugal met at t119, its first city seen at t159,
 /// our corps on its continent from t128. One spreader looks for the rival
 /// with no city on the map, the one deepest in foreign ground; it walks into
