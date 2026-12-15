@@ -147,8 +147,16 @@ class TheKey(Fixture):
         another("that file's name")
         (self.tree / "Cargo.toml").unlink()
         another("a tracked file gone")
+        self.write({"build.rs": "fn main() {}\n"})
+        self.git("add", "build.rs")
+        another("a file added to the index and not committed")
+        self.write({"src/lib.rs": "pub fn turn() { /* staged */ }\n"})
+        self.git("add", "src/lib.rs")
+        another("an edit that is staged")
+        self.git("reset", "--quiet")
         # And back at the revision, it is the first build again.
         (self.tree / "src" / "renamed.rs").unlink()
+        (self.tree / "build.rs").unlink()
         self.git("checkout", "--quiet", "--", ".")
         self.assertEqual(self.key(), first)
 
@@ -162,10 +170,11 @@ class TheKey(Fixture):
             self.assertNotIn(other, keys, why)
             keys.add(other)
 
-        for name in (*engine_cache.BUILD_ENV, "CARGO_PROFILE_RELEASE_LTO", "CARGO_PROFILE_RELEASE_OPT_LEVEL",
+        named = ("CIVVIS_COMMIT", "CIVVIS_COMMIT_TIME", "CIVVIS_BUILT_AT", "RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS",
+                 "RUSTC_WRAPPER", "RUSTC_WORKSPACE_WRAPPER", "RUSTC_BOOTSTRAP", "RUSTUP_TOOLCHAIN", "CARGO_INCREMENTAL")
+        self.assertEqual(set(engine_cache.BUILD_ENV), {*named, "RUSTC"})     # RUSTC names the compiler; below
+        for name in (*named, "CARGO_PROFILE_RELEASE_LTO", "CARGO_PROFILE_RELEASE_OPT_LEVEL",
                      "CARGO_BUILD_RUSTFLAGS", "CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS"):
-            if name == "RUSTC":
-                continue                                    # names the compiler; below
             another(name, **{name: "1"})
             another(f"{name}, another value", **{name: "2"})
         another("a word of the command", command=[*self.command[:-1], "llvm-args=-inline-threshold=250"])
@@ -279,6 +288,19 @@ class BuiltOnce(Fixture):
         self.assertEqual(ran.returncode, 0, ran.stderr)
         self.assertEqual(Path((self.scratch / "where").read_text().strip()).resolve(), self.tree.resolve())
         self.assertEqual((self.scratch / "when").read_text(), "2026-12-14T04:20:24Z")
+
+    def test_the_environment_it_is_handed_is_the_builds_and_the_keys(self):
+        """Asked as a function, with an environment that is not this
+        process's: the build runs in it, and the key is of it."""
+        self.script("build", f'#!/bin/sh\nprintf \'%s\' "$CIVVIS_COMMIT" > "{self.scratch}/stamp"\n'
+                             f'mkdir -p "{self.built.parent}" && printf \'\\000asm\' > "{self.built}"\n')
+        self.assertNotIn("CIVVIS_COMMIT", os.environ)
+        env = {**self.env, "CIVVIS_COMMIT": "the revision it is stamped with"}
+        status, found = engine_cache.engine(self.tree, self.commit, self.cache, self.built, self.command, env)
+        self.assertEqual((status, found), (0, self.built))
+        self.assertEqual((self.scratch / "stamp").read_text(), "the revision it is stamped with")
+        self.assertEqual([p.name for p in self.cache.iterdir()],
+                         [engine_cache.build_key(self.tree, self.commit, self.command, env) + ".wasm"])
 
     def test_a_build_that_fails_is_a_failure_and_keeps_nothing(self):
         self.script("build", "#!/bin/sh\necho 'error[E0308]: mismatched types' >&2\nexit 101\n")
