@@ -146,13 +146,22 @@ impl AdvancedAi {
         if !self.culture_road_triggers_active(g) {
             return 0.0;
         }
-        let trigger = format!("improvement:{improvement}");
-        let short = self
-            .culture_road_trigger_shortfall(g, pid, &trigger)
-            .into_iter()
-            .map(|(_, short)| short)
-            .max();
-        let Some(short) = short else {
+        let mut max_short: Option<i64> = None;
+        for (civic, spec) in &g.rules.civics {
+            let Some(boost) = spec.boost.as_ref() else {
+                continue;
+            };
+            if boost.trigger.strip_prefix("improvement:") != Some(improvement)
+                || !self.culture_road_trigger_civic_near(g, pid, civic.as_str())
+            {
+                continue;
+            }
+            let (have, need) = g.boost_progress(pid, boost);
+            if let Some(short) = Game::boost_shortfall(have, need) {
+                max_short = Some(max_short.map_or(short, |prev| prev.max(short)));
+            }
+        }
+        let Some(short) = max_short else {
             return 0.0;
         };
         let charges: i64 = g
