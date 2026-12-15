@@ -16,7 +16,11 @@ fn score_seat_fills_its_district_slots_is_opt_in() {
 /// technologies and civics of the claim's districts known, on the claim's
 /// opening turn.
 fn open_city() -> (Game, u32) {
-    let mut game = Game::new_full(1, 32, 20, 936_221, 200, 0, false);
+    open_city_with(1)
+}
+
+fn open_city_with(majors: usize) -> (Game, u32) {
+    let mut game = Game::new_full(majors, 32, 20, 936_221, 200, 0, false);
     let settler = game
         .player_unit_ids(0)
         .into_iter()
@@ -214,4 +218,108 @@ fn the_claim_reads_the_head_and_the_city() {
         ai.score_slot_item(&queued, 0, city, &plan).is_none(),
         "one district in the queue at a time"
     );
+}
+
+fn duel() -> (Game, u32, AdvancedAi, StrategicPlan) {
+    let (mut g, city) = open_city_with(2);
+    g.victory_conditions = crate::game::VictoryConditions::parse("domination,score").unwrap();
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
+    ai.enable_score_seat_fills_its_district_slots();
+    let mut plan = ai.assess(&g, 0);
+    plan.strategy = GrandStrategy::Conquest;
+    plan.threatened_city = None;
+    plan.rush = false;
+    (g, city, ai, plan)
+}
+
+#[test]
+fn a_peaceful_duel_prefers_industry_then_a_campus_in_an_idle_city() {
+    let (mut g, city, ai, plan) = duel();
+    let choice = |g: &Game| {
+        let (Item::District { district, .. }, _) = ai.score_slot_item(g, 0, city, &plan)? else {
+            return None;
+        };
+        Some(g.district_family(district))
+    };
+    assert_eq!(choice(&g), Some(Name::new("industrial_zone")));
+    g.players[0].techs.remove(&Name::new("apprenticeship"));
+    assert_eq!(choice(&g), Some(Name::new("campus")));
+    ai.claim_score_slots(&mut g, 0, &plan);
+    assert!(heads_a_slot_district(&g, city));
+    assert_eq!(ai.victory_target, Some(VictoryTarget::Domination));
+    let university = building("university");
+    head(&mut g, city, university.clone());
+    assert_eq!(choice(&g), None);
+    ai.claim_score_slots(&mut g, 0, &plan);
+    assert_eq!(g.cities[&city].queue, [university]);
+    g.cities.get_mut(&city).unwrap().queue.clear();
+    g.players[0].techs.remove(&Name::new("writing"));
+    assert_eq!(choice(&g), None, "leave the slot for the campaign");
+}
+
+#[test]
+fn the_duel_claim_needs_the_gene_the_two_victories_and_one_opponent() {
+    let (mut g, _, mut ai, plan) = duel();
+    assert!(ai.can_fill_slots(&g, 0, &plan));
+    let mut larger = open_city_with(3).0;
+    larger.victory_conditions = g.victory_conditions;
+    larger.players[2].alive = false;
+    assert!(!ai.can_fill_slots(&larger, 0, &plan));
+    let rules = g.victory_conditions;
+    for mask in [
+        "score",
+        "domination",
+        "domination,score,science",
+        "domination,score,culture",
+        "domination,score,religious",
+        "domination,score,diplomatic",
+    ] {
+        g.victory_conditions = crate::game::VictoryConditions::parse(mask).unwrap();
+        assert!(!ai.can_fill_slots(&g, 0, &plan), "{mask}");
+    }
+    g.victory_conditions = rules;
+    ai.disable_score_seat_fills_its_district_slots();
+    assert!(!ai.can_fill_slots(&g, 0, &plan));
+}
+
+#[test]
+fn the_duel_economy_yields_to_the_campaign_and_recovery() {
+    let (mut game, city, mut ai, mut plan) = duel();
+    assert!(ai.can_fill_slots(&game, 0, &plan));
+    plan.rush = true;
+    assert!(!ai.can_fill_slots(&game, 0, &plan));
+    plan.rush = false;
+    plan.strategy = GrandStrategy::Recovery;
+    assert!(!ai.can_fill_slots(&game, 0, &plan));
+    plan.strategy = GrandStrategy::Conquest;
+    plan.threatened_city = Some(city);
+    assert!(ai.score_slot_item(&game, 0, city, &plan).is_none());
+    plan.threatened_city = None;
+    ai.forced_target_player = Some(1);
+    assert!(!ai.can_fill_slots(&game, 0, &plan));
+    ai.forced_target_player = None;
+    ai.war_plan = Some(WarPlan {
+        target_player: 1,
+        objective_city: 1,
+        breakthrough_tech: Name::new("engineering"),
+        assault_unit: Name::new("catapult"),
+        predecessor: None,
+        breach_unit: None,
+        estimated_research_turns: 4,
+        estimated_production_turns: 3,
+        estimated_upgrade_gold: 0.0,
+        estimated_march_turns: 2,
+        phase: WarPhase::Research,
+        appointed_turn: game.turn,
+        tech_turn: None,
+        declared_turn: None,
+        last_reviewed_turn: game.turn,
+        recovery_assessments: 0,
+    });
+    assert!(ai.can_fill_slots(&game, 0, &plan));
+    ai.war_plan.as_mut().unwrap().phase = WarPhase::Mobilize;
+    assert!(!ai.can_fill_slots(&game, 0, &plan));
+    ai.war_plan = None;
+    game.at_war.insert((0, 1));
+    assert!(!ai.can_fill_slots(&game, 0, &plan));
 }
