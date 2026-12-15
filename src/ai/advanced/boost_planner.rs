@@ -268,7 +268,7 @@ impl AdvancedAi {
             committed += left;
         }
         while horizon.len() < limit {
-            let Some(next) = specs
+            let Some((_, next)) = specs
                 .iter()
                 .filter(|(node, _)| !known.contains(*node) && !picked.contains(*node))
                 .filter(|(_, spec)| {
@@ -276,12 +276,12 @@ impl AdvancedAi {
                         .iter()
                         .all(|need| known.contains(need) || picked.contains(need))
                 })
-                .min_by(|(left, _), (right, _)| {
-                    self.beeline_step_cost(g, pid, left.as_str(), techs)
-                        .total_cmp(&self.beeline_step_cost(g, pid, right.as_str(), techs))
+                .map(|(node, _)| (self.beeline_step_cost(g, pid, node.as_str(), techs), *node))
+                .min_by(|(left_cost, left), (right_cost, right)| {
+                    left_cost
+                        .total_cmp(right_cost)
                         .then_with(|| left.cmp(right))
                 })
-                .map(|(node, _)| *node)
             else {
                 break;
             };
@@ -635,19 +635,21 @@ impl AdvancedAi {
                 _ => dropped.push(standing),
             }
         }
-        let held: BTreeSet<(Name, bool)> = kept
-            .iter()
-            .map(|objective| (objective.node, objective.techs))
-            .collect();
         let mut created: Vec<BoostSideObjective> = Vec::new();
-        for candidate in self.boost_horizon_candidates(g, pid) {
-            if kept.len() + created.len() >= BOOST_MAX_ACTIVE {
-                break;
+        if kept.len() < BOOST_MAX_ACTIVE {
+            let held: BTreeSet<(Name, bool)> = kept
+                .iter()
+                .map(|objective| (objective.node, objective.techs))
+                .collect();
+            for candidate in self.boost_horizon_candidates(g, pid) {
+                if kept.len() + created.len() >= BOOST_MAX_ACTIVE {
+                    break;
+                }
+                if held.contains(&(candidate.node, candidate.techs)) {
+                    continue;
+                }
+                created.push(candidate);
             }
-            if held.contains(&(candidate.node, candidate.techs)) {
-                continue;
-            }
-            created.push(candidate);
         }
         if self.journal().wants(crate::reasoning::Level::Decision) {
             self.boost_planner_journal_diff(g, pid, &created, &dropped);
@@ -686,14 +688,26 @@ impl AdvancedAi {
         if studying != Some(standing.node.as_str()) {
             return standing.deadline;
         }
-        // With a node under study the horizon's first entry is that node and
-        // its deadline is the projected completion turn.
-        self.boost_horizon(g, pid, standing.techs, 1)
-            .first()
-            .filter(|step| step.node == standing.node)
-            .map_or(standing.deadline, |step| {
-                step.deadline.max(standing.deadline)
-            })
+        let player = &g.players[pid];
+        let (has_spec, cost, progress) = if standing.techs {
+            (
+                g.rules.techs.contains_key(standing.node.as_str()),
+                g.tech_cost(standing.node.as_str()),
+                player.research_progress,
+            )
+        } else {
+            (
+                g.rules.civics.contains_key(standing.node.as_str()),
+                g.civic_cost(standing.node.as_str()),
+                player.civic_progress,
+            )
+        };
+        if !has_spec {
+            return standing.deadline;
+        }
+        let rate = Self::research_rate(g, pid, standing.techs);
+        let left = (cost - progress).max(0.0);
+        Self::boost_turn_after(g, left, rate).max(standing.deadline)
     }
 
     /// Say what was taken up, and what was collected or let go.

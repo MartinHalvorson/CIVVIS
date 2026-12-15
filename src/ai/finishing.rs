@@ -83,9 +83,9 @@ fn leaves_damaged_capital(
     if rival.is_minor || rival.is_barbarian || rival.is_free_city {
         return false;
     }
-    g.cities.values().any(|city| {
-        if city.owner != pid
-            || !city.is_capital
+    g.player_city_ids(pid).into_iter().any(|cid| {
+        let city = &g.cities[&cid];
+        if !city.is_capital
             || city.original_owner != pid
             || g.wdist(city.pos, striker.pos) > 2
             || g.wdist(city.pos, victim.pos) <= 3
@@ -95,6 +95,46 @@ fn leaves_damaged_capital(
         let walls = g.city_max_wall_hp(city);
         city.hp <= 150 || (walls > 0 && city.wall_hp <= walls / 2)
     })
+}
+
+#[derive(Default)]
+struct FinishingBoardCache {
+    eligible_friendlies: Option<Vec<u32>>,
+    vision_and_viewers: Option<(std::sync::Arc<crate::world::TileBits>, BTreeSet<usize>)>,
+    reachable: std::collections::HashMap<u32, (i32, Vec<crate::Pos>)>,
+}
+
+impl FinishingBoardCache {
+    fn clear(&mut self) {
+        self.eligible_friendlies = None;
+        self.vision_and_viewers = None;
+        self.reachable.clear();
+    }
+
+    fn ensure_friendlies(
+        &mut self,
+        game: &crate::game::Game,
+        pid: usize,
+        mapped: &std::collections::BTreeMap<u32, i64>,
+    ) -> &[u32] {
+        self.eligible_friendlies.get_or_insert_with(|| {
+            game.units
+                .values()
+                .filter(|friendly| {
+                    friendly.owner == pid
+                        && mapped.contains_key(&friendly.id)
+                        && friendly.moves_left > 0.0
+                        && friendly.attacks_left > 0
+                        && game.rules.units[friendly.kind].class == "military"
+                        && !friendly
+                            .linked_to
+                            .and_then(|peer| game.units.get(&peer))
+                            .is_some_and(|peer| game.rules.units[peer.kind].class != "military")
+                })
+                .map(|friendly| friendly.id)
+                .collect()
+        })
+    }
 }
 
 /// Legal attacks a mapped unit can make on `target` from the exported frame.
@@ -110,6 +150,18 @@ pub fn live_finishing_candidates(
     mapped: &std::collections::BTreeMap<u32, i64>,
     committed: &std::collections::BTreeSet<u32>,
 ) -> Vec<FinishingCandidate> {
+    let mut cache = FinishingBoardCache::default();
+    live_finishing_candidates_with_cache(game, pid, target, mapped, committed, &mut cache)
+}
+
+fn live_finishing_candidates_with_cache(
+    game: &crate::game::Game,
+    pid: usize,
+    target: u32,
+    mapped: &std::collections::BTreeMap<u32, i64>,
+    committed: &std::collections::BTreeSet<u32>,
+    cache: &mut FinishingBoardCache,
+) -> Vec<FinishingCandidate> {
     let Some(defender) = game.units.get(&target) else {
         return Vec::new();
     };
@@ -120,34 +172,24 @@ pub fn live_finishing_candidates(
         .get(target_pos)
         .is_none_or(|tile| game.rules.is_water(tile));
     let _memo = game.query_memo();
-    let mut vision_and_viewers: Option<(
-        std::sync::Arc<crate::world::TileBits>,
-        std::collections::BTreeSet<usize>,
-    )> = None;
+    let _ = cache.ensure_friendlies(game, pid, mapped);
+    if cache.eligible_friendlies.as_ref().is_none_or(Vec::is_empty) {
+        return Vec::new();
+    }
     let mut candidates = Vec::new();
+    let friendly_count = cache.eligible_friendlies.as_ref().map_or(0, Vec::len);
 
-    for friendly in game.units.values() {
-        if friendly.owner != pid {
+    for idx in 0..friendly_count {
+        let unit = cache.eligible_friendlies.as_ref().unwrap()[idx];
+        if committed.contains(&unit) {
             continue;
         }
-        let unit = friendly.id;
-        if committed.contains(&unit) || !mapped.contains_key(&unit) {
+        let Some(friendly) = game.units.get(&unit) else {
             continue;
-        }
+        };
         let spec = &game.rules.units[friendly.kind];
-        if spec.class != "military"
-            || friendly.moves_left <= 0.0
-            || friendly.attacks_left <= 0
-            || friendly
-                .linked_to
-                .and_then(|peer| game.units.get(&peer))
-                .is_some_and(|peer| game.rules.units[peer.kind].class != "military")
-        {
-            continue;
-        }
         let distance = game.wdist(friendly.pos, target_pos);
-        let mut modes: Vec<(bool, Vec<Action>, Action, Option<crate::game::Game>)> =
-            Vec::with_capacity(3);
+        let mut modes: Vec<(bool, Vec<Action>, Action, Option<crate::game::Game>)> = Vec::new();
         if spec.has_ranged_attack()
             && spec.domain.as_deref() != Some("air")
             && distance <= game.unit_attack_range(unit)
@@ -157,7 +199,7 @@ pub fn live_finishing_candidates(
             && !game.shooter_stacked_in_city(unit)
             && game.unit_has_line_of_sight(unit, target_pos)
         {
-            let (visible, viewers) = vision_and_viewers.get_or_insert_with(|| {
+            let (visible, viewers) = cache.vision_and_viewers.get_or_insert_with(|| {
                 (game.player_vision_frame(pid), game.visibility_viewers(pid))
             });
             if game.combat_target_visible_at(pid, target_pos, visible.as_ref(), viewers) {
@@ -193,10 +235,19 @@ pub fn live_finishing_candidates(
             // per step. A unit whose movement cannot end beside the target
             // this turn walks part of the way, stops, and yields no line; one
             // flood of its movement says so before the clone is paid for.
-            && game
-                .reachable(unit)
-                .iter()
-                .any(|pos| game.wdist(*pos, target_pos) <= 1)
+            && {
+                let (max_reach_dist, reach) = cache.reachable.entry(unit).or_insert_with(|| {
+                    let tiles = game.reachable(unit);
+                    let max_d = tiles
+                        .iter()
+                        .map(|&p| game.wdist(friendly.pos, p))
+                        .max()
+                        .unwrap_or(0);
+                    (max_d, tiles)
+                });
+                distance <= *max_reach_dist + 1
+                    && reach.iter().any(|pos| game.wdist(*pos, target_pos) <= 1)
+            }
         {
             // Civ VI resolves melee through MOVE_TO on the occupied tile, so
             // one host order can cover an approach and its blow. Prove the
@@ -280,22 +331,24 @@ pub fn live_finishing_candidates(
         }
     }
 
-    // A certain kill first; otherwise make the shortest volley. Ranged fire
-    // breaks a tie without risking a melee body, then damage and retaliation
-    // distinguish otherwise equivalent blows.
-    candidates.sort_by_shared(|left, right| {
-        right
-            .kills
-            .cmp(&left.kills)
-            .then_with(|| right.ranged.cmp(&left.ranged))
-            .then_with(|| right.damage.cmp(&left.damage))
-            .then_with(|| left.attacker_loss.cmp(&right.attacker_loss))
-            .then_with(|| left.unit.cmp(&right.unit))
-    });
-    // A unit with both attack modes still contributes only one seat to the
-    // volley. The preferred mode is first after the ordering above.
-    let mut seen = std::collections::BTreeSet::new();
-    candidates.retain(|candidate| seen.insert(candidate.unit));
+    if candidates.len() > 1 {
+        // A certain kill first; otherwise make the shortest volley. Ranged fire
+        // breaks a tie without risking a melee body, then damage and retaliation
+        // distinguish otherwise equivalent blows.
+        candidates.sort_by_shared(|left, right| {
+            right
+                .kills
+                .cmp(&left.kills)
+                .then_with(|| right.ranged.cmp(&left.ranged))
+                .then_with(|| right.damage.cmp(&left.damage))
+                .then_with(|| left.attacker_loss.cmp(&right.attacker_loss))
+                .then_with(|| left.unit.cmp(&right.unit))
+        });
+        // A unit with both attack modes still contributes only one seat to the
+        // volley. The preferred mode is first after the ordering above.
+        let mut seen = std::collections::BTreeSet::new();
+        candidates.retain(|candidate| seen.insert(candidate.unit));
+    }
     candidates
 }
 
@@ -445,11 +498,25 @@ pub fn finish_live_war_units_excluding(
 
     let mut result = WarFinishingVolley::default();
     let mut committed = std::collections::BTreeSet::new();
+    let mut board_cache = FinishingBoardCache::default();
+    if board_cache
+        .ensure_friendlies(planned_game, pid, mapped)
+        .is_empty()
+    {
+        return result;
+    }
     for (_, _, target) in targets {
         if !planned_game.units.contains_key(&target) {
             continue;
         }
-        let initial = live_finishing_candidates(planned_game, pid, target, mapped, &committed);
+        let initial = live_finishing_candidates_with_cache(
+            planned_game,
+            pid,
+            target,
+            mapped,
+            &committed,
+            &mut board_cache,
+        );
         if initial.is_empty() {
             continue;
         }
@@ -587,6 +654,7 @@ pub fn finish_live_war_units_excluding(
                 primary,
             ) {
                 if planned_game.apply(pid, &shot).is_ok() {
+                    board_cache.clear();
                     result.actions.push(shot.clone());
                     result.execution.push((target, vec![shot]));
                     if !planned_game.units.contains_key(&target) {
@@ -604,6 +672,7 @@ pub fn finish_live_war_units_excluding(
                     legal = false;
                     break;
                 }
+                board_cache.clear();
             }
             if !legal {
                 break;
@@ -626,6 +695,7 @@ pub fn finish_live_war_units_excluding(
                 if let Some(unit) = planned_game.units.get_mut(&backup.unit) {
                     unit.moves_left = 0.0;
                     unit.attacks_left = 0;
+                    board_cache.clear();
                 }
                 committed.insert(backup.unit);
                 result.actions.push(backup.order.clone());
