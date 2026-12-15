@@ -85,49 +85,56 @@ impl Game {
         let mut government_improved = 0.0;
         let mut governor_accumulation = 0.0;
         let mut building = 0.0;
-        for c in self.cities.values().filter(|c| c.owner == pid) {
-            if check_spaceport
-                && !has_spaceport
-                && !c.districts.is_empty()
-                && self.city_has_district_family(c, spaceport_family)
-            {
-                has_spaceport = true;
-            }
-            if let Some(spec) = resource_spec {
-                let mut city_connected = false;
-                let mut city_gov_accum: Option<f64> = None;
-                for pos in &c.owned_tiles {
-                    let tile = &self.map.tiles[pos];
-                    if tile.resource != Some(resource) || tile.pillaged {
-                        continue;
+        let map_tiles = self.map.tiles.values().as_slice();
+        self.cities.with_ids_for_owner(pid, |cids| {
+            for &cid in cids {
+                let c = &self.cities[&cid];
+                if check_spaceport
+                    && !has_spaceport
+                    && !c.districts.is_empty()
+                    && self.city_has_district_family(c, spaceport_family)
+                {
+                    has_spaceport = true;
+                }
+                if let Some(spec) = resource_spec {
+                    let mut city_connected = false;
+                    let mut city_gov_accum: Option<f64> = None;
+                    for &pos in &c.owned_tiles {
+                        let tile = match self.map.tiles.index_of(pos) {
+                            Some(index) => &map_tiles[index],
+                            None => &self.map.tiles[&pos],
+                        };
+                        if tile.resource != Some(resource) || tile.pillaged {
+                            continue;
+                        }
+                        let imp_connects = tile.improvement.is_some_and(|improvement| {
+                            spec.improvement == improvement.as_str()
+                                || self
+                                    .rules
+                                    .improvements
+                                    .get_interned(improvement)
+                                    .is_some_and(|imp_spec| imp_spec.resources.contains(&resource))
+                                || matches!(improvement.as_str(), "industry" | "corporation")
+                        });
+                        if imp_connects || pos == c.pos {
+                            city_connected = true;
+                            improved += 1.0;
+                            if imp_connects {
+                                government_improved += 1.0;
+                            }
+                            if has_governors {
+                                governor_accumulation += *city_gov_accum.get_or_insert_with(|| {
+                                    self.governor_effect(pid, c.id, accumulation_effect)
+                                });
+                            }
+                        }
                     }
-                    let imp_connects = tile.improvement.is_some_and(|improvement| {
-                        spec.improvement == improvement.as_str()
-                            || self
-                                .rules
-                                .improvements
-                                .get_interned(improvement)
-                                .is_some_and(|imp_spec| imp_spec.resources.contains(&resource))
-                            || matches!(improvement.as_str(), "industry" | "corporation")
-                    });
-                    if imp_connects || *pos == c.pos {
-                        city_connected = true;
-                        improved += 1.0;
-                        if imp_connects {
-                            government_improved += 1.0;
-                        }
-                        if has_governors {
-                            governor_accumulation += *city_gov_accum.get_or_insert_with(|| {
-                                self.governor_effect(pid, c.id, accumulation_effect)
-                            });
-                        }
+                    if city_connected && !c.buildings.is_empty() {
+                        building += self.city_building_effect(c, accumulation_effect);
                     }
                 }
-                if city_connected && !c.buildings.is_empty() {
-                    building += self.city_building_effect(c, accumulation_effect);
-                }
             }
-        }
+        });
         let extra = if improved > 0.0 {
             match res {
                 "horses" | "iron" => {

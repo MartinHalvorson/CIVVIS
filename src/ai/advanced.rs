@@ -27786,14 +27786,21 @@ impl AdvancedAi {
     /// The live mirror's prospective Loyalty result for a city founded at
     /// `site`, limited to cities that would revolt before their growth horizon.
     fn settle_site_forecast_revolt(g: &Game, pid: usize, site: Pos) -> Option<(f64, f64)> {
-        let mut forecast = g.speculative_clone();
-        let city = forecast.found_city_for(pid, site, None);
-        let city = &forecast.cities[&city];
-        let loyalty_per_turn = forecast.settlement_loyalty_per_turn(city);
-        (loyalty_per_turn < -f64::EPSILON)
-            .then(|| city.loyalty / -loyalty_per_turn)
-            .filter(|turns_to_flip| *turns_to_flip <= SETTLE_TARGET_LOYALTY_RISK_TURNS)
-            .map(|turns_to_flip| (loyalty_per_turn, turns_to_flip))
+        let ctx = g.loyalty_empire_ctx(pid);
+        match g.speculative_settlement_loyalty_bounds(pid, site, &ctx) {
+            crate::game::SpeculativeLoyaltyBounds::LockedZero => None,
+            // Worst-case amenity (-6) + starvation (-4) = -10.
+            // Revolt requires `loyalty_per_turn <= -100 / 40 = -2.5`.
+            crate::game::SpeculativeLoyaltyBounds::Range { base } if base >= 7.6 => None,
+            _ => {
+                let loyalty_per_turn =
+                    g.speculative_settlement_loyalty_per_turn(pid, site, Some(&ctx));
+                (loyalty_per_turn < -f64::EPSILON)
+                    .then(|| 100.0 / -loyalty_per_turn)
+                    .filter(|turns_to_flip| *turns_to_flip <= SETTLE_TARGET_LOYALTY_RISK_TURNS)
+                    .map(|turns_to_flip| (loyalty_per_turn, turns_to_flip))
+            }
+        }
     }
 
     /// Whether an unresolved met-major border lies within

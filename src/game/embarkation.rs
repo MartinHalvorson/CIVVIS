@@ -288,7 +288,14 @@ impl Game {
             0.0
         };
         let need_friendly_scan = tracing_policies || friendly_bonus != 0.0;
-        let need_adj_scan = land_unit && any_adj_combat;
+        let need_adj_scan = land_unit && any_adj_combat && {
+            let bit = if u.owner < 63 { u.owner } else { 63 };
+            (self
+                .units
+                .adj_combat_owners_mask(&self.rules, &tables.adj_combat)
+                & (1u64 << bit))
+                != 0
+        };
         let mut friendly = false;
         if need_adj_scan || need_friendly_scan {
             let mut adj_bonus = 0.0_f64;
