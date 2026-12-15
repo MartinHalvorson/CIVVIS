@@ -2656,6 +2656,24 @@ impl QueryCache {
         }
     }
 
+    /// Finish an own-city local tile action (`Improve`, `RepairImprovement`,
+    /// `BuyPlot`, `BuildRailroad`) after proving every written tile leaves
+    /// every other player's city yields untouched: drop `own_yields` and
+    /// advance `rival_yields_epoch` from `epoch_before` to `map_epoch`.
+    fn finish_local_tile_action(&self, epoch_before: u64, map_epoch: u64) {
+        self.acting.set(self.acting.get().saturating_sub(1));
+        if !self.keeps_rival_yields.get() {
+            return;
+        }
+        self.own_yields.borrow_mut().clear();
+        if self.rival_yields_epoch.get() == epoch_before {
+            self.rival_yields_epoch.set(map_epoch);
+        } else if self.rival_yields_epoch.get() != map_epoch {
+            self.rival_yields.borrow_mut().clear();
+            self.rival_yields_epoch.set(map_epoch);
+        }
+    }
+
     /// Finish a non-wrapping `Action::EndTurn` when nothing visible to other
     /// seats' city yields changed during `begin_turn(next)`: drop `next`'s
     /// cities (just ticked), promote `ending`'s still-valid `own_yields` into
@@ -2665,17 +2683,21 @@ impl QueryCache {
         next: usize,
         cities: &city_roster::Cities,
         ending_own_stamp: u64,
+        epoch_before: u64,
         map_epoch: u64,
     ) {
         self.acting.set(self.acting.get().saturating_sub(1));
         if !self.keeps_rival_yields.get() {
             return;
         }
-        if self.rival_yields_epoch.get() != map_epoch {
+        if self.rival_yields_epoch.get() != epoch_before {
             self.own_yields.borrow_mut().clear();
             self.rival_yields.borrow_mut().clear();
             self.rival_yields_epoch.set(map_epoch);
             return;
+        }
+        if map_epoch != epoch_before {
+            self.rival_yields_epoch.set(map_epoch);
         }
         let mut rival = self.rival_yields.borrow_mut();
         rival
