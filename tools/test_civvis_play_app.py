@@ -269,9 +269,10 @@ class HarnessWordsTest(unittest.TestCase):
         self.assertEqual(mine[0], window.FRONT_LOBBY)
         self.assertNotIn(window.QUICK_GAME, mine)
         self.assertIn(f'ap.add_argument("{window.QUICK_GAME}"', HARNESS_SOURCE)
-        self.assertEqual([key for key, _ in window.SETUPS], ["quick", "mine", "resume"])
+        self.assertEqual([key for key, _ in window.SETUPS], ["quick", "crowded", "mine", "resume"])
         labels = dict(window.SETUPS)
         self.assertIn("starts by itself", labels["quick"])
+        self.assertEqual(labels["crowded"], "Crowded 7/4P Pangaea")
         for word in ("map", "leader", "Civ VI"):
             self.assertIn(word, labels["mine"], "the other line reads as the way to choose")
         self.assertIn("saved", labels["resume"].lower())
@@ -359,6 +360,124 @@ class HarnessWordsTest(unittest.TestCase):
                              (window.RANDOM_LEADER, window.QUICK_DEFAULTS["difficulty"],
                               "GAMESPEED_QUICK", window.QUICK_DEFAULTS["map_script"],
                               "MAPSIZE_TINY"))
+
+    def test_crowded_7_4p_pangaea_defaults_flags_and_customization(self):
+        """Crowded 7/4P Pangaea plays 7 players on 4P Tiny Pangaea, defaulting
+        to human (Prince), top 3 CIVVIS agents (fair, no cheats), 2 Firaxis
+        Deity AIs, and 1 no-cheat Prince AI."""
+        published = window.published_ratings(window.PUBLISHED_ELO)
+        expected_top3 = sorted(
+            window.AGENTS, key=lambda agent: (-published.get(agent, float("-inf")), agent)
+        )[:3]
+        self.assertEqual(window.top_civvis_agents(3), expected_top3)
+        self.assertEqual(
+            window.top_civvis_agents(3, {"moonshot": 1900.0, "siege": 1800.0, "swing": 1700.0}),
+            ["moonshot", "siege", "swing"],
+        )
+        self.assertEqual(window.top_civvis_agents(3, {}), list(window.DEFAULT_TOP_AGENTS[:3]))
+
+        default_plan = window.default_crowded_seats()
+        self.assertEqual(
+            default_plan,
+            [*expected_top3, window.FIRAXIS_DEITY, window.FIRAXIS_DEITY, window.FIRAXIS_PRINCE],
+        )
+
+        # Even if stale quick-game / opponents choices sit in Options, Crowded
+        # 7/4P Pangaea sends its exact 7-player Tiny Pangaea setup and lineup.
+        crowded = window.Options(
+            opponents="mix", setup=window.CROWDED_SETUP,
+            difficulty="DIFFICULTY_DEITY", map_script="Continents.lua",
+            map_size="MAPSIZE_SMALL",
+        )
+        flags = crowded.flags()
+        self.assertEqual(flags[:2], [window.FRONT_LOBBY, window.QUICK_GAME])
+        for flag, value in (
+            ("--quick-difficulty", "DIFFICULTY_PRINCE"),
+            ("--quick-map", "Pangaea.lua"),
+            ("--quick-map-size", "MAPSIZE_TINY"),
+            ("--quick-players", "7"),
+            ("--quick-seat-difficulties", "4=DIFFICULTY_DEITY,5=DIFFICULTY_DEITY,6=DIFFICULTY_PRINCE"),
+            ("--agents", ",".join([*expected_top3, "jack", "jack"])),
+            ("--front-seats", "1,2,3"),
+        ):
+            self.assertEqual(flags[flags.index(flag) + 1], value, flag)
+        self.assertNotIn("--quick-leader", flags)
+        self.assertNotIn("--quick-speed", flags)
+
+        # Every emitted flag parses cleanly in the real harness and yields the
+        # expected FrontLobbyTable, FrontLobbySeats, and zero AI cheats.
+        argv = [hotseat.SCREEN_FREE_FLAG, "--tag", "t", *flags]
+        with mock.patch.object(hotseat, "run_manual", side_effect=lambda a: a), \
+                mock.patch.object(hotseat.screen_free, "engaged", return_value=True), \
+                mock.patch.object(hotseat, "read_current", return_value=None):
+            args = hotseat.main(argv)
+        self.assertNotIsInstance(args, int, "the harness accepted all Crowded 7/4P Pangaea flags")
+        cfg = hotseat.manual_lobby_config(args, Path("/r"), Path("/r/o"))
+        self.assertEqual(cfg["FrontLobbySeats"], [1, 2, 3])
+        self.assertEqual(cfg["FrontLobbyTable"]["Map"], "Pangaea.lua")
+        self.assertEqual(cfg["FrontLobbyTable"]["MapSize"], "MAPSIZE_TINY")
+        self.assertEqual(cfg["FrontLobbyTable"]["Players"], 7)
+        self.assertEqual(cfg["FrontLobbyTable"]["Difficulty"], "DIFFICULTY_PRINCE")
+        self.assertEqual(cfg["FrontLobbyTable"]["SeatDifficulties"], {
+            "4": "DIFFICULTY_DEITY",
+            "5": "DIFFICULTY_DEITY",
+            "6": "DIFFICULTY_PRINCE",
+        })
+        self.assertNotIn("HotseatAgentCheatLevels", cfg)
+        self.assertEqual(hotseat.manual_seat_agents(args, [1, 2, 3]),
+                         {1: expected_top3[0], 2: expected_top3[1], 3: expected_top3[2]})
+
+        # Note describes the 7-player Tiny Pangaea default lineup accurately.
+        note = window.crowded_note(crowded)
+        for phrase in (
+            "7 players", "Tiny (4P) Pangaea", "Online speed", "random leader",
+            "you (Prince)", "3 CIVVIS agents", "no AI cheats",
+            "2 Firaxis Deity AIs", "1 no-cheat Prince AI",
+        ):
+            self.assertIn(phrase, note)
+        for agent in expected_top3:
+            self.assertIn(window.AGENTS[agent][0], note)
+
+        # Custom leader, speed, BBS, and customized crowded lineup.
+        leaders = dict(window.load_leaders())
+        custom_crowded = window.Options(
+            setup=window.CROWDED_SETUP, leader="LEADER_GILGAMESH",
+            speed="GAMESPEED_STANDARD", bbs=True,
+            crowded_seats=["holy", "tourist", "siege", "moonshot",
+                           window.FIRAXIS_PRINCE, window.FIRAXIS_DEITY],
+        )
+        custom_flags = custom_crowded.flags()
+        self.assertEqual(custom_flags[custom_flags.index("--quick-leader") + 1], "LEADER_GILGAMESH")
+        self.assertEqual(custom_flags[custom_flags.index("--quick-speed") + 1], "GAMESPEED_STANDARD")
+        self.assertEqual(custom_flags[custom_flags.index("--front-seats") + 1], "1,2,3,4")
+        self.assertEqual(custom_flags[custom_flags.index("--agents") + 1],
+                         "holy,tourist,siege,moonshot,jack")
+        self.assertEqual(custom_flags[custom_flags.index("--quick-seat-difficulties") + 1],
+                         "5=DIFFICULTY_PRINCE,6=DIFFICULTY_DEITY")
+        self.assertIn(window.BBS_FLAG, custom_flags)
+        custom_note = window.crowded_note(custom_crowded, leaders)
+        for phrase in ("Gilgamesh", "Standard speed", "4 CIVVIS agents",
+                       "1 Firaxis Deity AI", "1 no-cheat Prince AI",
+                       "Better Balanced Starts"):
+            self.assertIn(phrase, custom_note)
+
+        # Persistence round-trips valid crowded_seats and drops invalid ones.
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "player-app.json"
+            custom_crowded.save(path)
+            self.assertEqual(window.Options.load(path), custom_crowded)
+            for bad in (
+                ["holy"] * 5,  # wrong length
+                ["holy", "tourist", "jack", "siege", "moonshot", "swing"],  # seat 6 cannot be CIVVIS
+                [window.FIRAXIS_DEITY] * 5 + [window.FIRAXIS_PRINCE],  # 0 CIVVIS seats
+                ["holy", "nobody", "jack", window.FIRAXIS_DEITY,
+                 window.FIRAXIS_DEITY, window.FIRAXIS_PRINCE],  # unknown agent
+                "not-a-list",
+            ):
+                path.write_text(json.dumps({"setup": window.CROWDED_SETUP, "crowded_seats": bad}))
+                loaded = window.Options.load(path)
+                self.assertEqual(loaded.setup, window.CROWDED_SETUP)
+                self.assertIsNone(loaded.crowded_seats, bad)
 
     def test_standard_mods_and_bbs_options_align_with_player_mods_and_harness(self):
         from civ6_control import player_mods  # noqa: PLC0415

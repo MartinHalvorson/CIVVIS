@@ -19,11 +19,13 @@
 -- HostGame.lua and StagingRoom.lua (`Role` "setup" and "room"; none: "menu"),
 -- each in its own Lua state, and they pass the game along by `LuaEvents`:
 --   menu   opens the page and says "confirm";
---   setup  a second after its page shows, sets `Table` on it (below), presses
---          Confirm Settings (the shipped `OnConfirmClick`) and says
---          "confirmed";
---   menu   seats the rows and sets every row's Difficulty to `Table`'s; if
---          every one of `Seats` was seated, says "start";
+--   setup  a second after its page shows, sets `Table` on it (below), applies
+--          `Table.Players` when crowded (raising `MaxMajorPlayers` and
+--          participating player count), presses Confirm Settings (the shipped
+--          `OnConfirmClick`) and says "confirmed";
+--   menu   ensures `Table.Players` slots are open, seats the rows, and sets
+--          each row's Difficulty to `Table.SeatDifficulties[id]` or `Table`'s;
+--          if every one of `Seats` was seated, says "start";
 --   room   once Start Game is enabled, sets row 0's Leader when `Table.Leader`
 --          asks for one (`StagingRoom.lua:1813-1819, 2796-2802`;
 --          `PlayerSetupLogic.lua:57-90`) and presses it (the shipped
@@ -152,6 +154,46 @@
 		end
 		return "modes=off(" .. switched .. "+" .. raw .. ")";
 	end
+	-- Raise MaxMajorPlayers when needed and set participating major player count
+	-- (Base/Assets/UI/FrontEnd/GameSetupLogic.lua:812,819,825;
+	-- Base/Assets/UI/FrontEnd/AdvancedSetup.lua:1383-1386;
+	-- Base/Assets/UI/FrontEnd/Multiplayer/StagingRoom.lua:832-839).
+	local function applyPlayers(wantPlayers)
+		if type(wantPlayers) ~= "number" or wantPlayers < 2 then return nil; end
+		if MapConfiguration ~= nil and type(MapConfiguration.SetMaxMajorPlayers) == "function" then
+			local curMax = type(MapConfiguration.GetMaxMajorPlayers) == "function"
+				and tonumber(MapConfiguration.GetMaxMajorPlayers()) or 0;
+			if curMax == nil or curMax < wantPlayers then
+				MapConfiguration.SetMaxMajorPlayers(wantPlayers);
+			end
+		end
+		local hidden = 0;
+		if GameConfiguration ~= nil and type(GameConfiguration.GetHiddenPlayerCount) == "function" then
+			hidden = tonumber(GameConfiguration.GetHiddenPlayerCount()) or 0;
+		end
+		if GameConfiguration ~= nil and type(GameConfiguration.SetParticipatingPlayerCount) == "function" then
+			GameConfiguration.SetParticipatingPlayerCount(wantPlayers + hidden);
+		end
+		if PlayerConfigurations ~= nil and SlotStatus ~= nil then
+			for id = 1, wantPlayers - 1 do
+				local config = PlayerConfigurations[id];
+				if config ~= nil then
+					local status = config:GetSlotStatus();
+					if status == SlotStatus.SS_CLOSED or status == SlotStatus.SS_OPEN then
+						config:SetSlotStatus(SlotStatus.SS_COMPUTER);
+						if type(config.SetMajorCiv) == "function" then config:SetMajorCiv(); end
+						if Network ~= nil and type(Network.BroadcastPlayerInfo) == "function" then
+							Network.BroadcastPlayerInfo(id);
+						end
+					end
+				end
+			end
+		end
+		if GameConfiguration ~= nil and type(GameConfiguration.SetValue) == "function" then
+			GameConfiguration.SetValue("CIVVIS_QUICK_PLAYERS", wantPlayers);
+		end
+		return "Players=" .. tostring(wantPlayers);
+	end
 	-- The setup page: `Table` set before Confirm Settings. Never raises.
 	local function setTable()
 		if tbl == nil then return; end
@@ -177,6 +219,10 @@
 				local done, word = pcall(modesOff, parameters);
 				parts[#parts + 1] = done and word or ("modes=failed:" .. tostring(word));
 			end
+			if type(tbl.Players) == "number" and tbl.Players >= 2 then
+				local done, word = pcall(applyPlayers, tbl.Players);
+				parts[#parts + 1] = done and word or ("Players=failed:" .. tostring(word));
+			end
 			pcall(function() Network.BroadcastGameConfig(); end);
 			return table.concat(parts, " ");
 		end);
@@ -192,24 +238,43 @@
 		DIFFICULTY_CHIEFTAIN = true,
 		DIFFICULTY_WARLORD = true,
 	};
-	-- The staging room: every row the game will play at `Table`'s Difficulty
-	-- (with CIVVIS Human rows clamped to at least Prince). Never raises.
+	-- The staging room: every row the game will play at `Table.SeatDifficulties[id]`
+	-- or `Table`'s Difficulty (with CIVVIS Human rows clamped to at least Prince).
+	-- Never raises.
 	local function setDifficulty()
 		if tbl == nil or type(tbl.Difficulty) ~= "string" then return; end
 		local ok, told = pcall(function()
 			local hash = DB.MakeHash(tbl.Difficulty);
-			local princeHash = LOW_DIFFICULTIES[tbl.Difficulty] and DB.MakeHash("DIFFICULTY_PRINCE") or nil;
-			local ids = GameConfiguration.GetParticipatingPlayerIDs();
+			local seatDiffs = type(tbl.SeatDifficulties) == "table" and tbl.SeatDifficulties or nil;
+			local ids, seen = {}, {};
+			for _, id in ipairs(GameConfiguration.GetParticipatingPlayerIDs() or {}) do
+				if not seen[id] then
+					ids[#ids + 1] = id;
+					seen[id] = true;
+				end
+			end
+			if type(tbl.Players) == "number" and tbl.Players >= 2 then
+				for id = 0, tbl.Players - 1 do
+					if not seen[id] then
+						ids[#ids + 1] = id;
+						seen[id] = true;
+					end
+				end
+			end
 			local rows = {};
-			for _, id in ipairs(ids or {}) do
+			for _, id in ipairs(ids) do
 				local config = PlayerConfigurations[id];
 				local status = config ~= nil and config:GetSlotStatus() or nil;
 				if status == SlotStatus.SS_TAKEN or status == SlotStatus.SS_COMPUTER then
-					local rowHash = (princeHash ~= nil and status == SlotStatus.SS_TAKEN and id ~= 0)
-						and princeHash or hash;
+					local override = seatDiffs ~= nil and (seatDiffs[id] or seatDiffs[tostring(id)]) or nil;
+					local diffName = type(override) == "string" and override or tbl.Difficulty;
+					if LOW_DIFFICULTIES[diffName] and status == SlotStatus.SS_TAKEN and id ~= 0 then
+						diffName = "DIFFICULTY_PRINCE";
+					end
+					local rowHash = (diffName == tbl.Difficulty) and hash or DB.MakeHash(diffName);
 					config:SetValue("HANDICAP_TYPE_ID", rowHash);
 					Network.BroadcastPlayerInfo(id);
-					rows[#rows + 1] = tostring(id);
+					rows[#rows + 1] = (type(override) == "string") and (tostring(id) .. "=" .. diffName) or tostring(id);
 				end
 			end
 			-- The game's own record that its table is the quick game's. A game
@@ -274,6 +339,10 @@
 				end);
 			end
 			if saved then return "saved game, left alone"; end
+			if quick and confirmed and tbl ~= nil
+					and type(tbl.Players) == "number" and tbl.Players >= 2 then
+				pcall(applyPlayers, tbl.Players);
+			end
 			local mine, seen = {}, {};
 			for _, id in ipairs(cfg.Seats or {}) do
 				local config = PlayerConfigurations[id];
@@ -384,6 +453,28 @@
 			if type(OnShow) ~= "function" or stock == nil then
 				error("this script has no OnShow or no handler to press");
 			end
+			-- GameSetupLogic.lua:74-75,747-784 calls MapSize_ValueNeedsChanging during
+			-- StagingRoom OnShow/OnGameConfigChanged (RealizeGameSetup -> FullRefresh)
+			-- and resets MaxMajorPlayers and ParticipatingPlayerCount back to MapSizes.xml's
+			-- stock MaxPlayers/DefaultPlayers (6/4 for Tiny) if MaxMajorPlayers was raised
+			-- for a crowded table (e.g. 7 players on Tiny). Keep our crowded count intact
+			-- only while this quick launch stamped CIVVIS_QUICK_PLAYERS on this MapSize.
+			if tbl ~= nil and type(tbl.Players) == "number" and tbl.Players >= 2
+					and type(MapSize_ValueNeedsChanging) == "function" then
+				local stockNeeds = MapSize_ValueNeedsChanging;
+				MapSize_ValueNeedsChanging = function(p)
+					local wantPlayers = tbl.Players;
+					local okKeep, keep = pcall(function()
+						if not fresh() or GameConfiguration.IsHotseat() ~= true then return false; end
+						if GameConfiguration.GetValue("CIVVIS_QUICK_PLAYERS") ~= wantPlayers then return false; end
+						if p == nil or type(p.Value) ~= "table" or not same(p.Value.Value, tbl.MapSize) then return false; end
+						if MapConfiguration == nil or type(MapConfiguration.GetMaxMajorPlayers) ~= "function" then return false; end
+						return (tonumber(MapConfiguration.GetMaxMajorPlayers()) or 0) >= wantPlayers;
+					end);
+					if okKeep and keep == true then return false; end
+					return stockNeeds(p);
+				end;
+			end
 			local begin, touched;
 			if role == "setup" then
 				begin, touched = presser("confirm", "ConfirmButton", stock, 1.0, 8.0, setTable);
@@ -415,6 +506,16 @@
 				pcall(function() hidden = ContextPtr:IsHidden(); end);
 				if due and not hidden and fresh() then
 					due = false;
+					if role == "room" and tbl ~= nil
+							and type(tbl.Players) == "number" and tbl.Players >= 2 then
+						pcall(function()
+							if MapConfiguration ~= nil
+									and type(MapConfiguration.GetMaxMajorPlayers) == "function"
+									and type(OnMapMaxMajorPlayersChanged) == "function" then
+								OnMapMaxMajorPlayersChanged(MapConfiguration.GetMaxMajorPlayers());
+							end
+						end);
+					end
 					begin();
 				end
 			end
