@@ -9,7 +9,7 @@
 //! methods stay public; the code is otherwise unchanged.
 
 use std::cell::RefCell;
-use std::sync::OnceLock;
+use std::sync::{OnceLock, Weak};
 
 use super::*;
 
@@ -23,7 +23,7 @@ struct BuildingHousingRow {
 }
 
 struct HousingRuleTables {
-    rules: Arc<Rules>,
+    rules: Weak<Rules>,
     buildings: Vec<BuildingHousingRow>,
     district_specialty: Vec<bool>,
     wonder_housing: Vec<f64>,
@@ -119,7 +119,7 @@ impl HousingRuleTables {
             .map_or(0.0, |spec| spec.housing);
 
         Self {
-            rules: Arc::clone(rules),
+            rules: Arc::downgrade(rules),
             buildings,
             district_specialty,
             wonder_housing,
@@ -155,18 +155,34 @@ impl HousingRuleTables {
 }
 
 thread_local! {
-    static HOUSING_RULE_TABLES: RefCell<Option<HousingRuleTables>> = const { RefCell::new(None) };
+    static HOUSING_RULE_TABLES: RefCell<[Option<HousingRuleTables>; 2]> =
+        const { RefCell::new([None, None]) };
 }
 
 #[inline]
 fn with_housing_rule_tables<R>(rules: &Arc<Rules>, f: impl FnOnce(&HousingRuleTables) -> R) -> R {
+    let rules_ptr = Arc::as_ptr(rules);
     HOUSING_RULE_TABLES.with(|cell| {
-        let mut slot = cell.borrow_mut();
-        let valid = slot.as_ref().is_some_and(|t| Arc::ptr_eq(&t.rules, rules));
-        if !valid {
-            *slot = Some(HousingRuleTables::build(rules));
+        let mut slots = cell.borrow_mut();
+        if let Some(t) = slots[0].as_ref() {
+            if t.rules.as_ptr() == rules_ptr && t.rules.strong_count() > 0 {
+                return f(t);
+            }
         }
-        f(slot.as_ref().expect("housing rule tables initialized"))
+        if let Some(t) = slots[1].as_ref() {
+            if t.rules.as_ptr() == rules_ptr && t.rules.strong_count() > 0 {
+                slots.swap(0, 1);
+                return f(slots[0].as_ref().expect("housing rule tables swapped"));
+            }
+        }
+        let built = HousingRuleTables::build(rules);
+        if Arc::strong_count(rules) > 1 {
+            slots[1] = slots[0].take();
+            slots[0] = Some(built);
+            f(slots[0].as_ref().expect("housing rule tables initialized"))
+        } else {
+            f(&built)
+        }
     })
 }
 
@@ -394,8 +410,7 @@ impl Game {
         // price the same city. Only the stored city can use its id as a key.
         // A projected city may carry that id with a different set of plots
         // or buildings. A policy trace also needs every original lookup.
-        if self.query_memo.housing.borrow().is_none()
-            || self.query_memo.policy_reads_on.get()
+        if self.query_memo.policy_reads_on.get()
             || !self
                 .cities
                 .get(&city.id)
@@ -403,12 +418,26 @@ impl Game {
         {
             return self.city_housing_sources_uncached(city);
         }
-        crate::game::remembered(&self.query_memo.housing, city.id, || {
-            self.city_housing_sources_uncached(city)
-        })
+        if let Some(memo) = self.query_memo.housing.borrow().as_ref() {
+            if let Some(&cached) = memo.get(&city.id) {
+                return cached;
+            }
+        }
+        if let Some(kept) = self.kept_housing_sources(city) {
+            if let Some(memo) = self.query_memo.housing.borrow_mut().as_mut() {
+                memo.insert(city.id, kept);
+            }
+            return kept;
+        }
+        let sources = self.city_housing_sources_uncached(city);
+        if let Some(memo) = self.query_memo.housing.borrow_mut().as_mut() {
+            memo.insert(city.id, sources);
+        }
+        self.keep_housing_sources(city, sources);
+        sources
     }
 
-    fn city_housing_sources_uncached(&self, city: &City) -> HousingSources {
+    pub(super) fn city_housing_sources_uncached(&self, city: &City) -> HousingSources {
         let names = HousingNames::get();
         let mut s = HousingSources::default();
         let (fresh, coastal) = self.city_water(city);
