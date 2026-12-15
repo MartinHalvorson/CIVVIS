@@ -417,6 +417,66 @@ class MastheadAndSidebarAvoidPerTurnLayouts(unittest.TestCase):
         self.assertIn('const noGov = fullMapSpectator || watchingBattlefield();', side)
         self.assertIn('const govs = noGov ? [] : legalFor("government")', side)
 
+    def test_wave12_steady_turn_skips_grips_and_hidden_dom_mutations(self):
+        script = (
+            "let gripCalls = 0, cssWrites = 0, compReads = 0, innerWrites = 0, attrWrites = 0;\n"
+            "const bag = {};\n"
+            "const makeStyle = () => ({ getPropertyValue: k => bag[k] || '', setProperty(k, v) { cssWrites++; bag[k] = v; } });\n"
+            "let gripLeft = '20px';\n"
+            "const hud = { style: makeStyle(), querySelector: sel => sel === '.hud-col-grip' ? {style: {left: gripLeft}} : null };\n"
+            "const areaStyle = makeStyle();\n"
+            "const tradeModal = { classList: { contains: () => false } };\n"
+            "const tradeList = { set innerHTML(v) { innerWrites++; } };\n"
+            "const statusEl = { hidden: false, textContent: '', title: '', setAttribute() { attrWrites++; } };\n"
+            "const searchEl = { classList: { toggle() { attrWrites++; } } };\n"
+            "const soloEl = { style: {display: 'none'}, hidden: false, getBoundingClientRect() { compReads++; return {height: 50}; } };\n"
+            "const document = {\n"
+            "  getElementById: id => ({playerhud: hud, maparea: {style: areaStyle}, trade: tradeModal,\n"
+            "    tradelist: tradeList, tradebalance: tradeList, 'map-search': searchEl, 'map-search-status': statusEl}[id] || null),\n"
+            "};\n"
+            "const getComputedStyle = () => { compReads++; return {display: 'none'}; };\n"
+            "let playerHudColumnCss = '';\n"
+            "const PLAYER_HUD_TABLE_CHROME = 10;\n"
+            "const playerHudColumnBias = () => 1, visiblePlayerHudColumns = () => [{key:'a', min:'--a', fixed:false}];\n"
+            "const playerHudColumnMinExpr = () => 'var(--a)', playerHudColumnFlex = () => 1;\n"
+            "const scheduleResponsiveType = () => {};\n"
+            "const syncPlayerHudColumnGrips = () => { gripCalls++; };\n"
+            "const civ6Frame = () => false;\n"
+            "const state = { quick_deals: [], me: {gold: 10} };\n"
+            "let mapSearchQuery = '', mapSearchCivId = '', mapSearchExclude = '';\n"
+            "const normalizeMapSearch = s => s.trim().toLowerCase();\n"
+            + function("app.js", "setCssProp") + "\n"
+            + statement("app.js", "let playerHudSteadyTurn = ")
+            + function("app.js", "syncPlayerHudColumns") + "\n"
+            + function("app.js", "drawQuickDeals") + "\n"
+            + function("app.js", "publishSoloHeight") + "\n"
+            + function("app.js", "syncMapSearchStatus") + "\n"
+            "syncPlayerHudColumns();\n"  # initial tracks changed -> places grips
+            "const g1 = gripCalls;\n"
+            "playerHudSteadyTurn = true; syncPlayerHudColumns();\n"  # steady turn -> skips grips
+            "const g2 = gripCalls;\n"
+            "syncPlayerHudColumns();\n"  # non-steady resize -> places grips
+            "const g3 = gripCalls;\n"
+            "gripLeft = ''; playerHudSteadyTurn = true; syncPlayerHudColumns();\n"  # unplaced grips -> places grips
+            "const g4 = gripCalls;\n"
+            "drawQuickDeals();\n"  # closed trade modal -> zero writes
+            "publishSoloHeight(soloEl, '--solo-unit-height');\n"
+            "const cw1 = cssWrites;\n"
+            "publishSoloHeight(soloEl, '--solo-unit-height');\n"  # unchanged 0px -> zero writes
+            "const cw2 = cssWrites;\n"
+            "syncMapSearchStatus(new Set());\n"
+            "const aw1 = attrWrites;\n"
+            "syncMapSearchStatus(new Set());\n"  # unchanged inactive search -> zero writes
+            "const aw2 = attrWrites;\n"
+            "console.log(JSON.stringify({g1, g2, g3, g4, innerWrites, compReads, cw1, cw2, aw1, aw2}));\n"
+        )
+        out = node(script)
+        self.assertEqual((out["g1"], out["g2"], out["g3"], out["g4"]), (1, 1, 2, 3))
+        self.assertEqual(out["innerWrites"], 0)
+        self.assertEqual(out["compReads"], 0)
+        self.assertEqual(out["cw2"], out["cw1"])
+        self.assertEqual(out["aw2"], out["aw1"])
+
 
 if __name__ == "__main__":
     unittest.main()

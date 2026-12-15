@@ -29,9 +29,10 @@
 const playerHudHeadingHtml = new WeakMap();
 function syncPlayerHudHeading(hud, markup) {
   const heading = hud.querySelector(".ribbon-stat-heading");
-  if (!heading || playerHudHeadingHtml.get(heading) === markup) return;
+  if (!heading || playerHudHeadingHtml.get(heading) === markup) return false;
   patchHudMarkup(heading, markup);
   playerHudHeadingHtml.set(heading, markup);
+  return true;
 }
 
 // One bar per seam between two adjacent flexible columns. A fixed track such
