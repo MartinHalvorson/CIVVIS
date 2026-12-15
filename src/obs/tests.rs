@@ -3288,3 +3288,55 @@ fn the_spectator_tile_memo_preserves_documents_and_delta_marks() {
     }
     assert_eq!(observation_spectator(&game, 0), plain);
 }
+
+#[test]
+fn streaming_tile_marks_reclaim_held_marks_and_emit_only_changed_tiles() {
+    let mut game = Game::new_full(2, 24, 16, 62_379, 40, 0, false);
+    let settler = game
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|unit| game.units[unit].kind == "settler")
+        .expect("every seat starts with a Settler");
+    let city_pos = game.units[&settler].pos;
+    game.found_city_for(0, city_pos, None);
+    game.remove_unit(settler);
+
+    let (first, marked) = with_frame_tiles(None, true, || observation_spectator(&game, 0));
+    let mut marked = marked.expect("spectator marks");
+    assert_eq!(marked.take_held(), None);
+    let held = marked.marks.clone();
+    assert_eq!(held.len(), game.map.tiles.len());
+    assert_eq!(first["map"]["sight_from_tiles"], json!(true));
+
+    // Mutate one tile's road level and verify only that tile is materialised
+    // while the previous mark vector is handed back by `take_held`.
+    let target_index = game.map.tiles.len() / 2;
+    let target_pos = *game.map.tiles.keys().nth(target_index).unwrap();
+    game.map.tiles.get_mut(&target_pos).unwrap().road = 2;
+
+    let (_, patched) =
+        with_frame_tiles(Some(held.clone()), true, || observation_spectator(&game, 0));
+    let mut patched = patched.expect("patched marks");
+    assert_eq!(patched.take_held(), Some(held.clone()));
+    assert_ne!(patched.marks[target_index], held[target_index]);
+    let full = observation_spectator(&game, 0);
+    let full_tiles = full["map"]["tiles"].as_array().unwrap();
+    for i in 0..patched.marks.len() {
+        let emitted = patched.take(i);
+        if patched.marks[i] != held[i] {
+            assert_eq!(emitted, full_tiles[i], "changed tile {i} matches full doc");
+        } else {
+            assert_eq!(emitted, Value::Null, "unchanged tile {i} is skipped");
+        }
+    }
+
+    // Seated frames return their held vector through `take_held` as well.
+    let (_, seated_first) = with_frame_tiles(None, false, || observation(&game, 0));
+    let seated_held = seated_first.expect("seated marks").marks;
+    let (_, seated_second) =
+        with_frame_tiles(Some(seated_held.clone()), false, || observation(&game, 0));
+    assert_eq!(
+        seated_second.expect("seated delta").take_held(),
+        Some(seated_held)
+    );
+}

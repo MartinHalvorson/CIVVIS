@@ -158,12 +158,16 @@ fn advance_one_frame(session: &mut Session, held: SpectatorFrame) -> u64 {
             if session.game.turn_structure == TurnStructure::Simultaneous {
                 pace
             } else {
-                let living: Vec<_> = session.game.players.iter().filter(|p| p.alive).collect();
-                let minors = living
-                    .iter()
-                    .filter(|p| p.is_minor || p.is_barbarian)
-                    .count();
-                let majors = living.len() - minors;
+                let (mut living, mut minors) = (0_usize, 0_usize);
+                for player in &session.game.players {
+                    if player.alive {
+                        living += 1;
+                        if player.is_minor || player.is_barbarian {
+                            minors += 1;
+                        }
+                    }
+                }
+                let majors = living - minors;
                 let p = &session.game.players[pid];
                 seat_delay_ms(pace, majors, minors, p.is_minor || p.is_barbarian)
             },
@@ -230,9 +234,44 @@ fn deliver_browser_tiles(
     state: &mut Value,
     marked: Option<crate::obs::FrameTileMarks>,
 ) {
+    // Fast path for the browser `/state` observation: `obs_impl` already
+    // marked every tile and returned the prior `held` marks by move, so we
+    // compare slices and move `marked.marks` into `BROWSER_TILE_MARKS`
+    // without cloning a single `Vec<u64>`.
+    if let Some(mut marked) = marked {
+        let Some(Value::Object(map)) = state.get_mut("map") else {
+            return;
+        };
+        let Some(Value::Array(_)) = map.remove("tiles") else {
+            return;
+        };
+        let prior = marked
+            .take_held()
+            .filter(|prior| prior.len() == marked.marks.len());
+        let len = marked.marks.len();
+        if let Some(prior) = prior {
+            let mut changed = Vec::new();
+            for at in 0..len {
+                if prior[at] != marked.marks[at] {
+                    changed.push(json!([at, marked.take(at)]));
+                }
+            }
+            map.insert("tiles_from".to_string(), json!(have.map(|held| held.turn)));
+            map.insert("tiles_changed".to_string(), Value::Array(changed));
+        } else {
+            let mut full = Vec::with_capacity(len);
+            for at in 0..len {
+                full.push(marked.take(at));
+            }
+            map.insert("tiles".to_string(), Value::Array(full));
+        }
+        BROWSER_TILE_MARKS.with(|cached| *cached.borrow_mut() = Some((frame, marked.marks)));
+        return;
+    }
+
     // Lift the array out only while considering a patch. A full response keeps
     // the original values in place; the cache itself is just one u64 per tile.
-    let Some(tiles) = crate::server::FrameTiles::take(state, marked) else {
+    let Some(tiles) = crate::server::FrameTiles::take(state, None) else {
         return;
     };
     let Some(Value::Object(map)) = state.get_mut("map") else {
@@ -241,12 +280,12 @@ fn deliver_browser_tiles(
     let marks = tiles.marks();
     let prior = BROWSER_TILE_MARKS.with(|cached| {
         cached
-            .borrow()
-            .as_ref()
+            .borrow_mut()
+            .take()
             .filter(|(held, prior)| {
                 held.seed == frame.seed && Some(*held) == have && prior.len() == marks.len()
             })
-            .map(|(_, prior)| prior.clone())
+            .map(|(_, prior)| prior)
     });
 
     if let Some(prior) = prior {
@@ -264,15 +303,18 @@ fn deliver_browser_tiles(
 /// `target` is the raw request target, query string included, because several
 /// routes read parameters off it.
 fn route(method: &str, target: &str, body: &str) -> Value {
-    let parsed: Value = serde_json::from_str(body).unwrap_or(Value::Null);
+    let parsed: Value = if body.is_empty() {
+        Value::Null
+    } else {
+        serde_json::from_str(body).unwrap_or(Value::Null)
+    };
     if let Err(error) = crate::protocol::validate_request(&parsed) {
         return crate::protocol::version_response(json!({"error": error}));
     }
-    crate::protocol::version_response(route_unversioned(method, target, body))
+    crate::protocol::version_response(route_unversioned(method, target, parsed))
 }
 
-fn route_unversioned(method: &str, target: &str, body: &str) -> Value {
-    let parsed: Value = serde_json::from_str(body).unwrap_or(Value::Null);
+fn route_unversioned(method: &str, target: &str, parsed: Value) -> Value {
     let path = request_path(target);
 
     // One half of a split screen is a page whose requests arrive here with
@@ -325,14 +367,15 @@ fn route_unversioned(method: &str, target: &str, body: &str) -> Value {
             let budget = held.map_or(0, |held| advance_one_frame(session, held));
             let frame = current_frame(session);
             // Only the tiles whose mark moved since the frame the page holds
-            // are sent: hand the observation those marks, and it builds values
-            // only for the tiles that will be sent.
+            // are sent: move the cached mark vector into `with_frame_tiles`
+            // (which hands it back on `FrameTileMarks::take_held`) so neither
+            // the observation nor the patch builder clones it.
             let held_marks = BROWSER_TILE_MARKS.with(|cached| {
                 cached
-                    .borrow()
-                    .as_ref()
+                    .borrow_mut()
+                    .take()
                     .filter(|(holding, _)| holding.seed == frame.seed && Some(*holding) == held)
-                    .map(|(_, marks)| marks.clone())
+                    .map(|(_, marks)| marks)
             });
             let sight_from_tiles = query_value(target, "sight") == Some("tiles");
             let (mut o, tile_marks) =
@@ -666,6 +709,21 @@ fn sized(bytes: Vec<u8>) -> *mut u8 {
     leak(out)
 }
 
+/// Serialise `value` directly after a 4-byte length prefix so large frame
+/// documents never allocate a second copy in linear memory.
+fn sized_json(value: &Value) -> *mut u8 {
+    let mut out = Vec::with_capacity(4096);
+    out.extend_from_slice(&[0u8; 4]);
+    if let Err(error) = serde_json::to_writer(&mut out, value) {
+        out.truncate(4);
+        let fallback = format!("{{\"error\":\"cannot serialise the answer: {error}\"}}");
+        out.extend_from_slice(fallback.as_bytes());
+    }
+    let len = (out.len() - 4) as u32;
+    out[..4].copy_from_slice(&len.to_le_bytes());
+    leak(out)
+}
+
 /// Reserve `len` zeroed bytes for the caller to write a request into.
 #[no_mangle]
 pub extern "C" fn civvis_alloc(len: usize) -> *mut u8 {
@@ -716,20 +774,20 @@ pub unsafe extern "C" fn civvis_free(ptr: *mut u8, len: usize) {
 pub unsafe extern "C" fn civvis_request(ptr: *mut u8, len: usize) -> *mut u8 {
     install_panic_hook();
     let held = Box::from_raw(std::ptr::slice_from_raw_parts_mut(ptr, len));
-    let request = String::from_utf8(held.into_vec()).unwrap_or_default();
-    let parsed: Value = serde_json::from_str(&request).unwrap_or(Value::Null);
-    let method = parsed["method"].as_str().unwrap_or("GET").to_string();
-    let target = parsed["path"].as_str().unwrap_or("/").to_string();
-    let body = parsed["body"].as_str().unwrap_or("").to_string();
+    let parsed: Value = serde_json::from_slice(&held).unwrap_or(Value::Null);
+    drop(held);
+    let method = parsed["method"].as_str().unwrap_or("GET");
+    let target = parsed["path"].as_str().unwrap_or("/");
+    let body = parsed["body"].as_str().unwrap_or("");
     // Only the first request to need a world reads this; every later one is
     // answered by the session that request created.
     if let Some(seed) = parsed["seed"].as_u64().filter(|seed| *seed != 0) {
         OPENING_SEED.with(|held| held.set(seed));
     }
 
-    let answer = serde_json::to_string(&route(&method, &target, &body))
-        .unwrap_or_else(|error| format!("{{\"error\":\"cannot serialise the answer: {error}\"}}"));
-    sized(answer.into_bytes())
+    let answer = route(method, target, body);
+    drop(parsed);
+    sized_json(&answer)
 }
 
 // The opening world's own contract — that it is six majors on a Continents
