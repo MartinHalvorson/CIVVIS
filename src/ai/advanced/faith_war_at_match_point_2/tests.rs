@@ -160,3 +160,145 @@ fn v2_holds_peace_when_veto_margin_is_safe_on_large_empire() {
         "large empire with safe veto margin does not break peace over a single stray apostle"
     );
 }
+
+fn local_wave(target: Option<VictoryTarget>) -> (Game, AdvancedAi, u32, u32) {
+    let (mut g, mut ai, apostle) = setup_last_holdout(4, target, true);
+    Arc::make_mut(&mut g.observed_majority_religion).retain(|pid, _| *pid == 1);
+    let guard = g.spawn_test_unit("warrior", 0, (5, 8));
+    g.units.get_mut(&apostle).unwrap().charges = 2;
+    ai.enable_faith_war_at_match_point_2();
+    assert_eq!(ai.religious_conversion_tally(&g, 1), (1, 4));
+    assert!(ai.faith_war_v2_reading(&g, 0, 1).is_none());
+    Arc::make_mut(&mut g.observed_majority_religion).insert(2, FAITH.into());
+    let second = g.spawn_test_unit("missionary", 1, (7, 8));
+    let unit = g.units.get_mut(&second).unwrap();
+    unit.religion = Some(FAITH.into());
+    unit.charges = 1;
+    assert!(ai.faith_war_v2_reading(&g, 0, 1).is_none());
+    (g, ai, apostle, guard)
+}
+
+#[test]
+fn every_lane_defends_a_majority_one_city_from_conversion() {
+    for target in VictoryTarget::ALL.into_iter().map(Some).chain([None]) {
+        let (mut g, mut ai, apostle, _) = local_wave(target);
+        assert!(ai.faith_war_v2_bars_pact(&g, 0, 1), "{target:?}");
+        assert!(
+            ai.faith_war_before_the_flip_opening(&mut g, 0),
+            "{target:?}"
+        );
+        assert!(g.is_at_war(0, 1));
+        assert!(ai.no_front_rivals(&g, 0).contains(&1));
+        ai.plan_heretic_hunt(&mut g, 0, &BTreeSet::new());
+        assert!(!g.units.contains_key(&apostle), "{target:?}");
+        assert!(!ai.faith_war_v2_keeps(&g, 0, 1));
+    }
+}
+
+#[test]
+fn local_wave_needs_a_response_and_spares_an_existing_front() {
+    let (mut g, mut ai, _, guard) = local_wave(Some(VictoryTarget::Culture));
+    g.units.get_mut(&guard).unwrap().hp = 10;
+    assert!(!ai.faith_war_before_the_flip_opening(&mut g, 0));
+    g.units.get_mut(&guard).unwrap().hp = 100;
+    g.units.get_mut(&guard).unwrap().moves_left = 0.0;
+    assert!(!ai.faith_war_before_the_flip_opening(&mut g, 0));
+    assert!(!g.is_at_war(0, 1));
+    g.units.get_mut(&guard).unwrap().moves_left = 2.0;
+    g.at_war.extend([(0, 2), (2, 0)]);
+    assert!(!ai.faith_war_before_the_flip_opening(&mut g, 0));
+    g.at_war.clear();
+    let city = g.player_city_ids(0)[0];
+    let c = g.cities.get_mut(&city).unwrap();
+    c.hp = 50;
+    c.last_attacked = g.turn;
+    assert!(!ai.faith_war_before_the_flip_opening(&mut g, 0));
+}
+
+#[test]
+fn wave_requires_visible_charges_and_a_war_that_changes_what_we_can_do() {
+    let (mut g, mut ai, apostle, _) = local_wave(None);
+    g.units.get_mut(&apostle).unwrap().charges = 0;
+    assert!(!ai.faith_war_v2_bars_pact(&g, 0, 1));
+    assert!(!ai.faith_war_before_the_flip_opening(&mut g, 0));
+    g.units.get_mut(&apostle).unwrap().charges = 1;
+    g.victory_conditions.religious = false;
+    assert!(!ai.faith_war_v2_bars_pact(&g, 0, 1));
+    assert!(!ai.faith_war_before_the_flip_opening(&mut g, 0));
+    g.victory_conditions.religious = true;
+    ai.enable_world_religion_condemns_the_faith_2();
+    g.active_congress_effects.push(crate::game::CongressEffect {
+        resolution: "world_religion".into(),
+        outcome: "B".into(),
+        target: FAITH.into(),
+        expires: g.turn + 5,
+    });
+    assert!(!ai.faith_war_v2_bars_pact(&g, 0, 1));
+    assert!(!ai.faith_war_before_the_flip_opening(&mut g, 0));
+    ai.plan_heretic_hunt(&mut g, 0, &BTreeSet::new());
+    assert!(!g.units.contains_key(&apostle));
+}
+
+#[test]
+fn early_intervention_requires_sustained_conversions() {
+    let (mut g, mut ai, _, _) = local_wave(Some(VictoryTarget::Science));
+    g.found_city_for(0, (4, 14), None);
+    let other = g.found_city_for(0, (9, 14), None);
+    Arc::make_mut(&mut g.observed_majority_religion).remove(&2);
+    assert!(!ai.faith_war_v2_bars_pact(&g, 0, 1));
+    assert!(!ai.faith_war_before_the_flip_opening(&mut g, 0));
+    let c = g.cities.get_mut(&other).unwrap();
+    c.atheist_pressure = 0.0;
+    c.pressure.insert(FAITH.into(), 100.0);
+    assert!(ai.faith_war_before_the_flip_opening(&mut g, 0));
+}
+
+#[test]
+fn three_spreaders_can_take_two_more_cities_before_the_world_alarm() {
+    let (mut g, mut ai, apostle, guard) = local_wave(Some(VictoryTarget::Culture));
+    Arc::make_mut(&mut g.observed_majority_religion).remove(&2);
+    let other = g.found_city_for(0, (4, 14), None);
+    for pos in [(9, 14), (14, 14), (19, 14)] {
+        g.found_city_for(0, pos, None);
+    }
+    let city = g.cities.get_mut(&other).unwrap();
+    city.atheist_pressure = 0.0;
+    city.pressure.insert(FAITH.into(), 100.0);
+    assert_eq!(g.player_city_ids(0).len(), 7);
+    assert!(!ai.faith_war_before_the_flip_opening(&mut g, 0));
+    let third = g.spawn_test_unit("apostle", 1, (6, 9));
+    let unit = g.units.get_mut(&third).unwrap();
+    unit.religion = Some(FAITH.into());
+    unit.charges = 3;
+    assert!(ai.faith_war_before_the_flip_opening(&mut g, 0));
+    // The preview verified a real condemnation without spending the move.
+    assert_eq!(g.units[&guard].pos, (5, 8));
+    assert!(g.units.contains_key(&apostle));
+    ai.plan_heretic_hunt(&mut g, 0, &BTreeSet::new());
+    assert!(!g.units.contains_key(&apostle) || !g.units.contains_key(&third));
+}
+
+#[test]
+fn an_independent_founder_defends_the_veto_until_it_is_converted() {
+    let (mut g, mut ai, _, _) = local_wave(Some(VictoryTarget::Science));
+    g.players[3].religion = Some("Buddhism".into());
+    assert!(!ai.faith_war_v2_bars_pact(&g, 0, 1));
+    assert!(!ai.faith_war_before_the_flip_opening(&mut g, 0));
+    Arc::make_mut(&mut g.observed_majority_religion).insert(3, "Buddhism".into());
+    assert!(!ai.faith_war_v2_bars_pact(&g, 0, 1));
+    assert!(!ai.faith_war_before_the_flip_opening(&mut g, 0));
+    Arc::make_mut(&mut g.observed_majority_religion).insert(3, FAITH.into());
+    assert!(ai.faith_war_before_the_flip_opening(&mut g, 0));
+}
+
+#[test]
+fn a_missionary_pair_alone_does_not_trigger_a_local_war() {
+    let (mut g, mut ai, apostle, _) = local_wave(Some(VictoryTarget::Culture));
+    g.remove_unit(apostle);
+    let another = g.spawn_test_unit("missionary", 1, (6, 8));
+    let unit = g.units.get_mut(&another).unwrap();
+    unit.religion = Some(FAITH.into());
+    unit.charges = 3;
+    assert!(!ai.faith_war_v2_bars_pact(&g, 0, 1));
+    assert!(!ai.faith_war_before_the_flip_opening(&mut g, 0));
+}
