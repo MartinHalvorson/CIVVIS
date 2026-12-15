@@ -296,3 +296,5 @@ civvis-t12-20261215T074225Z -> civvis duel DIFFICULTY_EMPEROR ai-plus
 civvis-t12-20261215T080235Z -> diplomatic duel DIFFICULTY_KING rhai
 civvis-t12-20261215T084421Z -> culture c6ndr DIFFICULTY_EMPEROR rhai
 civvis-t12-20261215T085913Z -> civvis duel DIFFICULTY_PRINCE ai-plus
+civvis-t12-20261215T091851Z -> civvis duel DIFFICULTY_KING ai-plus
+civvis-t12-20261215T092536Z -> diplomatic c6 DIFFICULTY_DEITY real-strategy
